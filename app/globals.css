@@ -1,26 +1,121 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* ─────────────────────────────────────────────
+   Design System: The Culinary Editorial
+   ───────────────────────────────────────────── */
+@theme {
+  /* ── Fonts ── */
+  --font-sans: var(--font-inter);
+  --font-display: var(--font-manrope);
+
+  /* ── Brand: Forest & Slate ── */
+  --color-primary: #14422b;
+  --color-primary-container: #2d5a41;
+  --color-primary-hover: #0f3321;
+  --color-on-primary: #ffffff;
+
+  /* ── Surface Scale (lightest → darkest) ── */
+  --color-surface: #f7f9fb;
+  --color-surface-dim: #e0e6ea;
+  --color-surface-bright: #ffffff;
+  --color-surface-container-lowest: #ffffff;
+  --color-surface-container-low: #f0f4f7;
+  --color-surface-container: #e8ecef;
+  --color-surface-container-high: #dde3e8;
+  --color-surface-container-highest: #d1d8de;
+
+  /* ── Content ── */
+  --color-on-surface: #191c1e;
+  --color-on-surface-variant: #3f484f;
+
+  /* ── Inverse (sidebar) ── */
+  --color-inverse-surface: #1e2528;
+  --color-inverse-container: #2c3135;
+  --color-inverse-on-surface: #e8ecef;
+  --color-inverse-on-surface-muted: #8c9196;
+
+  /* ── Outline ── */
+  --color-outline: #6f797f;
+  --color-outline-variant: #bec8cf;
+
+  /* ── Tertiary (cool accent) ── */
+  --color-tertiary: #4a6572;
+  --color-tertiary-container: #cde5f0;
+  --color-on-tertiary: #ffffff;
+
+  /* ── Error ── */
+  --color-error: #ba1a1a;
+  --color-error-container: #ffdad6;
+  --color-on-error: #ffffff;
+  --color-on-error-container: #410002;
+
+  /* ── Reservation Status ── */
+  --color-status-confirmed:  #14422b;
+  --color-status-pending:    #7c5800;
+  --color-status-seated:     #1a5c96;
+  --color-status-cancelled:  #6f797f;
+  --color-status-no-show:    #ba1a1a;
+  --color-status-completed:  #3f484f;
+
+  /* ── Shadow ── */
+  --shadow-ambient: 0px 12px 32px rgba(25, 28, 30, 0.06);
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+/* ── Base ── */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: "kern" 1, "liga" 1;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--color-surface);
+  color: var(--color-on-surface);
+  font-family: var(--font-sans, ui-sans-serif);
 }
+
+/* ── Typography utilities ── */
+.font-display {
+  font-family: var(--font-display, ui-sans-serif);
+}
+
+/* ── Ghost border (outline-variant @ 15% opacity) ── */
+.ghost-border {
+  border: 1px solid color-mix(in srgb, var(--color-outline-variant) 15%, transparent);
+}
+
+/* ── Glass overlay (for modals / popovers) ── */
+.glass {
+  background: color-mix(in srgb, var(--color-surface-container-highest) 70%, transparent);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+}
+
+/* ── Gradient CTA ── */
+.gradient-primary {
+  background: linear-gradient(135deg, var(--color-primary), var(--color-primary-container));
+}
+
+/* ── Input bottom-border style ── */
+.input-underline {
+  border: none;
+  border-bottom: 0.5px solid var(--color-outline);
+  border-radius: 0;
+  background: transparent;
+  outline: none;
+  transition: border-color 150ms ease;
+}
+.input-underline:focus {
+  border-bottom: 1.5px solid var(--color-primary);
+}
+
+/* ── Scrollbar (thin, on-brand) ── */
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--color-surface-container-high); border-radius: 4px; }
