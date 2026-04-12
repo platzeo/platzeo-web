@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useSession, signOut } from "next-auth/react";
 import {
   LayoutDashboard,
   CalendarDays,
@@ -10,7 +11,9 @@ import {
   Settings,
   ChevronRight,
   UtensilsCrossed,
+  LogOut,
 } from "lucide-react";
+import { useAdminStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 const navItems = [
@@ -23,21 +26,28 @@ const navItems = [
 
 export function Sidebar() {
   const pathname = usePathname();
+  const { data: session } = useSession();
+  const user = session?.user;
+  const { restaurant } = useAdminStore();
 
   return (
     <aside className="w-60 min-h-screen flex flex-col bg-[var(--color-inverse-surface)] select-none">
       {/* Logo / Restaurant name */}
       <div className="px-5 py-6 border-b border-white/5">
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-md gradient-primary flex items-center justify-center flex-shrink-0">
-            <UtensilsCrossed className="w-4 h-4 text-white" />
+          <div className="w-8 h-8 rounded-md gradient-primary flex items-center justify-center flex-shrink-0 overflow-hidden">
+            {restaurant?.logoUrl ? (
+              <img src={restaurant.logoUrl} alt={restaurant.name} className="w-full h-full object-cover" />
+            ) : (
+              <UtensilsCrossed className="w-4 h-4 text-white" />
+            )}
           </div>
           <div>
             <p className="font-display text-sm font-semibold text-[var(--color-inverse-on-surface)] leading-tight">
-              Bella Italia
+              {restaurant?.name || "Restaurant"}
             </p>
             <p className="text-[10px] text-[var(--color-inverse-on-surface-muted)] leading-tight mt-0.5">
-              Berlin Mitte
+              {restaurant?.city || ""}
             </p>
           </div>
         </div>
@@ -66,16 +76,29 @@ export function Sidebar() {
         })}
       </nav>
 
-      {/* User profile stub */}
+      {/* User profile */}
       <div className="px-3 py-4 border-t border-white/5">
-        <div className="flex items-center gap-3 px-3 py-2 rounded-md hover:bg-white/5 cursor-pointer transition-colors">
+        <div className="flex items-center gap-3 px-3 py-2 rounded-md">
           <div className="w-7 h-7 rounded-full bg-[var(--color-primary-container)] flex items-center justify-center flex-shrink-0">
-            <span className="text-xs font-bold text-white">A</span>
+            <span className="text-xs font-bold text-white">
+              {user?.firstName?.[0] ?? "?"}
+            </span>
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-xs font-medium text-[var(--color-inverse-on-surface)] truncate">Admin</p>
-            <p className="text-[10px] text-[var(--color-inverse-on-surface-muted)] truncate">Restaurant Manager</p>
+            <p className="text-xs font-medium text-[var(--color-inverse-on-surface)] truncate">
+              {user ? `${user.firstName} ${user.lastName}` : "..."}
+            </p>
+            <p className="text-[10px] text-[var(--color-inverse-on-surface-muted)] truncate">
+              {user?.role?.replace("_", " ") ?? ""}
+            </p>
           </div>
+          <button
+            onClick={() => signOut({ callbackUrl: "/login" })}
+            className="p-1.5 rounded-md text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)] transition-colors cursor-pointer"
+            title="Abmelden"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+          </button>
         </div>
       </div>
     </aside>

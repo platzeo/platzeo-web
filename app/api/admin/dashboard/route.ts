@@ -1,0 +1,52 @@
+import { db } from "@/lib/db";
+import { reservations, tables } from "@/lib/db/schema";
+import { eq, and, sql } from "drizzle-orm";
+import { requireRestaurantAuth } from "@/lib/api-auth";
+
+export async function GET() {
+  const [, restaurantId, errorRes] = await requireRestaurantAuth();
+  if (errorRes) return errorRes;
+
+  const today = new Date().toISOString().split("T")[0];
+
+  // Run queries in parallel
+  const [reservationStats, tableStats] = await Promise.all([
+    // Today's reservation stats
+    db
+      .select({
+        total: sql<number>`count(*)::int`,
+        confirmed: sql<number>`count(*) filter (where ${reservations.status} = 'confirmed')::int`,
+        seated: sql<number>`count(*) filter (where ${reservations.status} = 'seated')::int`,
+        completed: sql<number>`count(*) filter (where ${reservations.status} = 'completed')::int`,
+        cancelled: sql<number>`count(*) filter (where ${reservations.status} = 'cancelled')::int`,
+        noShow: sql<number>`count(*) filter (where ${reservations.status} = 'no_show')::int`,
+        pending: sql<number>`count(*) filter (where ${reservations.status} = 'pending')::int`,
+        totalCovers: sql<number>`coalesce(sum(${reservations.partySize})::int, 0)`,
+      })
+      .from(reservations)
+      .where(
+        and(
+          eq(reservations.restaurantId, restaurantId),
+          eq(reservations.date, today)
+        )
+      ),
+
+    // Table status counts
+    db
+      .select({
+        total: sql<number>`count(*)::int`,
+        free: sql<number>`count(*) filter (where ${tables.status} = 'free')::int`,
+        reserved: sql<number>`count(*) filter (where ${tables.status} = 'reserved')::int`,
+        occupied: sql<number>`count(*) filter (where ${tables.status} = 'occupied')::int`,
+        maintenance: sql<number>`count(*) filter (where ${tables.status} = 'maintenance')::int`,
+      })
+      .from(tables)
+      .where(eq(tables.restaurantId, restaurantId)),
+  ]);
+
+  return Response.json({
+    date: today,
+    reservations: reservationStats[0],
+    tables: tableStats[0],
+  });
+}

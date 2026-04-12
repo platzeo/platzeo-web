@@ -1,3 +1,6 @@
+"use client";
+
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import {
   Plus,
@@ -7,18 +10,16 @@ import {
   Clock,
   ExternalLink,
   Search,
+  Loader2,
 } from "lucide-react";
 import { StatCard } from "@/components/admin/stat-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  platformRestaurants,
-  platformStats,
-  type PlatformPlan,
-  type RestaurantStatus,
-} from "@/lib/mock-platform-data";
+import { api } from "@/lib/api";
 
-/* ── helpers ── */
+type PlatformPlan = "starter" | "pro" | "kette";
+type RestaurantStatus = "active" | "trial" | "suspended" | "setup";
+
 const planConfig: Record<PlatformPlan, { label: string; class: string }> = {
   starter: { label: "Starter", class: "bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)]" },
   pro:     { label: "Pro",     class: "bg-[var(--color-tertiary-container)] text-[var(--color-tertiary)]" },
@@ -52,6 +53,49 @@ function StatusCell({ status }: { status: RestaurantStatus }) {
 }
 
 export default function PlatformRestaurantsPage() {
+  const [restaurants, setRestaurants] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      try {
+        const data = await api.platform.getRestaurants();
+        if (!cancelled) setRestaurants(data || []);
+      } catch (err: any) {
+        if (!cancelled) setError(err.message);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    load();
+    return () => { cancelled = true; };
+  }, []);
+
+  const stats = {
+    totalRestaurants: restaurants.length,
+    activeRestaurants: restaurants.filter((r) => r.status === "active").length,
+    trialRestaurants: restaurants.filter((r) => r.status === "trial").length,
+    totalReservations: restaurants.reduce((s, r) => s + (r.reservationCount || 0), 0),
+  };
+
+  if (loading) {
+    return (
+      <div className="flex-1 flex items-center justify-center">
+        <Loader2 className="w-6 h-6 animate-spin text-[var(--color-outline)]" />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="flex-1 flex items-center justify-center">
+        <p className="text-sm text-[var(--color-error)]">{error}</p>
+      </div>
+    );
+  }
+
   return (
     <div className="flex-1 flex flex-col">
       {/* Header */}
@@ -59,7 +103,7 @@ export default function PlatformRestaurantsPage() {
         <div>
           <h1 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">Restaurants</h1>
           <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
-            {platformStats.totalRestaurants} Restaurants auf der Plattform
+            {stats.totalRestaurants} Restaurants auf der Plattform
           </p>
         </div>
         <Link href="/platform/restaurants/new">
@@ -73,15 +117,14 @@ export default function PlatformRestaurantsPage() {
       <main className="flex-1 px-8 py-8 space-y-8">
         {/* Stats */}
         <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-          <StatCard label="Restaurants gesamt" value={platformStats.totalRestaurants}   sub="auf der Plattform"         icon={Store}        accent="primary" />
-          <StatCard label="Aktive Restaurants"  value={platformStats.activeRestaurants}  sub="zahlen & aktiv nutzend"   icon={TrendingUp}   accent="primary" />
-          <StatCard label="Trials laufend"      value={platformStats.trialRestaurants}   sub="in 14-Tage-Testphase"     icon={Clock}        accent="warning" />
-          <StatCard label="Reservierungen/Monat" value={platformStats.totalReservationsThisMonth.toLocaleString("de")} sub="dieser Monat gesamt" icon={CalendarDays} accent="tertiary" />
+          <StatCard label="Restaurants gesamt" value={stats.totalRestaurants}   sub="auf der Plattform"         icon={Store}        accent="primary" />
+          <StatCard label="Aktive Restaurants"  value={stats.activeRestaurants}  sub="zahlen & aktiv nutzend"   icon={TrendingUp}   accent="primary" />
+          <StatCard label="Trials laufend"      value={stats.trialRestaurants}   sub="in 14-Tage-Testphase"     icon={Clock}        accent="warning" />
+          <StatCard label="Reservierungen gesamt" value={stats.totalReservations.toLocaleString("de")} sub="alle Restaurants" icon={CalendarDays} accent="tertiary" />
         </div>
 
         {/* Table */}
         <div className="bg-[var(--color-surface-container-lowest)] rounded-lg overflow-hidden" style={{ boxShadow: "var(--shadow-ambient)" }}>
-          {/* Table toolbar */}
           <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--color-surface-container)]">
             <h2 className="font-display text-base font-semibold text-[var(--color-on-surface)]">Alle Restaurants</h2>
             <div className="flex items-center gap-2 bg-[var(--color-surface-container-low)] rounded-md px-3 h-8 border border-[var(--color-surface-container-high)] w-56">
@@ -93,44 +136,39 @@ export default function PlatformRestaurantsPage() {
             </div>
           </div>
 
-          {/* Column headers */}
           <div className="grid grid-cols-[1fr_120px_100px_110px_130px_90px_56px] px-6 py-3 border-b border-[var(--color-surface-container)]">
-            {["Restaurant", "Stadt", "Plan", "Status", "Organisation", "Res. / Mo.", ""].map((h) => (
+            {["Restaurant", "Stadt", "Plan", "Status", "Organisation", "Res.", ""].map((h) => (
               <span key={h} className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
                 {h}
               </span>
             ))}
           </div>
 
-          {/* Rows */}
-          {platformRestaurants.map((r) => (
+          {restaurants.map((r) => (
             <div
               key={r.id}
               className="grid grid-cols-[1fr_120px_100px_110px_130px_90px_56px] px-6 py-4 border-b border-[var(--color-surface-container-low)] last:border-0 hover:bg-[var(--color-surface-container-low)] transition-colors group"
             >
-              {/* Name */}
-              <div className="min-w-0">
+              <div className="min-w-0 flex items-center gap-3">
+                <div className="w-7 h-7 rounded-md bg-[var(--color-surface-container-high)] flex items-center justify-center flex-shrink-0 overflow-hidden">
+                  {r.logoUrl ? (
+                    <img src={r.logoUrl} alt={r.name} className="w-full h-full object-cover" />
+                  ) : (
+                    <Store className="w-3.5 h-3.5 text-[var(--color-outline)]" />
+                  )}
+                </div>
+                <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <p className="text-sm font-medium text-[var(--color-on-surface)] truncate">{r.name}</p>
-                  {r.customDomain && (
-                    <Badge variant="muted">{r.customDomain}</Badge>
-                  )}
                 </div>
                 <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5 truncate">
                   {r.slug}.platzeo.de
                 </p>
+                </div>
               </div>
-
-              {/* City */}
               <span className="self-center text-sm text-[var(--color-on-surface-variant)]">{r.city}</span>
-
-              {/* Plan */}
               <div className="self-center"><PlanBadge plan={r.plan} /></div>
-
-              {/* Status */}
               <div className="self-center"><StatusCell status={r.status} /></div>
-
-              {/* Org */}
               <div className="self-center">
                 {r.orgName ? (
                   <span className="text-xs text-[var(--color-on-surface-variant)] truncate block">{r.orgName}</span>
@@ -138,15 +176,11 @@ export default function PlatformRestaurantsPage() {
                   <span className="text-xs text-[var(--color-outline)] italic">Einzelbetrieb</span>
                 )}
               </div>
-
-              {/* Reservations */}
               <div className="self-center">
                 <span className="font-display text-sm font-semibold text-[var(--color-on-surface)]">
-                  {r.reservationsThisMonth.toLocaleString("de")}
+                  {(r.reservationCount || 0).toLocaleString("de")}
                 </span>
               </div>
-
-              {/* Actions */}
               <div className="self-center flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                 <Link
                   href={`/platform/restaurants/${r.id}`}
@@ -161,7 +195,7 @@ export default function PlatformRestaurantsPage() {
         </div>
 
         <p className="text-xs text-[var(--color-on-surface-variant)]">
-          {platformRestaurants.length} Restaurants
+          {restaurants.length} Restaurants
         </p>
       </main>
     </div>

@@ -1,0 +1,34 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1776010483415,
+      "tag": "0000_flashy_hiroim",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1776018216319,
+      "tag": "0001_wakeful_magus",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1776030370437,
+      "tag": "0002_tricky_legion",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1776031065957,
+      "tag": "0003_lumpy_harrier",
+      "breakpoints": true
+    }
+  ]
+}

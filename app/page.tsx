@@ -1,6 +1,5 @@
 import Link from "next/link";
 import {
-  UtensilsCrossed,
   CalendarDays,
   Armchair,
   Globe,
@@ -14,19 +13,19 @@ import {
   Users,
   ChevronRight,
 } from "lucide-react";
+import { PricingButton } from "@/components/pricing-button";
 
 /* ─── Nav ─────────────────────────────────────────────────────── */
 function Nav() {
   return (
     <header className="sticky top-0 z-50 bg-[var(--color-surface-container-lowest)]/90 backdrop-blur-md border-b border-[var(--color-surface-container)]">
       <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-md gradient-primary flex items-center justify-center">
-            <UtensilsCrossed className="w-3.5 h-3.5 text-white" />
-          </div>
-          <span className="font-display text-base font-semibold text-[var(--color-on-surface)]">
-            platzeo.de
-          </span>
+        <div className="flex items-center">
+          <img
+            src="/logos/platzeo-header.svg"
+            alt="platzeo"
+            className="h-10 w-auto"
+          />
         </div>
 
         <nav className="hidden md:flex items-center gap-6">
@@ -440,6 +439,7 @@ function Integrations() {
 
 /* ─── Pricing ───────────────────────────────────────────────────── */
 const plans: {
+  id: string;
   name: string;
   price: string | null;
   description: string;
@@ -448,6 +448,7 @@ const plans: {
   highlighted: boolean;
 }[] = [
   {
+    id: "starter",
     name: "Starter",
     price: "29",
     description: "Für das einzelne Restaurant.",
@@ -463,6 +464,7 @@ const plans: {
     highlighted: false,
   },
   {
+    id: "pro",
     name: "Pro",
     price: "79",
     description: "Für wachsende Gastronomen.",
@@ -479,6 +481,7 @@ const plans: {
     highlighted: true,
   },
   {
+    id: "kette",
     name: "Kette",
     price: null,
     description: "Für Restaurantketten & Gruppen.",
@@ -513,7 +516,7 @@ function Pricing() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
-          {plans.map(({ name, price, description, features, cta, highlighted }) => (
+          {plans.map(({ id, name, price, description, features, cta, highlighted }) => (
             <div
               key={name}
               className={`rounded-md p-8 space-y-6 relative ${
@@ -585,15 +588,9 @@ function Pricing() {
                 ))}
               </ul>
 
-              <button
-                className={`w-full h-11 rounded-md text-sm font-medium transition-colors ${
-                  highlighted
-                    ? "bg-white text-[var(--color-primary)] hover:bg-white/90"
-                    : "bg-[var(--color-surface-container)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-high)]"
-                }`}
-              >
+              <PricingButton plan={id} highlighted={highlighted}>
                 {cta}
-              </button>
+              </PricingButton>
             </div>
           ))}
         </div>
@@ -657,10 +654,12 @@ function Footer() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-8 mb-12">
           <div className="col-span-2 md:col-span-1 space-y-4">
             <div className="flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-md gradient-primary flex items-center justify-center">
-                <UtensilsCrossed className="w-3.5 h-3.5 text-white" />
-              </div>
-              <span className="font-display text-base font-semibold text-[var(--color-inverse-on-surface)]">
+              <img
+                src="/logos/platzeo-icon-white.svg"
+                alt="platzeo"
+                className="h-18 w-auto"
+              />
+              <span className="font-display text-xl font-semibold text-[var(--color-inverse-on-surface)]">
                 platzeo.de
               </span>
             </div>
@@ -705,7 +704,7 @@ function Footer() {
 
         <div className="border-t border-white/5 pt-6 flex flex-col sm:flex-row items-center justify-between gap-3">
           <p className="text-xs text-[var(--color-inverse-on-surface-muted)]">
-            © 2025 platzeo.de GmbH. Alle Rechte vorbehalten.
+            © 2025 platzeo.de. Alle Rechte vorbehalten.
           </p>
           <div className="flex items-center gap-2 text-xs text-[var(--color-inverse-on-surface-muted)]">
             <span>Entwickelt mit</span>

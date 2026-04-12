@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useSession, signOut } from "next-auth/react";
 import {
   Store,
   Building2,
@@ -11,6 +12,7 @@ import {
   ChevronRight,
   LayoutGrid,
   ExternalLink,
+  LogOut,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -24,6 +26,8 @@ const navItems = [
 
 export function PlatformSidebar() {
   const pathname = usePathname();
+  const { data: session } = useSession();
+  const user = session?.user;
 
   return (
     <aside className="w-60 min-h-screen flex flex-col bg-[var(--color-inverse-surface)] select-none">
@@ -77,14 +81,27 @@ export function PlatformSidebar() {
           Demo Restaurant öffnen
         </Link>
         <div className="border-t border-white/5 pt-3">
-          <div className="flex items-center gap-3 px-3 py-2 rounded-md hover:bg-white/5 cursor-pointer transition-colors">
+          <div className="flex items-center gap-3 px-3 py-2 rounded-md">
             <div className="w-7 h-7 rounded-full gradient-primary flex items-center justify-center flex-shrink-0">
-              <span className="text-xs font-bold text-white">P</span>
+              <span className="text-xs font-bold text-white">
+                {user?.firstName?.[0] ?? "?"}
+              </span>
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-xs font-medium text-[var(--color-inverse-on-surface)] truncate">Platform Admin</p>
-              <p className="text-[10px] text-[var(--color-inverse-on-surface-muted)] truncate">Super Admin</p>
+              <p className="text-xs font-medium text-[var(--color-inverse-on-surface)] truncate">
+                {user ? `${user.firstName} ${user.lastName}` : "..."}
+              </p>
+              <p className="text-[10px] text-[var(--color-inverse-on-surface-muted)] truncate">
+                {user?.role?.replace("_", " ") ?? ""}
+              </p>
             </div>
+            <button
+              onClick={() => signOut({ callbackUrl: "/login" })}
+              className="p-1.5 rounded-md text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)] transition-colors cursor-pointer"
+              title="Abmelden"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
       </div>

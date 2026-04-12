@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Search, ChevronLeft, ChevronRight } from "lucide-react";
+import { Plus, Search, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { Button } from "@/components/ui/button";
 import { StatusRibbon } from "@/components/ui/status-ribbon";
@@ -28,16 +28,24 @@ const sourceLabel: Record<string, string> = {
 };
 
 export default function ReservationsPage() {
-  const { reservations, openNewReservation, openReservationDetail } = useAdminStore();
+  const {
+    reservations,
+    selectedDate,
+    setSelectedDate,
+    openNewReservation,
+    openReservationDetail,
+    loading,
+  } = useAdminStore();
 
-  const [selectedDate, setSelectedDate] = useState(new Date());
   const [filterStatus, setFilterStatus] = useState<ReservationStatus | "all">("all");
   const [search, setSearch] = useState("");
 
+  const selectedDateObj = new Date(selectedDate + "T00:00:00");
+
   function shiftDate(days: number) {
-    const d = new Date(selectedDate);
+    const d = new Date(selectedDateObj);
     d.setDate(d.getDate() + days);
-    setSelectedDate(d);
+    setSelectedDate(d.toISOString().split("T")[0]);
   }
 
   const filtered = reservations
@@ -58,7 +66,7 @@ export default function ReservationsPage() {
     <div className="flex-1 flex flex-col">
       <AdminHeader
         title="Reservierungen"
-        subtitle={formatShortDate(selectedDate)}
+        subtitle={formatShortDate(selectedDateObj)}
         action={
           <Button size="sm" variant="primary" onClick={openNewReservation}>
             <Plus className="w-3.5 h-3.5" />
@@ -77,7 +85,7 @@ export default function ReservationsPage() {
             <ChevronLeft className="w-4 h-4" />
           </button>
           <span className="font-display text-sm font-semibold text-[var(--color-on-surface)]">
-            {formatShortDate(selectedDate)}
+            {formatShortDate(selectedDateObj)}
           </span>
           <button
             onClick={() => shiftDate(1)}
@@ -86,11 +94,12 @@ export default function ReservationsPage() {
             <ChevronRight className="w-4 h-4" />
           </button>
           <button
-            onClick={() => setSelectedDate(new Date())}
+            onClick={() => setSelectedDate(new Date().toISOString().split("T")[0])}
             className="ml-1 text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-primary)] hover:underline"
           >
             Heute
           </button>
+          {loading && <Loader2 className="w-4 h-4 animate-spin text-[var(--color-outline)]" />}
         </div>
 
         {/* Filters */}

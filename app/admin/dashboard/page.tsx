@@ -1,6 +1,7 @@
 "use client";
 
-import { CalendarDays, Users, Armchair, Clock } from "lucide-react";
+import { useEffect, useState } from "react";
+import { CalendarDays, Users, Armchair, Clock, Loader2, ExternalLink, Copy, Check } from "lucide-react";
 import { AdminHeader, QuickAddButton } from "@/components/admin/header";
 import { StatCard } from "@/components/admin/stat-card";
 import { StatusRibbon, StatusDot } from "@/components/ui/status-ribbon";
@@ -15,8 +16,53 @@ const sourceLabel: Record<string, string> = {
   api:    "API",
 };
 
+function BookingLinkBanner({ slug }: { slug: string }) {
+  const [copied, setCopied] = useState(false);
+  const url = `${window.location.origin}/${slug}`;
+
+  const handleCopy = () => {
+    navigator.clipboard.writeText(url);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  return (
+    <div className="flex items-center gap-4 px-6 py-4 bg-[var(--color-primary-container)] rounded-lg">
+      <div className="flex-1 min-w-0">
+        <p className="text-xs font-medium text-[var(--color-on-primary-container)] opacity-70">
+          Öffentlicher Reservierungslink
+        </p>
+        <p className="text-sm font-semibold text-[var(--color-on-primary-container)] truncate mt-0.5">
+          {url}
+        </p>
+      </div>
+      <button
+        onClick={handleCopy}
+        className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white/20 hover:bg-white/30 text-[var(--color-on-primary-container)] text-xs font-medium transition-colors cursor-pointer"
+      >
+        {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+        {copied ? "Kopiert!" : "Kopieren"}
+      </button>
+      <a
+        href={`/${slug}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white/20 hover:bg-white/30 text-[var(--color-on-primary-container)] text-xs font-medium transition-colors"
+      >
+        <ExternalLink className="w-3.5 h-3.5" />
+        Öffnen
+      </a>
+    </div>
+  );
+}
+
 export default function DashboardPage() {
-  const { reservations, tables, openReservationDetail } = useAdminStore();
+  const { reservations, tables, openReservationDetail, loading, error, setSelectedDate, restaurant } = useAdminStore();
+
+  // Always show today on dashboard
+  useEffect(() => {
+    setSelectedDate(new Date().toISOString().split("T")[0]);
+  }, [setSelectedDate]);
 
   const active = reservations.filter((r) => r.status !== "cancelled" && r.status !== "no_show");
 
@@ -28,6 +74,28 @@ export default function DashboardPage() {
   };
 
   const sorted = [...reservations].sort((a, b) => a.time.localeCompare(b.time));
+
+  if (loading && reservations.length === 0) {
+    return (
+      <div className="flex-1 flex flex-col">
+        <AdminHeader title="Dashboard" action={<QuickAddButton />} />
+        <div className="flex-1 flex items-center justify-center">
+          <Loader2 className="w-6 h-6 animate-spin text-[var(--color-outline)]" />
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="flex-1 flex flex-col">
+        <AdminHeader title="Dashboard" action={<QuickAddButton />} />
+        <div className="flex-1 flex items-center justify-center">
+          <p className="text-sm text-[var(--color-error)]">{error}</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex-1 flex flex-col">
@@ -65,6 +133,9 @@ export default function DashboardPage() {
             accent="warning"
           />
         </div>
+
+        {/* Booking link */}
+        {restaurant?.slug && <BookingLinkBanner slug={restaurant.slug} />}
 
         {/* Two-column layout */}
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">

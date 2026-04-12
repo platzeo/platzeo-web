@@ -1,33 +1,90 @@
+import { headers } from "next/headers";
+import { notFound } from "next/navigation";
 import { MapPin, Phone, Clock, UtensilsCrossed } from "lucide-react";
 import { BookingForm } from "@/components/booking/booking-form";
-import { mockRestaurant } from "@/lib/mock-data";
 
 interface Props {
   params: Promise<{ slug: string }>;
 }
 
-export default async function platzeo.deingPage({ params }: Props) {
-  // In production: fetch restaurant by slug from DB
-  await params; // consume the param (slug lookup would go here)
-  const r = mockRestaurant;
+const DAY_NAMES = [
+  "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+];
+
+const DAY_LABELS: Record<string, string> = {
+  monday: "Montag", tuesday: "Dienstag", wednesday: "Mittwoch",
+  thursday: "Donnerstag", friday: "Freitag", saturday: "Samstag", sunday: "Sonntag",
+};
+
+function fmtTime(t: string) {
+  return (t || "").slice(0, 5);
+}
+
+function buildHoursSummary(openingHours: any): { day: string; hours: string }[] {
+  const result: { day: string; hours: string }[] = [];
+  for (const day of DAY_NAMES) {
+    const info = openingHours?.[day];
+    if (!info || !info.open || !info.shifts?.length) {
+      result.push({ day: DAY_LABELS[day], hours: "Geschlossen" });
+    } else {
+      const times = info.shifts
+        .map((s: any) => `${fmtTime(s.startTime || s.start)} – ${fmtTime(s.endTime || s.end)}`)
+        .join(", ");
+      result.push({ day: DAY_LABELS[day], hours: times });
+    }
+  }
+  return result;
+}
+
+export default async function LandingPage({ params }: Props) {
+  const { slug } = await params;
+
+  const headersList = await headers();
+  const host = headersList.get("host") || "localhost:3000";
+  const protocol = headersList.get("x-forwarded-proto") || "http";
+  const baseUrl = `${protocol}://${host}`;
+
+  const res = await fetch(`${baseUrl}/api/booking/${slug}`, {
+    cache: "no-store",
+  });
+
+  if (!res.ok) {
+    notFound();
+  }
+
+  const r = await res.json();
+  const hoursSummary = buildHoursSummary(r.openingHours);
 
   return (
     <div className="min-h-screen bg-[var(--color-surface)]">
       {/* Hero */}
       <div className="gradient-primary relative overflow-hidden">
-        <div
-          className="absolute inset-0 opacity-10"
-          style={{
-            backgroundImage:
-              "radial-gradient(circle at 20% 50%, white 1px, transparent 1px), radial-gradient(circle at 80% 20%, white 1px, transparent 1px)",
-            backgroundSize: "60px 60px",
-          }}
-        />
+        {r.heroImageUrl ? (
+          <div
+            className="absolute inset-0 bg-cover bg-center"
+            style={{ backgroundImage: `url(${r.heroImageUrl})` }}
+          >
+            <div className="absolute inset-0 bg-black/50" />
+          </div>
+        ) : (
+          <div
+            className="absolute inset-0 opacity-10"
+            style={{
+              backgroundImage:
+                "radial-gradient(circle at 20% 50%, white 1px, transparent 1px), radial-gradient(circle at 80% 20%, white 1px, transparent 1px)",
+              backgroundSize: "60px 60px",
+            }}
+          />
+        )}
         <div className="relative max-w-5xl mx-auto px-6 py-16 flex flex-col md:flex-row items-start md:items-end justify-between gap-8">
           <div className="space-y-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-white/15 flex items-center justify-center">
-                <UtensilsCrossed className="w-5 h-5 text-white" />
+              <div className="w-10 h-10 rounded-lg bg-white/15 flex items-center justify-center overflow-hidden">
+                {r.logoUrl ? (
+                  <img src={r.logoUrl} alt={r.name} className="w-full h-full object-cover" />
+                ) : (
+                  <UtensilsCrossed className="w-5 h-5 text-white" />
+                )}
               </div>
               <span className="text-white/70 text-sm font-medium uppercase tracking-[0.1em]">
                 Tisch reservieren
@@ -50,7 +107,11 @@ export default async function platzeo.deingPage({ params }: Props) {
               </div>
               <div className="flex items-center gap-2 text-white/70 text-sm">
                 <Clock className="w-3.5 h-3.5 flex-shrink-0" />
-                Di–Fr 18–22:30 · Sa–So 12–23 Uhr
+                {hoursSummary
+                  .filter((h) => h.hours !== "Geschlossen")
+                  .map((h) => `${h.day} ${h.hours}`)
+                  .slice(0, 2)
+                  .join(" · ")}
               </div>
             </div>
           </div>
@@ -69,7 +130,10 @@ export default async function platzeo.deingPage({ params }: Props) {
               <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)] mb-6">
                 Tisch reservieren
               </h2>
-              <BookingForm />
+              <BookingForm
+                slug={slug}
+                maxPartySize={r.maxPartySize ?? 8}
+              />
             </div>
           </div>
 
@@ -110,13 +174,7 @@ export default async function platzeo.deingPage({ params }: Props) {
                 Öffnungszeiten
               </h3>
               <div className="space-y-2">
-                {[
-                  { day: "Montag",   hours: "Geschlossen" },
-                  { day: "Di – Mi",  hours: "18:00 – 22:30" },
-                  { day: "Do – Fr",  hours: "12:00 – 22:30" },
-                  { day: "Samstag",  hours: "12:00 – 23:00" },
-                  { day: "Sonntag",  hours: "11:30 – 15:00" },
-                ].map(({ day, hours }) => (
+                {hoursSummary.map(({ day, hours }) => (
                   <div key={day} className="flex justify-between text-sm">
                     <span className="text-[var(--color-on-surface-variant)]">{day}</span>
                     <span

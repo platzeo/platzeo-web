@@ -1,0 +1,232 @@
+import { type NextRequest } from "next/server";
+import { db } from "@/lib/db";
+import {
+  restaurants,
+  guests,
+  tables,
+  reservations,
+  bookingVerifications,
+} from "@/lib/db/schema";
+import { eq, and, sql } from "drizzle-orm";
+import crypto from "crypto";
+import {
+  sendBookingConfirmedEmail,
+  sendBookingPendingEmail,
+  sendBookingVerificationEmail,
+} from "@/lib/email";
+import { bookingReserveApiSchema, zodFieldErrors } from "@/lib/validations";
+
+export async function POST(
+  request: NextRequest,
+  { params }: { params: Promise<{ slug: string }> }
+) {
+  const { slug } = await params;
+  const body = await request.json();
+
+  const parsed = bookingReserveApiSchema.safeParse(body);
+  if (!parsed.success) {
+    return Response.json(
+      { error: "Validation failed", errors: zodFieldErrors(parsed.error) },
+      { status: 400 }
+    );
+  }
+
+  const { date, time, partySize, firstName, lastName, email } = parsed.data;
+
+  // Fetch restaurant
+  const [restaurant] = await db
+    .select()
+    .from(restaurants)
+    .where(eq(restaurants.slug, slug))
+    .limit(1);
+
+  if (!restaurant) {
+    return Response.json({ error: "Restaurant not found" }, { status: 404 });
+  }
+
+  // Validate party size
+  if (partySize > restaurant.maxPartySize) {
+    return Response.json(
+      { error: `Maximum party size is ${restaurant.maxPartySize}` },
+      { status: 400 }
+    );
+  }
+
+  // Determine turnover duration
+  const turnoverByPartySize = restaurant.turnoverByPartySize || {};
+  const durationMinutes =
+    turnoverByPartySize[String(partySize)] ||
+    restaurant.defaultTurnoverMinutes;
+  const bufferMinutes = restaurant.bufferMinutes;
+
+  // Determine confirmation mode
+  const isRequestMode =
+    restaurant.requestModeAbovePartySize != null &&
+    partySize > restaurant.requestModeAbovePartySize;
+
+  const needsVerification = restaurant.requireEmailVerification;
+
+  // If email verification is required, reservation stays pending until verified
+  const status = needsVerification
+    ? "pending"
+    : isRequestMode || restaurant.confirmationMode === "request"
+      ? "pending"
+      : "confirmed";
+
+  // Find an available table
+  const availableTables = await db
+    .select()
+    .from(tables)
+    .where(
+      and(
+        eq(tables.restaurantId, restaurant.id),
+        eq(tables.isOnlineBookable, true),
+        sql`${tables.maxCapacity} >= ${partySize}`,
+        sql`${tables.status} != 'maintenance'`
+      )
+    )
+    .orderBy(tables.maxCapacity); // prefer smallest fitting table
+
+  const existingReservations = await db
+    .select()
+    .from(reservations)
+    .where(
+      and(
+        eq(reservations.restaurantId, restaurant.id),
+        eq(reservations.date, date),
+        sql`${reservations.status} NOT IN ('cancelled', 'no_show')`
+      )
+    );
+
+  const [timeH, timeM] = time.split(":").map(Number);
+  const slotStart = timeH * 60 + timeM;
+  const slotEnd = slotStart + durationMinutes + bufferMinutes;
+
+  let assignedTableId: string | null = null;
+
+  for (const table of availableTables) {
+    const hasConflict = existingReservations.some((res) => {
+      if (res.tableId !== table.id) return false;
+      const [resH, resM] = res.time.split(":").map(Number);
+      const resStart = resH * 60 + resM;
+      const resEnd = resStart + res.durationMinutes + bufferMinutes;
+      return slotStart < resEnd && slotEnd > resStart;
+    });
+
+    if (!hasConflict) {
+      assignedTableId = table.id;
+      break;
+    }
+  }
+
+  if (!assignedTableId) {
+    return Response.json(
+      { error: "No tables available for this time slot" },
+      { status: 409 }
+    );
+  }
+
+  // Find or create guest
+  let [guest] = await db
+    .select()
+    .from(guests)
+    .where(
+      and(
+        eq(guests.restaurantId, restaurant.id),
+        eq(guests.email, email)
+      )
+    )
+    .limit(1);
+
+  if (!guest) {
+    [guest] = await db
+      .insert(guests)
+      .values({
+        restaurantId: restaurant.id,
+        firstName,
+        lastName,
+        email,
+        phone: body.phone || "",
+      })
+      .returning();
+  }
+
+  // Create reservation
+  const [reservation] = await db
+    .insert(reservations)
+    .values({
+      restaurantId: restaurant.id,
+      guestId: guest.id,
+      tableId: assignedTableId,
+      date,
+      time,
+      partySize,
+      durationMinutes,
+      status,
+      occasion: body.occasion || null,
+      notes: body.notes || null,
+      source: "online",
+    })
+    .returning();
+
+  // If email verification required, send verification email instead of confirmation
+  if (needsVerification) {
+    const token = crypto.randomUUID();
+    const expiresAt = new Date(Date.now() + 30 * 60 * 1000); // 30 minutes
+
+    await db.insert(bookingVerifications).values({
+      reservationId: reservation.id,
+      token,
+      expiresAt,
+    });
+
+    const baseUrl = process.env.AUTH_URL || "http://localhost:3000";
+    const verifyUrl = `${baseUrl}/${slug}/verify?token=${token}`;
+
+    sendBookingVerificationEmail({
+      guestEmail: guest.email,
+      guestName: `${guest.firstName} ${guest.lastName}`,
+      restaurantName: restaurant.name,
+      verifyUrl,
+      date,
+      time,
+      partySize,
+    });
+
+    return Response.json(
+      {
+        ...reservation,
+        verificationRequired: true,
+        guest: { firstName: guest.firstName, lastName: guest.lastName, email: guest.email },
+      },
+      { status: 201 }
+    );
+  }
+
+  // Send confirmation or pending email (source is always "online" here, not walkin)
+  const emailParams = {
+    guestEmail: guest.email,
+    guestFirstName: guest.firstName,
+    guestLastName: guest.lastName,
+    restaurantName: restaurant.name,
+    restaurantAddress: `${restaurant.address || ""}, ${restaurant.city || ""}`.replace(/^, |, $/g, ""),
+    restaurantPhone: restaurant.phone || "",
+    date,
+    time,
+    partySize,
+  };
+
+  if (status === "confirmed") {
+    sendBookingConfirmedEmail(emailParams);
+  } else {
+    sendBookingPendingEmail(emailParams);
+  }
+
+  return Response.json(
+    {
+      ...reservation,
+      guest: { firstName: guest.firstName, lastName: guest.lastName, email: guest.email },
+    },
+    { status: 201 }
+  );
+}

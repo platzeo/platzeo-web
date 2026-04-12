@@ -1,139 +1,454 @@
 "use client";
 
-import { useState } from "react";
-import { Search } from "lucide-react";
+import { useState, useEffect, useMemo, useCallback } from "react";
+import { Search, Loader2, ChevronUp, ChevronDown, X, Save, AlertTriangle } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { Badge } from "@/components/ui/badge";
-import { useAdminStore } from "@/lib/store";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Drawer } from "@/components/ui/drawer";
+import { api } from "@/lib/api";
+import { cn } from "@/lib/utils";
+
+interface GuestRow {
+  id: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  noShowCount: number;
+  reservationCount: number;
+}
+
+interface GuestDetail extends GuestRow {
+  notes: string | null;
+  reservations: {
+    id: string;
+    date: string;
+    time: string;
+    partySize: number;
+    status: string;
+    table?: { name: string } | null;
+  }[];
+}
+
+type SortKey = "name" | "email" | "phone" | "noShowCount" | "reservationCount";
+type SortDir = "asc" | "desc";
+type Filter = "all" | "frequent" | "noShows";
+
+const STATUS_LABELS: Record<string, { label: string; cls: string }> = {
+  pending:    { label: "Ausstehend",  cls: "bg-[var(--color-status-pending)]/15 text-[var(--color-status-pending)]" },
+  confirmed:  { label: "Bestätigt",   cls: "bg-[var(--color-status-confirmed)]/15 text-[var(--color-status-confirmed)]" },
+  seated:     { label: "Platziert",   cls: "bg-[var(--color-status-seated)]/15 text-[var(--color-status-seated)]" },
+  completed:  { label: "Abgeschlossen", cls: "bg-[var(--color-status-completed)]/15 text-[var(--color-status-completed)]" },
+  cancelled:  { label: "Storniert",   cls: "bg-[var(--color-status-cancelled)]/15 text-[var(--color-status-cancelled)]" },
+  no_show:    { label: "No-Show",     cls: "bg-[var(--color-error-container)] text-[var(--color-error)]" },
+};
+
+function formatDateDE(date: string) {
+  return new Date(date + "T00:00:00").toLocaleDateString("de-DE", {
+    day: "2-digit", month: "2-digit", year: "numeric",
+  });
+}
 
 export default function GuestsPage() {
-  const { reservations, openReservationDetail } = useAdminStore();
+  const [guests, setGuests] = useState<GuestRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [sortKey, setSortKey] = useState<SortKey>("name");
+  const [sortDir, setSortDir] = useState<SortDir>("asc");
+  const [filter, setFilter] = useState<Filter>("all");
 
-  // Derive unique guests from live reservations (latest reservation wins)
-  const guestMap = new Map<string, (typeof reservations)[0]["guest"]>();
-  for (const r of reservations) {
-    guestMap.set(r.guestId, r.guest);
+  // Detail drawer
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<GuestDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+
+  // Inline editing
+  const [editFirstName, setEditFirstName] = useState("");
+  const [editLastName, setEditLastName] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [editNotes, setEditNotes] = useState("");
+  const [editSaving, setEditSaving] = useState(false);
+  const [editDirty, setEditDirty] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      try {
+        const data = await api.admin.getGuests();
+        if (!cancelled) setGuests(data || []);
+      } catch (err: any) {
+        if (!cancelled) setError(err.message || "Fehler beim Laden");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    load();
+    return () => { cancelled = true; };
+  }, []);
+
+  // Load detail when selected
+  useEffect(() => {
+    if (!selectedId) { setDetail(null); return; }
+    let cancelled = false;
+    setDetailLoading(true);
+    api.admin.getGuest(selectedId).then((data: GuestDetail) => {
+      if (cancelled) return;
+      setDetail(data);
+      setEditFirstName(data.firstName);
+      setEditLastName(data.lastName);
+      setEditPhone(data.phone || "");
+      setEditNotes(data.notes || "");
+      setEditDirty(false);
+    }).catch(() => {
+      if (!cancelled) setDetail(null);
+    }).finally(() => {
+      if (!cancelled) setDetailLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [selectedId]);
+
+  const filtered = useMemo(() => {
+    let list = guests;
+
+    if (filter === "frequent") list = list.filter(g => g.reservationCount >= 5);
+    if (filter === "noShows") list = list.filter(g => g.noShowCount > 0);
+
+    if (search) {
+      const q = search.toLowerCase();
+      list = list.filter(g =>
+        `${g.firstName} ${g.lastName}`.toLowerCase().includes(q) ||
+        g.email.toLowerCase().includes(q) ||
+        g.phone.includes(q)
+      );
+    }
+
+    list = [...list].sort((a, b) => {
+      let cmp = 0;
+      switch (sortKey) {
+        case "name": cmp = `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`); break;
+        case "email": cmp = a.email.localeCompare(b.email); break;
+        case "phone": cmp = a.phone.localeCompare(b.phone); break;
+        case "noShowCount": cmp = a.noShowCount - b.noShowCount; break;
+        case "reservationCount": cmp = a.reservationCount - b.reservationCount; break;
+      }
+      return sortDir === "asc" ? cmp : -cmp;
+    });
+
+    return list;
+  }, [guests, search, sortKey, sortDir, filter]);
+
+  function toggleSort(key: SortKey) {
+    if (sortKey === key) {
+      setSortDir(d => d === "asc" ? "desc" : "asc");
+    } else {
+      setSortKey(key);
+      setSortDir("asc");
+    }
   }
-  const allGuests = Array.from(guestMap.values());
 
-  const filtered = allGuests.filter(
-    (g) =>
-      search === "" ||
-      `${g.firstName} ${g.lastName}`.toLowerCase().includes(search.toLowerCase()) ||
-      g.email.toLowerCase().includes(search.toLowerCase()) ||
-      g.phone.includes(search)
-  );
-
-  // Count reservations per guest
-  function reservationCount(guestId: string) {
-    return reservations.filter((r) => r.guestId === guestId && r.status !== "cancelled").length;
+  function SortIcon({ col }: { col: SortKey }) {
+    if (sortKey !== col) return null;
+    return sortDir === "asc"
+      ? <ChevronUp className="w-3 h-3 inline ml-0.5" />
+      : <ChevronDown className="w-3 h-3 inline ml-0.5" />;
   }
 
-  // Find latest reservation for a guest (to open detail on click)
-  function latestReservationId(guestId: string): string | null {
-    const guestRes = reservations
-      .filter((r) => r.guestId === guestId)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    return guestRes[0]?.id ?? null;
+  const handleEditChange = useCallback(() => setEditDirty(true), []);
+
+  async function saveEdit() {
+    if (!detail) return;
+    setEditSaving(true);
+    try {
+      await api.admin.updateGuest(detail.id, {
+        firstName: editFirstName,
+        lastName: editLastName,
+        phone: editPhone,
+        notes: editNotes || null,
+      });
+      // Update local list
+      setGuests(prev => prev.map(g =>
+        g.id === detail.id
+          ? { ...g, firstName: editFirstName, lastName: editLastName, phone: editPhone }
+          : g
+      ));
+      setDetail(prev => prev ? { ...prev, firstName: editFirstName, lastName: editLastName, phone: editPhone, notes: editNotes || null } : null);
+      setEditDirty(false);
+    } catch {
+      // Error silently handled — could add toast
+    } finally {
+      setEditSaving(false);
+    }
   }
+
+  // Stats from detail
+  const avgPartySize = detail?.reservations?.length
+    ? Math.round(detail.reservations.reduce((sum, r) => sum + r.partySize, 0) / detail.reservations.length * 10) / 10
+    : 0;
 
   return (
     <div className="flex-1 flex flex-col">
       <AdminHeader
         title="Gäste"
-        subtitle={`${allGuests.length} Gäste im System`}
+        subtitle={`${guests.length} Gäste im System`}
       />
 
       <main className="flex-1 px-8 py-6 flex flex-col gap-5">
-        {/* Search */}
-        <div
-          className="flex items-center gap-2 bg-[var(--color-surface-container-lowest)] rounded-md px-3 h-9 border border-[var(--color-surface-container-high)] max-w-sm"
-          style={{ boxShadow: "var(--shadow-ambient)" }}
-        >
-          <Search className="w-3.5 h-3.5 text-[var(--color-outline)] flex-shrink-0" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Name, E-Mail oder Telefon…"
-            className="flex-1 text-sm bg-transparent outline-none text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)]"
-          />
-        </div>
-
-        {/* Table */}
-        <div
-          className="bg-[var(--color-surface-container-lowest)] rounded-lg overflow-hidden"
-          style={{ boxShadow: "var(--shadow-ambient)" }}
-        >
-          <div className="grid grid-cols-[1fr_180px_140px_80px_60px] px-6 py-3 border-b border-[var(--color-surface-container)]">
-            {["Gast", "E-Mail", "Telefon", "No-Shows", "Res."].map((h) => (
-              <span
-                key={h}
-                className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]"
-              >
-                {h}
-              </span>
-            ))}
+        {/* Search + filters */}
+        <div className="flex items-center gap-3 flex-wrap">
+          <div
+            className="flex items-center gap-2 bg-[var(--color-surface-container-lowest)] rounded-md px-3 h-9 border border-[var(--color-surface-container-high)] max-w-sm flex-1"
+            style={{ boxShadow: "var(--shadow-ambient)" }}
+          >
+            <Search className="w-3.5 h-3.5 text-[var(--color-outline)] flex-shrink-0" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Name, E-Mail oder Telefon…"
+              className="flex-1 text-sm bg-transparent outline-none text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)]"
+            />
           </div>
 
-          {filtered.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 gap-3">
-              <span className="font-display text-3xl text-[var(--color-surface-container-highest)]">-</span>
-              <p className="text-sm text-[var(--color-on-surface-variant)]">Keine Gäste gefunden</p>
-            </div>
-          ) : (
-            filtered.map((guest) => {
-              const latestId = latestReservationId(guest.id);
-              return (
-                <button
-                  key={guest.id}
-                  onClick={() => latestId && openReservationDetail(latestId)}
-                  className="w-full grid grid-cols-[1fr_180px_140px_80px_60px] px-6 py-4 border-b border-[var(--color-surface-container-low)] last:border-0 hover:bg-[var(--color-surface-container-low)] transition-colors text-left"
-                >
-                  <div className="flex items-center gap-3 self-center">
-                    <div className="w-8 h-8 rounded-full bg-[var(--color-primary)]/10 flex items-center justify-center flex-shrink-0">
-                      <span className="text-xs font-bold text-[var(--color-primary)]">
-                        {guest.firstName[0]}
-                        {guest.lastName[0]}
-                      </span>
-                    </div>
-                    <p className="text-sm font-medium text-[var(--color-on-surface)]">
-                      {guest.firstName} {guest.lastName}
-                    </p>
-                  </div>
-                  <p className="text-sm text-[var(--color-on-surface-variant)] self-center truncate">
-                    {guest.email}
-                  </p>
-                  <p className="text-sm text-[var(--color-on-surface-variant)] self-center">
-                    {guest.phone}
-                  </p>
-                  <div className="self-center">
-                    {guest.noShowCount > 0 ? (
-                      <Badge
-                        variant="default"
-                        className="bg-[var(--color-error-container)] text-[var(--color-error)]"
-                      >
-                        {guest.noShowCount}×
-                      </Badge>
-                    ) : (
-                      <span className="text-xs text-[var(--color-outline)]">-</span>
-                    )}
-                  </div>
-                  <div className="self-center">
-                    <span className="font-display text-sm font-semibold text-[var(--color-on-surface)]">
-                      {reservationCount(guest.id)}
-                    </span>
-                  </div>
-                </button>
-              );
-            })
-          )}
+          <div className="flex gap-1.5">
+            {([["all", "Alle"], ["frequent", "Stammgäste"], ["noShows", "No-Shows"]] as const).map(([key, label]) => (
+              <button
+                key={key}
+                onClick={() => setFilter(key)}
+                className={cn(
+                  "px-3 py-1.5 rounded-md text-xs font-medium transition-colors",
+                  filter === key
+                    ? "bg-[var(--color-primary)] text-[var(--color-on-primary)]"
+                    : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]"
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <p className="text-xs text-[var(--color-on-surface-variant)]">
-          {filtered.length} Gast{filtered.length !== 1 ? "einträge" : ""}
-        </p>
+        {loading ? (
+          <div className="flex-1 flex items-center justify-center">
+            <Loader2 className="w-6 h-6 animate-spin text-[var(--color-outline)]" />
+          </div>
+        ) : error ? (
+          <div className="flex-1 flex items-center justify-center">
+            <p className="text-sm text-[var(--color-error)]">{error}</p>
+          </div>
+        ) : (
+          <>
+            <div
+              className="bg-[var(--color-surface-container-lowest)] rounded-lg overflow-hidden"
+              style={{ boxShadow: "var(--shadow-ambient)" }}
+            >
+              {/* Header */}
+              <div className="grid grid-cols-[1fr_180px_140px_80px_60px] px-6 py-3 border-b border-[var(--color-surface-container)]">
+                {([
+                  ["name", "Gast"],
+                  ["email", "E-Mail"],
+                  ["phone", "Telefon"],
+                  ["noShowCount", "No-Shows"],
+                  ["reservationCount", "Res."],
+                ] as [SortKey, string][]).map(([key, label]) => (
+                  <button
+                    key={key}
+                    onClick={() => toggleSort(key)}
+                    className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] text-left hover:text-[var(--color-on-surface)] transition-colors flex items-center"
+                  >
+                    {label}
+                    <SortIcon col={key} />
+                  </button>
+                ))}
+              </div>
+
+              {/* Rows */}
+              {filtered.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-16 gap-3">
+                  <span className="font-display text-3xl text-[var(--color-surface-container-highest)]">-</span>
+                  <p className="text-sm text-[var(--color-on-surface-variant)]">Keine Gäste gefunden</p>
+                </div>
+              ) : (
+                filtered.map((guest) => (
+                  <button
+                    key={guest.id}
+                    onClick={() => setSelectedId(guest.id)}
+                    className={cn(
+                      "w-full grid grid-cols-[1fr_180px_140px_80px_60px] px-6 py-4 border-b border-[var(--color-surface-container-low)] last:border-0 hover:bg-[var(--color-surface-container-low)] transition-colors text-left",
+                      selectedId === guest.id && "bg-[var(--color-surface-container-low)]"
+                    )}
+                  >
+                    <div className="flex items-center gap-3 self-center">
+                      <div className="w-8 h-8 rounded-full bg-[var(--color-primary)]/10 flex items-center justify-center flex-shrink-0">
+                        <span className="text-xs font-bold text-[var(--color-primary)]">
+                          {guest.firstName[0]}{guest.lastName[0]}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <p className="text-sm font-medium text-[var(--color-on-surface)]">
+                          {guest.firstName} {guest.lastName}
+                        </p>
+                        {guest.noShowCount > 0 && (
+                          <AlertTriangle className="w-3.5 h-3.5 text-[var(--color-error)]" />
+                        )}
+                      </div>
+                    </div>
+                    <p className="text-sm text-[var(--color-on-surface-variant)] self-center truncate">
+                      {guest.email}
+                    </p>
+                    <p className="text-sm text-[var(--color-on-surface-variant)] self-center">
+                      {guest.phone || "–"}
+                    </p>
+                    <div className="self-center">
+                      {guest.noShowCount > 0 ? (
+                        <Badge variant="default" className="bg-[var(--color-error-container)] text-[var(--color-error)]">
+                          {guest.noShowCount}×
+                        </Badge>
+                      ) : (
+                        <span className="text-xs text-[var(--color-outline)]">–</span>
+                      )}
+                    </div>
+                    <div className="self-center">
+                      <span className="font-display text-sm font-semibold text-[var(--color-on-surface)]">
+                        {guest.reservationCount}
+                      </span>
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+
+            <p className="text-xs text-[var(--color-on-surface-variant)]">
+              {filtered.length} Gast{filtered.length !== 1 ? "einträge" : ""}
+            </p>
+          </>
+        )}
       </main>
+
+      {/* Detail drawer */}
+      <Drawer
+        open={!!selectedId}
+        onClose={() => setSelectedId(null)}
+        title="Gast-Details"
+        width="max-w-md"
+      >
+        {detailLoading ? (
+          <div className="flex items-center justify-center py-16">
+            <Loader2 className="w-6 h-6 animate-spin text-[var(--color-outline)]" />
+          </div>
+        ) : detail ? (
+          <div className="space-y-6">
+            {/* Editable fields */}
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <Input
+                  label="Vorname"
+                  value={editFirstName}
+                  onChange={(e) => { setEditFirstName(e.target.value); handleEditChange(); }}
+                />
+                <Input
+                  label="Nachname"
+                  value={editLastName}
+                  onChange={(e) => { setEditLastName(e.target.value); handleEditChange(); }}
+                />
+              </div>
+              <div>
+                <p className="text-xs font-medium text-[var(--color-on-surface-variant)] mb-1">E-Mail</p>
+                <p className="text-sm text-[var(--color-on-surface)]">{detail.email}</p>
+              </div>
+              <Input
+                label="Telefon"
+                value={editPhone}
+                onChange={(e) => { setEditPhone(e.target.value); handleEditChange(); }}
+              />
+              <div>
+                <label className="block text-xs font-medium text-[var(--color-on-surface-variant)] mb-1">
+                  Notizen
+                </label>
+                <textarea
+                  value={editNotes}
+                  onChange={(e) => { setEditNotes(e.target.value); handleEditChange(); }}
+                  rows={3}
+                  className="w-full rounded-md border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-lowest)] px-3 py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] focus:outline-none focus:border-[var(--color-primary)]"
+                  placeholder="Notizen zum Gast…"
+                />
+              </div>
+
+              {editDirty && (
+                <Button onClick={saveEdit} disabled={editSaving} className="w-full">
+                  {editSaving ? (
+                    <span className="flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Speichern…</span>
+                  ) : (
+                    <span className="flex items-center gap-2"><Save className="w-4 h-4" />Änderungen speichern</span>
+                  )}
+                </Button>
+              )}
+            </div>
+
+            {/* Stats */}
+            <div className="grid grid-cols-3 gap-3">
+              <div className="rounded-lg bg-[var(--color-surface-container)] p-3 text-center">
+                <p className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
+                  {detail.reservations?.length || 0}
+                </p>
+                <p className="text-xs text-[var(--color-on-surface-variant)]">Besuche</p>
+              </div>
+              <div className="rounded-lg bg-[var(--color-surface-container)] p-3 text-center">
+                <p className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
+                  {avgPartySize}
+                </p>
+                <p className="text-xs text-[var(--color-on-surface-variant)]">Ø Personen</p>
+              </div>
+              <div className={cn(
+                "rounded-lg p-3 text-center",
+                detail.noShowCount > 0
+                  ? "bg-[var(--color-error-container)]"
+                  : "bg-[var(--color-surface-container)]"
+              )}>
+                <p className={cn(
+                  "font-display text-lg font-semibold",
+                  detail.noShowCount > 0 ? "text-[var(--color-error)]" : "text-[var(--color-on-surface)]"
+                )}>
+                  {detail.noShowCount}
+                </p>
+                <p className="text-xs text-[var(--color-on-surface-variant)]">No-Shows</p>
+              </div>
+            </div>
+
+            {/* Reservation history */}
+            <div>
+              <h4 className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">
+                Reservierungshistorie
+              </h4>
+              {(!detail.reservations || detail.reservations.length === 0) ? (
+                <p className="text-sm text-[var(--color-outline)]">Keine Reservierungen</p>
+              ) : (
+                <div className="space-y-2 max-h-64 overflow-y-auto">
+                  {detail.reservations.map((r) => {
+                    const st = STATUS_LABELS[r.status] || { label: r.status, cls: "" };
+                    return (
+                      <div key={r.id} className="flex items-center justify-between py-2 px-3 rounded-md bg-[var(--color-surface-container-low)]">
+                        <div>
+                          <p className="text-sm font-medium text-[var(--color-on-surface)]">
+                            {formatDateDE(r.date)} · {r.time}
+                          </p>
+                          <p className="text-xs text-[var(--color-on-surface-variant)]">
+                            {r.partySize} Pers.{r.table ? ` · ${r.table.name}` : ""}
+                          </p>
+                        </div>
+                        <Badge variant="default" className={st.cls}>{st.label}</Badge>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          <p className="text-sm text-[var(--color-outline)] py-8 text-center">Gast nicht gefunden</p>
+        )}
+      </Drawer>
     </div>
   );
 }

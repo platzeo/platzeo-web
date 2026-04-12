@@ -1,18 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, Check, Building2, Settings, Armchair } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
-import { platformOrgs } from "@/lib/mock-platform-data";
+import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { restaurantCreateSchema, zodFieldErrors } from "@/lib/validations";
 
 type Step = "profile" | "config" | "review";
 
 interface NewRestaurantForm {
-  // Profile
   name: string;
   slug: string;
   city: string;
@@ -23,7 +23,6 @@ interface NewRestaurantForm {
   ownerFirstName: string;
   ownerLastName: string;
   ownerEmail: string;
-  // Config
   plan: string;
   orgId: string;
   confirmationMode: string;
@@ -71,6 +70,10 @@ export default function NewRestaurantPage() {
   const router = useRouter();
   const [step, setStep] = useState<Step>("profile");
   const [submitted, setSubmitted] = useState(false);
+  const [orgs, setOrgs] = useState<any[]>([]);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const [createdId, setCreatedId] = useState<string | null>(null);
 
   const [form, setForm] = useState<NewRestaurantForm>({
     name: "", slug: "", city: "", country: "DE", address: "",
@@ -78,6 +81,11 @@ export default function NewRestaurantPage() {
     plan: "starter", orgId: "", confirmationMode: "instant",
     slotInterval: "30", defaultTurnover: "90", maxPartySize: "8",
   });
+  const [errors, setErrors] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    api.platform.getOrganisations().then((data) => setOrgs(data || [])).catch(() => {});
+  }, []);
 
   function set(field: keyof NewRestaurantForm, value: string) {
     setForm((f) => ({
@@ -85,6 +93,37 @@ export default function NewRestaurantPage() {
       [field]: value,
       ...(field === "name" ? { slug: slugify(value) } : {}),
     }));
+    setErrors((e) => { const n = { ...e }; delete n[field]; return n; });
+  }
+
+  function validateField(field: string) {
+    const result = restaurantCreateSchema.safeParse(form);
+    if (result.success) {
+      setErrors((e) => { const n = { ...e }; delete n[field]; return n; });
+    } else {
+      const err = result.error.issues.find((i) => i.path[0] === field);
+      if (err) {
+        setErrors((e) => ({ ...e, [field]: err.message }));
+      } else {
+        setErrors((e) => { const n = { ...e }; delete n[field]; return n; });
+      }
+    }
+  }
+
+  function validateProfileStep(): boolean {
+    const result = restaurantCreateSchema.safeParse(form);
+    if (result.success) {
+      setErrors({});
+      return true;
+    }
+    const profileFields = ["name", "slug", "city", "country", "ownerFirstName", "ownerLastName", "ownerEmail"];
+    const allErrors = zodFieldErrors(result.error);
+    const filtered: Record<string, string> = {};
+    for (const f of profileFields) {
+      if (allErrors[f]) filtered[f] = allErrors[f];
+    }
+    setErrors(filtered);
+    return Object.keys(filtered).length === 0;
   }
 
   const currentIndex = STEPS.findIndex((s) => s.id === step);
@@ -101,8 +140,30 @@ export default function NewRestaurantPage() {
     if (i > 0) setStep(order[i - 1]);
   }
 
-  function handleCreate() {
-    setSubmitted(true);
+  async function handleCreate() {
+    setSubmitError(null);
+    try {
+      const created = await api.platform.createRestaurant({
+        name: form.name,
+        slug: form.slug,
+        city: form.city,
+        country: form.country,
+        address: form.address,
+        phone: form.phone,
+        email: form.email,
+        ownerEmail: form.ownerEmail,
+        plan: form.plan,
+        orgId: form.orgId || null,
+        slotIntervalMinutes: parseInt(form.slotInterval),
+        defaultTurnoverMinutes: parseInt(form.defaultTurnover),
+        maxPartySize: parseInt(form.maxPartySize),
+        confirmationMode: form.confirmationMode,
+      });
+      setSubmitted(true);
+      setCreatedId(created.id);
+    } catch (err: any) {
+      setSubmitError(err.message || "Fehler beim Erstellen");
+    }
   }
 
   if (submitted) {
@@ -127,7 +188,12 @@ export default function NewRestaurantPage() {
           <Button variant="secondary" onClick={() => router.push("/platform/restaurants")}>
             Zurück zur Übersicht
           </Button>
-          <Button onClick={() => { setSubmitted(false); setStep("profile"); setForm(f => ({ ...f, name: "", slug: "" })); }}>
+          {createdId && (
+            <Button variant="secondary" onClick={() => router.push(`/platform/restaurants/${createdId}`)}>
+              Restaurant öffnen
+            </Button>
+          )}
+          <Button onClick={() => { setSubmitted(false); setCreatedId(null); setStep("profile"); setForm(f => ({ ...f, name: "", slug: "" })); }}>
             Weiteres erstellen
           </Button>
         </div>
@@ -137,7 +203,6 @@ export default function NewRestaurantPage() {
 
   return (
     <div className="flex-1 flex flex-col">
-      {/* Header */}
       <header className="flex items-center gap-4 px-8 py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
         <Link
           href="/platform/restaurants"
@@ -156,7 +221,6 @@ export default function NewRestaurantPage() {
       </header>
 
       <div className="flex flex-1 min-h-0">
-        {/* Step indicator sidebar */}
         <div className="w-56 flex-shrink-0 bg-[var(--color-surface-container-low)] border-r border-[var(--color-surface-container)] py-8 px-4">
           <div className="space-y-1">
             {STEPS.map(({ id, label, icon: Icon }, i) => {
@@ -187,87 +251,65 @@ export default function NewRestaurantPage() {
           </div>
         </div>
 
-        {/* Form area */}
         <main className="flex-1 overflow-y-auto px-10 py-8">
           <div className="max-w-lg space-y-6">
 
-            {/* ── Step 1: Profile ── */}
             {step === "profile" && (
               <>
                 <div>
                   <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-1">Restaurantprofil</h2>
                   <p className="text-sm text-[var(--color-on-surface-variant)]">Grundlegende Informationen zum Restaurant.</p>
                 </div>
-
                 <fieldset className="space-y-5">
                   <legend className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">Restaurant</legend>
-                  <Input label="Name des Restaurants *" value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="z. B. Bella Italia Mitte" />
+                  <Input label="Name des Restaurants *" value={form.name} onChange={(e) => set("name", e.target.value)} onBlur={() => validateField("name")} placeholder="z. B. Bella Italia Mitte" error={errors.name} />
                   <div>
-                    <Input label="URL-Slug *" value={form.slug} onChange={(e) => set("slug", e.target.value)} placeholder="bella-italia-mitte" />
-                    {form.slug && (
-                      <p className="text-xs text-[var(--color-outline)] mt-1.5">
-                        → {form.slug}.platzeo.de
-                      </p>
-                    )}
+                    <Input label="URL-Slug *" value={form.slug} onChange={(e) => set("slug", e.target.value)} onBlur={() => validateField("slug")} placeholder="bella-italia-mitte" error={errors.slug} />
+                    {form.slug && <p className="text-xs text-[var(--color-outline)] mt-1.5">→ {form.slug}.platzeo.de</p>}
                   </div>
                   <div className="grid grid-cols-2 gap-4">
-                    <Input label="Stadt *" value={form.city} onChange={(e) => set("city", e.target.value)} placeholder="Berlin" />
+                    <Input label="Stadt *" value={form.city} onChange={(e) => set("city", e.target.value)} onBlur={() => validateField("city")} placeholder="Berlin" error={errors.city} />
                     <Select label="Land *" value={form.country} onChange={(e) => set("country", e.target.value)} options={COUNTRIES} />
                   </div>
                   <Input label="Adresse" value={form.address} onChange={(e) => set("address", e.target.value)} placeholder="Unter den Linden 42, 10117 Berlin" />
                   <div className="grid grid-cols-2 gap-4">
                     <Input label="Telefon" value={form.phone} onChange={(e) => set("phone", e.target.value)} placeholder="+49 30 ..." type="tel" />
-                    <Input label="Kontakt-E-Mail" value={form.email} onChange={(e) => set("email", e.target.value)} placeholder="info@..." type="email" />
+                    <Input label="Kontakt-E-Mail" value={form.email} onChange={(e) => set("email", e.target.value)} onBlur={() => validateField("email")} placeholder="info@..." type="email" error={errors.email} />
                   </div>
                 </fieldset>
-
                 <fieldset className="space-y-5 pt-2">
                   <legend className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">Inhaber / Hauptnutzer</legend>
                   <div className="grid grid-cols-2 gap-4">
-                    <Input label="Vorname *" value={form.ownerFirstName} onChange={(e) => set("ownerFirstName", e.target.value)} placeholder="Maria" />
-                    <Input label="Nachname *" value={form.ownerLastName} onChange={(e) => set("ownerLastName", e.target.value)} placeholder="Müller" />
+                    <Input label="Vorname *" value={form.ownerFirstName} onChange={(e) => set("ownerFirstName", e.target.value)} onBlur={() => validateField("ownerFirstName")} placeholder="Maria" error={errors.ownerFirstName} />
+                    <Input label="Nachname *" value={form.ownerLastName} onChange={(e) => set("ownerLastName", e.target.value)} onBlur={() => validateField("ownerLastName")} placeholder="Müller" error={errors.ownerLastName} />
                   </div>
-                  <Input label="E-Mail (Einladung wird gesendet) *" value={form.ownerEmail} onChange={(e) => set("ownerEmail", e.target.value)} placeholder="maria@..." type="email" />
+                  <Input label="E-Mail (Einladung wird gesendet) *" value={form.ownerEmail} onChange={(e) => set("ownerEmail", e.target.value)} onBlur={() => validateField("ownerEmail")} placeholder="maria@..." type="email" error={errors.ownerEmail} />
                 </fieldset>
-
-                <Button
-                  className="w-full mt-2"
-                  size="lg"
-                  disabled={!form.name || !form.slug || !form.city || !form.ownerEmail}
-                  onClick={next}
-                >
+                <Button className="w-full mt-2" size="lg" disabled={!form.name || !form.slug || !form.city || !form.ownerEmail} onClick={() => { if (validateProfileStep()) next(); }}>
                   Weiter zur Konfiguration
                 </Button>
               </>
             )}
 
-            {/* ── Step 2: Config ── */}
             {step === "config" && (
               <>
                 <div>
                   <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-1">Konfiguration</h2>
                   <p className="text-sm text-[var(--color-on-surface-variant)]">Plan, Organisation und Buchungseinstellungen.</p>
                 </div>
-
                 <fieldset className="space-y-5">
                   <legend className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">Plan & Organisation</legend>
-                  <Select
-                    label="Plan *"
-                    value={form.plan}
-                    onChange={(e) => set("plan", e.target.value)}
-                    options={PLANS}
-                  />
+                  <Select label="Plan *" value={form.plan} onChange={(e) => set("plan", e.target.value)} options={PLANS} />
                   <Select
                     label="Organisation (optional)"
                     value={form.orgId}
                     onChange={(e) => set("orgId", e.target.value)}
                     options={[
                       { value: "", label: "Kein Org-Account (Einzelbetrieb)" },
-                      ...platformOrgs.map((o) => ({ value: o.id, label: o.name })),
+                      ...orgs.map((o) => ({ value: o.id, label: o.name })),
                     ]}
                   />
                 </fieldset>
-
                 <fieldset className="space-y-5 pt-2">
                   <legend className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">Buchungseinstellungen</legend>
                   <Select
@@ -290,21 +332,10 @@ export default function NewRestaurantPage() {
                         { value: "60", label: "60 Minuten" },
                       ]}
                     />
-                    <Input
-                      label="Standard Turnover (Min.)"
-                      type="number"
-                      value={form.defaultTurnover}
-                      onChange={(e) => set("defaultTurnover", e.target.value)}
-                    />
+                    <Input label="Standard Turnover (Min.)" type="number" value={form.defaultTurnover} onChange={(e) => set("defaultTurnover", e.target.value)} />
                   </div>
-                  <Input
-                    label="Max. Personenanzahl (Online)"
-                    type="number"
-                    value={form.maxPartySize}
-                    onChange={(e) => set("maxPartySize", e.target.value)}
-                  />
+                  <Input label="Max. Personenanzahl (Online)" type="number" value={form.maxPartySize} onChange={(e) => set("maxPartySize", e.target.value)} />
                 </fieldset>
-
                 <div className="flex gap-3 pt-2">
                   <Button variant="secondary" onClick={back} className="flex-1">Zurück</Button>
                   <Button className="flex-1" size="lg" onClick={next}>Zur Überprüfung</Button>
@@ -312,14 +343,12 @@ export default function NewRestaurantPage() {
               </>
             )}
 
-            {/* ── Step 3: Review ── */}
             {step === "review" && (
               <>
                 <div>
                   <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-1">Alles korrekt?</h2>
                   <p className="text-sm text-[var(--color-on-surface-variant)]">Bitte prüfen Sie die Angaben vor der Erstellung.</p>
                 </div>
-
                 <div className="bg-[var(--color-surface-container-low)] rounded-lg px-5 py-2">
                   <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] py-3">Restaurant</p>
                   <ReviewRow label="Name"       value={form.name} />
@@ -329,27 +358,26 @@ export default function NewRestaurantPage() {
                   <ReviewRow label="Telefon"    value={form.phone} />
                   <ReviewRow label="E-Mail"     value={form.email} />
                 </div>
-
                 <div className="bg-[var(--color-surface-container-low)] rounded-lg px-5 py-2">
                   <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] py-3">Inhaber</p>
                   <ReviewRow label="Name"  value={`${form.ownerFirstName} ${form.ownerLastName}`} />
                   <ReviewRow label="E-Mail" value={form.ownerEmail} />
                 </div>
-
                 <div className="bg-[var(--color-surface-container-low)] rounded-lg px-5 py-2">
                   <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] py-3">Einstellungen</p>
                   <ReviewRow label="Plan"          value={PLANS.find((p) => p.value === form.plan)?.label ?? form.plan} />
-                  <ReviewRow label="Organisation"  value={platformOrgs.find((o) => o.id === form.orgId)?.name ?? "Einzelbetrieb"} />
+                  <ReviewRow label="Organisation"  value={orgs.find((o) => o.id === form.orgId)?.name ?? "Einzelbetrieb"} />
                   <ReviewRow label="Bestätigung"   value={form.confirmationMode === "instant" ? "Sofortbestätigung" : "Manuelle Freigabe"} />
                   <ReviewRow label="Zeitslots"     value={`${form.slotInterval} Minuten`} />
                   <ReviewRow label="Turnover"      value={`${form.defaultTurnover} Minuten`} />
                   <ReviewRow label="Max. Gäste"    value={`${form.maxPartySize} Personen`} />
                 </div>
-
                 <div className="bg-[var(--color-primary)]/5 rounded-lg p-4 text-sm text-[var(--color-primary)]">
                   Eine Einladungs-E-Mail wird an <strong>{form.ownerEmail}</strong> gesendet.
                 </div>
-
+                {submitError && (
+                  <p className="text-sm text-[var(--color-error)]">{submitError}</p>
+                )}
                 <div className="flex gap-3 pt-2">
                   <Button variant="secondary" onClick={back} className="flex-1">Zurück</Button>
                   <Button className="flex-1" size="lg" onClick={handleCreate}>

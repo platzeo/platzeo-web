@@ -5,9 +5,9 @@ import { Modal } from "@/components/ui/modal";
 import { Input, Select } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useAdminStore } from "@/lib/store";
-import { mockRestaurant } from "@/lib/mock-data";
 import { generateTimeSlots } from "@/lib/utils";
 import type { ReservationStatus } from "@/lib/types";
+import { adminReservationSchema, zodFieldErrors } from "@/lib/validations";
 
 const SOURCE_OPTIONS = [
   { value: "phone",  label: "Telefon" },
@@ -48,12 +48,13 @@ function emptyForm(today: string) {
 }
 
 export function NewReservationModal() {
-  const { modal, closeModal, addReservation, tables } = useAdminStore();
+  const { modal, closeModal, addReservation, tables, restaurant } = useAdminStore();
   const open = modal.type === "new-reservation";
 
   const today = new Date().toISOString().split("T")[0];
-  const settings = mockRestaurant.bookingSettings;
-  const timeSlots = generateTimeSlots("10:00", "23:30", settings.slotIntervalMinutes);
+  const slotInterval = restaurant?.slotIntervalMinutes ?? 30;
+  const maxPartySize = restaurant?.maxPartySize ?? 8;
+  const timeSlots = generateTimeSlots("10:00", "23:30", slotInterval);
 
   const [form, setForm] = useState(() => emptyForm(today));
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -76,14 +77,28 @@ export function NewReservationModal() {
     (t) => t.status === "free" && t.maxCapacity >= form.partySize
   );
 
+  function validateField(field: string) {
+    const result = adminReservationSchema.safeParse(form);
+    if (result.success) {
+      setErrors((e) => { const n = { ...e }; delete n[field]; return n; });
+    } else {
+      const fieldError = result.error.issues.find((i) => i.path[0] === field);
+      if (fieldError) {
+        setErrors((e) => ({ ...e, [field]: fieldError.message }));
+      } else {
+        setErrors((e) => { const n = { ...e }; delete n[field]; return n; });
+      }
+    }
+  }
+
   function validate(): boolean {
-    const e: Record<string, string> = {};
-    if (!form.firstName.trim()) e.firstName = "Pflichtfeld";
-    if (!form.lastName.trim())  e.lastName  = "Pflichtfeld";
-    if (!form.email.trim())     e.email     = "Pflichtfeld";
-    if (!form.phone.trim())     e.phone     = "Pflichtfeld";
-    setErrors(e);
-    return Object.keys(e).length === 0;
+    const result = adminReservationSchema.safeParse(form);
+    if (result.success) {
+      setErrors({});
+      return true;
+    }
+    setErrors(zodFieldErrors(result.error));
+    return false;
   }
 
   function handleSubmit() {
@@ -136,7 +151,7 @@ export function NewReservationModal() {
             </span>
             <button
               type="button"
-              onClick={() => set("partySize", Math.min(settings.maxPartySize, form.partySize + 1))}
+              onClick={() => set("partySize", Math.min(maxPartySize, form.partySize + 1))}
               className="w-9 h-9 rounded-md bg-[var(--color-surface-container)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-high)] transition-colors text-lg font-medium leading-none flex items-center justify-center"
             >
               +
@@ -150,6 +165,7 @@ export function NewReservationModal() {
             label="Vorname *"
             value={form.firstName}
             onChange={(e) => set("firstName", e.target.value)}
+            onBlur={() => validateField("firstName")}
             placeholder="Maria"
             error={errors.firstName}
           />
@@ -157,6 +173,7 @@ export function NewReservationModal() {
             label="Nachname *"
             value={form.lastName}
             onChange={(e) => set("lastName", e.target.value)}
+            onBlur={() => validateField("lastName")}
             placeholder="Müller"
             error={errors.lastName}
           />
@@ -167,6 +184,7 @@ export function NewReservationModal() {
             type="email"
             value={form.email}
             onChange={(e) => set("email", e.target.value)}
+            onBlur={() => validateField("email")}
             placeholder="maria@example.de"
             error={errors.email}
           />
@@ -175,6 +193,7 @@ export function NewReservationModal() {
             type="tel"
             value={form.phone}
             onChange={(e) => set("phone", e.target.value)}
+            onBlur={() => validateField("phone")}
             placeholder="+49 151 …"
             error={errors.phone}
           />
