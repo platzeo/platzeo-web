@@ -303,10 +303,10 @@ export function AdminProvider({
         guestFirstName: data.firstName,
         guestLastName: data.lastName,
         guestPhone: data.phone,
-        tableId: data.tableId || null,
+        tableId: data.tableId || undefined,
         source: data.source,
-        occasion: data.occasion || null,
-        notes: data.notes || null,
+        occasion: data.occasion || undefined,
+        notes: data.notes || undefined,
         status: data.status,
       });
       await Promise.all([refetchReservations(), refetchTables()]);
