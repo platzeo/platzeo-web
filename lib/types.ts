@@ -58,10 +58,13 @@ export interface BookingSettings {
   confirmationMode: "instant" | "request";
 }
 
+export type TableShape = "rect" | "round";
+
 export interface Table {
   id: string;
   restaurantId: string;
   name: string;
+  areaId: string | null;
   area: string;
   minCapacity: number;
   maxCapacity: number;
@@ -69,6 +72,13 @@ export interface Table {
   isCombinable: boolean;
   status: TableStatus;
   tags: string[];
+  // Floor plan
+  posX: number | null;
+  posY: number | null;
+  rotation: number;
+  shape: TableShape;
+  // Which other table IDs this can be combined with
+  combinableWith: string[];
 }
 
 export interface Area {

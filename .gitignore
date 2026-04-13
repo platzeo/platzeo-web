@@ -30,10 +30,6 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files
-.env
-.env.local
-
 # uploads
 /public/uploads/*
 !/public/uploads/.gitkeep

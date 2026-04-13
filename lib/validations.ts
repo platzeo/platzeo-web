@@ -37,7 +37,7 @@ export const bookingReservationSchema = z.object({
   firstName: z.string().min(1, "Vorname ist erforderlich"),
   lastName: z.string().min(1, "Nachname ist erforderlich"),
   email: emailField,
-  phone: phoneField,
+  phone: z.string().optional(),
   occasion: z.string().optional(),
   notes: z.string().optional(),
 });
@@ -158,6 +158,7 @@ export const restaurantUpdateSchema = z.object({
   requestModeAbovePartySize: z.number().int().nullable().optional(),
   confirmationMode: z.enum(["instant", "request"]).optional(),
   requireEmailVerification: z.boolean().optional(),
+  capacityUnit: z.enum(["covers", "tables"]).optional(),
 }).refine((data) => Object.keys(data).length > 0, {
   message: "At least one field must be provided",
 });
@@ -174,6 +175,11 @@ export const tableSchema = z.object({
   tags: z.array(z.string()).optional(),
   status: z.enum(["free", "reserved", "occupied", "maintenance"]).optional(),
   sortOrder: z.number().int().optional(),
+  posX: z.number().int().min(0).max(100).nullable().optional(),
+  posY: z.number().int().min(0).max(100).nullable().optional(),
+  rotation: z.number().int().min(0).max(359).optional(),
+  shape: z.enum(["rect", "round"]).optional(),
+  combinableWith: z.array(z.string()).optional(),
 }).refine((data) => data.maxCapacity >= data.minCapacity, {
   message: "Max. Kapazität muss ≥ Min. Kapazität sein",
   path: ["maxCapacity"],

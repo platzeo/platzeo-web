@@ -48,7 +48,7 @@ function Nav() {
             Anmelden
           </Link>
           <Link
-            href="#"
+            href="/signup"
             className="gradient-primary text-white text-sm font-medium px-4 h-9 rounded-md flex items-center gap-1.5 hover:opacity-90 transition-opacity"
           >
             Kostenlos starten
@@ -87,7 +87,7 @@ function Hero() {
 
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
           <Link
-            href="#"
+            href="/signup"
             className="gradient-primary text-white font-medium px-7 h-12 rounded-md flex items-center gap-2 hover:opacity-90 transition-opacity text-base"
           >
             14 Tage kostenlos testen
@@ -628,7 +628,7 @@ function CTABanner() {
         </p>
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
           <Link
-            href="#"
+            href="/signup"
             className="bg-white text-[var(--color-primary)] font-semibold px-8 h-12 rounded-md flex items-center justify-center gap-2 hover:bg-white/90 transition-colors"
           >
             Jetzt kostenlos starten

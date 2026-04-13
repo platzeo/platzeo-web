@@ -32,6 +32,10 @@ export const api = {
       }),
     getReservations: (date: string) =>
       request<any[]>(`/api/admin/reservations?date=${date}`),
+    getReservationSummary: (year: number, month: number) =>
+      request<Record<string, number>>(
+        `/api/admin/reservations/summary?year=${year}&month=${month}`
+      ),
     createReservation: (data: Record<string, unknown>) =>
       request<any>("/api/admin/reservations", {
         method: "POST",

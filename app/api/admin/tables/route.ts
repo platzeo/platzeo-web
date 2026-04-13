@@ -56,6 +56,11 @@ export async function POST(request: NextRequest) {
       status: data.status || "free",
       tags: data.tags || [],
       sortOrder: data.sortOrder ?? 0,
+      posX: data.posX ?? null,
+      posY: data.posY ?? null,
+      rotation: data.rotation ?? 0,
+      shape: data.shape ?? "rect",
+      combinableWith: data.combinableWith ?? [],
     })
     .returning();
 

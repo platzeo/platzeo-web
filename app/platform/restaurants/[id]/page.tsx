@@ -394,13 +394,20 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
                     </div>
                   ))}
                 </div>
-                <a
-                  href="/admin/dashboard"
+                <button
+                  onClick={async () => {
+                    await fetch("/api/platform/impersonate", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ restaurantId: id }),
+                    });
+                    window.location.href = "/admin/dashboard";
+                  }}
                   className="flex items-center justify-center gap-2 w-full h-9 rounded-lg border-2 border-dashed border-[var(--color-outline-variant)] text-sm text-[var(--color-on-surface-variant)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition-colors"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
                   Restaurant-Admin öffnen
-                </a>
+                </button>
               </div>
             </div>
           </div>

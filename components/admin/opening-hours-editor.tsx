@@ -96,10 +96,11 @@ let nextTempId = 1;
 
 interface OpeningHoursEditorProps {
   initialShifts: Shift[];
+  capacityUnit?: "covers" | "tables";
   onSaved?: (shifts: Shift[]) => void;
 }
 
-export function OpeningHoursEditor({ initialShifts, onSaved }: OpeningHoursEditorProps) {
+export function OpeningHoursEditor({ initialShifts, capacityUnit = "covers", onSaved }: OpeningHoursEditorProps) {
   const [shifts, setShifts] = useState<AnyShift[]>(() =>
     initialShifts.map(s => ({ ...s }))
   );
@@ -220,9 +221,12 @@ export function OpeningHoursEditor({ initialShifts, onSaved }: OpeningHoursEdito
               <div className="flex items-center gap-3 mb-2">
                 <button
                   type="button"
+                  role="switch"
+                  aria-checked={open}
+                  aria-label={`${dayLabel} ${open ? "geöffnet" : "geschlossen"}`}
                   onClick={() => toggleDay(dayIndex)}
                   className={cn(
-                    "w-9 h-5 rounded-full relative transition-colors flex-shrink-0",
+                    "relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full transition-colors",
                     open
                       ? "bg-[var(--color-primary)]"
                       : "bg-[var(--color-outline-variant)]"
@@ -230,7 +234,7 @@ export function OpeningHoursEditor({ initialShifts, onSaved }: OpeningHoursEdito
                 >
                   <span
                     className={cn(
-                      "absolute top-0.5 w-4 h-4 rounded-full bg-white transition-transform",
+                      "inline-block h-4 w-4 transform rounded-full bg-white transition-transform",
                       open ? "translate-x-4" : "translate-x-0.5"
                     )}
                   />
@@ -248,6 +252,18 @@ export function OpeningHoursEditor({ initialShifts, onSaved }: OpeningHoursEdito
               {/* Shifts */}
               {open && (
                 <div className="ml-12 space-y-3">
+                  {dayEntries.length > 0 && (
+                    <div className="grid grid-cols-[1fr_90px_90px_80px] gap-2 pr-9">
+                      {(["Bezeichnung", "Von", "Bis", capacityUnit === "tables" ? "Tische" : "Plätze"] as const).map(h => (
+                        <span
+                          key={h}
+                          className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]"
+                        >
+                          {h}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   {dayEntries.map(shift => {
                     const key = getKey(shift);
                     return (

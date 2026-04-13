@@ -60,6 +60,8 @@ export const restaurantStatusEnum = pgEnum("restaurant_status", [
   "setup",
 ]);
 
+export const capacityUnitEnum = pgEnum("capacity_unit", ["covers", "tables"]);
+
 export const userRoleEnum = pgEnum("user_role", [
   "platform_admin",
   "org_owner",
@@ -120,6 +122,7 @@ export const restaurants = pgTable(
     requestModeAbovePartySize: smallint("request_mode_above_party_size"),
     confirmationMode: confirmationModeEnum("confirmation_mode").notNull().default("instant"),
     requireEmailVerification: boolean("require_email_verification").notNull().default(false),
+    capacityUnit: capacityUnitEnum("capacity_unit").notNull().default("covers"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -173,6 +176,8 @@ export const areasRelations = relations(areas, ({ one, many }) => ({
 
 // ─── Tables ─────────────────────────────────────────────────────────
 
+export const tableShapeEnum = pgEnum("table_shape", ["rect", "round"]);
+
 export const tables = pgTable(
   "tables",
   {
@@ -189,6 +194,13 @@ export const tables = pgTable(
     status: tableStatusEnum("status").notNull().default("free"),
     tags: jsonb("tags").$type<string[]>().default([]),
     sortOrder: smallint("sort_order").notNull().default(0),
+    // Floor plan positioning (null = not placed on floor plan)
+    posX: smallint("pos_x"),
+    posY: smallint("pos_y"),
+    rotation: smallint("rotation").notNull().default(0),
+    shape: tableShapeEnum("shape").notNull().default("rect"),
+    // IDs of tables this one can be combined with
+    combinableWith: jsonb("combinable_with").$type<string[]>().notNull().default([]),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

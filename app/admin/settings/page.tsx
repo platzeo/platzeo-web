@@ -227,6 +227,7 @@ export default function SettingsPage() {
           {activeTab === "hours" && (
             <OpeningHoursEditor
               initialShifts={shifts}
+              capacityUnit={restaurant?.capacityUnit ?? "covers"}
               onSaved={(updated) => setShifts(updated)}
             />
           )}
@@ -285,6 +286,15 @@ export default function SettingsPage() {
                   options={[
                     { value: "instant",  label: "Sofortbestätigung" },
                     { value: "request",  label: "Anfragemodus (manuelle Freigabe)" },
+                  ]}
+                />
+                <Select
+                  label="Kapazitätseinheit (Schichten)"
+                  defaultValue={r.capacityUnit ?? "covers"}
+                  onChange={e => { bookingRef.current.capacityUnit = e.target.value; }}
+                  options={[
+                    { value: "covers", label: "Plätze (Personen)" },
+                    { value: "tables", label: "Tische" },
                   ]}
                 />
                 <div className="flex items-center justify-between py-3 border-t border-[var(--color-surface-container)]">

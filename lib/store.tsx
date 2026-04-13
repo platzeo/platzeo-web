@@ -16,6 +16,7 @@ import type {
   TableStatus,
 } from "./types";
 import { api } from "./api";
+import { localDateStr } from "./utils";
 
 /* ── Modal state ─────────────────────────────────────────────────── */
 export type ModalState =
@@ -65,6 +66,7 @@ interface AdminStore {
   updateTableStatus: (id: string, status: TableStatus) => Promise<void>;
   createTable: (data: Record<string, unknown>) => Promise<void>;
   updateTable: (id: string, data: Record<string, unknown>) => Promise<void>;
+  updateTablePosition: (id: string, posX: number, posY: number) => Promise<void>;
   deleteTable: (id: string) => Promise<void>;
   createArea: (data: Record<string, unknown>) => Promise<void>;
   updateArea: (id: string, data: Record<string, unknown>) => Promise<void>;
@@ -76,7 +78,7 @@ interface AdminStore {
 const AdminContext = createContext<AdminStore | null>(null);
 
 function toDateStr(d: Date = new Date()) {
-  return d.toISOString().split("T")[0];
+  return localDateStr(d);
 }
 
 /** Truncate "HH:MM:SS" → "HH:MM" */
@@ -92,6 +94,7 @@ function mapTable(
     id: apiTable.id,
     restaurantId: apiTable.restaurantId,
     name: apiTable.name,
+    areaId: apiTable.areaId || null,
     area: apiTable.area?.name || areaMap.get(apiTable.areaId) || "",
     minCapacity: apiTable.minCapacity,
     maxCapacity: apiTable.maxCapacity,
@@ -99,6 +102,11 @@ function mapTable(
     isCombinable: apiTable.isCombinable,
     status: apiTable.status,
     tags: apiTable.tags || [],
+    posX: apiTable.posX ?? null,
+    posY: apiTable.posY ?? null,
+    rotation: apiTable.rotation ?? 0,
+    shape: apiTable.shape ?? "rect",
+    combinableWith: apiTable.combinableWith || [],
   };
 }
 
@@ -345,6 +353,23 @@ export function AdminProvider({
     [refetchTables, closeModal]
   );
 
+  // ── Mutation: update table position (floor plan drag) ──────────
+  const updateTablePosition = useCallback(
+    async (id: string, posX: number, posY: number) => {
+      // Optimistic update
+      setTables((prev) =>
+        prev.map((t) => (t.id === id ? { ...t, posX, posY } : t))
+      );
+      try {
+        await api.admin.updateTable(id, { posX, posY });
+      } catch {
+        // Revert on failure
+        await refetchTables();
+      }
+    },
+    [refetchTables]
+  );
+
   // ── Mutation: delete table ──────────────────────────────────────
   const deleteTable = useCallback(
     async (id: string) => {
@@ -409,6 +434,7 @@ export function AdminProvider({
         updateTableStatus,
         createTable,
         updateTable,
+        updateTablePosition,
         deleteTable,
         createArea,
         updateArea,

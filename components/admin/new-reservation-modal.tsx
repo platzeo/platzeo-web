@@ -5,7 +5,7 @@ import { Modal } from "@/components/ui/modal";
 import { Input, Select } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useAdminStore } from "@/lib/store";
-import { generateTimeSlots } from "@/lib/utils";
+import { generateTimeSlots, localDateStr } from "@/lib/utils";
 import type { ReservationStatus } from "@/lib/types";
 import { adminReservationSchema, zodFieldErrors } from "@/lib/validations";
 
@@ -51,7 +51,7 @@ export function NewReservationModal() {
   const { modal, closeModal, addReservation, tables, restaurant } = useAdminStore();
   const open = modal.type === "new-reservation";
 
-  const today = new Date().toISOString().split("T")[0];
+  const today = localDateStr();
   const slotInterval = restaurant?.slotIntervalMinutes ?? 30;
   const maxPartySize = restaurant?.maxPartySize ?? 8;
   const timeSlots = generateTimeSlots("10:00", "23:30", slotInterval);

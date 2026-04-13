@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { ChevronLeft, ChevronRight, Check, Loader2, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
 import { bookingReservationSchema, zodFieldErrors } from "@/lib/validations";
@@ -18,7 +18,6 @@ interface BookingState {
   lastName: string;
   email: string;
   phone: string;
-  occasion: string;
   notes: string;
 }
 
@@ -36,15 +35,6 @@ function formatDateDE(dateStr: string): string {
   const [year, month, day] = dateStr.split("-").map(Number);
   return `${day}. ${months[month - 1]} ${year}`;
 }
-
-const OCCASIONS = [
-  { value: "", label: "Kein besonderer Anlass" },
-  { value: "Geburtstag", label: "Geburtstag" },
-  { value: "Jubiläum", label: "Jubiläum" },
-  { value: "Business", label: "Geschäftsessen" },
-  { value: "Hochzeit", label: "Hochzeit" },
-  { value: "Sonstiges", label: "Sonstiges" },
-];
 
 function getDaysInMonth(year: number, month: number) {
   return new Date(year, month + 1, 0).getDate();
@@ -68,8 +58,7 @@ export function BookingForm({ slug, maxPartySize }: BookingFormProps) {
   const [step, setStep] = useState<Step>("datetime");
   const [booking, setBooking] = useState<BookingState>({
     date: "", time: "", partySize: 2,
-    firstName: "", lastName: "", email: "", phone: "",
-    occasion: "", notes: "",
+    firstName: "", lastName: "", email: "", phone: "", notes: "",
   });
   const [calMonth, setCalMonth] = useState(() => {
     const d = new Date();
@@ -84,9 +73,10 @@ export function BookingForm({ slug, maxPartySize }: BookingFormProps) {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [showNotes, setShowNotes] = useState(false);
 
   function validateField(field: string, value: string) {
-    const guestFields = { firstName: booking.firstName, lastName: booking.lastName, email: booking.email, phone: booking.phone };
+    const guestFields = { firstName: booking.firstName, lastName: booking.lastName, email: booking.email };
     const testData = { ...guestFields, [field]: value, date: booking.date || "2000-01-01", time: booking.time || "12:00", partySize: booking.partySize };
     const result = bookingReservationSchema.safeParse(testData);
     if (result.success) {
@@ -111,7 +101,7 @@ export function BookingForm({ slug, maxPartySize }: BookingFormProps) {
       setErrors({});
       return true;
     }
-    const guestFields = ["firstName", "lastName", "email", "phone"];
+    const guestFields = ["firstName", "lastName", "email"];
     const guestErrors = zodFieldErrors(result.error);
     const filtered: Record<string, string> = {};
     for (const f of guestFields) {
@@ -124,7 +114,6 @@ export function BookingForm({ slug, maxPartySize }: BookingFormProps) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  // Fetch available slots when date or partySize changes
   useEffect(() => {
     if (!booking.date) {
       setSlots([]);
@@ -168,6 +157,7 @@ export function BookingForm({ slug, maxPartySize }: BookingFormProps) {
   }
 
   async function handleReserve() {
+    if (!validateGuestStep()) return;
     setSubmitting(true);
     setSubmitError(null);
     try {
@@ -178,8 +168,7 @@ export function BookingForm({ slug, maxPartySize }: BookingFormProps) {
         firstName: booking.firstName,
         lastName: booking.lastName,
         email: booking.email,
-        phone: booking.phone,
-        occasion: booking.occasion || undefined,
+        phone: booking.phone || undefined,
         notes: booking.notes || undefined,
       });
       setReservationStatus(result.status || "confirmed");
@@ -209,8 +198,8 @@ export function BookingForm({ slug, maxPartySize }: BookingFormProps) {
           {verificationRequired
             ? <>Wir haben Ihnen eine E-Mail an <strong>{booking.email}</strong> gesendet. Bitte bestätigen Sie Ihre Reservierung innerhalb von 30 Minuten.</>
             : reservationStatus === "pending"
-              ? <>Ihre Reservierungsanfrage wurde an das Restaurant gesendet. Sie erhalten eine Bestätigung an <strong>{booking.email}</strong>, sobald Ihre Anfrage bearbeitet wurde.</>
-              : <>Wir haben Ihre Bestätigung an <strong>{booking.email}</strong> gesendet. Wir freuen uns auf Ihren Besuch!</>}
+              ? <>Ihre Anfrage wurde gesendet. Sie erhalten eine Bestätigung an <strong>{booking.email}</strong>.</>
+              : <>Bestätigung gesendet an <strong>{booking.email}</strong>. Wir freuen uns auf Sie!</>}
         </p>
         <div className="mt-4 bg-[var(--color-surface-container-low)] rounded-lg px-6 py-4 text-sm space-y-2 w-full max-w-xs">
           <div className="flex justify-between">
@@ -238,7 +227,7 @@ export function BookingForm({ slug, maxPartySize }: BookingFormProps) {
       {/* Step indicator */}
       <div className="flex items-center gap-0 mb-8">
         {(["datetime", "guest", "confirm"] as Step[]).map((s, i) => {
-          const labels = ["Datum & Zeit", "Ihre Daten", "Bestätigung"];
+          const labels = ["Datum & Zeit", "Kontakt", "Bestätigung"];
           const isActive = step === s;
           const isPast =
             (s === "datetime") ||
@@ -275,7 +264,7 @@ export function BookingForm({ slug, maxPartySize }: BookingFormProps) {
           {/* Party size */}
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">
-              Personenanzahl
+              Personen
             </p>
             <div className="flex items-center gap-2 flex-wrap">
               {Array.from({ length: maxPartySize }, (_, i) => i + 1).map((n) => (
@@ -301,7 +290,6 @@ export function BookingForm({ slug, maxPartySize }: BookingFormProps) {
               Datum
             </p>
             <div className="bg-[var(--color-surface-container-low)] rounded-lg p-4">
-              {/* Month nav */}
               <div className="flex items-center justify-between mb-4">
                 <button onClick={() => shiftMonth(-1)} className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors">
                   <ChevronLeft className="w-4 h-4" />
@@ -313,7 +301,6 @@ export function BookingForm({ slug, maxPartySize }: BookingFormProps) {
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
-              {/* Day headers */}
               <div className="grid grid-cols-7 mb-1">
                 {DAY_NAMES_SHORT.map((d) => (
                   <div key={d} className="text-center text-[10px] font-bold uppercase tracking-[0.05em] text-[var(--color-outline)] py-1">
@@ -321,7 +308,6 @@ export function BookingForm({ slug, maxPartySize }: BookingFormProps) {
                   </div>
                 ))}
               </div>
-              {/* Days */}
               <div className="grid grid-cols-7 gap-0.5">
                 {Array.from({ length: firstDay }).map((_, i) => (
                   <div key={`empty-${i}`} />
@@ -404,9 +390,22 @@ export function BookingForm({ slug, maxPartySize }: BookingFormProps) {
         </div>
       )}
 
-      {/* Step 2: Guest details */}
+      {/* Step 2: Guest details + submit */}
       {step === "guest" && (
         <div className="space-y-5">
+          {/* Booking summary */}
+          <div className="flex items-center justify-between px-4 py-3 bg-[var(--color-surface-container-low)] rounded-lg text-sm">
+            <span className="text-[var(--color-on-surface)]">
+              {formatDateDE(booking.date)} · {booking.time} Uhr · {booking.partySize} {booking.partySize === 1 ? "Person" : "Personen"}
+            </span>
+            <button
+              onClick={() => setStep("datetime")}
+              className="text-xs text-[var(--color-primary)] hover:underline ml-3 flex-shrink-0"
+            >
+              Ändern
+            </button>
+          </div>
+
           <div className="grid grid-cols-2 gap-4">
             <Input
               label="Vorname"
@@ -435,39 +434,41 @@ export function BookingForm({ slug, maxPartySize }: BookingFormProps) {
             error={errors.email}
           />
           <Input
-            label="Telefon"
+            label="Telefon (optional)"
             type="tel"
             value={booking.phone}
             onChange={(e) => setBooking((b) => ({ ...b, phone: e.target.value }))}
-            onBlur={(e) => validateField("phone", e.target.value)}
-            placeholder="+49 151 ..."
-            error={errors.phone}
+            placeholder="+49 151 …"
           />
-          <Select
-            label="Anlass (optional)"
-            value={booking.occasion}
-            onChange={(e) => setBooking((b) => ({ ...b, occasion: e.target.value }))}
-            options={OCCASIONS}
-          />
-          <div className="flex flex-col gap-1">
-            <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
-              Besondere Wünsche (optional)
-            </label>
-            <textarea
-              value={booking.notes}
-              onChange={(e) => setBooking((b) => ({ ...b, notes: e.target.value }))}
-              placeholder="Allergien, besondere Wünsche..."
-              rows={3}
-              className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] resize-none"
-            />
-          </div>
+
+          {!showNotes ? (
+            <button
+              onClick={() => setShowNotes(true)}
+              className="text-xs text-[var(--color-primary)] hover:underline text-left"
+            >
+              + Besondere Wünsche hinzufügen
+            </button>
+          ) : (
+            <div className="flex flex-col gap-1">
+              <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+                Besondere Wünsche
+              </label>
+              <textarea
+                value={booking.notes}
+                onChange={(e) => setBooking((b) => ({ ...b, notes: e.target.value }))}
+                placeholder="Allergien, besondere Wünsche…"
+                rows={3}
+                className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] resize-none"
+              />
+            </div>
+          )}
 
           <div className="flex gap-3 pt-2">
             <Button variant="secondary" onClick={() => setStep("datetime")} className="flex-1">
               Zurück
             </Button>
             <Button
-              disabled={!booking.firstName || !booking.lastName || !booking.email || !booking.phone}
+              disabled={!booking.firstName || !booking.lastName || !booking.email}
               onClick={() => { if (validateGuestStep()) setStep("confirm"); }}
               className="flex-1"
               size="lg"
@@ -482,17 +483,13 @@ export function BookingForm({ slug, maxPartySize }: BookingFormProps) {
       {step === "confirm" && (
         <div className="space-y-6">
           <div className="bg-[var(--color-surface-container-low)] rounded-lg p-5 space-y-3">
-            <h3 className="font-display text-sm font-semibold text-[var(--color-on-surface)] mb-4">
-              Reservierungsdetails
-            </h3>
             {[
               { label: "Datum", value: formatDateDE(booking.date) },
               { label: "Zeit", value: `${booking.time} Uhr` },
               { label: "Personen", value: `${booking.partySize} Person${booking.partySize > 1 ? "en" : ""}` },
               { label: "Name", value: `${booking.firstName} ${booking.lastName}` },
               { label: "E-Mail", value: booking.email },
-              { label: "Telefon", value: booking.phone },
-              ...(booking.occasion ? [{ label: "Anlass", value: booking.occasion }] : []),
+              ...(booking.phone ? [{ label: "Telefon", value: booking.phone }] : []),
               ...(booking.notes ? [{ label: "Wünsche", value: booking.notes }] : []),
             ].map(({ label, value }) => (
               <div key={label} className="flex justify-between gap-4 text-sm">
@@ -501,10 +498,6 @@ export function BookingForm({ slug, maxPartySize }: BookingFormProps) {
               </div>
             ))}
           </div>
-
-          <p className="text-xs text-[var(--color-on-surface-variant)]">
-            Mit dem Klick auf „Jetzt reservieren" stimmen Sie unseren Nutzungsbedingungen und der Datenschutzerklärung zu.
-          </p>
 
           {submitError && (
             <p className="text-sm text-[var(--color-error)]">{submitError}</p>

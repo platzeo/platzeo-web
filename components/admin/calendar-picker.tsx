@@ -1,0 +1,162 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { api } from "@/lib/api";
+import { localDateStr } from "@/lib/utils";
+
+const DAY_LABELS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+
+interface CalendarPickerProps {
+  selectedDate: string; // "YYYY-MM-DD"
+  onSelect: (date: string) => void;
+}
+
+export function CalendarPicker({ selectedDate, onSelect }: CalendarPickerProps) {
+  const today = localDateStr();
+
+  const [viewYear, setViewYear] = useState(() =>
+    parseInt(selectedDate.slice(0, 4), 10)
+  );
+  const [viewMonth, setViewMonth] = useState(() =>
+    parseInt(selectedDate.slice(5, 7), 10)
+  );
+  const [dots, setDots] = useState<Record<string, number>>({});
+
+  // Keep view in sync when selectedDate jumps to a different month (e.g. "Heute" button)
+  useEffect(() => {
+    const y = parseInt(selectedDate.slice(0, 4), 10);
+    const m = parseInt(selectedDate.slice(5, 7), 10);
+    if (y !== viewYear || m !== viewMonth) {
+      setViewYear(y);
+      setViewMonth(m);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDate]);
+
+  // Fetch reservation counts for the visible month
+  useEffect(() => {
+    let cancelled = false;
+    api.admin
+      .getReservationSummary(viewYear, viewMonth)
+      .then((data) => { if (!cancelled) setDots(data ?? {}); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [viewYear, viewMonth]);
+
+  function prevMonth() {
+    if (viewMonth === 1) { setViewYear((y) => y - 1); setViewMonth(12); }
+    else setViewMonth((m) => m - 1);
+  }
+  function nextMonth() {
+    if (viewMonth === 12) { setViewYear((y) => y + 1); setViewMonth(1); }
+    else setViewMonth((m) => m + 1);
+  }
+  function goToday() {
+    onSelect(today);
+  }
+
+  // Build the grid cells
+  const firstOfMonth = new Date(viewYear, viewMonth - 1, 1);
+  const daysInMonth = new Date(viewYear, viewMonth, 0).getDate();
+  // Convert Sunday-based getDay() → Monday-based (Mon=0 … Sun=6)
+  const firstDow = (firstOfMonth.getDay() + 6) % 7;
+  const totalCells = Math.ceil((firstDow + daysInMonth) / 7) * 7;
+
+  const cells: (number | null)[] = [];
+  for (let i = 0; i < firstDow; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+  while (cells.length < totalCells) cells.push(null);
+
+  const monthLabel = new Intl.DateTimeFormat("de-DE", {
+    month: "long",
+    year: "numeric",
+  }).format(firstOfMonth);
+
+  return (
+    <div
+      className="w-full bg-[var(--color-surface-container-lowest)] rounded-lg p-4"
+      style={{ boxShadow: "var(--shadow-ambient)" }}
+    >
+      {/* Month navigation */}
+      <div className="flex items-center justify-between mb-3">
+        <button
+          onClick={prevMonth}
+          className="w-7 h-7 rounded flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+        <span className="text-sm font-semibold font-display text-[var(--color-on-surface)] capitalize">
+          {monthLabel}
+        </span>
+        <button
+          onClick={nextMonth}
+          className="w-7 h-7 rounded flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Weekday headers */}
+      <div className="grid grid-cols-7 mb-0.5">
+        {DAY_LABELS.map((l) => (
+          <div
+            key={l}
+            className="text-center text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--color-on-surface-variant)] py-1"
+          >
+            {l}
+          </div>
+        ))}
+      </div>
+
+      {/* Day cells */}
+      <div className="grid grid-cols-7">
+        {cells.map((day, i) => {
+          if (!day) return <div key={i} className="aspect-square" />;
+
+          const dateStr = `${viewYear}-${String(viewMonth).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+          const isSelected = dateStr === selectedDate;
+          const isToday = dateStr === today;
+          const hasDot = (dots[dateStr] ?? 0) > 0;
+
+          return (
+            <button
+              key={i}
+              onClick={() => onSelect(dateStr)}
+              className={[
+                "relative flex flex-col items-center justify-center w-full aspect-square rounded text-xs font-medium transition-colors",
+                isSelected
+                  ? "bg-[var(--color-primary)] text-white"
+                  : isToday
+                  ? "text-[var(--color-primary)] font-bold hover:bg-[var(--color-surface-container-low)]"
+                  : "text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)]",
+              ].join(" ")}
+            >
+              {day}
+              {hasDot && (
+                <span
+                  className={[
+                    "absolute bottom-[3px] w-1 h-1 rounded-full",
+                    isSelected
+                      ? "bg-white/60"
+                      : "bg-[var(--color-primary)]",
+                  ].join(" ")}
+                />
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Heute shortcut */}
+      <div className="mt-3 pt-3 border-t border-[var(--color-surface-container)]">
+        <button
+          onClick={goToday}
+          className="w-full text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-primary)] hover:underline"
+        >
+          Heute
+        </button>
+      </div>
+    </div>
+  );
+}

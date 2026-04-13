@@ -180,8 +180,9 @@ export async function POST(
       expiresAt,
     });
 
-    const baseUrl = process.env.AUTH_URL || "http://localhost:3000";
-    const verifyUrl = `${baseUrl}/${slug}/verify?token=${token}`;
+    const host = request.headers.get("host") || "localhost:3000";
+    const protocol = request.headers.get("x-forwarded-proto") || "http";
+    const verifyUrl = `${protocol}://${host}/verify?token=${token}`;
 
     sendBookingVerificationEmail({
       guestEmail: guest.email,

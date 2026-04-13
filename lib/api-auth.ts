@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth";
+import { cookies } from "next/headers";
 
 export type SessionUser = {
   id: string;
@@ -33,14 +34,23 @@ export async function requireRestaurantAuth(): Promise<
   const [user, errorRes] = await requireAuth();
   if (!user) return [null, null, errorRes!];
 
-  if (!user.restaurantId) {
+  let restaurantId = user.restaurantId;
+
+  // Platform admins can impersonate a restaurant via cookie set by /api/platform/impersonate
+  if (!restaurantId && user.role === "platform_admin") {
+    const cookieStore = await cookies();
+    const override = cookieStore.get("platform_restaurant_override");
+    restaurantId = override?.value ?? null;
+  }
+
+  if (!restaurantId) {
     return [
       null,
       null,
       Response.json({ error: "No restaurant assigned" }, { status: 403 }),
     ];
   }
-  return [user, user.restaurantId, null];
+  return [user, restaurantId, null];
 }
 
 /**
