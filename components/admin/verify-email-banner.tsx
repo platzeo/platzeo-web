@@ -27,10 +27,13 @@ export function VerifyEmailBanner({ email }: { email: string }) {
 
       <p className="flex-1 text-[var(--color-on-surface-variant)]">
         Bitte bestätigen Sie Ihre E-Mail-Adresse.{" "}
-        <span className="text-[var(--color-on-surface)] font-medium">{email}</span>
-        {" — "}
+        <span className="text-[var(--color-on-surface)] font-medium">
+          {email}
+        </span>
+        {" - "}
         <span className="text-xs text-[var(--color-outline)]">
-          Prüfen Sie Ihren Posteingang und klicken Sie auf den Link, um Ihr Passwort festzulegen.
+          Prüfen Sie Ihren Posteingang und klicken Sie auf den Link, um Ihr
+          Passwort festzulegen.
         </span>
       </p>
 

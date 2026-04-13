@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
   if (!date) {
     return Response.json(
       { error: "date query parameter is required" },
-      { status: 400 }
+      { status: 400 },
     );
   }
 
@@ -34,8 +34,8 @@ export async function GET(request: NextRequest) {
     .where(
       and(
         eq(reservations.restaurantId, restaurantId),
-        eq(reservations.date, date)
-      )
+        eq(reservations.date, date),
+      ),
     )
     .orderBy(reservations.time);
 
@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) {
     return Response.json(
       { error: "Validation failed", errors: zodFieldErrors(parsed.error) },
-      { status: 400 }
+      { status: 400 },
     );
   }
 
@@ -70,10 +70,7 @@ export async function POST(request: NextRequest) {
     .select()
     .from(guests)
     .where(
-      and(
-        eq(guests.restaurantId, restaurantId),
-        eq(guests.email, guestEmail)
-      )
+      and(eq(guests.restaurantId, restaurantId), eq(guests.email, guestEmail)),
     )
     .limit(1);
 
@@ -124,31 +121,31 @@ export async function POST(request: NextRequest) {
   let tableId = parsed.data.tableId || null;
 
   if (tableId) {
-    // Explicit table selected — verify it's free
+    // Explicit table selected - verify it's free
     const conflict = await checkTableConflict(
       restaurantId,
       tableId,
       date,
       time,
       durationMinutes,
-      bufferMinutes
+      bufferMinutes,
     );
     if (conflict) {
       return Response.json(
         { error: "Table is already booked for this time slot" },
-        { status: 409 }
+        { status: 409 },
       );
     }
   } else {
-    // No table selected — auto-assign the smallest fitting available table
+    // No table selected - auto-assign the smallest fitting available table
     const allTables = await db
       .select()
       .from(tablesSchema)
       .where(
         and(
           eq(tablesSchema.restaurantId, restaurantId),
-          sql`${tablesSchema.status} != 'maintenance'`
-        )
+          sql`${tablesSchema.status} != 'maintenance'`,
+        ),
       );
 
     const capacityMatches = allTables
@@ -160,19 +157,23 @@ export async function POST(request: NextRequest) {
       const anyTooLarge = allTables.some((t) => t.minCapacity > partySize);
       if (anyTooSmall && !anyTooLarge) {
         return Response.json(
-          { error: `Kein Tisch verfügbar – alle Tische sind für ${partySize} Personen zu klein` },
-          { status: 409 }
+          {
+            error: `Kein Tisch verfügbar – alle Tische sind für ${partySize} Personen zu klein`,
+          },
+          { status: 409 },
         );
       }
       if (anyTooLarge && !anyTooSmall) {
         return Response.json(
-          { error: `Kein Tisch verfügbar – alle Tische haben eine zu hohe Mindestkapazität für ${partySize} Personen` },
-          { status: 409 }
+          {
+            error: `Kein Tisch verfügbar – alle Tische haben eine zu hohe Mindestkapazität für ${partySize} Personen`,
+          },
+          { status: 409 },
         );
       }
       return Response.json(
         { error: `Kein passender Tisch für ${partySize} Personen vorhanden` },
-        { status: 409 }
+        { status: 409 },
       );
     }
 
@@ -183,7 +184,7 @@ export async function POST(request: NextRequest) {
         date,
         time,
         durationMinutes,
-        bufferMinutes
+        bufferMinutes,
       );
       if (!conflict) {
         tableId = table.id;
@@ -193,8 +194,10 @@ export async function POST(request: NextRequest) {
 
     if (!tableId) {
       return Response.json(
-        { error: `Alle passenden Tische sind am ${date} um ${time} Uhr bereits belegt` },
-        { status: 409 }
+        {
+          error: `Alle passenden Tische sind am ${date} um ${time} Uhr bereits belegt`,
+        },
+        { status: 409 },
       );
     }
   }
@@ -225,7 +228,7 @@ async function checkTableConflict(
   date: string,
   time: string,
   durationMinutes: number,
-  bufferMinutes: number
+  bufferMinutes: number,
 ): Promise<boolean> {
   const conflicts = await db
     .select({ id: reservations.id })
@@ -238,8 +241,8 @@ async function checkTableConflict(
         sql`${reservations.status} NOT IN ('cancelled', 'no_show')`,
         // Check time overlap: new reservation's start < existing end AND new reservation's end > existing start
         sql`${reservations.time}::time < (${time}::time + ${durationMinutes + bufferMinutes} * interval '1 minute')`,
-        sql`(${reservations.time}::time + ${reservations.durationMinutes} * interval '1 minute' + ${bufferMinutes} * interval '1 minute') > ${time}::time`
-      )
+        sql`(${reservations.time}::time + ${reservations.durationMinutes} * interval '1 minute' + ${bufferMinutes} * interval '1 minute') > ${time}::time`,
+      ),
     )
     .limit(1);
 

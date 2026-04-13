@@ -10,10 +10,10 @@ import { cn } from "@/lib/utils";
 
 const sourceLabel: Record<string, string> = {
   online: "Online",
-  phone:  "Telefon",
+  phone: "Telefon",
   walkin: "Walk-in",
   google: "Google",
-  api:    "API",
+  api: "API",
 };
 
 function BookingLinkStrip({ slug }: { slug: string }) {
@@ -41,7 +41,11 @@ function BookingLinkStrip({ slug }: { slug: string }) {
         onClick={handleCopy}
         className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)] text-xs font-medium transition-colors cursor-pointer flex-shrink-0"
       >
-        {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+        {copied ? (
+          <Check className="w-3.5 h-3.5" />
+        ) : (
+          <Copy className="w-3.5 h-3.5" />
+        )}
         {copied ? "Kopiert!" : "Kopieren"}
       </button>
       <a
@@ -88,19 +92,29 @@ function StatItem({ value, label, sub, accentColor }: StatItemProps) {
 }
 
 export default function DashboardPage() {
-  const { reservations, tables, openReservationDetail, loading, error, setSelectedDate, restaurant } = useAdminStore();
+  const {
+    reservations,
+    tables,
+    openReservationDetail,
+    loading,
+    error,
+    setSelectedDate,
+    restaurant,
+  } = useAdminStore();
 
   useEffect(() => {
     setSelectedDate(new Date().toISOString().split("T")[0]);
   }, [setSelectedDate]);
 
-  const active = reservations.filter((r) => r.status !== "cancelled" && r.status !== "no_show");
+  const active = reservations.filter(
+    (r) => r.status !== "cancelled" && r.status !== "no_show",
+  );
 
   const stats = {
     totalReservations: active.length,
-    totalCovers:       active.reduce((s, r) => s + r.partySize, 0),
-    freeTables:        tables.filter((t) => t.status === "free").length,
-    pending:           reservations.filter((r) => r.status === "pending").length,
+    totalCovers: active.reduce((s, r) => s + r.partySize, 0),
+    freeTables: tables.filter((t) => t.status === "free").length,
+    pending: reservations.filter((r) => r.status === "pending").length,
   };
 
   const sorted = [...reservations].sort((a, b) => a.time.localeCompare(b.time));
@@ -132,7 +146,6 @@ export default function DashboardPage() {
       <AdminHeader title="Dashboard" action={<QuickAddButton />} />
 
       <main className="flex-1 px-8 py-8 flex flex-col gap-8">
-
         {/* ── Stats strip ─────────────────────────────────────── */}
         <div className="bg-[var(--color-surface-container-low)] rounded-xl px-7 py-6 grid grid-cols-2 xl:grid-cols-4 gap-8">
           <StatItem
@@ -166,7 +179,6 @@ export default function DashboardPage() {
 
         {/* ── Content columns ──────────────────────────────────── */}
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-10 flex-1">
-
           {/* Reservations */}
           <div className="xl:col-span-2 flex flex-col gap-4">
             <div className="flex items-baseline justify-between">
@@ -180,8 +192,12 @@ export default function DashboardPage() {
 
             {sorted.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-20 gap-3">
-                <span className="font-display text-5xl text-[var(--color-surface-container-highest)]">—</span>
-                <p className="text-sm text-[var(--color-on-surface-variant)]">Keine Reservierungen heute</p>
+                <span className="font-display text-5xl text-[var(--color-surface-container-highest)]">
+                  -
+                </span>
+                <p className="text-sm text-[var(--color-on-surface-variant)]">
+                  Keine Reservierungen heute
+                </p>
               </div>
             ) : (
               <div className="bg-[var(--color-surface-container-lowest)] rounded-lg overflow-hidden">
@@ -191,7 +207,8 @@ export default function DashboardPage() {
                     onClick={() => openReservationDetail(reservation.id)}
                     className={cn(
                       "w-full flex items-center gap-4 px-5 py-4 hover:bg-[var(--color-surface-container-low)] transition-colors text-left",
-                      i < sorted.length - 1 && "border-b border-[var(--color-surface-container-low)]"
+                      i < sorted.length - 1 &&
+                        "border-b border-[var(--color-surface-container-low)]",
                     )}
                   >
                     <div className="w-12 flex-shrink-0">
@@ -203,10 +220,13 @@ export default function DashboardPage() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
                         <p className="text-sm font-medium text-[var(--color-on-surface)] truncate">
-                          {reservation.guest.firstName} {reservation.guest.lastName}
+                          {reservation.guest.firstName}{" "}
+                          {reservation.guest.lastName}
                         </p>
                         {reservation.occasion && (
-                          <Badge variant="tertiary">{reservation.occasion}</Badge>
+                          <Badge variant="tertiary">
+                            {reservation.occasion}
+                          </Badge>
                         )}
                       </div>
                       <div className="flex items-center gap-3 mt-0.5">
@@ -218,7 +238,9 @@ export default function DashboardPage() {
                             · {reservation.table.name}
                           </span>
                         )}
-                        <Badge variant="muted">{sourceLabel[reservation.source]}</Badge>
+                        <Badge variant="muted">
+                          {sourceLabel[reservation.source]}
+                        </Badge>
                       </div>
                     </div>
 
@@ -242,7 +264,9 @@ export default function DashboardPage() {
 
             <div>
               {tables.length === 0 ? (
-                <p className="text-sm text-[var(--color-outline)] py-4">Keine Tische konfiguriert</p>
+                <p className="text-sm text-[var(--color-outline)] py-4">
+                  Keine Tische konfiguriert
+                </p>
               ) : (
                 tables.map((table) => (
                   <div
@@ -252,17 +276,22 @@ export default function DashboardPage() {
                     <div className="flex items-center gap-2.5">
                       <StatusDot
                         status={
-                          table.status === "occupied"    ? "seated"    :
-                          table.status === "reserved"   ? "confirmed" :
-                          table.status === "maintenance" ? "cancelled" :
-                          "completed"
+                          table.status === "occupied"
+                            ? "seated"
+                            : table.status === "reserved"
+                              ? "confirmed"
+                              : table.status === "maintenance"
+                                ? "cancelled"
+                                : "completed"
                         }
                       />
                       <div>
                         <p className="text-sm font-medium text-[var(--color-on-surface)]">
                           {table.name}
                         </p>
-                        <p className="text-xs text-[var(--color-on-surface-variant)]">{table.area}</p>
+                        <p className="text-xs text-[var(--color-on-surface-variant)]">
+                          {table.area}
+                        </p>
                       </div>
                     </div>
                     <span className="text-xs text-[var(--color-outline)]">
@@ -273,7 +302,6 @@ export default function DashboardPage() {
               )}
             </div>
           </div>
-
         </div>
       </main>
     </div>

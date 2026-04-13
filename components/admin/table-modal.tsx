@@ -59,22 +59,44 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
   }, [open, table, areas]);
 
   function validateField(field: string) {
-    const data = { name: name.trim(), areaId: areaId || null, minCapacity, maxCapacity, isOnlineBookable, isCombinable };
+    const data = {
+      name: name.trim(),
+      areaId: areaId || null,
+      minCapacity,
+      maxCapacity,
+      isOnlineBookable,
+      isCombinable,
+    };
     const result = tableSchema.safeParse(data);
     if (result.success) {
-      setErrors((e) => { const n = { ...e }; delete n[field]; return n; });
+      setErrors((e) => {
+        const n = { ...e };
+        delete n[field];
+        return n;
+      });
     } else {
       const err = result.error.issues.find((i) => i.path[0] === field);
       if (err) {
         setErrors((e) => ({ ...e, [field]: err.message }));
       } else {
-        setErrors((e) => { const n = { ...e }; delete n[field]; return n; });
+        setErrors((e) => {
+          const n = { ...e };
+          delete n[field];
+          return n;
+        });
       }
     }
   }
 
   function validate(): boolean {
-    const data = { name: name.trim(), areaId: areaId || null, minCapacity, maxCapacity, isOnlineBookable, isCombinable };
+    const data = {
+      name: name.trim(),
+      areaId: areaId || null,
+      minCapacity,
+      maxCapacity,
+      isOnlineBookable,
+      isCombinable,
+    };
     const result = tableSchema.safeParse(data);
     if (result.success) {
       setErrors({});
@@ -121,12 +143,12 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
 
   function toggleCombinableWith(id: string) {
     setCombinableWith((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
     );
   }
 
   const areaOptions = [
-    { value: "", label: "— Kein Bereich —" },
+    { value: "", label: "- Kein Bereich -" },
     ...areas
       .filter((a) => a.isActive)
       .map((a) => ({ value: a.id, label: a.name })),
@@ -193,7 +215,7 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
                   "flex-1 flex flex-col items-center gap-1.5 py-3 rounded-lg border transition-colors",
                   shape === s
                     ? "border-[var(--color-primary)] bg-[var(--color-surface-container-low)]"
-                    : "border-transparent bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-low)]"
+                    : "border-transparent bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-low)]",
                 )}
               >
                 {s === "rect" ? (
@@ -238,32 +260,40 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
         </div>
 
         {/* Combinable-with selection */}
-        {(isCombinable || combinableWith.length > 0) && combinableCandidates.length > 0 && (
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
-              Kombinierbar mit
-            </p>
-            <div className="flex flex-col gap-1 max-h-40 overflow-y-auto rounded-lg bg-[var(--color-surface-container)] px-3 py-2">
-              {combinableCandidates.map((t) => (
-                <label key={t.id} className="flex items-center gap-2.5 py-1 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={combinableWith.includes(t.id)}
-                    onChange={() => toggleCombinableWith(t.id)}
-                    className="w-4 h-4 accent-[var(--color-primary)] flex-shrink-0"
-                  />
-                  <span className="text-sm text-[var(--color-on-surface)] flex-1">{t.name}</span>
-                  {t.area && (
-                    <span className="text-xs text-[var(--color-on-surface-variant)]">{t.area}</span>
-                  )}
-                  <span className="text-xs text-[var(--color-on-surface-variant)]">
-                    {t.minCapacity}–{t.maxCapacity} P.
-                  </span>
-                </label>
-              ))}
+        {(isCombinable || combinableWith.length > 0) &&
+          combinableCandidates.length > 0 && (
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
+                Kombinierbar mit
+              </p>
+              <div className="flex flex-col gap-1 max-h-40 overflow-y-auto rounded-lg bg-[var(--color-surface-container)] px-3 py-2">
+                {combinableCandidates.map((t) => (
+                  <label
+                    key={t.id}
+                    className="flex items-center gap-2.5 py-1 cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={combinableWith.includes(t.id)}
+                      onChange={() => toggleCombinableWith(t.id)}
+                      className="w-4 h-4 accent-[var(--color-primary)] flex-shrink-0"
+                    />
+                    <span className="text-sm text-[var(--color-on-surface)] flex-1">
+                      {t.name}
+                    </span>
+                    {t.area && (
+                      <span className="text-xs text-[var(--color-on-surface-variant)]">
+                        {t.area}
+                      </span>
+                    )}
+                    <span className="text-xs text-[var(--color-on-surface-variant)]">
+                      {t.minCapacity}–{t.maxCapacity} P.
+                    </span>
+                  </label>
+                ))}
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
         <Input
           label="Tags"

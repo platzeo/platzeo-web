@@ -61,12 +61,16 @@ interface AdminStore {
   addReservation: (data: NewReservationData) => Promise<void>;
   updateReservationStatus: (
     id: string,
-    status: ReservationStatus
+    status: ReservationStatus,
   ) => Promise<void>;
   updateTableStatus: (id: string, status: TableStatus) => Promise<void>;
   createTable: (data: Record<string, unknown>) => Promise<void>;
   updateTable: (id: string, data: Record<string, unknown>) => Promise<void>;
-  updateTablePosition: (id: string, posX: number, posY: number) => Promise<void>;
+  updateTablePosition: (
+    id: string,
+    posX: number,
+    posY: number,
+  ) => Promise<void>;
   deleteTable: (id: string) => Promise<void>;
   createArea: (data: Record<string, unknown>) => Promise<void>;
   updateArea: (id: string, data: Record<string, unknown>) => Promise<void>;
@@ -86,10 +90,7 @@ function fmtTime(t: string) {
   return (t || "").slice(0, 5);
 }
 
-function mapTable(
-  apiTable: any,
-  areaMap: Map<string, string>
-): Table {
+function mapTable(apiTable: any, areaMap: Map<string, string>): Table {
   return {
     id: apiTable.id,
     restaurantId: apiTable.restaurantId,
@@ -112,7 +113,7 @@ function mapTable(
 
 function mapReservation(
   apiRes: any,
-  areaMap: Map<string, string>
+  areaMap: Map<string, string>,
 ): Reservation {
   return {
     id: apiRes.id,
@@ -131,9 +132,7 @@ function mapReservation(
     partySize: apiRes.partySize,
     durationMinutes: apiRes.durationMinutes,
     tableId: apiRes.tableId || undefined,
-    table: apiRes.table
-      ? mapTable(apiRes.table, areaMap)
-      : undefined,
+    table: apiRes.table ? mapTable(apiRes.table, areaMap) : undefined,
     status: apiRes.status,
     occasion: apiRes.occasion || undefined,
     notes: apiRes.notes || undefined,
@@ -142,11 +141,7 @@ function mapReservation(
   };
 }
 
-export function AdminProvider({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [tables, setTables] = useState<Table[]>([]);
   const [areas, setAreas] = useState<Area[]>([]);
@@ -182,18 +177,18 @@ export function AdminProvider({
             name: a.name,
             isActive: a.isActive,
             isOnlineBookable: a.isOnlineBookable,
-          }))
+          })),
         );
 
-        setTables(
-          (tablesData || []).map((t: any) => mapTable(t, areaMap))
-        );
+        setTables((tablesData || []).map((t: any) => mapTable(t, areaMap)));
       } catch (err: any) {
         if (!cancelled) setError(err.message || "Failed to load data");
       }
     }
     init();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // ── Fetch reservations when selectedDate changes ─────────────────
@@ -206,9 +201,7 @@ export function AdminProvider({
         const data = await api.admin.getReservations(selectedDate);
         if (!cancelled) {
           setReservations(
-            (data || []).map((r: any) =>
-              mapReservation(r, areaMapRef.current)
-            )
+            (data || []).map((r: any) => mapReservation(r, areaMapRef.current)),
           );
         }
       } catch (err: any) {
@@ -218,7 +211,9 @@ export function AdminProvider({
       }
     }
     fetchRes();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [selectedDate]);
 
   // ── Helpers to refetch after mutations ────────────────────────────
@@ -226,21 +221,17 @@ export function AdminProvider({
     try {
       const data = await api.admin.getReservations(selectedDate);
       setReservations(
-        (data || []).map((r: any) =>
-          mapReservation(r, areaMapRef.current)
-        )
+        (data || []).map((r: any) => mapReservation(r, areaMapRef.current)),
       );
     } catch {
-      /* silent — stale data is acceptable briefly */
+      /* silent - stale data is acceptable briefly */
     }
   }, [selectedDate]);
 
   const refetchTables = useCallback(async () => {
     try {
       const data = await api.admin.getTables();
-      setTables(
-        (data || []).map((t: any) => mapTable(t, areaMapRef.current))
-      );
+      setTables((data || []).map((t: any) => mapTable(t, areaMapRef.current)));
     } catch {
       /* silent */
     }
@@ -264,7 +255,7 @@ export function AdminProvider({
           name: a.name,
           isActive: a.isActive,
           isOnlineBookable: a.isOnlineBookable,
-        }))
+        })),
       );
     } catch {
       /* silent */
@@ -274,21 +265,20 @@ export function AdminProvider({
   // ── Modal actions ────────────────────────────────────────────────
   const openNewReservation = useCallback(
     () => setModal({ type: "new-reservation" }),
-    []
+    [],
   );
   const openReservationDetail = useCallback(
-    (id: string) =>
-      setModal({ type: "reservation-detail", reservationId: id }),
-    []
+    (id: string) => setModal({ type: "reservation-detail", reservationId: id }),
+    [],
   );
   const openTableForm = useCallback(
     (table?: Table) => setModal({ type: "table-form", table }),
-    []
+    [],
   );
   const openDeleteTable = useCallback(
     (id: string, name: string) =>
       setModal({ type: "delete-table", tableId: id, tableName: name }),
-    []
+    [],
   );
   const closeModal = useCallback(() => setModal({ type: "none" }), []);
 
@@ -312,7 +302,7 @@ export function AdminProvider({
       await Promise.all([refetchReservations(), refetchTables()]);
       closeModal();
     },
-    [refetchReservations, refetchTables, closeModal]
+    [refetchReservations, refetchTables, closeModal],
   );
 
   // ── Mutation: update reservation status ──────────────────────────
@@ -321,7 +311,7 @@ export function AdminProvider({
       await api.admin.updateReservation(id, { status: newStatus });
       await Promise.all([refetchReservations(), refetchTables()]);
     },
-    [refetchReservations, refetchTables]
+    [refetchReservations, refetchTables],
   );
 
   // ── Mutation: update table status ────────────────────────────────
@@ -330,7 +320,7 @@ export function AdminProvider({
       await api.admin.updateTable(id, { status });
       await refetchTables();
     },
-    [refetchTables]
+    [refetchTables],
   );
 
   // ── Mutation: create table ──────────────────────────────────────
@@ -340,7 +330,7 @@ export function AdminProvider({
       await refetchTables();
       closeModal();
     },
-    [refetchTables, closeModal]
+    [refetchTables, closeModal],
   );
 
   // ── Mutation: update table ──────────────────────────────────────
@@ -350,7 +340,7 @@ export function AdminProvider({
       await refetchTables();
       closeModal();
     },
-    [refetchTables, closeModal]
+    [refetchTables, closeModal],
   );
 
   // ── Mutation: update table position (floor plan drag) ──────────
@@ -358,7 +348,7 @@ export function AdminProvider({
     async (id: string, posX: number, posY: number) => {
       // Optimistic update
       setTables((prev) =>
-        prev.map((t) => (t.id === id ? { ...t, posX, posY } : t))
+        prev.map((t) => (t.id === id ? { ...t, posX, posY } : t)),
       );
       try {
         await api.admin.updateTable(id, { posX, posY });
@@ -367,7 +357,7 @@ export function AdminProvider({
         await refetchTables();
       }
     },
-    [refetchTables]
+    [refetchTables],
   );
 
   // ── Mutation: delete table ──────────────────────────────────────
@@ -377,7 +367,7 @@ export function AdminProvider({
       await refetchTables();
       closeModal();
     },
-    [refetchTables, closeModal]
+    [refetchTables, closeModal],
   );
 
   // ── Mutation: create area ───────────────────────────────────────
@@ -386,7 +376,7 @@ export function AdminProvider({
       await api.admin.createArea(data);
       await refetchAreas();
     },
-    [refetchAreas]
+    [refetchAreas],
   );
 
   // ── Mutation: update area ───────────────────────────────────────
@@ -395,7 +385,7 @@ export function AdminProvider({
       await api.admin.updateArea(id, data);
       await refetchAreas();
     },
-    [refetchAreas]
+    [refetchAreas],
   );
 
   // ── Mutation: delete area ───────────────────────────────────────
@@ -409,7 +399,7 @@ export function AdminProvider({
         return err.message || "Fehler beim Löschen";
       }
     },
-    [refetchAreas, refetchTables]
+    [refetchAreas, refetchTables],
   );
 
   return (

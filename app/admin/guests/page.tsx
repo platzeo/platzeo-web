@@ -1,7 +1,15 @@
 "use client";
 
 import { useState, useEffect, useMemo, useCallback } from "react";
-import { Search, Loader2, ChevronUp, ChevronDown, X, Save, AlertTriangle } from "lucide-react";
+import {
+  Search,
+  Loader2,
+  ChevronUp,
+  ChevronDown,
+  X,
+  Save,
+  AlertTriangle,
+} from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,17 +45,37 @@ type SortDir = "asc" | "desc";
 type Filter = "all" | "frequent" | "noShows";
 
 const STATUS_LABELS: Record<string, { label: string; cls: string }> = {
-  pending:    { label: "Ausstehend",  cls: "bg-[var(--color-status-pending)]/15 text-[var(--color-status-pending)]" },
-  confirmed:  { label: "Bestätigt",   cls: "bg-[var(--color-status-confirmed)]/15 text-[var(--color-status-confirmed)]" },
-  seated:     { label: "Platziert",   cls: "bg-[var(--color-status-seated)]/15 text-[var(--color-status-seated)]" },
-  completed:  { label: "Abgeschlossen", cls: "bg-[var(--color-status-completed)]/15 text-[var(--color-status-completed)]" },
-  cancelled:  { label: "Storniert",   cls: "bg-[var(--color-status-cancelled)]/15 text-[var(--color-status-cancelled)]" },
-  no_show:    { label: "No-Show",     cls: "bg-[var(--color-error-container)] text-[var(--color-error)]" },
+  pending: {
+    label: "Ausstehend",
+    cls: "bg-[var(--color-status-pending)]/15 text-[var(--color-status-pending)]",
+  },
+  confirmed: {
+    label: "Bestätigt",
+    cls: "bg-[var(--color-status-confirmed)]/15 text-[var(--color-status-confirmed)]",
+  },
+  seated: {
+    label: "Platziert",
+    cls: "bg-[var(--color-status-seated)]/15 text-[var(--color-status-seated)]",
+  },
+  completed: {
+    label: "Abgeschlossen",
+    cls: "bg-[var(--color-status-completed)]/15 text-[var(--color-status-completed)]",
+  },
+  cancelled: {
+    label: "Storniert",
+    cls: "bg-[var(--color-status-cancelled)]/15 text-[var(--color-status-cancelled)]",
+  },
+  no_show: {
+    label: "No-Show",
+    cls: "bg-[var(--color-error-container)] text-[var(--color-error)]",
+  },
 };
 
 function formatDateDE(date: string) {
   return new Date(date + "T00:00:00").toLocaleDateString("de-DE", {
-    day: "2-digit", month: "2-digit", year: "numeric",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
   });
 }
 
@@ -86,53 +114,78 @@ export default function GuestsPage() {
       }
     }
     load();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Load detail when selected
   useEffect(() => {
-    if (!selectedId) { setDetail(null); return; }
+    if (!selectedId) {
+      setDetail(null);
+      return;
+    }
     let cancelled = false;
     setDetailLoading(true);
-    api.admin.getGuest(selectedId).then((data: GuestDetail) => {
-      if (cancelled) return;
-      setDetail(data);
-      setEditFirstName(data.firstName);
-      setEditLastName(data.lastName);
-      setEditPhone(data.phone || "");
-      setEditNotes(data.notes || "");
-      setEditDirty(false);
-    }).catch(() => {
-      if (!cancelled) setDetail(null);
-    }).finally(() => {
-      if (!cancelled) setDetailLoading(false);
-    });
-    return () => { cancelled = true; };
+    api.admin
+      .getGuest(selectedId)
+      .then((data: GuestDetail) => {
+        if (cancelled) return;
+        setDetail(data);
+        setEditFirstName(data.firstName);
+        setEditLastName(data.lastName);
+        setEditPhone(data.phone || "");
+        setEditNotes(data.notes || "");
+        setEditDirty(false);
+      })
+      .catch(() => {
+        if (!cancelled) setDetail(null);
+      })
+      .finally(() => {
+        if (!cancelled) setDetailLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [selectedId]);
 
   const filtered = useMemo(() => {
     let list = guests;
 
-    if (filter === "frequent") list = list.filter(g => g.reservationCount >= 5);
-    if (filter === "noShows") list = list.filter(g => g.noShowCount > 0);
+    if (filter === "frequent")
+      list = list.filter((g) => g.reservationCount >= 5);
+    if (filter === "noShows") list = list.filter((g) => g.noShowCount > 0);
 
     if (search) {
       const q = search.toLowerCase();
-      list = list.filter(g =>
-        `${g.firstName} ${g.lastName}`.toLowerCase().includes(q) ||
-        g.email.toLowerCase().includes(q) ||
-        g.phone.includes(q)
+      list = list.filter(
+        (g) =>
+          `${g.firstName} ${g.lastName}`.toLowerCase().includes(q) ||
+          g.email.toLowerCase().includes(q) ||
+          g.phone.includes(q),
       );
     }
 
     list = [...list].sort((a, b) => {
       let cmp = 0;
       switch (sortKey) {
-        case "name": cmp = `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`); break;
-        case "email": cmp = a.email.localeCompare(b.email); break;
-        case "phone": cmp = a.phone.localeCompare(b.phone); break;
-        case "noShowCount": cmp = a.noShowCount - b.noShowCount; break;
-        case "reservationCount": cmp = a.reservationCount - b.reservationCount; break;
+        case "name":
+          cmp = `${a.firstName} ${a.lastName}`.localeCompare(
+            `${b.firstName} ${b.lastName}`,
+          );
+          break;
+        case "email":
+          cmp = a.email.localeCompare(b.email);
+          break;
+        case "phone":
+          cmp = a.phone.localeCompare(b.phone);
+          break;
+        case "noShowCount":
+          cmp = a.noShowCount - b.noShowCount;
+          break;
+        case "reservationCount":
+          cmp = a.reservationCount - b.reservationCount;
+          break;
       }
       return sortDir === "asc" ? cmp : -cmp;
     });
@@ -142,7 +195,7 @@ export default function GuestsPage() {
 
   function toggleSort(key: SortKey) {
     if (sortKey === key) {
-      setSortDir(d => d === "asc" ? "desc" : "asc");
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
     } else {
       setSortKey(key);
       setSortDir("asc");
@@ -151,9 +204,11 @@ export default function GuestsPage() {
 
   function SortIcon({ col }: { col: SortKey }) {
     if (sortKey !== col) return null;
-    return sortDir === "asc"
-      ? <ChevronUp className="w-3 h-3 inline ml-0.5" />
-      : <ChevronDown className="w-3 h-3 inline ml-0.5" />;
+    return sortDir === "asc" ? (
+      <ChevronUp className="w-3 h-3 inline ml-0.5" />
+    ) : (
+      <ChevronDown className="w-3 h-3 inline ml-0.5" />
+    );
   }
 
   const handleEditChange = useCallback(() => setEditDirty(true), []);
@@ -169,15 +224,32 @@ export default function GuestsPage() {
         notes: editNotes || null,
       });
       // Update local list
-      setGuests(prev => prev.map(g =>
-        g.id === detail.id
-          ? { ...g, firstName: editFirstName, lastName: editLastName, phone: editPhone }
-          : g
-      ));
-      setDetail(prev => prev ? { ...prev, firstName: editFirstName, lastName: editLastName, phone: editPhone, notes: editNotes || null } : null);
+      setGuests((prev) =>
+        prev.map((g) =>
+          g.id === detail.id
+            ? {
+                ...g,
+                firstName: editFirstName,
+                lastName: editLastName,
+                phone: editPhone,
+              }
+            : g,
+        ),
+      );
+      setDetail((prev) =>
+        prev
+          ? {
+              ...prev,
+              firstName: editFirstName,
+              lastName: editLastName,
+              phone: editPhone,
+              notes: editNotes || null,
+            }
+          : null,
+      );
       setEditDirty(false);
     } catch {
-      // Error silently handled — could add toast
+      // Error silently handled - could add toast
     } finally {
       setEditSaving(false);
     }
@@ -185,7 +257,11 @@ export default function GuestsPage() {
 
   // Stats from detail
   const avgPartySize = detail?.reservations?.length
-    ? Math.round(detail.reservations.reduce((sum, r) => sum + r.partySize, 0) / detail.reservations.length * 10) / 10
+    ? Math.round(
+        (detail.reservations.reduce((sum, r) => sum + r.partySize, 0) /
+          detail.reservations.length) *
+          10,
+      ) / 10
     : 0;
 
   return (
@@ -212,7 +288,13 @@ export default function GuestsPage() {
           </div>
 
           <div className="flex gap-1.5">
-            {([["all", "Alle"], ["frequent", "Stammgäste"], ["noShows", "No-Shows"]] as const).map(([key, label]) => (
+            {(
+              [
+                ["all", "Alle"],
+                ["frequent", "Stammgäste"],
+                ["noShows", "No-Shows"],
+              ] as const
+            ).map(([key, label]) => (
               <button
                 key={key}
                 onClick={() => setFilter(key)}
@@ -220,7 +302,7 @@ export default function GuestsPage() {
                   "px-3 py-1.5 rounded-md text-xs font-medium transition-colors",
                   filter === key
                     ? "bg-[var(--color-primary)] text-[var(--color-on-primary)]"
-                    : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]"
+                    : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]",
                 )}
               >
                 {label}
@@ -245,13 +327,15 @@ export default function GuestsPage() {
             >
               {/* Header */}
               <div className="grid grid-cols-[1fr_180px_140px_80px_60px] px-6 py-3 border-b border-[var(--color-surface-container)]">
-                {([
-                  ["name", "Gast"],
-                  ["email", "E-Mail"],
-                  ["phone", "Telefon"],
-                  ["noShowCount", "No-Shows"],
-                  ["reservationCount", "Res."],
-                ] as [SortKey, string][]).map(([key, label]) => (
+                {(
+                  [
+                    ["name", "Gast"],
+                    ["email", "E-Mail"],
+                    ["phone", "Telefon"],
+                    ["noShowCount", "No-Shows"],
+                    ["reservationCount", "Res."],
+                  ] as [SortKey, string][]
+                ).map(([key, label]) => (
                   <button
                     key={key}
                     onClick={() => toggleSort(key)}
@@ -266,8 +350,12 @@ export default function GuestsPage() {
               {/* Rows */}
               {filtered.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-16 gap-3">
-                  <span className="font-display text-3xl text-[var(--color-surface-container-highest)]">-</span>
-                  <p className="text-sm text-[var(--color-on-surface-variant)]">Keine Gäste gefunden</p>
+                  <span className="font-display text-3xl text-[var(--color-surface-container-highest)]">
+                    -
+                  </span>
+                  <p className="text-sm text-[var(--color-on-surface-variant)]">
+                    Keine Gäste gefunden
+                  </p>
                 </div>
               ) : (
                 filtered.map((guest) => (
@@ -276,13 +364,15 @@ export default function GuestsPage() {
                     onClick={() => setSelectedId(guest.id)}
                     className={cn(
                       "w-full grid grid-cols-[1fr_180px_140px_80px_60px] px-6 py-4 border-b border-[var(--color-surface-container-low)] last:border-0 hover:bg-[var(--color-surface-container-low)] transition-colors text-left",
-                      selectedId === guest.id && "bg-[var(--color-surface-container-low)]"
+                      selectedId === guest.id &&
+                        "bg-[var(--color-surface-container-low)]",
                     )}
                   >
                     <div className="flex items-center gap-3 self-center">
                       <div className="w-8 h-8 rounded-full bg-[var(--color-primary)]/10 flex items-center justify-center flex-shrink-0">
                         <span className="text-xs font-bold text-[var(--color-primary)]">
-                          {guest.firstName[0]}{guest.lastName[0]}
+                          {guest.firstName[0]}
+                          {guest.lastName[0]}
                         </span>
                       </div>
                       <div className="flex items-center gap-2">
@@ -302,11 +392,16 @@ export default function GuestsPage() {
                     </p>
                     <div className="self-center">
                       {guest.noShowCount > 0 ? (
-                        <Badge variant="default" className="bg-[var(--color-error-container)] text-[var(--color-error)]">
+                        <Badge
+                          variant="default"
+                          className="bg-[var(--color-error-container)] text-[var(--color-error)]"
+                        >
                           {guest.noShowCount}×
                         </Badge>
                       ) : (
-                        <span className="text-xs text-[var(--color-outline)]">–</span>
+                        <span className="text-xs text-[var(--color-outline)]">
+                          –
+                        </span>
                       )}
                     </div>
                     <div className="self-center">
@@ -345,22 +440,35 @@ export default function GuestsPage() {
                 <Input
                   label="Vorname"
                   value={editFirstName}
-                  onChange={(e) => { setEditFirstName(e.target.value); handleEditChange(); }}
+                  onChange={(e) => {
+                    setEditFirstName(e.target.value);
+                    handleEditChange();
+                  }}
                 />
                 <Input
                   label="Nachname"
                   value={editLastName}
-                  onChange={(e) => { setEditLastName(e.target.value); handleEditChange(); }}
+                  onChange={(e) => {
+                    setEditLastName(e.target.value);
+                    handleEditChange();
+                  }}
                 />
               </div>
               <div>
-                <p className="text-xs font-medium text-[var(--color-on-surface-variant)] mb-1">E-Mail</p>
-                <p className="text-sm text-[var(--color-on-surface)]">{detail.email}</p>
+                <p className="text-xs font-medium text-[var(--color-on-surface-variant)] mb-1">
+                  E-Mail
+                </p>
+                <p className="text-sm text-[var(--color-on-surface)]">
+                  {detail.email}
+                </p>
               </div>
               <Input
                 label="Telefon"
                 value={editPhone}
-                onChange={(e) => { setEditPhone(e.target.value); handleEditChange(); }}
+                onChange={(e) => {
+                  setEditPhone(e.target.value);
+                  handleEditChange();
+                }}
               />
               <div>
                 <label className="block text-xs font-medium text-[var(--color-on-surface-variant)] mb-1">
@@ -368,7 +476,10 @@ export default function GuestsPage() {
                 </label>
                 <textarea
                   value={editNotes}
-                  onChange={(e) => { setEditNotes(e.target.value); handleEditChange(); }}
+                  onChange={(e) => {
+                    setEditNotes(e.target.value);
+                    handleEditChange();
+                  }}
                   rows={3}
                   className="w-full rounded-md border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-lowest)] px-3 py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] focus:outline-none focus:border-[var(--color-primary)]"
                   placeholder="Notizen zum Gast…"
@@ -376,11 +487,21 @@ export default function GuestsPage() {
               </div>
 
               {editDirty && (
-                <Button onClick={saveEdit} disabled={editSaving} className="w-full">
+                <Button
+                  onClick={saveEdit}
+                  disabled={editSaving}
+                  className="w-full"
+                >
                   {editSaving ? (
-                    <span className="flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Speichern…</span>
+                    <span className="flex items-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Speichern…
+                    </span>
                   ) : (
-                    <span className="flex items-center gap-2"><Save className="w-4 h-4" />Änderungen speichern</span>
+                    <span className="flex items-center gap-2">
+                      <Save className="w-4 h-4" />
+                      Änderungen speichern
+                    </span>
                   )}
                 </Button>
               )}
@@ -392,27 +513,39 @@ export default function GuestsPage() {
                 <p className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
                   {detail.reservations?.length || 0}
                 </p>
-                <p className="text-xs text-[var(--color-on-surface-variant)]">Besuche</p>
+                <p className="text-xs text-[var(--color-on-surface-variant)]">
+                  Besuche
+                </p>
               </div>
               <div className="rounded-lg bg-[var(--color-surface-container)] p-3 text-center">
                 <p className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
                   {avgPartySize}
                 </p>
-                <p className="text-xs text-[var(--color-on-surface-variant)]">Ø Personen</p>
+                <p className="text-xs text-[var(--color-on-surface-variant)]">
+                  Ø Personen
+                </p>
               </div>
-              <div className={cn(
-                "rounded-lg p-3 text-center",
-                detail.noShowCount > 0
-                  ? "bg-[var(--color-error-container)]"
-                  : "bg-[var(--color-surface-container)]"
-              )}>
-                <p className={cn(
-                  "font-display text-lg font-semibold",
-                  detail.noShowCount > 0 ? "text-[var(--color-error)]" : "text-[var(--color-on-surface)]"
-                )}>
+              <div
+                className={cn(
+                  "rounded-lg p-3 text-center",
+                  detail.noShowCount > 0
+                    ? "bg-[var(--color-error-container)]"
+                    : "bg-[var(--color-surface-container)]",
+                )}
+              >
+                <p
+                  className={cn(
+                    "font-display text-lg font-semibold",
+                    detail.noShowCount > 0
+                      ? "text-[var(--color-error)]"
+                      : "text-[var(--color-on-surface)]",
+                  )}
+                >
                   {detail.noShowCount}
                 </p>
-                <p className="text-xs text-[var(--color-on-surface-variant)]">No-Shows</p>
+                <p className="text-xs text-[var(--color-on-surface-variant)]">
+                  No-Shows
+                </p>
               </div>
             </div>
 
@@ -421,23 +554,34 @@ export default function GuestsPage() {
               <h4 className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">
                 Reservierungshistorie
               </h4>
-              {(!detail.reservations || detail.reservations.length === 0) ? (
-                <p className="text-sm text-[var(--color-outline)]">Keine Reservierungen</p>
+              {!detail.reservations || detail.reservations.length === 0 ? (
+                <p className="text-sm text-[var(--color-outline)]">
+                  Keine Reservierungen
+                </p>
               ) : (
                 <div className="space-y-2 max-h-64 overflow-y-auto">
                   {detail.reservations.map((r) => {
-                    const st = STATUS_LABELS[r.status] || { label: r.status, cls: "" };
+                    const st = STATUS_LABELS[r.status] || {
+                      label: r.status,
+                      cls: "",
+                    };
                     return (
-                      <div key={r.id} className="flex items-center justify-between py-2 px-3 rounded-md bg-[var(--color-surface-container-low)]">
+                      <div
+                        key={r.id}
+                        className="flex items-center justify-between py-2 px-3 rounded-md bg-[var(--color-surface-container-low)]"
+                      >
                         <div>
                           <p className="text-sm font-medium text-[var(--color-on-surface)]">
                             {formatDateDE(r.date)} · {r.time}
                           </p>
                           <p className="text-xs text-[var(--color-on-surface-variant)]">
-                            {r.partySize} Pers.{r.table ? ` · ${r.table.name}` : ""}
+                            {r.partySize} Pers.
+                            {r.table ? ` · ${r.table.name}` : ""}
                           </p>
                         </div>
-                        <Badge variant="default" className={st.cls}>{st.label}</Badge>
+                        <Badge variant="default" className={st.cls}>
+                          {st.label}
+                        </Badge>
                       </div>
                     );
                   })}
@@ -446,7 +590,9 @@ export default function GuestsPage() {
             </div>
           </div>
         ) : (
-          <p className="text-sm text-[var(--color-outline)] py-8 text-center">Gast nicht gefunden</p>
+          <p className="text-sm text-[var(--color-outline)] py-8 text-center">
+            Gast nicht gefunden
+          </p>
         )}
       </Drawer>
     </div>

@@ -19,7 +19,10 @@ export async function GET() {
     .groupBy(restaurants.plan);
 
   let mrr = 0;
-  const plans: Record<string, { count: number; pricePerUnit: number; revenue: number }> = {};
+  const plans: Record<
+    string,
+    { count: number; pricePerUnit: number; revenue: number }
+  > = {};
 
   for (const row of planBreakdown) {
     const price = PLAN_PRICES[row.plan] ?? 0;
@@ -50,13 +53,14 @@ export async function GET() {
 
     stripeSubscriptions = subs.data.map((sub) => ({
       id: sub.id,
-      customerId: typeof sub.customer === "string" ? sub.customer : sub.customer.id,
+      customerId:
+        typeof sub.customer === "string" ? sub.customer : sub.customer.id,
       status: sub.status,
       currentPeriodEnd: sub.items.data[0]?.current_period_end ?? null,
       cancelAtPeriodEnd: sub.cancel_at_period_end,
     }));
   } catch {
-    // Stripe keys may not be configured yet — return DB-only data
+    // Stripe keys may not be configured yet - return DB-only data
   }
 
   return Response.json({

@@ -15,7 +15,8 @@ export function PricingButton({
 
   async function handleClick() {
     if (plan === "kette") {
-      window.location.href = "mailto:kontakt@platzeo.de?subject=Kette-Plan Anfrage";
+      window.location.href =
+        "mailto:kontakt@platzeo.de?subject=Kette-Plan Anfrage";
       return;
     }
 
@@ -29,7 +30,7 @@ export function PricingButton({
       });
 
       if (res.status === 401) {
-        // Not logged in — redirect to login with return URL
+        // Not logged in - redirect to login with return URL
         window.location.href = `/login?callbackUrl=${encodeURIComponent(`/admin/settings?upgrade=${plan}`)}`;
         return;
       }

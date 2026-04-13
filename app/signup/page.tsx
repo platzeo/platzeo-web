@@ -4,7 +4,14 @@ import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { signIn } from "next-auth/react";
-import { ArrowLeft, ArrowRight, Check, Loader2, Minus, Plus } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Loader2,
+  Minus,
+  Plus,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -37,11 +44,15 @@ function slugify(name: string): string {
     .replace(/^-|-$/g, "");
 }
 
-const STEP_META: Record<1 | 2 | 3, { label: string; title: string; subtitle: string }> = {
+const STEP_META: Record<
+  1 | 2 | 3,
+  { label: string; title: string; subtitle: string }
+> = {
   1: {
     label: "Grundlagen",
     title: "Willkommen bei platzeo.",
-    subtitle: "Erzählen Sie uns kurz von sich — dauert weniger als 60 Sekunden.",
+    subtitle:
+      "Erzählen Sie uns kurz von sich - dauert weniger als 60 Sekunden.",
   },
   2: {
     label: "Restaurant",
@@ -51,13 +62,20 @@ const STEP_META: Record<1 | 2 | 3, { label: string; title: string; subtitle: str
   3: {
     label: "Einstellungen",
     title: "Buchungseinstellungen.",
-    subtitle: "Diese Einstellungen können jederzeit im Dashboard angepasst werden.",
+    subtitle:
+      "Diese Einstellungen können jederzeit im Dashboard angepasst werden.",
   },
 };
 
 // ─── Sub-components ───────────────────────────────────────────────────
 
-function FieldLabel({ children, optional }: { children: React.ReactNode; optional?: boolean }) {
+function FieldLabel({
+  children,
+  optional,
+}: {
+  children: React.ReactNode;
+  optional?: boolean;
+}) {
   return (
     <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] flex items-center gap-2">
       {children}
@@ -88,7 +106,7 @@ function FieldInput({
         className={cn(
           "input-underline w-full py-2.5 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent",
           error && "border-b-[var(--color-error)]",
-          className
+          className,
         )}
         {...props}
       />
@@ -122,7 +140,7 @@ function ToggleGroup<T extends string>({
               i > 0 && "border-l border-[var(--color-surface-container-high)]",
               value === opt.value
                 ? "gradient-primary text-white"
-                : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] hover:text-[var(--color-on-surface)]"
+                : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] hover:text-[var(--color-on-surface)]",
             )}
           >
             {opt.label}
@@ -165,7 +183,9 @@ function NumberStepper({
             {value}
           </span>
           {suffix && (
-            <span className="text-xs text-[var(--color-outline)] ml-1">{suffix}</span>
+            <span className="text-xs text-[var(--color-outline)] ml-1">
+              {suffix}
+            </span>
           )}
         </div>
         <button
@@ -206,15 +226,18 @@ export default function SignupPage() {
   });
 
   // Smooth step transition
-  const goToStep = useCallback((next: Step, nextErrors: Record<string, string> = {}) => {
-    setVisible(false);
-    setTimeout(() => {
-      setStep(next);
-      setErrors(nextErrors);
-      setSubmitError(null);
-      setVisible(true);
-    }, 180);
-  }, []);
+  const goToStep = useCallback(
+    (next: Step, nextErrors: Record<string, string> = {}) => {
+      setVisible(false);
+      setTimeout(() => {
+        setStep(next);
+        setErrors(nextErrors);
+        setSubmitError(null);
+        setVisible(true);
+      }, 180);
+    },
+    [],
+  );
 
   // Auto-generate slug from restaurant name until manually edited
   useEffect(() => {
@@ -223,9 +246,16 @@ export default function SignupPage() {
     }
   }, [form.restaurantName, slugEdited]);
 
-  function setField<K extends keyof SignupForm>(field: K, value: SignupForm[K]) {
+  function setField<K extends keyof SignupForm>(
+    field: K,
+    value: SignupForm[K],
+  ) {
     setForm((f) => ({ ...f, [field]: value }));
-    setErrors((e) => { const n = { ...e }; delete n[field as string]; return n; });
+    setErrors((e) => {
+      const n = { ...e };
+      delete n[field as string];
+      return n;
+    });
   }
 
   // ─── Validation ─────────────────────────────────────────────────────
@@ -245,7 +275,8 @@ export default function SignupPage() {
 
   function validateStep2(): boolean {
     const e: Record<string, string> = {};
-    if (!form.restaurantName.trim()) e.restaurantName = "Restaurantname ist erforderlich";
+    if (!form.restaurantName.trim())
+      e.restaurantName = "Restaurantname ist erforderlich";
     if (!form.slug.trim()) {
       e.slug = "URL-Slug ist erforderlich";
     } else if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(form.slug)) {
@@ -308,7 +339,9 @@ export default function SignupPage() {
         router.push("/admin");
       }
     } catch {
-      setSubmitError("Ein Fehler ist aufgetreten. Bitte versuchen Sie es erneut.");
+      setSubmitError(
+        "Ein Fehler ist aufgetreten. Bitte versuchen Sie es erneut.",
+      );
     } finally {
       setLoading(false);
     }
@@ -329,13 +362,16 @@ export default function SignupPage() {
           <div
             className={cn(
               "text-center space-y-6 max-w-sm transition-all duration-300",
-              visible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4"
+              visible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4",
             )}
           >
             <div className="flex justify-center">
               <div
                 className="w-20 h-20 rounded-full gradient-primary flex items-center justify-center"
-                style={{ animation: "popIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards" }}
+                style={{
+                  animation:
+                    "popIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards",
+                }}
               >
                 <Check className="w-10 h-10 text-white" strokeWidth={2.5} />
               </div>
@@ -345,7 +381,8 @@ export default function SignupPage() {
                 Konto erstellt!
               </h1>
               <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">
-                Ihr 14-Tage-Test läuft. Sie werden zu Ihrem Dashboard weitergeleitet.
+                Ihr 14-Tage-Test läuft. Sie werden zu Ihrem Dashboard
+                weitergeleitet.
               </p>
             </div>
             <div className="flex items-center justify-center gap-2 text-sm text-[var(--color-outline)]">
@@ -365,7 +402,6 @@ export default function SignupPage() {
 
   return (
     <div className="min-h-screen bg-[var(--color-surface-container-lowest)] flex flex-col">
-
       {/* Header */}
       <header className="flex items-center justify-between px-6 h-14 border-b border-[var(--color-surface-container)]">
         <div className="flex items-center gap-3">
@@ -378,7 +414,11 @@ export default function SignupPage() {
               <ArrowLeft className="w-4 h-4" />
             </button>
           )}
-          <img src="/logos/platzeo-header.svg" alt="platzeo" className="h-8 w-auto" />
+          <img
+            src="/logos/platzeo-header.svg"
+            alt="platzeo"
+            className="h-8 w-auto"
+          />
         </div>
         <div className="flex items-center gap-4">
           <span className="text-xs text-[var(--color-outline)] hidden sm:block">
@@ -411,8 +451,8 @@ export default function SignupPage() {
               s === currentStep
                 ? "w-6 bg-[var(--color-primary)]"
                 : s < currentStep
-                ? "w-3 bg-[var(--color-primary)]/40"
-                : "w-3 bg-[var(--color-surface-container-high)]"
+                  ? "w-3 bg-[var(--color-primary)]/40"
+                  : "w-3 bg-[var(--color-surface-container-high)]",
             )}
           />
         ))}
@@ -423,7 +463,7 @@ export default function SignupPage() {
         <div
           className={cn(
             "w-full max-w-md transition-all duration-300",
-            visible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-3"
+            visible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-3",
           )}
         >
           {/* Heading */}
@@ -473,7 +513,9 @@ export default function SignupPage() {
               <div className="pt-2 space-y-3">
                 <button
                   type="button"
-                  onClick={() => { if (validateStep1()) goToStep(2); }}
+                  onClick={() => {
+                    if (validateStep1()) goToStep(2);
+                  }}
                   disabled={!form.firstName || !form.lastName || !form.email}
                   className="w-full gradient-primary text-white font-medium h-12 rounded-md flex items-center justify-center gap-2 text-base hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
                 >
@@ -502,7 +544,10 @@ export default function SignupPage() {
                 <FieldInput
                   label="Ihre Buchungs-URL"
                   value={form.slug}
-                  onChange={(e) => { setSlugEdited(true); setField("slug", e.target.value); }}
+                  onChange={(e) => {
+                    setSlugEdited(true);
+                    setField("slug", e.target.value);
+                  }}
                   placeholder="bella-italia-mitte"
                   error={errors.slug}
                 />
@@ -532,7 +577,9 @@ export default function SignupPage() {
               <div className="pt-2 space-y-3">
                 <button
                   type="button"
-                  onClick={() => { if (validateStep2()) goToStep(3); }}
+                  onClick={() => {
+                    if (validateStep2()) goToStep(3);
+                  }}
                   disabled={!form.restaurantName || !form.slug}
                   className="w-full gradient-primary text-white font-medium h-12 rounded-md flex items-center justify-center gap-2 text-base hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
                 >
@@ -542,7 +589,9 @@ export default function SignupPage() {
                 <div className="text-center">
                   <button
                     type="button"
-                    onClick={() => { if (validateStep2()) submit(); }}
+                    onClick={() => {
+                      if (validateStep2()) submit();
+                    }}
                     disabled={!form.restaurantName || !form.slug || loading}
                     className="text-sm text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                   >
@@ -574,7 +623,9 @@ export default function SignupPage() {
               <ToggleGroup
                 label="Zeitslot-Intervall"
                 value={String(form.slotIntervalMinutes) as "15" | "30" | "60"}
-                onChange={(v) => setField("slotIntervalMinutes", Number(v) as 15 | 30 | 60)}
+                onChange={(v) =>
+                  setField("slotIntervalMinutes", Number(v) as 15 | 30 | 60)
+                }
                 options={[
                   { value: "15", label: "15 Min" },
                   { value: "30", label: "30 Min" },
@@ -593,7 +644,9 @@ export default function SignupPage() {
 
               {submitError && (
                 <div className="rounded-md bg-[var(--color-error-container)] px-4 py-3">
-                  <p className="text-sm text-[var(--color-on-error-container)]">{submitError}</p>
+                  <p className="text-sm text-[var(--color-on-error-container)]">
+                    {submitError}
+                  </p>
                 </div>
               )}
 

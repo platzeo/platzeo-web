@@ -6,7 +6,14 @@ function createTransporter() {
   const pass = process.env.SMTP_PASS;
 
   if (!host || !user || !pass) {
-    console.warn("[email] SMTP not configured — SMTP_HOST:", host, "SMTP_USER:", user, "SMTP_PASS:", pass ? "SET" : "NOT SET");
+    console.warn(
+      "[email] SMTP not configured - SMTP_HOST:",
+      host,
+      "SMTP_USER:",
+      user,
+      "SMTP_PASS:",
+      pass ? "SET" : "NOT SET",
+    );
     return null;
   }
 
@@ -25,10 +32,15 @@ interface SendMailOptions {
   fromName?: string;
 }
 
-export async function sendMail({ to, subject, html, fromName }: SendMailOptions) {
+export async function sendMail({
+  to,
+  subject,
+  html,
+  fromName,
+}: SendMailOptions) {
   const transporter = createTransporter();
   if (!transporter) {
-    console.warn("[email] Skipping email to", to, "— SMTP not configured");
+    console.warn("[email] Skipping email to", to, "- SMTP not configured");
     return;
   }
 

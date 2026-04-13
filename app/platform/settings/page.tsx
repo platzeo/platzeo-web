@@ -19,13 +19,21 @@ export default function SettingsPage() {
   const user = session?.user;
 
   // Profile form
-  const [profile, setProfile] = useState({ firstName: "", lastName: "", email: "" });
+  const [profile, setProfile] = useState({
+    firstName: "",
+    lastName: "",
+    email: "",
+  });
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileSuccess, setProfileSuccess] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
 
   // Password form
-  const [password, setPassword] = useState({ current: "", next: "", confirm: "" });
+  const [password, setPassword] = useState({
+    current: "",
+    next: "",
+    confirm: "",
+  });
   const [passwordLoading, setPasswordLoading] = useState(false);
   const [passwordSuccess, setPasswordSuccess] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
@@ -82,7 +90,10 @@ export default function SettingsPage() {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ currentPassword: password.current, newPassword: password.next }),
+        body: JSON.stringify({
+          currentPassword: password.current,
+          newPassword: password.next,
+        }),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
@@ -101,12 +112,15 @@ export default function SettingsPage() {
   return (
     <div className="flex-1 flex flex-col">
       <header className="px-8 py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
-        <h1 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">Einstellungen</h1>
-        <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">Konto- und Sicherheitseinstellungen</p>
+        <h1 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">
+          Einstellungen
+        </h1>
+        <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
+          Konto- und Sicherheitseinstellungen
+        </p>
       </header>
 
       <main className="flex-1 px-8 py-8 space-y-6 max-w-2xl">
-
         {/* ── Profil ── */}
         <section
           className="bg-[var(--color-surface-container-lowest)] rounded-lg overflow-hidden"
@@ -114,20 +128,26 @@ export default function SettingsPage() {
         >
           <div className="px-6 py-4 border-b border-[var(--color-surface-container)] flex items-center gap-2">
             <User className="w-4 h-4 text-[var(--color-on-surface-variant)]" />
-            <h2 className="font-display text-base font-semibold text-[var(--color-on-surface)]">Mein Profil</h2>
+            <h2 className="font-display text-base font-semibold text-[var(--color-on-surface)]">
+              Mein Profil
+            </h2>
           </div>
           <div className="px-6 py-6 space-y-5">
             <div className="grid grid-cols-2 gap-4">
               <Input
                 label="Vorname"
                 value={profile.firstName}
-                onChange={(e) => setProfile((p) => ({ ...p, firstName: e.target.value }))}
+                onChange={(e) =>
+                  setProfile((p) => ({ ...p, firstName: e.target.value }))
+                }
                 autoComplete="given-name"
               />
               <Input
                 label="Nachname"
                 value={profile.lastName}
-                onChange={(e) => setProfile((p) => ({ ...p, lastName: e.target.value }))}
+                onChange={(e) =>
+                  setProfile((p) => ({ ...p, lastName: e.target.value }))
+                }
                 autoComplete="family-name"
               />
             </div>
@@ -135,7 +155,9 @@ export default function SettingsPage() {
               label="E-Mail"
               type="email"
               value={profile.email}
-              onChange={(e) => setProfile((p) => ({ ...p, email: e.target.value }))}
+              onChange={(e) =>
+                setProfile((p) => ({ ...p, email: e.target.value }))
+              }
               autoComplete="email"
             />
             <div className="flex items-center justify-between pt-2 border-t border-[var(--color-surface-container-low)]">
@@ -144,7 +166,7 @@ export default function SettingsPage() {
                 <span className="text-xs text-[var(--color-on-surface-variant)]">
                   Rolle:{" "}
                   <span className="font-semibold text-[var(--color-on-surface)]">
-                    {roleLabels[user?.role ?? ""] ?? user?.role ?? "—"}
+                    {roleLabels[user?.role ?? ""] ?? user?.role ?? "-"}
                   </span>
                 </span>
               </div>
@@ -162,9 +184,18 @@ export default function SettingsPage() {
                 <Button
                   size="sm"
                   onClick={handleProfileSave}
-                  disabled={profileLoading || !profile.firstName || !profile.lastName || !profile.email}
+                  disabled={
+                    profileLoading ||
+                    !profile.firstName ||
+                    !profile.lastName ||
+                    !profile.email
+                  }
                 >
-                  {profileLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Speichern"}
+                  {profileLoading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    "Speichern"
+                  )}
                 </Button>
               </div>
             </div>
@@ -178,28 +209,36 @@ export default function SettingsPage() {
         >
           <div className="px-6 py-4 border-b border-[var(--color-surface-container)] flex items-center gap-2">
             <KeyRound className="w-4 h-4 text-[var(--color-on-surface-variant)]" />
-            <h2 className="font-display text-base font-semibold text-[var(--color-on-surface)]">Passwort ändern</h2>
+            <h2 className="font-display text-base font-semibold text-[var(--color-on-surface)]">
+              Passwort ändern
+            </h2>
           </div>
           <div className="px-6 py-6 space-y-5">
             <Input
               label="Aktuelles Passwort"
               type="password"
               value={password.current}
-              onChange={(e) => setPassword((p) => ({ ...p, current: e.target.value }))}
+              onChange={(e) =>
+                setPassword((p) => ({ ...p, current: e.target.value }))
+              }
               autoComplete="current-password"
             />
             <Input
               label="Neues Passwort"
               type="password"
               value={password.next}
-              onChange={(e) => setPassword((p) => ({ ...p, next: e.target.value }))}
+              onChange={(e) =>
+                setPassword((p) => ({ ...p, next: e.target.value }))
+              }
               autoComplete="new-password"
             />
             <Input
               label="Neues Passwort bestätigen"
               type="password"
               value={password.confirm}
-              onChange={(e) => setPassword((p) => ({ ...p, confirm: e.target.value }))}
+              onChange={(e) =>
+                setPassword((p) => ({ ...p, confirm: e.target.value }))
+              }
               autoComplete="new-password"
             />
             <div className="flex items-center justify-end gap-3 pt-2 border-t border-[var(--color-surface-container-low)]">
@@ -216,14 +255,22 @@ export default function SettingsPage() {
               <Button
                 size="sm"
                 onClick={handlePasswordChange}
-                disabled={passwordLoading || !password.current || !password.next || !password.confirm}
+                disabled={
+                  passwordLoading ||
+                  !password.current ||
+                  !password.next ||
+                  !password.confirm
+                }
               >
-                {passwordLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Passwort ändern"}
+                {passwordLoading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  "Passwort ändern"
+                )}
               </Button>
             </div>
           </div>
         </section>
-
       </main>
     </div>
   );

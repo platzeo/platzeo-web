@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     event = stripe.webhooks.constructEvent(
       body,
       sig,
-      process.env.STRIPE_WEBHOOK_SECRET!
+      process.env.STRIPE_WEBHOOK_SECRET!,
     );
   } catch (err: any) {
     console.error("Webhook signature verification failed:", err.message);
@@ -39,7 +39,9 @@ export async function POST(request: Request) {
         .set({
           stripeCustomerId: session.customer as string,
           stripeSubscriptionId: session.subscription as string,
-          ...(plan && plan in PLAN_PRICES ? { plan: plan as "starter" | "pro" | "kette" } : {}),
+          ...(plan && plan in PLAN_PRICES
+            ? { plan: plan as "starter" | "pro" | "kette" }
+            : {}),
           status: "active",
           updatedAt: new Date(),
         })
@@ -61,7 +63,8 @@ export async function POST(request: Request) {
         .update(restaurants)
         .set({
           ...(newPlan ? { plan: newPlan } : {}),
-          status: subscription.status === "active" ? "active" : restaurant.status,
+          status:
+            subscription.status === "active" ? "active" : restaurant.status,
           updatedAt: new Date(),
         })
         .where(eq(restaurants.id, restaurant.id));
@@ -89,17 +92,16 @@ export async function POST(request: Request) {
     case "invoice.payment_failed": {
       const invoice = event.data.object as Stripe.Invoice;
       const subRef = invoice.parent?.subscription_details?.subscription;
-      const subscriptionId =
-        typeof subRef === "string" ? subRef : subRef?.id;
+      const subscriptionId = typeof subRef === "string" ? subRef : subRef?.id;
 
       if (!subscriptionId) break;
 
       const restaurant = await findRestaurantBySubscription(subscriptionId);
       if (!restaurant) break;
 
-      // Flag restaurant — could extend with email notifications later
+      // Flag restaurant - could extend with email notifications later
       console.warn(
-        `Payment failed for restaurant ${restaurant.id} (${restaurant.name}), subscription ${subscriptionId}`
+        `Payment failed for restaurant ${restaurant.id} (${restaurant.name}), subscription ${subscriptionId}`,
       );
       break;
     }

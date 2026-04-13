@@ -1,6 +1,11 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { restaurants, users, userRestaurants, passwordResetTokens } from "@/lib/db/schema";
+import {
+  restaurants,
+  users,
+  userRestaurants,
+  passwordResetTokens,
+} from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
@@ -18,7 +23,10 @@ const signupSchema = z.object({
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Ungültiger Slug"),
   city: z.string().optional(),
   phone: z.string().optional(),
-  confirmationMode: z.enum(["instant", "request"]).optional().default("instant"),
+  confirmationMode: z
+    .enum(["instant", "request"])
+    .optional()
+    .default("instant"),
   slotIntervalMinutes: z.number().int().min(5).optional().default(30),
   maxPartySize: z.number().int().min(1).optional().default(8),
 });
@@ -44,7 +52,7 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) {
     return Response.json(
       { error: "Validation failed", errors: fieldErrors(parsed.error) },
-      { status: 400 }
+      { status: 400 },
     );
   }
 
@@ -58,8 +66,11 @@ export async function POST(request: NextRequest) {
     .limit(1);
   if (existingUser) {
     return Response.json(
-      { error: "email_taken", message: "Diese E-Mail-Adresse wird bereits verwendet." },
-      { status: 409 }
+      {
+        error: "email_taken",
+        message: "Diese E-Mail-Adresse wird bereits verwendet.",
+      },
+      { status: 409 },
     );
   }
 
@@ -72,7 +83,7 @@ export async function POST(request: NextRequest) {
   if (existingRestaurant) {
     return Response.json(
       { error: "slug_taken", message: "Dieser URL-Slug ist bereits vergeben." },
-      { status: 409 }
+      { status: 409 },
     );
   }
 
@@ -120,7 +131,7 @@ export async function POST(request: NextRequest) {
     role: "restaurant_owner",
   });
 
-  // Create invite token (72 h) — used to set the real password via email link
+  // Create invite token (72 h) - used to set the real password via email link
   const inviteToken = crypto.randomUUID();
   const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
 
@@ -137,7 +148,9 @@ export async function POST(request: NextRequest) {
     email: user.email,
     firstName: user.firstName,
     inviteUrl,
-  }).catch((err) => console.error("[signup] Failed to send invite email:", err));
+  }).catch((err) =>
+    console.error("[signup] Failed to send invite email:", err),
+  );
 
   // Return the temporary plaintext password so the client can auto sign-in.
   // It is never stored in plaintext and is only valid for this one request.
@@ -148,6 +161,6 @@ export async function POST(request: NextRequest) {
       slug: restaurant.slug,
       tempPassword,
     },
-    { status: 201 }
+    { status: 201 },
   );
 }

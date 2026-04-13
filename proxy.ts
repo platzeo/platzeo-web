@@ -11,12 +11,23 @@ const ROOT_HOSTNAMES = new Set([
 ]);
 
 const SYSTEM_PREFIXES = [
-  "", "admin", "platform", "login", "signup", "forgot-password",
-  "reset-password", "invite", "api", "_next", "logos", "photos",
-  "uploads", "verify",
+  "",
+  "admin",
+  "platform",
+  "login",
+  "signup",
+  "forgot-password",
+  "reset-password",
+  "invite",
+  "api",
+  "_next",
+  "logos",
+  "photos",
+  "uploads",
+  "verify",
 ];
 
-// Auth-wrapped handler — only used for main domain requests
+// Auth-wrapped handler - only used for main domain requests
 const mainDomainMiddleware = auth((req) => {
   const { pathname } = req.nextUrl;
   const hostname = req.headers.get("host") || "";
@@ -28,7 +39,7 @@ const mainDomainMiddleware = auth((req) => {
       const rest = pathname.slice(firstSegment.length + 1);
       return NextResponse.redirect(
         `https://${firstSegment}.platzeo.de${rest || "/"}`,
-        { status: 301 }
+        { status: 301 },
       );
     }
   }
@@ -63,7 +74,7 @@ export default function middleware(req: NextRequest) {
   const hostname = req.headers.get("host") || "";
   const { pathname } = req.nextUrl;
 
-  // Restaurant subdomain — handle BEFORE auth so req.nextUrl keeps the real
+  // Restaurant subdomain - handle BEFORE auth so req.nextUrl keeps the real
   // subdomain hostname. If handled inside auth(), req.nextUrl is normalised to
   // AUTH_URL (www.platzeo.de), making the rewrite cross-origin and causing a
   // redirect loop.
@@ -84,7 +95,7 @@ export default function middleware(req: NextRequest) {
     return NextResponse.rewrite(url);
   }
 
-  // Main domain — auth-protected routes
+  // Main domain - auth-protected routes
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return (mainDomainMiddleware as any)(req);
 }

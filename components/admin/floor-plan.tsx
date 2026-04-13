@@ -8,21 +8,43 @@ import { cn } from "@/lib/utils";
 
 // ── Status colours ───────────────────────────────────────────────────
 
-const STATUS_COLORS: Record<TableStatus, { bg: string; border: string; dot: string }> = {
-  free:        { bg: "bg-[var(--color-surface-container-lowest)]", border: "border-[var(--color-outline-variant)]",  dot: "bg-[var(--color-status-confirmed)]" },
-  reserved:    { bg: "bg-[var(--color-surface-container-low)]",    border: "border-[var(--color-status-pending)]",   dot: "bg-[var(--color-status-pending)]" },
-  occupied:    { bg: "bg-[var(--color-surface-container)]",        border: "border-[var(--color-status-seated)]",    dot: "bg-[var(--color-status-seated)]" },
-  maintenance: { bg: "bg-[var(--color-error-container)]",          border: "border-[var(--color-error)]",            dot: "bg-[var(--color-error)]" },
+const STATUS_COLORS: Record<
+  TableStatus,
+  { bg: string; border: string; dot: string }
+> = {
+  free: {
+    bg: "bg-[var(--color-surface-container-lowest)]",
+    border: "border-[var(--color-outline-variant)]",
+    dot: "bg-[var(--color-status-confirmed)]",
+  },
+  reserved: {
+    bg: "bg-[var(--color-surface-container-low)]",
+    border: "border-[var(--color-status-pending)]",
+    dot: "bg-[var(--color-status-pending)]",
+  },
+  occupied: {
+    bg: "bg-[var(--color-surface-container)]",
+    border: "border-[var(--color-status-seated)]",
+    dot: "bg-[var(--color-status-seated)]",
+  },
+  maintenance: {
+    bg: "bg-[var(--color-error-container)]",
+    border: "border-[var(--color-error)]",
+    dot: "bg-[var(--color-error)]",
+  },
 };
 
 const STATUS_LABELS: Record<TableStatus, string> = {
-  free: "Frei", reserved: "Reserviert", occupied: "Besetzt", maintenance: "Gesperrt",
+  free: "Frei",
+  reserved: "Reserviert",
+  occupied: "Besetzt",
+  maintenance: "Gesperrt",
 };
 
 // Table size as % of canvas (width × height)
 const TABLE_DIMS: Record<Table["shape"], { w: number; h: number }> = {
-  rect:  { w: 10, h: 7 },
-  round: { w: 7,  h: 7 },
+  rect: { w: 10, h: 7 },
+  round: { w: 7, h: 7 },
 };
 
 // ── Combination line renderer ────────────────────────────────────────
@@ -61,18 +83,32 @@ function CombinationLines({
   if (lines.length === 0) return null;
 
   return (
-    <svg className="absolute inset-0 pointer-events-none" width={canvasW} height={canvasH} style={{ zIndex: 1 }}>
+    <svg
+      className="absolute inset-0 pointer-events-none"
+      width={canvasW}
+      height={canvasH}
+      style={{ zIndex: 1 }}
+    >
       {lines.map((l, i) => (
         <g key={i}>
           <line
-            x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2}
-            stroke="var(--color-primary)" strokeWidth={1.5}
-            strokeDasharray="5 4" strokeOpacity={0.5}
+            x1={l.x1}
+            y1={l.y1}
+            x2={l.x2}
+            y2={l.y2}
+            stroke="var(--color-primary)"
+            strokeWidth={1.5}
+            strokeDasharray="5 4"
+            strokeOpacity={0.5}
           />
           <circle
-            cx={(l.x1 + l.x2) / 2} cy={(l.y1 + l.y2) / 2} r={4}
-            fill="var(--color-primary)" fillOpacity={0.25}
-            stroke="var(--color-primary)" strokeWidth={1}
+            cx={(l.x1 + l.x2) / 2}
+            cy={(l.y1 + l.y2) / 2}
+            r={4}
+            fill="var(--color-primary)"
+            fillOpacity={0.25}
+            stroke="var(--color-primary)"
+            strokeWidth={1}
           />
         </g>
       ))}
@@ -94,8 +130,8 @@ function TableToken({
   const colors = STATUS_COLORS[table.status];
   const isRound = table.shape === "round";
   const fontSize = Math.max(9, wPx * 0.11);
-  const subSize  = Math.max(8, wPx * 0.09);
-  const dotSize  = Math.max(4, wPx * 0.07);
+  const subSize = Math.max(8, wPx * 0.09);
+  const dotSize = Math.max(4, wPx * 0.07);
 
   return (
     <div
@@ -103,7 +139,7 @@ function TableToken({
         "w-full h-full border-2 flex flex-col items-center justify-center relative select-none transition-shadow",
         colors.bg,
         isSelected ? "border-[var(--color-primary)] shadow-lg" : colors.border,
-        isRound ? "rounded-full" : "rounded-md"
+        isRound ? "rounded-full" : "rounded-md",
       )}
       style={{
         boxShadow: isSelected
@@ -171,7 +207,9 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
   useEffect(() => {
     const el = canvasRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setCanvasSize({ w: el.clientWidth, h: el.clientHeight }));
+    const ro = new ResizeObserver(() =>
+      setCanvasSize({ w: el.clientWidth, h: el.clientHeight }),
+    );
     ro.observe(el);
     setCanvasSize({ w: el.clientWidth, h: el.clientHeight });
     return () => ro.disconnect();
@@ -182,11 +220,15 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
     ...areas.map((a) => ({ id: a.id, name: a.name })),
   ];
 
-  const visibleTables = tables.filter((t) =>
-    selectedAreaId === "all" || t.areaId === selectedAreaId
+  const visibleTables = tables.filter(
+    (t) => selectedAreaId === "all" || t.areaId === selectedAreaId,
   );
-  const placedTables   = visibleTables.filter((t) => t.posX != null && t.posY != null);
-  const unplacedTables = visibleTables.filter((t) => t.posX == null || t.posY == null);
+  const placedTables = visibleTables.filter(
+    (t) => t.posX != null && t.posY != null,
+  );
+  const unplacedTables = visibleTables.filter(
+    (t) => t.posX == null || t.posY == null,
+  );
 
   // ── Drag ──────────────────────────────────────────────────────────
 
@@ -203,7 +245,7 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
       };
       setSelectedTableId(table.id);
     },
-    []
+    [],
   );
 
   const handlePointerMove = useCallback(
@@ -225,22 +267,29 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
       const newY = Math.max(0, Math.min(100 - h, drag.startPosY + dyPct));
 
       // Move the wrapper div directly for smooth dragging
-      const wrapper = canvas.querySelector<HTMLElement>(`[data-table-id="${drag.tableId}"]`);
+      const wrapper = canvas.querySelector<HTMLElement>(
+        `[data-table-id="${drag.tableId}"]`,
+      );
       if (wrapper) {
         wrapper.style.left = `${(newX / 100) * canvas.clientWidth}px`;
-        wrapper.style.top  = `${(newY / 100) * canvas.clientHeight}px`;
+        wrapper.style.top = `${(newY / 100) * canvas.clientHeight}px`;
       }
 
       dragRef.current = { ...drag, pendingX: newX, pendingY: newY };
     },
-    [tables]
+    [tables],
   );
 
   const handlePointerUp = useCallback(async () => {
     const drag = dragRef.current;
     dragRef.current = null;
-    if (!drag || drag.pendingX === undefined || drag.pendingY === undefined) return;
-    await updateTablePosition(drag.tableId, Math.round(drag.pendingX), Math.round(drag.pendingY));
+    if (!drag || drag.pendingX === undefined || drag.pendingY === undefined)
+      return;
+    await updateTablePosition(
+      drag.tableId,
+      Math.round(drag.pendingX),
+      Math.round(drag.pendingY),
+    );
   }, [updateTablePosition]);
 
   // Place unplaced table onto canvas at a free spot
@@ -248,22 +297,35 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
     async (tableId: string) => {
       const table = tables.find((t) => t.id === tableId);
       if (!table) return;
-      const occupied = placedTables.map((t) => ({ x: t.posX!, y: t.posY!, ...TABLE_DIMS[t.shape] }));
-      let px = 5, py = 5;
+      const occupied = placedTables.map((t) => ({
+        x: t.posX!,
+        y: t.posY!,
+        ...TABLE_DIMS[t.shape],
+      }));
+      let px = 5,
+        py = 5;
       outer: for (let col = 0; col < 8; col++) {
         for (let row = 0; row < 8; row++) {
           const tx = 5 + col * 13;
           const ty = 5 + row * 11;
           const { w, h } = TABLE_DIMS[table.shape];
           const clash = occupied.some(
-            (o) => tx < o.x + o.w + 2 && tx + w > o.x - 2 && ty < o.y + o.h + 2 && ty + h > o.y - 2
+            (o) =>
+              tx < o.x + o.w + 2 &&
+              tx + w > o.x - 2 &&
+              ty < o.y + o.h + 2 &&
+              ty + h > o.y - 2,
           );
-          if (!clash) { px = tx; py = ty; break outer; }
+          if (!clash) {
+            px = tx;
+            py = ty;
+            break outer;
+          }
         }
       }
       await updateTablePosition(tableId, px, py);
     },
-    [tables, placedTables, updateTablePosition]
+    [tables, placedTables, updateTablePosition],
   );
 
   // Rotate selected table by 90°
@@ -271,7 +333,9 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
     if (!selectedTableId) return;
     const t = tables.find((x) => x.id === selectedTableId);
     if (!t) return;
-    await updateTable(selectedTableId, { rotation: ((t.rotation ?? 0) + 90) % 360 });
+    await updateTable(selectedTableId, {
+      rotation: ((t.rotation ?? 0) + 90) % 360,
+    });
   }, [selectedTableId, tables, updateTable]);
 
   return (
@@ -281,12 +345,15 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
         {areaOptions.map((a) => (
           <button
             key={a.id}
-            onClick={() => { setSelectedAreaId(a.id); setSelectedTableId(null); }}
+            onClick={() => {
+              setSelectedAreaId(a.id);
+              setSelectedTableId(null);
+            }}
             className={cn(
               "px-3 h-7 rounded-full text-xs font-bold uppercase tracking-[0.04em] transition-colors",
               selectedAreaId === a.id
                 ? "bg-[var(--color-primary)] text-white"
-                : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]"
+                : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]",
             )}
           >
             {a.name}
@@ -318,16 +385,29 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
         )}
         {/* Legend */}
         <div className="ml-auto flex items-center gap-3 text-xs text-[var(--color-on-surface-variant)]">
-          {(Object.entries(STATUS_LABELS) as [TableStatus, string][]).map(([s, label]) => (
-            <span key={s} className="flex items-center gap-1">
-              <span className={cn("w-2 h-2 rounded-full", STATUS_COLORS[s].dot)} />
-              {label}
-            </span>
-          ))}
+          {(Object.entries(STATUS_LABELS) as [TableStatus, string][]).map(
+            ([s, label]) => (
+              <span key={s} className="flex items-center gap-1">
+                <span
+                  className={cn("w-2 h-2 rounded-full", STATUS_COLORS[s].dot)}
+                />
+                {label}
+              </span>
+            ),
+          )}
           {placedTables.some((t) => t.combinableWith.length > 0) && (
             <span className="flex items-center gap-1.5">
               <svg width="20" height="8">
-                <line x1="0" y1="4" x2="20" y2="4" stroke="var(--color-primary)" strokeWidth="1.5" strokeDasharray="4 3" strokeOpacity="0.6" />
+                <line
+                  x1="0"
+                  y1="4"
+                  x2="20"
+                  y2="4"
+                  stroke="var(--color-primary)"
+                  strokeWidth="1.5"
+                  strokeDasharray="4 3"
+                  strokeOpacity="0.6"
+                />
               </svg>
               Kombinierbar
             </span>
@@ -353,20 +433,25 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
         <div
           className="absolute inset-0 pointer-events-none opacity-20"
           style={{
-            backgroundImage: "radial-gradient(circle, var(--color-outline-variant) 1px, transparent 1px)",
+            backgroundImage:
+              "radial-gradient(circle, var(--color-outline-variant) 1px, transparent 1px)",
             backgroundSize: "40px 40px",
           }}
         />
 
         {/* Combination lines */}
-        <CombinationLines tables={placedTables} canvasW={canvasSize.w} canvasH={canvasSize.h} />
+        <CombinationLines
+          tables={placedTables}
+          canvasW={canvasSize.w}
+          canvasH={canvasSize.h}
+        />
 
-        {/* Table tokens — wrapper owns absolute position, token fills it */}
+        {/* Table tokens - wrapper owns absolute position, token fills it */}
         {placedTables.map((table) => {
           const { w, h } = TABLE_DIMS[table.shape];
-          const leftPx  = ((table.posX!) / 100) * canvasSize.w;
-          const topPx   = ((table.posY!) / 100) * canvasSize.h;
-          const widthPx  = (w / 100) * canvasSize.w;
+          const leftPx = (table.posX! / 100) * canvasSize.w;
+          const topPx = (table.posY! / 100) * canvasSize.h;
+          const widthPx = (w / 100) * canvasSize.w;
           const heightPx = (h / 100) * canvasSize.h;
 
           return (
@@ -387,7 +472,9 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
               onPointerDown={(e) => handlePointerDown(e, table)}
               onClick={(e) => {
                 e.stopPropagation();
-                setSelectedTableId((prev) => (prev === table.id ? null : table.id));
+                setSelectedTableId((prev) =>
+                  prev === table.id ? null : table.id,
+                );
               }}
             >
               <TableToken
@@ -403,7 +490,9 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
         {placedTables.length === 0 && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 pointer-events-none">
             <Armchair className="w-12 h-12 text-[var(--color-outline-variant)]" />
-            <p className="text-sm text-[var(--color-on-surface-variant)]">Noch keine Tische platziert</p>
+            <p className="text-sm text-[var(--color-on-surface-variant)]">
+              Noch keine Tische platziert
+            </p>
             <p className="text-xs text-[var(--color-on-surface-variant)] opacity-70">
               Tische aus der Liste unten auf den Plan hinzufügen
             </p>
@@ -430,9 +519,18 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
                 ) : (
                   <div className="w-6 h-4 rounded-sm bg-[var(--color-on-surface-variant)] opacity-40 flex-shrink-0" />
                 )}
-                <span className="text-xs font-medium text-[var(--color-on-surface)]">{t.name}</span>
-                <span className="text-xs text-[var(--color-on-surface-variant)]">{t.minCapacity}–{t.maxCapacity}P</span>
-                <span className={cn("w-1.5 h-1.5 rounded-full flex-shrink-0", STATUS_COLORS[t.status].dot)} />
+                <span className="text-xs font-medium text-[var(--color-on-surface)]">
+                  {t.name}
+                </span>
+                <span className="text-xs text-[var(--color-on-surface-variant)]">
+                  {t.minCapacity}–{t.maxCapacity}P
+                </span>
+                <span
+                  className={cn(
+                    "w-1.5 h-1.5 rounded-full flex-shrink-0",
+                    STATUS_COLORS[t.status].dot,
+                  )}
+                />
               </button>
             ))}
             <button
@@ -440,7 +538,9 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
               className="flex items-center gap-2 px-3 py-2 rounded-lg border-2 border-dashed border-[var(--color-outline-variant)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] text-[var(--color-on-surface-variant)] transition-colors"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span className="text-xs font-bold uppercase tracking-[0.05em]">Neuer Tisch</span>
+              <span className="text-xs font-bold uppercase tracking-[0.05em]">
+                Neuer Tisch
+              </span>
             </button>
           </div>
         </div>
@@ -452,7 +552,9 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
           className="self-start flex items-center gap-2 px-3 py-2 rounded-lg border-2 border-dashed border-[var(--color-outline-variant)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] text-[var(--color-on-surface-variant)] transition-colors"
         >
           <Plus className="w-3.5 h-3.5" />
-          <span className="text-xs font-bold uppercase tracking-[0.05em]">Neuer Tisch</span>
+          <span className="text-xs font-bold uppercase tracking-[0.05em]">
+            Neuer Tisch
+          </span>
         </button>
       )}
     </div>

@@ -96,10 +96,10 @@ SMTP_PASS=<pass>
 ## Local dev (using prod DB via SSH tunnel)
 
 ```bash
-# Terminal 1 — keep the tunnel open
+# Terminal 1 - keep the tunnel open
 ssh -i ~/.ssh/id_rath -N -L 5433:localhost:5432 root@195.90.220.171
 
-# Terminal 2 — start dev server
+# Terminal 2 - start dev server
 cd web && npm run dev
 ```
 
@@ -109,21 +109,21 @@ cd web && npm run dev
 
 ## Infrastructure
 
-| Component | Details |
-|-----------|---------|
-| Web server | nginx 1.18, `/etc/nginx/sites-available/platzeo` |
-| SSL cert | Let's Encrypt wildcard `*.platzeo.de` + `platzeo.de`, expires **2026-07-12** |
-| Database | PostgreSQL 18, port 5432, DB name `platzeo` |
-| Process manager | PM2, process name `platzeo`, id 26 |
+| Component       | Details                                                                      |
+| --------------- | ---------------------------------------------------------------------------- |
+| Web server      | nginx 1.18, `/etc/nginx/sites-available/platzeo`                             |
+| SSL cert        | Let's Encrypt wildcard `*.platzeo.de` + `platzeo.de`, expires **2026-07-12** |
+| Database        | PostgreSQL 18, port 5432, DB name `platzeo`                                  |
+| Process manager | PM2, process name `platzeo`, id 26                                           |
 
 ### Domains
 
-| URL | Behaviour |
-|-----|-----------|
-| `https://www.platzeo.de` | Main app (login, admin, platform) |
-| `https://<slug>.platzeo.de` | Restaurant booking page |
-| `https://platzeo.de` | 301 → `https://www.platzeo.de` |
-| `https://platzeo.rbm.systems` | 301 → `https://www.platzeo.de` |
+| URL                           | Behaviour                         |
+| ----------------------------- | --------------------------------- |
+| `https://www.platzeo.de`      | Main app (login, admin, platform) |
+| `https://<slug>.platzeo.de`   | Restaurant booking page           |
+| `https://platzeo.de`          | 301 → `https://www.platzeo.de`    |
+| `https://platzeo.rbm.systems` | 301 → `https://www.platzeo.de`    |
 
 ### SSL renewal
 

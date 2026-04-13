@@ -60,7 +60,11 @@ export function AreaManagement() {
     }
   }
 
-  async function handleToggle(id: string, field: "isActive" | "isOnlineBookable", current: boolean) {
+  async function handleToggle(
+    id: string,
+    field: "isActive" | "isOnlineBookable",
+    current: boolean,
+  ) {
     await updateArea(id, { [field]: !current });
   }
 
@@ -79,7 +83,10 @@ export function AreaManagement() {
   }
 
   return (
-    <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-5" style={{ boxShadow: "var(--shadow-ambient)" }}>
+    <div
+      className="bg-[var(--color-surface-container-lowest)] rounded-lg p-5"
+      style={{ boxShadow: "var(--shadow-ambient)" }}
+    >
       <div className="flex items-center justify-between mb-4">
         <h3 className="font-display text-sm font-semibold text-[var(--color-on-surface)] uppercase tracking-[0.05em]">
           Bereiche
@@ -144,23 +151,41 @@ export function AreaManagement() {
                   "p-1 rounded transition-colors",
                   area.isActive
                     ? "text-[var(--color-primary)]"
-                    : "text-[var(--color-outline)] opacity-50"
+                    : "text-[var(--color-outline)] opacity-50",
                 )}
-                title={area.isActive ? "Aktiv — klicken zum Deaktivieren" : "Inaktiv — klicken zum Aktivieren"}
+                title={
+                  area.isActive
+                    ? "Aktiv - klicken zum Deaktivieren"
+                    : "Inaktiv - klicken zum Aktivieren"
+                }
               >
-                {area.isActive ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                {area.isActive ? (
+                  <Eye className="w-3.5 h-3.5" />
+                ) : (
+                  <EyeOff className="w-3.5 h-3.5" />
+                )}
               </button>
 
               {/* Online bookable toggle */}
               <button
-                onClick={() => handleToggle(area.id, "isOnlineBookable", area.isOnlineBookable)}
+                onClick={() =>
+                  handleToggle(
+                    area.id,
+                    "isOnlineBookable",
+                    area.isOnlineBookable,
+                  )
+                }
                 className={cn(
                   "p-1 rounded transition-colors",
                   area.isOnlineBookable
                     ? "text-[var(--color-primary)]"
-                    : "text-[var(--color-outline)] opacity-50"
+                    : "text-[var(--color-outline)] opacity-50",
                 )}
-                title={area.isOnlineBookable ? "Online buchbar — klicken zum Deaktivieren" : "Nicht online buchbar — klicken zum Aktivieren"}
+                title={
+                  area.isOnlineBookable
+                    ? "Online buchbar - klicken zum Deaktivieren"
+                    : "Nicht online buchbar - klicken zum Aktivieren"
+                }
               >
                 <Globe className="w-3.5 h-3.5" />
               </button>
@@ -188,10 +213,16 @@ export function AreaManagement() {
       </div>
 
       {/* Delete error modal */}
-      <Modal open={!!deleteError} onClose={() => setDeleteError(null)} title="Bereich kann nicht gelöscht werden">
+      <Modal
+        open={!!deleteError}
+        onClose={() => setDeleteError(null)}
+        title="Bereich kann nicht gelöscht werden"
+      >
         <p className="text-sm text-[var(--color-on-surface)]">{deleteError}</p>
         <div className="flex justify-end mt-4">
-          <Button size="sm" onClick={() => setDeleteError(null)}>OK</Button>
+          <Button size="sm" onClick={() => setDeleteError(null)}>
+            OK
+          </Button>
         </div>
       </Modal>
     </div>

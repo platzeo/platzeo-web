@@ -66,7 +66,10 @@ function Hero() {
     <section className="relative overflow-hidden bg-[var(--color-surface-container-lowest)] pt-20 pb-28">
       <div
         className="absolute top-0 left-1/2 -translate-x-1/2 w-[900px] h-[500px] opacity-[0.06] rounded-full pointer-events-none"
-        style={{ background: "radial-gradient(ellipse, var(--color-primary), transparent 70%)" }}
+        style={{
+          background:
+            "radial-gradient(ellipse, var(--color-primary), transparent 70%)",
+        }}
       />
 
       <div className="relative max-w-6xl mx-auto px-6 text-center space-y-8">
@@ -77,12 +80,15 @@ function Hero() {
         <h1 className="font-display text-5xl md:text-6xl lg:text-7xl font-bold text-[var(--color-on-surface)] leading-[1.05] max-w-4xl mx-auto">
           Ihr Restaurant.
           <br />
-          <span className="text-[var(--color-primary)]">Jederzeit buchbar.</span>
+          <span className="text-[var(--color-primary)]">
+            Jederzeit buchbar.
+          </span>
         </h1>
 
         <p className="text-lg text-[var(--color-on-surface-variant)] max-w-xl mx-auto leading-relaxed">
-          Die vollständige Reservierungslösung für Gastronomen — mit eigener Buchungsseite,
-          intelligenter Tischlogik, Reserve&nbsp;with&nbsp;Google und mehr.
+          Die vollständige Reservierungslösung für Gastronomen - mit eigener
+          Buchungsseite, intelligenter Tischlogik, Reserve&nbsp;with&nbsp;Google
+          und mehr.
         </p>
 
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
@@ -105,7 +111,7 @@ function Hero() {
           Keine Kreditkarte erforderlich · Einrichtung in unter 10 Minuten
         </p>
 
-        {/* Dashboard mockup — no fake browser chrome */}
+        {/* Dashboard mockup - no fake browser chrome */}
         <div className="mt-12 max-w-4xl mx-auto">
           <div
             className="bg-[var(--color-surface)] overflow-hidden rounded-xl"
@@ -113,7 +119,13 @@ function Hero() {
           >
             <div className="flex h-56 md:h-72">
               <div className="w-12 md:w-44 bg-[var(--color-inverse-surface)] flex-shrink-0 p-3 space-y-1">
-                {["Dashboard", "Reservierungen", "Tische", "Gäste", "Einstellungen"].map((item, i) => (
+                {[
+                  "Dashboard",
+                  "Reservierungen",
+                  "Tische",
+                  "Gäste",
+                  "Einstellungen",
+                ].map((item, i) => (
                   <div
                     key={item}
                     className={`h-7 rounded-sm ${i === 1 ? "bg-white/10" : ""} hidden md:flex items-center px-3`}
@@ -123,7 +135,10 @@ function Hero() {
                 ))}
                 <div className="md:hidden flex flex-col gap-1 pt-2">
                   {[...Array(5)].map((_, i) => (
-                    <div key={i} className="h-6 w-6 rounded-sm bg-white/10 mx-auto" />
+                    <div
+                      key={i}
+                      className="h-6 w-6 rounded-sm bg-white/10 mx-auto"
+                    />
                   ))}
                 </div>
               </div>
@@ -135,7 +150,10 @@ function Hero() {
                     { label: "Gäste heute", value: "78" },
                     { label: "Freie Tische", value: "6" },
                   ].map(({ label, value }) => (
-                    <div key={label} className="bg-[var(--color-surface-container-low)] p-3 rounded-sm">
+                    <div
+                      key={label}
+                      className="bg-[var(--color-surface-container-low)] p-3 rounded-sm"
+                    >
                       <p className="text-[9px] uppercase tracking-wide text-[var(--color-on-surface-variant)] font-bold hidden md:block">
                         {label}
                       </p>
@@ -148,9 +166,24 @@ function Hero() {
 
                 <div className="bg-[var(--color-surface-container-low)] rounded-sm overflow-hidden">
                   {[
-                    { time: "18:00", name: "Schmidt, T.", size: 4, dot: "bg-[var(--color-status-confirmed)]" },
-                    { time: "18:30", name: "Müller, S.", size: 2, dot: "bg-[var(--color-status-seated)]" },
-                    { time: "19:00", name: "Garcia, M.", size: 6, dot: "bg-[var(--color-status-pending)]" },
+                    {
+                      time: "18:00",
+                      name: "Schmidt, T.",
+                      size: 4,
+                      dot: "bg-[var(--color-status-confirmed)]",
+                    },
+                    {
+                      time: "18:30",
+                      name: "Müller, S.",
+                      size: 2,
+                      dot: "bg-[var(--color-status-seated)]",
+                    },
+                    {
+                      time: "19:00",
+                      name: "Garcia, M.",
+                      size: 6,
+                      dot: "bg-[var(--color-status-pending)]",
+                    },
                   ].map(({ time, name, size, dot }) => (
                     <div
                       key={time}
@@ -162,8 +195,12 @@ function Hero() {
                       <span className="text-[10px] text-[var(--color-on-surface)] flex-1 hidden md:block">
                         {name}
                       </span>
-                      <span className="text-[10px] text-[var(--color-on-surface-variant)]">{size}P</span>
-                      <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${dot}`} />
+                      <span className="text-[10px] text-[var(--color-on-surface-variant)]">
+                        {size}P
+                      </span>
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${dot}`}
+                      />
                     </div>
                   ))}
                 </div>
@@ -185,16 +222,21 @@ function SocialProof() {
           Vertraut von Restaurants in ganz Deutschland
         </p>
         <div className="flex flex-wrap items-center justify-center gap-8 md:gap-16">
-          {["Bella Italia", "Sushi Zen", "La Brasserie", "Zum Goldenen Löwen", "Tapas & Co", "The Rooftop"].map(
-            (name) => (
-              <span
-                key={name}
-                className="font-display text-sm font-semibold text-[var(--color-surface-container-highest)] uppercase tracking-[0.06em]"
-              >
-                {name}
-              </span>
-            )
-          )}
+          {[
+            "Bella Italia",
+            "Sushi Zen",
+            "La Brasserie",
+            "Zum Goldenen Löwen",
+            "Tapas & Co",
+            "The Rooftop",
+          ].map((name) => (
+            <span
+              key={name}
+              className="font-display text-sm font-semibold text-[var(--color-surface-container-highest)] uppercase tracking-[0.06em]"
+            >
+              {name}
+            </span>
+          ))}
         </div>
       </div>
     </section>
@@ -207,7 +249,7 @@ const features = [
     icon: CalendarDays,
     title: "Intelligente Reservierungslogik",
     description:
-      "Schichten, Zeitslots, Kapazitäten und Turnover-Zeiten nach Personenanzahl — alles in einer übersichtlichen Oberfläche konfigurierbar.",
+      "Schichten, Zeitslots, Kapazitäten und Turnover-Zeiten nach Personenanzahl - alles in einer übersichtlichen Oberfläche konfigurierbar.",
   },
   {
     icon: Armchair,
@@ -219,7 +261,7 @@ const features = [
     icon: LayoutTemplate,
     title: "Eigene Buchungsseite",
     description:
-      "Jedes Restaurant erhält eine eigene Subdomain oder Custom Domain — vollständig mit Logo, Farbe und Texten anpassbar.",
+      "Jedes Restaurant erhält eine eigene Subdomain oder Custom Domain - vollständig mit Logo, Farbe und Texten anpassbar.",
   },
   {
     icon: Globe,
@@ -231,7 +273,7 @@ const features = [
     icon: Code2,
     title: "Embed & WordPress Plugin",
     description:
-      "iFrame, JavaScript Widget oder Buchungs-Button — lässt sich auf jeder Website einbetten. Offizielles WordPress Plugin mit Gutenberg Block.",
+      "iFrame, JavaScript Widget oder Buchungs-Button - lässt sich auf jeder Website einbetten. Offizielles WordPress Plugin mit Gutenberg Block.",
   },
   {
     icon: Users,
@@ -245,8 +287,7 @@ function Features() {
   return (
     <section className="py-24 bg-[var(--color-surface-container-lowest)]">
       <div className="max-w-6xl mx-auto px-6">
-
-        {/* Section header — left-aligned, 2-col */}
+        {/* Section header - left-aligned, 2-col */}
         <div className="grid md:grid-cols-2 gap-12 mb-16 pb-14 border-b border-[var(--color-outline-variant)]/15">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.08em] text-[var(--color-primary)] mb-5">
@@ -260,8 +301,8 @@ function Features() {
           </div>
           <div className="flex items-end">
             <p className="text-[var(--color-on-surface-variant)] leading-relaxed">
-              Kein Flickenteppich aus verschiedenen Tools. platzeo.de deckt den gesamten
-              Reservierungsworkflow von der Buchung bis zum Tisch ab.
+              Kein Flickenteppich aus verschiedenen Tools. platzeo.de deckt den
+              gesamten Reservierungsworkflow von der Buchung bis zum Tisch ab.
             </p>
           </div>
         </div>
@@ -397,7 +438,6 @@ function Integrations() {
   return (
     <section className="py-24 bg-[var(--color-surface-container-lowest)]">
       <div className="max-w-6xl mx-auto px-6">
-
         {/* Section header */}
         <div className="grid md:grid-cols-2 gap-12 mb-16 pb-14 border-b border-[var(--color-outline-variant)]/15">
           <div>
@@ -412,7 +452,7 @@ function Integrations() {
           </div>
         </div>
 
-        {/* Integration rows — 2-column editorial list */}
+        {/* Integration rows - 2-column editorial list */}
         <div className="grid md:grid-cols-2 md:gap-x-16">
           {integrations.map(({ icon: Icon, name, description, tag }) => (
             <div
@@ -422,12 +462,16 @@ function Integrations() {
               <Icon className="w-4 h-4 text-[var(--color-primary)] flex-shrink-0 mt-0.5" />
               <div>
                 <div className="flex items-baseline gap-2.5 mb-1">
-                  <span className="text-sm font-semibold text-[var(--color-on-surface)]">{name}</span>
+                  <span className="text-sm font-semibold text-[var(--color-on-surface)]">
+                    {name}
+                  </span>
                   <span className="text-[9px] font-bold uppercase tracking-[0.07em] text-[var(--color-outline)]">
                     {tag}
                   </span>
                 </div>
-                <p className="text-sm text-[var(--color-on-surface-variant)]">{description}</p>
+                <p className="text-sm text-[var(--color-on-surface-variant)]">
+                  {description}
+                </p>
               </div>
             </div>
           ))}
@@ -511,88 +555,107 @@ function Pricing() {
             Einfache, faire Preisgestaltung
           </h2>
           <p className="text-[var(--color-on-surface-variant)]">
-            14 Tage kostenlos testen. Keine Einrichtungsgebühr. Monatlich kündbar.
+            14 Tage kostenlos testen. Keine Einrichtungsgebühr. Monatlich
+            kündbar.
           </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
-          {plans.map(({ id, name, price, description, features, cta, highlighted }) => (
-            <div
-              key={name}
-              className={`rounded-md p-8 space-y-6 relative ${
-                highlighted
-                  ? "gradient-primary text-white"
-                  : "bg-[var(--color-surface-container-lowest)]"
-              }`}
-            >
-              {highlighted && (
-                <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-[var(--color-tertiary)] text-white text-[10px] font-bold uppercase tracking-[0.08em] px-3 py-1 rounded-full">
-                  Beliebteste Wahl
-                </div>
-              )}
-              <div>
-                <p
-                  className={`text-xs font-bold uppercase tracking-[0.08em] ${
-                    highlighted ? "text-white/70" : "text-[var(--color-on-surface-variant)]"
-                  }`}
-                >
-                  {name}
-                </p>
-                <div className="flex items-baseline gap-1 mt-2">
-                  {price ? (
-                    <>
+          {plans.map(
+            ({ id, name, price, description, features, cta, highlighted }) => (
+              <div
+                key={name}
+                className={`rounded-md p-8 space-y-6 relative ${
+                  highlighted
+                    ? "gradient-primary text-white"
+                    : "bg-[var(--color-surface-container-lowest)]"
+                }`}
+              >
+                {highlighted && (
+                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-[var(--color-tertiary)] text-white text-[10px] font-bold uppercase tracking-[0.08em] px-3 py-1 rounded-full">
+                    Beliebteste Wahl
+                  </div>
+                )}
+                <div>
+                  <p
+                    className={`text-xs font-bold uppercase tracking-[0.08em] ${
+                      highlighted
+                        ? "text-white/70"
+                        : "text-[var(--color-on-surface-variant)]"
+                    }`}
+                  >
+                    {name}
+                  </p>
+                  <div className="flex items-baseline gap-1 mt-2">
+                    {price ? (
+                      <>
+                        <span
+                          className={`font-display text-4xl font-bold ${
+                            highlighted
+                              ? "text-white"
+                              : "text-[var(--color-on-surface)]"
+                          }`}
+                        >
+                          €{price}
+                        </span>
+                        <span
+                          className={`text-sm ${highlighted ? "text-white/70" : "text-[var(--color-on-surface-variant)]"}`}
+                        >
+                          / Monat
+                        </span>
+                      </>
+                    ) : (
                       <span
-                        className={`font-display text-4xl font-bold ${
-                          highlighted ? "text-white" : "text-[var(--color-on-surface)]"
+                        className={`font-display text-2xl font-bold ${
+                          highlighted
+                            ? "text-white"
+                            : "text-[var(--color-on-surface)]"
                         }`}
                       >
-                        €{price}
+                        Auf Anfrage
                       </span>
-                      <span
-                        className={`text-sm ${highlighted ? "text-white/70" : "text-[var(--color-on-surface-variant)]"}`}
-                      >
-                        / Monat
-                      </span>
-                    </>
-                  ) : (
-                    <span
-                      className={`font-display text-2xl font-bold ${
-                        highlighted ? "text-white" : "text-[var(--color-on-surface)]"
-                      }`}
-                    >
-                      Auf Anfrage
-                    </span>
-                  )}
+                    )}
+                  </div>
+                  <p
+                    className={`text-sm mt-1 ${
+                      highlighted
+                        ? "text-white/70"
+                        : "text-[var(--color-on-surface-variant)]"
+                    }`}
+                  >
+                    {description}
+                  </p>
                 </div>
-                <p
-                  className={`text-sm mt-1 ${
-                    highlighted ? "text-white/70" : "text-[var(--color-on-surface-variant)]"
-                  }`}
-                >
-                  {description}
-                </p>
+
+                <ul className="space-y-2.5">
+                  {features.map((f) => (
+                    <li key={f} className="flex items-start gap-2.5 text-sm">
+                      <Check
+                        className={`w-4 h-4 flex-shrink-0 mt-0.5 ${
+                          highlighted
+                            ? "text-white/80"
+                            : "text-[var(--color-primary)]"
+                        }`}
+                      />
+                      <span
+                        className={
+                          highlighted
+                            ? "text-white/90"
+                            : "text-[var(--color-on-surface-variant)]"
+                        }
+                      >
+                        {f}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+
+                <PricingButton plan={id} highlighted={highlighted}>
+                  {cta}
+                </PricingButton>
               </div>
-
-              <ul className="space-y-2.5">
-                {features.map((f) => (
-                  <li key={f} className="flex items-start gap-2.5 text-sm">
-                    <Check
-                      className={`w-4 h-4 flex-shrink-0 mt-0.5 ${
-                        highlighted ? "text-white/80" : "text-[var(--color-primary)]"
-                      }`}
-                    />
-                    <span className={highlighted ? "text-white/90" : "text-[var(--color-on-surface-variant)]"}>
-                      {f}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-
-              <PricingButton plan={id} highlighted={highlighted}>
-                {cta}
-              </PricingButton>
-            </div>
-          ))}
+            ),
+          )}
         </div>
       </div>
     </section>
@@ -624,7 +687,8 @@ function CTABanner() {
           Bereit, loszulegen?
         </h2>
         <p className="text-white/75 text-lg">
-          Richten Sie Ihr Restaurant in weniger als 10 Minuten ein. Keine Kreditkarte erforderlich.
+          Richten Sie Ihr Restaurant in weniger als 10 Minuten ein. Keine
+          Kreditkarte erforderlich.
         </p>
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
           <Link
@@ -671,15 +735,33 @@ function Footer() {
           {[
             {
               heading: "Produkt",
-              links: ["Features", "Integrationen", "Preise", "Changelog", "Status"],
+              links: [
+                "Features",
+                "Integrationen",
+                "Preise",
+                "Changelog",
+                "Status",
+              ],
             },
             {
               heading: "Ressourcen",
-              links: ["Dokumentation", "API Referenz", "WordPress Plugin", "Blog", "Support"],
+              links: [
+                "Dokumentation",
+                "API Referenz",
+                "WordPress Plugin",
+                "Blog",
+                "Support",
+              ],
             },
             {
               heading: "Unternehmen",
-              links: ["Über uns", "Karriere", "Datenschutz", "AGB", "Impressum"],
+              links: [
+                "Über uns",
+                "Karriere",
+                "Datenschutz",
+                "AGB",
+                "Impressum",
+              ],
             },
           ].map(({ heading, links }) => (
             <div key={heading}>
