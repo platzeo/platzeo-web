@@ -33,6 +33,23 @@ export default auth((req) => {
     return NextResponse.rewrite(url);
   }
 
+  // On production main domain, redirect restaurant slug paths to subdomains
+  if (hostname === "www.platzeo.de" || hostname === "platzeo.de") {
+    const firstSegment = pathname.split("/")[1];
+    const SYSTEM_PREFIXES = [
+      "", "admin", "platform", "login", "signup", "forgot-password",
+      "reset-password", "invite", "api", "_next", "logos", "photos",
+      "uploads", "verify",
+    ];
+    if (firstSegment && !SYSTEM_PREFIXES.includes(firstSegment)) {
+      const rest = pathname.slice(firstSegment.length + 1);
+      return NextResponse.redirect(
+        `https://${firstSegment}.platzeo.de${rest || "/"}`,
+        { status: 301 }
+      );
+    }
+  }
+
   // Main domain — auth-protected routes
   const isLoggedIn = !!req.auth;
   const role = req.auth?.user?.role;

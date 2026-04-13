@@ -4,6 +4,7 @@ import {
   reservations,
   guests,
   tables as tablesSchema,
+  restaurants,
 } from "@/lib/db/schema";
 import { eq, and, sql } from "drizzle-orm";
 import { requireRestaurantAuth } from "@/lib/api-auth";
@@ -89,21 +90,71 @@ export async function POST(request: NextRequest) {
       .returning();
   }
 
-  // Check table availability if tableId is provided
-  if (parsed.data.tableId) {
+  // Resolve duration and buffer from restaurant settings if not provided
+  const [restaurantRow] = await db
+    .select({
+      defaultTurnoverMinutes: restaurants.defaultTurnoverMinutes,
+      bufferMinutes: restaurants.bufferMinutes,
+      turnoverByPartySize: restaurants.turnoverByPartySize,
+    })
+    .from(restaurants)
+    .where(eq(restaurants.id, restaurantId))
+    .limit(1);
+
+  const turnoverByPartySize = restaurantRow?.turnoverByPartySize || {};
+  const durationMinutes =
+    parsed.data.durationMinutes ||
+    turnoverByPartySize[String(partySize)] ||
+    restaurantRow?.defaultTurnoverMinutes ||
+    90;
+  const bufferMinutes =
+    parsed.data.bufferMinutes ?? restaurantRow?.bufferMinutes ?? 15;
+
+  let tableId = parsed.data.tableId || null;
+
+  if (tableId) {
+    // Explicit table selected — verify it's free
     const conflict = await checkTableConflict(
       restaurantId,
-      parsed.data.tableId!,
+      tableId,
       date,
       time,
-      parsed.data.durationMinutes || 90,
-      parsed.data.bufferMinutes || 15
+      durationMinutes,
+      bufferMinutes
     );
     if (conflict) {
       return Response.json(
         { error: "Table is already booked for this time slot" },
         { status: 409 }
       );
+    }
+  } else {
+    // No table selected — auto-assign the smallest fitting available table
+    const candidates = await db
+      .select()
+      .from(tablesSchema)
+      .where(
+        and(
+          eq(tablesSchema.restaurantId, restaurantId),
+          sql`${tablesSchema.maxCapacity} >= ${partySize}`,
+          sql`${tablesSchema.status} != 'maintenance'`
+        )
+      )
+      .orderBy(tablesSchema.maxCapacity);
+
+    for (const table of candidates) {
+      const conflict = await checkTableConflict(
+        restaurantId,
+        table.id,
+        date,
+        time,
+        durationMinutes,
+        bufferMinutes
+      );
+      if (!conflict) {
+        tableId = table.id;
+        break;
+      }
     }
   }
 
@@ -112,11 +163,11 @@ export async function POST(request: NextRequest) {
     .values({
       restaurantId,
       guestId: guest.id,
-      tableId: parsed.data.tableId || null,
+      tableId,
       date,
       time,
       partySize,
-      durationMinutes: parsed.data.durationMinutes || 90,
+      durationMinutes,
       status: parsed.data.status || "confirmed",
       occasion: parsed.data.occasion || null,
       notes: parsed.data.notes || null,
