@@ -85,8 +85,19 @@ export async function POST(request: NextRequest) {
         firstName: guestFirstName,
         lastName: guestLastName,
         email: guestEmail,
-        phone: body.guestPhone || "",
+        phone: parsed.data.guestPhone || "",
       })
+      .returning();
+  } else {
+    // Update name/phone with the values entered in the form
+    [guest] = await db
+      .update(guests)
+      .set({
+        firstName: guestFirstName,
+        lastName: guestLastName,
+        ...(parsed.data.guestPhone ? { phone: parsed.data.guestPhone } : {}),
+      })
+      .where(eq(guests.id, guest.id))
       .returning();
   }
 
@@ -130,19 +141,42 @@ export async function POST(request: NextRequest) {
     }
   } else {
     // No table selected — auto-assign the smallest fitting available table
-    const candidates = await db
+    const allTables = await db
       .select()
       .from(tablesSchema)
       .where(
         and(
           eq(tablesSchema.restaurantId, restaurantId),
-          sql`${tablesSchema.maxCapacity} >= ${partySize}`,
           sql`${tablesSchema.status} != 'maintenance'`
         )
-      )
-      .orderBy(tablesSchema.maxCapacity);
+      );
 
-    for (const table of candidates) {
+    const capacityMatches = allTables
+      .filter((t) => t.maxCapacity >= partySize && t.minCapacity <= partySize)
+      .sort((a, b) => a.maxCapacity - b.maxCapacity);
+
+    if (capacityMatches.length === 0) {
+      const anyTooSmall = allTables.some((t) => t.maxCapacity < partySize);
+      const anyTooLarge = allTables.some((t) => t.minCapacity > partySize);
+      if (anyTooSmall && !anyTooLarge) {
+        return Response.json(
+          { error: `Kein Tisch verfügbar – alle Tische sind für ${partySize} Personen zu klein` },
+          { status: 409 }
+        );
+      }
+      if (anyTooLarge && !anyTooSmall) {
+        return Response.json(
+          { error: `Kein Tisch verfügbar – alle Tische haben eine zu hohe Mindestkapazität für ${partySize} Personen` },
+          { status: 409 }
+        );
+      }
+      return Response.json(
+        { error: `Kein passender Tisch für ${partySize} Personen vorhanden` },
+        { status: 409 }
+      );
+    }
+
+    for (const table of capacityMatches) {
       const conflict = await checkTableConflict(
         restaurantId,
         table.id,
@@ -155,6 +189,13 @@ export async function POST(request: NextRequest) {
         tableId = table.id;
         break;
       }
+    }
+
+    if (!tableId) {
+      return Response.json(
+        { error: `Alle passenden Tische sind am ${date} um ${time} Uhr bereits belegt` },
+        { status: 409 }
+      );
     }
   }
 

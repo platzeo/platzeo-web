@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 // Hostnames that serve the main app (admin/platform/login)
 const ROOT_HOSTNAMES = new Set([
@@ -9,38 +10,20 @@ const ROOT_HOSTNAMES = new Set([
   "localhost:3000",
 ]);
 
-export default auth((req) => {
+const SYSTEM_PREFIXES = [
+  "", "admin", "platform", "login", "signup", "forgot-password",
+  "reset-password", "invite", "api", "_next", "logos", "photos",
+  "uploads", "verify",
+];
+
+// Auth-wrapped handler — only used for main domain requests
+const mainDomainMiddleware = auth((req) => {
   const { pathname } = req.nextUrl;
   const hostname = req.headers.get("host") || "";
-
-  // Restaurant subdomain — e.g. bella-italia.platzeo.de
-  if (!ROOT_HOSTNAMES.has(hostname)) {
-    // Pass API routes and static assets through unchanged
-    if (
-      pathname.startsWith("/api") ||
-      pathname.startsWith("/_next") ||
-      pathname.startsWith("/logos") ||
-      pathname.startsWith("/photos") ||
-      pathname.startsWith("/uploads")
-    ) {
-      return NextResponse.next();
-    }
-
-    // Rewrite / and /verify to /{slug} and /{slug}/verify
-    const slug = hostname.split(".")[0];
-    const url = req.nextUrl.clone();
-    url.pathname = `/${slug}${pathname === "/" ? "" : pathname}`;
-    return NextResponse.rewrite(url);
-  }
 
   // On production main domain, redirect restaurant slug paths to subdomains
   if (hostname === "www.platzeo.de" || hostname === "platzeo.de") {
     const firstSegment = pathname.split("/")[1];
-    const SYSTEM_PREFIXES = [
-      "", "admin", "platform", "login", "signup", "forgot-password",
-      "reset-password", "invite", "api", "_next", "logos", "photos",
-      "uploads", "verify",
-    ];
     if (firstSegment && !SYSTEM_PREFIXES.includes(firstSegment)) {
       const rest = pathname.slice(firstSegment.length + 1);
       return NextResponse.redirect(
@@ -50,7 +33,6 @@ export default auth((req) => {
     }
   }
 
-  // Main domain — auth-protected routes
   const isLoggedIn = !!req.auth;
   const role = req.auth?.user?.role;
 
@@ -76,6 +58,36 @@ export default auth((req) => {
 
   return NextResponse.next();
 });
+
+export default function middleware(req: NextRequest) {
+  const hostname = req.headers.get("host") || "";
+  const { pathname } = req.nextUrl;
+
+  // Restaurant subdomain — handle BEFORE auth so req.nextUrl keeps the real
+  // subdomain hostname. If handled inside auth(), req.nextUrl is normalised to
+  // AUTH_URL (www.platzeo.de), making the rewrite cross-origin and causing a
+  // redirect loop.
+  if (!ROOT_HOSTNAMES.has(hostname)) {
+    if (
+      pathname.startsWith("/api") ||
+      pathname.startsWith("/_next") ||
+      pathname.startsWith("/logos") ||
+      pathname.startsWith("/photos") ||
+      pathname.startsWith("/uploads")
+    ) {
+      return NextResponse.next();
+    }
+
+    const slug = hostname.split(".")[0];
+    const url = req.nextUrl.clone();
+    url.pathname = `/${slug}${pathname === "/" ? "" : pathname}`;
+    return NextResponse.rewrite(url);
+  }
+
+  // Main domain — auth-protected routes
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return (mainDomainMiddleware as any)(req);
+}
 
 export const config = {
   matcher: [

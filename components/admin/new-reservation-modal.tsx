@@ -58,12 +58,14 @@ export function NewReservationModal() {
 
   const [form, setForm] = useState(() => emptyForm(today));
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   // Reset form each time the modal opens
   useEffect(() => {
     if (open) {
       setForm(emptyForm(today));
       setErrors({});
+      setSubmitError(null);
     }
   }, [open, today]);
 
@@ -101,14 +103,19 @@ export function NewReservationModal() {
     return false;
   }
 
-  function handleSubmit() {
+  async function handleSubmit() {
     if (!validate()) return;
-    addReservation({
-      ...form,
-      tableId:  form.tableId  || undefined,
-      occasion: form.occasion || undefined,
-      notes:    form.notes    || undefined,
-    });
+    setSubmitError(null);
+    try {
+      await addReservation({
+        ...form,
+        tableId:  form.tableId  || undefined,
+        occasion: form.occasion || undefined,
+        notes:    form.notes    || undefined,
+      });
+    } catch (err: any) {
+      setSubmitError(err.message || "Fehler beim Anlegen der Reservierung");
+    }
   }
 
   return (
@@ -250,6 +257,13 @@ export function NewReservationModal() {
             className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] resize-none"
           />
         </div>
+
+        {/* Submit error */}
+        {submitError && (
+          <p className="text-xs text-[var(--color-error)] bg-[var(--color-error-container)] rounded-md px-3 py-2">
+            {submitError}
+          </p>
+        )}
 
         {/* Actions */}
         <div className="flex gap-3 pt-2 border-t border-[var(--color-surface-container)]">
