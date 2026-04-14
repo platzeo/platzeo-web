@@ -158,7 +158,7 @@ export default function UsersPage() {
 
   return (
     <div className="flex-1 flex flex-col">
-      <header className="flex items-center justify-between px-8 py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
+      <header className="flex items-center justify-between pl-14 pr-4 md:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
         <div>
           <h1 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">Nutzer</h1>
           <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">{users.length} Nutzer registriert</p>
@@ -176,7 +176,7 @@ export default function UsersPage() {
         </div>
       )}
 
-      <main className="flex-1 px-8 py-8">
+      <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8">
         {/* Search */}
         <div className="mb-4">
           <input
@@ -189,7 +189,8 @@ export default function UsersPage() {
         </div>
 
         <div className="bg-[var(--color-surface-container-lowest)] rounded-lg overflow-hidden" style={{ boxShadow: "var(--shadow-ambient)" }}>
-          <div className="grid grid-cols-[1fr_180px_140px_100px] px-6 py-3 border-b border-[var(--color-surface-container)]">
+          <div className="overflow-x-auto">
+          <div className="grid grid-cols-[1fr_180px_140px_100px] px-6 py-3 border-b border-[var(--color-surface-container)] min-w-[550px]">
             {["Nutzer", "E-Mail", "Rolle", "Letzter Login"].map((h) => (
               <span key={h} className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">{h}</span>
             ))}
@@ -201,7 +202,7 @@ export default function UsersPage() {
               <div
                 key={user.id}
                 onClick={() => openDetail(user)}
-                className="grid grid-cols-[1fr_180px_140px_100px] px-6 py-4 border-b border-[var(--color-surface-container-low)] last:border-0 hover:bg-[var(--color-surface-container-low)] transition-colors cursor-pointer"
+                className="grid grid-cols-[1fr_180px_140px_100px] px-6 py-4 border-b border-[var(--color-surface-container-low)] last:border-0 hover:bg-[var(--color-surface-container-low)] transition-colors cursor-pointer min-w-[550px]"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-8 h-8 rounded-full bg-[var(--color-primary)]/10 flex items-center justify-center flex-shrink-0">
@@ -234,6 +235,7 @@ export default function UsersPage() {
           {filteredUsers.length === 0 && (
             <p className="px-6 py-8 text-sm text-[var(--color-on-surface-variant)] text-center">Keine Nutzer gefunden</p>
           )}
+          </div>
         </div>
       </main>
 

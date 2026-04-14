@@ -5,6 +5,7 @@ import {
   reservations,
   restaurants,
   guests,
+  reservationManageTokens,
 } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import {
@@ -106,6 +107,19 @@ export async function GET(
     .limit(1);
 
   if (guest) {
+    // Look up manage token for this reservation
+    const [manageTokenRow] = await db
+      .select()
+      .from(reservationManageTokens)
+      .where(eq(reservationManageTokens.reservationId, reservation.id))
+      .limit(1);
+
+    const host = request.headers.get("host") || "localhost:3000";
+    const protocol = request.headers.get("x-forwarded-proto") || "http";
+    const manageUrl = manageTokenRow
+      ? `${protocol}://${host}/${slug}/manage?token=${manageTokenRow.token}`
+      : undefined;
+
     const emailParams = {
       guestEmail: guest.email,
       guestFirstName: guest.firstName,
@@ -116,6 +130,7 @@ export async function GET(
       date: reservation.date,
       time: reservation.time,
       partySize: reservation.partySize,
+      manageUrl,
     };
 
     if (newStatus === "confirmed") {

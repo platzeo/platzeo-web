@@ -21,6 +21,40 @@ export interface Restaurant {
   heroImageUrl?: string;
   openingHours: WeeklyHours;
   bookingSettings: BookingSettings;
+  // Booking page customization
+  bookingPageActive: boolean;
+  deactivationMessage?: string;
+  // Design & Layout
+  themeMode: string;
+  fontFamily: string;
+  cornerRadius: number;
+  buttonStyle: string;
+  heroStyle: string;
+  customCss?: string;
+  // Content & Text
+  pageTitle?: string;
+  welcomeText?: string;
+  formHeading?: string;
+  stepLabels?: { step1?: string; step2?: string; step3?: string };
+  confirmationMsg?: string;
+  pendingMsg?: string;
+  footerText?: string;
+  bookingLanguage: string;
+  // Form Fields
+  phoneVisible: boolean;
+  notesVisible: boolean;
+  occasionVisible: boolean;
+  occasionOptions?: string[];
+  customFields?: { label: string; type: string; required: boolean }[];
+  termsEnabled: boolean;
+  termsUrl?: string;
+  newsletterEnabled: boolean;
+  newsletterLabel?: string;
+  guestCountStyle: string;
+  // Widgets & Social
+  ogTitle?: string;
+  ogDescription?: string;
+  ogImageUrl?: string;
 }
 
 export interface WeeklyHours {
@@ -59,6 +93,14 @@ export interface BookingSettings {
 }
 
 export type TableShape = "rect" | "round";
+export type TableSize = "sm" | "md" | "lg";
+
+export interface SeatLayout {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
 
 export interface Table {
   id: string;
@@ -77,8 +119,24 @@ export interface Table {
   posY: number | null;
   rotation: number;
   shape: TableShape;
+  size: TableSize;
+  floorWidth: number | null;
+  floorHeight: number | null;
+  seatLayout: SeatLayout | null;
   // Which other table IDs this can be combined with
   combinableWith: string[];
+  // How many seats are lost per combination partner { [tableId]: seatsLost }
+  combiSeatsLost: Record<string, number>;
+}
+
+export interface FloorPlanElement {
+  id: string;
+  type: "wall" | "divider" | "label";
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  label?: string;
 }
 
 export interface Area {

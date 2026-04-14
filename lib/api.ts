@@ -32,6 +32,12 @@ export const api = {
       }),
     getReservations: (date: string) =>
       request<any[]>(`/api/admin/reservations?date=${date}`),
+    getUpcomingReservations: (limit = 10) =>
+      request<any[]>(`/api/admin/reservations/upcoming?limit=${limit}`),
+    getWeekReservations: (from: string, to: string) =>
+      request<{ reservations: any[]; shifts: any[] }>(
+        `/api/admin/reservations/week?from=${from}&to=${to}`
+      ),
     getReservationSummary: (year: number, month: number) =>
       request<Record<string, number>>(
         `/api/admin/reservations/summary?year=${year}&month=${month}`
@@ -112,6 +118,10 @@ export const api = {
     getSlots: (slug: string, date: string, partySize: number) =>
       request<{ slots: { time: string; available: boolean; requestMode: boolean }[]; durationMinutes: number }>(
         `/api/booking/${slug}/slots?date=${date}&partySize=${partySize}`
+      ),
+    getAvailability: (slug: string, year: number, month: number, partySize: number) =>
+      request<{ availableDays: string[] }>(
+        `/api/booking/${slug}/availability?year=${year}&month=${month}&partySize=${partySize}`
       ),
     reserve: (slug: string, data: Record<string, unknown>) =>
       request<any>(`/api/booking/${slug}/reserve`, {

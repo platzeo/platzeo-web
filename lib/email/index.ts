@@ -21,6 +21,7 @@ interface SendReservationEmailParams {
   date: string; // YYYY-MM-DD
   time: string; // HH:MM
   partySize: number;
+  manageUrl?: string;
 }
 
 function buildData(params: SendReservationEmailParams): ReservationEmailData {
@@ -32,6 +33,7 @@ function buildData(params: SendReservationEmailParams): ReservationEmailData {
     date: formatDateDE(params.date),
     time: params.time,
     partySize: params.partySize,
+    manageUrl: params.manageUrl,
   };
 }
 

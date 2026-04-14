@@ -231,7 +231,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
   return (
     <div className="flex-1 flex flex-col">
       {/* Header */}
-      <header className="px-8 py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
+      <header className="pl-14 pr-4 md:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
             <Link
@@ -320,7 +320,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
         </div>
       )}
 
-      <main className="flex-1 px-8 py-8 overflow-y-auto">
+      <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 overflow-y-auto">
 
         {/* ── Overview tab ── */}
         {tab === "overview" && (

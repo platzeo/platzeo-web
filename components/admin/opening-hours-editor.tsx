@@ -42,6 +42,28 @@ function timeToMinutes(t: string): number {
   return (h || 0) * 60 + (m || 0);
 }
 
+/** Check if endTime is an extended time (past midnight, hours 24-29) */
+function isNextDay(time: string): boolean {
+  const h = parseInt(time.split(":")[0]) || 0;
+  return h >= 24;
+}
+
+/** Convert extended time (e.g. "25:30") to display time (e.g. "01:30") */
+function toDisplayTime(time: string): string {
+  const [h, m] = time.split(":").map(Number);
+  if (h >= 24) {
+    return `${String(h - 24).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  }
+  return time;
+}
+
+/** Convert display time + next day flag to storage time */
+function toStorageTime(displayTime: string, nextDay: boolean): string {
+  if (!nextDay) return displayTime;
+  const [h, m] = displayTime.split(":").map(Number);
+  return `${String(h + 24).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
 function shiftsOverlap(a: AnyShift, b: AnyShift): boolean {
   if (a._deleted || b._deleted) return false;
   if (a.dayOfWeek !== b.dayOfWeek) return false;
@@ -72,14 +94,21 @@ function validate(shifts: AnyShift[]): ValidationErrors {
     if (!s.endTime) {
       errors[`${key}.endTime`] = "Erforderlich";
     }
-    if (s.startTime && s.endTime && timeToMinutes(s.endTime) <= timeToMinutes(s.startTime)) {
-      errors[`${key}.endTime`] = "Muss nach Startzeit liegen";
+    if (s.startTime && s.endTime) {
+      const startH = parseInt(s.startTime.split(":")[0]) || 0;
+      if (startH > 23) {
+        errors[`${key}.startTime`] = "Max. 23:59";
+      }
+      const endMin = timeToMinutes(s.endTime);
+      const startMin = timeToMinutes(s.startTime);
+      if (endMin <= startMin) {
+        errors[`${key}.endTime`] = "Muss nach Startzeit liegen";
+      }
     }
     if (s.capacity < 1) {
       errors[`${key}.capacity`] = "Min. 1";
     }
 
-    // Check overlaps with other shifts on same day
     for (const other of active) {
       if (s === other) continue;
       if (shiftsOverlap(s, other)) {
@@ -90,6 +119,33 @@ function validate(shifts: AnyShift[]): ValidationErrors {
   }
 
   return errors;
+}
+
+function TimeInput({
+  value,
+  onChange,
+  error,
+}: {
+  value: string;
+  onChange: (time: string) => void;
+  error?: string;
+}) {
+  return (
+    <div className="flex flex-col gap-1">
+      <input
+        type="time"
+        value={value || "00:00"}
+        onChange={e => onChange(e.target.value)}
+        className={cn(
+          "input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent",
+          error && "border-b-[var(--color-error)] bg-[var(--color-error-container)]/20 px-2"
+        )}
+      />
+      {error && (
+        <p className="text-xs text-[var(--color-error)] mt-0.5">{error}</p>
+      )}
+    </div>
+  );
 }
 
 let nextTempId = 1;
@@ -253,7 +309,7 @@ export function OpeningHoursEditor({ initialShifts, capacityUnit = "covers", onS
               {open && (
                 <div className="ml-12 space-y-3">
                   {dayEntries.length > 0 && (
-                    <div className="grid grid-cols-[1fr_90px_90px_80px] gap-2 pr-9">
+                    <div className="grid grid-cols-[1fr_100px_100px_80px] gap-2 pr-9">
                       {(["Bezeichnung", "Von", "Bis", capacityUnit === "tables" ? "Tische" : "Plätze"] as const).map(h => (
                         <span
                           key={h}
@@ -266,27 +322,40 @@ export function OpeningHoursEditor({ initialShifts, capacityUnit = "covers", onS
                   )}
                   {dayEntries.map(shift => {
                     const key = getKey(shift);
+                    const endNextDay = isNextDay(shift.endTime);
                     return (
                       <div key={key} className="flex items-start gap-3">
-                        <div className="flex-1 grid grid-cols-[1fr_90px_90px_80px] gap-2 items-start">
+                        <div className="flex-1 grid grid-cols-[1fr_100px_100px_80px] gap-2 items-start">
                           <Input
                             placeholder="z.B. Mittagstisch"
                             value={shift.name}
                             onChange={e => updateShift(key, "name", e.target.value)}
                             error={errors[`${key}.name`]}
                           />
-                          <Input
-                            type="time"
+                          <TimeInput
                             value={shift.startTime}
-                            onChange={e => updateShift(key, "startTime", e.target.value)}
+                            onChange={v => updateShift(key, "startTime", v)}
                             error={errors[`${key}.startTime`]}
                           />
-                          <Input
-                            type="time"
-                            value={shift.endTime}
-                            onChange={e => updateShift(key, "endTime", e.target.value)}
-                            error={errors[`${key}.endTime`] || errors[`${key}.overlap`]}
-                          />
+                          <div className="flex flex-col gap-1">
+                            <TimeInput
+                              value={toDisplayTime(shift.endTime)}
+                              onChange={v => updateShift(key, "endTime", toStorageTime(v, endNextDay))}
+                              error={errors[`${key}.endTime`] || errors[`${key}.overlap`]}
+                            />
+                            <label className="flex items-center gap-1 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={endNextDay}
+                                onChange={e => {
+                                  const display = toDisplayTime(shift.endTime);
+                                  updateShift(key, "endTime", toStorageTime(display, e.target.checked));
+                                }}
+                                className="w-3 h-3 rounded accent-[var(--color-primary)]"
+                              />
+                              <span className="text-[10px] text-[var(--color-outline)]">+1 Tag</span>
+                            </label>
+                          </div>
                           <Input
                             type="number"
                             min={1}

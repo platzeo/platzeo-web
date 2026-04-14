@@ -28,7 +28,12 @@ export async function PUT(
     "posY",
     "rotation",
     "shape",
+    "size",
+    "floorWidth",
+    "floorHeight",
+    "seatLayout",
     "combinableWith",
+    "combiSeatsLost",
   ] as const;
 
   const updates: Record<string, unknown> = {};
@@ -54,7 +59,7 @@ export async function PUT(
 
     // Fetch all sibling tables for this restaurant
     const siblings = await db
-      .select({ id: tables.id, combinableWith: tables.combinableWith })
+      .select({ id: tables.id, combinableWith: tables.combinableWith, combiSeatsLost: tables.combiSeatsLost })
       .from(tables)
       .where(and(eq(tables.restaurantId, restaurantId), ne(tables.id, id)));
 
@@ -70,10 +75,15 @@ export async function PUT(
           .set({ combinableWith: [...siblingCombines, id] })
           .where(eq(tables.id, sibling.id));
       } else if (!shouldLink && isLinked) {
-        // Remove this table from sibling's combinableWith
+        // Remove this table from sibling's combinableWith and clean up combiSeatsLost
+        const siblingSeatsLost = (sibling.combiSeatsLost as Record<string, number>) ?? {};
+        const { [id]: _, ...cleanedSeatsLost } = siblingSeatsLost;
         await db
           .update(tables)
-          .set({ combinableWith: siblingCombines.filter((x) => x !== id) })
+          .set({
+            combinableWith: siblingCombines.filter((x) => x !== id),
+            combiSeatsLost: cleanedSeatsLost,
+          })
           .where(eq(tables.id, sibling.id));
       }
     }
@@ -100,18 +110,23 @@ export async function DELETE(
     return Response.json({ error: "Table not found" }, { status: 404 });
   }
 
-  // Remove deleted table from all other tables' combinableWith
+  // Remove deleted table from all other tables' combinableWith and combiSeatsLost
   const siblings = await db
-    .select({ id: tables.id, combinableWith: tables.combinableWith })
+    .select({ id: tables.id, combinableWith: tables.combinableWith, combiSeatsLost: tables.combiSeatsLost })
     .from(tables)
     .where(eq(tables.restaurantId, restaurantId));
 
   for (const sibling of siblings) {
     const siblingCombines = (sibling.combinableWith as string[]) ?? [];
     if (siblingCombines.includes(id)) {
+      const siblingSeatsLost = (sibling.combiSeatsLost as Record<string, number>) ?? {};
+      const { [id]: _, ...cleanedSeatsLost } = siblingSeatsLost;
       await db
         .update(tables)
-        .set({ combinableWith: siblingCombines.filter((x) => x !== id) })
+        .set({
+          combinableWith: siblingCombines.filter((x) => x !== id),
+          combiSeatsLost: cleanedSeatsLost,
+        })
         .where(eq(tables.id, sibling.id));
     }
   }

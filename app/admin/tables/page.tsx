@@ -152,9 +152,9 @@ export default function TablesPage() {
         }
       />
 
-      <main className="flex-1 px-8 py-6 flex flex-col gap-6">
+      <main className="flex-1 px-4 sm:px-8 py-4 sm:py-6 flex flex-col gap-4 sm:gap-6">
         {/* Status summary */}
-        <div className="grid grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {ALL_STATUSES.map((s) => {
             const cfg = tableStatusConfig[s];
             const count = tables.filter((t) => t.status === s).length;
@@ -226,7 +226,7 @@ export default function TablesPage() {
                       title="Klicken zum Bearbeiten"
                     >
                       {/* Action buttons */}
-                      <div className="absolute top-3 right-3 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <div className="absolute top-3 right-3 flex items-center gap-0.5 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
                         <button
                           onClick={(e) => {
                             e.stopPropagation();

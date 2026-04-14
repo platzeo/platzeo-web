@@ -123,6 +123,43 @@ export const restaurants = pgTable(
     confirmationMode: confirmationModeEnum("confirmation_mode").notNull().default("instant"),
     requireEmailVerification: boolean("require_email_verification").notNull().default(false),
     capacityUnit: capacityUnitEnum("capacity_unit").notNull().default("covers"),
+    tableWarningMinutes: smallint("table_warning_minutes").notNull().default(30),
+    floorPlanElements: jsonb("floor_plan_elements").$type<FloorPlanElement[]>().notNull().default([]),
+    // Booking page customization
+    bookingPageActive: boolean("booking_page_active").notNull().default(true),
+    deactivationMessage: text("deactivation_message"),
+    // Design & Layout
+    themeMode: varchar("theme_mode", { length: 10 }).default("light"),
+    fontFamily: varchar("font_family", { length: 50 }).default("Inter"),
+    cornerRadius: integer("corner_radius").default(8),
+    buttonStyle: varchar("button_style", { length: 20 }).default("filled"),
+    heroStyle: varchar("hero_style", { length: 20 }).default("gradient"),
+    customCss: text("custom_css"),
+    // Content & Text
+    pageTitle: text("page_title"),
+    welcomeText: text("welcome_text"),
+    formHeading: text("form_heading"),
+    stepLabels: jsonb("step_labels").$type<{ step1?: string; step2?: string; step3?: string }>(),
+    confirmationMsg: text("confirmation_msg"),
+    pendingMsg: text("pending_msg"),
+    footerText: text("footer_text"),
+    bookingLanguage: varchar("booking_language", { length: 5 }).default("de"),
+    // Form Fields
+    phoneVisible: boolean("phone_visible").notNull().default(true),
+    notesVisible: boolean("notes_visible").notNull().default(true),
+    occasionVisible: boolean("occasion_visible").notNull().default(false),
+    occasionOptions: jsonb("occasion_options").$type<string[]>(),
+    customFields: jsonb("custom_fields").$type<{ label: string; type: string; required: boolean }[]>(),
+    termsEnabled: boolean("terms_enabled").notNull().default(false),
+    termsUrl: text("terms_url"),
+    newsletterEnabled: boolean("newsletter_enabled").notNull().default(false),
+    newsletterLabel: text("newsletter_label"),
+    guestCountStyle: varchar("guest_count_style", { length: 10 }).default("buttons"),
+    // Widgets & Social
+    ogTitle: text("og_title"),
+    ogDescription: text("og_description"),
+    ogImageUrl: text("og_image_url"),
+    // Timestamps
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -132,6 +169,25 @@ export const restaurants = pgTable(
     index("restaurants_status_idx").on(t.status),
   ]
 );
+
+// Per-edge seat layout for rectangular tables
+export interface SeatLayout {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+// Floor plan element types (walls, dividers, labels) stored as JSONB
+export interface FloorPlanElement {
+  id: string;
+  type: "wall" | "divider" | "label";
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  label?: string;
+}
 
 export const restaurantsRelations = relations(restaurants, ({ one, many }) => ({
   organisation: one(organisations, {
@@ -177,6 +233,7 @@ export const areasRelations = relations(areas, ({ one, many }) => ({
 // ─── Tables ─────────────────────────────────────────────────────────
 
 export const tableShapeEnum = pgEnum("table_shape", ["rect", "round"]);
+export const tableSizeEnum = pgEnum("table_size", ["sm", "md", "lg"]);
 
 export const tables = pgTable(
   "tables",
@@ -199,8 +256,16 @@ export const tables = pgTable(
     posY: smallint("pos_y"),
     rotation: smallint("rotation").notNull().default(0),
     shape: tableShapeEnum("shape").notNull().default("rect"),
+    size: tableSizeEnum("size").notNull().default("md"),
+    // Custom floor plan dimensions (% of canvas, null = use size preset)
+    floorWidth: smallint("floor_width"),
+    floorHeight: smallint("floor_height"),
+    // Per-edge seat layout for visual display (null = auto from maxCapacity)
+    seatLayout: jsonb("seat_layout").$type<SeatLayout>(),
     // IDs of tables this one can be combined with
     combinableWith: jsonb("combinable_with").$type<string[]>().notNull().default([]),
+    // How many seats are lost when combined with a specific table { [tableId]: seatsLost }
+    combiSeatsLost: jsonb("combi_seats_lost").$type<Record<string, number>>().notNull().default({}),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -233,7 +298,7 @@ export const shifts = pgTable(
     dayOfWeek: smallint("day_of_week").notNull(), // 0=Monday … 6=Sunday
     name: varchar("name", { length: 100 }).notNull(),
     startTime: time("start_time").notNull(),
-    endTime: time("end_time").notNull(),
+    endTime: varchar("end_time", { length: 5 }).notNull(),
     capacity: integer("capacity").notNull().default(60),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -295,6 +360,7 @@ export const reservations = pgTable(
       .notNull()
       .references(() => guests.id, { onDelete: "cascade" }),
     tableId: uuid("table_id").references(() => tables.id, { onDelete: "set null" }),
+    combinedTableIds: jsonb("combined_table_ids").$type<string[]>().default([]),
     date: date("date").notNull(),
     time: time("time").notNull(),
     partySize: smallint("party_size").notNull(),
@@ -418,6 +484,31 @@ export const passwordResetTokensRelations = relations(passwordResetTokens, ({ on
   }),
 }));
 
+// ─── Reservation Manage Tokens ──────────────────────────────────
+
+export const reservationManageTokens = pgTable(
+  "reservation_manage_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    reservationId: uuid("reservation_id")
+      .notNull()
+      .references(() => reservations.id, { onDelete: "cascade" }),
+    token: varchar("token", { length: 255 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("reservation_manage_tokens_token_idx").on(t.token),
+    index("reservation_manage_tokens_reservation_idx").on(t.reservationId),
+  ]
+);
+
+export const reservationManageTokensRelations = relations(reservationManageTokens, ({ one }) => ({
+  reservation: one(reservations, {
+    fields: [reservationManageTokens.reservationId],
+    references: [reservations.id],
+  }),
+}));
+
 // ─── Booking Verifications ───────────────────────────────────────
 
 export const bookingVerifications = pgTable(
@@ -442,5 +533,96 @@ export const bookingVerificationsRelations = relations(bookingVerifications, ({ 
   reservation: one(reservations, {
     fields: [bookingVerifications.reservationId],
     references: [reservations.id],
+  }),
+}));
+
+// ─── API Keys ──────────────────────────────────────────────────────
+
+export const apiKeys = pgTable(
+  "api_keys",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    key: varchar("key", { length: 64 }).notNull(),
+    name: varchar("name", { length: 100 }).notNull(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("api_keys_key_idx").on(t.key),
+    index("api_keys_restaurant_idx").on(t.restaurantId),
+  ]
+);
+
+export const apiKeysRelations = relations(apiKeys, ({ one }) => ({
+  user: one(users, {
+    fields: [apiKeys.userId],
+    references: [users.id],
+  }),
+  restaurant: one(restaurants, {
+    fields: [apiKeys.restaurantId],
+    references: [restaurants.id],
+  }),
+}));
+
+// ─── OAuth Clients ────────────────────────────────────────────────
+
+export const oauthClients = pgTable(
+  "oauth_clients",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clientId: varchar("client_id", { length: 50 }).notNull(),
+    name: varchar("name", { length: 100 }).notNull(),
+    redirectUris: jsonb("redirect_uris").$type<string[]>().notNull().default([]),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("oauth_clients_client_id_idx").on(t.clientId),
+  ]
+);
+
+export const oauthClientsRelations = relations(oauthClients, ({ many }) => ({
+  tokens: many(oauthTokens),
+}));
+
+// ─── OAuth Tokens ─────────────────────────────────────────────────
+
+export const oauthTokens = pgTable(
+  "oauth_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clientId: varchar("client_id", { length: 50 }).notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accessToken: varchar("access_token", { length: 255 }).notNull(),
+    refreshToken: varchar("refresh_token", { length: 255 }),
+    scope: varchar("scope", { length: 255 }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("oauth_tokens_access_token_idx").on(t.accessToken),
+    uniqueIndex("oauth_tokens_refresh_token_idx").on(t.refreshToken),
+    index("oauth_tokens_user_idx").on(t.userId),
+    index("oauth_tokens_client_idx").on(t.clientId),
+  ]
+);
+
+export const oauthTokensRelations = relations(oauthTokens, ({ one }) => ({
+  user: one(users, {
+    fields: [oauthTokens.userId],
+    references: [users.id],
+  }),
+  client: one(oauthClients, {
+    fields: [oauthTokens.clientId],
+    references: [oauthClients.clientId],
   }),
 }));

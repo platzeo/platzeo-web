@@ -30,6 +30,40 @@ export async function GET(
       maxPartySize: restaurants.maxPartySize,
       requestModeAbovePartySize: restaurants.requestModeAbovePartySize,
       confirmationMode: restaurants.confirmationMode,
+      // Booking page customization
+      bookingPageActive: restaurants.bookingPageActive,
+      deactivationMessage: restaurants.deactivationMessage,
+      // Design & Layout
+      themeMode: restaurants.themeMode,
+      fontFamily: restaurants.fontFamily,
+      cornerRadius: restaurants.cornerRadius,
+      buttonStyle: restaurants.buttonStyle,
+      heroStyle: restaurants.heroStyle,
+      customCss: restaurants.customCss,
+      // Content & Text
+      pageTitle: restaurants.pageTitle,
+      welcomeText: restaurants.welcomeText,
+      formHeading: restaurants.formHeading,
+      stepLabels: restaurants.stepLabels,
+      confirmationMsg: restaurants.confirmationMsg,
+      pendingMsg: restaurants.pendingMsg,
+      footerText: restaurants.footerText,
+      bookingLanguage: restaurants.bookingLanguage,
+      // Form Fields
+      phoneVisible: restaurants.phoneVisible,
+      notesVisible: restaurants.notesVisible,
+      occasionVisible: restaurants.occasionVisible,
+      occasionOptions: restaurants.occasionOptions,
+      customFields: restaurants.customFields,
+      termsEnabled: restaurants.termsEnabled,
+      termsUrl: restaurants.termsUrl,
+      newsletterEnabled: restaurants.newsletterEnabled,
+      newsletterLabel: restaurants.newsletterLabel,
+      guestCountStyle: restaurants.guestCountStyle,
+      // Widgets & Social
+      ogTitle: restaurants.ogTitle,
+      ogDescription: restaurants.ogDescription,
+      ogImageUrl: restaurants.ogImageUrl,
     })
     .from(restaurants)
     .where(eq(restaurants.slug, slug))

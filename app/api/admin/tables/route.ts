@@ -60,7 +60,12 @@ export async function POST(request: NextRequest) {
       posY: data.posY ?? null,
       rotation: data.rotation ?? 0,
       shape: data.shape ?? "rect",
+      size: data.size ?? "md",
+      floorWidth: data.floorWidth ?? null,
+      floorHeight: data.floorHeight ?? null,
+      seatLayout: data.seatLayout ?? null,
       combinableWith: data.combinableWith ?? [],
+      combiSeatsLost: data.combiSeatsLost ?? {},
     })
     .returning();
 

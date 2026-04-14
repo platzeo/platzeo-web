@@ -159,7 +159,7 @@ export async function GET(
       slotMinutes <= lastBookableSlot;
       slotMinutes += slotInterval
     ) {
-      const slotH = Math.floor(slotMinutes / 60);
+      const slotH = Math.floor(slotMinutes / 60) % 24;
       const slotM = slotMinutes % 60;
       const slotTime = `${String(slotH).padStart(2, "0")}:${String(slotM).padStart(2, "0")}`;
 
@@ -178,8 +178,12 @@ export async function GET(
 
       const isAvailable = availableTables.some((table) => {
         // Check if this table has a conflicting reservation
+        // (direct assignment or as part of a table combination)
         const hasConflict = existingReservations.some((res) => {
-          if (res.tableId !== table.id) return false;
+          const isDirectMatch = res.tableId === table.id;
+          const combined = (res.combinedTableIds as string[] | null) || [];
+          const isInCombo = combined.includes(table.id);
+          if (!isDirectMatch && !isInCombo) return false;
 
           const [resH, resM] = res.time.split(":").map(Number);
           const resStart = resH * 60 + resM;

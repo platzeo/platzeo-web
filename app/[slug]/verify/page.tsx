@@ -91,7 +91,7 @@ function VerifyPageInner({ params }: Props) {
       <div className="min-h-screen flex items-center justify-center bg-[var(--color-surface)]">
         <div className="max-w-sm mx-4 text-center space-y-4">
           <div className="w-16 h-16 rounded-full gradient-primary flex items-center justify-center mx-auto">
-            <Check className="w-8 h-8 text-white" />
+            <Check className="w-8 h-8 text-[var(--color-on-primary)]" />
           </div>
           <h1 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">
             {isPending ? "E-Mail bestätigt!" : "Reservierung bestätigt!"}

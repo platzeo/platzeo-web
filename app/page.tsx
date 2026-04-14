@@ -87,7 +87,7 @@ function Hero() {
 
         <p className="text-lg text-[var(--color-on-surface-variant)] max-w-xl mx-auto leading-relaxed">
           Die vollständige Reservierungslösung für Gastronomen - mit eigener
-          Buchungsseite, intelligenter Tischlogik, Reserve&nbsp;with&nbsp;Google
+          Buchungsseite, intelligenter Tischlogik, WordPress&nbsp;Plugin
           und mehr.
         </p>
 
@@ -267,7 +267,7 @@ const features = [
     icon: Globe,
     title: "Reserve with Google",
     description:
-      "Gäste buchen direkt aus Google Maps und Search. Echtzeit-Verfügbarkeit und bidirektionale Synchronisation inklusive.",
+      "Demnächst verfügbar - Gäste buchen direkt aus Google Maps und Search. Echtzeit-Verfügbarkeit und bidirektionale Synchronisation.",
   },
   {
     icon: Code2,
@@ -347,7 +347,7 @@ function HowItWorks() {
       number: "02",
       title: "Buchungsseite teilen",
       description:
-        "Subdomain oder eigene Domain aktivieren. Widget auf Ihrer Website einbetten. Mit Google verbinden.",
+        "Subdomain oder eigene Domain aktivieren. Widget auf Ihrer Website einbetten oder WordPress Plugin nutzen.",
     },
     {
       number: "03",
@@ -400,7 +400,7 @@ const integrations = [
     icon: Globe,
     name: "Reserve with Google",
     description: "Direkte Buchung aus Google Maps & Search",
-    tag: "Offiziell",
+    tag: "Coming Soon",
   },
   {
     icon: Puzzle,
@@ -514,8 +514,8 @@ const plans: {
     description: "Für wachsende Gastronomen.",
     features: [
       "Bis zu 3 Restaurants",
-      "Reserve with Google",
       "WordPress Plugin",
+      "Reserve with Google (Coming Soon)",
       "SMS Benachrichtigungen",
       "Grundriss-Editor",
       "Webhook API",
@@ -786,7 +786,7 @@ function Footer() {
 
         <div className="border-t border-white/5 pt-6 flex flex-col sm:flex-row items-center justify-between gap-3">
           <p className="text-xs text-[var(--color-inverse-on-surface-muted)]">
-            © 2025 platzeo.de. Alle Rechte vorbehalten.
+            © 2026 platzeo.de - Alle Rechte vorbehalten.
           </p>
           <div className="flex items-center gap-2 text-xs text-[var(--color-inverse-on-surface-muted)]">
             <span>Entwickelt mit</span>

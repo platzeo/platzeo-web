@@ -203,7 +203,7 @@ export default function NewRestaurantPage() {
 
   return (
     <div className="flex-1 flex flex-col">
-      <header className="flex items-center gap-4 px-8 py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
+      <header className="flex items-center gap-4 pl-14 pr-4 md:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
         <Link
           href="/platform/restaurants"
           className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
@@ -220,9 +220,9 @@ export default function NewRestaurantPage() {
         </div>
       </header>
 
-      <div className="flex flex-1 min-h-0">
-        <div className="w-56 flex-shrink-0 bg-[var(--color-surface-container-low)] border-r border-[var(--color-surface-container)] py-8 px-4">
-          <div className="space-y-1">
+      <div className="flex flex-col md:flex-row flex-1 min-h-0">
+        <div className="md:w-56 flex-shrink-0 bg-[var(--color-surface-container-low)] border-b md:border-b-0 md:border-r border-[var(--color-surface-container)] py-3 md:py-8 px-4">
+          <div className="flex md:flex-col gap-1 overflow-x-auto md:overflow-x-visible">
             {STEPS.map(({ id, label, icon: Icon }, i) => {
               const isActive  = step === id;
               const isDone    = STEPS.findIndex((s) => s.id === step) > i;
@@ -244,14 +244,14 @@ export default function NewRestaurantPage() {
                   )}>
                     {isDone ? <Check className="w-3 h-3" /> : i + 1}
                   </div>
-                  {label}
+                  <span className="hidden md:inline">{label}</span>
                 </div>
               );
             })}
           </div>
         </div>
 
-        <main className="flex-1 overflow-y-auto px-10 py-8">
+        <main className="flex-1 overflow-y-auto px-4 sm:px-10 py-6 sm:py-8">
           <div className="max-w-lg space-y-6">
 
             {step === "profile" && (

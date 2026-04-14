@@ -99,7 +99,7 @@ export default function PlatformRestaurantsPage() {
   return (
     <div className="flex-1 flex flex-col">
       {/* Header */}
-      <header className="flex items-center justify-between px-8 py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
+      <header className="flex items-center justify-between pl-14 pr-4 md:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
         <div>
           <h1 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">Restaurants</h1>
           <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
@@ -114,7 +114,7 @@ export default function PlatformRestaurantsPage() {
         </Link>
       </header>
 
-      <main className="flex-1 px-8 py-8 space-y-8">
+      <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 space-y-6 sm:space-y-8">
         {/* Stats */}
         <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
           <StatCard label="Restaurants gesamt" value={stats.totalRestaurants}   sub="auf der Plattform"         icon={Store}        accent="primary" />
@@ -136,7 +136,8 @@ export default function PlatformRestaurantsPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-[1fr_120px_100px_110px_130px_90px_56px] px-6 py-3 border-b border-[var(--color-surface-container)]">
+          <div className="overflow-x-auto">
+          <div className="grid grid-cols-[1fr_120px_100px_110px_130px_90px_56px] px-6 py-3 border-b border-[var(--color-surface-container)] min-w-[700px]">
             {["Restaurant", "Stadt", "Plan", "Status", "Organisation", "Res.", ""].map((h) => (
               <span key={h} className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
                 {h}
@@ -147,7 +148,7 @@ export default function PlatformRestaurantsPage() {
           {restaurants.map((r) => (
             <div
               key={r.id}
-              className="grid grid-cols-[1fr_120px_100px_110px_130px_90px_56px] px-6 py-4 border-b border-[var(--color-surface-container-low)] last:border-0 hover:bg-[var(--color-surface-container-low)] transition-colors group"
+              className="grid grid-cols-[1fr_120px_100px_110px_130px_90px_56px] px-6 py-4 border-b border-[var(--color-surface-container-low)] last:border-0 hover:bg-[var(--color-surface-container-low)] transition-colors group min-w-[700px]"
             >
               <div className="min-w-0 flex items-center gap-3">
                 <div className="w-7 h-7 rounded-md bg-[var(--color-surface-container-high)] flex items-center justify-center flex-shrink-0 overflow-hidden">
@@ -181,7 +182,7 @@ export default function PlatformRestaurantsPage() {
                   {(r.reservationCount || 0).toLocaleString("de")}
                 </span>
               </div>
-              <div className="self-center flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+              <div className="self-center flex items-center gap-1 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
                 <Link
                   href={`/platform/restaurants/${r.id}`}
                   className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
@@ -192,6 +193,7 @@ export default function PlatformRestaurantsPage() {
               </div>
             </div>
           ))}
+          </div>
         </div>
 
         <p className="text-xs text-[var(--color-on-surface-variant)]">

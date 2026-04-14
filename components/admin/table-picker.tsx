@@ -1,0 +1,569 @@
+"use client";
+
+import { useState, useEffect, useRef, useMemo } from "react";
+import { Search, AlertTriangle, X, Clock, Link2, Star } from "lucide-react";
+import { cn } from "@/lib/utils";
+
+export interface TableAvailability {
+  id: string;
+  name: string;
+  area: string;
+  areaId: string | null;
+  minCapacity: number;
+  maxCapacity: number;
+  status: string;
+  shape: string;
+  isCombinable: boolean;
+  combinableWith: string[];
+  isBooked: boolean;
+  bookedTime: string | null;
+  bookedPartySize: number | null;
+  hasWarning: boolean;
+  warningTime: string | null;
+  warningPartySize: number | null;
+  fitsPartySize: boolean;
+}
+
+export interface CombinationGroup {
+  tableIds: string[];
+  names: string[];
+  areas: string[];
+  combinedMinCapacity: number;
+  combinedMaxCapacity: number;
+  fitsPartySize: boolean;
+  isBooked: boolean;
+  bookedTableIds: string[];
+  hasWarning: boolean;
+  warningTableIds: string[];
+  warningTime: string | null;
+}
+
+interface TablePickerProps {
+  value: string;
+  combinedTableIds: string[];
+  onChange: (tableId: string, combinedTableIds: string[]) => void;
+  date: string;
+  time: string;
+  partySize: number;
+}
+
+/** A table is "oversized" when it can seat the party but wastes capacity */
+function isOversized(maxCapacity: number, partySize: number): boolean {
+  if (partySize <= 0) return false;
+  return maxCapacity > partySize + 1;
+}
+
+export function TablePicker({
+  value,
+  combinedTableIds,
+  onChange,
+  date,
+  time,
+  partySize,
+}: TablePickerProps) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [tables, setTables] = useState<TableAvailability[]>([]);
+  const [combinations, setCombinations] = useState<CombinationGroup[]>([]);
+  const [warningMinutes, setWarningMinutes] = useState(30);
+  const [loading, setLoading] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // Fetch availability when date/time/partySize change
+  useEffect(() => {
+    if (!date || !time) return;
+
+    let cancelled = false;
+    setLoading(true);
+
+    fetch(
+      `/api/admin/tables/availability?date=${date}&time=${time}&partySize=${partySize}`,
+      { credentials: "include" },
+    )
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        setTables(data.tables || []);
+        setCombinations(data.combinations || []);
+        setWarningMinutes(data.warningMinutes ?? 30);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTables([]);
+          setCombinations([]);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [date, time, partySize]);
+
+  // Close on outside click
+  useEffect(() => {
+    function handleClick(e: MouseEvent) {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(e.target as Node)
+      ) {
+        setOpen(false);
+      }
+    }
+    if (open) document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, [open]);
+
+  const selectedTable = tables.find((t) => t.id === value);
+  const isComboSelected = combinedTableIds.length > 1;
+  const selectedCombo = isComboSelected
+    ? combinations.find(
+        (c) =>
+          c.tableIds.length === combinedTableIds.length &&
+          c.tableIds.every((id) => combinedTableIds.includes(id)),
+      )
+    : null;
+
+  // Categorize available tables + combos into: recommended, other, combos
+  const { recommended, other, availableCombos } = useMemo(() => {
+    const q = search.toLowerCase().trim();
+
+    // Filter available single tables (hide booked + maintenance)
+    const available = tables.filter((t) => {
+      if (t.status === "maintenance") return false;
+      if (t.isBooked) return false;
+      if (q && !t.name.toLowerCase().includes(q) && !t.area.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    // Recommended: fits party size AND is right-sized (not oversized), no warning
+    const rec: TableAvailability[] = [];
+    const oth: TableAvailability[] = [];
+
+    for (const t of available) {
+      if (t.fitsPartySize && !isOversized(t.maxCapacity, partySize) && !t.hasWarning) {
+        rec.push(t);
+      } else {
+        oth.push(t);
+      }
+    }
+
+    // Sort recommended: smallest capacity first (best fit)
+    rec.sort((a, b) => a.maxCapacity - b.maxCapacity || a.name.localeCompare(b.name, "de"));
+
+    // Sort other: warning tables first (still usable), then oversized, then doesn't fit
+    oth.sort((a, b) => {
+      const sa = singleScore(a);
+      const sb = singleScore(b);
+      if (sa !== sb) return sa - sb;
+      return a.name.localeCompare(b.name, "de");
+    });
+
+    // Filter available combos (hide fully booked)
+    const combos = combinations.filter((c) => {
+      if (c.isBooked) return false;
+      if (
+        q &&
+        !c.names.some((n) => n.toLowerCase().includes(q)) &&
+        !c.areas.some((a) => a.toLowerCase().includes(q))
+      ) return false;
+      return true;
+    }).sort((a, b) => {
+      const sa = comboScore(a);
+      const sb = comboScore(b);
+      if (sa !== sb) return sa - sb;
+      return a.names.join(" + ").localeCompare(b.names.join(" + "), "de");
+    });
+
+    return { recommended: rec, other: oth, availableCombos: combos };
+  }, [tables, combinations, search, partySize]);
+
+  function singleScore(t: TableAvailability): number {
+    if (!t.fitsPartySize) return 3;
+    if (isOversized(t.maxCapacity, partySize)) return 2;
+    if (t.hasWarning) return 1;
+    return 0;
+  }
+
+  function comboScore(c: CombinationGroup): number {
+    if (!c.fitsPartySize) return 3;
+    if (isOversized(c.combinedMaxCapacity, partySize)) return 2;
+    if (c.hasWarning) return 1;
+    return 0;
+  }
+
+  function handleSelectSingle(tableId: string) {
+    onChange(tableId, tableId ? [tableId] : []);
+    setOpen(false);
+    setSearch("");
+  }
+
+  function handleSelectCombo(combo: CombinationGroup) {
+    onChange(combo.tableIds[0], combo.tableIds);
+    setOpen(false);
+    setSearch("");
+  }
+
+  function getDisplayLabel(): string {
+    if (!value) return "Automatisch";
+    if (isComboSelected && selectedCombo) {
+      return selectedCombo.names.join(" + ");
+    }
+    if (selectedTable) return `${selectedTable.name} · ${selectedTable.area}`;
+    return "Automatisch";
+  }
+
+  // Determine current selection status for the banner
+  const selectionBooked = isComboSelected
+    ? selectedCombo?.isBooked
+    : selectedTable?.isBooked;
+  const selectionWarning = isComboSelected
+    ? selectedCombo?.hasWarning
+    : selectedTable?.hasWarning;
+  const selectionWarningTime = isComboSelected
+    ? selectedCombo?.warningTime
+    : selectedTable?.warningTime;
+  const selectionBookedTime = isComboSelected
+    ? null
+    : selectedTable?.bookedTime;
+  const selectionBookedPartySize = isComboSelected
+    ? null
+    : selectedTable?.bookedPartySize;
+
+  const totalAvailable = recommended.length + other.length + availableCombos.length;
+
+  return (
+    <div className="flex flex-col gap-1" ref={containerRef}>
+      <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+        Tisch (optional)
+      </label>
+
+      {/* Trigger button */}
+      <button
+        type="button"
+        onClick={() => {
+          setOpen(!open);
+          if (!open) setTimeout(() => inputRef.current?.focus(), 50);
+        }}
+        className={cn(
+          "input-underline w-full py-2 text-sm text-left flex items-center gap-2 bg-transparent",
+          !value && "text-[var(--color-on-surface-variant)]",
+          value && "text-[var(--color-on-surface)]",
+        )}
+      >
+        {isComboSelected && (
+          <Link2 className="w-3.5 h-3.5 text-[var(--color-primary)] flex-shrink-0" />
+        )}
+        <span className="flex-1 truncate">{getDisplayLabel()}</span>
+        {value && selectionWarning && (
+          <AlertTriangle className="w-3.5 h-3.5 text-[var(--color-warning,#e6a700)] flex-shrink-0" />
+        )}
+        {value && (
+          <span
+            role="button"
+            tabIndex={0}
+            onClick={(e) => {
+              e.stopPropagation();
+              onChange("", []);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                e.stopPropagation();
+                onChange("", []);
+              }
+            }}
+            className="p-0.5 hover:bg-[var(--color-surface-container-high)] rounded cursor-pointer"
+          >
+            <X className="w-3 h-3 text-[var(--color-outline)]" />
+          </span>
+        )}
+        <Search className="w-3.5 h-3.5 text-[var(--color-outline)] flex-shrink-0" />
+      </button>
+
+      {/* Warning banner for selected table/combo */}
+      {value && selectionBooked && (
+        <div className="flex items-start gap-1.5 text-xs text-[var(--color-error)] bg-[var(--color-error-container)] rounded px-2 py-1.5 mt-1">
+          <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+          <span>
+            {selectionBookedTime
+              ? `Tisch ist um ${selectionBookedTime} Uhr belegt (${selectionBookedPartySize}P)`
+              : "Ein oder mehrere Tische der Kombination sind bereits belegt"}
+          </span>
+        </div>
+      )}
+      {value && !selectionBooked && selectionWarning && (
+        <div className="flex items-start gap-1.5 text-xs text-[var(--color-warning,#7a5d00)] bg-[var(--color-warning-container,#fff3cd)] rounded px-2 py-1.5 mt-1">
+          <Clock className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+          <span>
+            Nächste Reservierung um {selectionWarningTime} Uhr &mdash; innerhalb
+            von {warningMinutes} Min.
+          </span>
+        </div>
+      )}
+
+      {/* Dropdown */}
+      {open && (
+        <div className="relative z-50">
+          <div className="absolute top-0 left-0 right-0 bg-[var(--color-surface-container-lowest)] border border-[var(--color-surface-container-high)] rounded-lg shadow-lg overflow-hidden max-h-72 flex flex-col">
+            {/* Search input */}
+            <div className="flex items-center gap-2 px-3 py-2 border-b border-[var(--color-surface-container)]">
+              <Search className="w-3.5 h-3.5 text-[var(--color-outline)] flex-shrink-0" />
+              <input
+                ref={inputRef}
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Tisch suchen…"
+                className="flex-1 text-sm bg-transparent outline-none text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)]"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  className="p-0.5"
+                >
+                  <X className="w-3 h-3 text-[var(--color-outline)]" />
+                </button>
+              )}
+            </div>
+
+            {/* Options list */}
+            <div className="overflow-y-auto flex-1">
+              {/* Auto option */}
+              <button
+                type="button"
+                onClick={() => handleSelectSingle("")}
+                className={cn(
+                  "w-full text-left px-3 py-2 text-sm hover:bg-[var(--color-surface-container)] transition-colors flex items-center gap-2",
+                  !value && "bg-[var(--color-surface-container)] font-medium",
+                )}
+              >
+                <span className="text-[var(--color-on-surface-variant)]">
+                  Automatisch
+                </span>
+              </button>
+
+              {loading && (
+                <div className="px-3 py-4 text-xs text-[var(--color-outline)] text-center">
+                  Laden…
+                </div>
+              )}
+
+              {!loading && totalAvailable === 0 && search && (
+                <div className="px-3 py-4 text-xs text-[var(--color-outline)] text-center">
+                  Kein Tisch gefunden
+                </div>
+              )}
+
+              {!loading && totalAvailable === 0 && !search && (
+                <div className="px-3 py-4 text-xs text-[var(--color-outline)] text-center">
+                  Keine verfügbaren Tische
+                </div>
+              )}
+
+              {/* ── Recommended ── */}
+              {!loading && recommended.length > 0 && (
+                <>
+                  <div className="px-3 pt-2 pb-1 flex items-center gap-1.5">
+                    <Star className="w-3 h-3 text-[var(--color-primary)]" />
+                    <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--color-primary)]">
+                      Empfohlen
+                    </span>
+                  </div>
+                  {recommended.map((t) => (
+                    <TableRow
+                      key={t.id}
+                      table={t}
+                      partySize={partySize}
+                      isSelected={value === t.id && !isComboSelected}
+                      onSelect={() => handleSelectSingle(t.id)}
+                    />
+                  ))}
+                </>
+              )}
+
+              {/* ── Other available tables ── */}
+              {!loading && other.length > 0 && (
+                <>
+                  <div className={cn("px-3 pt-2 pb-1", recommended.length > 0 && "border-t border-[var(--color-surface-container)] mt-1")}>
+                    <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--color-outline)]">
+                      {recommended.length > 0 ? "Weitere Tische" : "Verfügbare Tische"}
+                    </span>
+                  </div>
+                  {other.map((t) => (
+                    <TableRow
+                      key={t.id}
+                      table={t}
+                      partySize={partySize}
+                      isSelected={value === t.id && !isComboSelected}
+                      onSelect={() => handleSelectSingle(t.id)}
+                    />
+                  ))}
+                </>
+              )}
+
+              {/* ── Combinations ── */}
+              {!loading && availableCombos.length > 0 && (
+                <>
+                  <div className="px-3 pt-3 pb-1 border-t border-[var(--color-surface-container)] mt-1">
+                    <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--color-outline)]">
+                      Kombinationen
+                    </span>
+                  </div>
+                  {availableCombos.map((c) => {
+                    const comboKey = [...c.tableIds].sort().join("+");
+                    const isSelected =
+                      isComboSelected &&
+                      combinedTableIds.length === c.tableIds.length &&
+                      c.tableIds.every((id) => combinedTableIds.includes(id));
+                    const oversized = isOversized(c.combinedMaxCapacity, partySize);
+                    return (
+                      <button
+                        key={comboKey}
+                        type="button"
+                        onClick={() => handleSelectCombo(c)}
+                        className={cn(
+                          "w-full text-left px-3 py-2 text-sm hover:bg-[var(--color-surface-container)] transition-colors",
+                          isSelected && "bg-[var(--color-surface-container)] font-medium",
+                        )}
+                      >
+                        <div className="flex items-center gap-2">
+                          <Link2 className="w-3.5 h-3.5 text-[var(--color-primary)] flex-shrink-0" />
+                          <span className="flex-1 truncate">
+                            <span className="font-medium">
+                              {c.names.join(" + ")}
+                            </span>
+                            {c.areas.length > 0 && (
+                              <span className="text-[var(--color-on-surface-variant)]">
+                                {" "} · {c.areas.join(", ")}
+                              </span>
+                            )}
+                          </span>
+
+                          {/* Combined capacity badge */}
+                          <span
+                            className={cn(
+                              "text-xs px-1.5 py-0.5 rounded-full flex-shrink-0",
+                              !c.fitsPartySize
+                                ? "bg-[var(--color-error-container)] text-[var(--color-error)]"
+                                : oversized
+                                  ? "bg-[var(--color-warning-container,#fff3cd)] text-[var(--color-warning,#7a5d00)]"
+                                  : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)]",
+                            )}
+                          >
+                            {c.combinedMinCapacity === c.combinedMaxCapacity
+                              ? `${c.combinedMaxCapacity}P`
+                              : `${c.combinedMinCapacity}–${c.combinedMaxCapacity}P`}
+                          </span>
+
+                          {/* Status indicators */}
+                          {c.hasWarning && (
+                            <AlertTriangle className="w-3.5 h-3.5 text-[var(--color-warning,#e6a700)] flex-shrink-0" />
+                          )}
+                          {!c.hasWarning && c.fitsPartySize && !oversized && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-status-confirmed,#2e7d32)] flex-shrink-0" />
+                          )}
+                        </div>
+
+                        {c.hasWarning && (
+                          <p className="text-xs text-[var(--color-warning,#7a5d00)] mt-0.5 ml-5">
+                            Nächste Res. um {c.warningTime}
+                          </p>
+                        )}
+                        {oversized && c.fitsPartySize && !c.hasWarning && (
+                          <p className="text-xs text-[var(--color-warning,#7a5d00)] mt-0.5 ml-5">
+                            Überdimensioniert für {partySize}P
+                          </p>
+                        )}
+                      </button>
+                    );
+                  })}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Renders a single table row in the dropdown */
+function TableRow({
+  table: t,
+  partySize,
+  isSelected,
+  onSelect,
+}: {
+  table: TableAvailability;
+  partySize: number;
+  isSelected: boolean;
+  onSelect: () => void;
+}) {
+  const oversized = t.fitsPartySize && isOversized(t.maxCapacity, partySize);
+
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      className={cn(
+        "w-full text-left px-3 py-2 text-sm hover:bg-[var(--color-surface-container)] transition-colors",
+        isSelected && "bg-[var(--color-surface-container)] font-medium",
+      )}
+    >
+      <div className="flex items-center gap-2">
+        <span className="flex-1 truncate">
+          <span className="font-medium">{t.name}</span>
+          {t.area && (
+            <span className="text-[var(--color-on-surface-variant)]"> · {t.area}</span>
+          )}
+        </span>
+
+        {/* Capacity badge */}
+        <span
+          className={cn(
+            "text-xs px-1.5 py-0.5 rounded-full flex-shrink-0",
+            !t.fitsPartySize
+              ? "bg-[var(--color-error-container)] text-[var(--color-error)]"
+              : oversized
+                ? "bg-[var(--color-warning-container,#fff3cd)] text-[var(--color-warning,#7a5d00)]"
+                : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)]",
+          )}
+        >
+          {t.minCapacity === t.maxCapacity
+            ? `${t.maxCapacity}P`
+            : `${t.minCapacity}–${t.maxCapacity}P`}
+        </span>
+
+        {/* Status indicators */}
+        {t.hasWarning && (
+          <AlertTriangle className="w-3.5 h-3.5 text-[var(--color-warning,#e6a700)] flex-shrink-0" />
+        )}
+        {!t.hasWarning && t.fitsPartySize && !oversized && (
+          <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-status-confirmed,#2e7d32)] flex-shrink-0" />
+        )}
+      </div>
+
+      {/* Subtitle hints */}
+      {t.hasWarning && (
+        <p className="text-xs text-[var(--color-warning,#7a5d00)] mt-0.5">
+          Nächste Res. um {t.warningTime} ({t.warningPartySize}P)
+        </p>
+      )}
+      {oversized && !t.hasWarning && (
+        <p className="text-xs text-[var(--color-warning,#7a5d00)] mt-0.5">
+          Überdimensioniert für {partySize}P
+        </p>
+      )}
+      {!t.fitsPartySize && (
+        <p className="text-xs text-[var(--color-error)] mt-0.5">
+          Passt nicht für {partySize}P
+        </p>
+      )}
+    </button>
+  );
+}

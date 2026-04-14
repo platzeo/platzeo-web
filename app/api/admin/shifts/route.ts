@@ -15,7 +15,14 @@ export async function GET() {
     .where(eq(shifts.restaurantId, restaurantId))
     .orderBy(shifts.dayOfWeek, shifts.startTime);
 
-  return Response.json(result);
+  // Normalize time values (strip seconds if present from legacy time columns)
+  const normalized = result.map(s => ({
+    ...s,
+    startTime: s.startTime.slice(0, 5),
+    endTime: s.endTime.slice(0, 5),
+  }));
+
+  return Response.json(normalized);
 }
 
 export async function PUT(request: NextRequest) {
@@ -60,5 +67,12 @@ export async function PUT(request: NextRequest) {
     return tx.insert(shifts).values(values).returning();
   });
 
-  return Response.json(result);
+  // Normalize time values (strip seconds if present)
+  const normalized = result.map(s => ({
+    ...s,
+    startTime: s.startTime.slice(0, 5),
+    endTime: s.endTime.slice(0, 5),
+  }));
+
+  return Response.json(normalized);
 }

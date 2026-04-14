@@ -37,9 +37,23 @@ declare module "@auth/core/jwt" {
   }
 }
 
+const isProduction = process.env.NODE_ENV === "production";
+
 export const { handlers, signIn, signOut, auth } = NextAuth({
   pages: {
     signIn: "/login",
+  },
+  cookies: {
+    sessionToken: {
+      name: isProduction ? "__Secure-authjs.session-token" : "authjs.session-token",
+      options: {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        secure: isProduction,
+        domain: isProduction ? ".platzeo.de" : undefined,
+      },
+    },
   },
   session: {
     strategy: "jwt",

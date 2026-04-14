@@ -65,22 +65,22 @@ export default function ReservationsPage() {
         action={
           <Button size="sm" variant="primary" onClick={openNewReservation}>
             <Plus className="w-3.5 h-3.5" />
-            Neue Reservierung
+            <span className="hidden sm:inline">Neue Reservierung</span>
           </Button>
         }
       />
 
-      <div className="flex-1 flex overflow-hidden">
-        {/* ── Left: Calendar sidebar ───────────────────────── */}
-        <aside className="w-64 flex-shrink-0 p-5 border-r border-[var(--color-surface-container)] overflow-y-auto">
+      <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
+        {/* ── Left: Calendar sidebar (hidden on mobile, shown on lg+) ───────────────────────── */}
+        <aside className="hidden lg:block w-64 flex-shrink-0 p-5 border-r border-[var(--color-surface-container)] overflow-y-auto">
           <CalendarPicker
             selectedDate={selectedDate}
             onSelect={setSelectedDate}
           />
         </aside>
 
-        {/* ── Right: Filters + Reservation table ───────────── */}
-        <main className="flex-1 px-8 py-6 flex flex-col gap-5 overflow-y-auto">
+        {/* ── Right: Filters + Reservation list ───────────── */}
+        <main className="flex-1 px-4 sm:px-8 py-4 sm:py-6 flex flex-col gap-4 sm:gap-5 overflow-y-auto">
           {/* Date label + loading */}
           <div className="flex items-center gap-2">
             <span className="font-display text-sm font-semibold text-[var(--color-on-surface)]">
@@ -89,6 +89,16 @@ export default function ReservationsPage() {
             {loading && (
               <Loader2 className="w-4 h-4 animate-spin text-[var(--color-outline)]" />
             )}
+          </div>
+
+          {/* Mobile date picker */}
+          <div className="lg:hidden">
+            <input
+              type="date"
+              value={selectedDate}
+              onChange={(e) => setSelectedDate(e.target.value)}
+              className="w-full rounded-md border border-[var(--color-surface-container-high)] bg-[var(--color-surface-container-lowest)] px-3 py-2 text-sm text-[var(--color-on-surface)]"
+            />
           </div>
 
           {/* Filters */}
@@ -133,12 +143,13 @@ export default function ReservationsPage() {
             </div>
           </div>
 
-          {/* Table */}
+          {/* Table — desktop grid, mobile card list */}
           <div
             className="bg-[var(--color-surface-container-lowest)] rounded-lg flex-1 overflow-hidden"
             style={{ boxShadow: "var(--shadow-ambient)" }}
           >
-            <div className="grid grid-cols-[80px_1fr_100px_120px_140px_120px] px-6 py-3 border-b border-[var(--color-surface-container)]">
+            {/* Desktop header */}
+            <div className="hidden md:grid grid-cols-[80px_1fr_100px_120px_140px_120px] px-6 py-3 border-b border-[var(--color-surface-container)]">
               {["Zeit", "Gast", "Größe", "Tisch", "Status", "Kanal"].map((h) => (
                 <span
                   key={h}
@@ -164,12 +175,38 @@ export default function ReservationsPage() {
                   <button
                     key={r.id}
                     onClick={() => openReservationDetail(r.id)}
-                    className="w-full grid grid-cols-[80px_1fr_100px_120px_140px_120px] px-6 py-4 hover:bg-[var(--color-surface-container-low)] transition-colors text-left border-b border-[var(--color-surface-container-low)] last:border-0"
+                    className="w-full md:grid md:grid-cols-[80px_1fr_100px_120px_140px_120px] px-4 sm:px-6 py-4 hover:bg-[var(--color-surface-container-low)] transition-colors text-left border-b border-[var(--color-surface-container-low)] last:border-0"
                   >
-                    <span className="font-display text-sm font-semibold text-[var(--color-on-surface)] self-center">
+                    {/* Mobile layout */}
+                    <div className="md:hidden flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="font-display text-sm font-semibold text-[var(--color-on-surface)] flex-shrink-0">
+                          {r.time}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-[var(--color-on-surface)] truncate">
+                            {r.guest.firstName} {r.guest.lastName}
+                          </p>
+                          <div className="flex items-center gap-2 mt-0.5">
+                            <span className="text-xs text-[var(--color-on-surface-variant)]">
+                              {r.partySize} Pers.
+                            </span>
+                            {r.table && (
+                              <span className="text-xs text-[var(--color-on-surface-variant)]">
+                                · {r.table.name}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <StatusRibbon status={r.status} />
+                    </div>
+
+                    {/* Desktop layout */}
+                    <span className="hidden md:block font-display text-sm font-semibold text-[var(--color-on-surface)] self-center">
                       {r.time}
                     </span>
-                    <div className="self-center min-w-0">
+                    <div className="hidden md:block self-center min-w-0">
                       <div className="flex items-center gap-2">
                         <p className="text-sm font-medium text-[var(--color-on-surface)] truncate">
                           {r.guest.firstName} {r.guest.lastName}
@@ -180,19 +217,19 @@ export default function ReservationsPage() {
                         {r.guest.email}
                       </p>
                     </div>
-                    <div className="self-center flex items-center gap-1 text-sm text-[var(--color-on-surface)]">
+                    <div className="hidden md:flex self-center items-center gap-1 text-sm text-[var(--color-on-surface)]">
                       <span>{r.partySize}</span>
                       <span className="text-xs text-[var(--color-on-surface-variant)]">Pers.</span>
                     </div>
-                    <span className="self-center text-sm text-[var(--color-on-surface-variant)]">
+                    <span className="hidden md:block self-center text-sm text-[var(--color-on-surface-variant)]">
                       {r.table?.name ?? (
                         <span className="text-[var(--color-outline)] italic text-xs">Kein Tisch</span>
                       )}
                     </span>
-                    <div className="self-center">
+                    <div className="hidden md:block self-center">
                       <StatusRibbon status={r.status} />
                     </div>
-                    <div className="self-center">
+                    <div className="hidden md:block self-center">
                       <Badge variant="muted">{sourceLabel[r.source]}</Badge>
                     </div>
                   </button>

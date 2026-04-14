@@ -12,6 +12,7 @@ import type {
   Reservation,
   Table,
   Area,
+  FloorPlanElement,
   ReservationStatus,
   TableStatus,
 } from "./types";
@@ -36,6 +37,7 @@ export interface NewReservationData {
   email: string;
   phone: string;
   tableId?: string;
+  combinedTableIds?: string[];
   source: "online" | "phone" | "walkin" | "google" | "api";
   occasion?: string;
   notes?: string;
@@ -76,6 +78,10 @@ interface AdminStore {
   updateArea: (id: string, data: Record<string, unknown>) => Promise<void>;
   deleteArea: (id: string) => Promise<string | null>;
   refetchAreas: () => Promise<void>;
+  floorPlanElements: FloorPlanElement[];
+  updateFloorPlanElements: (elements: FloorPlanElement[]) => Promise<void>;
+  sidebarOpen: boolean;
+  setSidebarOpen: (open: boolean) => void;
 }
 
 /* ── Context ─────────────────────────────────────────────────────── */
@@ -107,7 +113,12 @@ function mapTable(apiTable: any, areaMap: Map<string, string>): Table {
     posY: apiTable.posY ?? null,
     rotation: apiTable.rotation ?? 0,
     shape: apiTable.shape ?? "rect",
+    size: apiTable.size ?? "md",
+    floorWidth: apiTable.floorWidth ?? null,
+    floorHeight: apiTable.floorHeight ?? null,
+    seatLayout: apiTable.seatLayout ?? null,
     combinableWith: apiTable.combinableWith || [],
+    combiSeatsLost: apiTable.combiSeatsLost || {},
   };
 }
 
@@ -146,10 +157,12 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [tables, setTables] = useState<Table[]>([]);
   const [areas, setAreas] = useState<Area[]>([]);
   const [restaurant, setRestaurant] = useState<any>(null);
+  const [floorPlanElements, setFloorPlanElements] = useState<FloorPlanElement[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedDate, setSelectedDateRaw] = useState(toDateStr());
   const [modal, setModal] = useState<ModalState>({ type: "none" });
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const areaMapRef = useRef(new Map<string, string>());
 
@@ -166,6 +179,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         if (cancelled) return;
 
         setRestaurant(restaurantData);
+        setFloorPlanElements(restaurantData?.floorPlanElements || []);
 
         const areaMap = new Map<string, string>();
         (areasData || []).forEach((a: any) => areaMap.set(a.id, a.name));
@@ -294,6 +308,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         guestLastName: data.lastName,
         guestPhone: data.phone,
         tableId: data.tableId || undefined,
+        combinedTableIds: data.combinedTableIds,
         source: data.source,
         occasion: data.occasion || undefined,
         notes: data.notes || undefined,
@@ -388,6 +403,20 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     [refetchAreas],
   );
 
+  // ── Mutation: update floor plan elements ─────────────────────────
+  const updateFloorPlanElements = useCallback(
+    async (elements: FloorPlanElement[]) => {
+      setFloorPlanElements(elements);
+      try {
+        await api.admin.updateRestaurant({ floorPlanElements: elements });
+      } catch {
+        // Revert on failure
+        setFloorPlanElements(restaurant?.floorPlanElements || []);
+      }
+    },
+    [restaurant],
+  );
+
   // ── Mutation: delete area ───────────────────────────────────────
   const deleteArea = useCallback(
     async (id: string): Promise<string | null> => {
@@ -430,6 +459,10 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         updateArea,
         deleteArea,
         refetchAreas,
+        floorPlanElements,
+        updateFloorPlanElements,
+        sidebarOpen,
+        setSidebarOpen,
       }}
     >
       {children}

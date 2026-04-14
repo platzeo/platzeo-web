@@ -1,19 +1,38 @@
 "use client";
 
-import { useState } from "react";
-import { signIn } from "next-auth/react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import { signIn, useSession } from "next-auth/react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { loginSchema, zodFieldErrors } from "@/lib/validations";
 
-export default function LoginPage() {
+function LoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const { data: session, status } = useSession();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
+
+  // If already authenticated and there's a callbackUrl, redirect immediately
+  useEffect(() => {
+    if (status === "authenticated" && session) {
+      const callbackUrl = searchParams.get("callbackUrl");
+      if (callbackUrl) {
+        window.location.href = callbackUrl;
+      } else {
+        const role = session.user?.role;
+        if (role === "platform_admin" || role === "org_owner") {
+          router.push("/platform/restaurants");
+        } else {
+          router.push("/admin/dashboard");
+        }
+      }
+    }
+  }, [status, session, searchParams, router]);
 
   function validateField(field: string, value: string) {
     const testData = { email, password, [field]: value };
@@ -51,6 +70,13 @@ export default function LoginPage() {
     if (result?.error) {
       setError("Ungültige E-Mail oder Passwort.");
       setLoading(false);
+      return;
+    }
+
+    // Redirect to callbackUrl if provided (e.g. OAuth flow), otherwise role-based default
+    const callbackUrl = searchParams.get("callbackUrl");
+    if (callbackUrl) {
+      window.location.href = callbackUrl;
       return;
     }
 
@@ -126,5 +152,13 @@ export default function LoginPage() {
         </p>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense>
+      <LoginForm />
+    </Suspense>
   );
 }

@@ -271,7 +271,7 @@ export default function GuestsPage() {
         subtitle={`${guests.length} Gäste im System`}
       />
 
-      <main className="flex-1 px-8 py-6 flex flex-col gap-5">
+      <main className="flex-1 px-4 sm:px-8 py-4 sm:py-6 flex flex-col gap-4 sm:gap-5">
         {/* Search + filters */}
         <div className="flex items-center gap-3 flex-wrap">
           <div
@@ -325,8 +325,8 @@ export default function GuestsPage() {
               className="bg-[var(--color-surface-container-lowest)] rounded-lg overflow-hidden"
               style={{ boxShadow: "var(--shadow-ambient)" }}
             >
-              {/* Header */}
-              <div className="grid grid-cols-[1fr_180px_140px_80px_60px] px-6 py-3 border-b border-[var(--color-surface-container)]">
+              {/* Header — desktop only */}
+              <div className="hidden md:grid grid-cols-[1fr_180px_140px_80px_60px] px-6 py-3 border-b border-[var(--color-surface-container)]">
                 {(
                   [
                     ["name", "Gast"],
@@ -363,12 +363,41 @@ export default function GuestsPage() {
                     key={guest.id}
                     onClick={() => setSelectedId(guest.id)}
                     className={cn(
-                      "w-full grid grid-cols-[1fr_180px_140px_80px_60px] px-6 py-4 border-b border-[var(--color-surface-container-low)] last:border-0 hover:bg-[var(--color-surface-container-low)] transition-colors text-left",
+                      "w-full md:grid md:grid-cols-[1fr_180px_140px_80px_60px] px-4 sm:px-6 py-4 border-b border-[var(--color-surface-container-low)] last:border-0 hover:bg-[var(--color-surface-container-low)] transition-colors text-left",
                       selectedId === guest.id &&
                         "bg-[var(--color-surface-container-low)]",
                     )}
                   >
-                    <div className="flex items-center gap-3 self-center">
+                    {/* Mobile layout */}
+                    <div className="md:hidden flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-8 h-8 rounded-full bg-[var(--color-primary)]/10 flex items-center justify-center flex-shrink-0">
+                          <span className="text-xs font-bold text-[var(--color-primary)]">
+                            {guest.firstName[0]}
+                            {guest.lastName[0]}
+                          </span>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <p className="text-sm font-medium text-[var(--color-on-surface)] truncate">
+                              {guest.firstName} {guest.lastName}
+                            </p>
+                            {guest.noShowCount > 0 && (
+                              <AlertTriangle className="w-3.5 h-3.5 text-[var(--color-error)] flex-shrink-0" />
+                            )}
+                          </div>
+                          <p className="text-xs text-[var(--color-on-surface-variant)] truncate">
+                            {guest.email}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="font-display text-sm font-semibold text-[var(--color-on-surface)] flex-shrink-0">
+                        {guest.reservationCount}
+                      </span>
+                    </div>
+
+                    {/* Desktop layout */}
+                    <div className="hidden md:flex items-center gap-3 self-center">
                       <div className="w-8 h-8 rounded-full bg-[var(--color-primary)]/10 flex items-center justify-center flex-shrink-0">
                         <span className="text-xs font-bold text-[var(--color-primary)]">
                           {guest.firstName[0]}
@@ -384,13 +413,13 @@ export default function GuestsPage() {
                         )}
                       </div>
                     </div>
-                    <p className="text-sm text-[var(--color-on-surface-variant)] self-center truncate">
+                    <p className="hidden md:block text-sm text-[var(--color-on-surface-variant)] self-center truncate">
                       {guest.email}
                     </p>
-                    <p className="text-sm text-[var(--color-on-surface-variant)] self-center">
+                    <p className="hidden md:block text-sm text-[var(--color-on-surface-variant)] self-center">
                       {guest.phone || "–"}
                     </p>
-                    <div className="self-center">
+                    <div className="hidden md:block self-center">
                       {guest.noShowCount > 0 ? (
                         <Badge
                           variant="default"
@@ -404,7 +433,7 @@ export default function GuestsPage() {
                         </span>
                       )}
                     </div>
-                    <div className="self-center">
+                    <div className="hidden md:block self-center">
                       <span className="font-display text-sm font-semibold text-[var(--color-on-surface)]">
                         {guest.reservationCount}
                       </span>

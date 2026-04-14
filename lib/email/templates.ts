@@ -6,6 +6,7 @@ interface ReservationEmailData {
   date: string; // formatted, e.g. "15. April 2026"
   time: string; // e.g. "19:00"
   partySize: number;
+  manageUrl?: string;
 }
 
 function layout(body: string): string {
@@ -59,6 +60,22 @@ function detailsBlock(data: ReservationEmailData): string {
 </table>`;
 }
 
+function manageBlock(manageUrl?: string): string {
+  if (!manageUrl) return "";
+  return `<table width="100%" cellpadding="0" cellspacing="0" style="margin:24px 0;">
+<tr><td align="center">
+  <a href="${manageUrl}" style="display:inline-block;padding:12px 32px;background-color:#14422b;color:#ffffff;text-decoration:none;border-radius:6px;font-size:16px;font-weight:600;">
+    Reservierung verwalten
+  </a>
+</td></tr>
+<tr><td align="center" style="padding-top:8px;">
+  <p style="margin:0;font-size:12px;color:#999;line-height:1.5;">
+    Hier können Sie Ihre Reservierung einsehen oder stornieren.
+  </p>
+</td></tr>
+</table>`;
+}
+
 export function bookingConfirmedHtml(data: ReservationEmailData): string {
   return layout(`
     <h2 style="margin:0 0 8px;font-size:20px;color:#14422b;">Reservierung best\u00e4tigt</h2>
@@ -67,8 +84,9 @@ export function bookingConfirmedHtml(data: ReservationEmailData): string {
       Ihre Reservierung bei <strong>${data.restaurantName}</strong> wurde best\u00e4tigt.
     </p>
     ${detailsBlock(data)}
+    ${manageBlock(data.manageUrl)}
     <p style="margin:16px 0 0;font-size:14px;color:#666;line-height:1.5;">
-      Falls Sie stornieren m\u00f6chten, kontaktieren Sie uns bitte unter
+      Bei Fragen erreichen Sie uns unter
       <a href="tel:${data.restaurantPhone}" style="color:#14422b;">${data.restaurantPhone}</a>.
     </p>
   `);
@@ -83,6 +101,7 @@ export function bookingPendingHtml(data: ReservationEmailData): string {
       Wir best\u00e4tigen diese in K\u00fcrze.
     </p>
     ${detailsBlock(data)}
+    ${manageBlock(data.manageUrl)}
     <p style="margin:16px 0 0;font-size:14px;color:#666;line-height:1.5;">
       Bei Fragen erreichen Sie uns unter
       <a href="tel:${data.restaurantPhone}" style="color:#14422b;">${data.restaurantPhone}</a>.
@@ -114,8 +133,10 @@ export function bookingReminderHtml(data: ReservationEmailData): string {
       <strong>${data.restaurantName}</strong> erinnern.
     </p>
     ${detailsBlock(data)}
+    ${manageBlock(data.manageUrl)}
     <p style="margin:16px 0 0;font-size:14px;color:#666;line-height:1.5;">
-      Falls Sie nicht kommen k\u00f6nnen, informieren Sie uns bitte unter
+      Falls Sie nicht kommen k\u00f6nnen, können Sie Ihre Reservierung über den obigen Link stornieren
+      oder kontaktieren Sie uns unter
       <a href="tel:${data.restaurantPhone}" style="color:#14422b;">${data.restaurantPhone}</a>.
     </p>
   `);

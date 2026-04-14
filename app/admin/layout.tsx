@@ -3,10 +3,12 @@ import { Sidebar } from "@/components/admin/sidebar";
 import { NewReservationModal } from "@/components/admin/new-reservation-modal";
 import { ReservationDetail } from "@/components/admin/reservation-detail";
 import { VerifyEmailBanner } from "@/components/admin/verify-email-banner";
+import { ImpersonationBar } from "@/components/admin/impersonation-bar";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { passwordResetTokens } from "@/lib/db/schema";
+import { passwordResetTokens, restaurants } from "@/lib/db/schema";
 import { and, eq, gt, isNull } from "drizzle-orm";
+import { cookies } from "next/headers";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const session = await auth();
@@ -27,11 +29,29 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     needsEmailVerification = !!pending;
   }
 
+  // Detect platform admin impersonation
+  let impersonatingRestaurantName: string | null = null;
+  if (session?.user?.role === "platform_admin") {
+    const cookieStore = await cookies();
+    const override = cookieStore.get("platform_restaurant_override");
+    if (override?.value) {
+      const [r] = await db
+        .select({ name: restaurants.name })
+        .from(restaurants)
+        .where(eq(restaurants.id, override.value))
+        .limit(1);
+      impersonatingRestaurantName = r?.name ?? "Unbekannt";
+    }
+  }
+
   return (
     <AdminProvider>
+      {impersonatingRestaurantName && (
+        <ImpersonationBar restaurantName={impersonatingRestaurantName} />
+      )}
       <div className="flex min-h-screen bg-[var(--color-surface)]">
         <Sidebar />
-        <div className="flex-1 flex flex-col min-w-0">
+        <div className="flex-1 flex flex-col min-w-0 w-full">
           {needsEmailVerification && session?.user?.email && (
             <VerifyEmailBanner email={session.user.email} />
           )}

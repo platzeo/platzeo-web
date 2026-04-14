@@ -86,12 +86,12 @@ export default function BillingPage() {
 
   return (
     <div className="flex-1 flex flex-col">
-      <header className="px-8 py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
-        <h1 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">Billing</h1>
+      <header className="pl-14 pr-4 md:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
+        <h1 className="font-display text-lg sm:text-xl font-semibold text-[var(--color-on-surface)]">Billing</h1>
         <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">Plattform-Umsatz und Abonnements</p>
       </header>
 
-      <main className="flex-1 px-8 py-8 space-y-8">
+      <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 space-y-6 sm:space-y-8">
         {/* Stats */}
         <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
           <StatCard label="MRR"                value={`\u20AC${mrr.toLocaleString("de")}`}             sub="monatlich wiederkehrend" icon={DollarSign}  accent="primary" />
@@ -146,7 +146,8 @@ export default function BillingPage() {
           <div className="px-6 py-4 border-b border-[var(--color-surface-container)]">
             <h2 className="font-display text-base font-semibold text-[var(--color-on-surface)]">Alle Abonnements</h2>
           </div>
-          <div className="grid grid-cols-[1fr_100px_110px_130px_40px] px-6 py-3 border-b border-[var(--color-surface-container)]">
+          <div className="overflow-x-auto">
+          <div className="grid grid-cols-[1fr_100px_110px_130px_40px] px-6 py-3 border-b border-[var(--color-surface-container)] min-w-[500px]">
             {["Restaurant", "Plan", "Betrag", "Status", ""].map((h) => (
               <span key={h} className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">{h}</span>
             ))}
@@ -159,7 +160,7 @@ export default function BillingPage() {
             const isCancelling = stripeInfo?.cancelAtPeriodEnd;
 
             return (
-              <div key={r.id} className="grid grid-cols-[1fr_100px_110px_130px_40px] px-6 py-3.5 border-b border-[var(--color-surface-container-low)] last:border-0 hover:bg-[var(--color-surface-container-low)] transition-colors">
+              <div key={r.id} className="grid grid-cols-[1fr_100px_110px_130px_40px] px-6 py-3.5 border-b border-[var(--color-surface-container-low)] last:border-0 hover:bg-[var(--color-surface-container-low)] transition-colors min-w-[500px]">
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-[var(--color-on-surface)] truncate">{r.name}</p>
                   <p className="text-xs text-[var(--color-on-surface-variant)] truncate">{r.city}</p>
@@ -199,6 +200,7 @@ export default function BillingPage() {
               </div>
             );
           })}
+          </div>
         </div>
       </main>
     </div>

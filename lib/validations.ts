@@ -13,7 +13,11 @@ const phoneField = z
 
 const timeField = z
   .string()
-  .regex(/^\d{2}:\d{2}$/, "Ungültiges Zeitformat (HH:MM)");
+  .regex(/^\d{2}:\d{2}$/, "Ungültiges Zeitformat (HH:MM)")
+  .refine((v) => {
+    const [h, m] = v.split(":").map(Number);
+    return h >= 0 && h <= 23 && m >= 0 && m <= 59;
+  }, "Stunden 00–23, Minuten 00–59");
 
 const dateField = z
   .string()
@@ -53,6 +57,7 @@ export const adminReservationSchema = z.object({
   email: emailField,
   phone: phoneField,
   tableId: z.string().optional(),
+  combinedTableIds: z.array(z.string()).optional(),
   source: z.enum(["phone", "walkin", "online"]),
   occasion: z.string().optional(),
   notes: z.string().optional(),
@@ -84,6 +89,7 @@ export const adminReservationApiSchema = z.object({
   guestLastName: z.string().min(1, "guestLastName is required"),
   guestPhone: z.string().optional(),
   tableId: z.string().optional(),
+  combinedTableIds: z.array(z.string()).optional(),
   durationMinutes: z.number().int().positive().optional(),
   bufferMinutes: z.number().int().min(0).optional(),
   status: z.enum(["pending", "confirmed", "seated", "completed", "cancelled", "no_show"]).optional(),
@@ -159,6 +165,58 @@ export const restaurantUpdateSchema = z.object({
   confirmationMode: z.enum(["instant", "request"]).optional(),
   requireEmailVerification: z.boolean().optional(),
   capacityUnit: z.enum(["covers", "tables"]).optional(),
+  tableWarningMinutes: z.number().int().min(0).optional(),
+  floorPlanElements: z.array(z.object({
+    id: z.string(),
+    type: z.enum(["wall", "divider", "label"]),
+    x1: z.number().min(0).max(100),
+    y1: z.number().min(0).max(100),
+    x2: z.number().min(0).max(100),
+    y2: z.number().min(0).max(100),
+    label: z.string().optional(),
+  })).optional(),
+  // Booking page customization
+  bookingPageActive: z.boolean().optional(),
+  deactivationMessage: z.string().nullable().optional(),
+  // Design & Layout
+  themeMode: z.enum(["light", "dark", "auto"]).optional(),
+  fontFamily: z.string().optional(),
+  cornerRadius: z.number().int().min(0).max(24).optional(),
+  buttonStyle: z.enum(["filled", "outlined", "soft"]).optional(),
+  heroStyle: z.enum(["gradient", "fullwidth", "compact", "sidebyside"]).optional(),
+  customCss: z.string().nullable().optional(),
+  // Content & Text
+  pageTitle: z.string().nullable().optional(),
+  welcomeText: z.string().nullable().optional(),
+  formHeading: z.string().nullable().optional(),
+  stepLabels: z.object({
+    step1: z.string().optional(),
+    step2: z.string().optional(),
+    step3: z.string().optional(),
+  }).nullable().optional(),
+  confirmationMsg: z.string().nullable().optional(),
+  pendingMsg: z.string().nullable().optional(),
+  footerText: z.string().nullable().optional(),
+  bookingLanguage: z.enum(["de", "en"]).optional(),
+  // Form Fields
+  phoneVisible: z.boolean().optional(),
+  notesVisible: z.boolean().optional(),
+  occasionVisible: z.boolean().optional(),
+  occasionOptions: z.array(z.string()).nullable().optional(),
+  customFields: z.array(z.object({
+    label: z.string().min(1),
+    type: z.enum(["text", "select"]),
+    required: z.boolean(),
+  })).max(3).nullable().optional(),
+  termsEnabled: z.boolean().optional(),
+  termsUrl: z.string().nullable().optional(),
+  newsletterEnabled: z.boolean().optional(),
+  newsletterLabel: z.string().nullable().optional(),
+  guestCountStyle: z.enum(["buttons", "dropdown", "stepper"]).optional(),
+  // Widgets & Social
+  ogTitle: z.string().nullable().optional(),
+  ogDescription: z.string().nullable().optional(),
+  ogImageUrl: z.string().nullable().optional(),
 }).refine((data) => Object.keys(data).length > 0, {
   message: "At least one field must be provided",
 });
@@ -179,7 +237,17 @@ export const tableSchema = z.object({
   posY: z.number().int().min(0).max(100).nullable().optional(),
   rotation: z.number().int().min(0).max(359).optional(),
   shape: z.enum(["rect", "round"]).optional(),
+  size: z.enum(["sm", "md", "lg"]).optional(),
+  floorWidth: z.number().int().min(3).max(50).nullable().optional(),
+  floorHeight: z.number().int().min(3).max(50).nullable().optional(),
+  seatLayout: z.object({
+    top: z.number().int().min(0).max(20),
+    bottom: z.number().int().min(0).max(20),
+    left: z.number().int().min(0).max(20),
+    right: z.number().int().min(0).max(20),
+  }).nullable().optional(),
   combinableWith: z.array(z.string()).optional(),
+  combiSeatsLost: z.record(z.string(), z.number().int().min(0).max(20)).optional(),
 }).refine((data) => data.maxCapacity >= data.minCapacity, {
   message: "Max. Kapazität muss ≥ Min. Kapazität sein",
   path: ["maxCapacity"],
@@ -194,11 +262,20 @@ export const loginSchema = z.object({
 
 // ── Shift schema ────────────────────────────────────────────────────
 
+// Extended time field that allows hours beyond 23 (e.g. "25:30" for 01:30 next day)
+const extendedTimeField = z
+  .string()
+  .regex(/^\d{2}:\d{2}$/, "Ungültiges Zeitformat (HH:MM)")
+  .refine((v) => {
+    const [h, m] = v.split(":").map(Number);
+    return h >= 0 && h <= 29 && m >= 0 && m <= 59;
+  }, "Stunden 00–29, Minuten 00–59");
+
 export const shiftSchema = z.object({
   dayOfWeek: z.number().int().min(0).max(6),
   name: z.string().min(1, "Name ist erforderlich"),
   startTime: timeField,
-  endTime: timeField,
+  endTime: extendedTimeField,
   capacity: z.number().int().min(1).optional(),
   isActive: z.boolean().optional(),
 });

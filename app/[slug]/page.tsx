@@ -1,10 +1,53 @@
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
-import { MapPin, UtensilsCrossed } from "lucide-react";
+import { CalendarX2, MapPin, Phone, UtensilsCrossed } from "lucide-react";
 import { BookingForm } from "@/components/booking/booking-form";
 
 interface Props {
   params: Promise<{ slug: string }>;
+}
+
+/** Parse hex to [r, g, b] */
+function hexToRgb(hex: string): [number, number, number] {
+  const h = hex.replace("#", "");
+  return [
+    parseInt(h.substring(0, 2), 16),
+    parseInt(h.substring(2, 4), 16),
+    parseInt(h.substring(4, 6), 16),
+  ];
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
+}
+
+/** Relative luminance (WCAG 2.x formula) — 0 = black, 1 = white */
+function luminance(hex: string): number {
+  const [r, g, b] = hexToRgb(hex).map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** Mix a hex color toward white (amount 0→1) */
+function lightenHex(hex: string, amount: number): string {
+  const [r, g, b] = hexToRgb(hex);
+  return rgbToHex(
+    Math.round(r + (255 - r) * amount),
+    Math.round(g + (255 - g) * amount),
+    Math.round(b + (255 - b) * amount),
+  );
+}
+
+/** Mix a hex color toward black (amount 0→1) */
+function darkenHex(hex: string, amount: number): string {
+  const [r, g, b] = hexToRgb(hex);
+  return rgbToHex(
+    Math.round(r * (1 - amount)),
+    Math.round(g * (1 - amount)),
+    Math.round(b * (1 - amount)),
+  );
 }
 
 export default async function LandingPage({ params }: Props) {
@@ -25,53 +68,151 @@ export default async function LandingPage({ params }: Props) {
 
   const r = await res.json();
 
-  return (
-    <div className="min-h-screen bg-[var(--color-surface)]">
-      {/* Hero */}
-      <div className="gradient-primary relative overflow-hidden">
-        {r.heroImageUrl ? (
-          <div
-            className="absolute inset-0 bg-cover bg-center"
-            style={{ backgroundImage: `url(${r.heroImageUrl})` }}
-          >
-            <div className="absolute inset-0 bg-black/50" />
+  // Build CSS variable overrides from the restaurant's primaryColor and themeMode
+  const primaryColor = r.primaryColor || "#14422b";
+  const themeMode = r.themeMode || "light";
+  const isDark = themeMode === "dark";
+
+  // Determine if primary color is "light" (luminance > 0.4)
+  // Light colors need dark text on top; dark colors need white text
+  const primaryLum = luminance(primaryColor);
+  const isLightPrimary = primaryLum > 0.4;
+
+  // For the gradient, the container color should always be
+  // distinguishable from primary but maintain the same feel:
+  // - Dark primary → lighter container (current behavior)
+  // - Light primary → slightly darker container for depth
+  const containerColor = isLightPrimary
+    ? darkenHex(primaryColor, 0.15)
+    : lightenHex(primaryColor, 0.25);
+
+  // Text on primary: black (#1a1a1a) for light primaries, white for dark
+  const onPrimary = isLightPrimary ? "#1a1a1a" : "#ffffff";
+
+  // Hero text colors: adapt to primary luminance
+  // When hero image is present, overlay darkens it → always use white text
+  // Without hero image, text sits on the gradient → needs contrast-aware colors
+  const heroTextMain = isLightPrimary ? "#1a1a1a" : "#ffffff";
+  const heroTextMuted = isLightPrimary ? "rgba(26,26,26,0.7)" : "rgba(255,255,255,0.75)";
+  const heroTextFaint = isLightPrimary ? "rgba(26,26,26,0.5)" : "rgba(255,255,255,0.6)";
+  const heroGlassBg = isLightPrimary ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.15)";
+  // When there's a hero image + dark overlay, always use white
+  const hasHeroImage = !!r.heroImageUrl;
+
+  const colorOverrides: Record<string, string> = {
+    "--color-primary": primaryColor,
+    "--color-primary-container": containerColor,
+    "--color-primary-hover": darkenHex(primaryColor, 0.2),
+    "--color-on-primary": onPrimary,
+    "--color-status-confirmed": primaryColor,
+    // Hero text colors (used only when NO hero image; with image, overlay makes it dark → white text)
+    "--hero-text": hasHeroImage ? "#ffffff" : heroTextMain,
+    "--hero-text-muted": hasHeroImage ? "rgba(255,255,255,0.75)" : heroTextMuted,
+    "--hero-text-faint": hasHeroImage ? "rgba(255,255,255,0.6)" : heroTextFaint,
+    "--hero-glass-bg": hasHeroImage ? "rgba(255,255,255,0.15)" : heroGlassBg,
+  };
+
+  if (isDark) {
+    Object.assign(colorOverrides, {
+      "--color-surface": "#121517",
+      "--color-surface-dim": "#0e1012",
+      "--color-surface-bright": "#1e2528",
+      "--color-surface-container-lowest": "#0e1012",
+      "--color-surface-container-low": "#191c1e",
+      "--color-surface-container": "#1e2528",
+      "--color-surface-container-high": "#282e32",
+      "--color-surface-container-highest": "#333a3f",
+      "--color-on-surface": "#e0e3e5",
+      "--color-on-surface-variant": "#bec3c8",
+      "--color-outline": "#8c9196",
+      "--color-outline-variant": "#3f484f",
+    });
+  }
+
+  const styleOverrides = colorOverrides as React.CSSProperties;
+
+  const heroSection = (
+    <div className="gradient-primary relative overflow-hidden">
+      {r.heroImageUrl ? (
+        <div
+          className="absolute inset-0 bg-cover bg-center"
+          style={{ backgroundImage: `url(${r.heroImageUrl})` }}
+        >
+          <div className="absolute inset-0 bg-black/50" />
+        </div>
+      ) : (
+        <div
+          className="absolute inset-0 opacity-10"
+          style={{
+            backgroundImage:
+              "radial-gradient(circle at 20% 50%, white 1px, transparent 1px), radial-gradient(circle at 80% 20%, white 1px, transparent 1px)",
+            backgroundSize: "60px 60px",
+          }}
+        />
+      )}
+      <div className="relative max-w-xl mx-auto px-6 py-10 text-center">
+        <div className="flex items-center justify-center gap-3 mb-3">
+          <div className="w-9 h-9 rounded-lg flex items-center justify-center overflow-hidden flex-shrink-0" style={{ backgroundColor: "var(--hero-glass-bg)" }}>
+            {r.logoUrl ? (
+              <img src={r.logoUrl} alt={r.name} className="w-full h-full object-cover" />
+            ) : (
+              <UtensilsCrossed className="w-5 h-5" style={{ color: "var(--hero-text)" }} />
+            )}
           </div>
-        ) : (
-          <div
-            className="absolute inset-0 opacity-10"
-            style={{
-              backgroundImage:
-                "radial-gradient(circle at 20% 50%, white 1px, transparent 1px), radial-gradient(circle at 80% 20%, white 1px, transparent 1px)",
-              backgroundSize: "60px 60px",
-            }}
-          />
+          <h1 className="font-display text-2xl md:text-3xl font-bold leading-tight" style={{ color: "var(--hero-text)" }}>
+            {r.pageTitle || r.name}
+          </h1>
+        </div>
+        {(r.welcomeText || r.description) && (
+          <p className="text-sm max-w-sm mx-auto leading-relaxed mb-2" style={{ color: "var(--hero-text-muted)" }}>
+            {r.welcomeText || r.description}
+          </p>
         )}
-        <div className="relative max-w-xl mx-auto px-6 py-10 text-center">
-          <div className="flex items-center justify-center gap-3 mb-3">
-            <div className="w-9 h-9 rounded-lg bg-white/15 flex items-center justify-center overflow-hidden flex-shrink-0">
-              {r.logoUrl ? (
-                <img src={r.logoUrl} alt={r.name} className="w-full h-full object-cover" />
-              ) : (
-                <UtensilsCrossed className="w-5 h-5 text-white" />
-              )}
-            </div>
-            <h1 className="font-display text-2xl md:text-3xl font-bold text-white leading-tight">
-              {r.name}
-            </h1>
+        {r.address && (
+          <div className="flex items-center justify-center gap-1.5 text-xs" style={{ color: "var(--hero-text-faint)" }}>
+            <MapPin className="w-3 h-3 flex-shrink-0" />
+            {r.address}
           </div>
-          {r.description && (
-            <p className="text-white/75 text-sm max-w-sm mx-auto leading-relaxed mb-2">
-              {r.description}
-            </p>
-          )}
-          {r.address && (
-            <div className="flex items-center justify-center gap-1.5 text-white/60 text-xs">
-              <MapPin className="w-3 h-3 flex-shrink-0" />
-              {r.address}
+        )}
+      </div>
+    </div>
+  );
+
+  if (r.bookingPageActive === false) {
+    return (
+      <div className="min-h-screen bg-[var(--color-surface)]" style={styleOverrides}>
+        {heroSection}
+        <div className="max-w-xl mx-auto px-6 py-10">
+          <div
+            className="bg-[var(--color-surface-container-lowest)] rounded-xl p-8 flex flex-col items-center text-center"
+            style={{ boxShadow: "var(--shadow-ambient)" }}
+          >
+            <div className="w-16 h-16 rounded-full bg-[var(--color-surface-container-high)] flex items-center justify-center mb-4">
+              <CalendarX2 className="w-8 h-8 text-[var(--color-on-surface-variant)]" />
             </div>
-          )}
+            <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-2">
+              Buchung derzeit nicht verfügbar
+            </h2>
+            {r.deactivationMessage && (
+              <p className="text-sm text-[var(--color-on-surface-variant)] mb-4 max-w-sm">
+                {r.deactivationMessage}
+              </p>
+            )}
+            {r.phone && (
+              <div className="flex items-center gap-2 text-sm text-[var(--color-on-surface-variant)]">
+                <Phone className="w-4 h-4 flex-shrink-0" />
+                <span>Telefonisch erreichbar: {r.phone}</span>
+              </div>
+            )}
+          </div>
         </div>
       </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[var(--color-surface)]" style={styleOverrides}>
+      {heroSection}
 
       {/* Booking form */}
       <div className="max-w-xl mx-auto px-6 py-10">
@@ -80,11 +221,16 @@ export default async function LandingPage({ params }: Props) {
           style={{ boxShadow: "var(--shadow-ambient)" }}
         >
           <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-6">
-            Tisch reservieren
+            {r.formHeading || "Tisch reservieren"}
           </h2>
           <BookingForm
             slug={slug}
             maxPartySize={r.maxPartySize ?? 8}
+            phoneVisible={r.phoneVisible ?? true}
+            notesVisible={r.notesVisible ?? true}
+            occasionVisible={r.occasionVisible ?? false}
+            occasionOptions={r.occasionOptions ?? null}
+            footerText={r.footerText ?? null}
           />
         </div>
       </div>

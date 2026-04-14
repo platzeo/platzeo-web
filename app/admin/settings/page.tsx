@@ -6,7 +6,6 @@ import { AdminHeader } from "@/components/admin/header";
 import { OpeningHoursEditor } from "@/components/admin/opening-hours-editor";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
-import { FileUpload } from "@/components/ui/file-upload";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { restaurantUpdateSchema, zodFieldErrors } from "@/lib/validations";
@@ -15,7 +14,6 @@ const TABS = [
   { id: "profile",      label: "Profil" },
   { id: "hours",        label: "Öffnungszeiten" },
   { id: "booking",      label: "Buchungseinstellungen" },
-  { id: "appearance",   label: "Erscheinungsbild" },
   { id: "subscription", label: "Abonnement" },
 ] as const;
 
@@ -44,7 +42,6 @@ export default function SettingsPage() {
   // Refs for form values
   const profileRef = useRef<Record<string, string>>({});
   const bookingRef = useRef<Record<string, string | number>>({});
-  const appearanceRef = useRef<Record<string, string>>({});
   const [emailVerification, setEmailVerification] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -115,20 +112,6 @@ export default function SettingsPage() {
     }
   }
 
-  async function saveAppearance() {
-    setSaving(true);
-    try {
-      const updated = await api.admin.updateRestaurant(appearanceRef.current);
-      setRestaurant(updated);
-      setSavedTab("appearance");
-      setTimeout(() => setSavedTab(null), 2500);
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
   function SaveButton({ tab, onSave }: { tab: string; onSave: () => void }) {
     const saved = savedTab === tab;
     return (
@@ -177,16 +160,16 @@ export default function SettingsPage() {
     <div className="flex-1 flex flex-col">
       <AdminHeader title="Einstellungen" subtitle="Restaurantprofil & Buchungskonfiguration" />
 
-      <div className="flex flex-1 min-h-0">
-        {/* Tab sidebar */}
-        <aside className="w-48 bg-[var(--color-surface-container-low)] py-6 px-3 flex-shrink-0 border-r border-[var(--color-surface-container)]">
-          <nav className="space-y-0.5">
+      <div className="flex flex-col md:flex-row flex-1 min-h-0">
+        {/* Tab navigation — horizontal scroll on mobile, vertical sidebar on desktop */}
+        <aside className="md:w-48 bg-[var(--color-surface-container-low)] md:py-6 px-3 flex-shrink-0 border-b md:border-b-0 md:border-r border-[var(--color-surface-container)]">
+          <nav className="flex md:flex-col gap-0.5 overflow-x-auto py-2 md:py-0 md:space-y-0.5">
             {TABS.map(({ id, label }) => (
               <button
                 key={id}
                 onClick={() => setActiveTab(id)}
                 className={cn(
-                  "w-full text-left px-3 py-2 rounded-md text-sm transition-colors",
+                  "whitespace-nowrap text-left px-3 py-2 rounded-md text-sm transition-colors",
                   activeTab === id
                     ? "bg-[var(--color-surface-container-lowest)] font-medium text-[var(--color-primary)]"
                     : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
@@ -199,7 +182,7 @@ export default function SettingsPage() {
         </aside>
 
         {/* Content */}
-        <main className="flex-1 px-8 py-8 overflow-y-auto">
+        <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 overflow-y-auto">
 
           {/* ── Profile ── */}
           {activeTab === "profile" && (
@@ -273,12 +256,20 @@ export default function SettingsPage() {
                   defaultValue={r.defaultTurnoverMinutes}
                   onChange={e => { bookingRef.current.defaultTurnoverMinutes = e.target.value; }}
                 />
-                <Input
-                  label="Max. Personenanzahl (Online)"
-                  type="number"
-                  defaultValue={r.maxPartySize}
-                  onChange={e => { bookingRef.current.maxPartySize = e.target.value; }}
-                />
+                <div className="grid grid-cols-2 gap-4">
+                  <Input
+                    label="Max. Personenanzahl (Online)"
+                    type="number"
+                    defaultValue={r.maxPartySize}
+                    onChange={e => { bookingRef.current.maxPartySize = e.target.value; }}
+                  />
+                  <Input
+                    label="Tisch-Warnung (Min.)"
+                    type="number"
+                    defaultValue={r.tableWarningMinutes ?? 30}
+                    onChange={e => { bookingRef.current.tableWarningMinutes = e.target.value; }}
+                  />
+                </div>
                 <Select
                   label="Bestätigungsmodus"
                   defaultValue={r.confirmationMode}
@@ -341,67 +332,7 @@ export default function SettingsPage() {
             <SubscriptionTab restaurant={r} />
           )}
 
-          {/* ── Appearance ── */}
-          {activeTab === "appearance" && (
-            <section className="max-w-lg space-y-6">
-              <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] mb-4">
-                Erscheinungsbild
-              </h3>
-              <div className="space-y-5">
-                <div>
-                  <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
-                    Primärfarbe
-                  </label>
-                  <div className="flex items-center gap-3">
-                    <input
-                      type="color"
-                      defaultValue={r.primaryColor}
-                      onChange={e => { appearanceRef.current.primaryColor = e.target.value; }}
-                      className="w-10 h-10 rounded-md cursor-pointer border-none"
-                    />
-                    <Input defaultValue={r.primaryColor} onChange={e => { appearanceRef.current.primaryColor = e.target.value; }} className="max-w-[120px]" />
-                  </div>
-                </div>
-                <div>
-                  <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
-                    Logo
-                  </label>
-                  <FileUpload
-                    currentUrl={r.logoUrl}
-                    onUpload={async (file) => {
-                      const { url, restaurant: updated } = await api.admin.uploadImage(file, "logo");
-                      setRestaurant(updated);
-                      return url;
-                    }}
-                    onRemove={async () => {
-                      const { restaurant: updated } = await api.admin.removeImage("logo");
-                      setRestaurant(updated);
-                    }}
-                    recommendation="Empfohlen: 200 × 200 px"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
-                    Hero-Bild
-                  </label>
-                  <FileUpload
-                    currentUrl={r.heroImageUrl}
-                    onUpload={async (file) => {
-                      const { url, restaurant: updated } = await api.admin.uploadImage(file, "hero");
-                      setRestaurant(updated);
-                      return url;
-                    }}
-                    onRemove={async () => {
-                      const { restaurant: updated } = await api.admin.removeImage("hero");
-                      setRestaurant(updated);
-                    }}
-                    recommendation="Empfohlen: 1200 × 600 px"
-                  />
-                </div>
-              </div>
-              <SaveButton tab="appearance" onSave={saveAppearance} />
-            </section>
-          )}
+
         </main>
       </div>
     </div>

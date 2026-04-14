@@ -1,0 +1,401 @@
+import { type NextRequest } from "next/server";
+import { db } from "@/lib/db";
+import {
+  reservations,
+  tables as tablesSchema,
+  areas as areasSchema,
+  restaurants,
+} from "@/lib/db/schema";
+import { eq, and, sql } from "drizzle-orm";
+import { requireRestaurantAuth } from "@/lib/api-auth";
+
+/**
+ * GET /api/admin/tables/availability?date=YYYY-MM-DD&time=HH:MM&partySize=N
+ *
+ * Returns all tables with their booking status for the given date/time,
+ * plus upcoming reservations within the warning window and combination groups.
+ */
+export async function GET(request: NextRequest) {
+  const [, restaurantId, errorRes] = await requireRestaurantAuth();
+  if (errorRes) return errorRes;
+
+  const date = request.nextUrl.searchParams.get("date");
+  const time = request.nextUrl.searchParams.get("time");
+  const partySizeStr = request.nextUrl.searchParams.get("partySize");
+
+  if (!date || !time) {
+    return Response.json(
+      { error: "date and time query parameters are required" },
+      { status: 400 },
+    );
+  }
+
+  const partySize = partySizeStr ? parseInt(partySizeStr, 10) : 0;
+
+  // Fetch restaurant settings
+  const [restaurant] = await db
+    .select({
+      defaultTurnoverMinutes: restaurants.defaultTurnoverMinutes,
+      bufferMinutes: restaurants.bufferMinutes,
+      turnoverByPartySize: restaurants.turnoverByPartySize,
+      tableWarningMinutes: restaurants.tableWarningMinutes,
+    })
+    .from(restaurants)
+    .where(eq(restaurants.id, restaurantId))
+    .limit(1);
+
+  const durationMinutes =
+    restaurant?.turnoverByPartySize?.[String(partySize)] ||
+    restaurant?.defaultTurnoverMinutes ||
+    90;
+  const bufferMinutes = restaurant?.bufferMinutes ?? 15;
+  const warningMinutes = restaurant?.tableWarningMinutes ?? 30;
+
+  // Fetch all tables with areas
+  const allTables = await db
+    .select({
+      table: tablesSchema,
+      areaName: areasSchema.name,
+    })
+    .from(tablesSchema)
+    .leftJoin(areasSchema, eq(tablesSchema.areaId, areasSchema.id))
+    .where(eq(tablesSchema.restaurantId, restaurantId))
+    .orderBy(tablesSchema.sortOrder, tablesSchema.name);
+
+  // Fetch all active reservations for this date (not cancelled/no_show)
+  const dayReservations = await db
+    .select({
+      id: reservations.id,
+      tableId: reservations.tableId,
+      combinedTableIds: reservations.combinedTableIds,
+      time: reservations.time,
+      durationMinutes: reservations.durationMinutes,
+      partySize: reservations.partySize,
+      status: reservations.status,
+    })
+    .from(reservations)
+    .where(
+      and(
+        eq(reservations.restaurantId, restaurantId),
+        eq(reservations.date, date),
+        sql`${reservations.status} NOT IN ('cancelled', 'no_show')`,
+      ),
+    );
+
+  // Helper: parse "HH:MM" or "HH:MM:SS" into total minutes from midnight
+  function timeToMinutes(t: string): number {
+    const parts = t.split(":");
+    return parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
+  }
+
+  const requestedStart = timeToMinutes(time);
+  const requestedEnd = requestedStart + durationMinutes + bufferMinutes;
+
+  // Check if a given table ID is occupied at the requested time,
+  // considering both direct tableId and combinedTableIds
+  function isTableOccupied(tableId: string): {
+    occupied: boolean;
+    reservation: (typeof dayReservations)[number] | null;
+  } {
+    for (const r of dayReservations) {
+      const rStart = timeToMinutes(r.time);
+      const rEnd = rStart + r.durationMinutes + bufferMinutes;
+      const overlaps = rStart < requestedEnd && rEnd > requestedStart;
+      if (!overlaps) continue;
+
+      // Direct match
+      if (r.tableId === tableId) {
+        return { occupied: true, reservation: r };
+      }
+      // Part of a combination
+      const combined = r.combinedTableIds || [];
+      if (combined.includes(tableId)) {
+        return { occupied: true, reservation: r };
+      }
+    }
+    return { occupied: false, reservation: null };
+  }
+
+  // Check warning: next reservation within X minutes after the new slot ends
+  function getWarning(tableId: string): (typeof dayReservations)[number] | null {
+    if (warningMinutes <= 0) return null;
+    const requestedEndNoBuffer = requestedStart + durationMinutes;
+    for (const r of dayReservations) {
+      const rStart = timeToMinutes(r.time);
+      if (rStart < requestedEnd) continue; // overlaps or before — not a warning
+      if (rStart >= requestedEndNoBuffer + warningMinutes) continue; // too far
+
+      if (r.tableId === tableId || (r.combinedTableIds || []).includes(tableId)) {
+        return r;
+      }
+    }
+    return null;
+  }
+
+  // Build a map of table ID → table data for combo lookups
+  const tableMap = new Map(allTables.map(({ table }) => [table.id, table]));
+
+  // Build result for each table
+  const tableResults = allTables.map(({ table, areaName }) => {
+    const { occupied: isBooked, reservation: conflicting } = isTableOccupied(table.id);
+    const warningRes = !isBooked ? getWarning(table.id) : null;
+
+    return {
+      id: table.id,
+      name: table.name,
+      area: areaName || "",
+      areaId: table.areaId,
+      minCapacity: table.minCapacity,
+      maxCapacity: table.maxCapacity,
+      status: table.status,
+      shape: table.shape,
+      isCombinable: table.isCombinable,
+      combinableWith: table.combinableWith || [],
+      isBooked,
+      bookedTime: conflicting ? conflicting.time.slice(0, 5) : null,
+      bookedPartySize: conflicting ? conflicting.partySize : null,
+      hasWarning: !!warningRes,
+      warningTime: warningRes ? warningRes.time.slice(0, 5) : null,
+      warningPartySize: warningRes ? warningRes.partySize : null,
+      fitsPartySize:
+        partySize > 0
+          ? table.maxCapacity >= partySize && table.minCapacity <= partySize
+          : true,
+    };
+  });
+
+  // Build combination groups:
+  // For each table that has combinableWith entries, generate possible combinations
+  // A combination = [tableA, tableB, ...] where all are mutually combinable
+  const combinations: Array<{
+    tableIds: string[];
+    names: string[];
+    areas: string[];
+    combinedMinCapacity: number;
+    combinedMaxCapacity: number;
+    fitsPartySize: boolean;
+    isBooked: boolean;
+    bookedTableIds: string[];
+    hasWarning: boolean;
+    warningTableIds: string[];
+    warningTime: string | null;
+  }> = [];
+
+  const seenCombos = new Set<string>();
+
+  for (const { table } of allTables) {
+    if (table.status === "maintenance") continue;
+    const partners = (table.combinableWith || []).filter((id) => tableMap.has(id));
+    if (partners.length === 0) continue;
+
+    // Generate pair combinations (table + each partner)
+    for (const partnerId of partners) {
+      const partner = tableMap.get(partnerId);
+      if (!partner || partner.status === "maintenance") continue;
+
+      // Ensure partner also lists this table as combinable (bidirectional)
+      const partnerCombinableWith = partner.combinableWith as string[] | null;
+      if (!partnerCombinableWith?.includes(table.id)) continue;
+
+      const comboKey = [table.id, partnerId].sort().join("+");
+      if (seenCombos.has(comboKey)) continue;
+      seenCombos.add(comboKey);
+
+      const tableArea = allTables.find((t) => t.table.id === table.id)?.areaName || "";
+      const partnerArea = allTables.find((t) => t.table.id === partnerId)?.areaName || "";
+
+      const seatsLostA = ((table.combiSeatsLost as Record<string, number>) ?? {})[partnerId] ?? 0;
+      const seatsLostB = ((partner.combiSeatsLost as Record<string, number>) ?? {})[table.id] ?? 0;
+      const totalSeatsLost = seatsLostA + seatsLostB;
+      const combinedMin = Math.max(1, table.minCapacity + partner.minCapacity - totalSeatsLost);
+      const combinedMax = table.maxCapacity + partner.maxCapacity - totalSeatsLost;
+
+      const tableOccupied = isTableOccupied(table.id);
+      const partnerOccupied = isTableOccupied(partnerId);
+      const comboBooked = tableOccupied.occupied || partnerOccupied.occupied;
+      const bookedTableIds = [
+        ...(tableOccupied.occupied ? [table.id] : []),
+        ...(partnerOccupied.occupied ? [partnerId] : []),
+      ];
+
+      const tableWarning = !comboBooked ? getWarning(table.id) : null;
+      const partnerWarning = !comboBooked ? getWarning(partnerId) : null;
+      const hasWarning = !!(tableWarning || partnerWarning);
+      const warningTableIds = [
+        ...(tableWarning ? [table.id] : []),
+        ...(partnerWarning ? [partnerId] : []),
+      ];
+      const firstWarning = tableWarning || partnerWarning;
+
+      combinations.push({
+        tableIds: [table.id, partnerId],
+        names: [table.name, partner.name],
+        areas: [...new Set([tableArea, partnerArea].filter(Boolean))],
+        combinedMinCapacity: combinedMin,
+        combinedMaxCapacity: combinedMax,
+        fitsPartySize:
+          partySize > 0
+            ? combinedMax >= partySize && combinedMin <= partySize
+            : true,
+        isBooked: comboBooked,
+        bookedTableIds,
+        hasWarning,
+        warningTableIds,
+        warningTime: firstWarning ? firstWarning.time.slice(0, 5) : null,
+      });
+    }
+
+    // Generate triple combinations (table + 2 partners that are also combinable with each other)
+    for (let i = 0; i < partners.length; i++) {
+      for (let j = i + 1; j < partners.length; j++) {
+        const p1 = tableMap.get(partners[i]);
+        const p2 = tableMap.get(partners[j]);
+        if (!p1 || !p2) continue;
+        if (p1.status === "maintenance" || p2.status === "maintenance") continue;
+
+        // Check bidirectional combinability for all pairs
+        const p1Comb = (p1.combinableWith as string[] | null) || [];
+        const p2Comb = (p2.combinableWith as string[] | null) || [];
+        if (!p1Comb.includes(table.id) || !p2Comb.includes(table.id)) continue;
+        if (!p1Comb.includes(p2.id) || !p2Comb.includes(p1.id)) continue;
+
+        const ids = [table.id, p1.id, p2.id].sort();
+        const comboKey = ids.join("+");
+        if (seenCombos.has(comboKey)) continue;
+        seenCombos.add(comboKey);
+
+        const names = [table.name, p1.name, p2.name];
+        const areaNames = [...new Set(
+          ids.map((id) => allTables.find((t) => t.table.id === id)?.areaName || "").filter(Boolean),
+        )];
+
+        // Sum seats lost across all pairs in the triple
+        const tripleTablesArr = [table, p1, p2];
+        let tripleSeatsLost = 0;
+        for (let a = 0; a < tripleTablesArr.length; a++) {
+          for (let b = a + 1; b < tripleTablesArr.length; b++) {
+            const tA = tripleTablesArr[a];
+            const tB = tripleTablesArr[b];
+            tripleSeatsLost += ((tA.combiSeatsLost as Record<string, number>) ?? {})[tB.id] ?? 0;
+            tripleSeatsLost += ((tB.combiSeatsLost as Record<string, number>) ?? {})[tA.id] ?? 0;
+          }
+        }
+        const combinedMin = Math.max(1, table.minCapacity + p1.minCapacity + p2.minCapacity - tripleSeatsLost);
+        const combinedMax = table.maxCapacity + p1.maxCapacity + p2.maxCapacity - tripleSeatsLost;
+
+        const occ = ids.map((id) => ({ id, ...isTableOccupied(id) }));
+        const comboBooked = occ.some((o) => o.occupied);
+        const bookedTableIds = occ.filter((o) => o.occupied).map((o) => o.id);
+
+        const warnings = comboBooked
+          ? []
+          : ids.map((id) => ({ id, warning: getWarning(id) })).filter((w) => w.warning);
+        const hasWarning = warnings.length > 0;
+        const warningTableIds = warnings.map((w) => w.id);
+        const firstWarning = warnings[0]?.warning;
+
+        combinations.push({
+          tableIds: ids,
+          names,
+          areas: areaNames,
+          combinedMinCapacity: combinedMin,
+          combinedMaxCapacity: combinedMax,
+          fitsPartySize:
+            partySize > 0
+              ? combinedMax >= partySize && combinedMin <= partySize
+              : true,
+          isBooked: comboBooked,
+          bookedTableIds,
+          hasWarning,
+          warningTableIds,
+          warningTime: firstWarning ? firstWarning.time.slice(0, 5) : null,
+        });
+      }
+    }
+  }
+
+  // ── Next available time suggestion ─────────────────────────────────
+  // If no single table or combo fits and is free, scan forward to find
+  // the earliest slot where at least one fitting option opens up.
+  const fittingTables = allTables
+    .filter(({ table }) => table.status !== "maintenance" && (
+      partySize <= 0 || (table.maxCapacity >= partySize && table.minCapacity <= partySize)
+    ));
+
+  const fittingCombos = combinations.filter((c) =>
+    partySize <= 0 || c.fitsPartySize
+  );
+
+  const allBookedNow =
+    partySize > 0 &&
+    fittingTables.every(({ table }) => isTableOccupied(table.id).occupied) &&
+    fittingCombos.every((c) => c.isBooked);
+
+  let nextAvailableTime: string | null = null;
+
+  if (allBookedNow) {
+    // Fetch slotInterval from restaurant for stepping
+    const [slotRow] = await db
+      .select({ slotIntervalMinutes: restaurants.slotIntervalMinutes })
+      .from(restaurants)
+      .where(eq(restaurants.id, restaurantId))
+      .limit(1);
+
+    const slotInterval = slotRow?.slotIntervalMinutes ?? 30;
+    const maxMinutes = 24 * 60; // don't scan past midnight
+
+    // Helper: check if a table is free at a given start time
+    function isTableFreeAt(tableId: string, startMin: number): boolean {
+      const endMin = startMin + durationMinutes + bufferMinutes;
+      for (const r of dayReservations) {
+        const rStart = timeToMinutes(r.time);
+        const rEnd = rStart + r.durationMinutes + bufferMinutes;
+        const overlaps = rStart < endMin && rEnd > startMin;
+        if (!overlaps) continue;
+        if (r.tableId === tableId) return false;
+        const combined = r.combinedTableIds || [];
+        if (combined.includes(tableId)) return false;
+      }
+      return true;
+    }
+
+    for (
+      let probe = requestedStart + slotInterval;
+      probe < maxMinutes;
+      probe += slotInterval
+    ) {
+      // Check single tables
+      const singleFree = fittingTables.some(({ table }) =>
+        isTableFreeAt(table.id, probe)
+      );
+
+      if (singleFree) {
+        const h = String(Math.floor(probe / 60)).padStart(2, "0");
+        const m = String(probe % 60).padStart(2, "0");
+        nextAvailableTime = `${h}:${m}`;
+        break;
+      }
+
+      // Check combos
+      const comboFree = fittingCombos.some((c) =>
+        c.tableIds.every((id) => isTableFreeAt(id, probe))
+      );
+
+      if (comboFree) {
+        const h = String(Math.floor(probe / 60)).padStart(2, "0");
+        const m = String(probe % 60).padStart(2, "0");
+        nextAvailableTime = `${h}:${m}`;
+        break;
+      }
+    }
+  }
+
+  return Response.json({
+    tables: tableResults,
+    combinations,
+    warningMinutes,
+    durationMinutes,
+    bufferMinutes,
+    nextAvailableTime,
+  });
+}

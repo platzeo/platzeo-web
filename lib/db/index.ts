@@ -4,7 +4,15 @@ import * as schema from "./schema";
 
 const connectionString = process.env.DATABASE_URL!;
 
-const client = postgres(connectionString, { max: 10 });
+const globalForDb = globalThis as unknown as { dbClient: ReturnType<typeof postgres> };
+
+const client =
+  globalForDb.dbClient ??
+  postgres(connectionString, { max: 10, idle_timeout: 20 });
+
+if (process.env.NODE_ENV !== "production") {
+  globalForDb.dbClient = client;
+}
 
 export const db = drizzle(client, { schema });
 

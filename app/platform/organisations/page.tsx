@@ -62,6 +62,19 @@ export default function OrganisationsPage() {
 
   useEffect(() => { load(); }, []);
 
+  const orgRestaurantsMap = (orgId: string) => restaurants.filter((r) => r.orgId === orgId);
+  const unassignedRestaurants = restaurants.filter((r) => !r.orgId);
+
+  const filteredOrgs = useMemo(() => {
+    if (!search) return orgs;
+    const q = search.toLowerCase();
+    return orgs.filter(o =>
+      o.name.toLowerCase().includes(q) ||
+      o.billingEmail.toLowerCase().includes(q) ||
+      o.plan.toLowerCase().includes(q)
+    );
+  }, [orgs, search]);
+
   async function handleCreate() {
     if (!createForm.name || !createForm.billingEmail) return;
     setCreateLoading(true);
@@ -134,28 +147,15 @@ export default function OrganisationsPage() {
     );
   }
 
-  const orgRestaurantsMap = (orgId: string) => restaurants.filter((r) => r.orgId === orgId);
-  const unassignedRestaurants = restaurants.filter((r) => !r.orgId);
-
-  const filteredOrgs = useMemo(() => {
-    if (!search) return orgs;
-    const q = search.toLowerCase();
-    return orgs.filter(o =>
-      o.name.toLowerCase().includes(q) ||
-      o.billingEmail.toLowerCase().includes(q) ||
-      o.plan.toLowerCase().includes(q)
-    );
-  }, [orgs, search]);
-
   return (
     <div className="flex-1 flex flex-col">
-      <header className="flex items-center justify-between px-8 py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
+      <header className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pl-14 pr-4 md:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
         <div>
-          <h1 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">Organisationen</h1>
+          <h1 className="font-display text-lg sm:text-xl font-semibold text-[var(--color-on-surface)]">Organisationen</h1>
           <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">{orgs.length} Org-Accounts</p>
         </div>
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 bg-[var(--color-surface-container-low)] rounded-md px-3 h-9 border border-[var(--color-surface-container-high)] w-56">
+        <div className="flex items-center gap-3 w-full sm:w-auto">
+          <div className="flex items-center gap-2 bg-[var(--color-surface-container-low)] rounded-md px-3 h-9 border border-[var(--color-surface-container-high)] flex-1 sm:w-56">
             <Search className="w-3.5 h-3.5 text-[var(--color-outline)] flex-shrink-0" />
             <input
               value={search}
@@ -166,7 +166,8 @@ export default function OrganisationsPage() {
           </div>
           <Button size="sm" variant="primary" onClick={() => setShowCreate(true)}>
             <Plus className="w-3.5 h-3.5" />
-            Organisation erstellen
+            <span className="hidden sm:inline">Organisation erstellen</span>
+            <span className="sm:hidden">Erstellen</span>
           </Button>
         </div>
       </header>
@@ -178,7 +179,7 @@ export default function OrganisationsPage() {
         </div>
       )}
 
-      <main className="flex-1 px-8 py-8">
+      <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {filteredOrgs.map((org) => {
             const orgRests = orgRestaurantsMap(org.id);

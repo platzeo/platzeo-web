@@ -111,8 +111,8 @@ export default function SettingsPage() {
 
   return (
     <div className="flex-1 flex flex-col">
-      <header className="px-8 py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
-        <h1 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">
+      <header className="pl-14 pr-4 md:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
+        <h1 className="font-display text-lg sm:text-xl font-semibold text-[var(--color-on-surface)]">
           Einstellungen
         </h1>
         <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
@@ -120,7 +120,7 @@ export default function SettingsPage() {
         </p>
       </header>
 
-      <main className="flex-1 px-8 py-8 space-y-6 max-w-2xl">
+      <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 space-y-6 max-w-2xl">
         {/* ── Profil ── */}
         <section
           className="bg-[var(--color-surface-container-lowest)] rounded-lg overflow-hidden"

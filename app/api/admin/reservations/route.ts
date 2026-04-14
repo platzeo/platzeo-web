@@ -119,22 +119,27 @@ export async function POST(request: NextRequest) {
     parsed.data.bufferMinutes ?? restaurantRow?.bufferMinutes ?? 15;
 
   let tableId = parsed.data.tableId || null;
+  let combinedTableIds = parsed.data.combinedTableIds || [];
 
   if (tableId) {
     // Explicit table selected - verify it's free
-    const conflict = await checkTableConflict(
-      restaurantId,
-      tableId,
-      date,
-      time,
-      durationMinutes,
-      bufferMinutes,
-    );
-    if (conflict) {
-      return Response.json(
-        { error: "Table is already booked for this time slot" },
-        { status: 409 },
+    // If combined tables were specified, check all of them
+    const tablesToCheck = combinedTableIds.length > 1 ? combinedTableIds : [tableId];
+    for (const checkId of tablesToCheck) {
+      const conflict = await checkTableConflict(
+        restaurantId,
+        checkId,
+        date,
+        time,
+        durationMinutes,
+        bufferMinutes,
       );
+      if (conflict) {
+        return Response.json(
+          { error: `Tisch ist um diese Uhrzeit bereits belegt` },
+          { status: 409 },
+        );
+      }
     }
   } else {
     // No table selected - auto-assign the smallest fitting available table
@@ -208,6 +213,7 @@ export async function POST(request: NextRequest) {
       restaurantId,
       guestId: guest.id,
       tableId,
+      combinedTableIds: combinedTableIds.length > 1 ? combinedTableIds : [],
       date,
       time,
       partySize,
@@ -230,15 +236,17 @@ async function checkTableConflict(
   durationMinutes: number,
   bufferMinutes: number,
 ): Promise<boolean> {
+  // Check direct table assignment OR table appearing in combinedTableIds
   const conflicts = await db
     .select({ id: reservations.id })
     .from(reservations)
     .where(
       and(
         eq(reservations.restaurantId, restaurantId),
-        eq(reservations.tableId, tableId),
         eq(reservations.date, date),
         sql`${reservations.status} NOT IN ('cancelled', 'no_show')`,
+        // Match either direct tableId or inside combinedTableIds array
+        sql`(${reservations.tableId} = ${tableId} OR ${reservations.combinedTableIds}::jsonb @> ${JSON.stringify([tableId])}::jsonb)`,
         // Check time overlap: new reservation's start < existing end AND new reservation's end > existing start
         sql`${reservations.time}::time < (${time}::time + ${durationMinutes + bufferMinutes} * interval '1 minute')`,
         sql`(${reservations.time}::time + ${reservations.durationMinutes} * interval '1 minute' + ${bufferMinutes} * interval '1 minute') > ${time}::time`,

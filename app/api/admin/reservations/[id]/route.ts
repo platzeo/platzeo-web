@@ -1,6 +1,6 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { reservations, guests, restaurants, tables } from "@/lib/db/schema";
+import { reservations, guests, restaurants, tables, reservationManageTokens } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { requireRestaurantAuth } from "@/lib/api-auth";
 import {
@@ -63,6 +63,19 @@ export async function PATCH(
         .limit(1);
 
       if (guest && restaurant) {
+        // Look up manage token for this reservation
+        const [manageTokenRow] = await db
+          .select()
+          .from(reservationManageTokens)
+          .where(eq(reservationManageTokens.reservationId, updated.id))
+          .limit(1);
+
+        const host = request.headers.get("host") || "localhost:3000";
+        const protocol = request.headers.get("x-forwarded-proto") || "http";
+        const manageUrl = manageTokenRow
+          ? `${protocol}://${host}/${restaurant.slug}/manage?token=${manageTokenRow.token}`
+          : undefined;
+
         const emailParams = {
           guestEmail: guest.email,
           guestFirstName: guest.firstName,
@@ -73,6 +86,7 @@ export async function PATCH(
           date: updated.date,
           time: updated.time,
           partySize: updated.partySize,
+          manageUrl,
         };
 
         if (body.status === "confirmed") {

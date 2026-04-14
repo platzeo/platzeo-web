@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { reservations, guests, restaurants } from "@/lib/db/schema";
+import { reservations, guests, restaurants, reservationManageTokens } from "@/lib/db/schema";
 import { eq, and, sql, isNull } from "drizzle-orm";
 import { sendBookingReminderEmail } from "@/lib/email";
 
@@ -34,8 +34,22 @@ export async function GET(request: Request) {
 
   let sent = 0;
 
+  const host = request.headers.get("host") || "localhost:3000";
+  const protocol = request.headers.get("x-forwarded-proto") || "http";
+
   for (const row of rows) {
     const { reservation, guest, restaurant } = row;
+
+    // Look up existing manage token for this reservation
+    const [manageTokenRow] = await db
+      .select()
+      .from(reservationManageTokens)
+      .where(eq(reservationManageTokens.reservationId, reservation.id))
+      .limit(1);
+
+    const manageUrl = manageTokenRow
+      ? `${protocol}://${host}/${restaurant.slug}/manage?token=${manageTokenRow.token}`
+      : undefined;
 
     await sendBookingReminderEmail({
       guestEmail: guest.email,
@@ -47,6 +61,7 @@ export async function GET(request: Request) {
       date: reservation.date,
       time: reservation.time,
       partySize: reservation.partySize,
+      manageUrl,
     });
 
     await db

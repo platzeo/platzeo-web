@@ -6,6 +6,7 @@ import { AdminHeader, QuickAddButton } from "@/components/admin/header";
 import { StatusRibbon, StatusDot } from "@/components/ui/status-ribbon";
 import { Badge } from "@/components/ui/badge";
 import { useAdminStore } from "@/lib/store";
+import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const sourceLabel: Record<string, string> = {
@@ -27,36 +28,38 @@ function BookingLinkStrip({ slug }: { slug: string }) {
   };
 
   return (
-    <div className="flex items-center gap-4 px-5 py-3.5 bg-[var(--color-primary)]/[0.06] rounded-lg">
-      <div className="w-[3px] h-7 rounded-full bg-[var(--color-primary)] flex-shrink-0" />
+    <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4 px-4 sm:px-5 py-3.5 bg-[var(--color-primary)]/[0.06] rounded-lg">
+      <div className="hidden sm:block w-[3px] h-7 rounded-full bg-[var(--color-primary)] flex-shrink-0" />
       <div className="flex-1 min-w-0">
         <p className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--color-primary)] opacity-80">
           Buchungslink
         </p>
-        <p className="text-sm font-medium text-[var(--color-on-surface)] truncate mt-0.5">
+        <p className="text-xs sm:text-sm font-medium text-[var(--color-on-surface)] truncate mt-0.5">
           {url}
         </p>
       </div>
-      <button
-        onClick={handleCopy}
-        className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)] text-xs font-medium transition-colors cursor-pointer flex-shrink-0"
-      >
-        {copied ? (
-          <Check className="w-3.5 h-3.5" />
-        ) : (
-          <Copy className="w-3.5 h-3.5" />
-        )}
-        {copied ? "Kopiert!" : "Kopieren"}
-      </button>
-      <a
-        href={`/${slug}`}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)] text-xs font-medium transition-colors flex-shrink-0"
-      >
-        <ExternalLink className="w-3.5 h-3.5" />
-        Öffnen
-      </a>
+      <div className="flex items-center gap-2 w-full sm:w-auto">
+        <button
+          onClick={handleCopy}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)] text-xs font-medium transition-colors cursor-pointer flex-shrink-0"
+        >
+          {copied ? (
+            <Check className="w-3.5 h-3.5" />
+          ) : (
+            <Copy className="w-3.5 h-3.5" />
+          )}
+          {copied ? "Kopiert!" : "Kopieren"}
+        </button>
+        <a
+          href={`/${slug}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)] text-xs font-medium transition-colors flex-shrink-0"
+        >
+          <ExternalLink className="w-3.5 h-3.5" />
+          Öffnen
+        </a>
+      </div>
     </div>
   );
 }
@@ -102,9 +105,19 @@ export default function DashboardPage() {
     restaurant,
   } = useAdminStore();
 
+  const [upcomingReservations, setUpcomingReservations] = useState<any[]>([]);
+
   useEffect(() => {
     setSelectedDate(new Date().toISOString().split("T")[0]);
   }, [setSelectedDate]);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.admin.getUpcomingReservations(10).then((data) => {
+      if (!cancelled) setUpcomingReservations(data || []);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   const active = reservations.filter(
     (r) => r.status !== "cancelled" && r.status !== "no_show",
@@ -145,9 +158,9 @@ export default function DashboardPage() {
     <div className="flex-1 flex flex-col">
       <AdminHeader title="Dashboard" action={<QuickAddButton />} />
 
-      <main className="flex-1 px-8 py-8 flex flex-col gap-8">
+      <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 flex flex-col gap-6 sm:gap-8">
         {/* ── Stats strip ─────────────────────────────────────── */}
-        <div className="bg-[var(--color-surface-container-low)] rounded-xl px-7 py-6 grid grid-cols-2 xl:grid-cols-4 gap-8">
+        <div className="bg-[var(--color-surface-container-low)] rounded-xl px-4 sm:px-7 py-5 sm:py-6 grid grid-cols-2 xl:grid-cols-4 gap-4 sm:gap-8">
           <StatItem
             value={stats.totalReservations}
             label="Reservierungen"
@@ -178,7 +191,7 @@ export default function DashboardPage() {
         {restaurant?.slug && <BookingLinkStrip slug={restaurant.slug} />}
 
         {/* ── Content columns ──────────────────────────────────── */}
-        <div className="grid grid-cols-1 xl:grid-cols-3 gap-10 flex-1">
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 sm:gap-10 flex-1">
           {/* Reservations */}
           <div className="xl:col-span-2 flex flex-col gap-4">
             <div className="flex items-baseline justify-between">
@@ -247,6 +260,88 @@ export default function DashboardPage() {
                     <StatusRibbon status={reservation.status} />
                   </button>
                 ))}
+              </div>
+            )}
+
+            {/* ── Upcoming reservations ──────────────────────────────── */}
+            <div className="flex items-baseline justify-between mt-6">
+              <h2 className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--color-on-surface-variant)]">
+                Nächste Reservierungen
+              </h2>
+              <span className="text-xs text-[var(--color-outline)]">
+                {upcomingReservations.length}{" "}
+                {upcomingReservations.length === 1 ? "Eintrag" : "Einträge"}
+              </span>
+            </div>
+
+            {upcomingReservations.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-12 gap-3">
+                <span className="font-display text-5xl text-[var(--color-surface-container-highest)]">
+                  -
+                </span>
+                <p className="text-sm text-[var(--color-on-surface-variant)]">
+                  Keine kommenden Reservierungen
+                </p>
+              </div>
+            ) : (
+              <div className="bg-[var(--color-surface-container-lowest)] rounded-lg overflow-hidden">
+                {upcomingReservations.map((reservation, i) => {
+                  const d = new Date(reservation.date + "T00:00:00");
+                  const dateLabel = d.toLocaleDateString("de-DE", {
+                    weekday: "short",
+                    day: "2-digit",
+                    month: "2-digit",
+                  });
+                  return (
+                    <button
+                      key={reservation.id}
+                      onClick={() => openReservationDetail(reservation.id)}
+                      className={cn(
+                        "w-full flex items-center gap-4 px-5 py-4 hover:bg-[var(--color-surface-container-low)] transition-colors text-left",
+                        i < upcomingReservations.length - 1 &&
+                          "border-b border-[var(--color-surface-container-low)]",
+                      )}
+                    >
+                      <div className="w-24 flex-shrink-0">
+                        <p className="font-display text-sm font-semibold text-[var(--color-on-surface)]">
+                          {dateLabel}
+                        </p>
+                        <p className="text-xs text-[var(--color-on-surface-variant)]">
+                          {(reservation.time || "").slice(0, 5)}
+                        </p>
+                      </div>
+
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-medium text-[var(--color-on-surface)] truncate">
+                            {reservation.guest?.firstName}{" "}
+                            {reservation.guest?.lastName}
+                          </p>
+                          {reservation.occasion && (
+                            <Badge variant="tertiary">
+                              {reservation.occasion}
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-3 mt-0.5">
+                          <span className="text-xs text-[var(--color-on-surface-variant)]">
+                            {reservation.partySize} Personen
+                          </span>
+                          {reservation.table && (
+                            <span className="text-xs text-[var(--color-on-surface-variant)]">
+                              · {reservation.table.name}
+                            </span>
+                          )}
+                          <Badge variant="muted">
+                            {sourceLabel[reservation.source]}
+                          </Badge>
+                        </div>
+                      </div>
+
+                      <StatusRibbon status={reservation.status} />
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>

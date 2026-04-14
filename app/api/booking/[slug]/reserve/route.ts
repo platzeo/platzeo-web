@@ -6,6 +6,7 @@ import {
   tables,
   reservations,
   bookingVerifications,
+  reservationManageTokens,
 } from "@/lib/db/schema";
 import { eq, and, sql } from "drizzle-orm";
 import crypto from "crypto";
@@ -15,6 +16,17 @@ import {
   sendBookingVerificationEmail,
 } from "@/lib/email";
 import { bookingReserveApiSchema, zodFieldErrors } from "@/lib/validations";
+
+export async function OPTIONS() {
+  return new Response(null, {
+    status: 204,
+    headers: {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type",
+    },
+  });
+}
 
 export async function POST(
   request: NextRequest,
@@ -106,7 +118,10 @@ export async function POST(
 
   for (const table of availableTables) {
     const hasConflict = existingReservations.some((res) => {
-      if (res.tableId !== table.id) return false;
+      const isDirectMatch = res.tableId === table.id;
+      const combined = (res.combinedTableIds as string[] | null) || [];
+      const isInCombo = combined.includes(table.id);
+      if (!isDirectMatch && !isInCombo) return false;
       const [resH, resM] = res.time.split(":").map(Number);
       const resStart = resH * 60 + resM;
       const resEnd = resStart + res.durationMinutes + bufferMinutes;
@@ -169,20 +184,29 @@ export async function POST(
     })
     .returning();
 
+  // Generate manage token for the reservation
+  const manageToken = crypto.randomUUID();
+  await db.insert(reservationManageTokens).values({
+    reservationId: reservation.id,
+    token: manageToken,
+  });
+
+  const host = request.headers.get("host") || "localhost:3000";
+  const protocol = request.headers.get("x-forwarded-proto") || "http";
+  const manageUrl = `${protocol}://${host}/${slug}/manage?token=${manageToken}`;
+
   // If email verification required, send verification email instead of confirmation
   if (needsVerification) {
-    const token = crypto.randomUUID();
+    const verifyToken = crypto.randomUUID();
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000); // 30 minutes
 
     await db.insert(bookingVerifications).values({
       reservationId: reservation.id,
-      token,
+      token: verifyToken,
       expiresAt,
     });
 
-    const host = request.headers.get("host") || "localhost:3000";
-    const protocol = request.headers.get("x-forwarded-proto") || "http";
-    const verifyUrl = `${protocol}://${host}/verify?token=${token}`;
+    const verifyUrl = `${protocol}://${host}/verify?token=${verifyToken}`;
 
     sendBookingVerificationEmail({
       guestEmail: guest.email,
@@ -215,6 +239,7 @@ export async function POST(
     date,
     time,
     partySize,
+    manageUrl,
   };
 
   if (status === "confirmed") {
