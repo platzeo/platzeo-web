@@ -46,12 +46,12 @@ export default async function LoyaltyCardPage({ params }: Props) {
   const googleAvailable = isGoogleWalletConfigured();
 
   return (
-    <main className="min-h-screen bg-slate-50 pb-16">
+    <main className="min-h-screen bg-slate-50 pb-12">
       <div
-        className="relative overflow-hidden text-white"
+        className="text-white"
         style={{ background: `linear-gradient(135deg, ${color}, ${color}cc)` }}
       >
-        <div className="max-w-lg mx-auto px-6 py-10 text-center">
+        <div className="max-w-lg mx-auto px-6 pt-8 pb-6 text-center">
           <div className="flex items-center justify-center gap-3 mb-3">
             <div className="w-10 h-10 rounded-lg bg-white/15 flex items-center justify-center overflow-hidden">
               {restaurant.logoUrl ? (
@@ -62,31 +62,40 @@ export default async function LoyaltyCardPage({ params }: Props) {
             </div>
             <h1 className="font-display text-xl font-bold">{restaurant.name}</h1>
           </div>
-          <div className="inline-flex items-center gap-2 bg-white/15 px-3 py-1 rounded-full text-sm mb-2">
+          <div className="inline-flex items-center gap-2 bg-white/15 px-3 py-1 rounded-full text-sm">
             <Gift className="w-4 h-4" /> Treuekarte
           </div>
-          <p className="text-lg font-semibold mt-2">{program.rewardTitle}</p>
         </div>
       </div>
 
-      <div className="max-w-lg mx-auto px-4 sm:px-6 -mt-6 space-y-4">
-        <div className="bg-white rounded-2xl shadow-xl p-6">
-          <div className="text-xs uppercase tracking-wide text-slate-400">Karte</div>
-          <div className="font-mono text-sm text-slate-700">{card.cardNumber}</div>
-          <div className="text-sm text-slate-500 mt-1">
-            {guest.firstName} {guest.lastName}
+      <div className="max-w-lg mx-auto px-4 sm:px-6 pt-6 space-y-4">
+        <div className="bg-white rounded-2xl shadow-lg border border-slate-100 overflow-hidden">
+          <div
+            className="px-6 py-4 text-white"
+            style={{ background: `linear-gradient(135deg, ${color}, ${color}cc)` }}
+          >
+            <div className="text-xs uppercase tracking-wide text-white/75">Belohnung</div>
+            <div className="text-lg font-semibold">{program.rewardTitle}</div>
           </div>
 
-          <div className="mt-5 flex items-center justify-between">
-            <div>
-              <div className="text-xs uppercase tracking-wide text-slate-400">{progress.label}</div>
-              <div className="text-2xl font-bold" style={{ color }}>{progress.value}</div>
+          <div className="p-6">
+            <div className="text-xs uppercase tracking-wide text-slate-400">Karte</div>
+            <div className="font-mono text-sm text-slate-700">{card.cardNumber}</div>
+            <div className="text-sm text-slate-500 mt-1">
+              {guest.firstName} {guest.lastName}
             </div>
-            <img src={qrDataUrl} alt="QR" className="w-32 h-32" />
+
+            <div className="mt-5 flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <div className="text-xs uppercase tracking-wide text-slate-400">{progress.label}</div>
+                <div className="text-3xl font-bold leading-tight" style={{ color }}>{progress.value}</div>
+              </div>
+              <img src={qrDataUrl} alt="QR" className="w-28 h-28 sm:w-32 sm:h-32 shrink-0" />
+            </div>
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl shadow-xl p-6 space-y-3">
+        <div className="bg-white rounded-2xl shadow-lg border border-slate-100 p-6 space-y-3">
           <div className="text-sm font-medium text-slate-700">Karte speichern</div>
           <a
             href={`/api/${slug}/loyalty/cards/${cardId}/apple.pkpass`}
@@ -108,7 +117,7 @@ export default async function LoyaltyCardPage({ params }: Props) {
           )}
         </div>
 
-        <div className="bg-white rounded-2xl shadow-xl p-6 text-sm text-slate-600">
+        <div className="bg-white rounded-2xl shadow-lg border border-slate-100 p-6 text-sm text-slate-600">
           <p className="font-medium text-slate-800 mb-1">Willst du alle deine Karten sehen?</p>
           <p>
             <Link href="/my/signup" className="underline" style={{ color }}>

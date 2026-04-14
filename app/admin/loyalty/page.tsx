@@ -468,7 +468,7 @@ function ProgramTab({
           >
             <option value="manual">Manuell - Personal scannt / stempelt</option>
             <option value="auto_on_reservation">Automatisch bei bestätigter Reservierung</option>
-            <option value="auto_on_completed">Automatisch bei Status "Erschienen"</option>
+            <option value="auto_on_completed">Automatisch bei Status &quot;Erschienen&quot;</option>
           </select>
         </Field>
 
@@ -910,9 +910,6 @@ function CardListRow({
 }) {
   const progress = progressFor(card, program);
   const pct = progress.target > 0 ? Math.min(100, (progress.current / progress.target) * 100) : 0;
-  const expiresSoon =
-    card.expiresAt &&
-    new Date(card.expiresAt).getTime() - Date.now() < 30 * 24 * 60 * 60 * 1000;
 
   async function quickStatus(status: CardRow["status"]) {
     await fetch(`/api/admin/loyalty/cards/${card.id}`, {
@@ -950,9 +947,9 @@ function CardListRow({
             <Badge variant={card.status === "active" ? "primary" : card.status === "blocked" ? "default" : "muted"}>
               {card.status === "active" ? "Aktiv" : card.status === "blocked" ? "Gesperrt" : "Abgelaufen"}
             </Badge>
-            {expiresSoon && card.status === "active" && (
-              <span title={`Läuft ab am ${new Date(card.expiresAt!).toLocaleDateString("de-DE")}`}>
-                <Clock className="w-4 h-4 text-[var(--color-warning,orange)]" />
+            {card.expiresAt && card.status === "active" && (
+              <span title={`Läuft ab am ${new Date(card.expiresAt).toLocaleDateString("de-DE")}`}>
+                <Clock className="w-3.5 h-3.5 text-[var(--color-on-surface-variant)]" />
               </span>
             )}
             <button
