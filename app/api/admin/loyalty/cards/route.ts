@@ -4,6 +4,7 @@ import { desc, eq } from "drizzle-orm";
 import { requireRestaurantAuth } from "@/lib/api-auth";
 import { ensureLoyaltyProgram, issueCard } from "@/lib/loyalty/issuance";
 import { sendLoyaltyCardIssuedEmail } from "@/lib/email";
+import { appleWalletUrl, cardPageUrl, googleWalletUrl } from "@/lib/restaurant-url";
 import { z } from "zod";
 
 export async function GET() {
@@ -100,16 +101,15 @@ export async function POST(req: Request) {
         .where(eq(loyaltyPrograms.restaurantId, restaurantId))
         .limit(1);
 
-      const base = process.env.NEXT_PUBLIC_APP_URL || "https://platzeo.de";
-      const cardUrl = `${base}/${restaurant?.slug}/loyalty/${card.cardId}`;
+      const slug = restaurant?.slug ?? "";
       await sendLoyaltyCardIssuedEmail({
         email: parsed.data.email,
         firstName: parsed.data.firstName,
         restaurantName: restaurant?.name ?? "",
         cardNumber: card.cardNumber,
-        cardUrl,
-        appleWalletUrl: `${cardUrl}/apple.pkpass`,
-        googleWalletUrl: `${cardUrl}/google-save`,
+        cardUrl: cardPageUrl(slug, card.cardId),
+        appleWalletUrl: appleWalletUrl(slug, card.cardId),
+        googleWalletUrl: googleWalletUrl(slug, card.cardId),
         rewardTitle: program?.rewardTitle ?? "",
       });
     }

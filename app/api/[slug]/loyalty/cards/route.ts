@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { checkRateLimit } from "@/lib/api-rate-limit";
 import { issueCard } from "@/lib/loyalty/issuance";
 import { sendLoyaltyCardIssuedEmail } from "@/lib/email";
+import { appleWalletUrl, cardPageUrl, googleWalletUrl } from "@/lib/restaurant-url";
 import { z } from "zod";
 
 const bodySchema = z.object({
@@ -58,16 +59,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
       consent: true, // guest submitted the form themselves
     });
 
-    const base = process.env.NEXT_PUBLIC_APP_URL || "https://platzeo.de";
-    const cardUrl = `${base}/${slug}/loyalty/${card.cardId}`;
     await sendLoyaltyCardIssuedEmail({
       email: parsed.data.email,
       firstName: parsed.data.firstName,
       restaurantName: restaurant.name,
       cardNumber: card.cardNumber,
-      cardUrl,
-      appleWalletUrl: `${cardUrl}/apple.pkpass`,
-      googleWalletUrl: `${cardUrl}/google-save`,
+      cardUrl: cardPageUrl(slug, card.cardId),
+      appleWalletUrl: appleWalletUrl(slug, card.cardId),
+      googleWalletUrl: googleWalletUrl(slug, card.cardId),
       rewardTitle: program.rewardTitle,
     });
 

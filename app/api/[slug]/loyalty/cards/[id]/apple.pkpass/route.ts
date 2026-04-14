@@ -3,6 +3,7 @@ import { loyaltyCards, loyaltyPrograms, restaurants, guests } from "@/lib/db/sch
 import { and, eq } from "drizzle-orm";
 import { generateApplePass } from "@/lib/loyalty/apple-pass";
 import { errorHtmlResponse } from "@/lib/error-page";
+import { restaurantOrigin } from "@/lib/restaurant-url";
 
 export async function GET(
   _req: Request,
@@ -57,7 +58,7 @@ async function handle(
     });
   }
 
-  const base = process.env.NEXT_PUBLIC_APP_URL || "https://platzeo.de";
+  const base = restaurantOrigin(slug);
 
   const buffer = await generateApplePass({
     card: {
