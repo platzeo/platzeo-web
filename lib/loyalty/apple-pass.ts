@@ -67,13 +67,16 @@ function loadCerts(): LoadedCerts {
   if (cachedCerts) return cachedCerts;
 
   const certDir = requireEnv("APPLE_WALLET_CERT_DIR");
-  const signerCertFile = requireEnv("APPLE_WALLET_SIGNER_CERT");
-  const signerKeyFile = requireEnv("APPLE_WALLET_SIGNER_KEY");
-  const wwdrFile = requireEnv("APPLE_WALLET_WWDR_CERT");
+  const signerCertFile = process.env.APPLE_WALLET_SIGNER_CERT || "pass.pem";
+  const wwdrFile = process.env.APPLE_WALLET_WWDR_CERT || "AppleWWDRCAG4.pem";
+  const signerKeyFile =
+    process.env.APPLE_WALLET_SIGNER_KEY || findFirstKeyFile(certDir);
   const passTypeIdentifier = requireEnv("APPLE_WALLET_PASS_TYPE_ID");
   const teamIdentifier = requireEnv("APPLE_WALLET_TEAM_ID");
 
-  const passphrase = process.env.APPLE_WALLET_SIGNER_KEY_PASSPHRASE;
+  const passphrase =
+    process.env.APPLE_WALLET_KEY_PASSPHRASE ??
+    process.env.APPLE_WALLET_SIGNER_KEY_PASSPHRASE;
 
   cachedCerts = {
     signerCert: fs.readFileSync(path.join(certDir, signerCertFile)),
@@ -84,6 +87,17 @@ function loadCerts(): LoadedCerts {
     teamIdentifier,
   };
   return cachedCerts;
+}
+
+function findFirstKeyFile(certDir: string): string {
+  const entries = fs.readdirSync(certDir);
+  const keyFile = entries.find((f) => f.toLowerCase().endsWith(".key"));
+  if (!keyFile) {
+    throw new Error(
+      `No .key file found in ${certDir}. Set APPLE_WALLET_SIGNER_KEY to the filename.`,
+    );
+  }
+  return keyFile;
 }
 
 function requireEnv(name: string): string {
