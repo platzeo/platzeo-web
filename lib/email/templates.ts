@@ -301,12 +301,16 @@ export function guestLoyaltyCardIssuedHtml(data: {
   const walletButtons: string[] = [];
   if (data.appleWalletUrl) {
     walletButtons.push(
-      `<a href="${data.appleWalletUrl}" style="display:inline-block;margin:4px;padding:11px 24px;background-color:#000000;color:#ffffff;text-decoration:none;border-radius:6px;font-size:14px;font-weight:600;">Apple Wallet</a>`,
+      `<a href="${data.appleWalletUrl}" style="display:inline-block;margin:6px;text-decoration:none;vertical-align:middle;">
+        <img src="${baseUrl()}/loyalty/wallet-badges/add-to-apple-wallet.svg" alt="Zu Apple Wallet hinzuf\u00fcgen" width="173" height="54" style="display:block;border:0;outline:none;width:173px;height:54px;" />
+      </a>`,
     );
   }
   if (data.googleWalletUrl) {
     walletButtons.push(
-      `<a href="${data.googleWalletUrl}" style="display:inline-block;margin:4px;padding:11px 24px;background-color:#4285f4;color:#ffffff;text-decoration:none;border-radius:6px;font-size:14px;font-weight:600;">Google Wallet</a>`,
+      `<a href="${data.googleWalletUrl}" style="display:inline-block;margin:6px;text-decoration:none;vertical-align:middle;">
+        <img src="${baseUrl()}/loyalty/wallet-badges/add-to-google-wallet.svg" alt="Zu Google Wallet hinzuf\u00fcgen" width="195" height="54" style="display:block;border:0;outline:none;width:195px;height:54px;" />
+      </a>`,
     );
   }
 
