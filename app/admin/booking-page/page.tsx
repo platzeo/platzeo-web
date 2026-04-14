@@ -281,7 +281,7 @@ export default function BookingPagePage() {
       <AdminHeader title="Buchungsseite" subtitle="Gestalte deine Online-Buchungsseite" />
 
       <div className="flex flex-col md:flex-row flex-1 min-h-0">
-        {/* Tab navigation — horizontal scroll on mobile, vertical sidebar on desktop */}
+        {/* Tab navigation - horizontal scroll on mobile, vertical sidebar on desktop */}
         <aside className="md:w-48 bg-[var(--color-surface-container-low)] md:py-6 px-3 flex-shrink-0 border-b md:border-b-0 md:border-r border-[var(--color-surface-container)]">
           {/* Activation toggle */}
           <div className="flex md:flex-col items-center md:items-stretch gap-3 md:gap-0 px-3 py-2 md:pb-5 md:mb-4 md:border-b border-[var(--color-surface-container)]">

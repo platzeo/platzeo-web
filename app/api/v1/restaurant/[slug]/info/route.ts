@@ -102,6 +102,6 @@ export async function GET(
     address: restaurant.address ?? "",
     phone: restaurant.phone ?? "",
     hours,
-    cuisine: [], // No cuisine field in schema — return empty array
+    cuisine: [], // No cuisine field in schema - return empty array
   });
 }

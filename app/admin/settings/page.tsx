@@ -161,7 +161,7 @@ export default function SettingsPage() {
       <AdminHeader title="Einstellungen" subtitle="Restaurantprofil & Buchungskonfiguration" />
 
       <div className="flex flex-col md:flex-row flex-1 min-h-0">
-        {/* Tab navigation — horizontal scroll on mobile, vertical sidebar on desktop */}
+        {/* Tab navigation - horizontal scroll on mobile, vertical sidebar on desktop */}
         <aside className="md:w-48 bg-[var(--color-surface-container-low)] md:py-6 px-3 flex-shrink-0 border-b md:border-b-0 md:border-r border-[var(--color-surface-container)]">
           <nav className="flex md:flex-col gap-0.5 overflow-x-auto py-2 md:py-0 md:space-y-0.5">
             {TABS.map(({ id, label }) => (

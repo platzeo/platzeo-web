@@ -21,7 +21,7 @@ function rgbToHex(r: number, g: number, b: number): string {
   return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
 }
 
-/** Relative luminance (WCAG 2.x formula) — 0 = black, 1 = white */
+/** Relative luminance (WCAG 2.x formula) - 0 = black, 1 = white */
 function luminance(hex: string): number {
   const [r, g, b] = hexToRgb(hex).map((c) => {
     const s = c / 255;

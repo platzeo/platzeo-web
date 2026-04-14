@@ -536,7 +536,7 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
 
   // ── Zoom ──────────────────────────────────────────────────────────
 
-  // Wheel handler — attached natively with { passive: false } so we can
+  // Wheel handler - attached natively with { passive: false } so we can
   // preventDefault and stop the page from scrolling while over the canvas.
   const handleWheel = useCallback(
     (e: WheelEvent) => {

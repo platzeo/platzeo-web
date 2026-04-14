@@ -189,7 +189,7 @@ export async function consumeAuthToken(
   if (!row) return null;
 
   // Mark as used.  If another concurrent request raced us, usedAt is already
-  // set and they lose — but we tolerate that by not checking affected rows
+  // set and they lose - but we tolerate that by not checking affected rows
   // here; the only side-effect is a second magic-link click that no-ops.
   await db
     .update(guestAuthTokens)

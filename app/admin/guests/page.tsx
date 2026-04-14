@@ -325,7 +325,7 @@ export default function GuestsPage() {
               className="bg-[var(--color-surface-container-lowest)] rounded-lg overflow-hidden"
               style={{ boxShadow: "var(--shadow-ambient)" }}
             >
-              {/* Header — desktop only */}
+              {/* Header - desktop only */}
               <div className="hidden md:grid grid-cols-[1fr_180px_140px_80px_60px] px-6 py-3 border-b border-[var(--color-surface-container)]">
                 {(
                   [

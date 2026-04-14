@@ -10,7 +10,7 @@ import {
 import { eq, and } from "drizzle-orm";
 import { sendBookingCancelledEmail } from "@/lib/email";
 
-/** GET /api/booking/[slug]/manage?token=xxx — fetch reservation details */
+/** GET /api/booking/[slug]/manage?token=xxx - fetch reservation details */
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ slug: string }> }
@@ -104,7 +104,7 @@ export async function GET(
   });
 }
 
-/** POST /api/booking/[slug]/manage — cancel reservation */
+/** POST /api/booking/[slug]/manage - cancel reservation */
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ slug: string }> }

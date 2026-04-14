@@ -10,7 +10,7 @@ export function LogoutButton() {
     try {
       await fetch("/api/my/auth/logout", { method: "POST" });
     } finally {
-      // Always navigate to login — even on network error — so the user
+      // Always navigate to login - even on network error - so the user
       // visibly leaves the authenticated shell.
       window.location.href = "/my/login";
     }

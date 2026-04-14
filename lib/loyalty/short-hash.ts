@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 
-// Crockford Base32 alphabet — omits I, L, O, U to avoid ambiguity.
+// Crockford Base32 alphabet - omits I, L, O, U to avoid ambiguity.
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 function toCrockford(bytes: Buffer, length: number): string {
@@ -35,7 +35,7 @@ function cleanName(name: string): string {
  * is too short). Last 3 chars: Crockford-Base32 HMAC of the id keyed with
  * the platform secret, so the suffix isn't guessable without the secret.
  *
- * Deterministic — calling with the same (name, id) always returns the same
+ * Deterministic - calling with the same (name, id) always returns the same
  * code. Callers should still collision-check against existing stored slugs
  * and walk forward on the hash if they find a conflict.
  */
@@ -77,7 +77,7 @@ export async function findUniqueShortHash(
 
 /**
  * Random Crockford-Base32 chunk used as the checksum component of a card
- * number. Not cryptographic — purely for human-readable disambiguation.
+ * number. Not cryptographic - purely for human-readable disambiguation.
  */
 export function cardNumberSuffix(length = 4): string {
   const bytes = crypto.randomBytes(Math.ceil(length * 5 / 8));

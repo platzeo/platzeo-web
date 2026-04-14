@@ -21,7 +21,7 @@ psql "$DATABASE_URL" -c \
 
 MIGRATION_DIR="scripts/migrations"
 if [ ! -d "$MIGRATION_DIR" ]; then
-  echo "  No migrations directory — skipping"
+  echo "  No migrations directory - skipping"
   exit 0
 fi
 

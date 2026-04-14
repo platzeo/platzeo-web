@@ -13,7 +13,7 @@ export async function authenticateV1(
 ): Promise<{ userId: string; restaurantId: string } | Response> {
   let identity: { userId: string; restaurantId: string } | null = null;
 
-  // 1. Check Bearer token — try OAuth token first, then NextAuth session
+  // 1. Check Bearer token - try OAuth token first, then NextAuth session
   const authHeader = request.headers.get("authorization");
   if (authHeader?.startsWith("Bearer ")) {
     // 1a. OAuth access token (plz_at_ prefix)
@@ -23,7 +23,7 @@ export async function authenticateV1(
         const { authenticateOAuth } = await import("@/lib/oauth-auth");
         const result = await authenticateOAuth(request);
         if (result) {
-          // OAuth tokens don't carry restaurantId — look up the user's first restaurant
+          // OAuth tokens don't carry restaurantId - look up the user's first restaurant
           const { db } = await import("@/lib/db");
           const { userRestaurants } = await import("@/lib/db/schema");
           const { eq } = await import("drizzle-orm");
@@ -40,7 +40,7 @@ export async function authenticateV1(
           }
         }
       } catch {
-        // OAuth module not ready — fall through
+        // OAuth module not ready - fall through
       }
     }
 
@@ -55,7 +55,7 @@ export async function authenticateV1(
           };
         }
       } catch {
-        // Session validation failed — fall through to API key check
+        // Session validation failed - fall through to API key check
       }
     }
   }
@@ -71,7 +71,7 @@ export async function authenticateV1(
           identity = result;
         }
       } catch {
-        // api-key-auth module not ready yet — treat as auth failure
+        // api-key-auth module not ready yet - treat as auth failure
       }
     }
   }
@@ -101,7 +101,7 @@ export async function authenticateV1(
       );
     }
   } catch {
-    // rate-limit module not ready yet — allow the request through
+    // rate-limit module not ready yet - allow the request through
   }
 
   return identity;

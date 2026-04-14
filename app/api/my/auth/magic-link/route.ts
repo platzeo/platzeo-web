@@ -15,7 +15,7 @@ export async function POST(request: NextRequest) {
   try {
     body = await request.json();
   } catch {
-    // Always return ok=true — don't leak whether email parsing failed.
+    // Always return ok=true - don't leak whether email parsing failed.
     return Response.json({ ok: true });
   }
 

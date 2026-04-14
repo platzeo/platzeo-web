@@ -122,7 +122,7 @@ export async function GET(request: NextRequest) {
     const requestedEndNoBuffer = requestedStart + durationMinutes;
     for (const r of dayReservations) {
       const rStart = timeToMinutes(r.time);
-      if (rStart < requestedEnd) continue; // overlaps or before — not a warning
+      if (rStart < requestedEnd) continue; // overlaps or before - not a warning
       if (rStart >= requestedEndNoBuffer + warningMinutes) continue; // too far
 
       if (r.tableId === tableId || (r.combinedTableIds || []).includes(tableId)) {

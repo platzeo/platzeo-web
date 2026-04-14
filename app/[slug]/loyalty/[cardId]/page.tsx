@@ -114,7 +114,7 @@ export default async function LoyaltyCardPage({ params }: Props) {
             <Link href="/my/signup" className="underline" style={{ color }}>
               Erstelle ein Konto
             </Link>{" "}
-            — dann findest du alle deine Treuekarten an einem Ort.
+            - dann findest du alle deine Treuekarten an einem Ort.
           </p>
         </div>
       </div>

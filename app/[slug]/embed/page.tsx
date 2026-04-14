@@ -134,7 +134,7 @@ export default async function EmbedPage({ params, searchParams }: Props) {
 
   const styleOverrides = colorOverrides as React.CSSProperties;
 
-  // Inactive booking page — minimal message
+  // Inactive booking page - minimal message
   if (r.bookingPageActive === false) {
     return (
       <div

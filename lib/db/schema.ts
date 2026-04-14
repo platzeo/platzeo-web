@@ -85,6 +85,19 @@ export const loyaltyTxTypeEnum = pgEnum("loyalty_tx_type", [
   "expire",
 ]);
 
+export const loyaltyRewardKindEnum = pgEnum("loyalty_reward_kind", [
+  "threshold",
+  "points_cost",
+  "coupon",
+]);
+
+export const loyaltyCouponTypeEnum = pgEnum("loyalty_coupon_type", [
+  "percent",
+  "fixed_cents",
+  "free_item",
+  "custom",
+]);
+
 // ─── Organisations ──────────────────────────────────────────────────
 
 export const organisations = pgTable("organisations", {
@@ -745,7 +758,7 @@ export const loyaltyPrograms = pgTable(
     rewardDescription: text("reward_description"),
     terms: text("terms"),
     expiryMonths: smallint("expiry_months"),
-    // Optional branding overrides — null means inherit from the restaurant
+    // Optional branding overrides - null means inherit from the restaurant
     primaryColor: varchar("primary_color", { length: 7 }),
     logoUrl: text("logo_url"),
     heroUrl: text("hero_url"),
@@ -753,6 +766,36 @@ export const loyaltyPrograms = pgTable(
     googleClassId: varchar("google_class_id", { length: 200 }),
     googleClassPublishedAt: timestamp("google_class_published_at", { withTimezone: true }),
     cardSequence: integer("card_sequence").notNull().default(0),
+    // ── Fine-grained settings ───────────────────────────────────────
+    earnMode: varchar("earn_mode", { length: 32 }).notNull().default("manual"),
+    earnCooldownMinutes: smallint("earn_cooldown_minutes").notNull().default(30),
+    minSpendCents: integer("min_spend_cents").notNull().default(0),
+    pointsPerEuro: varchar("points_per_euro", { length: 16 }),
+    maxEarnPerDay: smallint("max_earn_per_day").notNull().default(1),
+    welcomeBonus: smallint("welcome_bonus").notNull().default(0),
+    birthdayBonus: smallint("birthday_bonus").notNull().default(0),
+    rewardAutoRedeem: boolean("reward_auto_redeem").notNull().default(false),
+    rewardResetsProgress: boolean("reward_resets_progress").notNull().default(true),
+    rewardPointsCost: integer("reward_points_cost").notNull().default(0),
+    signupPublic: boolean("signup_public").notNull().default(true),
+    signupRequirePhone: boolean("signup_require_phone").notNull().default(false),
+    signupRequireBirthday: boolean("signup_require_birthday").notNull().default(false),
+    signupConsentText: text("signup_consent_text"),
+    signupWelcomeMessage: text("signup_welcome_message"),
+    inactivityMonths: smallint("inactivity_months"),
+    remindBeforeExpiryDays: smallint("remind_before_expiry_days").notNull().default(14),
+    notifyOnReward: boolean("notify_on_reward").notNull().default(true),
+    notifyOnEarn: boolean("notify_on_earn").notNull().default(false),
+    cardHeroMessage: varchar("card_hero_message", { length: 120 }),
+    passTextColor: varchar("pass_text_color", { length: 7 }),
+    passBackPhone: boolean("pass_back_phone").notNull().default(true),
+    passBackWebsite: boolean("pass_back_website").notNull().default(true),
+    passBackInstagram: boolean("pass_back_instagram").notNull().default(false),
+    passExtraInfo: text("pass_extra_info"),
+    // Custom unit names — e.g. "Stern"/"Sterne" instead of the default
+    // "Punkt"/"Punkte" or "Stempel"/"Stempel". Nullable — fall back to mode defaults.
+    unitNameSingular: varchar("unit_name_singular", { length: 40 }),
+    unitNamePlural: varchar("unit_name_plural", { length: 40 }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -858,5 +901,44 @@ export const loyaltyTransactionsRelations = relations(loyaltyTransactions, ({ on
   user: one(users, {
     fields: [loyaltyTransactions.userId],
     references: [users.id],
+  }),
+}));
+
+// ─── Loyalty Rewards (multiple tiers / coupons per program) ─────────
+
+export const loyaltyRewards = pgTable(
+  "loyalty_rewards",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    programId: uuid("program_id")
+      .notNull()
+      .references(() => loyaltyPrograms.id, { onDelete: "cascade" }),
+    title: varchar("title", { length: 200 }).notNull(),
+    description: text("description"),
+    kind: loyaltyRewardKindEnum("kind").notNull().default("points_cost"),
+    // stamp mode → stamp threshold. points mode → points cost. coupon → optional points cost.
+    cost: integer("cost").notNull().default(0),
+    couponCode: varchar("coupon_code", { length: 32 }),
+    couponType: loyaltyCouponTypeEnum("coupon_type"),
+    couponValue: integer("coupon_value").notNull().default(0),
+    maxRedemptions: integer("max_redemptions"),
+    maxPerCard: smallint("max_per_card").notNull().default(1),
+    validFrom: timestamp("valid_from", { withTimezone: true }),
+    validUntil: timestamp("valid_until", { withTimezone: true }),
+    active: boolean("active").notNull().default(true),
+    sortOrder: smallint("sort_order").notNull().default(0),
+    imageUrl: text("image_url"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("loyalty_rewards_program_idx").on(t.programId),
+  ]
+);
+
+export const loyaltyRewardsRelations = relations(loyaltyRewards, ({ one }) => ({
+  program: one(loyaltyPrograms, {
+    fields: [loyaltyRewards.programId],
+    references: [loyaltyPrograms.id],
   }),
 }));

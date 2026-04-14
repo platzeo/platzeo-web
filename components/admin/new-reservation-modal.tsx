@@ -265,7 +265,7 @@ export function NewReservationModal() {
       <div className="flex flex-col md:flex-row gap-6 max-h-[80vh] md:h-[520px]">
         {/* ── Left: Form fields ───────────────────────────────────── */}
         <div className="flex-1 min-w-0 flex flex-col gap-4 overflow-y-auto">
-          {/* Date, Time, Party size — compact row */}
+          {/* Date, Time, Party size - compact row */}
           <div className="grid grid-cols-2 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end">
             <Input
               label="Datum *"
@@ -348,7 +348,7 @@ export function NewReservationModal() {
             />
           </div>
 
-          {/* Source, Status, Occasion — compact */}
+          {/* Source, Status, Occasion - compact */}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <Select
               label="Kanal"
@@ -441,7 +441,7 @@ export function NewReservationModal() {
           {form.tableId && selectionWarning && (
             <div className="flex items-start gap-1.5 text-xs text-[var(--color-warning,#7a5d00)] bg-[var(--color-warning-container,#fff3cd)] rounded px-2 py-1.5 mb-3">
               <Clock className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
-              <span>Res. um {selectionWarningTime} — {warningMinutes} Min.</span>
+              <span>Res. um {selectionWarningTime} - {warningMinutes} Min.</span>
             </div>
           )}
 

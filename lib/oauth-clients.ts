@@ -21,7 +21,7 @@ export async function ensureWordPressClient() {
       .update(oauthClients)
       .set({
         name: "platzeo WordPress Plugin",
-        // Wildcard — validated at authorize time to require admin-post.php
+        // Wildcard - validated at authorize time to require admin-post.php
         redirectUris: ["*"],
       })
       .where(eq(oauthClients.clientId, clientId));

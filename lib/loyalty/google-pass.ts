@@ -5,7 +5,7 @@ import { GoogleAuth } from "google-auth-library";
 /**
  * Google Wallet Loyalty helper.
  *
- * Pure REST plumbing — no DB imports. Caller persists class/object IDs.
+ * Pure REST plumbing - no DB imports. Caller persists class/object IDs.
  *
  * Env:
  *   GOOGLE_WALLET_ISSUER_ID                numeric string from Google Pay Business Console
@@ -267,7 +267,7 @@ function normalizeHex(hex: string): string {
   const trimmed = hex.trim();
   if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed.toLowerCase();
   if (/^[0-9a-fA-F]{6}$/.test(trimmed)) return `#${trimmed.toLowerCase()}`;
-  // Fallback — brand-ish neutral.
+  // Fallback - brand-ish neutral.
   return "#111111";
 }
 
@@ -330,7 +330,7 @@ export async function upsertLoyaltyClass(input: GoogleClassInput): Promise<strin
       body: payload,
     });
   } else {
-    // Don't re-send reviewStatus on update — it would re-trigger review churn.
+    // Don't re-send reviewStatus on update - it would re-trigger review churn.
     const { reviewStatus: _rs, ...patch } = payload;
     await walletFetch({
       method: "PATCH",

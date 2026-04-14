@@ -297,7 +297,7 @@ export function WeekCalendar({ date, onDateChange }: WeekCalendarProps = {}) {
     const weekNum = Math.ceil(
       ((d.getTime() - jan4.getTime()) / 86400000 + jan4.getDay() + 1) / 7,
     );
-    return `${monthName} ${year} — KW ${weekNum}`;
+    return `${monthName} ${year} - KW ${weekNum}`;
   }, [weekDates]);
 
   return (

@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
   const email = data.email.trim().toLowerCase();
 
   // If an account with this email already exists AND has a password,
-  // refuse to create one silently — tell the caller to log in instead.
+  // refuse to create one silently - tell the caller to log in instead.
   const [existing] = await db
     .select({ id: guestAccounts.id, passwordHash: guestAccounts.passwordHash })
     .from(guestAccounts)
@@ -78,7 +78,7 @@ export async function POST(request: NextRequest) {
     await db.update(guestAccounts).set(patch).where(eq(guestAccounts.id, accountId));
   }
 
-  // Send email verification magic link (purpose=verify) — fire and forget.
+  // Send email verification magic link (purpose=verify) - fire and forget.
   try {
     const verifyToken = await issueMagicLinkToken(accountId, "verify");
     const baseUrl = process.env.AUTH_URL || "http://localhost:3000";

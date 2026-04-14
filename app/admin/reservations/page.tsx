@@ -143,7 +143,7 @@ export default function ReservationsPage() {
             </div>
           </div>
 
-          {/* Table — desktop grid, mobile card list */}
+          {/* Table - desktop grid, mobile card list */}
           <div
             className="bg-[var(--color-surface-container-lowest)] rounded-lg flex-1 overflow-hidden"
             style={{ boxShadow: "var(--shadow-ambient)" }}

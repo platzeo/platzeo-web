@@ -5,7 +5,7 @@
 //
 // These are only needed if you want physical PNG files on disk. The runtime
 // helper (lib/loyalty/apple-pass.ts) already inlines tiny base64 PNGs and
-// does not read from this directory — the files here are reference assets
+// does not read from this directory - the files here are reference assets
 // to be replaced with proper restaurant branding later.
 
 import sharp from "sharp";

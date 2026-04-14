@@ -11,7 +11,7 @@ import { PKPass } from "passkit-generator";
  *
  * Note: pass update web service endpoints under
  *   `${webServiceBaseUrl}/api/loyalty/apple-webservice/v1`
- * are not implemented yet — the URL + authenticationToken are baked into the
+ * are not implemented yet - the URL + authenticationToken are baked into the
  * pass so it's ready for phase-2 update notifications.
  */
 
@@ -44,7 +44,7 @@ export interface ApplePassInput {
     primaryColor: string;
   };
   guest: { firstName: string; lastName: string };
-  /** e.g. "https://platzeo.de" — used for pass updates (phase-2). */
+  /** e.g. "https://platzeo.de" - used for pass updates (phase-2). */
   webServiceBaseUrl: string;
   /** Random token stored alongside the card for pass-update auth. */
   authenticationToken: string;
@@ -170,7 +170,7 @@ const FALLBACK_BG: Rgb = { r: 30, g: 30, b: 30 }; // dark neutral
 // ─── Formatters ─────────────────────────────────────────────────────────────
 
 function formatDateDE(d: Date): string {
-  // DD.MM.YYYY — Apple will render the raw string; we don't use Pass dateStyle
+  // DD.MM.YYYY - Apple will render the raw string; we don't use Pass dateStyle
   // here because we want an explicit Gültig-bis label without TZ juggling.
   const day = String(d.getUTCDate()).padStart(2, "0");
   const month = String(d.getUTCMonth() + 1).padStart(2, "0");
