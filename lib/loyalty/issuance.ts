@@ -1,0 +1,259 @@
+import crypto from "node:crypto";
+import { eq, and } from "drizzle-orm";
+import { db } from "@/lib/db";
+import {
+  guests,
+  guestAccounts,
+  loyaltyCards,
+  loyaltyPrograms,
+  restaurants,
+} from "@/lib/db/schema";
+import { cardNumberSuffix, loyaltyQrToken, findUniqueShortHash } from "./short-hash";
+import { isGoogleWalletConfigured, upsertLoyaltyClass, upsertLoyaltyObject } from "./google-pass";
+
+function shortHashSecret(): string {
+  const secret = process.env.LOYALTY_SHORT_HASH_SECRET;
+  if (!secret) throw new Error("LOYALTY_SHORT_HASH_SECRET is not set");
+  return secret;
+}
+
+/**
+ * Ensure the restaurant has a program row. Creates one in inactive state
+ * with a deterministic 6-char slug the first time it's asked for.
+ */
+export async function ensureLoyaltyProgram(restaurantId: string) {
+  const [existing] = await db
+    .select()
+    .from(loyaltyPrograms)
+    .where(eq(loyaltyPrograms.restaurantId, restaurantId))
+    .limit(1);
+  if (existing) return existing;
+
+  const [restaurant] = await db
+    .select({ id: restaurants.id, name: restaurants.name })
+    .from(restaurants)
+    .where(eq(restaurants.id, restaurantId))
+    .limit(1);
+  if (!restaurant) throw new Error("Restaurant not found");
+
+  const slug = await findUniqueShortHash(
+    restaurant.name,
+    restaurant.id,
+    shortHashSecret(),
+    async (candidate) => {
+      const [clash] = await db
+        .select({ id: loyaltyPrograms.id })
+        .from(loyaltyPrograms)
+        .where(eq(loyaltyPrograms.slug, candidate))
+        .limit(1);
+      return !clash;
+    }
+  );
+
+  const [created] = await db
+    .insert(loyaltyPrograms)
+    .values({ restaurantId, slug, active: false })
+    .returning();
+  return created;
+}
+
+export interface IssueCardInput {
+  restaurantId: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  phone?: string;
+  /**
+   * When true the issuer (admin) has confirmed guest consent. Required for
+   * admin-initiated issuance where the guest didn't personally click submit.
+   */
+  consent: boolean;
+}
+
+export interface IssuedCard {
+  cardId: string;
+  cardNumber: string;
+  qrToken: string;
+  programSlug: string;
+  guestId: string;
+  accountId: string | null;
+  created: boolean;
+}
+
+/**
+ * Find-or-create a per-restaurant guest, auto-link to a matching
+ * guest_account if one exists, then create (or return existing) loyalty
+ * card. Caller is responsible for writing any audit entry.
+ */
+export async function issueCard(input: IssueCardInput): Promise<IssuedCard> {
+  if (!input.consent) throw new Error("Consent required to issue card");
+
+  const program = await ensureLoyaltyProgram(input.restaurantId);
+  if (!program.active) throw new Error("Loyalty program is not active");
+
+  const email = input.email.trim().toLowerCase();
+
+  // Look up or create the cross-restaurant guest account
+  let accountId: string | null = null;
+  const [account] = await db
+    .select({ id: guestAccounts.id })
+    .from(guestAccounts)
+    .where(eq(guestAccounts.email, email))
+    .limit(1);
+  if (account) accountId = account.id;
+
+  // Find-or-create the per-restaurant guest row
+  const [existingGuest] = await db
+    .select()
+    .from(guests)
+    .where(and(eq(guests.restaurantId, input.restaurantId), eq(guests.email, email)))
+    .limit(1);
+
+  let guestId: string;
+  if (existingGuest) {
+    guestId = existingGuest.id;
+    if (!existingGuest.accountId && accountId) {
+      await db
+        .update(guests)
+        .set({ accountId, updatedAt: new Date() })
+        .where(eq(guests.id, guestId));
+    }
+  } else {
+    const [newGuest] = await db
+      .insert(guests)
+      .values({
+        restaurantId: input.restaurantId,
+        firstName: input.firstName,
+        lastName: input.lastName,
+        email,
+        phone: input.phone ?? "",
+        accountId,
+      })
+      .returning({ id: guests.id });
+    guestId = newGuest.id;
+  }
+
+  // If card already exists for this (program, guest), return it
+  const [existingCard] = await db
+    .select()
+    .from(loyaltyCards)
+    .where(and(eq(loyaltyCards.programId, program.id), eq(loyaltyCards.guestId, guestId)))
+    .limit(1);
+  if (existingCard) {
+    return {
+      cardId: existingCard.id,
+      cardNumber: existingCard.cardNumber,
+      qrToken: existingCard.qrToken,
+      programSlug: program.slug,
+      guestId,
+      accountId,
+      created: false,
+    };
+  }
+
+  // Allocate a new card
+  const nextSequence = (program.cardSequence ?? 0) + 1;
+  await db
+    .update(loyaltyPrograms)
+    .set({ cardSequence: nextSequence, updatedAt: new Date() })
+    .where(eq(loyaltyPrograms.id, program.id));
+
+  const cardNumber = `${program.slug}-${String(nextSequence).padStart(4, "0")}-${cardNumberSuffix(4)}`;
+  const qrToken = loyaltyQrToken();
+  const appleSerialNumber = crypto.randomUUID();
+  const expiresAt = program.expiryMonths
+    ? new Date(Date.now() + program.expiryMonths * 30 * 24 * 60 * 60 * 1000)
+    : null;
+
+  const [card] = await db
+    .insert(loyaltyCards)
+    .values({
+      programId: program.id,
+      guestId,
+      accountId,
+      cardNumber,
+      qrToken,
+      appleSerialNumber,
+      expiresAt,
+    })
+    .returning();
+
+  // Fire-and-forget Google Wallet upsert. Failures shouldn't block issuance;
+  // a background job can retry later (phase-2 concern).
+  if (isGoogleWalletConfigured()) {
+    void syncGoogleWallet(card.id).catch((err) => {
+      console.error("[loyalty] Google Wallet sync failed:", err);
+    });
+  }
+
+  return {
+    cardId: card.id,
+    cardNumber,
+    qrToken,
+    programSlug: program.slug,
+    guestId,
+    accountId,
+    created: true,
+  };
+}
+
+/**
+ * Push the card to Google Wallet (class + object). Safe to re-run; upserts.
+ */
+export async function syncGoogleWallet(cardId: string) {
+  const row = await db
+    .select({
+      card: loyaltyCards,
+      program: loyaltyPrograms,
+      restaurant: restaurants,
+      guest: guests,
+    })
+    .from(loyaltyCards)
+    .innerJoin(loyaltyPrograms, eq(loyaltyCards.programId, loyaltyPrograms.id))
+    .innerJoin(restaurants, eq(loyaltyPrograms.restaurantId, restaurants.id))
+    .innerJoin(guests, eq(loyaltyCards.guestId, guests.id))
+    .where(eq(loyaltyCards.id, cardId))
+    .limit(1);
+  if (!row.length) throw new Error("Card not found");
+  const { card, program, restaurant, guest } = row[0];
+
+  const classId =
+    program.googleClassId ??
+    (await upsertLoyaltyClass({
+      programId: program.id,
+      slug: program.slug,
+      restaurantName: restaurant.name,
+      primaryColor: program.primaryColor ?? restaurant.primaryColor ?? "#14422b",
+      logoUrl: program.logoUrl ?? restaurant.logoUrl ?? null,
+      rewardTitle: program.rewardTitle,
+      rewardDescription: program.rewardDescription ?? null,
+      terms: program.terms ?? null,
+    }));
+  if (!program.googleClassId) {
+    await db
+      .update(loyaltyPrograms)
+      .set({ googleClassId: classId, googleClassPublishedAt: new Date(), updatedAt: new Date() })
+      .where(eq(loyaltyPrograms.id, program.id));
+  }
+
+  const objectId = await upsertLoyaltyObject({
+    classId,
+    cardId: card.id,
+    cardNumber: card.cardNumber,
+    qrToken: card.qrToken,
+    guestName: `${guest.firstName} ${guest.lastName}`,
+    mode: program.mode,
+    stampsRequired: program.stampsRequired,
+    stampCount: card.stampCount,
+    pointsBalance: card.pointsBalance,
+    rewardTitle: program.rewardTitle,
+  });
+
+  if (card.googleObjectId !== objectId) {
+    await db
+      .update(loyaltyCards)
+      .set({ googleObjectId: objectId, updatedAt: new Date() })
+      .where(eq(loyaltyCards.id, cardId));
+  }
+  return objectId;
+}

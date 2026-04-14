@@ -70,6 +70,21 @@ export const userRoleEnum = pgEnum("user_role", [
   "host",
 ]);
 
+export const loyaltyModeEnum = pgEnum("loyalty_mode", ["stamp", "points"]);
+
+export const loyaltyCardStatusEnum = pgEnum("loyalty_card_status", [
+  "active",
+  "blocked",
+  "expired",
+]);
+
+export const loyaltyTxTypeEnum = pgEnum("loyalty_tx_type", [
+  "earn",
+  "redeem",
+  "adjust",
+  "expire",
+]);
+
 // ─── Organisations ──────────────────────────────────────────────────
 
 export const organisations = pgTable("organisations", {
@@ -330,12 +345,14 @@ export const guests = pgTable(
     phone: varchar("phone", { length: 50 }).default(""),
     notes: text("notes"),
     noShowCount: integer("no_show_count").notNull().default(0),
+    accountId: uuid("account_id").references(() => guestAccounts.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("guests_restaurant_email_idx").on(t.restaurantId, t.email),
     index("guests_restaurant_idx").on(t.restaurantId),
+    index("guests_account_idx").on(t.accountId),
   ]
 );
 
@@ -344,7 +361,12 @@ export const guestsRelations = relations(guests, ({ one, many }) => ({
     fields: [guests.restaurantId],
     references: [restaurants.id],
   }),
+  account: one(guestAccounts, {
+    fields: [guests.accountId],
+    references: [guestAccounts.id],
+  }),
   reservations: many(reservations),
+  loyaltyCards: many(loyaltyCards),
 }));
 
 // ─── Reservations ───────────────────────────────────────────────────
@@ -624,5 +646,217 @@ export const oauthTokensRelations = relations(oauthTokens, ({ one }) => ({
   client: one(oauthClients, {
     fields: [oauthTokens.clientId],
     references: [oauthClients.clientId],
+  }),
+}));
+
+// ─── Guest Accounts (cross-restaurant guest identity) ───────────────
+
+export const guestAccounts = pgTable(
+  "guest_accounts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    email: varchar("email", { length: 255 }).notNull(),
+    firstName: varchar("first_name", { length: 100 }).notNull(),
+    lastName: varchar("last_name", { length: 100 }).notNull(),
+    phone: varchar("phone", { length: 50 }).default(""),
+    passwordHash: text("password_hash"),
+    emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
+    locale: varchar("locale", { length: 8 }).default("de"),
+    lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("guest_accounts_email_idx").on(t.email),
+  ]
+);
+
+export const guestAccountsRelations = relations(guestAccounts, ({ many }) => ({
+  guests: many(guests),
+  loyaltyCards: many(loyaltyCards),
+  sessions: many(guestSessions),
+}));
+
+// Separate session table so we can revoke individual devices without
+// nuking every guest-account login.
+export const guestSessions = pgTable(
+  "guest_sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => guestAccounts.id, { onDelete: "cascade" }),
+    token: varchar("token", { length: 128 }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    userAgent: varchar("user_agent", { length: 255 }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("guest_sessions_token_idx").on(t.token),
+    index("guest_sessions_account_idx").on(t.accountId),
+  ]
+);
+
+export const guestSessionsRelations = relations(guestSessions, ({ one }) => ({
+  account: one(guestAccounts, {
+    fields: [guestSessions.accountId],
+    references: [guestAccounts.id],
+  }),
+}));
+
+// One-shot tokens for magic-link login, email verification and password reset
+// for guest accounts. `purpose` distinguishes them so a single mail-link
+// handler can service all three.
+export const guestAuthTokens = pgTable(
+  "guest_auth_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => guestAccounts.id, { onDelete: "cascade" }),
+    token: varchar("token", { length: 128 }).notNull(),
+    purpose: varchar("purpose", { length: 32 }).notNull(), // magic | verify | reset
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("guest_auth_tokens_token_idx").on(t.token),
+    index("guest_auth_tokens_account_idx").on(t.accountId),
+  ]
+);
+
+// ─── Loyalty Programs ───────────────────────────────────────────────
+
+export const loyaltyPrograms = pgTable(
+  "loyalty_programs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    slug: varchar("slug", { length: 8 }).notNull(),
+    active: boolean("active").notNull().default(false),
+    mode: loyaltyModeEnum("mode").notNull().default("stamp"),
+    stampsRequired: smallint("stamps_required").notNull().default(10),
+    pointsPerVisit: integer("points_per_visit").notNull().default(1),
+    rewardTitle: varchar("reward_title", { length: 200 }).notNull().default(""),
+    rewardDescription: text("reward_description"),
+    terms: text("terms"),
+    expiryMonths: smallint("expiry_months"),
+    // Optional branding overrides — null means inherit from the restaurant
+    primaryColor: varchar("primary_color", { length: 7 }),
+    logoUrl: text("logo_url"),
+    heroUrl: text("hero_url"),
+    // Google Wallet class id (per-program, deterministic from slug)
+    googleClassId: varchar("google_class_id", { length: 200 }),
+    googleClassPublishedAt: timestamp("google_class_published_at", { withTimezone: true }),
+    cardSequence: integer("card_sequence").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("loyalty_programs_restaurant_idx").on(t.restaurantId),
+    uniqueIndex("loyalty_programs_slug_idx").on(t.slug),
+  ]
+);
+
+export const loyaltyProgramsRelations = relations(loyaltyPrograms, ({ one, many }) => ({
+  restaurant: one(restaurants, {
+    fields: [loyaltyPrograms.restaurantId],
+    references: [restaurants.id],
+  }),
+  cards: many(loyaltyCards),
+}));
+
+// ─── Loyalty Cards ──────────────────────────────────────────────────
+
+export const loyaltyCards = pgTable(
+  "loyalty_cards",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    programId: uuid("program_id")
+      .notNull()
+      .references(() => loyaltyPrograms.id, { onDelete: "cascade" }),
+    guestId: uuid("guest_id")
+      .notNull()
+      .references(() => guests.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id").references(() => guestAccounts.id, { onDelete: "set null" }),
+    cardNumber: varchar("card_number", { length: 24 }).notNull(),
+    qrToken: varchar("qr_token", { length: 64 }).notNull(),
+    stampCount: smallint("stamp_count").notNull().default(0),
+    pointsBalance: integer("points_balance").notNull().default(0),
+    redeemedCount: smallint("redeemed_count").notNull().default(0),
+    status: loyaltyCardStatusEnum("status").notNull().default("active"),
+    appleSerialNumber: varchar("apple_serial_number", { length: 64 }),
+    googleObjectId: varchar("google_object_id", { length: 200 }),
+    issuedAt: timestamp("issued_at", { withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("loyalty_cards_qr_token_idx").on(t.qrToken),
+    uniqueIndex("loyalty_cards_card_number_idx").on(t.cardNumber),
+    uniqueIndex("loyalty_cards_program_guest_idx").on(t.programId, t.guestId),
+    index("loyalty_cards_account_idx").on(t.accountId),
+    index("loyalty_cards_program_idx").on(t.programId),
+  ]
+);
+
+export const loyaltyCardsRelations = relations(loyaltyCards, ({ one, many }) => ({
+  program: one(loyaltyPrograms, {
+    fields: [loyaltyCards.programId],
+    references: [loyaltyPrograms.id],
+  }),
+  guest: one(guests, {
+    fields: [loyaltyCards.guestId],
+    references: [guests.id],
+  }),
+  account: one(guestAccounts, {
+    fields: [loyaltyCards.accountId],
+    references: [guestAccounts.id],
+  }),
+  transactions: many(loyaltyTransactions),
+}));
+
+// ─── Loyalty Transactions (phase-1 stub, used heavily in phase 2) ───
+
+export const loyaltyTransactions = pgTable(
+  "loyalty_transactions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    cardId: uuid("card_id")
+      .notNull()
+      .references(() => loyaltyCards.id, { onDelete: "cascade" }),
+    reservationId: uuid("reservation_id").references(() => reservations.id, {
+      onDelete: "set null",
+    }),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    type: loyaltyTxTypeEnum("type").notNull(),
+    delta: integer("delta").notNull(),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("loyalty_transactions_card_idx").on(t.cardId),
+    index("loyalty_transactions_reservation_idx").on(t.reservationId),
+  ]
+);
+
+export const loyaltyTransactionsRelations = relations(loyaltyTransactions, ({ one }) => ({
+  card: one(loyaltyCards, {
+    fields: [loyaltyTransactions.cardId],
+    references: [loyaltyCards.id],
+  }),
+  reservation: one(reservations, {
+    fields: [loyaltyTransactions.reservationId],
+    references: [reservations.id],
+  }),
+  user: one(users, {
+    fields: [loyaltyTransactions.userId],
+    references: [users.id],
   }),
 }));

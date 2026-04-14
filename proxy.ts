@@ -25,7 +25,13 @@ const SYSTEM_PREFIXES = [
   "photos",
   "uploads",
   "verify",
+  "my",
 ];
+
+// Guest-account session cookie used for /my. Must mirror
+// lib/guest-auth.ts GUEST_SESSION_COOKIE.
+const GUEST_SESSION_COOKIE = "platzeo_guest_session";
+const MY_PUBLIC_PREFIXES = ["/my/login", "/my/signup", "/my/magic"];
 
 // Auth-wrapped handler - only used for main domain requests
 const mainDomainMiddleware = auth((req) => {
@@ -57,6 +63,21 @@ const mainDomainMiddleware = auth((req) => {
 
   if (pathname.startsWith("/admin")) {
     if (!isLoggedIn) return NextResponse.redirect(new URL("/login", req.url));
+    return NextResponse.next();
+  }
+
+  if (pathname.startsWith("/my")) {
+    const isPublic = MY_PUBLIC_PREFIXES.some(
+      (p) => pathname === p || pathname.startsWith(`${p}/`),
+    );
+    if (!isPublic) {
+      const guestCookie = req.cookies.get(GUEST_SESSION_COOKIE)?.value;
+      if (!guestCookie) {
+        const loginUrl = new URL("/my/login", req.url);
+        loginUrl.searchParams.set("next", pathname);
+        return NextResponse.redirect(loginUrl);
+      }
+    }
     return NextResponse.next();
   }
 

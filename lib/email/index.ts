@@ -7,6 +7,8 @@ import {
   bookingVerificationHtml,
   passwordResetHtml,
   userInviteHtml,
+  guestMagicLinkHtml,
+  guestLoyaltyCardIssuedHtml,
   formatDateDE,
   type ReservationEmailData,
 } from "./templates";
@@ -124,5 +126,49 @@ export async function sendPasswordResetEmail(params: {
     subject: "Passwort zurücksetzen – platzeo",
     html: passwordResetHtml({ firstName: params.firstName, resetUrl: params.resetUrl }),
     fromName: "platzeo",
+  });
+}
+
+export async function sendGuestMagicLinkEmail(params: {
+  email: string;
+  firstName: string;
+  loginUrl: string;
+}) {
+  await sendMail({
+    to: params.email,
+    subject: "Dein Anmeldelink – platzeo",
+    html: guestMagicLinkHtml({
+      firstName: params.firstName,
+      loginUrl: params.loginUrl,
+    }),
+    fromName: "platzeo",
+  });
+}
+
+export async function sendLoyaltyCardIssuedEmail(params: {
+  email: string;
+  firstName: string;
+  restaurantName: string;
+  cardNumber: string;
+  cardUrl: string;
+  appleWalletUrl?: string;
+  googleWalletUrl?: string;
+  rewardTitle: string;
+  createAccountUrl?: string;
+}) {
+  await sendMail({
+    to: params.email,
+    subject: `Deine Treuekarte für ${params.restaurantName}`,
+    html: guestLoyaltyCardIssuedHtml({
+      firstName: params.firstName,
+      restaurantName: params.restaurantName,
+      cardNumber: params.cardNumber,
+      cardUrl: params.cardUrl,
+      appleWalletUrl: params.appleWalletUrl,
+      googleWalletUrl: params.googleWalletUrl,
+      rewardTitle: params.rewardTitle,
+      createAccountUrl: params.createAccountUrl,
+    }),
+    fromName: params.restaurantName,
   });
 }

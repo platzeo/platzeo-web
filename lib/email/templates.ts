@@ -224,5 +224,104 @@ export function passwordResetHtml(data: { firstName: string; resetUrl: string })
   `);
 }
 
+export function guestMagicLinkHtml(data: { firstName: string; loginUrl: string }): string {
+  return layout(`
+    <h2 style="margin:0 0 8px;font-size:20px;color:#14422b;">Anmelden bei platzeo</h2>
+    <p style="margin:0 0 24px;font-size:16px;color:#444;line-height:1.5;">
+      Hallo ${data.firstName},<br><br>
+      klicke hier um dich anzumelden. Dieser Link meldet dich automatisch in deinem platzeo-Konto an.
+    </p>
+    <table width="100%" cellpadding="0" cellspacing="0" style="margin:24px 0;">
+    <tr><td align="center">
+      <a href="${data.loginUrl}" style="display:inline-block;padding:12px 32px;background-color:#14422b;color:#ffffff;text-decoration:none;border-radius:6px;font-size:16px;font-weight:600;">
+        Jetzt anmelden
+      </a>
+    </td></tr>
+    </table>
+    <p style="margin:16px 0 0;font-size:14px;color:#666;line-height:1.5;">
+      Dieser Link ist <strong>15 Minuten</strong> g\u00fcltig und kann nur einmal verwendet werden.
+      Wenn du diese Anmeldung nicht angefordert hast, kannst du diese E-Mail ignorieren.
+    </p>
+    <p style="margin:16px 0 0;font-size:12px;color:#999;line-height:1.5;word-break:break-all;">
+      Falls der Button nicht funktioniert, kopiere diesen Link:<br>
+      ${data.loginUrl}
+    </p>
+  `);
+}
+
+export function guestLoyaltyCardIssuedHtml(data: {
+  firstName: string;
+  restaurantName: string;
+  cardNumber: string;
+  cardUrl: string;
+  appleWalletUrl?: string;
+  googleWalletUrl?: string;
+  rewardTitle: string;
+  createAccountUrl?: string;
+}): string {
+  const walletButtons: string[] = [];
+  if (data.appleWalletUrl) {
+    walletButtons.push(
+      `<a href="${data.appleWalletUrl}" style="display:inline-block;margin:4px;padding:10px 22px;background-color:#000000;color:#ffffff;text-decoration:none;border-radius:6px;font-size:14px;font-weight:600;">Apple Wallet</a>`,
+    );
+  }
+  if (data.googleWalletUrl) {
+    walletButtons.push(
+      `<a href="${data.googleWalletUrl}" style="display:inline-block;margin:4px;padding:10px 22px;background-color:#4285f4;color:#ffffff;text-decoration:none;border-radius:6px;font-size:14px;font-weight:600;">Google Wallet</a>`,
+    );
+  }
+
+  const accountCta = data.createAccountUrl
+    ? `<table width="100%" cellpadding="0" cellspacing="0" style="margin:24px 0 0;background-color:#f8f9fa;border-radius:6px;padding:16px;">
+    <tr><td style="padding:8px 16px;">
+      <p style="margin:0 0 12px;font-size:15px;color:#222;font-weight:600;">Konto erstellen &amp; alle Karten verwalten</p>
+      <p style="margin:0 0 16px;font-size:14px;color:#555;line-height:1.5;">
+        Erstelle ein kostenloses platzeo-Konto, um alle deine Treuekarten an einem Ort zu sehen.
+      </p>
+      <a href="${data.createAccountUrl}" style="display:inline-block;padding:10px 22px;background-color:#14422b;color:#ffffff;text-decoration:none;border-radius:6px;font-size:14px;font-weight:600;">
+        Konto erstellen
+      </a>
+    </td></tr>
+    </table>`
+    : "";
+
+  return layout(`
+    <h2 style="margin:0 0 8px;font-size:20px;color:#14422b;">Deine Treuekarte f\u00fcr ${data.restaurantName}</h2>
+    <p style="margin:0 0 24px;font-size:16px;color:#444;line-height:1.5;">
+      Hallo ${data.firstName},<br><br>
+      sch\u00f6n, dass du zu Gast warst! Hier ist deine pers\u00f6nliche Treuekarte f\u00fcr
+      <strong>${data.restaurantName}</strong>.
+    </p>
+    <table width="100%" cellpadding="0" cellspacing="0" style="background-color:#f8f9fa;border-radius:6px;padding:16px;margin:16px 0;">
+    <tr><td style="padding:8px 16px;">
+      <p style="margin:0 0 8px;font-size:14px;color:#666;">Kartennummer</p>
+      <p style="margin:0 0 16px;font-size:16px;font-weight:600;color:#222;font-family:monospace;">${data.cardNumber}</p>
+      <p style="margin:0 0 8px;font-size:14px;color:#666;">Belohnung</p>
+      <p style="margin:0;font-size:16px;font-weight:600;color:#222;">${data.rewardTitle}</p>
+    </td></tr>
+    </table>
+    <table width="100%" cellpadding="0" cellspacing="0" style="margin:24px 0;">
+    <tr><td align="center">
+      <a href="${data.cardUrl}" style="display:inline-block;padding:12px 32px;background-color:#14422b;color:#ffffff;text-decoration:none;border-radius:6px;font-size:16px;font-weight:600;">
+        Karte \u00f6ffnen
+      </a>
+    </td></tr>
+    </table>
+    ${
+      walletButtons.length
+        ? `<table width="100%" cellpadding="0" cellspacing="0" style="margin:12px 0;">
+    <tr><td align="center">
+      ${walletButtons.join("")}
+    </td></tr>
+    <tr><td align="center" style="padding-top:8px;">
+      <p style="margin:0;font-size:12px;color:#999;line-height:1.5;">Zur mobilen Wallet hinzuf\u00fcgen</p>
+    </td></tr>
+    </table>`
+        : ""
+    }
+    ${accountCta}
+  `);
+}
+
 export { formatDateDE, layout };
 export type { ReservationEmailData };

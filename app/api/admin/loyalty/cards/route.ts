@@ -1,0 +1,104 @@
+import { db } from "@/lib/db";
+import { loyaltyCards, loyaltyPrograms, guests, restaurants } from "@/lib/db/schema";
+import { desc, eq } from "drizzle-orm";
+import { requireRestaurantAuth } from "@/lib/api-auth";
+import { ensureLoyaltyProgram, issueCard } from "@/lib/loyalty/issuance";
+import { sendLoyaltyCardIssuedEmail } from "@/lib/email";
+import { z } from "zod";
+
+export async function GET() {
+  const [, restaurantId, errorRes] = await requireRestaurantAuth();
+  if (errorRes) return errorRes;
+
+  const program = await ensureLoyaltyProgram(restaurantId);
+
+  const rows = await db
+    .select({
+      id: loyaltyCards.id,
+      cardNumber: loyaltyCards.cardNumber,
+      stampCount: loyaltyCards.stampCount,
+      pointsBalance: loyaltyCards.pointsBalance,
+      redeemedCount: loyaltyCards.redeemedCount,
+      status: loyaltyCards.status,
+      issuedAt: loyaltyCards.issuedAt,
+      lastUsedAt: loyaltyCards.lastUsedAt,
+      expiresAt: loyaltyCards.expiresAt,
+      guestId: guests.id,
+      firstName: guests.firstName,
+      lastName: guests.lastName,
+      email: guests.email,
+      hasAccount: guests.accountId,
+    })
+    .from(loyaltyCards)
+    .innerJoin(guests, eq(loyaltyCards.guestId, guests.id))
+    .where(eq(loyaltyCards.programId, program.id))
+    .orderBy(desc(loyaltyCards.issuedAt));
+
+  return Response.json(
+    rows.map((r) => ({
+      ...r,
+      hasAccount: !!r.hasAccount,
+    }))
+  );
+}
+
+const issueSchema = z.object({
+  email: z.string().email(),
+  firstName: z.string().min(1).max(100),
+  lastName: z.string().min(1).max(100),
+  phone: z.string().max(50).optional(),
+  sendEmail: z.boolean().optional().default(true),
+});
+
+export async function POST(req: Request) {
+  const [, restaurantId, errorRes] = await requireRestaurantAuth();
+  if (errorRes) return errorRes;
+
+  const body = await req.json();
+  const parsed = issueSchema.safeParse(body);
+  if (!parsed.success) {
+    return Response.json({ error: "Invalid payload", issues: parsed.error.issues }, { status: 400 });
+  }
+
+  try {
+    const card = await issueCard({
+      restaurantId,
+      email: parsed.data.email,
+      firstName: parsed.data.firstName,
+      lastName: parsed.data.lastName,
+      phone: parsed.data.phone,
+      consent: true, // staff-issued; staff confirms consent on the form
+    });
+
+    if (parsed.data.sendEmail) {
+      const [restaurant] = await db
+        .select({ name: restaurants.name, slug: restaurants.slug })
+        .from(restaurants)
+        .where(eq(restaurants.id, restaurantId))
+        .limit(1);
+      const [program] = await db
+        .select({ rewardTitle: loyaltyPrograms.rewardTitle })
+        .from(loyaltyPrograms)
+        .where(eq(loyaltyPrograms.restaurantId, restaurantId))
+        .limit(1);
+
+      const base = process.env.NEXT_PUBLIC_APP_URL || "https://platzeo.de";
+      const cardUrl = `${base}/${restaurant?.slug}/loyalty/${card.cardId}`;
+      await sendLoyaltyCardIssuedEmail({
+        email: parsed.data.email,
+        firstName: parsed.data.firstName,
+        restaurantName: restaurant?.name ?? "",
+        cardNumber: card.cardNumber,
+        cardUrl,
+        appleWalletUrl: `${cardUrl}/apple.pkpass`,
+        googleWalletUrl: `${cardUrl}/google-save`,
+        rewardTitle: program?.rewardTitle ?? "",
+      });
+    }
+
+    return Response.json(card, { status: card.created ? 201 : 200 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to issue card";
+    return Response.json({ error: message }, { status: 400 });
+  }
+}

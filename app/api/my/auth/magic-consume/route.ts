@@ -1,0 +1,50 @@
+import { type NextRequest } from "next/server";
+import { cookies } from "next/headers";
+import { z } from "zod";
+import {
+  GUEST_SESSION_COOKIE,
+  consumeAuthToken,
+  createGuestSession,
+  guestCookieOptions,
+} from "@/lib/guest-auth";
+
+const schema = z.object({
+  token: z.string().min(1),
+  purpose: z.enum(["magic", "verify", "reset"]).optional(),
+});
+
+export async function POST(request: NextRequest) {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ error: "invalid_json" }, { status: 400 });
+  }
+
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) {
+    return Response.json({ error: "invalid_token" }, { status: 400 });
+  }
+
+  const requestedPurpose = parsed.data.purpose ?? "magic";
+  let accountId = await consumeAuthToken(parsed.data.token, requestedPurpose);
+  // A verify token should also work for first-time log-in.
+  if (!accountId && requestedPurpose === "magic") {
+    accountId = await consumeAuthToken(parsed.data.token, "verify");
+  }
+  if (!accountId) {
+    return Response.json({ error: "invalid_token" }, { status: 400 });
+  }
+
+  const userAgent = request.headers.get("user-agent") ?? undefined;
+  const sessionToken = await createGuestSession(accountId, userAgent);
+
+  const cookieStore = await cookies();
+  cookieStore.set(
+    GUEST_SESSION_COOKIE,
+    sessionToken,
+    guestCookieOptions(30 * 24 * 60 * 60),
+  );
+
+  return Response.json({ ok: true });
+}

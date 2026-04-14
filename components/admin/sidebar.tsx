@@ -10,6 +10,7 @@ import {
   Armchair,
   Users,
   Palette,
+  Gift,
   Settings,
   ChevronRight,
   UtensilsCrossed,
@@ -26,6 +27,7 @@ const navItems = [
   { href: "/admin/tables",        label: "Tische",         icon: Armchair },
   { href: "/admin/guests",        label: "Gäste",          icon: Users },
   { href: "/admin/booking-page", label: "Buchungsseite",  icon: Palette },
+  { href: "/admin/loyalty",       label: "Treueprogramm",  icon: Gift },
   { href: "/admin/settings",      label: "Einstellungen",  icon: Settings },
 ];
 
