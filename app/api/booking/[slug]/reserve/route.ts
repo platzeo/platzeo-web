@@ -16,6 +16,7 @@ import {
   sendBookingVerificationEmail,
 } from "@/lib/email";
 import { bookingReserveApiSchema, zodFieldErrors } from "@/lib/validations";
+import { dispatchWebhook } from "@/lib/webhooks";
 
 export async function OPTIONS() {
   return new Response(null, {
@@ -153,7 +154,9 @@ export async function POST(
     )
     .limit(1);
 
+  let isNewGuest = false;
   if (!guest) {
+    isNewGuest = true;
     [guest] = await db
       .insert(guests)
       .values({
@@ -164,6 +167,14 @@ export async function POST(
         phone: body.phone || "",
       })
       .returning();
+  }
+
+  if (isNewGuest) {
+    dispatchWebhook({
+      restaurantId: restaurant.id,
+      event: "guest.created",
+      data: { guest },
+    });
   }
 
   // Create reservation
@@ -183,6 +194,19 @@ export async function POST(
       source: "online",
     })
     .returning();
+
+  dispatchWebhook({
+    restaurantId: restaurant.id,
+    event: "reservation.created",
+    data: { reservation, guest },
+  });
+  if (status === "confirmed") {
+    dispatchWebhook({
+      restaurantId: restaurant.id,
+      event: "reservation.confirmed",
+      data: { reservation, guest },
+    });
+  }
 
   // Generate manage token for the reservation
   const manageToken = crypto.randomUUID();

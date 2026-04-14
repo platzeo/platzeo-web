@@ -1,6 +1,7 @@
 import { AdminProvider } from "@/lib/store";
 import { Sidebar } from "@/components/admin/sidebar";
 import { NewReservationModal } from "@/components/admin/new-reservation-modal";
+import { WalkInModal } from "@/components/admin/walkin-modal";
 import { ReservationDetail } from "@/components/admin/reservation-detail";
 import { VerifyEmailBanner } from "@/components/admin/verify-email-banner";
 import { ImpersonationBar } from "@/components/admin/impersonation-bar";
@@ -60,6 +61,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       </div>
       {/* Global admin modals - rendered here so they overlay the full layout */}
       <NewReservationModal />
+      <WalkInModal />
       <ReservationDetail />
     </AdminProvider>
   );

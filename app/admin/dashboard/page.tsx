@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ExternalLink, Copy, Check, Loader2 } from "lucide-react";
-import { AdminHeader, QuickAddButton } from "@/components/admin/header";
+import { AdminHeader, QuickAddButton, QuickWalkInButton } from "@/components/admin/header";
 import { StatusRibbon, StatusDot } from "@/components/ui/status-ribbon";
 import { Badge } from "@/components/ui/badge";
 import { useAdminStore } from "@/lib/store";
@@ -135,7 +135,7 @@ export default function DashboardPage() {
   if (loading && reservations.length === 0) {
     return (
       <div className="flex-1 flex flex-col">
-        <AdminHeader title="Dashboard" action={<QuickAddButton />} />
+        <AdminHeader title="Dashboard" action={<div className="flex items-center gap-2"><QuickWalkInButton /><QuickAddButton /></div>} />
         <div className="flex-1 flex items-center justify-center">
           <Loader2 className="w-6 h-6 animate-spin text-[var(--color-outline)]" />
         </div>
@@ -146,7 +146,7 @@ export default function DashboardPage() {
   if (error) {
     return (
       <div className="flex-1 flex flex-col">
-        <AdminHeader title="Dashboard" action={<QuickAddButton />} />
+        <AdminHeader title="Dashboard" action={<div className="flex items-center gap-2"><QuickWalkInButton /><QuickAddButton /></div>} />
         <div className="flex-1 flex items-center justify-center">
           <p className="text-sm text-[var(--color-error)]">{error}</p>
         </div>
@@ -156,7 +156,7 @@ export default function DashboardPage() {
 
   return (
     <div className="flex-1 flex flex-col">
-      <AdminHeader title="Dashboard" action={<QuickAddButton />} />
+      <AdminHeader title="Dashboard" action={<div className="flex items-center gap-2"><QuickWalkInButton /><QuickAddButton /></div>} />
 
       <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 flex flex-col gap-6 sm:gap-8">
         {/* ── Stats strip ─────────────────────────────────────── */}

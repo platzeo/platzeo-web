@@ -4,6 +4,7 @@ import { guests, reservations, tables as tablesSchema } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { requireRestaurantAuth } from "@/lib/api-auth";
 import { z } from "zod";
+import { dispatchWebhook } from "@/lib/webhooks";
 
 const guestUpdateSchema = z.object({
   firstName: z.string().min(1).optional(),
@@ -83,6 +84,12 @@ export async function PUT(
     .set({ ...parsed.data, updatedAt: new Date() })
     .where(eq(guests.id, id))
     .returning();
+
+  dispatchWebhook({
+    restaurantId,
+    event: "guest.updated",
+    data: { guest: updated },
+  });
 
   return Response.json(updated);
 }

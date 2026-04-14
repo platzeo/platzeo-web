@@ -9,6 +9,7 @@ import {
 import { eq, and, sql } from "drizzle-orm";
 import { requireRestaurantAuth } from "@/lib/api-auth";
 import { adminReservationApiSchema, zodFieldErrors } from "@/lib/validations";
+import { dispatchWebhook } from "@/lib/webhooks";
 
 export async function GET(request: NextRequest) {
   const [, restaurantId, errorRes] = await requireRestaurantAuth();
@@ -224,6 +225,12 @@ export async function POST(request: NextRequest) {
       source: parsed.data.source || "phone",
     })
     .returning();
+
+  dispatchWebhook({
+    restaurantId,
+    event: "reservation.created",
+    data: { reservation, guest },
+  });
 
   return Response.json({ ...reservation, guest }, { status: 201 });
 }

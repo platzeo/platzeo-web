@@ -9,6 +9,7 @@ import {
 } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { sendBookingCancelledEmail } from "@/lib/email";
+import { dispatchWebhook } from "@/lib/webhooks";
 
 /** GET /api/booking/[slug]/manage?token=xxx - fetch reservation details */
 export async function GET(
@@ -189,6 +190,17 @@ export async function POST(
       partySize: reservation.partySize,
     });
   }
+
+  dispatchWebhook({
+    restaurantId: restaurant.id,
+    event: "reservation.cancelled",
+    data: { reservation: updated, guest: guest ?? null, source: "guest_self_service" },
+  });
+  dispatchWebhook({
+    restaurantId: restaurant.id,
+    event: "reservation.updated",
+    data: { reservation: updated },
+  });
 
   return Response.json({ status: "cancelled", reservation: updated });
 }

@@ -571,6 +571,86 @@ export const bookingVerificationsRelations = relations(bookingVerifications, ({ 
   }),
 }));
 
+// ─── Webhooks ──────────────────────────────────────────────────────
+
+export const webhooks = pgTable(
+  "webhooks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    name: varchar("name", { length: 100 }).notNull(),
+    url: text("url").notNull(),
+    secret: varchar("secret", { length: 64 }).notNull(),
+    events: jsonb("events").$type<string[]>().notNull().default([]),
+    active: boolean("active").notNull().default(true),
+    description: text("description"),
+    // Optional custom HTTP headers sent with each delivery
+    headers: jsonb("headers").$type<Record<string, string>>().notNull().default({}),
+    // HTTP method - nearly always POST but allow override
+    method: varchar("method", { length: 10 }).notNull().default("POST"),
+    // Wrap payload in a container or send the raw event data
+    payloadTemplate: varchar("payload_template", { length: 20 }).notNull().default("standard"),
+    // Retry configuration
+    retryEnabled: boolean("retry_enabled").notNull().default(true),
+    maxRetries: smallint("max_retries").notNull().default(3),
+    timeoutMs: smallint("timeout_ms").notNull().default(10000),
+    // Content type of the request body
+    contentType: varchar("content_type", { length: 50 }).notNull().default("application/json"),
+    // Observability
+    lastTriggeredAt: timestamp("last_triggered_at", { withTimezone: true }),
+    lastStatusCode: smallint("last_status_code"),
+    lastError: text("last_error"),
+    successCount: integer("success_count").notNull().default(0),
+    failureCount: integer("failure_count").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("webhooks_restaurant_idx").on(t.restaurantId),
+  ]
+);
+
+export const webhooksRelations = relations(webhooks, ({ one, many }) => ({
+  restaurant: one(restaurants, {
+    fields: [webhooks.restaurantId],
+    references: [restaurants.id],
+  }),
+  deliveries: many(webhookDeliveries),
+}));
+
+// ─── Webhook Deliveries (delivery log) ─────────────────────────────
+
+export const webhookDeliveries = pgTable(
+  "webhook_deliveries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    webhookId: uuid("webhook_id")
+      .notNull()
+      .references(() => webhooks.id, { onDelete: "cascade" }),
+    event: varchar("event", { length: 80 }).notNull(),
+    statusCode: smallint("status_code"),
+    success: boolean("success").notNull().default(false),
+    attempt: smallint("attempt").notNull().default(1),
+    durationMs: integer("duration_ms"),
+    requestBody: text("request_body"),
+    responseBody: text("response_body"),
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("webhook_deliveries_webhook_idx").on(t.webhookId, t.createdAt),
+  ]
+);
+
+export const webhookDeliveriesRelations = relations(webhookDeliveries, ({ one }) => ({
+  webhook: one(webhooks, {
+    fields: [webhookDeliveries.webhookId],
+    references: [webhooks.id],
+  }),
+}));
+
 // ─── API Keys ──────────────────────────────────────────────────────
 
 export const apiKeys = pgTable(

@@ -112,6 +112,39 @@ export const api = {
         method: "DELETE",
         body: JSON.stringify({ type }),
       }),
+    listWebhooks: () => request<any[]>("/api/admin/webhooks"),
+    getWebhookEvents: () =>
+      request<{ key: string; label: string }[]>("/api/admin/webhooks/events"),
+    createWebhook: (data: Record<string, unknown>) =>
+      request<any>("/api/admin/webhooks", {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
+    updateWebhook: (id: string, data: Record<string, unknown>) =>
+      request<any>(`/api/admin/webhooks/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(data),
+      }),
+    deleteWebhook: (id: string) =>
+      request<any>(`/api/admin/webhooks/${id}`, { method: "DELETE" }),
+    testWebhook: (id: string, event?: string) =>
+      request<{
+        success: boolean;
+        statusCode: number | null;
+        responseBody: string | null;
+        error: string | null;
+        durationMs: number;
+      }>(`/api/admin/webhooks/${id}/test`, {
+        method: "POST",
+        body: JSON.stringify({ event }),
+      }),
+    rotateWebhookSecret: (id: string) =>
+      request<{ id: string; secret: string }>(
+        `/api/admin/webhooks/${id}/rotate-secret`,
+        { method: "POST" },
+      ),
+    getWebhookDeliveries: (id: string, limit = 50) =>
+      request<any[]>(`/api/admin/webhooks/${id}/deliveries?limit=${limit}`),
   },
   booking: {
     getRestaurant: (slug: string) => request<any>(`/api/booking/${slug}`),

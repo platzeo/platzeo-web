@@ -22,7 +22,7 @@ import { localDateStr } from "./utils";
 /* ── Modal state ─────────────────────────────────────────────────── */
 export type ModalState =
   | { type: "none" }
-  | { type: "new-reservation" }
+  | { type: "new-reservation"; walkIn?: boolean }
   | { type: "reservation-detail"; reservationId: string }
   | { type: "table-form"; table?: Table }
   | { type: "delete-table"; tableId: string; tableName: string };
@@ -56,6 +56,7 @@ interface AdminStore {
   setSelectedDate: (date: string) => void;
   modal: ModalState;
   openNewReservation: () => void;
+  openNewWalkin: () => void;
   openReservationDetail: (id: string) => void;
   openTableForm: (table?: Table) => void;
   openDeleteTable: (id: string, name: string) => void;
@@ -281,6 +282,10 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     () => setModal({ type: "new-reservation" }),
     [],
   );
+  const openNewWalkin = useCallback(
+    () => setModal({ type: "new-reservation", walkIn: true }),
+    [],
+  );
   const openReservationDetail = useCallback(
     (id: string) => setModal({ type: "reservation-detail", reservationId: id }),
     [],
@@ -444,6 +449,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         setSelectedDate,
         modal,
         openNewReservation,
+        openNewWalkin,
         openReservationDetail,
         openTableForm,
         openDeleteTable,

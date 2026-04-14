@@ -16,6 +16,7 @@ import {
   UtensilsCrossed,
   LogOut,
   X,
+  Webhook,
 } from "lucide-react";
 import { useAdminStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -28,6 +29,7 @@ const navItems = [
   { href: "/admin/guests",        label: "Gäste",          icon: Users },
   { href: "/admin/booking-page", label: "Buchungsseite",  icon: Palette },
   { href: "/admin/loyalty",       label: "Treueprogramm",  icon: Gift },
+  { href: "/admin/webhooks",      label: "Webhooks",       icon: Webhook },
   { href: "/admin/settings",      label: "Einstellungen",  icon: Settings },
 ];
 

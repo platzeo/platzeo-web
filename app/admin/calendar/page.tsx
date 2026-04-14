@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AdminHeader, QuickAddButton } from "@/components/admin/header";
+import { AdminHeader, QuickAddButton, QuickWalkInButton } from "@/components/admin/header";
 import { WeekCalendar } from "@/components/admin/week-calendar";
 import { DayCalendar } from "@/components/admin/day-calendar";
 import { MonthCalendar } from "@/components/admin/month-calendar";
@@ -47,6 +47,7 @@ export default function CalendarPage() {
                 </button>
               ))}
             </div>
+            <QuickWalkInButton />
             <QuickAddButton />
           </div>
         }

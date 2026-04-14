@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Search, Loader2 } from "lucide-react";
+import { Plus, Search, Loader2, UserPlus } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { CalendarPicker } from "@/components/admin/calendar-picker";
 import { Button } from "@/components/ui/button";
@@ -34,6 +34,7 @@ export default function ReservationsPage() {
     selectedDate,
     setSelectedDate,
     openNewReservation,
+    openNewWalkin,
     openReservationDetail,
     loading,
   } = useAdminStore();
@@ -63,10 +64,16 @@ export default function ReservationsPage() {
         title="Reservierungen"
         subtitle={formatShortDate(selectedDateObj)}
         action={
-          <Button size="sm" variant="primary" onClick={openNewReservation}>
-            <Plus className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Neue Reservierung</span>
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="secondary" onClick={openNewWalkin}>
+              <UserPlus className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Walk-in</span>
+            </Button>
+            <Button size="sm" variant="primary" onClick={openNewReservation}>
+              <Plus className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Neue Reservierung</span>
+            </Button>
+          </div>
         }
       />
 

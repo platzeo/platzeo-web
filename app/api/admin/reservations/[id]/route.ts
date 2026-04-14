@@ -7,6 +7,7 @@ import {
   sendBookingConfirmedEmail,
   sendBookingCancelledEmail,
 } from "@/lib/email";
+import { dispatchWebhook, type WebhookEvent } from "@/lib/webhooks";
 
 export async function PATCH(
   request: NextRequest,
@@ -117,6 +118,30 @@ export async function PATCH(
           .set({ status: "free" })
           .where(eq(tables.id, updated.tableId));
       }
+    }
+  }
+
+  dispatchWebhook({
+    restaurantId,
+    event: "reservation.updated",
+    data: { reservation: updated },
+  });
+
+  if (body.status) {
+    const statusEventMap: Record<string, WebhookEvent> = {
+      confirmed: "reservation.confirmed",
+      cancelled: "reservation.cancelled",
+      seated: "reservation.seated",
+      completed: "reservation.completed",
+      no_show: "reservation.no_show",
+    };
+    const specific = statusEventMap[body.status];
+    if (specific) {
+      dispatchWebhook({
+        restaurantId,
+        event: specific,
+        data: { reservation: updated },
+      });
     }
   }
 

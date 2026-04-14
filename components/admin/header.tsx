@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Bell, Plus, Menu } from "lucide-react";
+import { Bell, Plus, Menu, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NotificationPanel } from "@/components/admin/notification-panel";
 import { useAdminStore } from "@/lib/store";
@@ -71,6 +71,16 @@ export function QuickAddButton({ label = "Reservierung" }: { label?: string }) {
   return (
     <Button size="sm" variant="primary" onClick={openNewReservation}>
       <Plus className="w-3.5 h-3.5" />
+      <span className="hidden sm:inline">{label}</span>
+    </Button>
+  );
+}
+
+export function QuickWalkInButton({ label = "Walk-in" }: { label?: string }) {
+  const { openNewWalkin } = useAdminStore();
+  return (
+    <Button size="sm" variant="secondary" onClick={openNewWalkin}>
+      <UserPlus className="w-3.5 h-3.5" />
       <span className="hidden sm:inline">{label}</span>
     </Button>
   );

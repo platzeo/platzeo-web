@@ -61,7 +61,7 @@ function isOversized(maxCapacity: number, partySize: number): boolean {
 
 export function NewReservationModal() {
   const { modal, closeModal, addReservation, restaurant } = useAdminStore();
-  const open = modal.type === "new-reservation";
+  const open = modal.type === "new-reservation" && !modal.walkIn;
 
   const today = localDateStr();
   const slotInterval = restaurant?.slotIntervalMinutes ?? 30;

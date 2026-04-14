@@ -12,53 +12,14 @@ import {
   Zap,
   Users,
   ChevronRight,
+  Gift,
+  Palette,
+  Wallet,
+  Smartphone,
 } from "lucide-react";
 import { PricingButton } from "@/components/pricing-button";
-
-/* ─── Nav ─────────────────────────────────────────────────────── */
-function Nav() {
-  return (
-    <header className="sticky top-0 z-50 bg-[var(--color-surface-container-lowest)]/90 backdrop-blur-md border-b border-[var(--color-surface-container)]">
-      <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
-        <div className="flex items-center">
-          <img
-            src="/logos/platzeo-header.svg"
-            alt="platzeo"
-            className="h-10 w-auto"
-          />
-        </div>
-
-        <nav className="hidden md:flex items-center gap-6">
-          {["Features", "Integrationen", "Preise", "Blog"].map((item) => (
-            <a
-              key={item}
-              href="#"
-              className="text-sm text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] transition-colors"
-            >
-              {item}
-            </a>
-          ))}
-        </nav>
-
-        <div className="flex items-center gap-3">
-          <Link
-            href="/admin"
-            className="text-sm text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] transition-colors hidden sm:block"
-          >
-            Anmelden
-          </Link>
-          <Link
-            href="/signup"
-            className="gradient-primary text-white text-sm font-medium px-4 h-9 rounded-md flex items-center gap-1.5 hover:opacity-90 transition-opacity"
-          >
-            Kostenlos starten
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
-        </div>
-      </div>
-    </header>
-  );
-}
+import { MarketingNav } from "@/components/marketing/nav";
+import { MarketingFooter } from "@/components/marketing/footer";
 
 /* ─── Hero ─────────────────────────────────────────────────────── */
 function Hero() {
@@ -108,7 +69,7 @@ function Hero() {
         </div>
 
         <p className="text-xs text-[var(--color-outline)]">
-          Keine Kreditkarte erforderlich · Einrichtung in unter 10 Minuten
+          14 Tage kostenlos · Einrichtung in unter 10 Minuten
         </p>
 
         {/* Dashboard mockup - no fake browser chrome */}
@@ -143,66 +104,86 @@ function Hero() {
                 </div>
               </div>
 
-              <div className="flex-1 bg-[var(--color-surface)] p-4 md:p-6 space-y-4">
-                <div className="grid grid-cols-3 gap-3">
-                  {[
-                    { label: "Reservierungen", value: "24" },
-                    { label: "Gäste heute", value: "78" },
-                    { label: "Freie Tische", value: "6" },
-                  ].map(({ label, value }) => (
-                    <div
-                      key={label}
-                      className="bg-[var(--color-surface-container-low)] p-3 rounded-sm"
-                    >
-                      <p className="text-[9px] uppercase tracking-wide text-[var(--color-on-surface-variant)] font-bold hidden md:block">
-                        {label}
-                      </p>
-                      <p className="font-display text-xl md:text-2xl font-bold text-[var(--color-on-surface)]">
-                        {value}
-                      </p>
-                    </div>
-                  ))}
+              <div className="flex-1 bg-[var(--color-surface)] p-4 md:p-6 space-y-3 md:space-y-4 min-w-0">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="font-display text-sm md:text-base font-semibold text-[var(--color-on-surface)]">
+                      Belegungsübersicht
+                    </p>
+                    <p className="text-[9px] md:text-[10px] text-[var(--color-on-surface-variant)]">
+                      Heute · 24 Reservierungen · 82% ausgelastet
+                    </p>
+                  </div>
+                  <div className="hidden md:flex items-center gap-3 text-[9px] text-[var(--color-on-surface-variant)]">
+                    <span className="flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-sm bg-[var(--color-status-confirmed)]" />
+                      Bestätigt
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-sm bg-[var(--color-status-seated)]" />
+                      Besetzt
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-sm bg-[var(--color-status-pending)]" />
+                      Anfrage
+                    </span>
+                  </div>
                 </div>
 
-                <div className="bg-[var(--color-surface-container-low)] rounded-sm overflow-hidden">
-                  {[
-                    {
-                      time: "18:00",
-                      name: "Schmidt, T.",
-                      size: 4,
-                      dot: "bg-[var(--color-status-confirmed)]",
-                    },
-                    {
-                      time: "18:30",
-                      name: "Müller, S.",
-                      size: 2,
-                      dot: "bg-[var(--color-status-seated)]",
-                    },
-                    {
-                      time: "19:00",
-                      name: "Garcia, M.",
-                      size: 6,
-                      dot: "bg-[var(--color-status-pending)]",
-                    },
-                  ].map(({ time, name, size, dot }) => (
+                {/* Table × time grid */}
+                <div className="bg-[var(--color-surface-container-low)] rounded-sm p-2 md:p-3">
+                  <div className="grid grid-cols-[1.5rem_repeat(8,_1fr)] md:grid-cols-[2rem_repeat(8,_1fr)] gap-0.5 md:gap-1 text-[8px] md:text-[9px] text-[var(--color-on-surface-variant)] mb-1">
+                    <span />
+                    {["17", "18", "19", "20", "21", "22", "23", "24"].map(
+                      (h) => (
+                        <span
+                          key={h}
+                          className="text-center font-display font-bold tabular-nums"
+                        >
+                          {h}
+                        </span>
+                      ),
+                    )}
+                  </div>
+                  {(() => {
+                    const statusBg: Record<string, string> = {
+                      confirmed: "bg-[var(--color-status-confirmed)]",
+                      seated: "bg-[var(--color-status-seated)]",
+                      pending: "bg-[var(--color-status-pending)]",
+                    };
+                    const rows: {
+                      t: string;
+                      blocks: { s: number; w: number; c: keyof typeof statusBg }[];
+                    }[] = [
+                      { t: "T1", blocks: [{ s: 1, w: 2, c: "confirmed" }, { s: 5, w: 2, c: "pending" }] },
+                      { t: "T2", blocks: [{ s: 0, w: 3, c: "seated" }, { s: 4, w: 2, c: "confirmed" }] },
+                      { t: "T3", blocks: [{ s: 2, w: 2, c: "confirmed" }] },
+                      { t: "T4", blocks: [{ s: 1, w: 3, c: "seated" }, { s: 6, w: 2, c: "confirmed" }] },
+                      { t: "T5", blocks: [{ s: 3, w: 2, c: "pending" }] },
+                    ];
+                    return rows.map(({ t, blocks }) => (
                     <div
-                      key={time}
-                      className="flex items-center gap-3 px-4 py-2.5 border-b border-[var(--color-outline-variant)]/10 last:border-0"
+                      key={t}
+                      className="grid grid-cols-[1.5rem_repeat(8,_1fr)] md:grid-cols-[2rem_repeat(8,_1fr)] gap-0.5 md:gap-1 items-center py-0.5"
                     >
-                      <span className="text-[10px] font-display font-bold text-[var(--color-on-surface)] w-10 flex-shrink-0">
-                        {time}
+                      <span className="text-[8px] md:text-[9px] font-display font-bold text-[var(--color-on-surface-variant)]">
+                        {t}
                       </span>
-                      <span className="text-[10px] text-[var(--color-on-surface)] flex-1 hidden md:block">
-                        {name}
-                      </span>
-                      <span className="text-[10px] text-[var(--color-on-surface-variant)]">
-                        {size}P
-                      </span>
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${dot}`}
-                      />
+                      <div className="col-span-8 relative h-3.5 md:h-4 bg-[var(--color-surface-container)] rounded-[2px]">
+                        {blocks.map(({ s, w, c }, i) => (
+                          <div
+                            key={i}
+                            className={`absolute top-0 bottom-0 rounded-[2px] ${statusBg[c]}`}
+                            style={{
+                              left: `${(s / 8) * 100}%`,
+                              width: `calc(${(w / 8) * 100}% - 2px)`,
+                            }}
+                          />
+                        ))}
+                      </div>
                     </div>
-                  ))}
+                    ));
+                  })()}
                 </div>
               </div>
             </div>
@@ -213,30 +194,30 @@ function Hero() {
   );
 }
 
-/* ─── Social Proof ─────────────────────────────────────────────── */
+/* ─── Beta Banner ──────────────────────────────────────────────── */
 function SocialProof() {
   return (
-    <section className="bg-[var(--color-surface-container-low)] py-10">
-      <div className="max-w-6xl mx-auto px-6">
-        <p className="text-center text-xs font-bold uppercase tracking-[0.08em] text-[var(--color-outline)] mb-8">
-          Vertraut von Restaurants in ganz Deutschland
+    <section className="bg-[var(--color-surface-container-low)] py-12">
+      <div className="max-w-3xl mx-auto px-6 text-center space-y-4">
+        <span className="inline-block text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--color-primary)] bg-[var(--color-primary)]/10 px-3 py-1 rounded-full">
+          Beta
+        </span>
+        <h2 className="font-display text-2xl md:text-3xl font-semibold text-[var(--color-on-surface)] leading-tight">
+          platzeo.de ist aktuell in der Beta-Phase
+        </h2>
+        <p className="text-[var(--color-on-surface-variant)] leading-relaxed">
+          Wir suchen Restaurants, die platzeo.de als Erste einsetzen möchten.
+          Beta-Tester nutzen die gesamte Software dauerhaft kostenlos und
+          gestalten mit uns, was als Nächstes gebaut wird.
         </p>
-        <div className="flex flex-wrap items-center justify-center gap-8 md:gap-16">
-          {[
-            "Bella Italia",
-            "Sushi Zen",
-            "La Brasserie",
-            "Zum Goldenen Löwen",
-            "Tapas & Co",
-            "The Rooftop",
-          ].map((name) => (
-            <span
-              key={name}
-              className="font-display text-sm font-semibold text-[var(--color-surface-container-highest)] uppercase tracking-[0.06em]"
-            >
-              {name}
-            </span>
-          ))}
+        <div className="pt-2">
+          <Link
+            href="/signup"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--color-primary)] hover:opacity-80 transition-opacity"
+          >
+            Als Beta-Tester bewerben
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
         </div>
       </div>
     </section>
@@ -258,10 +239,16 @@ const features = [
       "Tische nach Bereichen organisieren, kombinieren und im interaktiven Grundriss-Editor positionieren. Echtzeit-Belegungsstatus auf einen Blick.",
   },
   {
-    icon: LayoutTemplate,
-    title: "Eigene Buchungsseite",
+    icon: Palette,
+    title: "Buchungsseite mit visuellem Editor",
     description:
-      "Jedes Restaurant erhält eine eigene Subdomain oder Custom Domain - vollständig mit Logo, Farbe und Texten anpassbar.",
+      "Jedes Restaurant erhält eine eigene Subdomain oder Custom Domain. Mit dem visuellen Editor lassen sich Logo, Farben, Hero-Bild und Texte per Klick anpassen - ganz ohne Code. Aktivieren und deaktivieren Sie die Buchung jederzeit.",
+  },
+  {
+    icon: Gift,
+    title: "Treueprogramm mit Wallet-Pässen",
+    description:
+      "Stempelkarten oder Punktesystem pro Restaurant - mit digitalen Pässen für Apple Wallet und Google Wallet. Gäste erhalten ihre Karte per E-Mail oder QR-Code, Sie drucken bei Bedarf eine physische Karte.",
   },
   {
     icon: Globe,
@@ -373,7 +360,7 @@ function HowItWorks() {
           {steps.map(({ number, title, description }, i) => (
             <div key={number} className="relative">
               {i < 2 && (
-                <div className="hidden md:block absolute top-6 left-[calc(100%+8px)] w-[calc(100%-16px)] h-px bg-[var(--color-outline-variant)]/20" />
+                <div className="hidden md:block absolute top-6 left-[calc(100%+8px)] w-[calc(2rem-16px)] h-px bg-[var(--color-outline-variant)]/20" />
               )}
               <div className="space-y-4">
                 <div className="font-display text-4xl font-bold text-[var(--color-surface-container-highest)]">
@@ -401,6 +388,18 @@ const integrations = [
     name: "Reserve with Google",
     description: "Direkte Buchung aus Google Maps & Search",
     tag: "Coming Soon",
+  },
+  {
+    icon: Wallet,
+    name: "Apple Wallet",
+    description: "Signierte .pkpass-Treuekarten direkt aufs iPhone",
+    tag: "Wallet",
+  },
+  {
+    icon: Smartphone,
+    name: "Google Wallet",
+    description: "Treuekarten per Save-Link für Android-Geräte",
+    tag: "Wallet",
   },
   {
     icon: Puzzle,
@@ -499,7 +498,7 @@ const plans: {
     features: [
       "1 Restaurant",
       "Unbegrenzte Reservierungen",
-      "Eigene Buchungsseite",
+      "Eigene Buchungsseite mit visuellem Editor",
       "E-Mail Bestätigungen",
       "Basis Tischverwaltung",
       "iFrame Embed",
@@ -514,6 +513,7 @@ const plans: {
     description: "Für wachsende Gastronomen.",
     features: [
       "Bis zu 3 Restaurants",
+      "Treueprogramm mit Apple & Google Wallet",
       "WordPress Plugin",
       "Reserve with Google (Coming Soon)",
       "SMS Benachrichtigungen",
@@ -710,104 +710,11 @@ function CTABanner() {
   );
 }
 
-/* ─── Footer ────────────────────────────────────────────────────── */
-function Footer() {
-  return (
-    <footer className="bg-[var(--color-inverse-surface)] py-14">
-      <div className="max-w-6xl mx-auto px-6">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-8 mb-12">
-          <div className="col-span-2 md:col-span-1 space-y-4">
-            <div className="flex items-center gap-2.5">
-              <img
-                src="/logos/platzeo-icon-white.svg"
-                alt="platzeo"
-                className="h-18 w-auto"
-              />
-              <span className="font-display text-xl font-semibold text-[var(--color-inverse-on-surface)]">
-                platzeo.de
-              </span>
-            </div>
-            <p className="text-xs text-[var(--color-inverse-on-surface-muted)] leading-relaxed">
-              Die moderne Reservierungsplattform für anspruchsvolle Gastronomen.
-            </p>
-          </div>
-
-          {[
-            {
-              heading: "Produkt",
-              links: [
-                "Features",
-                "Integrationen",
-                "Preise",
-                "Changelog",
-                "Status",
-              ],
-            },
-            {
-              heading: "Ressourcen",
-              links: [
-                "Dokumentation",
-                "API Referenz",
-                "WordPress Plugin",
-                "Blog",
-                "Support",
-              ],
-            },
-            {
-              heading: "Unternehmen",
-              links: [
-                "Über uns",
-                "Karriere",
-                "Datenschutz",
-                "AGB",
-                "Impressum",
-              ],
-            },
-          ].map(({ heading, links }) => (
-            <div key={heading}>
-              <p className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--color-inverse-on-surface-muted)] mb-4">
-                {heading}
-              </p>
-              <ul className="space-y-2.5">
-                {links.map((link) => (
-                  <li key={link}>
-                    <a
-                      href="#"
-                      className="text-sm text-[var(--color-inverse-on-surface-muted)] hover:text-[var(--color-inverse-on-surface)] transition-colors"
-                    >
-                      {link}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
-
-        <div className="border-t border-white/5 pt-6 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <p className="text-xs text-[var(--color-inverse-on-surface-muted)]">
-            © 2026 platzeo.de - Alle Rechte vorbehalten.
-          </p>
-          <div className="flex items-center gap-2 text-xs text-[var(--color-inverse-on-surface-muted)]">
-            <span>Entwickelt mit</span>
-            <Link
-              href="/admin"
-              className="hover:text-[var(--color-inverse-on-surface)] transition-colors underline underline-offset-2"
-            >
-              platzeo.de Admin →
-            </Link>
-          </div>
-        </div>
-      </div>
-    </footer>
-  );
-}
-
 /* ─── Page ──────────────────────────────────────────────────────── */
 export default function HomePage() {
   return (
     <div className="min-h-screen">
-      <Nav />
+      <MarketingNav />
       <Hero />
       <SocialProof />
       <Features />
@@ -815,7 +722,7 @@ export default function HomePage() {
       <Integrations />
       <Pricing />
       <CTABanner />
-      <Footer />
+      <MarketingFooter />
     </div>
   );
 }
