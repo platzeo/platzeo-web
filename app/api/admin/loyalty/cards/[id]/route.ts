@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { loyaltyCards, loyaltyPrograms, guests } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import { requireRestaurantAuth } from "@/lib/api-auth";
+import { notifyApplePassUpdate } from "@/lib/loyalty/apns";
 import { z } from "zod";
 
 async function loadCard(id: string, restaurantId: string) {
@@ -63,6 +64,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     .set(patch)
     .where(eq(loyaltyCards.id, id))
     .returning();
+
+  // Status changes (blocked/expired) must reach Apple Wallet so the pass
+  // re-fetches and gets a 410 from the passes endpoint.
+  void notifyApplePassUpdate(id);
+
   return Response.json(updated);
 }
 
