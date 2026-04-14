@@ -3,15 +3,37 @@ import { loyaltyCards, loyaltyPrograms, restaurants } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import { buildSaveUrl, isGoogleWalletConfigured } from "@/lib/loyalty/google-pass";
 import { syncGoogleWallet } from "@/lib/loyalty/issuance";
+import { errorHtmlResponse } from "@/lib/error-page";
 
 export async function GET(
   _req: Request,
   { params }: { params: Promise<{ slug: string; id: string }> }
 ) {
+  try {
+    return await handle(params);
+  } catch (err) {
+    console.error("[google-save] failed:", err);
+    return errorHtmlResponse({
+      title: "Google Wallet Pass konnte nicht erstellt werden",
+      message:
+        "Der Pass f\u00fcr Google Wallet konnte gerade nicht erstellt werden. Bitte versuchen Sie es sp\u00e4ter erneut.",
+      detail:
+        process.env.NODE_ENV !== "production" && err instanceof Error ? err.message : undefined,
+    });
+  }
+}
+
+async function handle(
+  params: Promise<{ slug: string; id: string }>,
+): Promise<Response> {
   const { slug, id } = await params;
 
   if (!isGoogleWalletConfigured()) {
-    return new Response("Google Wallet not configured", { status: 503 });
+    return errorHtmlResponse({
+      status: 503,
+      title: "Google Wallet nicht verf\u00fcgbar",
+      message: "Google Wallet ist f\u00fcr diese Installation nicht konfiguriert.",
+    });
   }
 
   const [row] = await db
@@ -21,10 +43,21 @@ export async function GET(
     .innerJoin(restaurants, eq(loyaltyPrograms.restaurantId, restaurants.id))
     .where(and(eq(loyaltyCards.id, id), eq(restaurants.slug, slug)))
     .limit(1);
-  if (!row) return new Response("Not found", { status: 404 });
-  if (row.card.status !== "active") return new Response("Card inactive", { status: 403 });
+  if (!row) {
+    return errorHtmlResponse({
+      status: 404,
+      title: "Karte nicht gefunden",
+      message: "Diese Treuekarte existiert nicht oder geh\u00f6rt nicht zu diesem Restaurant.",
+    });
+  }
+  if (row.card.status !== "active") {
+    return errorHtmlResponse({
+      status: 403,
+      title: "Karte inaktiv",
+      message: "Diese Treuekarte ist nicht mehr aktiv und kann nicht mehr zu Google Wallet hinzugef\u00fcgt werden.",
+    });
+  }
 
-  // Ensure both class + object exist (idempotent)
   await syncGoogleWallet(row.card.id);
 
   const [fresh] = await db
@@ -40,7 +73,11 @@ export async function GET(
     .limit(1);
 
   if (!fresh?.googleObjectId || !program?.googleClassId) {
-    return new Response("Google Wallet sync incomplete", { status: 500 });
+    return errorHtmlResponse({
+      title: "Google Wallet Synchronisation unvollst\u00e4ndig",
+      message:
+        "Die Karte konnte nicht vollst\u00e4ndig mit Google Wallet synchronisiert werden. Bitte versuchen Sie es sp\u00e4ter erneut.",
+    });
   }
 
   const url = await buildSaveUrl(fresh.googleObjectId, program.googleClassId);

@@ -2,11 +2,29 @@ import { db } from "@/lib/db";
 import { loyaltyCards, loyaltyPrograms, restaurants, guests } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import { generateApplePass } from "@/lib/loyalty/apple-pass";
+import { errorHtmlResponse } from "@/lib/error-page";
 
 export async function GET(
   _req: Request,
   { params }: { params: Promise<{ slug: string; id: string }> }
 ) {
+  try {
+    return await handle(params);
+  } catch (err) {
+    console.error("[apple.pkpass] failed:", err);
+    return errorHtmlResponse({
+      title: "Apple Wallet Pass konnte nicht erstellt werden",
+      message:
+        "Der Pass f\u00fcr Apple Wallet konnte gerade nicht generiert werden. Bitte versuchen Sie es sp\u00e4ter erneut.",
+      detail:
+        process.env.NODE_ENV !== "production" && err instanceof Error ? err.message : undefined,
+    });
+  }
+}
+
+async function handle(
+  params: Promise<{ slug: string; id: string }>,
+): Promise<Response> {
   const { slug, id } = await params;
 
   const [row] = await db
@@ -23,9 +41,21 @@ export async function GET(
     .where(and(eq(loyaltyCards.id, id), eq(restaurants.slug, slug)))
     .limit(1);
 
-  if (!row) return new Response("Not found", { status: 404 });
+  if (!row) {
+    return errorHtmlResponse({
+      status: 404,
+      title: "Karte nicht gefunden",
+      message: "Diese Treuekarte existiert nicht oder geh\u00f6rt nicht zu diesem Restaurant.",
+    });
+  }
   const { card, program, restaurant, guest } = row;
-  if (card.status !== "active") return new Response("Card inactive", { status: 403 });
+  if (card.status !== "active") {
+    return errorHtmlResponse({
+      status: 403,
+      title: "Karte inaktiv",
+      message: "Diese Treuekarte ist nicht mehr aktiv und kann nicht mehr zu Apple Wallet hinzugef\u00fcgt werden.",
+    });
+  }
 
   const base = process.env.NEXT_PUBLIC_APP_URL || "https://platzeo.de";
 
