@@ -866,6 +866,35 @@ export const loyaltyCardsRelations = relations(loyaltyCards, ({ one, many }) => 
   transactions: many(loyaltyTransactions),
 }));
 
+// ─── Apple PassKit device registrations ──────────────────────────────
+// Apple Wallet calls /v1/devices/.../registrations/... after a user adds
+// a pass; we persist the APNs push token here so we can notify the device
+// when the card changes (stamp added, reward redeemed, etc.).
+
+export const loyaltyAppleDeviceRegistrations = pgTable(
+  "loyalty_apple_device_registrations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    cardId: uuid("card_id")
+      .notNull()
+      .references(() => loyaltyCards.id, { onDelete: "cascade" }),
+    deviceLibraryIdentifier: varchar("device_library_identifier", { length: 200 }).notNull(),
+    passTypeIdentifier: varchar("pass_type_identifier", { length: 200 }).notNull(),
+    pushToken: varchar("push_token", { length: 200 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("apple_device_reg_unique_idx").on(
+      t.deviceLibraryIdentifier,
+      t.passTypeIdentifier,
+      t.cardId,
+    ),
+    index("apple_device_reg_card_idx").on(t.cardId),
+    index("apple_device_reg_device_idx").on(t.deviceLibraryIdentifier, t.passTypeIdentifier),
+  ],
+);
+
 // ─── Loyalty Transactions (phase-1 stub, used heavily in phase 2) ───
 
 export const loyaltyTransactions = pgTable(

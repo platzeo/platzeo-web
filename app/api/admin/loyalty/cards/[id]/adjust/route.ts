@@ -6,6 +6,7 @@ import {
 } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import { requireRestaurantAuth } from "@/lib/api-auth";
+import { notifyApplePassUpdate } from "@/lib/loyalty/apns";
 import { z } from "zod";
 
 const adjustSchema = z.object({
@@ -61,6 +62,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     delta: parsed.data.delta,
     note: parsed.data.note ?? null,
   });
+
+  // The loyaltyCards update above already bumped updatedAt, so the web
+  // service will see a new tag on next poll — just ping APNs so Wallet polls.
+  void notifyApplePassUpdate(id);
 
   return Response.json(updated);
 }
