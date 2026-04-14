@@ -59,22 +59,38 @@ export default async function MyCardDetail({ params }: Props) {
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
-        <div className="text-sm font-medium text-slate-700">Karte speichern</div>
-        <a
-          href={`/api/${restaurant.slug}/loyalty/cards/${cardId}/apple.pkpass`}
-          className="block w-full py-3 rounded-lg text-center font-semibold bg-black text-white"
-        >
-          Zu Apple Wallet hinzufügen
-        </a>
-        {googleAvailable && (
+      <div className="bg-white rounded-2xl border border-slate-200 p-5">
+        <div className="text-sm font-medium text-slate-700 mb-3">Karte speichern</div>
+        <div className="flex flex-wrap items-center justify-center gap-3">
           <a
-            href={`/api/${restaurant.slug}/loyalty/cards/${cardId}/google-save`}
-            className="block w-full py-3 rounded-lg text-center font-semibold border border-slate-200 text-slate-800 bg-white"
+            href={`/api/${restaurant.slug}/loyalty/cards/${cardId}/apple.pkpass`}
+            aria-label="Zu Apple Wallet hinzufügen"
+            className="inline-block"
           >
-            Zu Google Wallet hinzufügen
+            <img
+              src="/logos/wallet-badges/add-to-apple-wallet.svg"
+              alt="Zu Apple Wallet hinzufügen"
+              width={173}
+              height={54}
+              className="block h-[54px] w-auto"
+            />
           </a>
-        )}
+          {googleAvailable && (
+            <a
+              href={`/api/${restaurant.slug}/loyalty/cards/${cardId}/google-save`}
+              aria-label="Zu Google Wallet hinzufügen"
+              className="inline-block"
+            >
+              <img
+                src="/logos/wallet-badges/add-to-google-wallet.svg"
+                alt="Zu Google Wallet hinzufügen"
+                width={195}
+                height={54}
+                className="block h-[54px] w-auto"
+              />
+            </a>
+          )}
+        </div>
       </div>
     </div>
   );

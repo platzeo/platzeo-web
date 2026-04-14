@@ -95,26 +95,42 @@ export default async function LoyaltyCardPage({ params }: Props) {
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl shadow-lg border border-slate-100 p-6 space-y-3">
-          <div className="text-sm font-medium text-slate-700">Karte speichern</div>
-          <a
-            href={`/api/${slug}/loyalty/cards/${cardId}/apple.pkpass`}
-            className="block w-full py-3 rounded-lg text-center font-semibold bg-black text-white"
-          >
-            Zu Apple Wallet hinzufügen
-          </a>
-          {googleAvailable ? (
+        <div className="bg-white rounded-2xl shadow-lg border border-slate-100 p-6">
+          <div className="text-sm font-medium text-slate-700 mb-3">Karte speichern</div>
+          <div className="flex flex-wrap items-center justify-center gap-3">
             <a
-              href={`/api/${slug}/loyalty/cards/${cardId}/google-save`}
-              className="block w-full py-3 rounded-lg text-center font-semibold border border-slate-200 text-slate-800 bg-white"
+              href={`/api/${slug}/loyalty/cards/${cardId}/apple.pkpass`}
+              aria-label="Zu Apple Wallet hinzufügen"
+              className="inline-block"
             >
-              Zu Google Wallet hinzufügen
+              <img
+                src="/logos/wallet-badges/add-to-apple-wallet.svg"
+                alt="Zu Apple Wallet hinzufügen"
+                width={173}
+                height={54}
+                className="block h-[54px] w-auto"
+              />
             </a>
-          ) : (
-            <div className="text-xs text-slate-400 text-center">
-              Google Wallet ist für diese Installation noch nicht konfiguriert.
-            </div>
-          )}
+            {googleAvailable ? (
+              <a
+                href={`/api/${slug}/loyalty/cards/${cardId}/google-save`}
+                aria-label="Zu Google Wallet hinzufügen"
+                className="inline-block"
+              >
+                <img
+                  src="/logos/wallet-badges/add-to-google-wallet.svg"
+                  alt="Zu Google Wallet hinzufügen"
+                  width={195}
+                  height={54}
+                  className="block h-[54px] w-auto"
+                />
+              </a>
+            ) : (
+              <div className="text-xs text-slate-400 text-center w-full">
+                Google Wallet ist für diese Installation noch nicht konfiguriert.
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="bg-white rounded-2xl shadow-lg border border-slate-100 p-6 text-sm text-slate-600">
