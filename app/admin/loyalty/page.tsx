@@ -24,6 +24,19 @@ import {
   Plus,
   Trash2,
   Ticket,
+  Search,
+  Filter,
+  MoreHorizontal,
+  Send,
+  ShieldOff,
+  ShieldCheck,
+  FileDown,
+  Copy,
+  Printer,
+  ChevronRight,
+  Minus,
+  StickyNote,
+  X,
 } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { Button } from "@/components/ui/button";
@@ -110,13 +123,20 @@ interface Reward {
 interface CardRow {
   id: string;
   cardNumber: string;
+  qrToken: string;
   stampCount: number;
   pointsBalance: number;
+  redeemedCount: number;
   status: "active" | "blocked" | "expired";
   issuedAt: string;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  adminNotes: string | null;
+  guestId: string;
   firstName: string;
   lastName: string;
   email: string;
+  phone: string | null;
   hasAccount: boolean;
 }
 
@@ -236,9 +256,9 @@ export default function LoyaltyPage() {
         {activeTab === "program" && program && (
           <ProgramTab key={program.id} program={program} onSave={saveProgram} saving={saving} savedFlash={savedFlash} />
         )}
-        {activeTab === "cards" && <CardsTab cards={cards} onReload={loadCards} />}
+        {activeTab === "cards" && program && <CardsTab cards={cards} program={program} onReload={loadCards} />}
         {activeTab === "issue" && program?.active && (
-          <IssueTab onIssued={() => { loadCards(); setActiveTab("cards"); }} />
+          <IssueTab program={program} onIssued={() => { loadCards(); setActiveTab("cards"); }} />
         )}
         {activeTab === "issue" && !program?.active && (
           <div className="text-sm text-[var(--color-on-surface-variant)]">
@@ -416,7 +436,7 @@ function ProgramTab({
       {/* ─── Währung / Benennung ──────────────────────────────── */}
       <Section icon={Tags} title="Benennung" description="Wie heißen die Einheiten, die Gäste sammeln?" defaultOpen={false}>
         <div className="grid sm:grid-cols-2 gap-3">
-          <Field label="Einzahl" hint={`Leer = &quot;${p.mode === "stamp" ? "Stempel" : "Punkt"}&quot;`}>
+          <Field label="Einzahl" hint={`Leer = "${p.mode === "stamp" ? "Stempel" : "Punkt"}"`}>
             <Input
               maxLength={40}
               placeholder={p.mode === "stamp" ? "Stempel" : "Punkt"}
@@ -424,7 +444,7 @@ function ProgramTab({
               onChange={(e) => set("unitNameSingular", e.target.value || null)}
             />
           </Field>
-          <Field label="Mehrzahl" hint={`Leer = &quot;${p.mode === "stamp" ? "Stempel" : "Punkte"}&quot;`}>
+          <Field label="Mehrzahl" hint={`Leer = "${p.mode === "stamp" ? "Stempel" : "Punkte"}"`}>
             <Input
               maxLength={40}
               placeholder={p.mode === "stamp" ? "Stempel" : "Punkte"}
@@ -448,7 +468,7 @@ function ProgramTab({
           >
             <option value="manual">Manuell - Personal scannt / stempelt</option>
             <option value="auto_on_reservation">Automatisch bei bestätigter Reservierung</option>
-            <option value="auto_on_completed">Automatisch bei Status &quot;Erschienen&quot;</option>
+            <option value="auto_on_completed">Automatisch bei Status "Erschienen"</option>
           </select>
         </Field>
 
@@ -582,7 +602,7 @@ function ProgramTab({
       <Section icon={Mail} title="Benachrichtigungen" description="Welche E-Mails Gäste bekommen." defaultOpen={false}>
         <Toggle
           label="E-Mail bei freigeschalteter Belohnung"
-          description="&quot;Deine Belohnung wartet!&quot; - sobald das Ziel erreicht ist."
+          description='"Deine Belohnung wartet!" - sobald das Ziel erreicht ist.'
           checked={p.notifyOnReward}
           onChange={(v) => set("notifyOnReward", v)}
         />
@@ -624,7 +644,7 @@ function ProgramTab({
         <Field label="Hero-Bild-URL" hint="Für die Landing-Page. 1600×800 empfohlen.">
           <Input value={p.heroUrl ?? ""} onChange={(e) => set("heroUrl", e.target.value || null)} />
         </Field>
-        <Field label="Kartenkopf-Text" hint={`Max. 120 Zeichen. Erscheint unter &quot;${p.rewardTitle || "Belohnung"}&quot; auf der Karte.`}>
+        <Field label="Kartenkopf-Text" hint={`Max. 120 Zeichen. Erscheint unter "${p.rewardTitle || "Belohnung"}" auf der Karte.`}>
           <Input maxLength={120} value={p.cardHeroMessage ?? ""}
             placeholder="z. B. Vielen Dank für deine Treue."
             onChange={(e) => set("cardHeroMessage", e.target.value || null)} />
@@ -662,7 +682,106 @@ function ProgramTab({
 
 // ─── Cards tab ────────────────────────────────────────────────────
 
-function CardsTab({ cards, onReload }: { cards: CardRow[]; onReload: () => void }) {
+function unitLabel(program: Program): string {
+  if (program.mode === "stamp") return program.unitNamePlural?.trim() || "Stempel";
+  return program.unitNamePlural?.trim() || "Punkte";
+}
+
+type StatusFilter = "all" | "active" | "blocked" | "expired";
+type SortKey = "newest" | "oldest" | "progress" | "name" | "lastUsed";
+
+function CardsTab({
+  cards,
+  program,
+  onReload,
+}: {
+  cards: CardRow[];
+  program: Program;
+  onReload: () => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [sortKey, setSortKey] = useState<SortKey>("newest");
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [actionCardId, setActionCardId] = useState<string | null>(null);
+
+  const unit = unitLabel(program);
+
+  const filtered = cards
+    .filter((c) => {
+      if (statusFilter !== "all" && c.status !== statusFilter) return false;
+      if (!search.trim()) return true;
+      const q = search.toLowerCase();
+      return (
+        c.cardNumber.toLowerCase().includes(q) ||
+        c.firstName.toLowerCase().includes(q) ||
+        c.lastName.toLowerCase().includes(q) ||
+        c.email.toLowerCase().includes(q) ||
+        (c.phone ?? "").toLowerCase().includes(q) ||
+        (c.adminNotes ?? "").toLowerCase().includes(q)
+      );
+    })
+    .sort((a, b) => {
+      switch (sortKey) {
+        case "newest":
+          return new Date(b.issuedAt).getTime() - new Date(a.issuedAt).getTime();
+        case "oldest":
+          return new Date(a.issuedAt).getTime() - new Date(b.issuedAt).getTime();
+        case "progress":
+          return (
+            (program.mode === "stamp" ? b.stampCount : b.pointsBalance) -
+            (program.mode === "stamp" ? a.stampCount : a.pointsBalance)
+          );
+        case "name":
+          return `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`);
+        case "lastUsed": {
+          const la = a.lastUsedAt ? new Date(a.lastUsedAt).getTime() : 0;
+          const lb = b.lastUsedAt ? new Date(b.lastUsedAt).getTime() : 0;
+          return lb - la;
+        }
+      }
+    });
+
+  const counts = {
+    all: cards.length,
+    active: cards.filter((c) => c.status === "active").length,
+    blocked: cards.filter((c) => c.status === "blocked").length,
+    expired: cards.filter((c) => c.status === "expired").length,
+  };
+
+  function exportCsv() {
+    const header = [
+      "cardNumber",
+      "firstName",
+      "lastName",
+      "email",
+      "phone",
+      "status",
+      "stampCount",
+      "pointsBalance",
+      "redeemedCount",
+      "issuedAt",
+      "lastUsedAt",
+      "expiresAt",
+      "adminNotes",
+    ];
+    const rows = filtered.map((c) =>
+      header.map((k) => {
+        const v = (c as unknown as Record<string, unknown>)[k];
+        const s = v === null || v === undefined ? "" : String(v);
+        return `"${s.replace(/"/g, '""')}"`;
+      }).join(",")
+    );
+    const csv = [header.join(","), ...rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `treuekarten-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   if (cards.length === 0) {
     return (
       <div className="text-sm text-[var(--color-on-surface-variant)] bg-[var(--color-surface-container-lowest)] border border-[var(--color-surface-container)] rounded-xl p-6">
@@ -671,8 +790,132 @@ function CardsTab({ cards, onReload }: { cards: CardRow[]; onReload: () => void 
     );
   }
 
-  async function setStatus(id: string, status: CardRow["status"]) {
-    await fetch(`/api/admin/loyalty/cards/${id}`, {
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-on-surface-variant)] pointer-events-none" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Name, E-Mail, Kartennummer, Notiz…"
+            className="pl-9"
+          />
+        </div>
+        <div className="flex items-center gap-2">
+          <Filter className="w-4 h-4 text-[var(--color-on-surface-variant)]" />
+          <select
+            value={sortKey}
+            onChange={(e) => setSortKey(e.target.value as SortKey)}
+            className="bg-[var(--color-surface-container-lowest)] border border-[var(--color-surface-container)] rounded-md px-2 py-1.5 text-sm"
+          >
+            <option value="newest">Neueste zuerst</option>
+            <option value="oldest">Älteste zuerst</option>
+            <option value="progress">Fortschritt ↓</option>
+            <option value="name">Name A-Z</option>
+            <option value="lastUsed">Zuletzt genutzt</option>
+          </select>
+          <Button variant="tertiary" size="sm" onClick={exportCsv}>
+            <FileDown className="w-4 h-4" /> CSV
+          </Button>
+        </div>
+      </div>
+
+      <div className="flex gap-1.5 flex-wrap">
+        {(["all", "active", "blocked", "expired"] as const).map((s) => (
+          <button
+            key={s}
+            onClick={() => setStatusFilter(s)}
+            className={cn(
+              "px-3 py-1 rounded-full text-xs font-medium border transition-colors",
+              statusFilter === s
+                ? "bg-[var(--color-primary)] text-[var(--color-on-primary)] border-[var(--color-primary)]"
+                : "bg-transparent border-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)]"
+            )}
+          >
+            {s === "all" ? "Alle" : s === "active" ? "Aktiv" : s === "blocked" ? "Gesperrt" : "Abgelaufen"}
+            <span className="ml-1.5 opacity-70">{counts[s]}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="bg-[var(--color-surface-container-lowest)] border border-[var(--color-surface-container)] rounded-xl overflow-hidden">
+        {filtered.length === 0 ? (
+          <div className="p-6 text-sm text-[var(--color-on-surface-variant)]">
+            Keine Karten entsprechen dem Filter.
+          </div>
+        ) : (
+          <ul className="divide-y divide-[var(--color-surface-container)]">
+            {filtered.map((c) => (
+              <CardListRow
+                key={c.id}
+                card={c}
+                program={program}
+                unit={unit}
+                expanded={expanded === c.id}
+                onToggle={() => setExpanded(expanded === c.id ? null : c.id)}
+                onAction={() => setActionCardId(c.id)}
+                onReload={onReload}
+              />
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {actionCardId && (
+        <CardActionsDialog
+          card={cards.find((c) => c.id === actionCardId)!}
+          program={program}
+          unit={unit}
+          onClose={() => setActionCardId(null)}
+          onReload={onReload}
+        />
+      )}
+    </div>
+  );
+}
+
+function progressFor(card: CardRow, program: Program): { current: number; target: number; label: string } {
+  if (program.mode === "stamp") {
+    return {
+      current: card.stampCount,
+      target: program.stampsRequired,
+      label: `${card.stampCount} / ${program.stampsRequired}`,
+    };
+  }
+  const target = program.rewardPointsCost > 0 ? program.rewardPointsCost : 0;
+  return {
+    current: card.pointsBalance,
+    target,
+    label: target > 0 ? `${card.pointsBalance} / ${target}` : String(card.pointsBalance),
+  };
+}
+
+function CardListRow({
+  card,
+  program,
+  unit,
+  expanded,
+  onToggle,
+  onAction,
+  onReload,
+}: {
+  card: CardRow;
+  program: Program;
+  unit: string;
+  expanded: boolean;
+  onToggle: () => void;
+  onAction: () => void;
+  onReload: () => void;
+}) {
+  const progress = progressFor(card, program);
+  const pct = progress.target > 0 ? Math.min(100, (progress.current / progress.target) * 100) : 0;
+  const expiresSoon =
+    card.expiresAt &&
+    new Date(card.expiresAt).getTime() - Date.now() < 30 * 24 * 60 * 60 * 1000;
+
+  async function quickStatus(status: CardRow["status"]) {
+    await fetch(`/api/admin/loyalty/cards/${card.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status }),
@@ -681,62 +924,364 @@ function CardsTab({ cards, onReload }: { cards: CardRow[]; onReload: () => void 
   }
 
   return (
-    <div className="bg-[var(--color-surface-container-lowest)] border border-[var(--color-surface-container)] rounded-xl overflow-hidden">
-      <table className="w-full text-sm">
-        <thead className="bg-[var(--color-surface-container-low)] text-left">
-          <tr>
-            <th className="px-4 py-3 font-medium">Karte</th>
-            <th className="px-4 py-3 font-medium">Gast</th>
-            <th className="px-4 py-3 font-medium">Fortschritt</th>
-            <th className="px-4 py-3 font-medium">Status</th>
-            <th className="px-4 py-3"></th>
-          </tr>
-        </thead>
-        <tbody>
-          {cards.map((c) => (
-            <tr key={c.id} className="border-t border-[var(--color-surface-container)]">
-              <td className="px-4 py-3 font-mono text-xs">{c.cardNumber}</td>
-              <td className="px-4 py-3">
-                <div>{c.firstName} {c.lastName}</div>
-                <div className="text-xs text-[var(--color-on-surface-variant)]">{c.email}{c.hasAccount && " · 🔗"}</div>
-              </td>
-              <td className="px-4 py-3">
-                {c.stampCount > 0 ? `${c.stampCount} Stempel` : c.pointsBalance > 0 ? `${c.pointsBalance} Punkte` : "-"}
-              </td>
-              <td className="px-4 py-3">
-                <Badge>{c.status}</Badge>
-              </td>
-              <td className="px-4 py-3 text-right">
-                {c.status === "active" ? (
-                  <button onClick={() => setStatus(c.id, "blocked")} className="text-xs text-[var(--color-error)] hover:underline">
-                    Sperren
-                  </button>
-                ) : (
-                  <button onClick={() => setStatus(c.id, "active")} className="text-xs text-[var(--color-primary)] hover:underline">
-                    Freigeben
-                  </button>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <li className="hover:bg-[var(--color-surface-container-low)] transition-colors">
+      <div className="flex items-center gap-3 px-4 py-3">
+        <button onClick={onToggle} className="shrink-0 p-1 hover:bg-[var(--color-surface-container)] rounded">
+          <ChevronRight className={cn("w-4 h-4 transition-transform", expanded && "rotate-90")} />
+        </button>
+        <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-[1.5fr_2fr_1.2fr_auto] gap-2 items-center">
+          <div className="min-w-0">
+            <div className="font-mono text-xs text-[var(--color-on-surface-variant)] truncate">{card.cardNumber}</div>
+            <div className="font-medium truncate">{card.firstName} {card.lastName}</div>
+          </div>
+          <div className="min-w-0 text-sm text-[var(--color-on-surface-variant)]">
+            <div className="truncate">{card.email}{card.hasAccount && <span title="Gast-Konto verknüpft"> · 🔗</span>}</div>
+            {card.phone && <div className="truncate text-xs">{card.phone}</div>}
+          </div>
+          <div className="min-w-0">
+            <div className="text-sm">{progress.label} {unit}</div>
+            {progress.target > 0 && (
+              <div className="h-1.5 bg-[var(--color-surface-container)] rounded-full overflow-hidden mt-1">
+                <div className="h-full bg-[var(--color-primary)] rounded-full" style={{ width: `${pct}%` }} />
+              </div>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <Badge variant={card.status === "active" ? "primary" : card.status === "blocked" ? "default" : "muted"}>
+              {card.status === "active" ? "Aktiv" : card.status === "blocked" ? "Gesperrt" : "Abgelaufen"}
+            </Badge>
+            {expiresSoon && card.status === "active" && (
+              <span title={`Läuft ab am ${new Date(card.expiresAt!).toLocaleDateString("de-DE")}`}>
+                <Clock className="w-4 h-4 text-[var(--color-warning,orange)]" />
+              </span>
+            )}
+            <button
+              onClick={onAction}
+              className="p-1.5 rounded hover:bg-[var(--color-surface-container)]"
+              title="Aktionen"
+            >
+              <MoreHorizontal className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {expanded && (
+        <div className="px-4 pb-4 pl-12 grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
+          <div>
+            <div className="text-[var(--color-on-surface-variant)]">Ausgegeben</div>
+            <div>{new Date(card.issuedAt).toLocaleDateString("de-DE")}</div>
+          </div>
+          <div>
+            <div className="text-[var(--color-on-surface-variant)]">Zuletzt genutzt</div>
+            <div>{card.lastUsedAt ? new Date(card.lastUsedAt).toLocaleDateString("de-DE") : "—"}</div>
+          </div>
+          <div>
+            <div className="text-[var(--color-on-surface-variant)]">Läuft ab</div>
+            <div>{card.expiresAt ? new Date(card.expiresAt).toLocaleDateString("de-DE") : "—"}</div>
+          </div>
+          <div>
+            <div className="text-[var(--color-on-surface-variant)]">Eingelöst</div>
+            <div>{card.redeemedCount}×</div>
+          </div>
+          {card.adminNotes && (
+            <div className="col-span-2 sm:col-span-4">
+              <div className="text-[var(--color-on-surface-variant)] flex items-center gap-1">
+                <StickyNote className="w-3 h-3" /> Interne Notiz
+              </div>
+              <div className="whitespace-pre-wrap">{card.adminNotes}</div>
+            </div>
+          )}
+          <div className="col-span-2 sm:col-span-4 flex flex-wrap gap-2 pt-1">
+            <Button variant="tertiary" size="sm" onClick={onAction}>
+              <MoreHorizontal className="w-3.5 h-3.5" /> Aktionen
+            </Button>
+            <a
+              href={`/admin/loyalty/cards/${card.id}/print`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center h-8 px-3 text-sm gap-1.5 rounded-[6px] bg-transparent text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)]"
+            >
+              <Printer className="w-3.5 h-3.5" /> Drucken
+            </a>
+            {card.status === "active" ? (
+              <Button variant="tertiary" size="sm" onClick={() => quickStatus("blocked")}>
+                <ShieldOff className="w-3.5 h-3.5" /> Sperren
+              </Button>
+            ) : (
+              <Button variant="tertiary" size="sm" onClick={() => quickStatus("active")}>
+                <ShieldCheck className="w-3.5 h-3.5" /> Freigeben
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
+function CardActionsDialog({
+  card,
+  program,
+  unit,
+  onClose,
+  onReload,
+}: {
+  card: CardRow;
+  program: Program;
+  unit: string;
+  onClose: () => void;
+  onReload: () => void;
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [adjustAmount, setAdjustAmount] = useState<number>(1);
+  const [adjustNote, setAdjustNote] = useState("");
+  const [expiresAt, setExpiresAt] = useState<string>(
+    card.expiresAt ? card.expiresAt.slice(0, 10) : ""
+  );
+  const [adminNotes, setAdminNotes] = useState(card.adminNotes ?? "");
+
+  async function call(label: string, fn: () => Promise<Response>, reload = true) {
+    setBusy(label);
+    setError(null);
+    try {
+      const res = await fn();
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        setError(body.error ?? "Fehler");
+        return false;
+      }
+      setToast(label);
+      setTimeout(() => setToast(null), 1500);
+      if (reload) onReload();
+      return true;
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function adjust(sign: 1 | -1) {
+    const delta = sign * Math.abs(adjustAmount || 0);
+    if (!delta) return;
+    await call(sign > 0 ? "Gutgeschrieben" : "Abgezogen", () =>
+      fetch(`/api/admin/loyalty/cards/${card.id}/adjust`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ delta, note: adjustNote || undefined, type: sign > 0 ? "earn" : "redeem" }),
+      })
+    );
+  }
+
+  async function saveMeta() {
+    await call("Gespeichert", () =>
+      fetch(`/api/admin/loyalty/cards/${card.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          expiresAt: expiresAt ? new Date(expiresAt + "T23:59:59Z").toISOString() : null,
+          adminNotes: adminNotes || null,
+        }),
+      })
+    );
+  }
+
+  async function setStatus(status: CardRow["status"]) {
+    await call(status === "blocked" ? "Gesperrt" : "Freigegeben", () =>
+      fetch(`/api/admin/loyalty/cards/${card.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      })
+    );
+  }
+
+  async function resendEmail() {
+    await call("E-Mail gesendet", () =>
+      fetch(`/api/admin/loyalty/cards/${card.id}/resend-email`, { method: "POST" })
+    , false);
+  }
+
+  async function remove() {
+    if (!confirm(`Karte ${card.cardNumber} wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.`)) return;
+    const ok = await call("Gelöscht", () =>
+      fetch(`/api/admin/loyalty/cards/${card.id}`, { method: "DELETE" })
+    );
+    if (ok) onClose();
+  }
+
+  async function copyUrl() {
+    const url = `${window.location.origin}/admin/loyalty/cards/${card.id}/print`;
+    await navigator.clipboard.writeText(url);
+    setToast("Link kopiert");
+    setTimeout(() => setToast(null), 1200);
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-[var(--color-surface)] border border-[var(--color-surface-container)] rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto"
+      >
+        <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--color-surface-container)] sticky top-0 bg-[var(--color-surface)] z-10">
+          <div className="min-w-0">
+            <div className="font-semibold truncate">{card.firstName} {card.lastName}</div>
+            <div className="text-xs font-mono text-[var(--color-on-surface-variant)] truncate">{card.cardNumber}</div>
+          </div>
+          <button onClick={onClose} className="p-1.5 rounded hover:bg-[var(--color-surface-container-low)]">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-5">
+          {toast && (
+            <div className="text-sm bg-[var(--color-primary)]/10 text-[var(--color-primary)] rounded-lg px-3 py-2 flex items-center gap-2">
+              <Check className="w-4 h-4" /> {toast}
+            </div>
+          )}
+          {error && (
+            <div className="text-sm bg-[var(--color-error)]/10 text-[var(--color-error)] rounded-lg px-3 py-2">
+              {error}
+            </div>
+          )}
+
+          <div>
+            <div className="text-sm font-semibold mb-2 flex items-center gap-2">
+              <Zap className="w-4 h-4 text-[var(--color-primary)]" /> Guthaben anpassen
+            </div>
+            <div className="flex gap-2 items-center">
+              <Input
+                type="number"
+                min={1}
+                value={adjustAmount}
+                onChange={(e) => setAdjustAmount(parseInt(e.target.value) || 0)}
+                className="w-24"
+              />
+              <span className="text-sm text-[var(--color-on-surface-variant)]">{unit}</span>
+              <Input
+                value={adjustNote}
+                onChange={(e) => setAdjustNote(e.target.value)}
+                placeholder="Notiz (optional)"
+                className="flex-1"
+              />
+            </div>
+            <div className="flex gap-2 mt-2">
+              <Button size="sm" onClick={() => adjust(1)} disabled={busy !== null} className="flex-1">
+                <Plus className="w-4 h-4" /> Gutschreiben
+              </Button>
+              <Button variant="secondary" size="sm" onClick={() => adjust(-1)} disabled={busy !== null} className="flex-1">
+                <Minus className="w-4 h-4" /> Einlösen
+              </Button>
+            </div>
+            <div className="text-xs text-[var(--color-on-surface-variant)] mt-2">
+              Aktuell: {program.mode === "stamp" ? card.stampCount : card.pointsBalance} {unit}
+              {" · "}
+              Eingelöst: {card.redeemedCount}×
+            </div>
+          </div>
+
+          <div className="border-t border-[var(--color-surface-container)] pt-4">
+            <div className="text-sm font-semibold mb-2 flex items-center gap-2">
+              <Calendar className="w-4 h-4 text-[var(--color-primary)]" /> Ablauf & Notiz
+            </div>
+            <Field label="Gültig bis" hint="Leer lassen für kein Ablaufdatum.">
+              <Input type="date" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} />
+            </Field>
+            <Field label="Interne Notiz" hint="Nur für das Team sichtbar.">
+              <textarea
+                value={adminNotes}
+                onChange={(e) => setAdminNotes(e.target.value)}
+                rows={3}
+                className="w-full bg-transparent border border-[var(--color-surface-container)] rounded-md px-3 py-2 text-sm"
+              />
+            </Field>
+            <Button size="sm" onClick={saveMeta} disabled={busy !== null}>
+              Speichern
+            </Button>
+          </div>
+
+          <div className="border-t border-[var(--color-surface-container)] pt-4">
+            <div className="text-sm font-semibold mb-2">Weitere Aktionen</div>
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant="secondary" size="sm" onClick={resendEmail} disabled={busy !== null} className="justify-start">
+                <Send className="w-4 h-4" /> E-Mail erneut senden
+              </Button>
+              <a
+                href={`/admin/loyalty/cards/${card.id}/print`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center justify-start h-8 px-3 text-sm gap-1.5 rounded-[6px] bg-[var(--color-surface-container-high)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-highest)]"
+              >
+                <Printer className="w-4 h-4" /> Druckvorlage
+              </a>
+              <Button variant="secondary" size="sm" onClick={copyUrl} className="justify-start">
+                <Copy className="w-4 h-4" /> Link kopieren
+              </Button>
+              {card.status === "active" ? (
+                <Button variant="secondary" size="sm" onClick={() => setStatus("blocked")} disabled={busy !== null} className="justify-start">
+                  <ShieldOff className="w-4 h-4" /> Sperren
+                </Button>
+              ) : (
+                <Button variant="secondary" size="sm" onClick={() => setStatus("active")} disabled={busy !== null} className="justify-start">
+                  <ShieldCheck className="w-4 h-4" /> Freigeben
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <div className="border-t border-[var(--color-surface-container)] pt-4">
+            <Button variant="destructive" size="sm" onClick={remove} disabled={busy !== null}>
+              <Trash2 className="w-4 h-4" /> Karte löschen
+            </Button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
 
 // ─── Issue tab ────────────────────────────────────────────────────
 
-function IssueTab({ onIssued }: { onIssued: () => void }) {
+function IssueTab({
+  program,
+  onIssued,
+}: {
+  program: Program;
+  onIssued: () => void;
+}) {
+  const unit = unitLabel(program);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [sendEmail, setSendEmail] = useState(true);
   const [consent, setConsent] = useState(false);
+  const [initialBalance, setInitialBalance] = useState<number>(0);
+  const [customExpiry, setCustomExpiry] = useState(false);
+  const [expiresAt, setExpiresAt] = useState<string>("");
+  const [noExpiry, setNoExpiry] = useState(false);
+  const [adminNotes, setAdminNotes] = useState("");
+  const [showAdvanced, setShowAdvanced] = useState(false);
+
   const [submitting, setSubmitting] = useState(false);
-  const [issued, setIssued] = useState<{ cardNumber: string; cardId: string } | null>(null);
+  const [issued, setIssued] = useState<{
+    cardNumber: string;
+    cardId: string;
+    created: boolean;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const welcomeBonus = program.welcomeBonus ?? 0;
+  const defaultExpiryNote = program.expiryMonths
+    ? `Standard: ${program.expiryMonths} Monate ab heute`
+    : "Standard: kein Ablaufdatum";
+
+  function reset() {
+    setFirstName(""); setLastName(""); setEmail(""); setPhone("");
+    setInitialBalance(0); setCustomExpiry(false); setExpiresAt(""); setNoExpiry(false);
+    setAdminNotes(""); setConsent(false);
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -744,18 +1289,35 @@ function IssueTab({ onIssued }: { onIssued: () => void }) {
     setSubmitting(true);
     setError(null);
     try {
+      const body: Record<string, unknown> = {
+        firstName,
+        lastName,
+        email,
+        phone: phone || undefined,
+        sendEmail,
+      };
+      if (initialBalance > 0) {
+        if (program.mode === "stamp") body.initialStamps = initialBalance;
+        else body.initialPoints = initialBalance;
+      }
+      if (customExpiry) {
+        if (noExpiry) body.expiresAt = null;
+        else if (expiresAt) body.expiresAt = new Date(expiresAt + "T23:59:59Z").toISOString();
+      }
+      if (adminNotes.trim()) body.adminNotes = adminNotes.trim();
+
       const res = await fetch("/api/admin/loyalty/cards", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ firstName, lastName, email, phone: phone || undefined, sendEmail }),
+        body: JSON.stringify(body),
       });
       if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        setError(body.error ?? "Fehler");
+        const b = await res.json().catch(() => ({}));
+        setError(b.error ?? "Fehler");
       } else {
-        const body = await res.json();
-        setIssued({ cardNumber: body.cardNumber, cardId: body.cardId });
-        setFirstName(""); setLastName(""); setEmail(""); setPhone("");
+        const b = await res.json();
+        setIssued({ cardNumber: b.cardNumber, cardId: b.cardId, created: b.created });
+        reset();
         onIssued();
       }
     } finally {
@@ -764,32 +1326,127 @@ function IssueTab({ onIssued }: { onIssued: () => void }) {
   }
 
   return (
-    <form onSubmit={submit} className="bg-[var(--color-surface-container-lowest)] border border-[var(--color-surface-container)] rounded-xl p-5 space-y-4 max-w-xl">
+    <form onSubmit={submit} className="bg-[var(--color-surface-container-lowest)] border border-[var(--color-surface-container)] rounded-xl p-5 space-y-4 max-w-2xl">
       <div className="grid grid-cols-2 gap-3">
         <Field label="Vorname"><Input value={firstName} onChange={(e) => setFirstName(e.target.value)} required /></Field>
         <Field label="Nachname"><Input value={lastName} onChange={(e) => setLastName(e.target.value)} required /></Field>
       </div>
       <Field label="E-Mail"><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></Field>
-      <Field label="Telefon (optional)"><Input value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
-      <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" checked={sendEmail} onChange={(e) => setSendEmail(e.target.checked)} className="mt-1" />
-        <span>E-Mail mit Wallet-Buttons an den Gast senden</span>
-      </label>
-      <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1" required />
-        <span>Der Gast hat dem Erhalt der Treuekarte zugestimmt.</span>
-      </label>
+      <Field
+        label={`Telefon${program.signupRequirePhone ? "" : " (optional)"}`}
+      >
+        <Input value={phone} onChange={(e) => setPhone(e.target.value)} required={program.signupRequirePhone} />
+      </Field>
+
+      <button
+        type="button"
+        onClick={() => setShowAdvanced((s) => !s)}
+        className="text-sm text-[var(--color-primary)] flex items-center gap-1 hover:underline"
+      >
+        <ChevronDown className={cn("w-4 h-4 transition-transform", showAdvanced && "rotate-180")} />
+        {showAdvanced ? "Erweiterte Optionen ausblenden" : "Erweiterte Optionen"}
+      </button>
+
+      {showAdvanced && (
+        <div className="space-y-4 border-t border-[var(--color-surface-container)] pt-4">
+          <Field
+            label={`Startguthaben in ${unit}`}
+            hint={
+              welcomeBonus > 0
+                ? `Zusätzlich zum Willkommensbonus von ${welcomeBonus} ${unit}.`
+                : "Optional: Karte mit Anfangsguthaben ausgeben."
+            }
+          >
+            <Input
+              type="number"
+              min={0}
+              value={initialBalance}
+              onChange={(e) => setInitialBalance(Math.max(0, parseInt(e.target.value) || 0))}
+            />
+          </Field>
+
+          <div>
+            <Toggle
+              label="Eigenes Ablaufdatum setzen"
+              description={defaultExpiryNote}
+              checked={customExpiry}
+              onChange={(v) => { setCustomExpiry(v); if (!v) { setExpiresAt(""); setNoExpiry(false); } }}
+            />
+            {customExpiry && (
+              <div className="mt-2 space-y-2 pl-7">
+                <Toggle
+                  label="Kein Ablaufdatum"
+                  checked={noExpiry}
+                  onChange={setNoExpiry}
+                />
+                {!noExpiry && (
+                  <Input
+                    type="date"
+                    value={expiresAt}
+                    onChange={(e) => setExpiresAt(e.target.value)}
+                    required
+                  />
+                )}
+              </div>
+            )}
+          </div>
+
+          <Field label="Interne Notiz" hint="Nur für das Team sichtbar (z. B. Anlass, Kampagne).">
+            <textarea
+              value={adminNotes}
+              onChange={(e) => setAdminNotes(e.target.value)}
+              rows={2}
+              className="w-full bg-transparent border border-[var(--color-surface-container)] rounded-md px-3 py-2 text-sm"
+            />
+          </Field>
+        </div>
+      )}
+
+      <div className="border-t border-[var(--color-surface-container)] pt-4 space-y-2">
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" checked={sendEmail} onChange={(e) => setSendEmail(e.target.checked)} className="mt-1" />
+          <span>E-Mail mit Wallet-Buttons an den Gast senden</span>
+        </label>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1" required />
+          <span>Der Gast hat dem Erhalt der Treuekarte zugestimmt.</span>
+        </label>
+      </div>
+
       {error && <div className="text-sm text-[var(--color-error)]">{error}</div>}
-      <Button type="submit" disabled={submitting || !consent}>
-        {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-        Karte ausgeben
-      </Button>
+
+      <div className="flex gap-2">
+        <Button type="submit" disabled={submitting || !consent} className="gap-1.5">
+          {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
+          Karte ausgeben
+        </Button>
+      </div>
+
       {issued && (
         <div className="bg-[var(--color-primary)]/10 border border-[var(--color-primary)]/30 rounded-lg p-4 text-sm space-y-2">
-          <div className="font-medium">Karte ausgegeben: <span className="font-mono">{issued.cardNumber}</span></div>
-          <a href={`/admin/loyalty/cards/${issued.cardId}/print`} target="_blank" className="inline-flex items-center gap-1 text-[var(--color-primary)] hover:underline">
-            <Download className="w-4 h-4" /> Druckvorlage öffnen
-          </a>
+          <div className="font-medium">
+            {issued.created ? "Karte ausgegeben" : "Karte bereits vorhanden"}:{" "}
+            <span className="font-mono">{issued.cardNumber}</span>
+          </div>
+          {!issued.created && (
+            <div className="text-xs text-[var(--color-on-surface-variant)]">
+              Dieser Gast hatte bereits eine Karte für dieses Programm. Es wurde keine neue ausgegeben.
+            </div>
+          )}
+          <div className="flex gap-3 flex-wrap">
+            <a href={`/admin/loyalty/cards/${issued.cardId}/print`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[var(--color-primary)] hover:underline">
+              <Download className="w-4 h-4" /> Druckvorlage öffnen
+            </a>
+            <button
+              type="button"
+              onClick={async () => {
+                await fetch(`/api/admin/loyalty/cards/${issued.cardId}/resend-email`, { method: "POST" });
+              }}
+              className="inline-flex items-center gap-1 text-[var(--color-primary)] hover:underline"
+            >
+              <Send className="w-4 h-4" /> E-Mail erneut senden
+            </button>
+          </div>
         </div>
       )}
     </form>

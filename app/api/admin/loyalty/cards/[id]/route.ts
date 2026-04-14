@@ -33,6 +33,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 
 const patchSchema = z.object({
   status: z.enum(["active", "blocked", "expired"]).optional(),
+  expiresAt: z.union([z.string().datetime(), z.null()]).optional(),
+  adminNotes: z.union([z.string().max(2000), z.null()]).optional(),
 });
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -46,13 +48,32 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const body = await req.json();
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
-    return Response.json({ error: "Invalid payload" }, { status: 400 });
+    return Response.json({ error: "Invalid payload", issues: parsed.error.issues }, { status: 400 });
   }
+
+  const patch: Record<string, unknown> = { updatedAt: new Date() };
+  if (parsed.data.status !== undefined) patch.status = parsed.data.status;
+  if (parsed.data.expiresAt !== undefined) {
+    patch.expiresAt = parsed.data.expiresAt === null ? null : new Date(parsed.data.expiresAt);
+  }
+  if (parsed.data.adminNotes !== undefined) patch.adminNotes = parsed.data.adminNotes;
 
   const [updated] = await db
     .update(loyaltyCards)
-    .set({ ...parsed.data, updatedAt: new Date() })
+    .set(patch)
     .where(eq(loyaltyCards.id, id))
     .returning();
   return Response.json(updated);
+}
+
+export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const [, restaurantId, errorRes] = await requireRestaurantAuth();
+  if (errorRes) return errorRes;
+  const { id } = await params;
+
+  const existing = await loadCard(id, restaurantId);
+  if (!existing) return Response.json({ error: "Not found" }, { status: 404 });
+
+  await db.delete(loyaltyCards).where(eq(loyaltyCards.id, id));
+  return Response.json({ ok: true });
 }

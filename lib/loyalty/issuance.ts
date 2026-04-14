@@ -68,6 +68,13 @@ export interface IssueCardInput {
    * admin-initiated issuance where the guest didn't personally click submit.
    */
   consent: boolean;
+  /** Head-start stamps / points to set on the new card. */
+  initialStamps?: number;
+  initialPoints?: number;
+  /** Override the program's default expiry (ISO string or Date). Pass null to force no expiry. */
+  expiresAt?: Date | null;
+  /** Internal staff note attached to the card. */
+  adminNotes?: string | null;
 }
 
 export interface IssuedCard {
@@ -161,9 +168,17 @@ export async function issueCard(input: IssueCardInput): Promise<IssuedCard> {
   const cardNumber = `${program.slug}-${String(nextSequence).padStart(4, "0")}-${cardNumberSuffix(4)}`;
   const qrToken = loyaltyQrToken();
   const appleSerialNumber = crypto.randomUUID();
-  const expiresAt = program.expiryMonths
-    ? new Date(Date.now() + program.expiryMonths * 30 * 24 * 60 * 60 * 1000)
-    : null;
+  const expiresAt =
+    input.expiresAt !== undefined
+      ? input.expiresAt
+      : program.expiryMonths
+      ? new Date(Date.now() + program.expiryMonths * 30 * 24 * 60 * 60 * 1000)
+      : null;
+
+  const welcomeStamps = program.mode === "stamp" ? (program.welcomeBonus ?? 0) : 0;
+  const welcomePoints = program.mode === "points" ? (program.welcomeBonus ?? 0) : 0;
+  const stampCount = Math.max(0, (input.initialStamps ?? 0) + welcomeStamps);
+  const pointsBalance = Math.max(0, (input.initialPoints ?? 0) + welcomePoints);
 
   const [card] = await db
     .insert(loyaltyCards)
@@ -175,6 +190,9 @@ export async function issueCard(input: IssueCardInput): Promise<IssuedCard> {
       qrToken,
       appleSerialNumber,
       expiresAt,
+      stampCount,
+      pointsBalance,
+      adminNotes: input.adminNotes ?? null,
     })
     .returning();
 

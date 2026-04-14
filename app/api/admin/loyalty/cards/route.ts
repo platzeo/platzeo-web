@@ -16,6 +16,7 @@ export async function GET() {
     .select({
       id: loyaltyCards.id,
       cardNumber: loyaltyCards.cardNumber,
+      qrToken: loyaltyCards.qrToken,
       stampCount: loyaltyCards.stampCount,
       pointsBalance: loyaltyCards.pointsBalance,
       redeemedCount: loyaltyCards.redeemedCount,
@@ -23,10 +24,12 @@ export async function GET() {
       issuedAt: loyaltyCards.issuedAt,
       lastUsedAt: loyaltyCards.lastUsedAt,
       expiresAt: loyaltyCards.expiresAt,
+      adminNotes: loyaltyCards.adminNotes,
       guestId: guests.id,
       firstName: guests.firstName,
       lastName: guests.lastName,
       email: guests.email,
+      phone: guests.phone,
       hasAccount: guests.accountId,
     })
     .from(loyaltyCards)
@@ -48,6 +51,10 @@ const issueSchema = z.object({
   lastName: z.string().min(1).max(100),
   phone: z.string().max(50).optional(),
   sendEmail: z.boolean().optional().default(true),
+  initialStamps: z.number().int().min(0).max(1000).optional(),
+  initialPoints: z.number().int().min(0).max(1_000_000).optional(),
+  expiresAt: z.union([z.string().datetime(), z.null()]).optional(),
+  adminNotes: z.string().max(2000).optional(),
 });
 
 export async function POST(req: Request) {
@@ -61,6 +68,13 @@ export async function POST(req: Request) {
   }
 
   try {
+    const expiresAt =
+      parsed.data.expiresAt === undefined
+        ? undefined
+        : parsed.data.expiresAt === null
+        ? null
+        : new Date(parsed.data.expiresAt);
+
     const card = await issueCard({
       restaurantId,
       email: parsed.data.email,
@@ -68,6 +82,10 @@ export async function POST(req: Request) {
       lastName: parsed.data.lastName,
       phone: parsed.data.phone,
       consent: true, // staff-issued; staff confirms consent on the form
+      initialStamps: parsed.data.initialStamps,
+      initialPoints: parsed.data.initialPoints,
+      expiresAt,
+      adminNotes: parsed.data.adminNotes,
     });
 
     if (parsed.data.sendEmail) {

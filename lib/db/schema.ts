@@ -834,6 +834,7 @@ export const loyaltyCards = pgTable(
     status: loyaltyCardStatusEnum("status").notNull().default("active"),
     appleSerialNumber: varchar("apple_serial_number", { length: 64 }),
     googleObjectId: varchar("google_object_id", { length: 200 }),
+    adminNotes: text("admin_notes"),
     issuedAt: timestamp("issued_at", { withTimezone: true }).notNull().defaultNow(),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     expiresAt: timestamp("expires_at", { withTimezone: true }),

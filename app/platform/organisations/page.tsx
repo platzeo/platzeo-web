@@ -418,7 +418,7 @@ export default function OrganisationsPage() {
             {deleteConfirm === selectedOrg.id && (
               <div className="p-4 rounded-lg bg-[var(--color-error-container)] space-y-3">
                 <p className="text-sm text-[var(--color-error)]">
-                  Organisation &quot;{selectedOrg.name}&quot; wirklich löschen?
+                  Organisation "{selectedOrg.name}" wirklich löschen?
                   {orgRestaurantsMap(selectedOrg.id).length > 0 && (
                     <> Diese Organisation hat {orgRestaurantsMap(selectedOrg.id).length} Restaurant{orgRestaurantsMap(selectedOrg.id).length !== 1 ? "s" : ""}. Alle werden von der Organisation getrennt.</>
                   )}
