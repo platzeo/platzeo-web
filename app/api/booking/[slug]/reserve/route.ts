@@ -9,7 +9,6 @@ import {
   reservationManageTokens,
 } from "@/lib/db/schema";
 import { eq, and, sql } from "drizzle-orm";
-import crypto from "crypto";
 import {
   sendBookingConfirmedEmail,
   sendBookingPendingEmail,
@@ -17,7 +16,13 @@ import {
 } from "@/lib/email";
 import { bookingReserveApiSchema, zodFieldErrors } from "@/lib/validations";
 import { dispatchWebhook } from "@/lib/webhooks";
-import { appBaseUrl } from "@/lib/security";
+import {
+  appBaseUrl,
+  clientIp,
+  generateSecureToken,
+  hashToken,
+  rateLimit,
+} from "@/lib/security";
 
 export async function OPTIONS() {
   return new Response(null, {
@@ -35,6 +40,36 @@ export async function POST(
   { params }: { params: Promise<{ slug: string }> }
 ) {
   const { slug } = await params;
+
+  // Throttle unauthenticated booking creation to curb DB/email floods.
+  const ip = clientIp(request);
+  const rlIp = rateLimit(`reserve:ip:${ip}`, 10, 60_000);
+  if (!rlIp.ok) {
+    return Response.json(
+      { error: "Too many requests" },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(rlIp.retryAfter),
+          "Access-Control-Allow-Origin": "*",
+        },
+      }
+    );
+  }
+  const rlSlug = rateLimit(`reserve:slug:${slug}`, 60, 60_000);
+  if (!rlSlug.ok) {
+    return Response.json(
+      { error: "Too many requests" },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(rlSlug.retryAfter),
+          "Access-Control-Allow-Origin": "*",
+        },
+      }
+    );
+  }
+
   const body = await request.json();
 
   const parsed = bookingReserveApiSchema.safeParse(body);
@@ -209,11 +244,12 @@ export async function POST(
     });
   }
 
-  // Generate manage token for the reservation
-  const manageToken = crypto.randomUUID();
+  // Generate manage token for the reservation. Persist only the SHA-256
+  // hash so a DB leak does not yield live cancel credentials.
+  const manageToken = generateSecureToken(32);
   await db.insert(reservationManageTokens).values({
     reservationId: reservation.id,
-    token: manageToken,
+    token: hashToken(manageToken),
   });
 
   // Always derive guest-facing URLs from the trusted app base URL so a forged
@@ -223,12 +259,12 @@ export async function POST(
 
   // If email verification required, send verification email instead of confirmation
   if (needsVerification) {
-    const verifyToken = crypto.randomUUID();
+    const verifyToken = generateSecureToken(32);
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000); // 30 minutes
 
     await db.insert(bookingVerifications).values({
       reservationId: reservation.id,
-      token: verifyToken,
+      token: hashToken(verifyToken),
       expiresAt,
     });
 

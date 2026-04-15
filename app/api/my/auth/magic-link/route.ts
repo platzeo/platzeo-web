@@ -5,12 +5,19 @@ import { db } from "@/lib/db";
 import { guestAccounts } from "@/lib/db/schema";
 import { issueMagicLinkToken } from "@/lib/guest-auth";
 import { sendGuestMagicLinkEmail } from "@/lib/email";
+import { clientIp, rateLimit } from "@/lib/security";
 
 const schema = z.object({
   email: z.string().email(),
 });
 
 export async function POST(request: NextRequest) {
+  const ip = clientIp(request);
+  const rlIp = rateLimit(`my:magic:ip:${ip}`, 10, 60 * 60_000);
+  if (!rlIp.ok) {
+    return Response.json({ ok: true });
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -25,6 +32,10 @@ export async function POST(request: NextRequest) {
   }
 
   const email = parsed.data.email.trim().toLowerCase();
+  const rlEmail = rateLimit(`my:magic:email:${email}`, 3, 60 * 60_000);
+  if (!rlEmail.ok) {
+    return Response.json({ ok: true });
+  }
 
   const [account] = await db
     .select({

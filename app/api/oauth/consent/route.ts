@@ -43,6 +43,7 @@ export async function GET(request: NextRequest) {
   const codeChallenge = searchParams.get("code_challenge") || "";
   const scope = searchParams.get("scope") || "";
   const state = searchParams.get("state") || "";
+  const csrf = searchParams.get("csrf") || "";
 
   if (!clientId || !redirectUri || !codeChallenge) {
     return new Response(
@@ -225,6 +226,7 @@ export async function GET(request: NextRequest) {
         <input type="hidden" name="code_challenge" value="${escapeHtml(codeChallenge)}"/>
         <input type="hidden" name="scope" value="${escapeHtml(scope)}"/>
         <input type="hidden" name="state" value="${escapeHtml(state)}"/>
+        <input type="hidden" name="csrf" value="${escapeHtml(csrf)}"/>
         <div class="actions">
           <button type="submit" name="action" value="deny" class="btn btn-deny">Ablehnen</button>
           <button type="submit" name="action" value="approve" class="btn btn-approve">Erlauben</button>

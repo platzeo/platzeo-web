@@ -69,13 +69,13 @@ export const adminReservationSchema = z.object({
 export const bookingReserveApiSchema = z.object({
   date: dateField,
   time: timeField,
-  partySize: z.number().int().min(1, "partySize must be at least 1"),
-  firstName: z.string().min(1, "firstName is required"),
-  lastName: z.string().min(1, "lastName is required"),
-  email: z.string().min(1, "email is required").email("email is invalid"),
-  phone: z.string().optional(),
-  occasion: z.string().optional(),
-  notes: z.string().optional(),
+  partySize: z.number().int().min(1, "partySize must be at least 1").max(200),
+  firstName: z.string().min(1, "firstName is required").max(100),
+  lastName: z.string().min(1, "lastName is required").max(100),
+  email: z.string().min(1, "email is required").email("email is invalid").max(254),
+  phone: z.string().max(50).optional(),
+  occasion: z.string().max(100).optional(),
+  notes: z.string().max(1000).optional(),
 });
 
 // ── Server-side admin reservation create (API) ──────────────────────

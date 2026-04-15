@@ -150,16 +150,25 @@ export async function requireRestaurantAuth(): Promise<
 }
 
 /**
- * Require platform_admin or org_owner role.
+ * Require platform_admin only. Used by the platform-wide admin endpoints
+ * that read or write resources across organisations.
+ *
+ * Historically this also accepted `org_owner`, but those endpoints never
+ * scoped queries to the caller's org, which let any org owner modify
+ * arbitrary restaurants/users. Org-scoped admin flows must go through
+ * dedicated endpoints that enforce `orgId` equality.
  */
-export async function requirePlatformAuth(): Promise<
+export async function requireSuperAdmin(): Promise<
   [SessionUser, null] | [null, Response]
 > {
   const [user, errorRes] = await requireAuth();
   if (!user) return [null, errorRes!];
 
-  if (user.role !== "platform_admin" && user.role !== "org_owner") {
+  if (user.role !== "platform_admin") {
     return [null, Response.json({ error: "Forbidden" }, { status: 403 })];
   }
   return [user, null];
 }
+
+/** @deprecated Use {@link requireSuperAdmin}. Kept as an alias so any stragglers still gate correctly. */
+export const requirePlatformAuth = requireSuperAdmin;

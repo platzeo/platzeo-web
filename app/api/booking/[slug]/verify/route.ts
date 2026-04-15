@@ -5,14 +5,13 @@ import {
   reservations,
   restaurants,
   guests,
-  reservationManageTokens,
 } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import {
   sendBookingConfirmedEmail,
   sendBookingPendingEmail,
 } from "@/lib/email";
-import { appBaseUrl } from "@/lib/security";
+import { hashToken } from "@/lib/security";
 
 export async function GET(
   request: NextRequest,
@@ -25,11 +24,11 @@ export async function GET(
     return Response.json({ error: "Kein Token angegeben" }, { status: 400 });
   }
 
-  // Find verification token
+  // Find verification token (stored hashed at rest)
   const [verification] = await db
     .select()
     .from(bookingVerifications)
-    .where(eq(bookingVerifications.token, token))
+    .where(eq(bookingVerifications.token, hashToken(token)))
     .limit(1);
 
   if (!verification) {
@@ -108,17 +107,8 @@ export async function GET(
     .limit(1);
 
   if (guest) {
-    // Look up manage token for this reservation
-    const [manageTokenRow] = await db
-      .select()
-      .from(reservationManageTokens)
-      .where(eq(reservationManageTokens.reservationId, reservation.id))
-      .limit(1);
-
-    const manageUrl = manageTokenRow
-      ? `${appBaseUrl()}/${slug}/manage?token=${encodeURIComponent(manageTokenRow.token)}`
-      : undefined;
-
+    // Manage tokens are stored hashed at rest; the raw URL was delivered
+    // in the original booking-created email and can't be rebuilt here.
     const emailParams = {
       guestEmail: guest.email,
       guestFirstName: guest.firstName,
@@ -129,7 +119,6 @@ export async function GET(
       date: reservation.date,
       time: reservation.time,
       partySize: reservation.partySize,
-      manageUrl,
     };
 
     if (newStatus === "confirmed") {

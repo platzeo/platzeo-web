@@ -1,18 +1,15 @@
 import { type NextRequest } from "next/server";
-import { cookies } from "next/headers";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { guestAccounts } from "@/lib/db/schema";
 import {
-  GUEST_SESSION_COOKIE,
-  createGuestSession,
   findOrCreateGuestAccount,
-  guestCookieOptions,
   issueMagicLinkToken,
 } from "@/lib/guest-auth";
 import { sendGuestMagicLinkEmail } from "@/lib/email";
+import { clientIp, rateLimit } from "@/lib/security";
 
 const signupSchema = z.object({
   email: z.string().email(),
@@ -23,6 +20,15 @@ const signupSchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
+  const ip = clientIp(request);
+  const rl = rateLimit(`my:signup:ip:${ip}`, 10, 60 * 60_000);
+  if (!rl.ok) {
+    return Response.json(
+      { error: "too_many_requests" },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfter) } }
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -41,15 +47,16 @@ export async function POST(request: NextRequest) {
   const data = parsed.data;
   const email = data.email.trim().toLowerCase();
 
-  // If an account with this email already exists AND has a password,
-  // refuse to create one silently - tell the caller to log in instead.
+  // If any account already exists for this email, refuse. Silent hijack of
+  // a magic-link-only row by a third party posting a password used to be
+  // possible — require the real owner to use the magic-link / reset flow.
   const [existing] = await db
-    .select({ id: guestAccounts.id, passwordHash: guestAccounts.passwordHash })
+    .select({ id: guestAccounts.id })
     .from(guestAccounts)
     .where(eq(guestAccounts.email, email))
     .limit(1);
 
-  if (existing?.passwordHash) {
+  if (existing) {
     return Response.json({ error: "email_taken" }, { status: 409 });
   }
 
@@ -60,25 +67,17 @@ export async function POST(request: NextRequest) {
     phone: data.phone,
   });
 
-  // Backfill name/phone if the account already existed (magic-link-only flow)
-  // and attach a password hash if provided.
-  const patch: {
-    firstName?: string;
-    lastName?: string;
-    phone?: string;
-    passwordHash?: string;
-  } = {};
-  if (data.firstName) patch.firstName = data.firstName.trim();
-  if (data.lastName) patch.lastName = data.lastName.trim();
-  if (data.phone) patch.phone = data.phone.trim();
   if (data.password) {
-    patch.passwordHash = await bcrypt.hash(data.password, 12);
-  }
-  if (Object.keys(patch).length > 0) {
-    await db.update(guestAccounts).set(patch).where(eq(guestAccounts.id, accountId));
+    const passwordHash = await bcrypt.hash(data.password, 12);
+    await db
+      .update(guestAccounts)
+      .set({ passwordHash })
+      .where(eq(guestAccounts.id, accountId));
   }
 
-  // Send email verification magic link (purpose=verify) - fire and forget.
+  // Send email verification magic link. We deliberately do NOT issue a
+  // session cookie here — the caller must click the link to prove they
+  // own the address before being logged in.
   try {
     const verifyToken = await issueMagicLinkToken(accountId, "verify");
     const baseUrl = process.env.AUTH_URL || "http://localhost:3000";
@@ -94,15 +93,5 @@ export async function POST(request: NextRequest) {
     console.error("[guest signup] issue verify token failed:", err);
   }
 
-  const userAgent = request.headers.get("user-agent") ?? undefined;
-  const sessionToken = await createGuestSession(accountId, userAgent);
-
-  const cookieStore = await cookies();
-  cookieStore.set(
-    GUEST_SESSION_COOKIE,
-    sessionToken,
-    guestCookieOptions(30 * 24 * 60 * 60),
-  );
-
-  return Response.json({ ok: true });
+  return Response.json({ ok: true, verificationRequired: true });
 }

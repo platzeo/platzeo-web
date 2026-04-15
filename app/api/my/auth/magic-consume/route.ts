@@ -7,6 +7,7 @@ import {
   createGuestSession,
   guestCookieOptions,
 } from "@/lib/guest-auth";
+import { clientIp, rateLimit } from "@/lib/security";
 
 const schema = z.object({
   token: z.string().min(1),
@@ -14,6 +15,15 @@ const schema = z.object({
 });
 
 export async function POST(request: NextRequest) {
+  const ip = clientIp(request);
+  const rl = rateLimit(`my:magic-consume:ip:${ip}`, 30, 60_000);
+  if (!rl.ok) {
+    return Response.json(
+      { error: "too_many_requests" },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfter) } }
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();

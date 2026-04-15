@@ -10,6 +10,7 @@ import {
   createGuestSession,
   guestCookieOptions,
 } from "@/lib/guest-auth";
+import { clientIp, rateLimit } from "@/lib/security";
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -17,6 +18,15 @@ const loginSchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
+  const ip = clientIp(request);
+  const rlIp = rateLimit(`my:login:ip:${ip}`, 20, 60_000);
+  if (!rlIp.ok) {
+    return Response.json(
+      { error: "too_many_requests" },
+      { status: 429, headers: { "Retry-After": String(rlIp.retryAfter) } }
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -30,6 +40,13 @@ export async function POST(request: NextRequest) {
   }
 
   const email = parsed.data.email.trim().toLowerCase();
+  const rlEmail = rateLimit(`my:login:email:${email}`, 10, 15 * 60_000);
+  if (!rlEmail.ok) {
+    return Response.json(
+      { error: "too_many_requests" },
+      { status: 429, headers: { "Retry-After": String(rlEmail.retryAfter) } }
+    );
+  }
 
   const [account] = await db
     .select({

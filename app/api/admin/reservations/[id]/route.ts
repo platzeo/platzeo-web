@@ -1,6 +1,6 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { reservations, guests, restaurants, tables, reservationManageTokens } from "@/lib/db/schema";
+import { reservations, guests, restaurants, tables } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { requireRestaurantAuth } from "@/lib/api-auth";
 import {
@@ -8,7 +8,6 @@ import {
   sendBookingCancelledEmail,
 } from "@/lib/email";
 import { dispatchWebhook, type WebhookEvent } from "@/lib/webhooks";
-import { appBaseUrl } from "@/lib/security";
 
 export async function GET(
   _request: NextRequest,
@@ -75,6 +74,31 @@ export async function PATCH(
     }
   }
 
+  // Cross-tenant write guard: a malicious caller must not be able to
+  // assign a reservation to a table that belongs to another restaurant.
+  if (body.tableId !== undefined && body.tableId !== null) {
+    const [tableOwner] = await db
+      .select({ restaurantId: tables.restaurantId })
+      .from(tables)
+      .where(eq(tables.id, body.tableId))
+      .limit(1);
+    if (!tableOwner || tableOwner.restaurantId !== restaurantId) {
+      return Response.json({ error: "Invalid table" }, { status: 400 });
+    }
+  }
+
+  const validStatuses = new Set([
+    "pending",
+    "confirmed",
+    "seated",
+    "completed",
+    "cancelled",
+    "no_show",
+  ]);
+  if (body.status !== undefined && !validStatuses.has(body.status)) {
+    return Response.json({ error: "Invalid status" }, { status: 400 });
+  }
+
   const [updated] = await db
     .update(reservations)
     .set(updates)
@@ -102,17 +126,9 @@ export async function PATCH(
         .limit(1);
 
       if (guest && restaurant) {
-        // Look up manage token for this reservation
-        const [manageTokenRow] = await db
-          .select()
-          .from(reservationManageTokens)
-          .where(eq(reservationManageTokens.reservationId, updated.id))
-          .limit(1);
-
-        const manageUrl = manageTokenRow
-          ? `${appBaseUrl()}/${restaurant.slug}/manage?token=${encodeURIComponent(manageTokenRow.token)}`
-          : undefined;
-
+        // Manage tokens are stored hashed at rest, so we can't reconstruct
+        // the raw URL here. The guest received it in the original booking
+        // confirmation email.
         const emailParams = {
           guestEmail: guest.email,
           guestFirstName: guest.firstName,
@@ -123,7 +139,6 @@ export async function PATCH(
           date: updated.date,
           time: updated.time,
           partySize: updated.partySize,
-          manageUrl,
         };
 
         if (body.status === "confirmed") {

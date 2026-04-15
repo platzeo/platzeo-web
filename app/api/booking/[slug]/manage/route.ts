@@ -10,6 +10,7 @@ import {
 import { eq, and } from "drizzle-orm";
 import { sendBookingCancelledEmail } from "@/lib/email";
 import { dispatchWebhook } from "@/lib/webhooks";
+import { clientIp, hashToken, rateLimit } from "@/lib/security";
 
 /** GET /api/booking/[slug]/manage?token=xxx - fetch reservation details */
 export async function GET(
@@ -23,11 +24,20 @@ export async function GET(
     return Response.json({ error: "Token is required" }, { status: 400 });
   }
 
-  // Look up token
+  const ip = clientIp(request);
+  const rl = rateLimit(`manage:get:${ip}`, 30, 60_000);
+  if (!rl.ok) {
+    return Response.json(
+      { error: "Too many requests" },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfter) } }
+    );
+  }
+
+  // Look up token (stored hashed at rest)
   const [manageToken] = await db
     .select()
     .from(reservationManageTokens)
-    .where(eq(reservationManageTokens.token, token))
+    .where(eq(reservationManageTokens.token, hashToken(token)))
     .limit(1);
 
   if (!manageToken) {
@@ -122,11 +132,20 @@ export async function POST(
     return Response.json({ error: "Invalid action" }, { status: 400 });
   }
 
-  // Look up token
+  const ip = clientIp(request);
+  const rl = rateLimit(`manage:cancel:${ip}`, 10, 60_000);
+  if (!rl.ok) {
+    return Response.json(
+      { error: "Too many requests" },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfter) } }
+    );
+  }
+
+  // Look up token (stored hashed at rest)
   const [manageToken] = await db
     .select()
     .from(reservationManageTokens)
-    .where(eq(reservationManageTokens.token, token))
+    .where(eq(reservationManageTokens.token, hashToken(token)))
     .limit(1);
 
   if (!manageToken) {
