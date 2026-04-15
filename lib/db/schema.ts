@@ -719,8 +719,10 @@ export const oauthTokens = pgTable(
     accessToken: varchar("access_token", { length: 255 }).notNull(),
     refreshToken: varchar("refresh_token", { length: 255 }),
     scope: varchar("scope", { length: 255 }),
+    deviceId: uuid("device_id"),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -728,6 +730,7 @@ export const oauthTokens = pgTable(
     uniqueIndex("oauth_tokens_refresh_token_idx").on(t.refreshToken),
     index("oauth_tokens_user_idx").on(t.userId),
     index("oauth_tokens_client_idx").on(t.clientId),
+    index("oauth_tokens_device_idx").on(t.deviceId),
   ]
 );
 
@@ -776,6 +779,52 @@ export const staffLoginTokensRelations = relations(staffLoginTokens, ({ one }) =
   }),
   restaurant: one(restaurants, {
     fields: [staffLoginTokens.restaurantId],
+    references: [restaurants.id],
+  }),
+}));
+
+// ─── Staff Devices (per-device identity for the staff app) ─────────
+
+export const staffDevices = pgTable(
+  "staff_devices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    fingerprint: varchar("fingerprint", { length: 128 }).notNull(),
+    name: varchar("name", { length: 100 }).notNull().default(""),
+    platform: varchar("platform", { length: 20 }).notNull().default(""),
+    appVersion: varchar("app_version", { length: 20 }).notNull().default(""),
+    model: varchar("model", { length: 100 }).notNull().default(""),
+    lockedAt: timestamp("locked_at", { withTimezone: true }),
+    lockedBy: uuid("locked_by").references(() => users.id, { onDelete: "set null" }),
+    lockedReason: text("locked_reason"),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("staff_devices_user_fingerprint_idx").on(
+      t.userId,
+      t.restaurantId,
+      t.fingerprint
+    ),
+    index("staff_devices_user_idx").on(t.userId),
+    index("staff_devices_restaurant_idx").on(t.restaurantId),
+  ]
+);
+
+export const staffDevicesRelations = relations(staffDevices, ({ one }) => ({
+  user: one(users, {
+    fields: [staffDevices.userId],
+    references: [users.id],
+  }),
+  restaurant: one(restaurants, {
+    fields: [staffDevices.restaurantId],
     references: [restaurants.id],
   }),
 }));

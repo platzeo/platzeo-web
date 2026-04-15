@@ -14,8 +14,13 @@ export async function GET(request: NextRequest) {
 
   const limitParam = request.nextUrl.searchParams.get("limit");
   const limit = Math.min(Math.max(parseInt(limitParam || "10", 10), 1), 50);
+  const includeToday =
+    request.nextUrl.searchParams.get("includeToday") === "true";
 
   const today = new Date().toISOString().split("T")[0];
+  const dateClause = includeToday
+    ? sql`${reservations.date} >= ${today}::date`
+    : sql`${reservations.date} > ${today}::date`;
 
   const rows = await db
     .select({
@@ -29,7 +34,7 @@ export async function GET(request: NextRequest) {
     .where(
       and(
         eq(reservations.restaurantId, restaurantId),
-        sql`${reservations.date} > ${today}::date`,
+        dateClause,
         sql`${reservations.status} NOT IN ('cancelled', 'no_show')`,
       ),
     )

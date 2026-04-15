@@ -1,22 +1,38 @@
 import { db } from "@/lib/db";
-import { staffLoginTokens, users, userRestaurants, restaurants } from "@/lib/db/schema";
+import {
+  staffLoginTokens,
+  users,
+  userRestaurants,
+  restaurants,
+  staffDevices,
+  oauthTokens,
+  oauthClients,
+} from "@/lib/db/schema";
 import { eq, and, isNull, gt } from "drizzle-orm";
 
 /**
  * POST /api/admin/staff-app/exchange
- * Exchange a QR login token for a long-lived staff session.
- * Body: { token: string }
- * No authentication required — the token IS the authentication.
+ * Exchange a QR login token for a long-lived staff session bound to a device.
+ * Body: { token, device: { fingerprint, name?, platform?, appVersion?, model? } }
  */
 export async function POST(request: Request) {
   const body = await request.json();
   const token = body.token as string;
+  const device = (body.device ?? {}) as {
+    fingerprint?: string;
+    name?: string;
+    platform?: string;
+    appVersion?: string;
+    model?: string;
+  };
 
   if (!token || typeof token !== "string") {
     return Response.json({ error: "Token is required" }, { status: 400 });
   }
+  if (!device.fingerprint || typeof device.fingerprint !== "string") {
+    return Response.json({ error: "Device fingerprint is required" }, { status: 400 });
+  }
 
-  // Find the token — must be unused and not expired
   const [loginToken] = await db
     .select()
     .from(staffLoginTokens)
@@ -33,13 +49,11 @@ export async function POST(request: Request) {
     return Response.json({ error: "Invalid or expired token" }, { status: 401 });
   }
 
-  // Mark as used immediately (single-use)
   await db
     .update(staffLoginTokens)
     .set({ usedAt: new Date() })
     .where(eq(staffLoginTokens.id, loginToken.id));
 
-  // Fetch the user
   const [user] = await db
     .select({
       id: users.id,
@@ -56,7 +70,6 @@ export async function POST(request: Request) {
     return Response.json({ error: "User not found" }, { status: 404 });
   }
 
-  // Get the user's role for this specific restaurant
   const [membership] = await db
     .select({ role: userRestaurants.role })
     .from(userRestaurants)
@@ -68,22 +81,72 @@ export async function POST(request: Request) {
     )
     .limit(1);
 
-  // Get restaurant name
   const [restaurant] = await db
     .select({ name: restaurants.name })
     .from(restaurants)
     .where(eq(restaurants.id, loginToken.restaurantId))
     .limit(1);
 
-  // Generate a long-lived session token for the staff app
+  // Upsert device: one device per (user, restaurant, fingerprint).
+  const [existingDevice] = await db
+    .select()
+    .from(staffDevices)
+    .where(
+      and(
+        eq(staffDevices.userId, loginToken.userId),
+        eq(staffDevices.restaurantId, loginToken.restaurantId),
+        eq(staffDevices.fingerprint, device.fingerprint)
+      )
+    )
+    .limit(1);
+
+  let deviceRow = existingDevice;
+
+  if (deviceRow?.lockedAt) {
+    return Response.json(
+      { error: "Device is locked. Contact your manager." },
+      { status: 403 }
+    );
+  }
+
+  const now = new Date();
+  const deviceName = device.name?.slice(0, 100) ?? "";
+  const platform = device.platform?.slice(0, 20) ?? "";
+  const appVersion = device.appVersion?.slice(0, 20) ?? "";
+  const model = device.model?.slice(0, 100) ?? "";
+
+  if (!deviceRow) {
+    const [inserted] = await db
+      .insert(staffDevices)
+      .values({
+        userId: loginToken.userId,
+        restaurantId: loginToken.restaurantId,
+        fingerprint: device.fingerprint,
+        name: deviceName,
+        platform,
+        appVersion,
+        model,
+        lastSeenAt: now,
+      })
+      .returning();
+    deviceRow = inserted;
+  } else {
+    await db
+      .update(staffDevices)
+      .set({
+        name: deviceName || deviceRow.name,
+        platform: platform || deviceRow.platform,
+        appVersion: appVersion || deviceRow.appVersion,
+        model: model || deviceRow.model,
+        lastSeenAt: now,
+      })
+      .where(eq(staffDevices.id, deviceRow.id));
+  }
+
   const { randomBytes } = await import("crypto");
   const sessionToken = `plz_staff_${randomBytes(32).toString("hex")}`;
-  const sessionExpiresAt = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000); // 90 days
+  const sessionExpiresAt = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
 
-  // Store as an OAuth-style token with client_id "staff-app"
-  const { oauthTokens, oauthClients } = await import("@/lib/db/schema");
-
-  // Ensure the staff-app OAuth client exists
   const existingClient = await db
     .select()
     .from(oauthClients)
@@ -103,6 +166,8 @@ export async function POST(request: Request) {
     userId: loginToken.userId,
     accessToken: sessionToken,
     scope: "staff",
+    deviceId: deviceRow.id,
+    lastSeenAt: now,
     expiresAt: sessionExpiresAt,
   });
 
@@ -119,6 +184,10 @@ export async function POST(request: Request) {
     restaurant: {
       id: loginToken.restaurantId,
       name: restaurant?.name ?? "",
+    },
+    device: {
+      id: deviceRow.id,
+      name: deviceRow.name,
     },
   });
 }
