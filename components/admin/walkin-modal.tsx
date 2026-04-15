@@ -101,7 +101,7 @@ export function WalkInModal() {
         partySize,
         firstName: "Walk-in",
         lastName: `${time} · ${partySize}P`,
-        email: `walkin+${Date.now()}@platzeo.local`,
+        email: `${Date.now()}@walkin.platzeo.de`,
         phone: "",
         tableId,
         combinedTableIds: combined.length > 1 ? combined : undefined,

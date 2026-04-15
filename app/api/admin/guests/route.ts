@@ -25,6 +25,9 @@ export async function GET() {
     .leftJoin(reservations, eq(guests.id, reservations.guestId))
     .where(eq(guests.restaurantId, restaurantId))
     .groupBy(guests.id)
+    .having(
+      sql`bool_or(${reservations.source} IS NULL OR ${reservations.source} <> 'walkin')`,
+    )
     .orderBy(guests.lastName);
 
   return Response.json(result);

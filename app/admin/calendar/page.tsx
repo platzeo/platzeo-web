@@ -5,14 +5,16 @@ import { AdminHeader, QuickAddButton, QuickWalkInButton } from "@/components/adm
 import { WeekCalendar } from "@/components/admin/week-calendar";
 import { DayCalendar } from "@/components/admin/day-calendar";
 import { MonthCalendar } from "@/components/admin/month-calendar";
+import { OccupancyCalendar } from "@/components/admin/occupancy-calendar";
 import { cn } from "@/lib/utils";
 
-type CalendarView = "day" | "week" | "month";
+type CalendarView = "day" | "week" | "month" | "occupancy";
 
 const VIEW_LABELS: Record<CalendarView, string> = {
   day: "Tag",
   week: "Woche",
   month: "Monat",
+  occupancy: "Belegung",
 };
 
 export default function CalendarPage() {
@@ -32,7 +34,7 @@ export default function CalendarPage() {
           <div className="flex items-center gap-3">
             {/* View switcher */}
             <div className="flex items-center bg-[var(--color-surface-container)] rounded-lg p-0.5">
-              {(["day", "week", "month"] as CalendarView[]).map((v) => (
+              {(["day", "week", "month", "occupancy"] as CalendarView[]).map((v) => (
                 <button
                   key={v}
                   onClick={() => setView(v)}
@@ -65,6 +67,9 @@ export default function CalendarPage() {
             onDateChange={setDate}
             onDayClick={handleDayClick}
           />
+        )}
+        {view === "occupancy" && (
+          <OccupancyCalendar date={date} onDateChange={setDate} />
         )}
       </main>
     </div>

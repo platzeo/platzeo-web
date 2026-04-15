@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
-import { Check, Loader2, Palette, FileText, FormInput, Code2, Plus, X, Copy, ClipboardCheck } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Check, Loader2, Palette, FileText, FormInput, Code2, Plus, X, Copy, ClipboardCheck, MapPin, UtensilsCrossed, CalendarX2, Phone } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
@@ -12,11 +12,50 @@ import { cn } from "@/lib/utils";
 const TABS = [
   { id: "design",  label: "Design & Layout",   icon: Palette },
   { id: "content", label: "Inhalte & Texte",   icon: FileText },
-  { id: "fields",  label: "Formularfelder",     icon: FormInput },
-  { id: "widgets", label: "Widgets",            icon: Code2 },
+  { id: "fields",  label: "Formularfelder",    icon: FormInput },
+  { id: "widgets", label: "Widgets",           icon: Code2 },
 ] as const;
 
 type Tab = (typeof TABS)[number]["id"];
+
+/* ────── color helpers (mirror web/app/[slug]/page.tsx) ────── */
+function hexToRgb(hex: string): [number, number, number] {
+  const h = hex.replace("#", "");
+  return [
+    parseInt(h.substring(0, 2), 16),
+    parseInt(h.substring(2, 4), 16),
+    parseInt(h.substring(4, 6), 16),
+  ];
+}
+function rgbToHex(r: number, g: number, b: number): string {
+  return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
+}
+function luminance(hex: string): number {
+  const [r, g, b] = hexToRgb(hex).map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function lightenHex(hex: string, amount: number): string {
+  const [r, g, b] = hexToRgb(hex);
+  return rgbToHex(
+    Math.round(r + (255 - r) * amount),
+    Math.round(g + (255 - g) * amount),
+    Math.round(b + (255 - b) * amount),
+  );
+}
+function darkenHex(hex: string, amount: number): string {
+  const [r, g, b] = hexToRgb(hex);
+  return rgbToHex(
+    Math.round(r * (1 - amount)),
+    Math.round(g * (1 - amount)),
+    Math.round(b * (1 - amount)),
+  );
+}
+function isValidHex(v: unknown): v is string {
+  return typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v);
+}
 
 export default function BookingPagePage() {
   const [activeTab, setActiveTab] = useState<Tab>("design");
@@ -26,28 +65,9 @@ export default function BookingPagePage() {
   const [savedTab, setSavedTab] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // Activation toggle state
-  const [bookingPageActive, setBookingPageActive] = useState<boolean | null>(null);
-  const [showPhoneOnDeactivated, setShowPhoneOnDeactivated] = useState<boolean>(false);
-  const deactivationMsgRef = useRef<string>("");
-
-  // Design refs/state
-  const designRef = useRef<Record<string, string | number>>({});
-
-  // Content refs
-  const contentRef = useRef<Record<string, string>>({});
-  const stepLabelsRef = useRef<{ step1: string; step2: string; step3: string }>({ step1: "", step2: "", step3: "" });
-
-  // Fields state
-  const [phoneVisible, setPhoneVisible] = useState<boolean | null>(null);
-  const [notesVisible, setNotesVisible] = useState<boolean | null>(null);
-  const [occasionVisible, setOccasionVisible] = useState<boolean | null>(null);
-  const [occasionOptions, setOccasionOptions] = useState<string[]>([]);
-  const [termsEnabled, setTermsEnabled] = useState<boolean | null>(null);
-  const [newsletterEnabled, setNewsletterEnabled] = useState<boolean | null>(null);
-  const fieldsRef = useRef<Record<string, string>>({});
-
-  // Widgets
+  // Single pending-edits buffer. Every input is controlled via effective = {...restaurant, ...edits}.
+  // This makes the preview update on every keystroke without touching the server.
+  const [edits, setEdits] = useState<Record<string, any>>({});
   const [copied, setCopied] = useState<string | null>(null);
 
   useEffect(() => {
@@ -57,7 +77,6 @@ export default function BookingPagePage() {
         const r = await api.admin.getRestaurant();
         if (cancelled) return;
         setRestaurant(r);
-        setOccasionOptions(r.occasionOptions || []);
       } catch (err: any) {
         if (!cancelled) setError(err.message || "Fehler beim Laden");
       } finally {
@@ -68,104 +87,53 @@ export default function BookingPagePage() {
     return () => { cancelled = true; };
   }, []);
 
-  // Activation toggle - saves immediately
+  function setField(key: string, value: any) {
+    setEdits((e) => ({ ...e, [key]: value }));
+  }
+
+  // Effective values = saved restaurant overlaid with pending edits
+  const eff: any = restaurant ? { ...restaurant, ...edits } : null;
+
+  async function saveFields(keys: string[], tabId: string) {
+    if (!eff) return;
+    const data: Record<string, unknown> = {};
+    for (const k of keys) {
+      if (k in edits) data[k] = edits[k];
+    }
+    if (Object.keys(data).length === 0) {
+      setSavedTab(tabId);
+      setTimeout(() => setSavedTab(null), 2000);
+      return;
+    }
+    setSaving(true);
+    try {
+      const updated = await api.admin.updateRestaurant(data);
+      setRestaurant(updated);
+      setEdits((e) => {
+        const next = { ...e };
+        for (const k of keys) delete next[k];
+        return next;
+      });
+      setSavedTab(tabId);
+      setTimeout(() => setSavedTab(null), 2500);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function toggleActivation() {
-    const newVal = !(bookingPageActive ?? restaurant?.bookingPageActive ?? true);
-    setBookingPageActive(newVal);
+    if (!eff) return;
+    const newVal = !eff.bookingPageActive;
+    // Optimistic: write to restaurant directly
+    setRestaurant({ ...restaurant, bookingPageActive: newVal });
     try {
       const updated = await api.admin.updateRestaurant({ bookingPageActive: newVal });
       setRestaurant(updated);
     } catch (err: any) {
-      // revert
-      setBookingPageActive(!newVal);
+      setRestaurant({ ...restaurant, bookingPageActive: !newVal });
       setError(err.message);
-    }
-  }
-
-  async function saveDeactivationSettings() {
-    setSaving(true);
-    try {
-      const data: Record<string, unknown> = {};
-      if (deactivationMsgRef.current) data.deactivationMessage = deactivationMsgRef.current;
-      if (Object.keys(data).length === 0) {
-        setSaving(false);
-        return;
-      }
-      const updated = await api.admin.updateRestaurant(data);
-      setRestaurant(updated);
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function saveDesign() {
-    setSaving(true);
-    try {
-      const data: Record<string, unknown> = { ...designRef.current };
-      // Convert cornerRadius to number
-      if (typeof data.cornerRadius === "string") {
-        data.cornerRadius = Number(data.cornerRadius);
-      }
-      const updated = await api.admin.updateRestaurant(data);
-      setRestaurant(updated);
-      setSavedTab("design");
-      setTimeout(() => setSavedTab(null), 2500);
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function saveContent() {
-    setSaving(true);
-    try {
-      const data: Record<string, unknown> = { ...contentRef.current };
-      // Include step labels if any were changed
-      const sl = stepLabelsRef.current;
-      if (sl.step1 || sl.step2 || sl.step3) {
-        data.stepLabels = {
-          step1: sl.step1 || restaurant?.stepLabels?.step1 || "",
-          step2: sl.step2 || restaurant?.stepLabels?.step2 || "",
-          step3: sl.step3 || restaurant?.stepLabels?.step3 || "",
-        };
-      }
-      const updated = await api.admin.updateRestaurant(data);
-      setRestaurant(updated);
-      setSavedTab("content");
-      setTimeout(() => setSavedTab(null), 2500);
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function saveFields() {
-    setSaving(true);
-    try {
-      const data: Record<string, unknown> = {};
-      if (phoneVisible !== null) data.phoneVisible = phoneVisible;
-      if (notesVisible !== null) data.notesVisible = notesVisible;
-      if (occasionVisible !== null) data.occasionVisible = occasionVisible;
-      if (occasionOptions.length > 0 || (occasionVisible ?? restaurant?.occasionVisible)) {
-        data.occasionOptions = occasionOptions;
-      }
-      if (termsEnabled !== null) data.termsEnabled = termsEnabled;
-      if (fieldsRef.current.termsUrl !== undefined) data.termsUrl = fieldsRef.current.termsUrl;
-      if (newsletterEnabled !== null) data.newsletterEnabled = newsletterEnabled;
-      if (fieldsRef.current.newsletterLabel !== undefined) data.newsletterLabel = fieldsRef.current.newsletterLabel;
-      if (fieldsRef.current.guestCountStyle !== undefined) data.guestCountStyle = fieldsRef.current.guestCountStyle;
-      const updated = await api.admin.updateRestaurant(data);
-      setRestaurant(updated);
-      setSavedTab("fields");
-      setTimeout(() => setSavedTab(null), 2500);
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
     }
   }
 
@@ -175,12 +143,13 @@ export default function BookingPagePage() {
     setTimeout(() => setCopied(null), 2000);
   }
 
-  function SaveButton({ tab, onSave }: { tab: string; onSave: () => void }) {
+  function SaveButton({ tab, keys }: { tab: string; keys: string[] }) {
     const saved = savedTab === tab;
+    const dirty = keys.some((k) => k in edits);
     return (
       <Button
-        onClick={onSave}
-        disabled={saved || saving}
+        onClick={() => saveFields(keys, tab)}
+        disabled={saved || saving || !dirty}
         className={cn("transition-all", saved && "bg-[var(--color-status-confirmed)] opacity-100")}
       >
         {saved ? (
@@ -271,9 +240,9 @@ export default function BookingPagePage() {
     );
   }
 
-  const r = restaurant;
-  const isActive = bookingPageActive ?? r.bookingPageActive ?? true;
-  const bookingUrl = `${typeof window !== "undefined" ? window.location.origin : ""}/book/${r.slug}`;
+  const r = eff;
+  const isActive = r.bookingPageActive ?? true;
+  const bookingUrl = `${typeof window !== "undefined" ? window.location.origin : ""}/${r.slug}`;
   const embedCode = `<iframe src="${bookingUrl}" width="100%" height="700" frameborder="0" style="border:none;border-radius:8px;"></iframe>`;
 
   return (
@@ -281,9 +250,8 @@ export default function BookingPagePage() {
       <AdminHeader title="Buchungsseite" subtitle="Gestalte deine Online-Buchungsseite" />
 
       <div className="flex flex-col md:flex-row flex-1 min-h-0">
-        {/* Tab navigation - horizontal scroll on mobile, vertical sidebar on desktop */}
+        {/* Tab navigation */}
         <aside className="md:w-48 bg-[var(--color-surface-container-low)] md:py-6 px-3 flex-shrink-0 border-b md:border-b-0 md:border-r border-[var(--color-surface-container)]">
-          {/* Activation toggle */}
           <div className="flex md:flex-col items-center md:items-stretch gap-3 md:gap-0 px-3 py-2 md:pb-5 md:mb-4 md:border-b border-[var(--color-surface-container)]">
             <div className="flex items-center gap-2 md:justify-between md:mb-2">
               <span
@@ -316,10 +284,26 @@ export default function BookingPagePage() {
           </nav>
         </aside>
 
-        {/* Content */}
-        <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 overflow-y-auto">
+        {/* Preview + Settings split */}
+        <div className="flex-1 flex flex-col lg:flex-row min-h-0">
+          {/* Live preview — always visible; sticky on desktop */}
+          <div className="lg:w-[46%] xl:w-[50%] bg-[var(--color-surface-container-low)] border-b lg:border-b-0 lg:border-r border-[var(--color-surface-container)] p-4 sm:p-6 overflow-y-auto">
+            <div className="flex items-center gap-2 mb-3">
+              <span className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+                Vorschau
+              </span>
+              {Object.keys(edits).length > 0 && (
+                <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-[var(--color-primary-container)] text-[var(--color-on-primary-container)]">
+                  Ungespeicherte Änderungen
+                </span>
+              )}
+            </div>
+            <BookingPreview r={r} />
+          </div>
 
-          {/* Deactivation settings (shown when inactive) */}
+          {/* Content */}
+          <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 overflow-y-auto">
+
           {!isActive && (
             <div className="max-w-lg mb-8 p-4 rounded-lg border border-[var(--color-error)]/30 bg-[var(--color-error-container)]/10">
               <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] mb-4">
@@ -331,20 +315,14 @@ export default function BookingPagePage() {
                     Nachricht bei Deaktivierung
                   </label>
                   <textarea
-                    defaultValue={r.deactivationMessage || ""}
-                    onChange={e => { deactivationMsgRef.current = e.target.value; }}
+                    value={r.deactivationMessage ?? ""}
+                    onChange={e => setField("deactivationMessage", e.target.value)}
                     rows={3}
-                    placeholder="z.B. Wir sind derzeit im Urlaub. Ab dem 01.01. sind wir wieder f\u00fcr Sie da."
+                    placeholder="z.B. Wir sind derzeit im Urlaub. Ab dem 01.01. sind wir wieder für Sie da."
                     className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent resize-none"
                   />
                 </div>
-                <ToggleRow
-                  label="Telefonnummer anzeigen"
-                  description="Telefonnummer auf der deaktivierten Seite anzeigen"
-                  checked={showPhoneOnDeactivated}
-                  onChange={setShowPhoneOnDeactivated}
-                />
-                <Button size="sm" onClick={saveDeactivationSettings} disabled={saving}>
+                <Button size="sm" onClick={() => saveFields(["deactivationMessage"], "deactivation")} disabled={saving || !("deactivationMessage" in edits)}>
                   Nachricht speichern
                 </Button>
               </div>
@@ -358,27 +336,25 @@ export default function BookingPagePage() {
                 Design & Layout
               </h3>
               <div className="space-y-5">
-                {/* Primary color */}
                 <div>
                   <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
-                    Prim\u00e4rfarbe
+                    Primärfarbe
                   </label>
                   <div className="flex items-center gap-3">
                     <input
                       type="color"
-                      defaultValue={r.primaryColor}
-                      onChange={e => { designRef.current.primaryColor = e.target.value; }}
+                      value={isValidHex(r.primaryColor) ? r.primaryColor : "#14422b"}
+                      onChange={e => setField("primaryColor", e.target.value)}
                       className="w-10 h-10 rounded-md cursor-pointer border-none"
                     />
                     <Input
-                      defaultValue={r.primaryColor}
-                      onChange={e => { designRef.current.primaryColor = e.target.value; }}
+                      value={r.primaryColor ?? ""}
+                      onChange={e => setField("primaryColor", e.target.value)}
                       className="max-w-[120px]"
                     />
                   </div>
                 </div>
 
-                {/* Logo */}
                 <div>
                   <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
                     Logo
@@ -394,11 +370,10 @@ export default function BookingPagePage() {
                       const { restaurant: updated } = await api.admin.removeImage("logo");
                       setRestaurant(updated);
                     }}
-                    recommendation="Empfohlen: 200 \u00d7 200 px"
+                    recommendation="Empfohlen: 200 × 200 px"
                   />
                 </div>
 
-                {/* Hero image */}
                 <div>
                   <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
                     Hero-Bild
@@ -414,28 +389,26 @@ export default function BookingPagePage() {
                       const { restaurant: updated } = await api.admin.removeImage("hero");
                       setRestaurant(updated);
                     }}
-                    recommendation="Empfohlen: 1200 \u00d7 600 px"
+                    recommendation="Empfohlen: 1200 × 600 px"
                   />
                 </div>
 
-                {/* Hero style */}
                 <Select
                   label="Hero-Stil"
-                  defaultValue={r.heroStyle || "gradient"}
-                  onChange={e => { designRef.current.heroStyle = e.target.value; }}
+                  value={r.heroStyle ?? "gradient"}
+                  onChange={e => setField("heroStyle", e.target.value)}
                   options={[
-                    { value: "gradient",   label: "Gradient-\u00dcbergang" },
+                    { value: "gradient",   label: "Gradient-Übergang" },
                     { value: "fullwidth",  label: "Vollbreite" },
                     { value: "compact",    label: "Kompakt" },
                     { value: "sidebyside", label: "Nebeneinander" },
                   ]}
                 />
 
-                {/* Theme mode */}
                 <Select
                   label="Farbmodus"
-                  defaultValue={r.themeMode || "light"}
-                  onChange={e => { designRef.current.themeMode = e.target.value; }}
+                  value={r.themeMode ?? "light"}
+                  onChange={e => setField("themeMode", e.target.value)}
                   options={[
                     { value: "light", label: "Hell" },
                     { value: "dark",  label: "Dunkel" },
@@ -443,11 +416,10 @@ export default function BookingPagePage() {
                   ]}
                 />
 
-                {/* Font family */}
                 <Select
                   label="Schriftart"
-                  defaultValue={r.fontFamily || "Inter"}
-                  onChange={e => { designRef.current.fontFamily = e.target.value; }}
+                  value={r.fontFamily ?? "Inter"}
+                  onChange={e => setField("fontFamily", e.target.value)}
                   options={[
                     { value: "Inter",            label: "Inter" },
                     { value: "DM Sans",          label: "DM Sans" },
@@ -457,29 +429,30 @@ export default function BookingPagePage() {
                   ]}
                 />
 
-                {/* Corner radius */}
                 <Input
                   label="Eckenradius (px)"
                   type="number"
-                  defaultValue={r.cornerRadius ?? 8}
+                  value={r.cornerRadius ?? 8}
                   min={0}
                   max={24}
-                  onChange={e => { designRef.current.cornerRadius = e.target.value; }}
+                  onChange={e => setField("cornerRadius", Number(e.target.value))}
                 />
 
-                {/* Button style */}
                 <Select
                   label="Button-Stil"
-                  defaultValue={r.buttonStyle || "filled"}
-                  onChange={e => { designRef.current.buttonStyle = e.target.value; }}
+                  value={r.buttonStyle ?? "filled"}
+                  onChange={e => setField("buttonStyle", e.target.value)}
                   options={[
-                    { value: "filled",   label: "Ausgef\u00fcllt" },
+                    { value: "filled",   label: "Ausgefüllt" },
                     { value: "outlined", label: "Umrandet" },
                     { value: "soft",     label: "Sanft" },
                   ]}
                 />
               </div>
-              <SaveButton tab="design" onSave={saveDesign} />
+              <SaveButton
+                tab="design"
+                keys={["primaryColor", "heroStyle", "themeMode", "fontFamily", "cornerRadius", "buttonStyle"]}
+              />
             </section>
           )}
 
@@ -492,9 +465,9 @@ export default function BookingPagePage() {
               <div className="space-y-5">
                 <Input
                   label="Seitentitel"
-                  defaultValue={r.pageTitle || ""}
+                  value={r.pageTitle ?? ""}
                   placeholder={r.name}
-                  onChange={e => { contentRef.current.pageTitle = e.target.value; }}
+                  onChange={e => setField("pageTitle", e.target.value)}
                 />
 
                 <div className="flex flex-col gap-1">
@@ -502,8 +475,8 @@ export default function BookingPagePage() {
                     Willkommenstext
                   </label>
                   <textarea
-                    defaultValue={r.welcomeText || ""}
-                    onChange={e => { contentRef.current.welcomeText = e.target.value; }}
+                    value={r.welcomeText ?? ""}
+                    onChange={e => setField("welcomeText", e.target.value)}
                     rows={3}
                     placeholder="Willkommen bei unserem Restaurant..."
                     className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent resize-none"
@@ -511,10 +484,10 @@ export default function BookingPagePage() {
                 </div>
 
                 <Input
-                  label="Formular-\u00dcberschrift"
-                  defaultValue={r.formHeading || ""}
+                  label="Formular-Überschrift"
+                  value={r.formHeading ?? ""}
                   placeholder="Tisch reservieren"
-                  onChange={e => { contentRef.current.formHeading = e.target.value; }}
+                  onChange={e => setField("formHeading", e.target.value)}
                 />
 
                 <div>
@@ -524,34 +497,34 @@ export default function BookingPagePage() {
                   <div className="space-y-3">
                     <Input
                       label="Schritt 1"
-                      defaultValue={r.stepLabels?.step1 || ""}
+                      value={r.stepLabels?.step1 ?? ""}
                       placeholder="Datum & Uhrzeit"
-                      onChange={e => { stepLabelsRef.current.step1 = e.target.value; }}
+                      onChange={e => setField("stepLabels", { ...(r.stepLabels ?? {}), step1: e.target.value })}
                     />
                     <Input
                       label="Schritt 2"
-                      defaultValue={r.stepLabels?.step2 || ""}
+                      value={r.stepLabels?.step2 ?? ""}
                       placeholder="Ihre Daten"
-                      onChange={e => { stepLabelsRef.current.step2 = e.target.value; }}
+                      onChange={e => setField("stepLabels", { ...(r.stepLabels ?? {}), step2: e.target.value })}
                     />
                     <Input
                       label="Schritt 3"
-                      defaultValue={r.stepLabels?.step3 || ""}
-                      placeholder="Best\u00e4tigung"
-                      onChange={e => { stepLabelsRef.current.step3 = e.target.value; }}
+                      value={r.stepLabels?.step3 ?? ""}
+                      placeholder="Bestätigung"
+                      onChange={e => setField("stepLabels", { ...(r.stepLabels ?? {}), step3: e.target.value })}
                     />
                   </div>
                 </div>
 
                 <div className="flex flex-col gap-1">
                   <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
-                    Best\u00e4tigungsnachricht
+                    Bestätigungsnachricht
                   </label>
                   <textarea
-                    defaultValue={r.confirmationMsg || ""}
-                    onChange={e => { contentRef.current.confirmationMsg = e.target.value; }}
+                    value={r.confirmationMsg ?? ""}
+                    onChange={e => setField("confirmationMsg", e.target.value)}
                     rows={3}
-                    placeholder="Vielen Dank! Ihre Reservierung wurde best\u00e4tigt."
+                    placeholder="Vielen Dank! Ihre Reservierung wurde bestätigt."
                     className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent resize-none"
                   />
                 </div>
@@ -561,10 +534,10 @@ export default function BookingPagePage() {
                     Anfrage-Nachricht
                   </label>
                   <textarea
-                    defaultValue={r.pendingMsg || ""}
-                    onChange={e => { contentRef.current.pendingMsg = e.target.value; }}
+                    value={r.pendingMsg ?? ""}
+                    onChange={e => setField("pendingMsg", e.target.value)}
                     rows={3}
-                    placeholder="Ihre Anfrage wird gepr\u00fcft. Sie erhalten eine Best\u00e4tigung per E-Mail."
+                    placeholder="Ihre Anfrage wird geprüft. Sie erhalten eine Bestätigung per E-Mail."
                     className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent resize-none"
                   />
                 </div>
@@ -574,8 +547,8 @@ export default function BookingPagePage() {
                     Footer-Text
                   </label>
                   <textarea
-                    defaultValue={r.footerText || ""}
-                    onChange={e => { contentRef.current.footerText = e.target.value; }}
+                    value={r.footerText ?? ""}
+                    onChange={e => setField("footerText", e.target.value)}
                     rows={2}
                     placeholder=""
                     className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent resize-none"
@@ -584,15 +557,18 @@ export default function BookingPagePage() {
 
                 <Select
                   label="Sprache"
-                  defaultValue={r.bookingLanguage || "de"}
-                  onChange={e => { contentRef.current.bookingLanguage = e.target.value; }}
+                  value={r.bookingLanguage ?? "de"}
+                  onChange={e => setField("bookingLanguage", e.target.value)}
                   options={[
                     { value: "de", label: "Deutsch" },
                     { value: "en", label: "Englisch" },
                   ]}
                 />
               </div>
-              <SaveButton tab="content" onSave={saveContent} />
+              <SaveButton
+                tab="content"
+                keys={["pageTitle", "welcomeText", "formHeading", "stepLabels", "confirmationMsg", "pendingMsg", "footerText", "bookingLanguage"]}
+              />
             </section>
           )}
 
@@ -606,47 +582,46 @@ export default function BookingPagePage() {
                 <ToggleRow
                   label="Telefonnummer anzeigen"
                   description="Telefonnummer-Feld im Buchungsformular anzeigen"
-                  checked={phoneVisible ?? r.phoneVisible ?? true}
-                  onChange={setPhoneVisible}
+                  checked={r.phoneVisible ?? true}
+                  onChange={v => setField("phoneVisible", v)}
                 />
 
                 <ToggleRow
                   label="Notizen anzeigen"
-                  description="Freitext-Feld f\u00fcr Anmerkungen anzeigen"
-                  checked={notesVisible ?? r.notesVisible ?? true}
-                  onChange={setNotesVisible}
+                  description="Freitext-Feld für Anmerkungen anzeigen"
+                  checked={r.notesVisible ?? true}
+                  onChange={v => setField("notesVisible", v)}
                 />
 
                 <ToggleRow
                   label="Anlass anzeigen"
                   description="Anlass-Auswahl im Buchungsformular anzeigen"
-                  checked={occasionVisible ?? r.occasionVisible ?? false}
-                  onChange={setOccasionVisible}
+                  checked={r.occasionVisible ?? false}
+                  onChange={v => setField("occasionVisible", v)}
                 />
 
-                {/* Occasion options */}
-                {(occasionVisible ?? r.occasionVisible ?? false) && (
+                {(r.occasionVisible ?? false) && (
                   <div className="pl-1 py-3 border-t border-[var(--color-surface-container)]">
                     <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
                       Anlass-Optionen
                     </label>
                     <div className="space-y-2">
-                      {occasionOptions.map((option, idx) => (
+                      {(r.occasionOptions ?? []).map((option: string, idx: number) => (
                         <div key={idx} className="flex items-center gap-2">
                           <input
                             type="text"
                             value={option}
                             onChange={e => {
-                              const updated = [...occasionOptions];
+                              const updated = [...(r.occasionOptions ?? [])];
                               updated[idx] = e.target.value;
-                              setOccasionOptions(updated);
+                              setField("occasionOptions", updated);
                             }}
                             className="input-underline flex-1 py-1.5 text-sm text-[var(--color-on-surface)] bg-transparent"
                           />
                           <button
                             type="button"
                             onClick={() => {
-                              setOccasionOptions(occasionOptions.filter((_, i) => i !== idx));
+                              setField("occasionOptions", (r.occasionOptions ?? []).filter((_: string, i: number) => i !== idx));
                             }}
                             className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors cursor-pointer"
                           >
@@ -656,11 +631,11 @@ export default function BookingPagePage() {
                       ))}
                       <button
                         type="button"
-                        onClick={() => setOccasionOptions([...occasionOptions, ""])}
+                        onClick={() => setField("occasionOptions", [...(r.occasionOptions ?? []), ""])}
                         className="flex items-center gap-1.5 text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        Option hinzuf\u00fcgen
+                        Option hinzufügen
                       </button>
                     </div>
                   </div>
@@ -668,54 +643,57 @@ export default function BookingPagePage() {
 
                 <ToggleRow
                   label="AGB-Checkbox aktivieren"
-                  description="G\u00e4ste m\u00fcssen den AGB zustimmen"
-                  checked={termsEnabled ?? r.termsEnabled ?? false}
-                  onChange={setTermsEnabled}
+                  description="Gäste müssen den AGB zustimmen"
+                  checked={r.termsEnabled ?? false}
+                  onChange={v => setField("termsEnabled", v)}
                 />
 
-                {(termsEnabled ?? r.termsEnabled ?? false) && (
+                {(r.termsEnabled ?? false) && (
                   <div className="pl-1 pb-3">
                     <Input
                       label="AGB-URL"
-                      defaultValue={r.termsUrl || ""}
+                      value={r.termsUrl ?? ""}
                       placeholder="https://..."
-                      onChange={e => { fieldsRef.current.termsUrl = e.target.value; }}
+                      onChange={e => setField("termsUrl", e.target.value)}
                     />
                   </div>
                 )}
 
                 <ToggleRow
                   label="Newsletter-Checkbox aktivieren"
-                  description="Opt-in f\u00fcr Newsletter anzeigen"
-                  checked={newsletterEnabled ?? r.newsletterEnabled ?? false}
-                  onChange={setNewsletterEnabled}
+                  description="Opt-in für Newsletter anzeigen"
+                  checked={r.newsletterEnabled ?? false}
+                  onChange={v => setField("newsletterEnabled", v)}
                 />
 
-                {(newsletterEnabled ?? r.newsletterEnabled ?? false) && (
+                {(r.newsletterEnabled ?? false) && (
                   <div className="pl-1 pb-3">
                     <Input
                       label="Newsletter-Label"
-                      defaultValue={r.newsletterLabel || ""}
-                      placeholder="Ich m\u00f6chte den Newsletter erhalten"
-                      onChange={e => { fieldsRef.current.newsletterLabel = e.target.value; }}
+                      value={r.newsletterLabel ?? ""}
+                      placeholder="Ich möchte den Newsletter erhalten"
+                      onChange={e => setField("newsletterLabel", e.target.value)}
                     />
                   </div>
                 )}
 
                 <div className="pt-3 border-t border-[var(--color-surface-container)]">
                   <Select
-                    label="G\u00e4steanzahl-Stil"
-                    defaultValue={r.guestCountStyle || "buttons"}
-                    onChange={e => { fieldsRef.current.guestCountStyle = e.target.value; }}
+                    label="Gästeanzahl-Stil"
+                    value={r.guestCountStyle ?? "buttons"}
+                    onChange={e => setField("guestCountStyle", e.target.value)}
                     options={[
                       { value: "buttons",  label: "Buttons" },
                       { value: "dropdown", label: "Dropdown" },
-                      { value: "stepper",  label: "Stepper (+/\u2212)" },
+                      { value: "stepper",  label: "Stepper (+/−)" },
                     ]}
                   />
                 </div>
               </div>
-              <SaveButton tab="fields" onSave={saveFields} />
+              <SaveButton
+                tab="fields"
+                keys={["phoneVisible", "notesVisible", "occasionVisible", "occasionOptions", "termsEnabled", "termsUrl", "newsletterEnabled", "newsletterLabel", "guestCountStyle"]}
+              />
             </section>
           )}
 
@@ -726,7 +704,6 @@ export default function BookingPagePage() {
                 Widgets & Integration
               </h3>
               <div className="space-y-6">
-                {/* Direct booking link */}
                 <div>
                   <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
                     Direkter Buchungslink
@@ -758,7 +735,6 @@ export default function BookingPagePage() {
                   </div>
                 </div>
 
-                {/* Embed code */}
                 <div>
                   <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
                     Embed-Code (iFrame)
@@ -792,8 +768,276 @@ export default function BookingPagePage() {
               </div>
             </section>
           )}
-        </main>
+          </main>
+        </div>
       </div>
+    </div>
+  );
+}
+
+/* ──────────────────────────────────────────────────────────
+   Live preview — mirrors web/app/[slug]/page.tsx styling
+   ────────────────────────────────────────────────────────── */
+function BookingPreview({ r }: { r: any }) {
+  const primaryColor = isValidHex(r.primaryColor) ? r.primaryColor : "#14422b";
+  const themeMode = r.themeMode ?? "light";
+  const isDark = themeMode === "dark";
+
+  const primaryLum = luminance(primaryColor);
+  const isLightPrimary = primaryLum > 0.4;
+
+  const containerColor = isLightPrimary
+    ? darkenHex(primaryColor, 0.15)
+    : lightenHex(primaryColor, 0.25);
+
+  const onPrimary = isLightPrimary ? "#1a1a1a" : "#ffffff";
+  const heroTextMain = isLightPrimary ? "#1a1a1a" : "#ffffff";
+  const heroTextMuted = isLightPrimary ? "rgba(26,26,26,0.7)" : "rgba(255,255,255,0.75)";
+  const heroTextFaint = isLightPrimary ? "rgba(26,26,26,0.5)" : "rgba(255,255,255,0.6)";
+  const heroGlassBg = isLightPrimary ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.15)";
+  const hasHeroImage = !!r.heroImageUrl;
+
+  const radius = Math.max(0, Math.min(24, Number(r.cornerRadius ?? 8)));
+  const fontFamily = r.fontFamily ?? "Inter";
+  const buttonStyle: string = r.buttonStyle ?? "filled";
+  const heroStyle: string = r.heroStyle ?? "gradient";
+
+  const style: React.CSSProperties = {
+    fontFamily: `${fontFamily}, system-ui, sans-serif`,
+    background: isDark ? "#121517" : "#ffffff",
+    color: isDark ? "#e0e3e5" : "#1a1a1a",
+    borderRadius: 12,
+    overflow: "hidden",
+    boxShadow: "0 1px 3px rgba(0,0,0,0.08), 0 8px 24px rgba(0,0,0,0.06)",
+    border: `1px solid ${isDark ? "#1e2528" : "rgba(0,0,0,0.06)"}`,
+  };
+
+  const heroBg: React.CSSProperties = hasHeroImage
+    ? { backgroundImage: `url(${r.heroImageUrl})`, backgroundSize: "cover", backgroundPosition: "center" }
+    : { background: `linear-gradient(135deg, ${primaryColor}, ${containerColor})` };
+
+  const formCardBg = isDark ? "#191c1e" : "#ffffff";
+  const formCardBorder = isDark ? "#282e32" : "rgba(0,0,0,0.06)";
+  const onSurfaceMuted = isDark ? "#bec3c8" : "rgba(0,0,0,0.6)";
+
+  const steps = [
+    r.stepLabels?.step1 || "Datum & Uhrzeit",
+    r.stepLabels?.step2 || "Ihre Daten",
+    r.stepLabels?.step3 || "Bestätigung",
+  ];
+
+  const isActive = r.bookingPageActive ?? true;
+  const compactHero = heroStyle === "compact";
+  const heroPadY = compactHero ? 18 : 30;
+
+  // CTA style mimics button variants
+  const ctaBase: React.CSSProperties = {
+    borderRadius: radius,
+    padding: "10px 16px",
+    fontWeight: 600,
+    fontSize: 13,
+    border: "1px solid transparent",
+    cursor: "default",
+    width: "100%",
+    textAlign: "center",
+  };
+  const ctaStyle: React.CSSProperties =
+    buttonStyle === "outlined"
+      ? { ...ctaBase, background: "transparent", color: primaryColor, borderColor: primaryColor }
+      : buttonStyle === "soft"
+        ? { ...ctaBase, background: `${primaryColor}22`, color: primaryColor }
+        : { ...ctaBase, background: primaryColor, color: onPrimary };
+
+  return (
+    <div className="mx-auto max-w-[520px]" style={style}>
+      {/* Hero */}
+      <div style={{ position: "relative", ...heroBg }}>
+        {hasHeroImage && <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.5)" }} />}
+        <div style={{ position: "relative", textAlign: "center", padding: `${heroPadY}px 20px` }}>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+            <div
+              style={{
+                width: 32, height: 32, borderRadius: 8, overflow: "hidden",
+                background: heroGlassBg,
+                display: "flex", alignItems: "center", justifyContent: "center",
+                flexShrink: 0,
+              }}
+            >
+              {r.logoUrl ? (
+                <img src={r.logoUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              ) : (
+                <UtensilsCrossed style={{ width: 16, height: 16, color: hasHeroImage ? "#fff" : heroTextMain }} />
+              )}
+            </div>
+            <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0, color: hasHeroImage ? "#fff" : heroTextMain }}>
+              {r.pageTitle || r.name || "Restaurant"}
+            </h1>
+          </div>
+          {(r.welcomeText || r.description) && (
+            <p style={{ fontSize: 12, margin: "0 auto 6px", maxWidth: 320, lineHeight: 1.5, color: hasHeroImage ? "rgba(255,255,255,0.75)" : heroTextMuted }}>
+              {r.welcomeText || r.description}
+            </p>
+          )}
+          {r.address && (
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 10, color: hasHeroImage ? "rgba(255,255,255,0.6)" : heroTextFaint }}>
+              <MapPin style={{ width: 10, height: 10 }} />
+              {r.address}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Body */}
+      <div style={{ padding: "18px 20px 22px" }}>
+        {!isActive ? (
+          <div
+            style={{
+              background: formCardBg,
+              borderRadius: radius,
+              padding: 20,
+              border: `1px solid ${formCardBorder}`,
+              display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center",
+            }}
+          >
+            <div
+              style={{
+                width: 48, height: 48, borderRadius: "50%",
+                background: isDark ? "#282e32" : "rgba(0,0,0,0.06)",
+                display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 10,
+              }}
+            >
+              <CalendarX2 style={{ width: 22, height: 22, color: onSurfaceMuted }} />
+            </div>
+            <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 6 }}>
+              Buchung derzeit nicht verfügbar
+            </div>
+            {r.deactivationMessage && (
+              <div style={{ fontSize: 12, color: onSurfaceMuted, marginBottom: 10, maxWidth: 300 }}>
+                {r.deactivationMessage}
+              </div>
+            )}
+            {r.phone && (
+              <div style={{ fontSize: 12, color: onSurfaceMuted, display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <Phone style={{ width: 12, height: 12 }} />
+                {r.phone}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div
+            style={{
+              background: formCardBg,
+              borderRadius: radius,
+              padding: 18,
+              border: `1px solid ${formCardBorder}`,
+            }}
+          >
+            <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 14 }}>
+              {r.formHeading || "Tisch reservieren"}
+            </div>
+
+            {/* Step indicator */}
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 14 }}>
+              {steps.map((label, i) => (
+                <div key={i} style={{ display: "flex", alignItems: "center", gap: 6, flex: 1 }}>
+                  <div
+                    style={{
+                      width: 20, height: 20, borderRadius: "50%",
+                      background: i === 0 ? primaryColor : (isDark ? "#282e32" : "rgba(0,0,0,0.08)"),
+                      color: i === 0 ? onPrimary : onSurfaceMuted,
+                      fontSize: 11, fontWeight: 600,
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    {i + 1}
+                  </div>
+                  <div style={{ fontSize: 10, color: i === 0 ? (isDark ? "#e0e3e5" : "#1a1a1a") : onSurfaceMuted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {label}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Mock inputs */}
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 10 }}>
+              <div>
+                <div style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: 0.5, color: onSurfaceMuted, marginBottom: 4 }}>Datum</div>
+                <div style={{ borderBottom: `1px solid ${isDark ? "#3f484f" : "rgba(0,0,0,0.2)"}`, paddingBottom: 4, fontSize: 12 }}>15.04.2026</div>
+              </div>
+              <div>
+                <div style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: 0.5, color: onSurfaceMuted, marginBottom: 4 }}>Uhrzeit</div>
+                <div style={{ borderBottom: `1px solid ${isDark ? "#3f484f" : "rgba(0,0,0,0.2)"}`, paddingBottom: 4, fontSize: 12 }}>19:00</div>
+              </div>
+            </div>
+
+            <div style={{ marginBottom: 14 }}>
+              <div style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: 0.5, color: onSurfaceMuted, marginBottom: 6 }}>Personen</div>
+              <GuestsPreview
+                style={r.guestCountStyle ?? "buttons"}
+                primaryColor={primaryColor}
+                onPrimary={onPrimary}
+                isDark={isDark}
+                radius={radius}
+              />
+            </div>
+
+            <button type="button" style={ctaStyle}>Weiter</button>
+
+            {r.footerText && (
+              <div style={{ fontSize: 10, color: onSurfaceMuted, marginTop: 12, textAlign: "center" }}>
+                {r.footerText}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function GuestsPreview({
+  style, primaryColor, onPrimary, isDark, radius,
+}: { style: string; primaryColor: string; onPrimary: string; isDark: boolean; radius: number }) {
+  const pillBase: React.CSSProperties = {
+    borderRadius: radius,
+    padding: "4px 10px",
+    fontSize: 11,
+    border: `1px solid ${isDark ? "#3f484f" : "rgba(0,0,0,0.12)"}`,
+    background: "transparent",
+    color: isDark ? "#e0e3e5" : "#1a1a1a",
+  };
+  if (style === "dropdown") {
+    return (
+      <div style={{ ...pillBase, padding: "6px 10px", fontSize: 12, display: "flex", justifyContent: "space-between" }}>
+        <span>2 Personen</span>
+        <span style={{ opacity: 0.5 }}>▾</span>
+      </div>
+    );
+  }
+  if (style === "stepper") {
+    return (
+      <div style={{ display: "inline-flex", alignItems: "center", gap: 10, border: `1px solid ${isDark ? "#3f484f" : "rgba(0,0,0,0.12)"}`, borderRadius: radius, padding: "4px 10px" }}>
+        <button type="button" style={{ background: "transparent", border: "none", color: primaryColor, fontSize: 14, cursor: "default" }}>−</button>
+        <span style={{ fontSize: 12, minWidth: 16, textAlign: "center" }}>2</span>
+        <button type="button" style={{ background: "transparent", border: "none", color: primaryColor, fontSize: 14, cursor: "default" }}>+</button>
+      </div>
+    );
+  }
+  // buttons
+  return (
+    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+      {[1, 2, 3, 4, 5, 6].map((n) => (
+        <div
+          key={n}
+          style={{
+            ...pillBase,
+            ...(n === 2 ? { background: primaryColor, color: onPrimary, borderColor: primaryColor } : {}),
+          }}
+        >
+          {n}
+        </div>
+      ))}
     </div>
   );
 }
