@@ -12,7 +12,7 @@
 
 ## Deploy
 
-Run all commands from the repo root (`restaurant/`).
+Run all commands from t he repo root (`restaurant/`).
 
 ### 1. Package source files
 

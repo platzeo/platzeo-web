@@ -3,6 +3,7 @@
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { ChevronLeft, Mail, KeyRound } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
@@ -11,14 +12,23 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const next = searchParams.get("next") || "/my";
 
+  const [step, setStep] = useState<"email" | "password">("email");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [magicSent, setMagicSent] = useState(false);
 
+  function handleEmailSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!email.trim()) return;
+    setError(null);
+    setStep("password");
+  }
+
   async function handlePasswordLogin(e: React.FormEvent) {
     e.preventDefault();
+    if (!password) return;
     setError(null);
     setLoading(true);
     try {
@@ -40,10 +50,6 @@ function LoginForm() {
   }
 
   async function handleMagicLink() {
-    if (!email) {
-      setError("Bitte gib deine E-Mail-Adresse ein.");
-      return;
-    }
     setError(null);
     setLoading(true);
     try {
@@ -64,12 +70,16 @@ function LoginForm() {
     return (
       <div className="min-h-[60vh] flex items-center justify-center px-4">
         <div className="max-w-sm w-full text-center space-y-4">
+          <div className="w-12 h-12 rounded-full bg-[var(--color-surface-container-low)] flex items-center justify-center mx-auto">
+            <Mail className="w-6 h-6 text-[var(--color-primary)]" />
+          </div>
           <h1 className="text-2xl font-bold text-[var(--color-on-surface)]">
             E-Mail versendet
           </h1>
           <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">
             Falls ein Konto mit der Adresse <strong>{email}</strong> existiert,
-            haben wir dir einen Anmeldelink geschickt. Bitte prüfe dein Postfach.
+            haben wir dir einen Anmeldelink geschickt. Bitte prüfe dein
+            Postfach.
           </p>
           <p className="text-xs text-[var(--color-outline)]">
             Der Link ist 15 Minuten gültig.
@@ -91,50 +101,110 @@ function LoginForm() {
           </p>
         </div>
 
-        <form onSubmit={handlePasswordLogin} className="space-y-5">
-          <Input
-            label="E-Mail"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="du@example.com"
-            autoComplete="email"
-            required
-          />
-          <Input
-            label="Passwort (optional)"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="••••••••"
-            autoComplete="current-password"
-          />
-
-          {error && (
-            <div className="rounded-md bg-[var(--color-error-container)] px-3 py-2">
-              <p className="text-sm text-[var(--color-on-error-container)]">
-                {error}
-              </p>
-            </div>
-          )}
-
-          <div className="space-y-3">
-            {password && (
-              <Button type="submit" className="w-full" disabled={loading}>
-                {loading ? "Anmelden..." : "Mit Passwort anmelden"}
-              </Button>
-            )}
-            <Button
-              type="button"
-              variant={password ? "secondary" : "primary"}
-              className="w-full"
-              disabled={loading}
-              onClick={handleMagicLink}
-            >
-              {loading ? "Bitte warten..." : "Magic Link senden"}
+        {/* Step 1 — Email */}
+        {step === "email" && (
+          <form onSubmit={handleEmailSubmit} className="space-y-5">
+            <Input
+              label="E-Mail"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="du@example.com"
+              autoComplete="email"
+              autoFocus
+              required
+            />
+            <Button type="submit" className="w-full">
+              Weiter
             </Button>
+          </form>
+        )}
+
+        {/* Step 2 — Choose method */}
+        {step === "password" && (
+          <div className="space-y-4">
+            {/* Email recap with back button */}
+            <button
+              type="button"
+              onClick={() => { setStep("email"); setError(null); setPassword(""); }}
+              className="flex items-center gap-1.5 text-sm text-[var(--color-outline)] hover:text-[var(--color-on-surface)] transition-colors mb-6"
+            >
+              <ChevronLeft className="w-4 h-4" />
+              {email}
+            </button>
+
+            {/* Option 1 — Magic Link */}
+            <div className="rounded-xl border border-[var(--color-surface-container-high)] bg-white p-4">
+              <div className="flex items-start gap-3 mb-3">
+                <div className="w-8 h-8 rounded-full bg-[var(--color-surface-container-low)] flex items-center justify-center shrink-0 mt-0.5">
+                  <Mail className="w-4 h-4 text-[var(--color-primary)]" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-[var(--color-on-surface)]">
+                    Magic Link
+                  </p>
+                  <p className="text-xs text-[var(--color-outline)] mt-0.5 leading-relaxed">
+                    Wir senden dir einen Einmal-Link per E-Mail – kein Passwort
+                    nötig.
+                  </p>
+                </div>
+              </div>
+              <Button
+                type="button"
+                className="w-full"
+                disabled={loading}
+                onClick={handleMagicLink}
+              >
+                {loading ? "Bitte warten..." : "Link senden"}
+              </Button>
+            </div>
+
+            {/* Divider */}
+            <div className="flex items-center gap-3">
+              <div className="flex-1 h-px bg-[var(--color-surface-container-high)]" />
+              <span className="text-xs text-[var(--color-outline)]">oder</span>
+              <div className="flex-1 h-px bg-[var(--color-surface-container-high)]" />
+            </div>
+
+            {/* Option 2 — Password */}
+            <div className="rounded-xl border border-[var(--color-surface-container-high)] bg-white p-4">
+              <div className="flex items-start gap-3 mb-3">
+                <div className="w-8 h-8 rounded-full bg-[var(--color-surface-container-low)] flex items-center justify-center shrink-0 mt-0.5">
+                  <KeyRound className="w-4 h-4 text-[var(--color-on-surface-variant)]" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-[var(--color-on-surface)]">
+                    Mit Passwort
+                  </p>
+                  <p className="text-xs text-[var(--color-outline)] mt-0.5">
+                    Falls du bei der Registrierung ein Passwort gesetzt hast.
+                  </p>
+                </div>
+              </div>
+              <form onSubmit={handlePasswordLogin} className="space-y-3">
+                <Input
+                  label="Passwort"
+                  type="password"
+                  value={password}
+                  onChange={(e) => { setPassword(e.target.value); setError(null); }}
+                  placeholder="••••••••"
+                  autoComplete="current-password"
+                />
+                {error && (
+                  <p className="text-xs text-[var(--color-error)]">{error}</p>
+                )}
+                <Button
+                  type="submit"
+                  variant="secondary"
+                  className="w-full"
+                  disabled={loading || !password}
+                >
+                  Anmelden
+                </Button>
+              </form>
+            </div>
           </div>
-        </form>
+        )}
 
         <p className="text-center mt-6 text-sm text-[var(--color-on-surface-variant)]">
           Noch kein Konto?{" "}

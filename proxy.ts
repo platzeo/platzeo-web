@@ -105,7 +105,8 @@ export default function middleware(req: NextRequest) {
       pathname.startsWith("/_next") ||
       pathname.startsWith("/logos") ||
       pathname.startsWith("/photos") ||
-      pathname.startsWith("/uploads")
+      pathname.startsWith("/uploads") ||
+      pathname.startsWith("/my")
     ) {
       return NextResponse.next();
     }
