@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { oauthTokens } from "@/lib/db/schema";
 import { eq, and, isNull } from "drizzle-orm";
+import { hashToken } from "@/lib/security";
 
 export async function POST(request: Request) {
   const authHeader = request.headers.get("authorization");
@@ -20,7 +21,7 @@ export async function POST(request: Request) {
     .from(oauthTokens)
     .where(
       and(
-        eq(oauthTokens.accessToken, token),
+        eq(oauthTokens.accessToken, hashToken(token)),
         isNull(oauthTokens.revokedAt)
       )
     )

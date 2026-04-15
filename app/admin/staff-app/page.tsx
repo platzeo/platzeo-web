@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import QRCode from "qrcode";
 import {
   Smartphone,
   QrCode,
@@ -90,6 +91,7 @@ export default function StaffAppPage() {
   const [selectedUser, setSelectedUser] = useState<string | null>(null);
 
   const [qrData, setQrData] = useState<QrData | null>(null);
+  const [qrImage, setQrImage] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [copied, setCopied] = useState(false);
   const [timeLeft, setTimeLeft] = useState(0);
@@ -100,6 +102,24 @@ export default function StaffAppPage() {
   useEffect(() => {
     load();
   }, []);
+
+  useEffect(() => {
+    if (!qrData) {
+      setQrImage(null);
+      return;
+    }
+    let cancelled = false;
+    QRCode.toDataURL(qrData.qrValue, { width: 200, margin: 1 })
+      .then((url) => {
+        if (!cancelled) setQrImage(url);
+      })
+      .catch(() => {
+        if (!cancelled) setQrImage(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [qrData]);
 
   useEffect(() => {
     if (!qrData) return;
@@ -113,6 +133,21 @@ export default function StaffAppPage() {
     }, 1000);
     return () => clearInterval(interval);
   }, [qrData]);
+
+  // Poll devices while a QR is active so a successful scan shows up immediately.
+  useEffect(() => {
+    if (!qrData || !selectedUser) return;
+    const baseline = devicesByUser.get(selectedUser)?.length ?? 0;
+    const interval = setInterval(async () => {
+      const res = await fetch("/api/admin/staff-app/devices", { credentials: "include" });
+      if (!res.ok) return;
+      const data = await res.json();
+      setDevices(data.devices);
+      const after = (data.devices as Device[]).filter((d) => d.userId === selectedUser).length;
+      if (after > baseline) setQrData(null);
+    }, 3000);
+    return () => clearInterval(interval);
+  }, [qrData, selectedUser]);
 
   async function load() {
     setLoading(true);
@@ -356,15 +391,19 @@ export default function StaffAppPage() {
                       ) : qrData ? (
                         <div className="flex flex-col md:flex-row gap-6 items-start">
                           <div className="bg-white rounded-xl p-3 shadow-sm shrink-0">
-                            <img
-                              src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
-                                qrData.qrValue
-                              )}`}
-                              alt="Login QR Code"
-                              width={200}
-                              height={200}
-                              className="block"
-                            />
+                            {qrImage ? (
+                              <img
+                                src={qrImage}
+                                alt="Login QR Code"
+                                width={200}
+                                height={200}
+                                className="block"
+                              />
+                            ) : (
+                              <div className="w-[200px] h-[200px] flex items-center justify-center">
+                                <Loader2 className="w-5 h-5 animate-spin text-[var(--color-on-surface-variant)]" />
+                              </div>
+                            )}
                           </div>
                           <div className="space-y-3 text-sm">
                             <p className="text-[var(--color-on-surface-variant)]">

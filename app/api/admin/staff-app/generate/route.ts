@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { staffLoginTokens, users, userRestaurants } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { requireRestaurantAuth } from "@/lib/api-auth";
+import { hashToken } from "@/lib/security";
 
 /**
  * POST /api/admin/staff-app/generate
@@ -47,7 +48,7 @@ export async function POST(request: Request) {
   const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
 
   await db.insert(staffLoginTokens).values({
-    token,
+    token: hashToken(token),
     userId: targetUserId,
     restaurantId,
     createdBy: currentUser.id,

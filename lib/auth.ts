@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
 import { users, userRestaurants } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
+import { rateLimit } from "@/lib/security";
 
 declare module "next-auth" {
   interface Session {
@@ -34,8 +35,11 @@ declare module "@auth/core/jwt" {
     firstName: string;
     lastName: string;
     restaurantId: string | null;
+    freshUntil?: number;
   }
 }
+
+const JWT_FRESHNESS_MS = 5 * 60 * 1000;
 
 const isProduction = process.env.NODE_ENV === "production";
 
@@ -67,8 +71,14 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       async authorize(credentials) {
         if (!credentials?.email || !credentials?.password) return null;
 
-        const email = credentials.email as string;
+        const email = (credentials.email as string).trim().toLowerCase();
         const password = credentials.password as string;
+
+        // Per-account throttle to blunt credential-stuffing. We cannot see the
+        // client IP reliably from inside authorize(), so key on the email —
+        // which is what attackers would pivot on anyway.
+        const rl = rateLimit(`login:${email}`, 10, 60_000);
+        if (!rl.ok) return null;
 
         const [user] = await db
           .select()
@@ -107,6 +117,34 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         token.firstName = user.firstName;
         token.lastName = user.lastName;
         token.restaurantId = user.restaurantId;
+        token.freshUntil = Date.now() + JWT_FRESHNESS_MS;
+      } else if (
+        token.id &&
+        (!token.freshUntil || token.freshUntil < Date.now())
+      ) {
+        // Re-sync role/restaurantId from the DB periodically so a revoked
+        // admin cannot keep operating as one until the JWT naturally expires.
+        const [fresh] = await db
+          .select({
+            id: users.id,
+            role: users.role,
+            firstName: users.firstName,
+            lastName: users.lastName,
+          })
+          .from(users)
+          .where(eq(users.id, token.id))
+          .limit(1);
+        if (!fresh) return {} as typeof token;
+        token.role = fresh.role;
+        token.firstName = fresh.firstName;
+        token.lastName = fresh.lastName;
+        const [assignment] = await db
+          .select({ restaurantId: userRestaurants.restaurantId })
+          .from(userRestaurants)
+          .where(eq(userRestaurants.userId, token.id))
+          .limit(1);
+        token.restaurantId = assignment?.restaurantId ?? null;
+        token.freshUntil = Date.now() + JWT_FRESHNESS_MS;
       }
       return token;
     },
@@ -117,6 +155,20 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       session.user.lastName = token.lastName;
       session.user.restaurantId = token.restaurantId;
       return session;
+    },
+  },
+  events: {
+    async signOut() {
+      // Ensure an impersonating platform admin does not leave a lingering
+      // restaurant override behind when they sign out.
+      try {
+        const { cookies } = await import("next/headers");
+        const cookieStore = await cookies();
+        cookieStore.delete("platform_restaurant_override");
+      } catch {
+        // Called from contexts without cookie access (e.g. on the edge at
+        // sign-in time) — ignore and rely on natural cookie expiry.
+      }
     },
   },
 });

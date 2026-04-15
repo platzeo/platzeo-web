@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { guestAccounts, guestSessions, guestAuthTokens } from "@/lib/db/schema";
+import { hashToken } from "@/lib/security";
 
 export const GUEST_SESSION_COOKIE = "platzeo_guest_session";
 
@@ -55,7 +56,7 @@ export async function getGuestSession(): Promise<GuestSessionUser | null> {
     .innerJoin(guestAccounts, eq(guestAccounts.id, guestSessions.accountId))
     .where(
       and(
-        eq(guestSessions.token, token),
+        eq(guestSessions.token, hashToken(token)),
         isNull(guestSessions.revokedAt),
         gt(guestSessions.expiresAt, now),
       ),
@@ -93,7 +94,7 @@ export async function createGuestSession(
 
   await db.insert(guestSessions).values({
     accountId,
-    token,
+    token: hashToken(token),
     expiresAt,
     userAgent: userAgent ? userAgent.slice(0, 255) : null,
   });
@@ -112,7 +113,7 @@ export async function destroyGuestSession(token: string): Promise<void> {
   await db
     .update(guestSessions)
     .set({ revokedAt: new Date() })
-    .where(eq(guestSessions.token, token));
+    .where(eq(guestSessions.token, hashToken(token)));
 }
 
 export async function findOrCreateGuestAccount(params: {
@@ -155,7 +156,7 @@ export async function issueMagicLinkToken(
 
   await db.insert(guestAuthTokens).values({
     accountId,
-    token,
+    token: hashToken(token),
     purpose,
     expiresAt,
   });
@@ -178,7 +179,7 @@ export async function consumeAuthToken(
     .from(guestAuthTokens)
     .where(
       and(
-        eq(guestAuthTokens.token, token),
+        eq(guestAuthTokens.token, hashToken(token)),
         eq(guestAuthTokens.purpose, purpose),
         isNull(guestAuthTokens.usedAt),
         gt(guestAuthTokens.expiresAt, now),

@@ -1,6 +1,6 @@
 import { stripe, PLAN_PRICES } from "@/lib/stripe";
 import { db } from "@/lib/db";
-import { restaurants } from "@/lib/db/schema";
+import { restaurants, stripeEvents } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import type Stripe from "stripe";
 
@@ -20,9 +20,21 @@ export async function POST(request: Request) {
       sig,
       process.env.STRIPE_WEBHOOK_SECRET!,
     );
-  } catch (err: any) {
-    console.error("Webhook signature verification failed:", err.message);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("Webhook signature verification failed:", message);
     return Response.json({ error: "Invalid signature" }, { status: 400 });
+  }
+
+  // Idempotency: Stripe retries until it sees a 2xx. Record each event id
+  // atomically and short-circuit on duplicates so side-effects fire once.
+  const inserted = await db
+    .insert(stripeEvents)
+    .values({ id: event.id, type: event.type })
+    .onConflictDoNothing({ target: stripeEvents.id })
+    .returning({ id: stripeEvents.id });
+  if (inserted.length === 0) {
+    return Response.json({ received: true, duplicate: true });
   }
 
   switch (event.type) {

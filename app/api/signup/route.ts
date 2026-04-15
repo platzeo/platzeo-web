@@ -11,6 +11,7 @@ import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { z } from "zod";
 import { sendUserInviteEmail } from "@/lib/email";
+import { appBaseUrl, generateSecureToken, hashToken } from "@/lib/security";
 
 const signupSchema = z.object({
   firstName: z.string().min(1, "Vorname ist erforderlich"),
@@ -87,10 +88,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Generate a random temporary password for the initial auto-login.
-  // The user will set a real password via the invite email link.
-  const tempPassword = crypto.randomUUID();
-  const passwordHash = await bcrypt.hash(tempPassword, 10);
+  // Seed the account with an unreachable random password.  The user sets a real
+  // password via the invite email link; there is no auto-login path.
+  const passwordHash = await bcrypt.hash(crypto.randomUUID(), 12);
 
   const trialEndsAt = new Date();
   trialEndsAt.setDate(trialEndsAt.getDate() + 14);
@@ -131,19 +131,18 @@ export async function POST(request: NextRequest) {
     role: "restaurant_owner",
   });
 
-  // Create invite token (72 h) - used to set the real password via email link
-  const inviteToken = crypto.randomUUID();
+  // Create invite token (72 h) - used to set the real password via email link.
+  // Stored hashed at rest so a DB read cannot be replayed as a valid link.
+  const inviteToken = generateSecureToken(32);
   const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
 
   await db.insert(passwordResetTokens).values({
     userId: user.id,
-    token: inviteToken,
+    token: hashToken(inviteToken),
     expiresAt,
   });
 
-  // Send "set your password" email (fire-and-forget)
-  const baseUrl = process.env.AUTH_URL || "http://localhost:3000";
-  const inviteUrl = `${baseUrl}/invite?token=${inviteToken}`;
+  const inviteUrl = `${appBaseUrl()}/invite?token=${encodeURIComponent(inviteToken)}`;
   sendUserInviteEmail({
     email: user.email,
     firstName: user.firstName,
@@ -152,14 +151,11 @@ export async function POST(request: NextRequest) {
     console.error("[signup] Failed to send invite email:", err),
   );
 
-  // Return the temporary plaintext password so the client can auto sign-in.
-  // It is never stored in plaintext and is only valid for this one request.
   return Response.json(
     {
       restaurantId: restaurant.id,
       userId: user.id,
       slug: restaurant.slug,
-      tempPassword,
     },
     { status: 201 },
   );

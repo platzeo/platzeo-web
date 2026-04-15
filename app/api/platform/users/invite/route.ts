@@ -6,6 +6,7 @@ import { requirePlatformAuth } from "@/lib/api-auth";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { sendUserInviteEmail } from "@/lib/email";
+import { appBaseUrl, generateSecureToken, hashToken } from "@/lib/security";
 
 export async function POST(request: NextRequest) {
   const [, errorRes] = await requirePlatformAuth();
@@ -34,8 +35,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Create user with a random temporary password (unusable without invite link)
-  const tempPassword = await bcrypt.hash(crypto.randomUUID(), 10);
+  // Seed the account with an unreachable random password — the user sets a
+  // real one through the invite link.
+  const tempPassword = await bcrypt.hash(crypto.randomUUID(), 12);
 
   const [user] = await db
     .insert(users)
@@ -56,19 +58,17 @@ export async function POST(request: NextRequest) {
       createdAt: users.createdAt,
     });
 
-  // Generate invite token (72h expiry)
-  const token = crypto.randomUUID();
+  // Generate invite token (72h expiry) — stored hashed at rest
+  const token = generateSecureToken(32);
   const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
 
   await db.insert(passwordResetTokens).values({
     userId: user.id,
-    token,
+    token: hashToken(token),
     expiresAt,
   });
 
-  // Send invite email
-  const baseUrl = process.env.AUTH_URL || "http://localhost:3000";
-  const inviteUrl = `${baseUrl}/invite?token=${token}`;
+  const inviteUrl = `${appBaseUrl()}/invite?token=${encodeURIComponent(token)}`;
 
   try {
     await sendUserInviteEmail({

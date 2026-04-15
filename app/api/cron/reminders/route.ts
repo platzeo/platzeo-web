@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { reservations, guests, restaurants, reservationManageTokens } from "@/lib/db/schema";
 import { eq, and, sql, isNull } from "drizzle-orm";
 import { sendBookingReminderEmail } from "@/lib/email";
+import { appBaseUrl } from "@/lib/security";
 
 export async function GET(request: Request) {
   // Simple auth: require a secret token to prevent public access
@@ -34,8 +35,7 @@ export async function GET(request: Request) {
 
   let sent = 0;
 
-  const host = request.headers.get("host") || "localhost:3000";
-  const protocol = request.headers.get("x-forwarded-proto") || "http";
+  const base = appBaseUrl();
 
   for (const row of rows) {
     const { reservation, guest, restaurant } = row;
@@ -48,7 +48,7 @@ export async function GET(request: Request) {
       .limit(1);
 
     const manageUrl = manageTokenRow
-      ? `${protocol}://${host}/${restaurant.slug}/manage?token=${manageTokenRow.token}`
+      ? `${base}/${restaurant.slug}/manage?token=${encodeURIComponent(manageTokenRow.token)}`
       : undefined;
 
     await sendBookingReminderEmail({

@@ -32,5 +32,13 @@ export async function POST(
   }
 
   const result = await deliverTest(hook, event);
-  return Response.json(result);
+  // Do not return the remote response body: an attacker who can set the hook
+  // URL would otherwise get a blind-SSRF -> authenticated-SSRF uplift via the
+  // admin UI. Echo status + error only.
+  return Response.json({
+    success: result.success,
+    statusCode: result.statusCode,
+    error: result.error,
+    durationMs: result.durationMs,
+  });
 }

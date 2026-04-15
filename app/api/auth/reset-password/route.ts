@@ -3,9 +3,10 @@ import { users, passwordResetTokens } from "@/lib/db/schema";
 import { eq, and, gt, isNull } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
+import { hashToken } from "@/lib/security";
 
 const resetSchema = z.object({
-  token: z.string().uuid(),
+  token: z.string().min(16).max(256),
   password: z.string().min(8, "Passwort muss mindestens 8 Zeichen lang sein"),
 });
 
@@ -28,7 +29,7 @@ export async function POST(request: Request) {
     .from(passwordResetTokens)
     .where(
       and(
-        eq(passwordResetTokens.token, token),
+        eq(passwordResetTokens.token, hashToken(token)),
         gt(passwordResetTokens.expiresAt, new Date()),
         isNull(passwordResetTokens.usedAt)
       )
@@ -43,7 +44,7 @@ export async function POST(request: Request) {
   }
 
   // Hash new password and update user
-  const passwordHash = await bcrypt.hash(password, 10);
+  const passwordHash = await bcrypt.hash(password, 12);
 
   await db
     .update(users)

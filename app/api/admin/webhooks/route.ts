@@ -8,11 +8,19 @@ import {
   generateWebhookSecret,
   type WebhookEvent,
 } from "@/lib/webhooks";
+import { isPublicHttpUrl } from "@/lib/security";
 import { z } from "zod";
 
 const webhookCreateSchema = z.object({
   name: z.string().min(1).max(100),
-  url: z.string().url().max(2000),
+  url: z
+    .string()
+    .url()
+    .max(2000)
+    .refine(
+      (u) => isPublicHttpUrl(u).ok,
+      "URL must be a public https endpoint",
+    ),
   description: z.string().max(1000).nullable().optional(),
   events: z.array(z.enum(WEBHOOK_EVENTS)).min(1),
   active: z.boolean().optional(),

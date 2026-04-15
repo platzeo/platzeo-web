@@ -1,3 +1,5 @@
+import { escapeHtml, escapeUrl } from "@/lib/security";
+
 interface ReservationEmailData {
   guestName: string;
   restaurantName: string;
@@ -16,6 +18,10 @@ const TEXT_MUTED = "#6b6b6b";
 const BORDER_COLOR = "#e5e7eb";
 const SURFACE = "#f7f7f5";
 
+// Short aliases for readability in templates.
+const h = escapeHtml;
+const u = escapeUrl;
+
 function baseUrl(): string {
   return process.env.NEXT_PUBLIC_APP_URL || "https://platzeo.de";
 }
@@ -23,8 +29,8 @@ function baseUrl(): string {
 function header(): string {
   const logoUrl = `${baseUrl()}/logos/platzeo-header.svg`;
   return `<tr><td style="padding:28px 40px;background-color:#ffffff;border-bottom:1px solid ${BORDER_COLOR};">
-  <a href="${baseUrl()}" style="text-decoration:none;display:inline-block;">
-    <img src="${logoUrl}" alt="platzeo" height="34" style="display:block;border:0;outline:none;height:34px;" />
+  <a href="${u(baseUrl())}" style="text-decoration:none;display:inline-block;">
+    <img src="${u(logoUrl)}" alt="platzeo" height="34" style="display:block;border:0;outline:none;height:34px;" />
   </a>
 </td></tr>`;
 }
@@ -94,13 +100,13 @@ function detailsBlock(data: ReservationEmailData): string {
   return `<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background-color:${SURFACE};border:1px solid ${BORDER_COLOR};border-radius:8px;margin:20px 0;">
 <tr><td style="padding:20px 24px;">
   <p style="margin:0 0 6px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:0.5px;">Restaurant</p>
-  <p style="margin:0 0 18px;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};">${data.restaurantName}</p>
+  <p style="margin:0 0 18px;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};">${h(data.restaurantName)}</p>
   <p style="margin:0 0 6px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:0.5px;">Datum &amp; Uhrzeit</p>
-  <p style="margin:0 0 18px;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};">${data.date}, ${data.time} Uhr</p>
+  <p style="margin:0 0 18px;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};">${h(data.date)}, ${h(data.time)} Uhr</p>
   <p style="margin:0 0 6px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:0.5px;">Personen</p>
-  <p style="margin:0 0 18px;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};">${data.partySize}</p>
+  <p style="margin:0 0 18px;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};">${h(data.partySize)}</p>
   <p style="margin:0 0 6px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:0.5px;">Adresse</p>
-  <p style="margin:0;font-size:15px;color:${TEXT_SECONDARY};line-height:1.5;">${data.restaurantAddress}</p>
+  <p style="margin:0;font-size:15px;color:${TEXT_SECONDARY};line-height:1.5;">${h(data.restaurantAddress)}</p>
 </td></tr>
 </table>`;
 }
@@ -108,8 +114,8 @@ function detailsBlock(data: ReservationEmailData): string {
 function primaryButton(href: string, label: string): string {
   return `<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin:28px 0 8px;">
 <tr><td align="center">
-  <a href="${href}" style="display:inline-block;padding:14px 36px;background-color:${BRAND_GREEN};color:#ffffff;text-decoration:none;border-radius:6px;font-size:15px;font-weight:600;letter-spacing:0.2px;">
-    ${label}
+  <a href="${u(href)}" style="display:inline-block;padding:14px 36px;background-color:${BRAND_GREEN};color:#ffffff;text-decoration:none;border-radius:6px;font-size:15px;font-weight:600;letter-spacing:0.2px;">
+    ${h(label)}
   </a>
 </td></tr>
 </table>`;
@@ -126,10 +132,10 @@ function manageBlock(manageUrl?: string): string {
 function restaurantContactLine(data: ReservationEmailData, intro: string): string {
   const hasPhone = !!data.restaurantPhone;
   const phoneLink = hasPhone
-    ? ` unter <a href="tel:${data.restaurantPhone}" style="color:${BRAND_GREEN};text-decoration:none;font-weight:600;">${data.restaurantPhone}</a>`
+    ? ` unter <a href="tel:${h(data.restaurantPhone)}" style="color:${BRAND_GREEN};text-decoration:none;font-weight:600;">${h(data.restaurantPhone)}</a>`
     : "";
   return `<p style="margin:24px 0 0;padding-top:20px;border-top:1px solid ${BORDER_COLOR};font-size:14px;color:${TEXT_SECONDARY};line-height:1.6;">
-  ${intro} <strong>${data.restaurantName}</strong>${phoneLink}.
+  ${intro} <strong>${h(data.restaurantName)}</strong>${phoneLink}.
 </p>`;
 }
 
@@ -138,10 +144,10 @@ export function bookingConfirmedHtml(data: ReservationEmailData): string {
     <p style="margin:0 0 8px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:1px;font-weight:600;">Best&auml;tigung</p>
     <h1 style="margin:0 0 16px;font-size:24px;font-weight:600;color:${BRAND_GREEN};line-height:1.3;">Ihre Reservierung ist best&auml;tigt</h1>
     <p style="margin:0 0 8px;font-size:16px;color:${TEXT_SECONDARY};line-height:1.6;">
-      Guten Tag ${data.guestName},
+      Guten Tag ${h(data.guestName)},
     </p>
     <p style="margin:0 0 8px;font-size:16px;color:${TEXT_SECONDARY};line-height:1.6;">
-      wir freuen uns, Ihre Reservierung bei <strong style="color:${TEXT_PRIMARY};">${data.restaurantName}</strong> best&auml;tigen zu d&uuml;rfen. Wir freuen uns auf Ihren Besuch.
+      wir freuen uns, Ihre Reservierung bei <strong style="color:${TEXT_PRIMARY};">${h(data.restaurantName)}</strong> best&auml;tigen zu d&uuml;rfen. Wir freuen uns auf Ihren Besuch.
     </p>
     ${detailsBlock(data)}
     ${manageBlock(data.manageUrl)}
@@ -154,10 +160,10 @@ export function bookingPendingHtml(data: ReservationEmailData): string {
     <p style="margin:0 0 8px;font-size:13px;color:#b8860b;text-transform:uppercase;letter-spacing:1px;font-weight:600;">Anfrage eingegangen</p>
     <h1 style="margin:0 0 16px;font-size:24px;font-weight:600;color:${BRAND_GREEN};line-height:1.3;">Ihre Reservierungsanfrage liegt vor</h1>
     <p style="margin:0 0 8px;font-size:16px;color:${TEXT_SECONDARY};line-height:1.6;">
-      Guten Tag ${data.guestName},
+      Guten Tag ${h(data.guestName)},
     </p>
     <p style="margin:0 0 8px;font-size:16px;color:${TEXT_SECONDARY};line-height:1.6;">
-      vielen Dank f&uuml;r Ihre Reservierungsanfrage bei <strong style="color:${TEXT_PRIMARY};">${data.restaurantName}</strong>. Sobald das Restaurant Ihre Anfrage gepr&uuml;ft hat, erhalten Sie eine gesonderte Best&auml;tigung per E-Mail.
+      vielen Dank f&uuml;r Ihre Reservierungsanfrage bei <strong style="color:${TEXT_PRIMARY};">${h(data.restaurantName)}</strong>. Sobald das Restaurant Ihre Anfrage gepr&uuml;ft hat, erhalten Sie eine gesonderte Best&auml;tigung per E-Mail.
     </p>
     ${detailsBlock(data)}
     ${manageBlock(data.manageUrl)}
@@ -170,10 +176,10 @@ export function bookingCancelledHtml(data: ReservationEmailData): string {
     <p style="margin:0 0 8px;font-size:13px;color:#c0392b;text-transform:uppercase;letter-spacing:1px;font-weight:600;">Stornierung</p>
     <h1 style="margin:0 0 16px;font-size:24px;font-weight:600;color:${TEXT_PRIMARY};line-height:1.3;">Ihre Reservierung wurde storniert</h1>
     <p style="margin:0 0 8px;font-size:16px;color:${TEXT_SECONDARY};line-height:1.6;">
-      Guten Tag ${data.guestName},
+      Guten Tag ${h(data.guestName)},
     </p>
     <p style="margin:0 0 8px;font-size:16px;color:${TEXT_SECONDARY};line-height:1.6;">
-      Ihre Reservierung bei <strong style="color:${TEXT_PRIMARY};">${data.restaurantName}</strong> wurde storniert. Schade, dass es dieses Mal nicht geklappt hat.
+      Ihre Reservierung bei <strong style="color:${TEXT_PRIMARY};">${h(data.restaurantName)}</strong> wurde storniert. Schade, dass es dieses Mal nicht geklappt hat.
     </p>
     ${detailsBlock(data)}
     ${restaurantContactLine(data, "F&uuml;r einen neuen Termin wenden Sie sich gerne direkt an")}
@@ -185,10 +191,10 @@ export function bookingReminderHtml(data: ReservationEmailData): string {
     <p style="margin:0 0 8px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:1px;font-weight:600;">Erinnerung</p>
     <h1 style="margin:0 0 16px;font-size:24px;font-weight:600;color:${BRAND_GREEN};line-height:1.3;">Wir freuen uns auf morgen</h1>
     <p style="margin:0 0 8px;font-size:16px;color:${TEXT_SECONDARY};line-height:1.6;">
-      Guten Tag ${data.guestName},
+      Guten Tag ${h(data.guestName)},
     </p>
     <p style="margin:0 0 8px;font-size:16px;color:${TEXT_SECONDARY};line-height:1.6;">
-      eine kurze Erinnerung an Ihre Reservierung <strong>morgen</strong> bei <strong style="color:${TEXT_PRIMARY};">${data.restaurantName}</strong>. Das Team freut sich auf Ihren Besuch.
+      eine kurze Erinnerung an Ihre Reservierung <strong>morgen</strong> bei <strong style="color:${TEXT_PRIMARY};">${h(data.restaurantName)}</strong>. Das Team freut sich auf Ihren Besuch.
     </p>
     ${detailsBlock(data)}
     ${manageBlock(data.manageUrl)}
@@ -201,7 +207,7 @@ export function userInviteHtml(data: { firstName: string; inviteUrl: string }): 
     <p style="margin:0 0 8px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:1px;font-weight:600;">Einladung</p>
     <h1 style="margin:0 0 16px;font-size:24px;font-weight:600;color:${BRAND_GREEN};line-height:1.3;">Willkommen bei platzeo</h1>
     <p style="margin:0 0 8px;font-size:16px;color:${TEXT_SECONDARY};line-height:1.6;">
-      Guten Tag ${data.firstName},
+      Guten Tag ${h(data.firstName)},
     </p>
     <p style="margin:0 0 8px;font-size:16px;color:${TEXT_SECONDARY};line-height:1.6;">
       Sie wurden zu platzeo eingeladen. Bitte aktivieren Sie Ihr Konto und legen Sie ein Passwort fest.
@@ -212,7 +218,7 @@ export function userInviteHtml(data: { firstName: string; inviteUrl: string }): 
     </p>
     <p style="margin:16px 0 0;padding-top:16px;border-top:1px solid ${BORDER_COLOR};font-size:12px;color:${TEXT_MUTED};line-height:1.6;word-break:break-all;">
       Falls der Button nicht funktioniert, kopieren Sie diesen Link in Ihren Browser:<br>
-      <span style="color:${TEXT_SECONDARY};">${data.inviteUrl}</span>
+      <span style="color:${TEXT_SECONDARY};">${h(data.inviteUrl)}</span>
     </p>
   `, "platform");
 }
@@ -222,17 +228,17 @@ export function bookingVerificationHtml(data: { guestName: string; restaurantNam
     <p style="margin:0 0 8px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:1px;font-weight:600;">Best&auml;tigung erforderlich</p>
     <h1 style="margin:0 0 16px;font-size:24px;font-weight:600;color:${BRAND_GREEN};line-height:1.3;">Bitte best&auml;tigen Sie Ihre Reservierung</h1>
     <p style="margin:0 0 8px;font-size:16px;color:${TEXT_SECONDARY};line-height:1.6;">
-      Guten Tag ${data.guestName},
+      Guten Tag ${h(data.guestName)},
     </p>
     <p style="margin:0 0 8px;font-size:16px;color:${TEXT_SECONDARY};line-height:1.6;">
-      um Ihre Reservierung bei <strong style="color:${TEXT_PRIMARY};">${data.restaurantName}</strong> abzuschlie&szlig;en, best&auml;tigen Sie bitte Ihre E-Mail-Adresse.
+      um Ihre Reservierung bei <strong style="color:${TEXT_PRIMARY};">${h(data.restaurantName)}</strong> abzuschlie&szlig;en, best&auml;tigen Sie bitte Ihre E-Mail-Adresse.
     </p>
     <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background-color:${SURFACE};border:1px solid ${BORDER_COLOR};border-radius:8px;margin:20px 0;">
     <tr><td style="padding:20px 24px;">
       <p style="margin:0 0 6px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:0.5px;">Datum &amp; Uhrzeit</p>
-      <p style="margin:0 0 18px;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};">${data.date}, ${data.time} Uhr</p>
+      <p style="margin:0 0 18px;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};">${h(data.date)}, ${h(data.time)} Uhr</p>
       <p style="margin:0 0 6px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:0.5px;">Personen</p>
-      <p style="margin:0;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};">${data.partySize}</p>
+      <p style="margin:0;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};">${h(data.partySize)}</p>
     </td></tr>
     </table>
     ${primaryButton(data.verifyUrl, "Reservierung best\u00e4tigen")}
@@ -241,7 +247,7 @@ export function bookingVerificationHtml(data: { guestName: string; restaurantNam
     </p>
     <p style="margin:16px 0 0;padding-top:16px;border-top:1px solid ${BORDER_COLOR};font-size:12px;color:${TEXT_MUTED};line-height:1.6;word-break:break-all;">
       Falls der Button nicht funktioniert, kopieren Sie diesen Link in Ihren Browser:<br>
-      <span style="color:${TEXT_SECONDARY};">${data.verifyUrl}</span>
+      <span style="color:${TEXT_SECONDARY};">${h(data.verifyUrl)}</span>
     </p>
   `);
 }
@@ -251,7 +257,7 @@ export function passwordResetHtml(data: { firstName: string; resetUrl: string })
     <p style="margin:0 0 8px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:1px;font-weight:600;">Passwort</p>
     <h1 style="margin:0 0 16px;font-size:24px;font-weight:600;color:${BRAND_GREEN};line-height:1.3;">Passwort zur&uuml;cksetzen</h1>
     <p style="margin:0 0 8px;font-size:16px;color:${TEXT_SECONDARY};line-height:1.6;">
-      Guten Tag ${data.firstName},
+      Guten Tag ${h(data.firstName)},
     </p>
     <p style="margin:0 0 8px;font-size:16px;color:${TEXT_SECONDARY};line-height:1.6;">
       Sie haben angefordert, Ihr Passwort zur&uuml;ckzusetzen. Klicken Sie auf den folgenden Button, um ein neues Passwort festzulegen.
@@ -262,7 +268,7 @@ export function passwordResetHtml(data: { firstName: string; resetUrl: string })
     </p>
     <p style="margin:16px 0 0;padding-top:16px;border-top:1px solid ${BORDER_COLOR};font-size:12px;color:${TEXT_MUTED};line-height:1.6;word-break:break-all;">
       Falls der Button nicht funktioniert, kopieren Sie diesen Link in Ihren Browser:<br>
-      <span style="color:${TEXT_SECONDARY};">${data.resetUrl}</span>
+      <span style="color:${TEXT_SECONDARY};">${h(data.resetUrl)}</span>
     </p>
   `, "platform");
 }
@@ -272,7 +278,7 @@ export function guestMagicLinkHtml(data: { firstName: string; loginUrl: string }
     <p style="margin:0 0 8px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:1px;font-weight:600;">Anmeldung</p>
     <h1 style="margin:0 0 16px;font-size:24px;font-weight:600;color:${BRAND_GREEN};line-height:1.3;">Anmelden bei platzeo</h1>
     <p style="margin:0 0 8px;font-size:16px;color:${TEXT_SECONDARY};line-height:1.6;">
-      Hallo ${data.firstName},
+      Hallo ${h(data.firstName)},
     </p>
     <p style="margin:0 0 8px;font-size:16px;color:${TEXT_SECONDARY};line-height:1.6;">
       klicken Sie auf den folgenden Button, um sich in Ihrem platzeo-Konto anzumelden.
@@ -283,7 +289,7 @@ export function guestMagicLinkHtml(data: { firstName: string; loginUrl: string }
     </p>
     <p style="margin:16px 0 0;padding-top:16px;border-top:1px solid ${BORDER_COLOR};font-size:12px;color:${TEXT_MUTED};line-height:1.6;word-break:break-all;">
       Falls der Button nicht funktioniert, kopieren Sie diesen Link in Ihren Browser:<br>
-      <span style="color:${TEXT_SECONDARY};">${data.loginUrl}</span>
+      <span style="color:${TEXT_SECONDARY};">${h(data.loginUrl)}</span>
     </p>
   `, "platform");
 }
@@ -301,15 +307,15 @@ export function guestLoyaltyCardIssuedHtml(data: {
   const walletButtons: string[] = [];
   if (data.appleWalletUrl) {
     walletButtons.push(
-      `<a href="${data.appleWalletUrl}" style="display:inline-block;margin:6px;text-decoration:none;vertical-align:middle;">
-        <img src="${baseUrl()}/logos/wallet-badges/add-to-apple-wallet.svg" alt="Zu Apple Wallet hinzuf\u00fcgen" width="173" height="54" style="display:block;border:0;outline:none;width:173px;height:54px;" />
+      `<a href="${u(data.appleWalletUrl)}" style="display:inline-block;margin:6px;text-decoration:none;vertical-align:middle;">
+        <img src="${u(baseUrl() + "/logos/wallet-badges/add-to-apple-wallet.svg")}" alt="Zu Apple Wallet hinzuf\u00fcgen" width="173" height="54" style="display:block;border:0;outline:none;width:173px;height:54px;" />
       </a>`,
     );
   }
   if (data.googleWalletUrl) {
     walletButtons.push(
-      `<a href="${data.googleWalletUrl}" style="display:inline-block;margin:6px;text-decoration:none;vertical-align:middle;">
-        <img src="${baseUrl()}/logos/wallet-badges/add-to-google-wallet.svg" alt="Zu Google Wallet hinzuf\u00fcgen" width="195" height="54" style="display:block;border:0;outline:none;width:195px;height:54px;" />
+      `<a href="${u(data.googleWalletUrl)}" style="display:inline-block;margin:6px;text-decoration:none;vertical-align:middle;">
+        <img src="${u(baseUrl() + "/logos/wallet-badges/add-to-google-wallet.svg")}" alt="Zu Google Wallet hinzuf\u00fcgen" width="195" height="54" style="display:block;border:0;outline:none;width:195px;height:54px;" />
       </a>`,
     );
   }
@@ -321,7 +327,7 @@ export function guestLoyaltyCardIssuedHtml(data: {
       <p style="margin:0 0 16px;font-size:14px;color:${TEXT_SECONDARY};line-height:1.6;">
         Erstellen Sie ein kostenloses platzeo-Konto, um alle Ihre Treuekarten zu verwalten.
       </p>
-      <a href="${data.createAccountUrl}" style="display:inline-block;padding:11px 24px;background-color:${BRAND_GREEN};color:#ffffff;text-decoration:none;border-radius:6px;font-size:14px;font-weight:600;">
+      <a href="${u(data.createAccountUrl)}" style="display:inline-block;padding:11px 24px;background-color:${BRAND_GREEN};color:#ffffff;text-decoration:none;border-radius:6px;font-size:14px;font-weight:600;">
         Konto erstellen
       </a>
     </td></tr>
@@ -330,19 +336,19 @@ export function guestLoyaltyCardIssuedHtml(data: {
 
   return layout(`
     <p style="margin:0 0 8px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:1px;font-weight:600;">Treuekarte</p>
-    <h1 style="margin:0 0 16px;font-size:24px;font-weight:600;color:${BRAND_GREEN};line-height:1.3;">Ihre Treuekarte f&uuml;r ${data.restaurantName}</h1>
+    <h1 style="margin:0 0 16px;font-size:24px;font-weight:600;color:${BRAND_GREEN};line-height:1.3;">Ihre Treuekarte f&uuml;r ${h(data.restaurantName)}</h1>
     <p style="margin:0 0 8px;font-size:16px;color:${TEXT_SECONDARY};line-height:1.6;">
-      Hallo ${data.firstName},
+      Hallo ${h(data.firstName)},
     </p>
     <p style="margin:0 0 8px;font-size:16px;color:${TEXT_SECONDARY};line-height:1.6;">
-      sch&ouml;n, dass Sie zu Gast waren. Hier ist Ihre pers&ouml;nliche Treuekarte f&uuml;r <strong style="color:${TEXT_PRIMARY};">${data.restaurantName}</strong>.
+      sch&ouml;n, dass Sie zu Gast waren. Hier ist Ihre pers&ouml;nliche Treuekarte f&uuml;r <strong style="color:${TEXT_PRIMARY};">${h(data.restaurantName)}</strong>.
     </p>
     <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background-color:${SURFACE};border:1px solid ${BORDER_COLOR};border-radius:8px;margin:20px 0;">
     <tr><td style="padding:20px 24px;">
       <p style="margin:0 0 6px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:0.5px;">Kartennummer</p>
-      <p style="margin:0 0 18px;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};font-family:'SF Mono',Menlo,Monaco,Consolas,monospace;">${data.cardNumber}</p>
+      <p style="margin:0 0 18px;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};font-family:'SF Mono',Menlo,Monaco,Consolas,monospace;">${h(data.cardNumber)}</p>
       <p style="margin:0 0 6px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:0.5px;">Belohnung</p>
-      <p style="margin:0;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};">${data.rewardTitle}</p>
+      <p style="margin:0;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};">${h(data.rewardTitle)}</p>
     </td></tr>
     </table>
     ${primaryButton(data.cardUrl, "Karte \u00f6ffnen")}

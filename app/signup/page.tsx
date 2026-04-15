@@ -1,9 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { signIn } from "next-auth/react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -204,7 +202,6 @@ function NumberStepper({
 // ─── Main component ───────────────────────────────────────────────────
 
 export default function SignupPage() {
-  const router = useRouter();
   const [step, setStep] = useState<Step>(1);
   const [visible, setVisible] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -325,19 +322,10 @@ export default function SignupPage() {
         return;
       }
 
-      // Show success screen immediately
+      // Show success screen; user must click the invite email link to set a
+      // password and sign in for the first time.
+      void data;
       goToStep("success");
-
-      // Auto sign-in with the one-time temp password, then redirect
-      const result = await signIn("credentials", {
-        email: payload.email,
-        password: data.tempPassword,
-        redirect: false,
-      });
-
-      if (result?.ok) {
-        router.push("/admin");
-      }
     } catch {
       setSubmitError(
         "Ein Fehler ist aufgetreten. Bitte versuchen Sie es erneut.",

@@ -2,6 +2,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "crypto";
 import { db } from "@/lib/db";
 import { webhooks, webhookDeliveries } from "@/lib/db/schema";
 import { and, eq, sql } from "drizzle-orm";
+import { isPublicHttpUrl } from "@/lib/security";
 
 export const WEBHOOK_EVENTS = [
   "reservation.created",
@@ -163,29 +164,38 @@ async function deliverOnce(
   let errorMsg: string | null = null;
   let success = false;
 
-  try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), hook.timeoutMs || 10000);
-    const res = await fetch(hook.url, {
-      method: hook.method || "POST",
-      headers,
-      body,
-      signal: controller.signal,
-    }).finally(() => clearTimeout(timeout));
-
-    statusCode = res.status;
+  // Re-check the URL at dispatch time: a hook that was valid at creation
+  // could still resolve to a private address now, and we never want to
+  // issue signed requests at internal networks or cloud metadata.
+  const urlCheck = isPublicHttpUrl(hook.url);
+  if (!urlCheck.ok) {
+    errorMsg = urlCheck.reason ?? "Blocked destination";
+  } else {
     try {
-      const text = await res.text();
-      responseText = text.slice(0, 2000);
-    } catch {
-      responseText = null;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), hook.timeoutMs || 10000);
+      const res = await fetch(hook.url, {
+        method: hook.method || "POST",
+        headers,
+        body,
+        signal: controller.signal,
+        redirect: "manual",
+      }).finally(() => clearTimeout(timeout));
+
+      statusCode = res.status;
+      try {
+        const text = await res.text();
+        responseText = text.slice(0, 2000);
+      } catch {
+        responseText = null;
+      }
+      success = res.ok;
+      if (!success) {
+        errorMsg = `HTTP ${res.status}`;
+      }
+    } catch (err: unknown) {
+      errorMsg = err instanceof Error ? err.message : String(err);
     }
-    success = res.ok;
-    if (!success) {
-      errorMsg = `HTTP ${res.status}`;
-    }
-  } catch (err: unknown) {
-    errorMsg = err instanceof Error ? err.message : String(err);
   }
 
   const durationMs = Date.now() - started;
@@ -279,26 +289,32 @@ export async function deliverTest(
   let errorMsg: string | null = null;
   let success = false;
 
-  try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), hook.timeoutMs || 10000);
-    const res = await fetch(hook.url, {
-      method: hook.method || "POST",
-      headers,
-      body,
-      signal: controller.signal,
-    }).finally(() => clearTimeout(timeout));
-
-    statusCode = res.status;
+  const urlCheck = isPublicHttpUrl(hook.url);
+  if (!urlCheck.ok) {
+    errorMsg = urlCheck.reason ?? "Blocked destination";
+  } else {
     try {
-      responseText = (await res.text()).slice(0, 2000);
-    } catch {
-      responseText = null;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), hook.timeoutMs || 10000);
+      const res = await fetch(hook.url, {
+        method: hook.method || "POST",
+        headers,
+        body,
+        signal: controller.signal,
+        redirect: "manual",
+      }).finally(() => clearTimeout(timeout));
+
+      statusCode = res.status;
+      try {
+        responseText = (await res.text()).slice(0, 2000);
+      } catch {
+        responseText = null;
+      }
+      success = res.ok;
+      if (!success) errorMsg = `HTTP ${res.status}`;
+    } catch (err: unknown) {
+      errorMsg = err instanceof Error ? err.message : String(err);
     }
-    success = res.ok;
-    if (!success) errorMsg = `HTTP ${res.status}`;
-  } catch (err: unknown) {
-    errorMsg = err instanceof Error ? err.message : String(err);
   }
 
   const durationMs = Date.now() - started;

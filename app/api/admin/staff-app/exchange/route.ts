@@ -9,6 +9,7 @@ import {
   oauthClients,
 } from "@/lib/db/schema";
 import { eq, and, isNull, gt } from "drizzle-orm";
+import { hashToken, rateLimit, clientIp, generateSecureToken } from "@/lib/security";
 
 /**
  * POST /api/admin/staff-app/exchange
@@ -16,6 +17,17 @@ import { eq, and, isNull, gt } from "drizzle-orm";
  * Body: { token, device: { fingerprint, name?, platform?, appVersion?, model? } }
  */
 export async function POST(request: Request) {
+  // Rate-limit QR-code exchanges per IP to make brute-forcing the 64-char
+  // hex token infeasible and to bound DoS against the login table.
+  const ip = clientIp(request);
+  const rl = rateLimit(`staff-exchange:${ip}`, 10, 60_000);
+  if (!rl.ok) {
+    return Response.json(
+      { error: "Too many requests" },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfter) } }
+    );
+  }
+
   const body = await request.json();
   const token = body.token as string;
   const device = (body.device ?? {}) as {
@@ -38,7 +50,7 @@ export async function POST(request: Request) {
     .from(staffLoginTokens)
     .where(
       and(
-        eq(staffLoginTokens.token, token),
+        eq(staffLoginTokens.token, hashToken(token)),
         isNull(staffLoginTokens.usedAt),
         gt(staffLoginTokens.expiresAt, new Date())
       )
@@ -143,9 +155,9 @@ export async function POST(request: Request) {
       .where(eq(staffDevices.id, deviceRow.id));
   }
 
-  const { randomBytes } = await import("crypto");
-  const sessionToken = `plz_staff_${randomBytes(32).toString("hex")}`;
-  const sessionExpiresAt = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
+  const sessionToken = `plz_staff_${generateSecureToken(32)}`;
+  // Shortened to 30 days (from 90) to limit the impact of a stolen bearer.
+  const sessionExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
   const existingClient = await db
     .select()
@@ -164,7 +176,7 @@ export async function POST(request: Request) {
   await db.insert(oauthTokens).values({
     clientId: "staff-app",
     userId: loginToken.userId,
-    accessToken: sessionToken,
+    accessToken: hashToken(sessionToken),
     scope: "staff",
     deviceId: deviceRow.id,
     lastSeenAt: now,

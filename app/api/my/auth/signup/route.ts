@@ -72,7 +72,7 @@ export async function POST(request: NextRequest) {
   if (data.lastName) patch.lastName = data.lastName.trim();
   if (data.phone) patch.phone = data.phone.trim();
   if (data.password) {
-    patch.passwordHash = await bcrypt.hash(data.password, 10);
+    patch.passwordHash = await bcrypt.hash(data.password, 12);
   }
   if (Object.keys(patch).length > 0) {
     await db.update(guestAccounts).set(patch).where(eq(guestAccounts.id, accountId));

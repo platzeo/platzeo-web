@@ -17,6 +17,7 @@ import {
 } from "@/lib/email";
 import { bookingReserveApiSchema, zodFieldErrors } from "@/lib/validations";
 import { dispatchWebhook } from "@/lib/webhooks";
+import { appBaseUrl } from "@/lib/security";
 
 export async function OPTIONS() {
   return new Response(null, {
@@ -215,9 +216,10 @@ export async function POST(
     token: manageToken,
   });
 
-  const host = request.headers.get("host") || "localhost:3000";
-  const protocol = request.headers.get("x-forwarded-proto") || "http";
-  const manageUrl = `${protocol}://${host}/${slug}/manage?token=${manageToken}`;
+  // Always derive guest-facing URLs from the trusted app base URL so a forged
+  // Host header cannot rewrite where manage/verify links point.
+  const base = appBaseUrl();
+  const manageUrl = `${base}/${slug}/manage?token=${encodeURIComponent(manageToken)}`;
 
   // If email verification required, send verification email instead of confirmation
   if (needsVerification) {
@@ -230,7 +232,7 @@ export async function POST(
       expiresAt,
     });
 
-    const verifyUrl = `${protocol}://${host}/verify?token=${verifyToken}`;
+    const verifyUrl = `${base}/verify?token=${encodeURIComponent(verifyToken)}`;
 
     sendBookingVerificationEmail({
       guestEmail: guest.email,

@@ -2,13 +2,15 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { oauthTokens } from "@/lib/db/schema";
 import { eq, and, isNull, gt } from "drizzle-orm";
-
-// TODO: In production, tokens should be hashed before storage and compared
-// using a constant-time comparison. Currently stored as plaintext for simplicity.
+import { hashToken } from "@/lib/security";
 
 /**
  * Authenticates an incoming request using an OAuth Bearer token.
  * Returns the userId if the token is valid, or null otherwise.
+ *
+ * Tokens are stored as SHA-256 hashes at rest; the incoming plaintext
+ * token is hashed before the DB lookup so a database leak never yields
+ * a usable bearer credential.
  */
 export async function authenticateOAuth(
   request: NextRequest
@@ -30,7 +32,7 @@ export async function authenticateOAuth(
     .from(oauthTokens)
     .where(
       and(
-        eq(oauthTokens.accessToken, token),
+        eq(oauthTokens.accessToken, hashToken(token)),
         isNull(oauthTokens.revokedAt),
         gt(oauthTokens.expiresAt, new Date())
       )

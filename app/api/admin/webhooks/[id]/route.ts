@@ -4,11 +4,20 @@ import { webhooks } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import { requireRestaurantAuth } from "@/lib/api-auth";
 import { WEBHOOK_EVENTS, type WebhookEvent } from "@/lib/webhooks";
+import { isPublicHttpUrl } from "@/lib/security";
 import { z } from "zod";
 
 const webhookUpdateSchema = z.object({
   name: z.string().min(1).max(100).optional(),
-  url: z.string().url().max(2000).optional(),
+  url: z
+    .string()
+    .url()
+    .max(2000)
+    .refine(
+      (u) => isPublicHttpUrl(u).ok,
+      "URL must be a public https endpoint",
+    )
+    .optional(),
   description: z.string().max(1000).nullable().optional(),
   events: z.array(z.enum(WEBHOOK_EVENTS)).min(1).optional(),
   active: z.boolean().optional(),

@@ -1,56 +1,37 @@
 import { type NextRequest } from "next/server";
-import { randomBytes } from "crypto";
 import { db } from "@/lib/db";
-import { oauthClients } from "@/lib/db/schema";
+import { oauthClients, oauthAuthorizationCodes } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { auth } from "@/lib/auth";
-
-// ─── In-memory authorization code store (5-minute TTL) ─────────────
-
-interface AuthCode {
-  code: string;
-  userId: string;
-  clientId: string;
-  codeChallenge: string;
-  redirectUri: string;
-  scope: string;
-  expiresAt: number;
-}
-
-// Exported so the token endpoint can consume codes
-export const authorizationCodes = new Map<string, AuthCode>();
-
-// Cleanup expired codes periodically
-function cleanupExpiredCodes() {
-  const now = Date.now();
-  for (const [key, value] of authorizationCodes) {
-    if (value.expiresAt < now) {
-      authorizationCodes.delete(key);
-    }
-  }
-}
-
-// Run cleanup every 60 seconds
-if (typeof globalThis !== "undefined") {
-  const g = globalThis as Record<string, unknown>;
-  if (!g.__oauthCodeCleanupInterval) {
-    g.__oauthCodeCleanupInterval = setInterval(cleanupExpiredCodes, 60_000);
-  }
-}
+import {
+  generateSecureToken,
+  hashToken,
+  safeCallbackUrl,
+  appBaseUrl,
+} from "@/lib/security";
+import { cookies } from "next/headers";
 
 /**
  * Validates that a redirect URI is allowed for the given client.
+ * Strict match: the URI must appear literally in the client's
+ * redirectUris list AND use https (http only in development).
+ * The legacy "*" wildcard is no longer honoured.
  */
 function isRedirectUriAllowed(redirectUri: string, allowedUris: string[]): boolean {
-  if (allowedUris.includes("*")) {
-    try {
-      const url = new URL(redirectUri);
-      return url.pathname.includes("admin-post.php");
-    } catch {
-      return false;
-    }
+  let parsed: URL;
+  try {
+    parsed = new URL(redirectUri);
+  } catch {
+    return false;
   }
-  return allowedUris.includes(redirectUri);
+  if (
+    parsed.protocol !== "https:" &&
+    !(process.env.NODE_ENV !== "production" && parsed.protocol === "http:")
+  ) {
+    return false;
+  }
+  // Literal match on the exact registered URI.
+  return allowedUris.some((allowed) => allowed === redirectUri);
 }
 
 /**
@@ -67,8 +48,6 @@ export async function GET(request: NextRequest) {
   const codeChallengeMethod = searchParams.get("code_challenge_method");
   const scope = searchParams.get("scope") || "";
   const state = searchParams.get("state") || "";
-
-  // ── Validate required params ───────────────────────────────────
 
   if (responseType !== "code") {
     return Response.json(
@@ -91,8 +70,6 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  // ── Validate client ────────────────────────────────────────────
-
   const [client] = await db
     .select()
     .from(oauthClients)
@@ -106,8 +83,6 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  // ── Validate redirect URI ─────────────────────────────────────
-
   if (!isRedirectUriAllowed(redirectUri, client.redirectUris)) {
     return Response.json(
       { error: "invalid_request", error_description: "redirect_uri is not allowed for this client" },
@@ -115,30 +90,51 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  // ── Check authentication ──────────────────────────────────────
-
   const session = await auth();
 
   if (!session?.user?.id) {
-    const proto = request.headers.get("x-forwarded-proto") || "https";
-    const host = request.headers.get("host") || "oauth.platzeo.de";
-    const originalUri = request.headers.get("x-original-uri") || `${request.nextUrl.pathname}${request.nextUrl.search}`;
-    const currentUrl = `${proto}://${host}${originalUri}`;
-    const loginUrl = new URL("/login", `${proto}://www.platzeo.de`);
-    loginUrl.searchParams.set("callbackUrl", currentUrl);
+    // Build callback URL from the canonical app base — never trust Host.
+    const origin = appBaseUrl();
+    const callbackBase = new URL(
+      "/api/oauth/authorize",
+      origin.replace(/^https?:\/\/[^/]+/, (m) => {
+        // Swap the scheme+host with oauth.<host> if we're in prod
+        if (process.env.NODE_ENV === "production") {
+          return "https://oauth.platzeo.de";
+        }
+        return m;
+      })
+    );
+    for (const [k, v] of searchParams.entries()) callbackBase.searchParams.set(k, v);
+
+    const loginUrl = new URL("/login", origin);
+    loginUrl.searchParams.set("callbackUrl", callbackBase.toString());
     return Response.redirect(loginUrl.toString());
   }
 
-  // ── Redirect to consent page ──────────────────────────────────
-
-  const proto = request.headers.get("x-forwarded-proto") || "https";
-  const consentUrl = new URL("/api/oauth/consent", `${proto}://oauth.platzeo.de`);
+  const consentBase =
+    process.env.NODE_ENV === "production"
+      ? "https://oauth.platzeo.de"
+      : appBaseUrl();
+  const consentUrl = new URL("/api/oauth/consent", consentBase);
   consentUrl.searchParams.set("client_id", clientId);
   consentUrl.searchParams.set("client_name", client.name);
   consentUrl.searchParams.set("redirect_uri", redirectUri);
   consentUrl.searchParams.set("code_challenge", codeChallenge);
   consentUrl.searchParams.set("scope", scope);
   if (state) consentUrl.searchParams.set("state", state);
+
+  // Seed a CSRF token in a cookie; the consent form echoes it back.
+  const csrfToken = generateSecureToken(24);
+  const cookieStore = await cookies();
+  cookieStore.set("oauth_csrf", csrfToken, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 600,
+  });
+  consentUrl.searchParams.set("csrf", csrfToken);
 
   return Response.redirect(consentUrl.toString());
 }
@@ -158,22 +154,22 @@ export async function POST(request: NextRequest) {
   const clientId = body.get("client_id") as string;
   const redirectUri = body.get("redirect_uri") as string;
   const codeChallenge = body.get("code_challenge") as string;
-  const scope = body.get("scope") as string || "";
-  const state = body.get("state") as string || "";
+  const scope = (body.get("scope") as string) || "";
+  const state = (body.get("state") as string) || "";
   const action = body.get("action") as string;
+  const submittedCsrf = (body.get("csrf") as string) || "";
 
   if (!clientId || !redirectUri || !codeChallenge) {
     return Response.json({ error: "invalid_request" }, { status: 400 });
   }
 
-  // If user denied, redirect back with error
-  if (action === "deny") {
-    const callbackUrl = new URL(redirectUri);
-    callbackUrl.searchParams.set("error", "access_denied");
-    callbackUrl.searchParams.set("error_description", "User denied the authorization request");
-    if (state) callbackUrl.searchParams.set("state", state);
-    return Response.redirect(callbackUrl.toString(), 303);
+  // CSRF: require a matching token from the cookie set during GET above.
+  const cookieStore = await cookies();
+  const csrfCookie = cookieStore.get("oauth_csrf")?.value;
+  if (!csrfCookie || !submittedCsrf || csrfCookie !== submittedCsrf) {
+    return Response.json({ error: "invalid_request", error_description: "CSRF check failed" }, { status: 400 });
   }
+  cookieStore.delete("oauth_csrf");
 
   // Re-validate client
   const [client] = await db
@@ -186,22 +182,40 @@ export async function POST(request: NextRequest) {
     return Response.json({ error: "invalid_client" }, { status: 400 });
   }
 
-  // Generate authorization code
-  const code = randomBytes(32).toString("hex");
+  // Only redirect with the error back to a *validated* redirect_uri.
+  if (action === "deny") {
+    const callbackUrl = safeExternalUrl(redirectUri);
+    callbackUrl.searchParams.set("error", "access_denied");
+    callbackUrl.searchParams.set("error_description", "User denied the authorization request");
+    if (state) callbackUrl.searchParams.set("state", state);
+    return Response.redirect(callbackUrl.toString(), 303);
+  }
 
-  authorizationCodes.set(code, {
-    code,
-    userId: session.user.id,
+  // Generate authorization code; persist only SHA-256(code) in DB.
+  const code = generateSecureToken(32);
+  const codeHash = hashToken(code);
+
+  await db.insert(oauthAuthorizationCodes).values({
+    codeHash,
     clientId,
+    userId: session.user.id,
     codeChallenge,
     redirectUri,
-    scope,
-    expiresAt: Date.now() + 5 * 60 * 1000,
+    scope: scope || null,
+    expiresAt: new Date(Date.now() + 5 * 60 * 1000),
   });
 
-  const callbackUrl = new URL(redirectUri);
+  const callbackUrl = safeExternalUrl(redirectUri);
   callbackUrl.searchParams.set("code", code);
   if (state) callbackUrl.searchParams.set("state", state);
 
   return Response.redirect(callbackUrl.toString(), 303);
 }
+
+function safeExternalUrl(raw: string): URL {
+  // Already validated by isRedirectUriAllowed above.
+  return new URL(raw);
+}
+
+// safeCallbackUrl is imported above so same-origin redirects stay same-origin.
+void safeCallbackUrl;

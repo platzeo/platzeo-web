@@ -7,6 +7,33 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { loginSchema, zodFieldErrors } from "@/lib/validations";
 
+// Accept only same-origin absolute URLs or relative paths for callbackUrl.
+// Anything else is dropped to avoid open-redirect phishing.
+function safeClientCallback(raw: string | null): string | null {
+  if (!raw) return null;
+  const s = raw.trim();
+  if (!s) return null;
+  if (s.startsWith("//")) return null;
+  if (s.startsWith("/") && !s.startsWith("/\\")) return s;
+  try {
+    const target = new URL(s, window.location.origin);
+    if (target.origin === window.location.origin) {
+      return target.toString();
+    }
+    const baseHost = window.location.host.toLowerCase();
+    const suffix = baseHost.startsWith("www.") ? baseHost.slice(4) : baseHost;
+    const th = target.host.toLowerCase();
+    if (th === suffix || th.endsWith("." + suffix)) {
+      if (target.protocol === "https:" || target.protocol === "http:") {
+        return target.toString();
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -20,7 +47,7 @@ function LoginForm() {
   // If already authenticated and there's a callbackUrl, redirect immediately
   useEffect(() => {
     if (status === "authenticated" && session) {
-      const callbackUrl = searchParams.get("callbackUrl");
+      const callbackUrl = safeClientCallback(searchParams.get("callbackUrl"));
       if (callbackUrl) {
         window.location.href = callbackUrl;
       } else {
@@ -73,8 +100,9 @@ function LoginForm() {
       return;
     }
 
-    // Redirect to callbackUrl if provided (e.g. OAuth flow), otherwise role-based default
-    const callbackUrl = searchParams.get("callbackUrl");
+    // Redirect to callbackUrl if provided (e.g. OAuth flow), otherwise role-based default.
+    // Only same-origin URLs are honoured.
+    const callbackUrl = safeClientCallback(searchParams.get("callbackUrl"));
     if (callbackUrl) {
       window.location.href = callbackUrl;
       return;

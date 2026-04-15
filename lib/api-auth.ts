@@ -1,5 +1,14 @@
 import { auth } from "@/lib/auth";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { db } from "@/lib/db";
+import {
+  oauthTokens,
+  users,
+  userRestaurants,
+  staffDevices,
+} from "@/lib/db/schema";
+import { and, eq, gt, isNull } from "drizzle-orm";
+import { hashToken } from "@/lib/security";
 
 export type SessionUser = {
   id: string;
@@ -10,18 +19,105 @@ export type SessionUser = {
   restaurantId: string | null;
 };
 
+async function staffBearerUser(): Promise<SessionUser | null> {
+  const h = await headers();
+  const authHeader = h.get("authorization");
+  const token = authHeader?.replace(/^Bearer\s+/i, "").trim();
+  if (!token || !token.startsWith("plz_staff_")) return null;
+
+  const [session] = await db
+    .select()
+    .from(oauthTokens)
+    .where(
+      and(
+        eq(oauthTokens.accessToken, hashToken(token)),
+        eq(oauthTokens.clientId, "staff-app"),
+        isNull(oauthTokens.revokedAt),
+        gt(oauthTokens.expiresAt, new Date()),
+      ),
+    )
+    .limit(1);
+  if (!session) return null;
+
+  let restaurantId: string | null = null;
+  let role: string | null = null;
+
+  if (session.deviceId) {
+    const [deviceRow] = await db
+      .select({
+        restaurantId: staffDevices.restaurantId,
+        lockedAt: staffDevices.lockedAt,
+      })
+      .from(staffDevices)
+      .where(eq(staffDevices.id, session.deviceId))
+      .limit(1);
+    if (!deviceRow || deviceRow.lockedAt) return null;
+    restaurantId = deviceRow.restaurantId;
+  }
+
+  const [user] = await db
+    .select({
+      id: users.id,
+      email: users.email,
+      firstName: users.firstName,
+      lastName: users.lastName,
+      role: users.role,
+    })
+    .from(users)
+    .where(eq(users.id, session.userId))
+    .limit(1);
+  if (!user) return null;
+
+  if (!restaurantId) {
+    const [membership] = await db
+      .select({ restaurantId: userRestaurants.restaurantId })
+      .from(userRestaurants)
+      .where(eq(userRestaurants.userId, user.id))
+      .limit(1);
+    if (membership) restaurantId = membership.restaurantId;
+  }
+
+  if (restaurantId) {
+    const [m] = await db
+      .select({ role: userRestaurants.role })
+      .from(userRestaurants)
+      .where(
+        and(
+          eq(userRestaurants.userId, user.id),
+          eq(userRestaurants.restaurantId, restaurantId),
+        ),
+      )
+      .limit(1);
+    if (m?.role) role = m.role;
+  }
+
+  return {
+    id: user.id,
+    email: user.email,
+    firstName: user.firstName,
+    lastName: user.lastName,
+    role: role ?? user.role,
+    restaurantId,
+  };
+}
+
 /**
  * Get the authenticated user or return a 401 Response.
  * Returns [user, null] on success, [null, Response] on failure.
+ * Accepts NextAuth cookies OR a staff-app Bearer token.
  */
 export async function requireAuth(): Promise<
   [SessionUser, null] | [null, Response]
 > {
   const session = await auth();
-  if (!session?.user) {
-    return [null, Response.json({ error: "Unauthorized" }, { status: 401 })];
+  if (session?.user) {
+    return [session.user as SessionUser, null];
   }
-  return [session.user as SessionUser, null];
+
+  const staffUser = await staffBearerUser();
+  if (staffUser) return [staffUser, null];
+
+  return [null, Response.json({ error: "Unauthorized" }, { status: 401 })];
 }
 
 /**

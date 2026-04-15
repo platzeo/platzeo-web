@@ -2,17 +2,38 @@ import { db } from "@/lib/db";
 import { users, passwordResetTokens } from "@/lib/db/schema";
 import { eq, and, gt, isNull } from "drizzle-orm";
 import { sendPasswordResetEmail } from "@/lib/email";
-import crypto from "crypto";
+import {
+  appBaseUrl,
+  clientIp,
+  generateSecureToken,
+  hashToken,
+  rateLimit,
+} from "@/lib/security";
 
 export async function POST(request: Request) {
+  // Per-IP and per-email throttle to blunt account-enumeration and
+  // resource exhaustion on the SMTP path.
+  const ip = clientIp(request);
+  const rlIp = rateLimit(`forgot:${ip}`, 20, 60_000);
+  if (!rlIp.ok) {
+    return Response.json(
+      { error: "Too many requests" },
+      { status: 429, headers: { "Retry-After": String(rlIp.retryAfter) } }
+    );
+  }
+
   const body = await request.json();
   const email = body.email?.trim()?.toLowerCase();
 
-  // Always return the same message regardless of whether email exists
   const successMessage =
     "Falls ein Konto mit dieser E-Mail existiert, haben wir Ihnen einen Link zum Zurücksetzen gesendet.";
 
   if (!email) {
+    return Response.json({ message: successMessage });
+  }
+
+  const rlEmail = rateLimit(`forgot:email:${email}`, 5, 60 * 60_000);
+  if (!rlEmail.ok) {
     return Response.json({ message: successMessage });
   }
 
@@ -26,7 +47,6 @@ export async function POST(request: Request) {
     return Response.json({ message: successMessage });
   }
 
-  // Rate limit: max 3 unexpired, unused tokens per hour
   const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
   const recentTokens = await db
     .select({ id: passwordResetTokens.id })
@@ -43,19 +63,18 @@ export async function POST(request: Request) {
     return Response.json({ message: successMessage });
   }
 
-  // Generate token and store
-  const token = crypto.randomUUID();
-  const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
+  const token = generateSecureToken(32);
+  const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
 
   await db.insert(passwordResetTokens).values({
     userId: user.id,
-    token,
+    token: hashToken(token),
     expiresAt,
   });
 
-  // Send email
-  const baseUrl = process.env.AUTH_URL || "http://localhost:3000";
-  const resetUrl = `${baseUrl}/reset-password?token=${token}`;
+  // Always derive the reset URL from the trusted app base URL so a
+  // Host-header injection cannot redirect users to an attacker.
+  const resetUrl = `${appBaseUrl()}/reset-password?token=${encodeURIComponent(token)}`;
 
   try {
     await sendPasswordResetEmail({

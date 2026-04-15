@@ -706,6 +706,44 @@ export const oauthClientsRelations = relations(oauthClients, ({ many }) => ({
   tokens: many(oauthTokens),
 }));
 
+// ─── OAuth Authorization Codes ────────────────────────────────────
+// Single-use short-lived codes issued by /api/oauth/authorize and consumed
+// by /api/oauth/token. Persisted in DB (not in-memory) so the flow works
+// across instances and so code size is bounded.
+
+export const oauthAuthorizationCodes = pgTable(
+  "oauth_authorization_codes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // SHA-256(code) — plaintext code is never stored.
+    codeHash: varchar("code_hash", { length: 64 }).notNull(),
+    clientId: varchar("client_id", { length: 50 }).notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    codeChallenge: varchar("code_challenge", { length: 128 }).notNull(),
+    redirectUri: text("redirect_uri").notNull(),
+    scope: varchar("scope", { length: 255 }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("oauth_authorization_codes_hash_idx").on(t.codeHash),
+    index("oauth_authorization_codes_expires_idx").on(t.expiresAt),
+  ]
+);
+
+// ─── Stripe webhook event log (idempotency) ───────────────────────
+export const stripeEvents = pgTable(
+  "stripe_events",
+  {
+    id: varchar("id", { length: 100 }).primaryKey(),
+    type: varchar("type", { length: 100 }).notNull(),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+  }
+);
+
 // ─── OAuth Tokens ─────────────────────────────────────────────────
 
 export const oauthTokens = pgTable(

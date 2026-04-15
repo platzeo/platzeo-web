@@ -8,6 +8,44 @@ import {
   sendBookingCancelledEmail,
 } from "@/lib/email";
 import { dispatchWebhook, type WebhookEvent } from "@/lib/webhooks";
+import { appBaseUrl } from "@/lib/security";
+
+export async function GET(
+  _request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const [, restaurantId, errorRes] = await requireRestaurantAuth();
+  if (errorRes) return errorRes;
+
+  const { id } = await params;
+
+  const [row] = await db
+    .select({
+      reservation: reservations,
+      guest: guests,
+      table: tables,
+    })
+    .from(reservations)
+    .leftJoin(guests, eq(reservations.guestId, guests.id))
+    .leftJoin(tables, eq(reservations.tableId, tables.id))
+    .where(
+      and(
+        eq(reservations.id, id),
+        eq(reservations.restaurantId, restaurantId),
+      ),
+    )
+    .limit(1);
+
+  if (!row) {
+    return Response.json({ error: "Not found" }, { status: 404 });
+  }
+
+  return Response.json({
+    ...row.reservation,
+    guest: row.guest,
+    table: row.table,
+  });
+}
 
 export async function PATCH(
   request: NextRequest,
@@ -71,10 +109,8 @@ export async function PATCH(
           .where(eq(reservationManageTokens.reservationId, updated.id))
           .limit(1);
 
-        const host = request.headers.get("host") || "localhost:3000";
-        const protocol = request.headers.get("x-forwarded-proto") || "http";
         const manageUrl = manageTokenRow
-          ? `${protocol}://${host}/${restaurant.slug}/manage?token=${manageTokenRow.token}`
+          ? `${appBaseUrl()}/${restaurant.slug}/manage?token=${encodeURIComponent(manageTokenRow.token)}`
           : undefined;
 
         const emailParams = {

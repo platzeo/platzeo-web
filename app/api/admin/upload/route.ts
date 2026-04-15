@@ -3,11 +3,14 @@ import { db } from "@/lib/db";
 import { restaurants } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { requireRestaurantAuth } from "@/lib/api-auth";
-import { writeFile, mkdir, unlink } from "fs/promises";
+import { mkdir, unlink } from "fs/promises";
 import path from "path";
 import sharp from "sharp";
 
-const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/svg+xml"];
+// SVG intentionally excluded: SVGs are XML and can carry <script>/<foreignObject>
+// payloads that would execute under our origin when served from /uploads.
+// Raster formats are normalised to WebP by sharp, which strips any metadata.
+const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_SIZE = 5 * 1024 * 1024; // 5MB
 
 const IMAGE_CONFIG = {
@@ -39,7 +42,7 @@ export async function POST(request: NextRequest) {
 
   if (!ALLOWED_TYPES.includes(file.type)) {
     return Response.json(
-      { error: "Only JPEG, PNG, WebP, and SVG files are allowed" },
+      { error: "Only JPEG, PNG, and WebP files are allowed" },
       { status: 400 }
     );
   }
@@ -57,23 +60,6 @@ export async function POST(request: NextRequest) {
   const buffer = Buffer.from(await file.arrayBuffer());
   const filename = `${type}.webp`;
   const filePath = path.join(uploadDir, filename);
-
-  if (file.type === "image/svg+xml") {
-    // SVGs: save as-is with .svg extension
-    const svgFilename = `${type}.svg`;
-    const svgPath = path.join(uploadDir, svgFilename);
-    await writeFile(svgPath, buffer);
-    const url = `/uploads/${restaurantId}/${svgFilename}`;
-
-    const field = type === "logo" ? "logoUrl" : "heroImageUrl";
-    const [updated] = await db
-      .update(restaurants)
-      .set({ [field]: url, updatedAt: new Date() })
-      .where(eq(restaurants.id, restaurantId))
-      .returning();
-
-    return Response.json({ url, restaurant: updated });
-  }
 
   // Raster images: resize and convert to webp
   const config = IMAGE_CONFIG[type];

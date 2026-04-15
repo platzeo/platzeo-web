@@ -2,6 +2,7 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { apiKeys } from "@/lib/db/schema";
 import { eq, and, isNull } from "drizzle-orm";
+import { hashToken } from "@/lib/security";
 
 export interface ApiKeyIdentity {
   userId: string;
@@ -27,7 +28,7 @@ export async function authenticateApiKey(
       restaurantId: apiKeys.restaurantId,
     })
     .from(apiKeys)
-    .where(and(eq(apiKeys.key, key), isNull(apiKeys.revokedAt)))
+    .where(and(eq(apiKeys.key, hashToken(key)), isNull(apiKeys.revokedAt)))
     .limit(1);
 
   if (!apiKey) return null;

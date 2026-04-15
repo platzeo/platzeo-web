@@ -12,6 +12,7 @@ import {
   sendBookingConfirmedEmail,
   sendBookingPendingEmail,
 } from "@/lib/email";
+import { appBaseUrl } from "@/lib/security";
 
 export async function GET(
   request: NextRequest,
@@ -114,10 +115,8 @@ export async function GET(
       .where(eq(reservationManageTokens.reservationId, reservation.id))
       .limit(1);
 
-    const host = request.headers.get("host") || "localhost:3000";
-    const protocol = request.headers.get("x-forwarded-proto") || "http";
     const manageUrl = manageTokenRow
-      ? `${protocol}://${host}/${slug}/manage?token=${manageTokenRow.token}`
+      ? `${appBaseUrl()}/${slug}/manage?token=${encodeURIComponent(manageTokenRow.token)}`
       : undefined;
 
     const emailParams = {

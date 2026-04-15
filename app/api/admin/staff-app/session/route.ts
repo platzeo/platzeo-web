@@ -7,6 +7,7 @@ import {
   staffDevices,
 } from "@/lib/db/schema";
 import { eq, and, isNull, gt } from "drizzle-orm";
+import { hashToken } from "@/lib/security";
 
 /**
  * GET /api/admin/staff-app/session
@@ -27,7 +28,7 @@ export async function GET(request: Request) {
     .from(oauthTokens)
     .where(
       and(
-        eq(oauthTokens.accessToken, token),
+        eq(oauthTokens.accessToken, hashToken(token)),
         eq(oauthTokens.clientId, "staff-app"),
         isNull(oauthTokens.revokedAt),
         gt(oauthTokens.expiresAt, new Date())

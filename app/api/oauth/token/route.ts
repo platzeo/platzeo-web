@@ -1,11 +1,11 @@
-import { randomBytes, createHash } from "crypto";
+import { createHash } from "crypto";
 import { db } from "@/lib/db";
-import { oauthTokens } from "@/lib/db/schema";
+import { oauthTokens, oauthAuthorizationCodes } from "@/lib/db/schema";
 import { eq, and, isNull } from "drizzle-orm";
-import { authorizationCodes } from "../authorize/route";
-
-// TODO: In production, tokens should be hashed before storage (bcrypt or SHA-256).
-// Currently stored as plaintext for simplicity.
+import {
+  generateSecureToken,
+  hashToken,
+} from "@/lib/security";
 
 /**
  * Computes the PKCE code challenge from a code verifier.
@@ -21,11 +21,11 @@ function computeCodeChallenge(codeVerifier: string): string {
 }
 
 function generateAccessToken(): string {
-  return "plz_at_" + randomBytes(64).toString("hex");
+  return "plz_at_" + generateSecureToken(32);
 }
 
 function generateRefreshToken(): string {
-  return "plz_rt_" + randomBytes(64).toString("hex");
+  return "plz_rt_" + generateSecureToken(32);
 }
 
 export async function POST(request: Request) {
@@ -36,14 +36,11 @@ export async function POST(request: Request) {
   if (contentType.includes("application/json")) {
     params = await request.json();
   } else {
-    // application/x-www-form-urlencoded (standard OAuth)
     const formData = await request.formData();
     params = Object.fromEntries(formData.entries()) as Record<string, string>;
   }
 
   const grantType = params.grant_type;
-
-  // ── Authorization Code Grant ────────────────────────────────────
 
   if (grantType === "authorization_code") {
     const { code, redirect_uri, client_id, code_verifier } = params;
@@ -55,8 +52,14 @@ export async function POST(request: Request) {
       );
     }
 
-    // Look up the authorization code
-    const storedCode = authorizationCodes.get(code);
+    const codeHash = hashToken(code);
+
+    // Look up the authorization code by its hash.
+    const [storedCode] = await db
+      .select()
+      .from(oauthAuthorizationCodes)
+      .where(eq(oauthAuthorizationCodes.codeHash, codeHash))
+      .limit(1);
 
     if (!storedCode) {
       return Response.json(
@@ -65,16 +68,17 @@ export async function POST(request: Request) {
       );
     }
 
-    // Check expiry
-    if (storedCode.expiresAt < Date.now()) {
-      authorizationCodes.delete(code);
+    // Already consumed OR expired → reject and proactively delete.
+    if (storedCode.consumedAt || storedCode.expiresAt < new Date()) {
+      await db
+        .delete(oauthAuthorizationCodes)
+        .where(eq(oauthAuthorizationCodes.id, storedCode.id));
       return Response.json(
-        { error: "invalid_grant", error_description: "Authorization code has expired" },
+        { error: "invalid_grant", error_description: "Authorization code is no longer valid" },
         { status: 400 }
       );
     }
 
-    // Verify client_id matches
     if (storedCode.clientId !== client_id) {
       return Response.json(
         { error: "invalid_grant", error_description: "client_id mismatch" },
@@ -82,7 +86,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // Verify redirect_uri matches
     if (storedCode.redirectUri !== redirect_uri) {
       return Response.json(
         { error: "invalid_grant", error_description: "redirect_uri mismatch" },
@@ -90,7 +93,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // Verify PKCE
     const computedChallenge = computeCodeChallenge(code_verifier);
     if (computedChallenge !== storedCode.codeChallenge) {
       return Response.json(
@@ -99,19 +101,20 @@ export async function POST(request: Request) {
       );
     }
 
-    // Single-use: delete the code
-    authorizationCodes.delete(code);
+    // Single-use: delete the code row.
+    await db
+      .delete(oauthAuthorizationCodes)
+      .where(eq(oauthAuthorizationCodes.id, storedCode.id));
 
-    // Generate tokens
     const accessToken = generateAccessToken();
     const refreshToken = generateRefreshToken();
-    const expiresAt = new Date(Date.now() + 3600 * 1000); // 1 hour
+    const expiresAt = new Date(Date.now() + 3600 * 1000);
 
     await db.insert(oauthTokens).values({
       clientId: storedCode.clientId,
       userId: storedCode.userId,
-      accessToken,
-      refreshToken,
+      accessToken: hashToken(accessToken),
+      refreshToken: hashToken(refreshToken),
       scope: storedCode.scope || null,
       expiresAt,
     });
@@ -124,8 +127,6 @@ export async function POST(request: Request) {
     });
   }
 
-  // ── Refresh Token Grant ─────────────────────────────────────────
-
   if (grantType === "refresh_token") {
     const { refresh_token } = params;
 
@@ -136,13 +137,14 @@ export async function POST(request: Request) {
       );
     }
 
-    // Find the token record
+    const refreshHash = hashToken(refresh_token);
+
     const [tokenRecord] = await db
       .select()
       .from(oauthTokens)
       .where(
         and(
-          eq(oauthTokens.refreshToken, refresh_token),
+          eq(oauthTokens.refreshToken, refreshHash),
           isNull(oauthTokens.revokedAt)
         )
       )
@@ -155,13 +157,11 @@ export async function POST(request: Request) {
       );
     }
 
-    // Revoke the old token
     await db
       .update(oauthTokens)
       .set({ revokedAt: new Date() })
       .where(eq(oauthTokens.id, tokenRecord.id));
 
-    // Issue new tokens
     const newAccessToken = generateAccessToken();
     const newRefreshToken = generateRefreshToken();
     const expiresAt = new Date(Date.now() + 3600 * 1000);
@@ -169,8 +169,8 @@ export async function POST(request: Request) {
     await db.insert(oauthTokens).values({
       clientId: tokenRecord.clientId,
       userId: tokenRecord.userId,
-      accessToken: newAccessToken,
-      refreshToken: newRefreshToken,
+      accessToken: hashToken(newAccessToken),
+      refreshToken: hashToken(newRefreshToken),
       scope: tokenRecord.scope,
       expiresAt,
     });

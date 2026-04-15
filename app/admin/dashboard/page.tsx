@@ -9,6 +9,29 @@ import { useAdminStore } from "@/lib/store";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
+function isLate(date: string, time: string, status: string): boolean {
+  if (
+    status === "seated" ||
+    status === "completed" ||
+    status === "cancelled" ||
+    status === "no_show"
+  )
+    return false;
+  const today = new Date().toISOString().split("T")[0];
+  if (date !== today) return false;
+  const dt = new Date(`${date}T${(time || "00:00").substring(0, 5)}:00`);
+  if (Number.isNaN(dt.getTime())) return false;
+  return dt.getTime() < Date.now();
+}
+
+function LatePill() {
+  return (
+    <span className="px-2 py-0.5 rounded-full bg-[var(--color-error)] text-white text-[10px] font-bold tracking-wider">
+      VERSPÄTET
+    </span>
+  );
+}
+
 const sourceLabel: Record<string, string> = {
   online: "Online",
   phone: "Telefon",
@@ -257,7 +280,10 @@ export default function DashboardPage() {
                       </div>
                     </div>
 
-                    <StatusRibbon status={reservation.status} />
+                    <div className="flex flex-col items-end gap-1">
+                      <StatusRibbon status={reservation.status} />
+                      {isLate(reservation.date, reservation.time, reservation.status) && <LatePill />}
+                    </div>
                   </button>
                 ))}
               </div>
@@ -338,7 +364,10 @@ export default function DashboardPage() {
                         </div>
                       </div>
 
-                      <StatusRibbon status={reservation.status} />
+                      <div className="flex flex-col items-end gap-1">
+                        <StatusRibbon status={reservation.status} />
+                        {isLate(reservation.date, reservation.time, reservation.status) && <LatePill />}
+                      </div>
                     </button>
                   );
                 })}
