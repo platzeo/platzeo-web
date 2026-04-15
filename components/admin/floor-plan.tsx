@@ -115,7 +115,7 @@ function getSeatPositions(
       : table.maxCapacity;
     if (seats <= 0) return [];
     const positions: { x: number; y: number }[] = [];
-    const radius = wPx / 2 + pad;
+    const radius = wPx / 2 + pad + 4;
     for (let i = 0; i < seats; i++) {
       const angle = (2 * Math.PI * i) / seats - Math.PI / 2;
       positions.push({
@@ -311,19 +311,21 @@ function TableToken({
   isSelected,
   wPx,
   hPx,
+  textRefPx,
   showSeats,
 }: {
   table: Table;
   isSelected: boolean;
   wPx: number;
   hPx: number;
+  textRefPx: number;
   showSeats: boolean;
 }) {
   const colors = STATUS_COLORS[table.status];
   const isRound = table.shape === "round";
-  const fontSize = Math.max(9, wPx * 0.11);
-  const subSize = Math.max(8, wPx * 0.09);
-  const dotSize = Math.max(4, wPx * 0.07);
+  const fontSize = Math.max(9, textRefPx * 0.11);
+  const subSize = Math.max(8, textRefPx * 0.09);
+  const dotSize = Math.max(4, textRefPx * 0.07);
 
   const seats = useMemo(
     () => (showSeats ? getSeatPositions(table, wPx, hPx) : []),
@@ -341,14 +343,14 @@ function TableToken({
       ))}
       <div
         className={cn(
-          "w-full h-full border-2 flex flex-col items-center justify-center relative select-none transition-shadow",
+          "w-full h-full border-2 flex flex-col items-center justify-center relative select-none",
           colors.bg,
-          isSelected ? "border-[var(--color-primary)] shadow-lg" : colors.border,
+          isSelected ? "border-[var(--color-primary)]" : colors.border,
           isRound ? "rounded-full" : "rounded-md",
         )}
         style={{
           boxShadow: isSelected
-            ? "0 0 0 2px var(--color-primary), var(--shadow-ambient)"
+            ? "0 0 0 2px var(--color-primary)"
             : "var(--shadow-ambient)",
         }}
       >
@@ -429,14 +431,15 @@ type ToolMode = "select" | "wall" | "divider";
 // ── Main FloorPlanView ────────────────────────────────────────────────
 
 interface FloorPlanViewProps {
-  onEditTable: (table: Table) => void;
-  onAddTable: () => void;
+  onEditTable?: (table: Table) => void;
+  onAddTable?: () => void;
+  readOnly?: boolean;
 }
 
-export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
+export function FloorPlanView({ onEditTable, onAddTable, readOnly = false }: FloorPlanViewProps) {
   const {
     tables, areas,
-    updateTablePosition, updateTable,
+    updateTablePosition, updateTable, updateTableStatus,
     floorPlanElements, updateFloorPlanElements,
   } = useAdminStore();
 
@@ -606,19 +609,21 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
     (e: React.PointerEvent, table: Table) => {
       if (toolMode !== "select") return;
       e.stopPropagation();
-      (e.target as Element).setPointerCapture(e.pointerId);
-      didDragRef.current = false;
-      dragRef.current = {
-        tableId: table.id,
-        startPointerX: e.clientX,
-        startPointerY: e.clientY,
-        startPosX: table.posX ?? 0,
-        startPosY: table.posY ?? 0,
-      };
+      if (!readOnly) {
+        (e.currentTarget as Element).setPointerCapture(e.pointerId);
+        didDragRef.current = false;
+        dragRef.current = {
+          tableId: table.id,
+          startPointerX: e.clientX,
+          startPointerY: e.clientY,
+          startPosX: table.posX ?? 0,
+          startPosY: table.posY ?? 0,
+        };
+      }
       setSelectedTableId(table.id);
       setSelectedElementId(null);
     },
-    [toolMode],
+    [toolMode, readOnly],
   );
 
   // ── Viewport pointer move (handles table drag, pan, wall preview) ─
@@ -718,7 +723,7 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
       // (Tables stopPropagation on their pointerDown so this only fires for empty space)
       if (e.button === 1 || (e.button === 0 && toolMode === "select")) {
         if (e.button === 1) e.preventDefault();
-        (e.target as Element).setPointerCapture(e.pointerId);
+        (e.currentTarget as Element).setPointerCapture(e.pointerId);
         didPanRef.current = false;
         panRef.current = {
           startPointerX: e.clientX,
@@ -902,11 +907,12 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
       {/* Toolbar */}
       <div className="flex items-center gap-1.5 min-h-[28px] flex-wrap">
         {/* Tool mode buttons */}
+        {!readOnly && (
         <div className="flex items-center rounded-md bg-[var(--color-surface-container)] overflow-hidden">
           <button
             onClick={() => { setToolMode("select"); setWallStart(null); setWallPreview(null); setSelectedElementId(null); }}
             className={cn(
-              "flex items-center gap-1 px-2.5 h-7 text-xs transition-colors",
+              "flex items-center gap-1 px-2.5 h-7 text-xs",
               toolMode === "select"
                 ? "bg-[var(--color-primary)] text-white"
                 : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]",
@@ -918,7 +924,7 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
           <button
             onClick={() => { setToolMode("wall"); setSelectedTableId(null); setSelectedElementId(null); setWallStart(null); setWallPreview(null); }}
             className={cn(
-              "flex items-center gap-1 px-2.5 h-7 text-xs transition-colors border-l border-[var(--color-outline-variant)]/20",
+              "flex items-center gap-1 px-2.5 h-7 text-xs border-l border-[var(--color-outline-variant)]/20",
               toolMode === "wall"
                 ? "bg-[var(--color-primary)] text-white"
                 : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]",
@@ -931,7 +937,7 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
           <button
             onClick={() => { setToolMode("divider"); setSelectedTableId(null); setSelectedElementId(null); setWallStart(null); setWallPreview(null); }}
             className={cn(
-              "flex items-center gap-1 px-2.5 h-7 text-xs transition-colors border-l border-[var(--color-outline-variant)]/20",
+              "flex items-center gap-1 px-2.5 h-7 text-xs border-l border-[var(--color-outline-variant)]/20",
               toolMode === "divider"
                 ? "bg-[var(--color-primary)] text-white"
                 : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]",
@@ -942,12 +948,14 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
             <span className="hidden sm:inline">Teiler</span>
           </button>
         </div>
+        )}
 
         {/* Snap toggle */}
+        {!readOnly && (
         <button
           onClick={() => setSnapEnabled((s) => !s)}
           className={cn(
-            "flex items-center gap-1.5 px-2.5 h-7 rounded-md text-xs transition-colors",
+            "flex items-center gap-1.5 px-2.5 h-7 rounded-md text-xs",
             snapEnabled
               ? "bg-[var(--color-primary)]/10 text-[var(--color-primary)]"
               : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]",
@@ -957,12 +965,13 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
           <Magnet className="w-3 h-3" />
           <span className="hidden sm:inline">Raster</span>
         </button>
+        )}
 
         {/* Seat toggle */}
         <button
           onClick={() => setShowSeats((s) => !s)}
           className={cn(
-            "flex items-center gap-1.5 px-2.5 h-7 rounded-md text-xs transition-colors",
+            "flex items-center gap-1.5 px-2.5 h-7 rounded-md text-xs",
             showSeats
               ? "bg-[var(--color-primary)]/10 text-[var(--color-primary)]"
               : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]",
@@ -978,14 +987,14 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
           <button
             onClick={zoomOut}
             disabled={zoom <= MIN_ZOOM}
-            className="flex items-center px-2 h-7 text-xs text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)] transition-colors disabled:opacity-30"
+            className="flex items-center px-2 h-7 text-xs text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)] disabled:opacity-30"
             title="Herauszoomen"
           >
             <ZoomOut className="w-3 h-3" />
           </button>
           <button
             onClick={resetView}
-            className="flex items-center px-2 h-7 text-xs text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)] transition-colors border-x border-[var(--color-outline-variant)]/20 min-w-[3rem] justify-center tabular-nums"
+            className="flex items-center px-2 h-7 text-xs text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)] border-x border-[var(--color-outline-variant)]/20 min-w-[3rem] justify-center tabular-nums"
             title="Ansicht zurücksetzen"
           >
             {zoomPct}%
@@ -993,7 +1002,7 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
           <button
             onClick={zoomIn}
             disabled={zoom >= MAX_ZOOM}
-            className="flex items-center px-2 h-7 text-xs text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)] transition-colors disabled:opacity-30"
+            className="flex items-center px-2 h-7 text-xs text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)] disabled:opacity-30"
             title="Hineinzoomen"
           >
             <ZoomIn className="w-3 h-3" />
@@ -1003,7 +1012,7 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
         {(zoom !== 1 || pan.x !== 0 || pan.y !== 0) && (
           <button
             onClick={resetView}
-            className="flex items-center gap-1 px-2.5 h-7 rounded-md text-xs text-[var(--color-on-surface-variant)] bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)] transition-colors"
+            className="flex items-center gap-1 px-2.5 h-7 rounded-md text-xs text-[var(--color-on-surface-variant)] bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)]"
             title="Ansicht zurücksetzen"
           >
             <Maximize className="w-3 h-3" />
@@ -1011,19 +1020,19 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
         )}
 
         {/* Selected table actions */}
-        {selectedTableId && toolMode === "select" && (
+        {selectedTableId && toolMode === "select" && !readOnly && (
           <>
             <div className="w-px h-5 bg-[var(--color-outline-variant)]/30 mx-1" />
             <button
               onClick={rotateTable}
-              className="flex items-center gap-1.5 px-2.5 h-7 rounded-md text-xs text-[var(--color-on-surface-variant)] bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)] transition-colors"
+              className="flex items-center gap-1.5 px-2.5 h-7 rounded-md text-xs text-[var(--color-on-surface-variant)] bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)]"
             >
               <RotateCw className="w-3 h-3" />
               Drehen
             </button>
             <button
               onClick={cycleSize}
-              className="flex items-center gap-1.5 px-2.5 h-7 rounded-md text-xs text-[var(--color-on-surface-variant)] bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)] transition-colors"
+              className="flex items-center gap-1.5 px-2.5 h-7 rounded-md text-xs text-[var(--color-on-surface-variant)] bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)]"
               title="Größe ändern (S → M → L)"
             >
               {SIZE_LABELS[tables.find((t) => t.id === selectedTableId)?.size ?? "md"] || "M"}
@@ -1036,20 +1045,53 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
                 ]
               ]}
             </button>
-            <button
-              onClick={() => {
-                const t = tables.find((x) => x.id === selectedTableId);
-                if (t) onEditTable(t);
-              }}
-              className="flex items-center gap-1.5 px-2.5 h-7 rounded-md text-xs text-[var(--color-on-surface-variant)] bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)] transition-colors"
-            >
-              Bearbeiten
-            </button>
+            {onEditTable && (
+              <button
+                onClick={() => {
+                  const t = tables.find((x) => x.id === selectedTableId);
+                  if (t && onEditTable) onEditTable(t);
+                }}
+                className="flex items-center gap-1.5 px-2.5 h-7 rounded-md text-xs text-[var(--color-on-surface-variant)] bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)]"
+              >
+                Bearbeiten
+              </button>
+            )}
+          </>
+        )}
+
+        {/* Read-only: status picker for selected table */}
+        {selectedTableId && readOnly && (
+          <>
+            <div className="w-px h-5 bg-[var(--color-outline-variant)]/30 mx-1" />
+            <span className="text-xs text-[var(--color-on-surface-variant)]">
+              {tables.find((t) => t.id === selectedTableId)?.name}:
+            </span>
+            <div className="flex items-center rounded-md bg-[var(--color-surface-container)] overflow-hidden">
+              {(Object.entries(STATUS_LABELS) as [TableStatus, string][]).map(([s, label], i) => {
+                const current = tables.find((t) => t.id === selectedTableId)?.status === s;
+                return (
+                  <button
+                    key={s}
+                    onClick={() => updateTableStatus(selectedTableId, s)}
+                    className={cn(
+                      "flex items-center gap-1 px-2.5 h-7 text-xs",
+                      i > 0 && "border-l border-[var(--color-outline-variant)]/20",
+                      current
+                        ? "bg-[var(--color-primary)] text-white"
+                        : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]",
+                    )}
+                  >
+                    <span className={cn("w-2 h-2 rounded-full", STATUS_COLORS[s].dot)} />
+                    <span className="hidden sm:inline">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </>
         )}
 
         {/* Selected element actions */}
-        {selectedElementId && (
+        {selectedElementId && !readOnly && (
           <>
             <div className="w-px h-5 bg-[var(--color-outline-variant)]/30 mx-1" />
             <span className="text-xs text-[var(--color-on-surface-variant)]">
@@ -1057,7 +1099,7 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
             </span>
             <button
               onClick={() => { deleteElement(selectedElementId); setSelectedElementId(null); }}
-              className="flex items-center gap-1.5 px-2.5 h-7 rounded-md text-xs text-[var(--color-error)] bg-[var(--color-surface-container)] hover:bg-[var(--color-error-container)] transition-colors"
+              className="flex items-center gap-1.5 px-2.5 h-7 rounded-md text-xs text-[var(--color-error)] bg-[var(--color-surface-container)] hover:bg-[var(--color-error-container)]"
               title="Ausgewähltes Element löschen (Entf)"
             >
               <Trash2 className="w-3 h-3" />
@@ -1067,12 +1109,12 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
         )}
 
         {/* Clear all walls */}
-        {floorPlanElements.length > 0 && (
+        {floorPlanElements.length > 0 && !readOnly && (
           <>
             <div className="w-px h-5 bg-[var(--color-outline-variant)]/30 mx-1" />
             <button
               onClick={() => updateFloorPlanElements([])}
-              className="flex items-center gap-1.5 px-2.5 h-7 rounded-md text-xs text-[var(--color-error)] bg-[var(--color-surface-container)] hover:bg-[var(--color-error-container)] transition-colors"
+              className="flex items-center gap-1.5 px-2.5 h-7 rounded-md text-xs text-[var(--color-error)] bg-[var(--color-surface-container)] hover:bg-[var(--color-error-container)]"
               title="Alle Wände löschen"
             >
               <Trash2 className="w-3 h-3" />
@@ -1118,7 +1160,7 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
       <div
         ref={viewportRef}
         className={cn(
-          "relative rounded-xl overflow-hidden select-none",
+          "relative rounded-xl overflow-hidden select-none border border-[var(--color-outline-variant)]",
           (toolMode === "wall" || toolMode === "divider") && "cursor-crosshair",
         )}
         style={{
@@ -1202,8 +1244,13 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
             const { w, h } = getTableDims(table);
             const leftPx = (table.posX! / 100) * canvasSize.w;
             const topPx = (table.posY! / 100) * canvasSize.h;
-            const widthPx = (w / 100) * canvasSize.w;
-            const heightPx = (h / 100) * canvasSize.h;
+            const rectW = (w / 100) * canvasSize.w;
+            const rectH = (h / 100) * canvasSize.h;
+            // Round tables: use smaller axis so area matches rect tables of equivalent size
+            const widthPx = table.shape === "round" ? Math.min(rectW, rectH) : rectW;
+            const heightPx = table.shape === "round" ? widthPx : rectH;
+            // Text scales off the rect-equivalent width so round text stays the same size
+            const textRefPx = rectW;
 
             return (
               <div
@@ -1228,6 +1275,7 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
                   isSelected={selectedTableId === table.id}
                   wPx={widthPx}
                   hPx={heightPx}
+                  textRefPx={textRefPx}
                   showSeats={showSeats}
                 />
               </div>
@@ -1241,16 +1289,18 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
               <p className="text-sm text-[var(--color-on-surface-variant)]">
                 Noch keine Tische platziert
               </p>
-              <p className="text-xs text-[var(--color-on-surface-variant)] opacity-70">
-                Tische aus der Liste unten auf den Plan hinzufügen
-              </p>
+              {!readOnly && (
+                <p className="text-xs text-[var(--color-on-surface-variant)] opacity-70">
+                  Tische aus der Liste unten auf den Plan hinzufügen
+                </p>
+              )}
             </div>
           )}
         </div>
       </div>
 
       {/* Unplaced tables panel */}
-      {unplacedTables.length > 0 && (
+      {unplacedTables.length > 0 && !readOnly && (
         <div>
           <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
             Nicht platziert ({unplacedTables.length})
@@ -1261,7 +1311,7 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
                 key={t.id}
                 onClick={() => placeTable(t.id)}
                 title="Auf Plan platzieren"
-                className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)] transition-colors"
+                className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)]"
               >
                 {t.shape === "round" ? (
                   <div className="w-5 h-5 rounded-full border-2 border-[var(--color-on-surface-variant)] opacity-50 flex-shrink-0" />
@@ -1289,7 +1339,7 @@ export function FloorPlanView({ onEditTable, onAddTable }: FloorPlanViewProps) {
         </div>
       )}
 
-      {unplacedTables.length === 0 && (
+      {unplacedTables.length === 0 && !readOnly && onAddTable && (
         <button
           onClick={onAddTable}
           className="self-start flex items-center gap-2 px-3 py-2 rounded-lg border-2 border-dashed border-[var(--color-outline-variant)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] text-[var(--color-on-surface-variant)] transition-colors"

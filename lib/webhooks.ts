@@ -149,11 +149,11 @@ async function deliverOnce(
 
   const headers: Record<string, string> = {
     "Content-Type": hook.contentType || "application/json",
-    "User-Agent": "Platzeo-Webhooks/1.0",
-    "X-Platzeo-Event": event,
-    "X-Platzeo-Delivery": deliveryId,
-    "X-Platzeo-Timestamp": String(timestamp),
-    "X-Platzeo-Signature": `t=${timestamp},v1=${signature}`,
+    "User-Agent": "platzeo-Webhooks/1.0",
+    "X-platzeo-Event": event,
+    "X-platzeo-Delivery": deliveryId,
+    "X-platzeo-Timestamp": String(timestamp),
+    "X-platzeo-Signature": `t=${timestamp},v1=${signature}`,
     ...(hook.headers ?? {}),
   };
 
@@ -241,7 +241,7 @@ export async function deliverTest(
 }> {
   const testData: Record<string, unknown> = {
     test: true,
-    message: "This is a test event from Platzeo",
+    message: "This is a test event from platzeo",
     event,
     triggeredAt: new Date().toISOString(),
   };
@@ -264,12 +264,12 @@ export async function deliverTest(
 
   const headers: Record<string, string> = {
     "Content-Type": hook.contentType || "application/json",
-    "User-Agent": "Platzeo-Webhooks/1.0",
-    "X-Platzeo-Event": event,
-    "X-Platzeo-Delivery": deliveryId,
-    "X-Platzeo-Timestamp": String(timestamp),
-    "X-Platzeo-Signature": `t=${timestamp},v1=${signature}`,
-    "X-Platzeo-Test": "true",
+    "User-Agent": "platzeo-Webhooks/1.0",
+    "X-platzeo-Event": event,
+    "X-platzeo-Delivery": deliveryId,
+    "X-platzeo-Timestamp": String(timestamp),
+    "X-platzeo-Signature": `t=${timestamp},v1=${signature}`,
+    "X-platzeo-Test": "true",
     ...(hook.headers ?? {}),
   };
 

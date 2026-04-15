@@ -742,6 +742,44 @@ export const oauthTokensRelations = relations(oauthTokens, ({ one }) => ({
   }),
 }));
 
+// ─── Staff Login Tokens (QR code login for staff app) ──────────────
+
+export const staffLoginTokens = pgTable(
+  "staff_login_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    token: varchar("token", { length: 64 }).notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("staff_login_tokens_token_idx").on(t.token),
+    index("staff_login_tokens_user_idx").on(t.userId),
+    index("staff_login_tokens_restaurant_idx").on(t.restaurantId),
+  ]
+);
+
+export const staffLoginTokensRelations = relations(staffLoginTokens, ({ one }) => ({
+  user: one(users, {
+    fields: [staffLoginTokens.userId],
+    references: [users.id],
+  }),
+  restaurant: one(restaurants, {
+    fields: [staffLoginTokens.restaurantId],
+    references: [restaurants.id],
+  }),
+}));
+
 // ─── Guest Accounts (cross-restaurant guest identity) ───────────────
 
 export const guestAccounts = pgTable(

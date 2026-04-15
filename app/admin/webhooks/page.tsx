@@ -315,7 +315,7 @@ export default function WebhooksPage() {
           <ul className="text-xs text-[var(--color-on-surface-variant)] space-y-1.5 leading-relaxed">
             <li>• Jedes Ereignis sendet eine HTTP-Anfrage an Ihre URL.</li>
             <li>
-              • Jede Anfrage enthält einen <code>X-Platzeo-Signature</code>{" "}
+              • Jede Anfrage enthält einen <code>X-platzeo-Signature</code>{" "}
               Header (HMAC-SHA256) zur Verifizierung.
             </li>
             <li>
@@ -367,7 +367,7 @@ function EmptyState({ onCreate }: { onCreate: () => void }) {
         Noch keine Webhooks
       </h3>
       <p className="text-sm text-[var(--color-on-surface-variant)] max-w-sm mb-5">
-        Verbinden Sie Platzeo mit Ihren Systemen. Lassen Sie sich Reservierungen
+        Verbinden Sie platzeo mit Ihren Systemen. Lassen Sie sich Reservierungen
         und Ereignisse automatisch an Ihre URL senden.
       </p>
       <Button onClick={onCreate} size="md">
@@ -1119,11 +1119,11 @@ function PayloadPreview({ form }: { form: FormState }) {
 
   const previewHeaders: { key: string; value: string }[] = [
     { key: "Content-Type", value: form.contentType || "application/json" },
-    { key: "User-Agent", value: "Platzeo-Webhooks/1.0" },
-    { key: "X-Platzeo-Event", value: activeEvent ?? "—" },
-    { key: "X-Platzeo-Delivery", value: "evt_a1b2c3d4e5f6" },
+    { key: "User-Agent", value: "platzeo-Webhooks/1.0" },
+    { key: "X-platzeo-Event", value: activeEvent ?? "—" },
+    { key: "X-platzeo-Delivery", value: "evt_a1b2c3d4e5f6" },
     {
-      key: "X-Platzeo-Signature",
+      key: "X-platzeo-Signature",
       value: "t=1744728600,v1=7f2e…<HMAC-SHA256>",
     },
     ...form.headers.filter((h) => h.key.trim()),
@@ -1278,7 +1278,7 @@ function SecretRevealModal({
           </div>
 
           <div className="mt-4 p-3 bg-[var(--color-tertiary-container)]/30 rounded-md text-xs text-[var(--color-on-surface-variant)]">
-            Verwenden Sie dieses Secret, um die <code>X-Platzeo-Signature</code>{" "}
+            Verwenden Sie dieses Secret, um die <code>X-platzeo-Signature</code>{" "}
             zu verifizieren (HMAC-SHA256 über{" "}
             <code>&#123;timestamp&#125;.&#123;body&#125;</code>).
           </div>

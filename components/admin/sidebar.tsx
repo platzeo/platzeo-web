@@ -17,6 +17,7 @@ import {
   LogOut,
   X,
   Webhook,
+  Smartphone,
 } from "lucide-react";
 import { useAdminStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -30,6 +31,7 @@ const navItems = [
   { href: "/admin/booking-page", label: "Buchungsseite",  icon: Palette },
   { href: "/admin/loyalty",       label: "Treueprogramm",  icon: Gift },
   { href: "/admin/webhooks",      label: "Webhooks",       icon: Webhook },
+  { href: "/admin/staff-app",    label: "Staff App",      icon: Smartphone },
   { href: "/admin/settings",      label: "Einstellungen",  icon: Settings },
 ];
 
@@ -51,10 +53,11 @@ export function Sidebar() {
 
       <aside
         className={cn(
-          "w-60 min-h-screen flex flex-col bg-[var(--color-inverse-surface)] select-none",
-          // Mobile: fixed overlay
+          "w-60 flex flex-col bg-[var(--color-inverse-surface)] select-none",
+          // Mobile: fixed overlay (full viewport height)
           "fixed inset-y-0 left-0 z-50 transition-transform duration-200 ease-out",
-          "md:relative md:translate-x-0",
+          // Desktop: fill parent flex container (respects impersonation bar)
+          "md:relative md:translate-x-0 md:inset-auto md:h-auto md:self-stretch",
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         )}
       >
@@ -88,7 +91,7 @@ export function Sidebar() {
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 px-3 py-4 space-y-0.5">
+        <nav className="flex-1 min-h-0 overflow-y-auto px-3 py-4 space-y-0.5">
           {navItems.map(({ href, label, icon: Icon }) => {
             const active = pathname === href || pathname.startsWith(href + "/");
             return (

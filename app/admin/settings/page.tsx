@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { Check, Loader2, CreditCard, ExternalLink } from "lucide-react";
+import Link from "next/link";
+import { Check, Loader2, CreditCard, ExternalLink, ChevronRight } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { OpeningHoursEditor } from "@/components/admin/opening-hours-editor";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ const TABS = [
   { id: "profile",      label: "Profil" },
   { id: "hours",        label: "Öffnungszeiten" },
   { id: "booking",      label: "Buchungseinstellungen" },
+  { id: "tables",       label: "Tische & Raumplan" },
   { id: "subscription", label: "Abonnement" },
 ] as const;
 
@@ -164,20 +166,34 @@ export default function SettingsPage() {
         {/* Tab navigation - horizontal scroll on mobile, vertical sidebar on desktop */}
         <aside className="md:w-48 bg-[var(--color-surface-container-low)] md:py-6 px-3 flex-shrink-0 border-b md:border-b-0 md:border-r border-[var(--color-surface-container)]">
           <nav className="flex md:flex-col gap-0.5 overflow-x-auto py-2 md:py-0 md:space-y-0.5">
-            {TABS.map(({ id, label }) => (
-              <button
-                key={id}
-                onClick={() => setActiveTab(id)}
-                className={cn(
-                  "whitespace-nowrap text-left px-3 py-2 rounded-md text-sm transition-colors",
-                  activeTab === id
-                    ? "bg-[var(--color-surface-container-lowest)] font-medium text-[var(--color-primary)]"
-                    : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
-                )}
-              >
-                {label}
-              </button>
-            ))}
+            {TABS.map(({ id, label }) => {
+              if (id === "tables") {
+                return (
+                  <Link
+                    key={id}
+                    href="/admin/settings/tables"
+                    className="whitespace-nowrap flex items-center justify-between px-3 py-2 rounded-md text-sm text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
+                  >
+                    <span>{label}</span>
+                    <ChevronRight className="w-3 h-3 opacity-40" />
+                  </Link>
+                );
+              }
+              return (
+                <button
+                  key={id}
+                  onClick={() => setActiveTab(id as Tab)}
+                  className={cn(
+                    "whitespace-nowrap text-left px-3 py-2 rounded-md text-sm transition-colors",
+                    activeTab === id
+                      ? "bg-[var(--color-surface-container-lowest)] font-medium text-[var(--color-primary)]"
+                      : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
+                  )}
+                >
+                  {label}
+                </button>
+              );
+            })}
           </nav>
         </aside>
 

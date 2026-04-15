@@ -1,6 +1,6 @@
 -- Custom webhooks per restaurant.
 -- Restaurants can subscribe to events (reservations, guests, loyalty) and
--- have Platzeo POST event payloads to their own URLs. Each delivery is logged.
+-- have platzeo POST event payloads to their own URLs. Each delivery is logged.
 
 CREATE TABLE IF NOT EXISTS "webhooks" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,

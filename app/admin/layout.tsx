@@ -47,16 +47,20 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   return (
     <AdminProvider>
-      {impersonatingRestaurantName && (
-        <ImpersonationBar restaurantName={impersonatingRestaurantName} />
-      )}
-      <div className="flex min-h-screen bg-[var(--color-surface)]">
-        <Sidebar />
-        <div className="flex-1 flex flex-col min-w-0 w-full">
-          {needsEmailVerification && session?.user?.email && (
-            <VerifyEmailBanner email={session.user.email} />
-          )}
-          {children}
+      <div className="flex flex-col h-screen bg-[var(--color-surface)]">
+        {impersonatingRestaurantName && (
+          <div className="flex-shrink-0">
+            <ImpersonationBar restaurantName={impersonatingRestaurantName} />
+          </div>
+        )}
+        <div className="flex flex-1 min-h-0">
+          <Sidebar />
+          <div className="flex-1 flex flex-col min-w-0 w-full overflow-y-auto">
+            {needsEmailVerification && session?.user?.email && (
+              <VerifyEmailBanner email={session.user.email} />
+            )}
+            {children}
+          </div>
         </div>
       </div>
       {/* Global admin modals - rendered here so they overlay the full layout */}
