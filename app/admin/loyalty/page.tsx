@@ -971,11 +971,11 @@ function CardListRow({
           </div>
           <div>
             <div className="text-[var(--color-on-surface-variant)]">Zuletzt genutzt</div>
-            <div>{card.lastUsedAt ? new Date(card.lastUsedAt).toLocaleDateString("de-DE") : "—"}</div>
+            <div>{card.lastUsedAt ? new Date(card.lastUsedAt).toLocaleDateString("de-DE") : "-"}</div>
           </div>
           <div>
             <div className="text-[var(--color-on-surface-variant)]">Läuft ab</div>
-            <div>{card.expiresAt ? new Date(card.expiresAt).toLocaleDateString("de-DE") : "—"}</div>
+            <div>{card.expiresAt ? new Date(card.expiresAt).toLocaleDateString("de-DE") : "-"}</div>
           </div>
           <div>
             <div className="text-[var(--color-on-surface-variant)]">Eingelöst</div>
@@ -1667,8 +1667,8 @@ function RewardEditor({
             value={r.kind}
             onChange={(e) => set("kind", e.target.value as Reward["kind"])}
           >
-            <option value="threshold">Stufe — wird bei Schwelle freigeschaltet</option>
-            <option value="points_cost">Einkauf — Gast gibt {unitPlural} aus</option>
+            <option value="threshold">Stufe - wird bei Schwelle freigeschaltet</option>
+            <option value="points_cost">Einkauf - Gast gibt {unitPlural} aus</option>
             <option value="coupon">Gutschein / Coupon</option>
           </select>
         </Field>
@@ -1717,7 +1717,7 @@ function RewardEditor({
                 value={r.couponType ?? ""}
                 onChange={(e) => set("couponType", (e.target.value || null) as Reward["couponType"])}
               >
-                <option value="">— wählen —</option>
+                <option value="">- wählen -</option>
                 <option value="percent">Prozent-Rabatt</option>
                 <option value="fixed_cents">Fester Euro-Rabatt</option>
                 <option value="free_item">Gratis-Artikel</option>

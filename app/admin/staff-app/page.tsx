@@ -95,6 +95,8 @@ export default function StaffAppPage() {
   const [generating, setGenerating] = useState(false);
   const [copied, setCopied] = useState(false);
   const [timeLeft, setTimeLeft] = useState(0);
+  const [reauthDevice, setReauthDevice] = useState<Device | null>(null);
+  const [qrIssuedAt, setQrIssuedAt] = useState<number>(0);
 
   const [sessionsOpenFor, setSessionsOpenFor] = useState<Device | null>(null);
   const [sessionRows, setSessionRows] = useState<SessionRow[] | null>(null);
@@ -137,17 +139,27 @@ export default function StaffAppPage() {
   // Poll devices while a QR is active so a successful scan shows up immediately.
   useEffect(() => {
     if (!qrData || !selectedUser) return;
-    const baseline = devicesByUser.get(selectedUser)?.length ?? 0;
+    const baselineCount = devicesByUser.get(selectedUser)?.length ?? 0;
+    const reauthId = reauthDevice?.id ?? null;
     const interval = setInterval(async () => {
       const res = await fetch("/api/admin/staff-app/devices", { credentials: "include" });
       if (!res.ok) return;
       const data = await res.json();
       setDevices(data.devices);
-      const after = (data.devices as Device[]).filter((d) => d.userId === selectedUser).length;
-      if (after > baseline) setQrData(null);
+      if (reauthId) {
+        const row = (data.devices as Device[]).find((d) => d.id === reauthId);
+        const seen = row?.lastSeenAt ? new Date(row.lastSeenAt).getTime() : 0;
+        if (seen > qrIssuedAt) {
+          setQrData(null);
+          setReauthDevice(null);
+        }
+      } else {
+        const after = (data.devices as Device[]).filter((d) => d.userId === selectedUser).length;
+        if (after > baselineCount) setQrData(null);
+      }
     }, 3000);
     return () => clearInterval(interval);
-  }, [qrData, selectedUser]);
+  }, [qrData, selectedUser, reauthDevice, qrIssuedAt]);
 
   async function load() {
     setLoading(true);
@@ -166,6 +178,7 @@ export default function StaffAppPage() {
   async function generateQr(userId: string) {
     setGenerating(true);
     setSelectedUser(userId);
+    setReauthDevice(null);
     setQrData(null);
     try {
       const res = await fetch("/api/admin/staff-app/generate", {
@@ -177,8 +190,44 @@ export default function StaffAppPage() {
       if (!res.ok) throw new Error();
       const data: QrData = await res.json();
       setQrData(data);
+      setQrIssuedAt(Date.now());
       setTimeLeft(Math.floor((new Date(data.expiresAt).getTime() - Date.now()) / 1000));
     } catch {
+      alert("Fehler beim Generieren des QR-Codes");
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  async function reauthenticateDevice(device: Device) {
+    if (device.locked) {
+      alert("Das Gerät ist gesperrt. Bitte zuerst entsperren.");
+      return;
+    }
+    if (
+      !confirm(
+        `Gerät "${device.name || "Unbenannt"}" neu anmelden? Alle aktiven Sitzungen werden beendet; bestehende Berechtigungen bleiben erhalten.`
+      )
+    )
+      return;
+    setGenerating(true);
+    setSelectedUser(device.userId);
+    setReauthDevice(device);
+    setQrData(null);
+    try {
+      const res = await fetch("/api/admin/staff-app/generate", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deviceId: device.id }),
+      });
+      if (!res.ok) throw new Error();
+      const data: QrData = await res.json();
+      setQrData(data);
+      setQrIssuedAt(Date.now());
+      setTimeLeft(Math.floor((new Date(data.expiresAt).getTime() - Date.now()) / 1000));
+    } catch {
+      setReauthDevice(null);
       alert("Fehler beim Generieren des QR-Codes");
     } finally {
       setGenerating(false);
@@ -406,9 +455,20 @@ export default function StaffAppPage() {
                             )}
                           </div>
                           <div className="space-y-3 text-sm">
-                            <p className="text-[var(--color-on-surface-variant)]">
-                              In der Staff App „Mit QR-Code anmelden" wählen und scannen.
-                            </p>
+                            {reauthDevice ? (
+                              <p className="text-[var(--color-on-surface-variant)]">
+                                Neuanmeldung für{" "}
+                                <span className="font-medium text-[var(--color-on-surface)]">
+                                  {reauthDevice.name || "Unbenanntes Gerät"}
+                                </span>
+                                . Bestehende Berechtigungen bleiben erhalten, aktive
+                                Sitzungen werden beim Scan beendet.
+                              </p>
+                            ) : (
+                              <p className="text-[var(--color-on-surface-variant)]">
+                                In der Staff App „Mit QR-Code anmelden" wählen und scannen.
+                              </p>
+                            )}
                             <div
                               className={`font-medium ${
                                 timeLeft < 60
@@ -427,11 +487,28 @@ export default function StaffAppPage() {
                               <Button
                                 variant="secondary"
                                 size="sm"
-                                onClick={() => generateQr(selectedMember.userId)}
+                                onClick={() =>
+                                  reauthDevice
+                                    ? reauthenticateDevice(reauthDevice)
+                                    : generateQr(selectedMember.userId)
+                                }
                               >
                                 <RefreshCw className="w-4 h-4" />
                                 Neu generieren
                               </Button>
+                              {reauthDevice && (
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  onClick={() => {
+                                    setQrData(null);
+                                    setReauthDevice(null);
+                                  }}
+                                >
+                                  <X className="w-4 h-4" />
+                                  Abbrechen
+                                </Button>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -500,6 +577,17 @@ export default function StaffAppPage() {
                                 <History className="w-4 h-4" />
                                 Sitzungen
                               </Button>
+                              {!d.locked && (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={() => reauthenticateDevice(d)}
+                                  disabled={generating}
+                                >
+                                  <QrCode className="w-4 h-4" />
+                                  Neu anmelden
+                                </Button>
+                              )}
                               <Button size="sm" variant="secondary" onClick={() => renameDevice(d)}>
                                 Umbenennen
                               </Button>
@@ -555,7 +643,7 @@ export default function StaffAppPage() {
             <div className="p-6 flex items-center justify-between border-b border-[var(--color-outline-variant)]">
               <div>
                 <h3 className="font-semibold text-[var(--color-on-surface)]">
-                  Sitzungen — {sessionsOpenFor.name || "Unbenanntes Gerät"}
+                  Sitzungen - {sessionsOpenFor.name || "Unbenanntes Gerät"}
                 </h3>
                 <p className="text-xs text-[var(--color-on-surface-variant)]">
                   Fingerprint: <code>{sessionsOpenFor.fingerprint.slice(0, 16)}…</code>

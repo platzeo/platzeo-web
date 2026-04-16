@@ -15,7 +15,7 @@ const channels = [
   {
     icon: Mail,
     title: "E-Mail",
-    description: "Antwort in der Regel innerhalb von 4 Stunden (Mo-Fr).",
+    description: "Antwort in der Regel innerhalb von 24 Stunden (Mo-Fr).",
     href: "mailto:support@platzeo.de",
     cta: "support@platzeo.de",
   },

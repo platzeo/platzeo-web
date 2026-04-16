@@ -1,5 +1,5 @@
 /**
- * Apple PassKit Web Service — error log endpoint.
+ * Apple PassKit Web Service - error log endpoint.
  *
  * Apple Wallet POSTs a JSON body of the form `{ logs: ["...", "..."] }` when a
  * pass update fails on-device. We log these server-side so phase-2 debugging

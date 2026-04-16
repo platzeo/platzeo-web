@@ -7,7 +7,7 @@ import {
   restaurants,
 } from "@/lib/db/schema";
 import { eq, and, sql } from "drizzle-orm";
-import { requireRestaurantAuth } from "@/lib/api-auth";
+import { requireRestaurantAuth, requireRole, STAFF_OPS_ROLES } from "@/lib/api-auth";
 import { adminReservationApiSchema, zodFieldErrors } from "@/lib/validations";
 import { dispatchWebhook } from "@/lib/webhooks";
 
@@ -50,8 +50,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
+  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
   if (errorRes) return errorRes;
+  const forbidden = requireRole(user, STAFF_OPS_ROLES);
+  if (forbidden) return forbidden;
 
   const body = await request.json();
 

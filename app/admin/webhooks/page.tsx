@@ -690,7 +690,7 @@ function DeliveryRow({ delivery }: { delivery: Delivery }) {
         )}
         <span className="font-mono">{delivery.event}</span>
         <span className="text-[var(--color-on-surface-variant)]">
-          {delivery.statusCode ?? "—"}
+          {delivery.statusCode ?? "-"}
         </span>
         <span className="text-[var(--color-on-surface-variant)] ml-auto">
           {new Date(delivery.createdAt).toLocaleString("de-DE")}
@@ -1120,7 +1120,7 @@ function PayloadPreview({ form }: { form: FormState }) {
   const previewHeaders: { key: string; value: string }[] = [
     { key: "Content-Type", value: form.contentType || "application/json" },
     { key: "User-Agent", value: "platzeo-Webhooks/1.0" },
-    { key: "X-platzeo-Event", value: activeEvent ?? "—" },
+    { key: "X-platzeo-Event", value: activeEvent ?? "-" },
     { key: "X-platzeo-Delivery", value: "evt_a1b2c3d4e5f6" },
     {
       key: "X-platzeo-Signature",

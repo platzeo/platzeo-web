@@ -28,7 +28,7 @@ export default async function MyLayout({
           </Link>
 
           {session ? (
-            /* Desktop nav — hidden on mobile (bottom nav takes over) */
+            /* Desktop nav - hidden on mobile (bottom nav takes over) */
             <nav className="hidden sm:flex items-center gap-1">
               <Link
                 href="/my"

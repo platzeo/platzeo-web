@@ -334,7 +334,7 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
         };
       });
     }
-    // month — label every 1-3 days for density
+    // month - label every 1-3 days for density
     const step = rangeDays > 20 ? 2 : 1;
     const out: { label: string; leftPct: number }[] = [];
     for (let i = 0; i < rangeDays; i += step) {

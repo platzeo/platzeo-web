@@ -75,7 +75,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         const password = credentials.password as string;
 
         // Per-account throttle to blunt credential-stuffing. We cannot see the
-        // client IP reliably from inside authorize(), so key on the email —
+        // client IP reliably from inside authorize(), so key on the email -
         // which is what attackers would pivot on anyway.
         const rl = rateLimit(`login:${email}`, 10, 60_000);
         if (!rl.ok) return null;
@@ -167,7 +167,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         cookieStore.delete("platform_restaurant_override");
       } catch {
         // Called from contexts without cookie access (e.g. on the edge at
-        // sign-in time) — ignore and rely on natural cookie expiry.
+        // sign-in time) - ignore and rely on natural cookie expiry.
       }
     },
   },

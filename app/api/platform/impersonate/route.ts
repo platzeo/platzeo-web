@@ -16,7 +16,7 @@ export async function POST(req: Request) {
   }
 
   // platform_admin may impersonate anywhere. org_owner must stay inside their
-  // own organisation — without this check an org_owner could override into any
+  // own organisation - without this check an org_owner could override into any
   // restaurant on the platform simply by knowing its id.
   if (user.role === "org_owner") {
     const [me] = await db

@@ -35,7 +35,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Seed the account with an unreachable random password — the user sets a
+  // Seed the account with an unreachable random password - the user sets a
   // real one through the invite link.
   const tempPassword = await bcrypt.hash(crypto.randomUUID(), 12);
 
@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
       createdAt: users.createdAt,
     });
 
-  // Generate invite token (72h expiry) — stored hashed at rest
+  // Generate invite token (72h expiry) - stored hashed at rest
   const token = generateSecureToken(32);
   const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
 

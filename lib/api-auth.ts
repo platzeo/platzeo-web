@@ -172,3 +172,35 @@ export async function requireSuperAdmin(): Promise<
 
 /** @deprecated Use {@link requireSuperAdmin}. Kept as an alias so any stragglers still gate correctly. */
 export const requirePlatformAuth = requireSuperAdmin;
+
+// Roles allowed to perform daily floor operations from the staff app
+// (reservations, table state, loyalty stamps).
+export const STAFF_OPS_ROLES = new Set([
+  "platform_admin",
+  "org_owner",
+  "restaurant_owner",
+  "restaurant_manager",
+  "host",
+]);
+
+// Roles allowed to perform restaurant configuration changes
+// (table layout, deletes, settings). Excludes `host`.
+export const STAFF_ADMIN_ROLES = new Set([
+  "platform_admin",
+  "org_owner",
+  "restaurant_owner",
+  "restaurant_manager",
+]);
+
+/**
+ * Returns a 403 Response if the user's role is not in the allowed set,
+ * or null if the user is permitted. Use after `requireRestaurantAuth`
+ * to gate mutating endpoints reachable by lower-privilege staff bearers.
+ */
+export function requireRole(
+  user: SessionUser,
+  allowed: Set<string>,
+): Response | null {
+  if (allowed.has(user.role)) return null;
+  return Response.json({ error: "Forbidden" }, { status: 403 });
+}

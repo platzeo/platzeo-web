@@ -6,7 +6,7 @@ import {
 import { and, eq, or } from "drizzle-orm";
 
 /**
- * Apple PassKit Web Service — register/unregister a device for a pass.
+ * Apple PassKit Web Service - register/unregister a device for a pass.
  *
  * POST   /v1/devices/{device}/registrations/{passType}/{serial}
  *   Authorization: ApplePass <authenticationToken>

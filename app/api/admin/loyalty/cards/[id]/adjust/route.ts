@@ -5,12 +5,22 @@ import {
   loyaltyTransactions,
 } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
-import { requireRestaurantAuth } from "@/lib/api-auth";
+import { requireRestaurantAuth, requireRole, STAFF_OPS_ROLES } from "@/lib/api-auth";
 import { notifyApplePassUpdate } from "@/lib/loyalty/apns";
 import { z } from "zod";
 
+// Hard cap on delta magnitude. Caps a compromised staff bearer to small
+// per-call swings; legitimate redemptions of larger reward thresholds
+// can be done in multiple calls or via the dashboard.
+const MAX_DELTA = 100;
+
 const adjustSchema = z.object({
-  delta: z.number().int().refine((n) => n !== 0, "Delta must be non-zero"),
+  delta: z
+    .number()
+    .int()
+    .min(-MAX_DELTA, `Delta must be >= -${MAX_DELTA}`)
+    .max(MAX_DELTA, `Delta must be <= ${MAX_DELTA}`)
+    .refine((n) => n !== 0, "Delta must be non-zero"),
   type: z.enum(["earn", "redeem", "adjust"]).optional(),
   note: z.string().max(500).optional(),
 });
@@ -18,6 +28,8 @@ const adjustSchema = z.object({
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const [user, restaurantId, errorRes] = await requireRestaurantAuth();
   if (errorRes) return errorRes;
+  const forbidden = requireRole(user, STAFF_OPS_ROLES);
+  if (forbidden) return forbidden;
   const { id } = await params;
 
   const body = await req.json();
@@ -64,7 +76,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   });
 
   // The loyaltyCards update above already bumped updatedAt, so the web
-  // service will see a new tag on next poll — just ping APNs so Wallet polls.
+  // service will see a new tag on next poll - just ping APNs so Wallet polls.
   void notifyApplePassUpdate(id);
 
   return Response.json(updated);

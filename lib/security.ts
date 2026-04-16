@@ -185,7 +185,7 @@ export function isPublicHttpUrl(raw: string): {
 
 /**
  * In-memory token-bucket rate limiter keyed by an arbitrary string.
- * Not durable across instances — use a shared store (Redis) in HA setups.
+ * Not durable across instances - use a shared store (Redis) in HA setups.
  */
 interface Bucket {
   count: number;

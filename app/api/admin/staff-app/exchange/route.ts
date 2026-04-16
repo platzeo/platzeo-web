@@ -99,65 +99,144 @@ export async function POST(request: Request) {
     .where(eq(restaurants.id, loginToken.restaurantId))
     .limit(1);
 
-  // Upsert device: one device per (user, restaurant, fingerprint).
-  const [existingDevice] = await db
-    .select()
-    .from(staffDevices)
-    .where(
-      and(
-        eq(staffDevices.userId, loginToken.userId),
-        eq(staffDevices.restaurantId, loginToken.restaurantId),
-        eq(staffDevices.fingerprint, device.fingerprint)
-      )
-    )
-    .limit(1);
-
-  let deviceRow = existingDevice;
-
-  if (deviceRow?.lockedAt) {
-    return Response.json(
-      { error: "Device is locked. Contact your manager." },
-      { status: 403 }
-    );
-  }
-
   const now = new Date();
   const deviceName = device.name?.slice(0, 100) ?? "";
   const platform = device.platform?.slice(0, 20) ?? "";
   const appVersion = device.appVersion?.slice(0, 20) ?? "";
   const model = device.model?.slice(0, 100) ?? "";
 
-  if (!deviceRow) {
-    const [inserted] = await db
-      .insert(staffDevices)
-      .values({
-        userId: loginToken.userId,
-        restaurantId: loginToken.restaurantId,
-        fingerprint: device.fingerprint,
-        name: deviceName,
-        platform,
-        appVersion,
-        model,
-        lastSeenAt: now,
-      })
-      .returning();
-    deviceRow = inserted;
-  } else {
+  let deviceRow:
+    | typeof staffDevices.$inferSelect
+    | undefined;
+
+  if (loginToken.deviceId) {
+    // Re-authentication flow: token is bound to a specific device row. Keep
+    // its id (so permissions remain attached) and update the fingerprint
+    // plus metadata to match the scanning tablet.
+    const [target] = await db
+      .select()
+      .from(staffDevices)
+      .where(
+        and(
+          eq(staffDevices.id, loginToken.deviceId),
+          eq(staffDevices.restaurantId, loginToken.restaurantId)
+        )
+      )
+      .limit(1);
+
+    if (!target) {
+      return Response.json({ error: "Device not found" }, { status: 404 });
+    }
+    if (target.lockedAt) {
+      return Response.json(
+        { error: "Device is locked. Contact your manager." },
+        { status: 403 }
+      );
+    }
+
+    if (target.fingerprint !== device.fingerprint) {
+      // Another row already owns this fingerprint for the same user —
+      // remove it so the unique index doesn't block the update.
+      const [collision] = await db
+        .select()
+        .from(staffDevices)
+        .where(
+          and(
+            eq(staffDevices.userId, target.userId),
+            eq(staffDevices.restaurantId, target.restaurantId),
+            eq(staffDevices.fingerprint, device.fingerprint)
+          )
+        )
+        .limit(1);
+
+      if (collision && collision.id !== target.id) {
+        await db
+          .update(oauthTokens)
+          .set({ revokedAt: now })
+          .where(eq(oauthTokens.deviceId, collision.id));
+        await db.delete(staffDevices).where(eq(staffDevices.id, collision.id));
+      }
+    }
+
+    // Revoke prior sessions — the old tablet (or prior pairing) must not
+    // keep working after re-authentication.
     await db
+      .update(oauthTokens)
+      .set({ revokedAt: now })
+      .where(eq(oauthTokens.deviceId, target.id));
+
+    const [updated] = await db
       .update(staffDevices)
       .set({
-        name: deviceName || deviceRow.name,
-        platform: platform || deviceRow.platform,
-        appVersion: appVersion || deviceRow.appVersion,
-        model: model || deviceRow.model,
+        fingerprint: device.fingerprint,
+        name: deviceName || target.name,
+        platform: platform || target.platform,
+        appVersion: appVersion || target.appVersion,
+        model: model || target.model,
         lastSeenAt: now,
       })
-      .where(eq(staffDevices.id, deviceRow.id));
+      .where(eq(staffDevices.id, target.id))
+      .returning();
+    deviceRow = updated;
+  } else {
+    // New-device onboarding: upsert by fingerprint under the user.
+    const [existingDevice] = await db
+      .select()
+      .from(staffDevices)
+      .where(
+        and(
+          eq(staffDevices.userId, loginToken.userId),
+          eq(staffDevices.restaurantId, loginToken.restaurantId),
+          eq(staffDevices.fingerprint, device.fingerprint)
+        )
+      )
+      .limit(1);
+
+    if (existingDevice?.lockedAt) {
+      return Response.json(
+        { error: "Device is locked. Contact your manager." },
+        { status: 403 }
+      );
+    }
+
+    if (!existingDevice) {
+      const [inserted] = await db
+        .insert(staffDevices)
+        .values({
+          userId: loginToken.userId,
+          restaurantId: loginToken.restaurantId,
+          fingerprint: device.fingerprint,
+          name: deviceName,
+          platform,
+          appVersion,
+          model,
+          lastSeenAt: now,
+        })
+        .returning();
+      deviceRow = inserted;
+    } else {
+      await db
+        .update(staffDevices)
+        .set({
+          name: deviceName || existingDevice.name,
+          platform: platform || existingDevice.platform,
+          appVersion: appVersion || existingDevice.appVersion,
+          model: model || existingDevice.model,
+          lastSeenAt: now,
+        })
+        .where(eq(staffDevices.id, existingDevice.id));
+      deviceRow = existingDevice;
+    }
+  }
+
+  if (!deviceRow) {
+    return Response.json({ error: "Device upsert failed" }, { status: 500 });
   }
 
   const sessionToken = `plz_staff_${generateSecureToken(32)}`;
-  // Shortened to 30 days (from 90) to limit the impact of a stolen bearer.
-  const sessionExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+  // 1 year - staff tablets stay logged in long-term; a stolen bearer is
+  // mitigated via manual device lock (staffDevices.lockedAt) from the admin UI.
+  const sessionExpiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
 
   const existingClient = await db
     .select()

@@ -146,5 +146,6 @@ export async function GET(request: Request) {
       name: restaurantName,
     },
     device,
+    expiresAt: session.expiresAt.toISOString(),
   });
 }

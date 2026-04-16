@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
 
   // If any account already exists for this email, refuse. Silent hijack of
   // a magic-link-only row by a third party posting a password used to be
-  // possible — require the real owner to use the magic-link / reset flow.
+  // possible - require the real owner to use the magic-link / reset flow.
   const [existing] = await db
     .select({ id: guestAccounts.id })
     .from(guestAccounts)
@@ -76,7 +76,7 @@ export async function POST(request: NextRequest) {
   }
 
   // Send email verification magic link. We deliberately do NOT issue a
-  // session cookie here — the caller must click the link to prove they
+  // session cookie here - the caller must click the link to prove they
   // own the address before being logged in.
   try {
     const verifyToken = await issueMagicLinkToken(accountId, "verify");

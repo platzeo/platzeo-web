@@ -6,7 +6,7 @@ import {
 import { and, eq, gt } from "drizzle-orm";
 
 /**
- * Apple PassKit Web Service — list passes updated for a device.
+ * Apple PassKit Web Service - list passes updated for a device.
  *
  * GET /v1/devices/{deviceLibraryIdentifier}/registrations/{passTypeIdentifier}
  *   ?passesUpdatedSince={tag}

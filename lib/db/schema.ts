@@ -715,7 +715,7 @@ export const oauthAuthorizationCodes = pgTable(
   "oauth_authorization_codes",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    // SHA-256(code) — plaintext code is never stored.
+    // SHA-256(code) - plaintext code is never stored.
     codeHash: varchar("code_hash", { length: 64 }).notNull(),
     clientId: varchar("client_id", { length: 50 }).notNull(),
     userId: uuid("user_id")
@@ -799,6 +799,10 @@ export const staffLoginTokens = pgTable(
     createdBy: uuid("created_by")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    // When set, this token re-authenticates an existing device row instead of
+    // creating a new one — preserves the device identity (and any permissions
+    // bound to it) across tablet re-pairings.
+    deviceId: uuid("device_id").references(() => staffDevices.id, { onDelete: "cascade" }),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     usedAt: timestamp("used_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -807,6 +811,7 @@ export const staffLoginTokens = pgTable(
     uniqueIndex("staff_login_tokens_token_idx").on(t.token),
     index("staff_login_tokens_user_idx").on(t.userId),
     index("staff_login_tokens_restaurant_idx").on(t.restaurantId),
+    index("staff_login_tokens_device_idx").on(t.deviceId),
   ]
 );
 
@@ -997,8 +1002,8 @@ export const loyaltyPrograms = pgTable(
     passBackWebsite: boolean("pass_back_website").notNull().default(true),
     passBackInstagram: boolean("pass_back_instagram").notNull().default(false),
     passExtraInfo: text("pass_extra_info"),
-    // Custom unit names — e.g. "Stern"/"Sterne" instead of the default
-    // "Punkt"/"Punkte" or "Stempel"/"Stempel". Nullable — fall back to mode defaults.
+    // Custom unit names - e.g. "Stern"/"Sterne" instead of the default
+    // "Punkt"/"Punkte" or "Stempel"/"Stempel". Nullable - fall back to mode defaults.
     unitNameSingular: varchar("unit_name_singular", { length: 40 }),
     unitNamePlural: varchar("unit_name_plural", { length: 40 }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

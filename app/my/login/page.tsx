@@ -101,7 +101,7 @@ function LoginForm() {
           </p>
         </div>
 
-        {/* Step 1 — Email */}
+        {/* Step 1 - Email */}
         {step === "email" && (
           <form onSubmit={handleEmailSubmit} className="space-y-5">
             <Input
@@ -120,7 +120,7 @@ function LoginForm() {
           </form>
         )}
 
-        {/* Step 2 — Choose method */}
+        {/* Step 2 - Choose method */}
         {step === "password" && (
           <div className="space-y-4">
             {/* Email recap with back button */}
@@ -133,7 +133,7 @@ function LoginForm() {
               {email}
             </button>
 
-            {/* Option 1 — Magic Link */}
+            {/* Option 1 - Magic Link */}
             <div className="rounded-xl border border-[var(--color-surface-container-high)] bg-white p-4">
               <div className="flex items-start gap-3 mb-3">
                 <div className="w-8 h-8 rounded-full bg-[var(--color-surface-container-low)] flex items-center justify-center shrink-0 mt-0.5">
@@ -166,7 +166,7 @@ function LoginForm() {
               <div className="flex-1 h-px bg-[var(--color-surface-container-high)]" />
             </div>
 
-            {/* Option 2 — Password */}
+            {/* Option 2 - Password */}
             <div className="rounded-xl border border-[var(--color-surface-container-high)] bg-white p-4">
               <div className="flex items-start gap-3 mb-3">
                 <div className="w-8 h-8 rounded-full bg-[var(--color-surface-container-low)] flex items-center justify-center shrink-0 mt-0.5">

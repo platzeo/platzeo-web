@@ -2,7 +2,7 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { reservations, guests, restaurants, tables } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
-import { requireRestaurantAuth } from "@/lib/api-auth";
+import { requireRestaurantAuth, requireRole, STAFF_OPS_ROLES } from "@/lib/api-auth";
 import {
   sendBookingConfirmedEmail,
   sendBookingCancelledEmail,
@@ -50,8 +50,10 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
+  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
   if (errorRes) return errorRes;
+  const forbidden = requireRole(user, STAFF_OPS_ROLES);
+  if (forbidden) return forbidden;
 
   const { id } = await params;
   const body = await request.json();

@@ -93,7 +93,7 @@ export async function GET(request: NextRequest) {
   const session = await auth();
 
   if (!session?.user?.id) {
-    // Build callback URL from the canonical app base — never trust Host.
+    // Build callback URL from the canonical app base - never trust Host.
     const origin = appBaseUrl();
     const callbackBase = new URL(
       "/api/oauth/authorize",

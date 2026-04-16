@@ -5,7 +5,7 @@ import { generateApplePass } from "@/lib/loyalty/apple-pass";
 import { restaurantOrigin } from "@/lib/restaurant-url";
 
 /**
- * Apple PassKit Web Service — fetch latest pass.
+ * Apple PassKit Web Service - fetch latest pass.
  *
  * GET /v1/passes/{passTypeIdentifier}/{serialNumber}
  *   Authorization: ApplePass <authenticationToken>

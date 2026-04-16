@@ -242,8 +242,10 @@ export default function BookingPagePage() {
 
   const r = eff;
   const isActive = r.bookingPageActive ?? true;
-  const bookingUrl = `${typeof window !== "undefined" ? window.location.origin : ""}/${r.slug}`;
+  const appOrigin = typeof window !== "undefined" ? window.location.origin : "";
+  const bookingUrl = `${appOrigin}/${r.slug}`;
   const embedCode = `<iframe src="${bookingUrl}" width="100%" height="700" frameborder="0" style="border:none;border-radius:8px;"></iframe>`;
+  const jsEmbedCode = `<div data-platzeo-booking="${r.slug}"></div>\n<script async src="${appOrigin}/widget.js"></script>`;
 
   return (
     <div className="flex-1 flex flex-col">
@@ -286,7 +288,7 @@ export default function BookingPagePage() {
 
         {/* Preview + Settings split */}
         <div className="flex-1 flex flex-col lg:flex-row min-h-0">
-          {/* Live preview — always visible; sticky on desktop */}
+          {/* Live preview - always visible; sticky on desktop */}
           <div className="lg:w-[46%] xl:w-[50%] bg-[var(--color-surface-container-low)] border-b lg:border-b-0 lg:border-r border-[var(--color-surface-container)] p-4 sm:p-6 overflow-y-auto">
             <div className="flex items-center gap-2 mb-3">
               <span className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
@@ -765,6 +767,40 @@ export default function BookingPagePage() {
                     </Button>
                   </div>
                 </div>
+
+                <div>
+                  <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
+                    JavaScript Widget
+                  </label>
+                  <p className="text-xs text-[var(--color-on-surface-variant)] leading-relaxed mb-3">
+                    Einbettbar auf jeder Website per Script-Tag. Kein iFrame, voll integrierbar in Ihre Seite.
+                  </p>
+                  <textarea
+                    readOnly
+                    value={jsEmbedCode}
+                    rows={3}
+                    className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent resize-none font-mono text-xs"
+                  />
+                  <div className="mt-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => copyToClipboard(jsEmbedCode, "jsEmbed")}
+                    >
+                      {copied === "jsEmbed" ? (
+                        <span className="flex items-center gap-1.5">
+                          <ClipboardCheck className="w-3.5 h-3.5" />
+                          Kopiert
+                        </span>
+                      ) : (
+                        <span className="flex items-center gap-1.5">
+                          <Copy className="w-3.5 h-3.5" />
+                          Code kopieren
+                        </span>
+                      )}
+                    </Button>
+                  </div>
+                </div>
               </div>
             </section>
           )}
@@ -776,7 +812,7 @@ export default function BookingPagePage() {
 }
 
 /* ──────────────────────────────────────────────────────────
-   Live preview — mirrors web/app/[slug]/page.tsx styling
+   Live preview - mirrors web/app/[slug]/page.tsx styling
    ────────────────────────────────────────────────────────── */
 function BookingPreview({ r }: { r: any }) {
   const primaryColor = isValidHex(r.primaryColor) ? r.primaryColor : "#14422b";

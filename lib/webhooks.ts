@@ -70,7 +70,7 @@ type WebhookRow = typeof webhooks.$inferSelect;
 /**
  * Dispatch an event to every matching webhook for a restaurant.
  * Fire-and-forget: returns immediately, sends requests in the background,
- * and records each delivery attempt. Failures are logged but never thrown —
+ * and records each delivery attempt. Failures are logged but never thrown -
  * webhooks must not break the main request path.
  */
 export function dispatchWebhook(opts: DispatchOptions): void {

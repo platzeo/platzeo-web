@@ -133,7 +133,7 @@ async function sendOne(pushToken: string, passTypeIdentifier: string): Promise<P
       resolve({ pushToken, status: 0, reason: err.message });
     });
 
-    // Empty payload is the PassKit convention — Apple Wallet will then pull
+    // Empty payload is the PassKit convention - Apple Wallet will then pull
     // the updated pass via GET /v1/passes/{type}/{serial}.
     stream.end("{}");
   });
