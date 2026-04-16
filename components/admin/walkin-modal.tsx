@@ -28,6 +28,7 @@ export function WalkInModal() {
   const maxPartySize = restaurant?.maxPartySize ?? 10;
 
   const [partySize, setPartySize] = useState(2);
+  const [displayedPartySize, setDisplayedPartySize] = useState(2);
   const [time, setTime] = useState(currentTimeHHMM());
   const [tables, setTables] = useState<TableAvailability[]>([]);
   const [combinations, setCombinations] = useState<CombinationGroup[]>([]);
@@ -38,6 +39,9 @@ export function WalkInModal() {
   useEffect(() => {
     if (open) {
       setPartySize(2);
+      setDisplayedPartySize(2);
+      setTables([]);
+      setCombinations([]);
       setTime(currentTimeHHMM());
       setSubmitError(null);
       setSubmitting(null);
@@ -59,6 +63,7 @@ export function WalkInModal() {
         if (cancelled) return;
         setTables(data.tables || []);
         setCombinations(data.combinations || []);
+        setDisplayedPartySize(partySize);
       })
       .catch(() => {
         if (!cancelled) { setTables([]); setCombinations([]); }
@@ -75,11 +80,11 @@ export function WalkInModal() {
     const availCombos = combinations.filter((c) => !c.isBooked);
 
     const rec = availTables
-      .filter((t) => t.fitsPartySize && !isOversized(t.maxCapacity, partySize) && !t.hasWarning)
+      .filter((t) => t.fitsPartySize && !isOversized(t.maxCapacity, displayedPartySize) && !t.hasWarning)
       .sort((a, b) => a.maxCapacity - b.maxCapacity || a.name.localeCompare(b.name, "de"));
 
     const recC = availCombos
-      .filter((c) => c.fitsPartySize && !isOversized(c.combinedMaxCapacity, partySize) && !c.hasWarning)
+      .filter((c) => c.fitsPartySize && !isOversized(c.combinedMaxCapacity, displayedPartySize) && !c.hasWarning)
       .sort((a, b) => a.combinedMaxCapacity - b.combinedMaxCapacity);
 
     // Fallback: anything that fits even if oversized / has warning
@@ -88,7 +93,7 @@ export function WalkInModal() {
     ].sort((a, b) => a.maxCapacity - b.maxCapacity);
 
     return { recommended: rec, recommendedCombos: recC, fallback: fb };
-  }, [tables, combinations, partySize]);
+  }, [tables, combinations, displayedPartySize]);
 
   async function seat(tableId: string, combined: string[]) {
     if (submitting) return;
@@ -116,6 +121,8 @@ export function WalkInModal() {
 
   const partyOptions = Array.from({ length: maxPartySize }, (_, i) => i + 1);
   const hasAnyFit = recommended.length + recommendedCombos.length + fallback.length > 0;
+  const hasPriorData = tables.length > 0 || combinations.length > 0;
+  const showInitialLoading = loading && !hasPriorData;
 
   return (
     <Modal open={open} onClose={closeModal} title="Walk-in platzieren" className="max-w-2xl">
@@ -162,16 +169,16 @@ export function WalkInModal() {
         {/* Table cards */}
         <div>
           <div className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
-            Verfügbare Tische für {partySize} {partySize === 1 ? "Person" : "Personen"}
+            Verfügbare Tische für {displayedPartySize} {displayedPartySize === 1 ? "Person" : "Personen"}
           </div>
 
-          {loading && (
+          {showInitialLoading && (
             <div className="py-8 text-center text-xs text-[var(--color-outline)]">
               Lade Tische…
             </div>
           )}
 
-          {!loading && !hasAnyFit && (
+          {!showInitialLoading && !hasAnyFit && !loading && (
             <div className="py-8 text-center">
               <p className="text-sm text-[var(--color-on-surface-variant)]">
                 Kein passender Tisch verfügbar
@@ -179,8 +186,14 @@ export function WalkInModal() {
             </div>
           )}
 
-          {!loading && hasAnyFit && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          {!showInitialLoading && hasAnyFit && (
+            <div
+              className={cn(
+                "grid grid-cols-2 sm:grid-cols-3 gap-3 transition-opacity duration-150",
+                loading && "opacity-60",
+              )}
+              aria-busy={loading || undefined}
+            >
               {recommended.map((t) => (
                 <TableCard
                   key={t.id}
@@ -189,7 +202,7 @@ export function WalkInModal() {
                   capacity={formatCap(t.minCapacity, t.maxCapacity)}
                   recommended
                   busy={submitting === t.id}
-                  disabled={!!submitting}
+                  disabled={!!submitting || loading}
                   onClick={() => seat(t.id, [t.id])}
                 />
               ))}
@@ -204,13 +217,13 @@ export function WalkInModal() {
                     recommended
                     combo
                     busy={submitting === c.tableIds[0]}
-                    disabled={!!submitting}
+                    disabled={!!submitting || loading}
                     onClick={() => seat(c.tableIds[0], c.tableIds)}
                   />
                 );
               })}
               {fallback.map((t) => {
-                const oversized = isOversized(t.maxCapacity, partySize);
+                const oversized = isOversized(t.maxCapacity, displayedPartySize);
                 return (
                   <TableCard
                     key={t.id}
@@ -221,12 +234,12 @@ export function WalkInModal() {
                       t.hasWarning
                         ? `Folge-Res. ${t.warningTime}`
                         : oversized
-                          ? `Groß für ${partySize}P`
+                          ? `Groß für ${displayedPartySize}P`
                           : undefined
                     }
                     warning={t.hasWarning}
                     busy={submitting === t.id}
-                    disabled={!!submitting}
+                    disabled={!!submitting || loading}
                     onClick={() => seat(t.id, [t.id])}
                   />
                 );

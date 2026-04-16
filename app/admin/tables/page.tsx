@@ -2,19 +2,31 @@
 
 import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
-import { Armchair, ChevronDown, LayoutGrid, Map, Settings } from "lucide-react";
+import { Armchair, ChevronDown, Globe, LayoutGrid, Link2, Map, Settings } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { Badge } from "@/components/ui/badge";
 import { FloorPlanView } from "@/components/admin/floor-plan";
+import { TableInfoPanel } from "@/components/admin/table-info-panel";
 import { useAdminStore } from "@/lib/store";
-import type { TableStatus } from "@/lib/types";
+import type { Table, TableStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+const STATUS_COLOR_VARS: Record<TableStatus, string> = {
+  free: "var(--color-status-confirmed)",
+  reserved: "var(--color-status-pending)",
+  occupied: "var(--color-status-seated)",
+  maintenance: "var(--color-error)",
+};
+
+function statusTint(status: TableStatus, pct = 18) {
+  return `color-mix(in oklab, ${STATUS_COLOR_VARS[status]} ${pct}%, var(--color-surface-container-lowest))`;
+}
 
 const tableStatusConfig: Record<TableStatus, { label: string; dot: string }> = {
   free:        { label: "Frei",       dot: "bg-[var(--color-status-confirmed)]" },
   reserved:    { label: "Reserviert", dot: "bg-[var(--color-status-pending)]" },
   occupied:    { label: "Besetzt",    dot: "bg-[var(--color-status-seated)]" },
-  maintenance: { label: "Gesperrt",   dot: "bg-[var(--color-status-cancelled)]" },
+  maintenance: { label: "Gesperrt",   dot: "bg-[var(--color-error)]" },
 };
 
 const ALL_STATUSES: TableStatus[] = ["free", "reserved", "occupied", "maintenance"];
@@ -88,10 +100,25 @@ function StatusDropdown({
 }
 
 export default function TablesPage() {
-  const { tables, areas } = useAdminStore();
+  const { tables, areas, refetchTables } = useAdminStore();
 
   const [viewMode, setViewMode] = useState<ViewMode>("floorplan");
   const [selectedArea, setSelectedArea] = useState<string>("all");
+  const [infoTableId, setInfoTableId] = useState<string | null>(null);
+  const infoTable = infoTableId
+    ? tables.find((t) => t.id === infoTableId) ?? null
+    : null;
+  const setInfoTable = (t: Table | null) => setInfoTableId(t ? t.id : null);
+
+  // Poll table state every 10s while the page is visible
+  useEffect(() => {
+    const tick = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      refetchTables();
+    };
+    const id = window.setInterval(tick, 10_000);
+    return () => window.clearInterval(id);
+  }, [refetchTables]);
 
   const filteredTables = tables.filter(
     (t) => selectedArea === "all" || t.area === selectedArea
@@ -171,7 +198,7 @@ export default function TablesPage() {
         </div>
 
         {viewMode === "floorplan" && (
-          <FloorPlanView readOnly />
+          <FloorPlanView readOnly onSelectTable={setInfoTable} />
         )}
 
         {viewMode === "list" && (
@@ -193,44 +220,76 @@ export default function TablesPage() {
               ))}
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
               {filteredTables.map((table) => {
                 const hasCombinable = table.combinableWith.length > 0;
+                const combinableNames = hasCombinable
+                  ? table.combinableWith
+                      .map((id) => tables.find((t) => t.id === id)?.name)
+                      .filter(Boolean)
+                      .join(", ")
+                  : "";
                 return (
                   <div
                     key={table.id}
-                    className="bg-[var(--color-surface-container-lowest)] rounded-lg p-5 relative"
-                    style={{ boxShadow: "var(--shadow-ambient)" }}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setInfoTable(table)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setInfoTable(table);
+                      }
+                    }}
+                    className="rounded-lg p-3 relative cursor-pointer transition-shadow hover:shadow-md border text-left flex flex-col gap-2 min-w-0"
+                    style={{
+                      backgroundColor: statusTint(table.status),
+                      borderColor: STATUS_COLOR_VARS[table.status],
+                      boxShadow: "var(--shadow-ambient)",
+                    }}
                   >
-                    <div className="w-10 h-10 rounded-md bg-[var(--color-surface-container-low)] flex items-center justify-center mb-3">
-                      {table.shape === "round" ? (
-                        <div className="w-6 h-6 rounded-full border-2 border-[var(--color-on-surface-variant)] opacity-50" />
-                      ) : (
-                        <Armchair className="w-5 h-5 text-[var(--color-on-surface-variant)]" />
-                      )}
+                    <div className="flex items-start gap-2 min-w-0">
+                      <div className="w-8 h-8 rounded-md bg-[var(--color-surface-container-low)] flex items-center justify-center shrink-0">
+                        {table.shape === "round" ? (
+                          <div className="w-4 h-4 rounded-full border-2 border-[var(--color-on-surface-variant)] opacity-50" />
+                        ) : (
+                          <Armchair className="w-4 h-4 text-[var(--color-on-surface-variant)]" />
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="font-display text-sm font-semibold text-[var(--color-on-surface)] leading-tight truncate">
+                          {table.name}
+                        </p>
+                        <p className="text-xs text-[var(--color-on-surface-variant)] truncate">
+                          {table.area}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {table.isOnlineBookable && (
+                          <span
+                            title="Online buchbar"
+                            className="w-5 h-5 rounded-sm bg-[var(--color-primary)]/10 text-[var(--color-primary)] flex items-center justify-center"
+                          >
+                            <Globe className="w-3 h-3" />
+                          </span>
+                        )}
+                        {(table.isCombinable || hasCombinable) && (
+                          <span
+                            title={combinableNames ? `Kombinierbar mit ${combinableNames}` : "Kombinierbar"}
+                            className="w-5 h-5 rounded-sm bg-[var(--color-primary)]/10 text-[var(--color-primary)] flex items-center justify-center"
+                          >
+                            <Link2 className="w-3 h-3" />
+                          </span>
+                        )}
+                      </div>
                     </div>
 
-                    <p className="font-display text-base font-semibold text-[var(--color-on-surface)] leading-tight">
-                      {table.name}
-                    </p>
-                    <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">{table.area}</p>
-
-                    <p className="text-xs text-[var(--color-on-surface-variant)] mt-2">
+                    <p className="text-xs text-[var(--color-on-surface-variant)]">
                       {table.minCapacity}–{table.maxCapacity} Personen
                     </p>
 
-                    {hasCombinable && (
-                      <p className="text-xs text-[var(--color-primary)] mt-1">
-                        Kombinierbar mit{" "}
-                        {table.combinableWith
-                          .map((id) => tables.find((t) => t.id === id)?.name)
-                          .filter(Boolean)
-                          .join(", ")}
-                      </p>
-                    )}
-
                     {table.tags.length > 0 && (
-                      <div className="flex flex-wrap gap-1 mt-2">
+                      <div className="flex flex-wrap gap-1">
                         {table.tags.map((tag) => (
                           <Badge key={tag} variant="muted">
                             {tag}
@@ -239,16 +298,8 @@ export default function TablesPage() {
                       </div>
                     )}
 
-                    <div className="mt-3 pt-3 border-t border-[var(--color-surface-container)] flex items-center justify-between">
+                    <div className="pt-2 border-t border-[var(--color-surface-container)]">
                       <StatusDropdown tableId={table.id} currentStatus={table.status} />
-                      <div className="flex gap-1.5">
-                        {table.isOnlineBookable && (
-                          <Badge variant="primary">Online buchbar</Badge>
-                        )}
-                        {(table.isCombinable || hasCombinable) && (
-                          <Badge variant="primary">Kombinierbar</Badge>
-                        )}
-                      </div>
                     </div>
                   </div>
                 );
@@ -257,6 +308,8 @@ export default function TablesPage() {
           </div>
         )}
       </main>
+
+      <TableInfoPanel table={infoTable} onClose={() => setInfoTable(null)} />
     </div>
   );
 }

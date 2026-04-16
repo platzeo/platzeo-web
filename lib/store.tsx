@@ -79,6 +79,7 @@ interface AdminStore {
   updateArea: (id: string, data: Record<string, unknown>) => Promise<void>;
   deleteArea: (id: string) => Promise<string | null>;
   refetchAreas: () => Promise<void>;
+  refetchTables: () => Promise<void>;
   floorPlanElements: FloorPlanElement[];
   updateFloorPlanElements: (elements: FloorPlanElement[]) => Promise<void>;
   sidebarOpen: boolean;
@@ -465,6 +466,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         updateArea,
         deleteArea,
         refetchAreas,
+        refetchTables,
         floorPlanElements,
         updateFloorPlanElements,
         sidebarOpen,

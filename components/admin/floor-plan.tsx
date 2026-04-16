@@ -33,29 +33,42 @@ const MAX_ZOOM = 3;
 const ZOOM_STEP = 0.15;
 
 // ── Status colours ───────────────────────────────────────────────────
+// Tinted backgrounds so the status of a table reads at a glance.
+// The dot + border reinforce the signal for accessibility.
+
+const STATUS_COLOR_VARS: Record<TableStatus, string> = {
+  free: "var(--color-status-confirmed)",
+  reserved: "var(--color-status-pending)",
+  occupied: "var(--color-status-seated)",
+  maintenance: "var(--color-error)",
+};
+
+function statusTint(status: TableStatus, pct = 18) {
+  return `color-mix(in oklab, ${STATUS_COLOR_VARS[status]} ${pct}%, var(--color-surface-container-lowest))`;
+}
 
 const STATUS_COLORS: Record<
   TableStatus,
   { bg: string; border: string; dot: string }
 > = {
   free: {
-    bg: "bg-[var(--color-surface-container-lowest)]",
-    border: "border-[var(--color-outline-variant)]",
+    bg: statusTint("free"),
+    border: STATUS_COLOR_VARS.free,
     dot: "bg-[var(--color-status-confirmed)]",
   },
   reserved: {
-    bg: "bg-[var(--color-surface-container-low)]",
-    border: "border-[var(--color-status-pending)]",
+    bg: statusTint("reserved"),
+    border: STATUS_COLOR_VARS.reserved,
     dot: "bg-[var(--color-status-pending)]",
   },
   occupied: {
-    bg: "bg-[var(--color-surface-container)]",
-    border: "border-[var(--color-status-seated)]",
+    bg: statusTint("occupied"),
+    border: STATUS_COLOR_VARS.occupied,
     dot: "bg-[var(--color-status-seated)]",
   },
   maintenance: {
-    bg: "bg-[var(--color-error-container)]",
-    border: "border-[var(--color-error)]",
+    bg: statusTint("maintenance"),
+    border: STATUS_COLOR_VARS.maintenance,
     dot: "bg-[var(--color-error)]",
   },
 };
@@ -344,11 +357,11 @@ function TableToken({
       <div
         className={cn(
           "w-full h-full border-2 flex flex-col items-center justify-center relative select-none",
-          colors.bg,
-          isSelected ? "border-[var(--color-primary)]" : colors.border,
           isRound ? "rounded-full" : "rounded-md",
         )}
         style={{
+          backgroundColor: colors.bg,
+          borderColor: isSelected ? "var(--color-primary)" : colors.border,
           boxShadow: isSelected
             ? "0 0 0 2px var(--color-primary)"
             : "var(--shadow-ambient)",
@@ -433,13 +446,14 @@ type ToolMode = "select" | "wall" | "divider";
 interface FloorPlanViewProps {
   onEditTable?: (table: Table) => void;
   onAddTable?: () => void;
+  onSelectTable?: (table: Table | null) => void;
   readOnly?: boolean;
 }
 
-export function FloorPlanView({ onEditTable, onAddTable, readOnly = false }: FloorPlanViewProps) {
+export function FloorPlanView({ onEditTable, onAddTable, onSelectTable, readOnly = false }: FloorPlanViewProps) {
   const {
     tables, areas,
-    updateTablePosition, updateTable, updateTableStatus,
+    updateTablePosition, updateTable,
     floorPlanElements, updateFloorPlanElements,
   } = useAdminStore();
 
@@ -484,6 +498,7 @@ export function FloorPlanView({ onEditTable, onAddTable, readOnly = false }: Flo
   };
   const panRef = useRef<PanState | null>(null);
   const didPanRef = useRef(false);
+
 
   // Measure canvas (the inner content area, unscaled)
   useEffect(() => {
@@ -622,8 +637,9 @@ export function FloorPlanView({ onEditTable, onAddTable, readOnly = false }: Flo
       }
       setSelectedTableId(table.id);
       setSelectedElementId(null);
+      onSelectTable?.(table);
     },
-    [toolMode, readOnly],
+    [toolMode, readOnly, onSelectTable],
   );
 
   // ── Viewport pointer move (handles table drag, pan, wall preview) ─
@@ -777,8 +793,9 @@ export function FloorPlanView({ onEditTable, onAddTable, readOnly = false }: Flo
       // Deselect table and element (only if click was on empty canvas, not on a table)
       setSelectedTableId(null);
       setSelectedElementId(null);
+      onSelectTable?.(null);
     },
-    [toolMode, wallStart, snapEnabled, floorPlanElements, updateFloorPlanElements, screenToCanvasPct],
+    [toolMode, wallStart, snapEnabled, floorPlanElements, updateFloorPlanElements, screenToCanvasPct, onSelectTable],
   );
 
   // ── Table click (select/deselect) ─────────────────────────────────
@@ -891,7 +908,7 @@ export function FloorPlanView({ onEditTable, onAddTable, readOnly = false }: Flo
         {areaOptions.map((a) => (
           <button
             key={a.id}
-            onClick={() => { setSelectedAreaId(a.id); setSelectedTableId(null); }}
+            onClick={() => { setSelectedAreaId(a.id); setSelectedTableId(null); onSelectTable?.(null); }}
             className={cn(
               "px-3 h-7 rounded-full text-xs font-bold uppercase tracking-[0.04em] transition-colors",
               selectedAreaId === a.id
@@ -922,7 +939,7 @@ export function FloorPlanView({ onEditTable, onAddTable, readOnly = false }: Flo
             <MousePointer2 className="w-3 h-3" />
           </button>
           <button
-            onClick={() => { setToolMode("wall"); setSelectedTableId(null); setSelectedElementId(null); setWallStart(null); setWallPreview(null); }}
+            onClick={() => { setToolMode("wall"); setSelectedTableId(null); setSelectedElementId(null); setWallStart(null); setWallPreview(null); onSelectTable?.(null); }}
             className={cn(
               "flex items-center gap-1 px-2.5 h-7 text-xs border-l border-[var(--color-outline-variant)]/20",
               toolMode === "wall"
@@ -935,7 +952,7 @@ export function FloorPlanView({ onEditTable, onAddTable, readOnly = false }: Flo
             <span className="hidden sm:inline">Wand</span>
           </button>
           <button
-            onClick={() => { setToolMode("divider"); setSelectedTableId(null); setSelectedElementId(null); setWallStart(null); setWallPreview(null); }}
+            onClick={() => { setToolMode("divider"); setSelectedTableId(null); setSelectedElementId(null); setWallStart(null); setWallPreview(null); onSelectTable?.(null); }}
             className={cn(
               "flex items-center gap-1 px-2.5 h-7 text-xs border-l border-[var(--color-outline-variant)]/20",
               toolMode === "divider"
@@ -1059,37 +1076,6 @@ export function FloorPlanView({ onEditTable, onAddTable, readOnly = false }: Flo
           </>
         )}
 
-        {/* Read-only: status picker for selected table */}
-        {selectedTableId && readOnly && (
-          <>
-            <div className="w-px h-5 bg-[var(--color-outline-variant)]/30 mx-1" />
-            <span className="text-xs text-[var(--color-on-surface-variant)]">
-              {tables.find((t) => t.id === selectedTableId)?.name}:
-            </span>
-            <div className="flex items-center rounded-md bg-[var(--color-surface-container)] overflow-hidden">
-              {(Object.entries(STATUS_LABELS) as [TableStatus, string][]).map(([s, label], i) => {
-                const current = tables.find((t) => t.id === selectedTableId)?.status === s;
-                return (
-                  <button
-                    key={s}
-                    onClick={() => updateTableStatus(selectedTableId, s)}
-                    className={cn(
-                      "flex items-center gap-1 px-2.5 h-7 text-xs",
-                      i > 0 && "border-l border-[var(--color-outline-variant)]/20",
-                      current
-                        ? "bg-[var(--color-primary)] text-white"
-                        : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]",
-                    )}
-                  >
-                    <span className={cn("w-2 h-2 rounded-full", STATUS_COLORS[s].dot)} />
-                    <span className="hidden sm:inline">{label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </>
-        )}
-
         {/* Selected element actions */}
         {selectedElementId && !readOnly && (
           <>
@@ -1200,7 +1186,7 @@ export function FloorPlanView({ onEditTable, onAddTable, readOnly = false }: Flo
             elements={floorPlanElements}
             canvasW={canvasSize.w}
             canvasH={canvasSize.h}
-            onSelectElement={toolMode === "select" ? (id) => { setSelectedElementId(id); setSelectedTableId(null); } : undefined}
+            onSelectElement={toolMode === "select" ? (id) => { setSelectedElementId(id); setSelectedTableId(null); onSelectTable?.(null); } : undefined}
             selectedElementId={selectedElementId}
             interactive={toolMode === "select"}
           />
