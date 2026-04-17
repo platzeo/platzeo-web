@@ -37,3 +37,23 @@ for f in "$MIGRATION_DIR"/*.sql; do
     echo "  Skip $name (already applied)"
   fi
 done
+
+# Drizzle-generated SQL files in drizzle/ are tracked with a "drizzle:" prefix
+# so they don't collide with the hand-written ones above. Historical files
+# (0000-0022) were applied via db:push before this loop existed; they must be
+# backfilled into _migrations on each environment the first time this runs.
+DRIZZLE_DIR="drizzle"
+if [ -d "$DRIZZLE_DIR" ]; then
+  for f in "$DRIZZLE_DIR"/*.sql; do
+    [ -f "$f" ] || continue
+    name="drizzle:$(basename "$f")"
+    already=$(psql "$DATABASE_URL" -tAc "SELECT 1 FROM _migrations WHERE name='$name'" 2>/dev/null || true)
+    if [ "$already" != "1" ]; then
+      echo "  Applying $name ..."
+      psql "$DATABASE_URL" -f "$f"
+      psql "$DATABASE_URL" -c "INSERT INTO _migrations(name) VALUES('$name');"
+    else
+      echo "  Skip $name (already applied)"
+    fi
+  done
+fi

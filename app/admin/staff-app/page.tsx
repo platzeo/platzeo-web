@@ -453,21 +453,21 @@ export default function StaffAppPage() {
                   {(generating || qrData || scanSuccess) && (
                     <div className="mt-6 pt-6 border-t border-[var(--color-outline-variant)]">
                       {scanSuccess ? (
-                        <div className="flex items-start gap-3 rounded-xl bg-[var(--color-primary-container)] text-[var(--color-on-primary-container)] p-4">
+                        <div className="flex items-start gap-3 rounded-xl bg-[var(--color-primary)] text-[var(--color-on-primary)] p-4">
                           <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
                           <div className="flex-1 text-sm">
-                            <div className="font-medium">
+                            <div className="font-semibold">
                               {scanSuccess.reauth
                                 ? "Neuanmeldung erfolgreich"
                                 : "Gerät erfolgreich angemeldet"}
                             </div>
-                            <div className="opacity-80">
+                            <div className="mt-0.5">
                               {scanSuccess.deviceName} ist jetzt verbunden.
                             </div>
                           </div>
                           <button
                             onClick={() => setScanSuccess(null)}
-                            className="p-1 rounded-lg hover:bg-[var(--color-on-primary-container)]/10"
+                            className="p-1 rounded-lg hover:bg-white/15"
                             aria-label="Schließen"
                           >
                             <X className="w-4 h-4" />

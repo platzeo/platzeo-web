@@ -13,6 +13,7 @@
   --color-primary-container: #2d5a41;
   --color-primary-hover: #0f3321;
   --color-on-primary: #ffffff;
+  --color-on-primary-container: #ffffff;
 
   /* ── Surface Scale (lightest → darkest) ── */
   --color-surface: #f7f9fb;

@@ -159,8 +159,8 @@ export async function GET(request: NextRequest) {
           max(created_at) as max_at
         from booking_events
         where restaurant_id = ${restaurantId}
-          and created_at >= ${fromDate}
-          and created_at < ${toExclusive}
+          and created_at >= ${fromDate.toISOString()}
+          and created_at < ${toExclusive.toISOString()}
         group by session_id
       ) s
     `),
