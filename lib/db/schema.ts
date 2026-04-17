@@ -223,6 +223,7 @@ export const restaurantsRelations = relations(restaurants, ({ one, many }) => ({
     references: [organisations.id],
   }),
   areas: many(areas),
+  tags: many(tags),
   tables: many(tables),
   shifts: many(shifts),
   reservations: many(reservations),
@@ -256,6 +257,31 @@ export const areasRelations = relations(areas, ({ one, many }) => ({
     references: [restaurants.id],
   }),
   tables: many(tables),
+}));
+
+// ─── Tags ───────────────────────────────────────────────────────────
+
+export const tags = pgTable(
+  "tags",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    name: varchar("name", { length: 100 }).notNull(),
+    sortOrder: smallint("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("tags_restaurant_idx").on(t.restaurantId),
+  ]
+);
+
+export const tagsRelations = relations(tags, ({ one }) => ({
+  restaurant: one(restaurants, {
+    fields: [tags.restaurantId],
+    references: [restaurants.id],
+  }),
 }));
 
 // ─── Tables ─────────────────────────────────────────────────────────
@@ -950,6 +976,61 @@ export const guestAuthTokens = pgTable(
   ]
 );
 
+// ─── Booking Events (public funnel tracking) ──────────────────────
+//
+// Anonymous interaction events from the public booking page so we can
+// answer: which times do guests *try* to book, where do they drop off,
+// what's the view → conversion rate. `sessionId` is a client-generated
+// id stored in sessionStorage; we never store IPs here.
+
+export const bookingEventTypeEnum = pgEnum("booking_event_type", [
+  "view",
+  "party_size_selected",
+  "date_selected",
+  "time_selected",
+  "step_changed",
+  "submit_started",
+  "submit_succeeded",
+  "submit_failed",
+]);
+
+export const bookingEvents = pgTable(
+  "booking_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    sessionId: varchar("session_id", { length: 64 }).notNull(),
+    event: bookingEventTypeEnum("event").notNull(),
+    bookingDate: date("booking_date"),
+    bookingTime: time("booking_time"),
+    partySize: smallint("party_size"),
+    step: varchar("step", { length: 32 }),
+    meta: jsonb("meta").$type<Record<string, unknown>>(),
+    referrer: text("referrer"),
+    userAgent: varchar("user_agent", { length: 255 }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index("booking_events_restaurant_created_idx").on(
+      t.restaurantId,
+      t.createdAt,
+    ),
+    index("booking_events_restaurant_event_idx").on(t.restaurantId, t.event),
+    index("booking_events_session_idx").on(t.sessionId),
+  ],
+);
+
+export const bookingEventsRelations = relations(bookingEvents, ({ one }) => ({
+  restaurant: one(restaurants, {
+    fields: [bookingEvents.restaurantId],
+    references: [restaurants.id],
+  }),
+}));
+
 // ─── Loyalty Programs ───────────────────────────────────────────────
 
 export const loyaltyPrograms = pgTable(
@@ -1180,5 +1261,69 @@ export const loyaltyRewardsRelations = relations(loyaltyRewards, ({ one }) => ({
   program: one(loyaltyPrograms, {
     fields: [loyaltyRewards.programId],
     references: [loyaltyPrograms.id],
+  }),
+}));
+
+// ─── Documentation (editable by platform admins) ────────────────────
+// Structured help content shown at /dokumentation. Two-level hierarchy:
+// a category groups multiple articles. Articles store markdown-flavoured
+// text rendered by a lightweight renderer (no HTML injection).
+
+export const docCategories = pgTable(
+  "doc_categories",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    slug: varchar("slug", { length: 80 }).notNull(),
+    title: varchar("title", { length: 120 }).notNull(),
+    description: text("description").default(""),
+    // Lucide icon name, e.g. "Rocket", "BookOpen". Rendered by name lookup.
+    icon: varchar("icon", { length: 40 }).default("BookOpen"),
+    sortOrder: smallint("sort_order").notNull().default(0),
+    published: boolean("published").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("doc_categories_slug_idx").on(t.slug),
+    index("doc_categories_sort_idx").on(t.sortOrder),
+  ]
+);
+
+export const docArticles = pgTable(
+  "doc_articles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    categoryId: uuid("category_id")
+      .notNull()
+      .references(() => docCategories.id, { onDelete: "cascade" }),
+    slug: varchar("slug", { length: 120 }).notNull(),
+    title: varchar("title", { length: 200 }).notNull(),
+    summary: text("summary").default(""),
+    body: text("body").notNull().default(""),
+    sortOrder: smallint("sort_order").notNull().default(0),
+    published: boolean("published").notNull().default(true),
+    updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("doc_articles_slug_idx").on(t.slug),
+    index("doc_articles_category_idx").on(t.categoryId),
+    index("doc_articles_sort_idx").on(t.sortOrder),
+  ]
+);
+
+export const docCategoriesRelations = relations(docCategories, ({ many }) => ({
+  articles: many(docArticles),
+}));
+
+export const docArticlesRelations = relations(docArticles, ({ one }) => ({
+  category: one(docCategories, {
+    fields: [docArticles.categoryId],
+    references: [docCategories.id],
+  }),
+  editor: one(users, {
+    fields: [docArticles.updatedBy],
+    references: [users.id],
   }),
 }));

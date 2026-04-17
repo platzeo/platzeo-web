@@ -8,6 +8,7 @@ import {
   Loader2,
   Copy,
   Check,
+  CheckCircle2,
   RefreshCw,
   Lock,
   Unlock,
@@ -100,6 +101,7 @@ export default function StaffAppPage() {
 
   const [sessionsOpenFor, setSessionsOpenFor] = useState<Device | null>(null);
   const [sessionRows, setSessionRows] = useState<SessionRow[] | null>(null);
+  const [scanSuccess, setScanSuccess] = useState<{ deviceName: string; reauth: boolean } | null>(null);
 
   useEffect(() => {
     load();
@@ -139,8 +141,11 @@ export default function StaffAppPage() {
   // Poll devices while a QR is active so a successful scan shows up immediately.
   useEffect(() => {
     if (!qrData || !selectedUser) return;
-    const baselineCount = devicesByUser.get(selectedUser)?.length ?? 0;
+    const baselineIds = new Set(
+      (devicesByUser.get(selectedUser) ?? []).map((d) => d.id)
+    );
     const reauthId = reauthDevice?.id ?? null;
+    const reauthName = reauthDevice?.name ?? "";
     const interval = setInterval(async () => {
       const res = await fetch("/api/admin/staff-app/devices", { credentials: "include" });
       if (!res.ok) return;
@@ -152,14 +157,26 @@ export default function StaffAppPage() {
         if (seen > qrIssuedAt) {
           setQrData(null);
           setReauthDevice(null);
+          setScanSuccess({ deviceName: reauthName || "Unbenanntes Gerät", reauth: true });
         }
       } else {
-        const after = (data.devices as Device[]).filter((d) => d.userId === selectedUser).length;
-        if (after > baselineCount) setQrData(null);
+        const userDevices = (data.devices as Device[]).filter((d) => d.userId === selectedUser);
+        const newDevice = userDevices.find((d) => !baselineIds.has(d.id));
+        if (newDevice) {
+          setQrData(null);
+          setScanSuccess({ deviceName: newDevice.name || "Unbenanntes Gerät", reauth: false });
+        }
       }
-    }, 3000);
+    }, 1000);
     return () => clearInterval(interval);
   }, [qrData, selectedUser, reauthDevice, qrIssuedAt]);
+
+  // Auto-dismiss the success banner after a few seconds.
+  useEffect(() => {
+    if (!scanSuccess) return;
+    const t = setTimeout(() => setScanSuccess(null), 6000);
+    return () => clearTimeout(t);
+  }, [scanSuccess]);
 
   async function load() {
     setLoading(true);
@@ -180,6 +197,7 @@ export default function StaffAppPage() {
     setSelectedUser(userId);
     setReauthDevice(null);
     setQrData(null);
+    setScanSuccess(null);
     try {
       const res = await fetch("/api/admin/staff-app/generate", {
         method: "POST",
@@ -214,6 +232,7 @@ export default function StaffAppPage() {
     setSelectedUser(device.userId);
     setReauthDevice(device);
     setQrData(null);
+    setScanSuccess(null);
     try {
       const res = await fetch("/api/admin/staff-app/generate", {
         method: "POST",
@@ -431,9 +450,30 @@ export default function StaffAppPage() {
                     </Button>
                   </div>
 
-                  {(generating || qrData) && (
+                  {(generating || qrData || scanSuccess) && (
                     <div className="mt-6 pt-6 border-t border-[var(--color-outline-variant)]">
-                      {generating ? (
+                      {scanSuccess ? (
+                        <div className="flex items-start gap-3 rounded-xl bg-[var(--color-primary-container)] text-[var(--color-on-primary-container)] p-4">
+                          <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
+                          <div className="flex-1 text-sm">
+                            <div className="font-medium">
+                              {scanSuccess.reauth
+                                ? "Neuanmeldung erfolgreich"
+                                : "Gerät erfolgreich angemeldet"}
+                            </div>
+                            <div className="opacity-80">
+                              {scanSuccess.deviceName} ist jetzt verbunden.
+                            </div>
+                          </div>
+                          <button
+                            onClick={() => setScanSuccess(null)}
+                            className="p-1 rounded-lg hover:bg-[var(--color-on-primary-container)]/10"
+                            aria-label="Schließen"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      ) : generating ? (
                         <div className="flex items-center gap-3 text-sm text-[var(--color-on-surface-variant)]">
                           <Loader2 className="w-4 h-4 animate-spin" /> Code wird generiert…
                         </div>
@@ -496,19 +536,17 @@ export default function StaffAppPage() {
                                 <RefreshCw className="w-4 h-4" />
                                 Neu generieren
                               </Button>
-                              {reauthDevice && (
-                                <Button
-                                  variant="secondary"
-                                  size="sm"
-                                  onClick={() => {
-                                    setQrData(null);
-                                    setReauthDevice(null);
-                                  }}
-                                >
-                                  <X className="w-4 h-4" />
-                                  Abbrechen
-                                </Button>
-                              )}
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => {
+                                  setQrData(null);
+                                  setReauthDevice(null);
+                                }}
+                              >
+                                <X className="w-4 h-4" />
+                                Abbrechen
+                              </Button>
                             </div>
                           </div>
                         </div>

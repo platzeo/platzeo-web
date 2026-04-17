@@ -123,6 +123,7 @@ export async function POST(request: NextRequest) {
 
   let tableId = parsed.data.tableId || null;
   let combinedTableIds = parsed.data.combinedTableIds || [];
+  const requiredTagIds = parsed.data.requiredTagIds || [];
 
   if (tableId) {
     // Explicit table selected - verify it's free
@@ -156,9 +157,24 @@ export async function POST(request: NextRequest) {
         ),
       );
 
+    const hasTagReq = requiredTagIds.length > 0;
+    const hasAllTags = (t: (typeof allTables)[number]) => {
+      const tableTags = (t.tags as string[] | null) || [];
+      return requiredTagIds.every((id) => tableTags.includes(id));
+    };
+
     const capacityMatches = allTables
       .filter((t) => t.maxCapacity >= partySize && t.minCapacity <= partySize)
-      .sort((a, b) => a.maxCapacity - b.maxCapacity);
+      .sort((a, b) => {
+        // Prefer tag-matching tables when requiredTagIds is set,
+        // then smallest fitting capacity.
+        if (hasTagReq) {
+          const ta = hasAllTags(a) ? 0 : 1;
+          const tb = hasAllTags(b) ? 0 : 1;
+          if (ta !== tb) return ta - tb;
+        }
+        return a.maxCapacity - b.maxCapacity;
+      });
 
     if (capacityMatches.length === 0) {
       const anyTooSmall = allTables.some((t) => t.maxCapacity < partySize);

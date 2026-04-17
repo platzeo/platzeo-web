@@ -53,10 +53,16 @@ export function TableInfoPanel({ table, onClose }: Props) {
   const {
     reservations,
     tables,
+    tags,
     updateTableStatus,
     openNewReservation,
     openNewWalkin,
   } = useAdminStore();
+
+  const tagNameById = useMemo(
+    () => new Map(tags.map((t) => [t.id, t.name] as const)),
+    [tags],
+  );
 
   const partition = useMemo(() => {
     if (!table) return { current: null as Reservation | null, next: null as Reservation | null };
@@ -157,11 +163,15 @@ export function TableInfoPanel({ table, onClose }: Props) {
                   label="Tags"
                   value={
                     <div className="flex flex-wrap gap-1">
-                      {table.tags.map((t) => (
-                        <Badge key={t} variant="muted">
-                          {t}
-                        </Badge>
-                      ))}
+                      {table.tags.map((id) => {
+                        const name = tagNameById.get(id);
+                        if (!name) return null;
+                        return (
+                          <Badge key={id} variant="muted">
+                            {name}
+                          </Badge>
+                        );
+                      })}
                     </div>
                   }
                 />

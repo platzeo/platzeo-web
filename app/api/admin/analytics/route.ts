@@ -1,0 +1,224 @@
+import { type NextRequest } from "next/server";
+import { db } from "@/lib/db";
+import { reservations, guests } from "@/lib/db/schema";
+import { eq, and, gte, lte, sql, desc } from "drizzle-orm";
+import { requireRestaurantAuth } from "@/lib/api-auth";
+
+function isoDate(d: Date): string {
+  return d.toISOString().split("T")[0];
+}
+
+function parseDateParam(value: string | null, fallback: string): string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return fallback;
+  return value;
+}
+
+export async function GET(request: NextRequest) {
+  const [, restaurantId, errorRes] = await requireRestaurantAuth();
+  if (errorRes) return errorRes;
+
+  const today = new Date();
+  const defaultFrom = new Date(today);
+  defaultFrom.setDate(today.getDate() - 29);
+
+  const from = parseDateParam(
+    request.nextUrl.searchParams.get("from"),
+    isoDate(defaultFrom)
+  );
+  const to = parseDateParam(
+    request.nextUrl.searchParams.get("to"),
+    isoDate(today)
+  );
+
+  const baseWhere = and(
+    eq(reservations.restaurantId, restaurantId),
+    gte(reservations.date, from),
+    lte(reservations.date, to)
+  );
+
+  const countedWhere = and(
+    baseWhere,
+    sql`${reservations.status} NOT IN ('cancelled', 'no_show')`
+  );
+
+  const [
+    totalsRow,
+    daily,
+    sourceRows,
+    statusRows,
+    hourRows,
+    dowRows,
+    occasionRows,
+    leadTimeRow,
+    topGuests,
+    partySizeRow,
+  ] = await Promise.all([
+    db
+      .select({
+        total: sql<number>`count(*)::int`,
+        booked: sql<number>`count(*) filter (where ${reservations.status} NOT IN ('cancelled', 'no_show'))::int`,
+        cancelled: sql<number>`count(*) filter (where ${reservations.status} = 'cancelled')::int`,
+        noShow: sql<number>`count(*) filter (where ${reservations.status} = 'no_show')::int`,
+        completed: sql<number>`count(*) filter (where ${reservations.status} = 'completed')::int`,
+        covers: sql<number>`coalesce(sum(${reservations.partySize}) filter (where ${reservations.status} NOT IN ('cancelled', 'no_show'))::int, 0)`,
+        avgParty: sql<number>`coalesce(round(avg(${reservations.partySize}) filter (where ${reservations.status} NOT IN ('cancelled', 'no_show'))::numeric, 1)::float, 0)`,
+      })
+      .from(reservations)
+      .where(baseWhere),
+
+    db
+      .select({
+        date: reservations.date,
+        reservations: sql<number>`count(*) filter (where ${reservations.status} NOT IN ('cancelled', 'no_show'))::int`,
+        covers: sql<number>`coalesce(sum(${reservations.partySize}) filter (where ${reservations.status} NOT IN ('cancelled', 'no_show'))::int, 0)`,
+        cancelled: sql<number>`count(*) filter (where ${reservations.status} = 'cancelled')::int`,
+        noShow: sql<number>`count(*) filter (where ${reservations.status} = 'no_show')::int`,
+      })
+      .from(reservations)
+      .where(baseWhere)
+      .groupBy(reservations.date)
+      .orderBy(reservations.date),
+
+    db
+      .select({
+        source: reservations.source,
+        count: sql<number>`count(*)::int`,
+        covers: sql<number>`coalesce(sum(${reservations.partySize})::int, 0)`,
+      })
+      .from(reservations)
+      .where(countedWhere)
+      .groupBy(reservations.source),
+
+    db
+      .select({
+        status: reservations.status,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(reservations)
+      .where(baseWhere)
+      .groupBy(reservations.status),
+
+    db
+      .select({
+        hour: sql<number>`extract(hour from ${reservations.time})::int`,
+        count: sql<number>`count(*)::int`,
+        covers: sql<number>`coalesce(sum(${reservations.partySize})::int, 0)`,
+      })
+      .from(reservations)
+      .where(countedWhere)
+      .groupBy(sql`extract(hour from ${reservations.time})`)
+      .orderBy(sql`extract(hour from ${reservations.time})`),
+
+    db
+      .select({
+        // Postgres dow: 0=Sun..6=Sat. UI maps to Mon-first.
+        dow: sql<number>`extract(dow from ${reservations.date})::int`,
+        count: sql<number>`count(*)::int`,
+        covers: sql<number>`coalesce(sum(${reservations.partySize})::int, 0)`,
+      })
+      .from(reservations)
+      .where(countedWhere)
+      .groupBy(sql`extract(dow from ${reservations.date})`),
+
+    db
+      .select({
+        occasion: reservations.occasion,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(reservations)
+      .where(
+        and(
+          countedWhere,
+          sql`${reservations.occasion} IS NOT NULL AND ${reservations.occasion} <> ''`
+        )
+      )
+      .groupBy(reservations.occasion)
+      .orderBy(desc(sql`count(*)`))
+      .limit(8),
+
+    db
+      .select({
+        avgHours: sql<number>`coalesce(round(avg(extract(epoch from ((${reservations.date} + ${reservations.time})::timestamp - ${reservations.createdAt})) / 3600)::numeric, 1)::float, 0)`,
+      })
+      .from(reservations)
+      .where(countedWhere),
+
+    db
+      .select({
+        guestId: reservations.guestId,
+        firstName: guests.firstName,
+        lastName: guests.lastName,
+        visits: sql<number>`count(*)::int`,
+        covers: sql<number>`coalesce(sum(${reservations.partySize})::int, 0)`,
+      })
+      .from(reservations)
+      .innerJoin(guests, eq(reservations.guestId, guests.id))
+      .where(countedWhere)
+      .groupBy(reservations.guestId, guests.firstName, guests.lastName)
+      .orderBy(desc(sql`count(*)`))
+      .limit(10),
+
+    db
+      .select({
+        size: reservations.partySize,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(reservations)
+      .where(countedWhere)
+      .groupBy(reservations.partySize)
+      .orderBy(reservations.partySize),
+  ]);
+
+  const totals = totalsRow[0];
+  const noShowRate = totals.completed + totals.noShow > 0
+    ? Math.round((totals.noShow / (totals.completed + totals.noShow)) * 1000) / 10
+    : 0;
+  const cancellationRate = totals.total > 0
+    ? Math.round((totals.cancelled / totals.total) * 1000) / 10
+    : 0;
+
+  // Fill missing dates with zeros so the chart renders an even axis.
+  const filledDaily: Array<{
+    date: string;
+    reservations: number;
+    covers: number;
+    cancelled: number;
+    noShow: number;
+  }> = [];
+  const dailyMap = new Map(daily.map((d) => [d.date as string, d]));
+  const start = new Date(from + "T00:00:00");
+  const end = new Date(to + "T00:00:00");
+  for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+    const key = isoDate(d);
+    const row = dailyMap.get(key);
+    filledDaily.push({
+      date: key,
+      reservations: row?.reservations ?? 0,
+      covers: row?.covers ?? 0,
+      cancelled: row?.cancelled ?? 0,
+      noShow: row?.noShow ?? 0,
+    });
+  }
+
+  return Response.json({
+    range: { from, to },
+    totals: {
+      reservations: totals.booked,
+      covers: totals.covers,
+      cancelled: totals.cancelled,
+      noShow: totals.noShow,
+      avgPartySize: totals.avgParty,
+      noShowRate,
+      cancellationRate,
+      avgLeadTimeHours: leadTimeRow[0]?.avgHours ?? 0,
+    },
+    daily: filledDaily,
+    sources: sourceRows,
+    statuses: statusRows,
+    hours: hourRows,
+    dayOfWeek: dowRows,
+    occasions: occasionRows,
+    partySizes: partySizeRow,
+    topGuests,
+  });
+}

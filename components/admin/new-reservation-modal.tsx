@@ -9,11 +9,12 @@ import { generateTimeSlots, localDateStr } from "@/lib/utils";
 import type { ReservationStatus } from "@/lib/types";
 import { adminReservationSchema, zodFieldErrors } from "@/lib/validations";
 import {
-  Search, AlertTriangle, X, Clock, Link2, Star, Check,
+  Search, AlertTriangle, X, Clock, Link2, Star, Check, Info,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 import type { TableAvailability, CombinationGroup } from "./table-picker";
+import { TagFilter } from "./tag-filter";
 
 const SOURCE_OPTIONS = [
   { value: "phone",  label: "Telefon" },
@@ -47,6 +48,7 @@ function emptyForm(today: string) {
     phone: "",
     tableId: "",
     combinedTableIds: [] as string[],
+    requiredTagIds: [] as string[],
     source: "phone" as const,
     occasion: "",
     notes: "",
@@ -161,6 +163,7 @@ export function NewReservationModal() {
         ...form,
         tableId:  form.tableId  || undefined,
         combinedTableIds: form.combinedTableIds.length > 1 ? form.combinedTableIds : undefined,
+        requiredTagIds: form.requiredTagIds.length > 0 ? form.requiredTagIds : undefined,
         occasion: form.occasion || undefined,
         notes:    form.notes    || undefined,
       });
@@ -182,6 +185,10 @@ export function NewReservationModal() {
 
   const { recommended, other, recommendedCombos, otherCombos } = useMemo(() => {
     const q = tableSearch.toLowerCase().trim();
+    const required = form.requiredTagIds;
+    const hasRequired = required.length > 0;
+    const matchesTags = (tagIds: string[]) =>
+      !hasRequired || required.every((id) => tagIds.includes(id));
 
     const available = tables.filter((t) => {
       if (t.status === "maintenance" || t.isBooked) return false;
@@ -193,7 +200,9 @@ export function NewReservationModal() {
     const oth: TableAvailability[] = [];
 
     for (const t of available) {
-      if (t.fitsPartySize && !isOversized(t.maxCapacity, form.partySize) && !t.hasWarning) {
+      const tagOk = matchesTags(t.tags || []);
+      const fitsWell = t.fitsPartySize && !isOversized(t.maxCapacity, form.partySize) && !t.hasWarning;
+      if (tagOk && fitsWell) {
         rec.push(t);
       } else {
         oth.push(t);
@@ -202,8 +211,8 @@ export function NewReservationModal() {
 
     rec.sort((a, b) => a.maxCapacity - b.maxCapacity || a.name.localeCompare(b.name, "de"));
     oth.sort((a, b) => {
-      const sa = scoreTable(a);
-      const sb = scoreTable(b);
+      const sa = scoreTableWithTags(a, required);
+      const sb = scoreTableWithTags(b, required);
       if (sa !== sb) return sa - sb;
       return a.name.localeCompare(b.name, "de");
     });
@@ -218,7 +227,9 @@ export function NewReservationModal() {
     const othC: CombinationGroup[] = [];
 
     for (const c of availCombos) {
-      if (c.fitsPartySize && !isOversized(c.combinedMaxCapacity, form.partySize) && !c.hasWarning) {
+      const tagOk = matchesTags(c.tags || []);
+      const fitsWell = c.fitsPartySize && !isOversized(c.combinedMaxCapacity, form.partySize) && !c.hasWarning;
+      if (tagOk && fitsWell) {
         recC.push(c);
       } else {
         othC.push(c);
@@ -227,27 +238,33 @@ export function NewReservationModal() {
 
     recC.sort((a, b) => a.combinedMaxCapacity - b.combinedMaxCapacity || a.names.join(" + ").localeCompare(b.names.join(" + "), "de"));
     othC.sort((a, b) => {
-      const sa = scoreCombo(a);
-      const sb = scoreCombo(b);
+      const sa = scoreComboWithTags(a, required);
+      const sb = scoreComboWithTags(b, required);
       if (sa !== sb) return sa - sb;
       return a.names.join(" + ").localeCompare(b.names.join(" + "), "de");
     });
 
     return { recommended: rec, other: oth, recommendedCombos: recC, otherCombos: othC };
-  }, [tables, combinations, tableSearch, form.partySize]);
+  }, [tables, combinations, tableSearch, form.partySize, form.requiredTagIds]);
 
-  function scoreTable(t: TableAvailability): number {
-    if (!t.fitsPartySize) return 3;
-    if (isOversized(t.maxCapacity, form.partySize)) return 2;
-    if (t.hasWarning) return 1;
-    return 0;
+  function scoreTableWithTags(t: TableAvailability, required: string[]): number {
+    // Penalize missing required tags heaviest so tag-matching fallbacks still
+    // win over tag-missing ones.
+    const tagMiss = required.length > 0 && !required.every((id) => (t.tags || []).includes(id));
+    let s = tagMiss ? 4 : 0;
+    if (!t.fitsPartySize) s += 3;
+    else if (isOversized(t.maxCapacity, form.partySize)) s += 2;
+    else if (t.hasWarning) s += 1;
+    return s;
   }
 
-  function scoreCombo(c: CombinationGroup): number {
-    if (!c.fitsPartySize) return 3;
-    if (isOversized(c.combinedMaxCapacity, form.partySize)) return 2;
-    if (c.hasWarning) return 1;
-    return 0;
+  function scoreComboWithTags(c: CombinationGroup, required: string[]): number {
+    const tagMiss = required.length > 0 && !required.every((id) => (c.tags || []).includes(id));
+    let s = tagMiss ? 4 : 0;
+    if (!c.fitsPartySize) s += 3;
+    else if (isOversized(c.combinedMaxCapacity, form.partySize)) s += 2;
+    else if (c.hasWarning) s += 1;
+    return s;
   }
 
   const totalAvailable = recommended.length + other.length + recommendedCombos.length + otherCombos.length;
@@ -255,6 +272,8 @@ export function NewReservationModal() {
   const noneFitPartySize = form.partySize > 0 && totalAvailable > 0 &&
     [...recommended, ...other].every((t) => !t.fitsPartySize) &&
     [...recommendedCombos, ...otherCombos].every((c) => !c.fitsPartySize);
+  const hasTagRequirement = form.requiredTagIds.length > 0;
+  const noTagMatch = hasTagRequirement && !hasRecommended && totalAvailable > 0;
 
   // Selection warning state
   const selectionWarning = isComboSelected ? selectedCombo?.hasWarning : selectedTable?.hasWarning;
@@ -419,6 +438,16 @@ export function NewReservationModal() {
             )}
           </div>
 
+          {/* Tag filter */}
+          <div className="mb-3">
+            <TagFilter
+              selectedTagIds={form.requiredTagIds}
+              onChange={(ids) => set("requiredTagIds", ids)}
+              label="Muss-Tags"
+              compact
+            />
+          </div>
+
           {/* Search */}
           <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-md bg-[var(--color-surface-container)] mb-3">
             <Search className="w-3.5 h-3.5 text-[var(--color-outline)] flex-shrink-0" />
@@ -436,6 +465,14 @@ export function NewReservationModal() {
               </button>
             )}
           </div>
+
+          {/* No tag match banner */}
+          {noTagMatch && (
+            <div className="flex items-start gap-1.5 text-xs text-[var(--color-warning,#7a5d00)] bg-[var(--color-warning-container,#fff3cd)] rounded px-2 py-1.5 mb-3">
+              <Info className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+              <span>Kein passender Tisch mit diesen Tags – nächste Alternativen unten.</span>
+            </div>
+          )}
 
           {/* Warning banner */}
           {form.tableId && selectionWarning && (

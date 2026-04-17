@@ -12,6 +12,7 @@ import type {
   Reservation,
   Table,
   Area,
+  Tag,
   FloorPlanElement,
   ReservationStatus,
   TableStatus,
@@ -38,6 +39,7 @@ export interface NewReservationData {
   phone: string;
   tableId?: string;
   combinedTableIds?: string[];
+  requiredTagIds?: string[];
   source: "online" | "phone" | "walkin" | "google" | "api";
   occasion?: string;
   notes?: string;
@@ -49,6 +51,7 @@ interface AdminStore {
   reservations: Reservation[];
   tables: Table[];
   areas: Area[];
+  tags: Tag[];
   restaurant: any | null;
   loading: boolean;
   error: string | null;
@@ -79,6 +82,10 @@ interface AdminStore {
   updateArea: (id: string, data: Record<string, unknown>) => Promise<void>;
   deleteArea: (id: string) => Promise<string | null>;
   refetchAreas: () => Promise<void>;
+  createTag: (data: Record<string, unknown>) => Promise<Tag>;
+  updateTag: (id: string, data: Record<string, unknown>) => Promise<void>;
+  deleteTag: (id: string) => Promise<string | null>;
+  refetchTags: () => Promise<void>;
   refetchTables: () => Promise<void>;
   floorPlanElements: FloorPlanElement[];
   updateFloorPlanElements: (elements: FloorPlanElement[]) => Promise<void>;
@@ -158,6 +165,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [tables, setTables] = useState<Table[]>([]);
   const [areas, setAreas] = useState<Area[]>([]);
+  const [tags, setTags] = useState<Tag[]>([]);
   const [restaurant, setRestaurant] = useState<any>(null);
   const [floorPlanElements, setFloorPlanElements] = useState<FloorPlanElement[]>([]);
   const [loading, setLoading] = useState(true);
@@ -173,9 +181,10 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     let cancelled = false;
     async function init() {
       try {
-        const [restaurantData, areasData, tablesData] = await Promise.all([
+        const [restaurantData, areasData, tagsData, tablesData] = await Promise.all([
           api.admin.getRestaurant(),
           api.admin.getAreas(),
+          api.admin.getTags(),
           api.admin.getTables(),
         ]);
         if (cancelled) return;
@@ -193,6 +202,15 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
             name: a.name,
             isActive: a.isActive,
             isOnlineBookable: a.isOnlineBookable,
+          })),
+        );
+
+        setTags(
+          (tagsData || []).map((t: any) => ({
+            id: t.id,
+            restaurantId: t.restaurantId,
+            name: t.name,
+            sortOrder: t.sortOrder ?? 0,
           })),
         );
 
@@ -258,6 +276,57 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     setSelectedDateRaw(date);
   }, []);
 
+  const refetchTags = useCallback(async () => {
+    try {
+      const data = await api.admin.getTags();
+      setTags(
+        (data || []).map((t: any) => ({
+          id: t.id,
+          restaurantId: t.restaurantId,
+          name: t.name,
+          sortOrder: t.sortOrder ?? 0,
+        })),
+      );
+    } catch {
+      /* silent */
+    }
+  }, []);
+
+  const createTag = useCallback(
+    async (data: Record<string, unknown>): Promise<Tag> => {
+      const created = await api.admin.createTag(data);
+      await refetchTags();
+      return {
+        id: created.id,
+        restaurantId: created.restaurantId,
+        name: created.name,
+        sortOrder: created.sortOrder ?? 0,
+      };
+    },
+    [refetchTags],
+  );
+
+  const updateTag = useCallback(
+    async (id: string, data: Record<string, unknown>) => {
+      await api.admin.updateTag(id, data);
+      await refetchTags();
+    },
+    [refetchTags],
+  );
+
+  const deleteTag = useCallback(
+    async (id: string): Promise<string | null> => {
+      try {
+        await api.admin.deleteTag(id);
+        await Promise.all([refetchTags(), refetchTables()]);
+        return null;
+      } catch (err: any) {
+        return err.message || "Fehler beim Löschen";
+      }
+    },
+    [refetchTags, refetchTables],
+  );
+
   const refetchAreas = useCallback(async () => {
     try {
       const areasData = await api.admin.getAreas();
@@ -315,6 +384,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         guestPhone: data.phone,
         tableId: data.tableId || undefined,
         combinedTableIds: data.combinedTableIds,
+        requiredTagIds: data.requiredTagIds && data.requiredTagIds.length > 0 ? data.requiredTagIds : undefined,
         source: data.source,
         occasion: data.occasion || undefined,
         notes: data.notes || undefined,
@@ -443,6 +513,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         reservations,
         tables,
         areas,
+        tags,
         restaurant,
         loading,
         error,
@@ -466,6 +537,10 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         updateArea,
         deleteArea,
         refetchAreas,
+        createTag,
+        updateTag,
+        deleteTag,
+        refetchTags,
         refetchTables,
         floorPlanElements,
         updateFloorPlanElements,

@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Modal } from "@/components/ui/modal";
 import { TableModal } from "@/components/admin/table-modal";
 import { AreaManagement } from "@/components/admin/area-management";
+import { TagManagement } from "@/components/admin/tag-management";
 import { FloorPlanView } from "@/components/admin/floor-plan";
 import { useAdminStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -19,12 +20,17 @@ export default function TableEditorPage() {
   const {
     tables,
     areas,
+    tags,
     modal,
     openTableForm,
     openDeleteTable,
     closeModal,
     deleteTable,
   } = useAdminStore();
+
+  const tagNameById: Record<string, string> = Object.fromEntries(
+    tags.map((t) => [t.id, t.name]),
+  );
 
   const [viewMode, setViewMode] = useState<ViewMode>("floorplan");
   const [selectedArea, setSelectedArea] = useState<string>("all");
@@ -170,11 +176,15 @@ export default function TableEditorPage() {
                             {(table.isCombinable || hasCombinable) && (
                               <Badge variant="primary">Kombi</Badge>
                             )}
-                            {table.tags.map((tag) => (
-                              <Badge key={tag} variant="muted">
-                                {tag}
-                              </Badge>
-                            ))}
+                            {table.tags.map((id) => {
+                              const name = tagNameById[id];
+                              if (!name) return null;
+                              return (
+                                <Badge key={id} variant="muted">
+                                  {name}
+                                </Badge>
+                              );
+                            })}
                           </div>
                         )}
                       </div>
@@ -193,8 +203,9 @@ export default function TableEditorPage() {
             )}
           </div>
 
-          <aside className="lg:sticky lg:top-4">
+          <aside className="lg:sticky lg:top-4 flex flex-col gap-4">
             <AreaManagement />
+            <TagManagement />
           </aside>
         </div>
       </main>

@@ -16,6 +16,7 @@ import {
   LogOut,
   X,
   Menu,
+  BookOpen,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -24,6 +25,7 @@ const navItems = [
   { href: "/platform/organisations", label: "Organisationen", icon: Building2 },
   { href: "/platform/users",         label: "Nutzer",         icon: Users },
   { href: "/platform/billing",       label: "Billing",        icon: CreditCard },
+  { href: "/platform/documentation", label: "Dokumentation",  icon: BookOpen },
   { href: "/platform/settings",      label: "Einstellungen",  icon: Settings },
 ];
 

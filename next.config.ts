@@ -64,6 +64,18 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  async rewrites() {
+    return [
+      // Salvage passes issued before the webServiceURL fix: they baked in
+      // `.../apple-webservice/v1` as the base and Apple Wallet appends
+      // `/v1/...`, producing `/v1/v1/...`. Map those back to the real routes
+      // so already-installed passes keep getting updates.
+      {
+        source: "/api/loyalty/apple-webservice/v1/v1/:path*",
+        destination: "/api/loyalty/apple-webservice/v1/:path*",
+      },
+    ];
+  },
 };
 
 export default nextConfig;

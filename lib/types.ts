@@ -147,6 +147,13 @@ export interface Area {
   isOnlineBookable: boolean;
 }
 
+export interface Tag {
+  id: string;
+  restaurantId: string;
+  name: string;
+  sortOrder: number;
+}
+
 export interface Guest {
   id: string;
   firstName: string;

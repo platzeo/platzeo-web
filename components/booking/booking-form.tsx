@@ -1,12 +1,70 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { ChevronLeft, ChevronRight, Check, Loader2, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
 import { bookingReservationSchema, zodFieldErrors } from "@/lib/validations";
+
+type TrackEvent =
+  | "view"
+  | "party_size_selected"
+  | "date_selected"
+  | "time_selected"
+  | "step_changed"
+  | "submit_started"
+  | "submit_succeeded"
+  | "submit_failed";
+
+interface TrackPayload {
+  sessionId: string;
+  event: TrackEvent;
+  date?: string;
+  time?: string;
+  partySize?: number;
+  step?: string;
+  meta?: Record<string, unknown>;
+  referrer?: string;
+}
+
+function getOrCreateSessionId(): string {
+  if (typeof window === "undefined") return "";
+  const KEY = "platzeo:bk_sid";
+  try {
+    const existing = window.sessionStorage.getItem(KEY);
+    if (existing) return existing;
+    const next = (
+      crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    ).replace(/-/g, "");
+    window.sessionStorage.setItem(KEY, next);
+    return next;
+  } catch {
+    return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  }
+}
+
+function sendTrack(slug: string, payload: TrackPayload) {
+  if (typeof window === "undefined") return;
+  const url = `/api/booking/${slug}/track`;
+  const body = JSON.stringify(payload);
+  // Use sendBeacon when available so the request survives page unload.
+  if (navigator.sendBeacon) {
+    try {
+      const blob = new Blob([body], { type: "application/json" });
+      if (navigator.sendBeacon(url, blob)) return;
+    } catch {
+      /* fall through to fetch */
+    }
+  }
+  fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body,
+    keepalive: true,
+  }).catch(() => {});
+}
 
 type Step = "datetime" | "guest" | "confirm";
 
@@ -85,6 +143,21 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
   const [availableDays, setAvailableDays] = useState<Set<string>>(new Set());
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
 
+  const sessionIdRef = useRef<string>("");
+  if (!sessionIdRef.current) sessionIdRef.current = getOrCreateSessionId();
+
+  const track = useCallback(
+    (event: TrackEvent, extra?: Omit<TrackPayload, "sessionId" | "event">) => {
+      if (!sessionIdRef.current) return;
+      sendTrack(slug, {
+        sessionId: sessionIdRef.current,
+        event,
+        ...extra,
+      });
+    },
+    [slug],
+  );
+
   function validateField(field: string, value: string) {
     const guestFields = { firstName: booking.firstName, lastName: booking.lastName, email: booking.email };
     const testData = { ...guestFields, [field]: value, date: booking.date || "2000-01-01", time: booking.time || "12:00", partySize: booking.partySize };
@@ -121,11 +194,22 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
     return Object.keys(filtered).length === 0;
   }
 
-  // Notify embed parent when step changes
+  // Fire a single `view` event when the form first mounts.
+  useEffect(() => {
+    track("view", {
+      referrer:
+        typeof document !== "undefined" ? document.referrer || undefined : undefined,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Notify embed parent when step changes + record funnel transition.
   useEffect(() => {
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("platzeo:step-changed", { detail: { step } }));
     }
+    track("step_changed", { step });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
 
   const today = new Date();
@@ -183,6 +267,7 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
 
   function selectDate(dateStr: string) {
     setBooking((b) => ({ ...b, date: dateStr, time: "" }));
+    track("date_selected", { date: dateStr, partySize: booking.partySize });
   }
 
   const daysInMonth = getDaysInMonth(calMonth.year, calMonth.month);
@@ -202,6 +287,11 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
     if (!validateGuestStep()) return;
     setSubmitting(true);
     setSubmitError(null);
+    track("submit_started", {
+      date: booking.date,
+      time: booking.time,
+      partySize: booking.partySize,
+    });
     try {
       const result = await api.booking.reserve(slug, {
         date: booking.date,
@@ -217,6 +307,15 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
       setReservationStatus(result.status || "confirmed");
       setVerificationRequired(!!result.verificationRequired);
       setDone(true);
+      track("submit_succeeded", {
+        date: booking.date,
+        time: booking.time,
+        partySize: booking.partySize,
+        meta: {
+          status: result.status || "confirmed",
+          verificationRequired: !!result.verificationRequired,
+        },
+      });
       // Notify embed parent (if embedded)
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("platzeo:booking-confirmed"));
@@ -224,6 +323,12 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
       }
     } catch (err: any) {
       setSubmitError(err.message || "Reservierung fehlgeschlagen");
+      track("submit_failed", {
+        date: booking.date,
+        time: booking.time,
+        partySize: booking.partySize,
+        meta: { error: err?.message ?? "unknown" },
+      });
     } finally {
       setSubmitting(false);
     }
@@ -318,7 +423,10 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
               {Array.from({ length: maxPartySize }, (_, i) => i + 1).map((n) => (
                 <button
                   key={n}
-                  onClick={() => setBooking((b) => ({ ...b, partySize: n, date: "", time: "" }))}
+                  onClick={() => {
+                    setBooking((b) => ({ ...b, partySize: n, date: "", time: "" }));
+                    track("party_size_selected", { partySize: n });
+                  }}
                   className={cn(
                     "w-10 h-10 rounded-md text-sm font-medium transition-colors",
                     booking.partySize === n
@@ -433,7 +541,14 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
                     {slots.filter((s) => s.available).map((slot) => (
                       <button
                         key={slot.time}
-                        onClick={() => setBooking((b) => ({ ...b, time: slot.time }))}
+                        onClick={() => {
+                          setBooking((b) => ({ ...b, time: slot.time }));
+                          track("time_selected", {
+                            date: booking.date,
+                            time: slot.time,
+                            partySize: booking.partySize,
+                          });
+                        }}
                         className={cn(
                           "px-3 h-9 rounded-md text-sm font-medium transition-colors",
                           booking.time === slot.time

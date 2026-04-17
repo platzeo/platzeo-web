@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
+import { Plus, Search, X } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Input, Select } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -200,7 +201,7 @@ interface TableModalProps {
 }
 
 export function TableModal({ open, onClose, table }: TableModalProps) {
-  const { areas, tables, createTable, updateTable } = useAdminStore();
+  const { areas, tables, tags, createTable, updateTable, createTag } = useAdminStore();
 
   const [name, setName] = useState("");
   const [areaId, setAreaId] = useState("");
@@ -221,7 +222,7 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
   const [useSeatLayout, setUseSeatLayout] = useState(false);
   const [combinableWith, setCombinableWith] = useState<string[]>([]);
   const [combiSeatsLost, setCombiSeatsLost] = useState<Record<string, number>>({});
-  const [tagsInput, setTagsInput] = useState("");
+  const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
@@ -264,7 +265,7 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
       }
       setCombinableWith(table.combinableWith ?? []);
       setCombiSeatsLost(table.combiSeatsLost ?? {});
-      setTagsInput(table.tags.join(", "));
+      setSelectedTagIds(table.tags ?? []);
     } else {
       setName("");
       setAreaId(areas[0]?.id || "");
@@ -280,7 +281,7 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
       setUseSeatLayout(false);
       setCombinableWith([]);
       setCombiSeatsLost({});
-      setTagsInput("");
+      setSelectedTagIds([]);
     }
     setErrors({});
   }, [open, table, areas]);
@@ -329,11 +330,6 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
     e.preventDefault();
     if (!validate()) return;
 
-    const tags = tagsInput
-      .split(",")
-      .map((t) => t.trim())
-      .filter(Boolean);
-
     const data: Record<string, unknown> = {
       name: name.trim(),
       areaId: areaId || null,
@@ -350,7 +346,7 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
       combiSeatsLost: Object.fromEntries(
         Object.entries(combiSeatsLost).filter(([id]) => combinableWith.includes(id)),
       ),
-      tags,
+      tags: selectedTagIds,
     };
 
     setSaving(true);
@@ -541,11 +537,14 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
                 </div>
               )}
 
-            <Input
-              label="Tags"
-              value={tagsInput}
-              onChange={(e) => setTagsInput(e.target.value)}
-              placeholder="z.B. Terrasse, Fenster, VIP"
+            <TagPicker
+              availableTags={tags}
+              selectedIds={selectedTagIds}
+              onChange={setSelectedTagIds}
+              onCreate={async (name) => {
+                const t = await createTag({ name });
+                setSelectedTagIds((prev) => [...prev, t.id]);
+              }}
             />
           </div>
 
@@ -734,6 +733,176 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
         </div>
       </form>
     </Modal>
+  );
+}
+
+// ── Tag picker (searchable multi-select) ────────────────────────────
+
+function TagPicker({
+  availableTags,
+  selectedIds,
+  onChange,
+  onCreate,
+}: {
+  availableTags: { id: string; name: string }[];
+  selectedIds: string[];
+  onChange: (ids: string[]) => void;
+  onCreate: (name: string) => Promise<void>;
+}) {
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function handleClick(e: MouseEvent) {
+      if (boxRef.current && !boxRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, [open]);
+
+  const q = query.trim().toLowerCase();
+  const unselected = availableTags.filter((t) => !selectedIds.includes(t.id));
+  const matches = q
+    ? unselected.filter((t) => t.name.toLowerCase().includes(q))
+    : unselected;
+  const canCreate =
+    q.length > 0 &&
+    !availableTags.some((t) => t.name.toLowerCase() === q);
+
+  const selected = selectedIds
+    .map((id) => availableTags.find((t) => t.id === id))
+    .filter(Boolean) as { id: string; name: string }[];
+
+  function addTag(id: string) {
+    if (!selectedIds.includes(id)) onChange([...selectedIds, id]);
+    setQuery("");
+  }
+
+  function removeTag(id: string) {
+    onChange(selectedIds.filter((x) => x !== id));
+  }
+
+  async function handleCreate() {
+    const name = query.trim();
+    if (!name || creating) return;
+    setCreating(true);
+    try {
+      await onCreate(name);
+      setQuery("");
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  return (
+    <div>
+      <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
+        Tags
+      </p>
+
+      {selected.length > 0 && (
+        <div className="flex flex-wrap gap-1 mb-2">
+          {selected.map((t) => (
+            <span
+              key={t.id}
+              className="inline-flex items-center gap-1 px-2 h-6 rounded-full bg-[var(--color-primary)]/10 text-[var(--color-primary)] text-xs"
+            >
+              {t.name}
+              <button
+                type="button"
+                onClick={() => removeTag(t.id)}
+                className="hover:bg-[var(--color-primary)]/20 rounded-full w-3.5 h-3.5 flex items-center justify-center"
+                aria-label={`${t.name} entfernen`}
+              >
+                <X className="w-2.5 h-2.5" />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+
+      <div className="relative" ref={boxRef}>
+        <div className="flex items-center gap-2 h-9 px-3 rounded-md bg-[var(--color-surface-container)] border border-transparent focus-within:border-[var(--color-primary)] transition-colors">
+          <Search className="w-3.5 h-3.5 text-[var(--color-on-surface-variant)] flex-shrink-0" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setOpen(true);
+            }}
+            onFocus={() => setOpen(true)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                if (matches.length > 0) {
+                  addTag(matches[0].id);
+                } else if (canCreate) {
+                  handleCreate();
+                }
+              } else if (e.key === "Escape") {
+                setOpen(false);
+              } else if (e.key === "Backspace" && !query && selected.length > 0) {
+                removeTag(selected[selected.length - 1].id);
+              }
+            }}
+            placeholder={
+              availableTags.length === 0
+                ? "Neuen Tag eingeben…"
+                : "Tag suchen oder neu anlegen…"
+            }
+            className="flex-1 h-full bg-transparent text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-on-surface-variant)] focus:outline-none"
+          />
+        </div>
+
+        {open && (q.length > 0 || unselected.length > 0) && (
+          <div
+            className="absolute left-0 right-0 top-full mt-1 z-20 bg-[var(--color-surface-container-lowest)] rounded-lg py-1 max-h-56 overflow-y-auto"
+            style={{ boxShadow: "var(--shadow-ambient), 0 4px 16px rgba(0,0,0,0.12)" }}
+          >
+            {matches.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  addTag(t.id);
+                }}
+                className="w-full text-left px-3 py-1.5 text-sm text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)] transition-colors"
+              >
+                {t.name}
+              </button>
+            ))}
+            {canCreate && (
+              <button
+                type="button"
+                disabled={creating}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  handleCreate();
+                }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 text-sm text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 transition-colors disabled:opacity-50 border-t border-[var(--color-surface-container)]"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span className="truncate">
+                  Tag „{query.trim()}" anlegen
+                </span>
+              </button>
+            )}
+            {!canCreate && matches.length === 0 && (
+              <p className="px-3 py-2 text-xs text-[var(--color-on-surface-variant)]">
+                Kein Tag gefunden
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 

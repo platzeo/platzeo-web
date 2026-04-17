@@ -15,6 +15,7 @@ export interface TableAvailability {
   shape: string;
   isCombinable: boolean;
   combinableWith: string[];
+  tags: string[];
   isBooked: boolean;
   bookedTime: string | null;
   bookedPartySize: number | null;
@@ -28,6 +29,7 @@ export interface CombinationGroup {
   tableIds: string[];
   names: string[];
   areas: string[];
+  tags: string[];
   combinedMinCapacity: number;
   combinedMaxCapacity: number;
   fitsPartySize: boolean;

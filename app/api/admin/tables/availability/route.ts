@@ -151,6 +151,7 @@ export async function GET(request: NextRequest) {
       shape: table.shape,
       isCombinable: table.isCombinable,
       combinableWith: table.combinableWith || [],
+      tags: (table.tags as string[] | null) || [],
       isBooked,
       bookedTime: conflicting ? conflicting.time.slice(0, 5) : null,
       bookedPartySize: conflicting ? conflicting.partySize : null,
@@ -171,6 +172,7 @@ export async function GET(request: NextRequest) {
     tableIds: string[];
     names: string[];
     areas: string[];
+    tags: string[];
     combinedMinCapacity: number;
     combinedMaxCapacity: number;
     fitsPartySize: boolean;
@@ -180,6 +182,13 @@ export async function GET(request: NextRequest) {
     warningTableIds: string[];
     warningTime: string | null;
   }> = [];
+
+  function intersectTags(...tagLists: Array<string[] | null | undefined>): string[] {
+    const lists = tagLists.map((l) => (l || []) as string[]);
+    if (lists.length === 0) return [];
+    const [first, ...rest] = lists;
+    return first.filter((id) => rest.every((l) => l.includes(id)));
+  }
 
   const seenCombos = new Set<string>();
 
@@ -231,6 +240,7 @@ export async function GET(request: NextRequest) {
         tableIds: [table.id, partnerId],
         names: [table.name, partner.name],
         areas: [...new Set([tableArea, partnerArea].filter(Boolean))],
+        tags: intersectTags(table.tags as string[] | null, partner.tags as string[] | null),
         combinedMinCapacity: combinedMin,
         combinedMaxCapacity: combinedMax,
         fitsPartySize:
@@ -298,6 +308,11 @@ export async function GET(request: NextRequest) {
           tableIds: ids,
           names,
           areas: areaNames,
+          tags: intersectTags(
+            table.tags as string[] | null,
+            p1.tags as string[] | null,
+            p2.tags as string[] | null,
+          ),
           combinedMinCapacity: combinedMin,
           combinedMaxCapacity: combinedMax,
           fitsPartySize:

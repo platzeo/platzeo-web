@@ -11,7 +11,8 @@
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
-    "db:seed": "tsx lib/db/seed.ts"
+    "db:seed": "tsx lib/db/seed.ts",
+    "db:seed-docs": "tsx lib/db/seed-docs.ts"
   },
   "dependencies": {
     "@stripe/stripe-js": "^9.1.0",

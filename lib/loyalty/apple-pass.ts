@@ -9,10 +9,10 @@ import { PKPass } from "passkit-generator";
  * Server-only. Reads signing certificates from disk once at module load
  * (paths supplied via env). Emits a signed .pkpass as a Buffer.
  *
- * Note: pass update web service endpoints under
- *   `${webServiceBaseUrl}/api/loyalty/apple-webservice/v1`
- * are not implemented yet - the URL + authenticationToken are baked into the
- * pass so it's ready for phase-2 update notifications.
+ * Note: pass update web service endpoints live under
+ *   `${webServiceBaseUrl}/api/loyalty/apple-webservice/v1/...`
+ * but the `webServiceURL` field baked into the pass points at the base
+ * (`.../apple-webservice`) — Apple Wallet appends `/v1/...` itself.
  */
 
 // ─── Types ──────────────────────────────────────────────────────────────────
@@ -285,7 +285,9 @@ export async function generateApplePass(input: ApplePassInput): Promise<Buffer> 
     backgroundColor: rgbString(bg),
     foregroundColor: rgbString(fg),
     labelColor: rgbString(fg),
-    webServiceURL: `${input.webServiceBaseUrl.replace(/\/+$/, "")}/api/loyalty/apple-webservice/v1`,
+    // Apple Wallet appends `/v1/devices/...`, `/v1/passes/...`, `/v1/log` to
+    // this base, so it must NOT end with `/v1` (would double up → 404).
+    webServiceURL: `${input.webServiceBaseUrl.replace(/\/+$/, "")}/api/loyalty/apple-webservice`,
     authenticationToken: input.authenticationToken,
     barcodes: [
       {

@@ -5,10 +5,11 @@ import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { useAdminStore } from "@/lib/store";
 import { localDateStr } from "@/lib/utils";
-import { Link2, Users, Clock, AlertTriangle } from "lucide-react";
+import { Link2, Users, Clock, AlertTriangle, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 import type { TableAvailability, CombinationGroup } from "./table-picker";
+import { TagFilter } from "./tag-filter";
 
 function currentTimeHHMM(): string {
   const d = new Date();
@@ -30,6 +31,7 @@ export function WalkInModal() {
   const [partySize, setPartySize] = useState(2);
   const [displayedPartySize, setDisplayedPartySize] = useState(2);
   const [time, setTime] = useState(currentTimeHHMM());
+  const [requiredTagIds, setRequiredTagIds] = useState<string[]>([]);
   const [tables, setTables] = useState<TableAvailability[]>([]);
   const [combinations, setCombinations] = useState<CombinationGroup[]>([]);
   const [loading, setLoading] = useState(false);
@@ -43,6 +45,7 @@ export function WalkInModal() {
       setTables([]);
       setCombinations([]);
       setTime(currentTimeHHMM());
+      setRequiredTagIds([]);
       setSubmitError(null);
       setSubmitting(null);
     }
@@ -79,21 +82,44 @@ export function WalkInModal() {
     const availTables = tables.filter((t) => t.status !== "maintenance" && !t.isBooked);
     const availCombos = combinations.filter((c) => !c.isBooked);
 
+    const hasRequired = requiredTagIds.length > 0;
+    const matchesTags = (tagIds: string[]) =>
+      !hasRequired || requiredTagIds.every((id) => tagIds.includes(id));
+
     const rec = availTables
-      .filter((t) => t.fitsPartySize && !isOversized(t.maxCapacity, displayedPartySize) && !t.hasWarning)
+      .filter((t) =>
+        t.fitsPartySize &&
+        !isOversized(t.maxCapacity, displayedPartySize) &&
+        !t.hasWarning &&
+        matchesTags(t.tags || []),
+      )
       .sort((a, b) => a.maxCapacity - b.maxCapacity || a.name.localeCompare(b.name, "de"));
 
     const recC = availCombos
-      .filter((c) => c.fitsPartySize && !isOversized(c.combinedMaxCapacity, displayedPartySize) && !c.hasWarning)
+      .filter((c) =>
+        c.fitsPartySize &&
+        !isOversized(c.combinedMaxCapacity, displayedPartySize) &&
+        !c.hasWarning &&
+        matchesTags(c.tags || []),
+      )
       .sort((a, b) => a.combinedMaxCapacity - b.combinedMaxCapacity);
 
-    // Fallback: anything that fits even if oversized / has warning
-    const fb = [
-      ...availTables.filter((t) => t.fitsPartySize && !rec.includes(t)),
-    ].sort((a, b) => a.maxCapacity - b.maxCapacity);
+    // Fallback: tables that fit (even if oversized / warning / missing required tags).
+    // Sort so tag-matching ones still appear first before tag-missing ones.
+    const fb = availTables
+      .filter((t) => t.fitsPartySize && !rec.includes(t))
+      .sort((a, b) => {
+        const ta = matchesTags(a.tags || []) ? 0 : 1;
+        const tb = matchesTags(b.tags || []) ? 0 : 1;
+        if (ta !== tb) return ta - tb;
+        return a.maxCapacity - b.maxCapacity;
+      });
 
     return { recommended: rec, recommendedCombos: recC, fallback: fb };
-  }, [tables, combinations, displayedPartySize]);
+  }, [tables, combinations, displayedPartySize, requiredTagIds]);
+
+  const hasTagRequirement = requiredTagIds.length > 0;
+  const noTagMatch = hasTagRequirement && recommended.length + recommendedCombos.length === 0 && fallback.length > 0;
 
   async function seat(tableId: string, combined: string[]) {
     if (submitting) return;
@@ -110,6 +136,7 @@ export function WalkInModal() {
         phone: "",
         tableId,
         combinedTableIds: combined.length > 1 ? combined : undefined,
+        requiredTagIds: requiredTagIds.length > 0 ? requiredTagIds : undefined,
         source: "walkin",
         status: "seated",
       });
@@ -154,16 +181,26 @@ export function WalkInModal() {
           </div>
         </div>
 
-        {/* Time – subtle, current by default */}
-        <div className="flex items-center gap-2 text-xs text-[var(--color-on-surface-variant)]">
-          <Clock className="w-3.5 h-3.5" />
-          <span>Platzieren um</span>
-          <input
-            type="time"
-            value={time}
-            onChange={(e) => setTime(e.target.value)}
-            className="bg-transparent font-mono text-sm text-[var(--color-on-surface)] border-b border-[var(--color-surface-container-high)] focus:border-[var(--color-primary)] outline-none px-1"
-          />
+        {/* Time + Tag filter */}
+        <div className="flex flex-col sm:flex-row sm:items-end gap-3 sm:gap-6">
+          <div className="flex items-center gap-2 text-xs text-[var(--color-on-surface-variant)]">
+            <Clock className="w-3.5 h-3.5" />
+            <span>Platzieren um</span>
+            <input
+              type="time"
+              value={time}
+              onChange={(e) => setTime(e.target.value)}
+              className="bg-transparent font-mono text-sm text-[var(--color-on-surface)] border-b border-[var(--color-surface-container-high)] focus:border-[var(--color-primary)] outline-none px-1"
+            />
+          </div>
+          <div className="flex-1 min-w-0 sm:max-w-xs">
+            <TagFilter
+              selectedTagIds={requiredTagIds}
+              onChange={setRequiredTagIds}
+              label="Muss-Tags"
+              compact
+            />
+          </div>
         </div>
 
         {/* Table cards */}
@@ -183,6 +220,13 @@ export function WalkInModal() {
               <p className="text-sm text-[var(--color-on-surface-variant)]">
                 Kein passender Tisch verfügbar
               </p>
+            </div>
+          )}
+
+          {!showInitialLoading && noTagMatch && (
+            <div className="flex items-start gap-1.5 text-xs text-[var(--color-warning,#7a5d00)] bg-[var(--color-warning-container,#fff3cd)] rounded px-3 py-2 mb-2">
+              <Info className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+              <span>Kein Tisch mit den gewählten Tags frei – nächste Alternativen unten.</span>
             </div>
           )}
 
@@ -224,6 +268,9 @@ export function WalkInModal() {
               })}
               {fallback.map((t) => {
                 const oversized = isOversized(t.maxCapacity, displayedPartySize);
+                const tagMiss =
+                  hasTagRequirement &&
+                  !requiredTagIds.every((id) => (t.tags || []).includes(id));
                 return (
                   <TableCard
                     key={t.id}
@@ -231,13 +278,15 @@ export function WalkInModal() {
                     area={t.area}
                     capacity={formatCap(t.minCapacity, t.maxCapacity)}
                     hint={
-                      t.hasWarning
-                        ? `Folge-Res. ${t.warningTime}`
-                        : oversized
-                          ? `Groß für ${displayedPartySize}P`
-                          : undefined
+                      tagMiss
+                        ? "Ohne gewählte Tags"
+                        : t.hasWarning
+                          ? `Folge-Res. ${t.warningTime}`
+                          : oversized
+                            ? `Groß für ${displayedPartySize}P`
+                            : undefined
                     }
-                    warning={t.hasWarning}
+                    warning={t.hasWarning || tagMiss}
                     busy={submitting === t.id}
                     disabled={!!submitting || loading}
                     onClick={() => seat(t.id, [t.id])}

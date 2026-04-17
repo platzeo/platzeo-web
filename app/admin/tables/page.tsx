@@ -100,7 +100,10 @@ function StatusDropdown({
 }
 
 export default function TablesPage() {
-  const { tables, areas, refetchTables } = useAdminStore();
+  const { tables, areas, tags, refetchTables } = useAdminStore();
+  const tagNameById: Record<string, string> = Object.fromEntries(
+    tags.map((t) => [t.id, t.name]),
+  );
 
   const [viewMode, setViewMode] = useState<ViewMode>("floorplan");
   const [selectedArea, setSelectedArea] = useState<string>("all");
@@ -290,11 +293,15 @@ export default function TablesPage() {
 
                     {table.tags.length > 0 && (
                       <div className="flex flex-wrap gap-1">
-                        {table.tags.map((tag) => (
-                          <Badge key={tag} variant="muted">
-                            {tag}
-                          </Badge>
-                        ))}
+                        {table.tags.map((id) => {
+                          const name = tagNameById[id];
+                          if (!name) return null;
+                          return (
+                            <Badge key={id} variant="muted">
+                              {name}
+                            </Badge>
+                          );
+                        })}
                       </div>
                     )}
 

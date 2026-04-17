@@ -111,6 +111,19 @@ async function seed() {
 
   console.log("  ✓ Areas");
 
+  // ─── Tags ───────────────────────────────────────────────────────
+  const [tagFenster, tagRollstuhl, tagTerrasse, tagPrivat] = await db
+    .insert(schema.tags)
+    .values([
+      { restaurantId: restaurant.id, name: "Fensterplatz", sortOrder: 0 },
+      { restaurantId: restaurant.id, name: "Rollstuhlgerecht", sortOrder: 1 },
+      { restaurantId: restaurant.id, name: "Terrasse", sortOrder: 2 },
+      { restaurantId: restaurant.id, name: "Privatraum", sortOrder: 3 },
+    ])
+    .returning();
+
+  console.log("  ✓ Tags");
+
   // ─── Tables ─────────────────────────────────────────────────────
   const insertedTables = await db
     .insert(schema.tables)
@@ -148,7 +161,7 @@ async function seed() {
         isOnlineBookable: true,
         isCombinable: true,
         status: "free" as const,
-        tags: ["Fensterplatz"],
+        tags: [tagFenster.id],
         sortOrder: 2,
       },
       {
@@ -184,7 +197,7 @@ async function seed() {
         isOnlineBookable: true,
         isCombinable: false,
         status: "free" as const,
-        tags: ["Rollstuhlgerecht"],
+        tags: [tagRollstuhl.id],
         sortOrder: 5,
       },
       {
@@ -196,7 +209,7 @@ async function seed() {
         isOnlineBookable: true,
         isCombinable: false,
         status: "free" as const,
-        tags: ["Terrasse"],
+        tags: [tagTerrasse.id],
         sortOrder: 6,
       },
       {
@@ -208,7 +221,7 @@ async function seed() {
         isOnlineBookable: true,
         isCombinable: false,
         status: "free" as const,
-        tags: ["Terrasse"],
+        tags: [tagTerrasse.id],
         sortOrder: 7,
       },
       {
@@ -220,7 +233,7 @@ async function seed() {
         isOnlineBookable: true,
         isCombinable: false,
         status: "free" as const,
-        tags: ["Terrasse"],
+        tags: [tagTerrasse.id],
         sortOrder: 8,
       },
       {
@@ -232,7 +245,7 @@ async function seed() {
         isOnlineBookable: false,
         isCombinable: false,
         status: "free" as const,
-        tags: ["Privatraum"],
+        tags: [tagPrivat.id],
         sortOrder: 9,
       },
     ])

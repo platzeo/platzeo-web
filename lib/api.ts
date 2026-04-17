@@ -78,6 +78,19 @@ export const api = {
       }),
     deleteArea: (id: string) =>
       request<any>(`/api/admin/areas/${id}`, { method: "DELETE" }),
+    getTags: () => request<any[]>("/api/admin/tags"),
+    createTag: (data: Record<string, unknown>) =>
+      request<any>("/api/admin/tags", {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
+    updateTag: (id: string, data: Record<string, unknown>) =>
+      request<any>(`/api/admin/tags/${id}`, {
+        method: "PUT",
+        body: JSON.stringify(data),
+      }),
+    deleteTag: (id: string) =>
+      request<any>(`/api/admin/tags/${id}`, { method: "DELETE" }),
     getGuests: () => request<any[]>("/api/admin/guests"),
     getGuest: (id: string) => request<any>(`/api/admin/guests/${id}`),
     updateGuest: (id: string, data: Record<string, unknown>) =>
@@ -92,6 +105,12 @@ export const api = {
         body: JSON.stringify({ shifts }),
       }),
     getDashboard: () => request<any>("/api/admin/dashboard"),
+    getAnalytics: (from: string, to: string) =>
+      request<any>(`/api/admin/analytics?from=${from}&to=${to}`),
+    getAnalyticsFunnel: (from: string, to: string) =>
+      request<any>(`/api/admin/analytics/funnel?from=${from}&to=${to}`),
+    getAnalyticsLoyalty: (from: string, to: string) =>
+      request<any>(`/api/admin/analytics/loyalty?from=${from}&to=${to}`),
     uploadImage: async (file: File, type: "logo" | "hero") => {
       const formData = new FormData();
       formData.append("file", file);

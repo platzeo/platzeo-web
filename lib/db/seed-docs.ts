@@ -1,0 +1,1129 @@
+import "dotenv/config";
+import { drizzle } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
+import { sql } from "drizzle-orm";
+import * as schema from "./schema";
+
+// Idempotent seed for platzeo.de documentation. Creates one category +
+// article per core feature in the web admin, staff app, and platform.
+// Run with: npx tsx lib/db/seed-docs.ts
+// Re-running is safe: slug conflicts are ignored, existing rows are not
+// overwritten (so manual edits by platform admins are preserved).
+
+type SeedArticle = {
+  slug: string;
+  title: string;
+  summary: string;
+  body: string;
+};
+
+type SeedCategory = {
+  slug: string;
+  title: string;
+  description: string;
+  icon: string;
+  articles: SeedArticle[];
+};
+
+const CATEGORIES: SeedCategory[] = [
+  {
+    slug: "erste-schritte",
+    title: "Erste Schritte",
+    description:
+      "Restaurant einrichten, Öffnungszeiten und Tische konfigurieren.",
+    icon: "Rocket",
+    articles: [
+      {
+        slug: "account-anlegen",
+        title: "Account anlegen & erstes Restaurant",
+        summary:
+          "In unter fünf Minuten vom Signup bis zur aktiven Buchungsseite.",
+        body: `# Willkommen bei platzeo.de
+
+Dieser Leitfaden führt Sie vom Erstellen Ihres Accounts bis zur ersten angenommenen Reservierung.
+
+## 1. Registrieren
+
+Gehen Sie auf [/signup](/signup) und legen Sie Ihren Account mit Ihrer E-Mail-Adresse an. Sie erhalten eine Bestätigungsmail mit einem Verifizierungslink.
+
+> Tipp: Nutzen Sie eine Sammel-E-Mail wie \`reservierung@ihr-restaurant.de\`, damit das ganze Team Benachrichtigungen mitliest.
+
+## 2. Restaurant-Grunddaten
+
+Nach dem ersten Login landen Sie im Admin-Dashboard. Unter **Einstellungen → Restaurant** hinterlegen Sie:
+
+- Name, Adresse und Kontakt
+- Primärfarbe und Logo (für Buchungsseite und Wallet-Pässe)
+- Standard-Sprache (Deutsch oder Englisch)
+
+## 3. Öffnungszeiten & Schichten
+
+Öffnungszeiten sind die Grundlage für alle Verfügbarkeiten. Legen Sie unter **Einstellungen → Öffnungszeiten** pro Wochentag an:
+
+1. Mittags- und Abendservice getrennt als Schichten
+2. Letzte Annahmezeit pro Schicht
+3. Pausen oder geschlossene Tage
+
+## 4. Tische anlegen
+
+Unter **Tische** können Sie pro Bereich (z. B. *Innen*, *Terrasse*) Tische mit Kapazität hinzufügen. Der visuelle Grundriss-Editor hilft beim Positionieren.
+
+## 5. Buchungsseite aktivieren
+
+Sobald Öffnungszeiten und Tische stehen, öffnen Sie Ihre öffentliche Buchungsseite unter \`ihr-slug.platzeo.de\`. Die Seite ist sofort live.
+
+## Nächste Schritte
+
+- [Öffnungszeiten und Schichten einrichten](/dokumentation/oeffnungszeiten)
+- [Tische und Bereiche definieren](/dokumentation/tische-bereiche)
+- [Buchungsseite aktivieren und anpassen](/dokumentation/buchungsseite-aktivieren)`,
+      },
+      {
+        slug: "oeffnungszeiten",
+        title: "Öffnungszeiten und Schichten einrichten",
+        summary:
+          "Wochenplan, Schichten, letzte Annahmezeit und geschlossene Tage.",
+        body: `# Öffnungszeiten und Schichten
+
+Öffnungszeiten steuern, wann Gäste reservieren können und welche Slots Ihre Buchungsseite anzeigt.
+
+## Schichten verstehen
+
+Eine *Schicht* ist ein durchgehender Servicezeitraum. Typische Konfigurationen:
+
+- Mittagsservice 12:00 – 14:30
+- Abendservice 18:00 – 22:30
+
+Innerhalb einer Schicht werden Slots im Intervall Ihrer **Slot-Intervall**-Einstellung angeboten (z. B. alle 30 Minuten).
+
+## Pro Wochentag
+
+Unter **Einstellungen → Öffnungszeiten** setzen Sie für jeden Wochentag eine oder mehrere Schichten. Ruhetage markieren Sie als *geschlossen*.
+
+## Letzte Annahme
+
+Die *Letzte Annahmezeit* legt fest, wann der letzte Slot einer Schicht buchbar ist. Gäste, die später kommen wollen, sehen diesen Slot nicht mehr.
+
+## Vorlaufzeit
+
+Zwei Stellschrauben steuern, wie spät noch gebucht werden darf:
+
+- **Mindest-Vorlaufzeit** (Stunden) – Default 2 Stunden
+- **Maximale Vorlaufzeit** (Tage) – Default 60 Tage
+
+## Sonderfälle
+
+Feiertage und Sonderöffnungszeiten pflegen Sie über die *Ausnahmen*-Liste: Datum + Zeiten oder *geschlossen*. Ausnahmen überschreiben die Wochenregel.`,
+      },
+      {
+        slug: "tische-bereiche",
+        title: "Tische und Bereiche definieren",
+        summary:
+          "Bereiche (Innen, Terrasse), Kapazitäten, Kombinierbarkeit und Grundriss.",
+        body: `# Tische und Bereiche
+
+## Bereiche
+
+Ein *Bereich* gruppiert Tische mit ähnlichen Eigenschaften, z. B. *Innen*, *Terrasse*, *Bar*. Unter **Tische → Bereiche** legen Sie sie an und sortieren sie.
+
+## Tisch-Eigenschaften
+
+Jeder Tisch hat:
+
+- Name (Anzeige intern + optional öffentlich)
+- Kapazität (min / max Gäste)
+- Form (rund, rechteckig, quadratisch)
+- Optionaler Turnover (Standarddauer pro Sitzung)
+
+## Kombinierbare Tische
+
+Zwei oder mehr Tische können zu einer größeren Einheit zusammengelegt werden. Das System erkennt automatisch: Ist der Kombi-Tisch gebucht, werden die Einzeltische blockiert (und umgekehrt).
+
+## Grundriss-Editor
+
+Unter **Tische → Grundriss** positionieren Sie Tische per Drag-and-Drop auf einem Canvas. Wände, Trennelemente und Beschriftungen helfen dem Team, sich zu orientieren. Der Grundriss ist identisch in der Web-Admin und in der Staff-App.
+
+## Tischwarnung
+
+Das Feld *Tischwarnung (Minuten)* zeigt auf der Tisch-Ansicht ein Warnsymbol, wenn ein Tisch länger als die eingestellte Zeit über seine Plan-Dauer hinaus besetzt ist.`,
+      },
+      {
+        slug: "buchungsseite-aktivieren",
+        title: "Buchungsseite aktivieren",
+        summary:
+          "Öffentliche URL, Aktivierungs-Toggle und Deaktivierungs-Hinweis.",
+        body: `# Buchungsseite aktivieren
+
+Jedes Restaurant erhält automatisch eine öffentliche Buchungsseite unter \`ihr-slug.platzeo.de\`.
+
+## Slug ändern
+
+Der Slug ist in den URLs enthalten. Änderungen unter **Einstellungen → Restaurant** schlagen auf die Buchungsseite und alle Embed-Integrationen durch.
+
+## Aktiv / Inaktiv
+
+Unter **Buchungsseite → Status** schalten Sie die Seite auf *aktiv* oder *inaktiv*. Eine inaktive Seite zeigt einen konfigurierbaren Hinweistext (**Einstellungen → Deaktivierungs-Hinweis**) und nimmt keine Reservierungen an.
+
+## Custom Domain
+
+Mit dem Plan *Pro* oder *Kette* können Sie eine eigene Domain wie \`reservierung.ihr-restaurant.de\` verbinden. Der Support unterstützt bei DNS und SSL-Zertifikat.`,
+      },
+    ],
+  },
+
+  {
+    slug: "reservierungen",
+    title: "Reservierungen",
+    description:
+      "Buchungen annehmen, verwalten, Gäste begrüßen und Sonderfälle behandeln.",
+    icon: "CalendarDays",
+    articles: [
+      {
+        slug: "reservierungsfluss",
+        title: "Reservierungsfluss verstehen",
+        summary:
+          "Vom eingehenden Online-Booking bis zum Check-out, inkl. Status-Lebenszyklus.",
+        body: `# Reservierungsfluss
+
+## Status-Lebenszyklus
+
+Jede Reservierung durchläuft folgende Status:
+
+1. **pending** – Gast hat reserviert, Restaurant hat noch nicht bestätigt. Nur im *Request*-Modus relevant.
+2. **confirmed** – Bestätigt, Platz reserviert.
+3. **seated** – Gast sitzt am Tisch.
+4. **completed** – Service beendet, Tisch ist wieder frei.
+5. **cancelled** – Durch Gast oder Restaurant storniert.
+6. **no_show** – Gast ist nicht erschienen.
+
+## Instant vs. Request
+
+Unter **Einstellungen → Buchung** wählen Sie den Bestätigungsmodus:
+
+- **Instant** – Reservierung ist sofort bestätigt.
+- **Request** – Jede Buchung landet als \`pending\` im Dashboard und muss manuell bestätigt werden.
+
+Sie können den Request-Modus auch nur *ab einer bestimmten Gästezahl* aktivieren, z. B. Gruppen ab 6 Personen.
+
+## Benachrichtigungen
+
+Gäste erhalten automatisch Bestätigungen per E-Mail. Änderungen am Status (Bestätigung, Stornierung) lösen ebenfalls E-Mails aus.
+
+## Im Admin
+
+Im Kalender ([/admin/calendar](/admin/calendar)) sehen Sie alle Reservierungen als Tages-, Wochen- oder Monatssicht. Ein Klick auf eine Reservierung öffnet das Detail-Panel mit allen Aktionen.`,
+      },
+      {
+        slug: "manuelle-buchung",
+        title: "Manuelle Buchungen und Walk-ins",
+        summary:
+          "Telefonreservierungen, Laufkundschaft und Sonderfälle schnell erfassen.",
+        body: `# Manuelle Buchungen anlegen
+
+Nicht jede Reservierung kommt online. Für Telefon- und Spontangäste stehen zwei Wege zur Verfügung.
+
+## Neue Reservierung
+
+Button *+ Neue Reservierung* (oben rechts im Admin) öffnet ein Formular:
+
+1. Datum, Uhrzeit, Gästezahl
+2. Gast anlegen oder aus Profilen auswählen
+3. Optional: Anlass, Notizen, Tags
+4. Tisch zuweisen oder offen lassen (Auto-Zuweisung)
+
+Die Reservierung ist sofort \`confirmed\`.
+
+## Walk-in
+
+Für Laufkundschaft, die bereits am Tisch sitzt, nutzen Sie den Walk-in-Dialog. Der Gast bekommt keinen E-Mail-Flow; Start- und Endzeit basieren auf *jetzt*.
+
+## Kapazitäts-Check
+
+Wenn kein Tisch passt, warnt das System. Sie können trotzdem bestätigen (*Kapazität ignorieren*), Übersetzung: die Reservierung wird angenommen, auch wenn kein freier Tisch verfügbar ist.`,
+      },
+      {
+        slug: "gaesteprofile",
+        title: "Gästeprofile und Notizen",
+        summary:
+          "Stammgäste erkennen, Präferenzen und Notizen dauerhaft speichern.",
+        body: `# Gästeprofile
+
+platzeo.de legt zu jeder Reservierung ein Gastprofil an. Existiert die E-Mail bereits, werden alle Buchungen verknüpft.
+
+## Was wird gespeichert
+
+- Name, E-Mail, Telefon
+- Notizen (intern)
+- Tags (z. B. *Allergiker*, *VIP*)
+- Besuchshistorie mit allen vergangenen Reservierungen
+- Durchschnittliche Gruppengröße und Gesamtanzahl an Besuchen
+
+## Tags verwalten
+
+Unter **Gäste → Tags** legen Sie Tags an und vergeben Farben. Tags filtern die Gästeliste und können Reservierungen direkt zugeordnet werden.
+
+## DSGVO und Löschung
+
+Gäste können unter [/my](/my) selbst Datenexport und Löschung anfordern. Alternativ löscht das Personal ein Profil unter **Gäste → Detail → Löschen**; personenbezogene Daten werden anonymisiert, die Reservierungshistorie bleibt für Statistik erhalten.`,
+      },
+      {
+        slug: "no-shows-stornos",
+        title: "No-Shows und Stornierungen",
+        summary:
+          "Wie Sie mit nicht erschienenen Gästen und Last-Minute-Absagen umgehen.",
+        body: `# No-Shows und Stornierungen
+
+## Stornierung durch den Gast
+
+Jede Bestätigungsmail enthält einen persönlichen Link zum Stornieren oder Ändern der Reservierung. Intern wird die Reservierung auf \`cancelled\` gesetzt, der Tisch wird frei.
+
+## Stornierung durch das Restaurant
+
+Im Detailpanel einer Reservierung finden Sie *Stornieren*. Ein optionaler Grund wird in den Notizen gespeichert, der Gast erhält eine Stornomail.
+
+## No-Show markieren
+
+Ist der Gast zur Zeit nicht erschienen, markieren Sie die Reservierung als \`no_show\`. Vorteil: die Kennzahl taucht in der Analytics auf, und das Gastprofil sammelt No-Show-Markierungen – hilft bei wiederholten Mustern.
+
+## Automatische No-Show-Erkennung
+
+Ab *Tischwarnung (Minuten)* nach der geplanten Startzeit zeigt die Tischansicht eine Warnung. Eine automatische Status-Änderung findet nicht statt – das bleibt manuell, um Fehlalarme zu vermeiden.`,
+      },
+    ],
+  },
+
+  {
+    slug: "tische",
+    title: "Tische & Grundriss",
+    description:
+      "Tische, Bereiche, Kombis und Live-Status während des Services.",
+    icon: "Armchair",
+    articles: [
+      {
+        slug: "floor-plan-editor",
+        title: "Grundriss-Editor",
+        summary:
+          "Tische, Wände, Trenner und Labels auf einem Canvas positionieren.",
+        body: `# Grundriss-Editor
+
+Der Grundriss-Editor unter **Tische → Grundriss** bildet Ihren Gastraum ab.
+
+## Elemente
+
+- **Tische** – aus der Tischliste werden Rechtecke oder Kreise; Ziehen positioniert, Rotieren per Handle.
+- **Wände** – durchgezogene Linien.
+- **Trenner** – gestrichelte Linien (z. B. Raumteiler).
+- **Labels** – Textbeschriftungen für Bereiche.
+
+## Per-Kante-Sitzplätze
+
+Für rechteckige Tische stellen Sie pro Kante (oben, unten, links, rechts) ein, wieviele Sitzplätze dort sein sollen. Wichtig für korrekte Anzeige in der Staff-App und für kombinierte Tische.
+
+## Speichern
+
+Änderungen werden lokal gesammelt und mit *Speichern* oben rechts persistiert. Andere Geräte sehen den neuen Grundriss sofort nach dem Laden.`,
+      },
+      {
+        slug: "tisch-status",
+        title: "Tisch-Status während des Services",
+        summary:
+          "free, reserved, occupied, maintenance – was bedeuten die Farben?",
+        body: `# Tisch-Status
+
+Im Live-Modus (Tagesansicht) hat jeder Tisch einen Status mit Farbcode:
+
+- **Free** – neutrales Grau: kein Gast, keine anstehende Reservierung in der nächsten Stunde.
+- **Reserved** – Gelb: Reservierung steht bevor, Tisch noch leer.
+- **Occupied** – Grün: Gast sitzt (\`seated\` Status).
+- **Maintenance** – Rot: Tisch ist manuell gesperrt (z. B. Defekt).
+
+## Aktionen per Klick
+
+Klick auf einen Tisch im Live-Modus öffnet das Aktionsmenü:
+
+- *Einsetzen* – nächste Reservierung als \`seated\` markieren
+- *Tisch frei* – laufende Reservierung auf \`completed\`
+- *Wartung* – Tisch sperren
+
+## Kombinierbare Tische
+
+Wird ein Kombi-Tisch genutzt, werden die Einzeltische gesperrt und mit gestricheltem Rahmen angezeigt.`,
+      },
+    ],
+  },
+
+  {
+    slug: "buchungsseite",
+    title: "Buchungsseite",
+    description:
+      "Die öffentliche Seite, auf der Gäste reservieren – Design, Texte, Felder.",
+    icon: "Palette",
+    articles: [
+      {
+        slug: "design-anpassen",
+        title: "Design anpassen",
+        summary:
+          "Farben, Schriftart, Corner-Radius, Hero-Stil und Custom CSS.",
+        body: `# Design der Buchungsseite
+
+Unter **Buchungsseite** bearbeiten Sie das Aussehen Ihrer öffentlichen Reservierungsseite ohne Code.
+
+## Primärfarbe
+
+Die Primärfarbe färbt Buttons, Akzente und Links. Wählen Sie einen Hex-Wert, der zu Ihrem Brand passt. platzeo errechnet automatisch passende Hell-/Dunkelvarianten.
+
+## Theme & Typo
+
+- **Theme-Modus** – light, dark oder automatisch nach Systemeinstellung des Besuchers.
+- **Schriftart** – eine Auswahl kuratierter Google Fonts.
+- **Corner Radius** – 0 bis 24 px, beeinflusst Inputs, Cards und Buttons.
+- **Button-Stil** – *filled*, *outline* oder *text*.
+
+## Hero
+
+Der Hero-Bereich ist der obere Teil Ihrer Seite. Stile:
+
+- **Gradient** – Farbverlauf aus Primärfarbe
+- **Image** – Ihr Hero-Bild (vollflächig)
+- **Minimal** – einfacher Header ohne großes Bild
+
+## Custom CSS
+
+Für Power-User: unter *Erweitert → Custom CSS* können Sie beliebige CSS-Regeln hinzufügen. Scope ist auf die Buchungsseite beschränkt.`,
+      },
+      {
+        slug: "texte-anpassen",
+        title: "Texte und Sprache",
+        summary:
+          "Überschriften, Schritte, Bestätigungen – alles frei editierbar.",
+        body: `# Texte anpassen
+
+Alle sichtbaren Texte auf der Buchungsseite sind editierbar. Unter **Buchungsseite → Inhalte** finden Sie:
+
+- **Seitentitel** – Browser-Tab und OpenGraph
+- **Begrüßungstext** – über der ersten Auswahl
+- **Formular-Überschrift** – über Gast-Daten
+- **Schritt-Labels** – \`Schritt 1\`, \`Schritt 2\`, \`Schritt 3\`
+- **Bestätigungsnachricht** – nach erfolgreicher Buchung
+- **Wartend-Nachricht** – im Request-Modus
+- **Footer-Text** – unten auf der Seite
+
+## Mehrsprachig
+
+Die Oberfläche selbst wird in Deutsch oder Englisch ausgeliefert (**Buchungsseite → Sprache**). Ihre eigenen Texte gelten zweisprachig parallel, sofern Sie sie in beiden Sprachen pflegen.`,
+      },
+      {
+        slug: "form-felder",
+        title: "Formular-Felder konfigurieren",
+        summary:
+          "Telefon, Notizen, Anlass, AGB, Newsletter und Custom Fields.",
+        body: `# Formular-Felder
+
+Steuern Sie unter **Buchungsseite → Formular**, welche Felder der Gast ausfüllen muss.
+
+## Standard-Felder
+
+- **Telefon** – sichtbar / versteckt
+- **Notizen** – optionales Freitextfeld
+- **Anlass** – Geburtstag, Geschäftsessen, ... (Liste frei konfigurierbar)
+
+## AGB und Newsletter
+
+- **AGB akzeptieren** – Checkbox mit Link zu Ihrer AGB-Seite.
+- **Newsletter-Opt-in** – mit eigener Label-Formulierung (Consent muss klar sein).
+
+## Custom Fields
+
+Fügen Sie eigene Felder hinzu: Label, Typ (Text, Auswahl, Checkbox), Pflicht ja/nein. Die Werte landen als JSON in den Reservierungsnotizen.
+
+## Party Size Style
+
+- **Buttons** – Gast tippt auf 2 / 3 / 4 / … (klar und schnell).
+- **Stepper** – Plus-Minus-Widget (Platz-sparend auf Mobile).`,
+      },
+    ],
+  },
+
+  {
+    slug: "treueprogramm",
+    title: "Treueprogramm",
+    description:
+      "Stempelkarten oder Punkte mit Apple & Google Wallet-Pässen.",
+    icon: "Gift",
+    articles: [
+      {
+        slug: "loyalty-konfigurieren",
+        title: "Treueprogramm konfigurieren",
+        summary:
+          "Stempel vs. Punkte, Belohnungen, Gültigkeit und Startbonus.",
+        body: `# Treueprogramm konfigurieren
+
+Unter **Treueprogramm** aktivieren Sie das Loyalty-System. Pro Restaurant gibt es genau ein aktives Programm.
+
+## Modus wählen
+
+- **Stempelkarte** – Klassiker: Pro Besuch 1 Stempel, bei N Stempeln gibt es eine Belohnung.
+- **Punkte** – flexibler: Pro Besuch X Punkte, Gast kann aus mehreren Belohnungen wählen.
+
+## Einheitenname
+
+Sie können die Einheit umbenennen: statt *Punkt / Punkte* z. B. *Stern / Sterne*, oder *Kaffee / Kaffees*. Einfluss auf alle Anzeigetexte.
+
+## Belohnungen
+
+Unter **Treueprogramm → Belohnungen** legen Sie an:
+
+- Titel und Beschreibung
+- Kostenstelle (Stempelanzahl oder Punkte)
+- Gutschein-Typ: Prozent, Festbetrag, Gratisartikel, Custom
+- Gültigkeitszeitraum und maximale Einlösungen
+
+## Startbonus
+
+Neue Gäste bekommen optional einen Startbonus bei der ersten Ausgabe der Karte (z. B. 1 Gratis-Stempel).`,
+      },
+      {
+        slug: "wallet-paesse",
+        title: "Apple und Google Wallet",
+        summary:
+          "Pässe direkt aufs Handy – Ausstellung, Updates und Push-Benachrichtigungen.",
+        body: `# Wallet-Pässe
+
+Treuekarten existieren als signierte Pässe in Apple Wallet und Google Wallet. Der Gast scannt einen QR-Code oder klickt einen Link – der Pass landet im Wallet.
+
+## Apple Wallet
+
+- Pässe werden mit einem Pass-Type-Identifier signiert (managed by platzeo).
+- Nach dem Hinzufügen registriert das Gerät einen Push-Token. Änderungen (neuer Stempel, Einlösung) pushen wir per APNs an das Gerät – die Karte aktualisiert sich automatisch.
+
+## Google Wallet
+
+Google Wallet nutzt Loyalty-Class-IDs. Pass-Updates erfolgen über die Google Wallet API, ebenfalls automatisch.
+
+## Pass-Design
+
+Unter **Treueprogramm → Karten-Design** stellen Sie ein:
+
+- Hintergrundfarbe
+- Hero-Nachricht (eine Zeile, oben auf der Karte)
+- Textfarbe
+- Rückseiten-Felder: Telefon, Website, Instagram, Freitext`,
+      },
+      {
+        slug: "stempel-buchen",
+        title: "Stempel und Einlösungen (Staff-Flow)",
+        summary:
+          "Wie das Personal am Tisch Stempel vergibt und Belohnungen einlöst.",
+        body: `# Stempeln und Einlösen
+
+## Mit Staff-App
+
+In der platzeo Staff-App gibt es den Button *QR scannen*. Das Handy öffnet die Kamera, der Gast zeigt seinen Wallet-Pass oder seine Karten-E-Mail.
+
+- Nach dem Scan sehen Sie die Karte: aktuelle Stempel/Punkte, offene Belohnungen.
+- *Stempel vergeben* – 1 Stempel / konfigurierbare Punktmenge wird gebucht.
+- *Einlösen* – verfügbare Belohnung auswählen, Einlösung wird protokolliert.
+
+## Mit Web-Admin
+
+Unter **Treueprogramm → Karten** suchen Sie nach Gast oder Kartennummer und führen Stempel/Einlösung direkt aus. Praktisch, wenn der Gast sein Handy vergessen hat.
+
+## Protokoll
+
+Jede Transaktion wird in \`loyalty_transactions\` gespeichert (Typ: \`earn\`, \`redeem\`, \`adjust\`, \`expire\`). Sie sehen die Historie in der Kartenansicht und in Analytics.`,
+      },
+    ],
+  },
+
+  {
+    slug: "staff-app",
+    title: "Staff-App",
+    description:
+      "Mobile App für iOS und Android – Reservierungen, Tische, Loyalty unterwegs.",
+    icon: "Smartphone",
+    articles: [
+      {
+        slug: "staff-app-installieren",
+        title: "Staff-App installieren",
+        summary:
+          "Android APK, iOS TestFlight und Geräte-Kopplung per QR-Code.",
+        body: `# Staff-App installieren
+
+Die platzeo Staff-App läuft auf iOS und Android. Sie ist auf den Service-Betrieb optimiert: groß, schnell, Touch-first.
+
+## Installation
+
+- **Android** – APK-Download unter **Admin → Staff-App** oder direkt aus [/admin/staff-app](/admin/staff-app).
+- **iOS** – TestFlight-Einladung (auf Anfrage über den Support).
+
+## Gerät koppeln
+
+Nach dem ersten Start fordert die App einen Kopplungscode. Generieren Sie den Code im Web-Admin unter **Admin → Staff-App → Neues Gerät**. Der Code ist ein 6-stelliger QR, der in der App gescannt wird.
+
+Alternativ: Login per E-Mail und Passwort des Staff-Accounts.
+
+## Geräte-Management
+
+Jedes gekoppelte Gerät wird unter **Admin → Staff-App → Geräte** aufgelistet. Sie sehen Gerätename, OS und letzten Einsatz. Im Verlust-Fall können Sie das Gerät remote abmelden (*Lock Device*); der Bearer-Token wird sofort ungültig.`,
+      },
+      {
+        slug: "staff-app-screens",
+        title: "Funktionen der Staff-App",
+        summary:
+          "Dashboard, Reservierungen, Tische, Kalender, Gäste und QR-Scanner.",
+        body: `# Staff-App Funktionen
+
+## Dashboard
+
+Start-Screen pro Schicht: aktuelle Kennzahlen (heute erwartet, bereits gesessen, noch ausstehend), nächste Reservierungen und Quick-Actions (Walk-in, Neue Reservierung, QR scannen).
+
+## Reservierungen
+
+Tabellen-Ansicht mit Filter *Heute / Kommend / Vergangen*. Tap auf eine Reservierung öffnet das Detailsheet – bestätigen, stornieren, setzen, No-Show.
+
+## Tische
+
+Grundriss oder Liste. Pro Tisch Status-Ribbon in Echtzeit. Tap öffnet Aktionen (Einsetzen, Frei, Wartung).
+
+## Kalender
+
+Monatsübersicht mit Heatmap pro Tag. Tap auf Tag → Tagesliste.
+
+## Gäste
+
+Volltextsuche über Namen, E-Mail, Telefon. Detailprofil mit Historie und Notizen.
+
+## QR scannen
+
+Universal-Scanner: akzeptiert Staff-Login-Codes (Kopplung) und Gast-QRs (Check-in, Loyalty-Karte).`,
+      },
+    ],
+  },
+
+  {
+    slug: "embed",
+    title: "Embed & Widget",
+    description: "Die Buchung auf Ihrer eigenen Website integrieren.",
+    icon: "Code2",
+    articles: [
+      {
+        slug: "iframe-embed",
+        title: "iFrame-Embed einbauen",
+        summary:
+          "Drei Zeilen HTML, responsive Höhe und ready-made Theming.",
+        body: `# iFrame-Embed
+
+Das einfachste Einbinden der Buchung: ein \`<iframe>\` mit der Buchungsseite.
+
+## Basis
+
+\`\`\`
+<iframe
+  src="https://ihr-slug.platzeo.de"
+  width="100%"
+  height="900"
+  frameborder="0"
+  title="Reservierung">
+</iframe>
+\`\`\`
+
+## Dynamische Höhe
+
+Für eine automatisch wachsende Höhe lauschen Sie auf \`postMessage\`-Events vom iFrame:
+
+\`\`\`
+window.addEventListener("message", (e) => {
+  if (e.origin !== "https://ihr-slug.platzeo.de") return;
+  if (e.data?.type === "platzeo:height") {
+    document.getElementById("platzeo-iframe").style.height = e.data.height + "px";
+  }
+});
+\`\`\`
+
+## Theming
+
+Die Buchungsseite nutzt Ihr konfiguriertes Design. Für ein nahtloses Einbinden setzen Sie als Primärfarbe einen Ton, der zu Ihrer Website passt.`,
+      },
+      {
+        slug: "js-widget",
+        title: "JavaScript-Widget",
+        summary:
+          "Schwebender Button, der die Buchung in einem Modal öffnet.",
+        body: `# JavaScript-Widget
+
+Das Widget ist ein schwebender *Jetzt reservieren*-Button, der per JavaScript auf Ihrer Seite geladen wird.
+
+## Snippet
+
+\`\`\`
+<script async src="https://platzeo.de/widget.js" data-slug="ihr-slug"></script>
+\`\`\`
+
+Fertig. Das Widget rendert einen Button in der unteren rechten Ecke. Klick öffnet die Buchungsseite als Overlay.
+
+## Konfiguration
+
+Via Data-Attribute:
+
+- \`data-slug\` – Ihr Restaurant-Slug (Pflicht)
+- \`data-position\` – \`bottom-right\` (Default), \`bottom-left\`, \`top-right\`, \`top-left\`
+- \`data-label\` – Button-Text, Default *Reservieren*
+- \`data-color\` – Hex, überschreibt Primärfarbe
+
+## Events abonnieren
+
+\`\`\`
+window.addEventListener("message", (e) => {
+  if (e.data?.type === "platzeo:reservation:created") {
+    // Analytics-Event auslösen
+  }
+});
+\`\`\``,
+      },
+      {
+        slug: "wordpress-plugin",
+        title: "WordPress-Plugin",
+        summary:
+          "Gutenberg-Block oder Shortcode direkt in WordPress verwenden.",
+        body: `# WordPress-Plugin
+
+Das platzeo-Plugin ergänzt WordPress um einen Gutenberg-Block und einen Shortcode.
+
+## Installation
+
+1. Plugin von [/wordpress-plugin](/wordpress-plugin) herunterladen (ZIP).
+2. In WordPress: *Plugins → Installieren → Plugin hochladen*.
+3. Aktivieren.
+
+## Einstellungen
+
+Unter *Einstellungen → platzeo* tragen Sie ein:
+
+- Restaurant-Slug
+- Optional: Primärfarbe-Override
+
+## Gutenberg-Block
+
+Im Gutenberg-Editor gibt es den Block *platzeo Reservierung*. Einfügen → Slug bestätigen → fertig.
+
+## Shortcode
+
+\`\`\`
+[platzeo slug="ihr-slug"]
+\`\`\`
+
+Zusätzliche Attribute: \`mode="inline"\` (iFrame) oder \`mode="button"\` (Widget-Stil).
+
+## Fehlerbehebung
+
+- Leere Darstellung? Prüfen Sie, dass der Slug korrekt ist und die Buchungsseite aktiv.
+- Cache-Plugins? Löschen Sie den Cache nach Änderungen am Slug.`,
+      },
+    ],
+  },
+
+  {
+    slug: "api",
+    title: "API & Webhooks",
+    description: "REST-API und ausgehende Event-Webhooks für eigene Integrationen.",
+    icon: "Webhook",
+    articles: [
+      {
+        slug: "api-authentifizierung",
+        title: "API-Authentifizierung",
+        summary:
+          "API-Keys anlegen und Bearer-Token nutzen.",
+        body: `# API-Authentifizierung
+
+platzeo.de bietet eine REST-API, die mit API-Keys autorisiert wird.
+
+## API-Key erstellen
+
+1. **Admin → API-Keys → Neuer Key**
+2. Name und Berechtigungs-Scope wählen (Read-only oder Full).
+3. Der Key wird *einmalig* angezeigt – notieren und sicher speichern.
+
+## Token-Austausch
+
+Der API-Key wird gegen ein kurzlebiges Bearer-Token getauscht:
+
+\`\`\`
+POST /api/auth/token
+Content-Type: application/json
+
+{ "apiKey": "plz_live_..." }
+\`\`\`
+
+Antwort: \`{ "access_token": "...", "expires_in": 3600 }\`.
+
+## Nutzung
+
+Das Token wandert in den Authorization-Header:
+
+\`\`\`
+Authorization: Bearer <access_token>
+\`\`\`
+
+## Rate Limits
+
+Standard: 60 Requests / Minute pro Key. In Analytics sehen Sie Verbrauch und Rejections. Pro Plan können höhere Limits freigeschaltet werden.`,
+      },
+      {
+        slug: "webhook-events",
+        title: "Webhook-Events",
+        summary:
+          "Echtzeit-Benachrichtigungen bei Reservierungs- und Loyalty-Ereignissen.",
+        body: `# Webhook-Events
+
+Webhooks sind HTTP-POST-Requests, die platzeo an Ihre Endpoints sendet, sobald etwas passiert.
+
+## Registrieren
+
+Unter **Admin → Webhooks → Neu**:
+
+1. Ziel-URL (\`https://...\`)
+2. Events abonnieren (Multi-Select)
+3. Secret auto-generiert – mit HMAC-SHA256 signieren wir jeden Payload.
+
+## Events
+
+- \`reservation.created\`
+- \`reservation.confirmed\`
+- \`reservation.cancelled\`
+- \`reservation.seated\`
+- \`reservation.completed\`
+- \`reservation.no_show\`
+- \`loyalty.stamp_added\`
+- \`loyalty.reward_redeemed\`
+
+## Signaturprüfung
+
+Header \`X-Platzeo-Signature\` enthält den HMAC. Verify in Node:
+
+\`\`\`
+const expected = crypto
+  .createHmac("sha256", secret)
+  .update(rawBody)
+  .digest("hex");
+const ok = crypto.timingSafeEqual(
+  Buffer.from(expected),
+  Buffer.from(received),
+);
+\`\`\`
+
+## Retry
+
+Nicht-2xx-Antworten werden mit exponentiellem Backoff bis zu 5 Mal wiederholt. Danach landet der Delivery-Attempt als *failed* im Webhook-Log.`,
+      },
+      {
+        slug: "api-endpunkte",
+        title: "Wichtige API-Endpunkte",
+        summary:
+          "Availability-Check, Reservierungen anlegen, Gäste, Loyalty.",
+        body: `# Wichtige Endpunkte
+
+Die vollständige Referenz finden Sie unter [/api-referenz](/api-referenz). Hier die häufigsten Aufrufe.
+
+## Verfügbarkeit prüfen
+
+\`\`\`
+GET /api/booking/{slug}/availability?date=2026-05-01&partySize=4
+\`\`\`
+
+Antwort: Array von Slot-Objekten \`{ time, available, tableIds }\`.
+
+## Reservierung anlegen
+
+\`\`\`
+POST /api/booking/{slug}/reservations
+{
+  "date": "2026-05-01",
+  "time": "19:30",
+  "partySize": 4,
+  "firstName": "Erika",
+  "lastName": "Mustermann",
+  "email": "erika@example.com",
+  "phone": "+49 151 1234567"
+}
+\`\`\`
+
+## Reservierungen listen
+
+\`\`\`
+GET /api/reservations?date=2026-05-01&status=confirmed
+\`\`\`
+
+Authentifizierung per Bearer-Token erforderlich.
+
+## Status ändern
+
+\`\`\`
+PATCH /api/reservations/{id}
+{ "status": "seated", "tableId": "..." }
+\`\`\`
+
+## Loyalty stempeln
+
+\`\`\`
+POST /api/loyalty/{slug}/stamp
+{ "cardId": "...", "delta": 1 }
+\`\`\``,
+      },
+    ],
+  },
+
+  {
+    slug: "plattform",
+    title: "Organisation & Rollen",
+    description:
+      "Mehrere Restaurants, Nutzer-Rollen, Impersonation und Billing.",
+    icon: "Users",
+    articles: [
+      {
+        slug: "organisationen",
+        title: "Organisationen und Ketten",
+        summary:
+          "Mehrere Restaurants unter einem Dach verwalten.",
+        body: `# Organisationen
+
+Eine Organisation gruppiert mehrere Restaurants. Sie ist Rechnungs- und Verwaltungseinheit für Ketten.
+
+## Anlegen
+
+Eine Organisation wird bei der Account-Erstellung automatisch angelegt (Name = Firmenname). Weitere Restaurants können nachträglich unter **Platform → Organisationen → Restaurants hinzufügen** zugeordnet werden.
+
+## Pläne
+
+- **Starter** – 1 Restaurant, alle Features bis auf Custom Domain.
+- **Pro** – unbegrenzte Restaurants pro Organisation, Custom Domain, Webhooks.
+- **Kette** – Pro-Features plus zentrale Analytics und Rollen-Mapping über alle Standorte.
+
+## Zentrale Rollen
+
+Ein *Org-Owner* hat Zugriff auf alle Restaurants der Organisation. *Restaurant-Owner* sind auf ihr eigenes Haus beschränkt.`,
+      },
+      {
+        slug: "rollen",
+        title: "Nutzer-Rollen",
+        summary:
+          "Platform-Admin, Org-Owner, Restaurant-Owner, Manager, Host – wer darf was.",
+        body: `# Rollen und Rechte
+
+## Rollen-Hierarchie
+
+1. **Platform-Admin** – Mitarbeiter von platzeo.de mit globalem Zugriff.
+2. **Org-Owner** – alle Restaurants der eigenen Organisation, Billing, Benutzer.
+3. **Restaurant-Owner** – volle Kontrolle über ein Restaurant.
+4. **Manager** – Tischplan, Einstellungen außer Billing und Design.
+5. **Host** – Reservierungen und Tische im Tagesbetrieb, keine Konfiguration.
+
+## Staff-App-Zugriff
+
+Host-Rolle ist für die Staff-App ausgelegt: minimale Rechte, maximale Geschwindigkeit.
+
+## Einladungen
+
+Neue Teammitglieder laden Sie per E-Mail ein: **Admin → Einstellungen → Team → Einladen**. Der Empfänger setzt sein Passwort über einen Link.`,
+      },
+      {
+        slug: "impersonation",
+        title: "Impersonation für Support",
+        summary:
+          "Platform-Admins können sich in ein Restaurant einloggen, ohne Rollen zu ändern.",
+        body: `# Impersonation
+
+Für Support-Fälle können Platform-Admins im Namen eines Restaurants agieren.
+
+## Funktion aktivieren
+
+Unter **Platform → Restaurants → [Name] → Impersonieren** setzt platzeo ein Cookie, das den aktiven Admin auf das ausgewählte Restaurant mappt.
+
+## Sichtbarkeit
+
+Ein gelbes Banner am oberen Bildschirmrand zeigt jederzeit, dass Sie impersonieren. Aktionen werden mit Ihrer Identität geloggt; in den Audit-Logs erscheint der Eintrag als *admin action on behalf of Y*.
+
+## Beenden
+
+Click auf *Impersonation beenden* im Banner oder Logout. Das Cookie wird gelöscht.`,
+      },
+      {
+        slug: "billing",
+        title: "Billing und Stripe",
+        summary:
+          "Pläne, Zahlungsmittel, Rechnungen und Trial-Verlängerungen.",
+        body: `# Billing
+
+platzeo.de nutzt Stripe für Abrechnung. Unter **Platform → Billing** (oder **Admin → Einstellungen → Abo**) finden Sie alles.
+
+## Trial
+
+Jeder neue Account startet mit 14 Tagen Trial. Keine Kreditkarte nötig. Am Tag 10 verschickt platzeo eine Erinnerung.
+
+## Plan-Upgrade
+
+Im Billing-Bereich wählen Sie den gewünschten Plan. Stripe Checkout öffnet sich für die Bezahlmethode. Der Plan wird sofort aktiv, Pro-rata-Abrechnung für den laufenden Monat.
+
+## Rechnungen
+
+PDF-Rechnungen landen in Ihrer Stripe-Billing-Portal-Ansicht. Zugriff: *Einstellungen → Billing → Rechnungen öffnen*.
+
+## Zahlungsprobleme
+
+Fehlgeschlagene Zahlungen lösen automatische Erinnerungen aus. Nach drei Fehlversuchen wird der Account auf *suspended* gesetzt (keine neuen Buchungen, Daten bleiben erhalten).`,
+      },
+    ],
+  },
+
+  {
+    slug: "sicherheit",
+    title: "Sicherheit & DSGVO",
+    description: "Datenverarbeitung, Hosting und Compliance.",
+    icon: "ShieldCheck",
+    articles: [
+      {
+        slug: "datenschutz",
+        title: "Datenverarbeitung und Hosting",
+        summary:
+          "Server in Frankfurt, verschlüsselte Backups, keine Third-Party-Tracker.",
+        body: `# Datenverarbeitung
+
+## Hosting
+
+- Server in **Frankfurt am Main** (Deutschland)
+- Datenbank-Backups täglich, verschlüsselt, 30 Tage Retention
+- TLS 1.3 auf allen öffentlichen Endpoints
+- Passwörter als bcrypt (Cost 12)
+
+## Dritte
+
+platzeo nutzt Sub-Auftragsverarbeiter nur zweckgebunden:
+
+- **Stripe** (Irland) – Zahlungen
+- **Nodemailer-SMTP-Anbieter** – Transaktionsmails
+- **Apple / Google** – nur bei aktiviertem Wallet-Programm, minimale Daten
+
+Das vollständige AVV-Dokument verschickt der Support auf Anfrage.
+
+## Tracking
+
+Die Buchungsseite enthält **keine** Third-Party-Tracker out-of-the-box. Sie können eigene Scripts via *Custom CSS/HTML* ergänzen – beachten Sie dann die Consent-Pflichten.`,
+      },
+      {
+        slug: "dsgvo-export-loeschung",
+        title: "DSGVO: Export und Löschung",
+        summary:
+          "Wie Gäste ihre Daten einsehen, exportieren oder löschen lassen.",
+        body: `# Export und Löschung
+
+## Gast-Perspektive
+
+Unter [/my](/my) loggen sich Gäste ein und können:
+
+- Alle Reservierungen einsehen
+- JSON-Export aller personenbezogenen Daten
+- Konto löschen (anonymisiert die Historie, entfernt E-Mail, Telefon, Notizen)
+
+## Restaurant-Perspektive
+
+Unter **Gäste → Detail → Mehr** erreichen Sie:
+
+- Export (JSON-Download)
+- Anonymisieren (entfernt personenbezogene Felder, erhält Statistik)
+- Hart löschen (DSGVO-Anfrage, entfernt auch Historie – unwiderruflich)
+
+## Aufbewahrung
+
+Reservierungen werden 36 Monate aufbewahrt (Nachweispflicht), danach automatisch anonymisiert. Konfigurierbar für Kette-Kunden.`,
+      },
+      {
+        slug: "zwei-faktor",
+        title: "Zwei-Faktor-Authentifizierung",
+        summary:
+          "TOTP-basiertes 2FA für Admin-Accounts.",
+        body: `# Zwei-Faktor-Authentifizierung
+
+Sie können 2FA pro Benutzer aktivieren.
+
+## Aktivieren
+
+Unter **Einstellungen → Sicherheit → 2FA aktivieren** wird ein QR-Code angezeigt. Scannen Sie ihn in Ihrer Authenticator-App (1Password, Authy, Google Authenticator).
+
+Geben Sie den ersten Code ein – 2FA ist aktiv.
+
+## Backup-Codes
+
+Beim Aktivieren erhalten Sie 10 einmalige Backup-Codes. Notieren Sie sie. Pro Code einmal Login ohne Gerät.
+
+## Deaktivieren
+
+Passwort bestätigen plus aktueller TOTP-Code. Ohne beides kein Deaktivieren möglich.
+
+## Erzwingen (Org-Level)
+
+Org-Owner können unter **Platform → Sicherheit** 2FA für alle Nutzer erzwingen. Benutzer ohne aktives 2FA werden beim nächsten Login durch das Setup geführt.`,
+      },
+    ],
+  },
+];
+
+async function main() {
+  const client = postgres(process.env.DATABASE_URL!, { max: 1 });
+  const db = drizzle(client, { schema });
+
+  console.log("Seeding documentation…");
+
+  let categoryIdx = 0;
+  for (const cat of CATEGORIES) {
+    // Insert category if missing (slug-unique).
+    await db
+      .insert(schema.docCategories)
+      .values({
+        slug: cat.slug,
+        title: cat.title,
+        description: cat.description,
+        icon: cat.icon,
+        sortOrder: categoryIdx,
+        published: true,
+      })
+      .onConflictDoNothing({ target: schema.docCategories.slug });
+
+    const [row] = await db
+      .select({ id: schema.docCategories.id })
+      .from(schema.docCategories)
+      .where(sql`${schema.docCategories.slug} = ${cat.slug}`)
+      .limit(1);
+
+    if (!row) {
+      console.warn(`  ! Category ${cat.slug} not found after upsert`);
+      continue;
+    }
+
+    let articleIdx = 0;
+    for (const a of cat.articles) {
+      await db
+        .insert(schema.docArticles)
+        .values({
+          categoryId: row.id,
+          slug: a.slug,
+          title: a.title,
+          summary: a.summary,
+          body: a.body,
+          sortOrder: articleIdx,
+          published: true,
+        })
+        .onConflictDoNothing({ target: schema.docArticles.slug });
+      articleIdx++;
+    }
+
+    categoryIdx++;
+    console.log(`  ✓ ${cat.slug} (${cat.articles.length} articles)`);
+  }
+
+  console.log("Done.");
+  await client.end();
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

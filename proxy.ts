@@ -26,7 +26,23 @@ const SYSTEM_PREFIXES = [
   "uploads",
   "verify",
   "my",
+  "features",
+  "integrationen",
+  "preise",
+  "status",
+  "dokumentation",
+  "api-referenz",
+  "wordpress-plugin",
+  "support",
+  "ueber-uns",
+  "datenschutz",
+  "agb",
+  "impressum",
 ];
+
+// Path segments that exist under app/[slug]/ — valid on restaurant subdomains.
+// Keep in sync with the actual folders under web/app/[slug]/.
+const SLUG_SUBROUTES = ["manage", "embed", "loyalty", "verify"];
 
 // Guest-account session cookie used for /my. Must mirror
 // lib/guest-auth.ts GUEST_SESSION_COOKIE.
@@ -112,7 +128,22 @@ export default function middleware(req: NextRequest) {
     }
 
     const slug = hostname.split(".")[0];
+    const firstSegment = pathname.split("/")[1];
     const url = req.nextUrl.clone();
+
+    // Reserved slugs (marketing / system paths) must never resolve as a
+    // restaurant — e.g. ueber-uns.platzeo.de would otherwise accidentally
+    // render the /ueber-uns marketing page. Force a 404 by rewriting to a
+    // path that no route will match.
+    const isReservedSlug = SYSTEM_PREFIXES.includes(slug);
+    const isInvalidSubpath =
+      !!firstSegment && !SLUG_SUBROUTES.includes(firstSegment);
+
+    if (isReservedSlug || isInvalidSubpath) {
+      url.pathname = "/__not_found__";
+      return NextResponse.rewrite(url, { status: 404 });
+    }
+
     url.pathname = `/${slug}${pathname === "/" ? "" : pathname}`;
     return NextResponse.rewrite(url);
   }
