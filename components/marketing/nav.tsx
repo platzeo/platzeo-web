@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { FoundingPartnerBanner } from "./founding-partner-banner";
 
 const navItems = [
   { label: "Features", href: "/features" },
@@ -11,6 +12,7 @@ const navItems = [
 export function MarketingNav() {
   return (
     <header className="sticky top-0 z-50 bg-[var(--color-surface-container-lowest)]/90 backdrop-blur-md border-b border-[var(--color-surface-container)]">
+      <FoundingPartnerBanner />
       <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
         <Link href="/" className="flex items-center">
           <img

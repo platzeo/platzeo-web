@@ -13,7 +13,6 @@ export const metadata = {
 };
 
 const sharedFeatures = [
-  "1 Restaurant",
   "Eigene Buchungsseite mit visuellem Editor",
   "E-Mail Bestätigungen",
   "WordPress Plugin",
@@ -28,6 +27,7 @@ const plans: {
   id: string;
   name: string;
   price: string;
+  restaurants: string;
   reservations: string;
   description: string;
   prioritySupport: boolean;
@@ -38,6 +38,7 @@ const plans: {
     id: "starter",
     name: "Starter",
     price: "8",
+    restaurants: "1 Restaurant",
     reservations: "Bis zu 50 Reservierungen / Monat",
     description: "Für kleine Restaurants mit überschaubarem Aufkommen.",
     prioritySupport: false,
@@ -48,6 +49,7 @@ const plans: {
     id: "pro",
     name: "Pro",
     price: "28",
+    restaurants: "2 Restaurants",
     reservations: "Bis zu 200 Reservierungen / Monat",
     description: "Für wachsende Gastronomen.",
     prioritySupport: false,
@@ -58,6 +60,7 @@ const plans: {
     id: "kette",
     name: "Max",
     price: "58",
+    restaurants: "3 Restaurants",
     reservations: "Unbegrenzte Reservierungen",
     description: "Für stark frequentierte Betriebe.",
     prioritySupport: true,
@@ -69,7 +72,7 @@ const plans: {
 const faqs = [
   {
     q: "Was sind die Unterschiede zwischen den Paketen?",
-    a: "Alle Pakete enthalten jede Funktion und ein Restaurant. Sie unterscheiden sich nur im monatlichen Reservierungskontingent - und der Max-Tarif enthält zusätzlich priorisierten Support.",
+    a: "Alle Pakete enthalten jede Funktion. Sie unterscheiden sich in der Anzahl der Restaurants (1 / 2 / 3) und im monatlichen Reservierungskontingent - der Max-Tarif enthält zusätzlich priorisierten Support.",
   },
   {
     q: "Wie finde ich den passenden Tarif?",
@@ -129,6 +132,7 @@ export default function PreisePage() {
                 id,
                 name,
                 price,
+                restaurants,
                 reservations,
                 description,
                 prioritySupport,
@@ -190,13 +194,22 @@ export default function PreisePage() {
                   </div>
 
                   <div
-                    className={`rounded-md px-3 py-2 text-sm font-semibold ${
+                    className={`rounded-md px-3 py-2 space-y-1 text-sm font-semibold ${
                       highlighted
                         ? "bg-white/15 text-white"
                         : "bg-[var(--color-surface-container)] text-[var(--color-on-surface)]"
                     }`}
                   >
-                    {reservations}
+                    <div>{restaurants}</div>
+                    <div
+                      className={
+                        highlighted
+                          ? "text-white/80 font-medium"
+                          : "text-[var(--color-on-surface-variant)] font-medium"
+                      }
+                    >
+                      {reservations}
+                    </div>
                   </div>
 
                   <ul className="space-y-2.5">
