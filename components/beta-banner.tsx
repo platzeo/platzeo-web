@@ -10,7 +10,7 @@ export function BetaBanner() {
   return (
     <div className="gradient-primary text-white text-center text-xs sm:text-sm px-4 py-2 font-medium">
       <span className="opacity-95">
-        platzeo.de ist gerade in der Beta – werden Sie Gründungspartner und nutzen Sie die komplette Plattform dauerhaft kostenlos.
+        Jetzt Gründungspartner werden: Wer platzeo.de in der Beta nutzt, erhält lebenslang einen reduzierten Preis – garantiert, auch nach dem offiziellen Launch.
       </span>
     </div>
   );

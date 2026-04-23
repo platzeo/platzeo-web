@@ -30,7 +30,19 @@ export const PLAN_PRICE_IDS: Record<string, string> = {
 
 /** Monthly EUR prices for display / MRR calculations */
 export const PLAN_PRICES: Record<string, number> = {
-  starter: 29,
-  pro: 79,
-  kette: 199,
+  starter: 8,
+  pro: 28,
+  kette: 58,
 };
+
+/** Monthly reservation quota per plan. `null` = unlimited. */
+export const PLAN_RESERVATION_LIMITS: Record<string, number | null> = {
+  starter: 50,
+  pro: 200,
+  kette: null,
+};
+
+/** Add-on pricing (EUR). */
+export const ADDON_LOYALTY_MONTHLY = 5;
+export const ADDON_RESERVATION_PACK_PRICE = 10;
+export const ADDON_RESERVATION_PACK_SIZE = 50;

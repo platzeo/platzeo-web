@@ -10,7 +10,7 @@ type PlatformPlan = "starter" | "pro" | "kette";
 const planConfig: Record<PlatformPlan, { label: string; class: string }> = {
   starter: { label: "Starter", class: "bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)]" },
   pro:     { label: "Pro",     class: "bg-[var(--color-tertiary-container)] text-[var(--color-tertiary)]" },
-  kette:   { label: "Kette",   class: "bg-[var(--color-primary)]/10 text-[var(--color-primary)]" },
+  kette:   { label: "Max",     class: "bg-[var(--color-primary)]/10 text-[var(--color-primary)]" },
 };
 
 const PLAN_ORDER: PlatformPlan[] = ["starter", "pro", "kette"];

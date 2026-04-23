@@ -14,12 +14,6 @@ export function PricingButton({
   const [loading, setLoading] = useState(false);
 
   async function handleClick() {
-    if (plan === "kette") {
-      window.location.href =
-        "mailto:kontakt@platzeo.de?subject=Kette-Plan Anfrage";
-      return;
-    }
-
     setLoading(true);
     try {
       const res = await fetch("/api/billing/checkout", {

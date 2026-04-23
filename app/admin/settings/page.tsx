@@ -357,8 +357,8 @@ export default function SettingsPage() {
 
 // ── Subscription Tab ──────────────────────────────────────────────
 
-const PLAN_LABELS: Record<string, string> = { starter: "Starter", pro: "Pro", kette: "Kette" };
-const PLAN_PRICES: Record<string, number> = { starter: 29, pro: 79, kette: 199 };
+const PLAN_LABELS: Record<string, string> = { starter: "Starter", pro: "Pro", kette: "Max" };
+const PLAN_PRICES: Record<string, number> = { starter: 8, pro: 28, kette: 58 };
 
 function SubscriptionTab({ restaurant }: { restaurant: any }) {
   const [portalLoading, setPortalLoading] = useState(false);

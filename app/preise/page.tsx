@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Check, ArrowRight } from "lucide-react";
+import { Check, ArrowRight, Gift, Plus } from "lucide-react";
 import { PricingButton } from "@/components/pricing-button";
 import {
   MarketingPageShell,
@@ -12,69 +12,77 @@ export const metadata = {
     "Transparente Preise für jede Restaurantgröße. 14 Tage kostenlos testen.",
 };
 
+const sharedFeatures = [
+  "1 Restaurant",
+  "Eigene Buchungsseite mit visuellem Editor",
+  "E-Mail Bestätigungen",
+  "WordPress Plugin",
+  "Reserve with Google (Coming Soon)",
+  "SMS Benachrichtigungen",
+  "Grundriss-Editor",
+  "Webhook API",
+  "iFrame Embed",
+];
+
 const plans: {
   id: string;
   name: string;
-  price: string | null;
+  price: string;
+  reservations: string;
   description: string;
-  features: string[];
+  prioritySupport: boolean;
   cta: string;
   highlighted: boolean;
 }[] = [
   {
     id: "starter",
     name: "Starter",
-    price: "29",
-    description: "Für das einzelne Restaurant.",
-    features: [
-      "1 Restaurant",
-      "Unbegrenzte Reservierungen",
-      "Eigene Buchungsseite mit visuellem Editor",
-      "E-Mail Bestätigungen",
-      "Basis Tischverwaltung",
-      "iFrame Embed",
-    ],
+    price: "8",
+    reservations: "Bis zu 50 Reservierungen / Monat",
+    description: "Für kleine Restaurants mit überschaubarem Aufkommen.",
+    prioritySupport: false,
     cta: "Kostenlos testen",
     highlighted: false,
   },
   {
     id: "pro",
     name: "Pro",
-    price: "79",
+    price: "28",
+    reservations: "Bis zu 200 Reservierungen / Monat",
     description: "Für wachsende Gastronomen.",
-    features: [
-      "Bis zu 3 Restaurants",
-      "Treueprogramm mit Apple & Google Wallet",
-      "WordPress Plugin",
-      "Reserve with Google (Coming Soon)",
-      "SMS Benachrichtigungen",
-      "Grundriss-Editor",
-      "Webhook API",
-      "Priorisierter Support",
-    ],
+    prioritySupport: false,
     cta: "Kostenlos testen",
     highlighted: true,
   },
   {
     id: "kette",
-    name: "Kette",
-    price: null,
-    description: "Für Restaurantketten & Gruppen.",
-    features: [
-      "Unbegrenzte Restaurants",
-      "Organisations-Account",
-      "Rollen & Berechtigungen",
-      "White-Label Option",
-      "Dedizierter Account Manager",
-      "SLA Garantie",
-      "Custom Integrationen",
-    ],
-    cta: "Kontakt aufnehmen",
+    name: "Max",
+    price: "58",
+    reservations: "Unbegrenzte Reservierungen",
+    description: "Für stark frequentierte Betriebe.",
+    prioritySupport: true,
+    cta: "Kostenlos testen",
     highlighted: false,
   },
 ];
 
 const faqs = [
+  {
+    q: "Was sind die Unterschiede zwischen den Paketen?",
+    a: "Alle Pakete enthalten jede Funktion und ein Restaurant. Sie unterscheiden sich nur im monatlichen Reservierungskontingent - und der Max-Tarif enthält zusätzlich priorisierten Support.",
+  },
+  {
+    q: "Wie finde ich den passenden Tarif?",
+    a: "In der 14-tägigen Testphase gibt es keine Reservierungsgrenze - Sie können die Plattform uneingeschränkt ausprobieren und sehen am Ende, welches Kontingent zu Ihrem tatsächlichen Aufkommen passt.",
+  },
+  {
+    q: "Was passiert, wenn mein monatliches Kontingent erschöpft ist?",
+    a: "Sie können jederzeit zusätzliche Reservierungen nachkaufen: 10€ für 50 Reservierungen, ohne Ablauf. Das monatliche Kontingent wird dabei immer zuerst verbraucht - nachgekaufte Reservierungen bleiben erhalten, bis Sie sie nutzen.",
+  },
+  {
+    q: "Wie funktioniert das Treueprogramm-Add-on?",
+    a: "Für 5€ pro Monat zusätzlich zu Ihrem Tarif aktivieren Sie Stempelkarten oder Punktesysteme inkl. Apple & Google Wallet. Verfügbar für alle Tarife.",
+  },
   {
     q: "Kann ich jederzeit kündigen?",
     a: "Ja. Alle Pakete sind monatlich kündbar, keine Mindestlaufzeit.",
@@ -91,10 +99,6 @@ const faqs = [
     q: "Kann ich zwischen Paketen wechseln?",
     a: "Ja, jederzeit. Upgrades werden anteilig abgerechnet, Downgrades greifen zum nächsten Abrechnungszeitraum.",
   },
-  {
-    q: "Gibt es Rabatt bei jährlicher Zahlung?",
-    a: "Ja - zwei Monate geschenkt bei jährlicher Vorauszahlung. Kontaktieren Sie uns für Details.",
-  },
 ];
 
 export default function PreisePage() {
@@ -103,14 +107,34 @@ export default function PreisePage() {
       <PageHeader
         eyebrow="Preise"
         title="Einfache, faire Preisgestaltung"
-        subtitle="14 Tage kostenlos testen. Keine Einrichtungsgebühr. Monatlich kündbar."
+        subtitle="Alle Funktionen in jedem Tarif. Sie wählen nur, wie viele Reservierungen Sie pro Monat benötigen."
       />
 
       <section className="bg-[var(--color-surface-container-lowest)] py-16">
         <div className="max-w-6xl mx-auto px-6">
+          <div className="mb-10 rounded-md border border-[var(--color-primary)]/20 bg-[var(--color-primary)]/5 px-5 py-4 text-center">
+            <p className="text-sm text-[var(--color-on-surface)]">
+              <span className="font-semibold">
+                14 Tage kostenlos testen - ohne Reservierungslimit.
+              </span>{" "}
+              <span className="text-[var(--color-on-surface-variant)]">
+                Probieren Sie die Plattform uneingeschränkt aus und finden Sie
+                heraus, welcher Tarif am besten zu Ihnen passt.
+              </span>
+            </p>
+          </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
             {plans.map(
-              ({ id, name, price, description, features, cta, highlighted }) => (
+              ({
+                id,
+                name,
+                price,
+                reservations,
+                description,
+                prioritySupport,
+                cta,
+                highlighted,
+              }) => (
                 <div
                   key={name}
                   className={`rounded-md p-8 space-y-6 relative ${
@@ -135,38 +159,24 @@ export default function PreisePage() {
                       {name}
                     </p>
                     <div className="flex items-baseline gap-1 mt-2">
-                      {price ? (
-                        <>
-                          <span
-                            className={`font-display text-4xl font-bold ${
-                              highlighted
-                                ? "text-white"
-                                : "text-[var(--color-on-surface)]"
-                            }`}
-                          >
-                            €{price}
-                          </span>
-                          <span
-                            className={`text-sm ${
-                              highlighted
-                                ? "text-white/70"
-                                : "text-[var(--color-on-surface-variant)]"
-                            }`}
-                          >
-                            / Monat
-                          </span>
-                        </>
-                      ) : (
-                        <span
-                          className={`font-display text-2xl font-bold ${
-                            highlighted
-                              ? "text-white"
-                              : "text-[var(--color-on-surface)]"
-                          }`}
-                        >
-                          Auf Anfrage
-                        </span>
-                      )}
+                      <span
+                        className={`font-display text-4xl font-bold ${
+                          highlighted
+                            ? "text-white"
+                            : "text-[var(--color-on-surface)]"
+                        }`}
+                      >
+                        €{price}
+                      </span>
+                      <span
+                        className={`text-sm ${
+                          highlighted
+                            ? "text-white/70"
+                            : "text-[var(--color-on-surface-variant)]"
+                        }`}
+                      >
+                        / Monat
+                      </span>
                     </div>
                     <p
                       className={`text-sm mt-1 ${
@@ -179,8 +189,18 @@ export default function PreisePage() {
                     </p>
                   </div>
 
+                  <div
+                    className={`rounded-md px-3 py-2 text-sm font-semibold ${
+                      highlighted
+                        ? "bg-white/15 text-white"
+                        : "bg-[var(--color-surface-container)] text-[var(--color-on-surface)]"
+                    }`}
+                  >
+                    {reservations}
+                  </div>
+
                   <ul className="space-y-2.5">
-                    {features.map((f) => (
+                    {sharedFeatures.map((f) => (
                       <li key={f} className="flex items-start gap-2.5 text-sm">
                         <Check
                           className={`w-4 h-4 flex-shrink-0 mt-0.5 ${
@@ -200,6 +220,26 @@ export default function PreisePage() {
                         </span>
                       </li>
                     ))}
+                    {prioritySupport && (
+                      <li className="flex items-start gap-2.5 text-sm">
+                        <Check
+                          className={`w-4 h-4 flex-shrink-0 mt-0.5 ${
+                            highlighted
+                              ? "text-white/80"
+                              : "text-[var(--color-primary)]"
+                          }`}
+                        />
+                        <span
+                          className={`font-semibold ${
+                            highlighted
+                              ? "text-white"
+                              : "text-[var(--color-on-surface)]"
+                          }`}
+                        >
+                          Priorisierter Support
+                        </span>
+                      </li>
+                    )}
                   </ul>
 
                   <PricingButton plan={id} highlighted={highlighted}>
@@ -208,6 +248,69 @@ export default function PreisePage() {
                 </div>
               ),
             )}
+          </div>
+        </div>
+      </section>
+
+      {/* ── Add-ons ─────────────────────────────────────────────── */}
+      <section className="bg-[var(--color-surface-container-lowest)] pb-20">
+        <div className="max-w-6xl mx-auto px-6">
+          <div className="text-center mb-10 space-y-2">
+            <p className="text-xs font-bold uppercase tracking-[0.08em] text-[var(--color-primary)]">
+              Add-ons
+            </p>
+            <h2 className="font-display text-3xl font-bold text-[var(--color-on-surface)]">
+              Erweitern Sie Ihren Tarif
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="bg-[var(--color-surface-container-low)] rounded-md p-8 space-y-4">
+              <div className="flex items-start gap-3">
+                <Gift className="w-5 h-5 text-[var(--color-primary)] mt-1" />
+                <div>
+                  <h3 className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
+                    Treueprogramm
+                  </h3>
+                  <p className="text-sm text-[var(--color-on-surface-variant)] mt-1">
+                    Stempelkarten oder Punktesystem mit Apple & Google Wallet.
+                    Verfügbar für alle Tarife.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-baseline gap-1 pl-8">
+                <span className="font-display text-3xl font-bold text-[var(--color-on-surface)]">
+                  +€5
+                </span>
+                <span className="text-sm text-[var(--color-on-surface-variant)]">
+                  / Monat
+                </span>
+              </div>
+            </div>
+
+            <div className="bg-[var(--color-surface-container-low)] rounded-md p-8 space-y-4">
+              <div className="flex items-start gap-3">
+                <Plus className="w-5 h-5 text-[var(--color-primary)] mt-1" />
+                <div>
+                  <h3 className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
+                    Zusätzliche Reservierungen
+                  </h3>
+                  <p className="text-sm text-[var(--color-on-surface-variant)] mt-1">
+                    Einmalkauf, ohne Ablauf. Ihr monatliches Kontingent wird
+                    immer zuerst verbraucht - nachgekaufte Reservierungen
+                    bleiben erhalten.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-baseline gap-1 pl-8">
+                <span className="font-display text-3xl font-bold text-[var(--color-on-surface)]">
+                  €10
+                </span>
+                <span className="text-sm text-[var(--color-on-surface-variant)]">
+                  / 50 Reservierungen
+                </span>
+              </div>
+            </div>
           </div>
         </div>
       </section>
