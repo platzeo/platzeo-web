@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { CalendarX2 } from "lucide-react";
 import { BookingForm } from "@/components/booking/booking-form";
 import { EmbedBridge } from "./embed-bridge";
+import { buildScopedBookingCss, getFontHref } from "@/lib/booking-styling";
+import { getBookingStrings } from "@/lib/booking-i18n";
 
 interface Props {
   params: Promise<{ slug: string }>;
@@ -133,14 +135,48 @@ export default async function EmbedPage({ params, searchParams }: Props) {
   }
 
   const styleOverrides = colorOverrides as React.CSSProperties;
+  const t = getBookingStrings(r.bookingLanguage);
+
+  // Booking-page customisation: font, radius, button-style, custom CSS
+  const SCOPE = "platzeo-booking-embed";
+  const fontHref = getFontHref(r.fontFamily);
+  const scopedCss = buildScopedBookingCss({
+    scope: SCOPE,
+    fontFamily: r.fontFamily,
+    cornerRadius: r.cornerRadius,
+    buttonStyle: r.buttonStyle,
+    customCss: r.customCss,
+  });
+
+  const formProps = {
+    slug,
+    maxPartySize: r.maxPartySize ?? 8,
+    phoneVisible: r.phoneVisible ?? true,
+    notesVisible: r.notesVisible ?? true,
+    occasionVisible: r.occasionVisible ?? false,
+    occasionOptions: r.occasionOptions ?? null,
+    footerText: r.footerText ?? null,
+    stepLabels: r.stepLabels ?? null,
+    confirmationMsg: r.confirmationMsg ?? null,
+    pendingMsg: r.pendingMsg ?? null,
+    language: r.bookingLanguage ?? "de",
+    termsEnabled: r.termsEnabled ?? false,
+    termsUrl: r.termsUrl ?? null,
+    newsletterEnabled: r.newsletterEnabled ?? false,
+    newsletterLabel: r.newsletterLabel ?? null,
+    guestCountStyle: (r.guestCountStyle as "buttons" | "dropdown" | "stepper" | null) ?? "buttons",
+  };
 
   // Inactive booking page - minimal message
   if (r.bookingPageActive === false) {
     return (
       <div
-        className={seamless ? "" : "bg-[var(--color-surface)] p-6"}
+        className={`${SCOPE} ${seamless ? "" : "bg-[var(--color-surface)] p-6"}`}
         style={seamless ? { ...styleOverrides, background: "transparent" } : styleOverrides}
+        lang={t.htmlLang}
       >
+        {fontHref && <link rel="stylesheet" href={fontHref} />}
+        {scopedCss && <style dangerouslySetInnerHTML={{ __html: scopedCss }} />}
         <EmbedBridge widgetId={widgetId} />
         <div className="max-w-xl mx-auto">
           <div
@@ -154,7 +190,7 @@ export default async function EmbedPage({ params, searchParams }: Props) {
               <CalendarX2 className="w-8 h-8 text-[var(--color-on-surface-variant)]" />
             </div>
             <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-2">
-              Buchung nicht verfügbar
+              {t.embedUnavailable}
             </h2>
             {r.deactivationMessage && (
               <p className="text-sm text-[var(--color-on-surface-variant)] max-w-sm">
@@ -169,21 +205,19 @@ export default async function EmbedPage({ params, searchParams }: Props) {
 
   if (seamless) {
     return (
-      <div style={{ ...styleOverrides, background: "transparent" }}>
+      <div
+        className={SCOPE}
+        style={{ ...styleOverrides, background: "transparent" }}
+        lang={t.htmlLang}
+      >
+        {fontHref && <link rel="stylesheet" href={fontHref} />}
+        {scopedCss && <style dangerouslySetInnerHTML={{ __html: scopedCss }} />}
         <EmbedBridge widgetId={widgetId} />
         <div className="max-w-xl mx-auto">
           <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-6">
-            {r.formHeading || "Tisch reservieren"}
+            {r.formHeading || t.bookingTitle}
           </h2>
-          <BookingForm
-            slug={slug}
-            maxPartySize={r.maxPartySize ?? 8}
-            phoneVisible={r.phoneVisible ?? true}
-            notesVisible={r.notesVisible ?? true}
-            occasionVisible={r.occasionVisible ?? false}
-            occasionOptions={r.occasionOptions ?? null}
-            footerText={r.footerText ?? null}
-          />
+          <BookingForm {...formProps} />
         </div>
       </div>
     );
@@ -191,9 +225,12 @@ export default async function EmbedPage({ params, searchParams }: Props) {
 
   return (
     <div
-      className="bg-[var(--color-surface)] p-6"
+      className={`${SCOPE} bg-[var(--color-surface)] p-6`}
       style={styleOverrides}
+      lang={t.htmlLang}
     >
+      {fontHref && <link rel="stylesheet" href={fontHref} />}
+      {scopedCss && <style dangerouslySetInnerHTML={{ __html: scopedCss }} />}
       <EmbedBridge widgetId={widgetId} />
       <div className="max-w-xl mx-auto">
         <div
@@ -201,17 +238,9 @@ export default async function EmbedPage({ params, searchParams }: Props) {
           style={{ boxShadow: "var(--shadow-ambient)" }}
         >
           <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-6">
-            {r.formHeading || "Tisch reservieren"}
+            {r.formHeading || t.bookingTitle}
           </h2>
-          <BookingForm
-            slug={slug}
-            maxPartySize={r.maxPartySize ?? 8}
-            phoneVisible={r.phoneVisible ?? true}
-            notesVisible={r.notesVisible ?? true}
-            occasionVisible={r.occasionVisible ?? false}
-            occasionOptions={r.occasionOptions ?? null}
-            footerText={r.footerText ?? null}
-          />
+          <BookingForm {...formProps} />
         </div>
       </div>
     </div>

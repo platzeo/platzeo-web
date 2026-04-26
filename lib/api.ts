@@ -164,6 +164,83 @@ export const api = {
       ),
     getWebhookDeliveries: (id: string, limit = 50) =>
       request<any[]>(`/api/admin/webhooks/${id}/deliveries?limit=${limit}`),
+    listResourceCategories: () =>
+      request<any[]>("/api/admin/resource-categories"),
+    createResourceCategory: (data: Record<string, unknown>) =>
+      request<any>("/api/admin/resource-categories", {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
+    updateResourceCategory: (id: string, data: Record<string, unknown>) =>
+      request<any>(`/api/admin/resource-categories/${id}`, {
+        method: "PUT",
+        body: JSON.stringify(data),
+      }),
+    deleteResourceCategory: (id: string) =>
+      request<any>(`/api/admin/resource-categories/${id}`, { method: "DELETE" }),
+    listResources: () => request<any[]>("/api/admin/resources"),
+    getResource: (id: string) => request<any>(`/api/admin/resources/${id}`),
+    createResource: (data: Record<string, unknown>) =>
+      request<any>("/api/admin/resources", {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
+    updateResource: (id: string, data: Record<string, unknown>) =>
+      request<any>(`/api/admin/resources/${id}`, {
+        method: "PUT",
+        body: JSON.stringify(data),
+      }),
+    deleteResource: (id: string) =>
+      request<any>(`/api/admin/resources/${id}`, { method: "DELETE" }),
+    getResourceHours: (id: string) =>
+      request<any[]>(`/api/admin/resources/${id}/hours`),
+    updateResourceHours: (id: string, hours: Record<string, unknown>[]) =>
+      request<any>(`/api/admin/resources/${id}/hours`, {
+        method: "PUT",
+        body: JSON.stringify({ hours }),
+      }),
+    listResourceBookings: (from?: string, limit = 100) => {
+      const qs = new URLSearchParams();
+      if (from) qs.set("from", from);
+      qs.set("limit", String(limit));
+      return request<any[]>(`/api/admin/resource-bookings?${qs.toString()}`);
+    },
+    updateResourceBooking: (id: string, data: Record<string, unknown>) =>
+      request<any>(`/api/admin/resource-bookings/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(data),
+      }),
+    deleteResourceBooking: (id: string) =>
+      request<any>(`/api/admin/resource-bookings/${id}`, { method: "DELETE" }),
+    listEvents: () => request<any[]>("/api/admin/events"),
+    getEvent: (id: string) => request<any>(`/api/admin/events/${id}`),
+    createEvent: (data: Record<string, unknown>) =>
+      request<any>("/api/admin/events", {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
+    updateEvent: (id: string, data: Record<string, unknown>) =>
+      request<any>(`/api/admin/events/${id}`, {
+        method: "PUT",
+        body: JSON.stringify(data),
+      }),
+    deleteEvent: (id: string) =>
+      request<any>(`/api/admin/events/${id}`, { method: "DELETE" }),
+    listEventSignups: (id: string) =>
+      request<any[]>(`/api/admin/events/${id}/signups`),
+    updateEventSignup: (
+      eventId: string,
+      signupId: string,
+      data: Record<string, unknown>,
+    ) =>
+      request<any>(`/api/admin/events/${eventId}/signups/${signupId}`, {
+        method: "PUT",
+        body: JSON.stringify(data),
+      }),
+    deleteEventSignup: (eventId: string, signupId: string) =>
+      request<any>(`/api/admin/events/${eventId}/signups/${signupId}`, {
+        method: "DELETE",
+      }),
   },
   booking: {
     getRestaurant: (slug: string) => request<any>(`/api/booking/${slug}`),

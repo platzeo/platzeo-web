@@ -1,0 +1,638 @@
+"use client";
+
+import { forwardRef, useMemo } from "react";
+import type { FloorPlanElement, Table, Area } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import {
+  STATUS_COLORS,
+  SIZE_LABELS,
+  getSeatPositions,
+  getTableDims,
+} from "./table-dims";
+import { polygonCentroid, pointsBounds } from "./geometry";
+import type { Selection } from "./types";
+import { pickAreaColor, formatMeters } from "./types";
+
+// ── Grid (SVG <pattern>, scales with zoom, tiles infinitely) ──────────
+// The viewBox is updated imperatively by the canvas during pan/zoom (via
+// the forwarded ref) so the grid follows the live transform without React
+// re-rendering on every pointer move.
+
+type GridLayerProps = {
+  visible: boolean;
+  step: number;
+  worldX: number;
+  worldY: number;
+  worldW: number;
+  worldH: number;
+};
+
+export const GridLayer = forwardRef<SVGSVGElement, GridLayerProps>(
+  function GridLayer({ visible, step, worldX, worldY, worldW, worldH }, ref) {
+    if (!visible) return null;
+    const major = step * 5;
+    return (
+      <svg
+        ref={ref}
+        className="absolute inset-0 pointer-events-none"
+        width="100%"
+        height="100%"
+        viewBox={`${worldX} ${worldY} ${worldW} ${worldH}`}
+        preserveAspectRatio="none"
+        style={{ zIndex: 0 }}
+      >
+        <defs>
+          <pattern
+            id="fp-grid-minor"
+            width={step}
+            height={step}
+            patternUnits="userSpaceOnUse"
+          >
+            <path
+              d={`M ${step} 0 L 0 0 0 ${step}`}
+              fill="none"
+              stroke="var(--color-outline-variant)"
+              strokeOpacity="0.18"
+              strokeWidth={0.15}
+            />
+          </pattern>
+          <pattern
+            id="fp-grid-major"
+            width={major}
+            height={major}
+            patternUnits="userSpaceOnUse"
+          >
+            <rect width={major} height={major} fill="url(#fp-grid-minor)" />
+            <path
+              d={`M ${major} 0 L 0 0 0 ${major}`}
+              fill="none"
+              stroke="var(--color-outline)"
+              strokeOpacity="0.28"
+              strokeWidth={0.25}
+            />
+          </pattern>
+        </defs>
+        <rect x={worldX} y={worldY} width={worldW} height={worldH} fill="url(#fp-grid-major)" />
+        {/* Origin axes */}
+        <line
+          x1={worldX} y1={0} x2={worldX + worldW} y2={0}
+          stroke="var(--color-primary)" strokeOpacity={0.25} strokeWidth={0.2}
+        />
+        <line
+          x1={0} y1={worldY} x2={0} y2={worldY + worldH}
+          stroke="var(--color-primary)" strokeOpacity={0.25} strokeWidth={0.2}
+        />
+      </svg>
+    );
+  },
+);
+
+// ── Area shapes (polygons under everything else) ──────────────────────
+
+export function AreaShapeLayer({
+  elements,
+  areas,
+  zoom,
+  selection,
+  activeAreaId,
+}: {
+  elements: FloorPlanElement[];
+  areas: Area[];
+  zoom: number;
+  selection: Selection;
+  activeAreaId: string | "all";
+}) {
+  const shapes = elements.filter((e): e is Extract<FloorPlanElement, { type: "areaShape" }> => e.type === "areaShape");
+  if (shapes.length === 0) return null;
+  return (
+    <svg className="absolute inset-0 pointer-events-none overflow-visible" style={{ zIndex: 1 }}>
+      {shapes.map((s) => {
+        const area = areas.find((a) => a.id === s.areaId);
+        const color = s.fillColor ?? area?.color ?? pickAreaColor(s.areaId);
+        const pts = s.points.map((p) => `${p.x},${p.y}`).join(" ");
+        const isSelected = selection?.kind === "element" && selection.id === s.id;
+        const dim = activeAreaId !== "all" && s.areaId !== activeAreaId;
+        const centroid = polygonCentroid(s.points);
+        return (
+          <g key={s.id} opacity={dim ? 0.35 : 1}>
+            <polygon
+              points={pts}
+              fill={color}
+              fillOpacity={isSelected ? 0.22 : 0.12}
+              stroke={color}
+              strokeWidth={(isSelected ? 0.6 : 0.3) / zoom}
+              strokeDasharray={`${0.8 / zoom} ${0.6 / zoom}`}
+            />
+            {area && (
+              <text
+                x={centroid.x}
+                y={centroid.y}
+                textAnchor="middle"
+                dominantBaseline="middle"
+                fontSize={2.2}
+                fontWeight={700}
+                fill={color}
+                opacity={0.7}
+              >
+                {area.name.toUpperCase()}
+              </text>
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+// ── Walls + dividers (polylines) ──────────────────────────────────────
+
+export function WallLayer({
+  elements,
+  zoom,
+  selection,
+}: {
+  elements: FloorPlanElement[];
+  zoom: number;
+  selection: Selection;
+}) {
+  const lines = elements.filter(
+    (e): e is Extract<FloorPlanElement, { type: "wall" | "divider" }> =>
+      e.type === "wall" || e.type === "divider",
+  );
+  if (lines.length === 0) return null;
+  return (
+    <svg
+      className="absolute inset-0 overflow-visible"
+      style={{ zIndex: 2, pointerEvents: "none" }}
+    >
+      {lines.map((el) => {
+        const isWall = el.type === "wall";
+        const isSelected = selection?.kind === "element" && selection.id === el.id;
+        const pts = el.points.map((p) => `${p.x},${p.y}`).join(" ");
+        const baseStroke = isWall
+          ? "var(--color-on-surface)"
+          : "var(--color-outline-variant)";
+        const widthWorld = (isWall ? (el.thickness ?? 0.6) : 0.35) / Math.max(zoom * 0.2, 0.5);
+        return (
+          <g key={el.id}>
+            {/* Glow when selected */}
+            {isSelected && (
+              <polyline
+                points={pts}
+                fill="none"
+                stroke="var(--color-primary)"
+                strokeOpacity={0.3}
+                strokeWidth={widthWorld + 1.5 / zoom}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            )}
+            {/* The line itself */}
+            <polyline
+              points={pts}
+              fill="none"
+              stroke={isSelected ? "var(--color-primary)" : baseStroke}
+              strokeOpacity={isSelected ? 1 : isWall ? 0.85 : 0.5}
+              strokeWidth={widthWorld}
+              strokeDasharray={isWall ? undefined : `${0.8 / zoom} ${0.5 / zoom}`}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {/* Vertex handles when selected (visual only — drag handled by canvas) */}
+            {isSelected && el.points.map((p, i) => (
+              <circle
+                key={i}
+                cx={p.x}
+                cy={p.y}
+                r={0.7 / zoom + 0.4}
+                fill="var(--color-primary)"
+                stroke="white"
+                strokeWidth={0.15 / zoom + 0.05}
+              />
+            ))}
+            {/* Length labels per segment when selected (in meters) */}
+            {isSelected && el.points.length > 1 && el.points.slice(0, -1).map((p, i) => {
+              const next = el.points[i + 1];
+              const cx = (p.x + next.x) / 2;
+              const cy = (p.y + next.y) / 2;
+              const len = Math.hypot(next.x - p.x, next.y - p.y);
+              const text = formatMeters(len);
+              return (
+                <g key={`len-${i}`} style={{ pointerEvents: "none" }}>
+                  <rect
+                    x={cx - 3.2}
+                    y={cy - 1.1}
+                    width={6.4}
+                    height={2.2}
+                    rx={0.4}
+                    fill="var(--color-surface-container-highest)"
+                    opacity={0.95}
+                  />
+                  <text
+                    x={cx}
+                    y={cy}
+                    textAnchor="middle"
+                    dominantBaseline="middle"
+                    fontSize={1.4}
+                    fontWeight={700}
+                    fill="var(--color-on-surface)"
+                  >
+                    {text}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+// ── Doors ─────────────────────────────────────────────────────────────
+
+export function DoorLayer({
+  elements,
+  zoom,
+  selection,
+}: {
+  elements: FloorPlanElement[];
+  zoom: number;
+  selection: Selection;
+}) {
+  const doors = elements.filter((e): e is Extract<FloorPlanElement, { type: "door" }> => e.type === "door");
+  if (doors.length === 0) return null;
+  return (
+    <svg
+      className="absolute inset-0 overflow-visible"
+      style={{ zIndex: 3, pointerEvents: "none" }}
+    >
+      {doors.map((d) => {
+        const isSelected = selection?.kind === "element" && selection.id === d.id;
+        return (
+          <g
+            key={d.id}
+            transform={`translate(${d.x} ${d.y}) rotate(${d.angle})`}
+          >
+            {/* break line behind door */}
+            <rect
+              x={-d.width / 2}
+              y={-0.6 / zoom}
+              width={d.width}
+              height={1.2 / zoom}
+              fill="var(--color-surface-dim)"
+            />
+            {/* swing arc */}
+            <path
+              d={`M ${-d.width / 2} 0 A ${d.width} ${d.width} 0 0 1 ${d.width / 2} 0`}
+              fill="none"
+              stroke={isSelected ? "var(--color-primary)" : "var(--color-on-surface-variant)"}
+              strokeWidth={0.2 / zoom + 0.05}
+              strokeOpacity={0.8}
+            />
+            {/* the door panel */}
+            <line
+              x1={-d.width / 2}
+              y1={0}
+              x2={-d.width / 2}
+              y2={d.width}
+              stroke={isSelected ? "var(--color-primary)" : "var(--color-on-surface)"}
+              strokeWidth={0.4 / zoom + 0.1}
+              strokeLinecap="round"
+            />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+// ── Labels ────────────────────────────────────────────────────────────
+
+export function LabelLayer({
+  elements,
+  selection,
+}: {
+  elements: FloorPlanElement[];
+  selection: Selection;
+}) {
+  const labels = elements.filter((e): e is Extract<FloorPlanElement, { type: "label" }> => e.type === "label");
+  if (labels.length === 0) return null;
+  return (
+    <svg
+      className="absolute inset-0 overflow-visible"
+      style={{ zIndex: 4, pointerEvents: "none" }}
+    >
+      {labels.map((l) => {
+        const isSelected = selection?.kind === "element" && selection.id === l.id;
+        const fs = l.fontSize ?? 2.6;
+        return (
+          <g
+            key={l.id}
+            transform={`translate(${l.x} ${l.y}) rotate(${l.rotation ?? 0})`}
+          >
+            <text
+              textAnchor="middle"
+              dominantBaseline="middle"
+              fontSize={fs}
+              fontWeight={700}
+              fill={isSelected ? "var(--color-primary)" : "var(--color-on-surface-variant)"}
+              style={{ userSelect: "none" }}
+            >
+              {l.text}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+// ── Combination lines (between paired tables) ─────────────────────────
+
+export function CombinationLayer({ tables }: { tables: Table[] }) {
+  const drawn = new Set<string>();
+  const lines: { x1: number; y1: number; x2: number; y2: number }[] = [];
+  for (const t of tables) {
+    if (t.posX == null || t.posY == null) continue;
+    const { w: tw, h: th } = getTableDims(t);
+    const cx1 = t.posX + tw / 2;
+    const cy1 = t.posY + th / 2;
+    for (const otherId of t.combinableWith) {
+      const key = [t.id, otherId].sort().join(":");
+      if (drawn.has(key)) continue;
+      const other = tables.find((o) => o.id === otherId);
+      if (!other || other.posX == null || other.posY == null) continue;
+      const { w: ow, h: oh } = getTableDims(other);
+      lines.push({ x1: cx1, y1: cy1, x2: other.posX + ow / 2, y2: other.posY + oh / 2 });
+      drawn.add(key);
+    }
+  }
+  if (lines.length === 0) return null;
+  return (
+    <svg className="absolute inset-0 pointer-events-none overflow-visible" style={{ zIndex: 5 }}>
+      {lines.map((l, i) => (
+        <g key={i}>
+          <line
+            x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2}
+            stroke="var(--color-primary)"
+            strokeWidth={0.25}
+            strokeDasharray="0.8 0.6"
+            strokeOpacity={0.5}
+          />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+// ── Table token (HTML inside foreignObject — easier than SVG text) ───
+
+type TableLayerProps = {
+  tables: Table[];
+  zoom: number;
+  panX: number;
+  panY: number;
+  selection: Selection;
+  showSeats: boolean;
+  activeAreaId: string | "all";
+};
+
+export const TableLayer = forwardRef<HTMLDivElement, TableLayerProps>(
+  function TableLayer({ tables, zoom, panX, panY, selection, showSeats, activeAreaId }, ref) {
+    return (
+      <div
+        ref={ref}
+        className="absolute inset-0"
+        style={{
+          zIndex: 6,
+          pointerEvents: "none",
+          transform: `translate(${panX}px, ${panY}px)`,
+          transformOrigin: "0 0",
+          willChange: "transform",
+        }}
+      >
+        {tables.map((table) => {
+          if (table.posX == null || table.posY == null) return null;
+          const { w, h } = getTableDims(table);
+          const isSelected = selection?.kind === "table" && selection.id === table.id;
+          const dim = activeAreaId !== "all" && table.areaId !== activeAreaId;
+          return (
+            <TableToken
+              key={table.id}
+              table={table}
+              zoom={zoom}
+              w={w}
+              h={h}
+              isSelected={isSelected}
+              showSeats={showSeats}
+              dim={dim}
+            />
+          );
+        })}
+      </div>
+    );
+  },
+);
+
+function TableToken({
+  table,
+  zoom,
+  w,
+  h,
+  isSelected,
+  showSeats,
+  dim,
+}: {
+  table: Table;
+  zoom: number;
+  w: number;
+  h: number;
+  isSelected: boolean;
+  showSeats: boolean;
+  dim: boolean;
+}) {
+  const colors = STATUS_COLORS[table.status];
+  const isRound = table.shape === "round";
+  // Render at world scale; CSS transform handles the zoom.
+  const wPx = w * zoom;
+  const hPx = h * zoom;
+  const pxPerUnit = zoom;
+  const fontSize = Math.max(9, Math.min(wPx, hPx) * 0.18);
+  const subSize = Math.max(8, fontSize * 0.78);
+  const dotSize = Math.max(4, fontSize * 0.55);
+
+  const seats = useMemo(
+    () => (showSeats ? getSeatPositions(table, wPx, hPx) : []),
+    [showSeats, table, wPx, hPx],
+  );
+
+  return (
+    <div
+      data-table-id={table.id}
+      style={{
+        position: "absolute",
+        left: table.posX! * pxPerUnit,
+        top: table.posY! * pxPerUnit,
+        width: wPx,
+        height: hPx,
+        opacity: dim ? 0.4 : 1,
+        zIndex: isSelected ? 10 : 2,
+        transform: `rotate(${table.rotation ?? 0}deg)`,
+        transformOrigin: "center",
+        touchAction: "none",
+        pointerEvents: "none",
+      }}
+    >
+      {seats.map((s, i) => (
+        <span
+          key={i}
+          className="absolute rounded-full bg-[var(--color-outline-variant)]"
+          style={{ width: 8, height: 8, left: s.x - 4, top: s.y - 4, opacity: 0.5 }}
+        />
+      ))}
+      <div
+        className={cn(
+          "w-full h-full border-2 flex flex-col items-center justify-center relative select-none",
+          isRound ? "rounded-full" : "rounded-md",
+        )}
+        style={{
+          backgroundColor: colors.bg,
+          borderColor: isSelected ? "var(--color-primary)" : colors.border,
+          boxShadow: isSelected
+            ? "0 0 0 2px var(--color-primary)"
+            : "var(--shadow-ambient)",
+        }}
+      >
+        <p
+          className="font-display font-semibold text-[var(--color-on-surface)] leading-none text-center px-1"
+          style={{ fontSize }}
+        >
+          {table.name}
+        </p>
+        <p
+          className="text-[var(--color-on-surface-variant)] text-center leading-none mt-0.5"
+          style={{ fontSize: subSize }}
+        >
+          {table.minCapacity}–{table.maxCapacity}P
+        </p>
+        <span
+          className={cn("absolute top-1 right-1 rounded-full", colors.dot)}
+          style={{ width: dotSize, height: dotSize }}
+        />
+        {table.combinableWith.length > 0 && (
+          <span
+            className="absolute bottom-1 left-1 rounded-sm bg-[var(--color-primary)] opacity-70"
+            style={{ width: dotSize, height: dotSize }}
+            title="Kombinierbar"
+          />
+        )}
+        <span
+          className="absolute bottom-0.5 right-0.5 text-[var(--color-on-surface-variant)] opacity-50 font-bold"
+          style={{ fontSize: Math.max(7, wPx * 0.07) }}
+        >
+          {SIZE_LABELS[table.size ?? "md"]}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+// ── Draft polyline preview while drawing ──────────────────────────────
+
+export function DraftPolylineLayer({
+  draft,
+  cursor,
+  type,
+  zoom,
+}: {
+  draft: { x: number; y: number }[];
+  cursor: { x: number; y: number } | null;
+  type: "wall" | "divider" | "area";
+  zoom: number;
+}) {
+  if (draft.length === 0) return null;
+  const visible = cursor ? [...draft, cursor] : draft;
+  const isArea = type === "area";
+  const isWall = type === "wall";
+  return (
+    <svg className="absolute inset-0 pointer-events-none overflow-visible" style={{ zIndex: 7 }}>
+      {isArea && draft.length >= 2 && cursor && (
+        <polygon
+          points={[...draft, cursor].map((p) => `${p.x},${p.y}`).join(" ")}
+          fill="var(--color-primary)"
+          fillOpacity={0.08}
+        />
+      )}
+      <polyline
+        points={visible.map((p) => `${p.x},${p.y}`).join(" ")}
+        fill="none"
+        stroke="var(--color-primary)"
+        strokeOpacity={0.7}
+        strokeWidth={(isWall ? 0.6 : 0.4) / Math.max(zoom * 0.2, 0.5)}
+        strokeDasharray={isArea ? `${0.8 / zoom} ${0.5 / zoom}` : isWall ? undefined : `${0.8 / zoom} ${0.5 / zoom}`}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {visible.map((p, i) => (
+        <circle
+          key={i}
+          cx={p.x}
+          cy={p.y}
+          r={(i === 0 ? 0.7 : 0.5) / zoom + 0.25}
+          fill="var(--color-primary)"
+          fillOpacity={i === 0 ? 1 : 0.6}
+        />
+      ))}
+      {/* Length label for last segment (in meters) */}
+      {visible.length >= 2 && (() => {
+        const a = visible[visible.length - 2];
+        const b = visible[visible.length - 1];
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        const cx = (a.x + b.x) / 2;
+        const cy = (a.y + b.y) / 2;
+        const text = formatMeters(len);
+        return (
+          <g>
+            <rect x={cx - 3.6} y={cy - 1.3} width={7.2} height={2.6} rx={0.4}
+              fill="var(--color-primary)" opacity={0.95}
+            />
+            <text x={cx} y={cy} textAnchor="middle" dominantBaseline="middle"
+              fontSize={1.5} fontWeight={700} fill="white"
+            >
+              {text}
+            </text>
+          </g>
+        );
+      })()}
+    </svg>
+  );
+}
+
+// ── Selected-element bounding box (visual hint for area shapes) ───────
+export function SelectionRectLayer({
+  bounds,
+  zoom,
+}: {
+  bounds: { minX: number; minY: number; maxX: number; maxY: number } | null;
+  zoom: number;
+}) {
+  if (!bounds) return null;
+  return (
+    <svg className="absolute inset-0 pointer-events-none overflow-visible" style={{ zIndex: 9 }}>
+      <rect
+        x={bounds.minX - 0.5}
+        y={bounds.minY - 0.5}
+        width={bounds.maxX - bounds.minX + 1}
+        height={bounds.maxY - bounds.minY + 1}
+        fill="none"
+        stroke="var(--color-primary)"
+        strokeWidth={0.2 / zoom}
+        strokeDasharray={`${0.8 / zoom} ${0.5 / zoom}`}
+        opacity={0.6}
+      />
+    </svg>
+  );
+}
+
+export { pointsBounds };

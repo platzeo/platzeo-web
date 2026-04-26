@@ -5,8 +5,9 @@ import {
   shifts,
   tables,
   reservations,
+  events,
 } from "@/lib/db/schema";
-import { eq, and, sql } from "drizzle-orm";
+import { eq, and, sql, gte, lte } from "drizzle-orm";
 
 export async function GET(
   request: NextRequest,
@@ -124,6 +125,42 @@ export async function GET(
       )
     );
 
+  // Fetch published events that block tables and overlap this day
+  const dayStart = new Date(date + "T00:00:00");
+  const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+  const blockingEvents = await db
+    .select({
+      startsAt: events.startsAt,
+      endsAt: events.endsAt,
+      blockWholeHouse: events.blockWholeHouse,
+      blockedTableIds: events.blockedTableIds,
+    })
+    .from(events)
+    .where(
+      and(
+        eq(events.restaurantId, restaurant.id),
+        eq(events.published, true),
+        eq(events.blockEnabled, true),
+        lte(events.startsAt, dayEnd),
+        gte(events.endsAt, dayStart),
+      ),
+    );
+
+  // Convert event timestamps to minute-of-day on the requested date for overlap checks.
+  const eventBlocks = blockingEvents.map((e) => {
+    const startMs = e.startsAt.getTime();
+    const endMs = e.endsAt.getTime();
+    const dayStartMs = dayStart.getTime();
+    const startMin = Math.max(0, Math.floor((startMs - dayStartMs) / 60000));
+    const endMin = Math.min(24 * 60, Math.ceil((endMs - dayStartMs) / 60000));
+    return {
+      startMin,
+      endMin,
+      wholeHouse: e.blockWholeHouse,
+      tableIds: new Set(e.blockedTableIds ?? []),
+    };
+  });
+
   // Determine turnover duration
   const turnoverByPartySize = restaurant.turnoverByPartySize || {};
   const durationMinutes =
@@ -176,7 +213,27 @@ export async function GET(
       const slotStartMinutes = slotMinutes;
       const slotEndMinutes = slotMinutes + durationMinutes + bufferMinutes;
 
+      // If a "whole house" block overlaps this slot, no table is bookable.
+      const blockedByEvent = eventBlocks.some(
+        (b) =>
+          b.wholeHouse &&
+          slotStartMinutes < b.endMin &&
+          slotEndMinutes > b.startMin,
+      );
+      if (blockedByEvent) {
+        slots.push({ time: slotTime, available: false, requestMode: isRequestMode });
+        continue;
+      }
+
       const isAvailable = availableTables.some((table) => {
+        // Tables specifically blocked by an overlapping event are unavailable.
+        const tableBlocked = eventBlocks.some(
+          (b) =>
+            b.tableIds.has(table.id) &&
+            slotStartMinutes < b.endMin &&
+            slotEndMinutes > b.startMin,
+        );
+        if (tableBlocked) return false;
         // Check if this table has a conflicting reservation
         // (direct assignment or as part of a table combination)
         const hasConflict = existingReservations.some((res) => {

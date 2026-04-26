@@ -368,5 +368,84 @@ export function guestLoyaltyCardIssuedHtml(data: {
   `, "reservation");
 }
 
+export function eventSignupConfirmedHtml(data: {
+  guestName: string;
+  restaurantName: string;
+  restaurantPhone: string;
+  eventTitle: string;
+  date: string;
+  time: string;
+  partySize: number;
+}): string {
+  const phoneLine = data.restaurantPhone
+    ? `<p style="margin:24px 0 0;padding-top:20px;border-top:1px solid ${BORDER_COLOR};font-size:14px;color:${TEXT_SECONDARY};line-height:1.6;">Bei Fragen erreichen Sie <strong>${h(data.restaurantName)}</strong> unter <a href="tel:${h(data.restaurantPhone)}" style="color:${BRAND_GREEN};text-decoration:none;font-weight:600;">${h(data.restaurantPhone)}</a>.</p>`
+    : "";
+  return layout(`
+    <p style="margin:0 0 8px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:1px;font-weight:600;">Veranstaltung</p>
+    <h1 style="margin:0 0 16px;font-size:24px;font-weight:600;color:${BRAND_GREEN};line-height:1.3;">Anmeldung best&auml;tigt</h1>
+    <p style="margin:0 0 8px;font-size:16px;color:${TEXT_SECONDARY};line-height:1.6;">Guten Tag ${h(data.guestName)},</p>
+    <p style="margin:0 0 8px;font-size:16px;color:${TEXT_SECONDARY};line-height:1.6;">
+      Ihre Anmeldung f&uuml;r <strong style="color:${TEXT_PRIMARY};">${h(data.eventTitle)}</strong> bei <strong style="color:${TEXT_PRIMARY};">${h(data.restaurantName)}</strong> ist eingegangen.
+    </p>
+    <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background-color:${SURFACE};border:1px solid ${BORDER_COLOR};border-radius:8px;margin:20px 0;">
+    <tr><td style="padding:20px 24px;">
+      <p style="margin:0 0 6px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:0.5px;">Veranstaltung</p>
+      <p style="margin:0 0 18px;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};">${h(data.eventTitle)}</p>
+      <p style="margin:0 0 6px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:0.5px;">Datum &amp; Uhrzeit</p>
+      <p style="margin:0 0 18px;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};">${h(data.date)}, ${h(data.time)} Uhr</p>
+      <p style="margin:0 0 6px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:0.5px;">Personen</p>
+      <p style="margin:0;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};">${h(data.partySize)}</p>
+    </td></tr>
+    </table>
+    ${phoneLine}
+  `);
+}
+
+export function resourceBookingConfirmedHtml(data: {
+  guestName: string;
+  restaurantName: string;
+  restaurantPhone: string;
+  resourceName: string;
+  date: string;
+  time: string;
+  endTime: string;
+  partySize: number;
+  priceCents: number;
+  manageUrl: string;
+  pending: boolean;
+}): string {
+  const phoneLine = data.restaurantPhone
+    ? `<p style="margin:24px 0 0;padding-top:20px;border-top:1px solid ${BORDER_COLOR};font-size:14px;color:${TEXT_SECONDARY};line-height:1.6;">Bei Fragen erreichen Sie <strong>${h(data.restaurantName)}</strong> unter <a href="tel:${h(data.restaurantPhone)}" style="color:${BRAND_GREEN};text-decoration:none;font-weight:600;">${h(data.restaurantPhone)}</a>.</p>`
+    : "";
+  const priceLine =
+    data.priceCents > 0
+      ? `<p style="margin:0 0 6px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:0.5px;">Preis (vor Ort zahlbar)</p>
+         <p style="margin:0 0 18px;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};">${h(new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(data.priceCents / 100))}</p>`
+      : "";
+  const headline = data.pending ? "Ihre Anfrage liegt vor" : "Ihre Buchung ist bestätigt";
+  const intro = data.pending
+    ? `vielen Dank für Ihre Anfrage für <strong style="color:${TEXT_PRIMARY};">${h(data.resourceName)}</strong> bei <strong style="color:${TEXT_PRIMARY};">${h(data.restaurantName)}</strong>. Sobald wir geprüft haben, erhalten Sie eine Bestätigung.`
+    : `Ihre Buchung von <strong style="color:${TEXT_PRIMARY};">${h(data.resourceName)}</strong> bei <strong style="color:${TEXT_PRIMARY};">${h(data.restaurantName)}</strong> ist eingegangen.`;
+  return layout(`
+    <p style="margin:0 0 8px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:1px;font-weight:600;">${data.pending ? "Anfrage" : "Bestätigung"}</p>
+    <h1 style="margin:0 0 16px;font-size:24px;font-weight:600;color:${BRAND_GREEN};line-height:1.3;">${headline}</h1>
+    <p style="margin:0 0 8px;font-size:16px;color:${TEXT_SECONDARY};line-height:1.6;">Guten Tag ${h(data.guestName)},</p>
+    <p style="margin:0 0 8px;font-size:16px;color:${TEXT_SECONDARY};line-height:1.6;">${intro}</p>
+    <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background-color:${SURFACE};border:1px solid ${BORDER_COLOR};border-radius:8px;margin:20px 0;">
+    <tr><td style="padding:20px 24px;">
+      <p style="margin:0 0 6px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:0.5px;">Aktivität</p>
+      <p style="margin:0 0 18px;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};">${h(data.resourceName)}</p>
+      <p style="margin:0 0 6px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:0.5px;">Datum &amp; Uhrzeit</p>
+      <p style="margin:0 0 18px;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};">${h(data.date)}, ${h(data.time)}–${h(data.endTime)} Uhr</p>
+      <p style="margin:0 0 6px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:0.5px;">Personen</p>
+      <p style="margin:0 0 18px;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};">${h(data.partySize)}</p>
+      ${priceLine}
+    </td></tr>
+    </table>
+    ${primaryButton(data.manageUrl, "Buchung verwalten")}
+    ${phoneLine}
+  `);
+}
+
 export { formatDateDE, layout };
 export type { ReservationEmailData };

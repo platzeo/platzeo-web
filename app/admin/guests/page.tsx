@@ -9,6 +9,7 @@ import {
   X,
   Save,
   AlertTriangle,
+  Sparkles,
 } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +19,16 @@ import { Drawer } from "@/components/ui/drawer";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
+interface LoyaltyCardSummary {
+  status: "active" | "blocked" | "expired";
+  mode: "stamp" | "points";
+  stampCount: number;
+  pointsBalance: number;
+  redeemedCount: number;
+  stampsRequired: number;
+  rewardPointsCost: number;
+}
+
 interface GuestRow {
   id: string;
   firstName: string;
@@ -26,9 +37,34 @@ interface GuestRow {
   phone: string;
   noShowCount: number;
   reservationCount: number;
+  completedCount: number;
+  totalGuests: number;
+  lastVisitAt: string | null;
+  loyaltyCard: LoyaltyCardSummary | null;
 }
 
-interface GuestDetail extends GuestRow {
+interface LoyaltyCardDetail {
+  id: string;
+  cardNumber: string;
+  status: "active" | "blocked" | "expired";
+  stampCount: number;
+  pointsBalance: number;
+  redeemedCount: number;
+  issuedAt: string;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  program: {
+    id: string;
+    mode: "stamp" | "points";
+    stampsRequired: number;
+    rewardPointsCost: number;
+    rewardTitle: string;
+    unitNameSingular: string | null;
+    unitNamePlural: string | null;
+  };
+}
+
+interface GuestDetail extends Omit<GuestRow, "loyaltyCard"> {
   notes: string | null;
   reservations: {
     id: string;
@@ -38,11 +74,18 @@ interface GuestDetail extends GuestRow {
     status: string;
     table?: { name: string } | null;
   }[];
+  loyaltyCard: LoyaltyCardDetail | null;
 }
 
-type SortKey = "name" | "email" | "phone" | "noShowCount" | "reservationCount";
+type SortKey =
+  | "name"
+  | "email"
+  | "phone"
+  | "noShowCount"
+  | "reservationCount"
+  | "loyalty";
 type SortDir = "asc" | "desc";
-type Filter = "all" | "frequent" | "noShows";
+type Filter = "all" | "frequent" | "noShows" | "loyalty";
 
 const STATUS_LABELS: Record<string, { label: string; cls: string }> = {
   pending: {
@@ -78,6 +121,52 @@ function formatDateDE(date: string) {
     year: "numeric",
   });
 }
+
+function formatDateTimeDE(iso: string) {
+  return new Date(iso).toLocaleDateString("de-DE", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+}
+
+function loyaltyProgress(card: LoyaltyCardSummary | LoyaltyCardDetail | null) {
+  if (!card) return null;
+  const program =
+    "program" in card
+      ? card.program
+      : {
+          mode: card.mode,
+          stampsRequired: card.stampsRequired,
+          rewardPointsCost: card.rewardPointsCost,
+        };
+  if (program.mode === "stamp") {
+    const required = program.stampsRequired || 0;
+    return {
+      current: card.stampCount,
+      required,
+      pct: required > 0 ? Math.min(100, (card.stampCount / required) * 100) : 0,
+      label: `${card.stampCount}/${required}`,
+    };
+  }
+  const required = program.rewardPointsCost || 0;
+  return {
+    current: card.pointsBalance,
+    required,
+    pct:
+      required > 0 ? Math.min(100, (card.pointsBalance / required) * 100) : 0,
+    label:
+      required > 0
+        ? `${card.pointsBalance}/${required}`
+        : `${card.pointsBalance}`,
+  };
+}
+
+const LOYALTY_STATUS_LABELS: Record<string, string> = {
+  active: "Aktiv",
+  blocked: "Gesperrt",
+  expired: "Abgelaufen",
+};
 
 export default function GuestsPage() {
   const [guests, setGuests] = useState<GuestRow[]>([]);
@@ -155,6 +244,7 @@ export default function GuestsPage() {
     if (filter === "frequent")
       list = list.filter((g) => g.reservationCount >= 5);
     if (filter === "noShows") list = list.filter((g) => g.noShowCount > 0);
+    if (filter === "loyalty") list = list.filter((g) => !!g.loyaltyCard);
 
     if (search) {
       const q = search.toLowerCase();
@@ -186,6 +276,12 @@ export default function GuestsPage() {
         case "reservationCount":
           cmp = a.reservationCount - b.reservationCount;
           break;
+        case "loyalty": {
+          const ap = loyaltyProgress(a.loyaltyCard)?.pct ?? -1;
+          const bp = loyaltyProgress(b.loyaltyCard)?.pct ?? -1;
+          cmp = ap - bp;
+          break;
+        }
       }
       return sortDir === "asc" ? cmp : -cmp;
     });
@@ -263,6 +359,31 @@ export default function GuestsPage() {
           10,
       ) / 10
     : 0;
+  const completedCount = detail?.reservations
+    ? detail.reservations.filter(
+        (r) => r.status === "completed" || r.status === "seated",
+      ).length
+    : 0;
+  const totalGuestsServed = detail?.reservations
+    ? detail.reservations
+        .filter((r) => r.status === "completed" || r.status === "seated")
+        .reduce((sum, r) => sum + r.partySize, 0)
+    : 0;
+  const cancelledCount = detail?.reservations
+    ? detail.reservations.filter((r) => r.status === "cancelled").length
+    : 0;
+  const noShowRate =
+    detail && detail.reservations && detail.reservations.length > 0
+      ? Math.round(
+          (detail.noShowCount / detail.reservations.length) * 100,
+        )
+      : 0;
+  const lastVisit = detail?.reservations
+    ? [...detail.reservations]
+        .filter((r) => r.status === "completed" || r.status === "seated")
+        .sort((a, b) => b.date.localeCompare(a.date))[0]
+    : undefined;
+  const detailProgress = loyaltyProgress(detail?.loyaltyCard ?? null);
 
   return (
     <div className="flex-1 flex flex-col">
@@ -287,11 +408,12 @@ export default function GuestsPage() {
             />
           </div>
 
-          <div className="flex gap-1.5">
+          <div className="flex gap-1.5 flex-wrap">
             {(
               [
                 ["all", "Alle"],
                 ["frequent", "Stammgäste"],
+                ["loyalty", "Treueprogramm"],
                 ["noShows", "No-Shows"],
               ] as const
             ).map(([key, label]) => (
@@ -326,12 +448,13 @@ export default function GuestsPage() {
               style={{ boxShadow: "var(--shadow-ambient)" }}
             >
               {/* Header - desktop only */}
-              <div className="hidden md:grid grid-cols-[1fr_180px_140px_80px_60px] px-6 py-3 border-b border-[var(--color-surface-container)]">
+              <div className="hidden md:grid grid-cols-[1fr_180px_130px_120px_80px_60px] px-6 py-3 border-b border-[var(--color-surface-container)]">
                 {(
                   [
                     ["name", "Gast"],
                     ["email", "E-Mail"],
                     ["phone", "Telefon"],
+                    ["loyalty", "Treue"],
                     ["noShowCount", "No-Shows"],
                     ["reservationCount", "Res."],
                   ] as [SortKey, string][]
@@ -358,12 +481,14 @@ export default function GuestsPage() {
                   </p>
                 </div>
               ) : (
-                filtered.map((guest) => (
+                filtered.map((guest) => {
+                  const progress = loyaltyProgress(guest.loyaltyCard);
+                  return (
                   <button
                     key={guest.id}
                     onClick={() => setSelectedId(guest.id)}
                     className={cn(
-                      "w-full md:grid md:grid-cols-[1fr_180px_140px_80px_60px] px-4 sm:px-6 py-4 border-b border-[var(--color-surface-container-low)] last:border-0 hover:bg-[var(--color-surface-container-low)] transition-colors text-left",
+                      "w-full md:grid md:grid-cols-[1fr_180px_130px_120px_80px_60px] px-4 sm:px-6 py-4 border-b border-[var(--color-surface-container-low)] last:border-0 hover:bg-[var(--color-surface-container-low)] transition-colors text-left",
                       selectedId === guest.id &&
                         "bg-[var(--color-surface-container-low)]",
                     )}
@@ -382,6 +507,12 @@ export default function GuestsPage() {
                             <p className="text-sm font-medium text-[var(--color-on-surface)] truncate">
                               {guest.firstName} {guest.lastName}
                             </p>
+                            {guest.loyaltyCard && (
+                              <Sparkles
+                                className="w-3.5 h-3.5 text-[var(--color-primary)] flex-shrink-0"
+                                aria-label="Treueprogramm"
+                              />
+                            )}
                             {guest.noShowCount > 0 && (
                               <AlertTriangle className="w-3.5 h-3.5 text-[var(--color-error)] flex-shrink-0" />
                             )}
@@ -419,6 +550,36 @@ export default function GuestsPage() {
                     <p className="hidden md:block text-sm text-[var(--color-on-surface-variant)] self-center">
                       {guest.phone || "–"}
                     </p>
+                    <div className="hidden md:flex items-center self-center">
+                      {progress && guest.loyaltyCard ? (
+                        <div className="flex items-center gap-2 w-full pr-2">
+                          <Sparkles className="w-3.5 h-3.5 text-[var(--color-primary)] flex-shrink-0" />
+                          <div className="flex-1 min-w-0">
+                            <div className="h-1.5 rounded-full bg-[var(--color-surface-container)] overflow-hidden">
+                              <div
+                                className={cn(
+                                  "h-full rounded-full",
+                                  guest.loyaltyCard.status === "active"
+                                    ? "bg-[var(--color-primary)]"
+                                    : "bg-[var(--color-outline)]",
+                                )}
+                                style={{ width: `${progress.pct}%` }}
+                              />
+                            </div>
+                            <p className="text-[10px] mt-0.5 text-[var(--color-on-surface-variant)] truncate">
+                              {progress.label}
+                              {guest.loyaltyCard.redeemedCount > 0
+                                ? ` · ${guest.loyaltyCard.redeemedCount}× eingelöst`
+                                : ""}
+                            </p>
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-[var(--color-outline)]">
+                          –
+                        </span>
+                      )}
+                    </div>
                     <div className="hidden md:block self-center">
                       {guest.noShowCount > 0 ? (
                         <Badge
@@ -439,7 +600,8 @@ export default function GuestsPage() {
                       </span>
                     </div>
                   </button>
-                ))
+                  );
+                })
               )}
             </div>
 
@@ -537,45 +699,193 @@ export default function GuestsPage() {
             </div>
 
             {/* Stats */}
-            <div className="grid grid-cols-3 gap-3">
-              <div className="rounded-lg bg-[var(--color-surface-container)] p-3 text-center">
-                <p className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
-                  {detail.reservations?.length || 0}
-                </p>
-                <p className="text-xs text-[var(--color-on-surface-variant)]">
-                  Besuche
-                </p>
-              </div>
-              <div className="rounded-lg bg-[var(--color-surface-container)] p-3 text-center">
-                <p className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
-                  {avgPartySize}
-                </p>
-                <p className="text-xs text-[var(--color-on-surface-variant)]">
-                  Ø Personen
-                </p>
-              </div>
-              <div
-                className={cn(
-                  "rounded-lg p-3 text-center",
-                  detail.noShowCount > 0
-                    ? "bg-[var(--color-error-container)]"
-                    : "bg-[var(--color-surface-container)]",
-                )}
-              >
-                <p
+            <div>
+              <h4 className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">
+                Statistik
+              </h4>
+              <div className="grid grid-cols-3 gap-3">
+                <div className="rounded-lg bg-[var(--color-surface-container)] p-3 text-center">
+                  <p className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
+                    {detail.reservations?.length || 0}
+                  </p>
+                  <p className="text-xs text-[var(--color-on-surface-variant)]">
+                    Reservierungen
+                  </p>
+                </div>
+                <div className="rounded-lg bg-[var(--color-surface-container)] p-3 text-center">
+                  <p className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
+                    {completedCount}
+                  </p>
+                  <p className="text-xs text-[var(--color-on-surface-variant)]">
+                    Besuche
+                  </p>
+                </div>
+                <div className="rounded-lg bg-[var(--color-surface-container)] p-3 text-center">
+                  <p className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
+                    {totalGuestsServed}
+                  </p>
+                  <p className="text-xs text-[var(--color-on-surface-variant)]">
+                    Σ Personen
+                  </p>
+                </div>
+                <div className="rounded-lg bg-[var(--color-surface-container)] p-3 text-center">
+                  <p className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
+                    {avgPartySize}
+                  </p>
+                  <p className="text-xs text-[var(--color-on-surface-variant)]">
+                    Ø Personen
+                  </p>
+                </div>
+                <div
                   className={cn(
-                    "font-display text-lg font-semibold",
+                    "rounded-lg p-3 text-center",
                     detail.noShowCount > 0
-                      ? "text-[var(--color-error)]"
-                      : "text-[var(--color-on-surface)]",
+                      ? "bg-[var(--color-error-container)]"
+                      : "bg-[var(--color-surface-container)]",
                   )}
                 >
-                  {detail.noShowCount}
-                </p>
-                <p className="text-xs text-[var(--color-on-surface-variant)]">
-                  No-Shows
-                </p>
+                  <p
+                    className={cn(
+                      "font-display text-lg font-semibold",
+                      detail.noShowCount > 0
+                        ? "text-[var(--color-error)]"
+                        : "text-[var(--color-on-surface)]",
+                    )}
+                  >
+                    {detail.noShowCount}
+                    {detail.noShowCount > 0 ? (
+                      <span className="text-xs font-normal opacity-70">
+                        {" "}
+                        ({noShowRate}%)
+                      </span>
+                    ) : null}
+                  </p>
+                  <p className="text-xs text-[var(--color-on-surface-variant)]">
+                    No-Shows
+                  </p>
+                </div>
+                <div className="rounded-lg bg-[var(--color-surface-container)] p-3 text-center">
+                  <p className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
+                    {cancelledCount}
+                  </p>
+                  <p className="text-xs text-[var(--color-on-surface-variant)]">
+                    Storniert
+                  </p>
+                </div>
               </div>
+              {lastVisit && (
+                <p className="text-xs text-[var(--color-on-surface-variant)] mt-3">
+                  Letzter Besuch:{" "}
+                  <span className="text-[var(--color-on-surface)] font-medium">
+                    {formatDateDE(lastVisit.date)} · {lastVisit.time}
+                  </span>
+                </p>
+              )}
+            </div>
+
+            {/* Loyalty card */}
+            <div>
+              <h4 className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-[var(--color-primary)]" />
+                Treueprogramm
+              </h4>
+              {detail.loyaltyCard ? (
+                <div className="rounded-lg bg-[var(--color-surface-container)] p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-semibold text-[var(--color-on-surface)]">
+                        {detail.loyaltyCard.program.rewardTitle ||
+                          (detail.loyaltyCard.program.mode === "stamp"
+                            ? "Stempelkarte"
+                            : "Punktekarte")}
+                      </p>
+                      <p className="text-[11px] text-[var(--color-on-surface-variant)] font-mono mt-0.5">
+                        {detail.loyaltyCard.cardNumber}
+                      </p>
+                    </div>
+                    <Badge
+                      variant="default"
+                      className={cn(
+                        detail.loyaltyCard.status === "active"
+                          ? "bg-[var(--color-primary)]/15 text-[var(--color-primary)]"
+                          : detail.loyaltyCard.status === "blocked"
+                            ? "bg-[var(--color-error-container)] text-[var(--color-error)]"
+                            : "bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)]",
+                      )}
+                    >
+                      {LOYALTY_STATUS_LABELS[detail.loyaltyCard.status] ??
+                        detail.loyaltyCard.status}
+                    </Badge>
+                  </div>
+
+                  {detailProgress && (
+                    <div>
+                      <div className="flex items-center justify-between text-xs text-[var(--color-on-surface-variant)] mb-1">
+                        <span>
+                          {detail.loyaltyCard.program.mode === "stamp"
+                            ? "Stempel"
+                            : "Punkte"}
+                        </span>
+                        <span className="font-medium text-[var(--color-on-surface)]">
+                          {detailProgress.label}
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-[var(--color-surface-container-high)] overflow-hidden">
+                        <div
+                          className={cn(
+                            "h-full rounded-full",
+                            detail.loyaltyCard.status === "active"
+                              ? "bg-[var(--color-primary)]"
+                              : "bg-[var(--color-outline)]",
+                          )}
+                          style={{ width: `${detailProgress.pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-3 gap-2 pt-1">
+                    <div>
+                      <p className="text-[11px] text-[var(--color-on-surface-variant)]">
+                        Eingelöst
+                      </p>
+                      <p className="text-sm font-semibold text-[var(--color-on-surface)]">
+                        {detail.loyaltyCard.redeemedCount}×
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] text-[var(--color-on-surface-variant)]">
+                        Ausgestellt
+                      </p>
+                      <p className="text-sm font-medium text-[var(--color-on-surface)]">
+                        {formatDateTimeDE(detail.loyaltyCard.issuedAt)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] text-[var(--color-on-surface-variant)]">
+                        Zuletzt
+                      </p>
+                      <p className="text-sm font-medium text-[var(--color-on-surface)]">
+                        {detail.loyaltyCard.lastUsedAt
+                          ? formatDateTimeDE(detail.loyaltyCard.lastUsedAt)
+                          : "–"}
+                      </p>
+                    </div>
+                  </div>
+                  {detail.loyaltyCard.expiresAt && (
+                    <p className="text-[11px] text-[var(--color-on-surface-variant)]">
+                      Läuft ab am{" "}
+                      <span className="text-[var(--color-on-surface)] font-medium">
+                        {formatDateTimeDE(detail.loyaltyCard.expiresAt)}
+                      </span>
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-sm text-[var(--color-outline)]">
+                  Keine Treuekarte
+                </p>
+              )}
             </div>
 
             {/* Reservation history */}

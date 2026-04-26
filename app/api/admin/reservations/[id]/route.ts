@@ -1,7 +1,7 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { reservations, guests, restaurants, tables } from "@/lib/db/schema";
-import { eq, and } from "drizzle-orm";
+import { eq, and, inArray, ne } from "drizzle-orm";
 import { requireRestaurantAuth, requireRole, STAFF_OPS_ROLES } from "@/lib/api-auth";
 import {
   sendBookingConfirmedEmail,
@@ -154,23 +154,35 @@ export async function PATCH(
 
   // Auto-update table status based on reservation status (skip maintenance tables)
   if (body.status && updated.tableId) {
-    const [tableRow] = await db
-      .select({ status: tables.status })
-      .from(tables)
-      .where(eq(tables.id, updated.tableId));
+    const affectedTableIds = [
+      updated.tableId,
+      ...((updated.combinedTableIds as string[] | null) ?? []),
+    ];
 
-    if (tableRow && tableRow.status !== "maintenance") {
-      if (body.status === "seated") {
-        await db
-          .update(tables)
-          .set({ status: "occupied" })
-          .where(eq(tables.id, updated.tableId));
-      } else if (body.status === "completed" || body.status === "cancelled" || body.status === "no_show") {
-        await db
-          .update(tables)
-          .set({ status: "free" })
-          .where(eq(tables.id, updated.tableId));
-      }
+    if (body.status === "seated") {
+      await db
+        .update(tables)
+        .set({ status: "occupied" })
+        .where(
+          and(
+            inArray(tables.id, affectedTableIds),
+            ne(tables.status, "maintenance"),
+          ),
+        );
+    } else if (
+      body.status === "completed" ||
+      body.status === "cancelled" ||
+      body.status === "no_show"
+    ) {
+      await db
+        .update(tables)
+        .set({ status: "free" })
+        .where(
+          and(
+            inArray(tables.id, affectedTableIds),
+            ne(tables.status, "maintenance"),
+          ),
+        );
     }
   }
 

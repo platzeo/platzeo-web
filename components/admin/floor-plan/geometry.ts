@@ -1,0 +1,211 @@
+import type { FloorPlanElement, Table, FloorPoint } from "@/lib/types";
+
+export type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
+
+export function snapValue(value: number, step: number, enabled: boolean): number {
+  if (!enabled || step <= 0) return value;
+  return Math.round(value / step) * step;
+}
+
+export function snapPoint(p: FloorPoint, step: number, enabled: boolean): FloorPoint {
+  return { x: snapValue(p.x, step, enabled), y: snapValue(p.y, step, enabled) };
+}
+
+export function distance(a: FloorPoint, b: FloorPoint): number {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  return Math.hypot(dx, dy);
+}
+
+/** Closest point on segment AB to point P, plus its t in [0,1] and distance. */
+export function projectOnSegment(p: FloorPoint, a: FloorPoint, b: FloorPoint) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lengthSq = dx * dx + dy * dy;
+  if (lengthSq === 0) return { x: a.x, y: a.y, t: 0, dist: distance(p, a) };
+  let t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / lengthSq;
+  t = Math.max(0, Math.min(1, t));
+  const x = a.x + t * dx;
+  const y = a.y + t * dy;
+  return { x, y, t, dist: Math.hypot(p.x - x, p.y - y) };
+}
+
+/** Closest point on a polyline (any of its segments) to P. */
+export function projectOnPolyline(p: FloorPoint, points: FloorPoint[]) {
+  if (points.length < 2) return null;
+  let best: { x: number; y: number; t: number; dist: number; segment: number } | null = null;
+  for (let i = 0; i < points.length - 1; i++) {
+    const proj = projectOnSegment(p, points[i], points[i + 1]);
+    if (!best || proj.dist < best.dist) {
+      best = { ...proj, segment: i };
+    }
+  }
+  return best;
+}
+
+/**
+ * Remove segment `index` from a polyline (segment i is between points[i] and
+ * points[i+1]). Returns the new point arrays — usually one (deleting an end
+ * segment trims a vertex) or two (deleting a middle segment splits the
+ * polyline). Empty array means the polyline is gone (e.g. only one segment
+ * left and we removed it).
+ */
+export function splitPolylineAtSegment(
+  points: FloorPoint[],
+  index: number,
+): FloorPoint[][] {
+  if (index < 0 || index >= points.length - 1) return [points];
+  const before = points.slice(0, index + 1); // P0..Pi
+  const after = points.slice(index + 1);     // P(i+1)..Pn
+  const out: FloorPoint[][] = [];
+  if (before.length >= 2) out.push(before);
+  if (after.length >= 2) out.push(after);
+  return out;
+}
+
+/** Even-odd point-in-polygon. */
+export function pointInPolygon(p: FloorPoint, polygon: FloorPoint[]): boolean {
+  if (polygon.length < 3) return false;
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const xi = polygon[i].x, yi = polygon[i].y;
+    const xj = polygon[j].x, yj = polygon[j].y;
+    const intersect =
+      yi > p.y !== yj > p.y &&
+      p.x < ((xj - xi) * (p.y - yi)) / (yj - yi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+/** Centroid of a polygon (vertex average — fine for label placement). */
+export function polygonCentroid(points: FloorPoint[]): FloorPoint {
+  if (points.length === 0) return { x: 0, y: 0 };
+  let x = 0, y = 0;
+  for (const p of points) {
+    x += p.x;
+    y += p.y;
+  }
+  return { x: x / points.length, y: y / points.length };
+}
+
+/** Bounding box of N points. */
+export function pointsBounds(points: FloorPoint[]): Bounds | null {
+  if (points.length === 0) return null;
+  let minX = points[0].x, minY = points[0].y;
+  let maxX = points[0].x, maxY = points[0].y;
+  for (const p of points) {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+export function unionBounds(a: Bounds | null, b: Bounds | null): Bounds | null {
+  if (!a) return b;
+  if (!b) return a;
+  return {
+    minX: Math.min(a.minX, b.minX),
+    minY: Math.min(a.minY, b.minY),
+    maxX: Math.max(a.maxX, b.maxX),
+    maxY: Math.max(a.maxY, b.maxY),
+  };
+}
+
+/** Compute world-space bounding box of all visible content. */
+export function contentBounds(
+  tables: Table[],
+  elements: FloorPlanElement[],
+  tableDims: (t: Table) => { w: number; h: number },
+): Bounds | null {
+  let bounds: Bounds | null = null;
+  for (const t of tables) {
+    if (t.posX == null || t.posY == null) continue;
+    const { w, h } = tableDims(t);
+    bounds = unionBounds(bounds, {
+      minX: t.posX,
+      minY: t.posY,
+      maxX: t.posX + w,
+      maxY: t.posY + h,
+    });
+  }
+  for (const el of elements) {
+    if (el.type === "wall" || el.type === "divider" || el.type === "areaShape") {
+      bounds = unionBounds(bounds, pointsBounds(el.points));
+    } else if (el.type === "door") {
+      const r = el.width / 2;
+      bounds = unionBounds(bounds, {
+        minX: el.x - r,
+        minY: el.y - r,
+        maxX: el.x + r,
+        maxY: el.y + r,
+      });
+    } else if (el.type === "label") {
+      bounds = unionBounds(bounds, {
+        minX: el.x - 4,
+        minY: el.y - 4,
+        maxX: el.x + 4,
+        maxY: el.y + 4,
+      });
+    }
+  }
+  return bounds;
+}
+
+/** Constrain an angle to 0/45/90° increments relative to anchor. */
+export function constrainAngle(anchor: FloorPoint, p: FloorPoint): FloorPoint {
+  const dx = p.x - anchor.x;
+  const dy = p.y - anchor.y;
+  const len = Math.hypot(dx, dy);
+  if (len === 0) return p;
+  const angle = Math.atan2(dy, dx);
+  const snapped = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
+  return {
+    x: anchor.x + Math.cos(snapped) * len,
+    y: anchor.y + Math.sin(snapped) * len,
+  };
+}
+
+/** Hit test an element at world point P. Returns hit kind + element id. */
+export function hitTestElement(
+  p: FloorPoint,
+  elements: FloorPlanElement[],
+  tolerance: number,
+):
+  | { kind: "vertex"; elementId: string; index: number }
+  | { kind: "element"; id: string }
+  | null {
+  // Vertex handles win over edges.
+  for (const el of elements) {
+    if (el.type === "wall" || el.type === "divider" || el.type === "areaShape") {
+      for (let i = 0; i < el.points.length; i++) {
+        if (distance(p, el.points[i]) <= tolerance) {
+          return { kind: "vertex", elementId: el.id, index: i };
+        }
+      }
+    }
+  }
+  // Edges / shapes.
+  for (const el of elements) {
+    if (el.type === "wall" || el.type === "divider") {
+      const proj = projectOnPolyline(p, el.points);
+      if (proj && proj.dist <= tolerance) return { kind: "element", id: el.id };
+    } else if (el.type === "areaShape") {
+      // Polygon edges
+      const proj = projectOnPolyline(p, [...el.points, el.points[0]]);
+      if (proj && proj.dist <= tolerance) return { kind: "element", id: el.id };
+      if (pointInPolygon(p, el.points)) return { kind: "element", id: el.id };
+    } else if (el.type === "door") {
+      if (distance(p, { x: el.x, y: el.y }) <= Math.max(el.width / 2, tolerance)) {
+        return { kind: "element", id: el.id };
+      }
+    } else if (el.type === "label") {
+      if (Math.abs(p.x - el.x) <= tolerance * 2 && Math.abs(p.y - el.y) <= tolerance) {
+        return { kind: "element", id: el.id };
+      }
+    }
+  }
+  return null;
+}

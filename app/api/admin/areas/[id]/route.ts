@@ -14,7 +14,7 @@ export async function PUT(
   const { id } = await params;
   const body = await request.json();
 
-  const allowedFields = ["name", "sortOrder", "isActive", "isOnlineBookable"] as const;
+  const allowedFields = ["name", "sortOrder", "isActive", "isOnlineBookable", "color"] as const;
 
   const updates: Record<string, unknown> = {};
   for (const field of allowedFields) {

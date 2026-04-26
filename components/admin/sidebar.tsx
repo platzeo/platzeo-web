@@ -19,6 +19,8 @@ import {
   X,
   Webhook,
   Smartphone,
+  PartyPopper,
+  Gamepad2,
 } from "lucide-react";
 import { useAdminStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -27,6 +29,8 @@ const navItems = [
   { href: "/admin/dashboard",     label: "Dashboard",      icon: LayoutDashboard },
   { href: "/admin/calendar",      label: "Kalender",       icon: Calendar },
   { href: "/admin/reservations",  label: "Reservierungen", icon: CalendarDays },
+  { href: "/admin/events",        label: "Veranstaltungen", icon: PartyPopper },
+  { href: "/admin/resources",     label: "Aktivitäten",    icon: Gamepad2 },
   { href: "/admin/tables",        label: "Tische",         icon: Armchair },
   { href: "/admin/guests",        label: "Gäste",          icon: Users },
   { href: "/admin/analytics",     label: "Analytics",      icon: BarChart3 },

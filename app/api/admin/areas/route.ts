@@ -35,6 +35,7 @@ export async function POST(request: NextRequest) {
       sortOrder: body.sortOrder ?? 0,
       isActive: body.isActive ?? true,
       isOnlineBookable: body.isOnlineBookable ?? true,
+      color: body.color ?? null,
     })
     .returning();
 

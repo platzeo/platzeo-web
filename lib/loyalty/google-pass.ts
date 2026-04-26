@@ -1,5 +1,4 @@
 import crypto from "node:crypto";
-import fs from "node:fs";
 import { GoogleAuth } from "google-auth-library";
 
 /**
@@ -9,8 +8,12 @@ import { GoogleAuth } from "google-auth-library";
  *
  * Env:
  *   GOOGLE_WALLET_ISSUER_ID                numeric string from Google Pay Business Console
- *   GOOGLE_WALLET_SERVICE_ACCOUNT_JSON     absolute path to SA key JSON
+ *   GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL    service account client_email
+ *   GOOGLE_WALLET_SERVICE_ACCOUNT_KEY      service account private_key (PEM, \n-escaped)
  *   GOOGLE_WALLET_ORIGIN                   https origin used in the save JWT
+ *
+ * Credentials are read inline from env so no filesystem access is needed at
+ * runtime - this also keeps Turbopack's NFT from over-tracing the project.
  *
  * Import-time safe: nothing throws until a helper is actually called.
  */
@@ -66,82 +69,76 @@ function getIssuerId(): string {
   return v;
 }
 
-function getServiceAccountPath(): string {
-  const v = readEnv("GOOGLE_WALLET_SERVICE_ACCOUNT_JSON");
-  if (!v) {
-    throw new Error(
-      "Google Wallet not configured: GOOGLE_WALLET_SERVICE_ACCOUNT_JSON is missing"
-    );
-  }
-  return v;
-}
-
 function getOrigin(): string {
   return readEnv("GOOGLE_WALLET_ORIGIN") ?? "https://platzeo.de";
 }
 
+// Private keys stored in .env often escape newlines as literal "\n". Restore
+// them so the PEM parses cleanly. Also strip surrounding quotes that some
+// dotenv loaders leave in place.
+function normalizePrivateKey(raw: string): string {
+  let s = raw.trim();
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    s = s.slice(1, -1);
+  }
+  return s.replace(/\\n/g, "\n");
+}
+
 let cachedKey: ServiceAccountKey | null = null;
-let cachedKeyPath: string | null = null;
+let cachedKeyFingerprint: string | null = null;
 
 function loadServiceAccountKey(): ServiceAccountKey {
-  const path = getServiceAccountPath();
-  if (cachedKey && cachedKeyPath === path) return cachedKey;
-
-  let raw: string;
-  try {
-    raw = fs.readFileSync(path, "utf8");
-  } catch (err) {
+  const email = readEnv("GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL");
+  const rawKey = readEnv("GOOGLE_WALLET_SERVICE_ACCOUNT_KEY");
+  if (!email) {
     throw new Error(
-      `Google Wallet not configured: cannot read service account JSON at ${path}: ${(err as Error).message}`
+      "Google Wallet not configured: GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL is missing"
+    );
+  }
+  if (!rawKey) {
+    throw new Error(
+      "Google Wallet not configured: GOOGLE_WALLET_SERVICE_ACCOUNT_KEY is missing"
     );
   }
 
-  let parsed: Partial<ServiceAccountKey>;
-  try {
-    parsed = JSON.parse(raw) as Partial<ServiceAccountKey>;
-  } catch (err) {
+  const fingerprint = `${email}::${rawKey}`;
+  if (cachedKey && cachedKeyFingerprint === fingerprint) return cachedKey;
+
+  const privateKey = normalizePrivateKey(rawKey);
+  if (!privateKey.includes("BEGIN") || !privateKey.includes("PRIVATE KEY")) {
     throw new Error(
-      `Google Wallet not configured: service account JSON is not valid JSON: ${(err as Error).message}`
+      "Google Wallet not configured: GOOGLE_WALLET_SERVICE_ACCOUNT_KEY does not look like a PEM private key"
     );
   }
 
-  if (!parsed.client_email || !parsed.private_key) {
-    throw new Error(
-      "Google Wallet not configured: service account JSON is missing client_email or private_key"
-    );
-  }
-
-  cachedKey = { client_email: parsed.client_email, private_key: parsed.private_key };
-  cachedKeyPath = path;
+  cachedKey = { client_email: email, private_key: privateKey };
+  cachedKeyFingerprint = fingerprint;
   return cachedKey;
 }
 
 let cachedAuth: GoogleAuth | null = null;
-let cachedAuthPath: string | null = null;
+let cachedAuthFingerprint: string | null = null;
 
 function getAuth(): GoogleAuth {
-  const path = getServiceAccountPath();
-  if (cachedAuth && cachedAuthPath === path) return cachedAuth;
+  const key = loadServiceAccountKey();
+  const fingerprint = `${key.client_email}::${key.private_key}`;
+  if (cachedAuth && cachedAuthFingerprint === fingerprint) return cachedAuth;
   cachedAuth = new GoogleAuth({
-    keyFile: path,
+    credentials: {
+      client_email: key.client_email,
+      private_key: key.private_key,
+    },
     scopes: WALLET_SCOPES,
   });
-  cachedAuthPath = path;
+  cachedAuthFingerprint = fingerprint;
   return cachedAuth;
 }
 
 export function isGoogleWalletConfigured(): boolean {
-  try {
-    const issuer = readEnv("GOOGLE_WALLET_ISSUER_ID");
-    const path = readEnv("GOOGLE_WALLET_SERVICE_ACCOUNT_JSON");
-    if (!issuer || !path) return false;
-    if (!fs.existsSync(path)) return false;
-    // Try a cheap read so obviously bad files report as unconfigured.
-    fs.accessSync(path, fs.constants.R_OK);
-    return true;
-  } catch {
-    return false;
-  }
+  const issuer = readEnv("GOOGLE_WALLET_ISSUER_ID");
+  const email = readEnv("GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL");
+  const key = readEnv("GOOGLE_WALLET_SERVICE_ACCOUNT_KEY");
+  return Boolean(issuer && email && key);
 }
 
 // --- ID helpers --------------------------------------------------------

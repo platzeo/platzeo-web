@@ -62,7 +62,7 @@ export async function GET(request: NextRequest) {
     .where(eq(tablesSchema.restaurantId, restaurantId))
     .orderBy(tablesSchema.sortOrder, tablesSchema.name);
 
-  // Fetch all active reservations for this date (not cancelled/no_show)
+  // Fetch all active reservations for this date (exclude ones that no longer hold the table)
   const dayReservations = await db
     .select({
       id: reservations.id,
@@ -78,7 +78,7 @@ export async function GET(request: NextRequest) {
       and(
         eq(reservations.restaurantId, restaurantId),
         eq(reservations.date, date),
-        sql`${reservations.status} NOT IN ('cancelled', 'no_show')`,
+        sql`${reservations.status} NOT IN ('cancelled', 'no_show', 'completed')`,
       ),
     );
 

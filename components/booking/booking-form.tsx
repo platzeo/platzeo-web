@@ -1,12 +1,13 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { ChevronLeft, ChevronRight, Check, Loader2, Mail } from "lucide-react";
+import { ChevronLeft, ChevronRight, Check, Loader2, Mail, Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
 import { bookingReservationSchema, zodFieldErrors } from "@/lib/validations";
+import { getBookingStrings, formatBookingDate, type BookingLang } from "@/lib/booking-i18n";
 
 type TrackEvent =
   | "view"
@@ -49,7 +50,6 @@ function sendTrack(slug: string, payload: TrackPayload) {
   if (typeof window === "undefined") return;
   const url = `/api/booking/${slug}/track`;
   const body = JSON.stringify(payload);
-  // Use sendBeacon when available so the request survives page unload.
   if (navigator.sendBeacon) {
     try {
       const blob = new Blob([body], { type: "application/json" });
@@ -86,15 +86,6 @@ interface Slot {
   requestMode: boolean;
 }
 
-function formatDateDE(dateStr: string): string {
-  const months = [
-    "Januar", "Februar", "März", "April", "Mai", "Juni",
-    "Juli", "August", "September", "Oktober", "November", "Dezember",
-  ];
-  const [year, month, day] = dateStr.split("-").map(Number);
-  return `${day}. ${months[month - 1]} ${year}`;
-}
-
 function getDaysInMonth(year: number, month: number) {
   return new Date(year, month + 1, 0).getDate();
 }
@@ -102,25 +93,49 @@ function getFirstDayOfMonth(year: number, month: number) {
   return new Date(year, month, 1).getDay();
 }
 
-const MONTH_NAMES = [
-  "Januar", "Februar", "März", "April", "Mai", "Juni",
-  "Juli", "August", "September", "Oktober", "November", "Dezember",
-];
-const DAY_NAMES_SHORT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
-
 interface BookingFormProps {
   slug: string;
   maxPartySize: number;
   phoneVisible?: boolean;
   notesVisible?: boolean;
   occasionVisible?: boolean;
-  occasionOptions?: string[];
-  footerText?: string;
+  occasionOptions?: string[] | null;
+  footerText?: string | null;
+  // Booking-page customization
+  stepLabels?: { step1?: string; step2?: string; step3?: string } | null;
+  confirmationMsg?: string | null;
+  pendingMsg?: string | null;
+  language?: string | null;
+  termsEnabled?: boolean;
+  termsUrl?: string | null;
+  newsletterEnabled?: boolean;
+  newsletterLabel?: string | null;
+  guestCountStyle?: "buttons" | "dropdown" | "stepper" | null;
 }
 
 const DEFAULT_OCCASION_OPTIONS = ["Geburtstag", "Jubiläum", "Geschäftsessen", "Date", "Sonstiges"];
 
-export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisible = true, occasionVisible = false, occasionOptions, footerText }: BookingFormProps) {
+export function BookingForm({
+  slug,
+  maxPartySize,
+  phoneVisible = true,
+  notesVisible = true,
+  occasionVisible = false,
+  occasionOptions,
+  footerText,
+  stepLabels,
+  confirmationMsg,
+  pendingMsg,
+  language,
+  termsEnabled = false,
+  termsUrl,
+  newsletterEnabled = false,
+  newsletterLabel,
+  guestCountStyle = "buttons",
+}: BookingFormProps) {
+  const lang: BookingLang = language === "en" ? "en" : "de";
+  const t = getBookingStrings(lang);
+
   const [step, setStep] = useState<Step>("datetime");
   const [booking, setBooking] = useState<BookingState>({
     date: "", time: "", partySize: 2,
@@ -142,6 +157,8 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
   const [showNotes, setShowNotes] = useState(false);
   const [availableDays, setAvailableDays] = useState<Set<string>>(new Set());
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [newsletterOptIn, setNewsletterOptIn] = useState(false);
 
   const sessionIdRef = useRef<string>("");
   if (!sessionIdRef.current) sessionIdRef.current = getOrCreateSessionId();
@@ -180,15 +197,16 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
       date: booking.date || "2000-01-01",
       time: booking.time || "12:00",
     });
-    if (result.success) {
-      setErrors({});
-      return true;
-    }
-    const guestFields = ["firstName", "lastName", "email"];
-    const guestErrors = zodFieldErrors(result.error);
+    const guestFieldKeys = ["firstName", "lastName", "email"];
     const filtered: Record<string, string> = {};
-    for (const f of guestFields) {
-      if (guestErrors[f]) filtered[f] = guestErrors[f];
+    if (!result.success) {
+      const guestErrors = zodFieldErrors(result.error);
+      for (const f of guestFieldKeys) {
+        if (guestErrors[f]) filtered[f] = guestErrors[f];
+      }
+    }
+    if (termsEnabled && !acceptedTerms) {
+      filtered.terms = t.requiredAccept;
     }
     setErrors(filtered);
     return Object.keys(filtered).length === 0;
@@ -270,6 +288,12 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
     track("date_selected", { date: dateStr, partySize: booking.partySize });
   }
 
+  function changePartySize(n: number) {
+    if (n < 1 || n > maxPartySize) return;
+    setBooking((b) => ({ ...b, partySize: n, date: "", time: "" }));
+    track("party_size_selected", { partySize: n });
+  }
+
   const daysInMonth = getDaysInMonth(calMonth.year, calMonth.month);
   const firstDay = getFirstDayOfMonth(calMonth.year, calMonth.month);
 
@@ -314,9 +338,9 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
         meta: {
           status: result.status || "confirmed",
           verificationRequired: !!result.verificationRequired,
+          newsletterOptIn,
         },
       });
-      // Notify embed parent (if embedded)
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("platzeo:booking-confirmed"));
         window.dispatchEvent(new CustomEvent("platzeo:step-changed", { detail: { step: "done" } }));
@@ -334,42 +358,65 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
     }
   }
 
+  // Derived step labels (admin overrides → defaults from translation table)
+  const stepDateTimeLabel = stepLabels?.step1 || t.stepDateTime;
+  const stepContactLabel = stepLabels?.step2 || t.stepContact;
+  const stepConfirmLabel = stepLabels?.step3 || t.stepConfirm;
+  const stepLabelList = [stepDateTimeLabel, stepContactLabel, stepConfirmLabel];
+
   if (done) {
+    const titleKey: "verify" | "pending" | "confirm" = verificationRequired
+      ? "verify"
+      : reservationStatus === "pending"
+        ? "pending"
+        : "confirm";
+    const title =
+      titleKey === "verify"
+        ? t.verifyTitle
+        : titleKey === "pending"
+          ? t.pendingTitle
+          : t.confirmTitle;
+    // Admin-supplied confirmation/pending messages override the default body
+    const customBody =
+      titleKey === "pending" && pendingMsg
+        ? pendingMsg
+        : titleKey === "confirm" && confirmationMsg
+          ? confirmationMsg
+          : null;
+
     return (
       <div className="flex flex-col items-center justify-center py-16 gap-4 text-center">
         <div className="w-16 h-16 rounded-full gradient-primary flex items-center justify-center mb-2">
           {verificationRequired ? <Mail className="w-8 h-8 text-[var(--color-on-primary)]" /> : <Check className="w-8 h-8 text-[var(--color-on-primary)]" />}
         </div>
         <h2 className="font-display text-2xl font-semibold text-[var(--color-on-surface)]">
-          {verificationRequired
-            ? "E-Mail bestätigen"
-            : reservationStatus === "pending"
-              ? "Anfrage gesendet!"
-              : "Reservierung bestätigt!"}
+          {title}
         </h2>
         <p className="text-[var(--color-on-surface-variant)] text-sm max-w-xs">
-          {verificationRequired
-            ? <>Wir haben Ihnen eine E-Mail an <strong>{booking.email}</strong> gesendet. Bitte bestätigen Sie Ihre Reservierung innerhalb von 30 Minuten.</>
-            : reservationStatus === "pending"
-              ? <>Ihre Anfrage wurde gesendet. Sie erhalten eine Bestätigung an <strong>{booking.email}</strong>.</>
-              : <>Bestätigung gesendet an <strong>{booking.email}</strong>. Wir freuen uns auf Sie!</>}
+          {customBody
+            ? customBody
+            : titleKey === "verify"
+              ? t.verifyBody(booking.email)
+              : titleKey === "pending"
+                ? t.pendingBodyEmail(booking.email)
+                : t.confirmBodyEmail(booking.email)}
         </p>
         <div className="mt-4 bg-[var(--color-surface-container-low)] rounded-lg px-6 py-4 text-sm space-y-2 w-full max-w-xs">
           <div className="flex justify-between">
-            <span className="text-[var(--color-on-surface-variant)]">Datum</span>
-            <span className="font-medium text-[var(--color-on-surface)]">{formatDateDE(booking.date)}</span>
+            <span className="text-[var(--color-on-surface-variant)]">{t.summaryDate}</span>
+            <span className="font-medium text-[var(--color-on-surface)]">{formatBookingDate(booking.date, lang)}</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-[var(--color-on-surface-variant)]">Zeit</span>
-            <span className="font-medium text-[var(--color-on-surface)]">{booking.time} Uhr</span>
+            <span className="text-[var(--color-on-surface-variant)]">{t.summaryTime}</span>
+            <span className="font-medium text-[var(--color-on-surface)]">{booking.time}{t.timesUhr ? ` ${t.timesUhr}` : ""}</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-[var(--color-on-surface-variant)]">Personen</span>
+            <span className="text-[var(--color-on-surface-variant)]">{t.summaryPersons}</span>
             <span className="font-medium text-[var(--color-on-surface)]">{booking.partySize}</span>
           </div>
         </div>
         <Button variant="tertiary" onClick={() => { setDone(false); setStep("datetime"); setBooking(b => ({ ...b, date: "", time: "" })); }}>
-          Weitere Reservierung
+          {t.anotherBooking}
         </Button>
       </div>
     );
@@ -380,7 +427,6 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
       {/* Step indicator */}
       <div className="flex items-center gap-0 mb-8">
         {(["datetime", "guest", "confirm"] as Step[]).map((s, i) => {
-          const labels = ["Datum & Zeit", "Kontakt", "Bestätigung"];
           const isActive = step === s;
           const isPast =
             (s === "datetime") ||
@@ -400,7 +446,7 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
                   {i + 1}
                 </div>
                 <span className={cn("text-xs whitespace-nowrap", isActive ? "text-[var(--color-primary)] font-medium" : "text-[var(--color-on-surface-variant)]")}>
-                  {labels[i]}
+                  {stepLabelList[i]}
                 </span>
               </div>
               {i < 2 && (
@@ -417,48 +463,36 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
           {/* Party size */}
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">
-              Personen
+              {t.persons}
             </p>
-            <div className="flex items-center gap-2 flex-wrap">
-              {Array.from({ length: maxPartySize }, (_, i) => i + 1).map((n) => (
-                <button
-                  key={n}
-                  onClick={() => {
-                    setBooking((b) => ({ ...b, partySize: n, date: "", time: "" }));
-                    track("party_size_selected", { partySize: n });
-                  }}
-                  className={cn(
-                    "w-10 h-10 rounded-md text-sm font-medium transition-colors",
-                    booking.partySize === n
-                      ? "gradient-primary text-[var(--color-on-primary)]"
-                      : "bg-[var(--color-surface-container)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-high)]"
-                  )}
-                >
-                  {n}
-                </button>
-              ))}
-            </div>
+            <PartySizePicker
+              variant={guestCountStyle ?? "buttons"}
+              value={booking.partySize}
+              max={maxPartySize}
+              onChange={changePartySize}
+              t={t}
+            />
           </div>
 
           {/* Calendar */}
           {availabilityLoading ? (
             <div className="flex items-center gap-2 py-4">
               <Loader2 className="w-4 h-4 animate-spin text-[var(--color-outline)]" />
-              <span className="text-sm text-[var(--color-on-surface-variant)]">Verfügbarkeit wird geprüft…</span>
+              <span className="text-sm text-[var(--color-on-surface-variant)]">{t.checkingAvailability}</span>
             </div>
           ) : availableDays.size === 0 ? (
             <div className="bg-[var(--color-surface-container-low)] rounded-lg p-6 text-center">
               <p className="text-sm text-[var(--color-on-surface-variant)]">
-                Leider sind keine Termine für {booking.partySize} {booking.partySize === 1 ? "Person" : "Personen"} verfügbar.
+                {t.noAvailability(booking.partySize)}
               </p>
               <p className="text-xs text-[var(--color-outline)] mt-1">
-                Bitte versuchen Sie eine andere Personenanzahl.
+                {t.tryAnotherSize}
               </p>
             </div>
           ) : (
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">
-              Datum
+              {t.date}
             </p>
             <div className="bg-[var(--color-surface-container-low)] rounded-lg p-4">
               <div className="flex items-center justify-between mb-4">
@@ -466,14 +500,14 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
                   <ChevronLeft className="w-4 h-4" />
                 </button>
                 <span className="font-display text-sm font-semibold text-[var(--color-on-surface)]">
-                  {MONTH_NAMES[calMonth.month]} {calMonth.year}
+                  {t.months[calMonth.month]} {calMonth.year}
                 </span>
                 <button onClick={() => shiftMonth(1)} className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors">
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
               <div className="grid grid-cols-7 mb-1">
-                {DAY_NAMES_SHORT.map((d) => (
+                {t.daysShort.map((d) => (
                   <div key={d} className="text-center text-[10px] font-bold uppercase tracking-[0.05em] text-[var(--color-outline)] py-1">
                     {d}
                   </div>
@@ -519,23 +553,23 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
               {slotsLoading ? (
                 <div className="flex items-center gap-2 py-4">
                   <Loader2 className="w-4 h-4 animate-spin text-[var(--color-outline)]" />
-                  <span className="text-sm text-[var(--color-on-surface-variant)]">Verfügbarkeit wird geprüft…</span>
+                  <span className="text-sm text-[var(--color-on-surface-variant)]">{t.checkingAvailability}</span>
                 </div>
               ) : slotsError ? (
                 <p className="text-sm text-[var(--color-error)] py-2">{slotsError}</p>
               ) : slots.length === 0 || !slots.some((s) => s.available) ? (
                 <div className="bg-[var(--color-surface-container-low)] rounded-lg p-6 text-center">
                   <p className="text-sm text-[var(--color-on-surface-variant)]">
-                    Keine verfügbaren Zeiten für dieses Datum.
+                    {t.noTimes}
                   </p>
                   <p className="text-xs text-[var(--color-outline)] mt-1">
-                    Bitte wählen Sie ein anderes Datum.
+                    {t.pickAnother}
                   </p>
                 </div>
               ) : (
                 <>
                   <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">
-                    Uhrzeit
+                    {t.time}
                   </p>
                   <div className="flex flex-wrap gap-2">
                     {slots.filter((s) => s.available).map((slot) => (
@@ -571,7 +605,7 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
             className="w-full"
             size="lg"
           >
-            Weiter
+            {t.next}
           </Button>
         </div>
       )}
@@ -582,46 +616,46 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
           {/* Booking summary */}
           <div className="flex items-center justify-between px-4 py-3 bg-[var(--color-surface-container-low)] rounded-lg text-sm">
             <span className="text-[var(--color-on-surface)]">
-              {formatDateDE(booking.date)} · {booking.time} Uhr · {booking.partySize} {booking.partySize === 1 ? "Person" : "Personen"}
+              {formatBookingDate(booking.date, lang)} · {booking.time}{t.timesUhr ? ` ${t.timesUhr}` : ""} · {booking.partySize} {booking.partySize === 1 ? t.person : t.persons}
             </span>
             <button
               onClick={() => setStep("datetime")}
               className="text-xs text-[var(--color-primary)] hover:underline ml-3 flex-shrink-0"
             >
-              Ändern
+              {lang === "en" ? "Change" : "Ändern"}
             </button>
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <Input
-              label="Vorname"
+              label={t.firstName}
               value={booking.firstName}
               onChange={(e) => setBooking((b) => ({ ...b, firstName: e.target.value }))}
               onBlur={(e) => validateField("firstName", e.target.value)}
-              placeholder="Maria"
+              placeholder={t.namePlaceholderFirst}
               error={errors.firstName}
             />
             <Input
-              label="Nachname"
+              label={t.lastName}
               value={booking.lastName}
               onChange={(e) => setBooking((b) => ({ ...b, lastName: e.target.value }))}
               onBlur={(e) => validateField("lastName", e.target.value)}
-              placeholder="Müller"
+              placeholder={t.namePlaceholderLast}
               error={errors.lastName}
             />
           </div>
           <Input
-            label="E-Mail"
+            label={t.email}
             type="email"
             value={booking.email}
             onChange={(e) => setBooking((b) => ({ ...b, email: e.target.value }))}
             onBlur={(e) => validateField("email", e.target.value)}
-            placeholder="maria@beispiel.de"
+            placeholder={t.emailPlaceholder}
             error={errors.email}
           />
           {phoneVisible && (
             <Input
-              label="Telefon (optional)"
+              label={t.phoneOptional}
               type="tel"
               value={booking.phone}
               onChange={(e) => setBooking((b) => ({ ...b, phone: e.target.value }))}
@@ -632,14 +666,14 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
           {occasionVisible && (
             <div className="flex flex-col gap-1">
               <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
-                Anlass (optional)
+                {t.occasionOptional}
               </label>
               <select
                 value={booking.occasion}
                 onChange={(e) => setBooking((b) => ({ ...b, occasion: e.target.value }))}
                 className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent"
               >
-                <option value="">Bitte wählen</option>
+                <option value="">{t.pleaseSelect}</option>
                 {(occasionOptions && occasionOptions.length > 0 ? occasionOptions : DEFAULT_OCCASION_OPTIONS).map((opt) => (
                   <option key={opt} value={opt}>{opt}</option>
                 ))}
@@ -653,17 +687,17 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
                 onClick={() => setShowNotes(true)}
                 className="text-xs text-[var(--color-primary)] hover:underline text-left"
               >
-                + Besondere Wünsche hinzufügen
+                {t.notesAdd}
               </button>
             ) : (
               <div className="flex flex-col gap-1">
                 <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
-                  Besondere Wünsche
+                  {t.notesLabel}
                 </label>
                 <textarea
                   value={booking.notes}
                   onChange={(e) => setBooking((b) => ({ ...b, notes: e.target.value }))}
-                  placeholder="Allergien, besondere Wünsche…"
+                  placeholder={t.notesPlaceholder}
                   rows={3}
                   className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] resize-none"
                 />
@@ -671,9 +705,58 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
             )
           )}
 
+          {(termsEnabled || newsletterEnabled) && (
+            <div className="flex flex-col gap-2 pt-1">
+              {termsEnabled && (
+                <label className="flex items-start gap-2 text-sm text-[var(--color-on-surface)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={acceptedTerms}
+                    onChange={(e) => {
+                      setAcceptedTerms(e.target.checked);
+                      if (e.target.checked) {
+                        setErrors((er) => { const n = { ...er }; delete n.terms; return n; });
+                      }
+                    }}
+                    className="mt-0.5 accent-[var(--color-primary)]"
+                  />
+                  <span>
+                    {t.acceptTermsPrefix}
+                    {termsUrl ? (
+                      <a
+                        href={termsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[var(--color-primary)] underline"
+                      >
+                        {t.acceptTermsLink}
+                      </a>
+                    ) : (
+                      <span>{t.acceptTermsLink}</span>
+                    )}
+                  </span>
+                </label>
+              )}
+              {errors.terms && (
+                <p className="text-xs text-[var(--color-error)]">{errors.terms}</p>
+              )}
+              {newsletterEnabled && (
+                <label className="flex items-start gap-2 text-sm text-[var(--color-on-surface)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newsletterOptIn}
+                    onChange={(e) => setNewsletterOptIn(e.target.checked)}
+                    className="mt-0.5 accent-[var(--color-primary)]"
+                  />
+                  <span>{newsletterLabel?.trim() ? newsletterLabel : t.newsletterDefault}</span>
+                </label>
+              )}
+            </div>
+          )}
+
           <div className="flex gap-3 pt-2">
             <Button variant="secondary" onClick={() => setStep("datetime")} className="flex-1">
-              Zurück
+              {t.back}
             </Button>
             <Button
               disabled={!booking.firstName || !booking.lastName || !booking.email}
@@ -681,7 +764,7 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
               className="flex-1"
               size="lg"
             >
-              Weiter
+              {t.next}
             </Button>
           </div>
         </div>
@@ -692,14 +775,14 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
         <div className="space-y-6">
           <div className="bg-[var(--color-surface-container-low)] rounded-lg p-5 space-y-3">
             {[
-              { label: "Datum", value: formatDateDE(booking.date) },
-              { label: "Zeit", value: `${booking.time} Uhr` },
-              { label: "Personen", value: `${booking.partySize} Person${booking.partySize > 1 ? "en" : ""}` },
-              { label: "Name", value: `${booking.firstName} ${booking.lastName}` },
-              { label: "E-Mail", value: booking.email },
-              ...(booking.phone ? [{ label: "Telefon", value: booking.phone }] : []),
-              ...(booking.occasion ? [{ label: "Anlass", value: booking.occasion }] : []),
-              ...(booking.notes ? [{ label: "Wünsche", value: booking.notes }] : []),
+              { label: t.summaryDate, value: formatBookingDate(booking.date, lang) },
+              { label: t.summaryTime, value: t.timesUhr ? `${booking.time} ${t.timesUhr}` : booking.time },
+              { label: t.summaryPersons, value: `${booking.partySize} ${booking.partySize === 1 ? t.person : t.persons}` },
+              { label: t.summaryName, value: `${booking.firstName} ${booking.lastName}` },
+              { label: t.summaryEmail, value: booking.email },
+              ...(booking.phone ? [{ label: t.summaryPhone, value: booking.phone }] : []),
+              ...(booking.occasion ? [{ label: t.summaryOccasion, value: booking.occasion }] : []),
+              ...(booking.notes ? [{ label: t.summaryNotes, value: booking.notes }] : []),
             ].map(({ label, value }) => (
               <div key={label} className="flex justify-between gap-4 text-sm">
                 <span className="text-[var(--color-on-surface-variant)] flex-shrink-0">{label}</span>
@@ -714,16 +797,16 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
 
           <div className="flex gap-3">
             <Button variant="secondary" onClick={() => setStep("guest")} className="flex-1">
-              Zurück
+              {t.back}
             </Button>
             <Button onClick={handleReserve} disabled={submitting} className="flex-1" size="lg">
               {submitting ? (
                 <span className="flex items-center gap-2">
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Wird gesendet…
+                  {t.sending}
                 </span>
               ) : (
-                "Jetzt reservieren"
+                t.reserveNow
               )}
             </Button>
           </div>
@@ -735,6 +818,84 @@ export function BookingForm({ slug, maxPartySize, phoneVisible = true, notesVisi
           {footerText}
         </p>
       )}
+    </div>
+  );
+}
+
+/* ── Party size variants (admin "guestCountStyle") ───────────────────────── */
+
+function PartySizePicker({
+  variant,
+  value,
+  max,
+  onChange,
+  t,
+}: {
+  variant: "buttons" | "dropdown" | "stepper";
+  value: number;
+  max: number;
+  onChange: (n: number) => void;
+  t: ReturnType<typeof getBookingStrings>;
+}) {
+  if (variant === "dropdown") {
+    return (
+      <select
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent appearance-none cursor-pointer"
+      >
+        {Array.from({ length: max }, (_, i) => i + 1).map((n) => (
+          <option key={n} value={n}>
+            {n} {n === 1 ? t.person : t.persons}
+          </option>
+        ))}
+      </select>
+    );
+  }
+
+  if (variant === "stepper") {
+    return (
+      <div className="inline-flex items-center gap-3 bg-[var(--color-surface-container)] rounded-md px-3 py-1.5">
+        <button
+          type="button"
+          onClick={() => onChange(value - 1)}
+          disabled={value <= 1}
+          className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-primary)] disabled:opacity-30 hover:bg-[var(--color-surface-container-high)] transition-colors"
+        >
+          <Minus className="w-4 h-4" />
+        </button>
+        <span className="min-w-8 text-center text-sm font-semibold text-[var(--color-on-surface)]">
+          {value}
+        </span>
+        <button
+          type="button"
+          onClick={() => onChange(value + 1)}
+          disabled={value >= max}
+          className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-primary)] disabled:opacity-30 hover:bg-[var(--color-surface-container-high)] transition-colors"
+        >
+          <Plus className="w-4 h-4" />
+        </button>
+      </div>
+    );
+  }
+
+  // default: buttons
+  return (
+    <div className="flex items-center gap-2 flex-wrap">
+      {Array.from({ length: max }, (_, i) => i + 1).map((n) => (
+        <button
+          key={n}
+          onClick={() => onChange(n)}
+          className={cn(
+            "w-10 h-10 rounded-md text-sm font-medium transition-colors",
+            value === n
+              ? "gradient-primary text-[var(--color-on-primary)]"
+              : "bg-[var(--color-surface-container)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-high)]"
+          )}
+        >
+          {n}
+        </button>
+      ))}
     </div>
   );
 }

@@ -1,0 +1,1 @@
+ALTER TABLE "resources" ADD COLUMN IF NOT EXISTS "quantity" smallint DEFAULT 1 NOT NULL;

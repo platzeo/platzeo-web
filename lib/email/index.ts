@@ -9,6 +9,8 @@ import {
   userInviteHtml,
   guestMagicLinkHtml,
   guestLoyaltyCardIssuedHtml,
+  eventSignupConfirmedHtml,
+  resourceBookingConfirmedHtml,
   formatDateDE,
   type ReservationEmailData,
 } from "./templates";
@@ -142,6 +144,75 @@ export async function sendGuestMagicLinkEmail(params: {
       loginUrl: params.loginUrl,
     }),
     fromName: "platzeo",
+  });
+}
+
+export async function sendEventSignupConfirmedEmail(params: {
+  to: string;
+  guestName: string;
+  restaurantName: string;
+  restaurantPhone: string;
+  eventTitle: string;
+  eventStartsAt: Date;
+  partySize: number;
+}) {
+  const date = params.eventStartsAt.toISOString().split("T")[0];
+  const time = params.eventStartsAt
+    .toISOString()
+    .split("T")[1]
+    .substring(0, 5);
+  await sendMail({
+    to: params.to,
+    subject: `Anmeldung bestätigt – ${params.eventTitle}`,
+    html: eventSignupConfirmedHtml({
+      guestName: params.guestName,
+      restaurantName: params.restaurantName,
+      restaurantPhone: params.restaurantPhone,
+      eventTitle: params.eventTitle,
+      date: formatDateDE(date),
+      time,
+      partySize: params.partySize,
+    }),
+    fromName: params.restaurantName,
+  });
+}
+
+export async function sendResourceBookingConfirmedEmail(params: {
+  to: string;
+  guestName: string;
+  restaurantName: string;
+  restaurantPhone: string;
+  resourceName: string;
+  startsAt: Date;
+  endsAt: Date;
+  partySize: number;
+  priceCents: number;
+  manageUrl: string;
+  pending?: boolean;
+}) {
+  const date = params.startsAt.toISOString().split("T")[0];
+  const time = params.startsAt.toISOString().split("T")[1].substring(0, 5);
+  const endTime = params.endsAt.toISOString().split("T")[1].substring(0, 5);
+  const subject = params.pending
+    ? `Anfrage eingegangen – ${params.resourceName}`
+    : `Buchung bestätigt – ${params.resourceName}`;
+  await sendMail({
+    to: params.to,
+    subject,
+    html: resourceBookingConfirmedHtml({
+      guestName: params.guestName,
+      restaurantName: params.restaurantName,
+      restaurantPhone: params.restaurantPhone,
+      resourceName: params.resourceName,
+      date: formatDateDE(date),
+      time,
+      endTime,
+      partySize: params.partySize,
+      priceCents: params.priceCents,
+      manageUrl: params.manageUrl,
+      pending: !!params.pending,
+    }),
+    fromName: params.restaurantName,
   });
 }
 

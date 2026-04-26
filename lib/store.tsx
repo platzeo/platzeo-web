@@ -19,6 +19,7 @@ import type {
 } from "./types";
 import { api } from "./api";
 import { localDateStr } from "./utils";
+import { migrateFloorPlanElements } from "./floor-plan-migrate";
 
 /* ── Modal state ─────────────────────────────────────────────────── */
 export type ModalState =
@@ -190,7 +191,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         if (cancelled) return;
 
         setRestaurant(restaurantData);
-        setFloorPlanElements(restaurantData?.floorPlanElements || []);
+        setFloorPlanElements(migrateFloorPlanElements(restaurantData?.floorPlanElements));
 
         const areaMap = new Map<string, string>();
         (areasData || []).forEach((a: any) => areaMap.set(a.id, a.name));
@@ -202,6 +203,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
             name: a.name,
             isActive: a.isActive,
             isOnlineBookable: a.isOnlineBookable,
+            color: a.color ?? null,
           })),
         );
 
@@ -340,6 +342,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
           name: a.name,
           isActive: a.isActive,
           isOnlineBookable: a.isOnlineBookable,
+          color: a.color ?? null,
         })),
       );
     } catch {
@@ -487,7 +490,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         await api.admin.updateRestaurant({ floorPlanElements: elements });
       } catch {
         // Revert on failure
-        setFloorPlanElements(restaurant?.floorPlanElements || []);
+        setFloorPlanElements(migrateFloorPlanElements(restaurant?.floorPlanElements));
       }
     },
     [restaurant],

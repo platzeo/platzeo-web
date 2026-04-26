@@ -129,15 +129,50 @@ export interface Table {
   combiSeatsLost: Record<string, number>;
 }
 
-export interface FloorPlanElement {
-  id: string;
-  type: "wall" | "divider" | "label";
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-  label?: string;
+export interface FloorPoint {
+  x: number;
+  y: number;
 }
+
+export type FloorPlanElement =
+  | {
+      id: string;
+      type: "wall";
+      points: FloorPoint[];
+      thickness?: number;
+    }
+  | {
+      id: string;
+      type: "divider";
+      points: FloorPoint[];
+    }
+  | {
+      id: string;
+      type: "door";
+      x: number;
+      y: number;
+      width: number;
+      angle: number;        // degrees, 0 = horizontal
+      wallId?: string;      // optional anchor (not enforced yet)
+    }
+  | {
+      id: string;
+      type: "label";
+      x: number;
+      y: number;
+      text: string;
+      fontSize?: number;
+      rotation?: number;
+    }
+  | {
+      id: string;
+      type: "areaShape";
+      areaId: string;
+      points: FloorPoint[];
+      fillColor?: string;
+    };
+
+export type FloorPlanElementType = FloorPlanElement["type"];
 
 export interface Area {
   id: string;
@@ -145,6 +180,7 @@ export interface Area {
   name: string;
   isActive: boolean;
   isOnlineBookable: boolean;
+  color: string | null;
 }
 
 export interface Tag {

@@ -7,8 +7,9 @@ import {
   reservations,
   bookingVerifications,
   reservationManageTokens,
+  events,
 } from "@/lib/db/schema";
-import { eq, and, sql } from "drizzle-orm";
+import { eq, and, sql, gte, lte } from "drizzle-orm";
 import {
   sendBookingConfirmedEmail,
   sendBookingPendingEmail,
@@ -151,9 +152,62 @@ export async function POST(
   const slotStart = timeH * 60 + timeM;
   const slotEnd = slotStart + durationMinutes + bufferMinutes;
 
+  // Reject if a published event blocks the whole house at this time, or
+  // collect blocked table ids to skip during table assignment.
+  const dayStart = new Date(date + "T00:00:00");
+  const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+  const blockingEventsForDay = await db
+    .select({
+      startsAt: events.startsAt,
+      endsAt: events.endsAt,
+      blockWholeHouse: events.blockWholeHouse,
+      blockedTableIds: events.blockedTableIds,
+    })
+    .from(events)
+    .where(
+      and(
+        eq(events.restaurantId, restaurant.id),
+        eq(events.published, true),
+        eq(events.blockEnabled, true),
+        lte(events.startsAt, dayEnd),
+        gte(events.endsAt, dayStart),
+      ),
+    );
+
+  const eventBlocksForSlot = blockingEventsForDay
+    .map((e) => {
+      const startMin = Math.max(
+        0,
+        Math.floor((e.startsAt.getTime() - dayStart.getTime()) / 60000),
+      );
+      const endMin = Math.min(
+        24 * 60,
+        Math.ceil((e.endsAt.getTime() - dayStart.getTime()) / 60000),
+      );
+      return {
+        startMin,
+        endMin,
+        wholeHouse: e.blockWholeHouse,
+        tableIds: new Set(e.blockedTableIds ?? []),
+      };
+    })
+    .filter((b) => slotStart < b.endMin && slotEnd > b.startMin);
+
+  if (eventBlocksForSlot.some((b) => b.wholeHouse)) {
+    return Response.json(
+      { error: "Zu dieser Zeit findet eine Veranstaltung statt" },
+      { status: 409 },
+    );
+  }
+  const blockedTableIds = new Set<string>();
+  for (const b of eventBlocksForSlot) {
+    for (const id of b.tableIds) blockedTableIds.add(id);
+  }
+
   let assignedTableId: string | null = null;
 
   for (const table of availableTables) {
+    if (blockedTableIds.has(table.id)) continue;
     const hasConflict = existingReservations.some((res) => {
       const isDirectMatch = res.tableId === table.id;
       const combined = (res.combinedTableIds as string[] | null) || [];

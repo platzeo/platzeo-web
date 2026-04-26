@@ -206,8 +206,14 @@ export interface SeatLayout {
   right: number;
 }
 
-// Floor plan element types (walls, dividers, labels) stored as JSONB
-export interface FloorPlanElement {
+// Floor plan element types stored as JSONB.
+// Walls/dividers are polylines (one element = many segments).
+// Doors are point-anchored gaps. Labels are point-anchored text.
+// AreaShape draws a polygon footprint for an area on the plan.
+//
+// Legacy on-disk shape `{ type, x1, y1, x2, y2, label? }` is normalised
+// in the client store on load — see migrateFloorPlanElements().
+export interface LegacyFloorPlanElement {
   id: string;
   type: "wall" | "divider" | "label";
   x1: number;
@@ -216,6 +222,19 @@ export interface FloorPlanElement {
   y2: number;
   label?: string;
 }
+
+export interface FloorPoint {
+  x: number;
+  y: number;
+}
+
+export type FloorPlanElement =
+  | { id: string; type: "wall"; points: FloorPoint[]; thickness?: number }
+  | { id: string; type: "divider"; points: FloorPoint[] }
+  | { id: string; type: "door"; x: number; y: number; width: number; angle: number; wallId?: string }
+  | { id: string; type: "label"; x: number; y: number; text: string; fontSize?: number; rotation?: number }
+  | { id: string; type: "areaShape"; areaId: string; points: FloorPoint[]; fillColor?: string }
+  | LegacyFloorPlanElement;
 
 export const restaurantsRelations = relations(restaurants, ({ one, many }) => ({
   organisation: one(organisations, {
@@ -244,6 +263,7 @@ export const areas = pgTable(
     sortOrder: smallint("sort_order").notNull().default(0),
     isActive: boolean("is_active").notNull().default(true),
     isOnlineBookable: boolean("is_online_bookable").notNull().default(true),
+    color: varchar("color", { length: 7 }),  // #rrggbb, used by floor-plan area shapes
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -1325,5 +1345,305 @@ export const docArticlesRelations = relations(docArticles, ({ one }) => ({
   editor: one(users, {
     fields: [docArticles.updatedBy],
     references: [users.id],
+  }),
+}));
+
+// ─── Events (Veranstaltungskalender) ────────────────────────────────
+//
+// Public-facing events shown on the booking page. Each event can:
+// - accept signups (`signupEnabled`) with optional capacity / closing date
+// - block tables (`blockEnabled` + `blockedTableIds` or `blockWholeHouse`)
+//   so the slot logic treats them as occupied
+// Both modes are independent — a Weinverkostung can do both.
+
+export const eventSignupStatusEnum = pgEnum("event_signup_status", [
+  "pending",
+  "confirmed",
+  "cancelled",
+]);
+
+export const events = pgTable(
+  "events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    title: varchar("title", { length: 200 }).notNull(),
+    slug: varchar("slug", { length: 120 }).notNull(),
+    description: text("description").default(""),
+    imageUrl: text("image_url"),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    published: boolean("published").notNull().default(false),
+    // Signup mode
+    signupEnabled: boolean("signup_enabled").notNull().default(false),
+    signupCapacity: smallint("signup_capacity"),
+    signupClosesAt: timestamp("signup_closes_at", { withTimezone: true }),
+    signupPriceCents: integer("signup_price_cents"),
+    // Block mode
+    blockEnabled: boolean("block_enabled").notNull().default(false),
+    blockWholeHouse: boolean("block_whole_house").notNull().default(false),
+    blockedTableIds: jsonb("blocked_table_ids").$type<string[]>().notNull().default([]),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("events_restaurant_starts_idx").on(t.restaurantId, t.startsAt),
+    uniqueIndex("events_restaurant_slug_idx").on(t.restaurantId, t.slug),
+    index("events_published_idx").on(t.restaurantId, t.published),
+  ],
+);
+
+export const eventsRelations = relations(events, ({ one, many }) => ({
+  restaurant: one(restaurants, {
+    fields: [events.restaurantId],
+    references: [restaurants.id],
+  }),
+  signups: many(eventSignups),
+}));
+
+export const eventSignups = pgTable(
+  "event_signups",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    guestAccountId: uuid("guest_account_id").references(() => guestAccounts.id, {
+      onDelete: "set null",
+    }),
+    firstName: varchar("first_name", { length: 100 }).notNull(),
+    lastName: varchar("last_name", { length: 100 }).notNull(),
+    email: varchar("email", { length: 255 }).notNull(),
+    phone: varchar("phone", { length: 50 }).default(""),
+    partySize: smallint("party_size").notNull().default(1),
+    notes: text("notes"),
+    status: eventSignupStatusEnum("status").notNull().default("confirmed"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("event_signups_event_idx").on(t.eventId),
+    index("event_signups_email_idx").on(t.eventId, t.email),
+  ],
+);
+
+export const eventSignupsRelations = relations(eventSignups, ({ one }) => ({
+  event: one(events, {
+    fields: [eventSignups.eventId],
+    references: [events.id],
+  }),
+  account: one(guestAccounts, {
+    fields: [eventSignups.guestAccountId],
+    references: [guestAccounts.id],
+  }),
+}));
+
+// ─── Resources / Activities (Billard, Dart, ...) ────────────────────
+//
+// Standalone bookable items independent from table reservations.
+// A guest can book a resource alone, or alongside a regular table reservation.
+
+export const resourcePriceModeEnum = pgEnum("resource_price_mode", [
+  "free",
+  "per_hour",
+  "per_booking",
+  "per_person",
+]);
+
+export const resourceBookingStatusEnum = pgEnum("resource_booking_status", [
+  "pending",
+  "confirmed",
+  "cancelled",
+  "completed",
+  "no_show",
+]);
+
+export const resourceCategories = pgTable(
+  "resource_categories",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    name: varchar("name", { length: 120 }).notNull(),
+    slug: varchar("slug", { length: 80 }).notNull(),
+    description: text("description").default(""),
+    icon: varchar("icon", { length: 40 }).default("Gamepad2"),
+    sortOrder: smallint("sort_order").notNull().default(0),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("resource_categories_restaurant_slug_idx").on(t.restaurantId, t.slug),
+    index("resource_categories_restaurant_idx").on(t.restaurantId),
+  ],
+);
+
+export const resources = pgTable(
+  "resources",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    categoryId: uuid("category_id").references(() => resourceCategories.id, {
+      onDelete: "set null",
+    }),
+    name: varchar("name", { length: 120 }).notNull(),
+    description: text("description").default(""),
+    imageUrl: text("image_url"),
+    quantity: smallint("quantity").notNull().default(1),
+    maxPartySize: smallint("max_party_size").notNull().default(4),
+    minDurationMinutes: smallint("min_duration_minutes").notNull().default(60),
+    maxDurationMinutes: smallint("max_duration_minutes").notNull().default(180),
+    slotIntervalMinutes: smallint("slot_interval_minutes").notNull().default(30),
+    minAdvanceHours: smallint("min_advance_hours").notNull().default(0),
+    maxAdvanceDays: smallint("max_advance_days").notNull().default(60),
+    bufferMinutes: smallint("buffer_minutes").notNull().default(0),
+    priceMode: resourcePriceModeEnum("price_mode").notNull().default("free"),
+    priceCents: integer("price_cents").notNull().default(0),
+    taxRate: smallint("tax_rate").notNull().default(19),
+    cancellationHours: smallint("cancellation_hours").notNull().default(24),
+    confirmationMode: confirmationModeEnum("confirmation_mode").notNull().default("instant"),
+    isOnlineBookable: boolean("is_online_bookable").notNull().default(true),
+    isActive: boolean("is_active").notNull().default(true),
+    useRestaurantHours: boolean("use_restaurant_hours").notNull().default(true),
+    sortOrder: smallint("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("resources_restaurant_idx").on(t.restaurantId),
+    index("resources_category_idx").on(t.categoryId),
+  ],
+);
+
+export const resourceOpeningHours = pgTable(
+  "resource_opening_hours",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    resourceId: uuid("resource_id")
+      .notNull()
+      .references(() => resources.id, { onDelete: "cascade" }),
+    dayOfWeek: smallint("day_of_week").notNull(), // 0=Mon..6=Sun
+    startTime: time("start_time").notNull(),
+    endTime: varchar("end_time", { length: 5 }).notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("resource_opening_hours_resource_day_idx").on(t.resourceId, t.dayOfWeek),
+  ],
+);
+
+export const resourceBlocks = pgTable(
+  "resource_blocks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    resourceId: uuid("resource_id")
+      .notNull()
+      .references(() => resources.id, { onDelete: "cascade" }),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    reason: varchar("reason", { length: 200 }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("resource_blocks_resource_starts_idx").on(t.resourceId, t.startsAt),
+  ],
+);
+
+export const resourceBookings = pgTable(
+  "resource_bookings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    resourceId: uuid("resource_id")
+      .notNull()
+      .references(() => resources.id, { onDelete: "cascade" }),
+    guestId: uuid("guest_id")
+      .notNull()
+      .references(() => guests.id, { onDelete: "cascade" }),
+    linkedReservationId: uuid("linked_reservation_id").references(
+      () => reservations.id,
+      { onDelete: "set null" },
+    ),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    partySize: smallint("party_size").notNull().default(1),
+    status: resourceBookingStatusEnum("status").notNull().default("pending"),
+    priceCents: integer("price_cents").notNull().default(0),
+    notes: text("notes"),
+    source: bookingSourceEnum("source").notNull().default("online"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("resource_bookings_restaurant_starts_idx").on(t.restaurantId, t.startsAt),
+    index("resource_bookings_resource_starts_idx").on(t.resourceId, t.startsAt),
+    index("resource_bookings_guest_idx").on(t.guestId),
+    index("resource_bookings_status_idx").on(t.status),
+  ],
+);
+
+export const resourceBookingManageTokens = pgTable(
+  "resource_booking_manage_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bookingId: uuid("booking_id")
+      .notNull()
+      .references(() => resourceBookings.id, { onDelete: "cascade" }),
+    token: varchar("token", { length: 255 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("resource_booking_manage_tokens_token_idx").on(t.token),
+    index("resource_booking_manage_tokens_booking_idx").on(t.bookingId),
+  ],
+);
+
+export const resourceCategoriesRelations = relations(resourceCategories, ({ one, many }) => ({
+  restaurant: one(restaurants, {
+    fields: [resourceCategories.restaurantId],
+    references: [restaurants.id],
+  }),
+  resources: many(resources),
+}));
+
+export const resourcesRelations = relations(resources, ({ one, many }) => ({
+  restaurant: one(restaurants, {
+    fields: [resources.restaurantId],
+    references: [restaurants.id],
+  }),
+  category: one(resourceCategories, {
+    fields: [resources.categoryId],
+    references: [resourceCategories.id],
+  }),
+  openingHours: many(resourceOpeningHours),
+  blocks: many(resourceBlocks),
+  bookings: many(resourceBookings),
+}));
+
+export const resourceBookingsRelations = relations(resourceBookings, ({ one }) => ({
+  restaurant: one(restaurants, {
+    fields: [resourceBookings.restaurantId],
+    references: [restaurants.id],
+  }),
+  resource: one(resources, {
+    fields: [resourceBookings.resourceId],
+    references: [resources.id],
+  }),
+  guest: one(guests, {
+    fields: [resourceBookings.guestId],
+    references: [guests.id],
+  }),
+  linkedReservation: one(reservations, {
+    fields: [resourceBookings.linkedReservationId],
+    references: [reservations.id],
   }),
 }));

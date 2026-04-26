@@ -1,6 +1,12 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { guests, reservations, tables as tablesSchema } from "@/lib/db/schema";
+import {
+  guests,
+  reservations,
+  tables as tablesSchema,
+  loyaltyCards,
+  loyaltyPrograms,
+} from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { requireRestaurantAuth } from "@/lib/api-auth";
 import { z } from "zod";
@@ -42,12 +48,65 @@ export async function GET(
     .where(eq(reservations.guestId, id))
     .orderBy(reservations.date);
 
+  const [card] = await db
+    .select({
+      id: loyaltyCards.id,
+      cardNumber: loyaltyCards.cardNumber,
+      status: loyaltyCards.status,
+      stampCount: loyaltyCards.stampCount,
+      pointsBalance: loyaltyCards.pointsBalance,
+      redeemedCount: loyaltyCards.redeemedCount,
+      issuedAt: loyaltyCards.issuedAt,
+      lastUsedAt: loyaltyCards.lastUsedAt,
+      expiresAt: loyaltyCards.expiresAt,
+      programId: loyaltyPrograms.id,
+      programMode: loyaltyPrograms.mode,
+      programStampsRequired: loyaltyPrograms.stampsRequired,
+      programRewardPointsCost: loyaltyPrograms.rewardPointsCost,
+      programRewardTitle: loyaltyPrograms.rewardTitle,
+      programUnitNameSingular: loyaltyPrograms.unitNameSingular,
+      programUnitNamePlural: loyaltyPrograms.unitNamePlural,
+    })
+    .from(loyaltyCards)
+    .innerJoin(loyaltyPrograms, eq(loyaltyCards.programId, loyaltyPrograms.id))
+    .where(
+      and(
+        eq(loyaltyCards.guestId, id),
+        eq(loyaltyPrograms.restaurantId, restaurantId),
+      ),
+    )
+    .limit(1);
+
+  const loyaltyCard = card
+    ? {
+        id: card.id,
+        cardNumber: card.cardNumber,
+        status: card.status,
+        stampCount: card.stampCount,
+        pointsBalance: card.pointsBalance,
+        redeemedCount: card.redeemedCount,
+        issuedAt: card.issuedAt,
+        lastUsedAt: card.lastUsedAt,
+        expiresAt: card.expiresAt,
+        program: {
+          id: card.programId,
+          mode: card.programMode,
+          stampsRequired: card.programStampsRequired,
+          rewardPointsCost: card.programRewardPointsCost,
+          rewardTitle: card.programRewardTitle,
+          unitNameSingular: card.programUnitNameSingular,
+          unitNamePlural: card.programUnitNamePlural,
+        },
+      }
+    : null;
+
   return Response.json({
     ...guest,
     reservations: guestReservations.map((r) => ({
       ...r.reservation,
       table: r.table,
     })),
+    loyaltyCard,
   });
 }
 

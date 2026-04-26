@@ -167,15 +167,62 @@ export const restaurantUpdateSchema = z.object({
   requireEmailVerification: z.boolean().optional(),
   capacityUnit: z.enum(["covers", "tables"]).optional(),
   tableWarningMinutes: z.number().int().min(0).optional(),
-  floorPlanElements: z.array(z.object({
-    id: z.string(),
-    type: z.enum(["wall", "divider", "label"]),
-    x1: z.number().min(0).max(100),
-    y1: z.number().min(0).max(100),
-    x2: z.number().min(0).max(100),
-    y2: z.number().min(0).max(100),
-    label: z.string().optional(),
-  })).optional(),
+  floorPlanElements: z.array(
+    z.union([
+      // Polyline (wall)
+      z.object({
+        id: z.string(),
+        type: z.literal("wall"),
+        points: z.array(z.object({ x: z.number(), y: z.number() })).min(2),
+        thickness: z.number().min(0).max(20).optional(),
+      }),
+      // Polyline (divider)
+      z.object({
+        id: z.string(),
+        type: z.literal("divider"),
+        points: z.array(z.object({ x: z.number(), y: z.number() })).min(2),
+      }),
+      // Door (point + width + angle)
+      z.object({
+        id: z.string(),
+        type: z.literal("door"),
+        x: z.number(),
+        y: z.number(),
+        width: z.number().min(0.1),
+        angle: z.number(),
+        wallId: z.string().optional(),
+      }),
+      // Label (point + text)
+      z.object({
+        id: z.string(),
+        type: z.literal("label"),
+        x: z.number(),
+        y: z.number(),
+        text: z.string(),
+        fontSize: z.number().min(4).max(72).optional(),
+        rotation: z.number().optional(),
+      }),
+      // Area shape (polygon, references an Area)
+      z.object({
+        id: z.string(),
+        type: z.literal("areaShape"),
+        areaId: z.string(),
+        points: z.array(z.object({ x: z.number(), y: z.number() })).min(3),
+        fillColor: z.string().optional(),
+      }),
+      // Legacy line (still accepted on write so a stale client roundtripping
+      // existing data doesn't break — normalised on read in the store).
+      z.object({
+        id: z.string(),
+        type: z.enum(["wall", "divider", "label"]),
+        x1: z.number(),
+        y1: z.number(),
+        x2: z.number(),
+        y2: z.number(),
+        label: z.string().optional(),
+      }),
+    ]),
+  ).optional(),
   // Booking page customization
   bookingPageActive: z.boolean().optional(),
   deactivationMessage: z.string().nullable().optional(),
@@ -283,6 +330,143 @@ export const shiftSchema = z.object({
 
 export const shiftsUpdateSchema = z.object({
   shifts: z.array(shiftSchema),
+});
+
+// ── Event schemas ───────────────────────────────────────────────────
+
+export const eventCreateSchema = z.object({
+  title: z.string().min(1, "Titel ist erforderlich").max(200),
+  slug: z
+    .string()
+    .min(1, "URL-Slug ist erforderlich")
+    .max(120)
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Slug darf nur Kleinbuchstaben, Zahlen und Bindestriche enthalten"),
+  description: z.string().max(5000).optional().default(""),
+  imageUrl: z.string().nullable().optional(),
+  startsAt: z.string().datetime({ offset: true }).or(z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/)),
+  endsAt: z.string().datetime({ offset: true }).or(z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/)),
+  published: z.boolean().optional().default(false),
+  signupEnabled: z.boolean().optional().default(false),
+  signupCapacity: z.number().int().min(1).max(10000).nullable().optional(),
+  signupClosesAt: z.string().datetime({ offset: true }).nullable().optional(),
+  signupPriceCents: z.number().int().min(0).nullable().optional(),
+  blockEnabled: z.boolean().optional().default(false),
+  blockWholeHouse: z.boolean().optional().default(false),
+  blockedTableIds: z.array(z.string().uuid()).optional().default([]),
+}).refine((d) => new Date(d.endsAt) > new Date(d.startsAt), {
+  message: "Endzeit muss nach Startzeit liegen",
+  path: ["endsAt"],
+});
+
+export const eventUpdateSchema = z.object({
+  title: z.string().min(1).max(200).optional(),
+  slug: z.string().min(1).max(120).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).optional(),
+  description: z.string().max(5000).optional(),
+  imageUrl: z.string().nullable().optional(),
+  startsAt: z.string().optional(),
+  endsAt: z.string().optional(),
+  published: z.boolean().optional(),
+  signupEnabled: z.boolean().optional(),
+  signupCapacity: z.number().int().min(1).max(10000).nullable().optional(),
+  signupClosesAt: z.string().nullable().optional(),
+  signupPriceCents: z.number().int().min(0).nullable().optional(),
+  blockEnabled: z.boolean().optional(),
+  blockWholeHouse: z.boolean().optional(),
+  blockedTableIds: z.array(z.string().uuid()).optional(),
+});
+
+export const eventSignupSchema = z.object({
+  firstName: z.string().min(1, "Vorname ist erforderlich").max(100),
+  lastName: z.string().min(1, "Nachname ist erforderlich").max(100),
+  email: emailField,
+  phone: z.string().max(50).optional(),
+  partySize: z.number().int().min(1).max(50).optional().default(1),
+  notes: z.string().max(1000).optional(),
+});
+
+// ── Resource (Activity) schemas ─────────────────────────────────────
+
+export const resourceCategorySchema = z.object({
+  name: z.string().min(1, "Name ist erforderlich").max(120),
+  slug: z
+    .string()
+    .min(1, "URL-Slug ist erforderlich")
+    .max(80)
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Slug darf nur Kleinbuchstaben, Zahlen und Bindestriche enthalten"),
+  description: z.string().max(2000).optional().default(""),
+  icon: z.string().max(40).optional().default("Gamepad2"),
+  sortOrder: z.number().int().optional(),
+  isActive: z.boolean().optional(),
+});
+
+export const resourceCategoryUpdateSchema = resourceCategorySchema.partial();
+
+const resourcePriceModeField = z.enum(["free", "per_hour", "per_booking", "per_person"]);
+
+export const resourceSchema = z.object({
+  categoryId: z.string().uuid().nullable().optional(),
+  name: z.string().min(1, "Name ist erforderlich").max(120),
+  description: z.string().max(2000).optional().default(""),
+  imageUrl: z.string().nullable().optional(),
+  quantity: z.number().int().min(1).max(200).optional(),
+  maxPartySize: z.number().int().min(1).max(200).optional(),
+  minDurationMinutes: z.number().int().min(15).max(720).optional(),
+  maxDurationMinutes: z.number().int().min(15).max(720).optional(),
+  slotIntervalMinutes: z.number().int().min(15).max(120).optional(),
+  minAdvanceHours: z.number().int().min(0).max(720).optional(),
+  maxAdvanceDays: z.number().int().min(1).max(365).optional(),
+  bufferMinutes: z.number().int().min(0).max(120).optional(),
+  priceMode: resourcePriceModeField.optional(),
+  priceCents: z.number().int().min(0).max(1_000_000).optional(),
+  taxRate: z.number().int().min(0).max(50).optional(),
+  cancellationHours: z.number().int().min(0).max(720).optional(),
+  confirmationMode: z.enum(["instant", "request"]).optional(),
+  isOnlineBookable: z.boolean().optional(),
+  isActive: z.boolean().optional(),
+  useRestaurantHours: z.boolean().optional(),
+  sortOrder: z.number().int().optional(),
+}).refine(
+  (d) =>
+    d.minDurationMinutes == null ||
+    d.maxDurationMinutes == null ||
+    d.maxDurationMinutes >= d.minDurationMinutes,
+  { message: "Max. Dauer muss ≥ Min. Dauer sein", path: ["maxDurationMinutes"] },
+);
+
+export const resourceOpeningHoursUpdateSchema = z.object({
+  hours: z.array(
+    z.object({
+      dayOfWeek: z.number().int().min(0).max(6),
+      startTime: timeField,
+      endTime: extendedTimeField,
+      isActive: z.boolean().optional(),
+    }),
+  ),
+});
+
+export const resourceBlockSchema = z.object({
+  startsAt: z.string(),
+  endsAt: z.string(),
+  reason: z.string().max(200).optional(),
+}).refine((d) => new Date(d.endsAt) > new Date(d.startsAt), {
+  message: "Endzeit muss nach Startzeit liegen",
+  path: ["endsAt"],
+});
+
+export const resourceBookingPublicSchema = z.object({
+  resourceId: z.string().uuid(),
+  startsAt: z.string(),
+  endsAt: z.string(),
+  partySize: z.number().int().min(1).max(200),
+  firstName: z.string().min(1).max(100),
+  lastName: z.string().min(1).max(100),
+  email: emailField,
+  phone: z.string().max(50).optional(),
+  notes: z.string().max(1000).optional(),
+  linkedReservationId: z.string().uuid().nullable().optional(),
+}).refine((d) => new Date(d.endsAt) > new Date(d.startsAt), {
+  message: "Endzeit muss nach Startzeit liegen",
+  path: ["endsAt"],
 });
 
 // ── Helper: extract field errors from ZodError ──────────────────────
