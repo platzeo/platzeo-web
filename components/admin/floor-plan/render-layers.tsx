@@ -282,15 +282,16 @@ export function DoorLayer({
               height={1.2 / zoom}
               fill="var(--color-surface-dim)"
             />
-            {/* swing arc */}
+            {/* swing arc — quarter circle around the hinge at (-w/2, 0),
+                from closed tip (w/2, 0) to open tip (-w/2, w) */}
             <path
-              d={`M ${-d.width / 2} 0 A ${d.width} ${d.width} 0 0 1 ${d.width / 2} 0`}
+              d={`M ${d.width / 2} 0 A ${d.width} ${d.width} 0 0 1 ${-d.width / 2} ${d.width}`}
               fill="none"
               stroke={isSelected ? "var(--color-primary)" : "var(--color-on-surface-variant)"}
               strokeWidth={0.2 / zoom + 0.05}
               strokeOpacity={0.8}
             />
-            {/* the door panel */}
+            {/* the door panel — from hinge to open tip */}
             <line
               x1={-d.width / 2}
               y1={0}
