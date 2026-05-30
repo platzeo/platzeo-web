@@ -42,7 +42,7 @@ function timeToMinutes(t: string): number {
   return (h || 0) * 60 + (m || 0);
 }
 
-/** Check if endTime is an extended time (past midnight, hours 24-29) */
+/** Check if endTime is an extended time (past midnight, hours 24-47) */
 function isNextDay(time: string): boolean {
   const h = parseInt(time.split(":")[0]) || 0;
   return h >= 24;

@@ -153,6 +153,7 @@ export const restaurants = pgTable(
     capacityUnit: capacityUnitEnum("capacity_unit").notNull().default("covers"),
     tableWarningMinutes: smallint("table_warning_minutes").notNull().default(30),
     floorPlanElements: jsonb("floor_plan_elements").$type<FloorPlanElement[]>().notNull().default([]),
+    tablePresets: jsonb("table_presets").$type<TablePreset[]>().notNull().default([]),
     // Booking page customization
     bookingPageActive: boolean("booking_page_active").notNull().default(true),
     deactivationMessage: text("deactivation_message"),
@@ -204,6 +205,23 @@ export interface SeatLayout {
   bottom: number;
   left: number;
   right: number;
+}
+
+// Reusable table template the user can save and re-apply when creating a new
+// table, so identical tables don't need their dimensions/seats re-entered.
+// Stored as a JSONB array on the restaurant (see restaurants.tablePresets).
+export interface TablePreset {
+  id: string;
+  name: string;
+  shape: "rect" | "round";
+  size: "sm" | "md" | "lg";
+  floorWidth: number | null;
+  floorHeight: number | null;
+  seatLayout: SeatLayout | null;
+  minCapacity: number;
+  maxCapacity: number;
+  isOnlineBookable: boolean;
+  isCombinable: boolean;
 }
 
 // Floor plan element types stored as JSONB.

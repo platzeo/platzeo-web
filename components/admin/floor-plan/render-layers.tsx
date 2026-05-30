@@ -12,6 +12,8 @@ import {
 import { polygonCentroid, pointsBounds } from "./geometry";
 import type { Selection } from "./types";
 import { pickAreaColor, formatMeters } from "./types";
+import type { TableTimer } from "./table-timer";
+import { timerBadgeText, timerTitle } from "./table-timer";
 
 // ── Grid (SVG <pattern>, scales with zoom, tiles infinitely) ──────────
 // The viewBox is updated imperatively by the canvas during pan/zoom (via
@@ -397,10 +399,11 @@ type TableLayerProps = {
   selection: Selection;
   showSeats: boolean;
   activeAreaId: string | "all";
+  tableTimers?: Map<string, TableTimer>;
 };
 
 export const TableLayer = forwardRef<HTMLDivElement, TableLayerProps>(
-  function TableLayer({ tables, zoom, panX, panY, selection, showSeats, activeAreaId }, ref) {
+  function TableLayer({ tables, zoom, panX, panY, selection, showSeats, activeAreaId, tableTimers }, ref) {
     return (
       <div
         ref={ref}
@@ -428,6 +431,7 @@ export const TableLayer = forwardRef<HTMLDivElement, TableLayerProps>(
               isSelected={isSelected}
               showSeats={showSeats}
               dim={dim}
+              timer={tableTimers?.get(table.id) ?? null}
             />
           );
         })}
@@ -444,6 +448,7 @@ function TableToken({
   isSelected,
   showSeats,
   dim,
+  timer,
 }: {
   table: Table;
   zoom: number;
@@ -452,6 +457,7 @@ function TableToken({
   isSelected: boolean;
   showSeats: boolean;
   dim: boolean;
+  timer: TableTimer | null;
 }) {
   const colors = STATUS_COLORS[table.status];
   const isRound = table.shape === "round";
@@ -462,6 +468,25 @@ function TableToken({
   const fontSize = Math.max(9, Math.min(wPx, hPx) * 0.18);
   const subSize = Math.max(8, fontSize * 0.78);
   const dotSize = Math.max(4, fontSize * 0.55);
+
+  // ── Live timer ring (drains/fills over the slot) ──────────────────
+  const timerAccent = timer
+    ? timer.urgent
+      ? "var(--color-error)"
+      : timer.kind === "occupied"
+        ? "var(--color-status-seated)"
+        : "var(--color-status-pending)"
+    : "";
+  const ringW = Math.max(2, Math.min(wPx, hPx) * 0.05);
+  const ringInset = ringW / 2 + 1;
+  // The ring fills up as the slot elapses (full = time's up / arrival due).
+  const elapsedPct = timer
+    ? Math.max(0, Math.min(100, Math.round((1 - timer.fractionRemaining) * 100)))
+    : 0;
+  const cx = wPx / 2;
+  const cy = hPx / 2;
+  const ringR = Math.min(wPx, hPx) / 2 - ringInset;
+  const showTimerBadge = Math.min(wPx, hPx) >= 26;
 
   const seats = useMemo(
     () => (showSeats ? getSeatPositions(table, wPx, hPx) : []),
@@ -505,6 +530,48 @@ function TableToken({
             : "var(--shadow-ambient)",
         }}
       >
+        {timer && (
+          <svg
+            className="absolute inset-0 pointer-events-none"
+            width={wPx}
+            height={hPx}
+            viewBox={`0 0 ${wPx} ${hPx}`}
+            style={{ overflow: "visible" }}
+          >
+            {isRound ? (
+              <>
+                <circle
+                  cx={cx} cy={cy} r={ringR}
+                  fill="none" stroke={timerAccent} strokeOpacity={0.18} strokeWidth={ringW}
+                />
+                <circle
+                  cx={cx} cy={cy} r={ringR}
+                  fill="none" stroke={timerAccent} strokeWidth={ringW}
+                  strokeLinecap="round" pathLength={100}
+                  strokeDasharray={`${elapsedPct} 100`}
+                  transform={`rotate(-90 ${cx} ${cy})`}
+                />
+              </>
+            ) : (
+              <>
+                <rect
+                  x={ringInset} y={ringInset}
+                  width={wPx - 2 * ringInset} height={hPx - 2 * ringInset}
+                  rx={6} ry={6}
+                  fill="none" stroke={timerAccent} strokeOpacity={0.18} strokeWidth={ringW}
+                />
+                <rect
+                  x={ringInset} y={ringInset}
+                  width={wPx - 2 * ringInset} height={hPx - 2 * ringInset}
+                  rx={6} ry={6}
+                  fill="none" stroke={timerAccent} strokeWidth={ringW}
+                  strokeLinecap="round" pathLength={100}
+                  strokeDasharray={`${elapsedPct} 100`}
+                />
+              </>
+            )}
+          </svg>
+        )}
         <p
           className="font-display font-semibold text-[var(--color-on-surface)] leading-none text-center px-1"
           style={{ fontSize }}
@@ -534,6 +601,20 @@ function TableToken({
         >
           {SIZE_LABELS[table.size ?? "md"]}
         </span>
+        {timer && showTimerBadge && (
+          <span
+            className="absolute top-0.5 left-0.5 rounded-full font-bold leading-none tabular-nums"
+            title={timerTitle(timer)}
+            style={{
+              fontSize: Math.max(7, fontSize * 0.62),
+              padding: "1px 4px",
+              backgroundColor: `color-mix(in oklab, ${timerAccent} 22%, var(--color-surface-container-lowest))`,
+              color: timerAccent,
+            }}
+          >
+            {timerBadgeText(timer)}
+          </span>
+        )}
       </div>
     </div>
   );

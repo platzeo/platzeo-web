@@ -129,6 +129,23 @@ export interface Table {
   combiSeatsLost: Record<string, number>;
 }
 
+// A reusable table template saved by the user. Captures everything that makes
+// "the same table" the same — shape, dimensions, seat layout and capacity — so
+// it can be re-applied when creating a new table instead of re-entering it.
+export interface TablePreset {
+  id: string;
+  name: string;
+  shape: TableShape;
+  size: TableSize;
+  floorWidth: number | null;
+  floorHeight: number | null;
+  seatLayout: SeatLayout | null;
+  minCapacity: number;
+  maxCapacity: number;
+  isOnlineBookable: boolean;
+  isCombinable: boolean;
+}
+
 export interface FloorPoint {
   x: number;
   y: number;

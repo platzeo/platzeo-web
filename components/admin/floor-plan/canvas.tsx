@@ -30,6 +30,7 @@ import {
 import { getTableDims } from "./table-dims";
 import type { Selection, Tool, Viewport } from "./types";
 import { MIN_ZOOM, MAX_ZOOM, ZOOM_RATIO, formatCoord, zoomToDisplayPercent } from "./types";
+import type { TableTimer } from "./table-timer";
 
 export type CanvasProps = {
   tables: Table[];
@@ -69,6 +70,8 @@ export type CanvasProps = {
   onViewportSize?: (w: number, h: number) => void;
   // Pan tool toggle (e.g. while spacebar held)
   spacebarPan: boolean;
+  // Live per-table countdowns (occupied slot remaining / reservation arrival).
+  tableTimers?: Map<string, TableTimer>;
 };
 
 type DragKind =
@@ -96,6 +99,7 @@ export function Canvas(props: CanvasProps) {
     onTableMove, onTableAreaChange, onSnapshot,
     onContextRequest, onTableActivate, onLabelEdit,
     onHintChange, onViewportSize, spacebarPan,
+    tableTimers,
   } = props;
 
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -800,6 +804,7 @@ export function Canvas(props: CanvasProps) {
         selection={selection}
         showSeats={showSeats}
         activeAreaId={activeAreaId}
+        tableTimers={tableTimers}
       />
 
       {/* Status strip (cursor + zoom, coords in meters) */}

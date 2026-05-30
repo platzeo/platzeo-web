@@ -22,6 +22,7 @@ import type { Selection, Tool, Viewport } from "./types";
 import { AREA_COLOR_PALETTE, formatCoord, BASELINE_ZOOM } from "./types";
 import { contentBounds, splitPolylineAtSegment } from "./geometry";
 import { getTableDims, SIZE_LABELS, STATUS_COLORS, STATUS_LABELS } from "./table-dims";
+import { getTableTimer, type TableTimer } from "./table-timer";
 
 interface FloorPlanViewProps {
   onEditTable?: (table: Table) => void;
@@ -39,6 +40,7 @@ export function FloorPlanView({
   const {
     tables,
     areas,
+    reservations,
     updateTablePosition,
     updateTable,
     floorPlanElements,
@@ -100,6 +102,26 @@ export function FloorPlanView({
     () => visibleTables.filter((t) => t.posX == null || t.posY == null),
     [visibleTables],
   );
+
+  // ── Live table timers (read-only / operational view only) ──────────
+  // A coarse "now" tick keeps the slot countdowns moving even when nothing
+  // else in the store changes. 30s is plenty for minute-resolution display.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    if (!readOnly) return;
+    const id = window.setInterval(() => setNow(new Date()), 30_000);
+    return () => window.clearInterval(id);
+  }, [readOnly]);
+
+  const tableTimers = useMemo(() => {
+    const map = new Map<string, TableTimer>();
+    if (!readOnly) return map;
+    for (const t of tables) {
+      const timer = getTableTimer(t, reservations, now);
+      if (timer) map.set(t.id, timer);
+    }
+    return map;
+  }, [readOnly, tables, reservations, now]);
 
   // ── Spacebar = temporary Pan ───────────────────────────────────────
   useEffect(() => {
@@ -738,6 +760,7 @@ export function FloorPlanView({
               onHintChange={setHint}
               onViewportSize={onViewportSize}
               spacebarPan={spacebarPan}
+              tableTimers={tableTimers}
             />
 
             {/* Floating selection bar */}

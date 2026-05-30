@@ -14,6 +14,7 @@ import type {
   Area,
   Tag,
   FloorPlanElement,
+  TablePreset,
   ReservationStatus,
   TableStatus,
 } from "./types";
@@ -90,6 +91,9 @@ interface AdminStore {
   refetchTables: () => Promise<void>;
   floorPlanElements: FloorPlanElement[];
   updateFloorPlanElements: (elements: FloorPlanElement[]) => Promise<void>;
+  tablePresets: TablePreset[];
+  saveTablePreset: (preset: TablePreset) => Promise<void>;
+  deleteTablePreset: (id: string) => Promise<void>;
   sidebarOpen: boolean;
   setSidebarOpen: (open: boolean) => void;
 }
@@ -169,6 +173,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [tags, setTags] = useState<Tag[]>([]);
   const [restaurant, setRestaurant] = useState<any>(null);
   const [floorPlanElements, setFloorPlanElements] = useState<FloorPlanElement[]>([]);
+  const [tablePresets, setTablePresets] = useState<TablePreset[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedDate, setSelectedDateRaw] = useState(toDateStr());
@@ -192,6 +197,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
 
         setRestaurant(restaurantData);
         setFloorPlanElements(migrateFloorPlanElements(restaurantData?.floorPlanElements));
+        setTablePresets(restaurantData?.tablePresets ?? []);
 
         const areaMap = new Map<string, string>();
         (areasData || []).forEach((a: any) => areaMap.set(a.id, a.name));
@@ -496,6 +502,36 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     [restaurant],
   );
 
+  // ── Mutation: save a table preset (insert or update by id) ───────
+  const saveTablePreset = useCallback(
+    async (preset: TablePreset) => {
+      const next = tablePresets.some((p) => p.id === preset.id)
+        ? tablePresets.map((p) => (p.id === preset.id ? preset : p))
+        : [...tablePresets, preset];
+      setTablePresets(next);
+      try {
+        await api.admin.updateRestaurant({ tablePresets: next });
+      } catch {
+        setTablePresets(tablePresets); // revert
+      }
+    },
+    [tablePresets],
+  );
+
+  // ── Mutation: delete a table preset ──────────────────────────────
+  const deleteTablePreset = useCallback(
+    async (id: string) => {
+      const next = tablePresets.filter((p) => p.id !== id);
+      setTablePresets(next);
+      try {
+        await api.admin.updateRestaurant({ tablePresets: next });
+      } catch {
+        setTablePresets(tablePresets); // revert
+      }
+    },
+    [tablePresets],
+  );
+
   // ── Mutation: delete area ───────────────────────────────────────
   const deleteArea = useCallback(
     async (id: string): Promise<string | null> => {
@@ -547,6 +583,9 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         refetchTables,
         floorPlanElements,
         updateFloorPlanElements,
+        tablePresets,
+        saveTablePreset,
+        deleteTablePreset,
         sidebarOpen,
         setSidebarOpen,
       }}

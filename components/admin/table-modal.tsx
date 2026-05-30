@@ -1,12 +1,12 @@
 "use client";
 
 import { useState, useEffect, useMemo, useRef } from "react";
-import { Plus, Search, X } from "lucide-react";
+import { Plus, Search, X, BookmarkPlus, Bookmark } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Input, Select } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useAdminStore } from "@/lib/store";
-import type { Table, SeatLayout } from "@/lib/types";
+import type { Table, SeatLayout, TablePreset } from "@/lib/types";
 import { tableSchema, zodFieldErrors } from "@/lib/validations";
 import { cn } from "@/lib/utils";
 
@@ -201,7 +201,17 @@ interface TableModalProps {
 }
 
 export function TableModal({ open, onClose, table }: TableModalProps) {
-  const { areas, tables, tags, createTable, updateTable, createTag } = useAdminStore();
+  const {
+    areas,
+    tables,
+    tags,
+    createTable,
+    updateTable,
+    createTag,
+    tablePresets,
+    saveTablePreset,
+    deleteTablePreset,
+  } = useAdminStore();
 
   const [name, setName] = useState("");
   const [areaId, setAreaId] = useState("");
@@ -225,6 +235,8 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  // Which saved preset the current form was last filled from (for highlight).
+  const [appliedPresetId, setAppliedPresetId] = useState<string | null>(null);
 
   // Effective dimensions
   const effectiveDims = useMemo(() => {
@@ -284,6 +296,7 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
       setSelectedTagIds([]);
     }
     setErrors({});
+    setAppliedPresetId(null);
   }, [open, table, areas]);
 
   function validateField(field: string) {
@@ -363,6 +376,50 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
     }
   }
 
+  // Fill the form from a saved preset (everything except the table's own
+  // name/area/tags — those are per-table, the preset is about shape & seats).
+  function applyPreset(p: TablePreset) {
+    setShape(p.shape);
+    setSize(p.size);
+    setFloorWidth(p.floorWidth);
+    setFloorHeight(p.floorHeight);
+    setMinCapacity(p.minCapacity);
+    setMaxCapacity(p.maxCapacity);
+    setIsOnlineBookable(p.isOnlineBookable);
+    setIsCombinable(p.isCombinable);
+    if (p.seatLayout) {
+      setSeatLayout(p.seatLayout);
+      setUseSeatLayout(true);
+    } else {
+      setUseSeatLayout(false);
+    }
+    setAppliedPresetId(p.id);
+  }
+
+  // Capture the current form's shape/dimensions/seats as a reusable preset.
+  async function handleSaveAsPreset() {
+    const suggested = name.trim() || `${maxCapacity}er ${shape === "round" ? "rund" : "eckig"}`;
+    const presetName = window.prompt("Name der Vorlage:", suggested);
+    if (presetName == null) return;
+    const trimmed = presetName.trim();
+    if (!trimmed) return;
+    const preset: TablePreset = {
+      id: crypto.randomUUID(),
+      name: trimmed.slice(0, 60),
+      shape,
+      size,
+      floorWidth,
+      floorHeight,
+      seatLayout: useSeatLayout ? seatLayout : null,
+      minCapacity,
+      maxCapacity,
+      isOnlineBookable,
+      isCombinable: isCombinable || combinableWith.length > 0,
+    };
+    await saveTablePreset(preset);
+    setAppliedPresetId(preset.id);
+  }
+
   function toggleCombinableWith(id: string) {
     setCombinableWith((prev) => {
       if (prev.includes(id)) {
@@ -388,6 +445,80 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
       className="max-w-3xl"
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+        {/* ── Saved table presets ─────────────────────────────────── */}
+        <div className="rounded-lg bg-[var(--color-surface-container)] px-3 py-2.5">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+              Vorlagen
+            </p>
+            <button
+              type="button"
+              onClick={handleSaveAsPreset}
+              className="flex items-center gap-1 text-[11px] font-medium text-[var(--color-primary)] hover:underline"
+              title="Aktuelle Maße & Sitzplätze als Vorlage speichern"
+            >
+              <BookmarkPlus className="w-3.5 h-3.5" />
+              Als Vorlage speichern
+            </button>
+          </div>
+          {tablePresets.length === 0 ? (
+            <p className="text-[11px] text-[var(--color-on-surface-variant)]">
+              Noch keine Vorlagen. Stelle Form, Größe und Sitzplätze ein und
+              speichere sie, um sie für weitere Tische wiederzuverwenden.
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {tablePresets.map((p) => {
+                const active = appliedPresetId === p.id;
+                const seats = p.seatLayout
+                  ? p.seatLayout.top + p.seatLayout.bottom + p.seatLayout.left + p.seatLayout.right
+                  : p.maxCapacity;
+                return (
+                  <span
+                    key={p.id}
+                    className={cn(
+                      "inline-flex items-center rounded-full text-xs transition-colors",
+                      active
+                        ? "bg-[var(--color-primary)] text-white"
+                        : "bg-[var(--color-surface-container-high)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-highest)]",
+                    )}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => applyPreset(p)}
+                      className="flex items-center gap-1.5 pl-2.5 pr-1.5 py-1"
+                      title={`Vorlage „${p.name}" anwenden`}
+                    >
+                      <Bookmark className="w-3 h-3 flex-shrink-0" />
+                      <span className="font-medium">{p.name}</span>
+                      <span className={cn("text-[10px]", active ? "text-white/70" : "text-[var(--color-on-surface-variant)]")}>
+                        {p.shape === "round" ? "rund" : "eckig"} · {seats}P
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm(`Vorlage „${p.name}" löschen?`)) {
+                          deleteTablePreset(p.id);
+                          if (appliedPresetId === p.id) setAppliedPresetId(null);
+                        }
+                      }}
+                      className={cn(
+                        "flex items-center justify-center w-5 h-5 mr-1 rounded-full",
+                        active ? "hover:bg-white/20" : "hover:bg-[var(--color-error-container)]",
+                      )}
+                      title="Vorlage löschen"
+                      aria-label={`Vorlage ${p.name} löschen`}
+                    >
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
         {/* Two-column layout */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* ── Left column: basic info ─────────────────────────────── */}

@@ -223,6 +223,26 @@ export const restaurantUpdateSchema = z.object({
       }),
     ]),
   ).optional(),
+  tablePresets: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string().min(1).max(60),
+      shape: z.enum(["rect", "round"]),
+      size: z.enum(["sm", "md", "lg"]),
+      floorWidth: z.number().int().min(3).max(50).nullable(),
+      floorHeight: z.number().int().min(3).max(50).nullable(),
+      seatLayout: z.object({
+        top: z.number().int().min(0).max(20),
+        bottom: z.number().int().min(0).max(20),
+        left: z.number().int().min(0).max(20),
+        right: z.number().int().min(0).max(20),
+      }).nullable(),
+      minCapacity: z.number().int().min(1),
+      maxCapacity: z.number().int().min(1),
+      isOnlineBookable: z.boolean(),
+      isCombinable: z.boolean(),
+    }),
+  ).max(50).optional(),
   // Booking page customization
   bookingPageActive: z.boolean().optional(),
   deactivationMessage: z.string().nullable().optional(),
@@ -310,14 +330,16 @@ export const loginSchema = z.object({
 
 // ── Shift schema ────────────────────────────────────────────────────
 
-// Extended time field that allows hours beyond 23 (e.g. "25:30" for 01:30 next day)
+// Extended time field that allows hours beyond 23 for shifts that run past
+// midnight (e.g. "25:30" for 01:30 next day). The editor's "+1 Tag" option adds
+// 24 to the display hour, so a valid value spans 00:00–47:59 (23:00 + 24h).
 const extendedTimeField = z
   .string()
   .regex(/^\d{2}:\d{2}$/, "Ungültiges Zeitformat (HH:MM)")
   .refine((v) => {
     const [h, m] = v.split(":").map(Number);
-    return h >= 0 && h <= 29 && m >= 0 && m <= 59;
-  }, "Stunden 00–29, Minuten 00–59");
+    return h >= 0 && h <= 47 && m >= 0 && m <= 59;
+  }, "Stunden 00–47, Minuten 00–59");
 
 export const shiftSchema = z.object({
   dayOfWeek: z.number().int().min(0).max(6),
