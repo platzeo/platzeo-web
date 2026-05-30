@@ -31,6 +31,12 @@ const UPDATABLE_FIELDS = [
   "isActive",
   "useRestaurantHours",
   "sortOrder",
+  "posX",
+  "posY",
+  "rotation",
+  "floorShape",
+  "floorWidth",
+  "floorHeight",
 ] as const;
 
 export async function GET(

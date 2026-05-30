@@ -1,13 +1,15 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { resources } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { resources, resourceBookings } from "@/lib/db/schema";
+import { and, eq, gt, inArray } from "drizzle-orm";
 import {
   requireRestaurantAuth,
   requireRole,
   STAFF_ADMIN_ROLES,
 } from "@/lib/api-auth";
 import { resourceSchema, zodFieldErrors } from "@/lib/validations";
+
+type FloorStatus = "free" | "reserved" | "occupied" | "maintenance";
 
 export async function GET() {
   const [, restaurantId, errorRes] = await requireRestaurantAuth();
@@ -19,7 +21,54 @@ export async function GET() {
     .where(eq(resources.restaurantId, restaurantId))
     .orderBy(resources.sortOrder, resources.name);
 
-  return Response.json(rows);
+  // Derive a live floor-plan status (free/reserved/occupied) from active and
+  // upcoming bookings, so web + staff render the same dot without client drift.
+  const now = new Date();
+  const endOfToday = new Date(now);
+  endOfToday.setHours(23, 59, 59, 999);
+
+  const liveBookings = await db
+    .select({
+      resourceId: resourceBookings.resourceId,
+      startsAt: resourceBookings.startsAt,
+      endsAt: resourceBookings.endsAt,
+    })
+    .from(resourceBookings)
+    .where(
+      and(
+        eq(resourceBookings.restaurantId, restaurantId),
+        inArray(resourceBookings.status, ["confirmed", "pending"]),
+        gt(resourceBookings.endsAt, now),
+      ),
+    );
+
+  const activeNow = new Map<string, number>();
+  const laterToday = new Map<string, number>();
+  for (const b of liveBookings) {
+    const starts = new Date(b.startsAt);
+    const ends = new Date(b.endsAt);
+    if (starts <= now && now < ends) {
+      activeNow.set(b.resourceId, (activeNow.get(b.resourceId) ?? 0) + 1);
+    } else if (starts > now && starts <= endOfToday) {
+      laterToday.set(b.resourceId, (laterToday.get(b.resourceId) ?? 0) + 1);
+    }
+  }
+
+  const withStatus = rows.map((r) => {
+    let floorStatus: FloorStatus;
+    if (!r.isActive) {
+      floorStatus = "maintenance";
+    } else {
+      const active = activeNow.get(r.id) ?? 0;
+      const upcoming = laterToday.get(r.id) ?? 0;
+      if (active >= Math.max(1, r.quantity)) floorStatus = "occupied";
+      else if (active > 0 || upcoming > 0) floorStatus = "reserved";
+      else floorStatus = "free";
+    }
+    return { ...r, floorStatus };
+  });
+
+  return Response.json(withStatus);
 }
 
 export async function POST(request: NextRequest) {

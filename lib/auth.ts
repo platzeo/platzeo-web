@@ -164,7 +164,13 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       try {
         const { cookies } = await import("next/headers");
         const cookieStore = await cookies();
-        cookieStore.delete("platform_restaurant_override");
+        // Match the domain/path used when setting it (see the impersonate
+        // route), or the domain-scoped prod cookie won't be cleared.
+        cookieStore.delete({
+          name: "platform_restaurant_override",
+          path: "/",
+          domain: isProduction ? ".platzeo.de" : undefined,
+        });
       } catch {
         // Called from contexts without cookie access (e.g. on the edge at
         // sign-in time) - ignore and rely on natural cookie expiry.

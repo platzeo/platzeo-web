@@ -12,6 +12,7 @@ export type Tool =
 
 export type Selection =
   | { kind: "table"; id: string }
+  | { kind: "resource"; id: string }
   | { kind: "element"; id: string }
   | { kind: "vertex"; elementId: string; index: number }
   | null;
@@ -33,6 +34,7 @@ export type ContextMenuState = {
   worldY: number;
   target:
     | { kind: "table"; id: string }
+    | { kind: "resource"; id: string }
     | { kind: "element"; id: string }
     | { kind: "vertex"; elementId: string; index: number }
     | { kind: "empty" };

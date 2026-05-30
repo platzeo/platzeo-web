@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { FloorPlanElement, FloorPoint, Table, Area } from "@/lib/types";
+import type { FloorPlanElement, FloorPoint, Resource, Table, Area } from "@/lib/types";
 import {
   GridLayer,
   AreaShapeLayer,
@@ -16,6 +16,7 @@ import {
   LabelLayer,
   CombinationLayer,
   TableLayer,
+  ActivityLayer,
   DraftPolylineLayer,
 } from "./render-layers";
 import {
@@ -27,13 +28,14 @@ import {
   projectOnPolyline,
   splitPolylineAtSegment,
 } from "./geometry";
-import { getTableDims } from "./table-dims";
+import { getTableDims, getResourceDims } from "./table-dims";
 import type { Selection, Tool, Viewport } from "./types";
 import { MIN_ZOOM, MAX_ZOOM, ZOOM_RATIO, formatCoord, zoomToDisplayPercent } from "./types";
 import type { TableTimer } from "./table-timer";
 
 export type CanvasProps = {
   tables: Table[];
+  resources: Resource[];
   elements: FloorPlanElement[];
   areas: Area[];
   activeAreaId: string | "all";
@@ -50,6 +52,7 @@ export type CanvasProps = {
   onViewportChange: (v: Viewport) => void;
   onElementsCommit: (next: FloorPlanElement[]) => void;
   onTableMove: (id: string, x: number, y: number) => void;
+  onResourceMove: (id: string, x: number, y: number) => void;
   onTableAreaChange?: (tableId: string, areaId: string | null) => void;
   onSnapshot: (previous: FloorPlanElement[]) => void;
   // Right-click + double-click
@@ -58,6 +61,7 @@ export type CanvasProps = {
     clientY: number,
     target:
       | { kind: "table"; id: string }
+      | { kind: "resource"; id: string }
       | { kind: "element"; id: string; segmentIndex?: number }
       | { kind: "vertex"; elementId: string; index: number }
       | { kind: "empty"; worldX: number; worldY: number },
@@ -87,16 +91,26 @@ type DragKind =
       lastX?: number;
       lastY?: number;
     }
+  | {
+      kind: "resource";
+      resourceId: string;
+      sx: number;
+      sy: number;
+      sPosX: number;
+      sPosY: number;
+      lastX?: number;
+      lastY?: number;
+    }
   | { kind: "vertex"; elementId: string; index: number; movedSnapshot?: boolean };
 
 export function Canvas(props: CanvasProps) {
   const {
-    tables, elements, areas, activeAreaId,
+    tables, resources, elements, areas, activeAreaId,
     tool, selection, viewport,
     snapEnabled, gridVisible, gridStep, showSeats,
     readOnly,
     onSelectionChange, onViewportChange, onElementsCommit,
-    onTableMove, onTableAreaChange, onSnapshot,
+    onTableMove, onResourceMove, onTableAreaChange, onSnapshot,
     onContextRequest, onTableActivate, onLabelEdit,
     onHintChange, onViewportSize, spacebarPan,
     tableTimers,
@@ -349,12 +363,27 @@ export function Canvas(props: CanvasProps) {
         return;
       }
 
-      // Hit test elements / tables under cursor
+      // Hit test elements / tables / resources under cursor.
+      // Resources render above tables, so test them first.
+      const resourceHit = hitResource(world, resources);
       const tablesHit = hitTable(world, tables);
       const elementHit = hitTestElement(world, elements, 1.0 / viewport.zoom + 0.6);
 
       // Tool-specific behavior
       if (tool === "select") {
+        if (resourceHit && !readOnly) {
+          (e.currentTarget as Element).setPointerCapture(e.pointerId);
+          onSelectionChange({ kind: "resource", id: resourceHit.id });
+          dragRef.current = {
+            kind: "resource",
+            resourceId: resourceHit.id,
+            sx: e.clientX,
+            sy: e.clientY,
+            sPosX: resourceHit.posX!,
+            sPosY: resourceHit.posY!,
+          };
+          return;
+        }
         if (tablesHit && !readOnly) {
           (e.currentTarget as Element).setPointerCapture(e.pointerId);
           onSelectionChange({ kind: "table", id: tablesHit.id });
@@ -510,7 +539,7 @@ export function Canvas(props: CanvasProps) {
       }
     },
     [
-      tool, spacebarPan, readOnly, screenToWorld, tables, elements, viewport,
+      tool, spacebarPan, readOnly, screenToWorld, tables, resources, elements, viewport,
       gridStep, snapEnabled, finishDraft, setDraft,
       onSelectionChange, onSnapshot, onElementsCommit,
     ],
@@ -553,6 +582,25 @@ export function Canvas(props: CanvasProps) {
         const ny = snapValue(drag.sPosY + dyW, gridStep, snapEnabled);
         // Live DOM nudge for smoothness
         const node = viewportRef.current?.querySelector<HTMLElement>(`[data-table-id="${drag.tableId}"]`);
+        if (node) {
+          node.style.left = `${nx * viewport.zoom}px`;
+          node.style.top = `${ny * viewport.zoom}px`;
+        }
+        drag.lastX = nx;
+        drag.lastY = ny;
+        return;
+      }
+
+      if (drag.kind === "resource") {
+        const dx = e.clientX - drag.sx;
+        const dy = e.clientY - drag.sy;
+        if (!didMoveRef.current && Math.abs(dx) + Math.abs(dy) > 3) didMoveRef.current = true;
+        if (!didMoveRef.current) return;
+        const dxW = dx / viewport.zoom;
+        const dyW = dy / viewport.zoom;
+        const nx = snapValue(drag.sPosX + dxW, gridStep, snapEnabled);
+        const ny = snapValue(drag.sPosY + dyW, gridStep, snapEnabled);
+        const node = viewportRef.current?.querySelector<HTMLElement>(`[data-resource-id="${drag.resourceId}"]`);
         if (node) {
           node.style.left = `${nx * viewport.zoom}px`;
           node.style.top = `${ny * viewport.zoom}px`;
@@ -614,8 +662,11 @@ export function Canvas(props: CanvasProps) {
         }
       }
     }
+    if (drag.kind === "resource" && didMoveRef.current && drag.lastX != null && drag.lastY != null) {
+      onResourceMove(drag.resourceId, Math.round(drag.lastX), Math.round(drag.lastY));
+    }
     didMoveRef.current = false;
-  }, [tables, elements, viewport.zoom, onTableMove, onTableAreaChange, onViewportChange]);
+  }, [tables, elements, viewport.zoom, onTableMove, onResourceMove, onTableAreaChange, onViewportChange]);
 
   // ── Right-click ────────────────────────────────────────────────────
   const handleContextMenu = useCallback(
@@ -633,6 +684,12 @@ export function Canvas(props: CanvasProps) {
         return;
       }
       const world = screenToWorld(e.clientX, e.clientY);
+      const resourceHit = hitResource(world, resources);
+      if (resourceHit) {
+        onSelectionChange({ kind: "resource", id: resourceHit.id });
+        onContextRequest(e.clientX, e.clientY, { kind: "resource", id: resourceHit.id });
+        return;
+      }
       const tableHit = hitTable(world, tables);
       if (tableHit) {
         onSelectionChange({ kind: "table", id: tableHit.id });
@@ -659,7 +716,7 @@ export function Canvas(props: CanvasProps) {
       }
       onContextRequest(e.clientX, e.clientY, { kind: "empty", worldX: world.x, worldY: world.y });
     },
-    [draftType, finishDraft, setDraft, screenToWorld, tables, elements, viewport, onContextRequest, onSelectionChange],
+    [draftType, finishDraft, setDraft, screenToWorld, tables, resources, elements, viewport, onContextRequest, onSelectionChange],
   );
 
   // ── Double-click on table ──────────────────────────────────────────
@@ -807,6 +864,15 @@ export function Canvas(props: CanvasProps) {
         tableTimers={tableTimers}
       />
 
+      {/* Activities (resources) render above tables. */}
+      <ActivityLayer
+        resources={resources}
+        zoom={viewport.zoom}
+        panX={viewport.panX}
+        panY={viewport.panY}
+        selection={selection}
+      />
+
       {/* Status strip (cursor + zoom, coords in meters) */}
       <div className="absolute bottom-1.5 left-1.5 z-20 flex items-center gap-2 px-2 py-0.5 rounded bg-[var(--color-surface-container)]/85 text-[10px] tabular-nums text-[var(--color-on-surface-variant)] pointer-events-none font-mono">
         <span>{zoomToDisplayPercent(viewport.zoom)}%</span>
@@ -836,6 +902,18 @@ function hitTable(world: FloorPoint, tables: Table[]) {
     const { w, h } = getTableDims(t);
     if (world.x >= t.posX && world.x <= t.posX + w && world.y >= t.posY && world.y <= t.posY + h) {
       return t;
+    }
+  }
+  return null;
+}
+
+function hitResource(world: FloorPoint, resources: Resource[]) {
+  for (let i = resources.length - 1; i >= 0; i--) {
+    const r = resources[i];
+    if (r.posX == null || r.posY == null) continue;
+    const { w, h } = getResourceDims(r);
+    if (world.x >= r.posX && world.x <= r.posX + w && world.y >= r.posY && world.y <= r.posY + h) {
+      return r;
     }
   }
   return null;

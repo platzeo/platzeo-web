@@ -129,6 +129,27 @@ export interface Table {
   combiSeatsLost: Record<string, number>;
 }
 
+// An activity/resource (e.g. billiard, dart) placeable on the floor plan.
+// Mirrors the floor-plan-relevant subset of the `resources` table; `floorStatus`
+// is derived server-side from current bookings.
+export interface Resource {
+  id: string;
+  restaurantId: string;
+  name: string;
+  categoryId: string | null;
+  quantity: number;
+  maxPartySize: number;
+  isActive: boolean;
+  // Floor plan
+  posX: number | null;
+  posY: number | null;
+  rotation: number;
+  floorShape: TableShape;
+  floorWidth: number | null;
+  floorHeight: number | null;
+  floorStatus: TableStatus;
+}
+
 // A reusable table template saved by the user. Captures everything that makes
 // "the same table" the same — shape, dimensions, seat layout and capacity — so
 // it can be re-applied when creating a new table instead of re-entering it.

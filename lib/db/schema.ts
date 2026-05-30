@@ -1530,6 +1530,14 @@ export const resources = pgTable(
     isActive: boolean("is_active").notNull().default(true),
     useRestaurantHours: boolean("use_restaurant_hours").notNull().default(true),
     sortOrder: smallint("sort_order").notNull().default(0),
+    // Floor plan positioning (null = not placed on floor plan), mirrors `tables`.
+    posX: smallint("pos_x"),
+    posY: smallint("pos_y"),
+    rotation: smallint("rotation").notNull().default(0),
+    floorShape: tableShapeEnum("floor_shape").notNull().default("rect"),
+    // Custom floor plan dimensions (% of canvas, null = sensible default)
+    floorWidth: smallint("floor_width"),
+    floorHeight: smallint("floor_height"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

@@ -1,4 +1,4 @@
-import type { Table, TableSize, TableStatus } from "@/lib/types";
+import type { Resource, Table, TableSize, TableStatus } from "@/lib/types";
 
 // Width / height in world units (1 unit ≈ 1% of the legacy reference canvas).
 // Existing data was authored against this scale; we keep it.
@@ -23,6 +23,20 @@ export function getTableDims(table: Table): { w: number; h: number } {
     return { w: table.floorWidth, h: table.floorHeight };
   }
   return TABLE_DIMS[table.shape][table.size ?? "md"];
+}
+
+// Default activity footprint (world units) when no custom size is set.
+// Slightly larger than a dining table so a billiard/dart station reads clearly.
+export const ACTIVITY_DIMS: Record<Resource["floorShape"], { w: number; h: number }> = {
+  rect: { w: 12, h: 8 },
+  round: { w: 8, h: 8 },
+};
+
+export function getResourceDims(resource: Resource): { w: number; h: number } {
+  if (resource.floorWidth != null && resource.floorHeight != null) {
+    return { w: resource.floorWidth, h: resource.floorHeight };
+  }
+  return ACTIVITY_DIMS[resource.floorShape ?? "rect"];
 }
 
 export const SIZE_LABELS: Record<TableSize, string> = {

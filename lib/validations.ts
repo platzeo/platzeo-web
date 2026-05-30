@@ -447,6 +447,13 @@ export const resourceSchema = z.object({
   isActive: z.boolean().optional(),
   useRestaurantHours: z.boolean().optional(),
   sortOrder: z.number().int().optional(),
+  // Floor plan placement (mirrors tables); null = remove from plan.
+  posX: z.number().int().min(0).max(100).nullable().optional(),
+  posY: z.number().int().min(0).max(100).nullable().optional(),
+  rotation: z.number().int().min(0).max(359).optional(),
+  floorShape: z.enum(["rect", "round"]).optional(),
+  floorWidth: z.number().int().min(1).max(100).nullable().optional(),
+  floorHeight: z.number().int().min(1).max(100).nullable().optional(),
 }).refine(
   (d) =>
     d.minDurationMinutes == null ||

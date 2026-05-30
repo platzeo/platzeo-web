@@ -17,6 +17,7 @@ import type {
   TablePreset,
   ReservationStatus,
   TableStatus,
+  Resource,
 } from "./types";
 import { api } from "./api";
 import { localDateStr } from "./utils";
@@ -89,6 +90,14 @@ interface AdminStore {
   deleteTag: (id: string) => Promise<string | null>;
   refetchTags: () => Promise<void>;
   refetchTables: () => Promise<void>;
+  resources: Resource[];
+  refetchResources: () => Promise<void>;
+  updateResource: (id: string, data: Record<string, unknown>) => Promise<void>;
+  updateResourcePosition: (
+    id: string,
+    posX: number,
+    posY: number,
+  ) => Promise<void>;
   floorPlanElements: FloorPlanElement[];
   updateFloorPlanElements: (elements: FloorPlanElement[]) => Promise<void>;
   tablePresets: TablePreset[];
@@ -136,6 +145,25 @@ function mapTable(apiTable: any, areaMap: Map<string, string>): Table {
   };
 }
 
+function mapResource(apiResource: any): Resource {
+  return {
+    id: apiResource.id,
+    restaurantId: apiResource.restaurantId,
+    name: apiResource.name,
+    categoryId: apiResource.categoryId ?? null,
+    quantity: apiResource.quantity ?? 1,
+    maxPartySize: apiResource.maxPartySize ?? 1,
+    isActive: apiResource.isActive ?? true,
+    posX: apiResource.posX ?? null,
+    posY: apiResource.posY ?? null,
+    rotation: apiResource.rotation ?? 0,
+    floorShape: apiResource.floorShape ?? "rect",
+    floorWidth: apiResource.floorWidth ?? null,
+    floorHeight: apiResource.floorHeight ?? null,
+    floorStatus: apiResource.floorStatus ?? "free",
+  };
+}
+
 function mapReservation(
   apiRes: any,
   areaMap: Map<string, string>,
@@ -169,6 +197,7 @@ function mapReservation(
 export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [tables, setTables] = useState<Table[]>([]);
+  const [resources, setResources] = useState<Resource[]>([]);
   const [areas, setAreas] = useState<Area[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [restaurant, setRestaurant] = useState<any>(null);
@@ -187,11 +216,12 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     let cancelled = false;
     async function init() {
       try {
-        const [restaurantData, areasData, tagsData, tablesData] = await Promise.all([
+        const [restaurantData, areasData, tagsData, tablesData, resourcesData] = await Promise.all([
           api.admin.getRestaurant(),
           api.admin.getAreas(),
           api.admin.getTags(),
           api.admin.getTables(),
+          api.admin.listResources().catch(() => [] as any[]),
         ]);
         if (cancelled) return;
 
@@ -223,6 +253,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         );
 
         setTables((tablesData || []).map((t: any) => mapTable(t, areaMap)));
+        setResources((resourcesData || []).map((r: any) => mapResource(r)));
       } catch (err: any) {
         if (!cancelled) setError(err.message || "Failed to load data");
       }
@@ -278,6 +309,41 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       /* silent */
     }
   }, []);
+
+  const refetchResources = useCallback(async () => {
+    try {
+      const data = await api.admin.listResources();
+      setResources((data || []).map((r: any) => mapResource(r)));
+    } catch {
+      /* silent */
+    }
+  }, []);
+
+  // ── Mutation: update resource (floor placement, rotation, …) ─────
+  const updateResource = useCallback(
+    async (id: string, data: Record<string, unknown>) => {
+      await api.admin.updateResource(id, data);
+      await refetchResources();
+    },
+    [refetchResources],
+  );
+
+  // ── Mutation: update resource position (floor plan drag) ─────────
+  const updateResourcePosition = useCallback(
+    async (id: string, posX: number, posY: number) => {
+      // Optimistic update
+      setResources((prev) =>
+        prev.map((r) => (r.id === id ? { ...r, posX, posY } : r)),
+      );
+      try {
+        await api.admin.updateResource(id, { posX, posY });
+      } catch {
+        // Revert on failure
+        await refetchResources();
+      }
+    },
+    [refetchResources],
+  );
 
   // ── Date setter ──────────────────────────────────────────────────
   const setSelectedDate = useCallback((date: string) => {
@@ -581,6 +647,10 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         deleteTag,
         refetchTags,
         refetchTables,
+        resources,
+        refetchResources,
+        updateResource,
+        updateResourcePosition,
         floorPlanElements,
         updateFloorPlanElements,
         tablePresets,

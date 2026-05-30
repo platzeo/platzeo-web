@@ -9,9 +9,10 @@ import {
   Move,
   ArrowRightLeft,
   Palette,
+  Gamepad2,
 } from "lucide-react";
 import { useAdminStore } from "@/lib/store";
-import type { Table, TableSize, FloorPlanElement } from "@/lib/types";
+import type { Resource, Table, TableSize, FloorPlanElement } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import { Canvas } from "./canvas";
@@ -21,13 +22,14 @@ import { useEditorState } from "./state";
 import type { Selection, Tool, Viewport } from "./types";
 import { AREA_COLOR_PALETTE, formatCoord, BASELINE_ZOOM } from "./types";
 import { contentBounds, splitPolylineAtSegment } from "./geometry";
-import { getTableDims, SIZE_LABELS, STATUS_COLORS, STATUS_LABELS } from "./table-dims";
+import { getTableDims, getResourceDims, SIZE_LABELS, STATUS_COLORS, STATUS_LABELS } from "./table-dims";
 import { getTableTimer, type TableTimer } from "./table-timer";
 
 interface FloorPlanViewProps {
   onEditTable?: (table: Table) => void;
   onAddTable?: () => void;
   onSelectTable?: (table: Table | null) => void;
+  onSelectResource?: (resource: Resource | null) => void;
   readOnly?: boolean;
 }
 
@@ -35,14 +37,18 @@ export function FloorPlanView({
   onEditTable,
   onAddTable,
   onSelectTable,
+  onSelectResource,
   readOnly = false,
 }: FloorPlanViewProps) {
   const {
     tables,
+    resources,
     areas,
     reservations,
     updateTablePosition,
     updateTable,
+    updateResource,
+    updateResourcePosition,
     floorPlanElements,
     updateFloorPlanElements,
     updateArea,
@@ -101,6 +107,16 @@ export function FloorPlanView({
   const unplacedTables = useMemo(
     () => visibleTables.filter((t) => t.posX == null || t.posY == null),
     [visibleTables],
+  );
+
+  // ── Activities (resources) ─────────────────────────────────────────
+  const placedResources = useMemo(
+    () => resources.filter((r) => r.posX != null && r.posY != null),
+    [resources],
+  );
+  const unplacedResources = useMemo(
+    () => resources.filter((r) => r.posX == null || r.posY == null),
+    [resources],
   );
 
   // ── Live table timers (read-only / operational view only) ──────────
@@ -269,11 +285,14 @@ export function FloorPlanView({
       } else if (sel.kind === "table") {
         // Don't delete the table; just unplace it.
         updateTable(sel.id, { posX: null, posY: null });
+      } else if (sel.kind === "resource") {
+        // Don't delete the activity; just unplace it.
+        updateResource(sel.id, { posX: null, posY: null });
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [state.selection, floorPlanElements, snapshot, commitElements, dispatch, updateTable, readOnly]);
+  }, [state.selection, floorPlanElements, snapshot, commitElements, dispatch, updateTable, updateResource, readOnly]);
 
   // ── Initial auto-fit ───────────────────────────────────────────────
   // Once the viewport is sized: if there's content, fit to it; otherwise
@@ -320,6 +339,12 @@ export function FloorPlanView({
     if (sel?.kind !== "element") return null;
     return floorPlanElements.find((el) => el.id === sel.id) ?? null;
   }, [state.selection, floorPlanElements]);
+
+  const selectedResource = useMemo(() => {
+    const sel = state.selection;
+    if (sel?.kind !== "resource") return null;
+    return resources.find((r) => r.id === sel.id) ?? null;
+  }, [state.selection, resources]);
 
   // ── Place an unplaced table into the next free spot ────────────────
   const placeTable = useCallback(
@@ -371,6 +396,49 @@ export function FloorPlanView({
     const next = sizes[(idx + 1) % sizes.length];
     await updateTable(selectedTable.id, { size: next });
   }, [selectedTable, updateTable]);
+
+  // ── Place an unplaced activity into the next free spot ─────────────
+  const placeResource = useCallback(
+    async (resourceId: string) => {
+      const resource = resources.find((r) => r.id === resourceId);
+      if (!resource) return;
+      // Avoid overlapping already-placed tables and activities.
+      const occupied = [
+        ...placedTables.map((t) => ({ x: t.posX!, y: t.posY!, ...getTableDims(t) })),
+        ...placedResources.map((r) => ({ x: r.posX!, y: r.posY!, ...getResourceDims(r) })),
+      ];
+      const { w, h } = getResourceDims(resource);
+      let px = 5;
+      let py = 5;
+      outer: for (let col = 0; col < 8; col++) {
+        for (let row = 0; row < 8; row++) {
+          const tx = 5 + col * 14;
+          const ty = 5 + row * 11;
+          const clash = occupied.some(
+            (o) =>
+              tx < o.x + o.w + 2 &&
+              tx + w > o.x - 2 &&
+              ty < o.y + o.h + 2 &&
+              ty + h > o.y - 2,
+          );
+          if (!clash) {
+            px = tx;
+            py = ty;
+            break outer;
+          }
+        }
+      }
+      await updateResourcePosition(resourceId, px, py);
+    },
+    [resources, placedTables, placedResources, updateResourcePosition],
+  );
+
+  const rotateSelectedResource = useCallback(async () => {
+    if (!selectedResource) return;
+    await updateResource(selectedResource.id, {
+      rotation: ((selectedResource.rotation ?? 0) + 90) % 360,
+    });
+  }, [selectedResource, updateResource]);
 
   // ── Context menu builders ──────────────────────────────────────────
   const buildTableMenu = useCallback(
@@ -425,6 +493,38 @@ export function FloorPlanView({
       return items;
     },
     [tables, areas, onEditTable, updateTable, cycleSizeSelectedTable],
+  );
+
+  const buildResourceMenu = useCallback(
+    (id: string): MenuItem[] => {
+      const r = resources.find((x) => x.id === id);
+      if (!r) return [];
+      const status = r.floorStatus ?? "free";
+      return [
+        { kind: "header", label: r.name },
+        {
+          kind: "item",
+          label: `Status: ${STATUS_LABELS[status]}`,
+          icon: <span className={cn("w-2 h-2 rounded-full", STATUS_COLORS[status].dot)} />,
+          // Status is derived from live bookings — display only.
+          onClick: () => {},
+        },
+        {
+          kind: "item",
+          label: "Drehen 90°",
+          icon: <RotateCw className="w-3.5 h-3.5" />,
+          onClick: () => updateResource(id, { rotation: ((r.rotation ?? 0) + 90) % 360 }),
+        },
+        { kind: "separator" },
+        {
+          kind: "item",
+          label: "Vom Plan entfernen",
+          icon: <Move className="w-3.5 h-3.5" />,
+          onClick: () => updateResource(id, { posX: null, posY: null }),
+        },
+      ];
+    },
+    [resources, updateResource],
   );
 
   const buildElementMenu = useCallback(
@@ -586,11 +686,17 @@ export function FloorPlanView({
       if (s?.kind === "table") {
         const t = tables.find((x) => x.id === s.id) ?? null;
         onSelectTable?.(t);
+        onSelectResource?.(null);
+      } else if (s?.kind === "resource") {
+        const r = resources.find((x) => x.id === s.id) ?? null;
+        onSelectResource?.(r);
+        onSelectTable?.(null);
       } else {
         onSelectTable?.(null);
+        onSelectResource?.(null);
       }
     },
-    [dispatch, tables, onSelectTable],
+    [dispatch, tables, resources, onSelectTable, onSelectResource],
   );
 
   // Pan/zoom from canvas gestures = user has interacted, freeze auto-fit.
@@ -609,6 +715,7 @@ export function FloorPlanView({
       clientY: number,
       target:
         | { kind: "table"; id: string }
+        | { kind: "resource"; id: string }
         | { kind: "element"; id: string; segmentIndex?: number }
         | { kind: "vertex"; elementId: string; index: number }
         | { kind: "empty"; worldX: number; worldY: number },
@@ -623,17 +730,26 @@ export function FloorPlanView({
               { kind: "header", label: tables.find((t) => t.id === target.id)?.name ?? "" },
             ],
           });
+        } else if (target.kind === "resource") {
+          setContextMenu({
+            x: clientX,
+            y: clientY,
+            items: [
+              { kind: "header", label: resources.find((r) => r.id === target.id)?.name ?? "" },
+            ],
+          });
         }
         return;
       }
       let items: MenuItem[] = [];
       if (target.kind === "table") items = buildTableMenu(target.id);
+      else if (target.kind === "resource") items = buildResourceMenu(target.id);
       else if (target.kind === "element") items = buildElementMenu(target.id, target.segmentIndex);
       else if (target.kind === "vertex") items = buildVertexMenu(target.elementId, target.index);
       else items = buildEmptyMenu(target.worldX, target.worldY);
       if (items.length > 0) setContextMenu({ x: clientX, y: clientY, items });
     },
-    [readOnly, tables, buildTableMenu, buildElementMenu, buildVertexMenu, buildEmptyMenu],
+    [readOnly, tables, resources, buildTableMenu, buildResourceMenu, buildElementMenu, buildVertexMenu, buildEmptyMenu],
   );
 
   const onCanvasTableActivate = useCallback(
@@ -738,6 +854,7 @@ export function FloorPlanView({
           <div data-fp-viewport className="relative flex flex-1 min-h-[480px]">
             <Canvas
               tables={tables}
+              resources={placedResources}
               elements={floorPlanElements}
               areas={areas}
               activeAreaId={selectedAreaId}
@@ -753,6 +870,7 @@ export function FloorPlanView({
               onViewportChange={setViewport}
               onElementsCommit={commitElements}
               onTableMove={(id, x, y) => { userInteractedRef.current = true; updateTablePosition(id, x, y); }}
+              onResourceMove={(id, x, y) => { userInteractedRef.current = true; updateResourcePosition(id, x, y); }}
               onTableAreaChange={(tableId, areaId) => updateTable(tableId, { areaId })}
               onSnapshot={snapshot}
               onContextRequest={onCanvasContextRequest}
@@ -764,7 +882,7 @@ export function FloorPlanView({
             />
 
             {/* Floating selection bar */}
-            {!readOnly && (selectedTable || selectedElement) && (
+            {!readOnly && (selectedTable || selectedResource || selectedElement) && (
               <div className="absolute top-2 left-2 z-30 rounded-md bg-[var(--color-surface-container-highest)]/95 backdrop-blur px-1.5 py-1 shadow border border-[var(--color-outline-variant)]/40">
                 {selectedTable && (
                   <SelectionBar
@@ -774,6 +892,13 @@ export function FloorPlanView({
                     onCycleSize={cycleSizeSelectedTable}
                     onEdit={onEditTable ? () => onEditTable(selectedTable) : undefined}
                     onUnplace={() => updateTable(selectedTable.id, { posX: null, posY: null })}
+                  />
+                )}
+                {selectedResource && (
+                  <SelectionBar
+                    kind="resource"
+                    onRotate={rotateSelectedResource}
+                    onUnplace={() => updateResource(selectedResource.id, { posX: null, posY: null })}
                   />
                 )}
                 {selectedElement && (
@@ -861,6 +986,32 @@ export function FloorPlanView({
           <Plus className="w-3.5 h-3.5" />
           <span className="text-xs font-bold uppercase tracking-[0.05em]">Neuer Tisch</span>
         </button>
+      )}
+
+      {/* Unplaced activities */}
+      {!readOnly && unplacedResources.length > 0 && (
+        <div>
+          <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
+            Aktivitäten · nicht platziert ({unplacedResources.length})
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {unplacedResources.map((r) => (
+              <button
+                key={r.id}
+                onClick={() => placeResource(r.id)}
+                title="Auf Plan platzieren"
+                className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)]"
+              >
+                <Gamepad2 className="w-4 h-4 text-[var(--color-on-surface-variant)] flex-shrink-0" />
+                <span className="text-xs font-medium text-[var(--color-on-surface)]">{r.name}</span>
+                {r.quantity > 1 && (
+                  <span className="text-xs text-[var(--color-on-surface-variant)]">{r.quantity}×</span>
+                )}
+                <span className={cn("w-1.5 h-1.5 rounded-full flex-shrink-0", STATUS_COLORS[r.floorStatus ?? "free"].dot)} />
+              </button>
+            ))}
+          </div>
+        </div>
       )}
 
       {contextMenu && (

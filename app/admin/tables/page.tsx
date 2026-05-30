@@ -100,7 +100,7 @@ function StatusDropdown({
 }
 
 export default function TablesPage() {
-  const { tables, areas, tags, refetchTables } = useAdminStore();
+  const { tables, areas, tags, refetchTables, refetchResources } = useAdminStore();
   const tagNameById: Record<string, string> = Object.fromEntries(
     tags.map((t) => [t.id, t.name]),
   );
@@ -113,15 +113,16 @@ export default function TablesPage() {
     : null;
   const setInfoTable = (t: Table | null) => setInfoTableId(t ? t.id : null);
 
-  // Poll table state every 10s while the page is visible
+  // Poll table + activity state every 10s while the page is visible
   useEffect(() => {
     const tick = () => {
       if (typeof document !== "undefined" && document.hidden) return;
       refetchTables();
+      refetchResources();
     };
     const id = window.setInterval(tick, 10_000);
     return () => window.clearInterval(id);
-  }, [refetchTables]);
+  }, [refetchTables, refetchResources]);
 
   const filteredTables = tables.filter(
     (t) => selectedArea === "all" || t.area === selectedArea

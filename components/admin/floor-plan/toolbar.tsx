@@ -173,7 +173,7 @@ export function SelectionBar({
   onDelete,
   onUnplace,
 }: {
-  kind: "table" | "element" | "vertex";
+  kind: "table" | "resource" | "element" | "vertex";
   size?: TableSize;
   onRotate?: () => void;
   onCycleSize?: () => void;
@@ -215,7 +215,7 @@ export function SelectionBar({
         </SelButton>
       )}
       <span className="text-[10px] uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]/60 ml-1">
-        {kind === "table" ? "Tisch" : kind === "vertex" ? "Eckpunkt" : "Element"}
+        {kind === "table" ? "Tisch" : kind === "resource" ? "Aktivität" : kind === "vertex" ? "Eckpunkt" : "Element"}
       </span>
     </div>
   );

@@ -1,13 +1,15 @@
 "use client";
 
 import { forwardRef, useMemo } from "react";
-import type { FloorPlanElement, Table, Area } from "@/lib/types";
+import { Gamepad2 } from "lucide-react";
+import type { FloorPlanElement, Resource, Table, Area } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
   STATUS_COLORS,
   SIZE_LABELS,
   getSeatPositions,
   getTableDims,
+  getResourceDims,
 } from "./table-dims";
 import { polygonCentroid, pointsBounds } from "./geometry";
 import type { Selection } from "./types";
@@ -615,6 +617,118 @@ function TableToken({
             {timerBadgeText(timer)}
           </span>
         )}
+      </div>
+    </div>
+  );
+}
+
+// ── Activity token (resources placed on the floor plan) ──────────────
+
+type ActivityLayerProps = {
+  resources: Resource[];
+  zoom: number;
+  panX: number;
+  panY: number;
+  selection: Selection;
+};
+
+export const ActivityLayer = forwardRef<HTMLDivElement, ActivityLayerProps>(
+  function ActivityLayer({ resources, zoom, panX, panY, selection }, ref) {
+    return (
+      <div
+        ref={ref}
+        className="absolute inset-0"
+        style={{
+          zIndex: 7,
+          pointerEvents: "none",
+          transform: `translate(${panX}px, ${panY}px)`,
+          transformOrigin: "0 0",
+          willChange: "transform",
+        }}
+      >
+        {resources.map((resource) => {
+          if (resource.posX == null || resource.posY == null) return null;
+          const { w, h } = getResourceDims(resource);
+          const isSelected =
+            selection?.kind === "resource" && selection.id === resource.id;
+          return (
+            <ActivityToken
+              key={resource.id}
+              resource={resource}
+              zoom={zoom}
+              w={w}
+              h={h}
+              isSelected={isSelected}
+            />
+          );
+        })}
+      </div>
+    );
+  },
+);
+
+function ActivityToken({
+  resource,
+  zoom,
+  w,
+  h,
+  isSelected,
+}: {
+  resource: Resource;
+  zoom: number;
+  w: number;
+  h: number;
+  isSelected: boolean;
+}) {
+  const colors = STATUS_COLORS[resource.floorStatus ?? "free"];
+  const isRound = resource.floorShape === "round";
+  const wPx = w * zoom;
+  const hPx = h * zoom;
+  const pxPerUnit = zoom;
+  const fontSize = Math.max(9, Math.min(wPx, hPx) * 0.16);
+  const dotSize = Math.max(4, fontSize * 0.55);
+  const iconSize = Math.max(12, Math.min(wPx, hPx) * 0.26);
+
+  return (
+    <div
+      data-resource-id={resource.id}
+      style={{
+        position: "absolute",
+        left: resource.posX! * pxPerUnit,
+        top: resource.posY! * pxPerUnit,
+        width: wPx,
+        height: hPx,
+        zIndex: isSelected ? 10 : 2,
+        transform: `rotate(${resource.rotation ?? 0}deg)`,
+        transformOrigin: "center",
+        touchAction: "none",
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        className={cn(
+          "w-full h-full border-2 border-dashed flex flex-col items-center justify-center relative select-none gap-0.5",
+          isRound ? "rounded-full" : "rounded-md",
+        )}
+        style={{
+          backgroundColor: colors.bg,
+          borderColor: isSelected ? "var(--color-primary)" : colors.border,
+          boxShadow: isSelected
+            ? "0 0 0 2px var(--color-primary)"
+            : "var(--shadow-ambient)",
+        }}
+      >
+        <Gamepad2 style={{ width: iconSize, height: iconSize, color: colors.border }} />
+        <p
+          className="font-display font-semibold text-[var(--color-on-surface)] leading-none text-center px-1"
+          style={{ fontSize }}
+        >
+          {resource.name}
+        </p>
+        <span
+          className={cn("absolute top-1 right-1 rounded-full", colors.dot)}
+          style={{ width: dotSize, height: dotSize }}
+        />
       </div>
     </div>
   );
