@@ -7,7 +7,7 @@ import {
   requireRole,
   STAFF_ADMIN_ROLES,
 } from "@/lib/api-auth";
-import { resourceSchema, zodFieldErrors } from "@/lib/validations";
+import { resourceUpdateSchema, zodFieldErrors } from "@/lib/validations";
 
 const UPDATABLE_FIELDS = [
   "categoryId",
@@ -74,7 +74,7 @@ export async function PUT(
 
   const { id } = await params;
   const body = await request.json();
-  const parsed = resourceSchema.partial().safeParse(body);
+  const parsed = resourceUpdateSchema.safeParse(body);
   if (!parsed.success) {
     return Response.json(
       { error: "Validation failed", errors: zodFieldErrors(parsed.error) },

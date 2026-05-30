@@ -425,7 +425,9 @@ export const resourceCategoryUpdateSchema = resourceCategorySchema.partial();
 
 const resourcePriceModeField = z.enum(["free", "per_hour", "per_booking", "per_person"]);
 
-export const resourceSchema = z.object({
+// Base object (no refinement) so it can be `.partial()`-ed for PATCH/PUT.
+// Zod v4 throws if `.partial()` is called on a schema carrying refinements.
+export const resourceBaseSchema = z.object({
   categoryId: z.string().uuid().nullable().optional(),
   name: z.string().min(1, "Name ist erforderlich").max(120),
   description: z.string().max(2000).optional().default(""),
@@ -454,13 +456,27 @@ export const resourceSchema = z.object({
   floorShape: z.enum(["rect", "round"]).optional(),
   floorWidth: z.number().int().min(1).max(100).nullable().optional(),
   floorHeight: z.number().int().min(1).max(100).nullable().optional(),
-}).refine(
-  (d) =>
-    d.minDurationMinutes == null ||
-    d.maxDurationMinutes == null ||
-    d.maxDurationMinutes >= d.minDurationMinutes,
-  { message: "Max. Dauer muss ≥ Min. Dauer sein", path: ["maxDurationMinutes"] },
+});
+
+const durationRefinement = (d: { minDurationMinutes?: number; maxDurationMinutes?: number }) =>
+  d.minDurationMinutes == null ||
+  d.maxDurationMinutes == null ||
+  d.maxDurationMinutes >= d.minDurationMinutes;
+const durationRefinementOpts = {
+  message: "Max. Dauer muss ≥ Min. Dauer sein",
+  path: ["maxDurationMinutes"] as PropertyKey[],
+};
+
+// Full create payload (with cross-field duration check).
+export const resourceSchema = resourceBaseSchema.refine(
+  durationRefinement,
+  durationRefinementOpts,
 );
+
+// Partial update payload — same duration check, but every field optional.
+export const resourceUpdateSchema = resourceBaseSchema
+  .partial()
+  .refine(durationRefinement, durationRefinementOpts);
 
 export const resourceOpeningHoursUpdateSchema = z.object({
   hours: z.array(
