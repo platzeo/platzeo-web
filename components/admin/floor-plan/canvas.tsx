@@ -101,7 +101,16 @@ type DragKind =
       lastX?: number;
       lastY?: number;
     }
-  | { kind: "vertex"; elementId: string; index: number; movedSnapshot?: boolean };
+  | { kind: "vertex"; elementId: string; index: number; movedSnapshot?: boolean }
+  | {
+      kind: "elementMove";
+      elementId: string;
+      sx: number;
+      sy: number;
+      sX: number;
+      sY: number;
+      movedSnapshot?: boolean;
+    };
 
 export function Canvas(props: CanvasProps) {
   const {
@@ -124,6 +133,7 @@ export function Canvas(props: CanvasProps) {
   // / wheel-idle.
   const transformLayerRef = useRef<HTMLDivElement>(null);
   const tableLayerRef = useRef<HTMLDivElement>(null);
+  const activityLayerRef = useRef<HTMLDivElement>(null);
   const gridSvgRef = useRef<SVGSVGElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
 
@@ -135,6 +145,9 @@ export function Canvas(props: CanvasProps) {
     }
     if (tableLayerRef.current) {
       tableLayerRef.current.style.transform = `translate(${panX}px, ${panY}px)`;
+    }
+    if (activityLayerRef.current) {
+      activityLayerRef.current.style.transform = `translate(${panX}px, ${panY}px)`;
     }
     if (gridSvgRef.current && size.w > 0 && size.h > 0 && viewport.zoom > 0) {
       const wx = -panX / viewport.zoom;
@@ -410,6 +423,20 @@ export function Canvas(props: CanvasProps) {
           }
           if (elementHit.kind === "element") {
             onSelectionChange({ kind: "element", id: elementHit.id });
+            // Point-based elements (doors, labels) drag to reposition, like
+            // tables. Walls/dividers/areas are repositioned via their vertices.
+            const target = elements.find((el) => el.id === elementHit.id);
+            if (!readOnly && target && (target.type === "door" || target.type === "label")) {
+              (e.currentTarget as Element).setPointerCapture(e.pointerId);
+              dragRef.current = {
+                kind: "elementMove",
+                elementId: target.id,
+                sx: e.clientX,
+                sy: e.clientY,
+                sX: target.x,
+                sY: target.y,
+              };
+            }
             return;
           }
         }
@@ -578,8 +605,10 @@ export function Canvas(props: CanvasProps) {
         if (!table) return;
         const dxW = dx / viewport.zoom;
         const dyW = dy / viewport.zoom;
-        const nx = snapValue(drag.sPosX + dxW, gridStep, snapEnabled);
-        const ny = snapValue(drag.sPosY + dyW, gridStep, snapEnabled);
+        // Clamp only to the wide persistable range so tokens move freely; the
+        // server accepts [-500, 500] and stops a runaway PUT going out of range.
+        const nx = clampCoord(snapValue(drag.sPosX + dxW, gridStep, snapEnabled));
+        const ny = clampCoord(snapValue(drag.sPosY + dyW, gridStep, snapEnabled));
         // Live DOM nudge for smoothness
         const node = viewportRef.current?.querySelector<HTMLElement>(`[data-table-id="${drag.tableId}"]`);
         if (node) {
@@ -598,8 +627,8 @@ export function Canvas(props: CanvasProps) {
         if (!didMoveRef.current) return;
         const dxW = dx / viewport.zoom;
         const dyW = dy / viewport.zoom;
-        const nx = snapValue(drag.sPosX + dxW, gridStep, snapEnabled);
-        const ny = snapValue(drag.sPosY + dyW, gridStep, snapEnabled);
+        const nx = clampCoord(snapValue(drag.sPosX + dxW, gridStep, snapEnabled));
+        const ny = clampCoord(snapValue(drag.sPosY + dyW, gridStep, snapEnabled));
         const node = viewportRef.current?.querySelector<HTMLElement>(`[data-resource-id="${drag.resourceId}"]`);
         if (node) {
           node.style.left = `${nx * viewport.zoom}px`;
@@ -607,6 +636,30 @@ export function Canvas(props: CanvasProps) {
         }
         drag.lastX = nx;
         drag.lastY = ny;
+        return;
+      }
+
+      if (drag.kind === "elementMove") {
+        const dx = e.clientX - drag.sx;
+        const dy = e.clientY - drag.sy;
+        if (!didMoveRef.current && Math.abs(dx) + Math.abs(dy) > 3) didMoveRef.current = true;
+        if (!didMoveRef.current) return;
+        if (!drag.movedSnapshot) {
+          onSnapshot(elements);
+          drag.movedSnapshot = true;
+        }
+        const dxW = dx / viewport.zoom;
+        const dyW = dy / viewport.zoom;
+        const nx = clampCoord(snapValue(drag.sX + dxW, gridStep, snapEnabled));
+        const ny = clampCoord(snapValue(drag.sY + dyW, gridStep, snapEnabled));
+        const next = elements.map((el) => {
+          if (el.id !== drag.elementId) return el;
+          if (el.type === "door" || el.type === "label") {
+            return { ...el, x: nx, y: ny };
+          }
+          return el;
+        });
+        onElementsCommit(next);
         return;
       }
 
@@ -866,6 +919,7 @@ export function Canvas(props: CanvasProps) {
 
       {/* Activities (resources) render above tables. */}
       <ActivityLayer
+        ref={activityLayerRef}
         resources={resources}
         zoom={viewport.zoom}
         panX={viewport.panX}
@@ -917,6 +971,15 @@ function hitResource(world: FloorPoint, resources: Resource[]) {
     }
   }
   return null;
+}
+
+// Floor-plan coords persist as smallint, validated server-side to [-500, 500].
+// We keep a wide clamp (rather than no clamp) only so a runaway drag can't
+// produce an out-of-range PUT that 400s and snaps the token back — within the
+// range tokens move freely, including off the [0, 100] room into negative space.
+const COORD_LIMIT = 500;
+function clampCoord(v: number) {
+  return Math.max(-COORD_LIMIT, Math.min(COORD_LIMIT, v));
 }
 
 function cryptoRandom() {

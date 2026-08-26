@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { useAdminStore } from "@/lib/store";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { restaurantOrigin } from "@/lib/restaurant-url";
 
 function isLate(date: string, time: string, status: string): boolean {
   if (
@@ -42,7 +43,7 @@ const sourceLabel: Record<string, string> = {
 
 function BookingLinkStrip({ slug }: { slug: string }) {
   const [copied, setCopied] = useState(false);
-  const url = `${window.location.origin}/${slug}`;
+  const url = restaurantOrigin(slug);
 
   const handleCopy = () => {
     navigator.clipboard.writeText(url);
@@ -74,7 +75,7 @@ function BookingLinkStrip({ slug }: { slug: string }) {
           {copied ? "Kopiert!" : "Kopieren"}
         </button>
         <a
-          href={`/${slug}`}
+          href={url}
           target="_blank"
           rel="noopener noreferrer"
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)] text-xs font-medium transition-colors flex-shrink-0"

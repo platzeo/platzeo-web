@@ -10,6 +10,7 @@ import {
   Save,
   AlertTriangle,
   Sparkles,
+  Mail,
 } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { Badge } from "@/components/ui/badge";
@@ -66,6 +67,7 @@ interface LoyaltyCardDetail {
 
 interface GuestDetail extends Omit<GuestRow, "loyaltyCard"> {
   notes: string | null;
+  marketingConsent?: boolean;
   reservations: {
     id: string;
     date: string;
@@ -653,6 +655,14 @@ export default function GuestsPage() {
                   {detail.email}
                 </p>
               </div>
+              {detail.marketingConsent && (
+                <div className="flex items-center gap-2">
+                  <Mail className="w-4 h-4 text-[var(--color-status-confirmed)] flex-shrink-0" />
+                  <span className="text-sm text-[var(--color-on-surface)]">
+                    Newsletter abonniert
+                  </span>
+                </div>
+              )}
               <Input
                 label="Telefon"
                 value={editPhone}

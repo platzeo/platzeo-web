@@ -7,6 +7,7 @@ import {
 import { and, eq } from "drizzle-orm";
 import { requireRestaurantAuth, requireRole, STAFF_OPS_ROLES } from "@/lib/api-auth";
 import { notifyApplePassUpdate } from "@/lib/loyalty/apns";
+import { dispatchWebhook } from "@/lib/webhooks";
 import { z } from "zod";
 
 // Hard cap on delta magnitude. Caps a compromised staff bearer to small
@@ -78,6 +79,20 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   // The loyaltyCards update above already bumped updatedAt, so the web
   // service will see a new tag on next poll - just ping APNs so Wallet polls.
   void notifyApplePassUpdate(id);
+
+  if (type === "earn") {
+    dispatchWebhook({
+      restaurantId,
+      event: "loyalty.stamp.added",
+      data: { card: updated, delta: parsed.data.delta },
+    });
+  } else if (type === "redeem") {
+    dispatchWebhook({
+      restaurantId,
+      event: "loyalty.reward.redeemed",
+      data: { card: updated, delta: parsed.data.delta },
+    });
+  }
 
   return Response.json(updated);
 }

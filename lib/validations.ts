@@ -76,6 +76,16 @@ export const bookingReserveApiSchema = z.object({
   phone: z.string().max(50).optional(),
   occasion: z.string().max(100).optional(),
   notes: z.string().max(1000).optional(),
+  newsletterOptIn: z.boolean().optional(),
+  customFields: z
+    .array(
+      z.object({
+        label: z.string().min(1).max(100),
+        value: z.string().max(500),
+      }),
+    )
+    .max(3)
+    .optional(),
 });
 
 // ── Server-side admin reservation create (API) ──────────────────────
@@ -275,12 +285,14 @@ export const restaurantUpdateSchema = z.object({
     label: z.string().min(1),
     type: z.enum(["text", "select"]),
     required: z.boolean(),
+    options: z.array(z.string()).optional(),
   })).max(3).nullable().optional(),
   termsEnabled: z.boolean().optional(),
   termsUrl: z.string().nullable().optional(),
   newsletterEnabled: z.boolean().optional(),
   newsletterLabel: z.string().nullable().optional(),
   guestCountStyle: z.enum(["buttons", "dropdown", "stepper"]).optional(),
+  timeSlotStyle: z.enum(["buttons", "dropdown", "list"]).optional(),
   // Widgets & Social
   ogTitle: z.string().nullable().optional(),
   ogDescription: z.string().nullable().optional(),
@@ -301,8 +313,8 @@ export const tableSchema = z.object({
   tags: z.array(z.string().uuid("Ungültige Tag-ID")).optional(),
   status: z.enum(["free", "reserved", "occupied", "maintenance"]).optional(),
   sortOrder: z.number().int().optional(),
-  posX: z.number().int().min(0).max(100).nullable().optional(),
-  posY: z.number().int().min(0).max(100).nullable().optional(),
+  posX: z.number().int().min(-500).max(500).nullable().optional(),
+  posY: z.number().int().min(-500).max(500).nullable().optional(),
   rotation: z.number().int().min(0).max(359).optional(),
   shape: z.enum(["rect", "round"]).optional(),
   size: z.enum(["sm", "md", "lg"]).optional(),
@@ -326,6 +338,87 @@ export const tableSchema = z.object({
 export const loginSchema = z.object({
   email: emailField,
   password: z.string().min(1, "Passwort ist erforderlich"),
+});
+
+// ── Staff accounts (platform user management + self-service) ────────
+
+// Keep in sync with the `user_role` enum in lib/db/schema.ts.
+export const USER_ROLE_VALUES = [
+  "platform_admin",
+  "org_owner",
+  "restaurant_owner",
+  "manager",
+  "host",
+] as const;
+
+const userRoleField = z.enum(USER_ROLE_VALUES, { message: "Unbekannte Rolle" });
+
+const normalizedEmailField = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(1, "E-Mail ist erforderlich")
+  .max(254)
+  .email("E-Mail-Adresse ist ungültig");
+
+const personNameField = (label: string) =>
+  z.string().trim().min(1, `${label} ist erforderlich`).max(100);
+
+export const passwordField = z
+  .string()
+  .min(8, "Das Passwort muss mindestens 8 Zeichen lang sein")
+  .max(200, "Das Passwort ist zu lang");
+
+// "" from a <select> placeholder means "none".
+const optionalUuidField = z.preprocess(
+  (v) => (v === "" || v === undefined ? null : v),
+  z.string().uuid("Ungültige ID").nullable(),
+);
+
+export const userInviteApiSchema = z.object({
+  firstName: personNameField("Vorname"),
+  lastName: personNameField("Nachname"),
+  email: normalizedEmailField,
+  role: userRoleField.optional().default("host"),
+  orgId: optionalUuidField.optional(),
+  restaurantId: optionalUuidField.optional(),
+  restaurantRole: userRoleField.optional(),
+});
+
+export const userUpdateApiSchema = z
+  .object({
+    firstName: personNameField("Vorname").optional(),
+    lastName: personNameField("Nachname").optional(),
+    email: normalizedEmailField.optional(),
+    role: userRoleField.optional(),
+    orgId: optionalUuidField.optional(),
+  })
+  .refine((d) => Object.keys(d).length > 0, { message: "Keine Änderungen" });
+
+export const setPasswordApiSchema = z.object({
+  newPassword: passwordField,
+});
+
+export const changePasswordApiSchema = z.object({
+  currentPassword: z.string().min(1, "Aktuelles Passwort ist erforderlich"),
+  newPassword: passwordField,
+});
+
+export const accountUpdateApiSchema = z
+  .object({
+    firstName: personNameField("Vorname").optional(),
+    lastName: personNameField("Nachname").optional(),
+    email: normalizedEmailField.optional(),
+  })
+  .refine((d) => Object.keys(d).length > 0, { message: "Keine Änderungen" });
+
+export const membershipCreateApiSchema = z.object({
+  restaurantId: z.string().uuid("Ungültige Restaurant-ID"),
+  role: userRoleField.optional(),
+});
+
+export const membershipRoleApiSchema = z.object({
+  role: userRoleField,
 });
 
 // ── Shift schema ────────────────────────────────────────────────────
@@ -450,8 +543,8 @@ export const resourceBaseSchema = z.object({
   useRestaurantHours: z.boolean().optional(),
   sortOrder: z.number().int().optional(),
   // Floor plan placement (mirrors tables); null = remove from plan.
-  posX: z.number().int().min(0).max(100).nullable().optional(),
-  posY: z.number().int().min(0).max(100).nullable().optional(),
+  posX: z.number().int().min(-500).max(500).nullable().optional(),
+  posY: z.number().int().min(-500).max(500).nullable().optional(),
   rotation: z.number().int().min(0).max(359).optional(),
   floorShape: z.enum(["rect", "round"]).optional(),
   floorWidth: z.number().int().min(1).max(100).nullable().optional(),

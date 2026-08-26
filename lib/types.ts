@@ -45,12 +45,13 @@ export interface Restaurant {
   notesVisible: boolean;
   occasionVisible: boolean;
   occasionOptions?: string[];
-  customFields?: { label: string; type: string; required: boolean }[];
+  customFields?: { label: string; type: string; required: boolean; options?: string[] }[];
   termsEnabled: boolean;
   termsUrl?: string;
   newsletterEnabled: boolean;
   newsletterLabel?: string;
   guestCountStyle: string;
+  timeSlotStyle: string;
   // Widgets & Social
   ogTitle?: string;
   ogDescription?: string;
@@ -191,6 +192,7 @@ export type FloorPlanElement =
       y: number;
       width: number;
       angle: number;        // degrees, 0 = horizontal
+      flipped?: boolean;    // mirror the swing across the door's local Y axis
       wallId?: string;      // optional anchor (not enforced yet)
     }
   | {
@@ -235,6 +237,7 @@ export interface Guest {
   email: string;
   phone: string;
   notes?: string;
+  marketingConsent?: boolean;
   noShowCount: number;
 }
 
@@ -252,6 +255,7 @@ export interface Reservation {
   status: ReservationStatus;
   occasion?: string;
   notes?: string;
+  customFields?: { label: string; value: string }[];
   source: "online" | "phone" | "walkin" | "google" | "api";
   createdAt: string;
 }

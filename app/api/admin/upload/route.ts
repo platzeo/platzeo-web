@@ -16,7 +16,20 @@ const MAX_SIZE = 5 * 1024 * 1024; // 5MB
 const IMAGE_CONFIG = {
   logo: { width: 400, height: 400 },
   hero: { width: 1600, height: 900 },
+  og: { width: 1200, height: 630 },
 } as const;
+
+type ImageType = keyof typeof IMAGE_CONFIG;
+
+const FIELD_BY_TYPE: Record<ImageType, "logoUrl" | "heroImageUrl" | "ogImageUrl"> = {
+  logo: "logoUrl",
+  hero: "heroImageUrl",
+  og: "ogImageUrl",
+};
+
+function isImageType(t: string | null): t is ImageType {
+  return t === "logo" || t === "hero" || t === "og";
+}
 
 export async function POST(request: NextRequest) {
   const [, restaurantId, errorRes] = await requireRestaurantAuth();
@@ -33,9 +46,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  if (type !== "logo" && type !== "hero") {
+  if (!isImageType(type)) {
     return Response.json(
-      { error: 'Type must be "logo" or "hero"' },
+      { error: 'Type must be "logo", "hero" or "og"' },
       { status: 400 }
     );
   }
@@ -70,7 +83,7 @@ export async function POST(request: NextRequest) {
 
   const url = `/uploads/${restaurantId}/${filename}`;
 
-  const field = type === "logo" ? "logoUrl" : "heroImageUrl";
+  const field = FIELD_BY_TYPE[type];
   const [updated] = await db
     .update(restaurants)
     .set({ [field]: url, updatedAt: new Date() })
@@ -86,9 +99,9 @@ export async function DELETE(request: NextRequest) {
 
   const { type } = await request.json();
 
-  if (type !== "logo" && type !== "hero") {
+  if (!isImageType(type)) {
     return Response.json(
-      { error: 'Type must be "logo" or "hero"' },
+      { error: 'Type must be "logo", "hero" or "og"' },
       { status: 400 }
     );
   }
@@ -103,7 +116,7 @@ export async function DELETE(request: NextRequest) {
     }
   }
 
-  const field = type === "logo" ? "logoUrl" : "heroImageUrl";
+  const field = FIELD_BY_TYPE[type];
   const [updated] = await db
     .update(restaurants)
     .set({ [field]: null, updatedAt: new Date() })

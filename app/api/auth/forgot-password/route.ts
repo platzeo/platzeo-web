@@ -69,6 +69,7 @@ export async function POST(request: Request) {
   await db.insert(passwordResetTokens).values({
     userId: user.id,
     token: hashToken(token),
+    purpose: "reset",
     expiresAt,
   });
 

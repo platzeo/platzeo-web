@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Plus,
   RotateCw,
+  FlipHorizontal,
   Pencil,
   Trash2,
   Move,
@@ -546,6 +547,7 @@ export function FloorPlanView({
         items.push(
           { kind: "header", label: "Tür" },
           { kind: "item", label: "Drehen 90°", icon: <RotateCw className="w-3.5 h-3.5" />, onClick: () => commitElements(floorPlanElements.map((e) => e.id === id && e.type === "door" ? { ...e, angle: (e.angle + 90) % 360 } : e)) },
+          { kind: "item", label: "Spiegeln", icon: <FlipHorizontal className="w-3.5 h-3.5" />, onClick: () => commitElements(floorPlanElements.map((e) => e.id === id && e.type === "door" ? { ...e, flipped: !e.flipped } : e)) },
         );
       } else if (el.type === "label") {
         items.push(

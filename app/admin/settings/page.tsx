@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { Check, Loader2, CreditCard, ExternalLink, ChevronRight } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
+import { AccountSettings } from "@/components/account/account-settings";
 import { OpeningHoursEditor } from "@/components/admin/opening-hours-editor";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
@@ -17,6 +18,7 @@ const TABS = [
   { id: "booking",      label: "Buchungseinstellungen" },
   { id: "tables",       label: "Tische & Raumplan" },
   { id: "subscription", label: "Abonnement" },
+  { id: "account",      label: "Mein Konto" },
 ] as const;
 
 type Tab = (typeof TABS)[number]["id"];
@@ -347,6 +349,9 @@ export default function SettingsPage() {
           {activeTab === "subscription" && (
             <SubscriptionTab restaurant={r} />
           )}
+
+          {/* ── Own account (name, login e-mail, password) ── */}
+          {activeTab === "account" && <AccountSettings />}
 
 
         </main>

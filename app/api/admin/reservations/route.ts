@@ -88,6 +88,11 @@ export async function POST(request: NextRequest) {
         phone: parsed.data.guestPhone || "",
       })
       .returning();
+    dispatchWebhook({
+      restaurantId,
+      event: "guest.created",
+      data: { guest },
+    });
   } else {
     // Update name/phone with the values entered in the form
     [guest] = await db

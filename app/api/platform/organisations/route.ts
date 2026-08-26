@@ -1,11 +1,12 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { organisations, restaurants } from "@/lib/db/schema";
-import { sql } from "drizzle-orm";
-import { requirePlatformAuth } from "@/lib/api-auth";
+import { eq, sql } from "drizzle-orm";
+import { requirePlatformAuth, requirePlatformScope } from "@/lib/api-auth";
 
+// Org owners may read (only) their own organisation; writes stay admin-only.
 export async function GET() {
-  const [, errorRes] = await requirePlatformAuth();
+  const [scope, errorRes] = await requirePlatformScope();
   if (errorRes) return errorRes;
 
   const result = await db
@@ -18,6 +19,7 @@ export async function GET() {
       restaurantCount: sql<number>`(select count(*)::int from ${restaurants} where ${restaurants.orgId} = ${organisations.id})`,
     })
     .from(organisations)
+    .where(scope.orgId ? eq(organisations.id, scope.orgId) : undefined)
     .orderBy(organisations.name);
 
   return Response.json(result);

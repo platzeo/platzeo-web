@@ -189,6 +189,7 @@ function mapReservation(
     status: apiRes.status,
     occasion: apiRes.occasion || undefined,
     notes: apiRes.notes || undefined,
+    customFields: apiRes.customFields || undefined,
     source: apiRes.source,
     createdAt: apiRes.createdAt,
   };

@@ -85,8 +85,8 @@ export async function sendUserInviteEmail(params: {
   email: string;
   firstName: string;
   inviteUrl: string;
-}) {
-  await sendMail({
+}): Promise<boolean> {
+  return sendMail({
     to: params.email,
     subject: "Einladung zu platzeo – Konto aktivieren",
     html: userInviteHtml({ firstName: params.firstName, inviteUrl: params.inviteUrl }),
@@ -122,8 +122,8 @@ export async function sendPasswordResetEmail(params: {
   email: string;
   firstName: string;
   resetUrl: string;
-}) {
-  await sendMail({
+}): Promise<boolean> {
+  return sendMail({
     to: params.email,
     subject: "Passwort zurücksetzen – platzeo",
     html: passwordResetHtml({ firstName: params.firstName, resetUrl: params.resetUrl }),

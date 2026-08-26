@@ -276,8 +276,24 @@ export function DoorLayer({
         return (
           <g
             key={d.id}
-            transform={`translate(${d.x} ${d.y}) rotate(${d.angle})`}
+            transform={`translate(${d.x} ${d.y}) rotate(${d.angle})${d.flipped ? " scale(-1, 1)" : ""}`}
           >
+            {/* selection highlight covering the door footprint (matches the
+                hit area), so a grabbed door reads like a selected table */}
+            {isSelected && (
+              <rect
+                x={-d.width / 2}
+                y={0}
+                width={d.width}
+                height={d.width}
+                rx={0.4}
+                fill="var(--color-primary)"
+                fillOpacity={0.08}
+                stroke="var(--color-primary)"
+                strokeOpacity={0.5}
+                strokeWidth={0.15 / zoom + 0.05}
+              />
+            )}
             {/* break line behind door */}
             <rect
               x={-d.width / 2}

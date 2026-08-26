@@ -1,17 +1,27 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { userRestaurants, restaurants } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
-import { requirePlatformAuth } from "@/lib/api-auth";
+import { and, eq } from "drizzle-orm";
+import { requirePlatformScope } from "@/lib/api-auth";
+import { membershipCreateApiSchema, zodFieldErrors } from "@/lib/validations";
+import {
+  assignableRoles,
+  defaultMembershipRole,
+  loadManagedUser,
+  restaurantInScope,
+} from "@/lib/account";
 
+/** GET /api/platform/users/[id]/restaurants - memberships of a user. */
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [, errorRes] = await requirePlatformAuth();
+  const [scope, errorRes] = await requirePlatformScope();
   if (errorRes) return errorRes;
 
   const { id } = await params;
+  const [target, targetErr] = await loadManagedUser(scope, id, "read");
+  if (targetErr) return targetErr;
 
   const result = await db
     .select({
@@ -19,41 +29,82 @@ export async function GET(
       role: userRestaurants.role,
       restaurantName: restaurants.name,
       restaurantSlug: restaurants.slug,
+      restaurantCity: restaurants.city,
     })
     .from(userRestaurants)
     .innerJoin(restaurants, eq(userRestaurants.restaurantId, restaurants.id))
-    .where(eq(userRestaurants.userId, id));
+    .where(
+      and(
+        eq(userRestaurants.userId, target.id),
+        // Org owners only see memberships in their own restaurants.
+        scope.orgId ? eq(restaurants.orgId, scope.orgId) : undefined,
+      ),
+    )
+    .orderBy(restaurants.name);
 
   return Response.json(result);
 }
 
+/** POST /api/platform/users/[id]/restaurants - attach a user to a restaurant. */
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [, errorRes] = await requirePlatformAuth();
+  const [scope, errorRes] = await requirePlatformScope();
   if (errorRes) return errorRes;
 
   const { id } = await params;
-  const body = await request.json();
 
-  if (!body.restaurantId) {
-    return Response.json({ error: "restaurantId is required" }, { status: 400 });
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ error: "Ungültige Anfrage" }, { status: 400 });
+  }
+  const parsed = membershipCreateApiSchema.safeParse(body);
+  if (!parsed.success) {
+    const errors = zodFieldErrors(parsed.error);
+    return Response.json(
+      { error: Object.values(errors)[0] ?? "Ungültige Eingabe", errors },
+      { status: 400 }
+    );
+  }
+
+  const [target, targetErr] = await loadManagedUser(scope, id);
+  if (targetErr) return targetErr;
+
+  const restaurant = await restaurantInScope(scope, parsed.data.restaurantId);
+  if (!restaurant) {
+    return Response.json({ error: "Restaurant nicht gefunden" }, { status: 404 });
+  }
+
+  const role = parsed.data.role ?? defaultMembershipRole(target.role);
+  if (!assignableRoles(scope).includes(role)) {
+    return Response.json(
+      { error: "Diese Rolle dürfen Sie nicht vergeben" },
+      { status: 403 }
+    );
   }
 
   const [assignment] = await db
     .insert(userRestaurants)
     .values({
-      userId: id,
-      restaurantId: body.restaurantId,
-      role: body.role || "host",
+      userId: target.id,
+      restaurantId: restaurant.id,
+      role: role as (typeof userRestaurants.$inferInsert)["role"],
     })
     .onConflictDoNothing()
     .returning();
 
   if (!assignment) {
-    return Response.json({ error: "Assignment already exists" }, { status: 409 });
+    return Response.json(
+      { error: "Der Nutzer ist diesem Restaurant bereits zugewiesen" },
+      { status: 409 }
+    );
   }
 
-  return Response.json(assignment, { status: 201 });
+  return Response.json(
+    { ...assignment, restaurantName: restaurant.name },
+    { status: 201 }
+  );
 }

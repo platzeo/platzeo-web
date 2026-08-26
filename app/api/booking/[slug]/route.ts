@@ -60,6 +60,7 @@ export async function GET(
       newsletterEnabled: restaurants.newsletterEnabled,
       newsletterLabel: restaurants.newsletterLabel,
       guestCountStyle: restaurants.guestCountStyle,
+      timeSlotStyle: restaurants.timeSlotStyle,
       // Widgets & Social
       ogTitle: restaurants.ogTitle,
       ogDescription: restaurants.ogDescription,

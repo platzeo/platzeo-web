@@ -37,11 +37,11 @@ export async function sendMail({
   subject,
   html,
   fromName,
-}: SendMailOptions) {
+}: SendMailOptions): Promise<boolean> {
   const transporter = createTransporter();
   if (!transporter) {
     console.warn("[email] Skipping email to", to, "- SMTP not configured");
-    return;
+    return false;
   }
 
   const from = fromName
@@ -51,7 +51,9 @@ export async function sendMail({
   try {
     const info = await transporter.sendMail({ from, to, subject, html });
     console.log("[email] Sent to", to, "messageId:", info.messageId);
+    return true;
   } catch (error) {
     console.error("[email] Failed to send to", to, ":", error);
+    return false;
   }
 }

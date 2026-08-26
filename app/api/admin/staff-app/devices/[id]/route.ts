@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { staffDevices, oauthTokens } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
-import { requireRestaurantAuth } from "@/lib/api-auth";
+import { requireRestaurantAuth, STAFF_ADMIN_ROLES } from "@/lib/api-auth";
 
 /**
  * PATCH /api/admin/staff-app/devices/[id]
@@ -15,7 +15,7 @@ export async function PATCH(
   const [currentUser, restaurantId, errorRes] = await requireRestaurantAuth();
   if (errorRes) return errorRes;
 
-  if (!["platform_admin", "org_owner", "restaurant_owner", "restaurant_manager"].includes(currentUser.role)) {
+  if (!STAFF_ADMIN_ROLES.has(currentUser.role)) {
     return Response.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -79,7 +79,7 @@ export async function DELETE(
   const [currentUser, restaurantId, errorRes] = await requireRestaurantAuth();
   if (errorRes) return errorRes;
 
-  if (!["platform_admin", "org_owner", "restaurant_owner", "restaurant_manager"].includes(currentUser.role)) {
+  if (!STAFF_ADMIN_ROLES.has(currentUser.role)) {
     return Response.json({ error: "Forbidden" }, { status: 403 });
   }
 

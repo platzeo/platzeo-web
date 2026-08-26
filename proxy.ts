@@ -57,10 +57,19 @@ const mainDomainMiddleware = auth((req) => {
   // On production main domain, redirect restaurant slug paths to subdomains
   if (hostname === "www.platzeo.de" || hostname === "platzeo.de") {
     const firstSegment = pathname.split("/")[1];
-    if (firstSegment && !SYSTEM_PREFIXES.includes(firstSegment)) {
+    // Segments with a dot are root-level static files (widget.js, robots.txt,
+    // sitemap.xml), never restaurant slugs — redirecting them to
+    // <file>.platzeo.de breaks the embed script and crawlers.
+    if (
+      firstSegment &&
+      !firstSegment.includes(".") &&
+      !SYSTEM_PREFIXES.includes(firstSegment)
+    ) {
       const rest = pathname.slice(firstSegment.length + 1);
+      // Keep the query string — manage/cancel links from confirmation emails
+      // carry their token in ?token=… and break without it.
       return NextResponse.redirect(
-        `https://${firstSegment}.platzeo.de${rest || "/"}`,
+        `https://${firstSegment}.platzeo.de${rest || "/"}${req.nextUrl.search}`,
         { status: 301 },
       );
     }

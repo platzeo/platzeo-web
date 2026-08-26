@@ -20,12 +20,14 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+// `adminOnly` items are hidden for org owners, whose /platform access is
+// limited to their own restaurants and users.
 const navItems = [
   { href: "/platform/restaurants",   label: "Restaurants",    icon: Store },
-  { href: "/platform/organisations", label: "Organisationen", icon: Building2 },
+  { href: "/platform/organisations", label: "Organisationen", icon: Building2,  adminOnly: true },
   { href: "/platform/users",         label: "Nutzer",         icon: Users },
-  { href: "/platform/billing",       label: "Billing",        icon: CreditCard },
-  { href: "/platform/documentation", label: "Dokumentation",  icon: BookOpen },
+  { href: "/platform/billing",       label: "Billing",        icon: CreditCard, adminOnly: true },
+  { href: "/platform/documentation", label: "Dokumentation",  icon: BookOpen,   adminOnly: true },
   { href: "/platform/settings",      label: "Einstellungen",  icon: Settings },
 ];
 
@@ -33,6 +35,7 @@ export function PlatformSidebar() {
   const pathname = usePathname();
   const { data: session } = useSession();
   const user = session?.user;
+  const isPlatformAdmin = user?.role === "platform_admin";
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (
@@ -77,7 +80,7 @@ export function PlatformSidebar() {
             </div>
             <div>
               <p className="font-display text-sm font-semibold text-[var(--color-inverse-on-surface)] leading-tight">
-                Platform Admin
+                {isPlatformAdmin ? "Platform Admin" : "Organisation"}
               </p>
               <p className="text-[10px] text-[var(--color-inverse-on-surface-muted)] leading-tight mt-0.5">
                 platzeo.de
@@ -88,7 +91,7 @@ export function PlatformSidebar() {
 
         {/* Navigation */}
         <nav className="flex-1 px-3 py-4 space-y-0.5">
-          {navItems.map(({ href, label, icon: Icon }) => {
+          {navItems.filter((item) => !item.adminOnly || isPlatformAdmin).map(({ href, label, icon: Icon }) => {
             const active = pathname === href || pathname.startsWith(href + "/");
             return (
               <Link

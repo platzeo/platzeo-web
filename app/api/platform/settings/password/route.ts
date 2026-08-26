@@ -4,23 +4,29 @@ import { users } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { requireAuth } from "@/lib/api-auth";
+import { changePasswordApiSchema, zodFieldErrors } from "@/lib/validations";
+import { burnUserTokens } from "@/lib/account";
 
+/** POST /api/platform/settings/password - change own password. */
 export async function POST(request: NextRequest) {
   const [user, errorRes] = await requireAuth();
   if (errorRes) return errorRes;
 
-  const { currentPassword, newPassword } = await request.json();
-
-  if (!currentPassword || !newPassword) {
-    return Response.json({ error: "Bitte alle Felder ausfüllen" }, { status: 400 });
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ error: "Ungültige Anfrage" }, { status: 400 });
   }
-
-  if (newPassword.length < 8) {
+  const parsed = changePasswordApiSchema.safeParse(body);
+  if (!parsed.success) {
+    const errors = zodFieldErrors(parsed.error);
     return Response.json(
-      { error: "Das neue Passwort muss mindestens 8 Zeichen lang sein" },
+      { error: Object.values(errors)[0] ?? "Bitte alle Felder ausfüllen", errors },
       { status: 400 }
     );
   }
+  const { currentPassword, newPassword } = parsed.data;
 
   const [dbUser] = await db
     .select({ passwordHash: users.passwordHash })
@@ -42,6 +48,9 @@ export async function POST(request: NextRequest) {
     .update(users)
     .set({ passwordHash: newHash, updatedAt: new Date() })
     .where(eq(users.id, user.id));
+
+  // A pending reset/invite link must not be able to undo this change.
+  await burnUserTokens(user.id);
 
   return Response.json({ success: true });
 }

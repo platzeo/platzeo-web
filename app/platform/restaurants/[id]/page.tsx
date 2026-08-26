@@ -23,7 +23,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
+import { ROLE_LABELS } from "@/components/account/account-settings";
 import { cn } from "@/lib/utils";
 
 type PlatformPlan = "starter" | "pro" | "kette";
@@ -91,6 +92,8 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
   const [showInvite, setShowInvite] = useState(false);
   const [inviteForm, setInviteForm] = useState({ firstName: "", lastName: "", email: "", role: "host" });
   const [inviteLoading, setInviteLoading] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   // Billing tab
   const [billing, setBilling] = useState<any>(null);
@@ -182,15 +185,35 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
   async function handleInviteUser() {
     if (!inviteForm.email || !inviteForm.firstName || !inviteForm.lastName) return;
     setInviteLoading(true);
+    setInviteError(null);
     try {
-      const user = await api.platform.inviteUser(inviteForm);
-      // Assign to this restaurant
-      await api.platform.assignUserRestaurant(user.id, id, inviteForm.role);
+      let message: string;
+      try {
+        // Account + restaurant membership are created atomically server-side.
+        const user = await api.platform.inviteUser({
+          ...inviteForm,
+          restaurantId: id,
+          restaurantRole: inviteForm.role,
+        });
+        message = user.emailSent
+          ? `Einladung an ${user.email} gesendet.`
+          : `Nutzer angelegt, aber die Einladungs-E-Mail konnte nicht gesendet werden. Unter „Nutzer“ kann die Einladung erneut gesendet werden.`;
+      } catch (err) {
+        // The e-mail already has an account: attach it to this restaurant
+        // instead of failing - that is what the admin wanted anyway.
+        if (err instanceof ApiError && err.status === 409 && err.body.existingUserId) {
+          await api.platform.assignUserRestaurant(err.body.existingUserId, id, inviteForm.role);
+          message = `${inviteForm.email.trim()} hat bereits ein Konto und wurde diesem Restaurant zugewiesen.`;
+        } else {
+          throw err;
+        }
+      }
       setShowInvite(false);
       setInviteForm({ firstName: "", lastName: "", email: "", role: "host" });
+      setNotice(message);
       await loadRestaurantUsers();
     } catch (err: any) {
-      setError(err.message);
+      setInviteError(err.message);
     } finally {
       setInviteLoading(false);
     }
@@ -317,6 +340,13 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
         <div className="mx-8 mt-4 p-3 rounded-lg bg-[var(--color-error-container)] text-sm text-[var(--color-error)] flex items-center justify-between">
           {error}
           <button onClick={() => setError(null)}><X className="w-4 h-4" /></button>
+        </div>
+      )}
+
+      {notice && (
+        <div className="mx-8 mt-4 p-3 rounded-lg bg-[var(--color-tertiary-container)] text-sm text-[var(--color-tertiary)] flex items-center justify-between">
+          {notice}
+          <button onClick={() => setNotice(null)}><X className="w-4 h-4" /></button>
         </div>
       )}
 
@@ -493,7 +523,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
                         <p className="text-sm font-medium text-[var(--color-on-surface)] truncate">
                           {u.firstName} {u.lastName}
                         </p>
-                        <p className="text-xs text-[var(--color-on-surface-variant)]">{u.email} · {u.role}</p>
+                        <p className="text-xs text-[var(--color-on-surface-variant)]">{u.email} · {ROLE_LABELS[u.role] ?? u.role}</p>
                       </div>
                       <button
                         onClick={() => handleRemoveUser(u.userId)}
@@ -594,7 +624,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
       </main>
 
       {/* ── Invite User Modal ── */}
-      <Modal open={showInvite} onClose={() => setShowInvite(false)} title="Nutzer einladen">
+      <Modal open={showInvite} onClose={() => { setShowInvite(false); setInviteError(null); }} title="Nutzer einladen">
         <div className="space-y-5">
           <div className="grid grid-cols-2 gap-4">
             <Input
@@ -623,8 +653,13 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
             onChange={(e) => setInviteForm((f) => ({ ...f, role: e.target.value }))}
             options={ROLES}
           />
+          {inviteError && (
+            <div className="p-3 rounded-lg bg-[var(--color-error-container)] text-sm text-[var(--color-error)]">
+              {inviteError}
+            </div>
+          )}
           <div className="flex gap-3 pt-2">
-            <Button variant="secondary" onClick={() => setShowInvite(false)} className="flex-1">
+            <Button variant="secondary" onClick={() => { setShowInvite(false); setInviteError(null); }} className="flex-1">
               Abbrechen
             </Button>
             <Button

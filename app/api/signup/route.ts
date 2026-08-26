@@ -139,6 +139,7 @@ export async function POST(request: NextRequest) {
   await db.insert(passwordResetTokens).values({
     userId: user.id,
     token: hashToken(inviteToken),
+    purpose: "invite",
     expiresAt,
   });
 

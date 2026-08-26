@@ -59,6 +59,7 @@ export interface BookingStrings {
   acceptTermsLink: string;
   newsletterDefault: string;
   requiredAccept: string;
+  requiredField: string;
   htmlLang: string;
 }
 
@@ -128,6 +129,7 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     acceptTermsLink: "AGB",
     newsletterDefault: "Ich möchte den Newsletter erhalten",
     requiredAccept: "Bitte stimmen Sie den AGB zu.",
+    requiredField: "Dieses Feld ist erforderlich.",
     htmlLang: "de",
   },
   en: {
@@ -195,6 +197,7 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     acceptTermsLink: "terms",
     newsletterDefault: "I would like to receive the newsletter",
     requiredAccept: "Please accept the terms.",
+    requiredField: "This field is required.",
     htmlLang: "en",
   },
 };

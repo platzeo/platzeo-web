@@ -67,7 +67,7 @@ const ROLE_LABELS: Record<string, string> = {
   platform_admin: "Platform Admin",
   org_owner: "Organisation",
   restaurant_owner: "Inhaber",
-  restaurant_manager: "Manager",
+  manager: "Manager",
   host: "Gastgeber",
   viewer: "Nur Lesen",
 };

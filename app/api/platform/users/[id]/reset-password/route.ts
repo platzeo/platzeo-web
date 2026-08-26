@@ -1,0 +1,33 @@
+import { type NextRequest } from "next/server";
+import { requirePlatformScope } from "@/lib/api-auth";
+import { loadManagedUser, sendResetToUser } from "@/lib/account";
+
+/**
+ * POST /api/platform/users/[id]/reset-password
+ *
+ * Admin triggers a password-reset email for a user. Mirrors the
+ * self-service forgot-password flow (single-use token, 1h expiry, stored
+ * hashed) but is not rate-limited per e-mail and reports real errors -
+ * including a failed mail delivery - so the admin gets actionable feedback.
+ */
+export async function POST(
+  _request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const [scope, errorRes] = await requirePlatformScope();
+  if (errorRes) return errorRes;
+
+  const { id } = await params;
+  const [target, targetErr] = await loadManagedUser(scope, id);
+  if (targetErr) return targetErr;
+
+  const sent = await sendResetToUser(target);
+  if (!sent) {
+    return Response.json(
+      { error: "Reset-Link konnte nicht gesendet werden (E-Mail-Versand fehlgeschlagen)" },
+      { status: 502 }
+    );
+  }
+
+  return Response.json({ success: true, email: target.email });
+}

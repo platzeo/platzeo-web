@@ -8,7 +8,7 @@ import { Input, Select } from "@/components/ui/input";
 import { FileUpload } from "@/components/ui/file-upload";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { buildScopedBookingCss, getFontHref } from "@/lib/booking-styling";
+import { buildScopedBookingCss, getFontHref, LIGHT_SURFACE_VARS, DARK_SURFACE_VARS } from "@/lib/booking-styling";
 import { getBookingStrings } from "@/lib/booking-i18n";
 
 const TABS = [
@@ -417,10 +417,27 @@ export default function BookingPagePage() {
                     { value: "soft",     label: "Sanft" },
                   ]}
                 />
+
+                <div className="flex flex-col gap-1">
+                  <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+                    Eigenes CSS
+                  </label>
+                  <p className="text-xs text-[var(--color-on-surface-variant)] mb-1">
+                    Fortgeschritten: CSS-Eigenschaften, die auf die Buchungsseite angewendet werden (z.&nbsp;B. <code>letter-spacing: 0.02em;</code>).
+                  </p>
+                  <textarea
+                    value={r.customCss ?? ""}
+                    onChange={e => setField("customCss", e.target.value)}
+                    rows={4}
+                    placeholder="letter-spacing: 0.02em;"
+                    spellCheck={false}
+                    className="input-underline w-full py-2 text-xs font-mono text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent resize-none"
+                  />
+                </div>
               </div>
               <SaveButton
                 tab="design"
-                keys={["primaryColor", "heroStyle", "themeMode", "fontFamily", "cornerRadius", "buttonStyle"]}
+                keys={["primaryColor", "heroStyle", "themeMode", "fontFamily", "cornerRadius", "buttonStyle", "customCss"]}
               />
             </section>
           )}
@@ -646,7 +663,7 @@ export default function BookingPagePage() {
                   </div>
                 )}
 
-                <div className="pt-3 border-t border-[var(--color-surface-container)]">
+                <div className="pt-3 border-t border-[var(--color-surface-container)] space-y-5">
                   <Select
                     label="Gästeanzahl-Stil"
                     value={r.guestCountStyle ?? "buttons"}
@@ -657,11 +674,35 @@ export default function BookingPagePage() {
                       { value: "stepper",  label: "Stepper (+/−)" },
                     ]}
                   />
+                  <Select
+                    label="Uhrzeit-Stil"
+                    value={r.timeSlotStyle ?? "buttons"}
+                    onChange={e => setField("timeSlotStyle", e.target.value)}
+                    options={[
+                      { value: "buttons",  label: "Buttons" },
+                      { value: "dropdown", label: "Dropdown" },
+                      { value: "list",     label: "Liste" },
+                    ]}
+                  />
+                </div>
+
+                {/* Custom fields */}
+                <div className="pt-4 border-t border-[var(--color-surface-container)]">
+                  <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-1">
+                    Eigene Felder
+                  </label>
+                  <p className="text-xs text-[var(--color-on-surface-variant)] mb-3">
+                    Bis zu 3 zusätzliche Felder im Buchungsformular (z.&nbsp;B. Firmenname, Allergien).
+                  </p>
+                  <CustomFieldsEditor
+                    fields={r.customFields ?? []}
+                    onChange={(next) => setField("customFields", next)}
+                  />
                 </div>
               </div>
               <SaveButton
                 tab="fields"
-                keys={["phoneVisible", "notesVisible", "occasionVisible", "occasionOptions", "termsEnabled", "termsUrl", "newsletterEnabled", "newsletterLabel", "guestCountStyle"]}
+                keys={["phoneVisible", "notesVisible", "occasionVisible", "occasionOptions", "termsEnabled", "termsUrl", "newsletterEnabled", "newsletterLabel", "guestCountStyle", "timeSlotStyle", "customFields"]}
               />
             </section>
           )}
@@ -768,12 +809,189 @@ export default function BookingPagePage() {
                     </Button>
                   </div>
                 </div>
+
+                {/* Social / SEO (Open Graph) */}
+                <div className="pt-6 border-t border-[var(--color-surface-container)] space-y-5">
+                  <div>
+                    <h4 className="font-display text-sm font-semibold text-[var(--color-on-surface)]">
+                      Soziale Medien & SEO
+                    </h4>
+                    <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">
+                      Wie die Buchungsseite beim Teilen (z.&nbsp;B. WhatsApp, Facebook) und in Suchmaschinen erscheint.
+                    </p>
+                  </div>
+
+                  <Input
+                    label="Titel beim Teilen"
+                    value={r.ogTitle ?? ""}
+                    placeholder={r.pageTitle || r.name || "Tisch reservieren"}
+                    onChange={e => setField("ogTitle", e.target.value)}
+                  />
+
+                  <div className="flex flex-col gap-1">
+                    <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+                      Beschreibung beim Teilen
+                    </label>
+                    <textarea
+                      value={r.ogDescription ?? ""}
+                      onChange={e => setField("ogDescription", e.target.value)}
+                      rows={2}
+                      placeholder={r.welcomeText || "Reservieren Sie ganz einfach online einen Tisch."}
+                      className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent resize-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
+                      Vorschaubild
+                    </label>
+                    <FileUpload
+                      currentUrl={r.ogImageUrl}
+                      onUpload={async (file) => {
+                        const { url, restaurant: updated } = await api.admin.uploadImage(file, "og");
+                        setRestaurant(updated);
+                        return url;
+                      }}
+                      onRemove={async () => {
+                        const { restaurant: updated } = await api.admin.removeImage("og");
+                        setRestaurant(updated);
+                      }}
+                      recommendation="Empfohlen: 1200 × 630 px"
+                    />
+                    <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">
+                      Ohne eigenes Bild wird das Hero-Bild verwendet.
+                    </p>
+                  </div>
+
+                  <SaveButton tab="og" keys={["ogTitle", "ogDescription"]} />
+                </div>
               </div>
             </section>
           )}
           </main>
         </div>
       </div>
+    </div>
+  );
+}
+
+/* ──────────────────────────────────────────────────────────
+   Custom-fields editor (admin "customFields"). Up to 3 extra
+   form fields, each text or select; select fields carry their
+   own option list.
+   ────────────────────────────────────────────────────────── */
+
+type CustomField = { label: string; type: string; required: boolean; options?: string[] };
+
+function CustomFieldsEditor({
+  fields,
+  onChange,
+}: {
+  fields: CustomField[];
+  onChange: (next: CustomField[]) => void;
+}) {
+  const update = (idx: number, patch: Partial<CustomField>) =>
+    onChange(fields.map((f, i) => (i === idx ? { ...f, ...patch } : f)));
+  const remove = (idx: number) => onChange(fields.filter((_, i) => i !== idx));
+  const add = () => {
+    if (fields.length >= 3) return;
+    onChange([...fields, { label: "", type: "text", required: false }]);
+  };
+
+  return (
+    <div className="space-y-3">
+      {fields.map((field, idx) => (
+        <div
+          key={idx}
+          className="rounded-lg border border-[var(--color-surface-container)] p-3 space-y-3"
+        >
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={field.label}
+              placeholder="Feldbezeichnung (z.B. Firmenname)"
+              onChange={e => update(idx, { label: e.target.value })}
+              className="input-underline flex-1 py-1.5 text-sm text-[var(--color-on-surface)] bg-transparent"
+            />
+            <button
+              type="button"
+              onClick={() => remove(idx)}
+              className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors cursor-pointer flex-shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-3 flex-wrap">
+            <Select
+              value={field.type}
+              onChange={e => update(idx, { type: e.target.value })}
+              options={[
+                { value: "text",   label: "Textfeld" },
+                { value: "select", label: "Auswahl" },
+              ]}
+              className="max-w-[150px]"
+            />
+            <label className="flex items-center gap-2 text-sm text-[var(--color-on-surface)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={field.required}
+                onChange={e => update(idx, { required: e.target.checked })}
+                className="accent-[var(--color-primary)]"
+              />
+              Pflichtfeld
+            </label>
+          </div>
+
+          {field.type === "select" && (
+            <div className="pl-1 space-y-2">
+              <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block">
+                Optionen
+              </label>
+              {(field.options ?? []).map((opt, optIdx) => (
+                <div key={optIdx} className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={opt}
+                    onChange={e => {
+                      const opts = [...(field.options ?? [])];
+                      opts[optIdx] = e.target.value;
+                      update(idx, { options: opts });
+                    }}
+                    className="input-underline flex-1 py-1.5 text-sm text-[var(--color-on-surface)] bg-transparent"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => update(idx, { options: (field.options ?? []).filter((_, i) => i !== optIdx) })}
+                    className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() => update(idx, { options: [...(field.options ?? []), ""] })}
+                className="flex items-center gap-1.5 text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Option hinzufügen
+              </button>
+            </div>
+          )}
+        </div>
+      ))}
+
+      {fields.length < 3 && (
+        <button
+          type="button"
+          onClick={add}
+          className="flex items-center gap-1.5 text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          Feld hinzufügen
+        </button>
+      )}
     </div>
   );
 }
@@ -827,6 +1045,7 @@ function BookingPreview({ r }: { r: any }) {
   const primaryColor = isValidHex(r.primaryColor) ? r.primaryColor : "#14422b";
   const themeMode = r.themeMode ?? "light";
   const isDark = themeMode === "dark";
+  const isAuto = themeMode === "auto";
   const t = getBookingStrings(r.bookingLanguage);
 
   const primaryLum = luminance(primaryColor);
@@ -853,18 +1072,11 @@ function BookingPreview({ r }: { r: any }) {
     "--hero-text-muted": hasHeroImage ? "rgba(255,255,255,0.75)" : heroTextMuted,
     "--hero-text-faint": hasHeroImage ? "rgba(255,255,255,0.6)" : heroTextFaint,
     "--hero-glass-bg": hasHeroImage ? "rgba(255,255,255,0.15)" : heroGlassBg,
-    "--color-surface": isDark ? "#121517" : "#ffffff",
-    "--color-surface-dim": isDark ? "#0e1012" : "#f5f7f8",
-    "--color-surface-bright": isDark ? "#1e2528" : "#ffffff",
-    "--color-surface-container-lowest": isDark ? "#0e1012" : "#ffffff",
-    "--color-surface-container-low": isDark ? "#191c1e" : "#f5f7f8",
-    "--color-surface-container": isDark ? "#1e2528" : "#eef1f2",
-    "--color-surface-container-high": isDark ? "#282e32" : "#e7eaeb",
-    "--color-surface-container-highest": isDark ? "#333a3f" : "#e1e4e5",
-    "--color-on-surface": isDark ? "#e0e3e5" : "#1a1a1a",
-    "--color-on-surface-variant": isDark ? "#bec3c8" : "rgba(26,26,26,0.7)",
-    "--color-outline": isDark ? "#8c9196" : "#73797d",
-    "--color-outline-variant": isDark ? "#3f484f" : "#c2c7cb",
+    // Surfaces: explicit for light/dark so the admin theme doesn't leak in.
+    // For "auto" we leave them out of the inline styles and drive them from
+    // the stylesheet (base + prefers-color-scheme) — inline would otherwise
+    // always win and defeat the media query.
+    ...(isAuto ? {} : isDark ? DARK_SURFACE_VARS : LIGHT_SURFACE_VARS),
   };
 
   const fontHref = getFontHref(r.fontFamily);
@@ -874,6 +1086,8 @@ function BookingPreview({ r }: { r: any }) {
     cornerRadius: r.cornerRadius,
     buttonStyle: r.buttonStyle,
     customCss: r.customCss,
+    baseVars: isAuto ? LIGHT_SURFACE_VARS : null,
+    autoDarkVars: isAuto ? DARK_SURFACE_VARS : null,
   });
 
   const heroStyle: "gradient" | "fullwidth" | "compact" | "sidebyside" =
@@ -1025,6 +1239,8 @@ function BookingFormPreview({ r }: { r: any }) {
   const maxPartySize = r.maxPartySize ?? 8;
   const guestCountStyle: "buttons" | "dropdown" | "stepper" =
     r.guestCountStyle === "dropdown" || r.guestCountStyle === "stepper" ? r.guestCountStyle : "buttons";
+  const timeSlotStyle: "buttons" | "dropdown" | "list" =
+    r.timeSlotStyle === "dropdown" || r.timeSlotStyle === "list" ? r.timeSlotStyle : "buttons";
 
   // Preview a calendar for the current month with mock availability.
   const today = new Date();
@@ -1136,21 +1352,7 @@ function BookingFormPreview({ r }: { r: any }) {
           <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">
             {t.time}
           </p>
-          <div className="flex flex-wrap gap-2">
-            {sampleSlots.map((slot) => (
-              <div
-                key={slot}
-                className={cn(
-                  "px-3 h-9 rounded-md text-sm font-medium flex items-center",
-                  slot === selectedSlot
-                    ? "gradient-primary text-[var(--color-on-primary)]"
-                    : "bg-[var(--color-surface-container-low)] text-[var(--color-on-surface)]"
-                )}
-              >
-                {slot}
-              </div>
-            ))}
-          </div>
+          <TimeSlotPreview variant={timeSlotStyle} slots={sampleSlots} value={selectedSlot} t={t} />
         </div>
 
         {r.footerText && (
@@ -1202,6 +1404,65 @@ function PartySizePreview({
           )}
         >
           {n}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function TimeSlotPreview({
+  variant, slots, value, t,
+}: {
+  variant: "buttons" | "dropdown" | "list";
+  slots: string[];
+  value: string;
+  t: ReturnType<typeof getBookingStrings>;
+}) {
+  const suffix = t.timesUhr ? ` ${t.timesUhr}` : "";
+
+  if (variant === "dropdown") {
+    return (
+      <div className="bg-[var(--color-surface-container-low)] rounded-md px-3 py-2 text-sm text-[var(--color-on-surface)] flex items-center justify-between">
+        <span>{value}{suffix}</span>
+        <span className="opacity-50">▾</span>
+      </div>
+    );
+  }
+
+  if (variant === "list") {
+    return (
+      <div className="flex flex-col gap-2">
+        {slots.map((slot) => (
+          <div
+            key={slot}
+            className={cn(
+              "w-full px-4 h-11 rounded-md text-sm font-medium flex items-center",
+              slot === value
+                ? "gradient-primary text-[var(--color-on-primary)]"
+                : "bg-[var(--color-surface-container-low)] text-[var(--color-on-surface)]"
+            )}
+          >
+            {slot}{suffix}
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  // buttons
+  return (
+    <div className="flex flex-wrap gap-2">
+      {slots.map((slot) => (
+        <div
+          key={slot}
+          className={cn(
+            "px-3 h-9 rounded-md text-sm font-medium flex items-center",
+            slot === value
+              ? "gradient-primary text-[var(--color-on-primary)]"
+              : "bg-[var(--color-surface-container-low)] text-[var(--color-on-surface)]"
+          )}
+        >
+          {slot}
         </div>
       ))}
     </div>

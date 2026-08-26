@@ -4,6 +4,7 @@ import { eq, and, gt, isNull } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { hashToken } from "@/lib/security";
+import { burnUserTokens } from "@/lib/account";
 
 const resetSchema = z.object({
   token: z.string().min(16).max(256),
@@ -51,11 +52,9 @@ export async function POST(request: Request) {
     .set({ passwordHash, updatedAt: new Date() })
     .where(eq(users.id, resetToken.userId));
 
-  // Mark token as used
-  await db
-    .update(passwordResetTokens)
-    .set({ usedAt: new Date() })
-    .where(eq(passwordResetTokens.id, resetToken.id));
+  // Burn this and every other outstanding invite/reset link for the user -
+  // once a password is set, no older link may override it.
+  await burnUserTokens(resetToken.userId);
 
   return Response.json({ message: "Passwort erfolgreich geändert." });
 }

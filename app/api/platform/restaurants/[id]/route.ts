@@ -2,13 +2,14 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { restaurants, organisations } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
-import { requirePlatformAuth } from "@/lib/api-auth";
+import { requirePlatformAuth, requirePlatformScope } from "@/lib/api-auth";
 
+// Org owners may read restaurants of their organisation; writes stay admin-only.
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [, errorRes] = await requirePlatformAuth();
+  const [scope, errorRes] = await requirePlatformScope();
   if (errorRes) return errorRes;
 
   const { id } = await params;
@@ -23,7 +24,7 @@ export async function GET(
     .where(eq(restaurants.id, id))
     .limit(1);
 
-  if (!row) {
+  if (!row || (scope.orgId && row.restaurant.orgId !== scope.orgId)) {
     return Response.json({ error: "Restaurant not found" }, { status: 404 });
   }
 

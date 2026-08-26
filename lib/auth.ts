@@ -91,6 +91,12 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         const passwordMatch = await bcrypt.compare(password, user.passwordHash);
         if (!passwordMatch) return null;
 
+        // Best-effort: record the login so admins can see account activity.
+        db.update(users)
+          .set({ lastLoginAt: new Date() })
+          .where(eq(users.id, user.id))
+          .catch((err) => console.error("[auth] lastLoginAt update failed:", err));
+
         // Get the user's first restaurant assignment
         const [assignment] = await db
           .select()

@@ -173,23 +173,77 @@ export async function requireSuperAdmin(): Promise<
 /** @deprecated Use {@link requireSuperAdmin}. Kept as an alias so any stragglers still gate correctly. */
 export const requirePlatformAuth = requireSuperAdmin;
 
+/** Roles that operate above a single restaurant. */
+export const PLATFORM_ROLES = ["platform_admin", "org_owner"] as const;
+/** Roles that are bound to one or more restaurants. */
+export const RESTAURANT_ROLES = ["restaurant_owner", "manager", "host"] as const;
+/** Every value of the `user_role` enum. Keep in sync with lib/db/schema.ts. */
+export const USER_ROLES = [...PLATFORM_ROLES, ...RESTAURANT_ROLES] as const;
+export type UserRole = (typeof USER_ROLES)[number];
+
+/**
+ * The reach of a caller inside the /platform area.
+ * `orgId === null` means unrestricted (platform admin); otherwise every
+ * query must be limited to that organisation (org owner).
+ */
+export type PlatformScope = {
+  user: SessionUser;
+  orgId: string | null;
+};
+
+/**
+ * Platform admins get an unrestricted scope; org owners get a scope
+ * limited to their organisation (403 if they have none). Everyone else
+ * is rejected. Endpoints using this MUST filter by `scope.orgId`.
+ */
+export async function requirePlatformScope(): Promise<
+  [PlatformScope, null] | [null, Response]
+> {
+  const [user, errorRes] = await requireAuth();
+  if (!user) return [null, errorRes!];
+
+  if (user.role === "platform_admin") {
+    return [{ user, orgId: null }, null];
+  }
+
+  if (user.role === "org_owner") {
+    const [row] = await db
+      .select({ orgId: users.orgId })
+      .from(users)
+      .where(eq(users.id, user.id))
+      .limit(1);
+    if (!row?.orgId) {
+      return [
+        null,
+        Response.json(
+          { error: "Ihr Konto ist keiner Organisation zugeordnet" },
+          { status: 403 },
+        ),
+      ];
+    }
+    return [{ user, orgId: row.orgId }, null];
+  }
+
+  return [null, Response.json({ error: "Forbidden" }, { status: 403 })];
+}
+
 // Roles allowed to perform daily floor operations from the staff app
 // (reservations, table state, loyalty stamps).
-export const STAFF_OPS_ROLES = new Set([
+export const STAFF_OPS_ROLES = new Set<string>([
   "platform_admin",
   "org_owner",
   "restaurant_owner",
-  "restaurant_manager",
+  "manager",
   "host",
 ]);
 
 // Roles allowed to perform restaurant configuration changes
-// (table layout, deletes, settings). Excludes `host`.
-export const STAFF_ADMIN_ROLES = new Set([
+// (table layout, deletes, settings, team & devices). Excludes `host`.
+export const STAFF_ADMIN_ROLES = new Set<string>([
   "platform_admin",
   "org_owner",
   "restaurant_owner",
-  "restaurant_manager",
+  "manager",
 ]);
 
 /**

@@ -1,8 +1,11 @@
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** Parsed JSON error body (e.g. `code`, `existingUserId`), if any. */
+  body: Record<string, any>;
+  constructor(status: number, message: string, body: Record<string, any> = {}) {
     super(message);
     this.status = status;
+    this.body = body;
   }
 }
 
@@ -17,7 +20,7 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({ error: res.statusText }));
-    throw new ApiError(res.status, body.error || res.statusText);
+    throw new ApiError(res.status, body.error || res.statusText, body);
   }
   return res.json();
 }
@@ -111,7 +114,7 @@ export const api = {
       request<any>(`/api/admin/analytics/funnel?from=${from}&to=${to}`),
     getAnalyticsLoyalty: (from: string, to: string) =>
       request<any>(`/api/admin/analytics/loyalty?from=${from}&to=${to}`),
-    uploadImage: async (file: File, type: "logo" | "hero") => {
+    uploadImage: async (file: File, type: "logo" | "hero" | "og") => {
       const formData = new FormData();
       formData.append("file", file);
       formData.append("type", type);
@@ -122,11 +125,11 @@ export const api = {
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({ error: res.statusText }));
-        throw new ApiError(res.status, body.error || res.statusText);
+        throw new ApiError(res.status, body.error || res.statusText, body);
       }
       return res.json() as Promise<{ url: string; restaurant: any }>;
     },
-    removeImage: (type: "logo" | "hero") =>
+    removeImage: (type: "logo" | "hero" | "og") =>
       request<{ restaurant: any }>("/api/admin/upload", {
         method: "DELETE",
         body: JSON.stringify({ type }),
@@ -258,6 +261,19 @@ export const api = {
         body: JSON.stringify(data),
       }),
   },
+  account: {
+    get: () => request<any>("/api/platform/settings"),
+    update: (data: { firstName?: string; lastName?: string; email?: string }) =>
+      request<any>("/api/platform/settings", {
+        method: "PUT",
+        body: JSON.stringify(data),
+      }),
+    changePassword: (currentPassword: string, newPassword: string) =>
+      request<{ success: true }>("/api/platform/settings/password", {
+        method: "POST",
+        body: JSON.stringify({ currentPassword, newPassword }),
+      }),
+  },
   platform: {
     getRestaurants: () => request<any[]>("/api/platform/restaurants"),
     getRestaurant: (id: string) => request<any>(`/api/platform/restaurants/${id}`),
@@ -293,14 +309,31 @@ export const api = {
       request<any>(`/api/platform/organisations/${id}`, { method: "DELETE" }),
     getUsers: () => request<any[]>("/api/platform/users"),
     inviteUser: (data: Record<string, unknown>) =>
-      request<any>("/api/platform/users/invite", {
+      request<any & { emailSent: boolean }>("/api/platform/users/invite", {
         method: "POST",
         body: JSON.stringify(data),
+      }),
+    resendUserInvite: (id: string) =>
+      request<{ success: true; email: string }>(`/api/platform/users/${id}/resend-invite`, {
+        method: "POST",
       }),
     updateUser: (id: string, data: Record<string, unknown>) =>
       request<any>(`/api/platform/users/${id}`, {
         method: "PUT",
         body: JSON.stringify(data),
+      }),
+    deleteUser: (id: string) =>
+      request<{ success: true }>(`/api/platform/users/${id}`, {
+        method: "DELETE",
+      }),
+    setUserPassword: (id: string, newPassword: string) =>
+      request<{ success: true }>(`/api/platform/users/${id}/password`, {
+        method: "PUT",
+        body: JSON.stringify({ newPassword }),
+      }),
+    sendUserPasswordReset: (id: string) =>
+      request<{ success: true }>(`/api/platform/users/${id}/reset-password`, {
+        method: "POST",
       }),
     getUserRestaurants: (id: string) =>
       request<any[]>(`/api/platform/users/${id}/restaurants`),
@@ -312,6 +345,11 @@ export const api = {
     removeUserRestaurant: (userId: string, restaurantId: string) =>
       request<any>(`/api/platform/users/${userId}/restaurants/${restaurantId}`, {
         method: "DELETE",
+      }),
+    updateUserRestaurantRole: (userId: string, restaurantId: string, role: string) =>
+      request<any>(`/api/platform/users/${userId}/restaurants/${restaurantId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ role }),
       }),
     getBilling: () => request<any>("/api/platform/billing"),
   },

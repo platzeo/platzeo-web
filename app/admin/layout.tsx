@@ -22,6 +22,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       .where(
         and(
           eq(passwordResetTokens.userId, session.user.id),
+          // Only a pending *invite* means the account is not activated yet;
+          // an admin-triggered password reset must not show this banner.
+          eq(passwordResetTokens.purpose, "invite"),
           gt(passwordResetTokens.expiresAt, new Date()),
           isNull(passwordResetTokens.usedAt)
         )

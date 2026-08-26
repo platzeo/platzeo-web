@@ -7,11 +7,13 @@ import {
   tables,
 } from "@/lib/db/schema";
 import { eq, sql } from "drizzle-orm";
-import { requirePlatformAuth } from "@/lib/api-auth";
+import { requirePlatformAuth, requirePlatformScope } from "@/lib/api-auth";
 import { restaurantCreateApiSchema, zodFieldErrors } from "@/lib/validations";
 
+// Org owners may list (only) the restaurants of their organisation;
+// creating restaurants stays admin-only.
 export async function GET() {
-  const [, errorRes] = await requirePlatformAuth();
+  const [scope, errorRes] = await requirePlatformScope();
   if (errorRes) return errorRes;
 
   const result = await db
@@ -32,6 +34,7 @@ export async function GET() {
     })
     .from(restaurants)
     .leftJoin(organisations, eq(restaurants.orgId, organisations.id))
+    .where(scope.orgId ? eq(restaurants.orgId, scope.orgId) : undefined)
     .orderBy(restaurants.createdAt);
 
   return Response.json(result);

@@ -178,12 +178,13 @@ export const restaurants = pgTable(
     notesVisible: boolean("notes_visible").notNull().default(true),
     occasionVisible: boolean("occasion_visible").notNull().default(false),
     occasionOptions: jsonb("occasion_options").$type<string[]>(),
-    customFields: jsonb("custom_fields").$type<{ label: string; type: string; required: boolean }[]>(),
+    customFields: jsonb("custom_fields").$type<{ label: string; type: string; required: boolean; options?: string[] }[]>(),
     termsEnabled: boolean("terms_enabled").notNull().default(false),
     termsUrl: text("terms_url"),
     newsletterEnabled: boolean("newsletter_enabled").notNull().default(false),
     newsletterLabel: text("newsletter_label"),
     guestCountStyle: varchar("guest_count_style", { length: 10 }).default("buttons"),
+    timeSlotStyle: varchar("time_slot_style", { length: 10 }).default("buttons"),
     // Widgets & Social
     ogTitle: text("og_title"),
     ogDescription: text("og_description"),
@@ -421,6 +422,7 @@ export const guests = pgTable(
     email: varchar("email", { length: 255 }).notNull(),
     phone: varchar("phone", { length: 50 }).default(""),
     notes: text("notes"),
+    marketingConsent: boolean("marketing_consent").notNull().default(false),
     noShowCount: integer("no_show_count").notNull().default(0),
     accountId: uuid("account_id").references(() => guestAccounts.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -467,6 +469,7 @@ export const reservations = pgTable(
     status: reservationStatusEnum("status").notNull().default("pending"),
     occasion: varchar("occasion", { length: 100 }),
     notes: text("notes"),
+    customFields: jsonb("custom_fields").$type<{ label: string; value: string }[]>(),
     source: bookingSourceEnum("source").notNull().default("online"),
     reminderSentAt: timestamp("reminder_sent_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -566,6 +569,8 @@ export const passwordResetTokens = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     token: varchar("token", { length: 255 }).notNull(),
+    // "invite" (72h, account activation) or "reset" (1h, forgot password)
+    purpose: varchar("purpose", { length: 20 }).notNull().default("reset"),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     usedAt: timestamp("used_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -573,6 +578,7 @@ export const passwordResetTokens = pgTable(
   (t) => [
     uniqueIndex("password_reset_tokens_token_idx").on(t.token),
     index("password_reset_tokens_user_idx").on(t.userId),
+    index("password_reset_tokens_user_purpose_idx").on(t.userId, t.purpose),
   ]
 );
 

@@ -187,7 +187,39 @@ export function hitTestElement(
       }
     }
   }
-  // Edges / shapes.
+  // Point elements (doors, labels) win over wall/divider/area edges: they're
+  // small targets that often sit on top of a wall, so a wall edge passing
+  // under them must not shadow the click.
+  for (const el of elements) {
+    if (el.type === "door") {
+      // The door is drawn in a local frame rotated by `angle`: the break-line
+      // spans x∈[-w/2, w/2] and the swing arc + panel reach down to y≈w. Test
+      // the point inside that whole footprint (un-rotated) so the entire
+      // visible door is grabbable — like clicking anywhere on a table's body,
+      // not just a tiny circle at the hinge.
+      const a = ((el.angle ?? 0) * Math.PI) / 180;
+      const cosA = Math.cos(a);
+      const sinA = Math.sin(a);
+      const dx = p.x - el.x;
+      const dy = p.y - el.y;
+      const lx = dx * cosA + dy * sinA;
+      const ly = -dx * sinA + dy * cosA;
+      const half = el.width / 2;
+      if (
+        lx >= -half - tolerance &&
+        lx <= half + tolerance &&
+        ly >= -tolerance &&
+        ly <= el.width + tolerance
+      ) {
+        return { kind: "element", id: el.id };
+      }
+    } else if (el.type === "label") {
+      if (Math.abs(p.x - el.x) <= tolerance * 2 && Math.abs(p.y - el.y) <= tolerance) {
+        return { kind: "element", id: el.id };
+      }
+    }
+  }
+  // Wall / divider / area edges and fills.
   for (const el of elements) {
     if (el.type === "wall" || el.type === "divider") {
       const proj = projectOnPolyline(p, el.points);
@@ -197,14 +229,6 @@ export function hitTestElement(
       const proj = projectOnPolyline(p, [...el.points, el.points[0]]);
       if (proj && proj.dist <= tolerance) return { kind: "element", id: el.id };
       if (pointInPolygon(p, el.points)) return { kind: "element", id: el.id };
-    } else if (el.type === "door") {
-      if (distance(p, { x: el.x, y: el.y }) <= Math.max(el.width / 2, tolerance)) {
-        return { kind: "element", id: el.id };
-      }
-    } else if (el.type === "label") {
-      if (Math.abs(p.x - el.x) <= tolerance * 2 && Math.abs(p.y - el.y) <= tolerance) {
-        return { kind: "element", id: el.id };
-      }
     }
   }
   return null;

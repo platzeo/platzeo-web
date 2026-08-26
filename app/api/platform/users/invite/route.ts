@@ -1,84 +1,155 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { users, passwordResetTokens } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
-import { requirePlatformAuth } from "@/lib/api-auth";
+import { users, userRestaurants } from "@/lib/db/schema";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
-import { sendUserInviteEmail } from "@/lib/email";
-import { appBaseUrl, generateSecureToken, hashToken } from "@/lib/security";
+import { requirePlatformScope } from "@/lib/api-auth";
+import { userInviteApiSchema, zodFieldErrors } from "@/lib/validations";
+import {
+  assignableRoles,
+  canManageUser,
+  defaultMembershipRole,
+  findUserByEmail,
+  isUniqueViolation,
+  organisationInScope,
+  restaurantInScope,
+  sendInviteToUser,
+} from "@/lib/account";
 
+/**
+ * POST /api/platform/users/invite
+ *
+ * Creates a staff account and mails a 72h activation link. Optionally
+ * attaches the account to a restaurant in the same transaction
+ * (`restaurantId` + `restaurantRole`) so the invitee lands in a working
+ * admin, not on "No restaurant assigned".
+ *
+ * Responses:
+ *  201 user + `emailSent` (false = account exists, mail failed; use
+ *      "Einladung erneut senden")
+ *  409 `code: "email_exists"` (+ `existingUserId` when the caller may
+ *      manage that account, so the UI can offer to assign it instead)
+ */
 export async function POST(request: NextRequest) {
-  const [, errorRes] = await requirePlatformAuth();
+  const [scope, errorRes] = await requirePlatformScope();
   if (errorRes) return errorRes;
 
-  const body = await request.json();
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ error: "Ungültige Anfrage" }, { status: 400 });
+  }
 
-  if (!body.email || !body.firstName || !body.lastName) {
+  const parsed = userInviteApiSchema.safeParse(body);
+  if (!parsed.success) {
+    const errors = zodFieldErrors(parsed.error);
     return Response.json(
-      { error: "email, firstName, and lastName are required" },
+      { error: Object.values(errors)[0] ?? "Ungültige Eingabe", errors },
       { status: 400 }
     );
   }
+  const data = parsed.data;
 
-  // Check if user already exists
-  const [existing] = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(eq(users.email, body.email))
-    .limit(1);
+  const allowedRoles = assignableRoles(scope);
+  if (!allowedRoles.includes(data.role)) {
+    return Response.json(
+      { error: "Diese Rolle dürfen Sie nicht vergeben" },
+      { status: 403 }
+    );
+  }
 
+  // Restaurant membership (optional) - must be inside the caller's scope.
+  let restaurant: { id: string; orgId: string | null } | null = null;
+  if (data.restaurantId) {
+    restaurant = await restaurantInScope(scope, data.restaurantId);
+    if (!restaurant) {
+      return Response.json({ error: "Restaurant nicht gefunden" }, { status: 400 });
+    }
+  }
+  const restaurantRole = data.restaurantRole ?? defaultMembershipRole(data.role);
+  if (restaurant && !allowedRoles.includes(restaurantRole)) {
+    return Response.json(
+      { error: "Diese Restaurant-Rolle dürfen Sie nicht vergeben" },
+      { status: 403 }
+    );
+  }
+
+  // Organisation: org owners always invite into their own org; platform
+  // admins may pick one (or inherit it from the chosen restaurant).
+  let orgId: string | null = data.orgId ?? null;
+  if (scope.orgId) {
+    orgId = scope.orgId;
+  } else if (orgId) {
+    if (!(await organisationInScope(scope, orgId))) {
+      return Response.json({ error: "Organisation nicht gefunden" }, { status: 400 });
+    }
+  } else if (restaurant?.orgId) {
+    orgId = restaurant.orgId;
+  }
+
+  const existing = await findUserByEmail(data.email);
   if (existing) {
     return Response.json(
-      { error: "A user with this email already exists" },
+      {
+        error: "Ein Nutzer mit dieser E-Mail-Adresse existiert bereits",
+        code: "email_exists",
+        existingUserId: canManageUser(scope, existing) ? existing.id : undefined,
+      },
       { status: 409 }
     );
   }
 
   // Seed the account with an unreachable random password - the user sets a
   // real one through the invite link.
-  const tempPassword = await bcrypt.hash(crypto.randomUUID(), 12);
+  const placeholderHash = await bcrypt.hash(crypto.randomUUID(), 12);
 
-  const [user] = await db
-    .insert(users)
-    .values({
-      firstName: body.firstName,
-      lastName: body.lastName,
-      email: body.email,
-      passwordHash: tempPassword,
-      role: body.role || "host",
-      orgId: body.orgId || null,
-    })
-    .returning({
-      id: users.id,
-      firstName: users.firstName,
-      lastName: users.lastName,
-      email: users.email,
-      role: users.role,
-      createdAt: users.createdAt,
-    });
-
-  // Generate invite token (72h expiry) - stored hashed at rest
-  const token = generateSecureToken(32);
-  const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
-
-  await db.insert(passwordResetTokens).values({
-    userId: user.id,
-    token: hashToken(token),
-    expiresAt,
-  });
-
-  const inviteUrl = `${appBaseUrl()}/invite?token=${encodeURIComponent(token)}`;
-
+  let user;
   try {
-    await sendUserInviteEmail({
-      email: user.email,
-      firstName: user.firstName,
-      inviteUrl,
+    user = await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(users)
+        .values({
+          firstName: data.firstName,
+          lastName: data.lastName,
+          email: data.email,
+          passwordHash: placeholderHash,
+          role: data.role,
+          orgId,
+        })
+        .returning({
+          id: users.id,
+          firstName: users.firstName,
+          lastName: users.lastName,
+          email: users.email,
+          role: users.role,
+          orgId: users.orgId,
+          createdAt: users.createdAt,
+        });
+
+      if (restaurant) {
+        await tx.insert(userRestaurants).values({
+          userId: created.id,
+          restaurantId: restaurant.id,
+          role: restaurantRole as typeof created.role,
+        });
+      }
+      return created;
     });
   } catch (err) {
-    console.error("[invite] Failed to send invite email:", err);
+    if (isUniqueViolation(err)) {
+      return Response.json(
+        { error: "Ein Nutzer mit dieser E-Mail-Adresse existiert bereits", code: "email_exists" },
+        { status: 409 }
+      );
+    }
+    throw err;
   }
 
-  return Response.json(user, { status: 201 });
+  const emailSent = await sendInviteToUser(user);
+  if (!emailSent) {
+    console.error("[invite] account created but invite mail failed:", user.email);
+  }
+
+  return Response.json({ ...user, emailSent }, { status: 201 });
 }

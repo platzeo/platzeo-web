@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { CalendarX2 } from "lucide-react";
 import { BookingForm } from "@/components/booking/booking-form";
 import { EmbedBridge } from "./embed-bridge";
-import { buildScopedBookingCss, getFontHref } from "@/lib/booking-styling";
+import { buildScopedBookingCss, getFontHref, DARK_SURFACE_VARS } from "@/lib/booking-styling";
 import { getBookingStrings } from "@/lib/booking-i18n";
 
 interface Props {
@@ -98,6 +98,7 @@ export default async function EmbedPage({ params, searchParams }: Props) {
       ? themeParam
       : r.themeMode || "light";
   const isDark = themeMode === "dark";
+  const isAuto = themeMode === "auto";
 
   // Colour logic (same as main booking page)
   const primaryLum = luminance(primaryColor);
@@ -118,20 +119,7 @@ export default async function EmbedPage({ params, searchParams }: Props) {
   };
 
   if (isDark) {
-    Object.assign(colorOverrides, {
-      "--color-surface": "#121517",
-      "--color-surface-dim": "#0e1012",
-      "--color-surface-bright": "#1e2528",
-      "--color-surface-container-lowest": "#0e1012",
-      "--color-surface-container-low": "#191c1e",
-      "--color-surface-container": "#1e2528",
-      "--color-surface-container-high": "#282e32",
-      "--color-surface-container-highest": "#333a3f",
-      "--color-on-surface": "#e0e3e5",
-      "--color-on-surface-variant": "#bec3c8",
-      "--color-outline": "#8c9196",
-      "--color-outline-variant": "#3f484f",
-    });
+    Object.assign(colorOverrides, DARK_SURFACE_VARS);
   }
 
   const styleOverrides = colorOverrides as React.CSSProperties;
@@ -146,6 +134,7 @@ export default async function EmbedPage({ params, searchParams }: Props) {
     cornerRadius: r.cornerRadius,
     buttonStyle: r.buttonStyle,
     customCss: r.customCss,
+    autoDarkVars: isAuto ? DARK_SURFACE_VARS : null,
   });
 
   const formProps = {
@@ -155,6 +144,7 @@ export default async function EmbedPage({ params, searchParams }: Props) {
     notesVisible: r.notesVisible ?? true,
     occasionVisible: r.occasionVisible ?? false,
     occasionOptions: r.occasionOptions ?? null,
+    customFields: r.customFields ?? null,
     footerText: r.footerText ?? null,
     stepLabels: r.stepLabels ?? null,
     confirmationMsg: r.confirmationMsg ?? null,
@@ -165,6 +155,7 @@ export default async function EmbedPage({ params, searchParams }: Props) {
     newsletterEnabled: r.newsletterEnabled ?? false,
     newsletterLabel: r.newsletterLabel ?? null,
     guestCountStyle: (r.guestCountStyle as "buttons" | "dropdown" | "stepper" | null) ?? "buttons",
+    timeSlotStyle: (r.timeSlotStyle as "buttons" | "dropdown" | "list" | null) ?? "buttons",
   };
 
   // Inactive booking page - minimal message

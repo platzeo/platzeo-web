@@ -10,6 +10,7 @@ import {
 } from "@/lib/db/schema";
 import { cardNumberSuffix, loyaltyQrToken, findUniqueShortHash } from "./short-hash";
 import { isGoogleWalletConfigured, upsertLoyaltyClass, upsertLoyaltyObject } from "./google-pass";
+import { dispatchWebhook } from "@/lib/webhooks";
 
 function shortHashSecret(): string {
   const secret = process.env.LOYALTY_SHORT_HASH_SECRET;
@@ -136,8 +137,13 @@ export async function issueCard(input: IssueCardInput): Promise<IssuedCard> {
         phone: input.phone ?? "",
         accountId,
       })
-      .returning({ id: guests.id });
+      .returning();
     guestId = newGuest.id;
+    dispatchWebhook({
+      restaurantId: input.restaurantId,
+      event: "guest.created",
+      data: { guest: newGuest },
+    });
   }
 
   // If card already exists for this (program, guest), return it
@@ -203,6 +209,12 @@ export async function issueCard(input: IssueCardInput): Promise<IssuedCard> {
       console.error("[loyalty] Google Wallet sync failed:", err);
     });
   }
+
+  dispatchWebhook({
+    restaurantId: input.restaurantId,
+    event: "loyalty.card.created",
+    data: { card },
+  });
 
   return {
     cardId: card.id,

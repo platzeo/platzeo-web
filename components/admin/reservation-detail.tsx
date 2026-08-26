@@ -100,6 +100,25 @@ export function ReservationDetail() {
             ))}
           </div>
 
+          {/* Custom fields */}
+          {reservation.customFields && reservation.customFields.length > 0 && (
+            <div className="space-y-0">
+              {reservation.customFields.map(({ label, value }) => (
+                <div
+                  key={label}
+                  className="flex justify-between gap-4 py-3 border-b border-[var(--color-surface-container-low)] last:border-0"
+                >
+                  <span className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] flex-shrink-0 pt-0.5">
+                    {label}
+                  </span>
+                  <span className="text-sm text-[var(--color-on-surface)] font-medium text-right">
+                    {value}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
           {/* Notes */}
           {reservation.notes && (
             <div className="bg-[var(--color-surface-container-low)] rounded-lg p-4">

@@ -1,0 +1,240 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useSession } from "next-auth/react";
+import { Check, KeyRound, Loader2, Shield, User, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { api } from "@/lib/api";
+
+export const ROLE_LABELS: Record<string, string> = {
+  platform_admin: "Platform Admin",
+  org_owner: "Organisations-Inhaber",
+  restaurant_owner: "Restaurant-Inhaber",
+  manager: "Manager",
+  host: "Host",
+};
+
+/**
+ * Self-service "my account" panel: name / e-mail and password change.
+ * Used by both the platform settings page and the restaurant admin
+ * settings page so every staff user can maintain their own login.
+ */
+export function AccountSettings() {
+  const { data: session, update: updateSession } = useSession();
+  const user = session?.user;
+
+  const [profile, setProfile] = useState({ firstName: "", lastName: "", email: "" });
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileSuccess, setProfileSuccess] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+
+  const [password, setPassword] = useState({ current: "", next: "", confirm: "" });
+  const [passwordLoading, setPasswordLoading] = useState(false);
+  const [passwordSuccess, setPasswordSuccess] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+
+  // Seed from the (fast) session, then refresh from the DB so a stale JWT
+  // never shows outdated values.
+  useEffect(() => {
+    if (user) {
+      setProfile({
+        firstName: user.firstName || "",
+        lastName: user.lastName || "",
+        email: user.email || "",
+      });
+    }
+  }, [user]);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.account
+      .get()
+      .then((me) => {
+        if (cancelled || !me) return;
+        setProfile({
+          firstName: me.firstName || "",
+          lastName: me.lastName || "",
+          email: me.email || "",
+        });
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
+  async function handleProfileSave() {
+    setProfileLoading(true);
+    setProfileError(null);
+    setProfileSuccess(false);
+    try {
+      await api.account.update(profile);
+      await updateSession();
+      setProfileSuccess(true);
+      setTimeout(() => setProfileSuccess(false), 3000);
+    } catch (err: any) {
+      setProfileError(err.message);
+    } finally {
+      setProfileLoading(false);
+    }
+  }
+
+  async function handlePasswordChange() {
+    setPasswordError(null);
+    setPasswordSuccess(false);
+    if (password.next !== password.confirm) {
+      setPasswordError("Passwörter stimmen nicht überein");
+      return;
+    }
+    if (password.next.length < 8) {
+      setPasswordError("Das neue Passwort muss mindestens 8 Zeichen lang sein");
+      return;
+    }
+    setPasswordLoading(true);
+    try {
+      await api.account.changePassword(password.current, password.next);
+      setPassword({ current: "", next: "", confirm: "" });
+      setPasswordSuccess(true);
+      setTimeout(() => setPasswordSuccess(false), 3000);
+    } catch (err: any) {
+      setPasswordError(err.message);
+    } finally {
+      setPasswordLoading(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6 max-w-2xl">
+      {/* ── Profil ── */}
+      <section
+        className="bg-[var(--color-surface-container-lowest)] rounded-lg overflow-hidden"
+        style={{ boxShadow: "var(--shadow-ambient)" }}
+      >
+        <div className="px-6 py-4 border-b border-[var(--color-surface-container)] flex items-center gap-2">
+          <User className="w-4 h-4 text-[var(--color-on-surface-variant)]" />
+          <h2 className="font-display text-base font-semibold text-[var(--color-on-surface)]">
+            Mein Profil
+          </h2>
+        </div>
+        <div className="px-6 py-6 space-y-5">
+          <div className="grid grid-cols-2 gap-4">
+            <Input
+              label="Vorname"
+              value={profile.firstName}
+              onChange={(e) => setProfile((p) => ({ ...p, firstName: e.target.value }))}
+              autoComplete="given-name"
+            />
+            <Input
+              label="Nachname"
+              value={profile.lastName}
+              onChange={(e) => setProfile((p) => ({ ...p, lastName: e.target.value }))}
+              autoComplete="family-name"
+            />
+          </div>
+          <Input
+            label="E-Mail (Login)"
+            type="email"
+            value={profile.email}
+            onChange={(e) => setProfile((p) => ({ ...p, email: e.target.value }))}
+            autoComplete="email"
+          />
+          <div className="flex items-center justify-between gap-3 pt-2 border-t border-[var(--color-surface-container-low)]">
+            <div className="flex items-center gap-1.5">
+              <Shield className="w-3.5 h-3.5 text-[var(--color-on-surface-variant)]" />
+              <span className="text-xs text-[var(--color-on-surface-variant)]">
+                Rolle:{" "}
+                <span className="font-semibold text-[var(--color-on-surface)]">
+                  {ROLE_LABELS[user?.role ?? ""] ?? user?.role ?? "-"}
+                </span>
+              </span>
+            </div>
+            <div className="flex items-center gap-3 flex-wrap justify-end">
+              {profileError && (
+                <span className="text-xs text-[var(--color-error)] flex items-center gap-1">
+                  <X className="w-3 h-3" /> {profileError}
+                </span>
+              )}
+              {profileSuccess && (
+                <span className="text-xs text-[var(--color-status-confirmed)] flex items-center gap-1">
+                  <Check className="w-3 h-3" /> Gespeichert
+                </span>
+              )}
+              <Button
+                size="sm"
+                onClick={handleProfileSave}
+                disabled={
+                  profileLoading ||
+                  !profile.firstName.trim() ||
+                  !profile.lastName.trim() ||
+                  !profile.email.trim()
+                }
+              >
+                {profileLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Speichern"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ── Passwort ── */}
+      <section
+        className="bg-[var(--color-surface-container-lowest)] rounded-lg overflow-hidden"
+        style={{ boxShadow: "var(--shadow-ambient)" }}
+      >
+        <div className="px-6 py-4 border-b border-[var(--color-surface-container)] flex items-center gap-2">
+          <KeyRound className="w-4 h-4 text-[var(--color-on-surface-variant)]" />
+          <h2 className="font-display text-base font-semibold text-[var(--color-on-surface)]">
+            Passwort ändern
+          </h2>
+        </div>
+        <form
+          className="px-6 py-6 space-y-5"
+          onSubmit={(e) => { e.preventDefault(); handlePasswordChange(); }}
+        >
+          <Input
+            label="Aktuelles Passwort"
+            type="password"
+            value={password.current}
+            onChange={(e) => setPassword((p) => ({ ...p, current: e.target.value }))}
+            autoComplete="current-password"
+          />
+          <Input
+            label="Neues Passwort"
+            type="password"
+            value={password.next}
+            onChange={(e) => setPassword((p) => ({ ...p, next: e.target.value }))}
+            autoComplete="new-password"
+            placeholder="Mindestens 8 Zeichen"
+          />
+          <Input
+            label="Neues Passwort bestätigen"
+            type="password"
+            value={password.confirm}
+            onChange={(e) => setPassword((p) => ({ ...p, confirm: e.target.value }))}
+            autoComplete="new-password"
+          />
+          <div className="flex items-center justify-end gap-3 flex-wrap pt-2 border-t border-[var(--color-surface-container-low)]">
+            {passwordError && (
+              <span className="text-xs text-[var(--color-error)] flex items-center gap-1">
+                <X className="w-3 h-3" /> {passwordError}
+              </span>
+            )}
+            {passwordSuccess && (
+              <span className="text-xs text-[var(--color-status-confirmed)] flex items-center gap-1">
+                <Check className="w-3 h-3" /> Passwort geändert
+              </span>
+            )}
+            <Button
+              size="sm"
+              type="submit"
+              disabled={
+                passwordLoading || !password.current || !password.next || !password.confirm
+              }
+            >
+              {passwordLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Passwort ändern"}
+            </Button>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}

@@ -93,6 +93,13 @@ function getFirstDayOfMonth(year: number, month: number) {
   return new Date(year, month, 1).getDay();
 }
 
+interface CustomFieldConfig {
+  label: string;
+  type: string; // "text" | "select"
+  required: boolean;
+  options?: string[];
+}
+
 interface BookingFormProps {
   slug: string;
   maxPartySize: number;
@@ -100,6 +107,7 @@ interface BookingFormProps {
   notesVisible?: boolean;
   occasionVisible?: boolean;
   occasionOptions?: string[] | null;
+  customFields?: CustomFieldConfig[] | null;
   footerText?: string | null;
   // Booking-page customization
   stepLabels?: { step1?: string; step2?: string; step3?: string } | null;
@@ -111,6 +119,7 @@ interface BookingFormProps {
   newsletterEnabled?: boolean;
   newsletterLabel?: string | null;
   guestCountStyle?: "buttons" | "dropdown" | "stepper" | null;
+  timeSlotStyle?: "buttons" | "dropdown" | "list" | null;
 }
 
 const DEFAULT_OCCASION_OPTIONS = ["Geburtstag", "Jubiläum", "Geschäftsessen", "Date", "Sonstiges"];
@@ -122,6 +131,7 @@ export function BookingForm({
   notesVisible = true,
   occasionVisible = false,
   occasionOptions,
+  customFields,
   footerText,
   stepLabels,
   confirmationMsg,
@@ -132,6 +142,7 @@ export function BookingForm({
   newsletterEnabled = false,
   newsletterLabel,
   guestCountStyle = "buttons",
+  timeSlotStyle = "buttons",
 }: BookingFormProps) {
   const lang: BookingLang = language === "en" ? "en" : "de";
   const t = getBookingStrings(lang);
@@ -159,6 +170,9 @@ export function BookingForm({
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [newsletterOptIn, setNewsletterOptIn] = useState(false);
+  const [customFieldValues, setCustomFieldValues] = useState<Record<string, string>>({});
+
+  const activeCustomFields = (customFields ?? []).filter((f) => f.label.trim());
 
   const sessionIdRef = useRef<string>("");
   if (!sessionIdRef.current) sessionIdRef.current = getOrCreateSessionId();
@@ -207,6 +221,11 @@ export function BookingForm({
     }
     if (termsEnabled && !acceptedTerms) {
       filtered.terms = t.requiredAccept;
+    }
+    for (const field of activeCustomFields) {
+      if (field.required && !(customFieldValues[field.label] ?? "").trim()) {
+        filtered[`custom:${field.label}`] = t.requiredField;
+      }
     }
     setErrors(filtered);
     return Object.keys(filtered).length === 0;
@@ -288,6 +307,11 @@ export function BookingForm({
     track("date_selected", { date: dateStr, partySize: booking.partySize });
   }
 
+  function selectTime(time: string) {
+    setBooking((b) => ({ ...b, time }));
+    track("time_selected", { date: booking.date, time, partySize: booking.partySize });
+  }
+
   function changePartySize(n: number) {
     if (n < 1 || n > maxPartySize) return;
     setBooking((b) => ({ ...b, partySize: n, date: "", time: "" }));
@@ -317,6 +341,9 @@ export function BookingForm({
       partySize: booking.partySize,
     });
     try {
+      const customFieldAnswers = activeCustomFields
+        .map((f) => ({ label: f.label, value: (customFieldValues[f.label] ?? "").trim() }))
+        .filter((a) => a.value);
       const result = await api.booking.reserve(slug, {
         date: booking.date,
         time: booking.time,
@@ -327,6 +354,8 @@ export function BookingForm({
         phone: booking.phone || undefined,
         notes: booking.notes || undefined,
         occasion: booking.occasion || undefined,
+        newsletterOptIn: newsletterEnabled ? newsletterOptIn : undefined,
+        customFields: customFieldAnswers.length > 0 ? customFieldAnswers : undefined,
       });
       setReservationStatus(result.status || "confirmed");
       setVerificationRequired(!!result.verificationRequired);
@@ -571,29 +600,13 @@ export function BookingForm({
                   <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">
                     {t.time}
                   </p>
-                  <div className="flex flex-wrap gap-2">
-                    {slots.filter((s) => s.available).map((slot) => (
-                      <button
-                        key={slot.time}
-                        onClick={() => {
-                          setBooking((b) => ({ ...b, time: slot.time }));
-                          track("time_selected", {
-                            date: booking.date,
-                            time: slot.time,
-                            partySize: booking.partySize,
-                          });
-                        }}
-                        className={cn(
-                          "px-3 h-9 rounded-md text-sm font-medium transition-colors",
-                          booking.time === slot.time
-                            ? "gradient-primary text-[var(--color-on-primary)]"
-                            : "bg-[var(--color-surface-container)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-high)]"
-                        )}
-                      >
-                        {slot.time}
-                      </button>
-                    ))}
-                  </div>
+                  <TimeSlotPicker
+                    variant={timeSlotStyle ?? "buttons"}
+                    slots={slots.filter((s) => s.available).map((s) => s.time)}
+                    value={booking.time}
+                    onChange={selectTime}
+                    t={t}
+                  />
                 </>
               )}
             </div>
@@ -680,6 +693,49 @@ export function BookingForm({
               </select>
             </div>
           )}
+
+          {activeCustomFields.map((field) => {
+            const errKey = `custom:${field.label}`;
+            const val = customFieldValues[field.label] ?? "";
+            const setVal = (v: string) => {
+              setCustomFieldValues((c) => ({ ...c, [field.label]: v }));
+              if (errors[errKey] && v.trim()) {
+                setErrors((er) => { const n = { ...er }; delete n[errKey]; return n; });
+              }
+            };
+            const labelText = field.required ? `${field.label} *` : field.label;
+            if (field.type === "select") {
+              return (
+                <div key={field.label} className="flex flex-col gap-1">
+                  <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+                    {labelText}
+                  </label>
+                  <select
+                    value={val}
+                    onChange={(e) => setVal(e.target.value)}
+                    className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent"
+                  >
+                    <option value="">{t.pleaseSelect}</option>
+                    {(field.options ?? []).filter((o) => o.trim()).map((opt) => (
+                      <option key={opt} value={opt}>{opt}</option>
+                    ))}
+                  </select>
+                  {errors[errKey] && (
+                    <p className="text-xs text-[var(--color-error)]">{errors[errKey]}</p>
+                  )}
+                </div>
+              );
+            }
+            return (
+              <Input
+                key={field.label}
+                label={labelText}
+                value={val}
+                onChange={(e) => setVal(e.target.value)}
+                error={errors[errKey]}
+              />
+            );
+          })}
 
           {notesVisible && (
             !showNotes ? (
@@ -782,6 +838,9 @@ export function BookingForm({
               { label: t.summaryEmail, value: booking.email },
               ...(booking.phone ? [{ label: t.summaryPhone, value: booking.phone }] : []),
               ...(booking.occasion ? [{ label: t.summaryOccasion, value: booking.occasion }] : []),
+              ...activeCustomFields
+                .filter((f) => (customFieldValues[f.label] ?? "").trim())
+                .map((f) => ({ label: f.label, value: (customFieldValues[f.label] ?? "").trim() })),
               ...(booking.notes ? [{ label: t.summaryNotes, value: booking.notes }] : []),
             ].map(({ label, value }) => (
               <div key={label} className="flex justify-between gap-4 text-sm">
@@ -894,6 +953,82 @@ function PartySizePicker({
           )}
         >
           {n}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/* ── Time-slot variants (admin "timeSlotStyle") ──────────────────────────── */
+
+function TimeSlotPicker({
+  variant,
+  slots,
+  value,
+  onChange,
+  t,
+}: {
+  variant: "buttons" | "dropdown" | "list";
+  slots: string[];
+  value: string;
+  onChange: (time: string) => void;
+  t: ReturnType<typeof getBookingStrings>;
+}) {
+  const suffix = t.timesUhr ? ` ${t.timesUhr}` : "";
+
+  if (variant === "dropdown") {
+    return (
+      <select
+        value={value}
+        onChange={(e) => { if (e.target.value) onChange(e.target.value); }}
+        className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent appearance-none cursor-pointer"
+      >
+        <option value="">{t.pleaseSelect}</option>
+        {slots.map((time) => (
+          <option key={time} value={time}>
+            {time}{suffix}
+          </option>
+        ))}
+      </select>
+    );
+  }
+
+  if (variant === "list") {
+    return (
+      <div className="flex flex-col gap-2">
+        {slots.map((time) => (
+          <button
+            key={time}
+            onClick={() => onChange(time)}
+            className={cn(
+              "w-full px-4 h-11 rounded-md text-sm font-medium transition-colors flex items-center",
+              value === time
+                ? "gradient-primary text-[var(--color-on-primary)]"
+                : "bg-[var(--color-surface-container)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-high)]"
+            )}
+          >
+            {time}{suffix}
+          </button>
+        ))}
+      </div>
+    );
+  }
+
+  // default: buttons
+  return (
+    <div className="flex flex-wrap gap-2">
+      {slots.map((time) => (
+        <button
+          key={time}
+          onClick={() => onChange(time)}
+          className={cn(
+            "px-3 h-9 rounded-md text-sm font-medium transition-colors",
+            value === time
+              ? "gradient-primary text-[var(--color-on-primary)]"
+              : "bg-[var(--color-surface-container)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-high)]"
+          )}
+        >
+          {time}
         </button>
       ))}
     </div>

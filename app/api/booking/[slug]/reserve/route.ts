@@ -102,6 +102,29 @@ export async function POST(
     );
   }
 
+  // Validate & normalise custom-field answers against the restaurant's config.
+  // We only persist answers for fields that are actually configured, and we
+  // enforce the "required" flag server-side (the client enforces it too).
+  const configuredCustomFields = restaurant.customFields ?? [];
+  const submittedCustomFields = parsed.data.customFields ?? [];
+  const customFieldAnswers: { label: string; value: string }[] = [];
+  for (const field of configuredCustomFields) {
+    const answer = submittedCustomFields.find((a) => a.label === field.label);
+    const value = (answer?.value ?? "").trim();
+    if (field.required && !value) {
+      return Response.json(
+        { error: `Bitte füllen Sie das Feld „${field.label}“ aus` },
+        { status: 400 }
+      );
+    }
+    if (value) customFieldAnswers.push({ label: field.label, value });
+  }
+
+  // Marketing opt-in is only honoured when the restaurant actually shows the
+  // newsletter checkbox, so a forged request can't subscribe a guest silently.
+  const marketingConsent =
+    !!restaurant.newsletterEnabled && parsed.data.newsletterOptIn === true;
+
   // Determine turnover duration
   const turnoverByPartySize = restaurant.turnoverByPartySize || {};
   const durationMinutes =
@@ -255,7 +278,16 @@ export async function POST(
         lastName,
         email,
         phone: body.phone || "",
+        marketingConsent,
       })
+      .returning();
+  } else if (marketingConsent && !guest.marketingConsent) {
+    // Upgrade an existing guest to subscribed when they opt in again.
+    // We never silently un-subscribe here.
+    [guest] = await db
+      .update(guests)
+      .set({ marketingConsent: true, updatedAt: new Date() })
+      .where(eq(guests.id, guest.id))
       .returning();
   }
 
@@ -281,6 +313,7 @@ export async function POST(
       status,
       occasion: body.occasion || null,
       notes: body.notes || null,
+      customFields: customFieldAnswers.length > 0 ? customFieldAnswers : null,
       source: "online",
     })
     .returning();
@@ -322,7 +355,7 @@ export async function POST(
       expiresAt,
     });
 
-    const verifyUrl = `${base}/verify?token=${encodeURIComponent(verifyToken)}`;
+    const verifyUrl = `${base}/${slug}/verify?token=${encodeURIComponent(verifyToken)}`;
 
     sendBookingVerificationEmail({
       guestEmail: guest.email,

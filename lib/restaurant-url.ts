@@ -17,6 +17,10 @@ function rootHost(): string {
   }
 }
 
+export function rootOrigin(): string {
+  return `https://${rootHost()}`;
+}
+
 export function restaurantOrigin(slug: string): string {
   return `https://${slug}.${rootHost()}`;
 }
