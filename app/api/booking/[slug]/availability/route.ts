@@ -4,10 +4,20 @@ import {
   restaurants,
   shifts,
   tables,
+  areas,
   reservations,
   events,
 } from "@/lib/db/schema";
 import { eq, and, sql, gte, lte } from "drizzle-orm";
+import { addDaysStr, zonedMidnight } from "@/lib/dates";
+import {
+  bookableDateRange,
+  computeDaySlots,
+  eventBlocksForDate,
+  filterOnlineBookableTables,
+  getShiftsForDate,
+  restaurantAcceptsBookings,
+} from "@/lib/availability";
 
 export async function GET(
   request: NextRequest,
@@ -49,6 +59,12 @@ export async function GET(
     return Response.json({ error: "Party size exceeds maximum" }, { status: 400 });
   }
 
+  const now = new Date();
+  const closedReason = restaurantAcceptsBookings(restaurant, now);
+  if (closedReason) {
+    return Response.json({ availableDays: [], reason: closedReason });
+  }
+
   // Fetch active shifts for this restaurant
   const allShifts = await db
     .select()
@@ -60,25 +76,12 @@ export async function GET(
       )
     );
 
-  // Group shifts by day of week
-  const shiftsByDay: Record<number, typeof allShifts> = {};
-  for (const shift of allShifts) {
-    if (!shiftsByDay[shift.dayOfWeek]) shiftsByDay[shift.dayOfWeek] = [];
-    shiftsByDay[shift.dayOfWeek].push(shift);
-  }
-
-  // Fetch online-bookable tables that fit the party size
-  const availableTables = await db
-    .select()
-    .from(tables)
-    .where(
-      and(
-        eq(tables.restaurantId, restaurant.id),
-        eq(tables.isOnlineBookable, true),
-        sql`${tables.maxCapacity} >= ${partySize}`,
-        sql`${tables.status} != 'maintenance'`
-      )
-    );
+  // Online-bookable tables that fit the party size (area rules applied)
+  const [allTables, allAreas] = await Promise.all([
+    db.select().from(tables).where(eq(tables.restaurantId, restaurant.id)),
+    db.select().from(areas).where(eq(areas.restaurantId, restaurant.id)),
+  ]);
+  const availableTables = filterOnlineBookableTables(allTables, allAreas, partySize);
 
   if (availableTables.length === 0) {
     return Response.json({ availableDays: [] });
@@ -86,7 +89,7 @@ export async function GET(
 
   // Date range for the month
   const firstOfMonth = `${year}-${String(month).padStart(2, "0")}-01`;
-  const daysInMonth = new Date(year, month, 0).getDate();
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const lastOfMonth = `${year}-${String(month).padStart(2, "0")}-${String(daysInMonth).padStart(2, "0")}`;
 
   // Fetch all non-cancelled reservations for this month
@@ -109,11 +112,10 @@ export async function GET(
     reservationsByDate[res.date].push(res);
   }
 
-  // Fetch published table-blocking events overlapping this month
-  const monthStartDate = new Date(`${firstOfMonth}T00:00:00`);
-  const monthEndDate = new Date(
-    new Date(`${lastOfMonth}T00:00:00`).getTime() + 24 * 60 * 60 * 1000,
-  );
+  // Published table-blocking events overlapping this month (+1 day so an
+  // event early on the 1st of next month can block a late slot on the last).
+  const monthStartDate = zonedMidnight(firstOfMonth);
+  const monthEndDate = zonedMidnight(addDaysStr(lastOfMonth, 2));
   const blockingEvents = await db
     .select({
       startsAt: events.startsAt,
@@ -132,127 +134,30 @@ export async function GET(
       ),
     );
 
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const minDate = new Date(now.getTime() + restaurant.minAdvanceHours * 60 * 60 * 1000);
-  const maxDate = new Date(today.getTime() + restaurant.maxAdvanceDays * 24 * 60 * 60 * 1000);
-
-  const turnoverByPartySize = restaurant.turnoverByPartySize || {};
-  const durationMinutes =
-    turnoverByPartySize[String(partySize)] || restaurant.defaultTurnoverMinutes;
-  const bufferMinutes = restaurant.bufferMinutes;
-  const slotInterval = restaurant.slotIntervalMinutes;
-
+  const { today, maxDate } = bookableDateRange(restaurant, now);
   const availableDays: string[] = [];
 
   for (let day = 1; day <= daysInMonth; day++) {
     const dateStr = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-    const dateObj = new Date(year, month - 1, day);
 
     // Skip past dates and dates beyond max advance
-    if (dateObj < today || dateObj > maxDate) continue;
+    if (dateStr < today || dateStr > maxDate) continue;
 
-    // Get day of week (0=Monday, 6=Sunday)
-    const jsDay = dateObj.getDay();
-    const dayOfWeek = jsDay === 0 ? 6 : jsDay - 1;
+    const dayShifts = getShiftsForDate(allShifts, dateStr);
+    if (dayShifts.length === 0) continue;
 
-    const dayShifts = shiftsByDay[dayOfWeek];
-    if (!dayShifts || dayShifts.length === 0) continue;
+    const daySlots = computeDaySlots({
+      restaurant,
+      dayShifts,
+      date: dateStr,
+      partySize,
+      tables: availableTables,
+      reservations: reservationsByDate[dateStr] || [],
+      eventBlocks: eventBlocksForDate(blockingEvents, dateStr),
+      now,
+    });
 
-    const dayReservations = reservationsByDate[dateStr] || [];
-
-    // Compute event blocks for this day in minutes-of-day
-    const dayStartMs = dateObj.getTime();
-    const dayEndMs = dayStartMs + 24 * 60 * 60 * 1000;
-    const dayEventBlocks = blockingEvents
-      .filter(
-        (e) => e.startsAt.getTime() < dayEndMs && e.endsAt.getTime() > dayStartMs,
-      )
-      .map((e) => {
-        const startMin = Math.max(
-          0,
-          Math.floor((e.startsAt.getTime() - dayStartMs) / 60000),
-        );
-        const endMin = Math.min(
-          24 * 60,
-          Math.ceil((e.endsAt.getTime() - dayStartMs) / 60000),
-        );
-        return {
-          startMin,
-          endMin,
-          wholeHouse: e.blockWholeHouse,
-          tableIds: new Set(e.blockedTableIds ?? []),
-        };
-      });
-
-    // Check if at least one slot is available
-    let hasAvailableSlot = false;
-
-    for (const shift of dayShifts) {
-      if (hasAvailableSlot) break;
-
-      const [startH, startM] = shift.startTime.split(":").map(Number);
-      const [endH, endM] = shift.endTime.split(":").map(Number);
-      const shiftStartMinutes = startH * 60 + startM;
-      const shiftEndMinutes = endH * 60 + endM;
-      const lastBookableSlot = shiftEndMinutes - durationMinutes;
-
-      for (
-        let slotMinutes = shiftStartMinutes;
-        slotMinutes <= lastBookableSlot;
-        slotMinutes += slotInterval
-      ) {
-        // Check minAdvanceHours for today
-        if (dateStr === now.toISOString().split("T")[0]) {
-          const slotDate = new Date(dateObj);
-          const slotH = Math.floor(slotMinutes / 60) % 24;
-          const slotM = slotMinutes % 60;
-          slotDate.setHours(slotH, slotM, 0, 0);
-          if (slotDate < minDate) continue;
-        }
-
-        const slotStartMinutes = slotMinutes;
-        const slotEndMinutes = slotMinutes + durationMinutes + bufferMinutes;
-
-        const wholeHouseBlocked = dayEventBlocks.some(
-          (b) =>
-            b.wholeHouse &&
-            slotStartMinutes < b.endMin &&
-            slotEndMinutes > b.startMin,
-        );
-        if (wholeHouseBlocked) continue;
-
-        const isAvailable = availableTables.some((table) => {
-          const tableBlocked = dayEventBlocks.some(
-            (b) =>
-              b.tableIds.has(table.id) &&
-              slotStartMinutes < b.endMin &&
-              slotEndMinutes > b.startMin,
-          );
-          if (tableBlocked) return false;
-          const hasConflict = dayReservations.some((res) => {
-            const isDirectMatch = res.tableId === table.id;
-            const combined = (res.combinedTableIds as string[] | null) || [];
-            const isInCombo = combined.includes(table.id);
-            if (!isDirectMatch && !isInCombo) return false;
-
-            const [resH, resM] = res.time.split(":").map(Number);
-            const resStart = resH * 60 + resM;
-            const resEnd = resStart + res.durationMinutes + bufferMinutes;
-
-            return slotStartMinutes < resEnd && slotEndMinutes > resStart;
-          });
-          return !hasConflict;
-        });
-
-        if (isAvailable) {
-          hasAvailableSlot = true;
-          break;
-        }
-      }
-    }
-
-    if (hasAvailableSlot) {
+    if (daySlots.some((s) => s.available)) {
       availableDays.push(dateStr);
     }
   }

@@ -11,6 +11,7 @@ import { Input, Select } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { restaurantUpdateSchema, zodFieldErrors } from "@/lib/validations";
+import { useAsyncAction } from "@/components/admin/use-async-action";
 
 const TABS = [
   { id: "profile",      label: "Profil" },
@@ -39,8 +40,8 @@ export default function SettingsPage() {
   const [shifts, setShifts] = useState<ShiftRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [savedTab, setSavedTab] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  // Save state (pending / error / "Gespeichert" flash keyed by tab).
+  const save = useAsyncAction();
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   // Refs for form values
@@ -76,17 +77,10 @@ export default function SettingsPage() {
       return;
     }
     setFieldErrors({});
-    setSaving(true);
-    try {
+    await save.run(async () => {
       const updated = await api.admin.updateRestaurant(profileRef.current);
       setRestaurant(updated);
-      setSavedTab("profile");
-      setTimeout(() => setSavedTab(null), 2500);
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
+    }, "profile");
   }
 
   async function saveBooking() {
@@ -103,37 +97,10 @@ export default function SettingsPage() {
       return;
     }
     setFieldErrors({});
-    setSaving(true);
-    try {
+    await save.run(async () => {
       const updated = await api.admin.updateRestaurant(data);
       setRestaurant(updated);
-      setSavedTab("booking");
-      setTimeout(() => setSavedTab(null), 2500);
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function SaveButton({ tab, onSave }: { tab: string; onSave: () => void }) {
-    const saved = savedTab === tab;
-    return (
-      <Button
-        onClick={onSave}
-        disabled={saved || saving}
-        className={cn("transition-all", saved && "bg-[var(--color-status-confirmed)] opacity-100")}
-      >
-        {saved ? (
-          <span className="flex items-center gap-2">
-            <Check className="w-4 h-4" />
-            Gespeichert
-          </span>
-        ) : (
-          "Speichern"
-        )}
-      </Button>
-    );
+    }, "booking");
   }
 
   if (loading) {
@@ -184,7 +151,7 @@ export default function SettingsPage() {
               return (
                 <button
                   key={id}
-                  onClick={() => setActiveTab(id as Tab)}
+                  onClick={() => { setActiveTab(id as Tab); save.clearError(); }}
                   className={cn(
                     "whitespace-nowrap text-left px-3 py-2 rounded-md text-sm transition-colors",
                     activeTab === id
@@ -220,7 +187,12 @@ export default function SettingsPage() {
                   <Input label="URL-Slug" defaultValue={r.slug} onChange={e => { profileRef.current.slug = e.target.value; }} />
                 </div>
               </div>
-              <SaveButton tab="profile" onSave={saveProfile} />
+              <SaveButton
+                saved={save.success === "profile"}
+                saving={save.pending}
+                error={save.error}
+                onSave={saveProfile}
+              />
             </section>
           )}
 
@@ -341,7 +313,12 @@ export default function SettingsPage() {
                   </button>
                 </div>
               </div>
-              <SaveButton tab="booking" onSave={saveBooking} />
+              <SaveButton
+                saved={save.success === "booking"}
+                saving={save.pending}
+                error={save.error}
+                onSave={saveBooking}
+              />
             </section>
           )}
 
@@ -356,6 +333,44 @@ export default function SettingsPage() {
 
         </main>
       </div>
+    </div>
+  );
+}
+
+// ── Save button (module-level so it isn't remounted on every render) ──
+
+function SaveButton({
+  saved,
+  saving,
+  error,
+  onSave,
+}: {
+  saved: boolean;
+  saving: boolean;
+  error?: string | null;
+  onSave: () => void;
+}) {
+  return (
+    <div className="space-y-2">
+      {error && (
+        <p className="text-sm text-[var(--color-error)]" role="alert">{error}</p>
+      )}
+      <Button
+        onClick={onSave}
+        disabled={saved || saving}
+        className={cn("transition-all", saved && "bg-[var(--color-status-confirmed)] opacity-100")}
+      >
+        {saved ? (
+          <span className="flex items-center gap-2">
+            <Check className="w-4 h-4" />
+            Gespeichert
+          </span>
+        ) : saving ? (
+          "Speichern…"
+        ) : (
+          "Speichern"
+        )}
+      </Button>
     </div>
   );
 }

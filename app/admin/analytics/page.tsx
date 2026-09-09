@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { todayStr, addDaysStr } from "@/lib/dates";
 
 type Preset = "7" | "30" | "90" | "custom";
 type Tab = "reservations" | "funnel" | "loyalty";
@@ -164,17 +165,12 @@ const FUNNEL_LABEL: Record<string, string> = {
 
 const DOW_LABEL = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 
-function isoDate(d: Date) {
-  return d.toISOString().split("T")[0];
-}
-
 function rangeFromPreset(preset: Preset): { from: string; to: string } | null {
   if (preset === "custom") return null;
   const days = parseInt(preset, 10);
-  const to = new Date();
-  const from = new Date(to);
-  from.setDate(to.getDate() - (days - 1));
-  return { from: isoDate(from), to: isoDate(to) };
+  // Restaurant-local "today" (Europe/Berlin), not the UTC date.
+  const to = todayStr();
+  return { from: addDaysStr(to, -(days - 1)), to };
 }
 
 function formatDateShort(date: string) {
@@ -1599,7 +1595,7 @@ export default function AnalyticsPage() {
                 type="date"
                 value={to}
                 min={from}
-                max={isoDate(new Date())}
+                max={todayStr()}
                 onChange={(e) => setTo(e.target.value)}
                 className="px-2 py-1.5 rounded border border-[var(--color-surface-container)] bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)]"
               />

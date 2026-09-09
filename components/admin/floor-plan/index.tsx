@@ -53,7 +53,11 @@ export function FloorPlanView({
     floorPlanElements,
     updateFloorPlanElements,
     updateArea,
+    modal,
   } = useAdminStore();
+  // Global keyboard shortcuts (tools, delete, undo, space-pan) must not fire
+  // while an admin modal is open on top of the plan.
+  const modalOpen = modal.type !== "none";
 
   const { state, dispatch, snapshot } = useEditorState();
   const [selectedAreaId, setSelectedAreaId] = useState<string>("all");
@@ -79,6 +83,12 @@ export function FloorPlanView({
   // would cause the view to snap to that wall.
   const userInteractedRef = useRef(false);
   const initFitDoneRef = useRef(false);
+
+  // Space = pan is only hijacked while the canvas wrapper has focus or the
+  // pointer is over it; elsewhere on the page Space keeps its default
+  // behaviour (button activation, page scroll).
+  const canvasFocusedRef = useRef(false);
+  const pointerOverCanvasRef = useRef(false);
 
   // Wrapper around updateFloorPlanElements that snapshots on the way out so
   // any *external* mutation (toolbar buttons, context menu actions) is undoable
@@ -151,6 +161,8 @@ export function FloorPlanView({
     }
     function down(e: KeyboardEvent) {
       if (isTextInput(e.target)) return;
+      if (modalOpen) return;
+      if (!canvasFocusedRef.current && !pointerOverCanvasRef.current) return;
       if (e.code === "Space" && !spacebarPan) {
         e.preventDefault();
         setSpacebarPan(true);
@@ -165,7 +177,9 @@ export function FloorPlanView({
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
     };
-  }, [spacebarPan, readOnly]);
+  }, [spacebarPan, readOnly, modalOpen]);
+  // If a modal opens mid-press, don't leave the canvas stuck in pan mode.
+  const effectiveSpacebarPan = spacebarPan && !modalOpen;
 
   // ── Tool keybindings (V/H/W/D/R/A/T/E) ─────────────────────────────
   useEffect(() => {
@@ -178,6 +192,7 @@ export function FloorPlanView({
     }
     function onKey(e: KeyboardEvent) {
       if (isTextInput(e.target)) return;
+      if (modalOpen) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const map: Record<string, Tool> = {
         v: "select",
@@ -197,7 +212,7 @@ export function FloorPlanView({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [dispatch, readOnly]);
+  }, [dispatch, readOnly, modalOpen]);
 
   // ── Undo/redo (Ctrl+Z / Ctrl+Shift+Z) ──────────────────────────────
   useEffect(() => {
@@ -210,6 +225,7 @@ export function FloorPlanView({
     }
     function onKey(e: KeyboardEvent) {
       if (isTextInput(e.target)) return;
+      if (modalOpen) return;
       const isUndo = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !e.shiftKey;
       const isRedo =
         ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && e.shiftKey) ||
@@ -230,7 +246,7 @@ export function FloorPlanView({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [state.undoStack, state.redoStack, floorPlanElements, dispatch, commitElements, readOnly]);
+  }, [state.undoStack, state.redoStack, floorPlanElements, dispatch, commitElements, readOnly, modalOpen]);
 
   // ── Delete / Backspace ─────────────────────────────────────────────
   useEffect(() => {
@@ -243,6 +259,7 @@ export function FloorPlanView({
     }
     function onKey(e: KeyboardEvent) {
       if (isTextInput(e.target)) return;
+      if (modalOpen) return;
       if (e.key !== "Delete" && e.key !== "Backspace") return;
       const sel = state.selection;
       if (!sel) return;
@@ -293,7 +310,7 @@ export function FloorPlanView({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [state.selection, floorPlanElements, snapshot, commitElements, dispatch, updateTable, updateResource, readOnly]);
+  }, [state.selection, floorPlanElements, snapshot, commitElements, dispatch, updateTable, updateResource, readOnly, modalOpen]);
 
   // ── Initial auto-fit ───────────────────────────────────────────────
   // Once the viewport is sized: if there's content, fit to it; otherwise
@@ -853,7 +870,15 @@ export function FloorPlanView({
           {/* Canvas + floating overlays. SelectionBar and Hint are absolutely
               positioned over the canvas so toggling them never reflows the
               canvas (which would shift the world view on every click). */}
-          <div data-fp-viewport className="relative flex flex-1 min-h-[480px]">
+          <div
+            data-fp-viewport
+            tabIndex={0}
+            className="relative flex flex-1 min-h-[480px] outline-none"
+            onFocus={() => { canvasFocusedRef.current = true; }}
+            onBlur={() => { canvasFocusedRef.current = false; }}
+            onPointerEnter={() => { pointerOverCanvasRef.current = true; }}
+            onPointerLeave={() => { pointerOverCanvasRef.current = false; }}
+          >
             <Canvas
               tables={tables}
               resources={placedResources}
@@ -879,7 +904,7 @@ export function FloorPlanView({
               onTableActivate={onCanvasTableActivate}
               onHintChange={setHint}
               onViewportSize={onViewportSize}
-              spacebarPan={spacebarPan}
+              spacebarPan={effectiveSpacebarPan}
               tableTimers={tableTimers}
             />
 

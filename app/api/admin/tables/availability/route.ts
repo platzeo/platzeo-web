@@ -8,6 +8,11 @@ import {
 } from "@/lib/db/schema";
 import { eq, and, sql } from "drizzle-orm";
 import { requireRestaurantAuth } from "@/lib/api-auth";
+import {
+  conflictingReservation,
+  minutesToTime,
+  timeToMinutes,
+} from "@/lib/availability";
 
 /**
  * GET /api/admin/tables/availability?date=YYYY-MM-DD&time=HH:MM&partySize=N
@@ -82,14 +87,10 @@ export async function GET(request: NextRequest) {
       ),
     );
 
-  // Helper: parse "HH:MM" or "HH:MM:SS" into total minutes from midnight
-  function timeToMinutes(t: string): number {
-    const parts = t.split(":");
-    return parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
-  }
-
+  // Times are integer minutes since midnight (unwrapped, see lib/availability)
   const requestedStart = timeToMinutes(time);
   const requestedEnd = requestedStart + durationMinutes + bufferMinutes;
+  const requestedSlot = { start: requestedStart, end: requestedEnd };
 
   // Check if a given table ID is occupied at the requested time,
   // considering both direct tableId and combinedTableIds
@@ -97,23 +98,8 @@ export async function GET(request: NextRequest) {
     occupied: boolean;
     reservation: (typeof dayReservations)[number] | null;
   } {
-    for (const r of dayReservations) {
-      const rStart = timeToMinutes(r.time);
-      const rEnd = rStart + r.durationMinutes + bufferMinutes;
-      const overlaps = rStart < requestedEnd && rEnd > requestedStart;
-      if (!overlaps) continue;
-
-      // Direct match
-      if (r.tableId === tableId) {
-        return { occupied: true, reservation: r };
-      }
-      // Part of a combination
-      const combined = r.combinedTableIds || [];
-      if (combined.includes(tableId)) {
-        return { occupied: true, reservation: r };
-      }
-    }
-    return { occupied: false, reservation: null };
+    const hit = conflictingReservation(tableId, requestedSlot, dayReservations, bufferMinutes);
+    return hit ? { occupied: true, reservation: hit } : { occupied: false, reservation: null };
   }
 
   // Check warning: next reservation within X minutes after the new slot ends
@@ -361,17 +347,8 @@ export async function GET(request: NextRequest) {
 
     // Helper: check if a table is free at a given start time
     function isTableFreeAt(tableId: string, startMin: number): boolean {
-      const endMin = startMin + durationMinutes + bufferMinutes;
-      for (const r of dayReservations) {
-        const rStart = timeToMinutes(r.time);
-        const rEnd = rStart + r.durationMinutes + bufferMinutes;
-        const overlaps = rStart < endMin && rEnd > startMin;
-        if (!overlaps) continue;
-        if (r.tableId === tableId) return false;
-        const combined = r.combinedTableIds || [];
-        if (combined.includes(tableId)) return false;
-      }
-      return true;
+      const probeSlot = { start: startMin, end: startMin + durationMinutes + bufferMinutes };
+      return conflictingReservation(tableId, probeSlot, dayReservations, bufferMinutes) === null;
     }
 
     for (
@@ -385,9 +362,7 @@ export async function GET(request: NextRequest) {
       );
 
       if (singleFree) {
-        const h = String(Math.floor(probe / 60)).padStart(2, "0");
-        const m = String(probe % 60).padStart(2, "0");
-        nextAvailableTime = `${h}:${m}`;
+        nextAvailableTime = minutesToTime(probe);
         break;
       }
 
@@ -397,9 +372,7 @@ export async function GET(request: NextRequest) {
       );
 
       if (comboFree) {
-        const h = String(Math.floor(probe / 60)).padStart(2, "0");
-        const m = String(probe % 60).padStart(2, "0");
-        nextAvailableTime = `${h}:${m}`;
+        nextAvailableTime = minutesToTime(probe);
         break;
       }
     }

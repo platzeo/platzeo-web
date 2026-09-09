@@ -2,7 +2,13 @@ import { db } from "@/lib/db";
 import { loyaltyCards, loyaltyPrograms, restaurants, guests } from "@/lib/db/schema";
 import { eq, or } from "drizzle-orm";
 import { generateApplePass } from "@/lib/loyalty/apple-pass";
+import {
+  isOurPassType,
+  isUuidSerial,
+  parseApplePassAuth,
+} from "@/lib/loyalty/apple-webservice-auth";
 import { restaurantOrigin } from "@/lib/restaurant-url";
+import { safeEqual } from "@/lib/security";
 
 /**
  * Apple PassKit Web Service - fetch latest pass.
@@ -21,14 +27,17 @@ export async function GET(
     params,
   }: { params: Promise<{ passTypeIdentifier: string; serialNumber: string }> },
 ) {
-  const { serialNumber } = await params;
+  const { passTypeIdentifier, serialNumber } = await params;
 
-  const authHeader = req.headers.get("authorization") ?? "";
-  const match = /^ApplePass\s+(.+)$/i.exec(authHeader);
-  if (!match) {
+  // Wrong pass type, malformed serial, missing/invalid token and unknown
+  // serial all answer 401 so the endpoint can't be used to enumerate cards.
+  if (!isOurPassType(passTypeIdentifier) || !isUuidSerial(serialNumber)) {
     return new Response("Unauthorized", { status: 401 });
   }
-  const token = match[1].trim();
+  const token = parseApplePassAuth(req);
+  if (!token) {
+    return new Response("Unauthorized", { status: 401 });
+  }
 
   const [row] = await db
     .select({
@@ -49,8 +58,7 @@ export async function GET(
     )
     .limit(1);
 
-  if (!row) return new Response("Not found", { status: 404 });
-  if (row.card.qrToken !== token) {
+  if (!row || !safeEqual(row.card.qrToken, token)) {
     return new Response("Unauthorized", { status: 401 });
   }
   if (row.card.status !== "active") {
@@ -58,6 +66,19 @@ export async function GET(
   }
 
   const { card, program, restaurant, guest } = row;
+
+  // Apple sends If-Modified-Since with the Last-Modified we returned last
+  // time (second precision); answer 304 when nothing changed since.
+  const ims = req.headers.get("if-modified-since");
+  if (ims) {
+    const imsMs = Date.parse(ims);
+    if (
+      !Number.isNaN(imsMs) &&
+      Math.floor(new Date(card.updatedAt).getTime() / 1000) <= Math.floor(imsMs / 1000)
+    ) {
+      return new Response(null, { status: 304 });
+    }
+  }
   const buffer = await generateApplePass({
     card: {
       id: card.id,
@@ -77,6 +98,8 @@ export async function GET(
       terms: program.terms,
       primaryColor: program.primaryColor,
       slug: program.slug,
+      unitNameSingular: program.unitNameSingular,
+      unitNamePlural: program.unitNamePlural,
     },
     restaurant: {
       name: restaurant.name,

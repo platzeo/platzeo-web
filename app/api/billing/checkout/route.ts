@@ -2,11 +2,25 @@ import { stripe, PLAN_PRICE_IDS } from "@/lib/stripe";
 import { db } from "@/lib/db";
 import { restaurants } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
-import { requireRestaurantAuth } from "@/lib/api-auth";
+import {
+  isStaffDeviceIdentity,
+  requireRestaurantAuth,
+  requireRole,
+  STAFF_ADMIN_ROLES,
+} from "@/lib/api-auth";
 
 export async function POST(request: Request) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
+  // Expired trials must still reach billing so they can subscribe.
+  const [user, restaurantId, errorRes] = await requireRestaurantAuth({
+    allowExpiredTrial: true,
+  });
   if (!user) return errorRes!;
+  // Staff-app device tokens never manage billing, regardless of role.
+  if (isStaffDeviceIdentity(user)) {
+    return Response.json({ error: "Forbidden" }, { status: 403 });
+  }
+  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
+  if (forbidden) return forbidden;
 
   const body = await request.json();
   const { plan } = body as { plan: string };

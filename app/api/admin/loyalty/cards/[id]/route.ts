@@ -1,8 +1,13 @@
 import { db } from "@/lib/db";
 import { loyaltyCards, loyaltyPrograms, guests } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
-import { requireRestaurantAuth } from "@/lib/api-auth";
-import { notifyApplePassUpdate } from "@/lib/loyalty/apns";
+import {
+  requireRestaurantAuth,
+  requireRole,
+  STAFF_ADMIN_ROLES,
+  STAFF_OPS_ROLES,
+} from "@/lib/api-auth";
+import { markCardUpdatedAndNotify } from "@/lib/loyalty/apns";
 import { z } from "zod";
 
 async function loadCard(id: string, restaurantId: string) {
@@ -39,8 +44,10 @@ const patchSchema = z.object({
 });
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
+  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
   if (errorRes) return errorRes;
+  const forbidden = requireRole(user, STAFF_OPS_ROLES);
+  if (forbidden) return forbidden;
   const { id } = await params;
 
   const existing = await loadCard(id, restaurantId);
@@ -65,21 +72,42 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     .where(eq(loyaltyCards.id, id))
     .returning();
 
-  // Status changes (blocked/expired) must reach Apple Wallet so the pass
-  // re-fetches and gets a 410 from the passes endpoint.
-  void notifyApplePassUpdate(id);
+  // Status / expiry changes must reach the wallets: Apple re-fetches the pass
+  // (and gets a 410 for non-active cards), the Google object flips its state.
+  void markCardUpdatedAndNotify(id);
 
   return Response.json(updated);
 }
 
+/**
+ * Soft delete. The status enum has no "deleted" value, so the card is
+ * blocked instead of removed: the ledger and wallet registrations stay
+ * intact, Apple gets a 410 on next fetch and the Google object goes
+ * INACTIVE. A hard delete would leave passes in the wild whose serials
+ * we can no longer answer for.
+ */
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
+  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
   if (errorRes) return errorRes;
+  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
+  if (forbidden) return forbidden;
   const { id } = await params;
 
   const existing = await loadCard(id, restaurantId);
   if (!existing) return Response.json({ error: "Not found" }, { status: 404 });
 
-  await db.delete(loyaltyCards).where(eq(loyaltyCards.id, id));
-  return Response.json({ ok: true });
+  const stamp = new Date().toISOString().slice(0, 10);
+  const marker = `[${stamp}] Karte gelöscht (gesperrt)`;
+  const adminNotes = existing.card.adminNotes
+    ? `${existing.card.adminNotes}\n${marker}`
+    : marker;
+
+  await db
+    .update(loyaltyCards)
+    .set({ status: "blocked", adminNotes, updatedAt: new Date() })
+    .where(eq(loyaltyCards.id, id));
+
+  void markCardUpdatedAndNotify(id);
+
+  return Response.json({ ok: true, softDeleted: true, status: "blocked" });
 }

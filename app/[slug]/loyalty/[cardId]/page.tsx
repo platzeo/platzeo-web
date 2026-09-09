@@ -4,11 +4,17 @@ import { db } from "@/lib/db";
 import { loyaltyCards, loyaltyPrograms, restaurants, guests } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import QRCode from "qrcode";
-import { Gift, UtensilsCrossed } from "lucide-react";
+import { Gift, ShieldOff, UtensilsCrossed } from "lucide-react";
 import { isGoogleWalletConfigured } from "@/lib/loyalty/google-pass";
+import { unitPlural } from "@/lib/loyalty/units";
 
 interface Props {
   params: Promise<{ slug: string; cardId: string }>;
+}
+
+/** True when the card's validity date has passed (evaluated per request). */
+function isPastExpiry(expiresAt: Date | null): boolean {
+  return !!expiresAt && new Date(expiresAt).getTime() < Date.now();
 }
 
 export default async function LoyaltyCardPage({ params }: Props) {
@@ -32,16 +38,31 @@ export default async function LoyaltyCardPage({ params }: Props) {
   const { card, program, restaurant, guest } = row;
 
   const color = program.primaryColor || restaurant.primaryColor || "#14422b";
-  const qrDataUrl = await QRCode.toDataURL(card.qrToken, {
-    errorCorrectionLevel: "M",
-    margin: 1,
-    width: 320,
-  });
 
+  // Blocked / expired cards show no QR code and no wallet buttons - the
+  // staff scan endpoint and both wallet routes reject them anyway.
+  const dateExpired = isPastExpiry(card.expiresAt);
+  const usable = card.status === "active" && !dateExpired;
+  const blockedLabel =
+    card.status === "expired" || dateExpired ? "Karte abgelaufen" : "Karte gesperrt";
+  const blockedHint =
+    card.status === "expired" || dateExpired
+      ? "Diese Treuekarte ist abgelaufen und kann nicht mehr verwendet werden. Bitte wende dich an das Restaurant."
+      : "Diese Treuekarte wurde gesperrt und kann derzeit nicht verwendet werden. Bitte wende dich an das Restaurant.";
+
+  const qrDataUrl = usable
+    ? await QRCode.toDataURL(card.qrToken, {
+        errorCorrectionLevel: "M",
+        margin: 1,
+        width: 320,
+      })
+    : null;
+
+  const unit = unitPlural(program);
   const progress =
     program.mode === "stamp"
-      ? { label: "Stempel", value: `${card.stampCount} / ${program.stampsRequired}` }
-      : { label: "Punkte", value: String(card.pointsBalance) };
+      ? { label: unit, value: `${card.stampCount} / ${program.stampsRequired}` }
+      : { label: unit, value: String(card.pointsBalance) };
 
   const googleAvailable = isGoogleWalletConfigured();
 
@@ -90,11 +111,24 @@ export default async function LoyaltyCardPage({ params }: Props) {
                 <div className="text-xs uppercase tracking-wide text-slate-400">{progress.label}</div>
                 <div className="text-3xl font-bold leading-tight" style={{ color }}>{progress.value}</div>
               </div>
-              <img src={qrDataUrl} alt="QR" className="w-28 h-28 sm:w-32 sm:h-32 shrink-0" />
+              {qrDataUrl ? (
+                <img src={qrDataUrl} alt="QR" className="w-28 h-28 sm:w-32 sm:h-32 shrink-0" />
+              ) : (
+                <div className="w-28 h-28 sm:w-32 sm:h-32 shrink-0 rounded-lg bg-slate-100 border border-slate-200 flex flex-col items-center justify-center text-slate-400 text-xs text-center px-2">
+                  <ShieldOff className="w-6 h-6 mb-1" />
+                  {blockedLabel}
+                </div>
+              )}
             </div>
+            {!usable && (
+              <div className="mt-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                <span className="font-medium">{blockedLabel}.</span> {blockedHint}
+              </div>
+            )}
           </div>
         </div>
 
+        {usable && (
         <div className="bg-white rounded-2xl shadow-lg border border-slate-100 p-6">
           <div className="text-sm font-medium text-slate-700 mb-3">Karte speichern</div>
           <div className="flex flex-wrap items-center justify-center gap-3">
@@ -132,6 +166,7 @@ export default async function LoyaltyCardPage({ params }: Props) {
             )}
           </div>
         </div>
+        )}
 
         <div className="bg-white rounded-2xl shadow-lg border border-slate-100 p-6 text-sm text-slate-600">
           <p className="font-medium text-slate-800 mb-1">Willst du alle deine Karten sehen?</p>

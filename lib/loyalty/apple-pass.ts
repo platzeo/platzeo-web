@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Buffer } from "node:buffer";
 import { PKPass } from "passkit-generator";
+import { unitPlural } from "./units";
 
 /**
  * Apple Wallet pass generator for the restaurant loyalty program.
@@ -36,6 +37,8 @@ export interface ApplePassInput {
     terms: string | null;
     primaryColor: string | null;
     slug: string;
+    unitNameSingular: string | null;
+    unitNamePlural: string | null;
   };
   restaurant: {
     name: string;
@@ -203,19 +206,20 @@ export async function generateApplePass(input: ApplePassInput): Promise<Buffer> 
     FALLBACK_BG;
   const fg = luminance(bg) < 0.6 ? WHITE : NEAR_BLACK;
 
+  const unit = unitPlural(input.program);
   const primaryFields =
     input.program.mode === "stamp"
       ? [
           {
             key: "progress",
-            label: "Stempel",
+            label: unit,
             value: `${input.card.stampCount} / ${input.program.stampsRequired}`,
           },
         ]
       : [
           {
             key: "points",
-            label: "Punkte",
+            label: unit,
             value: `${input.card.pointsBalance}`,
           },
         ];

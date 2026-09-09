@@ -35,7 +35,7 @@ export async function GET(
   const rows = await db
     .select({
       event: events,
-      signupCount: sql<number>`COUNT(${eventSignups.id})::int`,
+      signupCount: sql<number>`COALESCE(SUM(${eventSignups.partySize}), 0)::int`,
     })
     .from(events)
     .leftJoin(

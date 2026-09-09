@@ -1,8 +1,16 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { tables } from "@/lib/db/schema";
+import { tables, tableStatusEnum } from "@/lib/db/schema";
 import { eq, and, ne } from "drizzle-orm";
-import { requireRestaurantAuth, requireRole, STAFF_ADMIN_ROLES } from "@/lib/api-auth";
+import { z } from "zod";
+import {
+  requireRestaurantAuth,
+  requireRole,
+  STAFF_ADMIN_ROLES,
+  STAFF_OPS_ROLES,
+} from "@/lib/api-auth";
+import { tableUpdateSchema, zodFieldErrors } from "@/lib/validations";
+const tableStatusSchema = z.enum(tableStatusEnum.enumValues);
 
 export async function PUT(
   request: NextRequest,
@@ -10,39 +18,66 @@ export async function PUT(
 ) {
   const [user, restaurantId, errorRes] = await requireRestaurantAuth();
   if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
 
   const { id } = await params;
-  const body = await request.json();
+  const body: unknown = await request.json();
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return Response.json({ error: "Validation failed" }, { status: 400 });
+  }
 
-  const allowedFields = [
-    "name",
-    "areaId",
-    "minCapacity",
-    "maxCapacity",
-    "isOnlineBookable",
-    "isCombinable",
-    "status",
-    "tags",
-    "sortOrder",
-    "posX",
-    "posY",
-    "rotation",
-    "shape",
-    "size",
-    "floorWidth",
-    "floorHeight",
-    "seatLayout",
-    "combinableWith",
-    "combiSeatsLost",
-  ] as const;
+  const bodyKeys = Object.keys(body);
+  const statusOnly = bodyKeys.length === 1 && bodyKeys[0] === "status";
 
   const updates: Record<string, unknown> = {};
-  for (const field of allowedFields) {
-    if (body[field] !== undefined) {
-      updates[field] = body[field];
+
+  if (statusOnly) {
+    // Floor staff (incl. hosts on the staff app) may flip a table's state.
+    const forbidden = requireRole(user, STAFF_OPS_ROLES);
+    if (forbidden) return forbidden;
+
+    const status = tableStatusSchema.safeParse((body as { status: unknown }).status);
+    if (!status.success) {
+      return Response.json(
+        { error: "Validation failed", errors: { status: "Ungültiger Status" } },
+        { status: 400 }
+      );
     }
+    updates.status = status.data;
+  } else {
+    // Everything else is layout / configuration — admin roles only.
+    const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
+    if (forbidden) return forbidden;
+
+    const parsed = tableUpdateSchema.safeParse(body);
+    if (!parsed.success) {
+      return Response.json(
+        { error: "Validation failed", errors: zodFieldErrors(parsed.error) },
+        { status: 400 }
+      );
+    }
+    const data = parsed.data;
+    if (
+      data.minCapacity !== undefined &&
+      data.maxCapacity !== undefined &&
+      data.maxCapacity < data.minCapacity
+    ) {
+      return Response.json(
+        {
+          error: "Validation failed",
+          errors: { maxCapacity: "Max. Kapazität muss ≥ Min. Kapazität sein" },
+        },
+        { status: 400 }
+      );
+    }
+
+    for (const [field, value] of Object.entries(data)) {
+      if (value !== undefined) updates[field] = value;
+    }
+    if ("areaId" in data) updates.areaId = data.areaId || null;
+  }
+
+  if (Object.keys(updates).length === 0) {
+    return Response.json({ error: "No fields to update" }, { status: 400 });
   }
 
   const [updated] = await db
@@ -56,8 +91,8 @@ export async function PUT(
   }
 
   // Sync bidirectional combinableWith when it changes
-  if (body.combinableWith !== undefined) {
-    const newIds: string[] = body.combinableWith ?? [];
+  if (updates.combinableWith !== undefined) {
+    const newIds = (updates.combinableWith as string[] | null) ?? [];
 
     // Fetch all sibling tables for this restaurant
     const siblings = await db

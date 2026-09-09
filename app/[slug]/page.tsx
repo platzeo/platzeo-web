@@ -7,6 +7,7 @@ import { EventsList } from "@/components/booking/events-list";
 import { ActivitiesSection } from "@/components/booking/activities-section";
 import { buildScopedBookingCss, getFontHref, DARK_SURFACE_VARS } from "@/lib/booking-styling";
 import { getBookingStrings } from "@/lib/booking-i18n";
+import { restaurantOrigin } from "@/lib/restaurant-url";
 
 interface Props {
   params: Promise<{ slug: string }>;
@@ -73,17 +74,21 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const title = r.ogTitle || r.pageTitle || r.name || t.bookingTitle;
   const description =
     r.ogDescription || r.welcomeText || r.description || undefined;
-  const images = r.ogImageUrl
-    ? [{ url: r.ogImageUrl }]
-    : r.heroImageUrl
-      ? [{ url: r.heroImageUrl }]
-      : undefined;
+  // Social crawlers need absolute image URLs. Uploads are stored as
+  // `/uploads/…` paths, so resolve them against the restaurant's own origin
+  // (`https://<slug>.platzeo.de`) rather than the root metadataBase.
+  const origin = restaurantOrigin(slug);
+  const imageUrl: string | undefined = r.ogImageUrl || r.heroImageUrl || undefined;
+  const absoluteImage = imageUrl ? new URL(imageUrl, origin).toString() : undefined;
+  const images = absoluteImage ? [{ url: absoluteImage }] : undefined;
   return {
     title,
     description,
+    alternates: { canonical: origin },
     openGraph: {
       title,
       description,
+      url: origin,
       images,
       type: "website",
     },
@@ -91,7 +96,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       card: images ? "summary_large_image" : "summary",
       title,
       description,
-      images: r.ogImageUrl ? [r.ogImageUrl] : r.heroImageUrl ? [r.heroImageUrl] : undefined,
+      images: absoluteImage ? [absoluteImage] : undefined,
     },
   };
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CUSTOM_CSS_MAX_LENGTH, sanitizeCustomCss } from "@/lib/booking-styling";
 
 // ── Reusable field schemas ──────────────────────────────────────────
 
@@ -262,7 +263,7 @@ export const restaurantUpdateSchema = z.object({
   cornerRadius: z.number().int().min(0).max(24).optional(),
   buttonStyle: z.enum(["filled", "outlined", "soft"]).optional(),
   heroStyle: z.enum(["gradient", "fullwidth", "compact", "sidebyside"]).optional(),
-  customCss: z.string().nullable().optional(),
+  customCss: z.string().max(CUSTOM_CSS_MAX_LENGTH, "CSS ist zu lang").nullable().optional().refine((v) => v == null || v.trim() === "" || sanitizeCustomCss(v) === v, { message: "Ungültiges CSS" }),
   // Content & Text
   pageTitle: z.string().nullable().optional(),
   welcomeText: z.string().nullable().optional(),
@@ -288,7 +289,7 @@ export const restaurantUpdateSchema = z.object({
     options: z.array(z.string()).optional(),
   })).max(3).nullable().optional(),
   termsEnabled: z.boolean().optional(),
-  termsUrl: z.string().nullable().optional(),
+  termsUrl: z.string().max(2048).regex(/^https?:\/\/\S+$/i, "Ungültige URL (nur http/https)").or(z.literal("")).nullable().optional(),
   newsletterEnabled: z.boolean().optional(),
   newsletterLabel: z.string().nullable().optional(),
   guestCountStyle: z.enum(["buttons", "dropdown", "stepper"]).optional(),
@@ -303,7 +304,9 @@ export const restaurantUpdateSchema = z.object({
 
 // ── Table schema ────────────────────────────────────────────────────
 
-export const tableSchema = z.object({
+// Base object (no refinement) so it can be `.partial()`-ed for PUT.
+// Zod v4 throws if `.partial()` is called on a schema carrying refinements.
+const tableBaseSchema = z.object({
   name: z.string().min(1, "Name ist erforderlich"),
   areaId: z.string().nullable().optional(),
   minCapacity: z.number().int().min(1, "Min. Kapazität muss mindestens 1 sein"),
@@ -328,10 +331,16 @@ export const tableSchema = z.object({
   }).nullable().optional(),
   combinableWith: z.array(z.string()).optional(),
   combiSeatsLost: z.record(z.string(), z.number().int().min(0).max(20)).optional(),
-}).refine((data) => data.maxCapacity >= data.minCapacity, {
+});
+
+export const tableSchema = tableBaseSchema.refine((data) => data.maxCapacity >= data.minCapacity, {
   message: "Max. Kapazität muss ≥ Min. Kapazität sein",
   path: ["maxCapacity"],
 });
+
+// Partial variant for PUT: every field optional, same per-field rules. The
+// min/max cross-check is re-applied by the route when both are present.
+export const tableUpdateSchema = tableBaseSchema.partial();
 
 // ── Login schema ────────────────────────────────────────────────────
 

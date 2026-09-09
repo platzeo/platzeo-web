@@ -2,7 +2,7 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { webhooks } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
-import { requireRestaurantAuth } from "@/lib/api-auth";
+import { requireRestaurantAuth, requireRole, STAFF_ADMIN_ROLES } from "@/lib/api-auth";
 import { WEBHOOK_EVENTS, type WebhookEvent } from "@/lib/webhooks";
 import { isPublicHttpUrl } from "@/lib/security";
 import { z } from "zod";
@@ -53,8 +53,10 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
+  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
   if (errorRes) return errorRes;
+  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
+  if (forbidden) return forbidden;
   const { id } = await params;
 
   let body: unknown;
@@ -93,8 +95,10 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
+  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
   if (errorRes) return errorRes;
+  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
+  if (forbidden) return forbidden;
   const { id } = await params;
 
   const [deleted] = await db

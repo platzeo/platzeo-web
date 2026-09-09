@@ -3,7 +3,7 @@ import {
   loyaltyAppleDeviceRegistrations,
   loyaltyCards,
 } from "@/lib/db/schema";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 
 /**
  * Apple PassKit Web Service - list passes updated for a device.
@@ -32,7 +32,17 @@ export async function GET(
   const { deviceLibraryIdentifier, passTypeIdentifier } = await params;
   const url = new URL(req.url);
   const tag = url.searchParams.get("passesUpdatedSince");
-  const since = tag ? new Date(Number(tag)) : null;
+  // The tag is whatever we returned as `lastUpdated` last time: epoch ms.
+  if (tag !== null && !/^\d{1,16}$/.test(tag)) {
+    return new Response("Bad Request", { status: 400 });
+  }
+  const since = tag === null ? null : Number(tag);
+
+  // Compare on ms-truncated updated_at: Postgres stores microseconds while
+  // the tag only carries milliseconds, so `updated_at > to_timestamp(tag)`
+  // would keep returning the same pass forever. Truncating both sides lets
+  // the list settle to 204 once the device has the latest tag.
+  const updatedMs = sql`floor(extract(epoch from ${loyaltyCards.updatedAt}) * 1000)`;
 
   const rows = await db
     .select({
@@ -55,7 +65,7 @@ export async function GET(
           loyaltyAppleDeviceRegistrations.passTypeIdentifier,
           passTypeIdentifier,
         ),
-        since ? gt(loyaltyCards.updatedAt, since) : undefined,
+        since !== null ? gt(updatedMs, since) : undefined,
       ),
     );
 

@@ -8,18 +8,44 @@ import {
 export const metadata = {
   title: "WordPress Plugin - platzeo.de",
   description:
-    "Das offizielle platzeo.de Plugin für WordPress. Gutenberg Block und Shortcode für jede Seite.",
+    "Das offizielle platzeo.de Plugin für WordPress. Vier Gutenberg-Blöcke und Shortcodes für jede Seite.",
 };
 
 const features = [
-  "Gutenberg Block mit Live-Vorschau im Editor",
-  "Shortcode [platzeo] für den Classic Editor",
-  "1-Klick-Setup mit Ihrer Restaurant-URL",
-  "Übernahme Ihrer Farben und Ihres Logos",
-  "Mobile-optimiert und Accessibility-konform",
-  "Vollständig auf Deutsch",
-  "Automatische Updates",
-  "Open Source - MIT-Lizenz",
+  "4 Gutenberg-Blöcke mit Vorschau im Editor",
+  "4 Shortcodes für den Classic Editor",
+  "Verbindung per OAuth-Login oder API-Key aus dem platzeo-Dashboard",
+  "Übernahme Ihrer Primärfarbe, Light/Dark/Auto-Theme",
+  "Natives Buchungsformular ohne iframe, mobile-optimiert",
+  "Individuelle Formularfelder und Newsletter-Opt-in aus Ihrem Dashboard",
+  "Deutsch und Englisch",
+  "Open Source - GPL-2.0-or-later",
+];
+
+const PLUGIN_VERSION = "1.1.0";
+const PLUGIN_UPDATED = "26. August 2026";
+
+const blocks = [
+  {
+    name: "Buchungsformular",
+    shortcode: "[platzeo]",
+    description: "Das komplette Reservierungsformular direkt auf Ihrer Seite.",
+  },
+  {
+    name: "Buchungs-Button",
+    shortcode: "[platzeo_button]",
+    description: "Call-to-Action, der das Formular in einem Overlay öffnet.",
+  },
+  {
+    name: "Verfügbarkeit",
+    shortcode: "[platzeo_availability]",
+    description: "Die nächsten freien Termine als klickbare Chips.",
+  },
+  {
+    name: "Restaurant-Info",
+    shortcode: "[platzeo_info]",
+    description: "Name, Adresse, Telefon und Öffnungszeiten aus Ihrem Dashboard.",
+  },
 ];
 
 const steps = [
@@ -36,12 +62,12 @@ const steps = [
   {
     title: "Restaurant verbinden",
     description:
-      "Gehen Sie zu Einstellungen → platzeo und geben Sie Ihren Restaurant-Slug ein.",
+      "Gehen Sie zu Einstellungen → platzeo Reservations und klicken Sie auf „Mit platzeo verbinden“ (Login per OAuth) – oder erstellen Sie im platzeo-Dashboard unter Einstellungen → API / Integrationen einen API-Key und fügen Sie ihn ein. Anschließend wählen Sie Ihr Standard-Restaurant.",
   },
   {
     title: "Einbauen",
     description:
-      "Fügen Sie den platzeo-Block auf einer beliebigen Seite ein oder verwenden Sie den Shortcode [platzeo].",
+      "Fügen Sie einen der vier platzeo-Blöcke (Buchungsformular, Buchungs-Button, Verfügbarkeit, Restaurant-Info) im Gutenberg-Editor ein – oder nutzen Sie die Shortcodes [platzeo], [platzeo_button], [platzeo_availability] und [platzeo_info].",
   },
 ];
 
@@ -65,29 +91,31 @@ export default function WordPressPluginPage() {
             <div className="flex-1 space-y-4">
               <div>
                 <p className="text-xs text-[var(--color-outline)] tabular-nums">
-                  Version 1.0.3 · Aktualisiert am 14. April 2026
+                  Version {PLUGIN_VERSION} · Aktualisiert am {PLUGIN_UPDATED}
                 </p>
                 <h2 className="font-display text-2xl font-bold text-[var(--color-on-surface)] mt-1">
                   platzeo.de Reservierungen
                 </h2>
                 <p className="text-sm text-[var(--color-on-surface-variant)] mt-1">
-                  Kompatibel mit WordPress 6.0+
+                  Kompatibel mit WordPress 6.0 bis 6.8 · PHP 8.0+
                 </p>
               </div>
               <div className="flex flex-col sm:flex-row gap-3">
                 <a
-                  href="#"
+                  href="/platzeo-reservations.zip"
+                  download
                   className="gradient-primary text-white font-medium px-5 h-11 rounded-md flex items-center justify-center gap-2 hover:opacity-90 transition-opacity"
                 >
                   <Download className="w-4 h-4" />
-                  ZIP herunterladen
+                  ZIP herunterladen (v{PLUGIN_VERSION})
                 </a>
-                <a
-                  href="#"
-                  className="bg-[var(--color-surface-container)] text-[var(--color-on-surface)] font-medium px-5 h-11 rounded-md flex items-center justify-center gap-2 hover:bg-[var(--color-surface-container-high)] transition-colors"
+                <span
+                  aria-disabled="true"
+                  title="Die Veröffentlichung im WordPress Plugin-Verzeichnis ist in Vorbereitung."
+                  className="bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] font-medium px-5 h-11 rounded-md flex items-center justify-center gap-2 cursor-not-allowed opacity-70 select-none"
                 >
-                  WordPress Plugin-Store
-                </a>
+                  WordPress Plugin-Store · bald verfügbar
+                </span>
               </div>
             </div>
           </div>
@@ -108,6 +136,27 @@ export default function WordPressPluginPage() {
                 >
                   <Check className="w-4 h-4 text-[var(--color-primary)] flex-shrink-0 mt-0.5" />
                   <span>{f}</span>
+                </li>
+              ))}
+            </ul>
+
+            <h3 className="font-display text-lg font-bold text-[var(--color-on-surface)] mt-10 mb-4">
+              4 Blöcke, 4 Shortcodes
+            </h3>
+            <ul className="space-y-3">
+              {blocks.map((b) => (
+                <li key={b.shortcode} className="text-sm">
+                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <span className="font-semibold text-[var(--color-on-surface)]">
+                      {b.name}
+                    </span>
+                    <code className="text-xs bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] px-1.5 py-0.5 rounded">
+                      {b.shortcode}
+                    </code>
+                  </div>
+                  <p className="text-[var(--color-on-surface-variant)] mt-0.5">
+                    {b.description}
+                  </p>
                 </li>
               ))}
             </ul>

@@ -6,10 +6,19 @@ import {
   tables as tablesSchema,
   restaurants,
 } from "@/lib/db/schema";
-import { eq, and, sql } from "drizzle-orm";
+import { eq, and, sql, inArray, getTableColumns } from "drizzle-orm";
 import { requireRestaurantAuth, requireRole, STAFF_OPS_ROLES } from "@/lib/api-auth";
 import { adminReservationApiSchema, zodFieldErrors } from "@/lib/validations";
 import { dispatchWebhook } from "@/lib/webhooks";
+import {
+  BookingConflictError,
+  bookingLock,
+  tableHasConflict,
+  timeToMinutes,
+  type MinuteInterval,
+} from "@/lib/availability";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function GET(request: NextRequest) {
   const [, restaurantId, errorRes] = await requireRestaurantAuth();
@@ -65,46 +74,8 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { guestEmail, guestFirstName, guestLastName, date, time, partySize } =
-    parsed.data;
-
-  // Find or create guest
-  let [guest] = await db
-    .select()
-    .from(guests)
-    .where(
-      and(eq(guests.restaurantId, restaurantId), eq(guests.email, guestEmail)),
-    )
-    .limit(1);
-
-  if (!guest) {
-    [guest] = await db
-      .insert(guests)
-      .values({
-        restaurantId,
-        firstName: guestFirstName,
-        lastName: guestLastName,
-        email: guestEmail,
-        phone: parsed.data.guestPhone || "",
-      })
-      .returning();
-    dispatchWebhook({
-      restaurantId,
-      event: "guest.created",
-      data: { guest },
-    });
-  } else {
-    // Update name/phone with the values entered in the form
-    [guest] = await db
-      .update(guests)
-      .set({
-        firstName: guestFirstName,
-        lastName: guestLastName,
-        ...(parsed.data.guestPhone ? { phone: parsed.data.guestPhone } : {}),
-      })
-      .where(eq(guests.id, guest.id))
-      .returning();
-  }
+  const { guestFirstName, guestLastName, date, time, partySize } = parsed.data;
+  const guestEmail = parsed.data.guestEmail.trim().toLowerCase();
 
   // Resolve duration and buffer from restaurant settings if not provided
   const [restaurantRow] = await db
@@ -126,128 +97,210 @@ export async function POST(request: NextRequest) {
   const bufferMinutes =
     parsed.data.bufferMinutes ?? restaurantRow?.bufferMinutes ?? 15;
 
-  let tableId = parsed.data.tableId || null;
-  let combinedTableIds = parsed.data.combinedTableIds || [];
+  const requestedTableId = parsed.data.tableId || null;
+  const requestedCombined = parsed.data.combinedTableIds || [];
   const requiredTagIds = parsed.data.requiredTagIds || [];
 
-  if (tableId) {
-    // Explicit table selected - verify it's free
-    // If combined tables were specified, check all of them
-    const tablesToCheck = combinedTableIds.length > 1 ? combinedTableIds : [tableId];
-    for (const checkId of tablesToCheck) {
-      const conflict = await checkTableConflict(
-        restaurantId,
-        checkId,
-        date,
-        time,
-        durationMinutes,
-        bufferMinutes,
-      );
-      if (conflict) {
-        return Response.json(
-          { error: `Tisch ist um diese Uhrzeit bereits belegt` },
-          { status: 409 },
-        );
-      }
-    }
-  } else {
-    // No table selected - auto-assign the smallest fitting available table
-    const allTables = await db
-      .select()
+  // Cross-tenant write guard: every explicitly referenced table must belong
+  // to this restaurant (mirrors the PATCH handler).
+  const referencedIds = [
+    ...new Set([...(requestedTableId ? [requestedTableId] : []), ...requestedCombined]),
+  ];
+  if (referencedIds.some((id) => !UUID_RE.test(id))) {
+    return Response.json({ error: "Invalid table" }, { status: 400 });
+  }
+  if (referencedIds.length > 0) {
+    const owned = await db
+      .select({ id: tablesSchema.id })
       .from(tablesSchema)
       .where(
         and(
           eq(tablesSchema.restaurantId, restaurantId),
-          sql`${tablesSchema.status} != 'maintenance'`,
+          inArray(tablesSchema.id, referencedIds),
         ),
       );
-
-    const hasTagReq = requiredTagIds.length > 0;
-    const hasAllTags = (t: (typeof allTables)[number]) => {
-      const tableTags = (t.tags as string[] | null) || [];
-      return requiredTagIds.every((id) => tableTags.includes(id));
-    };
-
-    const capacityMatches = allTables
-      .filter((t) => t.maxCapacity >= partySize && t.minCapacity <= partySize)
-      .sort((a, b) => {
-        // Prefer tag-matching tables when requiredTagIds is set,
-        // then smallest fitting capacity.
-        if (hasTagReq) {
-          const ta = hasAllTags(a) ? 0 : 1;
-          const tb = hasAllTags(b) ? 0 : 1;
-          if (ta !== tb) return ta - tb;
-        }
-        return a.maxCapacity - b.maxCapacity;
-      });
-
-    if (capacityMatches.length === 0) {
-      const anyTooSmall = allTables.some((t) => t.maxCapacity < partySize);
-      const anyTooLarge = allTables.some((t) => t.minCapacity > partySize);
-      if (anyTooSmall && !anyTooLarge) {
-        return Response.json(
-          {
-            error: `Kein Tisch verfügbar – alle Tische sind für ${partySize} Personen zu klein`,
-          },
-          { status: 409 },
-        );
-      }
-      if (anyTooLarge && !anyTooSmall) {
-        return Response.json(
-          {
-            error: `Kein Tisch verfügbar – alle Tische haben eine zu hohe Mindestkapazität für ${partySize} Personen`,
-          },
-          { status: 409 },
-        );
-      }
-      return Response.json(
-        { error: `Kein passender Tisch für ${partySize} Personen vorhanden` },
-        { status: 409 },
-      );
-    }
-
-    for (const table of capacityMatches) {
-      const conflict = await checkTableConflict(
-        restaurantId,
-        table.id,
-        date,
-        time,
-        durationMinutes,
-        bufferMinutes,
-      );
-      if (!conflict) {
-        tableId = table.id;
-        break;
-      }
-    }
-
-    if (!tableId) {
-      return Response.json(
-        {
-          error: `Alle passenden Tische sind am ${date} um ${time} Uhr bereits belegt`,
-        },
-        { status: 409 },
-      );
+    if (owned.length !== referencedIds.length) {
+      return Response.json({ error: "Invalid table" }, { status: 400 });
     }
   }
 
-  const [reservation] = await db
-    .insert(reservations)
-    .values({
+  const slotStart = timeToMinutes(time);
+  const slot: MinuteInterval = {
+    start: slotStart,
+    end: slotStart + durationMinutes + bufferMinutes,
+  };
+
+  let created: {
+    reservation: typeof reservations.$inferSelect;
+    guest: typeof guests.$inferSelect;
+    isNewGuest: boolean;
+  };
+
+  try {
+    created = await db.transaction(async (tx) => {
+      // Serialise with every other booking for this restaurant + date so the
+      // conflict check and the insert are atomic.
+      await tx.execute(bookingLock(restaurantId, date));
+
+      // Reservations that still hold a table on this date, compared in
+      // integer minutes (unwrapped) so a booking that runs past midnight is
+      // handled the same way as in the public booking flow.
+      const dayReservations = await tx
+        .select({
+          id: reservations.id,
+          tableId: reservations.tableId,
+          combinedTableIds: reservations.combinedTableIds,
+          time: reservations.time,
+          durationMinutes: reservations.durationMinutes,
+        })
+        .from(reservations)
+        .where(
+          and(
+            eq(reservations.restaurantId, restaurantId),
+            eq(reservations.date, date),
+            sql`${reservations.status} NOT IN ('cancelled', 'no_show')`,
+          ),
+        );
+
+      let tableId = requestedTableId;
+      let combinedTableIds = requestedCombined;
+
+      if (tableId) {
+        // Explicit table selected - verify it's free
+        // If combined tables were specified, check all of them
+        const tablesToCheck =
+          combinedTableIds.length > 1 ? combinedTableIds : [tableId];
+        for (const checkId of tablesToCheck) {
+          if (tableHasConflict(checkId, slot, dayReservations, bufferMinutes)) {
+            throw new BookingConflictError("Tisch ist um diese Uhrzeit bereits belegt");
+          }
+        }
+      } else {
+        combinedTableIds = [];
+        // No table selected - auto-assign the smallest fitting available table
+        const allTables = await tx
+          .select()
+          .from(tablesSchema)
+          .where(
+            and(
+              eq(tablesSchema.restaurantId, restaurantId),
+              sql`${tablesSchema.status} != 'maintenance'`,
+            ),
+          );
+
+        const hasTagReq = requiredTagIds.length > 0;
+        const hasAllTags = (t: (typeof allTables)[number]) => {
+          const tableTags = (t.tags as string[] | null) || [];
+          return requiredTagIds.every((id) => tableTags.includes(id));
+        };
+
+        const capacityMatches = allTables
+          .filter((t) => t.maxCapacity >= partySize && t.minCapacity <= partySize)
+          .sort((a, b) => {
+            // Prefer tag-matching tables when requiredTagIds is set,
+            // then smallest fitting capacity.
+            if (hasTagReq) {
+              const ta = hasAllTags(a) ? 0 : 1;
+              const tb = hasAllTags(b) ? 0 : 1;
+              if (ta !== tb) return ta - tb;
+            }
+            return a.maxCapacity - b.maxCapacity;
+          });
+
+        if (capacityMatches.length === 0) {
+          const anyTooSmall = allTables.some((t) => t.maxCapacity < partySize);
+          const anyTooLarge = allTables.some((t) => t.minCapacity > partySize);
+          if (anyTooSmall && !anyTooLarge) {
+            throw new BookingConflictError(
+              `Kein Tisch verfügbar – alle Tische sind für ${partySize} Personen zu klein`,
+            );
+          }
+          if (anyTooLarge && !anyTooSmall) {
+            throw new BookingConflictError(
+              `Kein Tisch verfügbar – alle Tische haben eine zu hohe Mindestkapazität für ${partySize} Personen`,
+            );
+          }
+          throw new BookingConflictError(
+            `Kein passender Tisch für ${partySize} Personen vorhanden`,
+          );
+        }
+
+        for (const table of capacityMatches) {
+          if (!tableHasConflict(table.id, slot, dayReservations, bufferMinutes)) {
+            tableId = table.id;
+            break;
+          }
+        }
+
+        if (!tableId) {
+          throw new BookingConflictError(
+            `Alle passenden Tische sind am ${date} um ${time} Uhr bereits belegt`,
+          );
+        }
+      }
+
+      // Find or create guest atomically; the form's name/phone win for
+      // existing guests (staff just typed them in).
+      const [guestRow] = await tx
+        .insert(guests)
+        .values({
+          restaurantId,
+          firstName: guestFirstName,
+          lastName: guestLastName,
+          email: guestEmail,
+          phone: parsed.data.guestPhone || "",
+        })
+        .onConflictDoUpdate({
+          target: [guests.restaurantId, guests.email],
+          set: {
+            firstName: guestFirstName,
+            lastName: guestLastName,
+            ...(parsed.data.guestPhone ? { phone: parsed.data.guestPhone } : {}),
+            updatedAt: new Date(),
+          },
+        })
+        .returning({
+          ...getTableColumns(guests),
+          inserted: sql<boolean>`(xmax = 0)`,
+        });
+      const { inserted, ...guest } = guestRow;
+
+      const [reservation] = await tx
+        .insert(reservations)
+        .values({
+          restaurantId,
+          guestId: guest.id,
+          tableId,
+          combinedTableIds: combinedTableIds.length > 1 ? combinedTableIds : [],
+          date,
+          time,
+          partySize,
+          durationMinutes,
+          status: parsed.data.status || "confirmed",
+          occasion: parsed.data.occasion || null,
+          notes: parsed.data.notes || null,
+          source: parsed.data.source || "phone",
+        })
+        .returning();
+
+      return { reservation, guest, isNewGuest: inserted };
+    });
+  } catch (err) {
+    if (err instanceof BookingConflictError) {
+      return Response.json({ error: err.message }, { status: err.status });
+    }
+    throw err;
+  }
+
+  const { reservation, guest, isNewGuest } = created;
+
+  if (isNewGuest) {
+    dispatchWebhook({
       restaurantId,
-      guestId: guest.id,
-      tableId,
-      combinedTableIds: combinedTableIds.length > 1 ? combinedTableIds : [],
-      date,
-      time,
-      partySize,
-      durationMinutes,
-      status: parsed.data.status || "confirmed",
-      occasion: parsed.data.occasion || null,
-      notes: parsed.data.notes || null,
-      source: parsed.data.source || "phone",
-    })
-    .returning();
+      event: "guest.created",
+      data: { guest },
+    });
+  }
 
   dispatchWebhook({
     restaurantId,
@@ -256,33 +309,4 @@ export async function POST(request: NextRequest) {
   });
 
   return Response.json({ ...reservation, guest }, { status: 201 });
-}
-
-async function checkTableConflict(
-  restaurantId: string,
-  tableId: string,
-  date: string,
-  time: string,
-  durationMinutes: number,
-  bufferMinutes: number,
-): Promise<boolean> {
-  // Check direct table assignment OR table appearing in combinedTableIds
-  const conflicts = await db
-    .select({ id: reservations.id })
-    .from(reservations)
-    .where(
-      and(
-        eq(reservations.restaurantId, restaurantId),
-        eq(reservations.date, date),
-        sql`${reservations.status} NOT IN ('cancelled', 'no_show')`,
-        // Match either direct tableId or inside combinedTableIds array
-        sql`(${reservations.tableId} = ${tableId} OR ${reservations.combinedTableIds}::jsonb @> ${JSON.stringify([tableId])}::jsonb)`,
-        // Check time overlap: new reservation's start < existing end AND new reservation's end > existing start
-        sql`${reservations.time}::time < (${time}::time + ${durationMinutes + bufferMinutes} * interval '1 minute')`,
-        sql`(${reservations.time}::time + ${reservations.durationMinutes} * interval '1 minute' + ${bufferMinutes} * interval '1 minute') > ${time}::time`,
-      ),
-    )
-    .limit(1);
-
-  return conflicts.length > 0;
 }

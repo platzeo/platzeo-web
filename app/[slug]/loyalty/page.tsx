@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { Gift, UtensilsCrossed } from "lucide-react";
 import { LoyaltySignupForm } from "@/components/loyalty/loyalty-signup-form";
+import { unitPlural } from "@/lib/loyalty/units";
 
 interface Props {
   params: Promise<{ slug: string }>;
@@ -17,6 +18,12 @@ interface ProgramInfo {
   primaryColor: string | null;
   logoUrl: string | null;
   restaurantName: string;
+  unitNameSingular: string | null;
+  unitNamePlural: string | null;
+  signupPublic: boolean;
+  signupRequirePhone: boolean;
+  signupRequireBirthday: boolean;
+  signupConsentText: string | null;
 }
 
 export default async function LoyaltyLandingPage({ params }: Props) {
@@ -58,7 +65,7 @@ export default async function LoyaltyLandingPage({ params }: Props) {
           )}
           {program.mode === "stamp" && (
             <p className="text-xs opacity-75 mt-4">
-              Sammle {program.stampsRequired} Stempel und löse deine Belohnung ein.
+              Sammle {program.stampsRequired} {unitPlural(program)} und löse deine Belohnung ein.
             </p>
           )}
         </div>
@@ -67,10 +74,24 @@ export default async function LoyaltyLandingPage({ params }: Props) {
       <div className="max-w-lg mx-auto px-4 sm:px-6 py-10 -mt-6">
         <div className="bg-white rounded-2xl shadow-xl p-6 sm:p-8">
           <h2 className="font-display text-xl font-semibold mb-1">Kundenkarte anfordern</h2>
-          <p className="text-sm text-slate-500 mb-5">
-            Wir senden dir deine Karte per E-Mail. Du kannst sie zu Apple Wallet oder Google Wallet hinzufügen.
-          </p>
-          <LoyaltySignupForm slug={slug} primaryColor={color} />
+          {program.signupPublic ? (
+            <>
+              <p className="text-sm text-slate-500 mb-5">
+                Wir senden dir deine Karte per E-Mail. Du kannst sie zu Apple Wallet oder Google Wallet hinzufügen.
+              </p>
+              <LoyaltySignupForm
+                slug={slug}
+                primaryColor={color}
+                requirePhone={program.signupRequirePhone}
+                requireBirthday={program.signupRequireBirthday}
+                consentText={program.signupConsentText}
+              />
+            </>
+          ) : (
+            <p className="text-sm text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-4">
+              Karten werden direkt vom Team im Restaurant ausgegeben. Frag einfach beim nächsten Besuch nach deiner Treuekarte.
+            </p>
+          )}
           {program.terms && (
             <p className="text-xs text-slate-400 mt-5 whitespace-pre-line">{program.terms}</p>
           )}

@@ -2,14 +2,16 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { areas, tables } from "@/lib/db/schema";
 import { eq, and, count } from "drizzle-orm";
-import { requireRestaurantAuth } from "@/lib/api-auth";
+import { requireRestaurantAuth, requireRole, STAFF_ADMIN_ROLES } from "@/lib/api-auth";
 
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
+  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
   if (errorRes) return errorRes;
+  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
+  if (forbidden) return forbidden;
 
   const { id } = await params;
   const body = await request.json();
@@ -40,8 +42,10 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
+  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
   if (errorRes) return errorRes;
+  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
+  if (forbidden) return forbidden;
 
   const { id } = await params;
 

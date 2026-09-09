@@ -212,6 +212,14 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
 
   const areaMapRef = useRef(new Map<string, string>());
 
+  // Floor-plan persistence: commits are debounced into a single PUT, and a
+  // failed PUT reverts to the last *successfully persisted* elements (not the
+  // page-load snapshot, which goes stale after the first save).
+  const lastPersistedFloorPlanRef = useRef<FloorPlanElement[]>([]);
+  const floorPlanPendingRef = useRef<FloorPlanElement[] | null>(null);
+  const floorPlanSaveTimerRef = useRef<number | null>(null);
+  const floorPlanWaitersRef = useRef<Array<() => void>>([]);
+
   // ── Initial load: restaurant + areas + tables ────────────────────
   useEffect(() => {
     let cancelled = false;
@@ -227,7 +235,9 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         if (cancelled) return;
 
         setRestaurant(restaurantData);
-        setFloorPlanElements(migrateFloorPlanElements(restaurantData?.floorPlanElements));
+        const initialElements = migrateFloorPlanElements(restaurantData?.floorPlanElements);
+        lastPersistedFloorPlanRef.current = initialElements;
+        setFloorPlanElements(initialElements);
         setTablePresets(restaurantData?.tablePresets ?? []);
 
         const areaMap = new Map<string, string>();
@@ -556,18 +566,59 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   );
 
   // ── Mutation: update floor plan elements ─────────────────────────
-  const updateFloorPlanElements = useCallback(
-    async (elements: FloorPlanElement[]) => {
-      setFloorPlanElements(elements);
+  // Optimistic local update; the PUT is debounced (trailing, 300ms) so a
+  // burst of commits (drag end + snap, undo chains, …) collapses into one
+  // request carrying the latest elements.
+  const FLOOR_PLAN_SAVE_DEBOUNCE_MS = 300;
+
+  const flushFloorPlanSave = useCallback(async () => {
+    floorPlanSaveTimerRef.current = null;
+    const elements = floorPlanPendingRef.current;
+    floorPlanPendingRef.current = null;
+    const waiters = floorPlanWaitersRef.current;
+    floorPlanWaitersRef.current = [];
+    if (elements) {
       try {
-        await api.admin.updateRestaurant({ floorPlanElements: elements });
+        const updated = await api.admin.updateRestaurant({ floorPlanElements: elements });
+        lastPersistedFloorPlanRef.current = elements;
+        if (updated) setRestaurant(updated);
       } catch {
-        // Revert on failure
-        setFloorPlanElements(migrateFloorPlanElements(restaurant?.floorPlanElements));
+        // Revert to the last persisted state — unless a newer commit is
+        // already queued, in which case that one will overwrite anyway.
+        if (floorPlanPendingRef.current == null) {
+          setFloorPlanElements(lastPersistedFloorPlanRef.current);
+        }
       }
+    }
+    for (const resolve of waiters) resolve();
+  }, []);
+
+  const updateFloorPlanElements = useCallback(
+    (elements: FloorPlanElement[]) => {
+      setFloorPlanElements(elements);
+      floorPlanPendingRef.current = elements;
+      if (floorPlanSaveTimerRef.current != null) {
+        window.clearTimeout(floorPlanSaveTimerRef.current);
+      }
+      return new Promise<void>((resolve) => {
+        floorPlanWaitersRef.current.push(resolve);
+        floorPlanSaveTimerRef.current = window.setTimeout(() => {
+          void flushFloorPlanSave();
+        }, FLOOR_PLAN_SAVE_DEBOUNCE_MS);
+      });
     },
-    [restaurant],
+    [flushFloorPlanSave],
   );
+
+  // Don't lose a pending floor-plan save when the provider unmounts.
+  useEffect(() => {
+    return () => {
+      if (floorPlanSaveTimerRef.current != null) {
+        window.clearTimeout(floorPlanSaveTimerRef.current);
+        void flushFloorPlanSave();
+      }
+    };
+  }, [flushFloorPlanSave]);
 
   // ── Mutation: save a table preset (insert or update by id) ───────
   const saveTablePreset = useCallback(
@@ -577,7 +628,8 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         : [...tablePresets, preset];
       setTablePresets(next);
       try {
-        await api.admin.updateRestaurant({ tablePresets: next });
+        const updated = await api.admin.updateRestaurant({ tablePresets: next });
+        if (updated) setRestaurant(updated);
       } catch {
         setTablePresets(tablePresets); // revert
       }
@@ -591,7 +643,8 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       const next = tablePresets.filter((p) => p.id !== id);
       setTablePresets(next);
       try {
-        await api.admin.updateRestaurant({ tablePresets: next });
+        const updated = await api.admin.updateRestaurant({ tablePresets: next });
+        if (updated) setRestaurant(updated);
       } catch {
         setTablePresets(tablePresets); // revert
       }

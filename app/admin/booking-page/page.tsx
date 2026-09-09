@@ -10,6 +10,8 @@ import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { buildScopedBookingCss, getFontHref, LIGHT_SURFACE_VARS, DARK_SURFACE_VARS } from "@/lib/booking-styling";
 import { getBookingStrings } from "@/lib/booking-i18n";
+import { restaurantOrigin, rootOrigin } from "@/lib/restaurant-url";
+import { useAsyncAction } from "@/components/admin/use-async-action";
 
 const TABS = [
   { id: "design",  label: "Design & Layout",   icon: Palette },
@@ -29,8 +31,8 @@ export default function BookingPagePage() {
   const [restaurant, setRestaurant] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [savedTab, setSavedTab] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  // Save state (pending / error / "Gespeichert" flash keyed by tab).
+  const save = useAsyncAction();
 
   // Single pending-edits buffer. Every input is controlled via effective = {...restaurant, ...edits}.
   // This makes the preview update on every keystroke without touching the server.
@@ -68,12 +70,10 @@ export default function BookingPagePage() {
       if (k in edits) data[k] = edits[k];
     }
     if (Object.keys(data).length === 0) {
-      setSavedTab(tabId);
-      setTimeout(() => setSavedTab(null), 2000);
+      save.flashSuccess(tabId);
       return;
     }
-    setSaving(true);
-    try {
+    await save.run(async () => {
       const updated = await api.admin.updateRestaurant(data);
       setRestaurant(updated);
       setEdits((e) => {
@@ -81,108 +81,26 @@ export default function BookingPagePage() {
         for (const k of keys) delete next[k];
         return next;
       });
-      setSavedTab(tabId);
-      setTimeout(() => setSavedTab(null), 2500);
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
+    }, tabId);
   }
 
   async function toggleActivation() {
     if (!eff) return;
     const newVal = !eff.bookingPageActive;
     // Optimistic: write to restaurant directly
+    const previous = restaurant;
     setRestaurant({ ...restaurant, bookingPageActive: newVal });
-    try {
+    const ok = await save.run(async () => {
       const updated = await api.admin.updateRestaurant({ bookingPageActive: newVal });
       setRestaurant(updated);
-    } catch (err: any) {
-      setRestaurant({ ...restaurant, bookingPageActive: !newVal });
-      setError(err.message);
-    }
+    }, null);
+    if (!ok) setRestaurant({ ...previous, bookingPageActive: !newVal });
   }
 
   function copyToClipboard(text: string, key: string) {
     navigator.clipboard.writeText(text);
     setCopied(key);
     setTimeout(() => setCopied(null), 2000);
-  }
-
-  function SaveButton({ tab, keys }: { tab: string; keys: string[] }) {
-    const saved = savedTab === tab;
-    const dirty = keys.some((k) => k in edits);
-    return (
-      <Button
-        onClick={() => saveFields(keys, tab)}
-        disabled={saved || saving || !dirty}
-        className={cn("transition-all", saved && "bg-[var(--color-status-confirmed)] opacity-100")}
-      >
-        {saved ? (
-          <span className="flex items-center gap-2">
-            <Check className="w-4 h-4" />
-            Gespeichert
-          </span>
-        ) : (
-          "Speichern"
-        )}
-      </Button>
-    );
-  }
-
-  function Toggle({
-    checked,
-    onChange,
-  }: {
-    checked: boolean;
-    onChange: (val: boolean) => void;
-  }) {
-    return (
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        onClick={() => onChange(!checked)}
-        className={cn(
-          "relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-shrink-0 cursor-pointer",
-          checked
-            ? "bg-[var(--color-primary)]"
-            : "bg-[var(--color-surface-container-high)]"
-        )}
-      >
-        <span
-          className={cn(
-            "inline-block h-4 w-4 transform rounded-full bg-white transition-transform",
-            checked ? "translate-x-6" : "translate-x-1"
-          )}
-        />
-      </button>
-    );
-  }
-
-  function ToggleRow({
-    label,
-    description,
-    checked,
-    onChange,
-  }: {
-    label: string;
-    description?: string;
-    checked: boolean;
-    onChange: (val: boolean) => void;
-  }) {
-    return (
-      <div className="flex items-center justify-between py-3 border-t border-[var(--color-surface-container)]">
-        <div>
-          <p className="text-sm font-medium text-[var(--color-on-surface)]">{label}</p>
-          {description && (
-            <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">{description}</p>
-          )}
-        </div>
-        <Toggle checked={checked} onChange={onChange} />
-      </div>
-    );
   }
 
   if (loading) {
@@ -209,10 +127,11 @@ export default function BookingPagePage() {
 
   const r = eff;
   const isActive = r.bookingPageActive ?? true;
-  const appOrigin = typeof window !== "undefined" ? window.location.origin : "";
-  const bookingUrl = `${appOrigin}/${r.slug}`;
-  const embedCode = `<iframe src="${bookingUrl}" width="100%" height="700" frameborder="0" style="border:none;border-radius:8px;"></iframe>`;
-  const jsEmbedCode = `<div data-platzeo-booking="${r.slug}"></div>\n<script async src="${appOrigin}/widget.js"></script>`;
+  // Public URLs live on the restaurant subdomain (see lib/restaurant-url.ts /
+  // proxy.ts), not on whatever origin the admin happens to be served from.
+  const bookingUrl = restaurantOrigin(r.slug);
+  const embedCode = `<iframe src="${restaurantOrigin(r.slug)}/embed" width="100%" height="700" frameborder="0" style="border:none;border-radius:8px;"></iframe>`;
+  const jsEmbedCode = `<div data-platzeo-booking="${r.slug}"></div>\n<script async src="${rootOrigin()}/widget.js"></script>`;
 
   return (
     <div className="flex-1 flex flex-col">
@@ -239,7 +158,7 @@ export default function BookingPagePage() {
             {TABS.map(({ id, label }) => (
               <button
                 key={id}
-                onClick={() => setActiveTab(id)}
+                onClick={() => { setActiveTab(id); save.clearError(); }}
                 className={cn(
                   "whitespace-nowrap text-left px-3 py-2 rounded-md text-sm transition-colors",
                   activeTab === id
@@ -291,7 +210,10 @@ export default function BookingPagePage() {
                     className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent resize-none"
                   />
                 </div>
-                <Button size="sm" onClick={() => saveFields(["deactivationMessage"], "deactivation")} disabled={saving || !("deactivationMessage" in edits)}>
+                {save.error && (
+                  <p className="text-sm text-[var(--color-error)]" role="alert">{save.error}</p>
+                )}
+                <Button size="sm" onClick={() => saveFields(["deactivationMessage"], "deactivation")} disabled={save.pending || !("deactivationMessage" in edits)}>
                   Nachricht speichern
                 </Button>
               </div>
@@ -438,6 +360,11 @@ export default function BookingPagePage() {
               <SaveButton
                 tab="design"
                 keys={["primaryColor", "heroStyle", "themeMode", "fontFamily", "cornerRadius", "buttonStyle", "customCss"]}
+                edits={edits}
+                savedTab={save.success}
+                saving={save.pending}
+                error={save.error}
+                onSave={saveFields}
               />
             </section>
           )}
@@ -554,6 +481,11 @@ export default function BookingPagePage() {
               <SaveButton
                 tab="content"
                 keys={["pageTitle", "welcomeText", "formHeading", "stepLabels", "confirmationMsg", "pendingMsg", "footerText", "bookingLanguage"]}
+                edits={edits}
+                savedTab={save.success}
+                saving={save.pending}
+                error={save.error}
+                onSave={saveFields}
               />
             </section>
           )}
@@ -703,6 +635,11 @@ export default function BookingPagePage() {
               <SaveButton
                 tab="fields"
                 keys={["phoneVisible", "notesVisible", "occasionVisible", "occasionOptions", "termsEnabled", "termsUrl", "newsletterEnabled", "newsletterLabel", "guestCountStyle", "timeSlotStyle", "customFields"]}
+                edits={edits}
+                savedTab={save.success}
+                saving={save.pending}
+                error={save.error}
+                onSave={saveFields}
               />
             </section>
           )}
@@ -863,7 +800,15 @@ export default function BookingPagePage() {
                     </p>
                   </div>
 
-                  <SaveButton tab="og" keys={["ogTitle", "ogDescription"]} />
+                  <SaveButton
+                    tab="og"
+                    keys={["ogTitle", "ogDescription"]}
+                    edits={edits}
+                    savedTab={save.success}
+                    saving={save.pending}
+                    error={save.error}
+                    onSave={saveFields}
+                  />
                 </div>
               </div>
             </section>
@@ -871,6 +816,110 @@ export default function BookingPagePage() {
           </main>
         </div>
       </div>
+    </div>
+  );
+}
+
+/* ──────────────────────────────────────────────────────────
+   Presentational bits. Module-level so React keeps their DOM
+   between renders (defining them inside the page component
+   remounted them on every keystroke).
+   ────────────────────────────────────────────────────────── */
+
+function SaveButton({
+  tab,
+  keys,
+  edits,
+  savedTab,
+  saving,
+  error,
+  onSave,
+}: {
+  tab: string;
+  keys: string[];
+  edits: Record<string, unknown>;
+  savedTab: string | null;
+  saving: boolean;
+  error?: string | null;
+  onSave: (keys: string[], tab: string) => void;
+}) {
+  const saved = savedTab === tab;
+  const dirty = keys.some((k) => k in edits);
+  return (
+    <div className="space-y-2">
+      {error && (
+        <p className="text-sm text-[var(--color-error)]" role="alert">{error}</p>
+      )}
+      <Button
+        onClick={() => onSave(keys, tab)}
+        disabled={saved || saving || !dirty}
+        className={cn("transition-all", saved && "bg-[var(--color-status-confirmed)] opacity-100")}
+      >
+        {saved ? (
+          <span className="flex items-center gap-2">
+            <Check className="w-4 h-4" />
+            Gespeichert
+          </span>
+        ) : saving ? (
+          "Speichern…"
+        ) : (
+          "Speichern"
+        )}
+      </Button>
+    </div>
+  );
+}
+
+function Toggle({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (val: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className={cn(
+        "relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-shrink-0 cursor-pointer",
+        checked
+          ? "bg-[var(--color-primary)]"
+          : "bg-[var(--color-surface-container-high)]"
+      )}
+    >
+      <span
+        className={cn(
+          "inline-block h-4 w-4 transform rounded-full bg-white transition-transform",
+          checked ? "translate-x-6" : "translate-x-1"
+        )}
+      />
+    </button>
+  );
+}
+
+function ToggleRow({
+  label,
+  description,
+  checked,
+  onChange,
+}: {
+  label: string;
+  description?: string;
+  checked: boolean;
+  onChange: (val: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between py-3 border-t border-[var(--color-surface-container)]">
+      <div>
+        <p className="text-sm font-medium text-[var(--color-on-surface)]">{label}</p>
+        {description && (
+          <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">{description}</p>
+        )}
+      </div>
+      <Toggle checked={checked} onChange={onChange} />
     </div>
   );
 }

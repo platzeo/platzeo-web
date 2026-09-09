@@ -20,6 +20,7 @@ import {
 import { PricingButton } from "@/components/pricing-button";
 import { MarketingNav } from "@/components/marketing/nav";
 import { MarketingFooter } from "@/components/marketing/footer";
+import { BetaBanner } from "@/components/beta-banner";
 
 /* ─── Hero ─────────────────────────────────────────────────────── */
 function Hero() {
@@ -772,6 +773,7 @@ function CTABanner() {
 export default function HomePage() {
   return (
     <div className="min-h-screen">
+      <BetaBanner />
       <MarketingNav />
       <Hero />
       <SocialProof />

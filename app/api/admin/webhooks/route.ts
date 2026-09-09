@@ -2,7 +2,7 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { webhooks } from "@/lib/db/schema";
 import { desc, eq } from "drizzle-orm";
-import { requireRestaurantAuth } from "@/lib/api-auth";
+import { requireRestaurantAuth, requireRole, STAFF_ADMIN_ROLES } from "@/lib/api-auth";
 import {
   WEBHOOK_EVENTS,
   generateWebhookSecret,
@@ -52,8 +52,10 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
+  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
   if (errorRes) return errorRes;
+  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
+  if (forbidden) return forbidden;
 
   let body: unknown;
   try {

@@ -36,10 +36,19 @@ CREATE TABLE IF NOT EXISTS "stripe_events" (
   "received_at" timestamptz NOT NULL DEFAULT now()
 );
 
--- Invalidate any existing plaintext tokens so no live bearer survives migration.
-UPDATE "oauth_tokens" SET "revoked_at" = now() WHERE "revoked_at" IS NULL;
-UPDATE "api_keys" SET "revoked_at" = now() WHERE "revoked_at" IS NULL;
-UPDATE "password_reset_tokens" SET "used_at" = now() WHERE "used_at" IS NULL;
-UPDATE "staff_login_tokens" SET "used_at" = now() WHERE "used_at" IS NULL;
-UPDATE "guest_sessions" SET "revoked_at" = now() WHERE "revoked_at" IS NULL;
-UPDATE "guest_auth_tokens" SET "used_at" = now() WHERE "used_at" IS NULL;
+-- Invalidate any existing PLAINTEXT tokens so no live bearer survives migration.
+-- Guarded: only rows whose value is not already a SHA-256 hex digest are touched,
+-- so re-running this file (fresh DB bootstrap, _migrations backfill) never revokes
+-- tokens that were issued hashed by the current code.
+UPDATE "oauth_tokens" SET "revoked_at" = now()
+  WHERE "revoked_at" IS NULL AND "access_token" !~ '^[0-9a-f]{64}$';
+UPDATE "api_keys" SET "revoked_at" = now()
+  WHERE "revoked_at" IS NULL AND "key" !~ '^[0-9a-f]{64}$';
+UPDATE "password_reset_tokens" SET "used_at" = now()
+  WHERE "used_at" IS NULL AND "token" !~ '^[0-9a-f]{64}$';
+UPDATE "staff_login_tokens" SET "used_at" = now()
+  WHERE "used_at" IS NULL AND "token" !~ '^[0-9a-f]{64}$';
+UPDATE "guest_sessions" SET "revoked_at" = now()
+  WHERE "revoked_at" IS NULL AND "token" !~ '^[0-9a-f]{64}$';
+UPDATE "guest_auth_tokens" SET "used_at" = now()
+  WHERE "used_at" IS NULL AND "token" !~ '^[0-9a-f]{64}$';

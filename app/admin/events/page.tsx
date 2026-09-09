@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import {
   PartyPopper,
   Plus,
@@ -18,7 +18,8 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Input, Select } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
+import { useAsyncAction } from "@/components/admin/use-async-action";
 
 interface EventRow {
   id: string;
@@ -116,21 +117,27 @@ function formatDateTime(iso: string): string {
 export default function EventsPage() {
   const [events, setEvents] = useState<EventRow[]>([]);
   const [tables, setTables] = useState<TableRow[]>([]);
+  // `loading` = first load only (full spinner); `refreshing` = silent
+  // background refetch after a mutation (content + scroll stay put).
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const loadedRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<EventRow | null>(null);
   const [form, setForm] = useState<Omit<EventRow, "id" | "signupCount">>(EMPTY_FORM);
-  const [saving, setSaving] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
+  const formSave = useAsyncAction();
 
   const [signupsFor, setSignupsFor] = useState<EventRow | null>(null);
   const [signups, setSignups] = useState<SignupRow[]>([]);
   const [signupsLoading, setSignupsLoading] = useState(false);
 
   const load = useCallback(async () => {
-    setLoading(true);
+    const initial = !loadedRef.current;
+    if (initial) setLoading(true);
+    else setRefreshing(true);
     try {
       const [evs, tbls] = await Promise.all([
         api.admin.listEvents(),
@@ -139,10 +146,13 @@ export default function EventsPage() {
       setEvents(evs);
       setTables(tbls);
       setError(null);
+      loadedRef.current = true;
+      setLoaded(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Fehler beim Laden");
     } finally {
-      setLoading(false);
+      if (initial) setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
@@ -153,7 +163,7 @@ export default function EventsPage() {
   function openCreate() {
     setEditing(null);
     setForm(EMPTY_FORM);
-    setFormError(null);
+    formSave.clearError();
     setEditorOpen(true);
   }
 
@@ -175,15 +185,13 @@ export default function EventsPage() {
       blockWholeHouse: ev.blockWholeHouse,
       blockedTableIds: ev.blockedTableIds ?? [],
     });
-    setFormError(null);
+    formSave.clearError();
     setEditorOpen(true);
   }
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    setSaving(true);
-    setFormError(null);
-    try {
+    await formSave.run(async () => {
       const payload = {
         title: form.title.trim(),
         slug: form.slug.trim() || slugify(form.title),
@@ -208,17 +216,7 @@ export default function EventsPage() {
       }
       setEditorOpen(false);
       await load();
-    } catch (err) {
-      setFormError(
-        err instanceof ApiError
-          ? err.message
-          : err instanceof Error
-            ? err.message
-            : "Fehler beim Speichern",
-      );
-    } finally {
-      setSaving(false);
-    }
+    }, null);
   }
 
   async function handleDelete(ev: EventRow) {
@@ -298,11 +296,20 @@ export default function EventsPage() {
             <Loader2 className="w-5 h-5 animate-spin mr-2" />
             Lade Veranstaltungen…
           </div>
-        ) : error ? (
-          <div className="rounded-lg bg-[var(--color-error-container)] text-[var(--color-on-error-container)] p-4 text-sm">
-            {error}
-          </div>
-        ) : events.length === 0 ? (
+        ) : (
+          <>
+          {error && (
+            <div className="rounded-lg bg-[var(--color-error-container)] text-[var(--color-on-error-container)] p-4 text-sm mb-4">
+              {error}
+            </div>
+          )}
+          {refreshing && (
+            <div className="flex items-center gap-2 text-xs text-[var(--color-on-surface-variant)] mb-3">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              Aktualisiere…
+            </div>
+          )}
+          {!loaded ? null : events.length === 0 ? (
           <div className="rounded-xl bg-[var(--color-surface-container-lowest)] p-12 text-center max-w-xl mx-auto" style={{ boxShadow: "var(--shadow-ambient)" }}>
             <div className="w-14 h-14 rounded-full bg-[var(--color-surface-container-high)] flex items-center justify-center mx-auto mb-4">
               <PartyPopper className="w-7 h-7 text-[var(--color-on-surface-variant)]" />
@@ -415,6 +422,8 @@ export default function EventsPage() {
               </article>
             ))}
           </div>
+        )}
+          </>
         )}
       </main>
 
@@ -646,9 +655,9 @@ export default function EventsPage() {
             )}
           </fieldset>
 
-          {formError && (
+          {formSave.error && (
             <div className="rounded-lg bg-[var(--color-error-container)] text-[var(--color-on-error-container)] p-3 text-sm">
-              {formError}
+              {formSave.error}
             </div>
           )}
 
@@ -657,12 +666,12 @@ export default function EventsPage() {
               type="button"
               variant="ghost"
               onClick={() => setEditorOpen(false)}
-              disabled={saving}
+              disabled={formSave.pending}
             >
               Abbrechen
             </Button>
-            <Button type="submit" variant="primary" disabled={saving}>
-              {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+            <Button type="submit" variant="primary" disabled={formSave.pending}>
+              {formSave.pending && <Loader2 className="w-4 h-4 animate-spin" />}
               Speichern
             </Button>
           </div>

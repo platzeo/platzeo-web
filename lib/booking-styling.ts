@@ -15,6 +15,74 @@ export function getFontHref(fontFamily: string | null | undefined): string | nul
   return FONT_HREFS[fontFamily] ?? null;
 }
 
+export const CUSTOM_CSS_MAX_LENGTH = 20_000;
+
+// Constructs that must never appear in restaurant-supplied CSS. The CSS is
+// injected via <style dangerouslySetInnerHTML>, so anything that could close
+// the style element, pull in remote stylesheets or (in legacy engines) run
+// script is rejected outright. Backslashes are banned too so none of these
+// tokens can be smuggled in via CSS escape sequences (e.g. `\3c` for `<`).
+const BANNED_CSS_PATTERNS: RegExp[] = [
+  /[<>]/,
+  /\\/,
+  /<\/style/i,
+  /@import\b/i,
+  /@charset\b/i,
+  /expression\s*\(/i,
+  /javascript\s*:/i,
+  /vbscript\s*:/i,
+  /-moz-binding\s*:/i,
+  /\bbehavior\s*:/i,
+];
+
+const CSS_URL_RE = /url\(\s*(['"]?)([\s\S]*?)\1\s*\)/gi;
+const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
+
+/**
+ * Validate restaurant-supplied custom CSS for the public booking page.
+ * Returns the input unchanged when it is acceptable, otherwise "" — the
+ * caller must treat an empty result as "no custom CSS". Rejects:
+ *   - `<` / `>` (and therefore `</style>`), backslash escapes
+ *   - `@import`, `expression(`, `javascript:` and similar legacy vectors
+ *   - `url(...)` with a scheme other than http(s) or `data:image/…`
+ *   - unbalanced braces or a `}` that would escape the scoping wrapper
+ */
+export function sanitizeCustomCss(css: string | null | undefined): string {
+  if (typeof css !== "string") return "";
+  if (!css.trim()) return "";
+  if (css.length > CUSTOM_CSS_MAX_LENGTH) return "";
+
+  // Check against a comment-stripped copy so `@im/**/port`-style splitting
+  // cannot hide a banned token; the original text is what gets returned.
+  const stripped = css.replace(/\/\*[\s\S]*?\*\//g, "");
+
+  for (const re of BANNED_CSS_PATTERNS) {
+    if (re.test(stripped)) return "";
+  }
+
+  for (const match of stripped.matchAll(CSS_URL_RE)) {
+    const target = match[2].trim();
+    if (!URL_SCHEME_RE.test(target)) continue; // relative / same-origin path
+    if (/^https?:\/\//i.test(target)) continue;
+    if (/^data:image\//i.test(target)) continue;
+    return "";
+  }
+
+  // Braces must balance and the depth may never drop below zero, otherwise a
+  // stray `}` would close the `.scope { … }` wrapper and let rules leak out.
+  let depth = 0;
+  for (const ch of stripped) {
+    if (ch === "{") depth++;
+    else if (ch === "}") {
+      depth--;
+      if (depth < 0) return "";
+    }
+  }
+  if (depth !== 0) return "";
+
+  return css;
+}
+
 // Light-mode surface vars. The public page/embed rely on globals.css defaults
 // for light, but the admin preview needs them explicitly to neutralise the
 // admin's own theme inside the preview scope (and to back the "auto" base).
@@ -133,10 +201,12 @@ export function buildScopedBookingCss({
     );
   }
 
-  if (typeof customCss === "string" && customCss.trim()) {
-    // Restaurant-supplied CSS — scoped so it can't escape the booking page.
-    // CSS itself can't run code, but we still wrap to limit blast radius.
-    parts.push(`.${scope} { ${customCss} }`);
+  // Restaurant-supplied CSS — validated on save, but re-checked here so a
+  // value written before the check existed (or via another path) can never
+  // break out of the <style> element or the scoping wrapper.
+  const safeCustomCss = sanitizeCustomCss(customCss);
+  if (safeCustomCss) {
+    parts.push(`.${scope} { ${safeCustomCss} }`);
   }
 
   return parts.join("\n");

@@ -3,12 +3,13 @@ import { db } from "@/lib/db";
 import {
   restaurants,
   guests,
+  reservations,
   resources,
   resourceBookings,
   resourceBookingManageTokens,
   resourceBlocks,
 } from "@/lib/db/schema";
-import { and, eq, gte, lte, sql } from "drizzle-orm";
+import { and, eq, gt, lt, sql } from "drizzle-orm";
 import {
   resourceBookingPublicSchema,
   zodFieldErrors,
@@ -22,12 +23,26 @@ import {
 } from "@/lib/security";
 import { computeResourcePriceCents } from "@/lib/resource-pricing";
 import { sendResourceBookingConfirmedEmail } from "@/lib/email";
+import { dateStrInTz } from "@/lib/dates";
+import {
+  BookingConflictError,
+  bookingLock,
+  checkResourceAdvance,
+  countResourceConflicts,
+  resourceBlockConflicts,
+} from "@/lib/availability";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
 };
+
+const ADVANCE_MESSAGES = {
+  date_past: "Der gewählte Zeitpunkt liegt in der Vergangenheit",
+  too_far_ahead: "Der gewählte Zeitpunkt liegt zu weit in der Zukunft",
+  too_soon: "Der gewählte Zeitpunkt liegt zu kurzfristig",
+} as const;
 
 export async function OPTIONS() {
   return new Response(null, { status: 204, headers: CORS });
@@ -62,6 +77,13 @@ export async function POST(
   const data = parsed.data;
   const startsAt = new Date(data.startsAt);
   const endsAt = new Date(data.endsAt);
+  if (isNaN(startsAt.getTime()) || isNaN(endsAt.getTime())) {
+    return Response.json(
+      { error: "Ungültiger Zeitraum" },
+      { status: 400, headers: CORS },
+    );
+  }
+  const candidate = { startsAt, endsAt };
 
   const [restaurant] = await db
     .select()
@@ -72,6 +94,12 @@ export async function POST(
     return Response.json(
       { error: "Restaurant nicht gefunden" },
       { status: 404, headers: CORS },
+    );
+  }
+  if (restaurant.status === "suspended") {
+    return Response.json(
+      { error: "Online-Buchungen sind derzeit nicht möglich" },
+      { status: 403, headers: CORS },
     );
   }
 
@@ -113,67 +141,39 @@ export async function POST(
     );
   }
 
-  // Reject if a block conflicts, or all units are already booked at this time.
-  const overlapEnd = new Date(endsAt.getTime() + resource.bufferMinutes * 60000);
-
-  const overlappingBookings = await db
-    .select({ id: resourceBookings.id })
-    .from(resourceBookings)
-    .where(
-      and(
-        eq(resourceBookings.resourceId, resource.id),
-        sql`${resourceBookings.status} NOT IN ('cancelled', 'no_show')`,
-        lte(resourceBookings.startsAt, overlapEnd),
-        gte(resourceBookings.endsAt, startsAt),
-      ),
+  const now = new Date();
+  const advanceReason = checkResourceAdvance(resource, startsAt, now);
+  if (advanceReason) {
+    return Response.json(
+      { error: ADVANCE_MESSAGES[advanceReason] },
+      { status: 400, headers: CORS },
     );
+  }
+
+  // A linked table reservation must belong to this restaurant.
+  const linkedReservationId = data.linkedReservationId ?? null;
+  if (linkedReservationId) {
+    const [linked] = await db
+      .select({ id: reservations.id })
+      .from(reservations)
+      .where(
+        and(
+          eq(reservations.id, linkedReservationId),
+          eq(reservations.restaurantId, restaurant.id),
+        ),
+      )
+      .limit(1);
+    if (!linked) {
+      return Response.json(
+        { error: "Ungültige verknüpfte Reservierung" },
+        { status: 400, headers: CORS },
+      );
+    }
+  }
+
+  const email = data.email.trim().toLowerCase();
   const quantity = Math.max(1, resource.quantity);
-  if (overlappingBookings.length >= quantity) {
-    return Response.json(
-      { error: "Dieser Zeitraum ist bereits belegt" },
-      { status: 409, headers: CORS },
-    );
-  }
-
-  const conflictingBlocks = await db
-    .select({ id: resourceBlocks.id })
-    .from(resourceBlocks)
-    .where(
-      and(
-        eq(resourceBlocks.resourceId, resource.id),
-        lte(resourceBlocks.startsAt, endsAt),
-        gte(resourceBlocks.endsAt, startsAt),
-      ),
-    )
-    .limit(1);
-  if (conflictingBlocks.length > 0) {
-    return Response.json(
-      { error: "Dieser Zeitraum ist gesperrt" },
-      { status: 409, headers: CORS },
-    );
-  }
-
-  // Find or create guest (per-restaurant)
-  const email = data.email.toLowerCase();
-  let [guest] = await db
-    .select()
-    .from(guests)
-    .where(
-      and(eq(guests.restaurantId, restaurant.id), eq(guests.email, email)),
-    )
-    .limit(1);
-  if (!guest) {
-    [guest] = await db
-      .insert(guests)
-      .values({
-        restaurantId: restaurant.id,
-        firstName: data.firstName,
-        lastName: data.lastName,
-        email,
-        phone: data.phone ?? "",
-      })
-      .returning();
-  }
+  const bufferMs = resource.bufferMinutes * 60_000;
 
   const priceCents = computeResourcePriceCents({
     priceMode: resource.priceMode,
@@ -185,28 +185,110 @@ export async function POST(
   const status =
     resource.confirmationMode === "request" ? "pending" : "confirmed";
 
-  const [booking] = await db
-    .insert(resourceBookings)
-    .values({
-      restaurantId: restaurant.id,
-      resourceId: resource.id,
-      guestId: guest.id,
-      linkedReservationId: data.linkedReservationId ?? null,
-      startsAt,
-      endsAt,
-      partySize: data.partySize,
-      status,
-      priceCents,
-      notes: data.notes ?? null,
-      source: "online",
-    })
-    .returning();
-
   const manageToken = generateSecureToken(32);
-  await db.insert(resourceBookingManageTokens).values({
-    bookingId: booking.id,
-    token: hashToken(manageToken),
-  });
+
+  let created: {
+    booking: typeof resourceBookings.$inferSelect;
+    guest: typeof guests.$inferSelect;
+  };
+
+  try {
+    created = await db.transaction(async (tx) => {
+      // Serialise bookings per resource + day so the unit count below and
+      // the insert are atomic.
+      await tx.execute(
+        bookingLock(restaurant.id, resource.id, dateStrInTz(startsAt)),
+      );
+
+      // Candidate rows from a slightly wider window; the exact overlap
+      // semantics (buffer after both bookings, strict comparison) live in
+      // lib/availability so the public slots endpoint agrees with us.
+      const overlapWindowStart = new Date(startsAt.getTime() - bufferMs);
+      const overlapWindowEnd = new Date(endsAt.getTime() + bufferMs);
+      const nearbyBookings = await tx
+        .select({
+          startsAt: resourceBookings.startsAt,
+          endsAt: resourceBookings.endsAt,
+        })
+        .from(resourceBookings)
+        .where(
+          and(
+            eq(resourceBookings.resourceId, resource.id),
+            sql`${resourceBookings.status} NOT IN ('cancelled', 'no_show')`,
+            lt(resourceBookings.startsAt, overlapWindowEnd),
+            gt(resourceBookings.endsAt, overlapWindowStart),
+          ),
+        );
+      if (countResourceConflicts(nearbyBookings, candidate, resource.bufferMinutes) >= quantity) {
+        throw new BookingConflictError("Dieser Zeitraum ist bereits belegt");
+      }
+
+      const nearbyBlocks = await tx
+        .select({ startsAt: resourceBlocks.startsAt, endsAt: resourceBlocks.endsAt })
+        .from(resourceBlocks)
+        .where(
+          and(
+            eq(resourceBlocks.resourceId, resource.id),
+            lt(resourceBlocks.startsAt, overlapWindowEnd),
+            gt(resourceBlocks.endsAt, startsAt),
+          ),
+        );
+      if (nearbyBlocks.some((b) => resourceBlockConflicts(b, candidate, resource.bufferMinutes))) {
+        throw new BookingConflictError("Dieser Zeitraum ist gesperrt");
+      }
+
+      // Find or create guest (per-restaurant) without a select/insert race.
+      await tx
+        .insert(guests)
+        .values({
+          restaurantId: restaurant.id,
+          firstName: data.firstName,
+          lastName: data.lastName,
+          email,
+          phone: data.phone ?? "",
+        })
+        .onConflictDoNothing({ target: [guests.restaurantId, guests.email] });
+      const [guest] = await tx
+        .select()
+        .from(guests)
+        .where(and(eq(guests.restaurantId, restaurant.id), eq(guests.email, email)))
+        .limit(1);
+      if (!guest) {
+        throw new Error("guest upsert failed");
+      }
+
+      const [booking] = await tx
+        .insert(resourceBookings)
+        .values({
+          restaurantId: restaurant.id,
+          resourceId: resource.id,
+          guestId: guest.id,
+          linkedReservationId,
+          startsAt,
+          endsAt,
+          partySize: data.partySize,
+          status,
+          priceCents,
+          notes: data.notes ?? null,
+          source: "online",
+        })
+        .returning();
+
+      await tx.insert(resourceBookingManageTokens).values({
+        bookingId: booking.id,
+        token: hashToken(manageToken),
+      });
+
+      return { booking, guest };
+    });
+  } catch (err) {
+    if (err instanceof BookingConflictError) {
+      return Response.json({ error: err.message }, { status: err.status, headers: CORS });
+    }
+    throw err;
+  }
+
+  const { booking, guest } = created;
 
   const base = appBaseUrl();
   const manageUrl = `${base}/${slug}/manage?resource_token=${encodeURIComponent(manageToken)}`;

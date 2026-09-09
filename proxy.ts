@@ -116,9 +116,47 @@ const mainDomainMiddleware = auth((req) => {
   return NextResponse.next();
 });
 
+// Legacy / fallback hosts. `platzeo.rbm.systems` and `<slug>.platzeo.rbm.systems`
+// point at the same server and share the multi-SAN cert with their
+// platzeo.de twins, but platzeo.de is canonical. Redirect plain page
+// navigations there so crawlers and users end up on one origin.
+// Deliberately NOT redirected: API paths (POST bodies are dropped on
+// redirect; API clients may still use the old host), non-GET requests, and
+// the OAuth host (its callback URLs are registered with third parties).
+const LEGACY_ROOT_SUFFIX = ".platzeo.rbm.systems";
+const LEGACY_ROOT_HOST = "platzeo.rbm.systems";
+
+function legacyHostRedirect(req: NextRequest): NextResponse | null {
+  const hostname = (req.headers.get("host") || "").toLowerCase();
+  const { pathname, search } = req.nextUrl;
+  const isLegacy =
+    hostname === LEGACY_ROOT_HOST || hostname.endsWith(LEGACY_ROOT_SUFFIX);
+  if (!isLegacy) return null;
+  if (req.method !== "GET" && req.method !== "HEAD") return null;
+  if (pathname.startsWith("/api") || pathname.startsWith("/_next")) return null;
+
+  const sub = hostname === LEGACY_ROOT_HOST
+    ? ""
+    : hostname.slice(0, -LEGACY_ROOT_SUFFIX.length);
+  if (sub === "oauth") return null;
+
+  // Root -> www (matches the apex->www 301 nginx already does for platzeo.de);
+  // tenant -> same slug on platzeo.de. Absolute URL built from the Host
+  // header, so it is unaffected by auth() normalising req.nextUrl to
+  // AUTH_URL (the documented redirect-loop pitfall below) — and platzeo.de
+  // never redirects back to rbm.systems, so no loop is possible.
+  const target = sub ? `${sub}.platzeo.de` : "www.platzeo.de";
+  return NextResponse.redirect(`https://${target}${pathname}${search}`, {
+    status: 301,
+  });
+}
+
 export default function middleware(req: NextRequest) {
   const hostname = req.headers.get("host") || "";
   const { pathname } = req.nextUrl;
+
+  const legacyRedirect = legacyHostRedirect(req);
+  if (legacyRedirect) return legacyRedirect;
 
   // Restaurant subdomain - handle BEFORE auth so req.nextUrl keeps the real
   // subdomain hostname. If handled inside auth(), req.nextUrl is normalised to
@@ -131,7 +169,10 @@ export default function middleware(req: NextRequest) {
       pathname.startsWith("/logos") ||
       pathname.startsWith("/photos") ||
       pathname.startsWith("/uploads") ||
-      pathname.startsWith("/my")
+      pathname.startsWith("/my") ||
+      // app/robots.ts must answer on tenant hosts too; without this it would
+      // fall into the "invalid subpath" 404 below.
+      pathname === "/robots.txt"
     ) {
       return NextResponse.next();
     }

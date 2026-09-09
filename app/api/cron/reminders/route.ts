@@ -1,20 +1,93 @@
 import { db } from "@/lib/db";
-import { reservations, guests, restaurants, reservationManageTokens } from "@/lib/db/schema";
-import { eq, and, sql, isNull } from "drizzle-orm";
+import {
+  reservations,
+  guests,
+  restaurants,
+  reservationManageTokens,
+  bookingVerifications,
+} from "@/lib/db/schema";
+import { eq, and, sql, isNull, inArray, ne, lt } from "drizzle-orm";
 import { sendBookingReminderEmail } from "@/lib/email";
-import { appBaseUrl } from "@/lib/security";
+import { appBaseUrl, generateSecureToken, hashToken, safeEqual } from "@/lib/security";
+import { addDaysStr, todayStr } from "@/lib/dates";
+import { dispatchWebhook } from "@/lib/webhooks";
 
+/**
+ * GET /api/cron/reminders
+ *
+ * Authenticated with `Authorization: Bearer <CRON_SECRET>` (the `?token=`
+ * query parameter is still accepted as a fallback for existing crontabs).
+ *
+ * Job 1 – reminder emails for tomorrow's reservations.
+ * Job 2 – cancel reservations whose email verification expired unanswered.
+ */
 export async function GET(request: Request) {
-  // Simple auth: require a secret token to prevent public access
-  const { searchParams } = new URL(request.url);
-  const token = searchParams.get("token");
+  const secret = process.env.CRON_SECRET;
+  if (!secret) {
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const authHeader = request.headers.get("authorization") ?? "";
+  const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  const queryToken = new URL(request.url).searchParams.get("token") ?? "";
+  const presented = bearer || queryToken;
 
-  if (token !== process.env.CRON_SECRET) {
+  if (!presented || !safeEqual(presented, secret)) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  // Find reservations for tomorrow that haven't been reminded yet
-  // Exclude walkin and cancelled/no_show reservations
+  const reminders = await sendReminders();
+  const expired = await cancelExpiredVerifications();
+
+  return Response.json({
+    sent: reminders.sent,
+    failed: reminders.failed,
+    total: reminders.total,
+    expiredCancelled: expired.cancelled,
+  });
+}
+
+// ─── Job 1: reminders ───────────────────────────────────────────────
+
+async function sendReminders(): Promise<{ sent: number; failed: number; total: number }> {
+  // "Tomorrow" in the restaurant timezone, not the DB session's CURRENT_DATE.
+  const targetDate = addDaysStr(todayStr(), 1);
+
+  // Candidates: tomorrow, confirmed/pending, not walk-in, not yet reminded,
+  // restaurant not suspended.
+  const candidates = await db
+    .select({ id: reservations.id })
+    .from(reservations)
+    .innerJoin(restaurants, eq(reservations.restaurantId, restaurants.id))
+    .where(
+      and(
+        eq(reservations.date, targetDate),
+        sql`${reservations.status} IN ('confirmed', 'pending')`,
+        sql`${reservations.source} != 'walkin'`,
+        isNull(reservations.reminderSentAt),
+        ne(restaurants.status, "suspended"),
+      ),
+    );
+
+  if (candidates.length === 0) return { sent: 0, failed: 0, total: 0 };
+
+  // Claim first so a concurrent/overlapping cron run cannot send twice.
+  const claimed = await db
+    .update(reservations)
+    .set({ reminderSentAt: new Date() })
+    .where(
+      and(
+        inArray(
+          reservations.id,
+          candidates.map((c) => c.id),
+        ),
+        isNull(reservations.reminderSentAt),
+      ),
+    )
+    .returning({ id: reservations.id });
+
+  if (claimed.length === 0) return { sent: 0, failed: 0, total: 0 };
+  const claimedIds = claimed.map((c) => c.id);
+
   const rows = await db
     .select({
       reservation: reservations,
@@ -24,53 +97,129 @@ export async function GET(request: Request) {
     .from(reservations)
     .innerJoin(guests, eq(reservations.guestId, guests.id))
     .innerJoin(restaurants, eq(reservations.restaurantId, restaurants.id))
-    .where(
-      and(
-        sql`${reservations.date} = CURRENT_DATE + INTERVAL '1 day'`,
-        sql`${reservations.status} IN ('confirmed', 'pending')`,
-        sql`${reservations.source} != 'walkin'`,
-        isNull(reservations.reminderSentAt)
-      )
-    );
+    .where(inArray(reservations.id, claimedIds));
 
-  let sent = 0;
+  // Manage tokens are stored hashed, so an existing row only tells us the
+  // guest was issued a self-service link. For those we mint a fresh token
+  // (batched) so the reminder carries a working manage URL.
+  const tokenRows = await db
+    .select({ reservationId: reservationManageTokens.reservationId })
+    .from(reservationManageTokens)
+    .where(inArray(reservationManageTokens.reservationId, claimedIds));
+  const hasManageToken = new Set(tokenRows.map((t) => t.reservationId));
 
-  const base = appBaseUrl();
-
-  for (const row of rows) {
-    const { reservation, guest, restaurant } = row;
-
-    // Look up existing manage token for this reservation
-    const [manageTokenRow] = await db
-      .select()
-      .from(reservationManageTokens)
-      .where(eq(reservationManageTokens.reservationId, reservation.id))
-      .limit(1);
-
-    const manageUrl = manageTokenRow
-      ? `${base}/${restaurant.slug}/manage?token=${encodeURIComponent(manageTokenRow.token)}`
-      : undefined;
-
-    await sendBookingReminderEmail({
-      guestEmail: guest.email,
-      guestFirstName: guest.firstName,
-      guestLastName: guest.lastName,
-      restaurantName: restaurant.name,
-      restaurantAddress: `${restaurant.address || ""}, ${restaurant.city || ""}`.replace(/^, |, $/g, ""),
-      restaurantPhone: restaurant.phone || "",
-      date: reservation.date,
-      time: reservation.time,
-      partySize: reservation.partySize,
-      manageUrl,
-    });
-
-    await db
-      .update(reservations)
-      .set({ reminderSentAt: new Date() })
-      .where(eq(reservations.id, reservation.id));
-
-    sent++;
+  const freshTokens = new Map<string, string>();
+  const tokenInserts: (typeof reservationManageTokens.$inferInsert)[] = [];
+  for (const { reservation } of rows) {
+    if (!hasManageToken.has(reservation.id)) continue;
+    const raw = generateSecureToken(32);
+    freshTokens.set(reservation.id, raw);
+    tokenInserts.push({ reservationId: reservation.id, token: hashToken(raw) });
+  }
+  if (tokenInserts.length > 0) {
+    await db.insert(reservationManageTokens).values(tokenInserts);
   }
 
-  return Response.json({ sent, total: rows.length });
+  const base = appBaseUrl();
+  let sent = 0;
+  let failed = 0;
+
+  for (const { reservation, guest, restaurant } of rows) {
+    const raw = freshTokens.get(reservation.id);
+    const manageUrl = raw
+      ? `${base}/${restaurant.slug}/manage?token=${encodeURIComponent(raw)}`
+      : undefined;
+
+    try {
+      await sendBookingReminderEmail({
+        guestEmail: guest.email,
+        guestFirstName: guest.firstName,
+        guestLastName: guest.lastName,
+        restaurantName: restaurant.name,
+        restaurantAddress: `${restaurant.address || ""}, ${restaurant.city || ""}`.replace(/^, |, $/g, ""),
+        restaurantPhone: restaurant.phone || "",
+        date: reservation.date,
+        time: reservation.time,
+        partySize: reservation.partySize,
+        manageUrl,
+      });
+      sent++;
+    } catch (err) {
+      failed++;
+      console.error("[cron/reminders] reminder failed", {
+        reservationId: reservation.id,
+        restaurantId: restaurant.id,
+        err,
+      });
+      // Release the claim so the next run retries this one.
+      await db
+        .update(reservations)
+        .set({ reminderSentAt: null })
+        .where(eq(reservations.id, reservation.id))
+        .catch((e) => console.error("[cron/reminders] could not release claim", e));
+    }
+  }
+
+  return { sent, failed, total: rows.length };
+}
+
+// ─── Job 2: expired email verifications ─────────────────────────────
+
+async function cancelExpiredVerifications(): Promise<{ cancelled: number }> {
+  const now = new Date();
+
+  const expired = await db
+    .select({
+      reservationId: bookingVerifications.reservationId,
+      restaurantId: reservations.restaurantId,
+    })
+    .from(bookingVerifications)
+    .innerJoin(reservations, eq(bookingVerifications.reservationId, reservations.id))
+    .innerJoin(restaurants, eq(reservations.restaurantId, restaurants.id))
+    .where(
+      and(
+        isNull(bookingVerifications.verifiedAt),
+        lt(bookingVerifications.expiresAt, now),
+        eq(reservations.status, "pending"),
+        ne(restaurants.status, "suspended"),
+      ),
+    );
+
+  if (expired.length === 0) return { cancelled: 0 };
+
+  const cancelledRows = await db
+    .update(reservations)
+    .set({ status: "cancelled", updatedAt: now })
+    .where(
+      and(
+        inArray(
+          reservations.id,
+          expired.map((e) => e.reservationId),
+        ),
+        eq(reservations.status, "pending"),
+      ),
+    )
+    .returning();
+
+  for (const reservation of cancelledRows) {
+    try {
+      dispatchWebhook({
+        restaurantId: reservation.restaurantId,
+        event: "reservation.cancelled",
+        data: { reservation, source: "verification_expired" },
+      });
+      dispatchWebhook({
+        restaurantId: reservation.restaurantId,
+        event: "reservation.updated",
+        data: { reservation },
+      });
+    } catch (err) {
+      console.error("[cron/reminders] webhook dispatch failed", {
+        reservationId: reservation.id,
+        err,
+      });
+    }
+  }
+
+  return { cancelled: cancelledRows.length };
 }

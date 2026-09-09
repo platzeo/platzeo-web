@@ -1,9 +1,11 @@
 import { MarketingNav } from "./nav";
 import { MarketingFooter } from "./footer";
+import { BetaBanner } from "@/components/beta-banner";
 
 export function MarketingPageShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen flex flex-col">
+      <BetaBanner />
       <MarketingNav />
       <main className="flex-1">{children}</main>
       <MarketingFooter />

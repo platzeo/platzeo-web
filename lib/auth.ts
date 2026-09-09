@@ -5,6 +5,9 @@ import { db } from "@/lib/db";
 import { users, userRestaurants } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { rateLimit } from "@/lib/security";
+// Type-only import so "next-auth/jwt" is part of the program and the JWT
+// augmentation below is applied (augmentations alone do not load a module).
+import type {} from "next-auth/jwt";
 
 declare module "next-auth" {
   interface Session {
@@ -28,7 +31,7 @@ declare module "next-auth" {
   }
 }
 
-declare module "@auth/core/jwt" {
+declare module "next-auth/jwt" {
   interface JWT {
     id: string;
     role: string;

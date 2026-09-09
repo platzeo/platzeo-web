@@ -6,6 +6,8 @@ import {
   users,
   userRestaurants,
   staffDevices,
+  restaurants,
+  userRoleEnum,
 } from "@/lib/db/schema";
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { hashToken } from "@/lib/security";
@@ -17,7 +19,23 @@ export type SessionUser = {
   firstName: string;
   lastName: string;
   restaurantId: string | null;
+  /**
+   * How the identity was established. Absent/`"session"` for NextAuth
+   * cookie sessions, `"staff_bearer"` for staff-app `plz_staff_` tokens.
+   */
+  authKind?: "session" | "staff_bearer";
+  /** Staff device the bearer token is bound to (staff-app tokens only). */
+  deviceId?: string | null;
 };
+
+/**
+ * True when the caller authenticated with a staff-app bearer token
+ * (device-bound or not). Such identities may run floor operations but must
+ * never reach account-level features like billing.
+ */
+export function isStaffDeviceIdentity(user: SessionUser): boolean {
+  return user.authKind === "staff_bearer";
+}
 
 async function staffBearerUser(): Promise<SessionUser | null> {
   const h = await headers();
@@ -98,6 +116,8 @@ async function staffBearerUser(): Promise<SessionUser | null> {
     lastName: user.lastName,
     role: role ?? user.role,
     restaurantId,
+    authKind: "staff_bearer",
+    deviceId: session.deviceId ?? null,
   };
 }
 
@@ -111,7 +131,7 @@ export async function requireAuth(): Promise<
 > {
   const session = await auth();
   if (session?.user) {
-    return [session.user as SessionUser, null];
+    return [{ ...(session.user as SessionUser), authKind: "session" }, null];
   }
 
   const staffUser = await staffBearerUser();
@@ -120,13 +140,26 @@ export async function requireAuth(): Promise<
   return [null, Response.json({ error: "Unauthorized" }, { status: 401 })];
 }
 
+export type RestaurantAuthOptions = {
+  /**
+   * Let callers on an expired trial through. Only billing endpoints should
+   * set this, so a lapsed tenant can still subscribe. Suspended tenants are
+   * always rejected.
+   */
+  allowExpiredTrial?: boolean;
+};
+
 /**
  * Get the authenticated user and their restaurant ID, or return an error Response.
  * Returns [user, restaurantId, null] on success, [null, null, Response] on failure.
+ *
+ * Also enforces the tenant's lifecycle status: suspended restaurants and
+ * expired trials are rejected with 403 (platform admins bypass this so they
+ * can still inspect / impersonate such tenants).
  */
-export async function requireRestaurantAuth(): Promise<
-  [SessionUser, string, null] | [null, null, Response]
-> {
+export async function requireRestaurantAuth(
+  options: RestaurantAuthOptions = {},
+): Promise<[SessionUser, string, null] | [null, null, Response]> {
   const [user, errorRes] = await requireAuth();
   if (!user) return [null, null, errorRes!];
 
@@ -146,6 +179,38 @@ export async function requireRestaurantAuth(): Promise<
       Response.json({ error: "No restaurant assigned" }, { status: 403 }),
     ];
   }
+
+  if (user.role !== "platform_admin") {
+    const [tenant] = await db
+      .select({
+        status: restaurants.status,
+        trialEndsAt: restaurants.trialEndsAt,
+      })
+      .from(restaurants)
+      .where(eq(restaurants.id, restaurantId))
+      .limit(1);
+
+    if (tenant?.status === "suspended") {
+      return [
+        null,
+        null,
+        Response.json({ error: "Restaurant gesperrt" }, { status: 403 }),
+      ];
+    }
+    if (
+      tenant?.status === "trial" &&
+      tenant.trialEndsAt &&
+      tenant.trialEndsAt.getTime() < Date.now() &&
+      !options.allowExpiredTrial
+    ) {
+      return [
+        null,
+        null,
+        Response.json({ error: "Testphase abgelaufen" }, { status: 403 }),
+      ];
+    }
+  }
+
   return [user, restaurantId, null];
 }
 
@@ -173,13 +238,13 @@ export async function requireSuperAdmin(): Promise<
 /** @deprecated Use {@link requireSuperAdmin}. Kept as an alias so any stragglers still gate correctly. */
 export const requirePlatformAuth = requireSuperAdmin;
 
-/** Roles that operate above a single restaurant. */
-export const PLATFORM_ROLES = ["platform_admin", "org_owner"] as const;
-/** Roles that are bound to one or more restaurants. */
-export const RESTAURANT_ROLES = ["restaurant_owner", "manager", "host"] as const;
-/** Every value of the `user_role` enum. Keep in sync with lib/db/schema.ts. */
-export const USER_ROLES = [...PLATFORM_ROLES, ...RESTAURANT_ROLES] as const;
+/** Every value of the `user_role` enum, derived from lib/db/schema.ts. */
+export const USER_ROLES = userRoleEnum.enumValues;
 export type UserRole = (typeof USER_ROLES)[number];
+/** Roles that operate above a single restaurant. */
+export const PLATFORM_ROLES = ["platform_admin", "org_owner"] as const satisfies readonly UserRole[];
+/** Roles that are bound to one or more restaurants. */
+export const RESTAURANT_ROLES = ["restaurant_owner", "manager", "host"] as const satisfies readonly UserRole[];
 
 /**
  * The reach of a caller inside the /platform area.
@@ -227,24 +292,34 @@ export async function requirePlatformScope(): Promise<
   return [null, Response.json({ error: "Forbidden" }, { status: 403 })];
 }
 
+/**
+ * Build a role set whose members are type-checked against the `user_role`
+ * enum (a typo like "restaurant_manager" fails to compile). Exposed as
+ * `ReadonlySet<string>` so `.has(user.role)` works with the untyped
+ * `SessionUser.role`.
+ */
+function roleSet(...roles: UserRole[]): ReadonlySet<string> {
+  return new Set<string>(roles);
+}
+
 // Roles allowed to perform daily floor operations from the staff app
 // (reservations, table state, loyalty stamps).
-export const STAFF_OPS_ROLES = new Set<string>([
+export const STAFF_OPS_ROLES = roleSet(
   "platform_admin",
   "org_owner",
   "restaurant_owner",
   "manager",
   "host",
-]);
+);
 
 // Roles allowed to perform restaurant configuration changes
 // (table layout, deletes, settings, team & devices). Excludes `host`.
-export const STAFF_ADMIN_ROLES = new Set<string>([
+export const STAFF_ADMIN_ROLES = roleSet(
   "platform_admin",
   "org_owner",
   "restaurant_owner",
   "manager",
-]);
+);
 
 /**
  * Returns a 403 Response if the user's role is not in the allowed set,
@@ -253,7 +328,7 @@ export const STAFF_ADMIN_ROLES = new Set<string>([
  */
 export function requireRole(
   user: SessionUser,
-  allowed: Set<string>,
+  allowed: ReadonlySet<string>,
 ): Response | null {
   if (allowed.has(user.role)) return null;
   return Response.json({ error: "Forbidden" }, { status: 403 });

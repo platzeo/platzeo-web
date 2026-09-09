@@ -1,9 +1,12 @@
 import { db } from "@/lib/db";
+import { loyaltyAppleDeviceRegistrations } from "@/lib/db/schema";
+import { and, eq, sql } from "drizzle-orm";
 import {
-  loyaltyAppleDeviceRegistrations,
-  loyaltyCards,
-} from "@/lib/db/schema";
-import { and, eq, or } from "drizzle-orm";
+  authCardBySerial,
+  isOurPassType,
+  isUuidSerial,
+  parseApplePassAuth,
+} from "@/lib/loyalty/apple-webservice-auth";
 
 /**
  * Apple PassKit Web Service - register/unregister a device for a pass.
@@ -19,114 +22,70 @@ import { and, eq, or } from "drizzle-orm";
  *
  * The authenticationToken we hand out in the .pkpass is the card's qrToken,
  * so we look up the card by serialNumber (which is either the Apple-specific
- * serial or the card id) and compare it to the header.
+ * serial or the card id) and compare it to the header in constant time.
+ * Wrong pass type, malformed serial, unknown serial and bad token all yield
+ * 401 so nothing can be enumerated.
  */
-async function authCardBySerial(serialNumber: string, token: string) {
-  const [row] = await db
-    .select({
-      id: loyaltyCards.id,
-      qrToken: loyaltyCards.qrToken,
-    })
-    .from(loyaltyCards)
-    .where(
-      or(
-        eq(loyaltyCards.appleSerialNumber, serialNumber),
-        eq(loyaltyCards.id, serialNumber),
-      ),
-    )
-    .limit(1);
-  if (!row) return null;
-  if (row.qrToken !== token) return null;
-  return row;
-}
+type Params = Promise<{
+  deviceLibraryIdentifier: string;
+  passTypeIdentifier: string;
+  serialNumber: string;
+}>;
 
-function parseAuth(req: Request): string | null {
-  const authHeader = req.headers.get("authorization") ?? "";
-  const match = /^ApplePass\s+(.+)$/i.exec(authHeader);
-  return match ? match[1].trim() : null;
-}
-
-export async function POST(
-  req: Request,
-  {
-    params,
-  }: {
-    params: Promise<{
-      deviceLibraryIdentifier: string;
-      passTypeIdentifier: string;
-      serialNumber: string;
-    }>;
-  },
-) {
+async function authenticate(req: Request, params: Params) {
   const { deviceLibraryIdentifier, passTypeIdentifier, serialNumber } = await params;
-
-  const token = parseAuth(req);
-  if (!token) return new Response("Unauthorized", { status: 401 });
-
+  if (!isOurPassType(passTypeIdentifier) || !isUuidSerial(serialNumber)) return null;
+  const token = parseApplePassAuth(req);
+  if (!token) return null;
   const card = await authCardBySerial(serialNumber, token);
-  if (!card) return new Response("Unauthorized", { status: 401 });
+  if (!card) return null;
+  return { deviceLibraryIdentifier, passTypeIdentifier, cardId: card.id };
+}
 
-  const body = (await req.json().catch(() => null)) as { pushToken?: string } | null;
-  if (!body?.pushToken) {
+export async function POST(req: Request, { params }: { params: Params }) {
+  const auth = await authenticate(req, params);
+  if (!auth) return new Response("Unauthorized", { status: 401 });
+
+  const body = (await req.json().catch(() => null)) as { pushToken?: unknown } | null;
+  const pushToken = typeof body?.pushToken === "string" ? body.pushToken.trim() : "";
+  if (!pushToken || pushToken.length > 200) {
     return new Response("Bad Request", { status: 400 });
   }
 
-  const [existing] = await db
-    .select({ id: loyaltyAppleDeviceRegistrations.id })
-    .from(loyaltyAppleDeviceRegistrations)
-    .where(
-      and(
-        eq(loyaltyAppleDeviceRegistrations.deviceLibraryIdentifier, deviceLibraryIdentifier),
-        eq(loyaltyAppleDeviceRegistrations.passTypeIdentifier, passTypeIdentifier),
-        eq(loyaltyAppleDeviceRegistrations.cardId, card.id),
-      ),
-    )
-    .limit(1);
+  // Upsert on apple_device_reg_unique_idx; `xmax = 0` is true only for a
+  // freshly inserted row, so we can answer 201 vs 200 without a pre-select.
+  const [row] = await db
+    .insert(loyaltyAppleDeviceRegistrations)
+    .values({
+      cardId: auth.cardId,
+      deviceLibraryIdentifier: auth.deviceLibraryIdentifier,
+      passTypeIdentifier: auth.passTypeIdentifier,
+      pushToken,
+    })
+    .onConflictDoUpdate({
+      target: [
+        loyaltyAppleDeviceRegistrations.deviceLibraryIdentifier,
+        loyaltyAppleDeviceRegistrations.passTypeIdentifier,
+        loyaltyAppleDeviceRegistrations.cardId,
+      ],
+      set: { pushToken, updatedAt: new Date() },
+    })
+    .returning({ inserted: sql<boolean>`(xmax = 0)` });
 
-  if (existing) {
-    await db
-      .update(loyaltyAppleDeviceRegistrations)
-      .set({ pushToken: body.pushToken, updatedAt: new Date() })
-      .where(eq(loyaltyAppleDeviceRegistrations.id, existing.id));
-    return new Response(null, { status: 200 });
-  }
-
-  await db.insert(loyaltyAppleDeviceRegistrations).values({
-    cardId: card.id,
-    deviceLibraryIdentifier,
-    passTypeIdentifier,
-    pushToken: body.pushToken,
-  });
-  return new Response(null, { status: 201 });
+  return new Response(null, { status: row?.inserted ? 201 : 200 });
 }
 
-export async function DELETE(
-  req: Request,
-  {
-    params,
-  }: {
-    params: Promise<{
-      deviceLibraryIdentifier: string;
-      passTypeIdentifier: string;
-      serialNumber: string;
-    }>;
-  },
-) {
-  const { deviceLibraryIdentifier, passTypeIdentifier, serialNumber } = await params;
-
-  const token = parseAuth(req);
-  if (!token) return new Response("Unauthorized", { status: 401 });
-
-  const card = await authCardBySerial(serialNumber, token);
-  if (!card) return new Response("Unauthorized", { status: 401 });
+export async function DELETE(req: Request, { params }: { params: Params }) {
+  const auth = await authenticate(req, params);
+  if (!auth) return new Response("Unauthorized", { status: 401 });
 
   await db
     .delete(loyaltyAppleDeviceRegistrations)
     .where(
       and(
-        eq(loyaltyAppleDeviceRegistrations.deviceLibraryIdentifier, deviceLibraryIdentifier),
-        eq(loyaltyAppleDeviceRegistrations.passTypeIdentifier, passTypeIdentifier),
-        eq(loyaltyAppleDeviceRegistrations.cardId, card.id),
+        eq(loyaltyAppleDeviceRegistrations.deviceLibraryIdentifier, auth.deviceLibraryIdentifier),
+        eq(loyaltyAppleDeviceRegistrations.passTypeIdentifier, auth.passTypeIdentifier),
+        eq(loyaltyAppleDeviceRegistrations.cardId, auth.cardId),
       ),
     );
   return new Response(null, { status: 200 });

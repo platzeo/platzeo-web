@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { eq, and } from "drizzle-orm";
+import { eq, and, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   guests,
@@ -101,129 +101,144 @@ export async function issueCard(input: IssueCardInput): Promise<IssuedCard> {
 
   const email = input.email.trim().toLowerCase();
 
-  // Look up or create the cross-restaurant guest account
-  let accountId: string | null = null;
-  const [account] = await db
-    .select({ id: guestAccounts.id })
-    .from(guestAccounts)
-    .where(eq(guestAccounts.email, email))
-    .limit(1);
-  if (account) accountId = account.id;
+  // Everything below runs in one transaction so two concurrent signups for
+  // the same guest cannot both allocate a card / card number. Unique
+  // indexes (guests_restaurant_email_idx, loyalty_cards_program_guest_idx)
+  // are the arbiter: the loser's insert is a no-op and it re-selects the
+  // winner's row, which keeps the call idempotent.
+  const result = await db.transaction(async (tx) => {
+    // Look up the cross-restaurant guest account
+    let accountId: string | null = null;
+    const [account] = await tx
+      .select({ id: guestAccounts.id })
+      .from(guestAccounts)
+      .where(eq(guestAccounts.email, email))
+      .limit(1);
+    if (account) accountId = account.id;
 
-  // Find-or-create the per-restaurant guest row
-  const [existingGuest] = await db
-    .select()
-    .from(guests)
-    .where(and(eq(guests.restaurantId, input.restaurantId), eq(guests.email, email)))
-    .limit(1);
-
-  let guestId: string;
-  if (existingGuest) {
-    guestId = existingGuest.id;
-    if (!existingGuest.accountId && accountId) {
-      await db
+    // Find-or-create the per-restaurant guest row
+    const guestWhere = and(eq(guests.restaurantId, input.restaurantId), eq(guests.email, email));
+    let [guest] = await tx.select().from(guests).where(guestWhere).limit(1);
+    let guestCreated = false;
+    if (!guest) {
+      const [inserted] = await tx
+        .insert(guests)
+        .values({
+          restaurantId: input.restaurantId,
+          firstName: input.firstName,
+          lastName: input.lastName,
+          email,
+          phone: input.phone ?? "",
+          accountId,
+        })
+        .onConflictDoNothing({ target: [guests.restaurantId, guests.email] })
+        .returning();
+      if (inserted) {
+        guest = inserted;
+        guestCreated = true;
+      } else {
+        [guest] = await tx.select().from(guests).where(guestWhere).limit(1);
+      }
+      if (!guest) throw new Error("Guest lookup failed after insert");
+    }
+    if (!guest.accountId && accountId) {
+      await tx
         .update(guests)
         .set({ accountId, updatedAt: new Date() })
-        .where(eq(guests.id, guestId));
+        .where(eq(guests.id, guest.id));
     }
-  } else {
-    const [newGuest] = await db
-      .insert(guests)
+    const guestId = guest.id;
+
+    // If card already exists for this (program, guest), return it
+    const cardWhere = and(eq(loyaltyCards.programId, program.id), eq(loyaltyCards.guestId, guestId));
+    const [existingCard] = await tx.select().from(loyaltyCards).where(cardWhere).limit(1);
+    if (existingCard) {
+      return { card: existingCard, created: false, guest, guestCreated, accountId };
+    }
+
+    // Allocate the next card number atomically (UPDATE ... RETURNING)
+    const [seq] = await tx
+      .update(loyaltyPrograms)
+      .set({ cardSequence: sql`${loyaltyPrograms.cardSequence} + 1`, updatedAt: new Date() })
+      .where(eq(loyaltyPrograms.id, program.id))
+      .returning({ cardSequence: loyaltyPrograms.cardSequence });
+    const nextSequence = seq?.cardSequence ?? (program.cardSequence ?? 0) + 1;
+
+    const cardNumber = `${program.slug}-${String(nextSequence).padStart(4, "0")}-${cardNumberSuffix(4)}`;
+    const qrToken = loyaltyQrToken();
+    const appleSerialNumber = crypto.randomUUID();
+    const expiresAt =
+      input.expiresAt !== undefined
+        ? input.expiresAt
+        : program.expiryMonths
+        ? new Date(Date.now() + program.expiryMonths * 30 * 24 * 60 * 60 * 1000)
+        : null;
+
+    const welcomeStamps = program.mode === "stamp" ? (program.welcomeBonus ?? 0) : 0;
+    const welcomePoints = program.mode === "points" ? (program.welcomeBonus ?? 0) : 0;
+    const stampCount = Math.max(0, (input.initialStamps ?? 0) + welcomeStamps);
+    const pointsBalance = Math.max(0, (input.initialPoints ?? 0) + welcomePoints);
+
+    const [card] = await tx
+      .insert(loyaltyCards)
       .values({
-        restaurantId: input.restaurantId,
-        firstName: input.firstName,
-        lastName: input.lastName,
-        email,
-        phone: input.phone ?? "",
+        programId: program.id,
+        guestId,
         accountId,
+        cardNumber,
+        qrToken,
+        appleSerialNumber,
+        expiresAt,
+        stampCount,
+        pointsBalance,
+        adminNotes: input.adminNotes ?? null,
       })
+      .onConflictDoNothing({ target: [loyaltyCards.programId, loyaltyCards.guestId] })
       .returning();
-    guestId = newGuest.id;
+    if (card) {
+      return { card, created: true, guest, guestCreated, accountId };
+    }
+
+    // Lost the race against a concurrent issue for the same guest.
+    const [raced] = await tx.select().from(loyaltyCards).where(cardWhere).limit(1);
+    if (!raced) throw new Error("Card lookup failed after insert");
+    return { card: raced, created: false, guest, guestCreated, accountId };
+  });
+
+  const { card, created, guest, guestCreated, accountId } = result;
+
+  if (guestCreated) {
     dispatchWebhook({
       restaurantId: input.restaurantId,
       event: "guest.created",
-      data: { guest: newGuest },
+      data: { guest },
     });
   }
 
-  // If card already exists for this (program, guest), return it
-  const [existingCard] = await db
-    .select()
-    .from(loyaltyCards)
-    .where(and(eq(loyaltyCards.programId, program.id), eq(loyaltyCards.guestId, guestId)))
-    .limit(1);
-  if (existingCard) {
-    return {
-      cardId: existingCard.id,
-      cardNumber: existingCard.cardNumber,
-      qrToken: existingCard.qrToken,
-      programSlug: program.slug,
-      guestId,
-      accountId,
-      created: false,
-    };
-  }
+  if (created) {
+    // Fire-and-forget Google Wallet upsert. Failures shouldn't block issuance;
+    // a background job can retry later (phase-2 concern).
+    if (isGoogleWalletConfigured()) {
+      void syncGoogleWallet(card.id).catch((err) => {
+        console.error("[loyalty] Google Wallet sync failed:", err);
+      });
+    }
 
-  // Allocate a new card
-  const nextSequence = (program.cardSequence ?? 0) + 1;
-  await db
-    .update(loyaltyPrograms)
-    .set({ cardSequence: nextSequence, updatedAt: new Date() })
-    .where(eq(loyaltyPrograms.id, program.id));
-
-  const cardNumber = `${program.slug}-${String(nextSequence).padStart(4, "0")}-${cardNumberSuffix(4)}`;
-  const qrToken = loyaltyQrToken();
-  const appleSerialNumber = crypto.randomUUID();
-  const expiresAt =
-    input.expiresAt !== undefined
-      ? input.expiresAt
-      : program.expiryMonths
-      ? new Date(Date.now() + program.expiryMonths * 30 * 24 * 60 * 60 * 1000)
-      : null;
-
-  const welcomeStamps = program.mode === "stamp" ? (program.welcomeBonus ?? 0) : 0;
-  const welcomePoints = program.mode === "points" ? (program.welcomeBonus ?? 0) : 0;
-  const stampCount = Math.max(0, (input.initialStamps ?? 0) + welcomeStamps);
-  const pointsBalance = Math.max(0, (input.initialPoints ?? 0) + welcomePoints);
-
-  const [card] = await db
-    .insert(loyaltyCards)
-    .values({
-      programId: program.id,
-      guestId,
-      accountId,
-      cardNumber,
-      qrToken,
-      appleSerialNumber,
-      expiresAt,
-      stampCount,
-      pointsBalance,
-      adminNotes: input.adminNotes ?? null,
-    })
-    .returning();
-
-  // Fire-and-forget Google Wallet upsert. Failures shouldn't block issuance;
-  // a background job can retry later (phase-2 concern).
-  if (isGoogleWalletConfigured()) {
-    void syncGoogleWallet(card.id).catch((err) => {
-      console.error("[loyalty] Google Wallet sync failed:", err);
+    dispatchWebhook({
+      restaurantId: input.restaurantId,
+      event: "loyalty.card.created",
+      data: { card },
     });
   }
-
-  dispatchWebhook({
-    restaurantId: input.restaurantId,
-    event: "loyalty.card.created",
-    data: { card },
-  });
 
   return {
     cardId: card.id,
-    cardNumber,
-    qrToken,
+    cardNumber: card.cardNumber,
+    qrToken: card.qrToken,
     programSlug: program.slug,
-    guestId,
+    guestId: guest.id,
     accountId,
-    created: true,
+    created,
   };
 }
 
@@ -277,6 +292,10 @@ export async function syncGoogleWallet(cardId: string) {
     stampCount: card.stampCount,
     pointsBalance: card.pointsBalance,
     rewardTitle: program.rewardTitle,
+    status: card.status,
+    expiresAt: card.expiresAt,
+    unitNameSingular: program.unitNameSingular,
+    unitNamePlural: program.unitNamePlural,
   });
 
   if (card.googleObjectId !== objectId) {

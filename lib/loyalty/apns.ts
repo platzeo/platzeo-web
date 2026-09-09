@@ -7,6 +7,8 @@ import {
   loyaltyCards,
 } from "@/lib/db/schema";
 import { eq, inArray } from "drizzle-orm";
+import { isGoogleWalletConfigured } from "./google-pass";
+import { syncGoogleWallet } from "./issuance";
 
 /**
  * APNs client for PassKit updates.
@@ -193,13 +195,24 @@ export async function notifyApplePassUpdate(cardId: string): Promise<void> {
 }
 
 /**
- * Touch the card's updatedAt timestamp and push to registered devices.
- * Call after any state change that Apple Wallet should reflect.
+ * Single "after write" hook for loyalty cards: bump updatedAt (the Apple
+ * web service uses it as the change tag), push to registered Apple devices
+ * and re-sync the Google Wallet object (balance + state). Call after any
+ * balance or status change. Never throws.
  */
 export async function markCardUpdatedAndNotify(cardId: string): Promise<void> {
-  await db
-    .update(loyaltyCards)
-    .set({ updatedAt: new Date() })
-    .where(eq(loyaltyCards.id, cardId));
+  try {
+    await db
+      .update(loyaltyCards)
+      .set({ updatedAt: new Date() })
+      .where(eq(loyaltyCards.id, cardId));
+  } catch (err) {
+    console.error("[loyalty] markCardUpdatedAndNotify: updatedAt bump failed:", err);
+  }
   void notifyApplePassUpdate(cardId);
+  if (isGoogleWalletConfigured()) {
+    void syncGoogleWallet(cardId).catch((err) => {
+      console.error("[loyalty] Google Wallet sync failed:", err);
+    });
+  }
 }

@@ -43,6 +43,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { unitPlural } from "@/lib/loyalty/units";
 
 // ─── Types ─────────────────────────────────────────────────────────
 
@@ -278,17 +279,24 @@ export default function LoyaltyPage() {
 
 // ─── Shared form primitives ────────────────────────────────────────
 
+/** Marks a setting that is stored but not yet honoured anywhere. */
+const NOT_ACTIVE = "Noch nicht aktiv";
+const NOT_ACTIVE_HINT = `${NOT_ACTIVE} - wird gespeichert, aber noch nicht angewendet.`;
+
 function Section({
   icon: Icon,
   title,
   description,
   defaultOpen = true,
+  badge,
   children,
 }: {
   icon: React.ComponentType<{ className?: string }>;
   title: string;
   description?: string;
   defaultOpen?: boolean;
+  /** Small note next to the title, e.g. "Noch nicht aktiv". */
+  badge?: string;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
@@ -301,7 +309,10 @@ function Section({
       >
         <Icon className="w-5 h-5 text-[var(--color-primary)] shrink-0" />
         <div className="flex-1 min-w-0">
-          <div className="font-semibold">{title}</div>
+          <div className="font-semibold flex items-center gap-2 flex-wrap">
+            {title}
+            {badge && <Badge variant="muted">{badge}</Badge>}
+          </div>
           {description && <div className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">{description}</div>}
         </div>
         <ChevronDown className={cn("w-4 h-4 text-[var(--color-on-surface-variant)] transition-transform", open && "rotate-180")} />
@@ -412,7 +423,7 @@ function ProgramTab({
               <Input type="number" min={0} max={10000} value={p.pointsPerVisit}
                 onChange={(e) => set("pointsPerVisit", parseInt(e.target.value || "1"))} />
             </Field>
-            <Field label="Punkte pro Euro Umsatz" hint="Optional - leer, wenn rein besuchsbasiert.">
+            <Field label="Punkte pro Euro Umsatz" hint={`${NOT_ACTIVE}. Optional - leer, wenn rein besuchsbasiert.`}>
               <Input
                 inputMode="decimal"
                 placeholder="z. B. 1.00"
@@ -420,7 +431,7 @@ function ProgramTab({
                 onChange={(e) => set("pointsPerEuro", e.target.value.trim() || null)}
               />
             </Field>
-            <Field label="Mindest-Umsatz (Euro)" hint="Unter diesem Betrag werden keine Punkte vergeben.">
+            <Field label="Mindest-Umsatz (Euro)" hint={`${NOT_ACTIVE}. Unter diesem Betrag werden keine Punkte vergeben.`}>
               <Input type="number" min={0} step="0.01"
                 value={(p.minSpendCents / 100).toFixed(2)}
                 onChange={(e) => set("minSpendCents", Math.round((parseFloat(e.target.value) || 0) * 100))} />
@@ -460,7 +471,7 @@ function ProgramTab({
 
       {/* ─── Bonus & Verdienen ─────────────────────────────────── */}
       <Section icon={Zap} title="Bonus & Verdienen" description="Wann und wie oft Fortschritt entsteht." defaultOpen={false}>
-        <Field label="Art der Gutschrift">
+        <Field label="Art der Gutschrift" hint={`${NOT_ACTIVE_HINT} Derzeit immer manuell.`}>
           <select
             className="w-full border border-[var(--color-surface-container)] rounded-md px-3 py-2 text-sm bg-[var(--color-surface-container-lowest)]"
             value={p.earnMode}
@@ -487,7 +498,7 @@ function ProgramTab({
           </Field>
         </div>
 
-        <Field label="Geburtstagsbonus" hint="Nur wirksam, wenn Geburtstag beim Signup erfasst wird (siehe Anmeldung).">
+        <Field label="Geburtstagsbonus" hint={`${NOT_ACTIVE}. Nur wirksam, wenn Geburtstag beim Signup erfasst wird (siehe Anmeldung).`}>
           <Input type="number" min={0} max={1000} value={p.birthdayBonus}
             onChange={(e) => set("birthdayBonus", parseInt(e.target.value || "0"))} />
         </Field>
@@ -519,7 +530,7 @@ function ProgramTab({
         <div className="pt-2 border-t border-[var(--color-surface-container)] space-y-2">
           <Toggle
             label="Automatisch als eingelöst markieren"
-            description="Sobald das Ziel erreicht ist, gilt die Belohnung als vergeben. Aus = Personal muss bestätigen."
+            description={`${NOT_ACTIVE}. Sobald das Ziel erreicht ist, gilt die Belohnung als vergeben. Aus = Personal muss bestätigen.`}
             checked={p.rewardAutoRedeem}
             onChange={(v) => set("rewardAutoRedeem", v)}
           />
@@ -565,7 +576,7 @@ function ProgramTab({
             onChange={(e) => set("signupConsentText", e.target.value || null)}
           />
         </Field>
-        <Field label="Willkommensnachricht im Bestätigungs-Mail" hint="Wird oben in der E-Mail zur Kartenausgabe eingefügt.">
+        <Field label="Willkommensnachricht im Bestätigungs-Mail" hint={`${NOT_ACTIVE}. Wird oben in der E-Mail zur Kartenausgabe eingefügt.`}>
           <textarea
             className="w-full border border-[var(--color-surface-container)] rounded-md px-3 py-2 text-sm bg-[var(--color-surface-container-lowest)]"
             rows={2}
@@ -585,13 +596,13 @@ function ProgramTab({
               placeholder="unbegrenzt"
               onChange={(e) => set("expiryMonths", e.target.value ? parseInt(e.target.value) : null)} />
           </Field>
-          <Field label="Inaktivitäts-Ablauf (Monate)" hint="Karten, die so lange nicht genutzt wurden, laufen automatisch ab.">
+          <Field label="Inaktivitäts-Ablauf (Monate)" hint={`${NOT_ACTIVE}. Karten, die so lange nicht genutzt wurden, laufen automatisch ab.`}>
             <Input type="number" min={0} max={240}
               value={p.inactivityMonths ?? ""}
               placeholder="aus"
               onChange={(e) => set("inactivityMonths", e.target.value ? parseInt(e.target.value) : null)} />
           </Field>
-          <Field label="Erinnerung vor Ablauf (Tage)" hint="0 = keine Erinnerung.">
+          <Field label="Erinnerung vor Ablauf (Tage)" hint={`${NOT_ACTIVE}. 0 = keine Erinnerung.`}>
             <Input type="number" min={0} max={365} value={p.remindBeforeExpiryDays}
               onChange={(e) => set("remindBeforeExpiryDays", parseInt(e.target.value || "0"))} />
           </Field>
@@ -599,7 +610,7 @@ function ProgramTab({
       </Section>
 
       {/* ─── Benachrichtigungen ───────────────────────────────── */}
-      <Section icon={Mail} title="Benachrichtigungen" description="Welche E-Mails Gäste bekommen." defaultOpen={false}>
+      <Section icon={Mail} title="Benachrichtigungen" description="Welche E-Mails Gäste bekommen." defaultOpen={false} badge={NOT_ACTIVE}>
         <Toggle
           label="E-Mail bei freigeschalteter Belohnung"
           description='"Deine Belohnung wartet!" - sobald das Ziel erreicht ist.'
@@ -627,7 +638,7 @@ function ProgramTab({
                 onChange={(e) => set("primaryColor", e.target.value || null)} />
             </div>
           </Field>
-          <Field label="Textfarbe auf Wallet-Pass" hint="Wird für die Label-Farbe im Apple Pass verwendet.">
+          <Field label="Textfarbe auf Wallet-Pass" hint={`${NOT_ACTIVE}. Wird für die Label-Farbe im Apple Pass verwendet.`}>
             <div className="flex items-center gap-2">
               <input type="color"
                 value={p.passTextColor ?? "#ffffff"}
@@ -641,10 +652,10 @@ function ProgramTab({
         <Field label="Logo-URL" hint="Quadratisch, mind. 512×512. Leer = Restaurant-Logo.">
           <Input value={p.logoUrl ?? ""} onChange={(e) => set("logoUrl", e.target.value || null)} />
         </Field>
-        <Field label="Hero-Bild-URL" hint="Für die Landing-Page. 1600×800 empfohlen.">
+        <Field label="Hero-Bild-URL" hint={`${NOT_ACTIVE}. Für die Landing-Page. 1600×800 empfohlen.`}>
           <Input value={p.heroUrl ?? ""} onChange={(e) => set("heroUrl", e.target.value || null)} />
         </Field>
-        <Field label="Kartenkopf-Text" hint={`Max. 120 Zeichen. Erscheint unter "${p.rewardTitle || "Belohnung"}" auf der Karte.`}>
+        <Field label="Kartenkopf-Text" hint={`${NOT_ACTIVE}. Max. 120 Zeichen. Erscheint unter "${p.rewardTitle || "Belohnung"}" auf der Karte.`}>
           <Input maxLength={120} value={p.cardHeroMessage ?? ""}
             placeholder="z. B. Vielen Dank für deine Treue."
             onChange={(e) => set("cardHeroMessage", e.target.value || null)} />
@@ -652,7 +663,7 @@ function ProgramTab({
       </Section>
 
       {/* ─── Wallet-Pass Details ─────────────────────────────── */}
-      <Section icon={Wallet} title="Wallet-Pass Rückseite" description="Welche Infos auf der Rückseite des Apple/Google-Passes zu sehen sind." defaultOpen={false}>
+      <Section icon={Wallet} title="Wallet-Pass Rückseite" description="Welche Infos auf der Rückseite des Apple/Google-Passes zu sehen sind." defaultOpen={false} badge={NOT_ACTIVE}>
         <Toggle label="Telefonnummer des Restaurants anzeigen" checked={p.passBackPhone} onChange={(v) => set("passBackPhone", v)} />
         <Toggle label="Website anzeigen" checked={p.passBackWebsite} onChange={(v) => set("passBackWebsite", v)} />
         <Toggle label="Instagram-Handle anzeigen" checked={p.passBackInstagram} onChange={(v) => set("passBackInstagram", v)} />
@@ -682,11 +693,6 @@ function ProgramTab({
 
 // ─── Cards tab ────────────────────────────────────────────────────
 
-function unitLabel(program: Program): string {
-  if (program.mode === "stamp") return program.unitNamePlural?.trim() || "Stempel";
-  return program.unitNamePlural?.trim() || "Punkte";
-}
-
 type StatusFilter = "all" | "active" | "blocked" | "expired";
 type SortKey = "newest" | "oldest" | "progress" | "name" | "lastUsed";
 
@@ -705,7 +711,7 @@ function CardsTab({
   const [expanded, setExpanded] = useState<string | null>(null);
   const [actionCardId, setActionCardId] = useState<string | null>(null);
 
-  const unit = unitLabel(program);
+  const unit = unitPlural(program);
 
   const filtered = cards
     .filter((c) => {
@@ -1062,11 +1068,28 @@ function CardActionsDialog({
   async function adjust(sign: 1 | -1) {
     const delta = sign * Math.abs(adjustAmount || 0);
     if (!delta) return;
+    // Positive = earn (subject to cooldown / daily limit); negative = staff
+    // correction. Redeeming a reward goes through /redeem below.
     await call(sign > 0 ? "Gutgeschrieben" : "Abgezogen", () =>
       fetch(`/api/admin/loyalty/cards/${card.id}/adjust`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ delta, note: adjustNote || undefined, type: sign > 0 ? "earn" : "redeem" }),
+        body: JSON.stringify({
+          delta,
+          note: adjustNote || undefined,
+          type: sign > 0 ? "earn" : "adjust",
+          idempotencyKey: crypto.randomUUID(),
+        }),
+      })
+    );
+  }
+
+  async function redeem() {
+    await call("Belohnung eingelöst", () =>
+      fetch(`/api/admin/loyalty/cards/${card.id}/redeem`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idempotencyKey: crypto.randomUUID() }),
       })
     );
   }
@@ -1101,7 +1124,7 @@ function CardActionsDialog({
   }
 
   async function remove() {
-    if (!confirm(`Karte ${card.cardNumber} wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.`)) return;
+    if (!confirm(`Karte ${card.cardNumber} wirklich löschen? Die Karte wird dauerhaft gesperrt; Verlauf und Wallet-Pässe bleiben erhalten.`)) return;
     const ok = await call("Gelöscht", () =>
       fetch(`/api/admin/loyalty/cards/${card.id}`, { method: "DELETE" })
     );
@@ -1168,9 +1191,19 @@ function CardActionsDialog({
                 <Plus className="w-4 h-4" /> Gutschreiben
               </Button>
               <Button variant="secondary" size="sm" onClick={() => adjust(-1)} disabled={busy !== null} className="flex-1">
-                <Minus className="w-4 h-4" /> Einlösen
+                <Minus className="w-4 h-4" /> Abziehen
               </Button>
             </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={redeem}
+              disabled={busy !== null || card.status !== "active"}
+              className="w-full mt-2"
+              title={`${program.rewardTitle || "Belohnung"} einlösen (${program.mode === "stamp" ? program.stampsRequired : program.rewardPointsCost} ${unit})`}
+            >
+              <Gift className="w-4 h-4" /> Belohnung einlösen
+            </Button>
             <div className="text-xs text-[var(--color-on-surface-variant)] mt-2">
               Aktuell: {program.mode === "stamp" ? card.stampCount : card.pointsBalance} {unit}
               {" · "}
@@ -1247,7 +1280,7 @@ function IssueTab({
   program: Program;
   onIssued: () => void;
 }) {
-  const unit = unitLabel(program);
+  const unit = unitPlural(program);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");

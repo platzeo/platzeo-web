@@ -1,4 +1,5 @@
 import { sendMail } from "./transport";
+import { dateStrInTz, timeStrInTz } from "@/lib/dates";
 import {
   bookingConfirmedHtml,
   bookingPendingHtml,
@@ -156,11 +157,8 @@ export async function sendEventSignupConfirmedEmail(params: {
   eventStartsAt: Date;
   partySize: number;
 }) {
-  const date = params.eventStartsAt.toISOString().split("T")[0];
-  const time = params.eventStartsAt
-    .toISOString()
-    .split("T")[1]
-    .substring(0, 5);
+  const date = dateStrInTz(params.eventStartsAt);
+  const time = timeStrInTz(params.eventStartsAt);
   await sendMail({
     to: params.to,
     subject: `Anmeldung bestätigt – ${params.eventTitle}`,
@@ -190,9 +188,9 @@ export async function sendResourceBookingConfirmedEmail(params: {
   manageUrl: string;
   pending?: boolean;
 }) {
-  const date = params.startsAt.toISOString().split("T")[0];
-  const time = params.startsAt.toISOString().split("T")[1].substring(0, 5);
-  const endTime = params.endsAt.toISOString().split("T")[1].substring(0, 5);
+  const date = dateStrInTz(params.startsAt);
+  const time = timeStrInTz(params.startsAt);
+  const endTime = timeStrInTz(params.endsAt);
   const subject = params.pending
     ? `Anfrage eingegangen – ${params.resourceName}`
     : `Buchung bestätigt – ${params.resourceName}`;

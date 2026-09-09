@@ -5,6 +5,7 @@ import { WalkInModal } from "@/components/admin/walkin-modal";
 import { ReservationDetail } from "@/components/admin/reservation-detail";
 import { VerifyEmailBanner } from "@/components/admin/verify-email-banner";
 import { ImpersonationBar } from "@/components/admin/impersonation-bar";
+import { SessionProvider } from "@/components/session-provider";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { passwordResetTokens, restaurants } from "@/lib/db/schema";
@@ -49,27 +50,29 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   }
 
   return (
-    <AdminProvider>
-      <div className="flex flex-col h-screen bg-[var(--color-surface)]">
-        {impersonatingRestaurantName && (
-          <div className="flex-shrink-0">
-            <ImpersonationBar restaurantName={impersonatingRestaurantName} />
-          </div>
-        )}
-        <div className="flex flex-1 min-h-0">
-          <Sidebar />
-          <div className="flex-1 flex flex-col min-w-0 w-full overflow-y-auto">
-            {needsEmailVerification && session?.user?.email && (
-              <VerifyEmailBanner email={session.user.email} />
-            )}
-            {children}
+    <SessionProvider>
+      <AdminProvider>
+        <div className="flex flex-col h-screen bg-[var(--color-surface)]">
+          {impersonatingRestaurantName && (
+            <div className="flex-shrink-0">
+              <ImpersonationBar restaurantName={impersonatingRestaurantName} />
+            </div>
+          )}
+          <div className="flex flex-1 min-h-0">
+            <Sidebar />
+            <div className="flex-1 flex flex-col min-w-0 w-full overflow-y-auto">
+              {needsEmailVerification && session?.user?.email && (
+                <VerifyEmailBanner email={session.user.email} />
+              )}
+              {children}
+            </div>
           </div>
         </div>
-      </div>
-      {/* Global admin modals - rendered here so they overlay the full layout */}
-      <NewReservationModal />
-      <WalkInModal />
-      <ReservationDetail />
-    </AdminProvider>
+        {/* Global admin modals - rendered here so they overlay the full layout */}
+        <NewReservationModal />
+        <WalkInModal />
+        <ReservationDetail />
+      </AdminProvider>
+    </SessionProvider>
   );
 }

@@ -12,6 +12,8 @@ import {
   sendBookingPendingEmail,
 } from "@/lib/email";
 import { hashToken } from "@/lib/security";
+import { dispatchWebhook } from "@/lib/webhooks";
+import { isRequestMode } from "@/lib/availability";
 
 export async function GET(
   request: NextRequest,
@@ -38,27 +40,9 @@ export async function GET(
     );
   }
 
-  if (verification.verifiedAt) {
-    return Response.json({ valid: false, error: "already_verified" });
-  }
-
-  if (new Date() > verification.expiresAt) {
-    // Cancel the unverified reservation
-    await db
-      .update(reservations)
-      .set({ status: "cancelled", updatedAt: new Date() })
-      .where(eq(reservations.id, verification.reservationId));
-
-    return Response.json({ valid: false, error: "expired" });
-  }
-
-  // Mark as verified
-  await db
-    .update(bookingVerifications)
-    .set({ verifiedAt: new Date() })
-    .where(eq(bookingVerifications.id, verification.id));
-
-  // Get the reservation and restaurant to determine final status
+  // Resolve reservation + restaurant and check the slug BEFORE the token is
+  // consumed or the reservation is touched, so a token can only be used on
+  // the booking page it was issued for.
   const [reservation] = await db
     .select()
     .from(reservations)
@@ -84,27 +68,77 @@ export async function GET(
     return Response.json({ valid: false, error: "invalid" }, { status: 400 });
   }
 
-  // Determine the correct status now that email is verified
-  const isRequestMode =
-    restaurant.requestModeAbovePartySize != null &&
-    reservation.partySize > restaurant.requestModeAbovePartySize;
-
-  const newStatus =
-    isRequestMode || restaurant.confirmationMode === "request"
-      ? "pending"
-      : "confirmed";
-
-  await db
-    .update(reservations)
-    .set({ status: newStatus, updatedAt: new Date() })
-    .where(eq(reservations.id, reservation.id));
-
-  // Get guest info for email
   const [guest] = await db
     .select()
     .from(guests)
     .where(eq(guests.id, reservation.guestId))
     .limit(1);
+
+  if (verification.verifiedAt) {
+    return Response.json({ valid: false, error: "already_verified" });
+  }
+
+  if (new Date() > verification.expiresAt) {
+    // Cancel the unverified reservation (only if it is still pending — the
+    // reminder cron may already have done this).
+    const [cancelled] = await db
+      .update(reservations)
+      .set({ status: "cancelled", updatedAt: new Date() })
+      .where(
+        and(
+          eq(reservations.id, verification.reservationId),
+          eq(reservations.status, "pending"),
+        ),
+      )
+      .returning();
+
+    if (cancelled) {
+      dispatchWebhook({
+        restaurantId: restaurant.id,
+        event: "reservation.cancelled",
+        data: { reservation: cancelled, guest: guest ?? null, source: "verification_expired" },
+      });
+      dispatchWebhook({
+        restaurantId: restaurant.id,
+        event: "reservation.updated",
+        data: { reservation: cancelled },
+      });
+    }
+
+    return Response.json({ valid: false, error: "expired" });
+  }
+
+  // Mark as verified
+  await db
+    .update(bookingVerifications)
+    .set({ verifiedAt: new Date() })
+    .where(eq(bookingVerifications.id, verification.id));
+
+  // Determine the correct status now that email is verified
+  const newStatus =
+    isRequestMode(restaurant, reservation.partySize) ||
+    restaurant.confirmationMode === "request"
+      ? "pending"
+      : "confirmed";
+
+  const [updated] = await db
+    .update(reservations)
+    .set({ status: newStatus, updatedAt: new Date() })
+    .where(eq(reservations.id, reservation.id))
+    .returning();
+
+  if (newStatus === "confirmed") {
+    dispatchWebhook({
+      restaurantId: restaurant.id,
+      event: "reservation.confirmed",
+      data: { reservation: updated ?? reservation, guest: guest ?? null },
+    });
+  }
+  dispatchWebhook({
+    restaurantId: restaurant.id,
+    event: "reservation.updated",
+    data: { reservation: updated ?? reservation },
+  });
 
   if (guest) {
     // Manage tokens are stored hashed at rest; the raw URL was delivered

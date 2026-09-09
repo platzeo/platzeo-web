@@ -12,6 +12,9 @@ const bodySchema = z.object({
   firstName: z.string().min(1).max(100),
   lastName: z.string().min(1).max(100),
   phone: z.string().max(50).optional(),
+  // YYYY-MM-DD. Only validated (and required when the program says so);
+  // guests has no birthday column yet, so it is not persisted.
+  birthday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
 export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
@@ -41,12 +44,30 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   if (!restaurant) return Response.json({ error: "Restaurant not found" }, { status: 404 });
 
   const [program] = await db
-    .select({ active: loyaltyPrograms.active, rewardTitle: loyaltyPrograms.rewardTitle })
+    .select({
+      active: loyaltyPrograms.active,
+      rewardTitle: loyaltyPrograms.rewardTitle,
+      signupPublic: loyaltyPrograms.signupPublic,
+      signupRequirePhone: loyaltyPrograms.signupRequirePhone,
+      signupRequireBirthday: loyaltyPrograms.signupRequireBirthday,
+    })
     .from(loyaltyPrograms)
     .where(eq(loyaltyPrograms.restaurantId, restaurant.id))
     .limit(1);
   if (!program?.active) {
     return Response.json({ error: "Loyalty program not available" }, { status: 404 });
+  }
+  if (!program.signupPublic) {
+    return Response.json(
+      { error: "Die öffentliche Anmeldung ist deaktiviert - Karten werden vom Personal ausgegeben." },
+      { status: 403 },
+    );
+  }
+  if (program.signupRequirePhone && !parsed.data.phone?.trim()) {
+    return Response.json({ error: "Telefonnummer ist erforderlich" }, { status: 400 });
+  }
+  if (program.signupRequireBirthday && !parsed.data.birthday) {
+    return Response.json({ error: "Geburtstag ist erforderlich" }, { status: 400 });
   }
 
   try {
@@ -59,18 +80,26 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
       consent: true, // guest submitted the form themselves
     });
 
-    await sendLoyaltyCardIssuedEmail({
-      email: parsed.data.email,
-      firstName: parsed.data.firstName,
-      restaurantName: restaurant.name,
-      cardNumber: card.cardNumber,
-      cardUrl: cardPageUrl(slug, card.cardId),
-      appleWalletUrl: appleWalletUrl(slug, card.cardId),
-      googleWalletUrl: googleWalletUrl(slug, card.cardId),
-      rewardTitle: program.rewardTitle,
-    });
+    // The card exists at this point; a mail failure must not turn into a 500
+    // (the guest would retry and hit the rate limit). Report it instead.
+    let emailSent = false;
+    try {
+      await sendLoyaltyCardIssuedEmail({
+        email: parsed.data.email,
+        firstName: parsed.data.firstName,
+        restaurantName: restaurant.name,
+        cardNumber: card.cardNumber,
+        cardUrl: cardPageUrl(slug, card.cardId),
+        appleWalletUrl: appleWalletUrl(slug, card.cardId),
+        googleWalletUrl: googleWalletUrl(slug, card.cardId),
+        rewardTitle: program.rewardTitle,
+      });
+      emailSent = true;
+    } catch (err) {
+      console.error("[loyalty] Public issue email failed:", err);
+    }
 
-    return Response.json({ ok: true });
+    return Response.json({ ok: true, emailSent });
   } catch (err) {
     console.error("[loyalty] Public issue failed:", err);
     return Response.json({ error: "Could not issue card" }, { status: 500 });

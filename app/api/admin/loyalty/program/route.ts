@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { loyaltyPrograms } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
-import { requireRestaurantAuth } from "@/lib/api-auth";
+import { requireRestaurantAuth, requireRole, STAFF_ADMIN_ROLES } from "@/lib/api-auth";
 import { ensureLoyaltyProgram } from "@/lib/loyalty/issuance";
 import { z } from "zod";
 
@@ -69,8 +69,10 @@ const updateSchema = z.object({
 });
 
 export async function PUT(req: Request) {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
+  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
   if (errorRes) return errorRes;
+  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
+  if (forbidden) return forbidden;
 
   const body = await req.json();
   const parsed = updateSchema.safeParse(body);

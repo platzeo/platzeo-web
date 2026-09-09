@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import {
   Smartphone,
@@ -88,7 +88,11 @@ function relativeTime(iso: string | null): string {
 export default function StaffAppPage() {
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [devices, setDevices] = useState<Device[]>([]);
+  // `loading` = first load only (full spinner); `refreshing` = silent
+  // background refetch after a mutation (list + selection stay put).
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const loadedRef = useRef(false);
   const [selectedUser, setSelectedUser] = useState<string | null>(null);
 
   const [qrData, setQrData] = useState<QrData | null>(null);
@@ -179,7 +183,9 @@ export default function StaffAppPage() {
   }, [scanSuccess]);
 
   async function load() {
-    setLoading(true);
+    const initial = !loadedRef.current;
+    if (initial) setLoading(true);
+    else setRefreshing(true);
     try {
       const [teamRes, devicesRes] = await Promise.all([
         fetch("/api/admin/staff-app/team", { credentials: "include" }),
@@ -187,8 +193,10 @@ export default function StaffAppPage() {
       ]);
       if (teamRes.ok) setMembers((await teamRes.json()).members);
       if (devicesRes.ok) setDevices((await devicesRes.json()).devices);
+      loadedRef.current = true;
     } finally {
-      setLoading(false);
+      if (initial) setLoading(false);
+      setRefreshing(false);
     }
   }
 
@@ -367,8 +375,11 @@ export default function StaffAppPage() {
         <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-6">
           {/* Team list */}
           <div className="bg-[var(--color-surface-container-low)] rounded-xl p-4">
-            <h3 className="font-semibold text-[var(--color-on-surface)] mb-3 px-2">
+            <h3 className="font-semibold text-[var(--color-on-surface)] mb-3 px-2 flex items-center gap-2">
               Team
+              {refreshing && (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--color-on-surface-variant)]" aria-label="Aktualisiere…" />
+              )}
             </h3>
             {loading ? (
               <div className="flex justify-center py-8">

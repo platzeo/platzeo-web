@@ -1,14 +1,13 @@
-"use client";
-
-import { usePathname } from "next/navigation";
 import { Sparkles, ArrowRight } from "lucide-react";
 import { rootOrigin } from "@/lib/restaurant-url";
 
+/**
+ * Marketing-only beta promo. Rendered by MarketingPageShell and the home
+ * page, NOT from the root layout: on tenant subdomains usePathname() is "/"
+ * so a pathname-based opt-out cannot tell a restaurant booking page (or the
+ * embed iframe) apart from the marketing home page.
+ */
 export function BetaBanner() {
-  const pathname = usePathname();
-  if (pathname?.startsWith("/admin") || pathname?.startsWith("/my")) {
-    return null;
-  }
   return (
     <div className="gradient-primary text-white">
       <a

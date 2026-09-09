@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { GoogleAuth } from "google-auth-library";
+import { unitPlural } from "./units";
 
 /**
  * Google Wallet Loyalty helper.
@@ -44,6 +45,10 @@ export interface GoogleObjectInput {
   stampCount: number;
   pointsBalance: number;
   rewardTitle: string;
+  status: "active" | "blocked" | "expired";
+  expiresAt: Date | null;
+  unitNameSingular: string | null;
+  unitNamePlural: string | null;
 }
 
 interface ServiceAccountKey {
@@ -268,6 +273,18 @@ function normalizeHex(hex: string): string {
   return "#111111";
 }
 
+/**
+ * Google object state mirrors the card status: blocked cards are INACTIVE
+ * (greyed out, still in the wallet), expired cards (by status or by date)
+ * are EXPIRED.
+ */
+function objectState(input: GoogleObjectInput): "ACTIVE" | "INACTIVE" | "EXPIRED" {
+  if (input.status === "expired") return "EXPIRED";
+  if (input.status === "blocked") return "INACTIVE";
+  if (input.expiresAt && input.expiresAt.getTime() < Date.now()) return "EXPIRED";
+  return "ACTIVE";
+}
+
 function buildLoyaltyObjectPayload(
   objectId: string,
   input: GoogleObjectInput
@@ -275,7 +292,7 @@ function buildLoyaltyObjectPayload(
   const payload: Record<string, unknown> = {
     id: objectId,
     classId: input.classId,
-    state: "ACTIVE",
+    state: objectState(input),
     accountId: input.cardNumber,
     accountName: input.guestName,
     barcode: {
@@ -285,16 +302,24 @@ function buildLoyaltyObjectPayload(
     },
   };
 
+  // Let Google expire the pass on its own once the card's validity ends.
+  if (input.expiresAt) {
+    payload.validTimeInterval = {
+      end: { date: input.expiresAt.toISOString() },
+    };
+  }
+
+  const unit = unitPlural(input);
   if (input.mode === "points") {
     payload.loyaltyPoints = {
       balance: { int: input.pointsBalance },
-      label: "Punkte",
+      label: unit,
     };
   } else {
     payload.textModulesData = [
       {
         id: "progress",
-        header: "Stempel",
+        header: unit,
         body: `${input.stampCount} / ${input.stampsRequired}`,
       },
       {
@@ -364,17 +389,6 @@ export async function upsertLoyaltyObject(input: GoogleObjectInput): Promise<str
   }
 
   return objectId;
-}
-
-export async function patchLoyaltyObject(
-  objectId: string,
-  patch: Record<string, unknown>
-): Promise<void> {
-  await walletFetch({
-    method: "PATCH",
-    path: `/loyaltyObject/${encodeURIComponent(objectId)}`,
-    body: patch,
-  });
 }
 
 // --- Save JWT ----------------------------------------------------------

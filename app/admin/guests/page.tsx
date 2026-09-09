@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Drawer } from "@/components/ui/drawer";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { useAsyncAction } from "@/components/admin/use-async-action";
 
 interface LoyaltyCardSummary {
   status: "active" | "blocked" | "expired";
@@ -170,6 +171,24 @@ const LOYALTY_STATUS_LABELS: Record<string, string> = {
   expired: "Abgelaufen",
 };
 
+// Module-level so it isn't remounted on every render of the page.
+function SortIcon({
+  col,
+  sortKey,
+  sortDir,
+}: {
+  col: SortKey;
+  sortKey: SortKey;
+  sortDir: SortDir;
+}) {
+  if (sortKey !== col) return null;
+  return sortDir === "asc" ? (
+    <ChevronUp className="w-3 h-3 inline ml-0.5" />
+  ) : (
+    <ChevronDown className="w-3 h-3 inline ml-0.5" />
+  );
+}
+
 export default function GuestsPage() {
   const [guests, setGuests] = useState<GuestRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -189,7 +208,8 @@ export default function GuestsPage() {
   const [editLastName, setEditLastName] = useState("");
   const [editPhone, setEditPhone] = useState("");
   const [editNotes, setEditNotes] = useState("");
-  const [editSaving, setEditSaving] = useState(false);
+  const editSave = useAsyncAction();
+  const clearEditError = editSave.clearError;
   const [editDirty, setEditDirty] = useState(false);
 
   useEffect(() => {
@@ -228,6 +248,7 @@ export default function GuestsPage() {
         setEditPhone(data.phone || "");
         setEditNotes(data.notes || "");
         setEditDirty(false);
+        clearEditError();
       })
       .catch(() => {
         if (!cancelled) setDetail(null);
@@ -238,7 +259,7 @@ export default function GuestsPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedId]);
+  }, [selectedId, clearEditError]);
 
   const filtered = useMemo(() => {
     let list = guests;
@@ -300,21 +321,11 @@ export default function GuestsPage() {
     }
   }
 
-  function SortIcon({ col }: { col: SortKey }) {
-    if (sortKey !== col) return null;
-    return sortDir === "asc" ? (
-      <ChevronUp className="w-3 h-3 inline ml-0.5" />
-    ) : (
-      <ChevronDown className="w-3 h-3 inline ml-0.5" />
-    );
-  }
-
   const handleEditChange = useCallback(() => setEditDirty(true), []);
 
   async function saveEdit() {
     if (!detail) return;
-    setEditSaving(true);
-    try {
+    await editSave.run(async () => {
       await api.admin.updateGuest(detail.id, {
         firstName: editFirstName,
         lastName: editLastName,
@@ -346,11 +357,7 @@ export default function GuestsPage() {
           : null,
       );
       setEditDirty(false);
-    } catch {
-      // Error silently handled - could add toast
-    } finally {
-      setEditSaving(false);
-    }
+    }, null);
   }
 
   // Stats from detail
@@ -467,7 +474,7 @@ export default function GuestsPage() {
                     className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] text-left hover:text-[var(--color-on-surface)] transition-colors flex items-center"
                   >
                     {label}
-                    <SortIcon col={key} />
+                    <SortIcon col={key} sortKey={sortKey} sortDir={sortDir} />
                   </button>
                 ))}
               </div>
@@ -687,13 +694,18 @@ export default function GuestsPage() {
                 />
               </div>
 
+              {editSave.error && (
+                <p className="text-sm text-[var(--color-error)]" role="alert">
+                  {editSave.error}
+                </p>
+              )}
               {editDirty && (
                 <Button
                   onClick={saveEdit}
-                  disabled={editSaving}
+                  disabled={editSave.pending}
                   className="w-full"
                 >
-                  {editSaving ? (
+                  {editSave.pending ? (
                     <span className="flex items-center gap-2">
                       <Loader2 className="w-4 h-4 animate-spin" />
                       Speichern…

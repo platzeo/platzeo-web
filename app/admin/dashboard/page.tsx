@@ -9,6 +9,7 @@ import { useAdminStore } from "@/lib/store";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { restaurantOrigin } from "@/lib/restaurant-url";
+import { todayStr } from "@/lib/dates";
 
 function isLate(date: string, time: string, status: string): boolean {
   if (
@@ -18,7 +19,8 @@ function isLate(date: string, time: string, status: string): boolean {
     status === "no_show"
   )
     return false;
-  const today = new Date().toISOString().split("T")[0];
+  // Restaurant-local "today" (Europe/Berlin), not the UTC date.
+  const today = todayStr();
   if (date !== today) return false;
   const dt = new Date(`${date}T${(time || "00:00").substring(0, 5)}:00`);
   if (Number.isNaN(dt.getTime())) return false;
@@ -132,7 +134,7 @@ export default function DashboardPage() {
   const [upcomingReservations, setUpcomingReservations] = useState<any[]>([]);
 
   useEffect(() => {
-    setSelectedDate(new Date().toISOString().split("T")[0]);
+    setSelectedDate(todayStr());
   }, [setSelectedDate]);
 
   useEffect(() => {

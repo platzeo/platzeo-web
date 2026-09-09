@@ -2,119 +2,103 @@
 
 ## Server
 
-- **Host:** `195.90.220.171`
+- **Host:** `195.90.220.171` (single Ubuntu box, also serves `platzeo.rbm.systems`)
 - **SSH key:** `~/.ssh/id_rath`
 - **App path:** `/opt/platzeo/web`
-- **PM2 process:** `platzeo` (id 26)
-- **Port:** `3600` (proxied by nginx)
+- **PM2 process:** `platzeo`
+- **Port:** `3600` (proxied by nginx, `/etc/nginx/sites-available/platzeo`)
+- **Database:** PostgreSQL, port 5432, DB `platzeo`, reachable only from localhost
 
 ---
 
 ## Deploy
 
-Run all commands from t he repo root (`restaurant/`).
+One command from the repo root (`platzeo/`):
 
-### 1. Package source files
-
-```bash
-cd /path/to/restaurant
-
-tar --exclude='web/node_modules' \
-    --exclude='web/.next' \
-    --exclude='web/.env.local' \
-    --exclude='web/.git' \
-    -czf /tmp/platzeo-deploy.tar.gz web/
+```powershell
+.\deploy.ps1
 ```
 
-### 2. Upload to server
+What it does, in order:
 
-```bash
-scp -i ~/.ssh/id_rath /tmp/platzeo-deploy.tar.gz root@195.90.220.171:/tmp/
-```
+1. **Local build** – `npm run build` in `web/` (= `next build --webpack`; the server has too little RAM to build, and Turbopack mis-bundles `sharp`). The `.next` artifact is shipped.
+2. **rsync** `web/` → `/opt/platzeo/web/` with `--delete`, excluding `.git`, `node_modules`, `.next/cache`, `.env*` and `public/uploads`. Anything on the server that is not excluded and not in the repo is wiped – add an exclude before introducing new on-disk state.
+3. **`npm ci --omit=dev`** on the server (lockfile-exact, production deps only).
+4. **`scripts/run-migrations.sh`** – applies pending SQL migrations (see below).
+5. **`pm2 reload platzeo --update-env`** with `TZ=Europe/Berlin` (no ecosystem file in the repo, the timezone is injected by the deploy script).
+6. **Health check** – polls `http://127.0.0.1:3600/api/health` (does a `select 1` through the app's DB pool) for up to 60 s and fails the deploy if it never turns green.
 
-### 3. Extract and sync on server
+The deploy script never touches `/opt/platzeo/web/.env`.
 
-```bash
-ssh -i ~/.ssh/id_rath root@195.90.220.171 "
-  rm -rf /tmp/web
-  cd /tmp && tar -xzf platzeo-deploy.tar.gz
-  rm -f /opt/platzeo/web/middleware.ts
-  rsync -a --exclude='.env' --exclude='.env.local' --exclude='.env.production' \
-    /tmp/web/ /opt/platzeo/web/
-  rm -f /opt/platzeo/web/middleware.ts
-"
-```
+---
 
-> **Why `rm -f middleware.ts` twice?** Next.js 16 uses `proxy.ts` instead of `middleware.ts`.
-> If the old file lingers, the build fails. The double removal covers both before and after rsync.
+## Database migrations
 
-### 4. Install dependencies (if package.json changed)
+- Migrations are **hand-written SQL** in `web/drizzle/NNNN_name.sql`. Pick the next free number, write idempotent SQL (`IF NOT EXISTS`, `DO $$ … $$` guards) and keep it in sync with `lib/db/schema.ts`.
+- `scripts/run-migrations.sh` runs each pending file with `psql --single-transaction -v ON_ERROR_STOP=1`, records it in the `_migrations` table as `drizzle:<file>` only after success, and aborts the run on the first failure.
+- **Never** run `drizzle-kit generate`, `push` or `migrate` – the drizzle meta journal is frozen and `db:push` used to hang on interactive prompts over SSH. The `db:migrate` npm script deliberately exits 1.
+- To apply migrations by hand: `ssh -i ~/.ssh/id_rath root@195.90.220.171 "bash /opt/platzeo/web/scripts/run-migrations.sh"`.
 
-```bash
-ssh -i ~/.ssh/id_rath root@195.90.220.171 "cd /opt/platzeo/web && npm install"
-```
+## Seeding
 
-### 5. Sync DB schema (if schema.ts changed)
-
-```bash
-ssh -i ~/.ssh/id_rath root@195.90.220.171 "cd /opt/platzeo/web && npm run db:push"
-```
-
-### 6. Build
-
-```bash
-ssh -i ~/.ssh/id_rath root@195.90.220.171 "cd /opt/platzeo/web && npm run build"
-```
-
-### 7. Restart
-
-```bash
-ssh -i ~/.ssh/id_rath root@195.90.220.171 "pm2 restart platzeo"
-```
+`npm run db:seed` refuses to run unless `ALLOW_SEED=1` is set, and additionally requires `ALLOW_SEED_PROD=1` when `DATABASE_URL` points at the prod tunnel (`127.0.0.1:15432`) or the server IP. It generates random passwords for the seeded users and prints them once.
 
 ---
 
 ## Production environment
 
-Stored at `/opt/platzeo/web/.env` on the server. **Never commit or overwrite this file.**
+Stored at `/opt/platzeo/web/.env` on the server – hand-edited, never deployed, never committed. Keys (values live in the access vault):
 
 ```
 DATABASE_URL=postgresql://platzeo:<pass>@localhost:5432/platzeo
 PORT=3600
 AUTH_SECRET=<secret>
 AUTH_URL=https://www.platzeo.de
-SMTP_HOST=mail.rbm.systems
+SMTP_HOST=mail.rath.li
 SMTP_PORT=587
 SMTP_SECURE=false
-SMTP_USER=platzeo
-SMTP_FROM=platzeo@rbm.systems
+SMTP_USER=noreply@platzeo.de
+SMTP_FROM=noreply@platzeo.de
 SMTP_PASS=<pass>
+CRON_SECRET=<secret>
+STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET / STRIPE_PRICE_*
+LOYALTY_SHORT_HASH_SECRET, APPLE_WALLET_*, GOOGLE_WALLET_*
 ```
+
+`.env`, `.env.local` and `.env.production` are git-ignored; `.env.example` documents the keys.
+
+### Cron
+
+Reservation reminders are triggered every 15 minutes from the server's root crontab:
+
+```
+*/15 * * * * curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://platzeo.de/api/cron/reminders
+```
+
+(`CRON_SECRET` must be defined in the crontab environment or inlined.)
 
 ---
 
-## Local dev (using prod DB via SSH tunnel)
+## Local dev (prod DB via SSH tunnel)
 
 ```bash
-# Terminal 1 - keep the tunnel open
-ssh -i ~/.ssh/id_rath -N -L 5433:localhost:5432 root@195.90.220.171
-
-# Terminal 2 - start dev server
 cd web && npm run dev
 ```
 
-`web/.env.local` points to `localhost:5433`, which tunnels to the production PostgreSQL.
+`scripts/dev.mjs` opens (or reuses) an SSH tunnel `127.0.0.1:15432 → server:5432` and then starts `next dev`. `web/.env.local` points `DATABASE_URL` at `127.0.0.1:15432`. Treat that as **production data**.
 
 ---
 
 ## Infrastructure
 
-| Component       | Details                                                                      |
-| --------------- | ---------------------------------------------------------------------------- |
-| Web server      | nginx 1.18, `/etc/nginx/sites-available/platzeo`                             |
-| SSL cert        | Let's Encrypt wildcard `*.platzeo.de` + `platzeo.de`, expires **2026-07-12** |
-| Database        | PostgreSQL 18, port 5432, DB name `platzeo`                                  |
-| Process manager | PM2, process name `platzeo`, id 26                                           |
+| Component       | Details                                                                 |
+| --------------- | ----------------------------------------------------------------------- |
+| Web server      | nginx, `/etc/nginx/sites-available/platzeo`                             |
+| TLS             | Let's Encrypt **multi-SAN** cert (HTTP-01): `platzeo.de`, `www.`, and one SAN per restaurant slug. No wildcard – DNS is at 1blu without an API. |
+| Cert sync       | `platzeo-cert-sync.sh` (cron on the server) reads the restaurant slugs from the DB, re-issues the cert when the SAN list changed and reloads nginx. New restaurants get HTTPS on the next run. |
+| Mail            | SMTP via Stalwart on `mail.rath.li:587` (STARTTLS) as `noreply@platzeo.de`. |
+| Database        | PostgreSQL, port 5432, DB name `platzeo`                                |
+| Process manager | PM2, process name `platzeo`                                             |
 
 ### Domains
 
@@ -124,16 +108,3 @@ cd web && npm run dev
 | `https://<slug>.platzeo.de`   | Restaurant booking page           |
 | `https://platzeo.de`          | 301 → `https://www.platzeo.de`    |
 | `https://platzeo.rbm.systems` | 301 → `https://www.platzeo.de`    |
-
-### SSL renewal
-
-The wildcard cert was issued with a **manual DNS-01 challenge** (no API). It expires 2026-07-12.
-To renew, run certbot again ~2 weeks before expiry:
-
-```bash
-ssh -i ~/.ssh/id_rath root@195.90.220.171
-certbot certonly --manual --preferred-challenges dns -d '*.platzeo.de' -d 'platzeo.de'
-```
-
-Add the `_acme-challenge.platzeo.de` TXT record shown, wait for propagation, then continue.
-After renewal, reload nginx: `nginx -s reload`.

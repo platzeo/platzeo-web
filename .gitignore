@@ -40,3 +40,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# env - secrets live only on the server / local disk
+.env
+.env.*
+!.env.example

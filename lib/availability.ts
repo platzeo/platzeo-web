@@ -1,0 +1,681 @@
+/**
+ * Shared availability / booking-window logic.
+ *
+ * Every route that decides "is this slot bookable" (public availability,
+ * slots, reserve, the admin reservation create/update, the admin table
+ * picker) must go through the helpers here so they agree with each other.
+ *
+ * Conventions
+ * ───────────
+ * • All times are integer minutes since local midnight of the reservation
+ *   date, *unwrapped*: a shift "18:00–26:00" spans minutes 1080..1560, and a
+ *   reservation at 23:30 for 120 min occupies 1410..1530. There is no
+ *   modulo-24 anywhere in the overlap logic, which is what makes
+ *   past-midnight shifts safe.
+ * • Slots are never *emitted* at minute >= 1440. A shift that runs past
+ *   midnight still only produces start times on the calendar day it belongs
+ *   to (see `generateSlotMinutes`). Reservations inside those late slots may
+ *   *end* after 1440 and are compared unwrapped, so a 23:30 booking correctly
+ *   collides with a 00:30 booking that was stored on the same date.
+ * • "Today", "day of week" and "minute of day" always come from lib/dates.ts
+ *   (restaurant timezone), never from the process-local Date API.
+ */
+
+import { sql, type SQL } from "drizzle-orm";
+import type {
+  areas,
+  reservations,
+  restaurants,
+  shifts,
+  tables,
+} from "@/lib/db/schema";
+import {
+  addDaysStr,
+  dateStrInTz,
+  dayOfWeekStr,
+  minuteOfDayInTz,
+  todayStr,
+  zonedDateTime,
+} from "@/lib/dates";
+
+export const MINUTES_PER_DAY = 24 * 60;
+
+// ─── Minute arithmetic ──────────────────────────────────────────────
+
+export interface MinuteInterval {
+  /** inclusive start, minutes since local midnight of the booking date */
+  start: number;
+  /** exclusive end, may exceed 1440 for slots that run past midnight */
+  end: number;
+}
+
+/** Half-open interval overlap: [a.start, a.end) ∩ [b.start, b.end) ≠ ∅. */
+export function overlaps(a: MinuteInterval, b: MinuteInterval): boolean {
+  return a.start < b.end && a.end > b.start;
+}
+
+/**
+ * "HH:MM" or "HH:MM:SS" → minutes. Hours may exceed 23 (shift end times up
+ * to "47:59"), and the result is deliberately not reduced modulo 1440.
+ */
+export function timeToMinutes(t: string): number {
+  const [h, m] = t.split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+
+/** Minutes → "HH:MM". Does not wrap; callers must keep values < 1440. */
+export function minutesToTime(m: number): string {
+  const h = Math.floor(m / 60);
+  const mm = m % 60;
+  return `${String(h).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+}
+
+/** Whole days from `from` to `to` (both YYYY-MM-DD); negative if `to` is earlier. */
+export function daysBetween(from: string, to: string): number {
+  const [fy, fm, fd] = from.split("-").map(Number);
+  const [ty, tm, td] = to.split("-").map(Number);
+  return Math.round(
+    (Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86_400_000,
+  );
+}
+
+/**
+ * Absolute instant → unwrapped minutes relative to local midnight of `date`.
+ * An instant on the following day at 00:30 becomes 1470, one on the previous
+ * evening becomes negative.
+ */
+export function instantToMinutes(instant: Date, date: string, tz?: string): number {
+  return (
+    daysBetween(date, dateStrInTz(instant, tz)) * MINUTES_PER_DAY +
+    minuteOfDayInTz(instant, tz)
+  );
+}
+
+/** The absolute instant of unwrapped `slotMinutes` on `date` (DST-safe). */
+export function slotInstant(date: string, slotMinutes: number, tz?: string): Date {
+  const dayOffset = Math.floor(slotMinutes / MINUTES_PER_DAY);
+  const rem = slotMinutes - dayOffset * MINUTES_PER_DAY;
+  return zonedDateTime(addDaysStr(date, dayOffset), minutesToTime(rem), tz);
+}
+
+// ─── Shifts ─────────────────────────────────────────────────────────
+
+export type ShiftLike = Pick<
+  typeof shifts.$inferSelect,
+  "dayOfWeek" | "startTime" | "endTime" | "isActive"
+>;
+
+/** Schema day-of-week (0 = Monday … 6 = Sunday) for a YYYY-MM-DD string. */
+export function shiftDayOfWeek(date: string): number {
+  const js = dayOfWeekStr(date); // 0 = Sunday
+  return js === 0 ? 6 : js - 1;
+}
+
+/** Active shifts that apply to `date`, ordered by start time. */
+export function getShiftsForDate<T extends ShiftLike>(all: T[], date: string): T[] {
+  const dow = shiftDayOfWeek(date);
+  return all
+    .filter((s) => s.isActive && s.dayOfWeek === dow)
+    .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+}
+
+/** Unwrapped minute window of a shift; `end` may exceed 1440. */
+export function shiftWindow(shift: ShiftLike): MinuteInterval {
+  return { start: timeToMinutes(shift.startTime), end: timeToMinutes(shift.endTime) };
+}
+
+/**
+ * Start minutes of every bookable slot in a shift.
+ *
+ * Past-midnight shifts: lib/validations allows `endTime` up to "47:59" so a
+ * shift can legitimately end at 02:00 the next day. We keep the *end* bound
+ * unwrapped (so a 90 min booking at 23:30 fits a shift ending "25:30"), but
+ * we clamp the emitted *start* minutes to < 1440. Emitting 1500 as "01:00"
+ * would silently store the booking on the wrong calendar date, and callers
+ * that build "HH:MM" strings from these values rely on them being < 24h.
+ * A restaurant that wants to accept bookings starting after midnight models
+ * that as a shift on the following weekday.
+ */
+export function generateSlotMinutes(
+  shift: ShiftLike,
+  durationMinutes: number,
+  slotIntervalMinutes: number,
+): number[] {
+  const { start, end } = shiftWindow(shift);
+  const interval = Math.max(5, slotIntervalMinutes || 30);
+  const lastStart = Math.min(end - durationMinutes, MINUTES_PER_DAY - 1);
+  const out: number[] = [];
+  for (let m = start; m <= lastStart; m += interval) out.push(m);
+  return out;
+}
+
+// ─── Restaurant booking config ──────────────────────────────────────
+
+export type RestaurantBookingConfig = Pick<
+  typeof restaurants.$inferSelect,
+  | "minAdvanceHours"
+  | "maxAdvanceDays"
+  | "slotIntervalMinutes"
+  | "defaultTurnoverMinutes"
+  | "turnoverByPartySize"
+  | "bufferMinutes"
+  | "maxPartySize"
+  | "requestModeAbovePartySize"
+  | "bookingPageActive"
+  | "status"
+  | "trialEndsAt"
+>;
+
+export function turnoverMinutesFor(
+  restaurant: Pick<RestaurantBookingConfig, "turnoverByPartySize" | "defaultTurnoverMinutes">,
+  partySize: number,
+): number {
+  const byPartySize = restaurant.turnoverByPartySize || {};
+  return byPartySize[String(partySize)] || restaurant.defaultTurnoverMinutes;
+}
+
+export function isRequestMode(
+  restaurant: Pick<RestaurantBookingConfig, "requestModeAbovePartySize">,
+  partySize: number,
+): boolean {
+  return (
+    restaurant.requestModeAbovePartySize != null &&
+    partySize > restaurant.requestModeAbovePartySize
+  );
+}
+
+export type NotBookableReason =
+  | "booking_page_inactive"
+  | "suspended"
+  | "trial_expired"
+  | "party_too_large"
+  | "date_past"
+  | "too_far_ahead"
+  | "closed"
+  | "outside_shift"
+  | "not_aligned"
+  | "too_soon";
+
+/** Guest-facing German messages; the booking form renders `error` verbatim. */
+export const NOT_BOOKABLE_MESSAGES: Record<NotBookableReason, string> = {
+  booking_page_inactive: "Online-Reservierungen sind derzeit nicht möglich",
+  suspended: "Online-Reservierungen sind derzeit nicht möglich",
+  trial_expired: "Online-Reservierungen sind derzeit nicht möglich",
+  party_too_large: "Die gewählte Personenzahl ist zu groß",
+  date_past: "Das gewählte Datum liegt in der Vergangenheit",
+  too_far_ahead: "Das gewählte Datum liegt zu weit in der Zukunft",
+  closed: "An diesem Tag ist das Restaurant geschlossen",
+  outside_shift: "Zu dieser Uhrzeit ist keine Reservierung möglich",
+  not_aligned: "Zu dieser Uhrzeit ist keine Reservierung möglich",
+  too_soon: "Diese Uhrzeit liegt zu kurzfristig – bitte wählen Sie eine spätere Zeit",
+};
+
+/** HTTP status for a rejected slot: all are client errors on the request. */
+export function notBookableStatus(reason: NotBookableReason): number {
+  switch (reason) {
+    case "booking_page_inactive":
+    case "suspended":
+    case "trial_expired":
+      return 403;
+    default:
+      return 400;
+  }
+}
+
+/** Is the restaurant accepting online bookings at all right now? */
+export function restaurantAcceptsBookings(
+  restaurant: Pick<RestaurantBookingConfig, "bookingPageActive" | "status" | "trialEndsAt">,
+  now: Date = new Date(),
+): NotBookableReason | null {
+  if (restaurant.bookingPageActive === false) return "booking_page_inactive";
+  if (restaurant.status === "suspended") return "suspended";
+  if (
+    restaurant.status === "trial" &&
+    restaurant.trialEndsAt &&
+    restaurant.trialEndsAt.getTime() < now.getTime()
+  ) {
+    return "trial_expired";
+  }
+  return null;
+}
+
+/** [today, today + maxAdvanceDays] as YYYY-MM-DD in the restaurant timezone. */
+export function bookableDateRange(
+  restaurant: Pick<RestaurantBookingConfig, "maxAdvanceDays">,
+  now: Date = new Date(),
+  tz?: string,
+): { today: string; maxDate: string } {
+  const today = dateStrInTz(now, tz);
+  return { today, maxDate: addDaysStr(today, restaurant.maxAdvanceDays) };
+}
+
+export function checkDateBookable(
+  restaurant: Pick<RestaurantBookingConfig, "maxAdvanceDays">,
+  date: string,
+  now: Date = new Date(),
+  tz?: string,
+): NotBookableReason | null {
+  const { today, maxDate } = bookableDateRange(restaurant, now, tz);
+  if (date < today) return "date_past";
+  if (date > maxDate) return "too_far_ahead";
+  return null;
+}
+
+/** minAdvanceHours check against the absolute instant of the slot. */
+export function slotMeetsMinAdvance(
+  restaurant: Pick<RestaurantBookingConfig, "minAdvanceHours">,
+  date: string,
+  slotMinutes: number,
+  now: Date = new Date(),
+  tz?: string,
+): boolean {
+  const earliest = now.getTime() + restaurant.minAdvanceHours * 3_600_000;
+  return slotInstant(date, slotMinutes, tz).getTime() >= earliest;
+}
+
+export type ResolvedSlot =
+  | {
+      ok: true;
+      slotMinutes: number;
+      durationMinutes: number;
+      bufferMinutes: number;
+      /** occupied window incl. buffer, unwrapped */
+      interval: MinuteInterval;
+      shift: ShiftLike;
+    }
+  | { ok: false; reason: NotBookableReason; message: string; status: number };
+
+/**
+ * Full validation of a requested (date, time, partySize) against the
+ * restaurant's booking rules. Does *not* look at tables or reservations —
+ * use `findFreeTable` for that with the returned interval.
+ */
+export function resolveBookableSlot<S extends ShiftLike>(
+  restaurant: RestaurantBookingConfig,
+  allShifts: S[],
+  date: string,
+  time: string,
+  partySize: number,
+  now: Date = new Date(),
+  tz?: string,
+): ResolvedSlot {
+  const fail = (reason: NotBookableReason): ResolvedSlot => ({
+    ok: false,
+    reason,
+    message: NOT_BOOKABLE_MESSAGES[reason],
+    status: notBookableStatus(reason),
+  });
+
+  const closedReason = restaurantAcceptsBookings(restaurant, now);
+  if (closedReason) return fail(closedReason);
+
+  if (!Number.isInteger(partySize) || partySize < 1 || partySize > restaurant.maxPartySize) {
+    return fail("party_too_large");
+  }
+
+  const dateReason = checkDateBookable(restaurant, date, now, tz);
+  if (dateReason) return fail(dateReason);
+
+  const dayShifts = getShiftsForDate(allShifts, date);
+  if (dayShifts.length === 0) return fail("closed");
+
+  const slotMinutes = timeToMinutes(time);
+  if (slotMinutes < 0 || slotMinutes >= MINUTES_PER_DAY) return fail("outside_shift");
+
+  const durationMinutes = turnoverMinutesFor(restaurant, partySize);
+  const bufferMinutes = restaurant.bufferMinutes;
+
+  let insideAShift = false;
+  let matched: S | null = null;
+  for (const shift of dayShifts) {
+    const { start, end } = shiftWindow(shift);
+    if (slotMinutes < start || slotMinutes > end - durationMinutes) continue;
+    insideAShift = true;
+    if (generateSlotMinutes(shift, durationMinutes, restaurant.slotIntervalMinutes).includes(slotMinutes)) {
+      matched = shift;
+      break;
+    }
+  }
+  if (!matched) return fail(insideAShift ? "not_aligned" : "outside_shift");
+
+  if (!slotMeetsMinAdvance(restaurant, date, slotMinutes, now, tz)) return fail("too_soon");
+
+  return {
+    ok: true,
+    slotMinutes,
+    durationMinutes,
+    bufferMinutes,
+    interval: { start: slotMinutes, end: slotMinutes + durationMinutes + bufferMinutes },
+    shift: matched,
+  };
+}
+
+// ─── Tables ─────────────────────────────────────────────────────────
+
+export type TableLike = Pick<
+  typeof tables.$inferSelect,
+  "id" | "minCapacity" | "maxCapacity" | "isOnlineBookable" | "status" | "areaId"
+>;
+
+export type AreaLike = Pick<typeof areas.$inferSelect, "id" | "isActive" | "isOnlineBookable">;
+
+/**
+ * Tables a guest may be seated at online for `partySize`, smallest first.
+ * When the restaurant has areas, a table in an inactive / offline area is
+ * excluded; tables without an area are always eligible.
+ */
+export function filterOnlineBookableTables<T extends TableLike>(
+  allTables: T[],
+  allAreas: AreaLike[],
+  partySize: number,
+): T[] {
+  const areaById = new Map(allAreas.map((a) => [a.id, a]));
+  return allTables
+    .filter((t) => {
+      if (t.status === "maintenance") return false;
+      if (!t.isOnlineBookable) return false;
+      if (t.minCapacity > partySize || t.maxCapacity < partySize) return false;
+      if (allAreas.length > 0 && t.areaId) {
+        const area = areaById.get(t.areaId);
+        if (!area || !area.isActive || !area.isOnlineBookable) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => a.maxCapacity - b.maxCapacity || a.minCapacity - b.minCapacity);
+}
+
+// ─── Reservations ───────────────────────────────────────────────────
+
+export type ReservationLike = Pick<
+  typeof reservations.$inferSelect,
+  "tableId" | "combinedTableIds" | "time" | "durationMinutes"
+> & { id?: string };
+
+/** Occupied window of an existing reservation incl. the turnover buffer. */
+export function reservationInterval(
+  res: Pick<ReservationLike, "time" | "durationMinutes">,
+  bufferMinutes: number,
+): MinuteInterval {
+  const start = timeToMinutes(res.time);
+  return { start, end: start + res.durationMinutes + bufferMinutes };
+}
+
+export function reservationUsesTable(
+  res: Pick<ReservationLike, "tableId" | "combinedTableIds">,
+  tableId: string,
+): boolean {
+  if (res.tableId === tableId) return true;
+  const combined = (res.combinedTableIds as string[] | null) || [];
+  return combined.includes(tableId);
+}
+
+/**
+ * First reservation (excluding `excludeReservationId`) that holds `tableId`
+ * during `slot`. Callers must pass only reservations that still hold the
+ * table (i.e. filter out cancelled / no_show themselves).
+ */
+export function conflictingReservation<R extends ReservationLike>(
+  tableId: string,
+  slot: MinuteInterval,
+  dayReservations: R[],
+  bufferMinutes: number,
+  excludeReservationId?: string | null,
+): R | null {
+  for (const res of dayReservations) {
+    if (excludeReservationId && res.id === excludeReservationId) continue;
+    if (!reservationUsesTable(res, tableId)) continue;
+    if (overlaps(slot, reservationInterval(res, bufferMinutes))) return res;
+  }
+  return null;
+}
+
+export function tableHasConflict(
+  tableId: string,
+  slot: MinuteInterval,
+  dayReservations: ReservationLike[],
+  bufferMinutes: number,
+  excludeReservationId?: string | null,
+): boolean {
+  return conflictingReservation(tableId, slot, dayReservations, bufferMinutes, excludeReservationId) !== null;
+}
+
+// ─── Event blocks ───────────────────────────────────────────────────
+
+export interface EventBlock extends MinuteInterval {
+  wholeHouse: boolean;
+  tableIds: Set<string>;
+}
+
+export interface BlockingEventLike {
+  startsAt: Date;
+  endsAt: Date;
+  blockWholeHouse: boolean;
+  blockedTableIds: string[] | null;
+}
+
+/**
+ * Convert timestamptz events into unwrapped minute blocks relative to local
+ * midnight of `date`. The window is [midnight, midnight + 48h) so an event
+ * early on the *next* morning still blocks a late slot of `date`.
+ */
+export function eventBlocksForDate(
+  events: BlockingEventLike[],
+  date: string,
+  tz?: string,
+): EventBlock[] {
+  const windowEnd = 2 * MINUTES_PER_DAY;
+  const out: EventBlock[] = [];
+  for (const e of events) {
+    const start = instantToMinutes(e.startsAt, date, tz);
+    const end = instantToMinutes(e.endsAt, date, tz);
+    if (end <= 0 || start >= windowEnd) continue;
+    out.push({
+      start: Math.max(0, start),
+      end: Math.min(windowEnd, end),
+      wholeHouse: e.blockWholeHouse,
+      tableIds: new Set(e.blockedTableIds ?? []),
+    });
+  }
+  return out;
+}
+
+export function wholeHouseBlocked(blocks: EventBlock[], slot: MinuteInterval): boolean {
+  return blocks.some((b) => b.wholeHouse && overlaps(b, slot));
+}
+
+export function tableBlockedByEvent(
+  blocks: EventBlock[],
+  tableId: string,
+  slot: MinuteInterval,
+): boolean {
+  return blocks.some((b) => b.tableIds.has(tableId) && overlaps(b, slot));
+}
+
+/** Ids of tables blocked by an event during `slot` (ignores whole-house). */
+export function blockedTableIdsForSlot(blocks: EventBlock[], slot: MinuteInterval): Set<string> {
+  const ids = new Set<string>();
+  for (const b of blocks) {
+    if (!overlaps(b, slot)) continue;
+    for (const id of b.tableIds) ids.add(id);
+  }
+  return ids;
+}
+
+// ─── Assignment ─────────────────────────────────────────────────────
+
+/**
+ * The first table (in the given order — pass them smallest-first) that is
+ * free for `slot`. This is the single-table assignment used by the public
+ * reserve endpoint; availability/slots use it with `!== null`.
+ */
+export function findFreeTable<T extends TableLike>(
+  candidateTables: T[],
+  slot: MinuteInterval,
+  dayReservations: ReservationLike[],
+  eventBlocks: EventBlock[],
+  bufferMinutes: number,
+  excludeReservationId?: string | null,
+): T | null {
+  if (wholeHouseBlocked(eventBlocks, slot)) return null;
+  for (const table of candidateTables) {
+    if (tableBlockedByEvent(eventBlocks, table.id, slot)) continue;
+    if (tableHasConflict(table.id, slot, dayReservations, bufferMinutes, excludeReservationId)) continue;
+    return table;
+  }
+  return null;
+}
+
+export interface DaySlot {
+  time: string;
+  slotMinutes: number;
+  available: boolean;
+}
+
+/**
+ * All slots of `date` with their availability for `partySize`. Public
+ * availability (month view) and slots (day view) both derive from this so
+ * a day is only ever marked bookable when at least one slot really is.
+ */
+export function computeDaySlots(args: {
+  restaurant: RestaurantBookingConfig;
+  dayShifts: ShiftLike[];
+  date: string;
+  partySize: number;
+  tables: TableLike[];
+  reservations: ReservationLike[];
+  eventBlocks: EventBlock[];
+  now?: Date;
+  tz?: string;
+}): DaySlot[] {
+  const now = args.now ?? new Date();
+  const durationMinutes = turnoverMinutesFor(args.restaurant, args.partySize);
+  const bufferMinutes = args.restaurant.bufferMinutes;
+  const seen = new Set<number>();
+  const out: DaySlot[] = [];
+
+  for (const shift of args.dayShifts) {
+    for (const slotMinutes of generateSlotMinutes(shift, durationMinutes, args.restaurant.slotIntervalMinutes)) {
+      if (seen.has(slotMinutes)) continue;
+      if (!slotMeetsMinAdvance(args.restaurant, args.date, slotMinutes, now, args.tz)) continue;
+      seen.add(slotMinutes);
+      const slot: MinuteInterval = {
+        start: slotMinutes,
+        end: slotMinutes + durationMinutes + bufferMinutes,
+      };
+      const available =
+        findFreeTable(args.tables, slot, args.reservations, args.eventBlocks, bufferMinutes) !== null;
+      out.push({ time: minutesToTime(slotMinutes), slotMinutes, available });
+    }
+  }
+  return out.sort((a, b) => a.slotMinutes - b.slotMinutes);
+}
+
+// ─── Resources (activities) ─────────────────────────────────────────
+
+/**
+ * Strict half-open overlap of two ranges after extending each *end* by its
+ * own buffer. Used in both ms (book) and minutes (slots) so the two agree.
+ */
+export function bufferedOverlap(
+  aStart: number,
+  aEnd: number,
+  bStart: number,
+  bEnd: number,
+  bufferA: number,
+  bufferB: number,
+): boolean {
+  return aStart < bEnd + bufferB && aEnd + bufferA > bStart;
+}
+
+export interface TimeRange {
+  startsAt: Date;
+  endsAt: Date;
+}
+
+/** Existing booking vs candidate: buffer applied after *both* bookings. */
+export function resourceBookingConflicts(
+  existing: TimeRange,
+  candidate: TimeRange,
+  bufferMinutes: number,
+): boolean {
+  const buf = bufferMinutes * 60_000;
+  return bufferedOverlap(
+    candidate.startsAt.getTime(),
+    candidate.endsAt.getTime(),
+    existing.startsAt.getTime(),
+    existing.endsAt.getTime(),
+    buf,
+    buf,
+  );
+}
+
+/** Block vs candidate: the candidate's buffer must not run into a block. */
+export function resourceBlockConflicts(
+  block: TimeRange,
+  candidate: TimeRange,
+  bufferMinutes: number,
+): boolean {
+  return bufferedOverlap(
+    candidate.startsAt.getTime(),
+    candidate.endsAt.getTime(),
+    block.startsAt.getTime(),
+    block.endsAt.getTime(),
+    bufferMinutes * 60_000,
+    0,
+  );
+}
+
+export function countResourceConflicts(
+  existing: TimeRange[],
+  candidate: TimeRange,
+  bufferMinutes: number,
+): number {
+  let n = 0;
+  for (const e of existing) if (resourceBookingConflicts(e, candidate, bufferMinutes)) n++;
+  return n;
+}
+
+/**
+ * Advance-window check shared by resource slots + book.
+ * `startsAt` must be at least `minAdvanceHours` away and on a day no later
+ * than today + maxAdvanceDays (restaurant timezone).
+ */
+export function checkResourceAdvance(
+  resource: { minAdvanceHours: number; maxAdvanceDays: number },
+  startsAt: Date,
+  now: Date = new Date(),
+  tz?: string,
+): "too_soon" | "too_far_ahead" | "date_past" | null {
+  const startDate = dateStrInTz(startsAt, tz);
+  const today = todayStr(tz);
+  if (startDate < today) return "date_past";
+  if (startDate > addDaysStr(today, resource.maxAdvanceDays)) return "too_far_ahead";
+  if (startsAt.getTime() < now.getTime() + resource.minAdvanceHours * 3_600_000) return "too_soon";
+  return null;
+}
+
+// ─── Concurrency ────────────────────────────────────────────────────
+
+/**
+ * Transaction-scoped advisory lock so two bookings for the same
+ * restaurant + date (or resource/event + date) are checked and inserted
+ * one after the other. Usage, as the first statement of a transaction:
+ *
+ *   await tx.execute(bookingLock(restaurantId, date));
+ *
+ * Extra parts (event id, resource id …) narrow the lock.
+ */
+export function bookingLock(...parts: string[]): SQL {
+  const key = parts.join("/");
+  return sql`select pg_advisory_xact_lock(hashtext(${key}::text))`;
+}
+
+/** Thrown inside a booking transaction; the route maps it to a response. */
+export class BookingConflictError extends Error {
+  readonly status: number;
+  constructor(message: string, status = 409) {
+    super(message);
+    this.name = "BookingConflictError";
+    this.status = status;
+  }
+}

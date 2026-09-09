@@ -2,7 +2,7 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { apiKeys } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
-import { requireRestaurantAuth } from "@/lib/api-auth";
+import { requireRestaurantAuth, STAFF_ADMIN_ROLES } from "@/lib/api-auth";
 import { generateSecureToken, hashToken } from "@/lib/security";
 
 export async function GET() {
@@ -34,8 +34,7 @@ export async function POST(request: NextRequest) {
   const [user, restaurantId, errorRes] = await requireRestaurantAuth();
   if (errorRes) return errorRes;
 
-  const allowedRoles = ["platform_admin", "org_owner", "restaurant_owner", "manager"];
-  if (!allowedRoles.includes(user.role)) {
+  if (!STAFF_ADMIN_ROLES.has(user.role)) {
     return Response.json(
       { error: "Insufficient permissions. Owner or manager role required." },
       { status: 403 }

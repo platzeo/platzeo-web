@@ -11,10 +11,11 @@ import {
   date,
   time,
   jsonb,
+  numeric,
   uniqueIndex,
   index,
 } from "drizzle-orm/pg-core";
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 
 // ─── Enums ──────────────────────────────────────────────────────────
 
@@ -195,6 +196,9 @@ export const restaurants = pgTable(
   },
   (t) => [
     uniqueIndex("restaurants_slug_idx").on(t.slug),
+    uniqueIndex("restaurants_custom_domain_idx")
+      .on(t.customDomain)
+      .where(sql`${t.customDomain} IS NOT NULL`),
     index("restaurants_org_idx").on(t.orgId),
     index("restaurants_status_idx").on(t.status),
   ]
@@ -477,6 +481,10 @@ export const reservations = pgTable(
   },
   (t) => [
     index("reservations_restaurant_date_idx").on(t.restaurantId, t.date),
+    // Availability / day-view queries only look at live reservations.
+    index("reservations_restaurant_date_active_idx")
+      .on(t.restaurantId, t.date)
+      .where(sql`${t.status} NOT IN ('cancelled', 'no_show')`),
     index("reservations_guest_idx").on(t.guestId),
     index("reservations_table_idx").on(t.tableId),
     index("reservations_status_idx").on(t.status),
@@ -741,6 +749,7 @@ export const apiKeys = pgTable(
   },
   (t) => [
     uniqueIndex("api_keys_key_idx").on(t.key),
+    index("api_keys_user_idx").on(t.userId),
     index("api_keys_restaurant_idx").on(t.restaurantId),
   ]
 );
@@ -800,6 +809,7 @@ export const oauthAuthorizationCodes = pgTable(
   },
   (t) => [
     uniqueIndex("oauth_authorization_codes_hash_idx").on(t.codeHash),
+    index("oauth_authorization_codes_user_idx").on(t.userId),
     index("oauth_authorization_codes_expires_idx").on(t.expiresAt),
   ]
 );
@@ -827,7 +837,7 @@ export const oauthTokens = pgTable(
     accessToken: varchar("access_token", { length: 255 }).notNull(),
     refreshToken: varchar("refresh_token", { length: 255 }),
     scope: varchar("scope", { length: 255 }),
-    deviceId: uuid("device_id"),
+    deviceId: uuid("device_id").references(() => staffDevices.id, { onDelete: "cascade" }),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
@@ -881,6 +891,7 @@ export const staffLoginTokens = pgTable(
     uniqueIndex("staff_login_tokens_token_idx").on(t.token),
     index("staff_login_tokens_user_idx").on(t.userId),
     index("staff_login_tokens_restaurant_idx").on(t.restaurantId),
+    index("staff_login_tokens_created_by_idx").on(t.createdBy),
     index("staff_login_tokens_device_idx").on(t.deviceId),
   ]
 );
@@ -928,6 +939,7 @@ export const staffDevices = pgTable(
     ),
     index("staff_devices_user_idx").on(t.userId),
     index("staff_devices_restaurant_idx").on(t.restaurantId),
+    index("staff_devices_locked_by_idx").on(t.lockedBy),
   ]
 );
 
@@ -1105,7 +1117,8 @@ export const loyaltyPrograms = pgTable(
     earnMode: varchar("earn_mode", { length: 32 }).notNull().default("manual"),
     earnCooldownMinutes: smallint("earn_cooldown_minutes").notNull().default(30),
     minSpendCents: integer("min_spend_cents").notNull().default(0),
-    pointsPerEuro: varchar("points_per_euro", { length: 16 }),
+    // numeric(6,2) in the DB (0014); drizzle reads/writes it as a decimal string.
+    pointsPerEuro: numeric("points_per_euro", { precision: 6, scale: 2 }),
     maxEarnPerDay: smallint("max_earn_per_day").notNull().default(1),
     welcomeBonus: smallint("welcome_bonus").notNull().default(0),
     birthdayBonus: smallint("birthday_bonus").notNull().default(0),
@@ -1251,6 +1264,7 @@ export const loyaltyTransactions = pgTable(
   (t) => [
     index("loyalty_transactions_card_idx").on(t.cardId),
     index("loyalty_transactions_reservation_idx").on(t.reservationId),
+    index("loyalty_transactions_user_idx").on(t.userId),
   ]
 );
 
@@ -1298,6 +1312,9 @@ export const loyaltyRewards = pgTable(
   },
   (t) => [
     index("loyalty_rewards_program_idx").on(t.programId),
+    uniqueIndex("loyalty_rewards_program_coupon_idx")
+      .on(t.programId, t.couponCode)
+      .where(sql`${t.couponCode} IS NOT NULL`),
   ]
 );
 
@@ -1354,6 +1371,7 @@ export const docArticles = pgTable(
     uniqueIndex("doc_articles_slug_idx").on(t.slug),
     index("doc_articles_category_idx").on(t.categoryId),
     index("doc_articles_sort_idx").on(t.sortOrder),
+    index("doc_articles_updated_by_idx").on(t.updatedBy),
   ]
 );
 
@@ -1450,6 +1468,7 @@ export const eventSignups = pgTable(
   (t) => [
     index("event_signups_event_idx").on(t.eventId),
     index("event_signups_email_idx").on(t.eventId, t.email),
+    index("event_signups_guest_account_idx").on(t.guestAccountId),
   ],
 );
 
@@ -1620,6 +1639,7 @@ export const resourceBookings = pgTable(
     index("resource_bookings_resource_starts_idx").on(t.resourceId, t.startsAt),
     index("resource_bookings_guest_idx").on(t.guestId),
     index("resource_bookings_status_idx").on(t.status),
+    index("resource_bookings_linked_reservation_idx").on(t.linkedReservationId),
   ],
 );
 

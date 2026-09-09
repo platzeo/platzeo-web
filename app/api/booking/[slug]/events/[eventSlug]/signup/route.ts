@@ -5,6 +5,8 @@ import { and, eq, sql } from "drizzle-orm";
 import { eventSignupSchema, zodFieldErrors } from "@/lib/validations";
 import { clientIp, rateLimit } from "@/lib/security";
 import { sendEventSignupConfirmedEmail } from "@/lib/email";
+import { dateStrInTz } from "@/lib/dates";
+import { BookingConflictError, bookingLock } from "@/lib/availability";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -44,6 +46,13 @@ export async function POST(
     return Response.json(
       { error: "Restaurant nicht gefunden" },
       { status: 404, headers: CORS },
+    );
+  }
+
+  if (restaurant.status === "suspended") {
+    return Response.json(
+      { error: "Anmeldung für diese Veranstaltung nicht möglich" },
+      { status: 403, headers: CORS },
     );
   }
 
@@ -92,40 +101,55 @@ export async function POST(
   }
   const data = parsed.data;
   const partySize = data.partySize ?? 1;
+  const email = data.email.trim().toLowerCase();
 
-  if (event.signupCapacity != null) {
-    const [{ count }] = await db
-      .select({
-        count: sql<number>`COALESCE(SUM(${eventSignups.partySize}), 0)::int`,
-      })
-      .from(eventSignups)
-      .where(
-        and(
-          eq(eventSignups.eventId, event.id),
-          sql`${eventSignups.status} != 'cancelled'`,
-        ),
+  let signup: typeof eventSignups.$inferSelect;
+  try {
+    signup = await db.transaction(async (tx) => {
+      // Serialise signups per event so the capacity check + insert cannot
+      // race with another guest signing up for the last seats.
+      await tx.execute(
+        bookingLock(restaurant.id, event.id, dateStrInTz(event.startsAt)),
       );
-    if (count + partySize > event.signupCapacity) {
-      return Response.json(
-        { error: "Veranstaltung ist ausgebucht" },
-        { status: 409, headers: CORS },
-      );
+
+      if (event.signupCapacity != null) {
+        const [{ count }] = await tx
+          .select({
+            count: sql<number>`COALESCE(SUM(${eventSignups.partySize}), 0)::int`,
+          })
+          .from(eventSignups)
+          .where(
+            and(
+              eq(eventSignups.eventId, event.id),
+              sql`${eventSignups.status} != 'cancelled'`,
+            ),
+          );
+        if (count + partySize > event.signupCapacity) {
+          throw new BookingConflictError("Veranstaltung ist ausgebucht");
+        }
+      }
+
+      const [row] = await tx
+        .insert(eventSignups)
+        .values({
+          eventId: event.id,
+          firstName: data.firstName,
+          lastName: data.lastName,
+          email,
+          phone: data.phone ?? "",
+          partySize,
+          notes: data.notes ?? null,
+          status: "confirmed",
+        })
+        .returning();
+      return row;
+    });
+  } catch (err) {
+    if (err instanceof BookingConflictError) {
+      return Response.json({ error: err.message }, { status: err.status, headers: CORS });
     }
+    throw err;
   }
-
-  const [signup] = await db
-    .insert(eventSignups)
-    .values({
-      eventId: event.id,
-      firstName: data.firstName,
-      lastName: data.lastName,
-      email: data.email.toLowerCase(),
-      phone: data.phone ?? "",
-      partySize,
-      notes: data.notes ?? null,
-      status: "confirmed",
-    })
-    .returning();
 
   // Best-effort confirmation email — failures should not break the signup.
   void sendEventSignupConfirmedEmail({

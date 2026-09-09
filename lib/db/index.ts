@@ -8,7 +8,12 @@ const globalForDb = globalThis as unknown as { dbClient: ReturnType<typeof postg
 
 const client =
   globalForDb.dbClient ??
-  postgres(connectionString, { max: 10, idle_timeout: 20 });
+  postgres(connectionString, {
+    max: 10,
+    idle_timeout: 20,
+    connect_timeout: 10,
+    max_lifetime: 60 * 30,
+  });
 
 if (process.env.NODE_ENV !== "production") {
   globalForDb.dbClient = client;

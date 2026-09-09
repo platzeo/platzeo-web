@@ -8,7 +8,7 @@ import {
   loyaltyPrograms,
 } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
-import { requireRestaurantAuth } from "@/lib/api-auth";
+import { requireRestaurantAuth, requireRole, STAFF_OPS_ROLES } from "@/lib/api-auth";
 import { z } from "zod";
 import { dispatchWebhook } from "@/lib/webhooks";
 
@@ -114,8 +114,10 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
+  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
   if (errorRes) return errorRes;
+  const forbidden = requireRole(user, STAFF_OPS_ROLES);
+  if (forbidden) return forbidden;
 
   const { id } = await params;
   const body = await request.json();

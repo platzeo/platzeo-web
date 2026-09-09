@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import {
   Gamepad2,
   Plus,
@@ -17,9 +17,10 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Input, Select } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { priceLabelFor, formatPriceCents, type ResourcePriceMode } from "@/lib/resource-pricing";
+import { useAsyncAction } from "@/components/admin/use-async-action";
 
 type Tab = "resources" | "categories" | "bookings";
 
@@ -136,7 +137,12 @@ export default function ResourcesPage() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [resources, setResources] = useState<ResourceRow[]>([]);
   const [bookings, setBookings] = useState<BookingRow[]>([]);
+  // `loading` = first load only (full spinner); `refreshing` = silent
+  // background refetch after a mutation (content + scroll stay put).
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const loadedRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   // Resource editor state
@@ -144,8 +150,7 @@ export default function ResourcesPage() {
   const [editingRes, setEditingRes] = useState<ResourceRow | null>(null);
   const [resForm, setResForm] = useState<Omit<ResourceRow, "id">>(EMPTY_RESOURCE);
   const [resHours, setResHours] = useState<OpeningHour[]>([]);
-  const [resSaving, setResSaving] = useState(false);
-  const [resError, setResError] = useState<string | null>(null);
+  const resSave = useAsyncAction();
 
   // Category editor state
   const [catEditor, setCatEditor] = useState(false);
@@ -161,7 +166,9 @@ export default function ResourcesPage() {
   const [catSaving, setCatSaving] = useState(false);
 
   const reload = useCallback(async () => {
-    setLoading(true);
+    const initial = !loadedRef.current;
+    if (initial) setLoading(true);
+    else setRefreshing(true);
     try {
       const [cats, res, bks] = await Promise.all([
         api.admin.listResourceCategories(),
@@ -172,10 +179,13 @@ export default function ResourcesPage() {
       setResources(res);
       setBookings(bks);
       setError(null);
+      loadedRef.current = true;
+      setLoaded(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Fehler beim Laden");
     } finally {
-      setLoading(false);
+      if (initial) setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
@@ -191,7 +201,7 @@ export default function ResourcesPage() {
       categoryId: categories[0]?.id ?? null,
     });
     setResHours([]);
-    setResError(null);
+    resSave.clearError();
     setResEditor(true);
   }
 
@@ -220,7 +230,7 @@ export default function ResourcesPage() {
       useRestaurantHours: r.useRestaurantHours,
       sortOrder: r.sortOrder,
     });
-    setResError(null);
+    resSave.clearError();
     try {
       const hrs = await api.admin.getResourceHours(r.id);
       setResHours(hrs);
@@ -232,9 +242,7 @@ export default function ResourcesPage() {
 
   async function saveResource(e: React.FormEvent) {
     e.preventDefault();
-    setResSaving(true);
-    setResError(null);
-    try {
+    await resSave.run(async () => {
       const payload = { ...resForm };
       let saved: ResourceRow;
       if (editingRes) {
@@ -251,17 +259,7 @@ export default function ResourcesPage() {
       }
       setResEditor(false);
       reload();
-    } catch (err) {
-      setResError(
-        err instanceof ApiError
-          ? err.message
-          : err instanceof Error
-            ? err.message
-            : "Fehler beim Speichern",
-      );
-    } finally {
-      setResSaving(false);
-    }
+    }, null);
   }
 
   async function deleteResource(r: ResourceRow) {
@@ -403,6 +401,9 @@ export default function ResourcesPage() {
                   : "Buchungen"}
             </button>
           ))}
+          {refreshing && (
+            <Loader2 className="w-3.5 h-3.5 animate-spin ml-2 text-[var(--color-on-surface-variant)]" aria-label="Aktualisiere…" />
+          )}
         </div>
       </div>
       <main className="flex-1 px-4 sm:px-8 py-6 overflow-y-auto">
@@ -411,11 +412,14 @@ export default function ResourcesPage() {
             <Loader2 className="w-5 h-5 animate-spin mr-2" />
             Lade…
           </div>
-        ) : error ? (
-          <div className="rounded-lg bg-[var(--color-error-container)] text-[var(--color-on-error-container)] p-4 text-sm">
-            {error}
-          </div>
-        ) : tab === "resources" ? (
+        ) : (
+          <>
+          {error && (
+            <div className="rounded-lg bg-[var(--color-error-container)] text-[var(--color-on-error-container)] p-4 text-sm mb-4">
+              {error}
+            </div>
+          )}
+          {!loaded ? null : tab === "resources" ? (
           resources.length === 0 ? (
             <EmptyState
               icon={<Gamepad2 className="w-7 h-7 text-[var(--color-on-surface-variant)]" />}
@@ -640,6 +644,8 @@ export default function ResourcesPage() {
               </div>
             ))}
           </div>
+        )}
+          </>
         )}
       </main>
 
@@ -1006,9 +1012,9 @@ export default function ResourcesPage() {
             </label>
           </div>
 
-          {resError && (
+          {resSave.error && (
             <div className="rounded-md bg-[var(--color-error-container)] text-[var(--color-on-error-container)] p-3 text-sm">
-              {resError}
+              {resSave.error}
             </div>
           )}
 
@@ -1017,12 +1023,12 @@ export default function ResourcesPage() {
               type="button"
               variant="ghost"
               onClick={() => setResEditor(false)}
-              disabled={resSaving}
+              disabled={resSave.pending}
             >
               Abbrechen
             </Button>
-            <Button type="submit" variant="primary" disabled={resSaving}>
-              {resSaving && <Loader2 className="w-4 h-4 animate-spin" />}
+            <Button type="submit" variant="primary" disabled={resSave.pending}>
+              {resSave.pending && <Loader2 className="w-4 h-4 animate-spin" />}
               Speichern
             </Button>
           </div>

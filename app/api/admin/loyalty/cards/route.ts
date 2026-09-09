@@ -89,6 +89,7 @@ export async function POST(req: Request) {
       adminNotes: parsed.data.adminNotes,
     });
 
+    let emailSent: boolean | null = null;
     if (parsed.data.sendEmail) {
       const [restaurant] = await db
         .select({ name: restaurants.name, slug: restaurants.slug })
@@ -102,19 +103,27 @@ export async function POST(req: Request) {
         .limit(1);
 
       const slug = restaurant?.slug ?? "";
-      await sendLoyaltyCardIssuedEmail({
-        email: parsed.data.email,
-        firstName: parsed.data.firstName,
-        restaurantName: restaurant?.name ?? "",
-        cardNumber: card.cardNumber,
-        cardUrl: cardPageUrl(slug, card.cardId),
-        appleWalletUrl: appleWalletUrl(slug, card.cardId),
-        googleWalletUrl: googleWalletUrl(slug, card.cardId),
-        rewardTitle: program?.rewardTitle ?? "",
-      });
+      // The helper resolves void and swallows transport errors, so this
+      // only catches hard failures - never claim success beyond that.
+      try {
+        await sendLoyaltyCardIssuedEmail({
+          email: parsed.data.email,
+          firstName: parsed.data.firstName,
+          restaurantName: restaurant?.name ?? "",
+          cardNumber: card.cardNumber,
+          cardUrl: cardPageUrl(slug, card.cardId),
+          appleWalletUrl: appleWalletUrl(slug, card.cardId),
+          googleWalletUrl: googleWalletUrl(slug, card.cardId),
+          rewardTitle: program?.rewardTitle ?? "",
+        });
+        emailSent = true;
+      } catch (err) {
+        console.error("[loyalty] issue email failed:", err);
+        emailSent = false;
+      }
     }
 
-    return Response.json(card, { status: card.created ? 201 : 200 });
+    return Response.json({ ...card, emailSent }, { status: card.created ? 201 : 200 });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to issue card";
     return Response.json({ error: message }, { status: 400 });

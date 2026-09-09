@@ -14,46 +14,41 @@ if [ -z "${DATABASE_URL:-}" ]; then
   exit 1
 fi
 
-# Create tracking table
-psql "$DATABASE_URL" -c \
-  "CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ DEFAULT now());" \
-  2>/dev/null || true
+# Create tracking table (fail loudly if the DB is unreachable)
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c \
+  "CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ DEFAULT now());"
 
-MIGRATION_DIR="scripts/migrations"
-if [ ! -d "$MIGRATION_DIR" ]; then
-  echo "  No migrations directory - skipping"
-  exit 0
+# All migrations are hand-written SQL files in drizzle/, applied in filename
+# order and tracked in _migrations under the name "drizzle:<file>".
+# Historical files (0000-0022) were applied via db:push before this loop
+# existed and were backfilled into _migrations on each environment. The former
+# scripts/migrations/ folder was merged into drizzle/0036-0038 as idempotent
+# copies; rows recorded under the old bare names are simply left in place.
+#
+# Each file runs inside ONE transaction and the run aborts on the first
+# failure - the bookkeeping row is only written after psql exits 0, so a
+# failed file is retried on the next run.
+DRIZZLE_DIR="drizzle"
+if [ ! -d "$DRIZZLE_DIR" ]; then
+  echo "ERROR: $DRIZZLE_DIR directory not found" >&2
+  exit 1
 fi
 
-for f in "$MIGRATION_DIR"/*.sql; do
+for f in "$DRIZZLE_DIR"/*.sql; do
   [ -f "$f" ] || continue
-  name=$(basename "$f")
-  already=$(psql "$DATABASE_URL" -tAc "SELECT 1 FROM _migrations WHERE name='$name'" 2>/dev/null || true)
-  if [ "$already" != "1" ]; then
-    echo "  Applying $name ..."
-    psql "$DATABASE_URL" -f "$f"
-    psql "$DATABASE_URL" -c "INSERT INTO _migrations(name) VALUES('$name');"
-  else
+  name="drizzle:$(basename "$f")"
+  already=$(psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -tAc "SELECT 1 FROM _migrations WHERE name='$name'")
+  if [ "$already" = "1" ]; then
     echo "  Skip $name (already applied)"
+    continue
   fi
+  echo "  Applying $name ..."
+  if ! psql "$DATABASE_URL" -v ON_ERROR_STOP=1 --single-transaction -f "$f"; then
+    echo "ERROR: migration $name failed - its transaction was rolled back and the run is aborted." >&2
+    echo "       Nothing after it was applied. Fix the SQL (or the data it trips over) and re-run." >&2
+    exit 1
+  fi
+  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "INSERT INTO _migrations(name) VALUES('$name');"
 done
 
-# Drizzle-generated SQL files in drizzle/ are tracked with a "drizzle:" prefix
-# so they don't collide with the hand-written ones above. Historical files
-# (0000-0022) were applied via db:push before this loop existed; they must be
-# backfilled into _migrations on each environment the first time this runs.
-DRIZZLE_DIR="drizzle"
-if [ -d "$DRIZZLE_DIR" ]; then
-  for f in "$DRIZZLE_DIR"/*.sql; do
-    [ -f "$f" ] || continue
-    name="drizzle:$(basename "$f")"
-    already=$(psql "$DATABASE_URL" -tAc "SELECT 1 FROM _migrations WHERE name='$name'" 2>/dev/null || true)
-    if [ "$already" != "1" ]; then
-      echo "  Applying $name ..."
-      psql "$DATABASE_URL" -f "$f"
-      psql "$DATABASE_URL" -c "INSERT INTO _migrations(name) VALUES('$name');"
-    else
-      echo "  Skip $name (already applied)"
-    fi
-  done
-fi
+echo "  Migrations up to date."

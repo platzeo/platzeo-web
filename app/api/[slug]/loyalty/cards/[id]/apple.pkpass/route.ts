@@ -79,6 +79,8 @@ async function handle(
       terms: program.terms,
       primaryColor: program.primaryColor,
       slug: program.slug,
+      unitNameSingular: program.unitNameSingular,
+      unitNamePlural: program.unitNamePlural,
     },
     restaurant: {
       name: restaurant.name,

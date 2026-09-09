@@ -101,7 +101,16 @@ type DragKind =
       lastX?: number;
       lastY?: number;
     }
-  | { kind: "vertex"; elementId: string; index: number; movedSnapshot?: boolean }
+  | {
+      kind: "vertex";
+      elementId: string;
+      index: number;
+      /** Elements as they were at drag start — the draft is derived from these. */
+      base: FloorPlanElement[];
+      /** Latest in-flight draft; committed once on pointer-up. */
+      lastElements?: FloorPlanElement[];
+      movedSnapshot?: boolean;
+    }
   | {
       kind: "elementMove";
       elementId: string;
@@ -109,6 +118,8 @@ type DragKind =
       sy: number;
       sX: number;
       sY: number;
+      base: FloorPlanElement[];
+      lastElements?: FloorPlanElement[];
       movedSnapshot?: boolean;
     };
 
@@ -202,6 +213,12 @@ export function Canvas(props: CanvasProps) {
   // Drag state lives in a ref so we don't re-render per pointer move.
   const dragRef = useRef<DragKind>({ kind: "none" });
   const didMoveRef = useRef(false);
+
+  // In-flight element draft for vertex / door / label drags. While non-null
+  // the element layers render from it instead of `elements`, so the store
+  // (and the restaurant PUT behind it) is only touched once, on pointer-up.
+  const [dragElements, setDragElements] = useState<FloorPlanElement[] | null>(null);
+  const renderElements = dragElements ?? elements;
 
   // Resize observer.
   // We deliberately do NOT depend on onViewportSize (parents often pass an
@@ -418,6 +435,7 @@ export function Canvas(props: CanvasProps) {
               kind: "vertex",
               elementId: elementHit.elementId,
               index: elementHit.index,
+              base: elements,
             };
             return;
           }
@@ -435,6 +453,7 @@ export function Canvas(props: CanvasProps) {
                 sy: e.clientY,
                 sX: target.x,
                 sY: target.y,
+                base: elements,
               };
             }
             return;
@@ -645,32 +664,35 @@ export function Canvas(props: CanvasProps) {
         if (!didMoveRef.current && Math.abs(dx) + Math.abs(dy) > 3) didMoveRef.current = true;
         if (!didMoveRef.current) return;
         if (!drag.movedSnapshot) {
-          onSnapshot(elements);
+          onSnapshot(drag.base);
           drag.movedSnapshot = true;
         }
         const dxW = dx / viewport.zoom;
         const dyW = dy / viewport.zoom;
         const nx = clampCoord(snapValue(drag.sX + dxW, gridStep, snapEnabled));
         const ny = clampCoord(snapValue(drag.sY + dyW, gridStep, snapEnabled));
-        const next = elements.map((el) => {
+        // Local draft only — committed once in handlePointerUp.
+        const next = drag.base.map((el) => {
           if (el.id !== drag.elementId) return el;
           if (el.type === "door" || el.type === "label") {
             return { ...el, x: nx, y: ny };
           }
           return el;
         });
-        onElementsCommit(next);
+        drag.lastElements = next;
+        setDragElements(next);
         return;
       }
 
       if (drag.kind === "vertex") {
         didMoveRef.current = true;
         if (!drag.movedSnapshot) {
-          onSnapshot(elements);
+          onSnapshot(drag.base);
           drag.movedSnapshot = true;
         }
         const np = snapPoint(world, gridStep, snapEnabled);
-        const next = elements.map((el) => {
+        // Local draft only — committed once in handlePointerUp.
+        const next = drag.base.map((el) => {
           if (el.id !== drag.elementId) return el;
           if (el.type === "wall" || el.type === "divider" || el.type === "areaShape") {
             const points = el.points.slice();
@@ -679,11 +701,12 @@ export function Canvas(props: CanvasProps) {
           }
           return el;
         });
-        onElementsCommit(next);
+        drag.lastElements = next;
+        setDragElements(next);
         return;
       }
     },
-    [screenToWorld, tables, elements, viewport, gridStep, snapEnabled, setCursorWorld, onElementsCommit, onSnapshot, applyLiveTransforms],
+    [screenToWorld, tables, viewport, gridStep, snapEnabled, setCursorWorld, onSnapshot, applyLiveTransforms],
   );
 
   // ── Pointer up on viewport ────────────────────────────────────────
@@ -718,8 +741,13 @@ export function Canvas(props: CanvasProps) {
     if (drag.kind === "resource" && didMoveRef.current && drag.lastX != null && drag.lastY != null) {
       onResourceMove(drag.resourceId, Math.round(drag.lastX), Math.round(drag.lastY));
     }
+    if (drag.kind === "elementMove" || drag.kind === "vertex") {
+      // Single commit for the whole drag (one store update → one PUT).
+      if (didMoveRef.current && drag.lastElements) onElementsCommit(drag.lastElements);
+      setDragElements(null);
+    }
     didMoveRef.current = false;
-  }, [tables, elements, viewport.zoom, onTableMove, onResourceMove, onTableAreaChange, onViewportChange]);
+  }, [tables, elements, viewport.zoom, onTableMove, onResourceMove, onTableAreaChange, onViewportChange, onElementsCommit]);
 
   // ── Right-click ────────────────────────────────────────────────────
   const handleContextMenu = useCallback(
@@ -872,24 +900,24 @@ export function Canvas(props: CanvasProps) {
         }}
       >
         <AreaShapeLayer
-          elements={elements}
+          elements={renderElements}
           areas={areas}
           zoom={viewport.zoom}
           selection={selection}
           activeAreaId={activeAreaId}
         />
         <WallLayer
-          elements={elements}
+          elements={renderElements}
           zoom={viewport.zoom}
           selection={selection}
         />
         <DoorLayer
-          elements={elements}
+          elements={renderElements}
           zoom={viewport.zoom}
           selection={selection}
         />
         <LabelLayer
-          elements={elements}
+          elements={renderElements}
           selection={selection}
         />
         <CombinationLayer tables={tables.filter((t) => t.posX != null && t.posY != null)} />

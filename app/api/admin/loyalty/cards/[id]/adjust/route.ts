@@ -1,12 +1,16 @@
 import { db } from "@/lib/db";
-import {
-  loyaltyCards,
-  loyaltyPrograms,
-  loyaltyTransactions,
-} from "@/lib/db/schema";
-import { and, eq } from "drizzle-orm";
+import { loyaltyCards, loyaltyTransactions } from "@/lib/db/schema";
+import { and, count, desc, eq, gt, gte, sql } from "drizzle-orm";
 import { requireRestaurantAuth, requireRole, STAFF_OPS_ROLES } from "@/lib/api-auth";
-import { notifyApplePassUpdate } from "@/lib/loyalty/apns";
+import { markCardUpdatedAndNotify } from "@/lib/loyalty/apns";
+import { withIdempotency } from "@/lib/loyalty/idempotency";
+import {
+  LoyaltyWriteError,
+  assertCardUsable,
+  lockCardForUpdate,
+  loyaltyWriteErrorResponse,
+} from "@/lib/loyalty/write-guards";
+import { todayStr, zonedMidnight } from "@/lib/dates";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { z } from "zod";
 
@@ -24,7 +28,135 @@ const adjustSchema = z.object({
     .refine((n) => n !== 0, "Delta must be non-zero"),
   type: z.enum(["earn", "redeem", "adjust"]).optional(),
   note: z.string().max(500).optional(),
+  // Client-generated key; a retry with the same key within 60s returns the
+  // first result instead of writing twice (see lib/loyalty/idempotency.ts).
+  idempotencyKey: z.string().min(1).max(128).optional(),
 });
+
+type AdjustType = "earn" | "redeem" | "adjust";
+
+interface AdjustInput {
+  cardId: string;
+  restaurantId: string;
+  userId: string;
+  delta: number;
+  type: AdjustType;
+  note: string | null;
+}
+
+/**
+ * Atomic balance write: lock the card, enforce program rules, apply the
+ * clamped delta with a single UPDATE and record the *applied* delta in the
+ * ledger - all in one transaction.
+ */
+async function applyAdjust(input: AdjustInput) {
+  const { cardId, restaurantId, userId, delta, type, note } = input;
+
+  const outcome = await db.transaction(async (tx) => {
+    const { card, program } = await lockCardForUpdate(tx, cardId, restaurantId);
+    assertCardUsable(card);
+
+    // Earning rules only apply to genuine earn events; explicit "adjust"
+    // corrections by staff bypass cooldown / daily limits.
+    if (delta > 0 && type === "earn") {
+      if (program.earnCooldownMinutes > 0) {
+        const [last] = await tx
+          .select({ createdAt: loyaltyTransactions.createdAt })
+          .from(loyaltyTransactions)
+          .where(and(eq(loyaltyTransactions.cardId, cardId), gt(loyaltyTransactions.delta, 0)))
+          .orderBy(desc(loyaltyTransactions.createdAt))
+          .limit(1);
+        if (last) {
+          const cooldownMs = program.earnCooldownMinutes * 60_000;
+          const elapsed = Date.now() - new Date(last.createdAt).getTime();
+          if (elapsed < cooldownMs) {
+            const remainingMin = Math.max(1, Math.ceil((cooldownMs - elapsed) / 60_000));
+            throw new LoyaltyWriteError(
+              409,
+              `Cooldown aktiv - nächste Gutschrift in ${remainingMin} Min. möglich`,
+            );
+          }
+        }
+      }
+
+      // "Max. pro Tag" counts earn events per restaurant-local calendar day.
+      if (program.maxEarnPerDay > 0) {
+        const dayStart = zonedMidnight(todayStr());
+        const [agg] = await tx
+          .select({ n: count() })
+          .from(loyaltyTransactions)
+          .where(
+            and(
+              eq(loyaltyTransactions.cardId, cardId),
+              eq(loyaltyTransactions.type, "earn"),
+              gt(loyaltyTransactions.delta, 0),
+              gte(loyaltyTransactions.createdAt, dayStart),
+            ),
+          );
+        if ((agg?.n ?? 0) >= program.maxEarnPerDay) {
+          throw new LoyaltyWriteError(409, "Tageslimit für Gutschriften auf dieser Karte erreicht");
+        }
+      }
+    }
+
+    const isStamp = program.mode === "stamp";
+    const before = isStamp ? card.stampCount : card.pointsBalance;
+    const now = new Date();
+
+    const [next] = await tx
+      .update(loyaltyCards)
+      .set({
+        ...(isStamp
+          ? { stampCount: sql`GREATEST(0, ${loyaltyCards.stampCount} + ${delta}::int)` }
+          : { pointsBalance: sql`GREATEST(0, ${loyaltyCards.pointsBalance} + ${delta}::int)` }),
+        ...(type === "redeem" && delta < 0
+          ? { redeemedCount: sql`${loyaltyCards.redeemedCount} + 1` }
+          : {}),
+        lastUsedAt: now,
+        updatedAt: now,
+      })
+      .where(and(eq(loyaltyCards.id, cardId), eq(loyaltyCards.status, "active")))
+      .returning();
+    if (!next) throw new LoyaltyWriteError(409, "Karte ist nicht aktiv");
+
+    const after = isStamp ? next.stampCount : next.pointsBalance;
+    const appliedDelta = after - before;
+    if (appliedDelta === 0) {
+      // Clamped to zero - nothing to book; roll back so no ledger row is written.
+      throw new LoyaltyWriteError(409, "Nicht genügend Guthaben auf der Karte");
+    }
+
+    await tx.insert(loyaltyTransactions).values({
+      cardId,
+      userId,
+      type,
+      delta: appliedDelta,
+      note,
+    });
+
+    return { card: next, appliedDelta };
+  });
+
+  // updatedAt already moved inside the transaction; the hook pushes APNs and
+  // re-syncs the Google Wallet object.
+  void markCardUpdatedAndNotify(cardId);
+
+  if (type === "earn") {
+    dispatchWebhook({
+      restaurantId,
+      event: "loyalty.stamp.added",
+      data: { card: outcome.card, delta: outcome.appliedDelta },
+    });
+  } else if (type === "redeem") {
+    dispatchWebhook({
+      restaurantId,
+      event: "loyalty.reward.redeemed",
+      data: { card: outcome.card, delta: outcome.appliedDelta },
+    });
+  }
+
+  return { ...outcome.card, appliedDelta: outcome.appliedDelta };
+}
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const [user, restaurantId, errorRes] = await requireRestaurantAuth();
@@ -33,66 +165,30 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (forbidden) return forbidden;
   const { id } = await params;
 
-  const body = await req.json();
+  const body = await req.json().catch(() => null);
   const parsed = adjustSchema.safeParse(body);
   if (!parsed.success) {
     return Response.json({ error: "Invalid payload", issues: parsed.error.issues }, { status: 400 });
   }
 
-  const [row] = await db
-    .select({ card: loyaltyCards, program: loyaltyPrograms })
-    .from(loyaltyCards)
-    .innerJoin(loyaltyPrograms, eq(loyaltyCards.programId, loyaltyPrograms.id))
-    .where(and(eq(loyaltyCards.id, id), eq(loyaltyPrograms.restaurantId, restaurantId)))
-    .limit(1);
-  if (!row) return Response.json({ error: "Not found" }, { status: 404 });
+  const { delta, note, idempotencyKey } = parsed.data;
+  const type: AdjustType = parsed.data.type ?? (delta > 0 ? "earn" : "redeem");
 
-  const { card, program } = row;
-  const type = parsed.data.type ?? (parsed.data.delta > 0 ? "earn" : "redeem");
-
-  const patch: Record<string, unknown> = { updatedAt: new Date(), lastUsedAt: new Date() };
-  if (program.mode === "stamp") {
-    const next = Math.max(0, (card.stampCount ?? 0) + parsed.data.delta);
-    patch.stampCount = next;
-  } else {
-    const next = Math.max(0, (card.pointsBalance ?? 0) + parsed.data.delta);
-    patch.pointsBalance = next;
+  try {
+    const result = await withIdempotency(id, idempotencyKey, () =>
+      applyAdjust({
+        cardId: id,
+        restaurantId,
+        userId: user.id,
+        delta,
+        type,
+        note: note ?? null,
+      }),
+    );
+    return Response.json(result);
+  } catch (err) {
+    const res = loyaltyWriteErrorResponse(err);
+    if (res) return res;
+    throw err;
   }
-  if (type === "redeem" && parsed.data.delta < 0) {
-    patch.redeemedCount = (card.redeemedCount ?? 0) + 1;
-  }
-
-  const [updated] = await db
-    .update(loyaltyCards)
-    .set(patch)
-    .where(eq(loyaltyCards.id, id))
-    .returning();
-
-  await db.insert(loyaltyTransactions).values({
-    cardId: id,
-    userId: user.id,
-    type,
-    delta: parsed.data.delta,
-    note: parsed.data.note ?? null,
-  });
-
-  // The loyaltyCards update above already bumped updatedAt, so the web
-  // service will see a new tag on next poll - just ping APNs so Wallet polls.
-  void notifyApplePassUpdate(id);
-
-  if (type === "earn") {
-    dispatchWebhook({
-      restaurantId,
-      event: "loyalty.stamp.added",
-      data: { card: updated, delta: parsed.data.delta },
-    });
-  } else if (type === "redeem") {
-    dispatchWebhook({
-      restaurantId,
-      event: "loyalty.reward.redeemed",
-      data: { card: updated, delta: parsed.data.delta },
-    });
-  }
-
-  return Response.json(updated);
 }

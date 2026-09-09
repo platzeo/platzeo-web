@@ -31,5 +31,12 @@ export async function GET(_req: Request, { params }: { params: Promise<{ slug: s
     primaryColor: row.program.primaryColor ?? row.restaurantPrimaryColor,
     logoUrl: row.program.logoUrl ?? row.restaurantLogo,
     restaurantName: row.restaurantName,
+    unitNameSingular: row.program.unitNameSingular,
+    unitNamePlural: row.program.unitNamePlural,
+    // Signup rules - mirrored by the public form and enforced by POST /cards
+    signupPublic: row.program.signupPublic,
+    signupRequirePhone: row.program.signupRequirePhone,
+    signupRequireBirthday: row.program.signupRequireBirthday,
+    signupConsentText: row.program.signupConsentText,
   });
 }
