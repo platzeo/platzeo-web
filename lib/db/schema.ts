@@ -14,6 +14,8 @@ import {
   numeric,
   uniqueIndex,
   index,
+  primaryKey,
+  check,
 } from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
 
@@ -63,6 +65,25 @@ export const restaurantStatusEnum = pgEnum("restaurant_status", [
 
 export const capacityUnitEnum = pgEnum("capacity_unit", ["covers", "tables"]);
 
+/** Billing state of an organisation (lib/billing/state.ts). */
+export const billingStatusEnum = pgEnum("billing_status", [
+  "trialing",
+  "active",
+  "past_due",
+  "paused",
+  "cancelled",
+]);
+
+/** Which allowance paid for a counted reservation (lib/billing/quota.ts). */
+export const usageBucketEnum = pgEnum("usage_bucket", [
+  "trial",
+  "plan",
+  "pack",
+  "overage",
+  "unlimited",
+  "exempt",
+]);
+
 export const userRoleEnum = pgEnum("user_role", [
   "platform_admin",
   "org_owner",
@@ -101,14 +122,57 @@ export const loyaltyCouponTypeEnum = pgEnum("loyalty_coupon_type", [
 
 // ─── Organisations ──────────────────────────────────────────────────
 
-export const organisations = pgTable("organisations", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  name: varchar("name", { length: 255 }).notNull(),
-  plan: platformPlanEnum("plan").notNull().default("starter"),
-  billingEmail: varchar("billing_email", { length: 255 }).notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const organisations = pgTable(
+  "organisations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: varchar("name", { length: 255 }).notNull(),
+    plan: platformPlanEnum("plan").notNull().default("starter"),
+    billingEmail: varchar("billing_email", { length: 255 }).notNull(),
+    // ── Billing (see lib/billing). The organisation is the billing entity:
+    // one Stripe customer, one subscription, one pooled quota, one pack balance.
+    billingStatus: billingStatusEnum("billing_status").notNull().default("trialing"),
+    // DB default is a safety net (14 days from insert); signup sets the real
+    // value: end of day 14 in Europe/Berlin.
+    trialEndsAt: timestamp("trial_ends_at", { withTimezone: true }).default(
+      sql`(now() + interval '14 days')`,
+    ),
+    /** No charge, no quota, never paused (decision B15). */
+    billingExempt: boolean("billing_exempt").notNull().default(false),
+    foundingPartner: boolean("founding_partner").notNull().default(false),
+    stripeCustomerId: varchar("stripe_customer_id", { length: 255 }),
+    stripeSubscriptionId: varchar("stripe_subscription_id", { length: 255 }),
+    stripeSubscriptionStatus: varchar("stripe_subscription_status", { length: 32 }),
+    stripeSyncedAt: timestamp("stripe_synced_at", { withTimezone: true }),
+    currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),
+    cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
+    /** Scheduled downgrade: applies from `pendingPlanFrom`. */
+    pendingPlan: platformPlanEnum("pending_plan"),
+    pendingPlanFrom: timestamp("pending_plan_from", { withTimezone: true }),
+    /** Restaurant ids the owner wants to keep online after the downgrade. */
+    pendingKeepRestaurants: jsonb("pending_keep_restaurants").$type<string[]>(),
+    pastDueSince: timestamp("past_due_since", { withTimezone: true }),
+    pausedAt: timestamp("paused_at", { withTimezone: true }),
+    pausedReason: varchar("paused_reason", { length: 32 }),
+    addonLoyalty: boolean("addon_loyalty").notNull().default(false),
+    /** In the future: the add-on ends then. In the past: it ended then. */
+    addonLoyaltyEndedAt: timestamp("addon_loyalty_ended_at", { withTimezone: true }),
+    /** Running balance of `credit_ledger`; only ever changed with a ledger row. */
+    packCredits: integer("pack_credits").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("organisations_stripe_customer_idx")
+      .on(t.stripeCustomerId)
+      .where(sql`${t.stripeCustomerId} IS NOT NULL`),
+    uniqueIndex("organisations_stripe_subscription_idx")
+      .on(t.stripeSubscriptionId)
+      .where(sql`${t.stripeSubscriptionId} IS NOT NULL`),
+    index("organisations_billing_status_idx").on(t.billingStatus),
+    check("organisations_pack_credits_nonneg", sql`${t.packCredits} >= 0`),
+  ],
+);
 
 export const organisationsRelations = relations(organisations, ({ many }) => ({
   restaurants: many(restaurants),
@@ -164,6 +228,8 @@ export const restaurants = pgTable(
     cornerRadius: integer("corner_radius").default(8),
     buttonStyle: varchar("button_style", { length: 20 }).default("filled"),
     heroStyle: varchar("hero_style", { length: 20 }).default("gradient"),
+    /** Kept offline because the organisation's plan allows fewer restaurants. */
+    overPlanLimit: boolean("over_plan_limit").notNull().default(false),
     customCss: text("custom_css"),
     // Content & Text
     pageTitle: text("page_title"),
@@ -824,7 +890,135 @@ export const stripeEvents = pgTable(
     id: varchar("id", { length: 100 }).primaryKey(),
     type: varchar("type", { length: 100 }).notNull(),
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
-  }
+    /** `event.created` from Stripe. */
+    created: timestamp("created", { withTimezone: true }),
+    /** Id of `event.data.object` (subscription, invoice, session, charge ...). */
+    objectId: varchar("object_id", { length: 255 }),
+    /** processing | processed | ignored | failed */
+    status: varchar("status", { length: 16 }).notNull().default("processed"),
+    error: text("error"),
+    attempts: integer("attempts").notNull().default(1),
+    processedAt: timestamp("processed_at", { withTimezone: true }),
+    /** The event as received; kept only while the event is `failed`. */
+    payload: jsonb("payload"),
+  },
+  (t) => [
+    index("stripe_events_received_idx").on(t.receivedAt),
+    index("stripe_events_status_idx").on(t.status).where(sql`${t.status} <> 'processed'`),
+  ],
+);
+
+// Newest event applied per Stripe object, so late or repeated webhook
+// deliveries cannot overwrite newer state (lib/billing/webhook.ts).
+export const stripeObjects = pgTable(
+  "stripe_objects",
+  {
+    objectId: varchar("object_id", { length: 255 }).primaryKey(),
+    kind: varchar("kind", { length: 32 }).notNull(),
+    orgId: uuid("org_id").references(() => organisations.id, { onDelete: "cascade" }),
+    lastEventCreated: timestamp("last_event_created", { withTimezone: true }).notNull(),
+    lastEventType: varchar("last_event_type", { length: 100 }).notNull(),
+    lastStatus: varchar("last_status", { length: 32 }),
+    ended: boolean("ended").notNull().default(false),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("stripe_objects_org_idx").on(t.orgId)],
+);
+
+// ─── Billing: usage, pack credits, mail dedupe ────────────────────
+
+/** Usage counter per organisation and calendar month (Europe/Berlin).
+ *  The row doubles as the lock that serialises quota consumption. */
+export const billingPeriods = pgTable(
+  "billing_periods",
+  {
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organisations.id, { onDelete: "cascade" }),
+    /** First day of the month, YYYY-MM-DD. */
+    period: date("period").notNull(),
+    used: integer("used").notNull().default(0),
+    packUsed: integer("pack_used").notNull().default(0),
+    overage: integer("overage").notNull().default(0),
+    notified80At: timestamp("notified_80_at", { withTimezone: true }),
+    notified100At: timestamp("notified_100_at", { withTimezone: true }),
+    notifiedGraceAt: timestamp("notified_grace_at", { withTimezone: true }),
+    notifiedStoppedAt: timestamp("notified_stopped_at", { withTimezone: true }),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.period] })],
+);
+
+/** One row per counted reservation: which allowance paid for it. */
+export const reservationUsage = pgTable(
+  "reservation_usage",
+  {
+    reservationId: uuid("reservation_id")
+      .primaryKey()
+      .references(() => reservations.id, { onDelete: "cascade" }),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organisations.id, { onDelete: "cascade" }),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    period: date("period").notNull(),
+    bucket: usageBucketEnum("bucket").notNull(),
+    releasedAt: timestamp("released_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("reservation_usage_org_period_idx").on(t.orgId, t.period),
+    index("reservation_usage_restaurant_idx").on(t.restaurantId),
+  ],
+);
+
+/** Pack-credit ledger; `organisations.pack_credits` is its running balance. */
+export const creditLedger = pgTable(
+  "credit_ledger",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organisations.id, { onDelete: "cascade" }),
+    delta: integer("delta").notNull(),
+    /** purchase | consume | release | refund | dispute | admin */
+    reason: varchar("reason", { length: 24 }).notNull(),
+    reservationId: uuid("reservation_id").references(() => reservations.id, {
+      onDelete: "set null",
+    }),
+    /** Checkout session, charge or dispute id. */
+    stripeRef: varchar("stripe_ref", { length: 255 }),
+    stripePaymentIntent: varchar("stripe_payment_intent", { length: 255 }),
+    balanceAfter: integer("balance_after").notNull(),
+    note: text("note"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("credit_ledger_stripe_ref_idx")
+      .on(t.reason, t.stripeRef)
+      .where(sql`${t.stripeRef} IS NOT NULL`),
+    index("credit_ledger_org_idx").on(t.orgId, t.createdAt),
+    index("credit_ledger_reservation_idx").on(t.reservationId),
+    index("credit_ledger_created_by_idx").on(t.createdBy),
+    index("credit_ledger_payment_intent_idx")
+      .on(t.stripePaymentIntent)
+      .where(sql`${t.stripePaymentIntent} IS NOT NULL`),
+  ],
+);
+
+/** Dedupe for billing mails: one row per mail that went out. */
+export const billingNotifications = pgTable(
+  "billing_notifications",
+  {
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organisations.id, { onDelete: "cascade" }),
+    kind: varchar("kind", { length: 40 }).notNull(),
+    dedupeKey: varchar("dedupe_key", { length: 80 }).notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.kind, t.dedupeKey] })],
 );
 
 // ─── OAuth Tokens ─────────────────────────────────────────────────
