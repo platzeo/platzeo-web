@@ -7,22 +7,30 @@
  * so their URLs still include the `[slug]` path segment explicitly.
  */
 
-function rootHost(): string {
+/**
+ * Protocol and host of the root site, taken from NEXT_PUBLIC_APP_URL
+ * (default https://platzeo.de). Protocol and port are kept, so a local
+ * `http://localhost:3000` yields `http://<slug>.localhost:3000` instead of
+ * links to production.
+ */
+function rootBase(): { protocol: string; host: string } {
   const raw = process.env.NEXT_PUBLIC_APP_URL || "https://platzeo.de";
   try {
     const u = new URL(raw);
-    return u.host.replace(/^www\./, "");
+    return { protocol: u.protocol, host: u.host.replace(/^www\./, "") };
   } catch {
-    return "platzeo.de";
+    return { protocol: "https:", host: "platzeo.de" };
   }
 }
 
 export function rootOrigin(): string {
-  return `https://${rootHost()}`;
+  const { protocol, host } = rootBase();
+  return `${protocol}//${host}`;
 }
 
 export function restaurantOrigin(slug: string): string {
-  return `https://${slug}.${rootHost()}`;
+  const { protocol, host } = rootBase();
+  return `${protocol}//${slug}.${host}`;
 }
 
 export function cardPageUrl(slug: string, cardId: string): string {
