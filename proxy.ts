@@ -7,8 +7,17 @@ const ROOT_HOSTNAMES = new Set([
   "platzeo.de",
   "www.platzeo.de",
   "platzeo.rbm.systems",
-  "localhost:3000",
 ]);
+
+// Local servers: `localhost` on any port is a root host, so a second server
+// next to the dev one (the test server on 3200, a preview build) is not
+// mistaken for a restaurant called "localhost". `<slug>.localhost:<port>`
+// stays a tenant host.
+const LOCAL_ROOT_HOST = /^localhost(:\d+)?$/;
+
+function isRootHost(hostname: string): boolean {
+  return ROOT_HOSTNAMES.has(hostname) || LOCAL_ROOT_HOST.test(hostname);
+}
 
 const SYSTEM_PREFIXES = [
   "",
@@ -162,7 +171,7 @@ export default function middleware(req: NextRequest) {
   // subdomain hostname. If handled inside auth(), req.nextUrl is normalised to
   // AUTH_URL (www.platzeo.de), making the rewrite cross-origin and causing a
   // redirect loop.
-  if (!ROOT_HOSTNAMES.has(hostname)) {
+  if (!isRootHost(hostname)) {
     if (
       pathname.startsWith("/api") ||
       pathname.startsWith("/_next") ||
