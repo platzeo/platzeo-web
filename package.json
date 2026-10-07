@@ -10,7 +10,12 @@
     "db:migrate": "echo 'use scripts/run-migrations.sh on the server' && exit 1",
     "db:studio": "drizzle-kit studio",
     "db:seed": "tsx lib/db/seed.ts",
-    "db:seed-docs": "tsx lib/db/seed-docs.ts"
+    "db:seed-docs": "tsx lib/db/seed-docs.ts",
+    "local": "node scripts/local.mjs",
+    "local:up": "node scripts/local.mjs up",
+    "local:reset": "node scripts/local.mjs reset",
+    "local:dev": "node scripts/local.mjs dev",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@stripe/stripe-js": "^9.1.0",
