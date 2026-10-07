@@ -1,0 +1,148 @@
+/**
+ * The plans, in one place. `app/preise/page.tsx` is the spec; every number a
+ * page, a mail or a check needs about a plan comes from here.
+ *
+ * No imports on purpose: client components may use this file.
+ */
+
+export const PLAN_IDS = ["starter", "pro", "kette"] as const;
+/** Plan id as stored in the database. `kette` is sold as "Max". */
+export type PlanId = (typeof PLAN_IDS)[number];
+
+export interface PlanDefinition {
+  id: PlanId;
+  /** Display name. */
+  name: string;
+  /** Monthly price in EUR, as shown on the pricing page. */
+  priceEur: number;
+  priceCents: number;
+  /** Online reservations per calendar month; `null` = unlimited. */
+  reservationQuota: number | null;
+  /** Free allowance after quota and pack credits are used up (decision B2). */
+  graceReservations: number;
+  /** Restaurants that may be online at the same time. */
+  restaurantLimit: number;
+  /** Order for upgrade / downgrade decisions. */
+  rank: number;
+  /** Stripe price lookup key (scripts/stripe-setup.mjs creates it). */
+  lookupKey: string;
+  /** Env variable that may pin the Stripe price id. */
+  priceEnv: string;
+}
+
+/** Grace: 20 % of the monthly quota, at least 10. Unlimited plans need none. */
+export function graceFor(quota: number | null): number {
+  if (quota == null) return 0;
+  return Math.max(10, Math.ceil(quota * 0.2));
+}
+
+export const PLANS: Record<PlanId, PlanDefinition> = {
+  starter: {
+    id: "starter",
+    name: "Starter",
+    priceEur: 8,
+    priceCents: 800,
+    reservationQuota: 50,
+    graceReservations: graceFor(50),
+    restaurantLimit: 1,
+    rank: 1,
+    lookupKey: "plan_starter_monthly",
+    priceEnv: "STRIPE_PRICE_STARTER",
+  },
+  pro: {
+    id: "pro",
+    name: "Pro",
+    priceEur: 28,
+    priceCents: 2800,
+    reservationQuota: 200,
+    graceReservations: graceFor(200),
+    restaurantLimit: 2,
+    rank: 2,
+    lookupKey: "plan_pro_monthly",
+    priceEnv: "STRIPE_PRICE_PRO",
+  },
+  kette: {
+    id: "kette",
+    name: "Max",
+    priceEur: 58,
+    priceCents: 5800,
+    reservationQuota: null,
+    graceReservations: 0,
+    restaurantLimit: 3,
+    rank: 3,
+    lookupKey: "plan_kette_monthly",
+    priceEnv: "STRIPE_PRICE_KETTE",
+  },
+};
+
+export const PLAN_LIST: readonly PlanDefinition[] = PLAN_IDS.map((id) => PLANS[id]);
+
+export function isPlanId(value: unknown): value is PlanId {
+  return typeof value === "string" && (PLAN_IDS as readonly string[]).includes(value);
+}
+
+/** The plan definition for a stored plan id; unknown values fall back to Starter. */
+export function planOf(id: string | null | undefined): PlanDefinition {
+  return isPlanId(id) ? PLANS[id] : PLANS.starter;
+}
+
+export function planName(id: string | null | undefined): string {
+  return planOf(id).name;
+}
+
+/** > 0 when `to` is a higher plan than `from`, < 0 when lower. */
+export function comparePlans(from: PlanId, to: PlanId): number {
+  return PLANS[to].rank - PLANS[from].rank;
+}
+
+// ── Trial, dunning, pause ────────────────────────────────────────────
+
+/** Trial length in days; it ends at 23:59 Europe/Berlin on that day (B7). */
+export const TRIAL_DAYS = 14;
+/** Days before the trial end on which a reminder goes out (0 = on the day). */
+export const TRIAL_REMINDER_DAYS = [4, 1, 0] as const;
+/** Full service after the first failed payment, then paused (B9). */
+export const PAST_DUE_GRACE_DAYS = 14;
+/** Days after the failed payment on which a mail goes out (B9). */
+export const PAST_DUE_REMINDER_DAYS = [0, 3, 7, 12] as const;
+/** Staff may still enter phone and walk-in reservations this long after a pause (B8). */
+export const STAFF_ENTRY_GRACE_DAYS = 7;
+/** Earned loyalty rewards stay redeemable this long after the add-on ends (B13). */
+export const LOYALTY_REDEEM_GRACE_DAYS = 90;
+/** Quota share at which the first usage mail goes out. */
+export const QUOTA_WARNING_SHARE = 0.8;
+
+// ── Add-ons and packs ────────────────────────────────────────────────
+
+export const LOYALTY_ADDON = {
+  id: "loyalty",
+  name: "Treueprogramm",
+  priceEur: 5,
+  priceCents: 500,
+  lookupKey: "addon_loyalty_monthly",
+  priceEnv: "STRIPE_PRICE_ADDON_LOYALTY",
+} as const;
+
+export type AddonId = typeof LOYALTY_ADDON.id;
+
+export const RESERVATION_PACK = {
+  id: "reservations_50",
+  name: "50 zusätzliche Reservierungen",
+  /** Reservations per pack. */
+  size: 50,
+  priceEur: 10,
+  priceCents: 1000,
+  /** Packs per purchase. */
+  maxQuantity: 10,
+  lookupKey: "pack_reservations_50",
+  priceEnv: "STRIPE_PRICE_PACK_RESERVATIONS",
+} as const;
+
+/** "8 €" / "8,50 €" for German UI and mails. */
+export function formatEur(cents: number): string {
+  const euros = cents / 100;
+  const text = Number.isInteger(euros)
+    ? String(euros)
+    : euros.toFixed(2).replace(".", ",");
+  return `${text} €`;
+}

@@ -691,3 +691,17 @@ export function resourceBookingConfirmedHtml(data: {
 }
 
 export { formatDateDE, layout };
+
+// Building blocks shared with the billing mails (lib/email/billing-templates.ts).
+export {
+  headline,
+  paragraph,
+  primaryButton,
+  linkFallback,
+  BRAND_GREEN,
+  TEXT_PRIMARY,
+  TEXT_SECONDARY,
+  TEXT_MUTED,
+  BORDER_COLOR,
+  SURFACE,
+};
