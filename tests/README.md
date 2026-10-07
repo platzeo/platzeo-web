@@ -56,7 +56,8 @@ The suites start the server themselves. Before each run they apply pending
 migrations to `platzeo_test` and rebuild when a file in `app`, `components`,
 `lib`, `public` or the config changed since the last test build (about three
 minutes). `TEST_NO_BUILD=1` or `--no-build` skips that when only tests
-changed. The build type-checks the whole project, so a type error anywhere
+changed; the server then runs the older build, and the sweep over the admin
+and platform routes skips routes that are on disk but not in that build. The build type-checks the whole project, so a type error anywhere
 fails the build, and with it both suites.
 
 ```

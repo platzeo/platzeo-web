@@ -142,7 +142,7 @@ function currentBuildId() {
 }
 
 /** True when `.next` holds a test build made from the current sources. */
-function buildIsCurrent() {
+export function buildIsCurrent() {
   const stamp = readJson(STAMP_FILE);
   const buildId = currentBuildId();
   return Boolean(

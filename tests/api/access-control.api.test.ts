@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { buildIsCurrent } from "../../scripts/test-server.mjs";
 import { login } from "../helpers/auth";
 import { resetDb } from "../helpers/db";
 import { createOwnedRestaurant, createUser, type OwnedRestaurant, type TestUser } from "../helpers/fixtures";
@@ -19,6 +20,11 @@ const PUBLIC_BY_DESIGN: Record<string, number[]> = {
   "POST /api/admin/staff-app/exchange": [400],
 };
 
+// With --no-build the server may run a build that is older than the route
+// files on disk. A route that is missing from such a build is skipped, not
+// failed; with a current build a 404 here is a failure like any other.
+const staleBuild = !buildIsCurrent();
+
 function body(method: string) {
   return method === "GET" || method === "DELETE" ? {} : { json: {} };
 }
@@ -36,8 +42,9 @@ describe("without a session", () => {
     expect(platformCalls.length).toBeGreaterThan(25);
   });
 
-  it.each([...adminCalls, ...platformCalls])("$label answers 401", async ({ label, method, path }) => {
+  it.for([...adminCalls, ...platformCalls])("$label answers 401", async ({ label, method, path }, ctx) => {
     const res = await request(path, { method, ...body(method) });
+    if (staleBuild && res.status === 404) ctx.skip();
     expectNoData(res, label);
     expect(res.status).toBeOneOf(PUBLIC_BY_DESIGN[label] ?? [401]);
   });
@@ -88,10 +95,11 @@ describe("with a restaurant account", () => {
   // The one platform route every staff account may read: its own profile.
   const OWN_ACCOUNT = "GET /api/platform/settings";
 
-  it.each(platformCalls.filter((c) => c.method === "GET" && c.label !== OWN_ACCOUNT))(
+  it.for(platformCalls.filter((c) => c.method === "GET" && c.label !== OWN_ACCOUNT))(
     "$label answers 403 to a restaurant owner",
-    async ({ label, path }) => {
+    async ({ label, path }, ctx) => {
       const res = await request(path, { jar: ownerJar });
+      if (staleBuild && res.status === 404) ctx.skip();
       expectNoData(res, label);
       expect(res.status).toBe(403);
     },
