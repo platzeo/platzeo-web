@@ -187,3 +187,41 @@ Instead of a standard "Status Pill," use a vertical 4px accent line on the left 
 *   **Don’t** use high-contrast shadows. If the shadow is the first thing you see, it is too heavy.
 
 *   **Don't** use standard 1px borders for tables. Use row-striping with `surface_container_low` for readability.
+
+---
+
+## 7. Marketing Site
+
+Applies to the public marketing pages (home page, nav, footer). Where it conflicts with the sections above, this section wins for those pages. The admin UI is unchanged.
+
+### Layout
+
+*   **One content width.** Every section uses `marketing-gutter` (1200px content, defined in `app/globals.css`). No section gets its own max-width.
+
+*   **Three columns, 2rem gap.** A section is either 1/3 + 2/3 or three thirds, so all content starts on one of three vertical lines. Headings and the logo sit on the first line, body copy next to a heading on the second, the call to action on the third.
+
+*   **Images may leave the grid, text may not.** Photos and screenshots can run out to the viewport edge with `bleed-left` / `bleed-right`.
+
+*   **Separate sections with whitespace** or a full-width background change. No cards, borders or dividers around marketing content.
+
+### Content
+
+*   **Show the real product.** Use photos and real screenshots (the demo restaurant, the real subdomain, the real embed snippet). Never draw a fake UI.
+
+*   **One primary action per page:** the 14-day trial.
+
+### Type and controls
+
+*   **Manrope** for headings and body copy. Headings are extra bold and sentence case.
+
+*   **Buttons** are flat `primary` or white with a 6px radius. No gradients.
+
+### Not used on marketing pages
+
+*   Caps eyebrow labels above headings
+
+*   Text pills and badges
+
+*   Numbering as decoration (01, 02, 03)
+
+*   Drawn UI mockups

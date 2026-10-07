@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { MobileMenu } from "./mobile-menu";
 
 const navItems = [
   { label: "Features", href: "/features" },
@@ -8,45 +8,60 @@ const navItems = [
   { label: "Dokumentation", href: "/dokumentation" },
 ];
 
-export function MarketingNav() {
+/**
+ * `overlay` is the home page variant: white, not sticky, sitting on top of
+ * the hero photo. Everywhere else the nav is a sticky white bar.
+ */
+export function MarketingNav({ overlay = false }: { overlay?: boolean }) {
   return (
-    <header className="sticky top-0 z-50 bg-[var(--color-surface-container-lowest)]/90 backdrop-blur-md border-b border-[var(--color-surface-container)]">
-      <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
-        <Link href="/" className="flex items-center">
+    <header
+      className={
+        overlay
+          ? "relative z-10 font-display text-white"
+          : "sticky top-0 z-50 border-b border-[var(--color-surface-container)] bg-[var(--color-surface-container-lowest)] font-display text-[var(--color-on-surface-variant)]"
+      }
+    >
+      <div className="marketing-gutter grid h-16 grid-cols-[1fr_auto] items-center gap-x-8 lg:h-20 lg:grid-cols-3">
+        <Link href="/" className="flex items-center justify-self-start">
           <img
             src="/logos/platzeo-header.svg"
             alt="platzeo"
-            className="h-10 w-auto"
+            className={`h-8 w-auto lg:h-[38px] ${overlay ? "brightness-0 invert" : ""}`}
           />
         </Link>
 
-        <nav className="hidden md:flex items-center gap-6">
-          {navItems.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="text-sm text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] transition-colors"
-            >
-              {item.label}
-            </Link>
-          ))}
-        </nav>
+        <div className="hidden items-center justify-between font-medium lg:col-span-2 lg:flex">
+          <nav className="flex items-center gap-8">
+            {navItems.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="py-2.5 transition-opacity hover:opacity-75"
+              >
+                {item.label}
+              </Link>
+            ))}
+          </nav>
 
-        <div className="flex items-center gap-3">
-          <Link
-            href="/admin"
-            className="text-sm text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] transition-colors hidden sm:block"
-          >
-            Anmelden
-          </Link>
-          <Link
-            href="/signup"
-            className="gradient-primary text-white text-sm font-medium px-4 h-9 rounded-md flex items-center gap-1.5 hover:opacity-90 transition-opacity"
-          >
-            Kostenlos starten
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
+          <div className="flex items-center gap-6">
+            <Link
+              href="/admin"
+              className="py-2.5 transition-opacity hover:opacity-75"
+            >
+              Anmelden
+            </Link>
+            {!overlay && (
+              <Link
+                href="/signup"
+                className="flex h-11 items-center rounded-md bg-[var(--color-primary)] px-5 font-bold text-white transition-colors hover:bg-[var(--color-primary-hover)]"
+              >
+                Kostenlos starten
+              </Link>
+            )}
+          </div>
         </div>
+
+        <MobileMenu items={navItems} />
       </div>
     </header>
   );

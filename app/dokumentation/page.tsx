@@ -29,7 +29,7 @@ export default async function DokumentationPage() {
       />
 
       <section className="bg-[var(--color-surface-container-lowest)] py-16">
-        <div className="max-w-6xl mx-auto px-6">
+        <div className="marketing-gutter">
           {tree.length === 0 ? (
             <p className="text-center text-sm text-[var(--color-on-surface-variant)]">
               Die Dokumentation wird gerade vorbereitet.

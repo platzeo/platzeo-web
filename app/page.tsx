@@ -1,193 +1,92 @@
 import Link from "next/link";
-import {
-  CalendarDays,
-  Armchair,
-  Globe,
-  Code2,
-  LayoutTemplate,
-  ArrowRight,
-  Check,
-  Puzzle,
-  ShieldCheck,
-  Zap,
-  Users,
-  ChevronRight,
-  Gift,
-  Palette,
-  Wallet,
-  Smartphone,
-} from "lucide-react";
-import { PricingButton } from "@/components/pricing-button";
+import { ArrowRight } from "lucide-react";
 import { MarketingNav } from "@/components/marketing/nav";
 import { MarketingFooter } from "@/components/marketing/footer";
-import { BetaBanner } from "@/components/beta-banner";
+import { restaurantOrigin } from "@/lib/restaurant-url";
+
+/*
+ * Layout: every section uses `marketing-gutter` (one 1200px content width)
+ * and a three-column grid, so content starts on one of three vertical lines.
+ * A section is either 1/3 + 2/3 or three thirds. See globals.css.
+ */
+
+const DEMO_SLUG = "bella-italia-mitte";
+
+const terraceSrcSet =
+  "/photos/terrace-900.webp 900w, /photos/terrace-1600.webp 1600w, /photos/terrace-2400.webp 2400w";
+
+const headingClass =
+  "text-[clamp(1.875rem,3.3vw,2.875rem)] font-extrabold leading-[1.08] tracking-[-0.028em] text-[var(--color-on-surface)]";
+
+function ArrowLink({
+  href,
+  className = "",
+  children,
+}: {
+  href: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      className={`group inline-flex min-h-12 items-center gap-2.5 whitespace-nowrap text-lg font-bold text-[var(--color-primary)] xl:text-[1.1875rem] ${className}`}
+    >
+      {children}
+      <ArrowRight className="w-5 h-5 flex-shrink-0 transition-transform group-hover:translate-x-0.5" />
+    </Link>
+  );
+}
 
 /* ─── Hero ─────────────────────────────────────────────────────── */
 function Hero() {
   return (
-    <section className="relative overflow-hidden bg-[var(--color-surface-container-lowest)] pt-20 pb-28">
+    <section className="relative flex min-h-[680px] flex-col justify-between bg-[var(--color-primary-hover)] text-white lg:min-h-[780px]">
+      <img
+        src="/photos/terrace-1600.webp"
+        srcSet={terraceSrcSet}
+        sizes="100vw"
+        alt=""
+        fetchPriority="high"
+        className="absolute inset-0 h-full w-full object-cover object-[42%_60%] lg:object-[50%_58%]"
+      />
+      {/* Scrim so the nav and headline stay readable on the photo */}
       <div
-        className="absolute top-0 left-1/2 -translate-x-1/2 w-[900px] h-[500px] opacity-[0.06] rounded-full pointer-events-none"
+        aria-hidden="true"
+        className="absolute inset-0"
         style={{
           background:
-            "radial-gradient(ellipse, var(--color-primary), transparent 70%)",
+            "linear-gradient(180deg, rgba(8,22,15,0.62) 0%, rgba(8,22,15,0.12) 32%, rgba(8,22,15,0.84) 82%, rgba(8,22,15,0.9) 100%)",
         }}
       />
 
-      <div className="relative max-w-6xl mx-auto px-6 text-center space-y-8">
-        <p className="text-xs font-bold uppercase tracking-[0.08em] text-[var(--color-primary)]">
-          Reservierungsplattform für Restaurants
-        </p>
+      <MarketingNav overlay />
 
-        <h1 className="font-display text-5xl md:text-6xl lg:text-7xl font-bold text-[var(--color-on-surface)] leading-[1.05] max-w-4xl mx-auto">
+      <div className="marketing-gutter relative pb-10 pt-24 lg:pb-[72px] lg:pt-[120px]">
+        <h1 className="text-[clamp(2rem,10.4vw,2.5rem)] font-extrabold leading-[1.02] tracking-[-0.035em] sm:text-6xl lg:text-[clamp(4rem,6.2vw,5.75rem)] lg:leading-none">
           Ihr Restaurant.
           <br />
-          <span className="text-[var(--color-primary)]">
-            Jederzeit buchbar.
-          </span>
+          Jederzeit buchbar.
         </h1>
 
-        <p className="text-lg text-[var(--color-on-surface-variant)] max-w-xl mx-auto leading-relaxed">
-          Die vollständige Reservierungslösung für Gastronomen - mit eigener
-          Buchungsseite, intelligenter Tischlogik, WordPress&nbsp;Plugin
-          und mehr.
-        </p>
-
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-          <Link
-            href="/signup"
-            className="gradient-primary text-white font-medium px-7 h-12 rounded-md flex items-center gap-2 hover:opacity-90 transition-opacity text-base"
-          >
-            14 Tage kostenlos testen
-            <ArrowRight className="w-4 h-4" />
-          </Link>
-          <Link
-            href="/bella-italia-mitte"
-            className="bg-[var(--color-surface-container)] text-[var(--color-on-surface)] font-medium px-7 h-12 rounded-md flex items-center gap-2 hover:bg-[var(--color-surface-container-high)] transition-colors text-base"
-          >
-            Demo ansehen
-          </Link>
-        </div>
-
-        <p className="text-xs text-[var(--color-outline)]">
-          14 Tage kostenlos · Einrichtung in unter 10 Minuten
-        </p>
-
-        {/* Dashboard mockup - no fake browser chrome */}
-        <div className="mt-12 max-w-4xl mx-auto">
-          <div
-            className="bg-[var(--color-surface)] overflow-hidden rounded-xl"
-            style={{ boxShadow: "0px 32px 80px rgba(25,28,30,0.10)" }}
-          >
-            <div className="flex h-56 md:h-72">
-              <div className="w-12 md:w-44 bg-[var(--color-inverse-surface)] flex-shrink-0 p-3 space-y-1">
-                {[
-                  "Dashboard",
-                  "Reservierungen",
-                  "Tische",
-                  "Gäste",
-                  "Einstellungen",
-                ].map((item, i) => (
-                  <div
-                    key={item}
-                    className={`h-7 rounded-sm ${i === 1 ? "bg-white/10" : ""} hidden md:flex items-center px-3`}
-                  >
-                    <span className="text-[10px] text-white/50">{item}</span>
-                  </div>
-                ))}
-                <div className="md:hidden flex flex-col gap-1 pt-2">
-                  {[...Array(5)].map((_, i) => (
-                    <div
-                      key={i}
-                      className="h-6 w-6 rounded-sm bg-white/10 mx-auto"
-                    />
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex-1 bg-[var(--color-surface)] p-4 md:p-6 space-y-3 md:space-y-4 min-w-0">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="font-display text-sm md:text-base font-semibold text-[var(--color-on-surface)]">
-                      Belegungsübersicht
-                    </p>
-                    <p className="text-[9px] md:text-[10px] text-[var(--color-on-surface-variant)]">
-                      Heute · 24 Reservierungen · 82% ausgelastet
-                    </p>
-                  </div>
-                  <div className="hidden md:flex items-center gap-3 text-[9px] text-[var(--color-on-surface-variant)]">
-                    <span className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-sm bg-[var(--color-status-confirmed)]" />
-                      Bestätigt
-                    </span>
-                    <span className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-sm bg-[var(--color-status-seated)]" />
-                      Besetzt
-                    </span>
-                    <span className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-sm bg-[var(--color-status-pending)]" />
-                      Anfrage
-                    </span>
-                  </div>
-                </div>
-
-                {/* Table × time grid */}
-                <div className="bg-[var(--color-surface-container-low)] rounded-sm p-2 md:p-3">
-                  <div className="grid grid-cols-[1.5rem_repeat(8,_1fr)] md:grid-cols-[2rem_repeat(8,_1fr)] gap-0.5 md:gap-1 text-[8px] md:text-[9px] text-[var(--color-on-surface-variant)] mb-1">
-                    <span />
-                    {["17", "18", "19", "20", "21", "22", "23", "24"].map(
-                      (h) => (
-                        <span
-                          key={h}
-                          className="text-center font-display font-bold tabular-nums"
-                        >
-                          {h}
-                        </span>
-                      ),
-                    )}
-                  </div>
-                  {(() => {
-                    const statusBg: Record<string, string> = {
-                      confirmed: "bg-[var(--color-status-confirmed)]",
-                      seated: "bg-[var(--color-status-seated)]",
-                      pending: "bg-[var(--color-status-pending)]",
-                    };
-                    const rows: {
-                      t: string;
-                      blocks: { s: number; w: number; c: keyof typeof statusBg }[];
-                    }[] = [
-                      { t: "T1", blocks: [{ s: 1, w: 2, c: "confirmed" }, { s: 5, w: 2, c: "pending" }] },
-                      { t: "T2", blocks: [{ s: 0, w: 3, c: "seated" }, { s: 4, w: 2, c: "confirmed" }] },
-                      { t: "T3", blocks: [{ s: 2, w: 2, c: "confirmed" }] },
-                      { t: "T4", blocks: [{ s: 1, w: 3, c: "seated" }, { s: 6, w: 2, c: "confirmed" }] },
-                      { t: "T5", blocks: [{ s: 3, w: 2, c: "pending" }] },
-                    ];
-                    return rows.map(({ t, blocks }) => (
-                    <div
-                      key={t}
-                      className="grid grid-cols-[1.5rem_repeat(8,_1fr)] md:grid-cols-[2rem_repeat(8,_1fr)] gap-0.5 md:gap-1 items-center py-0.5"
-                    >
-                      <span className="text-[8px] md:text-[9px] font-display font-bold text-[var(--color-on-surface-variant)]">
-                        {t}
-                      </span>
-                      <div className="col-span-8 relative h-3.5 md:h-4 bg-[var(--color-surface-container)] rounded-[2px]">
-                        {blocks.map(({ s, w, c }, i) => (
-                          <div
-                            key={i}
-                            className={`absolute top-0 bottom-0 rounded-[2px] ${statusBg[c]}`}
-                            style={{
-                              left: `${(s / 8) * 100}%`,
-                              width: `calc(${(w / 8) * 100}% - 2px)`,
-                            }}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                    ));
-                  })()}
-                </div>
-              </div>
-            </div>
+        <div className="mt-5 grid grid-cols-1 gap-x-8 gap-y-7 lg:mt-9 lg:grid-cols-3 lg:items-end">
+          <p className="max-w-[560px] text-lg font-medium leading-normal lg:col-span-2 lg:text-xl">
+            Die Reservierungslösung für Gastronomen: eigene Buchungsseite,
+            Tischlogik nach Schichten und Personenzahl, WordPress&nbsp;Plugin.
+          </p>
+          <div className="flex flex-col gap-1 lg:items-start">
+            <Link
+              href="/signup"
+              className="flex min-h-14 items-center justify-center rounded-md bg-white px-6 text-lg font-bold text-[var(--color-primary)] transition-colors hover:bg-white/90"
+            >
+              14 Tage kostenlos testen
+            </Link>
+            <Link
+              href={`/${DEMO_SLUG}`}
+              className="flex min-h-12 items-center self-center text-lg font-medium underline underline-offset-[6px] transition-opacity hover:opacity-75 lg:self-auto"
+            >
+              Demo ansehen
+            </Link>
           </div>
         </div>
       </div>
@@ -195,31 +94,65 @@ function Hero() {
   );
 }
 
-/* ─── Beta Banner ──────────────────────────────────────────────── */
-function SocialProof() {
+/* ─── Beta ─────────────────────────────────────────────────────── */
+function Beta() {
   return (
-    <section className="bg-[var(--color-surface-container-low)] py-12">
-      <div className="max-w-3xl mx-auto px-6 text-center space-y-4">
-        <span className="inline-block text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--color-primary)] bg-[var(--color-primary)]/10 px-3 py-1 rounded-full">
-          Beta
-        </span>
-        <h2 className="font-display text-2xl md:text-3xl font-semibold text-[var(--color-on-surface)] leading-tight">
-          platzeo.de ist aktuell in der Beta-Phase
-        </h2>
-        <p className="text-[var(--color-on-surface-variant)] leading-relaxed">
-          Wir suchen Restaurants, die platzeo.de als Erste einsetzen möchten.
-          Beta-Tester nutzen die gesamte Software dauerhaft kostenlos und
-          gestalten mit uns, was als Nächstes gebaut wird.
+    <section className="marketing-gutter grid grid-cols-1 items-start gap-x-8 gap-y-3.5 pb-[72px] pt-16 lg:grid-cols-3 lg:pb-[120px] lg:pt-[104px]">
+      <h2 className={headingClass}>In der Beta dauerhaft kostenlos.</h2>
+      <div className="flex flex-col items-start gap-3 lg:col-span-2 lg:gap-5">
+        <p className="max-w-[640px] lg:text-xl lg:leading-[1.55]">
+          platzeo.de ist in der Beta-Phase. Wir suchen Restaurants, die es als
+          Erste einsetzen. Beta-Tester nutzen die gesamte Software dauerhaft
+          kostenlos und gestalten mit, was als Nächstes gebaut wird.
         </p>
-        <div className="pt-2">
+        <ArrowLink href="/signup">Als Beta-Tester bewerben</ArrowLink>
+      </div>
+    </section>
+  );
+}
+
+/* ─── Booking page ─────────────────────────────────────────────── */
+function BookingPage() {
+  const demoHost = new URL(restaurantOrigin(DEMO_SLUG)).host;
+
+  return (
+    <section className="marketing-gutter grid grid-cols-1 items-center gap-x-8 gap-y-8 pb-[72px] lg:grid-cols-3 lg:pb-32">
+      <div className="flex flex-col gap-3.5 lg:gap-[18px]">
+        <h2 className={headingClass}>
+          Eine Buchungsseite, die nach Ihrem Restaurant aussieht.
+        </h2>
+        <p>
+          Jedes Restaurant erhält eine eigene Subdomain oder Custom Domain.
+          Logo, Farben, Hero-Bild und Texte passen Sie im visuellen Editor per
+          Klick an, ganz ohne Code.
+        </p>
+      </div>
+
+      <div className="lg:col-span-2">
+        {/* Real screenshots of the demo restaurant, not a mockup */}
+        <picture className="bleed-right block">
+          <source
+            media="(min-width: 640px)"
+            srcSet="/photos/booking-desktop.webp"
+          />
+          <img
+            src="/photos/booking-mobile.webp"
+            alt="Buchungsseite des Demo-Restaurants Bella Italia mit Personenwahl und Kalender"
+            loading="lazy"
+            className="h-[500px] w-full rounded-l-[10px] object-cover object-left-top sm:object-top lg:h-[620px]"
+            style={{ boxShadow: "0px 32px 80px rgba(25,28,30,0.14)" }}
+          />
+        </picture>
+        <p className="mt-4 text-[0.9375rem]">
+          Die Seite unseres Demo-Restaurants unter{" "}
           <Link
-            href="/signup"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--color-primary)] hover:opacity-80 transition-opacity"
+            href={`/${DEMO_SLUG}`}
+            className="underline underline-offset-4 transition-opacity hover:opacity-75"
           >
-            Als Beta-Tester bewerben
-            <ArrowRight className="w-3.5 h-3.5" />
+            {demoHost}
           </Link>
-        </div>
+          .
+        </p>
       </div>
     </section>
   );
@@ -228,93 +161,55 @@ function SocialProof() {
 /* ─── Features ─────────────────────────────────────────────────── */
 const features = [
   {
-    icon: CalendarDays,
     title: "Intelligente Reservierungslogik",
     description:
-      "Schichten, Zeitslots, Kapazitäten und Turnover-Zeiten nach Personenanzahl - alles in einer übersichtlichen Oberfläche konfigurierbar.",
+      "Schichten, Zeitslots, Kapazitäten und Turnover-Zeiten nach Personenanzahl, in einer übersichtlichen Oberfläche konfigurierbar.",
   },
   {
-    icon: Armchair,
-    title: "Tischmanagement & Grundriss",
+    title: "Tischmanagement und Grundriss",
     description:
-      "Tische nach Bereichen organisieren, kombinieren und im interaktiven Grundriss-Editor positionieren. Echtzeit-Belegungsstatus auf einen Blick.",
+      "Tische nach Bereichen organisieren, kombinieren und im Grundriss-Editor positionieren. Den Belegungsstatus sehen Sie in Echtzeit.",
   },
   {
-    icon: Palette,
-    title: "Buchungsseite mit visuellem Editor",
-    description:
-      "Jedes Restaurant erhält eine eigene Subdomain oder Custom Domain. Mit dem visuellen Editor lassen sich Logo, Farben, Hero-Bild und Texte per Klick anpassen - ganz ohne Code. Aktivieren und deaktivieren Sie die Buchung jederzeit.",
-  },
-  {
-    icon: Gift,
     title: "Treueprogramm mit Wallet-Pässen",
     description:
-      "Stempelkarten oder Punktesystem pro Restaurant - mit digitalen Pässen für Apple Wallet und Google Wallet. Gäste erhalten ihre Karte per E-Mail oder QR-Code, Sie drucken bei Bedarf eine physische Karte.",
+      "Stempelkarten oder Punktesystem pro Restaurant, mit digitalen Pässen für Apple Wallet und Google Wallet.",
   },
   {
-    icon: Globe,
     title: "Reserve with Google",
     description:
-      "Demnächst verfügbar - Gäste buchen direkt aus Google Maps und Search. Echtzeit-Verfügbarkeit und bidirektionale Synchronisation.",
+      "Demnächst verfügbar. Gäste buchen direkt aus Google Maps und der Suche, mit Echtzeit-Verfügbarkeit.",
   },
   {
-    icon: Code2,
-    title: "Embed & WordPress Plugin",
+    title: "Embed und WordPress Plugin",
     description:
-      "iFrame, JavaScript Widget oder Buchungs-Button - lässt sich auf jeder Website einbetten. Offizielles WordPress Plugin mit Gutenberg Block.",
+      "iFrame, JavaScript Widget oder Buchungs-Button für jede Website. Dazu das offizielle WordPress Plugin mit Gutenberg Block.",
   },
   {
-    icon: Users,
-    title: "Rollen & Organisationen",
+    title: "Rollen und Organisationen",
     description:
-      "Von Einzelrestaurant bis Kette: Nutzer mit unterschiedlichen Rollen einladen und über mehrere Standorte hinweg verwalten.",
+      "Vom Einzelrestaurant bis zur Kette: Nutzer mit unterschiedlichen Rollen einladen und über mehrere Standorte hinweg verwalten.",
   },
 ];
 
 function Features() {
   return (
-    <section className="py-24 bg-[var(--color-surface-container-lowest)]">
-      <div className="max-w-6xl mx-auto px-6">
-        {/* Section header - left-aligned, 2-col */}
-        <div className="grid md:grid-cols-2 gap-12 mb-16 pb-14 border-b border-[var(--color-outline-variant)]/15">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.08em] text-[var(--color-primary)] mb-5">
-              Alles, was Sie brauchen
-            </p>
-            <h2 className="font-display text-4xl md:text-5xl font-bold text-[var(--color-on-surface)] leading-tight">
-              Eine Plattform.
-              <br />
-              Alle Werkzeuge.
-            </h2>
-          </div>
-          <div className="flex items-end">
-            <p className="text-[var(--color-on-surface-variant)] leading-relaxed">
-              Kein Flickenteppich aus verschiedenen Tools. platzeo.de deckt den
-              gesamten Reservierungsworkflow von der Buchung bis zum Tisch ab.
-            </p>
-          </div>
-        </div>
+    <section className="marketing-gutter grid grid-cols-1 items-start gap-x-8 gap-y-9 pb-[72px] lg:grid-cols-3 lg:pb-32">
+      <div className="flex flex-col gap-3.5 lg:sticky lg:top-8 lg:gap-[18px]">
+        <h2 className={headingClass}>Eine Plattform. Alle Werkzeuge.</h2>
+        <p>
+          Kein Flickenteppich aus verschiedenen Tools. platzeo.de deckt den
+          gesamten Weg ab, von der Buchung bis zum Tisch.
+        </p>
+      </div>
 
-        {/* Editorial feature rows */}
-        {features.map(({ icon: Icon, title, description }, index) => (
-          <div
-            key={title}
-            className="group grid grid-cols-[2.5rem_1fr] md:grid-cols-[2.5rem_1fr_1.5fr] gap-x-8 md:gap-x-14 py-8 border-b border-[var(--color-outline-variant)]/15 hover:bg-[var(--color-surface-container-low)] -mx-6 px-6 transition-colors"
-          >
-            <span className="font-display text-xs font-bold text-[var(--color-outline)] tabular-nums pt-1 select-none">
-              {String(index + 1).padStart(2, "0")}
-            </span>
-
-            <div className="flex items-start gap-3">
-              <Icon className="w-4 h-4 text-[var(--color-primary)] flex-shrink-0 mt-0.5" />
-              <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)]">
-                {title}
-              </h3>
-            </div>
-
-            <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed col-start-2 md:col-start-3 mt-2 md:mt-0 pl-7 md:pl-0">
-              {description}
-            </p>
+      <div className="grid grid-cols-1 gap-x-8 gap-y-9 sm:grid-cols-2 lg:col-span-2 lg:gap-y-[52px]">
+        {features.map(({ title, description }) => (
+          <div key={title} className="flex flex-col gap-1.5 lg:gap-2">
+            <h3 className="text-xl font-bold leading-tight tracking-[-0.01em] text-[var(--color-primary)] lg:text-[1.375rem]">
+              {title}
+            </h3>
+            <p>{description}</p>
           </div>
         ))}
       </div>
@@ -323,60 +218,48 @@ function Features() {
 }
 
 /* ─── How it works ──────────────────────────────────────────────── */
+const steps = [
+  {
+    title: "Restaurant einrichten",
+    description:
+      "Profil anlegen, Öffnungszeiten und Tische konfigurieren. In weniger als 10 Minuten einsatzbereit.",
+  },
+  {
+    title: "Buchungsseite teilen",
+    description:
+      "Subdomain oder eigene Domain aktivieren. Widget auf Ihrer Website einbetten oder das WordPress Plugin nutzen.",
+  },
+  {
+    title: "Reservierungen verwalten",
+    description:
+      "Alle Buchungen aus allen Kanälen in einem Dashboard. Tische zuweisen, Status pflegen, Gäste kennenlernen.",
+  },
+];
+
 function HowItWorks() {
-  const steps = [
-    {
-      number: "01",
-      title: "Restaurant einrichten",
-      description:
-        "Profil anlegen, Öffnungszeiten und Tische konfigurieren. In weniger als 10 Minuten einsatzbereit.",
-    },
-    {
-      number: "02",
-      title: "Buchungsseite teilen",
-      description:
-        "Subdomain oder eigene Domain aktivieren. Widget auf Ihrer Website einbetten oder WordPress Plugin nutzen.",
-    },
-    {
-      number: "03",
-      title: "Reservierungen verwalten",
-      description:
-        "Alle Buchungen aus allen Kanälen in einem Dashboard. Tische zuweisen, Status pflegen, Gäste kennenlernen.",
-    },
-  ];
-
   return (
-    <section className="py-24 bg-[var(--color-surface-container-low)]">
-      <div className="max-w-6xl mx-auto px-6">
-        <div className="text-center mb-16 space-y-4">
-          <p className="text-xs font-bold uppercase tracking-[0.08em] text-[var(--color-primary)]">
-            So einfach geht's
-          </p>
-          <h2 className="font-display text-4xl font-bold text-[var(--color-on-surface)]">
-            In drei Schritten live
-          </h2>
-        </div>
+    <section className="marketing-gutter grid grid-cols-1 items-center gap-x-8 gap-y-10 pb-[72px] lg:grid-cols-3 lg:pb-32">
+      <div className="bleed-left">
+        <img
+          src="/photos/terrace-900.webp"
+          srcSet={terraceSrcSet}
+          sizes="(min-width: 1024px) 34vw, 100vw"
+          alt=""
+          loading="lazy"
+          className="h-[300px] w-full rounded-r-[10px] object-cover object-[30%_72%] lg:h-[620px]"
+        />
+      </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-          {steps.map(({ number, title, description }, i) => (
-            <div key={number} className="relative">
-              {i < 2 && (
-                <div className="hidden md:block absolute top-6 left-[calc(100%+8px)] w-[calc(2rem-16px)] h-px bg-[var(--color-outline-variant)]/20" />
-              )}
-              <div className="space-y-4">
-                <div className="font-display text-4xl font-bold text-[var(--color-surface-container-highest)]">
-                  {number}
-                </div>
-                <h3 className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
-                  {title}
-                </h3>
-                <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">
-                  {description}
-                </p>
-              </div>
-            </div>
-          ))}
-        </div>
+      <div className="flex flex-col gap-7 lg:col-span-2 lg:gap-10">
+        <h2 className={headingClass}>In drei Schritten live</h2>
+        {steps.map(({ title, description }) => (
+          <div key={title} className="flex flex-col gap-1.5">
+            <h3 className="text-[1.375rem] font-bold leading-tight tracking-[-0.015em] text-[var(--color-primary)] lg:text-[1.625rem]">
+              {title}
+            </h3>
+            <p className="max-w-[640px]">{description}</p>
+          </div>
+        ))}
       </div>
     </section>
   );
@@ -385,385 +268,192 @@ function HowItWorks() {
 /* ─── Integrations ──────────────────────────────────────────────── */
 const integrations = [
   {
-    icon: Globe,
-    name: "Reserve with Google",
-    description: "Direkte Buchung aus Google Maps & Search",
-    tag: "Coming Soon",
+    name: "Eigene Subdomain",
+    description: "Eine eigene Adresse für jedes Restaurant, auch mit Ihrer Domain",
   },
   {
-    icon: Wallet,
+    name: "WordPress Plugin",
+    description: "Gutenberg Block und Shortcode, in einem Klick eingerichtet",
+  },
+  {
+    name: "JavaScript Widget",
+    description: "Per Script-Tag auf jeder Website einbettbar",
+  },
+  {
+    name: "iFrame Embed",
+    description: "Universell einsetzbar und vollständig konfigurierbar",
+  },
+  {
     name: "Apple Wallet",
-    description: "Signierte .pkpass-Treuekarten direkt aufs iPhone",
-    tag: "Wallet",
+    description: "Signierte Treuekarten direkt aufs iPhone",
   },
   {
-    icon: Smartphone,
     name: "Google Wallet",
     description: "Treuekarten per Save-Link für Android-Geräte",
-    tag: "Wallet",
   },
   {
-    icon: Puzzle,
-    name: "WordPress Plugin",
-    description: "Gutenberg Block & Shortcode, 1-Klick-Setup",
-    tag: "Plugin",
-  },
-  {
-    icon: Code2,
-    name: "JavaScript Widget",
-    description: "Einbettbar auf jeder Website per Script-Tag",
-    tag: "Embed",
-  },
-  {
-    icon: Zap,
     name: "REST API",
-    description: "Vollständige API für eigene Integrationen & POS",
-    tag: "API",
+    description: "Vollständige API für eigene Integrationen und Kassen",
   },
   {
-    icon: ShieldCheck,
     name: "Webhooks",
-    description: "Echtzeit-Events bei Buchung, Änderung, Stornierung",
-    tag: "Events",
+    description: "Echtzeit-Events bei Buchung, Änderung und Stornierung",
   },
   {
-    icon: LayoutTemplate,
-    name: "iFrame Embed",
-    description: "Universell einsetzbar, vollständig konfigurierbar",
-    tag: "Embed",
+    name: "Reserve with Google",
+    description:
+      "Buchung direkt aus Google Maps und der Suche, demnächst verfügbar",
+    comingSoon: true,
   },
 ];
 
 function Integrations() {
   return (
-    <section className="py-24 bg-[var(--color-surface-container-lowest)]">
-      <div className="max-w-6xl mx-auto px-6">
-        {/* Section header */}
-        <div className="grid md:grid-cols-2 gap-12 mb-16 pb-14 border-b border-[var(--color-outline-variant)]/15">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.08em] text-[var(--color-primary)] mb-5">
-              Überall erreichbar
-            </p>
-            <h2 className="font-display text-4xl font-bold text-[var(--color-on-surface)] leading-tight">
-              Integrationen &
-              <br />
-              Buchungskanäle
-            </h2>
-          </div>
-        </div>
+    <section className="marketing-gutter grid grid-cols-1 items-end gap-x-8 gap-y-6 pb-[72px] lg:grid-cols-3 lg:gap-y-14 lg:pb-32">
+      <h2 className={`${headingClass} lg:col-span-2`}>Überall erreichbar.</h2>
+      <ArrowLink
+        href="/integrationen"
+        className="order-last justify-self-start lg:order-none"
+      >
+        Alle Integrationen ansehen
+      </ArrowLink>
 
-        {/* Integration rows - 2-column editorial list */}
-        <div className="grid md:grid-cols-2 md:gap-x-16">
-          {integrations.map(({ icon: Icon, name, description, tag }) => (
-            <div
-              key={name}
-              className="group flex items-start gap-4 py-7 border-b border-[var(--color-outline-variant)]/15"
-            >
-              <Icon className="w-4 h-4 text-[var(--color-primary)] flex-shrink-0 mt-0.5" />
-              <div>
-                <div className="flex items-baseline gap-2.5 mb-1">
-                  <span className="text-sm font-semibold text-[var(--color-on-surface)]">
-                    {name}
-                  </span>
-                  <span className="text-[9px] font-bold uppercase tracking-[0.07em] text-[var(--color-outline)]">
-                    {tag}
-                  </span>
-                </div>
-                <p className="text-sm text-[var(--color-on-surface-variant)]">
-                  {description}
-                </p>
-              </div>
-            </div>
-          ))}
-        </div>
+      {/* Phones show the names only; descriptions appear from `sm` up */}
+      <div className="grid grid-cols-2 gap-x-5 gap-y-3.5 sm:gap-x-8 sm:gap-y-10 lg:col-span-3 lg:grid-cols-3">
+        {integrations.map(({ name, description, comingSoon }) => (
+          <div
+            key={name}
+            className={`flex flex-col gap-1 ${comingSoon ? "col-span-2 sm:col-span-1" : ""}`}
+          >
+            <h3 className="font-bold leading-snug tracking-[-0.01em] text-[var(--color-on-surface)] sm:text-xl">
+              {name}
+              {comingSoon && (
+                <span className="font-normal text-[var(--color-on-surface-variant)] sm:hidden">
+                  {" "}
+                  demnächst
+                </span>
+              )}
+            </h3>
+            <p className="hidden sm:block">{description}</p>
+          </div>
+        ))}
       </div>
     </section>
   );
 }
 
 /* ─── Pricing ───────────────────────────────────────────────────── */
-const sharedPlanFeatures = [
-  "Eigene Buchungsseite mit visuellem Editor",
-  "E-Mail Bestätigungen",
-  "WordPress Plugin",
-  "Reserve with Google (Coming Soon)",
-  "SMS Benachrichtigungen",
-  "Grundriss-Editor",
-  "Webhook API",
-];
-
-const plans: {
-  id: string;
-  name: string;
-  price: string;
-  restaurants: string;
-  reservations: string;
-  description: string;
-  prioritySupport: boolean;
-  cta: string;
-  highlighted: boolean;
-}[] = [
+const plans = [
   {
-    id: "starter",
     name: "Starter",
     price: "8",
     restaurants: "1 Restaurant",
-    reservations: "Bis zu 50 Reservierungen / Monat",
-    description: "Für kleine Restaurants mit überschaubarem Aufkommen.",
-    prioritySupport: false,
-    cta: "Kostenlos testen",
-    highlighted: false,
+    reservations: "bis zu 50 Reservierungen im Monat",
   },
   {
-    id: "pro",
     name: "Pro",
     price: "28",
     restaurants: "2 Restaurants",
-    reservations: "Bis zu 200 Reservierungen / Monat",
-    description: "Für wachsende Gastronomen.",
-    prioritySupport: false,
-    cta: "Kostenlos testen",
-    highlighted: true,
+    reservations: "bis zu 200 Reservierungen im Monat",
   },
   {
-    id: "kette",
     name: "Max",
     price: "58",
     restaurants: "3 Restaurants",
-    reservations: "Unbegrenzte Reservierungen",
-    description: "Für stark frequentierte Betriebe.",
-    prioritySupport: true,
-    cta: "Kostenlos testen",
-    highlighted: false,
+    reservations: "unbegrenzte Reservierungen, priorisierter Support",
   },
 ];
 
 function Pricing() {
   return (
-    <section className="py-24 bg-[var(--color-surface-container-low)]">
-      <div className="max-w-6xl mx-auto px-6">
-        <div className="text-center mb-16 space-y-4">
-          <p className="text-xs font-bold uppercase tracking-[0.08em] text-[var(--color-primary)]">
-            Transparente Preise
+    <section className="marketing-gutter flex flex-col gap-10 bg-[var(--color-surface-container-low)] pb-[72px] pt-16 lg:gap-16 lg:py-28">
+      <div className="flex flex-col gap-3 lg:gap-3.5">
+        <h2 className={headingClass}>Alle Funktionen in jedem Tarif.</h2>
+        <p className="lg:text-lg">
+          Sie wählen nur, wie viele Reservierungen Sie pro Monat benötigen.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 gap-x-8 gap-y-10 sm:grid-cols-3">
+        {plans.map(({ name, price, restaurants, reservations }) => (
+          <div key={name} className="flex flex-col gap-1 lg:gap-1.5">
+            <h3 className="text-[1.1875rem] font-bold text-[var(--color-primary)] lg:text-xl">
+              {name}
+            </h3>
+            <p className="text-[4rem] font-extrabold leading-none tracking-[-0.045em] text-[var(--color-on-surface)] lg:text-[5.25rem]">
+              {price}&nbsp;€
+            </p>
+            <p className="mt-1.5">
+              pro Monat
+              <br />
+              {restaurants}
+              <br />
+              {reservations}
+            </p>
+          </div>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 items-start gap-x-8 gap-y-8 lg:grid-cols-3">
+        <div className="flex flex-col gap-3 lg:col-span-2">
+          <p className="max-w-[640px]">
+            Immer dabei: eigene Buchungsseite mit visuellem Editor,
+            E-Mail-Bestätigungen, SMS-Benachrichtigungen, WordPress Plugin,
+            Grundriss-Editor und Webhook API.
           </p>
-          <h2 className="font-display text-4xl font-bold text-[var(--color-on-surface)]">
-            Einfache, faire Preisgestaltung
-          </h2>
-          <p className="text-[var(--color-on-surface-variant)]">
-            Alle Funktionen in jedem Tarif. Sie wählen nur, wie viele
-            Reservierungen Sie pro Monat benötigen.
+          <p className="max-w-[640px]">
+            Dazu buchbar: das Treueprogramm für 5&nbsp;€ im Monat und
+            zusätzliche Reservierungen für 10&nbsp;€ pro 50, einmalig und ohne
+            Ablauf.
           </p>
         </div>
-
-        <div className="mx-auto mb-10 max-w-3xl rounded-md border border-[var(--color-primary)]/20 bg-[var(--color-primary)]/5 px-5 py-4 text-center">
-          <p className="text-sm text-[var(--color-on-surface)]">
-            <span className="font-semibold">
-              14 Tage kostenlos testen - ohne Reservierungslimit.
-            </span>{" "}
-            <span className="text-[var(--color-on-surface-variant)]">
-              Probieren Sie die Plattform uneingeschränkt aus und finden Sie
-              heraus, welcher Tarif am besten zu Ihnen passt.
-            </span>
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
-          {plans.map(
-            ({
-              id,
-              name,
-              price,
-              restaurants,
-              reservations,
-              description,
-              prioritySupport,
-              cta,
-              highlighted,
-            }) => (
-              <div
-                key={name}
-                className={`rounded-md p-8 space-y-6 relative ${
-                  highlighted
-                    ? "gradient-primary text-white"
-                    : "bg-[var(--color-surface-container-lowest)]"
-                }`}
-              >
-                {highlighted && (
-                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-[var(--color-tertiary)] text-white text-[10px] font-bold uppercase tracking-[0.08em] px-3 py-1 rounded-full">
-                    Beliebteste Wahl
-                  </div>
-                )}
-                <div>
-                  <p
-                    className={`text-xs font-bold uppercase tracking-[0.08em] ${
-                      highlighted
-                        ? "text-white/70"
-                        : "text-[var(--color-on-surface-variant)]"
-                    }`}
-                  >
-                    {name}
-                  </p>
-                  <div className="flex items-baseline gap-1 mt-2">
-                    <span
-                      className={`font-display text-4xl font-bold ${
-                        highlighted
-                          ? "text-white"
-                          : "text-[var(--color-on-surface)]"
-                      }`}
-                    >
-                      €{price}
-                    </span>
-                    <span
-                      className={`text-sm ${highlighted ? "text-white/70" : "text-[var(--color-on-surface-variant)]"}`}
-                    >
-                      / Monat
-                    </span>
-                  </div>
-                  <p
-                    className={`text-sm mt-1 ${
-                      highlighted
-                        ? "text-white/70"
-                        : "text-[var(--color-on-surface-variant)]"
-                    }`}
-                  >
-                    {description}
-                  </p>
-                </div>
-
-                <div
-                  className={`rounded-md px-3 py-2 space-y-1 text-sm font-semibold ${
-                    highlighted
-                      ? "bg-white/15 text-white"
-                      : "bg-[var(--color-surface-container)] text-[var(--color-on-surface)]"
-                  }`}
-                >
-                  <div>{restaurants}</div>
-                  <div
-                    className={
-                      highlighted
-                        ? "text-white/80 font-medium"
-                        : "text-[var(--color-on-surface-variant)] font-medium"
-                    }
-                  >
-                    {reservations}
-                  </div>
-                </div>
-
-                <ul className="space-y-2.5">
-                  {sharedPlanFeatures.map((f) => (
-                    <li key={f} className="flex items-start gap-2.5 text-sm">
-                      <Check
-                        className={`w-4 h-4 flex-shrink-0 mt-0.5 ${
-                          highlighted
-                            ? "text-white/80"
-                            : "text-[var(--color-primary)]"
-                        }`}
-                      />
-                      <span
-                        className={
-                          highlighted
-                            ? "text-white/90"
-                            : "text-[var(--color-on-surface-variant)]"
-                        }
-                      >
-                        {f}
-                      </span>
-                    </li>
-                  ))}
-                  {prioritySupport && (
-                    <li className="flex items-start gap-2.5 text-sm">
-                      <Check
-                        className={`w-4 h-4 flex-shrink-0 mt-0.5 ${
-                          highlighted
-                            ? "text-white/80"
-                            : "text-[var(--color-primary)]"
-                        }`}
-                      />
-                      <span
-                        className={`font-semibold ${
-                          highlighted
-                            ? "text-white"
-                            : "text-[var(--color-on-surface)]"
-                        }`}
-                      >
-                        Priorisierter Support
-                      </span>
-                    </li>
-                  )}
-                </ul>
-
-                <PricingButton plan={id} highlighted={highlighted}>
-                  {cta}
-                </PricingButton>
-              </div>
-            ),
-          )}
-        </div>
-
-        <div className="mt-10 max-w-3xl mx-auto text-center space-y-2">
-          <p className="text-sm text-[var(--color-on-surface-variant)]">
-            <span className="font-semibold text-[var(--color-on-surface)]">
-              Add-ons:
-            </span>{" "}
-            Treueprogramm für +5€ / Monat · Zusätzliche Reservierungen 10€ pro
-            50 (einmalig, ohne Ablauf)
-          </p>
+        <div className="flex flex-col gap-3 lg:items-start">
           <Link
-            href="/preise"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--color-primary)] hover:opacity-80 transition-opacity"
+            href="/signup"
+            className="flex min-h-14 items-center justify-center rounded-md bg-[var(--color-primary)] px-6 text-lg font-bold text-white transition-colors hover:bg-[var(--color-primary-hover)]"
           >
-            Alle Details ansehen
-            <ArrowRight className="w-3.5 h-3.5" />
+            14 Tage kostenlos testen
           </Link>
+          <p className="text-center text-[0.9375rem] lg:text-left">
+            Die Testphase hat kein Reservierungslimit.
+          </p>
         </div>
       </div>
     </section>
   );
 }
 
-/* ─── CTA Banner ────────────────────────────────────────────────── */
-function CTABanner() {
+/* ─── Closing ───────────────────────────────────────────────────── */
+function Closing() {
   return (
-    <section className="relative overflow-hidden">
-      {/* Restaurant photo background */}
-      <div className="absolute inset-0">
-        <img
-          src="/photos/pexels-boris-ivas-28180462-18823970.jpg"
-          alt=""
-          className="w-full h-full object-cover"
-        />
-        <div
-          className="absolute inset-0"
-          style={{
-            background:
-              "linear-gradient(135deg, rgba(20,66,43,0.93) 0%, rgba(45,90,65,0.88) 100%)",
-          }}
-        />
-      </div>
-
-      <div className="relative py-24 max-w-3xl mx-auto px-6 text-center space-y-6">
-        <h2 className="font-display text-4xl md:text-5xl font-bold text-white leading-tight">
-          Bereit, loszulegen?
+    <section className="marketing-gutter grid grid-cols-1 gap-x-8 bg-[var(--color-primary)] text-white lg:grid-cols-3">
+      <div className="order-last flex flex-col gap-4 pb-16 pt-14 lg:order-none lg:items-start lg:gap-5 lg:py-[120px]">
+        <h2 className="text-[2.5rem] font-extrabold leading-[1.02] tracking-[-0.035em] lg:text-[clamp(2.75rem,4.5vw,3.875rem)] lg:leading-none">
+          Bereit,
+          <br />
+          loszulegen?
         </h2>
-        <p className="text-white/75 text-lg">
+        <p className="text-lg leading-normal text-white/85 lg:text-xl">
           Richten Sie Ihr Restaurant in weniger als 10 Minuten ein. Keine
           Kreditkarte erforderlich.
         </p>
-        <div className="flex flex-col sm:flex-row gap-3 justify-center">
-          <Link
-            href="/signup"
-            className="bg-white text-[var(--color-primary)] font-semibold px-8 h-12 rounded-md flex items-center justify-center gap-2 hover:bg-white/90 transition-colors"
-          >
-            Jetzt kostenlos starten
-            <ChevronRight className="w-4 h-4" />
-          </Link>
-          <Link
-            href="/bella-italia-mitte"
-            className="border border-white/25 text-white font-medium px-8 h-12 rounded-md flex items-center justify-center gap-2 hover:bg-white/10 transition-colors"
-          >
-            Demo Restaurant ansehen
-          </Link>
-        </div>
+        <Link
+          href="/signup"
+          className="mt-3 flex min-h-14 items-center justify-center rounded-md bg-white px-6 text-lg font-bold text-[var(--color-primary)] transition-colors hover:bg-white/90 lg:mt-4"
+        >
+          Jetzt kostenlos starten
+        </Link>
+      </div>
+
+      <div className="bleed-right relative min-h-[280px] max-lg:bleed-left lg:col-span-2 lg:min-h-[440px]">
+        <img
+          src="/photos/terrace-1600.webp"
+          srcSet={terraceSrcSet}
+          sizes="(min-width: 1024px) 67vw, 100vw"
+          alt=""
+          loading="lazy"
+          className="absolute inset-0 h-full w-full object-cover object-[80%_42%]"
+        />
       </div>
     </section>
   );
@@ -772,16 +462,17 @@ function CTABanner() {
 /* ─── Page ──────────────────────────────────────────────────────── */
 export default function HomePage() {
   return (
-    <div className="min-h-screen">
-      <BetaBanner />
-      <MarketingNav />
+    <div className="flex min-h-screen flex-col overflow-x-clip bg-[var(--color-surface-container-lowest)] font-display text-[1.0625rem] leading-[1.6] text-[var(--color-on-surface-variant)]">
       <Hero />
-      <SocialProof />
-      <Features />
-      <HowItWorks />
-      <Integrations />
-      <Pricing />
-      <CTABanner />
+      <main>
+        <Beta />
+        <BookingPage />
+        <Features />
+        <HowItWorks />
+        <Integrations />
+        <Pricing />
+        <Closing />
+      </main>
       <MarketingFooter />
     </div>
   );

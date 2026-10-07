@@ -122,7 +122,7 @@ export default function FeaturesPage() {
       />
 
       <section className="bg-[var(--color-surface-container-lowest)] py-20">
-        <div className="max-w-6xl mx-auto px-6 space-y-20">
+        <div className="marketing-gutter space-y-20">
           {groups.map(({ title, items }) => (
             <div key={title}>
               <h2 className="font-display text-2xl font-bold text-[var(--color-on-surface)] mb-8 pb-4 border-b border-[var(--color-outline-variant)]/20">

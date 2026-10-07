@@ -126,3 +126,30 @@ body {
   from { opacity: 0; transform: scale(0.5); }
   to   { opacity: 1; transform: scale(1); }
 }
+
+/* ── Marketing layout ──
+   One 1200px content width for every marketing section. Sections sit on a
+   three-column grid (2rem gap), so content starts on one of three vertical
+   lines. Images may run out to the viewport edge with bleed-left/-right;
+   the page wrapper needs overflow-x-clip because 100vw includes the
+   scrollbar. */
+:root {
+  --marketing-pad: 1.25rem;
+}
+@media (min-width: 768px) {
+  :root {
+    --marketing-pad: 4rem;
+  }
+}
+
+@utility marketing-gutter {
+  padding-inline: max(var(--marketing-pad), calc((100% - 1200px) / 2));
+}
+
+@utility bleed-left {
+  margin-left: calc(-1 * max(var(--marketing-pad), (100vw - 1200px) / 2));
+}
+
+@utility bleed-right {
+  margin-right: calc(-1 * max(var(--marketing-pad), (100vw - 1200px) / 2));
+}

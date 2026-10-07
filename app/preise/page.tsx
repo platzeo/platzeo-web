@@ -114,7 +114,7 @@ export default function PreisePage() {
       />
 
       <section className="bg-[var(--color-surface-container-lowest)] py-16">
-        <div className="max-w-6xl mx-auto px-6">
+        <div className="marketing-gutter">
           <div className="mb-10 rounded-md border border-[var(--color-primary)]/20 bg-[var(--color-primary)]/5 px-5 py-4 text-center">
             <p className="text-sm text-[var(--color-on-surface)]">
               <span className="font-semibold">
@@ -267,7 +267,7 @@ export default function PreisePage() {
 
       {/* ── Add-ons ─────────────────────────────────────────────── */}
       <section className="bg-[var(--color-surface-container-lowest)] pb-20">
-        <div className="max-w-6xl mx-auto px-6">
+        <div className="marketing-gutter">
           <div className="text-center mb-10 space-y-2">
             <p className="text-xs font-bold uppercase tracking-[0.08em] text-[var(--color-primary)]">
               Add-ons

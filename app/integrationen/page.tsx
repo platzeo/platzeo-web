@@ -98,7 +98,7 @@ export default function IntegrationenPage() {
       />
 
       <section className="bg-[var(--color-surface-container-lowest)] py-20">
-        <div className="max-w-6xl mx-auto px-6">
+        <div className="marketing-gutter">
           <div className="grid md:grid-cols-2 md:gap-x-16">
             {integrations.map(({ icon: Icon, name, description, tag, href }) => (
               <Link

@@ -19,73 +19,68 @@ const columns = [
       { label: "Support", href: "/support" },
     ],
   },
-  {
-    heading: "Unternehmen",
-    links: [
-      { label: "Über uns", href: "/ueber-uns" },
-      { label: "Datenschutz", href: "/datenschutz" },
-      { label: "AGB", href: "/agb" },
-      { label: "Impressum", href: "/impressum" },
-    ],
-  },
+];
+
+const legalLinks = [
+  { label: "Über uns", href: "/ueber-uns" },
+  { label: "Datenschutz", href: "/datenschutz" },
+  { label: "AGB", href: "/agb" },
+  { label: "Impressum", href: "/impressum" },
 ];
 
 export function MarketingFooter() {
   return (
-    <footer className="bg-[var(--color-inverse-surface)] py-14">
-      <div className="max-w-6xl mx-auto px-6">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-8 mb-12">
-          <div className="col-span-2 md:col-span-1 space-y-4">
-            <Link href="/" className="flex items-center gap-2.5">
-              <img
-                src="/logos/platzeo-icon-white.svg"
-                alt="platzeo"
-                className="h-18 w-auto"
-              />
-              <span className="font-display text-xl font-semibold text-[var(--color-inverse-on-surface)]">
-                platzeo.de
-              </span>
-            </Link>
-            <p className="text-xs text-[var(--color-inverse-on-surface-muted)] leading-relaxed">
-              Die moderne Reservierungsplattform für anspruchsvolle Gastronomen.
-            </p>
-          </div>
-
-          {columns.map(({ heading, links }) => (
-            <div key={heading}>
-              <p className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--color-inverse-on-surface-muted)] mb-4">
-                {heading}
-              </p>
-              <ul className="space-y-2.5">
-                {links.map((link) => (
-                  <li key={link.href}>
-                    <Link
-                      href={link.href}
-                      className="text-sm text-[var(--color-inverse-on-surface-muted)] hover:text-[var(--color-inverse-on-surface)] transition-colors"
-                    >
-                      {link.label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
-
-        <div className="border-t border-white/5 pt-6 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <p className="text-xs text-[var(--color-inverse-on-surface-muted)]">
-            © 2026 platzeo.de - Alle Rechte vorbehalten.
+    <footer className="marketing-gutter bg-[var(--color-inverse-surface)] pb-7 pt-14 font-display text-base text-[var(--color-inverse-on-surface-muted)] lg:pt-[72px]">
+      <div className="grid grid-cols-2 gap-x-5 gap-y-9 lg:grid-cols-3 lg:gap-x-8">
+        <div className="col-span-2 flex flex-col items-start gap-3.5 lg:col-span-1 lg:gap-[18px]">
+          <Link href="/" className="flex items-center">
+            <img
+              src="/logos/platzeo-header.svg"
+              alt="platzeo"
+              className="h-9 w-auto brightness-0 invert lg:h-10"
+            />
+          </Link>
+          <p className="max-w-[300px] leading-relaxed">
+            Die moderne Reservierungsplattform für anspruchsvolle Gastronomen.
           </p>
-          <div className="flex items-center gap-2 text-xs text-[var(--color-inverse-on-surface-muted)]">
-            <span>Entwickelt mit</span>
-            <Link
-              href="/admin"
-              className="hover:text-[var(--color-inverse-on-surface)] transition-colors underline underline-offset-2"
-            >
-              platzeo.de Admin →
-            </Link>
-          </div>
         </div>
+
+        {columns.map(({ heading, links }) => (
+          <div key={heading} className="flex flex-col items-start">
+            <p className="mb-1.5 font-bold text-[var(--color-inverse-on-surface)]">
+              {heading}
+            </p>
+            {links.map((link) => (
+              <Link
+                key={link.href}
+                href={link.href}
+                className="py-2 transition-colors hover:text-[var(--color-inverse-on-surface)]"
+              >
+                {link.label}
+              </Link>
+            ))}
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-9 grid grid-cols-1 items-center gap-x-8 gap-y-2 border-t border-white/10 pt-3 text-[0.9375rem] lg:mt-12 lg:grid-cols-3 lg:pt-4">
+        <p className="order-last lg:order-none">
+          © 2026 platzeo.de. Alle Rechte vorbehalten.
+        </p>
+        <nav
+          aria-label="Rechtliches"
+          className="flex flex-wrap gap-x-6 lg:col-span-2 lg:gap-x-8"
+        >
+          {legalLinks.map((link) => (
+            <Link
+              key={link.href}
+              href={link.href}
+              className="py-3 transition-colors hover:text-[var(--color-inverse-on-surface)]"
+            >
+              {link.label}
+            </Link>
+          ))}
+        </nav>
       </div>
     </footer>
   );
