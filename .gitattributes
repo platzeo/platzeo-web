@@ -1,0 +1,4 @@
+# Shell scripts run on the Linux server and deploy.ps1 ships the working copy
+# as is. core.autocrlf would otherwise check them out with CRLF, which bash
+# rejects.
+*.sh text eol=lf
