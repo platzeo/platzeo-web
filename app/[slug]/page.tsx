@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import {
   BookingPageShell,
@@ -9,24 +8,15 @@ import { EventsList } from "@/components/booking/events-list";
 import { ActivitiesSection } from "@/components/booking/activities-section";
 import { getBookingStrings } from "@/lib/booking-i18n";
 import { restaurantOrigin } from "@/lib/restaurant-url";
+import { getPublicRestaurant } from "@/lib/public-restaurant";
 
 interface Props {
   params: Promise<{ slug: string }>;
 }
 
-async function fetchRestaurant(slug: string) {
-  const headersList = await headers();
-  const host = headersList.get("host") || "localhost:3000";
-  const protocol = headersList.get("x-forwarded-proto") || "http";
-  const baseUrl = `${protocol}://${host}`;
-  const res = await fetch(`${baseUrl}/api/booking/${slug}`, { cache: "no-store" });
-  if (!res.ok) return null;
-  return res.json();
-}
-
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const r = await fetchRestaurant(slug);
+  const r = await getPublicRestaurant(slug);
   if (!r) return {};
   const t = getBookingStrings(r.bookingLanguage);
   const title = r.ogTitle || r.pageTitle || r.name || t.bookingTitle;
@@ -65,7 +55,7 @@ const SCOPE = "platzeo-booking-page";
 
 export default async function LandingPage({ params }: Props) {
   const { slug } = await params;
-  const r = await fetchRestaurant(slug);
+  const r = await getPublicRestaurant(slug);
   if (!r) notFound();
   const lang = resolveBookingLang(r.bookingLanguage);
 

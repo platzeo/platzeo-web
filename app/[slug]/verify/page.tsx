@@ -9,7 +9,6 @@
 
 import type { CSSProperties } from "react";
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { MapPin, UtensilsCrossed } from "lucide-react";
 import {
@@ -19,6 +18,7 @@ import {
 } from "@/lib/booking-styling";
 import { getBookingStrings } from "@/lib/booking-i18n";
 import { resolveBookingLang, type BookingLang } from "@/lib/booking-errors";
+import { getPublicRestaurant } from "@/lib/public-restaurant";
 import { VerifyClient } from "./verify-client";
 
 interface Props {
@@ -33,18 +33,9 @@ const PAGE_LABEL: Record<BookingLang, string> = {
   en: "Confirm reservation",
 };
 
-async function fetchRestaurant(slug: string) {
-  const headersList = await headers();
-  const host = headersList.get("host") || "localhost:3000";
-  const protocol = headersList.get("x-forwarded-proto") || "http";
-  const res = await fetch(`${protocol}://${host}/api/booking/${slug}`, { cache: "no-store" });
-  if (!res.ok) return null;
-  return res.json();
-}
-
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const r = await fetchRestaurant(slug);
+  const r = await getPublicRestaurant(slug);
   if (!r) return {};
   const lang = resolveBookingLang(r.bookingLanguage);
   const name = r.pageTitle || r.name;
@@ -56,7 +47,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function VerifyPage({ params, searchParams }: Props) {
   const { slug } = await params;
   const { token } = await searchParams;
-  const r = await fetchRestaurant(slug);
+  const r = await getPublicRestaurant(slug);
   if (!r) notFound();
 
   const lang = resolveBookingLang(r.bookingLanguage);

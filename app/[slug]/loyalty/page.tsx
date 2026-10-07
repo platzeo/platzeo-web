@@ -1,8 +1,8 @@
-import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { Gift, UtensilsCrossed } from "lucide-react";
 import { LoyaltySignupForm } from "@/components/loyalty/loyalty-signup-form";
 import { unitPlural } from "@/lib/loyalty/units";
+import { loadPublicLoyaltyProgram } from "@/lib/public-restaurant";
 
 interface Props {
   params: Promise<{ slug: string }>;
@@ -28,14 +28,9 @@ interface ProgramInfo {
 
 export default async function LoyaltyLandingPage({ params }: Props) {
   const { slug } = await params;
-  const headersList = await headers();
-  const host = headersList.get("host") || "localhost:3000";
-  const protocol = headersList.get("x-forwarded-proto") || "http";
-  const base = `${protocol}://${host}`;
-
-  const res = await fetch(`${base}/api/${slug}/loyalty/program`, { cache: "no-store" });
-  if (!res.ok) notFound();
-  const program = (await res.json()) as ProgramInfo;
+  const loaded = await loadPublicLoyaltyProgram(slug);
+  if (!loaded) notFound();
+  const program: ProgramInfo = loaded;
 
   const color = program.primaryColor || "#14422b";
 

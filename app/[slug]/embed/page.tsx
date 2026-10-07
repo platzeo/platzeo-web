@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { BookingPageShell } from "@/components/booking/booking-page-shell";
 import { EmbedBridge } from "./embed-bridge";
 import { normalizeHexInput, type BookingThemeMode } from "@/lib/booking-styling";
 import { getBookingStrings, type BookingLang } from "@/lib/booking-i18n";
+import { getPublicRestaurant } from "@/lib/public-restaurant";
 
 /*
  * iFrame embed. URL: https://<slug>.platzeo.de/embed (root hosts: /<slug>/embed)
@@ -65,19 +65,10 @@ function parseEmbedOptions(sp: SearchParams): EmbedOptions {
   };
 }
 
-async function fetchRestaurant(slug: string) {
-  const headersList = await headers();
-  const host = headersList.get("host") || "localhost:3000";
-  const protocol = headersList.get("x-forwarded-proto") || "http";
-  const res = await fetch(`${protocol}://${host}/api/booking/${slug}`, { cache: "no-store" });
-  if (!res.ok) return null;
-  return res.json();
-}
-
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { slug } = await params;
   const opts = parseEmbedOptions(await searchParams);
-  const r = await fetchRestaurant(slug);
+  const r = await getPublicRestaurant(slug);
   if (!r) return {};
   const t = getBookingStrings(opts.lang ?? r.bookingLanguage);
   const name = r.pageTitle || r.name;
@@ -91,7 +82,7 @@ const SCOPE = "platzeo-booking-embed";
 export default async function EmbedPage({ params, searchParams }: Props) {
   const { slug } = await params;
   const opts = parseEmbedOptions(await searchParams);
-  const r = await fetchRestaurant(slug);
+  const r = await getPublicRestaurant(slug);
   if (!r) notFound();
 
   return (
