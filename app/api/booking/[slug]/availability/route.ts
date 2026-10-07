@@ -18,6 +18,7 @@ import {
   getShiftsForDate,
   restaurantAcceptsBookings,
 } from "@/lib/availability";
+import { bookingErrorResponse, resolveBookingLang } from "@/lib/booking-errors";
 
 export async function GET(
   request: NextRequest,
@@ -30,18 +31,19 @@ export async function GET(
   const partySizeStr = searchParams.get("partySize");
 
   if (!yearStr || !monthStr || !partySizeStr) {
-    return Response.json(
-      { error: "year, month, and partySize query parameters are required" },
-      { status: 400 }
-    );
+    // year, month and partySize query parameters are required
+    return bookingErrorResponse("MISSING_PARAMETERS", 400, "de");
   }
 
   const year = parseInt(yearStr, 10);
   const month = parseInt(monthStr, 10); // 1-based
   const partySize = parseInt(partySizeStr, 10);
 
-  if (isNaN(year) || isNaN(month) || month < 1 || month > 12 || isNaN(partySize) || partySize < 1) {
-    return Response.json({ error: "Invalid parameters" }, { status: 400 });
+  if (isNaN(year) || isNaN(month) || month < 1 || month > 12) {
+    return bookingErrorResponse("INVALID_PARAMETERS", 400, "de");
+  }
+  if (isNaN(partySize) || partySize < 1) {
+    return bookingErrorResponse("INVALID_PARTY_SIZE", 400, "de");
   }
 
   // Fetch restaurant
@@ -52,11 +54,14 @@ export async function GET(
     .limit(1);
 
   if (!restaurant) {
-    return Response.json({ error: "Restaurant not found" }, { status: 404 });
+    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, "de");
   }
+  const lang = resolveBookingLang(restaurant.bookingLanguage);
 
   if (partySize > restaurant.maxPartySize) {
-    return Response.json({ error: "Party size exceeds maximum" }, { status: 400 });
+    return bookingErrorResponse("PARTY_SIZE_TOO_LARGE", 400, lang, {
+      max: restaurant.maxPartySize,
+    });
   }
 
   const now = new Date();

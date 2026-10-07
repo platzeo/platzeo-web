@@ -66,6 +66,31 @@ BEGIN
   END IF;
 END $$;
 
+-- 4b. Tables introduced by 0021 that may be missing where 0021 was only
+-- backfilled into _migrations (db:push era) and never executed. Idempotent
+-- copies of the 0021 definitions so the FK indexes below cannot fail.
+CREATE TABLE IF NOT EXISTS "oauth_authorization_codes" (
+  "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  "code_hash" varchar(64) NOT NULL,
+  "client_id" varchar(50) NOT NULL,
+  "user_id" uuid NOT NULL REFERENCES "users"("id") ON DELETE CASCADE,
+  "code_challenge" varchar(128) NOT NULL,
+  "redirect_uri" text NOT NULL,
+  "scope" varchar(255),
+  "expires_at" timestamptz NOT NULL,
+  "consumed_at" timestamptz,
+  "created_at" timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "oauth_authorization_codes_hash_idx"
+  ON "oauth_authorization_codes" ("code_hash");
+CREATE INDEX IF NOT EXISTS "oauth_authorization_codes_expires_idx"
+  ON "oauth_authorization_codes" ("expires_at");
+CREATE TABLE IF NOT EXISTS "stripe_events" (
+  "id" varchar(100) PRIMARY KEY,
+  "type" varchar(100) NOT NULL,
+  "received_at" timestamptz NOT NULL DEFAULT now()
+);
+
 -- 5. Indexes on FK columns that were only covered by the constraint.
 CREATE INDEX IF NOT EXISTS "api_keys_user_idx"
   ON "api_keys" USING btree ("user_id");

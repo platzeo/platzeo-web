@@ -6,6 +6,7 @@ import {
   restaurants,
 } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
+import { bookingErrorResponse } from "@/lib/booking-errors";
 
 const CORS = { "Access-Control-Allow-Origin": "*" };
 
@@ -31,7 +32,7 @@ export async function GET(
     .where(eq(restaurants.slug, slug))
     .limit(1);
   if (!restaurant) {
-    return Response.json({ error: "Not found" }, { status: 404, headers: CORS });
+    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, "de", undefined, CORS);
   }
 
   const [cats, items] = await Promise.all([

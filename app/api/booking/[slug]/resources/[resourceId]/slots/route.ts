@@ -20,6 +20,11 @@ import {
   slotInstant,
   timeToMinutes,
 } from "@/lib/availability";
+import {
+  bookingError,
+  bookingErrorResponse,
+  resolveBookingLang,
+} from "@/lib/booking-errors";
 
 const CORS = { "Access-Control-Allow-Origin": "*" };
 
@@ -66,27 +71,20 @@ export async function GET(
   const durationStr = sp.get("durationMinutes");
 
   if (!date || !partySizeStr || !durationStr) {
-    return Response.json(
-      { error: "date, partySize, durationMinutes required" },
-      { status: 400, headers: CORS },
-    );
+    // date, partySize and durationMinutes are required
+    return bookingErrorResponse("MISSING_PARAMETERS", 400, "de", undefined, CORS);
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    return Response.json({ error: "Invalid parameters" }, { status: 400, headers: CORS });
+    return bookingErrorResponse("INVALID_DATE", 400, "de", undefined, CORS);
   }
 
   const partySize = parseInt(partySizeStr, 10);
   const duration = parseInt(durationStr, 10);
-  if (
-    isNaN(partySize) ||
-    partySize < 1 ||
-    isNaN(duration) ||
-    duration < 15
-  ) {
-    return Response.json(
-      { error: "Invalid parameters" },
-      { status: 400, headers: CORS },
-    );
+  if (isNaN(partySize) || partySize < 1) {
+    return bookingErrorResponse("INVALID_PARTY_SIZE", 400, "de", undefined, CORS);
+  }
+  if (isNaN(duration) || duration < 15) {
+    return bookingErrorResponse("INVALID_PARAMETERS", 400, "de", undefined, CORS);
   }
 
   const [restaurant] = await db
@@ -95,13 +93,12 @@ export async function GET(
     .where(eq(restaurants.slug, slug))
     .limit(1);
   if (!restaurant) {
-    return Response.json(
-      { error: "Restaurant not found" },
-      { status: 404, headers: CORS },
-    );
+    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, "de", undefined, CORS);
   }
+  const lang = resolveBookingLang(restaurant.bookingLanguage);
   if (restaurant.status === "suspended") {
-    return Response.json({ slots: [] }, { headers: CORS });
+    const { error: message, code } = bookingError("BOOKING_DISABLED", lang);
+    return Response.json({ slots: [], message, code }, { headers: CORS });
   }
 
   const [resource] = await db
@@ -117,27 +114,28 @@ export async function GET(
     )
     .limit(1);
   if (!resource) {
-    return Response.json(
-      { error: "Resource not found" },
-      { status: 404, headers: CORS },
-    );
+    return bookingErrorResponse("RESOURCE_NOT_FOUND", 404, lang, undefined, CORS);
   }
 
   if (partySize > resource.maxPartySize) {
-    return Response.json(
-      { error: `Maximum party size is ${resource.maxPartySize}` },
-      { status: 400, headers: CORS },
+    return bookingErrorResponse(
+      "RESOURCE_PARTY_SIZE_TOO_LARGE",
+      400,
+      lang,
+      { max: resource.maxPartySize },
+      CORS,
     );
   }
   if (
     duration < resource.minDurationMinutes ||
     duration > resource.maxDurationMinutes
   ) {
-    return Response.json(
-      {
-        error: `Dauer muss zwischen ${resource.minDurationMinutes} und ${resource.maxDurationMinutes} Minuten liegen`,
-      },
-      { status: 400, headers: CORS },
+    return bookingErrorResponse(
+      "RESOURCE_DURATION_OUT_OF_RANGE",
+      400,
+      lang,
+      { min: resource.minDurationMinutes, max: resource.maxDurationMinutes },
+      CORS,
     );
   }
 
@@ -190,7 +188,8 @@ export async function GET(
   windows = mergeWindows(windows);
 
   if (windows.length === 0) {
-    return Response.json({ slots: [], message: "Geschlossen" }, { headers: CORS });
+    const { error: message, code } = bookingError("RESOURCE_CLOSED", lang);
+    return Response.json({ slots: [], message, code }, { headers: CORS });
   }
 
   // Existing bookings / blocks on this resource that touch this day or the

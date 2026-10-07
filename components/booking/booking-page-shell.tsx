@@ -1,0 +1,509 @@
+// Shared booking page shell: Google-font <link>, scoped <style>, hero (all
+// four heroStyle variants), inactive-state card, form card with BookingForm
+// and any extra sections (Aktivitäten / Veranstaltungen) passed as children.
+//
+// Deliberately hook-free and without a "use client" directive so it can be
+// rendered from the server pages (app/[slug]/page.tsx, /embed) *and* from
+// the client-side admin preview with the exact same markup. BookingForm is a
+// client component and forms the client boundary.
+//
+// Layout breakpoints use Tailwind v4 container queries (`@container` on the
+// hero+form wrapper, `@3xl:` = 48rem = the old viewport `md:`) so the preview at
+// ~46 % width renders exactly what the public page renders at that width.
+
+import type { CSSProperties, ReactNode } from "react";
+import { CalendarX2, MapPin, Phone, UtensilsCrossed } from "lucide-react";
+import { BookingForm, type BookingFormProps } from "@/components/booking/booking-form";
+import {
+  buildScopedBookingCss,
+  computeBookingVars,
+  getFontHref,
+  isValidHex,
+  type BookingThemeMode,
+} from "@/lib/booking-styling";
+import { getBookingStrings, type BookingLang } from "@/lib/booking-i18n";
+
+/** Subset of the public restaurant payload (`/api/booking/[slug]`) the shell
+ *  reads. Everything is optional so the admin can pass its draft object. */
+export interface BookingRestaurantData {
+  name?: string | null;
+  description?: string | null;
+  address?: string | null;
+  phone?: string | null;
+  logoUrl?: string | null;
+  heroImageUrl?: string | null;
+  primaryColor?: string | null;
+  themeMode?: string | null;
+  fontFamily?: string | null;
+  cornerRadius?: number | null;
+  buttonStyle?: string | null;
+  customCss?: string | null;
+  heroStyle?: string | null;
+  pageTitle?: string | null;
+  welcomeText?: string | null;
+  formHeading?: string | null;
+  footerText?: string | null;
+  bookingLanguage?: string | null;
+  bookingPageActive?: boolean | null;
+  deactivationMessage?: string | null;
+  maxPartySize?: number | null;
+  phoneVisible?: boolean | null;
+  notesVisible?: boolean | null;
+  occasionVisible?: boolean | null;
+  occasionOptions?: string[] | null;
+  customFields?: BookingFormProps["customFields"];
+  stepLabels?: BookingFormProps["stepLabels"];
+  confirmationMsg?: string | null;
+  pendingMsg?: string | null;
+  termsEnabled?: boolean | null;
+  termsUrl?: string | null;
+  impressumUrl?: string | null;
+  privacyUrl?: string | null;
+  newsletterEnabled?: boolean | null;
+  newsletterLabel?: string | null;
+  guestCountStyle?: string | null;
+  timeSlotStyle?: string | null;
+}
+
+export type BookingShellMode = "page" | "embed" | "preview";
+export type HeroStyle = "gradient" | "fullwidth" | "compact" | "sidebyside";
+
+export const HERO_STYLES: readonly HeroStyle[] = ["gradient", "fullwidth", "compact", "sidebyside"];
+
+/** `sidebyside` needs a hero image and falls back to `gradient` without one. */
+export function resolveHeroStyle(value: unknown, hasHeroImage: boolean): HeroStyle {
+  const style = HERO_STYLES.includes(value as HeroStyle) ? (value as HeroStyle) : "gradient";
+  if (style === "sidebyside" && !hasHeroImage) return "gradient";
+  return style;
+}
+
+export function resolveBookingLang(value: unknown): BookingLang {
+  return value === "en" ? "en" : "de";
+}
+
+/** Maps the restaurant payload to BookingForm props (single place). */
+export function bookingFormPropsFor(
+  r: BookingRestaurantData,
+  slug: string,
+  language: BookingLang,
+): BookingFormProps {
+  return {
+    slug,
+    maxPartySize: r.maxPartySize ?? 8,
+    phoneVisible: r.phoneVisible ?? true,
+    notesVisible: r.notesVisible ?? true,
+    occasionVisible: r.occasionVisible ?? false,
+    occasionOptions: r.occasionOptions ?? null,
+    customFields: r.customFields ?? null,
+    footerText: r.footerText ?? null,
+    stepLabels: r.stepLabels ?? null,
+    confirmationMsg: r.confirmationMsg ?? null,
+    pendingMsg: r.pendingMsg ?? null,
+    language,
+    termsEnabled: r.termsEnabled ?? false,
+    termsUrl: r.termsUrl ?? null,
+    newsletterEnabled: r.newsletterEnabled ?? false,
+    newsletterLabel: r.newsletterLabel ?? null,
+    guestCountStyle:
+      r.guestCountStyle === "dropdown" || r.guestCountStyle === "stepper" ? r.guestCountStyle : "buttons",
+    timeSlotStyle:
+      r.timeSlotStyle === "dropdown" || r.timeSlotStyle === "list" ? r.timeSlotStyle : "buttons",
+  };
+}
+
+export interface BookingPageShellProps {
+  restaurant: BookingRestaurantData;
+  slug: string;
+  /** CSS class the scoped stylesheet is keyed on (unique per surface). */
+  scope: string;
+  mode: BookingShellMode;
+  /** Hero (logo / title / welcome text / address). Default: shown. */
+  showHero?: boolean;
+  /** Transparent page background, no outer card / shadow (embed `seamless=1`). */
+  seamless?: boolean;
+  themeOverride?: BookingThemeMode | null;
+  /** `#rrggbb`; ignored when invalid. */
+  primaryOverride?: string | null;
+  langOverride?: BookingLang | null;
+  /** Overrides merged over the restaurant-derived BookingForm props
+   *  (e.g. `previewMode`, `previewStep`). */
+  formProps?: Partial<BookingFormProps>;
+  /** Extra classes for the scope root (the admin preview adds its frame). */
+  className?: string;
+  /** Rendered after the form card — Aktivitäten, Veranstaltungen, bridges. */
+  children?: ReactNode;
+}
+
+export function BookingPageShell({
+  restaurant: r,
+  slug,
+  scope,
+  mode,
+  showHero = true,
+  seamless = false,
+  themeOverride,
+  primaryOverride,
+  langOverride,
+  formProps,
+  className,
+  children,
+}: BookingPageShellProps) {
+  const lang = resolveBookingLang(langOverride ?? r.bookingLanguage);
+  const t = getBookingStrings(lang);
+  const hasHeroImage = !!r.heroImageUrl;
+
+  const vars = computeBookingVars({
+    primaryColor: isValidHex(primaryOverride) ? primaryOverride : r.primaryColor,
+    themeMode: themeOverride ?? r.themeMode,
+    hasHeroImage,
+  });
+
+  const fontHref = getFontHref(r.fontFamily);
+  const scopedCss = buildScopedBookingCss({
+    scope,
+    fontFamily: r.fontFamily,
+    cornerRadius: r.cornerRadius,
+    buttonStyle: r.buttonStyle,
+    customCss: r.customCss,
+    baseVars: vars.baseVars,
+    autoDarkVars: vars.autoDarkVars,
+  });
+
+  const rootStyle: CSSProperties = {
+    ...(vars.inlineVars as CSSProperties),
+    ...(seamless ? { background: "transparent" } : {}),
+  };
+
+  const heroStyle = resolveHeroStyle(r.heroStyle, hasHeroImage);
+  const inactive = r.bookingPageActive === false;
+  const title = r.pageTitle || r.name || "Restaurant";
+  const welcome = r.welcomeText || r.description || "";
+
+  // `@container` lives on an inner wrapper around hero + form only: size
+  // containment on the scope root would turn it into the containing block of
+  // the `fixed inset-0` modals in ActivitiesSection / EventsList (children).
+  const rootClass = [
+    scope,
+    mode === "page" ? "min-h-screen" : "",
+    seamless ? "" : "bg-[var(--color-surface)]",
+    className ?? "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const cardClass = seamless
+    ? ""
+    : "bg-[var(--color-surface-container-lowest)] rounded-xl p-8";
+  const cardStyle = seamless ? undefined : { boxShadow: "var(--shadow-ambient)" };
+
+  const form = (
+    <BookingForm {...bookingFormPropsFor(r, slug, lang)} {...(formProps ?? {})} />
+  );
+
+  return (
+    <div className={rootClass} style={rootStyle} lang={t.htmlLang}>
+      {fontHref && <link rel="stylesheet" href={fontHref} />}
+      {scopedCss && <style dangerouslySetInnerHTML={{ __html: scopedCss }} />}
+
+      <div className="@container">
+        {showHero && (
+          <Hero
+            style={heroStyle}
+            title={title}
+            welcome={welcome}
+            address={r.address ?? ""}
+            logoUrl={r.logoUrl ?? null}
+            heroImageUrl={r.heroImageUrl ?? null}
+            logoAlt={r.name ?? title}
+          />
+        )}
+
+        <div className={seamless ? "max-w-xl mx-auto" : "max-w-xl mx-auto px-6 py-10"}>
+          {inactive ? (
+            <div
+              className={`${cardClass} flex flex-col items-center text-center${seamless ? " py-4" : ""}`}
+              style={cardStyle}
+            >
+              <div className="w-16 h-16 rounded-full bg-[var(--color-surface-container-high)] flex items-center justify-center mb-4">
+                <CalendarX2 className="w-8 h-8 text-[var(--color-on-surface-variant)]" />
+              </div>
+              <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-2">
+                {mode === "embed" ? t.embedUnavailable : t.bookingUnavailable}
+              </h2>
+              {r.deactivationMessage && (
+                <p className="text-sm text-[var(--color-on-surface-variant)] mb-4 max-w-sm">
+                  {r.deactivationMessage}
+                </p>
+              )}
+              {r.phone && (
+                <div className="flex items-center gap-2 text-sm text-[var(--color-on-surface-variant)]">
+                  <Phone className="w-4 h-4 flex-shrink-0" />
+                  <span>{t.phoneAvailable} {r.phone}</span>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className={cardClass} style={cardStyle}>
+              <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-6">
+                {r.formHeading || t.bookingTitle}
+              </h2>
+              {form}
+            </div>
+          )}
+
+          <LegalFooter
+            impressumUrl={r.impressumUrl ?? null}
+            privacyUrl={r.privacyUrl ?? null}
+            seamless={seamless}
+            t={t}
+          />
+        </div>
+      </div>
+
+      {children}
+    </div>
+  );
+}
+
+/* ── Legal footer ───────────────────────────────────────────────────────── */
+
+function isHttpUrl(value: string | null | undefined): value is string {
+  return typeof value === "string" && /^https?:\/\/\S+$/i.test(value.trim());
+}
+
+/** Impressum · Datenschutz links (only those that are set) plus a small
+ *  "Powered by platzeo" line. Rendered under the form card in every mode. */
+function LegalFooter({
+  impressumUrl,
+  privacyUrl,
+  seamless,
+  t,
+}: {
+  impressumUrl: string | null;
+  privacyUrl: string | null;
+  seamless: boolean;
+  t: ReturnType<typeof getBookingStrings>;
+}) {
+  const links = [
+    isHttpUrl(impressumUrl) ? { href: impressumUrl.trim(), label: t.impressum } : null,
+    isHttpUrl(privacyUrl) ? { href: privacyUrl.trim(), label: t.privacy } : null,
+  ].filter((l): l is { href: string; label: string } => l !== null);
+
+  return (
+    <footer
+      className={`flex flex-col items-center gap-1.5 text-xs text-[var(--color-on-surface-variant)] ${
+        seamless ? "pt-5 pb-1" : "pt-6"
+      }`}
+    >
+      {links.length > 0 && (
+        <nav className="flex flex-wrap items-center justify-center gap-x-2">
+          {links.map((l, i) => (
+            <span key={l.href} className="flex items-center gap-x-2">
+              {i > 0 && <span aria-hidden="true">·</span>}
+              <a
+                href={l.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:underline hover:text-[var(--color-on-surface)]"
+              >
+                {l.label}
+              </a>
+            </span>
+          ))}
+        </nav>
+      )}
+      <a
+        href="https://platzeo.de"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-[11px] text-[var(--color-outline)] hover:underline"
+      >
+        {t.poweredBy}
+      </a>
+    </footer>
+  );
+}
+
+/* ── Hero ───────────────────────────────────────────────────────────────── */
+
+interface HeroProps {
+  style: HeroStyle;
+  title: string;
+  welcome: string;
+  address: string;
+  logoUrl: string | null;
+  heroImageUrl: string | null;
+  logoAlt: string;
+}
+
+function HeroBackground({ heroImageUrl }: { heroImageUrl: string | null }) {
+  return heroImageUrl ? (
+    <div
+      className="absolute inset-0 bg-cover bg-center"
+      style={{ backgroundImage: `url(${heroImageUrl})` }}
+    >
+      <div className="absolute inset-0 bg-black/50" />
+    </div>
+  ) : (
+    <div
+      className="absolute inset-0 opacity-10"
+      style={{
+        backgroundImage:
+          "radial-gradient(circle at 20% 50%, white 1px, transparent 1px), radial-gradient(circle at 80% 20%, white 1px, transparent 1px)",
+        backgroundSize: "60px 60px",
+      }}
+    />
+  );
+}
+
+function HeroLogo({
+  logoUrl,
+  alt,
+  sizeClass,
+  iconClass,
+}: {
+  logoUrl: string | null;
+  alt: string;
+  sizeClass: string;
+  iconClass: string;
+}) {
+  return (
+    <div
+      className={`${sizeClass} rounded-lg flex items-center justify-center overflow-hidden flex-shrink-0`}
+      style={{ backgroundColor: "var(--hero-glass-bg)" }}
+    >
+      {logoUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={logoUrl} alt={alt} className="w-full h-full object-cover" />
+      ) : (
+        <UtensilsCrossed className={iconClass} style={{ color: "var(--hero-text)" }} />
+      )}
+    </div>
+  );
+}
+
+function HeroAddress({
+  address,
+  className = "flex justify-center",
+}: {
+  address: string;
+  /** Must include the display utility (`flex` / `hidden @md:flex`). */
+  className?: string;
+}) {
+  if (!address) return null;
+  return (
+    <div
+      className={`items-center gap-1.5 text-xs ${className}`}
+      style={{ color: "var(--hero-text-faint)" }}
+    >
+      <MapPin className="w-3 h-3 flex-shrink-0" />
+      <span className="truncate">{address}</span>
+    </div>
+  );
+}
+
+function Hero({ style, title, welcome, address, logoUrl, heroImageUrl, logoAlt }: HeroProps) {
+  // Centered content shared by gradient + sidebyside (the current look).
+  const centered = (
+    <div className="relative max-w-xl mx-auto px-6 text-center">
+      <div className="flex items-center justify-center gap-3 mb-3">
+        <HeroLogo logoUrl={logoUrl} alt={logoAlt} sizeClass="w-9 h-9" iconClass="w-5 h-5" />
+        <h1
+          className="font-display text-2xl @3xl:text-3xl font-bold leading-tight"
+          style={{ color: "var(--hero-text)" }}
+        >
+          {title}
+        </h1>
+      </div>
+      {welcome && (
+        <p className="text-sm max-w-sm mx-auto leading-relaxed mb-2" style={{ color: "var(--hero-text-muted)" }}>
+          {welcome}
+        </p>
+      )}
+      <HeroAddress address={address} />
+    </div>
+  );
+
+  if (style === "sidebyside" && heroImageUrl) {
+    return (
+      <div className="grid @3xl:grid-cols-2 gap-0 items-stretch">
+        <div
+          className="bg-cover bg-center min-h-[200px] @3xl:min-h-[320px]"
+          style={{ backgroundImage: `url(${heroImageUrl})` }}
+        />
+        <div className="gradient-primary relative overflow-hidden flex items-center">
+          <div className="py-10 w-full">{centered}</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (style === "fullwidth") {
+    // Full-bleed, taller, bigger display title, wider welcome text.
+    return (
+      <div
+        className={`gradient-primary relative overflow-hidden flex items-center ${
+          heroImageUrl ? "min-h-[320px] @3xl:min-h-[420px]" : ""
+        }`}
+      >
+        <HeroBackground heroImageUrl={heroImageUrl} />
+        <div className="relative w-full py-16 @3xl:py-20">
+          <div className="max-w-3xl mx-auto px-6 text-center">
+            <div className="flex justify-center mb-4">
+              <HeroLogo logoUrl={logoUrl} alt={logoAlt} sizeClass="w-14 h-14" iconClass="w-7 h-7" />
+            </div>
+            <h1
+              className="font-display text-3xl @3xl:text-5xl font-bold leading-tight mb-4"
+              style={{ color: "var(--hero-text)" }}
+            >
+              {title}
+            </h1>
+            {welcome && (
+              <p
+                className="text-base @3xl:text-lg max-w-lg mx-auto leading-relaxed mb-3"
+                style={{ color: "var(--hero-text-muted)" }}
+              >
+                {welcome}
+              </p>
+            )}
+            <HeroAddress address={address} />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (style === "compact") {
+    // Single thin row: logo + title left-aligned, small welcome text.
+    return (
+      <div className="gradient-primary relative overflow-hidden">
+        <HeroBackground heroImageUrl={heroImageUrl} />
+        <div className="relative max-w-xl mx-auto px-6 py-4 flex items-center gap-3">
+          <HeroLogo logoUrl={logoUrl} alt={logoAlt} sizeClass="w-8 h-8" iconClass="w-4 h-4" />
+          <div className="min-w-0 flex-1">
+            <h1
+              className="font-display text-lg font-bold leading-tight truncate"
+              style={{ color: "var(--hero-text)" }}
+            >
+              {title}
+            </h1>
+            {welcome && (
+              <p className="text-xs leading-snug truncate" style={{ color: "var(--hero-text-muted)" }}>
+                {welcome}
+              </p>
+            )}
+          </div>
+          <HeroAddress address={address} className="hidden @md:flex flex-shrink-0 max-w-[40%] min-w-0" />
+        </div>
+      </div>
+    );
+  }
+
+  // gradient (default)
+  return (
+    <div className="gradient-primary relative overflow-hidden">
+      <HeroBackground heroImageUrl={heroImageUrl} />
+      <div className="py-10">{centered}</div>
+    </div>
+  );
+}

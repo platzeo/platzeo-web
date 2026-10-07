@@ -11,7 +11,7 @@ import {
 import { eq, and, sql, gte, lte } from "drizzle-orm";
 import { addDaysStr, zonedMidnight } from "@/lib/dates";
 import {
-  NOT_BOOKABLE_MESSAGES,
+  NOT_BOOKABLE_CODES,
   checkDateBookable,
   computeDaySlots,
   eventBlocksForDate,
@@ -22,6 +22,11 @@ import {
   shiftDayOfWeek,
   turnoverMinutesFor,
 } from "@/lib/availability";
+import {
+  bookingError,
+  bookingErrorResponse,
+  resolveBookingLang,
+} from "@/lib/booking-errors";
 
 export async function GET(
   request: NextRequest,
@@ -33,18 +38,16 @@ export async function GET(
   const partySizeStr = searchParams.get("partySize");
 
   if (!date || !partySizeStr) {
-    return Response.json(
-      { error: "date and partySize query parameters are required" },
-      { status: 400 }
-    );
+    // date and partySize query parameters are required
+    return bookingErrorResponse("MISSING_PARAMETERS", 400, "de");
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    return Response.json({ error: "Invalid date" }, { status: 400 });
+    return bookingErrorResponse("INVALID_DATE", 400, "de");
   }
 
   const partySize = parseInt(partySizeStr, 10);
   if (isNaN(partySize) || partySize < 1) {
-    return Response.json({ error: "Invalid partySize" }, { status: 400 });
+    return bookingErrorResponse("INVALID_PARTY_SIZE", 400, "de");
   }
 
   // Fetch restaurant
@@ -55,34 +58,36 @@ export async function GET(
     .limit(1);
 
   if (!restaurant) {
-    return Response.json({ error: "Restaurant not found" }, { status: 404 });
+    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, "de");
   }
+  const lang = resolveBookingLang(restaurant.bookingLanguage);
 
   // Validate party size
   if (partySize > restaurant.maxPartySize) {
-    return Response.json(
-      { error: `Maximum party size is ${restaurant.maxPartySize}` },
-      { status: 400 }
-    );
+    return bookingErrorResponse("PARTY_SIZE_TOO_LARGE", 400, lang, {
+      max: restaurant.maxPartySize,
+    });
   }
 
   const now = new Date();
 
   const closedReason = restaurantAcceptsBookings(restaurant, now);
   if (closedReason) {
-    return Response.json({ slots: [], message: NOT_BOOKABLE_MESSAGES[closedReason] });
+    // Not an error response (200 + empty list); `message` is shown to the
+    // guest, `code` lets the client re-translate it.
+    const { error: message, code } = bookingError(NOT_BOOKABLE_CODES[closedReason], lang);
+    return Response.json({ slots: [], message, code });
   }
 
   // Validate date range (restaurant timezone)
   const dateReason = checkDateBookable(restaurant, date, now);
   if (dateReason === "date_past") {
-    return Response.json({ error: "Date is in the past" }, { status: 400 });
+    return bookingErrorResponse("DATE_IN_PAST", 400, lang);
   }
   if (dateReason === "too_far_ahead") {
-    return Response.json(
-      { error: `Cannot book more than ${restaurant.maxAdvanceDays} days in advance` },
-      { status: 400 }
-    );
+    return bookingErrorResponse("TOO_FAR_AHEAD", 400, lang, {
+      days: restaurant.maxAdvanceDays,
+    });
   }
 
   // Fetch shifts for this day
@@ -101,7 +106,8 @@ export async function GET(
   );
 
   if (dayShifts.length === 0) {
-    return Response.json({ slots: [], message: "Restaurant is closed on this day" });
+    const { error: message, code } = bookingError("RESTAURANT_CLOSED", lang);
+    return Response.json({ slots: [], message, code });
   }
 
   // Tables that can accommodate the party size (online + area rules)
@@ -112,10 +118,8 @@ export async function GET(
   const availableTables = filterOnlineBookableTables(allTables, allAreas, partySize);
 
   if (availableTables.length === 0) {
-    return Response.json({
-      slots: [],
-      message: "No tables available for this party size",
-    });
+    const { error: message, code } = bookingError("NO_TABLES_FOR_PARTY_SIZE", lang);
+    return Response.json({ slots: [], message, code });
   }
 
   // Fetch existing reservations for this date (non-cancelled)

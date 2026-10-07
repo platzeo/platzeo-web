@@ -39,20 +39,31 @@ export function formatPriceCents(
   );
 }
 
+export type PriceLabelLang = "de" | "en";
+
+const PRICE_LABEL_SUFFIX: Record<
+  PriceLabelLang,
+  Record<Exclude<ResourcePriceMode, "free">, string>
+> = {
+  de: {
+    per_hour: " / Stunde",
+    per_booking: " pro Buchung",
+    per_person: " pro Person",
+  },
+  en: {
+    per_hour: " / hour",
+    per_booking: " per booking",
+    per_person: " per person",
+  },
+};
+
 export function priceLabelFor(
   mode: ResourcePriceMode,
   cents: number,
+  lang: PriceLabelLang = "de",
 ): string | null {
   if (mode === "free" || cents === 0) return null;
-  const formatted = formatPriceCents(cents);
-  switch (mode) {
-    case "per_hour":
-      return `${formatted} / Stunde`;
-    case "per_booking":
-      return `${formatted} pro Buchung`;
-    case "per_person":
-      return `${formatted} pro Person`;
-    default:
-      return formatted;
-  }
+  const formatted = formatPriceCents(cents, lang === "en" ? "en-GB" : "de-DE");
+  const suffix = PRICE_LABEL_SUFFIX[lang][mode];
+  return suffix ? `${formatted}${suffix}` : formatted;
 }

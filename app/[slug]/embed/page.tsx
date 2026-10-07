@@ -1,239 +1,112 @@
+import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
-import { CalendarX2 } from "lucide-react";
-import { BookingForm } from "@/components/booking/booking-form";
+import { BookingPageShell } from "@/components/booking/booking-page-shell";
 import { EmbedBridge } from "./embed-bridge";
-import { buildScopedBookingCss, getFontHref, DARK_SURFACE_VARS } from "@/lib/booking-styling";
-import { getBookingStrings } from "@/lib/booking-i18n";
+import { normalizeHexInput, type BookingThemeMode } from "@/lib/booking-styling";
+import { getBookingStrings, type BookingLang } from "@/lib/booking-i18n";
+
+/*
+ * iFrame embed. URL: https://<slug>.platzeo.de/embed (root hosts: /<slug>/embed)
+ *
+ * Query params (all optional):
+ *   id=<string>            widget instance id echoed in every postMessage (default "default")
+ *   theme=light|dark|auto  overrides the restaurant's themeMode (auto = prefers-color-scheme)
+ *   primary=<hex>          overrides primaryColor, with or without leading "#"
+ *   lang=de|en             overrides bookingLanguage for every string on the page
+ *   compact=1|true         hides the hero (logo/title/welcome/address): card + form only
+ *   seamless=1|true        transparent page background, no outer card/shadow
+ *
+ * Defaults: hero shown, light card on the surface background — the iframe
+ * matches the admin preview. postMessage (iframe → parent, targetOrigin "*"):
+ *   {type:"platzeo:resize", id, height}
+ *   {type:"platzeo:booking-confirmed", id}
+ *   {type:"platzeo:step-changed", id, step}   step ∈ datetime|guest|confirm|done
+ * The loader https://platzeo.de/widget.js auto-resizes any
+ * <iframe data-platzeo-embed …> based on the resize messages.
+ */
+
+type SearchParams = { [key: string]: string | string[] | undefined };
 
 interface Props {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+  searchParams: Promise<SearchParams>;
 }
 
-/* ── Colour helpers (same as app/[slug]/page.tsx) ── */
-
-function hexToRgb(hex: string): [number, number, number] {
-  const h = hex.replace("#", "");
-  return [
-    parseInt(h.substring(0, 2), 16),
-    parseInt(h.substring(2, 4), 16),
-    parseInt(h.substring(4, 6), 16),
-  ];
+interface EmbedOptions {
+  widgetId: string;
+  theme: BookingThemeMode | null;
+  primary: string | null;
+  lang: BookingLang | null;
+  compact: boolean;
+  seamless: boolean;
 }
 
-function rgbToHex(r: number, g: number, b: number): string {
-  return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
+function first(v: string | string[] | undefined): string | undefined {
+  return Array.isArray(v) ? v[0] : v;
 }
 
-function luminance(hex: string): number {
-  const [r, g, b] = hexToRgb(hex).map((c) => {
-    const s = c / 255;
-    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+function flag(v: string | string[] | undefined): boolean {
+  const s = first(v);
+  return s === "1" || s === "true";
 }
 
-function lightenHex(hex: string, amount: number): string {
-  const [r, g, b] = hexToRgb(hex);
-  return rgbToHex(
-    Math.round(r + (255 - r) * amount),
-    Math.round(g + (255 - g) * amount),
-    Math.round(b + (255 - b) * amount),
-  );
+function parseEmbedOptions(sp: SearchParams): EmbedOptions {
+  const theme = first(sp.theme);
+  const lang = first(sp.lang);
+  const id = first(sp.id)?.trim();
+  return {
+    widgetId: id ? id.slice(0, 64) : "default",
+    theme: theme === "light" || theme === "dark" || theme === "auto" ? theme : null,
+    primary: normalizeHexInput(first(sp.primary)),
+    lang: lang === "de" || lang === "en" ? lang : null,
+    compact: flag(sp.compact),
+    seamless: flag(sp.seamless),
+  };
 }
 
-function darkenHex(hex: string, amount: number): string {
-  const [r, g, b] = hexToRgb(hex);
-  return rgbToHex(
-    Math.round(r * (1 - amount)),
-    Math.round(g * (1 - amount)),
-    Math.round(b * (1 - amount)),
-  );
-}
-
-/* ── Validate a hex colour string ── */
-function isValidHex(hex: string): boolean {
-  return /^#[0-9a-fA-F]{6}$/.test(hex);
-}
-
-export default async function EmbedPage({ params, searchParams }: Props) {
-  const { slug } = await params;
-  const sp = await searchParams;
-
-  // Extract URL params
-  const themeParam = typeof sp.theme === "string" ? sp.theme : undefined;
-  const primaryParam = typeof sp.primary === "string" ? sp.primary : undefined;
-  const widgetId = typeof sp.id === "string" ? sp.id : "default";
-  const seamless = sp.seamless === "true" || sp.seamless === "1";
-
+async function fetchRestaurant(slug: string) {
   const headersList = await headers();
   const host = headersList.get("host") || "localhost:3000";
   const protocol = headersList.get("x-forwarded-proto") || "http";
-  const baseUrl = `${protocol}://${host}`;
+  const res = await fetch(`${protocol}://${host}/api/booking/${slug}`, { cache: "no-store" });
+  if (!res.ok) return null;
+  return res.json();
+}
 
-  const res = await fetch(`${baseUrl}/api/booking/${slug}`, {
-    cache: "no-store",
-  });
-
-  if (!res.ok) {
-    notFound();
-  }
-
-  const r = await res.json();
-
-  // Determine primary colour: URL param overrides restaurant setting
-  let primaryColor = r.primaryColor || "#14422b";
-  if (primaryParam) {
-    const decoded = decodeURIComponent(primaryParam);
-    const candidate = decoded.startsWith("#") ? decoded : `#${decoded}`;
-    if (isValidHex(candidate)) {
-      primaryColor = candidate;
-    }
-  }
-
-  // Determine theme: URL param overrides restaurant setting
-  const themeMode =
-    themeParam === "light" || themeParam === "dark"
-      ? themeParam
-      : r.themeMode || "light";
-  const isDark = themeMode === "dark";
-  const isAuto = themeMode === "auto";
-
-  // Colour logic (same as main booking page)
-  const primaryLum = luminance(primaryColor);
-  const isLightPrimary = primaryLum > 0.4;
-
-  const containerColor = isLightPrimary
-    ? darkenHex(primaryColor, 0.15)
-    : lightenHex(primaryColor, 0.25);
-
-  const onPrimary = isLightPrimary ? "#1a1a1a" : "#ffffff";
-
-  const colorOverrides: Record<string, string> = {
-    "--color-primary": primaryColor,
-    "--color-primary-container": containerColor,
-    "--color-primary-hover": darkenHex(primaryColor, 0.2),
-    "--color-on-primary": onPrimary,
-    "--color-status-confirmed": primaryColor,
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
+  const { slug } = await params;
+  const opts = parseEmbedOptions(await searchParams);
+  const r = await fetchRestaurant(slug);
+  if (!r) return {};
+  const t = getBookingStrings(opts.lang ?? r.bookingLanguage);
+  const name = r.pageTitle || r.name;
+  return {
+    title: name ? `${t.bookingTitle} – ${name}` : t.bookingTitle,
   };
+}
 
-  if (isDark) {
-    Object.assign(colorOverrides, DARK_SURFACE_VARS);
-  }
+const SCOPE = "platzeo-booking-embed";
 
-  const styleOverrides = colorOverrides as React.CSSProperties;
-  const t = getBookingStrings(r.bookingLanguage);
-
-  // Booking-page customisation: font, radius, button-style, custom CSS
-  const SCOPE = "platzeo-booking-embed";
-  const fontHref = getFontHref(r.fontFamily);
-  const scopedCss = buildScopedBookingCss({
-    scope: SCOPE,
-    fontFamily: r.fontFamily,
-    cornerRadius: r.cornerRadius,
-    buttonStyle: r.buttonStyle,
-    customCss: r.customCss,
-    autoDarkVars: isAuto ? DARK_SURFACE_VARS : null,
-  });
-
-  const formProps = {
-    slug,
-    maxPartySize: r.maxPartySize ?? 8,
-    phoneVisible: r.phoneVisible ?? true,
-    notesVisible: r.notesVisible ?? true,
-    occasionVisible: r.occasionVisible ?? false,
-    occasionOptions: r.occasionOptions ?? null,
-    customFields: r.customFields ?? null,
-    footerText: r.footerText ?? null,
-    stepLabels: r.stepLabels ?? null,
-    confirmationMsg: r.confirmationMsg ?? null,
-    pendingMsg: r.pendingMsg ?? null,
-    language: r.bookingLanguage ?? "de",
-    termsEnabled: r.termsEnabled ?? false,
-    termsUrl: r.termsUrl ?? null,
-    newsletterEnabled: r.newsletterEnabled ?? false,
-    newsletterLabel: r.newsletterLabel ?? null,
-    guestCountStyle: (r.guestCountStyle as "buttons" | "dropdown" | "stepper" | null) ?? "buttons",
-    timeSlotStyle: (r.timeSlotStyle as "buttons" | "dropdown" | "list" | null) ?? "buttons",
-  };
-
-  // Inactive booking page - minimal message
-  if (r.bookingPageActive === false) {
-    return (
-      <div
-        className={`${SCOPE} ${seamless ? "" : "bg-[var(--color-surface)] p-6"}`}
-        style={seamless ? { ...styleOverrides, background: "transparent" } : styleOverrides}
-        lang={t.htmlLang}
-      >
-        {fontHref && <link rel="stylesheet" href={fontHref} />}
-        {scopedCss && <style dangerouslySetInnerHTML={{ __html: scopedCss }} />}
-        <EmbedBridge widgetId={widgetId} />
-        <div className="max-w-xl mx-auto">
-          <div
-            className={seamless
-              ? "flex flex-col items-center text-center py-4"
-              : "bg-[var(--color-surface-container-lowest)] rounded-xl p-8 flex flex-col items-center text-center"
-            }
-            style={seamless ? undefined : { boxShadow: "var(--shadow-ambient)" }}
-          >
-            <div className="w-16 h-16 rounded-full bg-[var(--color-surface-container-high)] flex items-center justify-center mb-4">
-              <CalendarX2 className="w-8 h-8 text-[var(--color-on-surface-variant)]" />
-            </div>
-            <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-2">
-              {t.embedUnavailable}
-            </h2>
-            {r.deactivationMessage && (
-              <p className="text-sm text-[var(--color-on-surface-variant)] max-w-sm">
-                {r.deactivationMessage}
-              </p>
-            )}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (seamless) {
-    return (
-      <div
-        className={SCOPE}
-        style={{ ...styleOverrides, background: "transparent" }}
-        lang={t.htmlLang}
-      >
-        {fontHref && <link rel="stylesheet" href={fontHref} />}
-        {scopedCss && <style dangerouslySetInnerHTML={{ __html: scopedCss }} />}
-        <EmbedBridge widgetId={widgetId} />
-        <div className="max-w-xl mx-auto">
-          <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-6">
-            {r.formHeading || t.bookingTitle}
-          </h2>
-          <BookingForm {...formProps} />
-        </div>
-      </div>
-    );
-  }
+export default async function EmbedPage({ params, searchParams }: Props) {
+  const { slug } = await params;
+  const opts = parseEmbedOptions(await searchParams);
+  const r = await fetchRestaurant(slug);
+  if (!r) notFound();
 
   return (
-    <div
-      className={`${SCOPE} bg-[var(--color-surface)] p-6`}
-      style={styleOverrides}
-      lang={t.htmlLang}
+    <BookingPageShell
+      restaurant={r}
+      slug={slug}
+      scope={SCOPE}
+      mode="embed"
+      showHero={!opts.compact}
+      seamless={opts.seamless}
+      themeOverride={opts.theme}
+      primaryOverride={opts.primary}
+      langOverride={opts.lang}
     >
-      {fontHref && <link rel="stylesheet" href={fontHref} />}
-      {scopedCss && <style dangerouslySetInnerHTML={{ __html: scopedCss }} />}
-      <EmbedBridge widgetId={widgetId} />
-      <div className="max-w-xl mx-auto">
-        <div
-          className="bg-[var(--color-surface-container-lowest)] rounded-xl p-8"
-          style={{ boxShadow: "var(--shadow-ambient)" }}
-        >
-          <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-6">
-            {r.formHeading || t.bookingTitle}
-          </h2>
-          <BookingForm {...formProps} />
-        </div>
-      </div>
-    </div>
+      <EmbedBridge widgetId={opts.widgetId} />
+    </BookingPageShell>
   );
 }

@@ -3,6 +3,17 @@
 // the restaurant chose in the admin actually flows end-to-end.
 
 import type { ReactNode } from "react";
+import {
+  BOOKING_ERROR_MESSAGES,
+  bookingErrorMessage,
+  isBookingErrorCode,
+  resolveBookingLang,
+  type BookingErrorCode,
+  type BookingErrorMessages,
+  type BookingErrorParams,
+} from "@/lib/booking-errors";
+
+export type { BookingErrorCode, BookingErrorMessages, BookingErrorParams };
 
 export interface BookingStrings {
   bookingTitle: string;
@@ -60,6 +71,25 @@ export interface BookingStrings {
   newsletterDefault: string;
   requiredAccept: string;
   requiredField: string;
+  /** "Bitte füllen Sie das Feld „X“ aus." – names the field. */
+  requiredFieldNamed: (label: string) => string;
+  /** "Ändern" link next to the summary / selected slot. */
+  change: string;
+  /** Fallback when /slots fails without a usable message. */
+  slotsLoadError: string;
+  /** Fallback when /reserve fails without a usable message. */
+  reserveFailed: string;
+  impressum: string;
+  privacy: string;
+  poweredBy: string;
+  /** Admin preview: sample answer shown in a text custom field. */
+  previewSampleValue: string;
+  /** Admin preview: sample "special requests" text. */
+  previewSampleNotes: string;
+  activitiesHeading: string;
+  eventsHeading: string;
+  /** Server error codes → guest-facing messages (see lib/booking-errors.ts). */
+  errors: BookingErrorMessages;
   htmlLang: string;
 }
 
@@ -130,6 +160,18 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     newsletterDefault: "Ich möchte den Newsletter erhalten",
     requiredAccept: "Bitte stimmen Sie den AGB zu.",
     requiredField: "Dieses Feld ist erforderlich.",
+    requiredFieldNamed: (label: string) => `Bitte füllen Sie das Feld „${label}“ aus.`,
+    change: "Ändern",
+    slotsLoadError: "Fehler beim Laden der Zeiten.",
+    reserveFailed: "Reservierung fehlgeschlagen. Bitte versuchen Sie es erneut.",
+    impressum: "Impressum",
+    privacy: "Datenschutz",
+    poweredBy: "Powered by platzeo",
+    previewSampleValue: "Beispiel",
+    previewSampleNotes: "Fensterplatz, wenn möglich",
+    activitiesHeading: "Aktivität reservieren",
+    eventsHeading: "Veranstaltungen",
+    errors: BOOKING_ERROR_MESSAGES.de,
     htmlLang: "de",
   },
   en: {
@@ -173,11 +215,11 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     summaryNotes: "Requests",
     confirmTitle: "Reservation confirmed!",
     confirmBodyEmail: (email: string) => (
-      <>Confirmation sent to <strong>{email}</strong>. We can't wait to host you!</>
+      <>Confirmation sent to <strong>{email}</strong>. We can&apos;t wait to host you!</>
     ),
     pendingTitle: "Request sent!",
     pendingBodyEmail: (email: string) => (
-      <>Your request has been sent. You'll receive a confirmation at <strong>{email}</strong>.</>
+      <>Your request has been sent. You&apos;ll receive a confirmation at <strong>{email}</strong>.</>
     ),
     verifyTitle: "Confirm your email",
     verifyBody: (email: string) => (
@@ -198,6 +240,18 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     newsletterDefault: "I would like to receive the newsletter",
     requiredAccept: "Please accept the terms.",
     requiredField: "This field is required.",
+    requiredFieldNamed: (label: string) => `Please fill in the field “${label}”.`,
+    change: "Change",
+    slotsLoadError: "Could not load available times.",
+    reserveFailed: "Reservation failed. Please try again.",
+    impressum: "Legal notice",
+    privacy: "Privacy policy",
+    poweredBy: "Powered by platzeo",
+    previewSampleValue: "Example",
+    previewSampleNotes: "Window table, if possible",
+    activitiesHeading: "Book an activity",
+    eventsHeading: "Events",
+    errors: BOOKING_ERROR_MESSAGES.en,
     htmlLang: "en",
   },
 };
@@ -206,6 +260,39 @@ export type BookingLang = keyof typeof STRINGS;
 
 export function getBookingStrings(lang: string | null | undefined): BookingStrings {
   return lang === "en" ? STRINGS.en : STRINGS.de;
+}
+
+/**
+ * Guest-facing message for a failed booking API call.
+ *
+ * Prefers a known `code` (re-translated into `lang`, using `params` when the
+ * message needs them), then the server's own `message`/`error` string, then a
+ * generic fallback. Accepts an `ApiError`, a parsed error body, a plain
+ * `Error` or a string.
+ */
+export function translateBookingError(err: unknown, lang: string | null | undefined): string {
+  const l = resolveBookingLang(lang);
+  const e = (typeof err === "object" && err !== null ? err : {}) as {
+    code?: unknown;
+    params?: unknown;
+    message?: unknown;
+    error?: unknown;
+  };
+
+  if (isBookingErrorCode(e.code)) {
+    const entry = BOOKING_ERROR_MESSAGES[l][e.code];
+    if (typeof entry === "string") return entry;
+    // Parameterised message: only re-translate when we have the params,
+    // otherwise the server's (already localised) message is better.
+    if (e.params && typeof e.params === "object") {
+      return entry(e.params as BookingErrorParams);
+    }
+  }
+
+  if (typeof e.message === "string" && e.message.trim()) return e.message;
+  if (typeof e.error === "string" && e.error.trim()) return e.error;
+  if (typeof err === "string" && err.trim()) return err;
+  return bookingErrorMessage("INTERNAL_ERROR", l);
 }
 
 export function formatBookingDate(dateStr: string, lang: BookingLang): string {

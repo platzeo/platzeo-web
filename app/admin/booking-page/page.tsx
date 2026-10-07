@@ -1,17 +1,20 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Check, ChevronLeft, ChevronRight, Loader2, Palette, FileText, FormInput, Code2, Plus, X, Copy, ClipboardCheck, MapPin, UtensilsCrossed, CalendarX2, Phone, Minus } from "lucide-react";
+import { Check, Loader2, Palette, FileText, FormInput, Code2, Plus, X, Copy, ClipboardCheck, ExternalLink, Monitor, Smartphone } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { FileUpload } from "@/components/ui/file-upload";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { buildScopedBookingCss, getFontHref, LIGHT_SURFACE_VARS, DARK_SURFACE_VARS } from "@/lib/booking-styling";
-import { getBookingStrings } from "@/lib/booking-i18n";
+import { isValidHex } from "@/lib/booking-styling";
 import { restaurantOrigin, rootOrigin } from "@/lib/restaurant-url";
 import { useAsyncAction } from "@/components/admin/use-async-action";
+import { BookingPageShell } from "@/components/booking/booking-page-shell";
+import { ActivitiesSection } from "@/components/booking/activities-section";
+import { EventsList } from "@/components/booking/events-list";
+import type { BookingPreviewStep, BookingPreviewDoneVariant } from "@/components/booking/booking-form";
 
 const TABS = [
   { id: "design",  label: "Design & Layout",   icon: Palette },
@@ -22,13 +25,38 @@ const TABS = [
 
 type Tab = (typeof TABS)[number]["id"];
 
-function isValidHex(v: unknown): v is string {
-  return typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v);
+const PREVIEW_STEPS: { id: BookingPreviewStep; label: string }[] = [
+  { id: "datetime", label: "Schritt 1" },
+  { id: "guest",    label: "Schritt 2" },
+  { id: "confirm",  label: "Schritt 3" },
+  { id: "done",     label: "Bestätigung" },
+];
+
+const PREVIEW_DONE_VARIANTS: { id: BookingPreviewDoneVariant; label: string }[] = [
+  { id: "confirmed", label: "Bestätigt" },
+  { id: "pending",   label: "Anfrage" },
+  { id: "verify",    label: "E-Mail-Bestätigung" },
+];
+
+type PreviewWidth = "desktop" | "mobile";
+
+// The admin restaurant payload is the loosely-typed API response; this page
+// reads dozens of optional fields from it, so it stays untyped here.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type RestaurantDraft = Record<string, any>;
+
+// Clamp the Eckenradius input: "" keeps the previous value, anything else is
+// parsed and clamped to 0…24 so NaN can never reach the save payload.
+function parseCornerRadius(raw: string, previous: number): number {
+  if (raw.trim() === "") return previous;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return previous;
+  return Math.max(0, Math.min(24, Math.round(n)));
 }
 
 export default function BookingPagePage() {
   const [activeTab, setActiveTab] = useState<Tab>("design");
-  const [restaurant, setRestaurant] = useState<any>(null);
+  const [restaurant, setRestaurant] = useState<RestaurantDraft | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // Save state (pending / error / "Gespeichert" flash keyed by tab).
@@ -36,8 +64,24 @@ export default function BookingPagePage() {
 
   // Single pending-edits buffer. Every input is controlled via effective = {...restaurant, ...edits}.
   // This makes the preview update on every keystroke without touching the server.
-  const [edits, setEdits] = useState<Record<string, any>>({});
+  const [edits, setEdits] = useState<RestaurantDraft>({});
   const [copied, setCopied] = useState<string | null>(null);
+  const [previewStep, setPreviewStep] = useState<BookingPreviewStep>("datetime");
+  const [previewDoneVariant, setPreviewDoneVariant] = useState<BookingPreviewDoneVariant>("confirmed");
+  const [previewWidth, setPreviewWidth] = useState<PreviewWidth>("desktop");
+
+  // Per-tab saves mean a user can leave with pending edits on another tab.
+  const hasEdits = Object.keys(edits).length > 0;
+  useEffect(() => {
+    if (!hasEdits) return;
+    function warn(e: BeforeUnloadEvent) {
+      e.preventDefault();
+      // Legacy browsers need returnValue for the prompt to appear.
+      e.returnValue = "";
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasEdits]);
 
   useEffect(() => {
     let cancelled = false;
@@ -46,8 +90,8 @@ export default function BookingPagePage() {
         const r = await api.admin.getRestaurant();
         if (cancelled) return;
         setRestaurant(r);
-      } catch (err: any) {
-        if (!cancelled) setError(err.message || "Fehler beim Laden");
+      } catch (err) {
+        if (!cancelled) setError(err instanceof Error && err.message ? err.message : "Fehler beim Laden");
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -56,12 +100,12 @@ export default function BookingPagePage() {
     return () => { cancelled = true; };
   }, []);
 
-  function setField(key: string, value: any) {
+  function setField(key: string, value: unknown) {
     setEdits((e) => ({ ...e, [key]: value }));
   }
 
   // Effective values = saved restaurant overlaid with pending edits
-  const eff: any = restaurant ? { ...restaurant, ...edits } : null;
+  const eff: RestaurantDraft | null = restaurant ? { ...restaurant, ...edits } : null;
 
   async function saveFields(keys: string[], tabId: string) {
     if (!eff) return;
@@ -125,13 +169,16 @@ export default function BookingPagePage() {
     );
   }
 
-  const r = eff;
+  const r: RestaurantDraft = eff ?? {};
   const isActive = r.bookingPageActive ?? true;
   // Public URLs live on the restaurant subdomain (see lib/restaurant-url.ts /
   // proxy.ts), not on whatever origin the admin happens to be served from.
   const bookingUrl = restaurantOrigin(r.slug);
-  const embedCode = `<iframe src="${restaurantOrigin(r.slug)}/embed" width="100%" height="700" frameborder="0" style="border:none;border-radius:8px;"></iframe>`;
-  const jsEmbedCode = `<div data-platzeo-booking="${r.slug}"></div>\n<script async src="${rootOrigin()}/widget.js"></script>`;
+  const widgetScriptTag = `<script async src="${rootOrigin()}/widget.js"></script>`;
+  const embedCode = `<iframe data-platzeo-embed src="${restaurantOrigin(r.slug)}/embed?id=platzeo-1" width="100%" height="720" style="border:none;width:100%;display:block;" title="Reservierung"></iframe>\n${widgetScriptTag}`;
+  const jsEmbedCode = `<div data-platzeo-booking="${r.slug}"></div>\n${widgetScriptTag}`;
+  const primaryInvalid = typeof r.primaryColor === "string" && r.primaryColor !== "" && !isValidHex(r.primaryColor);
+  const sidebysideWithoutImage = r.heroStyle === "sidebyside" && !r.heroImageUrl;
 
   return (
     <div className="flex-1 flex flex-col">
@@ -180,13 +227,67 @@ export default function BookingPagePage() {
               <span className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
                 Vorschau
               </span>
-              {Object.keys(edits).length > 0 && (
+              {hasEdits && (
                 <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-[var(--color-primary-container)] text-[var(--color-on-primary-container)]">
                   Ungespeicherte Änderungen
                 </span>
               )}
+              <div className="ml-auto flex items-center gap-1">
+                <SegmentedControl
+                  ariaLabel="Vorschau-Breite"
+                  value={previewWidth}
+                  onChange={setPreviewWidth}
+                  options={[
+                    { id: "desktop", label: "Desktop", icon: Monitor },
+                    { id: "mobile",  label: "Mobil",   icon: Smartphone },
+                  ]}
+                />
+                <a
+                  href={bookingUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-xs font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container)] transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Live-Seite öffnen
+                </a>
+              </div>
             </div>
-            <BookingPreview r={r} />
+
+            {/* Step switcher: every setting in "Formularfelder" and "Inhalte" is
+                visible on some step, so the preview can be driven to each one. */}
+            <div className="flex items-center gap-2 mb-3 flex-wrap">
+              <SegmentedControl
+                ariaLabel="Vorschau-Schritt"
+                value={previewStep}
+                onChange={setPreviewStep}
+                options={PREVIEW_STEPS}
+              />
+              {previewStep === "done" && (
+                <SegmentedControl
+                  ariaLabel="Bestätigungs-Variante"
+                  value={previewDoneVariant}
+                  onChange={setPreviewDoneVariant}
+                  options={PREVIEW_DONE_VARIANTS}
+                />
+              )}
+            </div>
+
+            <div
+              className={cn("mx-auto transition-[max-width] duration-200", previewWidth === "mobile" ? "max-w-[375px]" : "max-w-none")}
+            >
+              <BookingPageShell
+                restaurant={r}
+                slug={r.slug}
+                scope={PREVIEW_SCOPE}
+                mode="preview"
+                className="rounded-xl overflow-hidden border border-[var(--color-surface-container)]"
+                formProps={{ previewMode: true, previewStep, previewDoneVariant }}
+              >
+                <ActivitiesSection slug={r.slug} />
+                <EventsList slug={r.slug} />
+              </BookingPageShell>
+            </div>
           </div>
 
           {/* Content */}
@@ -240,8 +341,10 @@ export default function BookingPagePage() {
                     />
                     <Input
                       value={r.primaryColor ?? ""}
-                      onChange={e => setField("primaryColor", e.target.value)}
+                      onChange={e => setField("primaryColor", e.target.value.trim())}
+                      placeholder="#14422b"
                       className="max-w-[120px]"
+                      error={primaryInvalid ? "Bitte als #rrggbb angeben, z. B. #14422b" : undefined}
                     />
                   </div>
                 </div>
@@ -295,6 +398,11 @@ export default function BookingPagePage() {
                     { value: "sidebyside", label: "Nebeneinander" },
                   ]}
                 />
+                {sidebysideWithoutImage && (
+                  <p className="text-xs text-[var(--color-on-surface-variant)] -mt-3">
+                    „Nebeneinander“ benötigt ein Hero-Bild – fällt sonst auf Gradient zurück.
+                  </p>
+                )}
 
                 <Select
                   label="Farbmodus"
@@ -326,7 +434,8 @@ export default function BookingPagePage() {
                   value={r.cornerRadius ?? 8}
                   min={0}
                   max={24}
-                  onChange={e => setField("cornerRadius", Number(e.target.value))}
+                  step={1}
+                  onChange={e => setField("cornerRadius", parseCornerRadius(e.target.value, r.cornerRadius ?? 8))}
                 />
 
                 <Select
@@ -345,7 +454,9 @@ export default function BookingPagePage() {
                     Eigenes CSS
                   </label>
                   <p className="text-xs text-[var(--color-on-surface-variant)] mb-1">
-                    Fortgeschritten: CSS-Eigenschaften, die auf die Buchungsseite angewendet werden (z.&nbsp;B. <code>letter-spacing: 0.02em;</code>).
+                    Fortgeschritten: Der Code wird in <code>.platzeo-booking-page {"{"} … {"}"}</code> eingebettet. Erlaubt sind daher
+                    CSS-Deklarationen (z.&nbsp;B. <code>letter-spacing: 0.02em;</code>) oder verschachtelte Regeln
+                    (CSS Nesting, z.&nbsp;B. <code>h1 {"{"} text-transform: uppercase; {"}"}</code>). Ganze Selektoren auf oberster Ebene funktionieren nicht.
                   </p>
                   <textarea
                     value={r.customCss ?? ""}
@@ -468,6 +579,26 @@ export default function BookingPagePage() {
                   />
                 </div>
 
+                <div className="space-y-3">
+                  <Input
+                    label="Impressum-URL"
+                    type="url"
+                    value={r.impressumUrl ?? ""}
+                    placeholder="https://www.beispiel.de/impressum"
+                    onChange={e => setField("impressumUrl", e.target.value)}
+                  />
+                  <Input
+                    label="Datenschutz-URL"
+                    type="url"
+                    value={r.privacyUrl ?? ""}
+                    placeholder="https://www.beispiel.de/datenschutz"
+                    onChange={e => setField("privacyUrl", e.target.value)}
+                  />
+                  <p className="text-xs text-[var(--color-on-surface-variant)]">
+                    Die Links erscheinen im Footer der Buchungsseite und des Embeds. Leer lassen, um sie auszublenden.
+                  </p>
+                </div>
+
                 <Select
                   label="Sprache"
                   value={r.bookingLanguage ?? "de"}
@@ -480,7 +611,7 @@ export default function BookingPagePage() {
               </div>
               <SaveButton
                 tab="content"
-                keys={["pageTitle", "welcomeText", "formHeading", "stepLabels", "confirmationMsg", "pendingMsg", "footerText", "bookingLanguage"]}
+                keys={["pageTitle", "welcomeText", "formHeading", "stepLabels", "confirmationMsg", "pendingMsg", "footerText", "impressumUrl", "privacyUrl", "bookingLanguage"]}
                 edits={edits}
                 savedTab={save.success}
                 saving={save.pending}
@@ -686,12 +817,23 @@ export default function BookingPagePage() {
                   <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
                     Embed-Code (iFrame)
                   </label>
+                  <p className="text-xs text-[var(--color-on-surface-variant)] leading-relaxed mb-3">
+                    Das Script passt die Höhe des iFrames automatisch an den Inhalt an – kein Scrollen im Formular.
+                  </p>
                   <textarea
                     readOnly
                     value={embedCode}
-                    rows={4}
+                    rows={5}
                     className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent resize-none font-mono text-xs"
                   />
+                  <p className="text-xs text-[var(--color-on-surface-variant)] leading-relaxed mt-2">
+                    Optionen als URL-Parameter, z.&nbsp;B. <code>/embed?id=platzeo-1&amp;compact=1</code>:
+                    {" "}<code>compact=1</code> (ohne Kopfbereich, nur Formular),
+                    {" "}<code>theme=dark</code> oder <code>theme=auto</code> (Farbmodus),
+                    {" "}<code>lang=en</code> (Sprache),
+                    {" "}<code>primary=1a73e8</code> (Primärfarbe).
+                    Bei mehreren iFrames auf einer Seite jedem eine eigene <code>id</code> geben.
+                  </p>
                   <div className="mt-2">
                     <Button
                       size="sm"
@@ -1046,475 +1188,52 @@ function CustomFieldsEditor({
 }
 
 /* ──────────────────────────────────────────────────────────
-   Live preview — mirrors web/app/[slug]/page.tsx 1:1.
-   Uses the same Tailwind classes and the same scoped CSS so
-   the preview matches what the public booking page renders.
-   The admin chrome lives outside the SCOPE wrapper so its
-   colors/font are not affected by the override.
+   Live preview. Renders the shared BookingPageShell (the same
+   component as app/[slug]/page.tsx) with the real BookingForm
+   in previewMode, so preview and public page cannot drift.
    ────────────────────────────────────────────────────────── */
 
-const SCOPE = "platzeo-booking-admin-preview";
+const PREVIEW_SCOPE = "platzeo-booking-admin-preview";
 
-function hexToRgb(hex: string): [number, number, number] {
-  const h = hex.replace("#", "");
-  return [
-    parseInt(h.substring(0, 2), 16),
-    parseInt(h.substring(2, 4), 16),
-    parseInt(h.substring(4, 6), 16),
-  ];
-}
-function rgbToHex(r: number, g: number, b: number): string {
-  return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
-}
-function luminance(hex: string): number {
-  const [r, g, b] = hexToRgb(hex).map((c) => {
-    const s = c / 255;
-    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-function lightenHex(hex: string, amount: number): string {
-  const [r, g, b] = hexToRgb(hex);
-  return rgbToHex(
-    Math.round(r + (255 - r) * amount),
-    Math.round(g + (255 - g) * amount),
-    Math.round(b + (255 - b) * amount),
-  );
-}
-function darkenHex(hex: string, amount: number): string {
-  const [r, g, b] = hexToRgb(hex);
-  return rgbToHex(
-    Math.round(r * (1 - amount)),
-    Math.round(g * (1 - amount)),
-    Math.round(b * (1 - amount)),
-  );
-}
-
-function BookingPreview({ r }: { r: any }) {
-  const primaryColor = isValidHex(r.primaryColor) ? r.primaryColor : "#14422b";
-  const themeMode = r.themeMode ?? "light";
-  const isDark = themeMode === "dark";
-  const isAuto = themeMode === "auto";
-  const t = getBookingStrings(r.bookingLanguage);
-
-  const primaryLum = luminance(primaryColor);
-  const isLightPrimary = primaryLum > 0.4;
-
-  const containerColor = isLightPrimary
-    ? darkenHex(primaryColor, 0.15)
-    : lightenHex(primaryColor, 0.25);
-
-  const onPrimary = isLightPrimary ? "#1a1a1a" : "#ffffff";
-  const heroTextMain = isLightPrimary ? "#1a1a1a" : "#ffffff";
-  const heroTextMuted = isLightPrimary ? "rgba(26,26,26,0.7)" : "rgba(255,255,255,0.75)";
-  const heroTextFaint = isLightPrimary ? "rgba(26,26,26,0.5)" : "rgba(255,255,255,0.6)";
-  const heroGlassBg = isLightPrimary ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.15)";
-  const hasHeroImage = !!r.heroImageUrl;
-
-  const colorOverrides: Record<string, string> = {
-    "--color-primary": primaryColor,
-    "--color-primary-container": containerColor,
-    "--color-primary-hover": darkenHex(primaryColor, 0.2),
-    "--color-on-primary": onPrimary,
-    "--color-status-confirmed": primaryColor,
-    "--hero-text": hasHeroImage ? "#ffffff" : heroTextMain,
-    "--hero-text-muted": hasHeroImage ? "rgba(255,255,255,0.75)" : heroTextMuted,
-    "--hero-text-faint": hasHeroImage ? "rgba(255,255,255,0.6)" : heroTextFaint,
-    "--hero-glass-bg": hasHeroImage ? "rgba(255,255,255,0.15)" : heroGlassBg,
-    // Surfaces: explicit for light/dark so the admin theme doesn't leak in.
-    // For "auto" we leave them out of the inline styles and drive them from
-    // the stylesheet (base + prefers-color-scheme) — inline would otherwise
-    // always win and defeat the media query.
-    ...(isAuto ? {} : isDark ? DARK_SURFACE_VARS : LIGHT_SURFACE_VARS),
-  };
-
-  const fontHref = getFontHref(r.fontFamily);
-  const scopedCss = buildScopedBookingCss({
-    scope: SCOPE,
-    fontFamily: r.fontFamily,
-    cornerRadius: r.cornerRadius,
-    buttonStyle: r.buttonStyle,
-    customCss: r.customCss,
-    baseVars: isAuto ? LIGHT_SURFACE_VARS : null,
-    autoDarkVars: isAuto ? DARK_SURFACE_VARS : null,
-  });
-
-  const heroStyle: "gradient" | "fullwidth" | "compact" | "sidebyside" =
-    r.heroStyle === "fullwidth" || r.heroStyle === "compact" || r.heroStyle === "sidebyside"
-      ? r.heroStyle
-      : "gradient";
-
-  const heroBgInner = (
-    <>
-      {r.heroImageUrl ? (
-        <div
-          className="absolute inset-0 bg-cover bg-center"
-          style={{ backgroundImage: `url(${r.heroImageUrl})` }}
-        >
-          <div className="absolute inset-0 bg-black/50" />
-        </div>
-      ) : (
-        <div
-          className="absolute inset-0 opacity-10"
-          style={{
-            backgroundImage:
-              "radial-gradient(circle at 20% 50%, white 1px, transparent 1px), radial-gradient(circle at 80% 20%, white 1px, transparent 1px)",
-            backgroundSize: "60px 60px",
-          }}
-        />
-      )}
-    </>
-  );
-
-  const heroContent = (
-    <div className="relative max-w-xl mx-auto px-6 text-center">
-      <div className="flex items-center justify-center gap-3 mb-3">
-        <div
-          className="w-9 h-9 rounded-lg flex items-center justify-center overflow-hidden flex-shrink-0"
-          style={{ backgroundColor: "var(--hero-glass-bg)" }}
-        >
-          {r.logoUrl ? (
-            <img src={r.logoUrl} alt={r.name} className="w-full h-full object-cover" />
-          ) : (
-            <UtensilsCrossed className="w-5 h-5" style={{ color: "var(--hero-text)" }} />
-          )}
-        </div>
-        <h1 className="font-display text-2xl md:text-3xl font-bold leading-tight" style={{ color: "var(--hero-text)" }}>
-          {r.pageTitle || r.name || "Restaurant"}
-        </h1>
-      </div>
-      {(r.welcomeText || r.description) && (
-        <p className="text-sm max-w-sm mx-auto leading-relaxed mb-2" style={{ color: "var(--hero-text-muted)" }}>
-          {r.welcomeText || r.description}
-        </p>
-      )}
-      {r.address && (
-        <div className="flex items-center justify-center gap-1.5 text-xs" style={{ color: "var(--hero-text-faint)" }}>
-          <MapPin className="w-3 h-3 flex-shrink-0" />
-          {r.address}
-        </div>
-      )}
-    </div>
-  );
-
-  const heroPaddingClass =
-    heroStyle === "compact"
-      ? "py-5"
-      : heroStyle === "fullwidth"
-        ? "py-16"
-        : "py-10";
-
-  const heroSection =
-    heroStyle === "sidebyside" && r.heroImageUrl ? (
-      <div className="grid md:grid-cols-2 gap-0 items-stretch">
-        <div
-          className="bg-cover bg-center min-h-[160px] md:min-h-[260px]"
-          style={{ backgroundImage: `url(${r.heroImageUrl})` }}
-        />
-        <div className="gradient-primary relative overflow-hidden flex items-center">
-          <div className="py-8 w-full">{heroContent}</div>
-        </div>
-      </div>
-    ) : (
-      <div className="gradient-primary relative overflow-hidden">
-        {heroBgInner}
-        <div className={heroPaddingClass}>{heroContent}</div>
-      </div>
-    );
-
-  const inactive = r.bookingPageActive === false;
-
+function SegmentedControl<T extends string>({
+  value,
+  onChange,
+  options,
+  ariaLabel,
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  options: { id: T; label: string; icon?: React.ComponentType<{ className?: string }> }[];
+  ariaLabel: string;
+}) {
   return (
     <div
-      className={`${SCOPE} rounded-xl overflow-hidden border border-[var(--color-surface-container)] bg-[var(--color-surface)]`}
-      style={colorOverrides as React.CSSProperties}
-      lang={t.htmlLang}
+      role="radiogroup"
+      aria-label={ariaLabel}
+      className="inline-flex items-center gap-0.5 p-0.5 rounded-md bg-[var(--color-surface-container)]"
     >
-      {fontHref && <link rel="stylesheet" href={fontHref} />}
-      {scopedCss && <style dangerouslySetInnerHTML={{ __html: scopedCss }} />}
-
-      {heroSection}
-
-      <div className="max-w-xl mx-auto px-6 py-8">
-        {inactive ? (
-          <div
-            className="bg-[var(--color-surface-container-lowest)] rounded-xl p-6 flex flex-col items-center text-center"
-            style={{ boxShadow: "0px 12px 32px rgba(25, 28, 30, 0.06)" }}
-          >
-            <div className="w-14 h-14 rounded-full bg-[var(--color-surface-container-high)] flex items-center justify-center mb-3">
-              <CalendarX2 className="w-7 h-7 text-[var(--color-on-surface-variant)]" />
-            </div>
-            <h2 className="font-display text-base font-semibold text-[var(--color-on-surface)] mb-2">
-              {t.bookingUnavailable}
-            </h2>
-            {r.deactivationMessage && (
-              <p className="text-sm text-[var(--color-on-surface-variant)] mb-3 max-w-sm">
-                {r.deactivationMessage}
-              </p>
-            )}
-            {r.phone && (
-              <div className="flex items-center gap-2 text-sm text-[var(--color-on-surface-variant)]">
-                <Phone className="w-4 h-4 flex-shrink-0" />
-                <span>{t.phoneAvailable} {r.phone}</span>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div
-            className="bg-[var(--color-surface-container-lowest)] rounded-xl p-6"
-            style={{ boxShadow: "0px 12px 32px rgba(25, 28, 30, 0.06)" }}
-          >
-            <h2 className="font-display text-base font-semibold text-[var(--color-on-surface)] mb-5">
-              {r.formHeading || t.bookingTitle}
-            </h2>
-            <BookingFormPreview r={r} />
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/* Static mock of BookingForm's first step — same Tailwind classes,
-   no API calls, no side effects. */
-function BookingFormPreview({ r }: { r: any }) {
-  const t = getBookingStrings(r.bookingLanguage);
-  const stepLabels = [
-    r.stepLabels?.step1 || t.stepDateTime,
-    r.stepLabels?.step2 || t.stepContact,
-    r.stepLabels?.step3 || t.stepConfirm,
-  ];
-  const partySize = 2;
-  const maxPartySize = r.maxPartySize ?? 8;
-  const guestCountStyle: "buttons" | "dropdown" | "stepper" =
-    r.guestCountStyle === "dropdown" || r.guestCountStyle === "stepper" ? r.guestCountStyle : "buttons";
-  const timeSlotStyle: "buttons" | "dropdown" | "list" =
-    r.timeSlotStyle === "dropdown" || r.timeSlotStyle === "list" ? r.timeSlotStyle : "buttons";
-
-  // Preview a calendar for the current month with mock availability.
-  const today = new Date();
-  const year = today.getFullYear();
-  const month = today.getMonth();
-  const firstDay = new Date(year, month, 1).getDay();
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const selectedDay = Math.min(today.getDate() + 2, daysInMonth);
-  const availableDays = new Set<number>();
-  for (let d = today.getDate(); d <= daysInMonth; d++) {
-    if (d % 2 === 0 || d === selectedDay) availableDays.add(d);
-  }
-
-  const sampleSlots = ["18:00", "18:30", "19:00", "19:30", "20:00"];
-  const selectedSlot = "19:00";
-
-  return (
-    <div className="w-full">
-      {/* Step indicator */}
-      <div className="flex items-center gap-0 mb-6">
-        {stepLabels.map((label, i) => {
-          const isActive = i === 0;
-          return (
-            <div key={i} className="flex items-center flex-1">
-              <div className="flex flex-col items-center gap-1">
-                <div className={cn(
-                  "w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold",
-                  isActive
-                    ? "gradient-primary text-[var(--color-on-primary)]"
-                    : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)]"
-                )}>
-                  {i + 1}
-                </div>
-                <span className={cn("text-xs whitespace-nowrap", isActive ? "text-[var(--color-primary)] font-medium" : "text-[var(--color-on-surface-variant)]")}>
-                  {label}
-                </span>
-              </div>
-              {i < 2 && (
-                <div className="flex-1 h-px bg-[var(--color-surface-container-high)] mx-2 mt-[-14px]" />
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="space-y-5">
-        {/* Party size */}
-        <div>
-          <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">
-            {t.persons}
-          </p>
-          <PartySizePreview variant={guestCountStyle} value={partySize} max={maxPartySize} />
-        </div>
-
-        {/* Calendar */}
-        <div>
-          <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">
-            {t.date}
-          </p>
-          <div className="bg-[var(--color-surface-container-low)] rounded-lg p-3">
-            <div className="flex items-center justify-between mb-3">
-              <button type="button" className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)]">
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <span className="font-display text-sm font-semibold text-[var(--color-on-surface)]">
-                {t.months[month]} {year}
-              </span>
-              <button type="button" className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)]">
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="grid grid-cols-7 mb-1">
-              {t.daysShort.map((d) => (
-                <div key={d} className="text-center text-[10px] font-bold uppercase tracking-[0.05em] text-[var(--color-outline)] py-1">
-                  {d}
-                </div>
-              ))}
-            </div>
-            <div className="grid grid-cols-7 gap-0.5">
-              {Array.from({ length: firstDay }).map((_, i) => (
-                <div key={`empty-${i}`} />
-              ))}
-              {Array.from({ length: daysInMonth }, (_, i) => {
-                const d = i + 1;
-                const isPast = d < today.getDate();
-                const isSelected = d === selectedDay;
-                const hasAvailability = availableDays.has(d);
-                const isUnavailable = !isPast && !hasAvailability;
-                return (
-                  <div
-                    key={d}
-                    className={cn(
-                      "aspect-square flex items-center justify-center text-xs rounded-md",
-                      isSelected && "gradient-primary text-[var(--color-on-primary)] font-semibold",
-                      !isSelected && !isPast && hasAvailability && "bg-[var(--color-primary)]/10 text-[var(--color-primary)] font-medium",
-                      (isUnavailable || isPast) && "text-[var(--color-outline)] opacity-40"
-                    )}
-                  >
-                    {d}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* Time slots */}
-        <div>
-          <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">
-            {t.time}
-          </p>
-          <TimeSlotPreview variant={timeSlotStyle} slots={sampleSlots} value={selectedSlot} t={t} />
-        </div>
-
-        {r.footerText && (
-          <p className="text-xs text-[var(--color-on-surface-variant)] text-center pt-2">
-            {r.footerText}
-          </p>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function PartySizePreview({
-  variant, value, max,
-}: { variant: "buttons" | "dropdown" | "stepper"; value: number; max: number }) {
-  if (variant === "dropdown") {
-    return (
-      <div className="bg-[var(--color-surface-container-low)] rounded-md px-3 py-2 text-sm text-[var(--color-on-surface)] flex items-center justify-between max-w-[180px]">
-        <span>{value} {value === 1 ? "Person" : "Personen"}</span>
-        <span className="opacity-50">▾</span>
-      </div>
-    );
-  }
-  if (variant === "stepper") {
-    return (
-      <div className="inline-flex items-center gap-3 bg-[var(--color-surface-container-low)] rounded-md px-3 py-1.5">
-        <button type="button" className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-primary)]">
-          <Minus className="w-4 h-4" />
-        </button>
-        <span className="text-sm font-medium text-[var(--color-on-surface)] min-w-[24px] text-center">{value}</span>
-        <button type="button" className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-primary)]">
-          <Plus className="w-4 h-4" />
-        </button>
-      </div>
-    );
-  }
-  // buttons
-  const count = Math.min(max, 8);
-  return (
-    <div className="flex flex-wrap gap-2">
-      {Array.from({ length: count }, (_, i) => i + 1).map((n) => (
-        <div
-          key={n}
-          className={cn(
-            "w-9 h-9 rounded-md flex items-center justify-center text-sm font-medium",
-            n === value
-              ? "gradient-primary text-[var(--color-on-primary)]"
-              : "bg-[var(--color-surface-container-low)] text-[var(--color-on-surface)]"
-          )}
-        >
-          {n}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function TimeSlotPreview({
-  variant, slots, value, t,
-}: {
-  variant: "buttons" | "dropdown" | "list";
-  slots: string[];
-  value: string;
-  t: ReturnType<typeof getBookingStrings>;
-}) {
-  const suffix = t.timesUhr ? ` ${t.timesUhr}` : "";
-
-  if (variant === "dropdown") {
-    return (
-      <div className="bg-[var(--color-surface-container-low)] rounded-md px-3 py-2 text-sm text-[var(--color-on-surface)] flex items-center justify-between">
-        <span>{value}{suffix}</span>
-        <span className="opacity-50">▾</span>
-      </div>
-    );
-  }
-
-  if (variant === "list") {
-    return (
-      <div className="flex flex-col gap-2">
-        {slots.map((slot) => (
-          <div
-            key={slot}
+      {options.map(({ id, label, icon: Icon }) => {
+        const active = value === id;
+        return (
+          <button
+            key={id}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            title={label}
+            onClick={() => onChange(id)}
             className={cn(
-              "w-full px-4 h-11 rounded-md text-sm font-medium flex items-center",
-              slot === value
-                ? "gradient-primary text-[var(--color-on-primary)]"
-                : "bg-[var(--color-surface-container-low)] text-[var(--color-on-surface)]"
+              "inline-flex items-center gap-1 h-6 px-2 rounded text-xs font-medium transition-colors cursor-pointer",
+              active
+                ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
+                : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
             )}
           >
-            {slot}{suffix}
-          </div>
-        ))}
-      </div>
-    );
-  }
-
-  // buttons
-  return (
-    <div className="flex flex-wrap gap-2">
-      {slots.map((slot) => (
-        <div
-          key={slot}
-          className={cn(
-            "px-3 h-9 rounded-md text-sm font-medium flex items-center",
-            slot === value
-              ? "gradient-primary text-[var(--color-on-primary)]"
-              : "bg-[var(--color-surface-container-low)] text-[var(--color-on-surface)]"
-          )}
-        >
-          {slot}
-        </div>
-      ))}
+            {Icon && <Icon className="w-3.5 h-3.5" />}
+            <span className={Icon ? "hidden sm:inline" : undefined}>{label}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
-

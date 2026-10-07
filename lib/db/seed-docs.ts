@@ -9,6 +9,9 @@ import * as schema from "./schema";
 // Run with: npx tsx lib/db/seed-docs.ts
 // Re-running is safe: slug conflicts are ignored, existing rows are not
 // overwritten (so manual edits by platform admins are preserved).
+// To deliberately overwrite specific articles with the seed text (e.g. after
+// fixing outdated content here), pass their slugs:
+//   npx tsx lib/db/seed-docs.ts --update iframe-embed,js-widget
 
 type SeedArticle = {
   slug: string;
@@ -610,75 +613,136 @@ Universal-Scanner: akzeptiert Staff-Login-Codes (Kopplung) und Gast-QRs (Check-i
         slug: "iframe-embed",
         title: "iFrame-Embed einbauen",
         summary:
-          "Drei Zeilen HTML, responsive Höhe und ready-made Theming.",
+          "Die Buchungsseite als iFrame einbinden – mit automatischer Höhe und Theming per URL-Parameter.",
         body: `# iFrame-Embed
 
-Das einfachste Einbinden der Buchung: ein \`<iframe>\` mit der Buchungsseite.
+Ihre gehostete Buchungsseite liegt unter \`https://ihr-slug.platzeo.de\`. Für das Einbinden in Ihre eigene Website gibt es eine schlanke Variante ohne Kopfzeile: \`https://ihr-slug.platzeo.de/embed\`.
 
-## Basis
+> Ersetzen Sie \`ihr-slug\` überall durch den Slug Ihres Restaurants (Admin → *Buchungsseite*).
+
+## Snippet
 
 \`\`\`
 <iframe
-  src="https://ihr-slug.platzeo.de"
-  width="100%"
-  height="900"
-  frameborder="0"
-  title="Reservierung">
-</iframe>
+  data-platzeo-embed
+  src="https://ihr-slug.platzeo.de/embed?id=reservierung&theme=auto"
+  title="Reservierung"
+  style="width:100%;border:0;min-height:560px"></iframe>
+<script async src="https://platzeo.de/widget.js"></script>
 \`\`\`
 
-## Dynamische Höhe
+Das Attribut \`data-platzeo-embed\` sorgt dafür, dass \`widget.js\` den iFrame erkennt und die **Höhe automatisch anpasst** – in jedem Schritt der Buchung, ohne Scrollbalken im iFrame. Ohne das Skript bleibt die Höhe fix; wählen Sie dann mindestens \`height="900"\`.
 
-Für eine automatisch wachsende Höhe lauschen Sie auf \`postMessage\`-Events vom iFrame:
+## URL-Parameter
+
+Alle Parameter sind optional und werden an \`/embed?…\` angehängt:
+
+- \`id\` – Instanz-Kennung, wird in allen Events mitgeschickt (wichtig bei mehreren iFrames auf einer Seite)
+- \`theme\` – \`light\`, \`dark\` oder \`auto\` (folgt der Systemeinstellung des Gastes)
+- \`primary\` – Hex-Farbe, überschreibt Ihre Primärfarbe (mit oder ohne \`#\`)
+- \`lang\` – \`de\` oder \`en\`, überschreibt die Sprache der Buchungsseite
+- \`compact=1\` – blendet den Kopfbereich (Logo, Begrüßungstext, Adresse) aus
+- \`seamless=1\` – transparenter Hintergrund ohne Karte und Schatten, fügt sich in Ihr Layout ein
+
+Beispiel: \`https://ihr-slug.platzeo.de/embed?lang=en&theme=dark&compact=1\`
+
+## Events
+
+\`widget.js\` löst auf \`document\` zwei Events aus, z. B. für Analytics oder eigene Dankeseiten:
 
 \`\`\`
-window.addEventListener("message", (e) => {
-  if (e.origin !== "https://ihr-slug.platzeo.de") return;
-  if (e.data?.type === "platzeo:height") {
-    document.getElementById("platzeo-iframe").style.height = e.data.height + "px";
-  }
+document.addEventListener("platzeo:booking-confirmed", (e) => {
+  // e.detail = { id: "reservierung", slug: "ihr-slug", step: "done" }
+});
+
+document.addEventListener("platzeo:step-changed", (e) => {
+  // e.detail.step: "datetime" | "guest" | "confirm" | "done"
 });
 \`\`\`
 
 ## Theming
 
-Die Buchungsseite nutzt Ihr konfiguriertes Design. Für ein nahtloses Einbinden setzen Sie als Primärfarbe einen Ton, der zu Ihrer Website passt.`,
+Der iFrame verwendet Ihr komplettes Design aus dem Admin (Farben, Schrift, Ecken, eigenes CSS). Über \`primary\`, \`theme\` und \`seamless\` passen Sie die Darstellung pro Einbindung an, ohne die Einstellungen im Admin zu ändern.`,
       },
       {
         slug: "js-widget",
         title: "JavaScript-Widget",
         summary:
-          "Schwebender Button, der die Buchung in einem Modal öffnet.",
+          "Zwei Zeilen HTML: das Widget rendert die Buchung direkt in Ihre Seite und passt die Höhe automatisch an.",
         body: `# JavaScript-Widget
 
-Das Widget ist ein schwebender *Jetzt reservieren*-Button, der per JavaScript auf Ihrer Seite geladen wird.
+Das Widget bindet die Buchungsseite an einer beliebigen Stelle Ihrer Website ein. Es lädt \`https://ihr-slug.platzeo.de/embed\` in einen iFrame, kümmert sich um die **automatische Höhe** und stellt Events bereit.
 
 ## Snippet
 
 \`\`\`
-<script async src="https://platzeo.de/widget.js" data-slug="ihr-slug"></script>
+<div data-platzeo-booking="ihr-slug"></div>
+<script async src="https://platzeo.de/widget.js"></script>
 \`\`\`
 
-Fertig. Das Widget rendert einen Button in der unteren rechten Ecke. Klick öffnet die Buchungsseite als Overlay.
+Fertig. Das Skript sucht beim Laden alle Elemente mit \`data-platzeo-booking\` und rendert dort das Buchungsformular. Mehrere Widgets auf einer Seite sind möglich.
 
 ## Konfiguration
 
-Via Data-Attribute:
+Optionen als \`data\`-Attribute auf dem \`<div>\`:
 
-- \`data-slug\` – Ihr Restaurant-Slug (Pflicht)
-- \`data-position\` – \`bottom-right\` (Default), \`bottom-left\`, \`top-right\`, \`top-left\`
-- \`data-label\` – Button-Text, Default *Reservieren*
-- \`data-color\` – Hex, überschreibt Primärfarbe
+- \`data-theme\` – \`light\`, \`dark\` oder \`auto\` (folgt der Systemeinstellung des Gastes)
+- \`data-primary\` – Hex-Farbe, überschreibt Ihre Primärfarbe
+- \`data-lang\` – \`de\` oder \`en\`
+- \`data-compact="1"\` – blendet den Kopfbereich (Logo, Begrüßungstext, Adresse) aus
+- \`data-seamless="1"\` – transparenter Hintergrund ohne Karte, fügt sich in Ihr Layout ein
+- \`data-id\` – Instanz-Kennung, wird in Events mitgeschickt (Default \`platzeo-1\`, \`platzeo-2\`, …)
+- \`data-min-height\` – Mindesthöhe in px, bevor die erste Höhenmeldung eintrifft (Default \`560\`)
+
+Beispiel:
+
+\`\`\`
+<div data-platzeo-booking="ihr-slug"
+     data-theme="auto"
+     data-primary="#14422b"
+     data-lang="en"
+     data-compact="1"></div>
+<script async src="https://platzeo.de/widget.js"></script>
+\`\`\`
+
+## JavaScript-API
+
+Für dynamisch gerenderte Seiten (SPA, Tabs, Modals) steht \`window.Platzeo\` bereit:
+
+\`\`\`
+// Widget in ein Element mounten (Element oder CSS-Selektor)
+Platzeo.mount("#reservierung", "ihr-slug", {
+  theme: "auto",
+  primary: "#14422b",
+  lang: "de",
+  compact: false,
+  seamless: false,
+  id: "reservierung",
+  minHeight: 560,
+});
+
+// Neu hinzugefügte data-platzeo-booking-Elemente einsammeln
+Platzeo.refresh();
+\`\`\`
 
 ## Events abonnieren
 
+Das Widget löst auf \`document\` zwei Events aus – z. B. für Analytics oder eine eigene Dankeseite:
+
 \`\`\`
-window.addEventListener("message", (e) => {
-  if (e.data?.type === "platzeo:reservation:created") {
-    // Analytics-Event auslösen
-  }
+document.addEventListener("platzeo:booking-confirmed", (e) => {
+  // e.detail = { id: "reservierung", slug: "ihr-slug", step: "done" }
 });
-\`\`\``,
+
+document.addEventListener("platzeo:step-changed", (e) => {
+  // e.detail = { id, slug, step }
+  // step: "datetime" | "guest" | "confirm" | "done"
+});
+\`\`\`
+
+## Eigener iFrame?
+
+Wenn Sie den iFrame selbst schreiben möchten, ergänzen Sie \`data-platzeo-embed\` – dann übernimmt \`widget.js\` Höhe und Events auch dort. Details im Artikel *iFrame-Embed einbauen*.`,
       },
       {
         slug: "wordpress-plugin",
@@ -1066,11 +1130,35 @@ Org-Owner können unter **Platform → Sicherheit** 2FA für alle Nutzer erzwing
   },
 ];
 
+// Article slugs listed after `--update` are upserted (title, summary, body
+// overwritten) instead of being skipped on conflict.
+function parseUpdateSlugs(argv: string[]): Set<string> {
+  const out = new Set<string>();
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    const value = arg.startsWith("--update=")
+      ? arg.slice("--update=".length)
+      : arg === "--update"
+        ? argv[++i]
+        : null;
+    if (!value) continue;
+    for (const s of value.split(",")) {
+      const slug = s.trim();
+      if (slug) out.add(slug);
+    }
+  }
+  return out;
+}
+
 async function main() {
   const client = postgres(process.env.DATABASE_URL!, { max: 1 });
   const db = drizzle(client, { schema });
+  const updateSlugs = parseUpdateSlugs(process.argv.slice(2));
 
   console.log("Seeding documentation…");
+  if (updateSlugs.size > 0) {
+    console.log(`  overwriting: ${[...updateSlugs].join(", ")}`);
+  }
 
   let categoryIdx = 0;
   for (const cat of CATEGORIES) {
@@ -1100,18 +1188,30 @@ async function main() {
 
     let articleIdx = 0;
     for (const a of cat.articles) {
-      await db
-        .insert(schema.docArticles)
-        .values({
-          categoryId: row.id,
-          slug: a.slug,
-          title: a.title,
-          summary: a.summary,
-          body: a.body,
-          sortOrder: articleIdx,
-          published: true,
-        })
-        .onConflictDoNothing({ target: schema.docArticles.slug });
+      const insert = db.insert(schema.docArticles).values({
+        categoryId: row.id,
+        slug: a.slug,
+        title: a.title,
+        summary: a.summary,
+        body: a.body,
+        sortOrder: articleIdx,
+        published: true,
+      });
+      if (updateSlugs.has(a.slug)) {
+        await insert.onConflictDoUpdate({
+          target: schema.docArticles.slug,
+          set: {
+            title: a.title,
+            summary: a.summary,
+            body: a.body,
+            updatedAt: new Date(),
+          },
+        });
+        updateSlugs.delete(a.slug);
+        console.log(`  ↻ ${a.slug} overwritten`);
+      } else {
+        await insert.onConflictDoNothing({ target: schema.docArticles.slug });
+      }
       articleIdx++;
     }
 

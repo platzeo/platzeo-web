@@ -4,8 +4,10 @@ import { homedir } from "os";
 import { join } from "path";
 
 const TUNNEL_PORT = 15432;
-const REMOTE_HOST = "195.90.220.171";
-const SSH_KEY = join(homedir(), ".ssh", "id_rath");
+// Production DB on the colo web VM (moved from 1blu 2026-09-19): PostgreSQL 18 in docker, 127.0.0.1:5432 there.
+const REMOTE_HOST = "62.176.249.203";
+const REMOTE_USER = "ubuntu";
+const SSH_KEY = join(homedir(), ".ssh", "id_colo_ed25519");
 
 function isPortOpen(port) {
   return new Promise((resolve) => {
@@ -37,7 +39,7 @@ async function startTunnel() {
       "-o", "ServerAliveCountMax=3",
       "-L", `${TUNNEL_PORT}:127.0.0.1:5432`,
       "-i", SSH_KEY,
-      `root@${REMOTE_HOST}`,
+      `${REMOTE_USER}@${REMOTE_HOST}`,
     ],
     { stdio: "ignore", detached: true }
   );

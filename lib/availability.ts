@@ -37,6 +37,11 @@ import {
   todayStr,
   zonedDateTime,
 } from "@/lib/dates";
+import {
+  bookingErrorMessage,
+  type BookingErrorCode,
+  type BookingErrorParams,
+} from "@/lib/booking-errors";
 
 export const MINUTES_PER_DAY = 24 * 60;
 
@@ -210,6 +215,37 @@ export const NOT_BOOKABLE_MESSAGES: Record<NotBookableReason, string> = {
   too_soon: "Diese Uhrzeit liegt zu kurzfristig – bitte wählen Sie eine spätere Zeit",
 };
 
+/** Machine-readable code for each reason (see lib/booking-errors.ts). */
+export const NOT_BOOKABLE_CODES: Record<NotBookableReason, BookingErrorCode> = {
+  booking_page_inactive: "BOOKING_DISABLED",
+  suspended: "BOOKING_DISABLED",
+  trial_expired: "BOOKING_DISABLED",
+  party_too_large: "PARTY_SIZE_TOO_LARGE",
+  date_past: "DATE_IN_PAST",
+  too_far_ahead: "TOO_FAR_AHEAD",
+  closed: "RESTAURANT_CLOSED",
+  outside_shift: "OUTSIDE_OPENING_HOURS",
+  not_aligned: "OUTSIDE_OPENING_HOURS",
+  too_soon: "TOO_SOON",
+};
+
+/** Message params ({max}, {days}, {hours}) for a reason, from the restaurant config. */
+export function notBookableParams(
+  reason: NotBookableReason,
+  restaurant: Pick<RestaurantBookingConfig, "maxPartySize" | "maxAdvanceDays" | "minAdvanceHours">,
+): BookingErrorParams | undefined {
+  switch (reason) {
+    case "party_too_large":
+      return { max: restaurant.maxPartySize };
+    case "too_far_ahead":
+      return { days: restaurant.maxAdvanceDays };
+    case "too_soon":
+      return { hours: restaurant.minAdvanceHours };
+    default:
+      return undefined;
+  }
+}
+
 /** HTTP status for a rejected slot: all are client errors on the request. */
 export function notBookableStatus(reason: NotBookableReason): number {
   switch (reason) {
@@ -283,7 +319,15 @@ export type ResolvedSlot =
       interval: MinuteInterval;
       shift: ShiftLike;
     }
-  | { ok: false; reason: NotBookableReason; message: string; status: number };
+  | {
+      ok: false;
+      reason: NotBookableReason;
+      /** German message (legacy); prefer `code` + `params` with lib/booking-errors. */
+      message: string;
+      status: number;
+      code: BookingErrorCode;
+      params?: BookingErrorParams;
+    };
 
 /**
  * Full validation of a requested (date, time, partySize) against the
@@ -304,6 +348,8 @@ export function resolveBookableSlot<S extends ShiftLike>(
     reason,
     message: NOT_BOOKABLE_MESSAGES[reason],
     status: notBookableStatus(reason),
+    code: NOT_BOOKABLE_CODES[reason],
+    params: notBookableParams(reason, restaurant),
   });
 
   const closedReason = restaurantAcceptsBookings(restaurant, now);
@@ -670,12 +716,38 @@ export function bookingLock(...parts: string[]): SQL {
   return sql`select pg_advisory_xact_lock(hashtext(${key}::text))`;
 }
 
-/** Thrown inside a booking transaction; the route maps it to a response. */
+/**
+ * Thrown inside a booking transaction; the route maps it to a response.
+ *
+ * Public booking routes should construct it via `BookingConflictError.code()`
+ * so the response carries a machine-readable `code` (+ `params`) and a
+ * message in the restaurant's booking language. Admin routes may keep
+ * passing a plain (German) message; those default to `SLOT_NOT_AVAILABLE`.
+ */
 export class BookingConflictError extends Error {
   readonly status: number;
-  constructor(message: string, status = 409) {
+  readonly code: BookingErrorCode;
+  readonly params?: BookingErrorParams;
+  constructor(
+    message: string,
+    status = 409,
+    code: BookingErrorCode = "SLOT_NOT_AVAILABLE",
+    params?: BookingErrorParams,
+  ) {
     super(message);
     this.name = "BookingConflictError";
     this.status = status;
+    this.code = code;
+    this.params = params;
+  }
+
+  /** Build from a code with the message localised for `lang`. */
+  static code(
+    code: BookingErrorCode,
+    lang: string | null | undefined,
+    params?: BookingErrorParams,
+    status = 409,
+  ): BookingConflictError {
+    return new BookingConflictError(bookingErrorMessage(code, lang, params), status, code, params);
   }
 }

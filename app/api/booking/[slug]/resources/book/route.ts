@@ -31,6 +31,12 @@ import {
   countResourceConflicts,
   resourceBlockConflicts,
 } from "@/lib/availability";
+import {
+  bookingErrorResponse,
+  resolveBookingLang,
+  type BookingErrorCode,
+  type BookingErrorParams,
+} from "@/lib/booking-errors";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -38,11 +44,11 @@ const CORS = {
   "Access-Control-Allow-Headers": "Content-Type",
 };
 
-const ADVANCE_MESSAGES = {
-  date_past: "Der gewählte Zeitpunkt liegt in der Vergangenheit",
-  too_far_ahead: "Der gewählte Zeitpunkt liegt zu weit in der Zukunft",
-  too_soon: "Der gewählte Zeitpunkt liegt zu kurzfristig",
-} as const;
+const ADVANCE_CODES: Record<"date_past" | "too_far_ahead" | "too_soon", BookingErrorCode> = {
+  date_past: "DATE_IN_PAST",
+  too_far_ahead: "TOO_FAR_AHEAD",
+  too_soon: "TOO_SOON",
+};
 
 export async function OPTIONS() {
   return new Response(null, { status: 204, headers: CORS });
@@ -57,51 +63,45 @@ export async function POST(
   const ip = clientIp(request);
   const rl = rateLimit(`resource-book:ip:${ip}`, 10, 60_000);
   if (!rl.ok) {
-    return Response.json(
-      { error: "Too many requests" },
-      {
-        status: 429,
-        headers: { "Retry-After": String(rl.retryAfter), ...CORS },
-      },
-    );
+    return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
+      ...CORS,
+      "Retry-After": String(rl.retryAfter),
+    });
   }
 
-  const body = await request.json();
-  const parsed = resourceBookingPublicSchema.safeParse(body);
-  if (!parsed.success) {
-    return Response.json(
-      { error: "Validation failed", errors: zodFieldErrors(parsed.error) },
-      { status: 400, headers: CORS },
-    );
-  }
-  const data = parsed.data;
-  const startsAt = new Date(data.startsAt);
-  const endsAt = new Date(data.endsAt);
-  if (isNaN(startsAt.getTime()) || isNaN(endsAt.getTime())) {
-    return Response.json(
-      { error: "Ungültiger Zeitraum" },
-      { status: 400, headers: CORS },
-    );
-  }
-  const candidate = { startsAt, endsAt };
-
+  // Restaurant first so validation errors are already in its language.
   const [restaurant] = await db
     .select()
     .from(restaurants)
     .where(eq(restaurants.slug, slug))
     .limit(1);
   if (!restaurant) {
-    return Response.json(
-      { error: "Restaurant nicht gefunden" },
-      { status: 404, headers: CORS },
-    );
+    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, "de", undefined, CORS);
   }
+  const lang = resolveBookingLang(restaurant.bookingLanguage);
   if (restaurant.status === "suspended") {
-    return Response.json(
-      { error: "Online-Buchungen sind derzeit nicht möglich" },
-      { status: 403, headers: CORS },
-    );
+    return bookingErrorResponse("BOOKING_DISABLED", 403, lang, undefined, CORS);
   }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return bookingErrorResponse("INVALID_JSON", 400, lang, undefined, CORS);
+  }
+  const parsed = resourceBookingPublicSchema.safeParse(body);
+  if (!parsed.success) {
+    return bookingErrorResponse("VALIDATION_FAILED", 400, lang, undefined, CORS, {
+      errors: zodFieldErrors(parsed.error),
+    });
+  }
+  const data = parsed.data;
+  const startsAt = new Date(data.startsAt);
+  const endsAt = new Date(data.endsAt);
+  if (isNaN(startsAt.getTime()) || isNaN(endsAt.getTime())) {
+    return bookingErrorResponse("RESOURCE_INVALID_RANGE", 400, lang, undefined, CORS);
+  }
+  const candidate = { startsAt, endsAt };
 
   const [resource] = await db
     .select()
@@ -116,10 +116,7 @@ export async function POST(
     )
     .limit(1);
   if (!resource) {
-    return Response.json(
-      { error: "Aktivität nicht verfügbar" },
-      { status: 404, headers: CORS },
-    );
+    return bookingErrorResponse("RESOURCE_NOT_FOUND", 404, lang, undefined, CORS);
   }
 
   const durationMinutes = Math.round((endsAt.getTime() - startsAt.getTime()) / 60000);
@@ -127,27 +124,34 @@ export async function POST(
     durationMinutes < resource.minDurationMinutes ||
     durationMinutes > resource.maxDurationMinutes
   ) {
-    return Response.json(
-      {
-        error: `Dauer muss zwischen ${resource.minDurationMinutes} und ${resource.maxDurationMinutes} Minuten liegen`,
-      },
-      { status: 400, headers: CORS },
+    return bookingErrorResponse(
+      "RESOURCE_DURATION_OUT_OF_RANGE",
+      400,
+      lang,
+      { min: resource.minDurationMinutes, max: resource.maxDurationMinutes },
+      CORS,
     );
   }
   if (data.partySize > resource.maxPartySize) {
-    return Response.json(
-      { error: `Maximal ${resource.maxPartySize} Personen` },
-      { status: 400, headers: CORS },
+    return bookingErrorResponse(
+      "RESOURCE_PARTY_SIZE_TOO_LARGE",
+      400,
+      lang,
+      { max: resource.maxPartySize },
+      CORS,
     );
   }
 
   const now = new Date();
   const advanceReason = checkResourceAdvance(resource, startsAt, now);
   if (advanceReason) {
-    return Response.json(
-      { error: ADVANCE_MESSAGES[advanceReason] },
-      { status: 400, headers: CORS },
-    );
+    const params: BookingErrorParams | undefined =
+      advanceReason === "too_soon"
+        ? { hours: resource.minAdvanceHours }
+        : advanceReason === "too_far_ahead"
+          ? { days: resource.maxAdvanceDays }
+          : undefined;
+    return bookingErrorResponse(ADVANCE_CODES[advanceReason], 400, lang, params, CORS);
   }
 
   // A linked table reservation must belong to this restaurant.
@@ -164,9 +168,12 @@ export async function POST(
       )
       .limit(1);
     if (!linked) {
-      return Response.json(
-        { error: "Ungültige verknüpfte Reservierung" },
-        { status: 400, headers: CORS },
+      return bookingErrorResponse(
+        "RESOURCE_LINKED_RESERVATION_INVALID",
+        400,
+        lang,
+        undefined,
+        CORS,
       );
     }
   }
@@ -220,7 +227,7 @@ export async function POST(
           ),
         );
       if (countResourceConflicts(nearbyBookings, candidate, resource.bufferMinutes) >= quantity) {
-        throw new BookingConflictError("Dieser Zeitraum ist bereits belegt");
+        throw BookingConflictError.code("RESOURCE_SLOT_TAKEN", lang);
       }
 
       const nearbyBlocks = await tx
@@ -234,7 +241,7 @@ export async function POST(
           ),
         );
       if (nearbyBlocks.some((b) => resourceBlockConflicts(b, candidate, resource.bufferMinutes))) {
-        throw new BookingConflictError("Dieser Zeitraum ist gesperrt");
+        throw BookingConflictError.code("RESOURCE_BLOCKED", lang);
       }
 
       // Find or create guest (per-restaurant) without a select/insert race.
@@ -283,7 +290,7 @@ export async function POST(
     });
   } catch (err) {
     if (err instanceof BookingConflictError) {
-      return Response.json({ error: err.message }, { status: err.status, headers: CORS });
+      return bookingErrorResponse(err.code, err.status, lang, err.params, CORS);
     }
     throw err;
   }
@@ -305,6 +312,7 @@ export async function POST(
     priceCents,
     manageUrl,
     pending: status === "pending",
+    lang,
   }).catch((err) => {
     console.error("resource booking mail failed", err);
   });

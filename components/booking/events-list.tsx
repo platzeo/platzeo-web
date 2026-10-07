@@ -20,9 +20,54 @@ interface PublicEvent {
   seatsRemaining: number | null;
 }
 
-function formatDateTime(iso: string): string {
+export type EventsListLang = "de" | "en";
+
+const STRINGS = {
+  de: {
+    heading: "Veranstaltungen",
+    seatsFree: (n: number) => (n === 1 ? "1 Platz frei" : `${n} Plätze frei`),
+    soldOut: "Ausgebucht",
+    signUp: "Anmelden",
+    closed: "Geschlossen",
+    firstName: "Vorname",
+    lastName: "Nachname",
+    email: "E-Mail",
+    phone: "Telefon",
+    guests: "Personen",
+    notes: "Notiz (optional)",
+    submit: "Anmeldung absenden",
+    signupFailed: "Anmeldung fehlgeschlagen",
+    doneTitle: "Anmeldung bestätigt",
+    doneText: "Du erhältst gleich eine Bestätigung per E-Mail.",
+    close: "Schließen",
+  },
+  en: {
+    heading: "Events",
+    seatsFree: (n: number) => (n === 1 ? "1 seat left" : `${n} seats left`),
+    soldOut: "Sold out",
+    signUp: "Sign up",
+    closed: "Closed",
+    firstName: "First name",
+    lastName: "Last name",
+    email: "Email",
+    phone: "Phone",
+    guests: "Guests",
+    notes: "Note (optional)",
+    submit: "Submit sign-up",
+    signupFailed: "Sign-up failed",
+    doneTitle: "Sign-up confirmed",
+    doneText: "You will receive a confirmation by email shortly.",
+    close: "Close",
+  },
+} as const;
+
+function localeFor(lang: EventsListLang): string {
+  return lang === "en" ? "en-GB" : "de-DE";
+}
+
+function formatDateTime(iso: string, lang: EventsListLang): string {
   const d = new Date(iso);
-  return d.toLocaleString("de-DE", {
+  return d.toLocaleString(localeFor(lang), {
     weekday: "long",
     day: "2-digit",
     month: "long",
@@ -32,9 +77,9 @@ function formatDateTime(iso: string): string {
   });
 }
 
-function formatPrice(cents: number | null): string | null {
+function formatPrice(cents: number | null, lang: EventsListLang): string | null {
   if (cents == null || cents === 0) return null;
-  return new Intl.NumberFormat("de-DE", {
+  return new Intl.NumberFormat(localeFor(lang), {
     style: "currency",
     currency: "EUR",
   }).format(cents / 100);
@@ -43,9 +88,13 @@ function formatPrice(cents: number | null): string | null {
 interface Props {
   slug: string;
   heading?: string;
+  /** UI language; defaults to German. Falls back to "de" for unknown values. */
+  lang?: EventsListLang;
 }
 
-export function EventsList({ slug, heading = "Veranstaltungen" }: Props) {
+export function EventsList({ slug, heading, lang = "de" }: Props) {
+  const t = STRINGS[lang === "en" ? "en" : "de"];
+  const resolvedHeading = heading ?? t.heading;
   const [events, setEvents] = useState<PublicEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [active, setActive] = useState<PublicEvent | null>(null);
@@ -111,12 +160,12 @@ export function EventsList({ slug, heading = "Veranstaltungen" }: Props) {
       );
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.error || "Anmeldung fehlgeschlagen");
+        throw new Error(data.error || t.signupFailed);
       }
       setDone(true);
       reload();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Anmeldung fehlgeschlagen");
+      setErrorMsg(err instanceof Error ? err.message : t.signupFailed);
     } finally {
       setSubmitting(false);
     }
@@ -128,11 +177,11 @@ export function EventsList({ slug, heading = "Veranstaltungen" }: Props) {
   return (
     <section className="max-w-xl mx-auto px-6 pb-10">
       <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-4">
-        {heading}
+        {resolvedHeading}
       </h2>
       <div className="space-y-3">
         {events.map((ev) => {
-          const price = formatPrice(ev.signupPriceCents);
+          const price = formatPrice(ev.signupPriceCents, lang);
           return (
             <article
               key={ev.id}
@@ -151,7 +200,7 @@ export function EventsList({ slug, heading = "Veranstaltungen" }: Props) {
                 </h3>
                 <p className="text-xs text-[var(--color-on-surface-variant)] mt-1 flex items-center gap-1.5">
                   <CalendarClock className="w-3.5 h-3.5 flex-shrink-0" />
-                  {formatDateTime(ev.startsAt)}
+                  {formatDateTime(ev.startsAt, lang)}
                 </p>
                 {ev.description && (
                   <p className="text-sm text-[var(--color-on-surface-variant)] mt-2 line-clamp-3">
@@ -164,8 +213,8 @@ export function EventsList({ slug, heading = "Veranstaltungen" }: Props) {
                       <span className="inline-flex items-center gap-1">
                         <Users className="w-3 h-3" />
                         {ev.seatsRemaining > 0
-                          ? `${ev.seatsRemaining} Plätze frei`
-                          : "Ausgebucht"}
+                          ? t.seatsFree(ev.seatsRemaining)
+                          : t.soldOut}
                       </span>
                     )}
                     {price && (
@@ -181,7 +230,7 @@ export function EventsList({ slug, heading = "Veranstaltungen" }: Props) {
                       onClick={() => openEvent(ev)}
                       className="text-xs font-bold uppercase tracking-[0.05em] px-3 py-1.5 rounded-md bg-[var(--color-primary)] text-[var(--color-on-primary)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                     >
-                      {ev.signupOpen ? "Anmelden" : "Geschlossen"}
+                      {ev.signupOpen ? t.signUp : t.closed}
                     </button>
                   )}
                 </div>
@@ -204,11 +253,12 @@ export function EventsList({ slug, heading = "Veranstaltungen" }: Props) {
                   {active.title}
                 </h3>
                 <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">
-                  {formatDateTime(active.startsAt)}
+                  {formatDateTime(active.startsAt, lang)}
                 </p>
               </div>
               <button
                 onClick={() => setActive(null)}
+                aria-label={t.close}
                 className="w-8 h-8 -mt-1 -mr-1 flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
               >
                 <X className="w-4 h-4" />
@@ -221,10 +271,10 @@ export function EventsList({ slug, heading = "Veranstaltungen" }: Props) {
                     <Check className="w-6 h-6 text-[var(--color-primary)]" />
                   </div>
                   <p className="text-base font-semibold text-[var(--color-on-surface)] mb-1">
-                    Anmeldung bestätigt
+                    {t.doneTitle}
                   </p>
                   <p className="text-sm text-[var(--color-on-surface-variant)]">
-                    Du erhältst gleich eine Bestätigung per E-Mail.
+                    {t.doneText}
                   </p>
                 </div>
               ) : (
@@ -232,7 +282,7 @@ export function EventsList({ slug, heading = "Veranstaltungen" }: Props) {
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-1">
-                        Vorname
+                        {t.firstName}
                       </label>
                       <input
                         required
@@ -245,7 +295,7 @@ export function EventsList({ slug, heading = "Veranstaltungen" }: Props) {
                     </div>
                     <div>
                       <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-1">
-                        Nachname
+                        {t.lastName}
                       </label>
                       <input
                         required
@@ -259,7 +309,7 @@ export function EventsList({ slug, heading = "Veranstaltungen" }: Props) {
                   </div>
                   <div>
                     <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-1">
-                      E-Mail
+                      {t.email}
                     </label>
                     <input
                       type="email"
@@ -274,7 +324,7 @@ export function EventsList({ slug, heading = "Veranstaltungen" }: Props) {
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-1">
-                        Telefon
+                        {t.phone}
                       </label>
                       <input
                         type="tel"
@@ -287,14 +337,12 @@ export function EventsList({ slug, heading = "Veranstaltungen" }: Props) {
                     </div>
                     <div>
                       <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-1">
-                        Personen
+                        {t.guests}
                       </label>
                       <input
                         type="number"
                         min={1}
-                        max={
-                          active.seatsRemaining ?? undefined
-                        }
+                        max={active.seatsRemaining ?? undefined}
                         required
                         value={form.partySize}
                         onChange={(e) =>
@@ -312,7 +360,7 @@ export function EventsList({ slug, heading = "Veranstaltungen" }: Props) {
                   </div>
                   <div>
                     <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-1">
-                      Notiz (optional)
+                      {t.notes}
                     </label>
                     <textarea
                       rows={2}
@@ -335,7 +383,7 @@ export function EventsList({ slug, heading = "Veranstaltungen" }: Props) {
                     className="w-full mt-2 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-md bg-[var(--color-primary)] text-[var(--color-on-primary)] text-sm font-semibold disabled:opacity-50 cursor-pointer"
                   >
                     {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                    Anmeldung absenden
+                    {t.submit}
                   </button>
                 </form>
               )}

@@ -2,6 +2,9 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { events, eventSignups, restaurants } from "@/lib/db/schema";
 import { and, eq, gte, sql } from "drizzle-orm";
+import { bookingErrorResponse } from "@/lib/booking-errors";
+
+const CORS = { "Access-Control-Allow-Origin": "*" };
 
 export async function OPTIONS() {
   return new Response(null, {
@@ -27,7 +30,7 @@ export async function GET(
     .limit(1);
 
   if (!restaurant) {
-    return Response.json({ error: "Not found" }, { status: 404 });
+    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, "de", undefined, CORS);
   }
 
   const now = new Date();
@@ -82,8 +85,5 @@ export async function GET(
     };
   });
 
-  return Response.json(
-    { events: result },
-    { headers: { "Access-Control-Allow-Origin": "*" } },
-  );
+  return Response.json({ events: result }, { headers: CORS });
 }

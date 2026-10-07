@@ -1,11 +1,30 @@
 export class ApiError extends Error {
   status: number;
+  /** Machine-readable error code from the server (e.g. a BookingErrorCode), if any. */
+  code?: string;
+  /** Per-field validation errors (`errors` in the JSON body), if any. */
+  fieldErrors?: Record<string, string>;
+  /** Message params that belong to `code` (e.g. `{ max: 8 }`), if any. */
+  params?: Record<string, string | number>;
   /** Parsed JSON error body (e.g. `code`, `existingUserId`), if any. */
   body: Record<string, any>;
+  /**
+   * `message` is always the server's `error` string (or the HTTP status
+   * text) so existing `err.message` consumers keep working; `code` /
+   * `params` let the booking UI re-translate via booking-i18n.
+   */
   constructor(status: number, message: string, body: Record<string, any> = {}) {
     super(message);
+    this.name = "ApiError";
     this.status = status;
     this.body = body;
+    if (typeof body.code === "string") this.code = body.code;
+    if (body.errors && typeof body.errors === "object" && !Array.isArray(body.errors)) {
+      this.fieldErrors = body.errors;
+    }
+    if (body.params && typeof body.params === "object" && !Array.isArray(body.params)) {
+      this.params = body.params;
+    }
   }
 }
 
@@ -19,10 +38,19 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
     },
   });
   if (!res.ok) {
-    const body = await res.json().catch(() => ({ error: res.statusText }));
+    const body = await parseErrorBody(res);
     throw new ApiError(res.status, body.error || res.statusText, body);
   }
   return res.json();
+}
+
+/** Parse a JSON error body; non-JSON bodies fall back to the status text. */
+async function parseErrorBody(res: Response): Promise<Record<string, any>> {
+  const body = await res.json().catch(() => null);
+  if (body && typeof body === "object" && !Array.isArray(body)) {
+    return typeof body.error === "string" ? body : { ...body, error: res.statusText };
+  }
+  return { error: res.statusText };
 }
 
 export const api = {
@@ -124,7 +152,7 @@ export const api = {
         body: formData,
       });
       if (!res.ok) {
-        const body = await res.json().catch(() => ({ error: res.statusText }));
+        const body = await parseErrorBody(res);
         throw new ApiError(res.status, body.error || res.statusText, body);
       }
       return res.json() as Promise<{ url: string; restaurant: any }>;

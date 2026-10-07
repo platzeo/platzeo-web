@@ -11,6 +11,23 @@ import { eq, and } from "drizzle-orm";
 import { sendBookingCancelledEmail } from "@/lib/email";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { clientIp, hashToken, rateLimit } from "@/lib/security";
+import { bookingErrorResponse, resolveBookingLang } from "@/lib/booking-errors";
+
+/**
+ * The manage page is reached via an e-mailed link, so the restaurant (and
+ * therefore its booking language) is only known once the token resolves.
+ * Errors before that point fall back to German; a cheap slug lookup would
+ * let a probing client learn a restaurant's language, which is harmless, so
+ * we do it for the token errors that guests actually see.
+ */
+async function langForSlug(slug: string): Promise<"de" | "en"> {
+  const [row] = await db
+    .select({ bookingLanguage: restaurants.bookingLanguage })
+    .from(restaurants)
+    .where(eq(restaurants.slug, slug))
+    .limit(1);
+  return resolveBookingLang(row?.bookingLanguage);
+}
 
 /** GET /api/booking/[slug]/manage?token=xxx - fetch reservation details */
 export async function GET(
@@ -21,16 +38,15 @@ export async function GET(
   const token = request.nextUrl.searchParams.get("token");
 
   if (!token) {
-    return Response.json({ error: "Token is required" }, { status: 400 });
+    return bookingErrorResponse("TOKEN_REQUIRED", 400, "de");
   }
 
   const ip = clientIp(request);
   const rl = rateLimit(`manage:get:${ip}`, 30, 60_000);
   if (!rl.ok) {
-    return Response.json(
-      { error: "Too many requests" },
-      { status: 429, headers: { "Retry-After": String(rl.retryAfter) } }
-    );
+    return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
+      "Retry-After": String(rl.retryAfter),
+    });
   }
 
   // Look up token (stored hashed at rest)
@@ -41,7 +57,7 @@ export async function GET(
     .limit(1);
 
   if (!manageToken) {
-    return Response.json({ error: "Invalid or expired link" }, { status: 404 });
+    return bookingErrorResponse("TOKEN_INVALID", 404, await langForSlug(slug));
   }
 
   // Fetch reservation with guest and restaurant
@@ -52,7 +68,7 @@ export async function GET(
     .limit(1);
 
   if (!reservation) {
-    return Response.json({ error: "Reservation not found" }, { status: 404 });
+    return bookingErrorResponse("RESERVATION_NOT_FOUND", 404, await langForSlug(slug));
   }
 
   const [restaurant] = await db
@@ -67,14 +83,24 @@ export async function GET(
       primaryColor: restaurants.primaryColor,
       logoUrl: restaurants.logoUrl,
       heroImageUrl: restaurants.heroImageUrl,
+      // Design settings, so any client of this endpoint (staff app, plugins)
+      // can render the reservation in the restaurant's booking-page look.
       themeMode: restaurants.themeMode,
+      fontFamily: restaurants.fontFamily,
+      cornerRadius: restaurants.cornerRadius,
+      buttonStyle: restaurants.buttonStyle,
+      heroStyle: restaurants.heroStyle,
+      customCss: restaurants.customCss,
+      pageTitle: restaurants.pageTitle,
+      welcomeText: restaurants.welcomeText,
+      bookingLanguage: restaurants.bookingLanguage,
     })
     .from(restaurants)
     .where(and(eq(restaurants.id, reservation.restaurantId), eq(restaurants.slug, slug)))
     .limit(1);
 
   if (!restaurant) {
-    return Response.json({ error: "Restaurant not found" }, { status: 404 });
+    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug));
   }
 
   const [guest] = await db
@@ -106,6 +132,7 @@ export async function GET(
       status: reservation.status,
       occasion: reservation.occasion,
       notes: reservation.notes,
+      customFields: reservation.customFields ?? [],
       source: reservation.source,
       createdAt: reservation.createdAt,
     },
@@ -121,24 +148,28 @@ export async function POST(
   { params }: { params: Promise<{ slug: string }> }
 ) {
   const { slug } = await params;
-  const body = await request.json();
-  const { token, action } = body;
+  let body: { token?: unknown; action?: unknown };
+  try {
+    body = await request.json();
+  } catch {
+    return bookingErrorResponse("INVALID_JSON", 400, "de");
+  }
+  const { token, action } = body ?? {};
 
-  if (!token) {
-    return Response.json({ error: "Token is required" }, { status: 400 });
+  if (!token || typeof token !== "string") {
+    return bookingErrorResponse("TOKEN_REQUIRED", 400, "de");
   }
 
   if (action !== "cancel") {
-    return Response.json({ error: "Invalid action" }, { status: 400 });
+    return bookingErrorResponse("INVALID_ACTION", 400, "de");
   }
 
   const ip = clientIp(request);
   const rl = rateLimit(`manage:cancel:${ip}`, 10, 60_000);
   if (!rl.ok) {
-    return Response.json(
-      { error: "Too many requests" },
-      { status: 429, headers: { "Retry-After": String(rl.retryAfter) } }
-    );
+    return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
+      "Retry-After": String(rl.retryAfter),
+    });
   }
 
   // Look up token (stored hashed at rest)
@@ -149,7 +180,7 @@ export async function POST(
     .limit(1);
 
   if (!manageToken) {
-    return Response.json({ error: "Invalid or expired link" }, { status: 404 });
+    return bookingErrorResponse("TOKEN_INVALID", 404, await langForSlug(slug));
   }
 
   // Fetch reservation
@@ -160,15 +191,7 @@ export async function POST(
     .limit(1);
 
   if (!reservation) {
-    return Response.json({ error: "Reservation not found" }, { status: 404 });
-  }
-
-  // Only allow cancellation of pending/confirmed reservations
-  if (!["pending", "confirmed"].includes(reservation.status)) {
-    return Response.json(
-      { error: "This reservation cannot be cancelled" },
-      { status: 400 }
-    );
+    return bookingErrorResponse("RESERVATION_NOT_FOUND", 404, await langForSlug(slug));
   }
 
   // Verify restaurant slug matches
@@ -179,7 +202,16 @@ export async function POST(
     .limit(1);
 
   if (!restaurant) {
-    return Response.json({ error: "Restaurant not found" }, { status: 404 });
+    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug));
+  }
+  const lang = resolveBookingLang(restaurant.bookingLanguage);
+
+  // Only allow cancellation of pending/confirmed reservations
+  if (reservation.status === "cancelled") {
+    return bookingErrorResponse("ALREADY_CANCELLED", 400, lang);
+  }
+  if (!["pending", "confirmed"].includes(reservation.status)) {
+    return bookingErrorResponse("CANCELLATION_NOT_ALLOWED", 400, lang);
   }
 
   // Cancel the reservation
@@ -207,6 +239,10 @@ export async function POST(
       date: reservation.date,
       time: reservation.time,
       partySize: reservation.partySize,
+      lang,
+      occasion: reservation.occasion,
+      notes: reservation.notes,
+      customFields: reservation.customFields,
     });
   }
 

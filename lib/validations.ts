@@ -163,7 +163,7 @@ export const restaurantUpdateSchema = z.object({
   phone: z.string().optional(),
   email: z.string().email("E-Mail ist ungültig").or(z.literal("")).optional(),
   slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Ungültiger Slug").optional(),
-  primaryColor: z.string().optional(),
+  primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Primärfarbe muss ein Hex-Wert wie #14422b sein").or(z.literal("")).optional(),
   logoUrl: z.string().optional(),
   heroImageUrl: z.string().optional(),
   minAdvanceHours: z.number().int().min(0).optional(),
@@ -290,6 +290,9 @@ export const restaurantUpdateSchema = z.object({
   })).max(3).nullable().optional(),
   termsEnabled: z.boolean().optional(),
   termsUrl: z.string().max(2048).regex(/^https?:\/\/\S+$/i, "Ungültige URL (nur http/https)").or(z.literal("")).nullable().optional(),
+  // Legal footer (booking page + embed)
+  impressumUrl: z.string().max(2048).regex(/^https?:\/\/\S+$/i, "Ungültige URL (nur http/https)").or(z.literal("")).nullable().optional(),
+  privacyUrl: z.string().max(2048).regex(/^https?:\/\/\S+$/i, "Ungültige URL (nur http/https)").or(z.literal("")).nullable().optional(),
   newsletterEnabled: z.boolean().optional(),
   newsletterLabel: z.string().nullable().optional(),
   guestCountStyle: z.enum(["buttons", "dropdown", "stepper"]).optional(),

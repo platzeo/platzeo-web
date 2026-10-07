@@ -14,6 +14,41 @@ import {
 import { hashToken } from "@/lib/security";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { isRequestMode } from "@/lib/availability";
+import {
+  bookingErrorResponse,
+  resolveBookingLang,
+  type BookingErrorCode,
+  type BookingLang,
+} from "@/lib/booking-errors";
+
+type VerifyFailure = "invalid" | "expired" | "already_verified";
+
+const VERIFY_CODES: Record<VerifyFailure, BookingErrorCode> = {
+  invalid: "TOKEN_INVALID",
+  expired: "TOKEN_EXPIRED",
+  already_verified: "ALREADY_VERIFIED",
+};
+
+/**
+ * Failure body for the verify page: `{ valid: false, error, code }` like every
+ * other booking API error — `error` is the localised message, the page
+ * (app/[slug]/verify/verify-client.tsx) branches on `code`
+ * (TOKEN_INVALID | TOKEN_EXPIRED | ALREADY_VERIFIED).
+ */
+function verifyFailure(reason: VerifyFailure, lang: BookingLang, status = 200) {
+  return bookingErrorResponse(VERIFY_CODES[reason], status, lang, undefined, undefined, {
+    valid: false,
+  });
+}
+
+async function langForSlug(slug: string): Promise<BookingLang> {
+  const [row] = await db
+    .select({ bookingLanguage: restaurants.bookingLanguage })
+    .from(restaurants)
+    .where(eq(restaurants.slug, slug))
+    .limit(1);
+  return resolveBookingLang(row?.bookingLanguage);
+}
 
 export async function GET(
   request: NextRequest,
@@ -23,7 +58,9 @@ export async function GET(
   const token = request.nextUrl.searchParams.get("token");
 
   if (!token) {
-    return Response.json({ error: "Kein Token angegeben" }, { status: 400 });
+    return bookingErrorResponse("TOKEN_REQUIRED", 400, await langForSlug(slug), undefined, undefined, {
+      valid: false,
+    });
   }
 
   // Find verification token (stored hashed at rest)
@@ -34,10 +71,7 @@ export async function GET(
     .limit(1);
 
   if (!verification) {
-    return Response.json(
-      { valid: false, error: "invalid" },
-      { status: 400 }
-    );
+    return verifyFailure("invalid", await langForSlug(slug), 400);
   }
 
   // Resolve reservation + restaurant and check the slug BEFORE the token is
@@ -50,7 +84,7 @@ export async function GET(
     .limit(1);
 
   if (!reservation) {
-    return Response.json({ valid: false, error: "invalid" }, { status: 400 });
+    return verifyFailure("invalid", await langForSlug(slug), 400);
   }
 
   const [restaurant] = await db
@@ -65,8 +99,9 @@ export async function GET(
     .limit(1);
 
   if (!restaurant) {
-    return Response.json({ valid: false, error: "invalid" }, { status: 400 });
+    return verifyFailure("invalid", await langForSlug(slug), 400);
   }
+  const lang = resolveBookingLang(restaurant.bookingLanguage);
 
   const [guest] = await db
     .select()
@@ -75,7 +110,7 @@ export async function GET(
     .limit(1);
 
   if (verification.verifiedAt) {
-    return Response.json({ valid: false, error: "already_verified" });
+    return verifyFailure("already_verified", lang);
   }
 
   if (new Date() > verification.expiresAt) {
@@ -105,7 +140,7 @@ export async function GET(
       });
     }
 
-    return Response.json({ valid: false, error: "expired" });
+    return verifyFailure("expired", lang);
   }
 
   // Mark as verified
@@ -153,6 +188,10 @@ export async function GET(
       date: reservation.date,
       time: reservation.time,
       partySize: reservation.partySize,
+      lang,
+      occasion: reservation.occasion,
+      notes: reservation.notes,
+      customFields: reservation.customFields,
     };
 
     if (newStatus === "confirmed") {

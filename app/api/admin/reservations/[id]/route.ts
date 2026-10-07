@@ -255,6 +255,10 @@ export async function PATCH(
           date: updated.date,
           time: updated.time,
           partySize: updated.partySize,
+          lang: restaurant.bookingLanguage,
+          occasion: updated.occasion,
+          notes: updated.notes,
+          customFields: updated.customFields,
         };
 
         if (updated.status === "confirmed") {

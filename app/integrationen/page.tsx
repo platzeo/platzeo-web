@@ -58,9 +58,9 @@ const integrations = [
     icon: Code2,
     name: "JavaScript Widget",
     description:
-      "Einbettbar auf jeder Website per Script-Tag. Kein iFrame, voll integrierbar in Ihre Seite.",
+      "Zwei Zeilen HTML, fertig: widget.js lädt Ihre Buchungsseite in die eigene Website, passt die Höhe automatisch an und meldet Buchungen als Events.",
     tag: "Embed",
-    href: "/dokumentation",
+    href: "/api-referenz#embed",
   },
   {
     icon: Zap,
@@ -82,9 +82,9 @@ const integrations = [
     icon: LayoutTemplate,
     name: "iFrame Embed",
     description:
-      "Universell einsetzbar, vollständig konfigurierbar. Der einfachste Weg zur eingebetteten Buchung.",
+      "Universell einsetzbar: die Buchungsseite unter /embed, per URL-Parameter konfigurierbar (Theme, Farbe, Sprache, kompakt). Höhe passt sich mit widget.js automatisch an.",
     tag: "Embed",
-    href: "/dokumentation",
+    href: "/api-referenz#embed",
   },
 ];
 

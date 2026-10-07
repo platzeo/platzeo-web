@@ -7,6 +7,7 @@ import { clientIp, rateLimit } from "@/lib/security";
 import { sendEventSignupConfirmedEmail } from "@/lib/email";
 import { dateStrInTz } from "@/lib/dates";
 import { BookingConflictError, bookingLock } from "@/lib/availability";
+import { bookingErrorResponse, resolveBookingLang } from "@/lib/booking-errors";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -27,13 +28,10 @@ export async function POST(
   const ip = clientIp(request);
   const rl = rateLimit(`event-signup:ip:${ip}`, 10, 60_000);
   if (!rl.ok) {
-    return Response.json(
-      { error: "Too many requests" },
-      {
-        status: 429,
-        headers: { "Retry-After": String(rl.retryAfter), ...CORS },
-      },
-    );
+    return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
+      ...CORS,
+      "Retry-After": String(rl.retryAfter),
+    });
   }
 
   const [restaurant] = await db
@@ -43,17 +41,12 @@ export async function POST(
     .limit(1);
 
   if (!restaurant) {
-    return Response.json(
-      { error: "Restaurant nicht gefunden" },
-      { status: 404, headers: CORS },
-    );
+    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, "de", undefined, CORS);
   }
+  const lang = resolveBookingLang(restaurant.bookingLanguage);
 
   if (restaurant.status === "suspended") {
-    return Response.json(
-      { error: "Anmeldung für diese Veranstaltung nicht möglich" },
-      { status: 403, headers: CORS },
-    );
+    return bookingErrorResponse("EVENT_SIGNUP_DISABLED", 403, lang, undefined, CORS);
   }
 
   const [event] = await db
@@ -69,35 +62,30 @@ export async function POST(
     .limit(1);
 
   if (!event) {
-    return Response.json(
-      { error: "Veranstaltung nicht gefunden" },
-      { status: 404, headers: CORS },
-    );
+    return bookingErrorResponse("EVENT_NOT_FOUND", 404, lang, undefined, CORS);
   }
 
   if (!event.signupEnabled) {
-    return Response.json(
-      { error: "Anmeldung für diese Veranstaltung nicht möglich" },
-      { status: 400, headers: CORS },
-    );
+    return bookingErrorResponse("EVENT_SIGNUP_DISABLED", 400, lang, undefined, CORS);
   }
 
   const now = new Date();
   const closesAt = event.signupClosesAt ?? event.startsAt;
   if (closesAt <= now) {
-    return Response.json(
-      { error: "Anmeldeschluss bereits erreicht" },
-      { status: 400, headers: CORS },
-    );
+    return bookingErrorResponse("EVENT_SIGNUP_CLOSED", 400, lang, undefined, CORS);
   }
 
-  const body = await request.json();
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return bookingErrorResponse("INVALID_JSON", 400, lang, undefined, CORS);
+  }
   const parsed = eventSignupSchema.safeParse(body);
   if (!parsed.success) {
-    return Response.json(
-      { error: "Validation failed", errors: zodFieldErrors(parsed.error) },
-      { status: 400, headers: CORS },
-    );
+    return bookingErrorResponse("VALIDATION_FAILED", 400, lang, undefined, CORS, {
+      errors: zodFieldErrors(parsed.error),
+    });
   }
   const data = parsed.data;
   const partySize = data.partySize ?? 1;
@@ -125,7 +113,7 @@ export async function POST(
             ),
           );
         if (count + partySize > event.signupCapacity) {
-          throw new BookingConflictError("Veranstaltung ist ausgebucht");
+          throw BookingConflictError.code("EVENT_SOLD_OUT", lang);
         }
       }
 
@@ -146,7 +134,7 @@ export async function POST(
     });
   } catch (err) {
     if (err instanceof BookingConflictError) {
-      return Response.json({ error: err.message }, { status: err.status, headers: CORS });
+      return bookingErrorResponse(err.code, err.status, lang, err.params, CORS);
     }
     throw err;
   }
@@ -160,6 +148,7 @@ export async function POST(
     eventTitle: event.title,
     eventStartsAt: event.startsAt,
     partySize,
+    lang,
   }).catch((err) => {
     console.error("event signup mail failed", err);
   });

@@ -1,153 +1,155 @@
-"use client";
+// E-mail verification landing page (https://<slug>.platzeo.de/verify?token=…).
+// Server half: fetches the restaurant so the design settings, language and
+// <title> are applied before the token is checked; VerifyClient performs the
+// (single-use) verification request and shows the result card.
+//
+// The compact hero mirrors the `gradient` hero of components/booking/
+// booking-page-shell.tsx and is copied rather than imported so this page
+// doesn't pull the booking form into its bundle.
 
-import { useState, useEffect, Suspense } from "react";
-import { useSearchParams } from "next/navigation";
-import { Check, X, Clock, Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import Link from "next/link";
+import type { CSSProperties } from "react";
+import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { notFound } from "next/navigation";
+import { MapPin, UtensilsCrossed } from "lucide-react";
+import {
+  buildScopedBookingCss,
+  computeBookingVars,
+  getFontHref,
+} from "@/lib/booking-styling";
+import { getBookingStrings } from "@/lib/booking-i18n";
+import { resolveBookingLang, type BookingLang } from "@/lib/booking-errors";
+import { VerifyClient } from "./verify-client";
 
 interface Props {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ token?: string | string[] }>;
 }
 
-export default function VerifyPage({ params }: Props) {
+const SCOPE = "platzeo-verify-page";
+
+const PAGE_LABEL: Record<BookingLang, string> = {
+  de: "Reservierung bestätigen",
+  en: "Confirm reservation",
+};
+
+async function fetchRestaurant(slug: string) {
+  const headersList = await headers();
+  const host = headersList.get("host") || "localhost:3000";
+  const protocol = headersList.get("x-forwarded-proto") || "http";
+  const res = await fetch(`${protocol}://${host}/api/booking/${slug}`, { cache: "no-store" });
+  if (!res.ok) return null;
+  return res.json();
+}
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { slug } = await params;
+  const r = await fetchRestaurant(slug);
+  if (!r) return {};
+  const lang = resolveBookingLang(r.bookingLanguage);
+  const name = r.pageTitle || r.name;
+  return {
+    title: name ? `${PAGE_LABEL[lang]} – ${name}` : PAGE_LABEL[lang],
+  };
+}
+
+export default async function VerifyPage({ params, searchParams }: Props) {
+  const { slug } = await params;
+  const { token } = await searchParams;
+  const r = await fetchRestaurant(slug);
+  if (!r) notFound();
+
+  const lang = resolveBookingLang(r.bookingLanguage);
+  const t = getBookingStrings(lang);
+  const hasHeroImage = !!r.heroImageUrl;
+
+  const vars = computeBookingVars({
+    primaryColor: r.primaryColor,
+    themeMode: r.themeMode,
+    hasHeroImage,
+  });
+  const fontHref = getFontHref(r.fontFamily);
+  const scopedCss = buildScopedBookingCss({
+    scope: SCOPE,
+    fontFamily: r.fontFamily,
+    cornerRadius: r.cornerRadius,
+    buttonStyle: r.buttonStyle,
+    customCss: r.customCss,
+    baseVars: vars.baseVars,
+    autoDarkVars: vars.autoDarkVars,
+  });
+
+  const title: string = r.pageTitle || r.name || "Restaurant";
+  const address = [r.address, r.city].filter(Boolean).join(", ");
+
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen flex items-center justify-center bg-[var(--color-surface)]">
-          <Loader2 className="w-8 h-8 animate-spin text-[var(--color-outline)]" />
-        </div>
-      }
+    <div
+      className={`${SCOPE} min-h-screen bg-[var(--color-surface)] text-[var(--color-on-surface)]`}
+      style={vars.inlineVars as CSSProperties}
+      lang={t.htmlLang}
     >
-      <VerifyPageInner params={params} />
-    </Suspense>
-  );
-}
+      {fontHref && <link rel="stylesheet" href={fontHref} />}
+      {scopedCss && <style dangerouslySetInnerHTML={{ __html: scopedCss }} />}
 
-function VerifyPageInner({ params }: Props) {
-  const searchParams = useSearchParams();
-  const token = searchParams.get("token");
-
-  const [slug, setSlug] = useState<string>("");
-  const [loading, setLoading] = useState(true);
-  const [result, setResult] = useState<{
-    valid: boolean;
-    error?: string;
-    status?: string;
-  } | null>(null);
-
-  useEffect(() => {
-    params.then((p) => setSlug(p.slug));
-  }, [params]);
-
-  useEffect(() => {
-    if (!slug || !token) {
-      setLoading(false);
-      return;
-    }
-
-    fetch(`/api/booking/${slug}/verify?token=${token}`)
-      .then((res) => res.json())
-      .then((data) => setResult(data))
-      .catch(() => setResult({ valid: false, error: "network" }))
-      .finally(() => setLoading(false));
-  }, [slug, token]);
-
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[var(--color-surface)]">
-        <div className="flex flex-col items-center gap-4">
-          <Loader2 className="w-8 h-8 animate-spin text-[var(--color-outline)]" />
-          <p className="text-sm text-[var(--color-on-surface-variant)]">
-            Reservierung wird bestätigt…
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!token) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[var(--color-surface)]">
-        <div className="max-w-sm mx-4 text-center space-y-4">
-          <div className="w-16 h-16 rounded-full bg-[var(--color-error-container)] flex items-center justify-center mx-auto">
-            <X className="w-8 h-8 text-[var(--color-error)]" />
+      {/* Compact hero — same look as the booking page's `gradient` hero */}
+      <div className="gradient-primary relative overflow-hidden">
+        {r.heroImageUrl ? (
+          <div
+            className="absolute inset-0 bg-cover bg-center"
+            style={{ backgroundImage: `url(${r.heroImageUrl})` }}
+          >
+            <div className="absolute inset-0 bg-black/50" />
           </div>
-          <h1 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">
-            Ungültiger Link
-          </h1>
-          <p className="text-sm text-[var(--color-on-surface-variant)]">
-            Kein Bestätigungstoken angegeben.
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  // Success
-  if (result?.valid) {
-    const isPending = result.status === "pending";
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[var(--color-surface)]">
-        <div className="max-w-sm mx-4 text-center space-y-4">
-          <div className="w-16 h-16 rounded-full gradient-primary flex items-center justify-center mx-auto">
-            <Check className="w-8 h-8 text-[var(--color-on-primary)]" />
-          </div>
-          <h1 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">
-            {isPending ? "E-Mail bestätigt!" : "Reservierung bestätigt!"}
-          </h1>
-          <p className="text-sm text-[var(--color-on-surface-variant)]">
-            {isPending
-              ? "Ihre E-Mail wurde bestätigt. Das Restaurant wird Ihre Anfrage in Kürze bearbeiten. Sie erhalten eine weitere E-Mail mit der Bestätigung."
-              : "Ihre Reservierung wurde erfolgreich bestätigt. Sie erhalten in Kürze eine Bestätigung per E-Mail."}
-          </p>
-          {slug && (
-            <Link href={`/${slug}`}>
-              <Button variant="tertiary" className="mt-4">
-                Zurück zur Buchungsseite
-              </Button>
-            </Link>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  // Error states
-  const errorType = result?.error;
-
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-[var(--color-surface)]">
-      <div className="max-w-sm mx-4 text-center space-y-4">
-        <div className="w-16 h-16 rounded-full bg-[var(--color-error-container)] flex items-center justify-center mx-auto">
-          {errorType === "expired" ? (
-            <Clock className="w-8 h-8 text-[var(--color-error)]" />
-          ) : (
-            <X className="w-8 h-8 text-[var(--color-error)]" />
-          )}
-        </div>
-        <h1 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">
-          {errorType === "expired"
-            ? "Link abgelaufen"
-            : errorType === "already_verified"
-              ? "Bereits bestätigt"
-              : "Ungültiger Link"}
-        </h1>
-        <p className="text-sm text-[var(--color-on-surface-variant)]">
-          {errorType === "expired"
-            ? "Der Bestätigungslink ist abgelaufen. Ihre Reservierung wurde automatisch storniert. Bitte buchen Sie erneut."
-            : errorType === "already_verified"
-              ? "Diese Reservierung wurde bereits bestätigt."
-              : "Der Bestätigungslink ist ungültig. Bitte überprüfen Sie den Link in Ihrer E-Mail."}
-        </p>
-        {slug && errorType === "expired" && (
-          <Link href={`/${slug}`}>
-            <Button className="mt-4">
-              Neue Reservierung
-            </Button>
-          </Link>
+        ) : (
+          <div
+            className="absolute inset-0 opacity-10"
+            style={{
+              backgroundImage:
+                "radial-gradient(circle at 20% 50%, white 1px, transparent 1px), radial-gradient(circle at 80% 20%, white 1px, transparent 1px)",
+              backgroundSize: "60px 60px",
+            }}
+          />
         )}
+        <div className="relative max-w-xl mx-auto px-6 py-8 text-center">
+          <div className="flex items-center justify-center gap-3 mb-2">
+            <div
+              className="w-9 h-9 rounded-lg flex items-center justify-center overflow-hidden flex-shrink-0"
+              style={{ backgroundColor: "var(--hero-glass-bg)" }}
+            >
+              {r.logoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={r.logoUrl} alt={r.name ?? title} className="w-full h-full object-cover" />
+              ) : (
+                <UtensilsCrossed className="w-5 h-5" style={{ color: "var(--hero-text)" }} />
+              )}
+            </div>
+            <h1
+              className="font-display text-2xl font-bold leading-tight"
+              style={{ color: "var(--hero-text)" }}
+            >
+              {title}
+            </h1>
+          </div>
+          <p className="text-sm" style={{ color: "var(--hero-text-muted)" }}>
+            {PAGE_LABEL[lang]}
+          </p>
+          {address && (
+            <div
+              className="flex justify-center items-center gap-1.5 text-xs mt-2"
+              style={{ color: "var(--hero-text-faint)" }}
+            >
+              <MapPin className="w-3 h-3 flex-shrink-0" />
+              <span className="truncate">{address}</span>
+            </div>
+          )}
+        </div>
       </div>
+
+      <VerifyClient
+        slug={slug}
+        token={typeof token === "string" && token ? token : null}
+        lang={lang}
+      />
     </div>
   );
 }

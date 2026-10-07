@@ -84,6 +84,45 @@ const groups: { name: string; description: string; endpoints: Endpoint[] }[] = [
   },
 ];
 
+const widgetSnippet = `<div data-platzeo-booking="ihr-slug"></div>
+<script async src="https://platzeo.de/widget.js"></script>`;
+
+const widgetOptionsSnippet = `<div
+  data-platzeo-booking="ihr-slug"
+  data-theme="auto"
+  data-primary="#14422b"
+  data-lang="de"
+  data-compact="1"
+  data-id="reservierung"
+></div>`;
+
+const iframeSnippet = `<iframe
+  data-platzeo-embed
+  src="https://ihr-slug.platzeo.de/embed?id=reservierung&theme=auto"
+  title="Reservierung"
+  style="width:100%;border:0;min-height:560px"
+></iframe>
+<script async src="https://platzeo.de/widget.js"></script>`;
+
+const eventsSnippet = `document.addEventListener("platzeo:booking-confirmed", (e) => {
+  // e.detail = { id, slug, step: "done" }
+  gtag("event", "reservation", { restaurant: e.detail.slug });
+});
+document.addEventListener("platzeo:step-changed", (e) => {
+  // e.detail.step: 1 | 2 | 3 | "done"
+});`;
+
+const widgetAttributes: { attr: string; values: string; description: string }[] = [
+  { attr: "data-platzeo-booking", values: "Slug", description: "Ihr Restaurant-Slug (Pflicht). Lädt https://<slug>.platzeo.de/embed." },
+  { attr: "data-theme", values: "light · dark · auto", description: "Überschreibt das Theme der Buchungsseite." },
+  { attr: "data-primary", values: "#hex", description: "Überschreibt die Primärfarbe." },
+  { attr: "data-lang", values: "de · en", description: "Sprache des Formulars." },
+  { attr: "data-compact", values: "1", description: "Blendet den Hero (Logo, Begrüßungstext) aus." },
+  { attr: "data-seamless", values: "1", description: "Transparenter Hintergrund, keine äußere Karte." },
+  { attr: "data-id", values: "Text", description: "Instanz-ID für Events, Standard platzeo-1, platzeo-2 …" },
+  { attr: "data-min-height", values: "px", description: "Mindesthöhe des iFrames, Standard 560." },
+];
+
 const methodStyles: Record<Endpoint["method"], string> = {
   GET: "bg-[var(--color-status-confirmed)]/10 text-[var(--color-status-confirmed)]",
   POST: "bg-[var(--color-status-seated)]/10 text-[var(--color-status-seated)]",
@@ -152,6 +191,93 @@ export default function ApiRefPage() {
               </div>
             </div>
           ))}
+
+          <div id="embed" className="scroll-mt-24 space-y-8">
+            <div>
+              <h2 className="font-display text-2xl font-bold text-[var(--color-on-surface)] mb-2">
+                Widget &amp; Embed
+              </h2>
+              <p className="text-sm text-[var(--color-on-surface-variant)] max-w-2xl">
+                Die Buchungsseite auf der eigenen Website: <code className="text-xs bg-[var(--color-surface-container)] px-1.5 py-0.5 rounded">widget.js</code>{" "}
+                lädt Ihre Buchungsseite als iFrame, passt die Höhe automatisch an und meldet Buchungen
+                als Events. Design, Formularfelder und Texte kommen aus dem Admin unter{" "}
+                <em>Buchungsseite</em> - es gibt nur eine Implementierung.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <h3 className="font-semibold text-[var(--color-on-surface)]">Snippet</h3>
+              <pre className="bg-[var(--color-inverse-surface)] text-[var(--color-inverse-on-surface)] rounded-sm p-4 text-sm font-mono overflow-x-auto">
+                {widgetSnippet}
+              </pre>
+              <p className="text-sm text-[var(--color-on-surface-variant)]">
+                Der Container wird durch ein iFrame von{" "}
+                <code className="text-xs bg-[var(--color-surface-container)] px-1.5 py-0.5 rounded">https://ihr-slug.platzeo.de/embed</code>{" "}
+                ersetzt. Bis zum ersten Laden zeigt der Loader ein kurzes „Lädt…“.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <h3 className="font-semibold text-[var(--color-on-surface)]">Optionen</h3>
+              <pre className="bg-[var(--color-inverse-surface)] text-[var(--color-inverse-on-surface)] rounded-sm p-4 text-sm font-mono overflow-x-auto">
+                {widgetOptionsSnippet}
+              </pre>
+              <div className="bg-[var(--color-surface-container-low)] rounded-md divide-y divide-[var(--color-outline-variant)]/15">
+                {widgetAttributes.map((a) => (
+                  <div key={a.attr} className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-4 px-5 py-3">
+                    <code className="text-sm font-mono text-[var(--color-on-surface)] sm:w-48 flex-shrink-0">
+                      {a.attr}
+                    </code>
+                    <span className="text-xs text-[var(--color-outline)] sm:w-32 flex-shrink-0 sm:mt-0.5">
+                      {a.values}
+                    </span>
+                    <p className="text-xs text-[var(--color-on-surface-variant)] sm:mt-0.5">
+                      {a.description}
+                    </p>
+                  </div>
+                ))}
+              </div>
+              <p className="text-sm text-[var(--color-on-surface-variant)]">
+                Für Single-Page-Apps:{" "}
+                <code className="text-xs bg-[var(--color-surface-container)] px-1.5 py-0.5 rounded">
+                  Platzeo.mount(element, &quot;ihr-slug&quot;, {"{ theme, primary, lang, compact, seamless, id, minHeight }"})
+                </code>{" "}
+                und{" "}
+                <code className="text-xs bg-[var(--color-surface-container)] px-1.5 py-0.5 rounded">Platzeo.refresh()</code>{" "}
+                für nachträglich eingefügte Container.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <h3 className="font-semibold text-[var(--color-on-surface)]">Eigenes iFrame</h3>
+              <p className="text-sm text-[var(--color-on-surface-variant)]">
+                Sie können das iFrame auch selbst setzen. Die URL-Parameter{" "}
+                <code className="text-xs bg-[var(--color-surface-container)] px-1.5 py-0.5 rounded">theme</code>,{" "}
+                <code className="text-xs bg-[var(--color-surface-container)] px-1.5 py-0.5 rounded">primary</code> (Hex ohne #),{" "}
+                <code className="text-xs bg-[var(--color-surface-container)] px-1.5 py-0.5 rounded">lang</code>,{" "}
+                <code className="text-xs bg-[var(--color-surface-container)] px-1.5 py-0.5 rounded">compact=1</code>,{" "}
+                <code className="text-xs bg-[var(--color-surface-container)] px-1.5 py-0.5 rounded">seamless=1</code> und{" "}
+                <code className="text-xs bg-[var(--color-surface-container)] px-1.5 py-0.5 rounded">id</code>{" "}
+                entsprechen den Data-Attributen. Mit{" "}
+                <code className="text-xs bg-[var(--color-surface-container)] px-1.5 py-0.5 rounded">data-platzeo-embed</code>{" "}
+                übernimmt widget.js die automatische Höhe.
+              </p>
+              <pre className="bg-[var(--color-inverse-surface)] text-[var(--color-inverse-on-surface)] rounded-sm p-4 text-sm font-mono overflow-x-auto">
+                {iframeSnippet}
+              </pre>
+            </div>
+
+            <div className="space-y-3">
+              <h3 className="font-semibold text-[var(--color-on-surface)]">Events</h3>
+              <p className="text-sm text-[var(--color-on-surface-variant)]">
+                widget.js löst auf <code className="text-xs bg-[var(--color-surface-container)] px-1.5 py-0.5 rounded">document</code>{" "}
+                zwei Events aus - z. B. für Analytics oder um ein Overlay zu schließen:
+              </p>
+              <pre className="bg-[var(--color-inverse-surface)] text-[var(--color-inverse-on-surface)] rounded-sm p-4 text-sm font-mono overflow-x-auto">
+                {eventsSnippet}
+              </pre>
+            </div>
+          </div>
         </div>
       </section>
 

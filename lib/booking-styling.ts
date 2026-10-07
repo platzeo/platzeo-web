@@ -83,22 +83,23 @@ export function sanitizeCustomCss(css: string | null | undefined): string {
   return css;
 }
 
-// Light-mode surface vars. The public page/embed rely on globals.css defaults
-// for light, but the admin preview needs them explicitly to neutralise the
-// admin's own theme inside the preview scope (and to back the "auto" base).
+// Light-mode surface vars. These mirror the `@theme` defaults in
+// app/globals.css exactly, so applying them is a no-op on the public page and
+// only matters where the booking shell is rendered inside other chrome (admin
+// preview) or as the base for the "auto" theme's media query.
 export const LIGHT_SURFACE_VARS: Record<string, string> = {
-  "--color-surface": "#ffffff",
-  "--color-surface-dim": "#f5f7f8",
+  "--color-surface": "#f7f9fb",
+  "--color-surface-dim": "#e0e6ea",
   "--color-surface-bright": "#ffffff",
   "--color-surface-container-lowest": "#ffffff",
-  "--color-surface-container-low": "#f5f7f8",
-  "--color-surface-container": "#eef1f2",
-  "--color-surface-container-high": "#e7eaeb",
-  "--color-surface-container-highest": "#e1e4e5",
-  "--color-on-surface": "#1a1a1a",
-  "--color-on-surface-variant": "rgba(26,26,26,0.7)",
-  "--color-outline": "#73797d",
-  "--color-outline-variant": "#c2c7cb",
+  "--color-surface-container-low": "#f0f4f7",
+  "--color-surface-container": "#e8ecef",
+  "--color-surface-container-high": "#dde3e8",
+  "--color-surface-container-highest": "#d1d8de",
+  "--color-on-surface": "#191c1e",
+  "--color-on-surface-variant": "#3f484f",
+  "--color-outline": "#6f797f",
+  "--color-outline-variant": "#bec8cf",
 };
 
 // Surface CSS-variable overrides for dark mode. Shared by the public page,
@@ -118,6 +119,149 @@ export const DARK_SURFACE_VARS: Record<string, string> = {
   "--color-outline": "#8c9196",
   "--color-outline-variant": "#3f484f",
 };
+
+/* ── Colour helpers ──────────────────────────────────────────────────────── */
+
+export const DEFAULT_PRIMARY_COLOR = "#14422b";
+
+const HEX6_RE = /^#[0-9a-fA-F]{6}$/;
+
+/** True for a `#rrggbb` string (case-insensitive). Shared by the admin, the
+ *  update schema and the shell so an invalid value never reaches the CSS. */
+export function isValidHex(v: unknown): v is string {
+  return typeof v === "string" && HEX6_RE.test(v);
+}
+
+/** Normalise user/URL input (`14422b`, `#14422B`, `%2314422b`) to `#rrggbb`
+ *  or return null when it is not a 6-digit hex colour. */
+export function normalizeHexInput(raw: string | null | undefined): string | null {
+  if (typeof raw !== "string") return null;
+  let v = raw.trim();
+  try {
+    v = decodeURIComponent(v);
+  } catch {
+    /* keep raw */
+  }
+  if (!v.startsWith("#")) v = `#${v}`;
+  return isValidHex(v) ? v.toLowerCase() : null;
+}
+
+/** Parse hex to [r, g, b] */
+export function hexToRgb(hex: string): [number, number, number] {
+  const h = hex.replace("#", "");
+  return [
+    parseInt(h.substring(0, 2), 16),
+    parseInt(h.substring(2, 4), 16),
+    parseInt(h.substring(4, 6), 16),
+  ];
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
+}
+
+/** Relative luminance (WCAG 2.x formula) - 0 = black, 1 = white */
+export function luminance(hex: string): number {
+  const [r, g, b] = hexToRgb(hex).map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** Mix a hex color toward white (amount 0→1) */
+export function lightenHex(hex: string, amount: number): string {
+  const [r, g, b] = hexToRgb(hex);
+  return rgbToHex(
+    Math.round(r + (255 - r) * amount),
+    Math.round(g + (255 - g) * amount),
+    Math.round(b + (255 - b) * amount),
+  );
+}
+
+/** Mix a hex color toward black (amount 0→1) */
+export function darkenHex(hex: string, amount: number): string {
+  const [r, g, b] = hexToRgb(hex);
+  return rgbToHex(
+    Math.round(r * (1 - amount)),
+    Math.round(g * (1 - amount)),
+    Math.round(b * (1 - amount)),
+  );
+}
+
+export type BookingThemeMode = "light" | "dark" | "auto";
+
+export function normalizeThemeMode(v: unknown): BookingThemeMode {
+  return v === "dark" || v === "auto" ? v : "light";
+}
+
+export interface BookingVars {
+  /** The primary colour actually used (falls back to the platzeo green when
+   *  the stored value is not a valid `#rrggbb`). */
+  primaryColor: string;
+  themeMode: BookingThemeMode;
+  /** CSS custom properties to set inline on the scope root. */
+  inlineVars: Record<string, string>;
+  /** Vars written to `.scope { … }` in the stylesheet (auto mode base). */
+  baseVars: Record<string, string> | null;
+  /** Vars applied inside `prefers-color-scheme: dark` (auto mode only). */
+  autoDarkVars: Record<string, string> | null;
+}
+
+/**
+ * Single source for the booking page colour maths. Used by the public page,
+ * the embed and the admin preview so the three can never drift.
+ */
+export function computeBookingVars({
+  primaryColor,
+  themeMode,
+  hasHeroImage,
+}: {
+  primaryColor: string | null | undefined;
+  themeMode: string | null | undefined;
+  hasHeroImage: boolean;
+}): BookingVars {
+  const primary = isValidHex(primaryColor) ? primaryColor : DEFAULT_PRIMARY_COLOR;
+  const mode = normalizeThemeMode(themeMode);
+
+  // Light primaries need dark text on top; dark primaries need white text.
+  const isLightPrimary = luminance(primary) > 0.4;
+  const containerColor = isLightPrimary
+    ? darkenHex(primary, 0.15)
+    : lightenHex(primary, 0.25);
+  const onPrimary = isLightPrimary ? "#1a1a1a" : "#ffffff";
+
+  const heroTextMain = isLightPrimary ? "#1a1a1a" : "#ffffff";
+  const heroTextMuted = isLightPrimary ? "rgba(26,26,26,0.7)" : "rgba(255,255,255,0.75)";
+  const heroTextFaint = isLightPrimary ? "rgba(26,26,26,0.5)" : "rgba(255,255,255,0.6)";
+  const heroGlassBg = isLightPrimary ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.15)";
+
+  const inlineVars: Record<string, string> = {
+    "--color-primary": primary,
+    "--color-primary-container": containerColor,
+    "--color-primary-hover": darkenHex(primary, 0.2),
+    "--color-on-primary": onPrimary,
+    "--color-status-confirmed": primary,
+    "--hero-text": hasHeroImage ? "#ffffff" : heroTextMain,
+    "--hero-text-muted": hasHeroImage ? "rgba(255,255,255,0.75)" : heroTextMuted,
+    "--hero-text-faint": hasHeroImage ? "rgba(255,255,255,0.6)" : heroTextFaint,
+    "--hero-glass-bg": hasHeroImage ? "rgba(255,255,255,0.15)" : heroGlassBg,
+  };
+
+  // Surfaces: explicit inline for light/dark. For "auto" they are left out of
+  // the inline styles and driven from the stylesheet (base + media query) —
+  // inline would otherwise always win and defeat the media query.
+  if (mode === "dark") Object.assign(inlineVars, DARK_SURFACE_VARS);
+  else if (mode === "light") Object.assign(inlineVars, LIGHT_SURFACE_VARS);
+
+  return {
+    primaryColor: primary,
+    themeMode: mode,
+    inlineVars,
+    baseVars: mode === "auto" ? LIGHT_SURFACE_VARS : null,
+    autoDarkVars: mode === "auto" ? DARK_SURFACE_VARS : null,
+  };
+}
 
 interface BookingStyleInput {
   scope: string; // CSS class name we wrap the booking page in

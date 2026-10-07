@@ -142,6 +142,10 @@ async function sendReminders(): Promise<{ sent: number; failed: number; total: n
         time: reservation.time,
         partySize: reservation.partySize,
         manageUrl,
+        lang: restaurant.bookingLanguage,
+        occasion: reservation.occasion,
+        notes: reservation.notes,
+        customFields: reservation.customFields,
       });
       sent++;
     } catch (err) {

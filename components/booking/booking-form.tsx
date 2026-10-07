@@ -5,9 +5,14 @@ import { ChevronLeft, ChevronRight, Check, Loader2, Mail, Minus, Plus } from "lu
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { bookingReservationSchema, zodFieldErrors } from "@/lib/validations";
-import { getBookingStrings, formatBookingDate, type BookingLang } from "@/lib/booking-i18n";
+import {
+  getBookingStrings,
+  formatBookingDate,
+  translateBookingError,
+  type BookingLang,
+} from "@/lib/booking-i18n";
 
 type TrackEvent =
   | "view"
@@ -68,6 +73,40 @@ function sendTrack(slug: string, payload: TrackPayload) {
 
 type Step = "datetime" | "guest" | "confirm";
 
+export type BookingPreviewStep = Step | "done";
+export type BookingPreviewDoneVariant = "confirmed" | "pending" | "verify";
+
+/* ── Admin-preview mocks (no network) ───────────────────────────────────── */
+
+const PREVIEW_SLOTS = ["18:00", "18:30", "19:00", "19:30", "20:00", "20:30"];
+const PREVIEW_TIME = "19:00";
+const PREVIEW_SAMPLE_OFFSET_DAYS = 2; // today + 2 → an "available" mock day
+
+function isoDate(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** Every other day from today (today, +2, +4, …) counts as available. */
+function previewAvailableDays(year: number, month: number): Set<string> {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const out = new Set<string>();
+  const days = getDaysInMonth(year, month);
+  for (let d = 1; d <= days; d++) {
+    const date = new Date(year, month, d);
+    const diff = Math.round((date.getTime() - today.getTime()) / 86_400_000);
+    if (diff >= 0 && diff % 2 === 0) out.add(isoDate(date));
+  }
+  return out;
+}
+
+function previewSampleDate(): string {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() + PREVIEW_SAMPLE_OFFSET_DAYS);
+  return isoDate(d);
+}
+
 interface BookingState {
   date: string;
   time: string;
@@ -100,7 +139,7 @@ interface CustomFieldConfig {
   options?: string[];
 }
 
-interface BookingFormProps {
+export interface BookingFormProps {
   slug: string;
   maxPartySize: number;
   phoneVisible?: boolean;
@@ -120,9 +159,43 @@ interface BookingFormProps {
   newsletterLabel?: string | null;
   guestCountStyle?: "buttons" | "dropdown" | "stepper" | null;
   timeSlotStyle?: "buttons" | "dropdown" | "list" | null;
+  /** Admin preview: no network, no tracking, no submit. Availability and
+   *  slots are mocked and the step is driven by `previewStep`. */
+  previewMode?: boolean;
+  previewStep?: BookingPreviewStep;
+  previewDoneVariant?: BookingPreviewDoneVariant;
 }
 
 const DEFAULT_OCCASION_OPTIONS = ["Geburtstag", "Jubiläum", "Geschäftsessen", "Date", "Sonstiges"];
+
+/** Trims, drops empty rows and dedupes (admin may leave blank/duplicate rows). */
+function normalizeOptions(list: readonly string[] | null | undefined): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of list ?? []) {
+    const s = typeof raw === "string" ? raw.trim() : "";
+    if (s && !seen.has(s)) {
+      seen.add(s);
+      out.push(s);
+    }
+  }
+  return out;
+}
+
+function resolveOccasionOptions(list: readonly string[] | null | undefined): string[] {
+  const normalized = normalizeOptions(list);
+  return normalized.length > 0 ? normalized : DEFAULT_OCCASION_OPTIONS;
+}
+
+/** Guest-facing message for a failed booking API call: known error codes
+ *  are re-translated into the page language; network failures and other
+ *  non-API errors use the given fallback. */
+function apiErrorMessage(err: unknown, lang: BookingLang, fallback: string): string {
+  return err instanceof ApiError ? translateBookingError(err, lang) : fallback;
+}
+
+/** Guest-step input keys the server's VALIDATION_FAILED `errors` can map onto. */
+const GUEST_FIELD_KEYS = ["firstName", "lastName", "email", "phone", "notes", "occasion"] as const;
 
 export function BookingForm({
   slug,
@@ -143,12 +216,29 @@ export function BookingForm({
   newsletterLabel,
   guestCountStyle = "buttons",
   timeSlotStyle = "buttons",
+  previewMode = false,
+  previewStep,
+  previewDoneVariant = "confirmed",
 }: BookingFormProps) {
   const lang: BookingLang = language === "en" ? "en" : "de";
   const t = getBookingStrings(lang);
 
-  const [step, setStep] = useState<Step>("datetime");
-  const [booking, setBooking] = useState<BookingState>({
+  const activeCustomFields = (customFields ?? []).filter((f) => f.label.trim());
+
+  // Sample data for the admin preview: date/time are always preselected so
+  // the slot picker is visible; guest fields are filled from step 2 on.
+  const previewSeed = previewMode ? previewSeedFor({
+    step: previewStep ?? "datetime",
+    doneVariant: previewDoneVariant,
+    t,
+    occasionVisible,
+    occasionOptions,
+    customFields: activeCustomFields,
+  }) : null;
+  const previewSeedKey = previewSeed ? JSON.stringify(previewSeed) : "";
+
+  const [step, setStep] = useState<Step>(() => previewSeed?.step ?? "datetime");
+  const [booking, setBooking] = useState<BookingState>(() => previewSeed?.booking ?? {
     date: "", time: "", partySize: 2,
     firstName: "", lastName: "", email: "", phone: "", notes: "", occasion: "",
   });
@@ -156,37 +246,57 @@ export function BookingForm({
     const d = new Date();
     return { year: d.getFullYear(), month: d.getMonth() };
   });
-  const [done, setDone] = useState(false);
-  const [reservationStatus, setReservationStatus] = useState<string>("confirmed");
-  const [verificationRequired, setVerificationRequired] = useState(false);
+  const [done, setDone] = useState(() => previewSeed?.done ?? false);
+  const [reservationStatus, setReservationStatus] = useState<string>(() => previewSeed?.reservationStatus ?? "confirmed");
+  const [verificationRequired, setVerificationRequired] = useState(() => previewSeed?.verificationRequired ?? false);
   const [slots, setSlots] = useState<Slot[]>([]);
   const [slotsLoading, setSlotsLoading] = useState(false);
   const [slotsError, setSlotsError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [showNotes, setShowNotes] = useState(false);
+  const [showNotes, setShowNotes] = useState(() => previewSeed?.showNotes ?? false);
   const [availableDays, setAvailableDays] = useState<Set<string>>(new Set());
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
-  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [availabilityError, setAvailabilityError] = useState<string | null>(null);
+  const [acceptedTerms, setAcceptedTerms] = useState(() => previewSeed?.acceptedTerms ?? false);
   const [newsletterOptIn, setNewsletterOptIn] = useState(false);
-  const [customFieldValues, setCustomFieldValues] = useState<Record<string, string>>({});
+  // Keyed by the field's index in `activeCustomFields` (labels may repeat).
+  const [customFieldValues, setCustomFieldValues] = useState<Record<number, string>>(() => previewSeed?.customFieldValues ?? {});
 
-  const activeCustomFields = (customFields ?? []).filter((f) => f.label.trim());
+  // Re-seed whenever the admin changes the preview step / language / fields.
+  // Runs after the lazy initialisers above, so the first paint is already
+  // correct and this only handles later changes.
+  const firstSeedRef = useRef(true);
+  useEffect(() => {
+    if (!previewSeed) return;
+    if (firstSeedRef.current) { firstSeedRef.current = false; return; }
+    setStep(previewSeed.step);
+    setDone(previewSeed.done);
+    setReservationStatus(previewSeed.reservationStatus);
+    setVerificationRequired(previewSeed.verificationRequired);
+    setBooking(previewSeed.booking);
+    setShowNotes(previewSeed.showNotes);
+    setAcceptedTerms(previewSeed.acceptedTerms);
+    setCustomFieldValues(previewSeed.customFieldValues);
+    setErrors({});
+    setSubmitError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewSeedKey]);
 
   const sessionIdRef = useRef<string>("");
-  if (!sessionIdRef.current) sessionIdRef.current = getOrCreateSessionId();
+  if (!previewMode && !sessionIdRef.current) sessionIdRef.current = getOrCreateSessionId();
 
   const track = useCallback(
     (event: TrackEvent, extra?: Omit<TrackPayload, "sessionId" | "event">) => {
-      if (!sessionIdRef.current) return;
+      if (previewMode || !sessionIdRef.current) return;
       sendTrack(slug, {
         sessionId: sessionIdRef.current,
         event,
         ...extra,
       });
     },
-    [slug],
+    [slug, previewMode],
   );
 
   function validateField(field: string, value: string) {
@@ -222,11 +332,11 @@ export function BookingForm({
     if (termsEnabled && !acceptedTerms) {
       filtered.terms = t.requiredAccept;
     }
-    for (const field of activeCustomFields) {
-      if (field.required && !(customFieldValues[field.label] ?? "").trim()) {
-        filtered[`custom:${field.label}`] = t.requiredField;
+    activeCustomFields.forEach((field, index) => {
+      if (field.required && !(customFieldValues[index] ?? "").trim()) {
+        filtered[`custom:${index}`] = t.requiredFieldNamed(field.label);
       }
-    }
+    });
     setErrors(filtered);
     return Object.keys(filtered).length === 0;
   }
@@ -252,11 +362,18 @@ export function BookingForm({
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  // Fetch monthly availability
+  // Fetch monthly availability (mocked in preview mode: every other day)
   useEffect(() => {
+    if (previewMode) {
+      setAvailableDays(previewAvailableDays(calMonth.year, calMonth.month));
+      setAvailabilityLoading(false);
+      setAvailabilityError(null);
+      return;
+    }
     let cancelled = false;
     async function fetchAvailability() {
       setAvailabilityLoading(true);
+      setAvailabilityError(null);
       try {
         const data = await api.booking.getAvailability(
           slug,
@@ -267,19 +384,28 @@ export function BookingForm({
         if (!cancelled) {
           setAvailableDays(new Set(data.availableDays));
         }
-      } catch {
-        if (!cancelled) setAvailableDays(new Set());
+      } catch (err) {
+        if (!cancelled) {
+          setAvailableDays(new Set());
+          setAvailabilityError(apiErrorMessage(err, lang, t.slotsLoadError));
+        }
       } finally {
         if (!cancelled) setAvailabilityLoading(false);
       }
     }
     fetchAvailability();
     return () => { cancelled = true; };
-  }, [slug, calMonth.year, calMonth.month, booking.partySize]);
+  }, [slug, calMonth.year, calMonth.month, booking.partySize, previewMode, lang, t]);
 
   useEffect(() => {
     if (!booking.date) {
       setSlots([]);
+      return;
+    }
+    if (previewMode) {
+      setSlots(PREVIEW_SLOTS.map((time) => ({ time, available: true, requestMode: false })));
+      setSlotsLoading(false);
+      setSlotsError(null);
       return;
     }
     let cancelled = false;
@@ -292,15 +418,15 @@ export function BookingForm({
         if (!cancelled) {
           setSlots(data.slots || []);
         }
-      } catch (err: any) {
-        if (!cancelled) setSlotsError(err.message || "Fehler beim Laden der Zeiten");
+      } catch (err) {
+        if (!cancelled) setSlotsError(apiErrorMessage(err, lang, t.slotsLoadError));
       } finally {
         if (!cancelled) setSlotsLoading(false);
       }
     }
     fetchSlots();
     return () => { cancelled = true; };
-  }, [slug, booking.date, booking.partySize]);
+  }, [slug, booking.date, booking.partySize, previewMode, lang, t]);
 
   function selectDate(dateStr: string) {
     setBooking((b) => ({ ...b, date: dateStr, time: "" }));
@@ -333,6 +459,16 @@ export function BookingForm({
 
   async function handleReserve() {
     if (!validateGuestStep()) return;
+    if (previewMode) {
+      // No network in the preview: show the configured "done" variant locally.
+      setReservationStatus(previewDoneVariant === "pending" ? "pending" : "confirmed");
+      setVerificationRequired(previewDoneVariant === "verify");
+      setDone(true);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("platzeo:step-changed", { detail: { step: "done" } }));
+      }
+      return;
+    }
     setSubmitting(true);
     setSubmitError(null);
     track("submit_started", {
@@ -342,7 +478,7 @@ export function BookingForm({
     });
     try {
       const customFieldAnswers = activeCustomFields
-        .map((f) => ({ label: f.label, value: (customFieldValues[f.label] ?? "").trim() }))
+        .map((f, index) => ({ label: f.label, value: (customFieldValues[index] ?? "").trim() }))
         .filter((a) => a.value);
       const result = await api.booking.reserve(slug, {
         date: booking.date,
@@ -374,13 +510,34 @@ export function BookingForm({
         window.dispatchEvent(new CustomEvent("platzeo:booking-confirmed"));
         window.dispatchEvent(new CustomEvent("platzeo:step-changed", { detail: { step: "done" } }));
       }
-    } catch (err: any) {
-      setSubmitError(err.message || "Reservierung fehlgeschlagen");
+    } catch (err) {
+      setSubmitError(apiErrorMessage(err, lang, t.reserveFailed));
+      // 400 VALIDATION_FAILED: put the server's per-field messages on the
+      // matching inputs and jump back to the guest step so they are visible.
+      if (err instanceof ApiError && err.fieldErrors) {
+        const mapped: Record<string, string> = {};
+        for (const key of GUEST_FIELD_KEYS) {
+          const msg = err.fieldErrors[key];
+          if (typeof msg === "string" && msg.trim()) mapped[key] = msg;
+        }
+        if (Object.keys(mapped).length > 0) {
+          setErrors((e) => ({ ...e, ...mapped }));
+          if (mapped.notes) setShowNotes(true);
+          setStep("guest");
+        }
+      }
       track("submit_failed", {
         date: booking.date,
         time: booking.time,
         partySize: booking.partySize,
-        meta: { error: err?.message ?? "unknown" },
+        meta: {
+          error:
+            err instanceof ApiError
+              ? err.code ?? err.message ?? "unknown"
+              : err instanceof Error && err.message
+                ? err.message
+                : "unknown",
+        },
       });
     } finally {
       setSubmitting(false);
@@ -509,6 +666,8 @@ export function BookingForm({
               <Loader2 className="w-4 h-4 animate-spin text-[var(--color-outline)]" />
               <span className="text-sm text-[var(--color-on-surface-variant)]">{t.checkingAvailability}</span>
             </div>
+          ) : availabilityError ? (
+            <p className="text-sm text-[var(--color-error)] py-2" role="alert">{availabilityError}</p>
           ) : availableDays.size === 0 ? (
             <div className="bg-[var(--color-surface-container-low)] rounded-lg p-6 text-center">
               <p className="text-sm text-[var(--color-on-surface-variant)]">
@@ -635,7 +794,7 @@ export function BookingForm({
               onClick={() => setStep("datetime")}
               className="text-xs text-[var(--color-primary)] hover:underline ml-3 flex-shrink-0"
             >
-              {lang === "en" ? "Change" : "Ändern"}
+              {t.change}
             </button>
           </div>
 
@@ -673,6 +832,7 @@ export function BookingForm({
               value={booking.phone}
               onChange={(e) => setBooking((b) => ({ ...b, phone: e.target.value }))}
               placeholder="+49 151 …"
+              error={errors.phone}
             />
           )}
 
@@ -687,18 +847,18 @@ export function BookingForm({
                 className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent"
               >
                 <option value="">{t.pleaseSelect}</option>
-                {(occasionOptions && occasionOptions.length > 0 ? occasionOptions : DEFAULT_OCCASION_OPTIONS).map((opt) => (
-                  <option key={opt} value={opt}>{opt}</option>
+                {resolveOccasionOptions(occasionOptions).map((opt, i) => (
+                  <option key={`${i}-${opt}`} value={opt}>{opt}</option>
                 ))}
               </select>
             </div>
           )}
 
-          {activeCustomFields.map((field) => {
-            const errKey = `custom:${field.label}`;
-            const val = customFieldValues[field.label] ?? "";
+          {activeCustomFields.map((field, index) => {
+            const errKey = `custom:${index}`;
+            const val = customFieldValues[index] ?? "";
             const setVal = (v: string) => {
-              setCustomFieldValues((c) => ({ ...c, [field.label]: v }));
+              setCustomFieldValues((c) => ({ ...c, [index]: v }));
               if (errors[errKey] && v.trim()) {
                 setErrors((er) => { const n = { ...er }; delete n[errKey]; return n; });
               }
@@ -706,7 +866,7 @@ export function BookingForm({
             const labelText = field.required ? `${field.label} *` : field.label;
             if (field.type === "select") {
               return (
-                <div key={field.label} className="flex flex-col gap-1">
+                <div key={index} className="flex flex-col gap-1">
                   <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
                     {labelText}
                   </label>
@@ -716,8 +876,8 @@ export function BookingForm({
                     className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent"
                   >
                     <option value="">{t.pleaseSelect}</option>
-                    {(field.options ?? []).filter((o) => o.trim()).map((opt) => (
-                      <option key={opt} value={opt}>{opt}</option>
+                    {normalizeOptions(field.options).map((opt, i) => (
+                      <option key={`${i}-${opt}`} value={opt}>{opt}</option>
                     ))}
                   </select>
                   {errors[errKey] && (
@@ -728,7 +888,7 @@ export function BookingForm({
             }
             return (
               <Input
-                key={field.label}
+                key={index}
                 label={labelText}
                 value={val}
                 onChange={(e) => setVal(e.target.value)}
@@ -757,6 +917,9 @@ export function BookingForm({
                   rows={3}
                   className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] resize-none"
                 />
+                {errors.notes && (
+                  <p className="text-xs text-[var(--color-error)]">{errors.notes}</p>
+                )}
               </div>
             )
           )}
@@ -839,11 +1002,11 @@ export function BookingForm({
               ...(booking.phone ? [{ label: t.summaryPhone, value: booking.phone }] : []),
               ...(booking.occasion ? [{ label: t.summaryOccasion, value: booking.occasion }] : []),
               ...activeCustomFields
-                .filter((f) => (customFieldValues[f.label] ?? "").trim())
-                .map((f) => ({ label: f.label, value: (customFieldValues[f.label] ?? "").trim() })),
+                .map((f, index) => ({ label: f.label, value: (customFieldValues[index] ?? "").trim() }))
+                .filter((row) => row.value),
               ...(booking.notes ? [{ label: t.summaryNotes, value: booking.notes }] : []),
-            ].map(({ label, value }) => (
-              <div key={label} className="flex justify-between gap-4 text-sm">
+            ].map(({ label, value }, i) => (
+              <div key={`${i}-${label}`} className="flex justify-between gap-4 text-sm">
                 <span className="text-[var(--color-on-surface-variant)] flex-shrink-0">{label}</span>
                 <span className="text-[var(--color-on-surface)] font-medium text-right">{value}</span>
               </div>
@@ -879,6 +1042,66 @@ export function BookingForm({
       )}
     </div>
   );
+}
+
+/* ── Preview seed ────────────────────────────────────────────────────────── */
+
+interface PreviewSeed {
+  step: Step;
+  done: boolean;
+  reservationStatus: string;
+  verificationRequired: boolean;
+  booking: BookingState;
+  showNotes: boolean;
+  acceptedTerms: boolean;
+  customFieldValues: Record<number, string>;
+}
+
+function previewSeedFor({
+  step,
+  doneVariant,
+  t,
+  occasionVisible,
+  occasionOptions,
+  customFields,
+}: {
+  step: BookingPreviewStep;
+  doneVariant: BookingPreviewDoneVariant;
+  t: ReturnType<typeof getBookingStrings>;
+  occasionVisible: boolean;
+  occasionOptions?: string[] | null;
+  customFields: CustomFieldConfig[];
+}): PreviewSeed {
+  const withGuest = step !== "datetime";
+  const occasionList = resolveOccasionOptions(occasionOptions);
+  const customFieldValues: Record<number, string> = {};
+  if (withGuest) {
+    customFields.forEach((f, index) => {
+      customFieldValues[index] = f.type === "select"
+        ? normalizeOptions(f.options)[0] ?? ""
+        : t.previewSampleValue;
+    });
+  }
+  return {
+    step: step === "done" ? "confirm" : step,
+    done: step === "done",
+    reservationStatus: doneVariant === "pending" ? "pending" : "confirmed",
+    verificationRequired: doneVariant === "verify",
+    booking: {
+      date: previewSampleDate(),
+      time: PREVIEW_TIME,
+      partySize: 2,
+      firstName: withGuest ? t.namePlaceholderFirst : "",
+      lastName: withGuest ? t.namePlaceholderLast : "",
+      email: withGuest ? t.emailPlaceholder : "",
+      phone: withGuest ? "+49 151 2345678" : "",
+      notes: withGuest ? t.previewSampleNotes : "",
+      occasion: withGuest && occasionVisible ? (occasionList[0] ?? "") : "",
+    },
+    showNotes: withGuest,
+    acceptedTerms: withGuest,
+    customFieldValues,
+  };
 }
 
 /* ── Party size variants (admin "guestCountStyle") ───────────────────────── */

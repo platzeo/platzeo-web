@@ -182,6 +182,9 @@ export const restaurants = pgTable(
     customFields: jsonb("custom_fields").$type<{ label: string; type: string; required: boolean; options?: string[] }[]>(),
     termsEnabled: boolean("terms_enabled").notNull().default(false),
     termsUrl: text("terms_url"),
+    // Legal footer (booking page + embed)
+    impressumUrl: text("impressum_url"),
+    privacyUrl: text("privacy_url"),
     newsletterEnabled: boolean("newsletter_enabled").notNull().default(false),
     newsletterLabel: text("newsletter_label"),
     guestCountStyle: varchar("guest_count_style", { length: 10 }).default("buttons"),

@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { restaurants, bookingEvents } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { clientIp, rateLimit } from "@/lib/security";
+import { bookingErrorResponse } from "@/lib/booking-errors";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -56,32 +57,31 @@ export async function POST(
   const ip = clientIp(request);
   const rlIp = rateLimit(`track:ip:${ip}`, 120, 60_000);
   if (!rlIp.ok) {
-    return Response.json(
-      { error: "Too many requests" },
-      { status: 429, headers: { ...CORS, "Retry-After": String(rlIp.retryAfter) } },
-    );
+    return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
+      ...CORS,
+      "Retry-After": String(rlIp.retryAfter),
+    });
   }
   const rlSlug = rateLimit(`track:slug:${slug}`, 600, 60_000);
   if (!rlSlug.ok) {
-    return Response.json(
-      { error: "Too many requests" },
-      { status: 429, headers: { ...CORS, "Retry-After": String(rlSlug.retryAfter) } },
-    );
+    return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
+      ...CORS,
+      "Retry-After": String(rlSlug.retryAfter),
+    });
   }
 
   let body: unknown;
   try {
     body = await request.json();
   } catch {
-    return Response.json({ error: "Invalid JSON" }, { status: 400, headers: CORS });
+    return bookingErrorResponse("INVALID_JSON", 400, "de", undefined, CORS);
   }
 
   const parsed = eventSchema.safeParse(body);
   if (!parsed.success) {
-    return Response.json(
-      { error: "Validation failed", issues: parsed.error.issues },
-      { status: 400, headers: CORS },
-    );
+    return bookingErrorResponse("VALIDATION_FAILED", 400, "de", undefined, CORS, {
+      issues: parsed.error.issues,
+    });
   }
 
   const [restaurant] = await db
@@ -91,7 +91,7 @@ export async function POST(
     .limit(1);
 
   if (!restaurant) {
-    return Response.json({ error: "Restaurant not found" }, { status: 404, headers: CORS });
+    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, "de", undefined, CORS);
   }
 
   const ua = request.headers.get("user-agent") ?? null;

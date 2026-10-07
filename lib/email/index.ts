@@ -12,11 +12,19 @@ import {
   guestLoyaltyCardIssuedHtml,
   eventSignupConfirmedHtml,
   resourceBookingConfirmedHtml,
-  formatDateDE,
+  formatEmailDate,
+  type EmailLang,
   type ReservationEmailData,
 } from "./templates";
 
-interface SendReservationEmailParams {
+export type { EmailLang };
+
+/** `restaurants.bookingLanguage` (or anything) → "de" | "en", default "de". */
+export function emailLang(lang: string | null | undefined): EmailLang {
+  return lang === "en" ? "en" : "de";
+}
+
+export interface SendReservationEmailParams {
   guestEmail: string;
   guestFirstName: string;
   guestLastName: string;
@@ -27,18 +35,56 @@ interface SendReservationEmailParams {
   time: string; // HH:MM
   partySize: number;
   manageUrl?: string;
+  /** Guest-facing language (restaurant `bookingLanguage`); default "de". */
+  lang?: EmailLang | string | null;
+  /** Anlass – shown in the details block when present. */
+  occasion?: string | null;
+  /** Besondere Wünsche / Notizen – shown when present. */
+  notes?: string | null;
+  /** Eigene Felder – shown when present. */
+  customFields?: { label: string; value: string }[] | null;
 }
 
+const SUBJECTS = {
+  de: {
+    confirmed: (r: string) => `Reservierung bestätigt – ${r}`,
+    pending: (r: string) => `Reservierungsanfrage – ${r}`,
+    cancelled: (r: string) => `Reservierung storniert – ${r}`,
+    reminder: (r: string) => `Erinnerung: Reservierung morgen – ${r}`,
+    verification: (r: string) => `Reservierung bestätigen – ${r}`,
+    magicLink: "Dein Anmeldelink – platzeo",
+    eventSignup: (title: string) => `Anmeldung bestätigt – ${title}`,
+    resourcePending: (name: string) => `Anfrage eingegangen – ${name}`,
+    resourceConfirmed: (name: string) => `Buchung bestätigt – ${name}`,
+  },
+  en: {
+    confirmed: (r: string) => `Reservation confirmed – ${r}`,
+    pending: (r: string) => `Reservation request – ${r}`,
+    cancelled: (r: string) => `Reservation cancelled – ${r}`,
+    reminder: (r: string) => `Reminder: your reservation tomorrow – ${r}`,
+    verification: (r: string) => `Please confirm your reservation – ${r}`,
+    magicLink: "Your sign-in link – platzeo",
+    eventSignup: (title: string) => `Sign-up confirmed – ${title}`,
+    resourcePending: (name: string) => `Request received – ${name}`,
+    resourceConfirmed: (name: string) => `Booking confirmed – ${name}`,
+  },
+} as const;
+
 function buildData(params: SendReservationEmailParams): ReservationEmailData {
+  const lang = emailLang(params.lang);
   return {
+    lang,
     guestName: `${params.guestFirstName} ${params.guestLastName}`,
     restaurantName: params.restaurantName,
     restaurantAddress: params.restaurantAddress || "",
     restaurantPhone: params.restaurantPhone || "",
-    date: formatDateDE(params.date),
+    date: formatEmailDate(params.date, lang),
     time: params.time,
     partySize: params.partySize,
     manageUrl: params.manageUrl,
+    occasion: params.occasion ?? null,
+    notes: params.notes ?? null,
+    customFields: params.customFields ?? null,
   };
 }
 
@@ -46,7 +92,7 @@ export async function sendBookingConfirmedEmail(params: SendReservationEmailPara
   const data = buildData(params);
   await sendMail({
     to: params.guestEmail,
-    subject: `Reservierung bestätigt – ${params.restaurantName}`,
+    subject: SUBJECTS[data.lang].confirmed(params.restaurantName),
     html: bookingConfirmedHtml(data),
     fromName: params.restaurantName,
   });
@@ -56,7 +102,7 @@ export async function sendBookingPendingEmail(params: SendReservationEmailParams
   const data = buildData(params);
   await sendMail({
     to: params.guestEmail,
-    subject: `Reservierungsanfrage – ${params.restaurantName}`,
+    subject: SUBJECTS[data.lang].pending(params.restaurantName),
     html: bookingPendingHtml(data),
     fromName: params.restaurantName,
   });
@@ -66,7 +112,7 @@ export async function sendBookingCancelledEmail(params: SendReservationEmailPara
   const data = buildData(params);
   await sendMail({
     to: params.guestEmail,
-    subject: `Reservierung storniert – ${params.restaurantName}`,
+    subject: SUBJECTS[data.lang].cancelled(params.restaurantName),
     html: bookingCancelledHtml(data),
     fromName: params.restaurantName,
   });
@@ -76,7 +122,7 @@ export async function sendBookingReminderEmail(params: SendReservationEmailParam
   const data = buildData(params);
   await sendMail({
     to: params.guestEmail,
-    subject: `Erinnerung: Reservierung morgen – ${params.restaurantName}`,
+    subject: SUBJECTS[data.lang].reminder(params.restaurantName),
     html: bookingReminderHtml(data),
     fromName: params.restaurantName,
   });
@@ -103,15 +149,18 @@ export async function sendBookingVerificationEmail(params: {
   date: string;
   time: string;
   partySize: number;
+  lang?: EmailLang | string | null;
 }) {
+  const lang = emailLang(params.lang);
   await sendMail({
     to: params.guestEmail,
-    subject: `Reservierung bestätigen – ${params.restaurantName}`,
+    subject: SUBJECTS[lang].verification(params.restaurantName),
     html: bookingVerificationHtml({
+      lang,
       guestName: params.guestName,
       restaurantName: params.restaurantName,
       verifyUrl: params.verifyUrl,
-      date: formatDateDE(params.date),
+      date: formatEmailDate(params.date, lang),
       time: params.time,
       partySize: params.partySize,
     }),
@@ -136,11 +185,14 @@ export async function sendGuestMagicLinkEmail(params: {
   email: string;
   firstName: string;
   loginUrl: string;
+  lang?: EmailLang | string | null;
 }) {
+  const lang = emailLang(params.lang);
   await sendMail({
     to: params.email,
-    subject: "Dein Anmeldelink – platzeo",
+    subject: SUBJECTS[lang].magicLink,
     html: guestMagicLinkHtml({
+      lang,
       firstName: params.firstName,
       loginUrl: params.loginUrl,
     }),
@@ -156,18 +208,21 @@ export async function sendEventSignupConfirmedEmail(params: {
   eventTitle: string;
   eventStartsAt: Date;
   partySize: number;
+  lang?: EmailLang | string | null;
 }) {
+  const lang = emailLang(params.lang);
   const date = dateStrInTz(params.eventStartsAt);
   const time = timeStrInTz(params.eventStartsAt);
   await sendMail({
     to: params.to,
-    subject: `Anmeldung bestätigt – ${params.eventTitle}`,
+    subject: SUBJECTS[lang].eventSignup(params.eventTitle),
     html: eventSignupConfirmedHtml({
+      lang,
       guestName: params.guestName,
       restaurantName: params.restaurantName,
       restaurantPhone: params.restaurantPhone,
       eventTitle: params.eventTitle,
-      date: formatDateDE(date),
+      date: formatEmailDate(date, lang),
       time,
       partySize: params.partySize,
     }),
@@ -187,22 +242,25 @@ export async function sendResourceBookingConfirmedEmail(params: {
   priceCents: number;
   manageUrl: string;
   pending?: boolean;
+  lang?: EmailLang | string | null;
 }) {
+  const lang = emailLang(params.lang);
   const date = dateStrInTz(params.startsAt);
   const time = timeStrInTz(params.startsAt);
   const endTime = timeStrInTz(params.endsAt);
   const subject = params.pending
-    ? `Anfrage eingegangen – ${params.resourceName}`
-    : `Buchung bestätigt – ${params.resourceName}`;
+    ? SUBJECTS[lang].resourcePending(params.resourceName)
+    : SUBJECTS[lang].resourceConfirmed(params.resourceName);
   await sendMail({
     to: params.to,
     subject,
     html: resourceBookingConfirmedHtml({
+      lang,
       guestName: params.guestName,
       restaurantName: params.restaurantName,
       restaurantPhone: params.restaurantPhone,
       resourceName: params.resourceName,
-      date: formatDateDE(date),
+      date: formatEmailDate(date, lang),
       time,
       endTime,
       partySize: params.partySize,

@@ -2,6 +2,7 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { restaurants, shifts } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
+import { bookingErrorResponse } from "@/lib/booking-errors";
 
 export async function GET(
   _request: NextRequest,
@@ -57,6 +58,8 @@ export async function GET(
       customFields: restaurants.customFields,
       termsEnabled: restaurants.termsEnabled,
       termsUrl: restaurants.termsUrl,
+      impressumUrl: restaurants.impressumUrl,
+      privacyUrl: restaurants.privacyUrl,
       newsletterEnabled: restaurants.newsletterEnabled,
       newsletterLabel: restaurants.newsletterLabel,
       guestCountStyle: restaurants.guestCountStyle,
@@ -71,7 +74,7 @@ export async function GET(
     .limit(1);
 
   if (!restaurant) {
-    return Response.json({ error: "Restaurant not found" }, { status: 404 });
+    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, "de");
   }
 
   // Fetch shifts grouped by day

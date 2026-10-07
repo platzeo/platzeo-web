@@ -37,6 +37,9 @@ import {
   resolveBookableSlot,
   wholeHouseBlocked,
 } from "@/lib/availability";
+import { bookingErrorResponse, resolveBookingLang } from "@/lib/booking-errors";
+
+const CORS = { "Access-Control-Allow-Origin": "*" };
 
 export async function OPTIONS() {
   return new Response(null, {
@@ -59,45 +62,20 @@ export async function POST(
   const ip = clientIp(request);
   const rlIp = rateLimit(`reserve:ip:${ip}`, 10, 60_000);
   if (!rlIp.ok) {
-    return Response.json(
-      { error: "Too many requests" },
-      {
-        status: 429,
-        headers: {
-          "Retry-After": String(rlIp.retryAfter),
-          "Access-Control-Allow-Origin": "*",
-        },
-      }
-    );
+    return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
+      ...CORS,
+      "Retry-After": String(rlIp.retryAfter),
+    });
   }
   const rlSlug = rateLimit(`reserve:slug:${slug}`, 60, 60_000);
   if (!rlSlug.ok) {
-    return Response.json(
-      { error: "Too many requests" },
-      {
-        status: 429,
-        headers: {
-          "Retry-After": String(rlSlug.retryAfter),
-          "Access-Control-Allow-Origin": "*",
-        },
-      }
-    );
+    return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
+      ...CORS,
+      "Retry-After": String(rlSlug.retryAfter),
+    });
   }
 
-  const body = await request.json();
-
-  const parsed = bookingReserveApiSchema.safeParse(body);
-  if (!parsed.success) {
-    return Response.json(
-      { error: "Validation failed", errors: zodFieldErrors(parsed.error) },
-      { status: 400 }
-    );
-  }
-
-  const { date, time, partySize, firstName, lastName } = parsed.data;
-  const email = parsed.data.email.trim().toLowerCase();
-
-  // Fetch restaurant
+  // Fetch restaurant first so every error below is in its booking language.
   const [restaurant] = await db
     .select()
     .from(restaurants)
@@ -105,14 +83,35 @@ export async function POST(
     .limit(1);
 
   if (!restaurant) {
-    return Response.json({ error: "Restaurant not found" }, { status: 404 });
+    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, "de", undefined, CORS);
   }
+  const lang = resolveBookingLang(restaurant.bookingLanguage);
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return bookingErrorResponse("INVALID_JSON", 400, lang, undefined, CORS);
+  }
+
+  const parsed = bookingReserveApiSchema.safeParse(body);
+  if (!parsed.success) {
+    return bookingErrorResponse("VALIDATION_FAILED", 400, lang, undefined, CORS, {
+      errors: zodFieldErrors(parsed.error),
+    });
+  }
+
+  const { date, time, partySize, firstName, lastName } = parsed.data;
+  const email = parsed.data.email.trim().toLowerCase();
 
   // Validate party size
   if (partySize > restaurant.maxPartySize) {
-    return Response.json(
-      { error: `Maximum party size is ${restaurant.maxPartySize}` },
-      { status: 400 }
+    return bookingErrorResponse(
+      "PARTY_SIZE_TOO_LARGE",
+      400,
+      lang,
+      { max: restaurant.maxPartySize },
+      CORS,
     );
   }
 
@@ -126,9 +125,12 @@ export async function POST(
     const answer = submittedCustomFields.find((a) => a.label === field.label);
     const value = (answer?.value ?? "").trim();
     if (field.required && !value) {
-      return Response.json(
-        { error: `Bitte füllen Sie das Feld „${field.label}“ aus` },
-        { status: 400 }
+      return bookingErrorResponse(
+        "CUSTOM_FIELD_REQUIRED",
+        400,
+        lang,
+        { label: field.label },
+        CORS,
       );
     }
     if (value) customFieldAnswers.push({ label: field.label, value });
@@ -150,7 +152,7 @@ export async function POST(
 
   const resolved = resolveBookableSlot(restaurant, allShifts, date, time, partySize, now);
   if (!resolved.ok) {
-    return Response.json({ error: resolved.message }, { status: resolved.status });
+    return bookingErrorResponse(resolved.code, resolved.status, lang, resolved.params, CORS);
   }
   const { durationMinutes, bufferMinutes, interval: slot } = resolved;
 
@@ -174,10 +176,7 @@ export async function POST(
   const availableTables = filterOnlineBookableTables(allTables, allAreas, partySize);
 
   if (availableTables.length === 0) {
-    return Response.json(
-      { error: "No tables available for this time slot" },
-      { status: 409 }
-    );
+    return bookingErrorResponse("NO_TABLES_AVAILABLE", 409, lang, undefined, CORS);
   }
 
   const dayStart = zonedMidnight(date);
@@ -229,7 +228,7 @@ export async function POST(
       const eventBlocks = eventBlocksForDate(blockingEventsForDay, date);
 
       if (wholeHouseBlocked(eventBlocks, slot)) {
-        throw new BookingConflictError("Zu dieser Zeit findet eine Veranstaltung statt");
+        throw BookingConflictError.code("EVENT_BLOCKED", lang);
       }
 
       const table = findFreeTable(
@@ -240,7 +239,7 @@ export async function POST(
         bufferMinutes,
       );
       if (!table) {
-        throw new BookingConflictError("No tables available for this time slot");
+        throw BookingConflictError.code("NO_TABLES_AVAILABLE", lang);
       }
 
       // Find or create guest atomically (unique on restaurantId + email).
@@ -306,7 +305,7 @@ export async function POST(
     });
   } catch (err) {
     if (err instanceof BookingConflictError) {
-      return Response.json({ error: err.message }, { status: err.status });
+      return bookingErrorResponse(err.code, err.status, lang, err.params, CORS);
     }
     throw err;
   }
@@ -351,6 +350,7 @@ export async function POST(
       date,
       time,
       partySize,
+      lang,
     });
 
     return Response.json(
@@ -359,7 +359,7 @@ export async function POST(
         verificationRequired: true,
         guest: { firstName: guest.firstName, lastName: guest.lastName, email: guest.email },
       },
-      { status: 201 }
+      { status: 201, headers: CORS }
     );
   }
 
@@ -375,6 +375,10 @@ export async function POST(
     time,
     partySize,
     manageUrl,
+    lang,
+    occasion: reservation.occasion,
+    notes: reservation.notes,
+    customFields: reservation.customFields,
   };
 
   if (status === "confirmed") {
@@ -388,6 +392,6 @@ export async function POST(
       ...reservation,
       guest: { firstName: guest.firstName, lastName: guest.lastName, email: guest.email },
     },
-    { status: 201 }
+    { status: 201, headers: CORS }
   );
 }

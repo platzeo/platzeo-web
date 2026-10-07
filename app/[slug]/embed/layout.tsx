@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
+// Generic: the page sets the localised <title> via generateMetadata.
 export const metadata: Metadata = {
-  title: "Reservierung – platzeo",
   robots: { index: false, follow: false },
 };
 

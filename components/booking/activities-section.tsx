@@ -50,9 +50,104 @@ interface SlotsResponse {
 
 type Step = "select" | "configure" | "form" | "done";
 
+export type ActivitiesLang = "de" | "en";
+
+const STRINGS = {
+  de: {
+    heading: "Aktivität reservieren",
+    cardMeta: (maxPersons: number, minDur: number, maxDur: number) =>
+      `bis ${maxPersons} Pers · ${minDur}–${maxDur} min`,
+    requestNote: "Anfrage – wird vom Restaurant bestätigt",
+    back: "Zurück",
+    close: "Schließen",
+    date: "Datum",
+    guests: "Personen",
+    duration: "Dauer",
+    minutes: (n: number) => `${n} min`,
+    hours: (h: number) => `${h} h`,
+    hoursMinutes: (h: number, m: number) => `${h} h ${m} min`,
+    estimatedPrice: "Voraussichtlicher Preis:",
+    time: "Uhrzeit",
+    loadingSlots: "Slots werden geladen…",
+    noSlotsAvailable: "Keine Slots verfügbar",
+    connectionError: "Verbindungsfehler",
+    noFreeTimes:
+      "Keine freien Zeiten – bitte anderes Datum oder kürzere Dauer wählen.",
+    next: "Weiter",
+    summary: (
+      name: string,
+      date: string,
+      time: string,
+      persons: number,
+      minutes: number,
+    ) =>
+      `${name} am ${date} um ${time} Uhr · ${persons} ${
+        persons === 1 ? "Person" : "Personen"
+      } · ${minutes} min`,
+    firstName: "Vorname",
+    lastName: "Nachname",
+    email: "E-Mail",
+    phone: "Telefon",
+    notes: "Notiz (optional)",
+    bookingFailed: "Buchung fehlgeschlagen",
+    submit: "Reservierung absenden",
+    requestSent: "Anfrage gesendet",
+    bookingConfirmed: "Buchung bestätigt",
+    confirmationEmail: "Eine Bestätigung kommt gleich per E-Mail.",
+  },
+  en: {
+    heading: "Book an activity",
+    cardMeta: (maxPersons: number, minDur: number, maxDur: number) =>
+      `up to ${maxPersons} guests · ${minDur}–${maxDur} min`,
+    requestNote: "Request – to be confirmed by the restaurant",
+    back: "Back",
+    close: "Close",
+    date: "Date",
+    guests: "Guests",
+    duration: "Duration",
+    minutes: (n: number) => `${n} min`,
+    hours: (h: number) => `${h} h`,
+    hoursMinutes: (h: number, m: number) => `${h} h ${m} min`,
+    estimatedPrice: "Estimated price:",
+    time: "Time",
+    loadingSlots: "Loading time slots…",
+    noSlotsAvailable: "No time slots available",
+    connectionError: "Connection error",
+    noFreeTimes:
+      "No free times – please choose another date or a shorter duration.",
+    next: "Next",
+    summary: (
+      name: string,
+      date: string,
+      time: string,
+      persons: number,
+      minutes: number,
+    ) =>
+      `${name} on ${date} at ${time} · ${persons} ${
+        persons === 1 ? "guest" : "guests"
+      } · ${minutes} min`,
+    firstName: "First name",
+    lastName: "Last name",
+    email: "Email",
+    phone: "Phone",
+    notes: "Note (optional)",
+    bookingFailed: "Booking failed",
+    submit: "Submit reservation",
+    requestSent: "Request sent",
+    bookingConfirmed: "Booking confirmed",
+    confirmationEmail: "A confirmation will arrive by email shortly.",
+  },
+} as const;
+
+function localeFor(lang: ActivitiesLang): string {
+  return lang === "en" ? "en-GB" : "de-DE";
+}
+
 interface Props {
   slug: string;
   heading?: string;
+  /** UI language; defaults to German. Falls back to "de" for unknown values. */
+  lang?: ActivitiesLang;
 }
 
 function pad2(n: number) {
@@ -77,7 +172,23 @@ function combineDateTime(date: string, time: string, plusMinutes = 0): string {
   return d.toISOString();
 }
 
-export function ActivitiesSection({ slug, heading = "Aktivität reservieren" }: Props) {
+/** "2026-09-09" → "09.09.2026" (de) / "09/09/2026" (en-GB). */
+function formatDateStr(date: string, lang: ActivitiesLang): string {
+  const d = new Date(date + "T00:00:00");
+  if (Number.isNaN(d.getTime())) return date;
+  return d.toLocaleDateString(localeFor(lang), {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+}
+
+export function ActivitiesSection({ slug, heading, lang = "de" }: Props) {
+  const resolvedLang: ActivitiesLang = lang === "en" ? "en" : "de";
+  const t = STRINGS[resolvedLang];
+  const locale = localeFor(resolvedLang);
+  const resolvedHeading = heading ?? t.heading;
+
   const [resources, setResources] = useState<PublicResource[]>([]);
   const [categories, setCategories] = useState<PublicCategory[]>([]);
   const [loading, setLoading] = useState(true);
@@ -146,17 +257,17 @@ export function ActivitiesSection({ slug, heading = "Aktivität reservieren" }: 
       const data = await res.json();
       if (!res.ok) {
         setSlots([]);
-        setSlotsError(data.error || "Keine Slots verfügbar");
+        setSlotsError(data.error || t.noSlotsAvailable);
       } else {
         setSlots(data.slots ?? []);
       }
     } catch {
       setSlots([]);
-      setSlotsError("Verbindungsfehler");
+      setSlotsError(t.connectionError);
     } finally {
       setSlotsLoading(false);
     }
-  }, [selected, slug, date, partySize, duration]);
+  }, [selected, slug, date, partySize, duration, t]);
 
   useEffect(() => {
     if (step === "configure" && selected) {
@@ -202,10 +313,10 @@ export function ActivitiesSection({ slug, heading = "Aktivität reservieren" }: 
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Buchung fehlgeschlagen");
+      if (!res.ok) throw new Error(data.error || t.bookingFailed);
       setStep("done");
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : "Buchung fehlgeschlagen");
+      setSubmitError(err instanceof Error ? err.message : t.bookingFailed);
     } finally {
       setSubmitting(false);
     }
@@ -241,10 +352,16 @@ export function ActivitiesSection({ slug, heading = "Aktivität reservieren" }: 
 
   const maxDate = addDateStr(todayDateStr(), selected?.maxAdvanceDays ?? 60);
 
+  function formatDuration(d: number): string {
+    if (d < 60) return t.minutes(d);
+    if (d % 60 === 0) return t.hours(d / 60);
+    return t.hoursMinutes(Math.floor(d / 60), d % 60);
+  }
+
   return (
     <section className="max-w-xl mx-auto px-6 pb-10">
       <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-4">
-        {heading}
+        {resolvedHeading}
       </h2>
       <div className="space-y-6">
         {Array.from(grouped.entries()).map(([catId, list]) => {
@@ -258,7 +375,11 @@ export function ActivitiesSection({ slug, heading = "Aktivität reservieren" }: 
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {list.map((r) => {
-                  const priceLbl = priceLabelFor(r.priceMode, r.priceCents);
+                  const priceLbl = priceLabelFor(
+                    r.priceMode,
+                    r.priceCents,
+                    resolvedLang,
+                  );
                   return (
                     <button
                       key={r.id}
@@ -285,8 +406,11 @@ export function ActivitiesSection({ slug, heading = "Aktivität reservieren" }: 
                           {r.name}
                         </p>
                         <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
-                          bis {r.maxPartySize} Pers · {r.minDurationMinutes}–
-                          {r.maxDurationMinutes} min
+                          {t.cardMeta(
+                            r.maxPartySize,
+                            r.minDurationMinutes,
+                            r.maxDurationMinutes,
+                          )}
                         </p>
                         {priceLbl && (
                           <p className="text-xs font-medium text-[var(--color-on-surface)] mt-1">
@@ -318,6 +442,7 @@ export function ActivitiesSection({ slug, heading = "Aktivität reservieren" }: 
                       if (step === "form") setStep("configure");
                       else backToSelect();
                     }}
+                    aria-label={t.back}
                     className="w-8 h-8 -ml-2 flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
                   >
                     <ArrowLeft className="w-4 h-4" />
@@ -329,13 +454,14 @@ export function ActivitiesSection({ slug, heading = "Aktivität reservieren" }: 
                   </h3>
                   {selected.confirmationMode === "request" && (
                     <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
-                      Anfrage – wird vom Restaurant bestätigt
+                      {t.requestNote}
                     </p>
                   )}
                 </div>
               </div>
               <button
                 onClick={() => setOpen(false)}
+                aria-label={t.close}
                 className="w-8 h-8 -mt-1 -mr-1 flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
               >
                 <X className="w-4 h-4" />
@@ -348,7 +474,7 @@ export function ActivitiesSection({ slug, heading = "Aktivität reservieren" }: 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-1">
-                        Datum
+                        {t.date}
                       </label>
                       <input
                         type="date"
@@ -364,7 +490,7 @@ export function ActivitiesSection({ slug, heading = "Aktivität reservieren" }: 
                     </div>
                     <div>
                       <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-1">
-                        Personen
+                        {t.guests}
                       </label>
                       <input
                         type="number"
@@ -388,7 +514,7 @@ export function ActivitiesSection({ slug, heading = "Aktivität reservieren" }: 
                   </div>
                   <div>
                     <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-1">
-                      Dauer
+                      {t.duration}
                     </label>
                     <div className="flex flex-wrap gap-2">
                       {durationOptions.map((d) => (
@@ -406,11 +532,7 @@ export function ActivitiesSection({ slug, heading = "Aktivität reservieren" }: 
                               : "border-[var(--color-outline-variant)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)]")
                           }
                         >
-                          {d < 60
-                            ? `${d} min`
-                            : d % 60 === 0
-                              ? `${d / 60} h`
-                              : `${Math.floor(d / 60)} h ${d % 60} min`}
+                          {formatDuration(d)}
                         </button>
                       ))}
                     </div>
@@ -418,20 +540,20 @@ export function ActivitiesSection({ slug, heading = "Aktivität reservieren" }: 
                   {previewPrice > 0 && (
                     <p className="text-sm text-[var(--color-on-surface-variant)] flex items-center gap-1">
                       <Clock className="w-3.5 h-3.5" />
-                      Voraussichtlicher Preis:{" "}
+                      {t.estimatedPrice}{" "}
                       <strong className="text-[var(--color-on-surface)] ml-1">
-                        {formatPriceCents(previewPrice)}
+                        {formatPriceCents(previewPrice, locale)}
                       </strong>
                     </p>
                   )}
                   <div>
                     <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
-                      Uhrzeit
+                      {t.time}
                     </label>
                     {slotsLoading ? (
                       <div className="text-sm text-[var(--color-on-surface-variant)] flex items-center gap-2">
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        Slots werden geladen…
+                        {t.loadingSlots}
                       </div>
                     ) : slotsError ? (
                       <div className="text-sm text-[var(--color-on-surface-variant)]">
@@ -439,8 +561,7 @@ export function ActivitiesSection({ slug, heading = "Aktivität reservieren" }: 
                       </div>
                     ) : slots.length === 0 ? (
                       <p className="text-sm text-[var(--color-on-surface-variant)]">
-                        Keine freien Zeiten – bitte anderes Datum oder kürzere
-                        Dauer wählen.
+                        {t.noFreeTimes}
                       </p>
                     ) : (
                       <div className="grid grid-cols-4 gap-2">
@@ -471,7 +592,7 @@ export function ActivitiesSection({ slug, heading = "Aktivität reservieren" }: 
                     onClick={() => setStep("form")}
                     className="w-full mt-2 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-md bg-[var(--color-primary)] text-[var(--color-on-primary)] text-sm font-semibold disabled:opacity-50 cursor-pointer"
                   >
-                    Weiter
+                    {t.next}
                   </button>
                 </div>
               )}
@@ -479,14 +600,19 @@ export function ActivitiesSection({ slug, heading = "Aktivität reservieren" }: 
               {step === "form" && time && (
                 <form onSubmit={submit} className="space-y-3">
                   <p className="text-sm text-[var(--color-on-surface-variant)]">
-                    {selected.name} am {date} um {time} Uhr · {partySize}{" "}
-                    {partySize === 1 ? "Person" : "Personen"} · {duration} min
+                    {t.summary(
+                      selected.name,
+                      formatDateStr(date, resolvedLang),
+                      time,
+                      partySize,
+                      duration,
+                    )}
                     {previewPrice > 0 && (
                       <>
                         {" "}
                         ·{" "}
                         <strong className="text-[var(--color-on-surface)]">
-                          {formatPriceCents(previewPrice)}
+                          {formatPriceCents(previewPrice, locale)}
                         </strong>
                       </>
                     )}
@@ -494,7 +620,7 @@ export function ActivitiesSection({ slug, heading = "Aktivität reservieren" }: 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-1">
-                        Vorname
+                        {t.firstName}
                       </label>
                       <input
                         required
@@ -507,7 +633,7 @@ export function ActivitiesSection({ slug, heading = "Aktivität reservieren" }: 
                     </div>
                     <div>
                       <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-1">
-                        Nachname
+                        {t.lastName}
                       </label>
                       <input
                         required
@@ -521,7 +647,7 @@ export function ActivitiesSection({ slug, heading = "Aktivität reservieren" }: 
                   </div>
                   <div>
                     <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-1">
-                      E-Mail
+                      {t.email}
                     </label>
                     <input
                       type="email"
@@ -535,7 +661,7 @@ export function ActivitiesSection({ slug, heading = "Aktivität reservieren" }: 
                   </div>
                   <div>
                     <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-1">
-                      Telefon
+                      {t.phone}
                     </label>
                     <input
                       type="tel"
@@ -548,7 +674,7 @@ export function ActivitiesSection({ slug, heading = "Aktivität reservieren" }: 
                   </div>
                   <div>
                     <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-1">
-                      Notiz (optional)
+                      {t.notes}
                     </label>
                     <textarea
                       rows={2}
@@ -571,7 +697,7 @@ export function ActivitiesSection({ slug, heading = "Aktivität reservieren" }: 
                     className="w-full mt-2 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-md bg-[var(--color-primary)] text-[var(--color-on-primary)] text-sm font-semibold disabled:opacity-50 cursor-pointer"
                   >
                     {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                    Reservierung absenden
+                    {t.submit}
                   </button>
                 </form>
               )}
@@ -583,18 +709,18 @@ export function ActivitiesSection({ slug, heading = "Aktivität reservieren" }: 
                   </div>
                   <p className="text-base font-semibold text-[var(--color-on-surface)] mb-1">
                     {selected.confirmationMode === "request"
-                      ? "Anfrage gesendet"
-                      : "Buchung bestätigt"}
+                      ? t.requestSent
+                      : t.bookingConfirmed}
                   </p>
                   <p className="text-sm text-[var(--color-on-surface-variant)]">
-                    Eine Bestätigung kommt gleich per E-Mail.
+                    {t.confirmationEmail}
                   </p>
                   <button
                     type="button"
                     onClick={() => setOpen(false)}
                     className="mt-4 text-sm font-medium text-[var(--color-primary)]"
                   >
-                    Schließen
+                    {t.close}
                   </button>
                 </div>
               )}
