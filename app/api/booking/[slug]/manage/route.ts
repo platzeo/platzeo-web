@@ -7,11 +7,12 @@ import {
   tables,
   reservationManageTokens,
 } from "@/lib/db/schema";
-import { eq, and } from "drizzle-orm";
+import { eq, and, inArray } from "drizzle-orm";
 import { sendBookingCancelledEmail } from "@/lib/email";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { clientIp, hashToken, rateLimit } from "@/lib/security";
 import { bookingErrorResponse, resolveBookingLang } from "@/lib/booking-errors";
+import { releaseReservationQuota } from "@/lib/billing/quota";
 
 /**
  * The manage page is reached via an e-mailed link, so the restaurant (and
@@ -214,12 +215,27 @@ export async function POST(
     return bookingErrorResponse("CANCELLATION_NOT_ALLOWED", 400, lang);
   }
 
-  // Cancel the reservation
-  const [updated] = await db
-    .update(reservations)
-    .set({ status: "cancelled", updatedAt: new Date() })
-    .where(eq(reservations.id, reservation.id))
-    .returning();
+  // Cancel the reservation. A reservation that was counted against the
+  // monthly quota and is cancelled before its start gives its unit back
+  // (decision B4); both happen in one transaction. The status condition makes
+  // a double click cancel (and release) once.
+  const updated = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(reservations)
+      .set({ status: "cancelled", updatedAt: new Date() })
+      .where(
+        and(
+          eq(reservations.id, reservation.id),
+          inArray(reservations.status, ["pending", "confirmed"]),
+        ),
+      )
+      .returning();
+    if (row) await releaseReservationQuota(tx, row.id);
+    return row;
+  });
+  if (!updated) {
+    return bookingErrorResponse("ALREADY_CANCELLED", 400, lang);
+  }
 
   // Fetch guest for email
   const [guest] = await db

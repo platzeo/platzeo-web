@@ -27,6 +27,7 @@ import {
   bookingErrorResponse,
   resolveBookingLang,
 } from "@/lib/booking-errors";
+import { loadBookingGate } from "@/lib/billing/gate";
 
 export async function GET(
   request: NextRequest,
@@ -71,12 +72,13 @@ export async function GET(
 
   const now = new Date();
 
-  const closedReason = restaurantAcceptsBookings(restaurant, now);
+  const gate = await loadBookingGate(restaurant, now);
+  const closedReason = restaurantAcceptsBookings(restaurant, gate.table);
   if (closedReason) {
     // Not an error response (200 + empty list); `message` is shown to the
     // guest, `code` lets the client re-translate it.
     const { error: message, code } = bookingError(NOT_BOOKABLE_CODES[closedReason], lang);
-    return Response.json({ slots: [], message, code });
+    return Response.json({ slots: [], bookingOpen: false, message, code });
   }
 
   // Validate date range (restaurant timezone)

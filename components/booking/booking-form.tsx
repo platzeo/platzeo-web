@@ -71,6 +71,29 @@ function sendTrack(slug: string, payload: TrackPayload) {
   }).catch(() => {});
 }
 
+/**
+ * Online booking was closed while this page was open (the server answers
+ * BOOKING_DISABLED or `bookingOpen: false`). Reload once, so the server
+ * renders the "not bookable online" panel with the phone number instead of
+ * leaving the guest in front of an empty calendar. The flag stops a loop.
+ */
+function reloadIntoClosedPanel(): boolean {
+  if (typeof window === "undefined") return false;
+  const KEY = "platzeo:bk_closed_reload";
+  try {
+    if (window.sessionStorage.getItem(KEY)) return false;
+    window.sessionStorage.setItem(KEY, "1");
+  } catch {
+    return false;
+  }
+  window.location.reload();
+  return true;
+}
+
+function isBookingClosed(err: unknown): boolean {
+  return err instanceof ApiError && err.code === "BOOKING_DISABLED";
+}
+
 type Step = "datetime" | "guest" | "confirm";
 
 export type BookingPreviewStep = Step | "done";
@@ -382,10 +405,15 @@ export function BookingForm({
           booking.partySize
         );
         if (!cancelled) {
+          const closed = (data as { bookingOpen?: boolean }).bookingOpen === false;
+          if (closed && reloadIntoClosedPanel()) return;
           setAvailableDays(new Set(data.availableDays));
+          // Never an empty calendar for a closed restaurant: say so.
+          if (closed) setAvailabilityError(translateBookingError({ code: "BOOKING_DISABLED" }, lang));
         }
       } catch (err) {
         if (!cancelled) {
+          if (isBookingClosed(err) && reloadIntoClosedPanel()) return;
           setAvailableDays(new Set());
           setAvailabilityError(apiErrorMessage(err, lang, t.slotsLoadError));
         }
@@ -539,6 +567,8 @@ export function BookingForm({
                 : "unknown",
         },
       });
+      // Booking was closed between page load and submit: show the panel.
+      if (isBookingClosed(err)) reloadIntoClosedPanel();
     } finally {
       setSubmitting(false);
     }

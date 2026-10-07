@@ -20,6 +20,7 @@ import {
   type BookingErrorCode,
   type BookingLang,
 } from "@/lib/booking-errors";
+import { releaseReservationQuota } from "@/lib/billing/quota";
 
 type VerifyFailure = "invalid" | "expired" | "already_verified";
 
@@ -116,16 +117,21 @@ export async function GET(
   if (new Date() > verification.expiresAt) {
     // Cancel the unverified reservation (only if it is still pending — the
     // reminder cron may already have done this).
-    const [cancelled] = await db
-      .update(reservations)
-      .set({ status: "cancelled", updatedAt: new Date() })
-      .where(
-        and(
-          eq(reservations.id, verification.reservationId),
-          eq(reservations.status, "pending"),
-        ),
-      )
-      .returning();
+    // The unit it used of the monthly quota goes back with it (decision B4).
+    const cancelled = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(reservations)
+        .set({ status: "cancelled", updatedAt: new Date() })
+        .where(
+          and(
+            eq(reservations.id, verification.reservationId),
+            eq(reservations.status, "pending"),
+          ),
+        )
+        .returning();
+      if (row) await releaseReservationQuota(tx, row.id);
+      return row;
+    });
 
     if (cancelled) {
       dispatchWebhook({

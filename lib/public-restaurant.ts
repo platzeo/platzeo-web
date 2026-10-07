@@ -2,6 +2,7 @@ import { cache } from "react";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { loyaltyPrograms, restaurants, shifts } from "@/lib/db/schema";
+import { loadBookingGate } from "@/lib/billing/gate";
 
 /**
  * Public, guest-visible view of a restaurant: what the booking page, the
@@ -80,12 +81,25 @@ export async function loadPublicRestaurant(slug: string) {
       ogTitle: restaurants.ogTitle,
       ogDescription: restaurants.ogDescription,
       ogImageUrl: restaurants.ogImageUrl,
+      // Only for the booking gate below; never part of the public payload.
+      status: restaurants.status,
+      overPlanLimit: restaurants.overPlanLimit,
     })
     .from(restaurants)
     .where(eq(restaurants.slug, slug))
     .limit(1);
 
   if (!restaurant) return null;
+
+  // Can a guest book online right now? One answer for every reason a
+  // restaurant may be closed (its own switch, a platform lock, a paused or
+  // ended subscription, the restaurant limit, a used-up quota). The reason is
+  // deliberately not part of the payload.
+  const gate = await loadBookingGate(restaurant);
+  const { status: _status, overPlanLimit: _overPlanLimit, ...publicFields } = restaurant;
+  void _status;
+  void _overPlanLimit;
+  const ownSwitchOff = restaurant.bookingPageActive === false;
 
   const restaurantShifts = await db
     .select()
@@ -103,7 +117,19 @@ export async function loadPublicRestaurant(slug: string) {
     openingHours[dayName].shifts.push(shift);
   }
 
-  return { ...restaurant, openingHours };
+  return {
+    ...publicFields,
+    /** Table reservations can be made online right now. */
+    bookingOpen: gate.table.open,
+    /** Event signups and resource bookings can be made online right now. */
+    extrasBookingOpen: gate.extras.open,
+    // Clients that predate `bookingOpen` (the WordPress plugin, older widget
+    // builds) decide on this field, so it mirrors the gate.
+    bookingPageActive: gate.table.open,
+    // The restaurant's own message only fits its own switch.
+    deactivationMessage: ownSwitchOff ? restaurant.deactivationMessage : null,
+    openingHours,
+  };
 }
 
 export type PublicRestaurant = NonNullable<Awaited<ReturnType<typeof loadPublicRestaurant>>>;

@@ -167,9 +167,14 @@ export type RestaurantBookingConfig = Pick<
   | "maxPartySize"
   | "requestModeAbovePartySize"
   | "bookingPageActive"
-  | "status"
-  | "trialEndsAt"
 >;
+
+/**
+ * Result of the billing gate (lib/billing/gate.ts), as far as this module
+ * cares: open or closed. The reason stays out of here on purpose, so it can
+ * never reach a guest-facing response.
+ */
+export type OnlineBookingGate = { open: boolean };
 
 export function turnoverMinutesFor(
   restaurant: Pick<RestaurantBookingConfig, "turnoverByPartySize" | "defaultTurnoverMinutes">,
@@ -191,8 +196,7 @@ export function isRequestMode(
 
 export type NotBookableReason =
   | "booking_page_inactive"
-  | "suspended"
-  | "trial_expired"
+  | "booking_closed"
   | "party_too_large"
   | "date_past"
   | "too_far_ahead"
@@ -204,8 +208,7 @@ export type NotBookableReason =
 /** Guest-facing German messages; the booking form renders `error` verbatim. */
 export const NOT_BOOKABLE_MESSAGES: Record<NotBookableReason, string> = {
   booking_page_inactive: "Online-Reservierungen sind derzeit nicht möglich",
-  suspended: "Online-Reservierungen sind derzeit nicht möglich",
-  trial_expired: "Online-Reservierungen sind derzeit nicht möglich",
+  booking_closed: "Online-Reservierungen sind derzeit nicht möglich",
   party_too_large: "Die gewählte Personenzahl ist zu groß",
   date_past: "Das gewählte Datum liegt in der Vergangenheit",
   too_far_ahead: "Das gewählte Datum liegt zu weit in der Zukunft",
@@ -218,8 +221,7 @@ export const NOT_BOOKABLE_MESSAGES: Record<NotBookableReason, string> = {
 /** Machine-readable code for each reason (see lib/booking-errors.ts). */
 export const NOT_BOOKABLE_CODES: Record<NotBookableReason, BookingErrorCode> = {
   booking_page_inactive: "BOOKING_DISABLED",
-  suspended: "BOOKING_DISABLED",
-  trial_expired: "BOOKING_DISABLED",
+  booking_closed: "BOOKING_DISABLED",
   party_too_large: "PARTY_SIZE_TOO_LARGE",
   date_past: "DATE_IN_PAST",
   too_far_ahead: "TOO_FAR_AHEAD",
@@ -250,28 +252,27 @@ export function notBookableParams(
 export function notBookableStatus(reason: NotBookableReason): number {
   switch (reason) {
     case "booking_page_inactive":
-    case "suspended":
-    case "trial_expired":
+    case "booking_closed":
       return 403;
     default:
       return 400;
   }
 }
 
-/** Is the restaurant accepting online bookings at all right now? */
+/**
+ * Is the restaurant accepting online bookings at all right now?
+ *
+ * `gate` is the result of `loadBookingGate` (lib/billing/gate.ts), which
+ * covers the platform lock, a paused or ended subscription, the restaurant
+ * limit and the monthly quota. Every public booking route passes it. Both
+ * reasons look the same to a guest (`BOOKING_DISABLED`).
+ */
 export function restaurantAcceptsBookings(
-  restaurant: Pick<RestaurantBookingConfig, "bookingPageActive" | "status" | "trialEndsAt">,
-  now: Date = new Date(),
+  restaurant: Pick<RestaurantBookingConfig, "bookingPageActive">,
+  gate?: OnlineBookingGate | null,
 ): NotBookableReason | null {
   if (restaurant.bookingPageActive === false) return "booking_page_inactive";
-  if (restaurant.status === "suspended") return "suspended";
-  if (
-    restaurant.status === "trial" &&
-    restaurant.trialEndsAt &&
-    restaurant.trialEndsAt.getTime() < now.getTime()
-  ) {
-    return "trial_expired";
-  }
+  if (gate && !gate.open) return "booking_closed";
   return null;
 }
 
@@ -342,6 +343,7 @@ export function resolveBookableSlot<S extends ShiftLike>(
   partySize: number,
   now: Date = new Date(),
   tz?: string,
+  gate?: OnlineBookingGate | null,
 ): ResolvedSlot {
   const fail = (reason: NotBookableReason): ResolvedSlot => ({
     ok: false,
@@ -352,7 +354,7 @@ export function resolveBookableSlot<S extends ShiftLike>(
     params: notBookableParams(reason, restaurant),
   });
 
-  const closedReason = restaurantAcceptsBookings(restaurant, now);
+  const closedReason = restaurantAcceptsBookings(restaurant, gate);
   if (closedReason) return fail(closedReason);
 
   if (!Number.isInteger(partySize) || partySize < 1 || partySize > restaurant.maxPartySize) {

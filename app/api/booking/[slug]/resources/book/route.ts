@@ -37,6 +37,7 @@ import {
   type BookingErrorCode,
   type BookingErrorParams,
 } from "@/lib/booking-errors";
+import { loadBookingGate } from "@/lib/billing/gate";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -79,7 +80,9 @@ export async function POST(
     return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, "de", undefined, CORS);
   }
   const lang = resolveBookingLang(restaurant.bookingLanguage);
-  if (restaurant.status === "suspended") {
+  // Resource bookings are not counted against the quota, but they follow
+  // every pause state.
+  if (!(await loadBookingGate(restaurant)).extras.open) {
     return bookingErrorResponse("BOOKING_DISABLED", 403, lang, undefined, CORS);
   }
 

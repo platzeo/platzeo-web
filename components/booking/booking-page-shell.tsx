@@ -45,6 +45,9 @@ export interface BookingRestaurantData {
   footerText?: string | null;
   bookingLanguage?: string | null;
   bookingPageActive?: boolean | null;
+  /** From the public payload: false whenever online booking is closed, for
+   *  whatever reason. Absent in the admin preview, which has no gate. */
+  bookingOpen?: boolean | null;
   deactivationMessage?: string | null;
   maxPartySize?: number | null;
   phoneVisible?: boolean | null;
@@ -175,7 +178,9 @@ export function BookingPageShell({
   };
 
   const heroStyle = resolveHeroStyle(r.heroStyle, hasHeroImage);
-  const inactive = r.bookingPageActive === false;
+  // One closed state for guests: the restaurant's own switch and every
+  // billing or platform reason render the same panel with the phone number.
+  const inactive = r.bookingPageActive === false || r.bookingOpen === false;
   const title = r.pageTitle || r.name || "Restaurant";
   const welcome = r.welcomeText || r.description || "";
 

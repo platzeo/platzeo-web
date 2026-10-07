@@ -18,7 +18,8 @@ import {
   getShiftsForDate,
   restaurantAcceptsBookings,
 } from "@/lib/availability";
-import { bookingErrorResponse, resolveBookingLang } from "@/lib/booking-errors";
+import { bookingError, bookingErrorResponse, resolveBookingLang } from "@/lib/booking-errors";
+import { loadBookingGate } from "@/lib/billing/gate";
 
 export async function GET(
   request: NextRequest,
@@ -65,9 +66,13 @@ export async function GET(
   }
 
   const now = new Date();
-  const closedReason = restaurantAcceptsBookings(restaurant, now);
-  if (closedReason) {
-    return Response.json({ availableDays: [], reason: closedReason });
+  const gate = await loadBookingGate(restaurant, now);
+  if (restaurantAcceptsBookings(restaurant, gate.table)) {
+    // 200 with an empty list keeps older clients working; `bookingOpen`
+    // tells the booking form to show the "not bookable online" panel. Why
+    // booking is closed is never part of a guest-facing response.
+    const { error: message, code } = bookingError("BOOKING_DISABLED", lang);
+    return Response.json({ availableDays: [], bookingOpen: false, message, code });
   }
 
   // Fetch active shifts for this restaurant

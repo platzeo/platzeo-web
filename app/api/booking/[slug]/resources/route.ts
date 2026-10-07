@@ -7,6 +7,7 @@ import {
 } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import { bookingErrorResponse } from "@/lib/booking-errors";
+import { loadBookingGate } from "@/lib/billing/gate";
 
 const CORS = { "Access-Control-Allow-Origin": "*" };
 
@@ -27,12 +28,27 @@ export async function GET(
 ) {
   const { slug } = await params;
   const [restaurant] = await db
-    .select({ id: restaurants.id })
+    .select({
+      id: restaurants.id,
+      bookingPageActive: restaurants.bookingPageActive,
+      status: restaurants.status,
+      overPlanLimit: restaurants.overPlanLimit,
+    })
     .from(restaurants)
     .where(eq(restaurants.slug, slug))
     .limit(1);
   if (!restaurant) {
     return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, "de", undefined, CORS);
+  }
+
+  // While online booking is paused nothing is offered for booking, so the
+  // activities section does not render and the guest sees the one panel
+  // with the phone number, not a calendar without slots.
+  if (!(await loadBookingGate(restaurant)).extras.open) {
+    return Response.json(
+      { categories: [], resources: [], bookingOpen: false },
+      { headers: CORS },
+    );
   }
 
   const [cats, items] = await Promise.all([
@@ -79,6 +95,7 @@ export async function GET(
         cancellationHours: r.cancellationHours,
         confirmationMode: r.confirmationMode,
       })),
+      bookingOpen: true,
     },
     { headers: CORS },
   );

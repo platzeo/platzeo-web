@@ -38,6 +38,9 @@ import {
   wholeHouseBlocked,
 } from "@/lib/availability";
 import { bookingErrorResponse, resolveBookingLang } from "@/lib/booking-errors";
+import { loadBookingGate } from "@/lib/billing/gate";
+import { consumeReservationQuota, type ConsumeResult } from "@/lib/billing/quota";
+import { sendQuotaMailsInBackground } from "@/lib/billing/notify";
 
 const CORS = { "Access-Control-Allow-Origin": "*" };
 
@@ -150,7 +153,20 @@ export async function POST(
     .from(shifts)
     .where(and(eq(shifts.restaurantId, restaurant.id), eq(shifts.isActive, true)));
 
-  const resolved = resolveBookableSlot(restaurant, allShifts, date, time, partySize, now);
+  // Billing gate: platform lock, paused or ended subscription, restaurant
+  // limit, used-up quota. The guest only ever learns "not bookable online".
+  const gate = await loadBookingGate(restaurant, now);
+
+  const resolved = resolveBookableSlot(
+    restaurant,
+    allShifts,
+    date,
+    time,
+    partySize,
+    now,
+    undefined,
+    gate.table,
+  );
   if (!resolved.ok) {
     return bookingErrorResponse(resolved.code, resolved.status, lang, resolved.params, CORS);
   }
@@ -189,6 +205,7 @@ export async function POST(
     reservation: typeof reservations.$inferSelect;
     guest: typeof guests.$inferSelect;
     isNewGuest: boolean;
+    usage: ConsumeResult;
   };
 
   try {
@@ -301,7 +318,18 @@ export async function POST(
         });
       }
 
-      return { reservation, guest, isNewGuest: inserted };
+      // Count the reservation against the organisation's monthly allowance.
+      // Last step on purpose: it takes the counter lock, which is held until
+      // commit. Throws BOOKING_DISABLED when nothing is left, which rolls the
+      // whole booking back.
+      const usage = await consumeReservationQuota(tx, {
+        restaurantId: restaurant.id,
+        reservationId: reservation.id,
+        now,
+        lang,
+      });
+
+      return { reservation, guest, isNewGuest: inserted, usage };
     });
   } catch (err) {
     if (err instanceof BookingConflictError) {
@@ -310,7 +338,10 @@ export async function POST(
     throw err;
   }
 
-  const { reservation, guest, isNewGuest } = result;
+  const { reservation, guest, isNewGuest, usage } = result;
+
+  // 80 % / 100 % / grace / stopped mails to the owners, each once a month.
+  sendQuotaMailsInBackground(usage.orgId, usage.period, usage.notifications);
 
   if (isNewGuest) {
     dispatchWebhook({

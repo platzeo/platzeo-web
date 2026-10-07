@@ -6,11 +6,12 @@ import {
   reservationManageTokens,
   bookingVerifications,
 } from "@/lib/db/schema";
-import { eq, and, sql, isNull, inArray, ne, lt } from "drizzle-orm";
+import { eq, and, sql, isNull, inArray, lt } from "drizzle-orm";
 import { sendBookingReminderEmail } from "@/lib/email";
 import { appBaseUrl, generateSecureToken, hashToken, safeEqual } from "@/lib/security";
 import { addDaysStr, todayStr } from "@/lib/dates";
 import { dispatchWebhook } from "@/lib/webhooks";
+import { releaseReservationQuota } from "@/lib/billing/quota";
 
 /**
  * GET /api/cron/reminders
@@ -52,8 +53,9 @@ async function sendReminders(): Promise<{ sent: number; failed: number; total: n
   // "Tomorrow" in the restaurant timezone, not the DB session's CURRENT_DATE.
   const targetDate = addDaysStr(todayStr(), 1);
 
-  // Candidates: tomorrow, confirmed/pending, not walk-in, not yet reminded,
-  // restaurant not suspended.
+  // Candidates: tomorrow, confirmed/pending, not walk-in, not yet reminded.
+  // No restaurant is skipped: a guest with a booking turns up whether the
+  // restaurant's subscription is paused or the tenant is locked (decision B8).
   const candidates = await db
     .select({ id: reservations.id })
     .from(reservations)
@@ -64,7 +66,6 @@ async function sendReminders(): Promise<{ sent: number; failed: number; total: n
         sql`${reservations.status} IN ('confirmed', 'pending')`,
         sql`${reservations.source} != 'walkin'`,
         isNull(reservations.reminderSentAt),
-        ne(restaurants.status, "suspended"),
       ),
     );
 
@@ -185,25 +186,29 @@ async function cancelExpiredVerifications(): Promise<{ cancelled: number }> {
         isNull(bookingVerifications.verifiedAt),
         lt(bookingVerifications.expiresAt, now),
         eq(reservations.status, "pending"),
-        ne(restaurants.status, "suspended"),
       ),
     );
 
   if (expired.length === 0) return { cancelled: 0 };
 
-  const cancelledRows = await db
-    .update(reservations)
-    .set({ status: "cancelled", updatedAt: now })
-    .where(
-      and(
-        inArray(
-          reservations.id,
-          expired.map((e) => e.reservationId),
+  // Cancel and give the quota units back in one transaction (decision B4).
+  const cancelledRows = await db.transaction(async (tx) => {
+    const rows = await tx
+      .update(reservations)
+      .set({ status: "cancelled", updatedAt: now })
+      .where(
+        and(
+          inArray(
+            reservations.id,
+            expired.map((e) => e.reservationId),
+          ),
+          eq(reservations.status, "pending"),
         ),
-        eq(reservations.status, "pending"),
-      ),
-    )
-    .returning();
+      )
+      .returning();
+    for (const row of rows) await releaseReservationQuota(tx, row.id, { now });
+    return rows;
+  });
 
   for (const reservation of cancelledRows) {
     try {

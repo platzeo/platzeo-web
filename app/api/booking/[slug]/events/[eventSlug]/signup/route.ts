@@ -8,6 +8,7 @@ import { sendEventSignupConfirmedEmail } from "@/lib/email";
 import { dateStrInTz } from "@/lib/dates";
 import { BookingConflictError, bookingLock } from "@/lib/availability";
 import { bookingErrorResponse, resolveBookingLang } from "@/lib/booking-errors";
+import { loadBookingGate } from "@/lib/billing/gate";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -45,8 +46,11 @@ export async function POST(
   }
   const lang = resolveBookingLang(restaurant.bookingLanguage);
 
-  if (restaurant.status === "suspended") {
-    return bookingErrorResponse("EVENT_SIGNUP_DISABLED", 403, lang, undefined, CORS);
+  // Event signups are not counted against the quota, but they follow every
+  // pause state (platform lock, paused or ended subscription, restaurant limit).
+  const gate = await loadBookingGate(restaurant);
+  if (!gate.extras.open) {
+    return bookingErrorResponse("BOOKING_DISABLED", 403, lang, undefined, CORS);
   }
 
   const [event] = await db

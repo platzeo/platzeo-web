@@ -25,6 +25,7 @@ import {
   bookingErrorResponse,
   resolveBookingLang,
 } from "@/lib/booking-errors";
+import { loadBookingGate } from "@/lib/billing/gate";
 
 const CORS = { "Access-Control-Allow-Origin": "*" };
 
@@ -96,9 +97,9 @@ export async function GET(
     return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, "de", undefined, CORS);
   }
   const lang = resolveBookingLang(restaurant.bookingLanguage);
-  if (restaurant.status === "suspended") {
+  if (!(await loadBookingGate(restaurant)).extras.open) {
     const { error: message, code } = bookingError("BOOKING_DISABLED", lang);
-    return Response.json({ slots: [], message, code }, { headers: CORS });
+    return Response.json({ slots: [], bookingOpen: false, message, code }, { headers: CORS });
   }
 
   const [resource] = await db

@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { events, eventSignups, restaurants } from "@/lib/db/schema";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { bookingErrorResponse } from "@/lib/booking-errors";
+import { loadBookingGate } from "@/lib/billing/gate";
 
 const CORS = { "Access-Control-Allow-Origin": "*" };
 
@@ -24,7 +25,12 @@ export async function GET(
   const { slug } = await params;
 
   const [restaurant] = await db
-    .select({ id: restaurants.id })
+    .select({
+      id: restaurants.id,
+      bookingPageActive: restaurants.bookingPageActive,
+      status: restaurants.status,
+      overPlanLimit: restaurants.overPlanLimit,
+    })
     .from(restaurants)
     .where(eq(restaurants.slug, slug))
     .limit(1);
@@ -34,6 +40,8 @@ export async function GET(
   }
 
   const now = new Date();
+  // Events stay visible while online booking is paused; signing up is closed.
+  const bookingOpen = (await loadBookingGate(restaurant, now)).extras.open;
 
   const rows = await db
     .select({
@@ -61,6 +69,7 @@ export async function GET(
   const result = rows.map(({ event, signupCount }) => {
     const closesAt = event.signupClosesAt ?? event.startsAt;
     const signupOpen =
+      bookingOpen &&
       event.signupEnabled &&
       closesAt > now &&
       (event.signupCapacity == null || signupCount < event.signupCapacity);
@@ -85,5 +94,5 @@ export async function GET(
     };
   });
 
-  return Response.json({ events: result }, { headers: CORS });
+  return Response.json({ events: result, bookingOpen }, { headers: CORS });
 }
