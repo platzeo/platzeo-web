@@ -1,0 +1,261 @@
+# Tests
+
+Three suites, all run from `web/`:
+
+| Command | What it runs | Needs |
+| --- | --- | --- |
+| `npm run test:unit` | Vitest, pure logic in `tests/unit` | nothing |
+| `npm run test:api` | Vitest, real HTTP against the test server, `tests/api` | docker stack |
+| `npm run test:e2e` | Playwright (Chromium) at 1440, 820 and 390 px, `tests/e2e` | docker stack |
+| `npm test` | typecheck, unit, api, e2e in that order, one summary | docker stack |
+
+`npm run typecheck` and `npm run lint` cover the test files too: they are part
+of the same TypeScript project and the same ESLint config as the app.
+`npm test -- --lint` adds ESLint to the run. It is not in the default run
+because the app code has lint errors of its own at the moment.
+
+The docker stack is Postgres and Mailpit from `dev/docker-compose.yml`
+(`node scripts/local.mjs up`).
+
+```
+npm test                              # everything
+npm test -- --only unit,api           # some stages
+npm test -- --no-build                # reuse the last test build
+npx vitest run --project unit dates   # one unit file
+npx vitest run --project api signup   # one API file
+npx playwright test booking --project=phone
+npx playwright show-report tests/.output/e2e-report
+SHOW_KNOWN_BUGS=1 npm run test:api    # known bugs fail with their real message
+```
+
+In PowerShell set variables first: `$env:TEST_NO_BUILD = "1"; npm run test:api`.
+
+## The test server
+
+API and browser tests share one server: a production build (`next build
+--webpack`, then `next start --hostname localhost`) on
+**http://localhost:3200**. Port 3100 is taken by the staff app tooling.
+
+- Database: `platzeo_test` on 127.0.0.1:54329. Never `platzeo_local`, which
+  the dev server uses.
+- Mail: Mailpit (SMTP 1025, inbox http://localhost:8025).
+- Stripe, Apple and Google credentials are empty.
+- Process time zone: UTC, like the production box.
+
+All of this comes from the process environment that
+`scripts/test-server.mjs` starts the server with (`scripts/test-env.mjs`). It
+sets every variable that any `.env*` file defines, so nothing from those files
+reaches the server. After starting, the script writes a marker row to
+`platzeo_test` and reads it back through the server's API; if the server is
+connected to another database the run stops there.
+
+The build goes to `.next`, the dev server's to `.next/dev`. Next 16 keeps the
+two apart, so the dev server on port 3000 keeps running.
+
+The suites start the server themselves. Before each run they apply pending
+migrations to `platzeo_test` and rebuild when a file in `app`, `components`,
+`lib`, `public` or the config changed since the last test build (about three
+minutes). `TEST_NO_BUILD=1` or `--no-build` skips that when only tests
+changed. The build type-checks the whole project, so a type error anywhere
+fails the build, and with it both suites.
+
+```
+npm run test:server             # build if needed and start
+npm run test:server -- status
+npm run test:server -- stop
+npm run test:server -- logs
+npm run test:server -- start --rebuild
+```
+
+The server keeps running after a suite, so the next run starts fast. Logs are
+in `tests/.output/server/`. One API or browser run happens at a time; a second
+one waits for the lock in `tests/.cache/run.lock`.
+
+Hosts: `localhost:3200` is the main site. A restaurant's own site is
+`<slug>.localhost:3200`. A browser resolves that name itself; Node does not,
+so API tests send requests to `localhost` with a `Host` header
+(`tenantRequest`).
+
+A production build sets its session cookies for `.platzeo.de` with `Secure`.
+The cookie jar of the API helpers ignores both attributes, and the browser
+fixture removes the `Domain` attribute on the way in. Nothing else about the
+login flow is changed.
+
+## Data
+
+Tests create what they need with `tests/helpers/fixtures.ts`, always with
+unique slugs and addresses, or through the app's own flows when the flow is
+what is being tested (signup, booking).
+
+- **API tests** run one file after the other. A file calls `resetDb()` in
+  `beforeAll` and builds its world from there.
+- **Browser tests** run in parallel. The database is emptied once per run;
+  every test creates its own restaurant and never assumes it is alone.
+
+`resetDb({ seed: true })` loads the seed world (`lib/db/seed.ts`, through
+`scripts/local.mjs seed --db platzeo_test`). The first call runs the seed and
+stores a copy of every table; later calls restore that copy in milliseconds.
+The copy is rebuilt when the seed, the schema or a migration changes. So far
+only `tests/api/helpers.api.test.ts` loads it, to check that it loads. The seed's accounts are listed in `.full-pass/LOGINS.md`.
+
+Mail: every address a test uses comes from `uniqueEmail()` and ends in
+`@platzeo-test.example`. The Mailpit inbox is shared with the dev server;
+`clearInbox()` only deletes mail to that domain.
+
+## Known bugs
+
+A test that exposes a real bug stays in, asserting the correct behaviour, and
+is registered with `knownBug("TT-011", "…", …)`. It is expected to fail. The
+suite stays green while the bug exists and turns red when it is fixed, which
+is the signal to change `knownBug(...)` back to `it(...)` or `test(...)`. The
+id names the finding in `.full-pass/findings/`. `npm test` counts these
+separately. For a bug that shows at some widths only, call
+`knownBugIn(["phone"], "TT-018")` at the top of a browser test.
+
+`SHOW_KNOWN_BUGS=1` runs them as ordinary tests, so each fails with its real
+message.
+
+## Adding a test
+
+Unit test, `tests/unit/<name>.test.ts`:
+
+```ts
+import { describe, expect, it } from "vitest";
+import { addDaysStr } from "@/lib/dates";
+
+describe("addDaysStr", () => {
+  it("rolls over the year", () => {
+    expect(addDaysStr("2026-12-31", 1)).toBe("2027-01-01");
+  });
+});
+```
+
+Unit tests run with `TZ=UTC`. Code under test must not depend on the process
+time zone; `tests/unit/dates.test.ts` shows how to check that.
+
+API test, `tests/api/<name>.api.test.ts`:
+
+```ts
+import { beforeAll, expect, it } from "vitest";
+import { login } from "../helpers/auth";
+import { resetDb } from "../helpers/db";
+import { createOwnedRestaurant, type OwnedRestaurant } from "../helpers/fixtures";
+import { request, tenantRequest } from "../helpers/http";
+
+let home: OwnedRestaurant;
+
+beforeAll(async () => {
+  await resetDb();
+  home = await createOwnedRestaurant();
+});
+
+it("the owner sees the tables", async () => {
+  const jar = await login(home.owner.email, home.owner.password);
+  const res = await request("/api/admin/tables", { jar });
+  expect(res.status).toBe(200);
+});
+
+it("the booking page is up", async () => {
+  expect((await tenantRequest(home.restaurant.slug, "/")).status).toBe(200);
+});
+```
+
+Browser test, `tests/e2e/<name>.spec.ts`. Import `test` and `expect` from
+`./fixtures`, not from `@playwright/test`:
+
+```ts
+import { tenantUrl } from "../helpers/env";
+import { createOwnedRestaurant } from "../helpers/fixtures";
+import { expect, expectNoHorizontalOverflow, loginAs, test } from "./fixtures";
+
+test("the dashboard fits the screen", async ({ page, context, issues }) => {
+  const home = await createOwnedRestaurant();
+  await loginAs(context, home.owner.email, home.owner.password);
+  await page.goto("/admin/dashboard");
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  expect(issues.all()).toEqual([]);
+});
+```
+
+Every browser test runs in the three projects `desktop`, `tablet` and
+`phone`. Screenshots, traces and the HTML report of failed tests are in
+`tests/.output/`.
+
+## Helpers
+
+`tests/helpers/env.ts`
+- `TEST_ORIGIN`, `TEST_HOST`, `TEST_PORT`, `TEST_DATABASE_URL`, `MAILPIT_URL`
+- `tenantHost(slug)`, `tenantOrigin(slug)`, `tenantUrl(slug, path)`
+- `uniqueSlug(prefix)`, `uniqueEmail(prefix)`, `uniqueId()`
+
+`tests/helpers/db.ts`
+- `db`, `sql`, `schema`: Drizzle and postgres.js on `platzeo_test`, with the
+  app's schema. Do not import `@/lib/db` in tests.
+- `resetDb({ seed? })`: empty every table, optionally load the seed world.
+- `snapshotDb(name, label?)`, `restoreSnapshot(name)`, `snapshotLabel(name)`,
+  `dropSnapshot(name)`: named copies of every table, for a starting state
+  that is expensive to build.
+- `closeDb()`: done for you in API tests.
+
+`tests/helpers/fixtures.ts`
+- `createRestaurant(overrides)`: a bare, active restaurant.
+- `createBookableRestaurant(overrides)`: open daily 11:00 to 22:00, three
+  tables, instant confirmation. Returns `{ restaurant, tables, shifts }`.
+- `createOwnedRestaurant(overrides)`: the same plus `owner`.
+- `createUser({ role, restaurantId, … })`, `createPlatformAdmin()`: accounts
+  that can log in; return `{ user, email, password }`.
+- `createApiKey(userId, restaurantId)`: a `plz_live_…` key.
+- `createStaffToken(userId, { deviceForRestaurantId, ttlMs, revoked })`: a
+  `plz_staff_…` staff app token.
+
+`tests/helpers/http.ts`
+- `request(path, options)`: a request to the test server. Options: `method`,
+  `json`, `form`, `body`, `headers`, `jar`, `host`, `bearer`, `apiKey`, `ip`,
+  `followRedirects`. Returns `{ status, headers, body, json(), location,
+  setCookies }`. Redirects are not followed unless asked, and never off the
+  test server.
+- `tenantRequest(slug, path, options)`: the same on a restaurant's host.
+- `requestUrl(url, options)`: for an absolute URL on the test server.
+- `CookieJar`
+- Each request gets a random client address, so the server's rate limiter
+  stays out of the way. Pass `ip` to test the limiter.
+
+`tests/helpers/auth.ts`
+- `login(email, password)`: the real next-auth credentials flow; returns a
+  cookie jar, cached per account. Throws when the login fails.
+- `tryLogin(email, password)`: the same without throwing.
+- `sessionOf(jar)`, `forgetLogins()`
+- `staffRequest(token, path, options)`, `apiKeyRequest(key, path, options)`
+
+`tests/helpers/mailpit.ts`
+- `waitForMail({ to, subject?, timeoutMs? })`: newest matching mail with
+  `subject`, `html`, `text`, `links`.
+- `mailsTo(to)`, `expectNoMail(to)`, `clearInbox(to?)`
+- `mailLink(mail, pattern)`: first link that matches.
+- `toTestUrl(link)`: maps `https://<slug>.platzeo.de/…` and
+  `https://www.platzeo.de/…` onto the test server.
+
+`tests/helpers/routes.ts`
+- `apiRoutes("app/api/admin")`, `routeCalls(routes)`: the route files on
+  disk with their methods, for sweeps over every route.
+
+`tests/helpers/known-bug.ts`
+- `knownBug(finding, name, fn)` for Vitest.
+
+`tests/e2e/fixtures.ts`
+- `test`, `expect`
+- fixture `issues`: `consoleErrors`, `pageErrors`, `failedRequests`,
+  `blockedRequests`, `all()`.
+- fixture `partnerSite(html)`: serves a page from another origin, for embeds.
+- `expectNoHorizontalOverflow(page)`
+- `loginAs(context, email, password)`: log in without the form.
+- `loginThroughForm(page, email, password)`
+- `knownBug(finding, title, body)`, `knownBugIn(projects, finding)`
+- Requests to any host but the test server are blocked.
+
+## Files that must not be deployed
+
+`tests/` (including `tests/.output` and `tests/.cache`), `vitest.config.ts`,
+`playwright.config.ts` and `scripts/test-*.mjs` are development only. The
+deploy rsync uploads the whole folder, so they need an exclude there.

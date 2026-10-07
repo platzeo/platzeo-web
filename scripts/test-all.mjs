@@ -1,0 +1,227 @@
+#!/usr/bin/env node
+/**
+ * `npm test`: every check in order, with one summary at the end.
+ *
+ *   typecheck   tsc --noEmit
+ *   lint        eslint (only with --lint; see tests/README.md)
+ *   unit        vitest, pure logic
+ *   server      build and start the test server, migrate the test database
+ *   api         vitest against the test server
+ *   e2e         playwright against the test server, three widths
+ *
+ * A failing stage does not stop the later ones, except that api and e2e are
+ * not run when the test server could not be built or started.
+ *
+ *   npm test                        everything
+ *   npm test -- --only unit,api     some stages
+ *   npm test -- --lint              also run eslint
+ *   npm test -- --no-build          reuse the last test build
+ *   npm test -- --stop              stop the test server afterwards
+ */
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { OUTPUT_DIR, WEB_DIR } from "./test-env.mjs";
+import { acquireRunLock, ensureServer, releaseRunLock, stopServer } from "./test-server.mjs";
+
+const args = process.argv.slice(2);
+const flag = (name) => args.includes(name);
+const onlyAt = args.indexOf("--only");
+const only = onlyAt >= 0 ? new Set((args[onlyAt + 1] ?? "").split(",")) : null;
+const wanted = (stage) => (only ? only.has(stage) : stage !== "lint" || flag("--lint"));
+
+const bin = (...parts) => join(WEB_DIR, "node_modules", ...parts);
+const KNOWN_BUG = /\[known bug: ([^\]]+)\]/;
+
+const results = [];
+
+function run(name, script, scriptArgs, env = {}) {
+  const started = Date.now();
+  console.log(`\n━━ ${name} ━━`);
+  const res = spawnSync(process.execPath, [script, ...scriptArgs], {
+    cwd: WEB_DIR,
+    stdio: "inherit",
+    env: { ...process.env, ...env },
+  });
+  return { ok: res.status === 0, seconds: Math.round((Date.now() - started) / 1000) };
+}
+
+function readJson(file) {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function vitestCounts(file) {
+  const report = readJson(file);
+  if (!report) return null;
+  const counts = { passed: 0, failed: 0, knownBugs: 0, skipped: 0, failures: [], bugs: {} };
+  for (const suite of report.testResults ?? []) {
+    // A file that could not be loaded has no assertions, only a message.
+    if (suite.status === "failed" && (suite.assertionResults ?? []).length === 0) {
+      counts.failed += 1;
+      counts.failures.push(`${suite.name}: ${String(suite.message).split("\n")[0]}`);
+    }
+    for (const test of suite.assertionResults ?? []) {
+      const bug = KNOWN_BUG.exec(test.fullName)?.[1];
+      if (test.status === "failed") {
+        counts.failed += 1;
+        counts.failures.push(test.fullName);
+      } else if (test.status === "passed" && bug) {
+        counts.knownBugs += 1;
+        counts.bugs[bug] = (counts.bugs[bug] ?? 0) + 1;
+      } else if (test.status === "passed") {
+        counts.passed += 1;
+      } else {
+        counts.skipped += 1;
+      }
+    }
+  }
+  return counts;
+}
+
+function playwrightCounts(file) {
+  const report = readJson(file);
+  if (!report) return null;
+  const counts = { passed: 0, failed: 0, knownBugs: 0, skipped: 0, failures: [], bugs: {} };
+  const visit = (suite) => {
+    for (const spec of suite.specs ?? []) {
+      for (const test of spec.tests ?? []) {
+        const label = `[${test.projectName}] ${spec.title}`;
+        const bug =
+          KNOWN_BUG.exec(spec.title)?.[1] ??
+          test.annotations?.find((a) => a.type === "known bug")?.description;
+        if (test.status === "skipped") counts.skipped += 1;
+        else if (test.status === "unexpected" || test.status === "flaky") {
+          counts.failed += 1;
+          counts.failures.push(label);
+        } else if (test.expectedStatus === "failed") {
+          counts.knownBugs += 1;
+          const id = bug ?? "unnamed";
+          counts.bugs[id] = (counts.bugs[id] ?? 0) + 1;
+        } else counts.passed += 1;
+      }
+    }
+    for (const child of suite.suites ?? []) visit(child);
+  };
+  for (const suite of report.suites ?? []) visit(suite);
+  for (const error of report.errors ?? []) {
+    counts.failed += 1;
+    counts.failures.push(String(error.message ?? error).split("\n")[0]);
+  }
+  return counts;
+}
+
+function record(name, outcome, counts = null, note = "") {
+  results.push({ name, ...outcome, counts, note });
+}
+
+mkdirSync(OUTPUT_DIR, { recursive: true });
+
+if (wanted("typecheck")) {
+  record("typecheck", run("typecheck", bin("typescript", "bin", "tsc"), ["--noEmit"]));
+}
+
+if (wanted("lint")) {
+  record("lint", run("lint", bin("eslint", "bin", "eslint.js"), []));
+}
+
+if (wanted("unit")) {
+  const file = join(OUTPUT_DIR, "unit-results.json");
+  rmSync(file, { force: true });
+  const outcome = run("unit", bin("vitest", "vitest.mjs"), [
+    "run", "--project", "unit", `--outputFile.json=${file}`,
+  ]);
+  record("unit", outcome, vitestCounts(file));
+}
+
+let serverOk = true;
+if (wanted("api") || wanted("e2e")) {
+  console.log("\n━━ server ━━");
+  const started = Date.now();
+  try {
+    await acquireRunLock("npm test (server)");
+    await ensureServer({ noBuild: flag("--no-build") || process.env.TEST_NO_BUILD === "1" });
+  } catch (err) {
+    serverOk = false;
+    console.error(err.message);
+  } finally {
+    releaseRunLock();
+  }
+  record("server", { ok: serverOk, seconds: Math.round((Date.now() - started) / 1000) });
+}
+
+// The server stage has just built; the suites reuse that build even if a
+// file changes while they run.
+const reuse = { TEST_NO_BUILD: "1" };
+
+if (wanted("api")) {
+  if (!serverOk) record("api", { ok: false, seconds: 0 }, null, "not run: no test server");
+  else {
+    const file = join(OUTPUT_DIR, "api-results.json");
+    rmSync(file, { force: true });
+    const outcome = run(
+      "api",
+      bin("vitest", "vitest.mjs"),
+      ["run", "--project", "api", `--outputFile.json=${file}`],
+      reuse,
+    );
+    record("api", outcome, vitestCounts(file));
+  }
+}
+
+if (wanted("e2e")) {
+  if (!serverOk) record("e2e", { ok: false, seconds: 0 }, null, "not run: no test server");
+  else {
+    const file = join(OUTPUT_DIR, "e2e-results.json");
+    rmSync(file, { force: true });
+    const outcome = run("e2e", bin("@playwright", "test", "cli.js"), ["test"], reuse);
+    record("e2e", outcome, playwrightCounts(file));
+  }
+}
+
+if (flag("--stop")) await stopServer();
+
+// ─── Summary ────────────────────────────────────────────────────────
+
+const pad = (value, width) => String(value).padEnd(width);
+console.log("\n━━ summary ━━");
+console.log(
+  pad("stage", 11) + pad("result", 8) + pad("passed", 8) + pad("failed", 8) + pad("known bugs", 12) + pad("skipped", 9) + "time",
+);
+for (const r of results) {
+  const c = r.counts;
+  console.log(
+    pad(r.name, 11) +
+      pad(r.ok ? "ok" : "FAILED", 8) +
+      pad(c ? c.passed : "", 8) +
+      pad(c ? c.failed : "", 8) +
+      pad(c ? c.knownBugs : "", 12) +
+      pad(c ? c.skipped : "", 9) +
+      `${r.seconds} s` +
+      (r.note ? `  (${r.note})` : ""),
+  );
+}
+
+for (const r of results) {
+  if (!r.counts?.failures.length) continue;
+  console.log(`\nFailed in ${r.name}:`);
+  for (const failure of r.counts.failures.slice(0, 40)) console.log(`  - ${failure}`);
+  if (r.counts.failures.length > 40) console.log(`  … and ${r.counts.failures.length - 40} more`);
+}
+
+const bugs = {};
+for (const r of results) {
+  for (const [id, n] of Object.entries(r.counts?.bugs ?? {})) bugs[id] = (bugs[id] ?? 0) + n;
+}
+if (Object.keys(bugs).length > 0) {
+  const list = Object.entries(bugs)
+    .sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true }))
+    .map(([id, n]) => `${id} (${n})`)
+    .join(", ");
+  console.log(`\nKnown bugs still failing as expected: ${list}`);
+}
+
+process.exit(results.every((r) => r.ok) ? 0 : 1);
