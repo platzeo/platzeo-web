@@ -76,7 +76,7 @@ export function CalendarPicker({ selectedDate, onSelect }: CalendarPickerProps) 
 
   return (
     <div
-      className="w-full bg-[var(--color-surface-container-lowest)] rounded-lg p-4"
+      className="w-full bg-[var(--color-surface-container-lowest)] rounded-lg p-4 [@media(pointer:coarse)]:p-2"
       style={{ boxShadow: "var(--shadow-ambient)" }}
     >
       {/* Month navigation */}
@@ -132,7 +132,8 @@ export function CalendarPicker({ selectedDate, onSelect }: CalendarPickerProps) 
               aria-pressed={isSelected}
               className={[
                 // Square with a mouse; 40 px high where a finger does the
-                // pointing (the width is what the column leaves).
+                // pointing. The reservation page widens its column for touch
+                // so the cells are 40 px wide there too.
                 "relative flex flex-col items-center justify-center w-full aspect-square [@media(pointer:coarse)]:aspect-auto [@media(pointer:coarse)]:h-10 rounded text-xs [@media(pointer:coarse)]:text-sm font-medium transition-colors",
                 isSelected
                   ? "bg-[var(--color-primary)] text-white"

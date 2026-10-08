@@ -1053,7 +1053,7 @@ export function FloorPlanView({
   }, [state.redoStack, floorPlanElements, dispatch, commitElements]);
 
   const areaOptions = useMemo(
-    () => [{ id: "all", name: "Alle", color: null as string | null }, ...areas.map((a) => ({ id: a.id, name: a.name, color: a.color }))],
+    () => [{ id: "all", name: "Alle Bereiche", color: null as string | null }, ...areas.map((a) => ({ id: a.id, name: a.name, color: a.color }))],
     [areas],
   );
 
@@ -1066,10 +1066,13 @@ export function FloorPlanView({
         {areaOptions.map((a) => (
           <button
             key={a.id}
+            type="button"
+            aria-pressed={selectedAreaId === a.id}
             onClick={() => { setSelectedAreaId(a.id); setSelection(null); }}
             className={cn(
-              // For a finger: 36 px to look at, 44 px to hit.
-              "relative flex flex-shrink-0 items-center gap-1.5 px-3 h-7 pointer-coarse:h-9 pointer-coarse:px-4 pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1 rounded-full text-xs font-bold uppercase tracking-[0.04em] whitespace-nowrap transition-colors",
+              // The same plain filter buttons as above the table list, not
+              // caps pills. For a finger: 36 px to look at, 44 px to hit.
+              "relative flex flex-shrink-0 items-center gap-1.5 px-3 h-8 pointer-coarse:h-9 pointer-coarse:px-4 pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1 rounded-md text-sm font-medium whitespace-nowrap transition-colors",
               selectedAreaId === a.id
                 ? "bg-[var(--color-primary)] text-white"
                 : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]",
@@ -1268,7 +1271,7 @@ export function FloorPlanView({
       {/* Unplaced tables */}
       {canEditPlan && unplacedTables.length > 0 && (
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
+          <p className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-2">
             Nicht platziert ({unplacedTables.length})
           </p>
           <div className="flex flex-wrap gap-2">
@@ -1300,7 +1303,7 @@ export function FloorPlanView({
                 className="flex items-center gap-2 px-3 py-2 pointer-coarse:min-h-11 rounded-lg border-2 border-dashed border-[var(--color-outline-variant)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] text-[var(--color-on-surface-variant)] transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span className="text-xs font-bold uppercase tracking-[0.05em]">Neuer Tisch</span>
+                <span className="text-sm font-medium">Neuer Tisch</span>
               </button>
             )}
           </div>
@@ -1313,14 +1316,14 @@ export function FloorPlanView({
           className="self-start flex items-center gap-2 px-3 py-2 pointer-coarse:min-h-11 rounded-lg border-2 border-dashed border-[var(--color-outline-variant)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] text-[var(--color-on-surface-variant)] transition-colors"
         >
           <Plus className="w-3.5 h-3.5" />
-          <span className="text-xs font-bold uppercase tracking-[0.05em]">Neuer Tisch</span>
+          <span className="text-sm font-medium">Neuer Tisch</span>
         </button>
       )}
 
       {/* Unplaced activities */}
       {canEditPlan && unplacedResources.length > 0 && (
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
+          <p className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-2">
             Aktivitäten · nicht platziert ({unplacedResources.length})
           </p>
           <div className="flex flex-wrap gap-2">
