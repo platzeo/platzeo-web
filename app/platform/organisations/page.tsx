@@ -1,548 +1,696 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
-import { Building2, Plus, Store, Loader2, Pencil, Trash2, X, Check, Search } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import Link from "next/link";
+import { Loader2, Plus, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
-import { api } from "@/lib/api";
-import { PLAN_LIST, PLANS as PLAN_DEFS } from "@/lib/billing/plans";
+import { useAccess } from "@/components/access-provider";
+import { PLAN_LIST, planName } from "@/lib/billing/plans";
+import { matchesSearch } from "@/lib/search";
+import { fmtDate, platformRequest, plural, restaurantStatusText } from "@/components/platform/format";
+import { Cell, Row, Rows } from "@/components/platform/rows";
 
-type PlatformPlan = "starter" | "pro" | "kette";
+type Organisation = {
+  id: string;
+  name: string;
+  plan: string;
+  billingEmail: string;
+  createdAt: string;
+  restaurantCount: number;
+  archivedCount: number;
+  ownerCount: number;
+  countedThisMonth: number;
+  periodLabel: string;
+  hasLiveSubscription: boolean;
+};
 
-const planConfig: Record<PlatformPlan, { label: string; class: string }> = {
-  starter: { label: PLAN_DEFS.starter.name, class: "bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)]" },
-  pro:     { label: PLAN_DEFS.pro.name, class: "bg-[var(--color-tertiary-container)] text-[var(--color-tertiary)]" },
-  kette:   { label: PLAN_DEFS.kette.name, class: "bg-[var(--color-primary)]/10 text-[var(--color-primary)]" },
+type Restaurant = { id: string; name: string; city: string | null; status: string; orgId: string | null };
+type User = { id: string; firstName: string; lastName: string; email: string; role: string; orgId: string | null };
+type Member = {
+  userId: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  role: string;
+  accountLevel: string;
 };
 
 const PLANS = PLAN_LIST.map((p) => ({ value: p.id, label: p.name }));
 
+const linkClass =
+  "text-[var(--color-primary)] underline decoration-[var(--color-outline-variant)] underline-offset-2 hover:decoration-[var(--color-primary)]";
+
+const personLabel = (p: { firstName: string; lastName: string; email: string }) =>
+  `${p.firstName} ${p.lastName}`.trim() || p.email;
+
+function message(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
+
 export default function OrganisationsPage() {
-  const [orgs, setOrgs] = useState<any[]>([]);
-  const [restaurants, setRestaurants] = useState<any[]>([]);
-  const [users, setUsers] = useState<any[]>([]);
-  // People who could own the selected organisation: members of its restaurants.
-  const [ownerCandidates, setOwnerCandidates] = useState<any[]>([]);
-  const [ownerSaving, setOwnerSaving] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const ids = useId();
+  const { canAccount } = useAccess();
+  const mayManage = canAccount("platform.organisations.manage");
+  const mayManageUsers = canAccount("platform.users.manage");
+  const mayMove = canAccount("platform.restaurants.manage");
 
-  // Create modal
-  const [showCreate, setShowCreate] = useState(false);
-  const [createForm, setCreateForm] = useState({ name: "", billingEmail: "", plan: "starter" });
-  const [createLoading, setCreateLoading] = useState(false);
-
-  // Detail/edit modal
-  const [selectedOrg, setSelectedOrg] = useState<any>(null);
-  const [editMode, setEditMode] = useState(false);
-  const [editForm, setEditForm] = useState({ name: "", billingEmail: "", plan: "starter" });
-  const [editLoading, setEditLoading] = useState(false);
-
-  // Delete
-  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
-  const [deleteLoading, setDeleteLoading] = useState(false);
-
-  // Search
+  const [orgs, setOrgs] = useState<Organisation[] | null>(null);
+  const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
+  const [users, setUsers] = useState<User[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [search, setSearch] = useState("");
 
-  async function load() {
+  // Create
+  const [showCreate, setShowCreate] = useState(false);
+  const [createForm, setCreateForm] = useState({ name: "", billingEmail: "", plan: "starter" });
+  const [createErrors, setCreateErrors] = useState<Record<string, string>>({});
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [createBusy, setCreateBusy] = useState(false);
+
+  // Detail
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState({ name: "", billingEmail: "", plan: "starter" });
+  const [editErrors, setEditErrors] = useState<Record<string, string>>({});
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [detailNotice, setDetailNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [candidates, setCandidates] = useState<Member[]>([]);
+  const [ownerChoice, setOwnerChoice] = useState("");
+  const [orphanChoice, setOrphanChoice] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const load = useCallback(async () => {
     try {
+      // The side lists are extras; without them the page still works.
       const [o, r, u] = await Promise.all([
-        api.platform.getOrganisations(),
-        api.platform.getRestaurants(),
-        api.platform.getUsers(),
+        platformRequest<Organisation[]>("/api/platform/organisations"),
+        platformRequest<Restaurant[]>("/api/platform/restaurants").catch(() => [] as Restaurant[]),
+        platformRequest<User[]>("/api/platform/users").catch(() => [] as User[]),
       ]);
-      setOrgs(o || []);
-      setRestaurants(r || []);
-      setUsers(u || []);
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
+      setOrgs(o ?? []);
+      setRestaurants(r ?? []);
+      setUsers(u ?? []);
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(message(err, "Die Organisationen konnten nicht geladen werden."));
     }
-  }
+  }, []);
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-  const orgRestaurantsMap = (orgId: string) => restaurants.filter((r) => r.orgId === orgId);
-  const unassignedRestaurants = restaurants.filter((r) => !r.orgId);
-  const orgOwners = (orgId: string) => users.filter((u) => u.orgId === orgId && u.role === "org_owner");
+  const selected = orgs?.find((o) => o.id === selectedId) ?? null;
+  const restaurantsOf = (orgId: string) => restaurants.filter((r) => r.orgId === orgId);
+  const ownersOf = (orgId: string) => users.filter((u) => u.orgId === orgId && u.role === "org_owner");
+  const orphans = restaurants.filter((r) => !r.orgId);
 
-  // Members of the organisation's restaurants, owners first. Platform
-  // accounts keep their role and are not offered.
-  async function loadOwnerCandidates(orgId: string) {
-    setOwnerCandidates([]);
-    try {
-      const lists = await Promise.all(
-        restaurants.filter((r) => r.orgId === orgId).map((r) => api.platform.getRestaurantUsers(r.id)),
-      );
-      const byId = new Map<string, any>();
-      for (const member of lists.flat()) {
-        if (member.accountRole === "platform_admin" || member.accountRole === "platform_support") continue;
-        const known = byId.get(member.userId);
-        if (!known || (member.role === "restaurant_owner" && known.role !== "restaurant_owner")) {
-          byId.set(member.userId, member);
-        }
-      }
-      setOwnerCandidates(
-        [...byId.values()].sort(
-          (a, b) =>
-            Number(b.role === "restaurant_owner") - Number(a.role === "restaurant_owner") ||
-            `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, "de"),
-        ),
-      );
-    } catch (err: any) {
-      setError(err.message);
-    }
-  }
-
-  async function handleAssignOwner(orgId: string, userId: string) {
-    setOwnerSaving(true);
-    try {
-      await api.platform.updateUser(userId, { role: "org_owner", orgId });
-      await load();
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setOwnerSaving(false);
-    }
-  }
-
-  const filteredOrgs = useMemo(() => {
-    if (!search) return orgs;
-    const q = search.toLowerCase();
-    return orgs.filter(o =>
-      o.name.toLowerCase().includes(q) ||
-      o.billingEmail.toLowerCase().includes(q) ||
-      o.plan.toLowerCase().includes(q)
-    );
+  const shown = useMemo(() => {
+    if (!orgs) return [];
+    return orgs.filter((o) => matchesSearch(search, [o.name, o.billingEmail, planName(o.plan)]));
   }, [orgs, search]);
 
-  async function handleCreate() {
-    if (!createForm.name || !createForm.billingEmail) return;
-    setCreateLoading(true);
+  // People who could own the selected organisation: members of its
+  // restaurants, owners first. Platform accounts keep their role.
+  const loadCandidates = useCallback(
+    async (orgId: string) => {
+      setCandidates([]);
+      try {
+        const lists = await Promise.all(
+          restaurants
+            .filter((r) => r.orgId === orgId)
+            .map((r) => platformRequest<Member[]>(`/api/platform/restaurants/${r.id}/users`)),
+        );
+        const byId = new Map<string, Member>();
+        for (const member of lists.flat()) {
+          if (member.accountLevel === "platform_admin" || member.accountLevel === "platform_support") continue;
+          const known = byId.get(member.userId);
+          if (!known || (member.role === "restaurant_owner" && known.role !== "restaurant_owner")) {
+            byId.set(member.userId, member);
+          }
+        }
+        setCandidates(
+          [...byId.values()].sort(
+            (a, b) =>
+              Number(b.role === "restaurant_owner") - Number(a.role === "restaurant_owner") ||
+              `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, "de"),
+          ),
+        );
+      } catch {
+        // Without the list nobody can be picked; the dialog says how to invite.
+      }
+    },
+    [restaurants],
+  );
+
+  function open(org: Organisation) {
+    setSelectedId(org.id);
+    setEditForm({ name: org.name, billingEmail: org.billingEmail, plan: org.plan });
+    setEditErrors({});
+    setDetailError(null);
+    setDetailNotice(null);
+    setOwnerChoice("");
+    setOrphanChoice("");
+    setConfirmDelete(false);
+    void loadCandidates(org.id);
+  }
+
+  function close() {
+    if (busy) return;
+    setSelectedId(null);
+  }
+
+  async function create(e: React.FormEvent) {
+    e.preventDefault();
+    setCreateBusy(true);
+    setCreateError(null);
+    setCreateErrors({});
     try {
-      await api.platform.createOrganisation(createForm);
+      const res = await fetch("/api/platform/organisations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(createForm),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setCreateErrors((body?.errors as Record<string, string>) ?? {});
+        setCreateError(body?.error ?? "Die Organisation konnte nicht angelegt werden.");
+        return;
+      }
       setShowCreate(false);
       setCreateForm({ name: "", billingEmail: "", plan: "starter" });
+      setNotice(`${body.name} ist angelegt. Die Testphase läuft 14 Tage.`);
       await load();
-    } catch (err: any) {
-      setError(err.message);
+    } catch {
+      setCreateError("Der Server ist nicht erreichbar. Bitte versuchen Sie es erneut.");
     } finally {
-      setCreateLoading(false);
+      setCreateBusy(false);
     }
   }
 
-  async function handleEdit() {
-    if (!selectedOrg || !editForm.name || !editForm.billingEmail) return;
-    setEditLoading(true);
+  async function saveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selected) return;
+    setBusy("edit");
+    setDetailError(null);
+    setDetailNotice(null);
+    setEditErrors({});
     try {
-      await api.platform.updateOrganisation(selectedOrg.id, editForm);
-      setSelectedOrg(null);
-      setEditMode(false);
-      await load();
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setEditLoading(false);
-    }
-  }
-
-  async function handleDelete(orgId: string) {
-    setDeleteLoading(true);
-    try {
-      await api.platform.deleteOrganisation(orgId);
-      setDeleteConfirm(null);
-      setSelectedOrg(null);
-      await load();
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setDeleteLoading(false);
-    }
-  }
-
-  async function handleRemoveRestaurantFromOrg(restaurantId: string) {
-    try {
-      await api.platform.updateRestaurant(restaurantId, { orgId: null });
-      await load();
-      // Update the selected org's view
-      if (selectedOrg) {
-        const updated = orgs.find((o) => o.id === selectedOrg.id);
-        if (updated) setSelectedOrg(updated);
+      const res = await fetch(`/api/platform/organisations/${selected.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: editForm.name,
+          billingEmail: editForm.billingEmail,
+          // With a running subscription the plan follows Stripe.
+          ...(selected.hasLiveSubscription ? {} : { plan: editForm.plan }),
+        }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setEditErrors((body?.errors as Record<string, string>) ?? {});
+        setDetailError(body?.error ?? "Die Änderungen konnten nicht gespeichert werden.");
+        return;
       }
-    } catch (err: any) {
-      setError(err.message);
+      await load();
+      setDetailNotice("Änderungen gespeichert.");
+    } catch {
+      setDetailError("Der Server ist nicht erreichbar. Bitte versuchen Sie es erneut.");
+    } finally {
+      setBusy(null);
     }
   }
 
-  function openDetail(org: any) {
-    setSelectedOrg(org);
-    setEditForm({ name: org.name, billingEmail: org.billingEmail, plan: org.plan });
-    setEditMode(false);
-    void loadOwnerCandidates(org.id);
+  async function act(key: string, run: () => Promise<string | null>) {
+    setBusy(key);
+    setDetailError(null);
+    setDetailNotice(null);
+    try {
+      const done = await run();
+      await load();
+      if (done) setDetailNotice(done);
+    } catch (err) {
+      setDetailError(message(err, "Das hat nicht geklappt. Bitte versuchen Sie es erneut."));
+    } finally {
+      setBusy(null);
+    }
   }
 
-  if (loading) {
+  async function remove() {
+    if (!selected) return;
+    setBusy("delete");
+    setDetailError(null);
+    try {
+      await platformRequest(`/api/platform/organisations/${selected.id}`, { method: "DELETE" });
+      const name = selected.name;
+      setSelectedId(null);
+      setNotice(`${name} ist gelöscht.`);
+      await load();
+    } catch (err) {
+      setDetailError(message(err, "Die Organisation konnte nicht gelöscht werden."));
+      setConfirmDelete(false);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (!orgs) {
     return (
-      <div className="flex-1 flex items-center justify-center">
-        <Loader2 className="w-6 h-6 animate-spin text-[var(--color-outline)]" />
+      <div className="flex-1 flex items-center justify-center px-4">
+        {loadError ? (
+          <p role="alert" className="text-sm text-[var(--color-error)]">{loadError}</p>
+        ) : (
+          <Loader2 className="w-6 h-6 animate-spin text-[var(--color-outline)]" />
+        )}
       </div>
     );
   }
 
+  const selectedRestaurants = selected ? restaurantsOf(selected.id) : [];
+  const selectedOwners = selected ? ownersOf(selected.id) : [];
+  const freeCandidates = candidates.filter((c) => !selectedOwners.some((u) => u.id === c.userId));
+  const chosenOwner = freeCandidates.find((c) => c.userId === ownerChoice) ?? null;
+  // Restaurants cannot be deleted, so an organisation that has one stays.
+  const deletable = !!selected && selectedRestaurants.length === 0 && !selected.hasLiveSubscription;
+
   return (
-    <div className="flex-1 flex flex-col">
-      <header className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pl-14 pr-4 md:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
-        <div>
+    <div className="flex-1 flex flex-col min-w-0">
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 pl-14 pr-4 md:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
+        <div className="min-w-0">
           <h1 className="font-display text-lg sm:text-xl font-semibold text-[var(--color-on-surface)]">Organisationen</h1>
-          <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">{orgs.length} Org-Accounts</p>
+          <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
+            {plural(orgs.length, "Organisation", "Organisationen")}
+          </p>
         </div>
-        <div className="flex items-center gap-3 w-full sm:w-auto">
-          <div className="flex items-center gap-2 bg-[var(--color-surface-container-low)] rounded-md px-3 h-9 border border-[var(--color-surface-container-high)] flex-1 sm:w-56">
-            <Search className="w-3.5 h-3.5 text-[var(--color-outline)] flex-shrink-0" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Suchen…"
-              className="flex-1 text-sm bg-transparent outline-none text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)]"
-            />
-          </div>
-          <Button size="sm" variant="primary" onClick={() => setShowCreate(true)}>
+        {mayManage && (
+          <Button
+            size="sm"
+            variant="primary"
+            className="max-sm:h-11"
+            onClick={() => {
+              setCreateError(null);
+              setCreateErrors({});
+              setShowCreate(true);
+            }}
+          >
             <Plus className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Organisation erstellen</span>
-            <span className="sm:hidden">Erstellen</span>
+            Organisation erstellen
           </Button>
-        </div>
+        )}
       </header>
 
-      {error && (
-        <div className="mx-8 mt-4 p-3 rounded-lg bg-[var(--color-error-container)] text-sm text-[var(--color-error)] flex items-center justify-between">
-          {error}
-          <button onClick={() => setError(null)}><X className="w-4 h-4" /></button>
-        </div>
-      )}
+      <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 min-w-0">
+        <div className="max-w-[1240px] space-y-6">
+          {notice && (
+            <p role="status" className="flex items-start justify-between gap-3 text-sm text-[var(--color-primary)]">
+              <span className="min-w-0 break-words">{notice}</span>
+              <button type="button" aria-label="Meldung schließen" onClick={() => setNotice(null)} className="flex-shrink-0 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </p>
+          )}
+          {loadError && (
+            <p role="alert" className="text-sm text-[var(--color-error)]">{loadError}</p>
+          )}
 
-      <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {filteredOrgs.map((org) => {
-            const orgRests = orgRestaurantsMap(org.id);
-            const totalRes = orgRests.reduce((s: number, r: any) => s + (r.reservationCount || 0), 0);
-            const cfg = planConfig[org.plan as PlatformPlan] || planConfig.starter;
-            return (
-              <div
-                key={org.id}
-                onClick={() => openDetail(org)}
-                className="bg-[var(--color-surface-container-lowest)] rounded-lg overflow-hidden cursor-pointer hover:shadow-lg transition-shadow"
-                style={{ boxShadow: "var(--shadow-ambient)" }}
-              >
-                <div className="px-6 pt-5 pb-4 border-b border-[var(--color-surface-container)]">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-lg bg-[var(--color-surface-container-low)] flex items-center justify-center flex-shrink-0">
-                        <Building2 className="w-5 h-5 text-[var(--color-on-surface-variant)]" />
-                      </div>
-                      <div>
-                        <p className="font-display text-base font-semibold text-[var(--color-on-surface)]">{org.name}</p>
-                        <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">{org.billingEmail}</p>
-                        {org.restaurantCount > 0 && org.ownerCount === 0 && (
-                          <p className="text-xs text-[var(--color-status-pending)] mt-1" data-testid="org-no-owner">
-                            Kein Organisationsinhaber
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                    <span className={`text-xs font-bold uppercase tracking-[0.05em] px-2 py-0.5 rounded-sm flex-shrink-0 ${cfg.class}`}>
-                      {cfg.label}
-                    </span>
-                  </div>
-                </div>
+          <div className="relative w-full sm:w-72">
+            <label htmlFor={`${ids}-search`} className="sr-only">
+              Organisationen suchen
+            </label>
+            <Search className="pointer-events-none absolute left-0 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--color-outline)]" aria-hidden />
+            <input
+              id={`${ids}-search`}
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Name, Rechnungs-E-Mail, Tarif"
+              autoComplete="off"
+              className="input-underline w-full min-h-11 sm:min-h-0 py-2 pl-6 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent"
+            />
+          </div>
 
-                <div className="px-6 py-4 grid grid-cols-3 gap-4 border-b border-[var(--color-surface-container-low)]">
-                  <div>
-                    <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">Restaurants</p>
-                    <p className="font-display text-xl font-semibold text-[var(--color-on-surface)] mt-0.5">{org.restaurantCount}</p>
-                    {org.archivedCount > 0 && (
-                      <p className="text-xs text-[var(--color-on-surface-variant)]">dazu {org.archivedCount} archiviert</p>
-                    )}
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">Res. / Monat</p>
-                    <p className="font-display text-xl font-semibold text-[var(--color-on-surface)] mt-0.5">{totalRes}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">Erstellt</p>
-                    <p className="text-sm text-[var(--color-on-surface)] mt-1">
-                      {new Date(org.createdAt).toLocaleDateString("de")}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="px-6 py-3 space-y-1">
-                  {orgRests.map((r: any) => (
-                    <div key={r.id} className="flex items-center gap-2.5 py-1.5">
-                      <Store className="w-3.5 h-3.5 text-[var(--color-outline)] flex-shrink-0" />
-                      <p className="text-sm text-[var(--color-on-surface)] flex-1 truncate">{r.name}</p>
-                      <span className="text-xs text-[var(--color-on-surface-variant)]">
-                        {r.city}
-                        {r.status === "archived" ? `${r.city ? ", " : ""}archiviert` : ""}
-                      </span>
-                      <span
-                        className={`w-2 h-2 rounded-full flex-shrink-0 ${r.status === "active" ? "bg-[var(--color-status-confirmed)]" : r.status === "suspended" ? "bg-[var(--color-status-no-show)]" : r.status === "archived" ? "bg-[var(--color-outline)]" : "bg-[var(--color-status-pending)]"}`}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
-
-          <button
-            onClick={() => setShowCreate(true)}
-            className="rounded-lg p-8 border-2 border-dashed border-[var(--color-outline-variant)] flex flex-col items-center justify-center gap-2 text-[var(--color-on-surface-variant)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition-colors min-h-[200px]"
-          >
-            <Plus className="w-6 h-6" />
-            <span className="text-sm font-bold uppercase tracking-[0.05em]">Organisation hinzufügen</span>
-          </button>
+          {orgs.length === 0 ? (
+            <p className="text-sm text-[var(--color-on-surface-variant)] max-w-[60ch]">
+              Noch keine Organisation. Sobald sich ein Restaurant registriert oder Sie eine anlegen, steht sie hier.
+            </p>
+          ) : shown.length === 0 ? (
+            <p role="status" className="text-sm text-[var(--color-on-surface-variant)]">
+              Keine Organisation passt zu „{search.trim()}“.
+            </p>
+          ) : (
+            <Rows
+              wide="xl"
+              label="Organisationen"
+              columns="minmax(0,1.6fr) 5rem minmax(0,1.3fr) minmax(0,1fr) 6.5rem 5rem"
+              head={["Organisation", "Tarif", "Restaurants", `Online-Reservierungen im ${orgs[0]?.periodLabel ?? "Monat"}`, "Angelegt am", ""]}
+            >
+              {shown.map((org) => {
+                const own = restaurantsOf(org.id).filter((r) => r.status !== "archived");
+                return (
+                  <Row key={org.id}>
+                    <Cell className="break-words">
+                      <span className="font-medium">{org.name}</span>
+                      <span className="block text-xs text-[var(--color-on-surface-variant)] break-all">{org.billingEmail}</span>
+                      {org.restaurantCount > 0 && org.ownerCount === 0 && (
+                        <span className="block text-xs text-[var(--color-status-pending)]" data-testid="org-no-owner">
+                          Kein Organisationsinhaber
+                        </span>
+                      )}
+                    </Cell>
+                    <Cell label="Tarif">{planName(org.plan)}</Cell>
+                    <Cell label="Restaurants" className="break-words">
+                      {org.restaurantCount === 0
+                        ? "keines"
+                        : own.length > 0
+                          ? own.map((r) => r.name).join(", ")
+                          : org.restaurantCount}
+                      {org.archivedCount > 0 && (
+                        <span className="block text-xs text-[var(--color-on-surface-variant)]">
+                          dazu {org.archivedCount} archiviert
+                        </span>
+                      )}
+                    </Cell>
+                    <Cell label={`Online-Reservierungen im ${org.periodLabel}`} className="tabular-nums">
+                      {org.countedThisMonth.toLocaleString("de-DE")}
+                    </Cell>
+                    <Cell label="Angelegt am">{fmtDate(org.createdAt)}</Cell>
+                    <Cell>
+                      <button
+                        type="button"
+                        onClick={() => open(org)}
+                        aria-label={`${org.name} öffnen`}
+                        className="min-h-11 sm:min-h-0 text-sm text-[var(--color-primary)] hover:underline underline-offset-2 cursor-pointer"
+                      >
+                        Öffnen
+                      </button>
+                    </Cell>
+                  </Row>
+                );
+              })}
+            </Rows>
+          )}
         </div>
       </main>
 
-      {/* ── Create Organisation Modal ── */}
-      <Modal open={showCreate} onClose={() => setShowCreate(false)} title="Organisation erstellen">
-        <div className="space-y-5">
+      {/* ── Create ── */}
+      <Modal
+        open={showCreate}
+        onClose={() => !createBusy && setShowCreate(false)}
+        title="Organisation erstellen"
+        dirty={!!(createForm.name || createForm.billingEmail)}
+        error={createError}
+      >
+        <form onSubmit={create} className="space-y-5" noValidate>
           <Input
-            label="Name *"
+            label="Name"
             value={createForm.name}
             onChange={(e) => setCreateForm((f) => ({ ...f, name: e.target.value }))}
             placeholder="z. B. Gastro GmbH"
+            error={createErrors.name}
           />
           <Input
-            label="Billing E-Mail *"
+            label="Rechnungs-E-Mail"
             type="email"
             value={createForm.billingEmail}
             onChange={(e) => setCreateForm((f) => ({ ...f, billingEmail: e.target.value }))}
-            placeholder="billing@gastro.de"
+            placeholder="rechnung@beispiel.de"
+            error={createErrors.billingEmail}
           />
           <Select
-            label="Plan"
+            label="Tarif"
             value={createForm.plan}
             onChange={(e) => setCreateForm((f) => ({ ...f, plan: e.target.value }))}
             options={PLANS}
+            error={createErrors.plan}
           />
-          <div className="flex gap-3 pt-2">
-            <Button variant="secondary" onClick={() => setShowCreate(false)} className="flex-1">
+          <p className="text-xs leading-relaxed text-[var(--color-on-surface-variant)]">
+            Die Organisation beginnt mit einer Testphase von 14 Tagen. Der Tarif ist vorgemerkt und wird erst
+            berechnet, wenn die Inhaberin oder der Inhaber ihn in der Abrechnung bucht.
+          </p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" size="sm" variant="ghost" onClick={() => setShowCreate(false)} disabled={createBusy} className="max-sm:h-11">
               Abbrechen
             </Button>
-            <Button
-              onClick={handleCreate}
-              disabled={!createForm.name || !createForm.billingEmail || createLoading}
-              className="flex-1"
-            >
-              {createLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Erstellen"}
+            <Button type="submit" size="sm" disabled={createBusy || !createForm.name.trim() || !createForm.billingEmail.trim()} className="max-sm:h-11">
+              {createBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              Erstellen
             </Button>
           </div>
-        </div>
+        </form>
       </Modal>
 
-      {/* ── Organisation Detail/Edit Modal ── */}
+      {/* ── Detail ── */}
       <Modal
-        open={!!selectedOrg}
-        onClose={() => { setSelectedOrg(null); setEditMode(false); }}
-        title={selectedOrg?.name ?? "Organisation"}
+        open={!!selected}
+        onClose={close}
+        title={selected?.name ?? "Organisation"}
         className="max-w-2xl"
+        error={detailError}
       >
-        {selectedOrg && (
-          <div className="space-y-6">
-            {/* Header actions */}
-            <div className="flex items-center justify-end gap-2">
-              {editMode ? (
-                <>
-                  <Button size="sm" variant="secondary" onClick={() => setEditMode(false)}>Abbrechen</Button>
-                  <Button size="sm" onClick={handleEdit} disabled={editLoading}>
-                    {editLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <><Check className="w-3.5 h-3.5" /> Speichern</>}
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <Button size="sm" variant="secondary" onClick={() => setEditMode(true)}>
-                    <Pencil className="w-3.5 h-3.5" /> Bearbeiten
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="destructive"
-                    onClick={() => setDeleteConfirm(selectedOrg.id)}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" /> Löschen
-                  </Button>
-                </>
-              )}
-            </div>
-
-            {/* Edit fields */}
-            {editMode ? (
-              <div className="space-y-5">
-                <Input
-                  label="Name"
-                  value={editForm.name}
-                  onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
-                />
-                <Input
-                  label="Billing E-Mail"
-                  type="email"
-                  value={editForm.billingEmail}
-                  onChange={(e) => setEditForm((f) => ({ ...f, billingEmail: e.target.value }))}
-                />
-                <Select
-                  label="Plan"
-                  value={editForm.plan}
-                  onChange={(e) => setEditForm((f) => ({ ...f, plan: e.target.value }))}
-                  options={PLANS}
-                />
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {[
-                  { label: "Billing E-Mail", value: selectedOrg.billingEmail },
-                  { label: "Plan", value: planConfig[selectedOrg.plan as PlatformPlan]?.label ?? selectedOrg.plan },
-                  { label: "Erstellt", value: new Date(selectedOrg.createdAt).toLocaleDateString("de") },
-                ].map(({ label, value }) => (
-                  <div key={label} className="flex justify-between text-sm py-2 border-b border-[var(--color-surface-container-low)] last:border-0">
-                    <span className="text-[var(--color-on-surface-variant)]">{label}</span>
-                    <span className="font-medium text-[var(--color-on-surface)]">{value}</span>
-                  </div>
-                ))}
-              </div>
+        {selected && (
+          <div className="space-y-7 text-sm">
+            {detailNotice && (
+              <p role="status" className="text-[var(--color-primary)]">
+                {detailNotice}
+              </p>
             )}
 
+            <form onSubmit={saveEdit} className="space-y-5" noValidate>
+              <Input
+                label="Name"
+                value={editForm.name}
+                onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
+                disabled={!mayManage}
+                error={editErrors.name}
+              />
+              <Input
+                label="Rechnungs-E-Mail"
+                type="email"
+                value={editForm.billingEmail}
+                onChange={(e) => setEditForm((f) => ({ ...f, billingEmail: e.target.value }))}
+                disabled={!mayManage}
+                error={editErrors.billingEmail}
+              />
+              {selected.hasLiveSubscription ? (
+                <p className="leading-relaxed text-[var(--color-on-surface-variant)]" data-testid="org-plan-follows-subscription">
+                  <span className="text-[var(--color-on-surface)]">Tarif: {planName(selected.plan)}.</span> Diese
+                  Organisation hat ein laufendes Abonnement. Der Tarif folgt dem Abonnement; gewechselt wird er
+                  von der Inhaberin oder dem Inhaber auf der Abrechnungsseite.
+                </p>
+              ) : (
+                <div>
+                  <Select
+                    label="Tarif"
+                    value={editForm.plan}
+                    onChange={(e) => setEditForm((f) => ({ ...f, plan: e.target.value }))}
+                    options={PLANS}
+                    disabled={!mayManage}
+                    error={editErrors.plan}
+                  />
+                  <p className="mt-1.5 text-xs leading-relaxed text-[var(--color-on-surface-variant)]">
+                    Ohne Abonnement ist der Tarif nur vorgemerkt. Er bestimmt, wie viele Restaurants die
+                    Organisation haben kann; ein kleinerer Tarif nimmt überzählige Restaurants sofort offline.
+                  </p>
+                </div>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-[var(--color-on-surface-variant)]">
+                  Angelegt am {fmtDate(selected.createdAt)} ·{" "}
+                  <Link href={`/platform/billing?org=${selected.id}`} className={linkClass}>
+                    Abrechnung öffnen
+                  </Link>
+                </p>
+                {mayManage && (
+                  <Button type="submit" size="sm" disabled={busy !== null} className="max-sm:h-11">
+                    {busy === "edit" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    Speichern
+                  </Button>
+                )}
+              </div>
+            </form>
+
             {/* Who owns the organisation */}
-            <div data-testid="org-owner-section">
-              <p className="text-sm font-medium text-[var(--color-on-surface)] mb-2">Organisationsinhaber</p>
-              {orgOwners(selectedOrg.id).length > 0 ? (
+            <section data-testid="org-owner-section" aria-labelledby={`${ids}-owners`} className="space-y-2">
+              <h3 id={`${ids}-owners`} className="font-medium text-[var(--color-on-surface)]">
+                Organisationsinhaber
+              </h3>
+              {selectedOwners.length > 0 ? (
                 <ul className="space-y-1">
-                  {orgOwners(selectedOrg.id).map((u) => (
-                    <li key={u.id} className="text-sm text-[var(--color-on-surface)] break-words">
-                      {`${u.firstName} ${u.lastName}`.trim() || u.email}
+                  {selectedOwners.map((u) => (
+                    <li key={u.id} className="text-[var(--color-on-surface)] break-words">
+                      {personLabel(u)}
                       <span className="text-[var(--color-on-surface-variant)]"> · {u.email}</span>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+                <p className="leading-relaxed text-[var(--color-on-surface-variant)]">
                   Kein Organisationsinhaber. Solange das so ist, kann niemand aus der Organisation ein
                   weiteres Restaurant anlegen oder die Übersicht der Organisation öffnen.
                 </p>
               )}
-              {ownerCandidates.filter((c) => !orgOwners(selectedOrg.id).some((u) => u.id === c.userId)).length > 0 ? (
-                <div className="mt-3">
-                  <Select
-                    id="org-owner-assign"
-                    label="Inhaber zuweisen"
-                    value=""
-                    disabled={ownerSaving}
-                    onChange={(e) => {
-                      if (e.target.value) void handleAssignOwner(selectedOrg.id, e.target.value);
-                    }}
-                    options={[
-                      { value: "", label: "Person auswählen …" },
-                      ...ownerCandidates
-                        .filter((c) => !orgOwners(selectedOrg.id).some((u) => u.id === c.userId))
-                        .map((c) => ({
-                          value: c.userId,
-                          label: `${`${c.firstName} ${c.lastName}`.trim() || c.email} (${c.email}${c.role === "restaurant_owner" ? ", Inhaber eines Restaurants" : ""})`,
-                        })),
-                    ]}
-                  />
-                  <p className="mt-1.5 text-xs leading-relaxed text-[var(--color-on-surface-variant)]">
-                    Zur Auswahl stehen die Teammitglieder der Restaurants dieser Organisation. Die Person
-                    erhält Inhaberrechte in allen Restaurants der Organisation.
-                  </p>
-                </div>
-              ) : (
-                orgOwners(selectedOrg.id).length === 0 && (
-                  <p className="mt-2 text-xs leading-relaxed text-[var(--color-on-surface-variant)]">
-                    In den Restaurants dieser Organisation gibt es noch kein Teammitglied, das Inhaber
-                    werden könnte. Laden Sie unter „Nutzer“ jemanden mit der Rolle Organisationsinhaber ein.
-                  </p>
-                )
-              )}
-            </div>
-
-            {/* Restaurant list */}
-            <div>
-              <div className="flex items-center justify-between mb-3">
-                <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
-                  Restaurants ({orgRestaurantsMap(selectedOrg.id).length})
-                </p>
-              </div>
-              <div className="bg-[var(--color-surface-container-low)] rounded-lg overflow-hidden">
-                {orgRestaurantsMap(selectedOrg.id).map((r: any) => (
-                  <div key={r.id} className="flex items-center gap-3 px-4 py-3 border-b border-[var(--color-surface-container)] last:border-0">
-                    <Store className="w-4 h-4 text-[var(--color-outline)] flex-shrink-0" />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-[var(--color-on-surface)] truncate">{r.name}</p>
-                      <p className="text-xs text-[var(--color-on-surface-variant)]">
-                        {r.city}
-                        {r.status === "archived" ? `${r.city ? ", " : ""}archiviert` : ""}
-                      </p>
+              {mayManageUsers &&
+                (freeCandidates.length > 0 ? (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-end gap-3">
+                      <div className="min-w-0 flex-1">
+                        <Select
+                          id="org-owner-assign"
+                          label="Inhaber eintragen"
+                          value={ownerChoice}
+                          disabled={busy !== null}
+                          onChange={(e) => setOwnerChoice(e.target.value)}
+                          options={[
+                            { value: "", label: "Person auswählen …" },
+                            ...freeCandidates.map((c) => ({
+                              value: c.userId,
+                              label: `${personLabel(c)} (${c.email}${c.role === "restaurant_owner" ? ", Inhaber eines Restaurants" : ""})`,
+                            })),
+                          ]}
+                        />
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        className="max-sm:h-11"
+                        disabled={!chosenOwner || busy !== null}
+                        onClick={() =>
+                          chosenOwner &&
+                          void act("owner", async () => {
+                            await platformRequest(`/api/platform/users/${chosenOwner.userId}`, {
+                              method: "PUT",
+                              json: { accountRole: "org_owner", orgId: selected.id },
+                            });
+                            setOwnerChoice("");
+                            return `${personLabel(chosenOwner)} ist jetzt Organisationsinhaber.`;
+                          })
+                        }
+                      >
+                        {busy === "owner" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        Als Inhaber eintragen
+                      </Button>
                     </div>
-                    <span
-                      className={`w-2 h-2 rounded-full flex-shrink-0 ${r.status === "active" ? "bg-[var(--color-status-confirmed)]" : r.status === "suspended" ? "bg-[var(--color-status-no-show)]" : r.status === "archived" ? "bg-[var(--color-outline)]" : "bg-[var(--color-status-pending)]"}`}
-                    />
-                    <button
-                      onClick={(e) => { e.stopPropagation(); handleRemoveRestaurantFromOrg(r.id); }}
-                      className="text-xs text-[var(--color-error)] hover:underline"
-                    >
-                      Entfernen
-                    </button>
+                    <p className="text-xs leading-relaxed text-[var(--color-on-surface-variant)]">
+                      {chosenOwner
+                        ? `${personLabel(chosenOwner)} erhält damit Inhaberrechte in allen Restaurants dieser Organisation, kann Restaurants hinzufügen und archivieren und verwaltet Abonnement und Nutzer.`
+                        : "Zur Auswahl stehen die Teammitglieder der Restaurants dieser Organisation. Eingetragen wird erst mit dem Knopf."}
+                    </p>
                   </div>
+                ) : (
+                  selectedOwners.length === 0 && (
+                    <p className="text-xs leading-relaxed text-[var(--color-on-surface-variant)]">
+                      In den Restaurants dieser Organisation gibt es noch kein Teammitglied, das Inhaber
+                      werden könnte. Laden Sie unter „Nutzer“ jemanden mit der Rolle Organisationsinhaber ein.
+                    </p>
+                  )
                 ))}
-                {orgRestaurantsMap(selectedOrg.id).length === 0 && (
-                  <p className="px-4 py-3 text-sm text-[var(--color-on-surface-variant)]">Keine Restaurants zugewiesen</p>
-                )}
-              </div>
+            </section>
 
-              {/* Add restaurant to org */}
-              {unassignedRestaurants.length > 0 && (
-                <div className="mt-3">
-                  <Select
-                    label="Restaurant hinzufügen"
-                    value=""
-                    onChange={async (e) => {
-                      if (!e.target.value) return;
-                      try {
-                        await api.platform.updateRestaurant(e.target.value, { orgId: selectedOrg.id });
-                        await load();
-                      } catch (err: any) {
-                        setError(err.message);
-                      }
-                    }}
-                    options={[
-                      { value: "", label: "Restaurant auswählen..." },
-                      ...unassignedRestaurants.map((r) => ({ value: r.id, label: `${r.name} (${r.city})` })),
-                    ]}
-                  />
-                </div>
+            {/* Restaurants */}
+            <section aria-labelledby={`${ids}-restaurants`} className="space-y-2">
+              <h3 id={`${ids}-restaurants`} className="font-medium text-[var(--color-on-surface)]">
+                Restaurants{" "}
+                <span className="font-normal text-[var(--color-on-surface-variant)]">{selectedRestaurants.length}</span>
+              </h3>
+              {selectedRestaurants.length === 0 ? (
+                <p className="text-[var(--color-on-surface-variant)]">Kein Restaurant.</p>
+              ) : (
+                <ul className="space-y-1">
+                  {selectedRestaurants.map((r) => (
+                    <li key={r.id} className="break-words">
+                      <Link href={`/platform/restaurants/${r.id}`} className={linkClass}>
+                        {r.name}
+                      </Link>
+                      <span className="text-[var(--color-on-surface-variant)]">
+                        {r.city ? ` · ${r.city}` : ""}
+                        {r.status !== "active" ? ` · ${restaurantStatusText(r.status)}` : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               )}
-            </div>
-
-            {/* Delete confirmation */}
-            {deleteConfirm === selectedOrg.id && (
-              <div className="p-4 rounded-lg bg-[var(--color-error-container)] space-y-3">
-                <p className="text-sm text-[var(--color-error)]">
-                  Organisation "{selectedOrg.name}" wirklich löschen?
-                  {orgRestaurantsMap(selectedOrg.id).length > 0 && (
-                    <> Diese Organisation hat {orgRestaurantsMap(selectedOrg.id).length} Restaurant{orgRestaurantsMap(selectedOrg.id).length !== 1 ? "s" : ""}. Alle werden von der Organisation getrennt.</>
-                  )}
-                  {" "}Diese Aktion kann nicht rückgängig gemacht werden.
+              {selectedRestaurants.length > 0 && (
+                <p className="text-xs leading-relaxed text-[var(--color-on-surface-variant)]">
+                  Jedes Restaurant gehört zu einer Organisation. In eine andere wechselt es auf seiner Seite
+                  unter „Einstellungen“.
                 </p>
-                <div className="flex gap-2">
-                  <Button size="sm" variant="secondary" onClick={() => setDeleteConfirm(null)}>Abbrechen</Button>
-                  <Button size="sm" variant="destructive" onClick={() => handleDelete(selectedOrg.id)} disabled={deleteLoading}>
-                    {deleteLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Endgültig löschen"}
+              )}
+              {mayMove && orphans.length > 0 && (
+                <div className="flex flex-wrap items-end gap-3 pt-1">
+                  <div className="min-w-0 flex-1">
+                    <Select
+                      label="Restaurant ohne Organisation zuordnen"
+                      value={orphanChoice}
+                      disabled={busy !== null}
+                      onChange={(e) => setOrphanChoice(e.target.value)}
+                      options={[
+                        { value: "", label: "Restaurant auswählen …" },
+                        ...orphans.map((r) => ({ value: r.id, label: `${r.name}${r.city ? ` (${r.city})` : ""}` })),
+                      ]}
+                    />
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="max-sm:h-11"
+                    disabled={!orphanChoice || busy !== null}
+                    onClick={() =>
+                      void act("orphan", async () => {
+                        const name = orphans.find((r) => r.id === orphanChoice)?.name ?? "Das Restaurant";
+                        await platformRequest(`/api/platform/restaurants/${orphanChoice}`, {
+                          method: "PUT",
+                          json: { orgId: selected.id },
+                        });
+                        setOrphanChoice("");
+                        return `${name} gehört jetzt zu ${selected.name}.`;
+                      })
+                    }
+                  >
+                    {busy === "orphan" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    Zuordnen
                   </Button>
                 </div>
-              </div>
+              )}
+            </section>
+
+            {/* Delete */}
+            {mayManage && (
+              <section aria-labelledby={`${ids}-delete`} className="space-y-2 border-t border-[var(--color-surface-container)] pt-5">
+                <h3 id={`${ids}-delete`} className="font-medium text-[var(--color-on-surface)]">
+                  Organisation löschen
+                </h3>
+                {!deletable ? (
+                  <p className="leading-relaxed text-[var(--color-on-surface-variant)]" data-testid="org-delete-blocked">
+                    {selectedRestaurants.length > 0
+                      ? `Das geht erst, wenn die Organisation kein Restaurant mehr hat. Sie hat ${plural(selectedRestaurants.length, "Restaurant", "Restaurants")}${selected.archivedCount > 0 ? " (archivierte zählen mit)" : ""}; Restaurants werden nicht gelöscht, sondern auf ihrer Seite in eine andere Organisation verschoben.`
+                      : "Das geht erst, wenn das laufende Abonnement beendet ist."}
+                  </p>
+                ) : confirmDelete ? (
+                  <div className="space-y-3">
+                    <p className="leading-relaxed text-[var(--color-on-surface)]">
+                      {selected.name} wird endgültig gelöscht, mit ihren Abrechnungsdaten und dem Verlauf des
+                      Paketguthabens. Konten, die zu ihr gehören, bleiben bestehen und gehören danach zu keiner
+                      Organisation. Das lässt sich nicht rückgängig machen.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(false)} disabled={busy !== null} className="max-sm:h-11">
+                        Abbrechen
+                      </Button>
+                      <Button size="sm" variant="destructive" onClick={remove} disabled={busy !== null} className="max-sm:h-11">
+                        {busy === "delete" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        Endgültig löschen
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <Button size="sm" variant="destructive" onClick={() => setConfirmDelete(true)} disabled={busy !== null} className="max-sm:h-11">
+                    Löschen
+                  </Button>
+                )}
+              </section>
             )}
           </div>
         )}
