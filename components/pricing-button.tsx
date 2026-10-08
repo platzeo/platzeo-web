@@ -1,7 +1,23 @@
 "use client";
 
 import { useState } from "react";
+import { isPlanId } from "@/lib/billing/plans";
+import { NETWORK_ERROR_MESSAGE, billingErrorMessage } from "@/lib/billing/page-texts";
 
+/**
+ * The button under a plan on the pricing page. It does what its label says
+ * for whoever clicks it:
+ *
+ *  - not signed in: the signup form, with the plan remembered (the 14-day
+ *    trial starts there, nothing is paid);
+ *  - signed in and allowed to manage billing: the billing page of the admin
+ *    with this plan opened, where the price and, for a plan change, the
+ *    prorated amount are shown before anything is booked;
+ *  - signed in without that right, or without a usable restaurant: a
+ *    sentence saying so, in place.
+ *
+ * It never starts a checkout itself.
+ */
 export function PricingButton({
   plan,
   highlighted,
@@ -12,47 +28,66 @@ export function PricingButton({
   children: React.ReactNode;
 }) {
   const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
 
   async function handleClick() {
     setLoading(true);
+    setMessage(null);
+    const query = isPlanId(plan) ? `?plan=${plan}` : "";
+    let leaving = false;
     try {
-      const res = await fetch("/api/billing/checkout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ plan }),
-      });
-
+      const res = await fetch("/api/billing/status", { credentials: "include", cache: "no-store" });
       if (res.status === 401) {
-        // Not logged in - redirect to login with return URL
-        window.location.href = `/login?callbackUrl=${encodeURIComponent(`/admin/settings?upgrade=${plan}`)}`;
+        leaving = true;
+        window.location.assign(`/signup${query}`);
         return;
       }
-
-      const data = await res.json();
-      if (data.url) {
-        window.location.href = data.url;
-      } else {
-        alert(data.error || "Fehler beim Erstellen der Checkout-Sitzung");
+      const body: unknown = await res.json().catch(() => null);
+      if (res.ok) {
+        if ((body as { canManage?: unknown } | null)?.canManage === true) {
+          leaving = true;
+          window.location.assign(`/admin/billing${query}`);
+          return;
+        }
+        setMessage(
+          "Sie sind angemeldet, dürfen den Tarif aber nicht ändern. Das kann die Inhaberin oder der Inhaber Ihres Restaurants.",
+        );
+        return;
       }
+      setMessage(billingErrorMessage(res.status, body));
     } catch {
-      alert("Ein Fehler ist aufgetreten. Bitte versuche es erneut.");
+      setMessage(NETWORK_ERROR_MESSAGE);
     } finally {
-      setLoading(false);
+      // Stay busy while the browser is on its way to the next page.
+      if (!leaving) setLoading(false);
     }
   }
 
   return (
-    <button
-      onClick={handleClick}
-      disabled={loading}
-      className={`w-full h-11 rounded-md text-sm font-medium transition-colors ${
-        highlighted
-          ? "bg-white text-[var(--color-primary)] hover:bg-white/90"
-          : "bg-[var(--color-surface-container)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-high)]"
-      } disabled:opacity-60`}
-    >
-      {loading ? "Wird geladen..." : children}
-    </button>
+    <div>
+      <button
+        type="button"
+        data-plan={plan}
+        onClick={handleClick}
+        disabled={loading}
+        className={`w-full h-11 rounded-md text-sm font-medium transition-colors ${
+          highlighted
+            ? "bg-white text-[var(--color-primary)] hover:bg-white/90"
+            : "bg-[var(--color-surface-container)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-high)]"
+        } disabled:opacity-60`}
+      >
+        {loading ? "Einen Moment …" : children}
+      </button>
+      {message && (
+        <p
+          role="alert"
+          className={`mt-3 text-sm leading-relaxed ${
+            highlighted ? "text-white" : "text-[var(--color-on-surface)]"
+          }`}
+        >
+          {message}
+        </p>
+      )}
+    </div>
   );
 }
