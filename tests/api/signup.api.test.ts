@@ -83,7 +83,9 @@ describe("signup to first login", () => {
     expect(berlinTime).toBe("23:59:59");
 
     const [user] = await db.select().from(schema.users).where(eq(schema.users.id, created.userId));
-    expect(user).toMatchObject({ email: body.email, role: "restaurant_owner" });
+    // Whoever signs up owns the organisation (decision B18) and, by
+    // membership, the first restaurant.
+    expect(user).toMatchObject({ email: body.email, role: "org_owner", orgId: org.id });
     const memberships = await db
       .select()
       .from(schema.userRestaurants)
@@ -128,7 +130,7 @@ describe("signup to first login", () => {
     expect(await sessionOf(jar)).toMatchObject({
       id: created.userId,
       email: body.email,
-      role: "restaurant_owner",
+      role: "org_owner",
       restaurantId: created.restaurantId,
     });
 

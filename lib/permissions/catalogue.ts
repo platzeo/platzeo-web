@@ -163,6 +163,8 @@ export const PERMISSIONS = {
   // ── Organisation scope ──────────────────────────────────────────
   "org.read": def("organisation", "organisation", "read", "Eigene Organisation ansehen"),
   "org.restaurants.read": def("organisation", "organisation", "read", "Restaurants der Organisation ansehen"),
+  // Decision B19: self-service up to the plan's restaurant limit.
+  "org.restaurants.create": def("organisation", "organisation", "write", "Restaurants in der eigenen Organisation anlegen"),
   "org.restaurants.enter": def("organisation", "organisation", "write", "Restaurants der Organisation mit Inhaberrechten öffnen"),
   "org.users.read": def("organisation", "organisation", "read", "Nutzer der Organisation ansehen"),
   "org.users.manage": def("organisation", "organisation", "write", "Nutzer der Organisation einladen, bearbeiten und löschen"),

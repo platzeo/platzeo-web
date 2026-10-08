@@ -21,6 +21,10 @@ const PLANS = PLAN_LIST.map((p) => ({ value: p.id, label: p.name }));
 export default function OrganisationsPage() {
   const [orgs, setOrgs] = useState<any[]>([]);
   const [restaurants, setRestaurants] = useState<any[]>([]);
+  const [users, setUsers] = useState<any[]>([]);
+  // People who could own the selected organisation: members of its restaurants.
+  const [ownerCandidates, setOwnerCandidates] = useState<any[]>([]);
+  const [ownerSaving, setOwnerSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -44,12 +48,14 @@ export default function OrganisationsPage() {
 
   async function load() {
     try {
-      const [o, r] = await Promise.all([
+      const [o, r, u] = await Promise.all([
         api.platform.getOrganisations(),
         api.platform.getRestaurants(),
+        api.platform.getUsers(),
       ]);
       setOrgs(o || []);
       setRestaurants(r || []);
+      setUsers(u || []);
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -61,6 +67,47 @@ export default function OrganisationsPage() {
 
   const orgRestaurantsMap = (orgId: string) => restaurants.filter((r) => r.orgId === orgId);
   const unassignedRestaurants = restaurants.filter((r) => !r.orgId);
+  const orgOwners = (orgId: string) => users.filter((u) => u.orgId === orgId && u.role === "org_owner");
+
+  // Members of the organisation's restaurants, owners first. Platform
+  // accounts keep their role and are not offered.
+  async function loadOwnerCandidates(orgId: string) {
+    setOwnerCandidates([]);
+    try {
+      const lists = await Promise.all(
+        restaurants.filter((r) => r.orgId === orgId).map((r) => api.platform.getRestaurantUsers(r.id)),
+      );
+      const byId = new Map<string, any>();
+      for (const member of lists.flat()) {
+        if (member.accountRole === "platform_admin" || member.accountRole === "platform_support") continue;
+        const known = byId.get(member.userId);
+        if (!known || (member.role === "restaurant_owner" && known.role !== "restaurant_owner")) {
+          byId.set(member.userId, member);
+        }
+      }
+      setOwnerCandidates(
+        [...byId.values()].sort(
+          (a, b) =>
+            Number(b.role === "restaurant_owner") - Number(a.role === "restaurant_owner") ||
+            `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, "de"),
+        ),
+      );
+    } catch (err: any) {
+      setError(err.message);
+    }
+  }
+
+  async function handleAssignOwner(orgId: string, userId: string) {
+    setOwnerSaving(true);
+    try {
+      await api.platform.updateUser(userId, { role: "org_owner", orgId });
+      await load();
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setOwnerSaving(false);
+    }
+  }
 
   const filteredOrgs = useMemo(() => {
     if (!search) return orgs;
@@ -134,6 +181,7 @@ export default function OrganisationsPage() {
     setSelectedOrg(org);
     setEditForm({ name: org.name, billingEmail: org.billingEmail, plan: org.plan });
     setEditMode(false);
+    void loadOwnerCandidates(org.id);
   }
 
   if (loading) {
@@ -198,6 +246,11 @@ export default function OrganisationsPage() {
                       <div>
                         <p className="font-display text-base font-semibold text-[var(--color-on-surface)]">{org.name}</p>
                         <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">{org.billingEmail}</p>
+                        {org.restaurantCount > 0 && org.ownerCount === 0 && (
+                          <p className="text-xs text-[var(--color-status-pending)] mt-1" data-testid="org-no-owner">
+                            Kein Organisationsinhaber
+                          </p>
+                        )}
                       </div>
                     </div>
                     <span className={`text-xs font-bold uppercase tracking-[0.05em] px-2 py-0.5 rounded-sm flex-shrink-0 ${cfg.class}`}>
@@ -355,6 +408,59 @@ export default function OrganisationsPage() {
                 ))}
               </div>
             )}
+
+            {/* Who owns the organisation */}
+            <div data-testid="org-owner-section">
+              <p className="text-sm font-medium text-[var(--color-on-surface)] mb-2">Organisationsinhaber</p>
+              {orgOwners(selectedOrg.id).length > 0 ? (
+                <ul className="space-y-1">
+                  {orgOwners(selectedOrg.id).map((u) => (
+                    <li key={u.id} className="text-sm text-[var(--color-on-surface)] break-words">
+                      {`${u.firstName} ${u.lastName}`.trim() || u.email}
+                      <span className="text-[var(--color-on-surface-variant)]"> · {u.email}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+                  Kein Organisationsinhaber. Solange das so ist, kann niemand aus der Organisation ein
+                  weiteres Restaurant anlegen oder die Übersicht der Organisation öffnen.
+                </p>
+              )}
+              {ownerCandidates.filter((c) => !orgOwners(selectedOrg.id).some((u) => u.id === c.userId)).length > 0 ? (
+                <div className="mt-3">
+                  <Select
+                    id="org-owner-assign"
+                    label="Inhaber zuweisen"
+                    value=""
+                    disabled={ownerSaving}
+                    onChange={(e) => {
+                      if (e.target.value) void handleAssignOwner(selectedOrg.id, e.target.value);
+                    }}
+                    options={[
+                      { value: "", label: "Person auswählen …" },
+                      ...ownerCandidates
+                        .filter((c) => !orgOwners(selectedOrg.id).some((u) => u.id === c.userId))
+                        .map((c) => ({
+                          value: c.userId,
+                          label: `${`${c.firstName} ${c.lastName}`.trim() || c.email} (${c.email}${c.role === "restaurant_owner" ? ", Inhaber eines Restaurants" : ""})`,
+                        })),
+                    ]}
+                  />
+                  <p className="mt-1.5 text-xs leading-relaxed text-[var(--color-on-surface-variant)]">
+                    Zur Auswahl stehen die Teammitglieder der Restaurants dieser Organisation. Die Person
+                    erhält Inhaberrechte in allen Restaurants der Organisation.
+                  </p>
+                </div>
+              ) : (
+                orgOwners(selectedOrg.id).length === 0 && (
+                  <p className="mt-2 text-xs leading-relaxed text-[var(--color-on-surface-variant)]">
+                    In den Restaurants dieser Organisation gibt es noch kein Teammitglied, das Inhaber
+                    werden könnte. Laden Sie unter „Nutzer“ jemanden mit der Rolle Organisationsinhaber ein.
+                  </p>
+                )
+              )}
+            </div>
 
             {/* Restaurant list */}
             <div>

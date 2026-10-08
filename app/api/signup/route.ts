@@ -23,7 +23,7 @@ import { createTrialOrganisation } from "@/lib/billing/organisation";
 import { isPlanId, type PlanId } from "@/lib/billing/plans";
 import { change, recordEvent } from "@/lib/events";
 import { planLabel } from "@/lib/events/billing";
-import { isReservedSlug, SLUG_MAX_LENGTH, SLUG_MIN_LENGTH } from "./reserved-slugs";
+import { restaurantNameSchema, restaurantSlugSchema } from "@/lib/organisation/restaurant-input";
 
 // Length limits follow the column sizes, so nothing reaches the database
 // that it would refuse.
@@ -37,18 +37,9 @@ const signupSchema = z.object({
     .toLowerCase()
     .max(255, "E-Mail-Adresse ist zu lang")
     .email("Ungültige E-Mail-Adresse"),
-  restaurantName: z
-    .string()
-    .trim()
-    .min(1, "Restaurantname ist erforderlich")
-    .max(255, "Restaurantname ist zu lang"),
-  slug: z
-    .string()
-    .min(SLUG_MIN_LENGTH, `Mindestens ${SLUG_MIN_LENGTH} Zeichen`)
-    // The slug becomes a host name; a DNS label has at most 63 characters.
-    .max(SLUG_MAX_LENGTH, `Höchstens ${SLUG_MAX_LENGTH} Zeichen`)
-    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Ungültiger Slug")
-    .refine((slug) => !isReservedSlug(slug), "Diese Adresse ist reserviert"),
+  // Name and web address follow the same rules as "add a restaurant".
+  restaurantName: restaurantNameSchema,
+  slug: restaurantSlugSchema,
   city: z.string().trim().max(255).optional(),
   phone: z.string().trim().max(50).optional(),
   confirmationMode: z
@@ -190,7 +181,10 @@ export async function POST(request: NextRequest) {
           lastName: data.lastName,
           email: data.email,
           passwordHash,
-          role: "restaurant_owner",
+          // Whoever signs up owns the organisation (decision B18): the
+          // account role lets them add the restaurants their plan includes.
+          // Inside the first restaurant they are its owner by membership.
+          role: "org_owner",
         })
         .returning({ id: users.id, firstName: users.firstName });
 

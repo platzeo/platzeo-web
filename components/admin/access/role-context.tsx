@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import type { AccessOverview } from "@/lib/permissions/overview";
+import { ownsSingleRestaurant } from "@/lib/organisation/landing";
+import { roleLabel } from "@/lib/permissions/roles";
 
 /** "3 Std. 12 Min.", "12 Min.", "weniger als 1 Min."; null once it is over. */
 export function formatRemaining(ms: number): string | null {
@@ -52,7 +54,8 @@ export type RoleContext = {
   detail: string | null;
 };
 
-type OverviewPart = Pick<AccessOverview, "via" | "roleLabel" | "customRole" | "entry" | "user">;
+type OverviewPart = Pick<AccessOverview, "via" | "roleLabel" | "customRole" | "entry" | "user"> &
+  Partial<Pick<AccessOverview, "accountPermissions" | "restaurants">>;
 
 /**
  * Role and way in for the active restaurant: a membership role, owner rights
@@ -67,6 +70,18 @@ export function describeRoleContext(overview: OverviewPart, timeLeft: string | n
     : null;
   switch (overview.via) {
     case "organisation":
+      // Whoever signed up owns the organisation of their one restaurant
+      // (decision B18). In that restaurant they are simply its owner.
+      if (
+        overview.accountPermissions &&
+        overview.restaurants &&
+        ownsSingleRestaurant({
+          accountPermissions: overview.accountPermissions,
+          restaurants: overview.restaurants,
+        })
+      ) {
+        return { role: roleLabel("restaurant_owner"), detail: null };
+      }
       return { role, detail: "Inhaberrechte über Ihre Organisation" };
     case "impersonation":
       return { role, detail: until ? `Zugang über die Plattform, ${until}` : "Zugang über die Plattform" };
