@@ -5,6 +5,7 @@ import {
   requireBillingAuth,
   stripeUnavailableResponse,
 } from "@/lib/billing/route-auth";
+import { recordBillingAction } from "@/lib/events/billing";
 import { getStripe } from "@/lib/stripe";
 
 /**
@@ -28,7 +29,9 @@ export async function POST() {
     }
     const unavailable = stripeUnavailableResponse();
     if (unavailable) return unavailable;
-    return Response.json(await createPortalSession(getStripe(), { orgId: auth.orgId }));
+    const session = await createPortalSession(getStripe(), { orgId: auth.orgId });
+    await recordBillingAction(auth.ctx, auth.orgId, { action: "billing.portal.opened" });
+    return Response.json(session);
   } catch (err) {
     return billingErrorResponse(err);
   }

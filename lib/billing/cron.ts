@@ -16,6 +16,8 @@ import { and, eq, gt, isNotNull, lt, lte, sql } from "drizzle-orm";
 import type Stripe from "stripe";
 import { db } from "@/lib/db";
 import { billingPeriods, organisations, stripeEvents } from "@/lib/db/schema";
+import { change, recordEvent } from "@/lib/events";
+import { recordBillingStateChanged, restaurantsOverLimit } from "@/lib/events/billing";
 import { refreshSubscription } from "./checkout";
 import { findLedgerMismatches } from "./credits";
 import { applyRestaurantLimit } from "./gate";
@@ -104,6 +106,15 @@ async function expireTrials(now: Date): Promise<number> {
           updatedAt: now,
         })
         .where(eq(organisations.id, id));
+      await recordBillingStateChanged(
+        { system: "cron" },
+        {
+          organisation: org,
+          before: org,
+          after: { ...org, billingStatus: "paused", pausedReason: "trial_expired" },
+        },
+        tx,
+      );
       return org.trialEndsAt;
     });
     if (!end) continue;
@@ -141,6 +152,15 @@ async function pastDue(now: Date): Promise<{ reminders: number; paused: number }
             updatedAt: now,
           })
           .where(eq(organisations.id, id));
+        await recordBillingStateChanged(
+          { system: "cron" },
+          {
+            organisation: org,
+            before: org,
+            after: { ...org, billingStatus: "paused", pausedReason: "payment_failed", pastDueSince: since },
+          },
+          tx,
+        );
         return { since, pausesAt, pausedNow: true };
       }
       if (!org.pastDueSince) {
@@ -220,11 +240,22 @@ async function applyDowngrades(now: Date): Promise<number> {
           updatedAt: now,
         })
         .where(eq(organisations.id, id));
+      const overBefore = await restaurantsOverLimit(tx, id);
       const overIds = await applyRestaurantLimit(
         tx,
         id,
         org.billingExempt ? null : PLANS[plan].restaurantLimit,
         org.pendingKeepRestaurants ?? [],
+      );
+      await recordBillingStateChanged(
+        { system: "cron" },
+        {
+          organisation: org,
+          before: org,
+          after: { ...org, plan, pendingPlan: null, pendingPlanFrom: null },
+          overLimit: { before: overBefore, after: await restaurantsOverLimit(tx, id) },
+        },
+        tx,
       );
       return downgradeAppliedEffect(tx, org, plan, overIds, org.pendingPlanFrom);
     });
@@ -247,9 +278,24 @@ async function endAddons(now: Date): Promise<number> {
         lte(organisations.addonLoyaltyEndedAt, now),
       ),
     )
-    .returning({ id: organisations.id, endedAt: organisations.addonLoyaltyEndedAt });
+    .returning({
+      id: organisations.id,
+      name: organisations.name,
+      endedAt: organisations.addonLoyaltyEndedAt,
+    });
   for (const org of ended) {
     const end = org.endedAt ?? now;
+    await recordEvent(
+      { system: "cron" },
+      {
+        action: "billing.state.changed",
+        restaurantId: null,
+        organisationId: org.id,
+        entity: { type: "organisation", id: org.id, label: org.name },
+        summary: "Treueprogramm-Zusatz beendet",
+        changes: change("addonLoyalty", true, false),
+      },
+    );
     await sendBillingMail(org.id, "addon_ended", berlinDate(end), {
       date: formatBerlinDate(addDays(end, LOYALTY_REDEEM_GRACE_DAYS)),
     });

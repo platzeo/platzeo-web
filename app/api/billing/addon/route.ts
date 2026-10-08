@@ -5,6 +5,9 @@ import {
   requireBillingAuth,
   stripeUnavailableResponse,
 } from "@/lib/billing/route-auth";
+import { formatBerlinDate } from "@/lib/billing/time";
+import { change } from "@/lib/events";
+import { recordBillingAction } from "@/lib/events/billing";
 import { getStripe } from "@/lib/stripe";
 
 /**
@@ -21,12 +24,21 @@ export async function POST(request: Request) {
     if (body.addon !== "loyalty" || typeof body.enabled !== "boolean") {
       throw new BillingError("invalid_input", "Unbekanntes Zusatzmodul.");
     }
-    await precheckSubscriptionChange(auth.orgId);
+    const before = await precheckSubscriptionChange(auth.orgId);
     const unavailable = stripeUnavailableResponse();
     if (unavailable) return unavailable;
-    return Response.json(
-      await setLoyaltyAddon(getStripe(), { orgId: auth.orgId, enabled: body.enabled }),
-    );
+    const result = await setLoyaltyAddon(getStripe(), { orgId: auth.orgId, enabled: body.enabled });
+    await recordBillingAction(auth.ctx, auth.orgId, {
+      action: "billing.addon.changed",
+      summary: result.enabled
+        ? "Treueprogramm-Zusatz gebucht"
+        : result.endsAt
+          ? `Treueprogramm-Zusatz gekündigt, läuft bis ${formatBerlinDate(new Date(result.endsAt))}`
+          : "Treueprogramm-Zusatz gekündigt",
+      // Booked and not ending, before and after; the same on both sides records nothing.
+      changes: change("addonLoyalty", before.addonLoyalty && !before.addonLoyaltyEndsAt, result.enabled),
+    });
+    return Response.json(result);
   } catch (err) {
     return billingErrorResponse(err);
   }

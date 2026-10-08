@@ -5,6 +5,9 @@ import {
   requireBillingAuth,
   stripeUnavailableResponse,
 } from "@/lib/billing/route-auth";
+import { RESERVATION_PACK } from "@/lib/billing/plans";
+import { change } from "@/lib/events";
+import { recordBillingAction } from "@/lib/events/billing";
 import { getStripe } from "@/lib/stripe";
 
 /**
@@ -19,10 +22,16 @@ export async function POST(request: Request) {
   const body = await readJsonObject(request);
   try {
     const args = { orgId: auth.orgId, quantity: body.quantity ?? 1 };
-    await precheckPackCheckout(args);
+    const { quantity } = await precheckPackCheckout(args);
     const unavailable = stripeUnavailableResponse();
     if (unavailable) return unavailable;
-    return Response.json(await startPackCheckout(getStripe(), args));
+    const session = await startPackCheckout(getStripe(), args);
+    await recordBillingAction(auth.ctx, auth.orgId, {
+      action: "billing.pack.started",
+      summary: `Kauf eines Reservierungspakets begonnen: ${quantity} × ${RESERVATION_PACK.size} Reservierungen`,
+      changes: change("quantity", null, quantity),
+    });
+    return Response.json(session);
   } catch (err) {
     return billingErrorResponse(err);
   }

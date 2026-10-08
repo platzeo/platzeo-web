@@ -32,6 +32,7 @@ import {
   stripeEvents,
   stripeObjects,
 } from "@/lib/db/schema";
+import { recordBillingStateChanged, recordPackCredits } from "@/lib/events/billing";
 import { changeCredits, findPackPurchase } from "./credits";
 import { sendBillingMail, sendPlatformAlert } from "./notify";
 import { PAST_DUE_GRACE_DAYS, RESERVATION_PACK } from "./plans";
@@ -384,6 +385,18 @@ async function handleCheckoutSession(tx: Tx, session: Stripe.Checkout.Session): 
     note: `${quantity} × ${RESERVATION_PACK.name}`,
   });
   if (!change.applied) return done([], "pack already credited");
+  await recordPackCredits(
+    { system: "stripe" },
+    {
+      action: "billing.pack.purchased",
+      orgId: org.id,
+      orgName: org.name,
+      before: change.balance - change.delta,
+      after: change.balance,
+      summary: `Reservierungspaket gekauft: ${credits} Reservierungen gutgeschrieben`,
+    },
+    tx,
+  );
   if (!org.stripeCustomerId && idOf(session.customer)) {
     await tx
       .update(organisations)
@@ -501,6 +514,15 @@ async function handleInvoice(
         .update(organisations)
         .set({ billingStatus: "past_due", pastDueSince: since, updatedAt: new Date() })
         .where(eq(organisations.id, org.id));
+      await recordBillingStateChanged(
+        { system: "stripe" },
+        {
+          organisation: org,
+          before: org,
+          after: { ...org, billingStatus: "past_due", pastDueSince: since },
+        },
+        tx,
+      );
     }
     return done([
       {
@@ -528,6 +550,15 @@ async function handleInvoice(
       updatedAt: new Date(),
     })
     .where(eq(organisations.id, org.id));
+  await recordBillingStateChanged(
+    { system: "stripe" },
+    {
+      organisation: org,
+      before: org,
+      after: { ...org, billingStatus: "active", pastDueSince: null, pausedReason: null },
+    },
+    tx,
+  );
   return done([
     {
       orgId: org.id,
@@ -583,7 +614,7 @@ async function handleRefund(tx: Tx, charge: Stripe.Charge): Promise<Handled> {
   const target = creditsForRefund(purchase.delta, charge.amount, charge.amount_refunded);
   const remove = target - before.byRefunds;
   if (remove <= 0) return done([], "no further credits to remove");
-  await changeCredits(tx, {
+  const taken = await changeCredits(tx, {
     orgId: purchase.orgId,
     delta: -remove,
     reason: "refund",
@@ -593,6 +624,19 @@ async function handleRefund(tx: Tx, charge: Stripe.Charge): Promise<Handled> {
     stripePaymentIntent: paymentIntentId,
     note: `Erstattung ${charge.amount_refunded} von ${charge.amount} ${charge.currency}`,
   });
+  if (taken.applied) {
+    await recordPackCredits(
+      { system: "stripe" },
+      {
+        action: "billing.credits.changed",
+        orgId: purchase.orgId,
+        before: taken.balance - taken.delta,
+        after: taken.balance,
+        summary: "Paketguthaben verringert: Zahlung erstattet",
+      },
+      tx,
+    );
+  }
   return done();
 }
 
@@ -624,7 +668,7 @@ async function handleDispute(tx: Tx, dispute: Stripe.Dispute): Promise<Handled> 
   const before = await intendedTakenBack(tx, paymentIntentId, purchase.delta, dispute.amount);
   const remove = before.disputed ? 0 : purchase.delta - before.byRefunds;
   if (remove > 0) {
-    await changeCredits(tx, {
+    const taken = await changeCredits(tx, {
       orgId: purchase.orgId,
       delta: -remove,
       reason: "dispute",
@@ -632,6 +676,20 @@ async function handleDispute(tx: Tx, dispute: Stripe.Dispute): Promise<Handled> 
       stripePaymentIntent: paymentIntentId,
       note: `Zahlung angefochten (${dispute.reason})`,
     });
+    if (taken.applied) {
+      await recordPackCredits(
+        { system: "stripe" },
+        {
+          action: "billing.credits.changed",
+          orgId: purchase.orgId,
+          orgName: org?.name ?? null,
+          before: taken.balance - taken.delta,
+          after: taken.balance,
+          summary: "Paketguthaben verringert: Zahlung angefochten",
+        },
+        tx,
+      );
+    }
   }
   return done([
     {

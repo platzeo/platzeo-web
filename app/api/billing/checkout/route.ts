@@ -5,6 +5,9 @@ import {
   requireBillingAuth,
   stripeUnavailableResponse,
 } from "@/lib/billing/route-auth";
+import { PLANS } from "@/lib/billing/plans";
+import { change } from "@/lib/events";
+import { recordBillingAction } from "@/lib/events/billing";
 import { getStripe } from "@/lib/stripe";
 
 /**
@@ -25,10 +28,18 @@ export async function POST(request: Request) {
       loyalty: body.loyalty === true,
       userEmail: auth.user.email,
     };
-    await precheckSubscriptionCheckout(args);
+    const { plan } = await precheckSubscriptionCheckout(args);
     const unavailable = stripeUnavailableResponse();
     if (unavailable) return unavailable;
-    return Response.json(await startSubscriptionCheckout(getStripe(), args));
+    const session = await startSubscriptionCheckout(getStripe(), args);
+    await recordBillingAction(auth.ctx, auth.orgId, {
+      action: "billing.checkout.started",
+      summary: `Abo-Abschluss begonnen: Tarif ${PLANS[plan].name}${
+        args.loyalty ? " mit Treueprogramm-Zusatz" : ""
+      }`,
+      changes: [...change("plan", null, PLANS[plan].name), ...change("addonLoyalty", null, args.loyalty)],
+    });
+    return Response.json(session);
   } catch (err) {
     return billingErrorResponse(err);
   }

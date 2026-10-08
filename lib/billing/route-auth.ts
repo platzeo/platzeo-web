@@ -13,7 +13,7 @@
  * the role of the membership there, custom roles and the platform lock are
  * resolved in lib/permissions.
  */
-import { authorize } from "@/lib/permissions/authorize";
+import { authorize, type RestaurantContext } from "@/lib/permissions/authorize";
 import type { RestaurantPermission } from "@/lib/permissions/catalogue";
 import { stripeConfigured } from "@/lib/stripe";
 import { billingErrorResponse } from "./errors";
@@ -26,6 +26,8 @@ export interface BillingAuth {
   canRead: boolean;
   /** May change anything (`billing.manage`). */
   canManage: boolean;
+  /** The context authorize() returned: who acts, for `recordEvent(auth.ctx, …)`. */
+  ctx: RestaurantContext;
 }
 
 const PERMISSION_FOR_MODE: Record<"manage" | "read" | "summary", RestaurantPermission> = {
@@ -72,6 +74,7 @@ export async function requireBillingAuth(
       orgId: ctx.organisationId,
       canRead: ctx.can("billing.read"),
       canManage: ctx.can("billing.manage"),
+      ctx,
     },
     null,
   ];

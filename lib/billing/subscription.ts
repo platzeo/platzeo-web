@@ -24,6 +24,7 @@ import { eq, inArray } from "drizzle-orm";
 import type Stripe from "stripe";
 import { organisations, restaurants, stripeObjects } from "@/lib/db/schema";
 import type { BillingMailContext, BillingMailKind } from "@/lib/email/billing-templates";
+import { recordBillingStateChanged, restaurantsOverLimit } from "@/lib/events/billing";
 import { applyRestaurantLimit } from "./gate";
 import {
   PLANS,
@@ -295,6 +296,11 @@ export async function applySubscriptionSnapshot(
       set.addonLoyaltyEndedAt = end && end.getTime() < at.getTime() ? end : at;
     }
     await tx.update(organisations).set(set).where(eq(organisations.id, org.id));
+    await recordBillingStateChanged(
+      { system: "stripe" },
+      { organisation: org, before: org, after: { ...org, ...set } },
+      tx,
+    );
     effects.push({
       orgId: org.id,
       kind: "subscription_ended",
@@ -450,19 +456,29 @@ export async function applySubscriptionSnapshot(
   // the cron ran), the owner's choice of restaurants to keep applies.
   const downgradeTookEffect =
     !adopting && !!org.pendingPlan && org.plan !== plan && plan === org.pendingPlan;
+  let overLimit: { before: string[]; after: string[] } | undefined;
   if (planChanged || adopting) {
+    const overBefore = await restaurantsOverLimit(tx, org.id);
     const overIds = await applyRestaurantLimit(
       tx,
       org.id,
       PLANS[plan].restaurantLimit,
       downgradeTookEffect ? (org.pendingKeepRestaurants ?? []) : [],
     );
+    overLimit = { before: overBefore, after: await restaurantsOverLimit(tx, org.id) };
     if (downgradeTookEffect) {
       effects.push(
         await downgradeAppliedEffect(tx, org, plan, overIds, org.pendingPlanFrom ?? at),
       );
     }
   }
+
+  // One entry for whatever this snapshot changed; nothing when it changed nothing.
+  await recordBillingStateChanged(
+    { system: "stripe" },
+    { organisation: org, before: org, after: { ...org, ...set }, overLimit },
+    tx,
+  );
 
   if (adopting && set.billingStatus === "active") {
     effects.push({

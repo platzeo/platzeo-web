@@ -5,6 +5,8 @@ import {
   requireBillingAuth,
   stripeUnavailableResponse,
 } from "@/lib/billing/route-auth";
+import { change } from "@/lib/events";
+import { recordBillingAction } from "@/lib/events/billing";
 import { getStripe } from "@/lib/stripe";
 
 /**
@@ -25,7 +27,16 @@ export async function POST() {
     }
     const unavailable = stripeUnavailableResponse();
     if (unavailable) return unavailable;
-    return Response.json(await reactivateSubscription(getStripe(), { orgId: auth.orgId }));
+    const result = await reactivateSubscription(getStripe(), { orgId: auth.orgId });
+    if (result.reactivated) {
+      await recordBillingAction(auth.ctx, auth.orgId, {
+        action: "billing.reactivated",
+        summary: "Abo fortgesetzt: Kündigung zurückgenommen",
+        // Nothing to take back when the subscription was not cancelled.
+        changes: change("cancelAtPeriodEnd", state.cancelAtPeriodEnd, false),
+      });
+    }
+    return Response.json(result);
   } catch (err) {
     return billingErrorResponse(err);
   }

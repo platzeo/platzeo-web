@@ -4,7 +4,10 @@ import {
   precheckSubscriptionChange,
   setDowngradeKeepChoice,
 } from "@/lib/billing/checkout";
-import { isPlanId } from "@/lib/billing/plans";
+import { PLANS, isPlanId } from "@/lib/billing/plans";
+import { formatBerlinDate } from "@/lib/billing/time";
+import { change, type Change } from "@/lib/events";
+import { keepChoiceOf, recordBillingAction, recordKeepChoice } from "@/lib/events/billing";
 import {
   billingErrorResponse,
   readJsonObject,
@@ -28,16 +31,40 @@ export async function POST(request: Request) {
   const body = await readJsonObject(request);
   try {
     if (!isPlanId(body.plan)) throw new BillingError("invalid_plan", "Unbekannter Tarif.");
-    await precheckSubscriptionChange(auth.orgId);
+    const before = await precheckSubscriptionChange(auth.orgId);
     const unavailable = stripeUnavailableResponse();
     if (unavailable) return unavailable;
-    return Response.json(
-      await changePlan(getStripe(), {
-        orgId: auth.orgId,
-        plan: body.plan,
-        keepRestaurantIds: body.keepRestaurantIds,
-      }),
-    );
+    const result = await changePlan(getStripe(), {
+      orgId: auth.orgId,
+      plan: body.plan,
+      keepRestaurantIds: body.keepRestaurantIds,
+    });
+
+    const from = before.plan.name;
+    const to = PLANS[body.plan].name;
+    let summary: string;
+    let changes: Change[];
+    if (result.kind === "upgrade") {
+      summary = `Tarif geändert: ${from} → ${to}, gilt ab sofort`;
+      changes = change("plan", from, to);
+    } else if (result.kind === "downgrade") {
+      const date = result.effectiveAt ? formatBerlinDate(new Date(result.effectiveAt)) : null;
+      summary = `Tarifwechsel beauftragt: ${from} → ${to}, gilt ${
+        date ? `ab ${date}` : "ab der nächsten Abrechnungsperiode"
+      }`;
+      changes = [...change("plan", from, to), ...change("effectiveAt", null, date)];
+    } else {
+      // The current plan again: takes a scheduled downgrade back, or changes nothing.
+      summary = "Vorgemerkter Tarifwechsel zurückgenommen";
+      changes = change("pendingPlan", before.pendingPlan ? PLANS[before.pendingPlan].name : null, null);
+    }
+    await recordBillingAction(auth.ctx, auth.orgId, {
+      action: "billing.plan.changed",
+      summary,
+      changes,
+      meta: { applies: result.kind === "downgrade" ? "period_end" : "now" },
+    });
+    return Response.json(result);
   } catch (err) {
     return billingErrorResponse(err);
   }
@@ -57,7 +84,9 @@ export async function PUT(request: Request) {
     if (!Array.isArray(body.keepRestaurantIds)) {
       throw new BillingError("invalid_input", "keepRestaurantIds muss eine Liste sein.");
     }
+    const before = await keepChoiceOf(auth.orgId);
     const keep = await setDowngradeKeepChoice(auth.orgId, body.keepRestaurantIds);
+    await recordKeepChoice(auth.ctx, auth.orgId, before, keep);
     return Response.json({ keepRestaurantIds: keep });
   } catch (err) {
     return billingErrorResponse(err);
