@@ -130,6 +130,18 @@ describe("GET /api/billing/status for the billing page", () => {
 
     expect((await request("/api/billing/plan", { jar, method: "PUT", json: {} })).status).toBe(400);
   });
+
+  it("refuses a downgrade choice when no downgrade is pending (S2PB-02)", async () => {
+    const org = await createOrg({ plan: "pro" });
+    const first = await createOrgRestaurant(org.id);
+    const owner = await createUser({ role: "restaurant_owner", restaurantId: first.restaurant.id });
+    const jar = await login(owner.email, owner.password);
+    const put = await request("/api/billing/plan", { jar, method: "PUT", json: { keepRestaurantIds: [first.restaurant.id] } });
+    expect(put.status).toBe(409);
+    expect(put.json<{ code: string }>()).toMatchObject({ code: "no_pending_downgrade" });
+    const status = (await request("/api/billing/status", { jar })).json<{ restaurants: { keepOnDowngrade: boolean }[] }>();
+    expect(status.restaurants.map((r) => r.keepOnDowngrade)).toEqual([false]);
+  });
 });
 
 describe("the invoice list (fake Stripe client)", () => {

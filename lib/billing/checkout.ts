@@ -479,8 +479,22 @@ export async function changePlan(
  * Ids that do not belong to the organisation are dropped; without a choice
  * the oldest restaurants stay.
  */
-export async function setDowngradeKeepChoice(orgId: string, ids: unknown): Promise<string[]> {
+export async function setDowngradeKeepChoice(
+  orgId: string,
+  ids: unknown,
+  /** The owner's own request: refused unless a downgrade is pending. */
+  opts: { requirePending?: boolean } = {},
+): Promise<string[]> {
   const org = await loadOrg(orgId);
+  // Without a pending downgrade there is nothing to choose for. A stored
+  // choice would sit there until some later downgrade and be applied to it.
+  if (opts.requirePending && !resolveBillingState(org).pendingPlan) {
+    throw new BillingError(
+      "no_pending_downgrade",
+      "Es ist kein Tarifwechsel vorgemerkt. Die Auswahl der Restaurants gehört zum Wechsel in einen kleineren Tarif.",
+      409,
+    );
+  }
   const keep = await keepChoiceFor(orgId, ids, isPlanId(org.pendingPlan) ? org.pendingPlan : null);
   await db
     .update(organisations)

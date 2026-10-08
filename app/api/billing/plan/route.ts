@@ -74,7 +74,8 @@ export async function POST(request: Request) {
  * PUT /api/billing/plan  { keepRestaurantIds: string[] }
  *
  * While a downgrade is pending: which restaurants stay online when it takes
- * effect. Without a choice the oldest stay. No Stripe call.
+ * effect. Without a choice the oldest stay. No Stripe call. Refused with 409
+ * `no_pending_downgrade` when no downgrade is pending.
  */
 export async function PUT(request: Request) {
   const [auth, denied] = await requireBillingAuth("manage");
@@ -85,7 +86,7 @@ export async function PUT(request: Request) {
       throw new BillingError("invalid_input", "keepRestaurantIds muss eine Liste sein.");
     }
     const before = await keepChoiceOf(auth.orgId);
-    const keep = await setDowngradeKeepChoice(auth.orgId, body.keepRestaurantIds);
+    const keep = await setDowngradeKeepChoice(auth.orgId, body.keepRestaurantIds, { requirePending: true });
     await recordKeepChoice(auth.ctx, auth.orgId, before, keep);
     return Response.json({ keepRestaurantIds: keep });
   } catch (err) {
