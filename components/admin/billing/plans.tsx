@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useAccess } from "@/components/access-provider";
 import { LOYALTY_ADDON, PLANS, type PlanId } from "@/lib/billing/plans";
 import {
   formatAmount,
@@ -112,6 +113,9 @@ export function RestaurantsSection({
   const [saved, setSaved] = useState(false);
 
   const offline = o.restaurants.filter((r) => r.overPlanLimit);
+  // Archived restaurants are not part of the billing overview (they take no
+  // place in the plan); the restaurant switcher knows them.
+  const hasArchived = useAccess().overview.restaurants.some((r) => r.archived);
 
   return (
     <Section id="restaurants" title="Restaurants">
@@ -133,7 +137,13 @@ export function RestaurantsSection({
           </li>
         ))}
       </ul>
-      {count === 0 && <Muted>Dieser Organisation ist noch kein Restaurant zugeordnet.</Muted>}
+      {count === 0 && (
+        <Muted>
+          {hasArchived
+            ? "Alle Restaurants Ihrer Organisation sind archiviert."
+            : "Dieser Organisation ist noch kein Restaurant zugeordnet."}
+        </Muted>
+      )}
       {offline.length > 0 && (
         <Muted className="mt-3">
           Pausierte Restaurants bleiben mit allen Daten erhalten und kommen mit einem höheren Tarif
