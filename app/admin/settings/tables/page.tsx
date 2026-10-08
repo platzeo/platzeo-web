@@ -90,7 +90,7 @@ export default function TableEditorPage() {
               </button>
             </div>
             {canManage && (
-              <Button size="sm" variant="primary" onClick={() => openTableForm()}>
+              <Button size="sm" variant="primary" className="h-9 sm:h-8 whitespace-nowrap" onClick={() => openTableForm()}>
                 <Plus className="w-3.5 h-3.5" />
                 Tisch
               </Button>
