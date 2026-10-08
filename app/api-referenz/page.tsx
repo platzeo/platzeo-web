@@ -20,7 +20,7 @@ import {
 export const metadata = marketingMetadata({
   title: "API-Referenz: API, OAuth, Webhooks, Widget | platzeo.de",
   description:
-    "Die lesende API von Platzeo, die Anmeldung per OAuth, ausgehende Webhooks und das Buchungs-Widget.",
+    "Die lesende API von platzeo, die Anmeldung per OAuth, ausgehende Webhooks und das Buchungs-Widget.",
   path: "/api-referenz",
 });
 
@@ -63,7 +63,7 @@ const apiEndpoints: ApiEndpoint[] = [
       "Das Restaurant, zu dem der Schlüssel oder das Token gehört. Die Antwort ist eine Liste mit genau einem Eintrag.",
     scope: "api.restaurants.read",
     details: [
-      "plan ist starter, pro oder kette. primaryColor und themeMode (light, dark, auto) sind die Einstellungen der Buchungsseite.",
+      "plan ist starter, pro oder kette; kette steht für den Tarif, der auf platzeo.de Max heißt. primaryColor und themeMode (light, dark, auto) sind die Einstellungen der Buchungsseite.",
     ],
     response: `[
   {
@@ -189,7 +189,7 @@ const oauthEndpoints: Endpoint[] = [
     method: "GET",
     path: "https://oauth.platzeo.de/authorize",
     description:
-      "Startet die Freigabe im Browser. Parameter: response_type=code, client_id, redirect_uri, code_challenge, code_challenge_method=S256, scope und optional state. Die Person meldet sich bei Platzeo an und erlaubt den Zugriff auf ein Restaurant. Darf sie für mehrere Restaurants Anwendungen verbinden, wählt sie auf der Freigabeseite eines aus. Danach geht es mit code und state zu redirect_uri, bei einer Ablehnung mit error=access_denied.",
+      "Startet die Freigabe im Browser. Parameter: response_type=code, client_id, redirect_uri, code_challenge, code_challenge_method=S256, scope und optional state. Die Person meldet sich bei platzeo an und erlaubt den Zugriff auf ein Restaurant. Darf sie für mehrere Restaurants Anwendungen verbinden, wählt sie auf der Freigabeseite eines aus. Danach geht es mit code und state zu redirect_uri, bei einer Ablehnung mit error=access_denied.",
   },
   {
     method: "POST",
@@ -427,7 +427,7 @@ export default function ApiRefPage() {
                   Einstellungen, API-Schlüssel
                 </Link>{" "}
                 erstellt. Ein Schlüssel gehört zu genau einem Restaurant, trägt die
-                Berechtigungen, die Sie ihm geben, und kann ein Ablaufdatum haben. Platzeo
+                Berechtigungen, die Sie ihm geben, und kann ein Ablaufdatum haben. platzeo
                 zeigt ihn nur einmal an, direkt nach dem Erstellen. Ein widerrufener oder
                 abgelaufener Schlüssel wird mit 401 abgelehnt.
               </p>
@@ -534,7 +534,7 @@ export default function ApiRefPage() {
               <p className={sectionText}>
                 Anwendungen, die im Namen einer Person auf ein Restaurant zugreifen, nutzen den
                 Authorization-Code-Ablauf mit PKCE. Es gibt kein Client-Secret, dafür ist PKCE
-                mit S256 Pflicht. Clients registriert Platzeo. Das WordPress-Plugin ist der
+                mit S256 Pflicht. Clients registriert platzeo. Das WordPress-Plugin ist der
                 Client <code className={inlineCode}>wordpress-plugin</code>.
               </p>
             </div>
@@ -552,7 +552,7 @@ export default function ApiRefPage() {
               <code className={inlineCode}>temporarily_unavailable</code>: Die Verbindung
               besteht weiter, verwenden Sie das Paar der ersten Anfrage. Wird ein schon
               getauschtes Refresh-Token später als eine Minute nach dem Tausch noch einmal
-              vorgelegt, ist eine Kopie im Umlauf. Platzeo beendet dann die ganze Verbindung
+              vorgelegt, ist eine Kopie im Umlauf. platzeo beendet dann die ganze Verbindung
               und antwortet mit <code className={inlineCode}>invalid_grant</code>.
             </p>
             <p className={bodyText}>
@@ -574,14 +574,14 @@ export default function ApiRefPage() {
               <code className={inlineCode}>localhost</code>,{" "}
               <code className={inlineCode}>127.0.0.1</code> und{" "}
               <code className={inlineCode}>[::1]</code>. Die Freigabeseite nennt den Host
-              dieser Website. Ist die Anfrage fehlerhaft, zeigt Platzeo der Person eine Seite
+              dieser Website. Ist die Anfrage fehlerhaft, zeigt platzeo der Person eine Seite
               mit dem Weg zurück und übergibt Ihrer Anwendung den Fehler an{" "}
               <code className={inlineCode}>redirect_uri</code> (
               <code className={inlineCode}>invalid_scope</code>,{" "}
               <code className={inlineCode}>invalid_request</code>,{" "}
               <code className={inlineCode}>unsupported_response_type</code>). Nur bei einem
               unbekannten Client oder einer nicht erlaubten{" "}
-              <code className={inlineCode}>redirect_uri</code> leitet Platzeo nirgendwohin.
+              <code className={inlineCode}>redirect_uri</code> leitet platzeo nirgendwohin.
             </p>
             <p className={bodyText}>
               Freigeben kann, wer im Restaurant externe Anwendungen verbinden darf: Inhaberinnen,
@@ -610,7 +610,7 @@ export default function ApiRefPage() {
             <div>
               <h2 className={sectionTitle}>Webhooks</h2>
               <p className={sectionText}>
-                Platzeo ruft Ihre Adresse auf, wenn im Restaurant etwas passiert. Webhooks
+                platzeo ruft Ihre Adresse auf, wenn im Restaurant etwas passiert. Webhooks
                 richten Sie im Admin unter <em>Webhooks</em> ein: Adresse, Ereignisse, eigene
                 Header, Zeitlimit und Wiederholungen. Eine API zum Verwalten von Webhooks gibt
                 es nicht. Die Adresse muss öffentlich erreichbar sein und https verwenden.
@@ -700,7 +700,7 @@ export default function ApiRefPage() {
                 <code className={inlineCode}>reservation.confirmed</code>.
               </p>
               <p className={bodyText}>
-                Gehören mehrere Ereignisse zu einer Aktion, sendet Platzeo sie nacheinander in
+                Gehören mehrere Ereignisse zu einer Aktion, sendet platzeo sie nacheinander in
                 fester Reihenfolge: erst der Gast, dann{" "}
                 <code className={inlineCode}>reservation.created</code>, dann der Status. Eine
                 Wiederholung nach einem Fehlschlag kann später ankommen als das nächste Ereignis.
@@ -734,10 +734,10 @@ export default function ApiRefPage() {
               <h3 className={subTitle}>Zustellung</h3>
               <p className={bodyText}>
                 Als zugestellt gilt eine Antwort mit Status 2xx innerhalb des Zeitlimits (10
-                Sekunden, einstellbar von 1 bis 30). Weiterleitungen folgt Platzeo nicht.
-                Schlägt ein Versuch fehl, wiederholt Platzeo die Zustellung nach 1 Minute, 5
+                Sekunden, einstellbar von 1 bis 30). Weiterleitungen folgt platzeo nicht.
+                Schlägt ein Versuch fehl, wiederholt platzeo die Zustellung nach 1 Minute, 5
                 Minuten, 30 Minuten und 2 Stunden, danach alle 6 Stunden. Voreingestellt sind
-                drei Wiederholungen, einstellbar sind 0 bis 10. Nach der letzten stellt Platzeo
+                drei Wiederholungen, einstellbar sind 0 bis 10. Nach der letzten stellt platzeo
                 das Ereignis nicht erneut zu. Das Protokoll im Admin zeigt jeden Versuch.
               </p>
               <p className={bodyText}>
@@ -791,6 +791,12 @@ export default function ApiRefPage() {
                 der er geladen wurde, und eine Kopie erhält keine Korrekturen. Aus demselben
                 Grund gehört kein <code className={inlineCode}>integrity</code>-Attribut an das
                 Skript.
+              </p>
+              <p className={bodyText}>
+                Das Widget ist so breit wie sein Container. Geben Sie ihm mindestens 340 px,
+                mit <code className={inlineCode}>data-seamless</code> mindestens 300 px. In
+                einer schmaleren Spalte passt das Formular weiter ohne Scrollen zur Seite,
+                die Tage im Kalender sind dann aber schmaler als 40 px.
               </p>
             </div>
 
