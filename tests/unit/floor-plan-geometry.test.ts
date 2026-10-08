@@ -7,40 +7,153 @@ import { describe, expect, it } from "vitest";
 import {
   contentBounds,
   fitViewport,
+  footprintBounds,
   hitTestElement,
+  insideFootprint,
+  labelClearOf,
   labelHalfSize,
-  nearestRect,
   pinchViewport,
+  pointBelow,
+  touchTarget,
 } from "@/components/admin/floor-plan/geometry";
 import { toolHint } from "@/components/admin/floor-plan/hints";
 import type { FloorPlanElement, Table } from "@/lib/types";
 
-const rect = (id: string, x: number, y: number, w: number, h: number) => ({ id, x, y, w, h });
+const rect = (id: string, x: number, y: number, w: number, h: number, rotation = 0) => ({ id, x, y, w, h, rotation });
 
-describe("nearestRect (a finger next to a small table)", () => {
-  // Two small tables side by side, as T1 and T2 at fit zoom on a phone.
+describe("touchTarget (a finger next to a small table)", () => {
+  // Two small tables side by side, as T1 and T2 at fit zoom on a phone,
+  // where 44 px are about 12 units.
   const t1 = rect("t1", 8, 10, 7, 5);
   const t2 = rect("t2", 19, 10, 7, 5);
+  const idAt = (x: number, y: number, list: ReturnType<typeof rect>[], minSize: number, reach = 0) =>
+    touchTarget({ x, y }, list, minSize, reach)?.target.id ?? null;
 
   it("takes a tap just outside a table for that table", () => {
-    // 2 units above T1; with a 12 unit target every table reaches that far.
-    expect(nearestRect({ x: 11, y: 8 }, [t1, t2], 12)?.id).toBe("t1");
+    // 2 units above T1; a 12 unit target reaches 3.5 units beyond its 5.
+    expect(touchTarget({ x: 11, y: 8 }, [t1, t2], 12, 0)).toEqual({ target: t1, distance: 2 });
+    expect(idAt(11, 6.4, [t1, t2], 12)).toBeNull();
   });
 
-  it("picks the nearer of two tables that are both within reach", () => {
-    // Between the two, closer to T2.
-    expect(nearestRect({ x: 17.5, y: 12 }, [t1, t2], 12)?.id).toBe("t2");
-    expect(nearestRect({ x: 16, y: 12 }, [t1, t2], 12)?.id).toBe("t1");
+  it("makes every small table a target of the full size, on all four sides", () => {
+    // T1 is 7 x 5 around (11.5, 12.5): 12 x 12 reaches 6 from the centre.
+    for (const [x, y] of [[5.6, 12.5], [11.5, 6.6], [11.5, 18.4], [5.6, 6.6], [5.6, 18.4]]) {
+      expect(idAt(x, y, [t1], 12)).toBe("t1");
+    }
+    expect(idAt(5.4, 12.5, [t1], 12)).toBeNull();
+    expect(idAt(11.5, 18.6, [t1], 12)).toBeNull();
+  });
+
+  it("shares the room between two neighbours: the nearer one wins, no strip is dead", () => {
+    // T1 ends at 15, T2 starts at 19.
+    for (let x = 15.1; x < 19; x += 0.2) {
+      expect(idAt(x, 12, [t1, t2], 12)).toBe(x < 17 ? "t1" : "t2");
+    }
+  });
+
+  it("goes by the nearest edge, not the nearest centre", () => {
+    // A long table and a small one 2 units to its right. Just beside the
+    // long one its edge is nearer, although the small one's centre is.
+    const long = rect("n1", 8, 68, 16, 8);
+    const small = rect("s", 26, 70, 5, 5);
+    expect(idAt(24.6, 72.5, [long, small], 12, 3)).toBe("n1");
+    expect(idAt(25.4, 72.5, [long, small], 12, 3)).toBe("s");
   });
 
   it("gives nothing for a tap far from every table", () => {
-    expect(nearestRect({ x: 60, y: 60 }, [t1, t2], 12)).toBeNull();
+    expect(idAt(60, 60, [t1, t2], 12)).toBeNull();
   });
 
-  it("does not grow a table that is already larger than the target", () => {
+  it("grows a table that is larger than the target only by the finger's reach", () => {
     const large = rect("n1", 8, 68, 16, 8);
-    expect(nearestRect({ x: 26, y: 72 }, [large], 6)).toBeNull();
-    expect(nearestRect({ x: 20, y: 72 }, [large], 6)?.id).toBe("n1");
+    expect(idAt(26, 72, [large], 6)).toBeNull();
+    expect(idAt(20, 72, [large], 6)).toBe("n1");
+    expect(idAt(26, 72, [large], 6, 3)).toBe("n1");
+    expect(idAt(27.5, 72, [large], 6, 3)).toBeNull();
+  });
+
+  it("takes the upper one of two tables that lie on each other", () => {
+    const below = rect("below", 10, 10, 10, 7);
+    const above = rect("above", 14, 12, 10, 7);
+    expect(idAt(16, 14, [below, above], 12)).toBe("above");
+    expect(idAt(16, 14, [above, below], 12)).toBe("below");
+    // On one of them and merely near the other: the one it is on.
+    expect(idAt(11, 11, [below, above], 12)).toBe("below");
+  });
+});
+
+describe("a table turned on the plan", () => {
+  // W4 of the demo plan: 10 x 7 at (72, 25), turned by 90°. Drawn it is
+  // 7 wide and 10 high around the same centre (77, 28.5).
+  const w4 = rect("w4", 72, 25, 10, 7, 90);
+
+  it("is hit where it is drawn, not where it stood before the turn", () => {
+    expect(insideFootprint({ x: 77, y: 24 }, w4)).toBe(true);
+    expect(insideFootprint({ x: 77, y: 33.4 }, w4)).toBe(true);
+    expect(insideFootprint({ x: 72.5, y: 28.5 }, w4)).toBe(false);
+    expect(insideFootprint({ x: 81.5, y: 28.5 }, w4)).toBe(false);
+    // The edges themselves count.
+    expect(insideFootprint({ x: 73.5, y: 23.5 }, w4)).toBe(true);
+  });
+
+  it("is a finger target along its turned sides", () => {
+    // 12 units across the 7 it is wide now: 2.5 beyond each long side.
+    expect(touchTarget({ x: 71.5, y: 28.5 }, [w4], 12, 0)?.distance).toBeCloseTo(2);
+    expect(touchTarget({ x: 70.5, y: 28.5 }, [w4], 12, 0)).toBeNull();
+    // Nothing beyond its ends, which are 10 apart.
+    expect(touchTarget({ x: 77, y: 22 }, [w4], 9, 0)).toBeNull();
+  });
+
+  it("has the bounds of what is drawn", () => {
+    const b = footprintBounds(w4);
+    expect(b.minX).toBeCloseTo(73.5);
+    expect(b.maxX).toBeCloseTo(80.5);
+    expect(b.minY).toBeCloseTo(23.5);
+    expect(b.maxY).toBeCloseTo(33.5);
+    expect(footprintBounds(rect("t", 8, 10, 7, 5))).toEqual({ minX: 8, minY: 10, maxX: 15, maxY: 15 });
+  });
+
+  it("counts into the bounds of the plan as it is drawn", () => {
+    const table = { id: "w4", posX: 72, posY: 25, rotation: 90 } as Table;
+    const b = contentBounds([table], [], () => ({ w: 10, h: 7 }))!;
+    expect(b.minY).toBeCloseTo(23.5);
+    expect(b.maxX).toBeCloseTo(80.5);
+  });
+});
+
+describe("a line of text below a table (the minutes of its timer)", () => {
+  // T3 and T4 of the demo plan stand 5 units apart, one below the other;
+  // T1 has 13 units to the next table below it.
+  const t1 = rect("t1", 8, 10, 7, 5);
+  const t3 = rect("t3", 31, 10, 10, 7);
+  const t4 = rect("t4", 31, 22, 10, 7);
+  const t5 = rect("t5", 8, 28, 14, 7);
+
+  it("has its centre under the middle of the table, turned with it", () => {
+    expect(pointBelow(t3, 3)).toEqual({ x: 36, y: 20 });
+    // Turned by 90° the lower side points to the left.
+    const turned = pointBelow({ ...t3, rotation: 90 }, 3);
+    expect(turned.x).toBeCloseTo(36 - 6.5);
+    expect(turned.y).toBeCloseTo(13.5);
+  });
+
+  it("has room where the next table is far enough", () => {
+    expect(labelClearOf(pointBelow(t1, 3.6), 6.4, 2.1, 0, [t3, t4, t5], 2.1)).toBe(true);
+  });
+
+  it("has none where the next table or its chairs are in the way", () => {
+    // Half the label and the margin for the chairs reach T4, 5 units below.
+    expect(labelClearOf(pointBelow(t3, 3.6), 6.4, 2.1, 0, [t1, t4, t5], 2.1)).toBe(false);
+    // Without chairs to keep clear of, and close under T3, it fits.
+    expect(labelClearOf(pointBelow(t3, 1.5), 6.4, 2.1, 0, [t1, t4, t5], 0.4)).toBe(true);
+  });
+
+  it("counts a turned label by the side it shows to the other table", () => {
+    // 6.4 long and 2.1 high, 2 units left of T4's edge: lying it reaches
+    // T4, standing (turned with its table) it does not.
+    const centre = { x: 29, y: 25.5 };
+    expect(labelClearOf(centre, 6.4, 2.1, 0, [t4], 0)).toBe(false);
+    expect(labelClearOf(centre, 6.4, 2.1, 90, [t4], 0)).toBe(true);
   });
 });
 

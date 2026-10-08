@@ -27,7 +27,8 @@ import {
   constrainAngle,
   projectOnPolyline,
   splitPolylineAtSegment,
-  nearestRect,
+  insideFootprint,
+  touchTarget,
   pinchViewport,
 } from "./geometry";
 import { getTableDims, getResourceDims } from "./table-dims";
@@ -312,9 +313,10 @@ export function Canvas(props: CanvasProps) {
       const el = viewportRef.current;
       if (!el) return { x: 0, y: 0 };
       const rect = el.getBoundingClientRect();
+      // The layers lie inside the canvas's border.
       return {
-        x: (clientX - rect.left - viewport.panX) / viewport.zoom,
-        y: (clientY - rect.top - viewport.panY) / viewport.zoom,
+        x: (clientX - rect.left - el.clientLeft - viewport.panX) / viewport.zoom,
+        y: (clientY - rect.top - el.clientTop - viewport.panY) / viewport.zoom,
       };
     },
     [viewport],
@@ -437,22 +439,39 @@ export function Canvas(props: CanvasProps) {
   // ── What is under a point ─────────────────────────────────────────
   // Resources render above tables, so they win. For a finger the reach is
   // wider: elements get a larger tolerance, and a tap next to a small table
-  // still means that table (unless it landed on a wall, door or label).
+  // or activity still means it, as if it were 44 px across. Between two of
+  // them, and between one of them and a wall, door or label, the nearer one
+  // wins (an area's fill is under everything and never does).
   const hitAt = useCallback(
     (world: FloorPoint, touch: boolean) => {
-      const resourceHit = hitResource(world, resources);
+      let resourceHit = hitResource(world, resources);
       let tableHit = hitTable(world, tables);
       const tolerance = (touch ? TOUCH_TOLERANCE_PX : 1) / viewport.zoom + 0.6;
       const elementHit = readOnly ? null : hitTestElement(world, elements, tolerance);
       if (touch && !resourceHit && !tableHit) {
-        const onAreaFill =
-          elementHit?.kind === "element" &&
-          elements.find((el) => el.id === elementHit.id)?.type === "areaShape";
-        if (!elementHit || onAreaFill) {
-          const placed = tables
-            .filter((t) => t.posX != null && t.posY != null)
-            .map((t) => ({ table: t, x: t.posX!, y: t.posY!, ...getTableDims(t) }));
-          tableHit = nearestRect(world, placed, TOUCH_TARGET_PX / viewport.zoom)?.table ?? null;
+        const near = touchTarget(
+          world,
+          [
+            ...tables.filter((t) => t.posX != null && t.posY != null).map((t) => ({ table: t, resource: null, ...tableFootprint(t) })),
+            ...resources.filter((r) => r.posX != null && r.posY != null).map((r) => ({ table: null, resource: r, ...resourceFootprint(r) })),
+          ],
+          TOUCH_TARGET_PX / viewport.zoom,
+          // Where a press only picks (the live plan) a finger may miss any
+          // table by a little. In the editor a press near a table starts to
+          // move it, so the reach stops at what makes a 44 px target.
+          readOnly ? TOUCH_TOLERANCE_PX / viewport.zoom : 0,
+        );
+        const elementIsNearer =
+          near != null &&
+          elementHit != null &&
+          hitTestElement(
+            world,
+            elements.filter((el) => el.type !== "areaShape"),
+            Math.min(tolerance, near.distance),
+          ) != null;
+        if (near && !elementIsNearer) {
+          tableHit = near.target.table;
+          resourceHit = near.target.resource;
         }
       }
       return { resourceHit, tableHit, elementHit };
@@ -1302,14 +1321,20 @@ export function Canvas(props: CanvasProps) {
 
 // ── Helpers ───────────────────────────────────────────────────────────
 
+// A table or an activity as it is drawn: its box, turned around its centre.
+function tableFootprint(t: Table) {
+  return { x: t.posX!, y: t.posY!, ...getTableDims(t), rotation: t.rotation };
+}
+
+function resourceFootprint(r: Resource) {
+  return { x: r.posX!, y: r.posY!, ...getResourceDims(r), rotation: r.rotation };
+}
+
 function hitTable(world: FloorPoint, tables: Table[]) {
   for (let i = tables.length - 1; i >= 0; i--) {
     const t = tables[i];
     if (t.posX == null || t.posY == null) continue;
-    const { w, h } = getTableDims(t);
-    if (world.x >= t.posX && world.x <= t.posX + w && world.y >= t.posY && world.y <= t.posY + h) {
-      return t;
-    }
+    if (insideFootprint(world, tableFootprint(t))) return t;
   }
   return null;
 }
@@ -1318,10 +1343,7 @@ function hitResource(world: FloorPoint, resources: Resource[]) {
   for (let i = resources.length - 1; i >= 0; i--) {
     const r = resources[i];
     if (r.posX == null || r.posY == null) continue;
-    const { w, h } = getResourceDims(r);
-    if (world.x >= r.posX && world.x <= r.posX + w && world.y >= r.posY && world.y <= r.posY + h) {
-      return r;
-    }
+    if (insideFootprint(world, resourceFootprint(r))) return r;
   }
   return null;
 }

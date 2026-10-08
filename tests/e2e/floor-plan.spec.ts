@@ -102,6 +102,125 @@ test("a drag that starts on a table moves the live plan and opens nothing", asyn
   await expect(page.getByRole("dialog").filter({ has: page.getByRole("heading", { name: "T1", exact: true }) })).not.toBeInViewport();
 });
 
+/**
+ * A plan as large as a real one (walls 92 units apart), so that at fit zoom
+ * the tables are drawn far under 44 px on a tablet and a phone: two
+ * two-seaters side by side, one table turned by 90° and a small round one.
+ */
+async function restaurantWithSmallTables(): Promise<OwnedRestaurant> {
+  const home = await createOwnedRestaurant();
+  const at: Record<string, Partial<typeof schema.tables.$inferInsert>> = {
+    T1: { posX: 8, posY: 10, size: "sm" },
+    T2: { posX: 19, posY: 10, size: "sm" },
+    T3: { posX: 60, posY: 40, size: "md", rotation: 90 },
+  };
+  for (const t of home.tables) {
+    await db.update(schema.tables).set(at[t.name]).where(eq(schema.tables.id, t.id));
+  }
+  const [round] = await db
+    .insert(schema.tables)
+    .values({
+      restaurantId: home.restaurant.id,
+      name: "W1",
+      minCapacity: 1,
+      maxCapacity: 2,
+      sortOrder: 4,
+      shape: "round",
+      size: "sm",
+      posX: 30,
+      posY: 70,
+    })
+    .returning();
+  await db
+    .update(schema.restaurants)
+    .set({
+      floorPlanElements: [
+        {
+          id: "00000000-0000-4000-8000-000000000002",
+          type: "wall",
+          points: [{ x: 4, y: 4 }, { x: 96, y: 4 }, { x: 96, y: 96 }, { x: 4, y: 96 }, { x: 4, y: 4 }],
+        },
+      ],
+    })
+    .where(eq(schema.restaurants.id, home.restaurant.id));
+  return { ...home, tables: [...home.tables, round] };
+}
+
+test("on a touch screen every table of the live plan is a finger-sized target (AO-30)", async ({ page, context }, testInfo) => {
+  test.skip(testInfo.project.name === "desktop", "a mouse hits the table itself");
+  test.slow();
+  const home = await restaurantWithSmallTables();
+  await loginAs(context, home.owner.email, home.owner.password);
+
+  const details = (name: string) =>
+    page.getByRole("dialog").filter({ has: page.getByRole("heading", { name, exact: true }) });
+  const boxOf = async (name: string) => {
+    const token = page.locator(`[data-table-id="${home.tables.find((t) => t.name === name)!.id}"]`);
+    await expect(token).toBeVisible();
+    await token.scrollIntoViewIfNeeded();
+    return (await token.boundingBox())!;
+  };
+  /** Tap `dx`, `dy` away from the middle of a table. */
+  const tapNear = async (name: string, dx: number, dy: number) => {
+    const box = await boxOf(name);
+    await page.touchscreen.tap(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy);
+  };
+  const expectOpened = async (name: string, where: string) => {
+    await expect(details(name), `${where} opens ${name}`).toBeInViewport();
+    await details(name).getByRole("button", { name: "Schließen" }).click();
+    await expect(details(name)).not.toBeInViewport();
+  };
+
+  // The tablet in both orientations (the project's own is upright), the
+  // phone as it is.
+  const screens = testInfo.project.name === "tablet" ? [{ width: 1180, height: 820 }, { width: 820, height: 1180 }] : [null];
+  for (const screen of screens) {
+    if (screen) await page.setViewportSize(screen);
+    await page.goto("/admin/tables");
+    const at = screen ? `${screen.width} px` : "phone";
+
+    // Sides of each table that face no close neighbour (T1 and T2 share the
+    // room between them, which is checked below).
+    const open: Record<string, [number, number][]> = {
+      T1: [[-1, 0], [0, -1], [0, 1]],
+      T2: [[1, 0], [0, -1], [0, 1]],
+      T3: [[-1, 0], [1, 0], [0, -1], [0, 1]],
+      W1: [[-1, 0], [1, 0], [0, -1], [0, 1]],
+    };
+    for (const [name, sides] of Object.entries(open)) {
+      const box = await boxOf(name);
+      // What this test is about: the table is drawn smaller than a finger.
+      expect(Math.min(box.width, box.height), `${name} at ${at}`).toBeLessThan(44);
+      for (const [sx, sy] of sides) {
+        // 3 px inside the edge of a 44 px target around the table's middle
+        // (of the table itself where it is longer than that).
+        const dx = sx * (Math.max(box.width / 2, 22) - 3);
+        const dy = sy * (Math.max(box.height / 2, 22) - 3);
+        await tapNear(name, dx, dy);
+        await expectOpened(name, `a tap ${Math.round(dx)},${Math.round(dy)} px from the middle of ${name} at ${at}`);
+      }
+    }
+
+    // Between the two neighbours the nearer table gets the tap.
+    const t1 = await boxOf("T1");
+    const t2 = await boxOf("T2");
+    const gap = t2.x - (t1.x + t1.width);
+    expect(gap, `room between T1 and T2 at ${at}`).toBeGreaterThan(8);
+    await tapNear("T1", t1.width / 2 + gap / 2 - 3, 0);
+    await expectOpened("T1", `a tap 3 px left of the middle between T1 and T2 at ${at}`);
+    await tapNear("T1", t1.width / 2 + gap / 2 + 3, 0);
+    await expectOpened("T2", `a tap 3 px right of the middle between T1 and T2 at ${at}`);
+
+    // Far from every table a tap opens nothing.
+    const w1 = await boxOf("W1");
+    await page.touchscreen.tap(w1.x + w1.width / 2 + 60, w1.y + w1.height / 2 - 60);
+    await page.waitForTimeout(400);
+    for (const name of Object.keys(open)) {
+      await expect(details(name), `a tap far from every table at ${at}`).not.toBeInViewport();
+    }
+  }
+});
+
 test("the table form refuses a name that another table has", async ({ page, context }) => {
   const home = await restaurantWithPlan();
   await loginAs(context, home.owner.email, home.owner.password);

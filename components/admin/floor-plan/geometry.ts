@@ -129,12 +129,7 @@ export function contentBounds(
   for (const t of tables) {
     if (t.posX == null || t.posY == null) continue;
     const { w, h } = tableDims(t);
-    bounds = unionBounds(bounds, {
-      minX: t.posX,
-      minY: t.posY,
-      maxX: t.posX + w,
-      maxY: t.posY + h,
-    });
+    bounds = unionBounds(bounds, footprintBounds({ x: t.posX, y: t.posY, w, h, rotation: t.rotation }));
   }
   for (const el of elements) {
     if (el.type === "wall" || el.type === "divider" || el.type === "areaShape") {
@@ -256,29 +251,113 @@ export function hitTestElement(
 export type WorldRect = { x: number; y: number; w: number; h: number };
 
 /**
- * The rectangle a finger was aimed at. Tables can be 20 px small at fit
- * zoom, so a tap next to one still counts: every rectangle is treated as at
- * least `minSize` wide and high (world units, around its centre), and of
- * those that contain the point the one with the nearest centre wins. A point
- * inside a rectangle itself is not this function's business (the caller
- * tests direct hits first).
+ * A table or an activity as it stands on the plan: its box before the turn,
+ * and the turn around the centre of that box (degrees, clockwise).
  */
-export function nearestRect<T extends WorldRect>(p: FloorPoint, rects: T[], minSize: number): T | null {
+export type Footprint = WorldRect & { rotation?: number | null };
+
+/**
+ * How far a point lies outside a footprint, along the footprint's own width
+ * and height (0 on an axis where the point is within the box).
+ */
+export function footprintOffset(p: FloorPoint, r: Footprint): { dx: number; dy: number } {
+  const cx = r.x + r.w / 2;
+  const cy = r.y + r.h / 2;
+  let lx = p.x - cx;
+  let ly = p.y - cy;
+  const turn = (((r.rotation ?? 0) % 360) + 360) % 360;
+  if (turn !== 0) {
+    // Into the frame of the box: turn the point back.
+    const a = (-turn * Math.PI) / 180;
+    const cos = Math.cos(a);
+    const sin = Math.sin(a);
+    [lx, ly] = [lx * cos - ly * sin, lx * sin + ly * cos];
+  }
+  // A quarter turn computed with sines leaves a rounding error at the edge.
+  const outside = (v: number) => (v < 1e-9 ? 0 : v);
+  return { dx: outside(Math.abs(lx) - r.w / 2), dy: outside(Math.abs(ly) - r.h / 2) };
+}
+
+/** True when the point is on the footprint as it is drawn (turned). */
+export function insideFootprint(p: FloorPoint, r: Footprint): boolean {
+  const { dx, dy } = footprintOffset(p, r);
+  return dx === 0 && dy === 0;
+}
+
+/** The box around a footprint as it is drawn (turned). */
+export function footprintBounds(r: Footprint): Bounds {
+  const turn = (((r.rotation ?? 0) % 360) + 360) % 360;
+  if (turn === 0) return { minX: r.x, minY: r.y, maxX: r.x + r.w, maxY: r.y + r.h };
+  const a = (turn * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(a));
+  const sin = Math.abs(Math.sin(a));
+  const halfW = (r.w * cos + r.h * sin) / 2;
+  const halfH = (r.w * sin + r.h * cos) / 2;
+  const cx = r.x + r.w / 2;
+  const cy = r.y + r.h / 2;
+  return { minX: cx - halfW, minY: cy - halfH, maxX: cx + halfW, maxY: cy + halfH };
+}
+
+/**
+ * The point `distance` below the middle of a footprint's lower side, turned
+ * with the footprint: where a line of text under a table has its centre.
+ */
+export function pointBelow(r: Footprint, distance: number): FloorPoint {
+  const a = ((r.rotation ?? 0) * Math.PI) / 180;
+  const down = r.h / 2 + distance;
+  return { x: r.x + r.w / 2 - Math.sin(a) * down, y: r.y + r.h / 2 + Math.cos(a) * down };
+}
+
+/**
+ * True when a label of `w` × `h` around `centre`, turned by `rotation`,
+ * keeps `margin` away from every footprint (all in world units). Turns are
+ * taken to the nearest quarter, which is what the plan offers.
+ */
+export function labelClearOf(
+  centre: FloorPoint,
+  w: number,
+  h: number,
+  rotation: number,
+  footprints: Footprint[],
+  margin: number,
+): boolean {
+  return footprints.every((f) => {
+    const between = (((rotation - (f.rotation ?? 0)) % 180) + 180) % 180;
+    const crosswise = between >= 45 && between < 135;
+    const { dx, dy } = footprintOffset(centre, f);
+    return dx >= (crosswise ? h : w) / 2 + margin || dy >= (crosswise ? w : h) / 2 + margin;
+  });
+}
+
+/**
+ * The table a finger was aimed at. Tables can be 17 px small at fit zoom, so
+ * a tap next to one still counts: a finger reaches `reach` beyond every
+ * footprint, and further where the footprint is smaller than `minSize`, so
+ * that each one is a target of at least `minSize` across (all in world
+ * units, measured along the footprint's own sides). Of the footprints the
+ * point is within reach of, the one whose edge is nearest wins, so two small
+ * neighbours share the room between them and neither has a dead strip. A
+ * point on a footprint has distance 0; of several of those the last in the
+ * list wins, which is the one drawn on top.
+ */
+export function touchTarget<T extends Footprint>(
+  p: FloorPoint,
+  footprints: T[],
+  minSize: number,
+  reach: number,
+): { target: T; distance: number } | null {
   let best: T | null = null;
   let bestDist = Infinity;
-  for (const r of rects) {
-    const halfW = Math.max(r.w, minSize) / 2;
-    const halfH = Math.max(r.h, minSize) / 2;
-    const cx = r.x + r.w / 2;
-    const cy = r.y + r.h / 2;
-    if (Math.abs(p.x - cx) > halfW || Math.abs(p.y - cy) > halfH) continue;
-    const dist = Math.hypot(p.x - cx, p.y - cy);
-    if (dist < bestDist) {
+  for (const r of footprints) {
+    const { dx, dy } = footprintOffset(p, r);
+    if (dx > Math.max(reach, (minSize - r.w) / 2) || dy > Math.max(reach, (minSize - r.h) / 2)) continue;
+    const dist = Math.hypot(dx, dy);
+    if (dist < bestDist || (dist === 0 && bestDist === 0)) {
       best = r;
       bestDist = dist;
     }
   }
-  return best;
+  return best ? { target: best, distance: bestDist } : null;
 }
 
 export type View = { zoom: number; panX: number; panY: number };
