@@ -41,6 +41,16 @@ export function PricingButton({
     const query = isPlanId(plan) ? `?plan=${plan}` : "";
     let leaving = false;
     try {
+      // A visitor is asked nothing about billing: the session answer is 200
+      // with `null` for them, where the billing route would log a 401 in the
+      // browser console of everybody who clicks a plan (V2A-203).
+      const sessionRes = await fetch("/api/auth/session", { credentials: "include", cache: "no-store" });
+      const session: unknown = sessionRes.ok ? await sessionRes.json().catch(() => null) : null;
+      if (sessionRes.ok && !(session as { user?: unknown } | null)?.user) {
+        leaving = true;
+        router.push(`/signup${query}`);
+        return;
+      }
       const res = await fetch("/api/billing/status", { credentials: "include", cache: "no-store" });
       if (res.status === 401) {
         leaving = true;
