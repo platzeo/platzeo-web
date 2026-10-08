@@ -1,17 +1,21 @@
 import { db } from "@/lib/db";
 import { loyaltyCards, loyaltyPrograms, guests, restaurants } from "@/lib/db/schema";
 import { desc, eq } from "drizzle-orm";
-import { requireRestaurantAuth } from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
 import { ensureLoyaltyProgram, issueCard } from "@/lib/loyalty/issuance";
 import { sendLoyaltyCardIssuedEmail } from "@/lib/email";
 import { appleWalletUrl, cardPageUrl, googleWalletUrl } from "@/lib/restaurant-url";
 import { z } from "zod";
 
 export async function GET() {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("loyalty.read");
+  if (ctx instanceof Response) return ctx;
+  const { restaurantId } = ctx;
 
   const program = await ensureLoyaltyProgram(restaurantId);
+  // The QR token works like the card itself and the contact data makes the
+  // list an export, so both need loyalty.export. The keys stay in the rows.
+  const full = ctx.can("loyalty.export");
 
   const rows = await db
     .select({
@@ -41,6 +45,7 @@ export async function GET() {
   return Response.json(
     rows.map((r) => ({
       ...r,
+      ...(full ? {} : { qrToken: null, email: null, phone: null }),
       hasAccount: !!r.hasAccount,
     }))
   );
@@ -59,10 +64,21 @@ const issueSchema = z.object({
 });
 
 export async function POST(req: Request) {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("loyalty.cards.issue");
+  if (ctx instanceof Response) return ctx;
+  const { restaurantId } = ctx;
 
-  const body = await req.json();
+  const body: unknown = await req.json().catch(() => null);
+
+  // A starting balance or an internal note is a manual correction. Decided on
+  // the raw body so that it is refused before anything is validated.
+  const raw = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  const isSet = (v: unknown) => v !== undefined && v !== null && v !== 0 && v !== "";
+  if (isSet(raw.initialStamps) || isSet(raw.initialPoints) || isSet(raw.adminNotes)) {
+    const denied = await ctx.require("loyalty.adjust");
+    if (denied) return denied;
+  }
+
   const parsed = issueSchema.safeParse(body);
   if (!parsed.success) {
     return Response.json({ error: "Invalid payload", issues: parsed.error.issues }, { status: 400 });

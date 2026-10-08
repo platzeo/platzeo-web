@@ -1,7 +1,8 @@
 import { db } from "@/lib/db";
 import { loyaltyCards, loyaltyTransactions } from "@/lib/db/schema";
 import { and, count, desc, eq, gt, gte, sql } from "drizzle-orm";
-import { requireRestaurantAuth, requireRole, STAFF_OPS_ROLES } from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
+import type { RestaurantPermission } from "@/lib/permissions/catalogue";
 import { markCardUpdatedAndNotify } from "@/lib/loyalty/apns";
 import { withIdempotency } from "@/lib/loyalty/idempotency";
 import {
@@ -35,6 +36,26 @@ const adjustSchema = z.object({
 
 type AdjustType = "earn" | "redeem" | "adjust";
 
+const KIND_PERMISSION: Record<AdjustType, RestaurantPermission> = {
+  earn: "loyalty.stamp",
+  redeem: "loyalty.redeem",
+  adjust: "loyalty.adjust",
+};
+
+/**
+ * What a request is, decided from the validated body and never taken from
+ * the client as it stands: a client that could name the kind could pick
+ * "adjust" to get around cooldown and daily limit.
+ *   - a positive delta sent as "earn" or without a type is a stamp
+ *   - a negative delta sent as "redeem" is a redemption
+ *   - everything else is a manual correction
+ */
+function kindOf(delta: number, type: AdjustType | undefined): AdjustType {
+  if (delta > 0 && (type === undefined || type === "earn")) return "earn";
+  if (delta < 0 && type === "redeem") return "redeem";
+  return "adjust";
+}
+
 interface AdjustInput {
   cardId: string;
   restaurantId: string;
@@ -56,8 +77,8 @@ async function applyAdjust(input: AdjustInput) {
     const { card, program } = await lockCardForUpdate(tx, cardId, restaurantId);
     assertCardUsable(card);
 
-    // Earning rules only apply to genuine earn events; explicit "adjust"
-    // corrections by staff bypass cooldown / daily limits.
+    // Earning rules only apply to genuine earn events; "adjust" corrections
+    // (which need loyalty.adjust) bypass cooldown / daily limits.
     if (delta > 0 && type === "earn") {
       if (program.earnCooldownMinutes > 0) {
         const [last] = await tx
@@ -159,10 +180,9 @@ async function applyAdjust(input: AdjustInput) {
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_OPS_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize(["loyalty.stamp", "loyalty.redeem", "loyalty.adjust"]);
+  if (ctx instanceof Response) return ctx;
+  const { restaurantId } = ctx;
   const { id } = await params;
 
   const body = await req.json().catch(() => null);
@@ -172,14 +192,19 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
 
   const { delta, note, idempotencyKey } = parsed.data;
-  const type: AdjustType = parsed.data.type ?? (delta > 0 ? "earn" : "redeem");
+  const type = kindOf(delta, parsed.data.type);
+  const denied = await ctx.require(KIND_PERMISSION[type]);
+  if (denied) return denied;
 
   try {
-    const result = await withIdempotency(id, idempotencyKey, () =>
+    // The key is scoped to the restaurant and this route, so a retry can
+    // only ever be answered with the caller's own earlier result.
+    const scopedKey = idempotencyKey ? `${restaurantId}:adjust:${idempotencyKey}` : undefined;
+    const result = await withIdempotency(id, scopedKey, () =>
       applyAdjust({
         cardId: id,
         restaurantId,
-        userId: user.id,
+        userId: ctx.user.id,
         delta,
         type,
         note: note ?? null,

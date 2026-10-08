@@ -1,12 +1,7 @@
 import { db } from "@/lib/db";
 import { loyaltyCards, loyaltyPrograms, guests } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
-import {
-  requireRestaurantAuth,
-  requireRole,
-  STAFF_ADMIN_ROLES,
-  STAFF_OPS_ROLES,
-} from "@/lib/api-auth";
+import { authorize, notFound } from "@/lib/permissions/authorize";
 import { markCardUpdatedAndNotify } from "@/lib/loyalty/apns";
 import { z } from "zod";
 
@@ -21,17 +16,18 @@ async function loadCard(id: string, restaurantId: string) {
 }
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("loyalty.read");
+  if (ctx instanceof Response) return ctx;
+  const { restaurantId } = ctx;
   const { id } = await params;
 
   const row = await loadCard(id, restaurantId);
-  if (!row) return Response.json({ error: "Not found" }, { status: 404 });
+  if (!row) return notFound("Not found");
 
   const [guest] = await db
     .select({ firstName: guests.firstName, lastName: guests.lastName, email: guests.email })
     .from(guests)
-    .where(eq(guests.id, row.card.guestId))
+    .where(and(eq(guests.id, row.card.guestId), eq(guests.restaurantId, restaurantId)))
     .limit(1);
 
   return Response.json({ ...row.card, guest });
@@ -44,16 +40,14 @@ const patchSchema = z.object({
 });
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_OPS_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("loyalty.cards.update");
+  if (ctx instanceof Response) return ctx;
   const { id } = await params;
 
-  const existing = await loadCard(id, restaurantId);
-  if (!existing) return Response.json({ error: "Not found" }, { status: 404 });
+  const existing = await loadCard(id, ctx.restaurantId);
+  if (!existing) return notFound("Not found");
 
-  const body = await req.json();
+  const body: unknown = await req.json().catch(() => null);
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
     return Response.json({ error: "Invalid payload", issues: parsed.error.issues }, { status: 400 });
@@ -69,7 +63,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const [updated] = await db
     .update(loyaltyCards)
     .set(patch)
-    .where(eq(loyaltyCards.id, id))
+    .where(and(eq(loyaltyCards.id, id), eq(loyaltyCards.programId, existing.program.id)))
     .returning();
 
   // Status / expiry changes must reach the wallets: Apple re-fetches the pass
@@ -87,14 +81,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
  * we can no longer answer for.
  */
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("loyalty.cards.delete");
+  if (ctx instanceof Response) return ctx;
   const { id } = await params;
 
-  const existing = await loadCard(id, restaurantId);
-  if (!existing) return Response.json({ error: "Not found" }, { status: 404 });
+  const existing = await loadCard(id, ctx.restaurantId);
+  if (!existing) return notFound("Not found");
 
   const stamp = new Date().toISOString().slice(0, 10);
   const marker = `[${stamp}] Karte gelöscht (gesperrt)`;
@@ -105,7 +97,7 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   await db
     .update(loyaltyCards)
     .set({ status: "blocked", adminNotes, updatedAt: new Date() })
-    .where(eq(loyaltyCards.id, id));
+    .where(and(eq(loyaltyCards.id, id), eq(loyaltyCards.programId, existing.program.id)));
 
   void markCardUpdatedAndNotify(id);
 

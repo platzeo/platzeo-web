@@ -6,15 +6,14 @@ import {
   restaurants,
 } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
-import { requireRestaurantAuth, requireRole, STAFF_ADMIN_ROLES } from "@/lib/api-auth";
+import { authorize, notFound } from "@/lib/permissions/authorize";
 import { sendLoyaltyCardIssuedEmail } from "@/lib/email";
 import { appleWalletUrl, cardPageUrl, googleWalletUrl } from "@/lib/restaurant-url";
 
 export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("loyalty.cards.issue");
+  if (ctx instanceof Response) return ctx;
+  const { restaurantId } = ctx;
   const { id } = await params;
 
   const [row] = await db
@@ -30,7 +29,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     .innerJoin(restaurants, eq(loyaltyPrograms.restaurantId, restaurants.id))
     .where(and(eq(loyaltyCards.id, id), eq(loyaltyPrograms.restaurantId, restaurantId)))
     .limit(1);
-  if (!row) return Response.json({ error: "Not found" }, { status: 404 });
+  if (!row) return notFound("Not found");
 
   const { card, program, guest, restaurant } = row;
   if (!guest.email) {

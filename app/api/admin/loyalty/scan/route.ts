@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { loyaltyCards, loyaltyPrograms, guests } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
-import { requireRestaurantAuth } from "@/lib/api-auth";
+import { authorize, notFound } from "@/lib/permissions/authorize";
 import { z } from "zod";
 
 const schema = z.object({
@@ -14,8 +14,9 @@ const schema = z.object({
  * Returns 404 if the token doesn't match any card for this restaurant.
  */
 export async function POST(req: Request) {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("loyalty.scan");
+  if (ctx instanceof Response) return ctx;
+  const { restaurantId } = ctx;
 
   const body = await req.json().catch(() => ({}));
   const parsed = schema.safeParse(body);
@@ -44,7 +45,7 @@ export async function POST(req: Request) {
     .limit(1);
 
   if (!row) {
-    return Response.json({ error: "Karte nicht gefunden" }, { status: 404 });
+    return notFound("Karte nicht gefunden");
   }
 
   return Response.json({

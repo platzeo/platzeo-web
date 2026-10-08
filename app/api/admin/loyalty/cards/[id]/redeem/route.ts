@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { loyaltyCards, loyaltyRewards, loyaltyTransactions } from "@/lib/db/schema";
 import { and, count, eq, sql } from "drizzle-orm";
-import { requireRestaurantAuth, requireRole, STAFF_OPS_ROLES } from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
 import { markCardUpdatedAndNotify } from "@/lib/loyalty/apns";
 import { withIdempotency } from "@/lib/loyalty/idempotency";
 import { unitPlural } from "@/lib/loyalty/units";
@@ -192,10 +192,9 @@ async function applyRedeem(input: {
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_OPS_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("loyalty.redeem");
+  if (ctx instanceof Response) return ctx;
+  const { restaurantId } = ctx;
   const { id } = await params;
 
   const body = await req.json().catch(() => ({}));
@@ -205,11 +204,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
 
   try {
-    const result = await withIdempotency(id, parsed.data.idempotencyKey, () =>
+    // The key is scoped to the restaurant and this route, so a retry can
+    // only ever be answered with the caller's own earlier result.
+    const scopedKey = parsed.data.idempotencyKey
+      ? `${restaurantId}:redeem:${parsed.data.idempotencyKey}`
+      : undefined;
+    const result = await withIdempotency(id, scopedKey, () =>
       applyRedeem({
         cardId: id,
         restaurantId,
-        userId: user.id,
+        userId: ctx.user.id,
         rewardId: parsed.data.rewardId ?? null,
       }),
     );

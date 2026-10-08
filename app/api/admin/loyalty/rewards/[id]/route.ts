@@ -1,11 +1,11 @@
 import { db } from "@/lib/db";
 import { loyaltyRewards } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
-import { requireRestaurantAuth, requireRole, STAFF_ADMIN_ROLES } from "@/lib/api-auth";
+import { authorize, notFound } from "@/lib/permissions/authorize";
 import { ensureLoyaltyProgram } from "@/lib/loyalty/issuance";
 import { z } from "zod";
 
-interface Ctx { params: Promise<{ id: string }>; }
+interface RouteParams { params: Promise<{ id: string }>; }
 
 const updateSchema = z.object({
   title: z.string().min(1).max(200).optional(),
@@ -29,20 +29,18 @@ async function loadProgramScope(restaurantId: string) {
   return program.id;
 }
 
-export async function PATCH(req: Request, ctx: Ctx) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+export async function PATCH(req: Request, { params }: RouteParams) {
+  const ctx = await authorize("loyalty.manage");
+  if (ctx instanceof Response) return ctx;
 
-  const { id } = await ctx.params;
-  const body = await req.json();
+  const { id } = await params;
+  const body: unknown = await req.json().catch(() => null);
   const parsed = updateSchema.safeParse(body);
   if (!parsed.success) {
     return Response.json({ error: "Invalid payload", issues: parsed.error.issues }, { status: 400 });
   }
 
-  const programId = await loadProgramScope(restaurantId);
+  const programId = await loadProgramScope(ctx.restaurantId);
 
   const patch: Record<string, unknown> = { updatedAt: new Date() };
   for (const [k, v] of Object.entries(parsed.data)) {
@@ -60,18 +58,16 @@ export async function PATCH(req: Request, ctx: Ctx) {
     .where(and(eq(loyaltyRewards.id, id), eq(loyaltyRewards.programId, programId)))
     .returning();
 
-  if (!row) return Response.json({ error: "Not found" }, { status: 404 });
+  if (!row) return notFound("Not found");
   return Response.json(row);
 }
 
-export async function DELETE(_req: Request, ctx: Ctx) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+export async function DELETE(_req: Request, { params }: RouteParams) {
+  const ctx = await authorize("loyalty.manage");
+  if (ctx instanceof Response) return ctx;
 
-  const { id } = await ctx.params;
-  const programId = await loadProgramScope(restaurantId);
+  const { id } = await params;
+  const programId = await loadProgramScope(ctx.restaurantId);
 
   await db
     .delete(loyaltyRewards)

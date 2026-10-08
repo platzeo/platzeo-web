@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { loyaltyRewards } from "@/lib/db/schema";
 import { asc, eq } from "drizzle-orm";
-import { requireRestaurantAuth, requireRole, STAFF_ADMIN_ROLES } from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
 import { ensureLoyaltyProgram } from "@/lib/loyalty/issuance";
 import { z } from "zod";
 
@@ -23,10 +23,10 @@ const createSchema = z.object({
 });
 
 export async function GET() {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("loyalty.read");
+  if (ctx instanceof Response) return ctx;
 
-  const program = await ensureLoyaltyProgram(restaurantId);
+  const program = await ensureLoyaltyProgram(ctx.restaurantId);
   const rows = await db
     .select()
     .from(loyaltyRewards)
@@ -36,18 +36,16 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("loyalty.manage");
+  if (ctx instanceof Response) return ctx;
 
-  const body = await req.json();
+  const body: unknown = await req.json().catch(() => null);
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
     return Response.json({ error: "Invalid payload", issues: parsed.error.issues }, { status: 400 });
   }
 
-  const program = await ensureLoyaltyProgram(restaurantId);
+  const program = await ensureLoyaltyProgram(ctx.restaurantId);
 
   const [row] = await db
     .insert(loyaltyRewards)

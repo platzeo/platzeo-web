@@ -1,15 +1,15 @@
 import { db } from "@/lib/db";
 import { loyaltyPrograms } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
-import { requireRestaurantAuth, requireRole, STAFF_ADMIN_ROLES } from "@/lib/api-auth";
+import { and, eq } from "drizzle-orm";
+import { authorize } from "@/lib/permissions/authorize";
 import { ensureLoyaltyProgram } from "@/lib/loyalty/issuance";
 import { z } from "zod";
 
 export async function GET() {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("loyalty.read");
+  if (ctx instanceof Response) return ctx;
 
-  const program = await ensureLoyaltyProgram(restaurantId);
+  const program = await ensureLoyaltyProgram(ctx.restaurantId);
   return Response.json(program);
 }
 
@@ -69,12 +69,11 @@ const updateSchema = z.object({
 });
 
 export async function PUT(req: Request) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("loyalty.manage");
+  if (ctx instanceof Response) return ctx;
+  const { restaurantId } = ctx;
 
-  const body = await req.json();
+  const body: unknown = await req.json().catch(() => null);
   const parsed = updateSchema.safeParse(body);
   if (!parsed.success) {
     return Response.json({ error: "Invalid payload", issues: parsed.error.issues }, { status: 400 });
@@ -85,7 +84,7 @@ export async function PUT(req: Request) {
   const [updated] = await db
     .update(loyaltyPrograms)
     .set({ ...parsed.data, updatedAt: new Date() })
-    .where(eq(loyaltyPrograms.id, program.id))
+    .where(and(eq(loyaltyPrograms.id, program.id), eq(loyaltyPrograms.restaurantId, restaurantId)))
     .returning();
 
   return Response.json(updated);
