@@ -76,7 +76,7 @@ export function CalendarPicker({ selectedDate, onSelect }: CalendarPickerProps) 
 
   return (
     <div
-      className="w-full bg-[var(--color-surface-container-lowest)] rounded-lg p-4 [@media(pointer:coarse)]:p-2"
+      className="w-full bg-[var(--color-surface-container-lowest)] rounded-lg p-4 [@media(pointer:coarse)]:px-1 [@media(pointer:coarse)]:py-2"
       style={{ boxShadow: "var(--shadow-ambient)" }}
     >
       {/* Month navigation */}
@@ -85,7 +85,7 @@ export function CalendarPicker({ selectedDate, onSelect }: CalendarPickerProps) 
           type="button"
           onClick={prevMonth}
           aria-label="Vorheriger Monat"
-          className="w-7 h-7 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10 rounded flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
+          className="w-7 h-7 [@media(pointer:coarse)]:w-11 [@media(pointer:coarse)]:h-11 rounded flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
@@ -96,7 +96,7 @@ export function CalendarPicker({ selectedDate, onSelect }: CalendarPickerProps) 
           type="button"
           onClick={nextMonth}
           aria-label="Nächster Monat"
-          className="w-7 h-7 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10 rounded flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
+          className="w-7 h-7 [@media(pointer:coarse)]:w-11 [@media(pointer:coarse)]:h-11 rounded flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
         >
           <ChevronRight className="w-4 h-4" />
         </button>
@@ -131,10 +131,10 @@ export function CalendarPicker({ selectedDate, onSelect }: CalendarPickerProps) 
               onClick={() => onSelect(dateStr)}
               aria-pressed={isSelected}
               className={[
-                // Square with a mouse; 40 px high where a finger does the
-                // pointing. The reservation page widens its column for touch
-                // so the cells are 40 px wide there too.
-                "relative flex flex-col items-center justify-center w-full aspect-square [@media(pointer:coarse)]:aspect-auto [@media(pointer:coarse)]:h-10 rounded text-xs [@media(pointer:coarse)]:text-sm font-medium transition-colors",
+                // Square with a mouse; 44 px high where a finger does the
+                // pointing. The reservation page widens its column for touch;
+                // seven days share what it leaves, about 41 px each.
+                "relative flex flex-col items-center justify-center w-full aspect-square [@media(pointer:coarse)]:aspect-auto [@media(pointer:coarse)]:h-11 rounded text-xs [@media(pointer:coarse)]:text-sm font-medium transition-colors",
                 isSelected
                   ? "bg-[var(--color-primary)] text-white"
                   : isToday

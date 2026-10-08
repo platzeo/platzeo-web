@@ -19,6 +19,7 @@ import {
   placeDay,
   useClosures,
   useElementWidth,
+  useGridScale,
   useRestaurantMinute,
   type CalendarReservation,
   type CalendarShift,
@@ -152,7 +153,9 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
   const todayStr = restaurantToday();
   const nowMinute = useRestaurantMinute();
 
-  // How wide one day is decides how its reservations are placed.
+  // How wide one day is decides how its reservations are placed; on a touch
+  // screen the grid is taller, so that every entry can be hit with a finger.
+  const scale = useGridScale();
   const [scrollerRef, scrollerWidth] = useElementWidth<HTMLDivElement>();
   const columnWidth = (Math.max(scrollerWidth, GRID_MIN_WIDTH) - TIME_COLUMN) / 7;
 
@@ -268,9 +271,9 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
             {/* ── Time grid ─────────────────────────────────────── */}
             <div
               className="grid grid-cols-[60px_repeat(7,minmax(0,1fr))] relative"
-              style={{ height: `${gridHeight(axis)}px` }}
+              style={{ height: `${gridHeight(axis, scale)}px` }}
             >
-              <TimeLabels axis={axis} />
+              <TimeLabels axis={axis} scale={scale} />
 
               {weekDates.map((d, dayIdx) => {
                 const dateStr = localDateStr(d);
@@ -281,10 +284,11 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
                   <DayColumn
                     key={dayIdx}
                     view="week"
-                    placed={placeDay("week", resByDate.get(dateStr) || [], columnWidth)}
+                    placed={placeDay("week", resByDate.get(dateStr) || [], columnWidth, scale)}
                     shifts={dayShifts}
                     axis={axis}
                     width={columnWidth}
+                    scale={scale}
                     isToday={dateStr === todayStr}
                     nowMinute={nowMinute}
                     onOpen={openReservationDetail}

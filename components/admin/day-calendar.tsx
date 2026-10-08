@@ -20,6 +20,7 @@ import {
   placeDay,
   useClosures,
   useElementWidth,
+  useGridScale,
   useRestaurantMinute,
   type CalendarReservation,
   type CalendarShift,
@@ -120,10 +121,12 @@ export function DayCalendar({ date, onDateChange }: DayCalendarProps) {
   }, [shifts, dayOfWeek, closure]);
 
   // Every reservation is drawn. When more start at the same time than fit
-  // side by side, the grid becomes wider and scrolls sideways.
+  // side by side, the grid becomes wider and scrolls sideways. On a touch
+  // screen the grid is taller, so that every entry can be hit with a finger.
+  const scale = useGridScale();
   const [scrollerRef, scrollerWidth] = useElementWidth<HTMLDivElement>();
   const available = Math.max((scrollerWidth || 600) - TIME_COLUMN, DAY_LANE_MIN);
-  const placed = useMemo(() => placeDay("day", dayRes, available), [dayRes, available]);
+  const placed = useMemo(() => placeDay("day", dayRes, available, scale), [dayRes, available, scale]);
   const needed = laneCount(placed) * DAY_LANE_MIN;
   const gridMinWidth = needed > available ? TIME_COLUMN + needed : undefined;
 
@@ -208,15 +211,16 @@ export function DayCalendar({ date, onDateChange }: DayCalendarProps) {
             {/* ── Time grid ─────────────────────────────────────── */}
             <div
               className="grid grid-cols-[60px_minmax(0,1fr)] relative"
-              style={{ height: `${gridHeight(axis)}px` }}
+              style={{ height: `${gridHeight(axis, scale)}px` }}
             >
-              <TimeLabels axis={axis} />
+              <TimeLabels axis={axis} scale={scale} />
               <DayColumn
                 view="day"
                 placed={placed}
                 shifts={dayShifts}
                 axis={axis}
                 width={Math.max(available, needed)}
+                scale={scale}
                 isToday={isToday}
                 nowMinute={nowMinute}
                 onOpen={openReservationDetail}

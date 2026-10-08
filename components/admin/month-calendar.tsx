@@ -14,6 +14,7 @@ import {
   isDrawn,
   statusColor,
   useClosures,
+  useCoarsePointer,
   type CalendarReservation,
   type CalendarShift,
 } from "@/components/admin/calendar-parts";
@@ -42,6 +43,9 @@ export function MonthCalendar({
   const [loading, setLoading] = useState(true);
   // Days entered as closed (a holiday, the company holiday).
   const closures = useClosures();
+  // A finger cannot hit one of three lines of 17 px. On a touch screen the
+  // wide cell is one button that opens the day, and its lines are text.
+  const coarse = useCoarsePointer();
 
   const year = date.getFullYear();
   const month = date.getMonth(); // 0-based
@@ -221,6 +225,33 @@ export function MonthCalendar({
                     const describe = `${dayNameFormat.format(cell.date)}: ${count} ${
                       count === 1 ? "Reservierung" : "Reservierungen"
                     }${isClosed ? `, geschlossen${reason ? ` (${reason})` : ""}` : ""}`;
+                    // What the wide cell shows, for a mouse and for a finger alike.
+                    const closedMark = isClosed && (
+                      <span className="text-[9px] italic text-[var(--color-outline)] truncate">Geschlossen</span>
+                    );
+                    const reasonLine = reason && (
+                      <span
+                        className="block -mt-0.5 mb-1 text-[9px] leading-tight italic text-[var(--color-outline)] truncate"
+                        title={reason}
+                      >
+                        {reason}
+                      </span>
+                    );
+                    const previews = dayReservations.slice(0, 3);
+                    const previewClass = "w-full text-left rounded px-1 py-0.5 truncate text-[10px] leading-tight";
+                    const previewStyle = (r: CalendarReservation) => ({
+                      borderLeft: `2px solid ${statusColor[r.status]}`,
+                      backgroundColor: "var(--color-surface-container-low)",
+                    });
+                    const previewText = (r: CalendarReservation) => (
+                      <>
+                        <span className="font-semibold" style={{ color: statusColor[r.status] }}>
+                          {(r.time || "").slice(0, 5)}
+                        </span>{" "}
+                        <span className="text-[var(--color-on-surface-variant)]">{guestName(r)}</span>
+                      </>
+                    );
+                    const moreClass = "text-[10px] font-bold text-[var(--color-primary)] px-1 mt-0.5 text-left";
 
                     return (
                       <div
@@ -259,67 +290,72 @@ export function MonthCalendar({
                         </button>
 
                         {/* Wide cell: the first reservations by name */}
-                        <div className="hidden @3xl:flex flex-col h-full p-1.5">
-                          <div className="flex items-center justify-between gap-1 mb-1">
-                            <button
-                              type="button"
-                              onClick={() => onDayClick?.(cell.date)}
-                              aria-current={isToday ? "date" : undefined}
-                              aria-label={`${describe}. Tag öffnen`}
-                              className={cn(dayNumber, !isToday && "hover:bg-[var(--color-surface-container)]", "cursor-pointer")}
-                            >
-                              {cell.date.getDate()}
-                            </button>
-                            {isClosed && (
-                              <span className="text-[9px] italic text-[var(--color-outline)] truncate">
-                                Geschlossen
-                              </span>
-                            )}
-                          </div>
-                          {reason && (
-                            <p
-                              className="-mt-0.5 mb-1 text-[9px] leading-tight italic text-[var(--color-outline)] truncate"
-                              title={reason}
-                            >
-                              {reason}
-                            </p>
-                          )}
-
-                          {/* Reservation previews */}
-                          <div className="flex-1 overflow-hidden flex flex-col gap-px">
-                            {dayReservations.slice(0, 3).map((r) => (
-                              <button
-                                key={r.id}
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openReservationDetail(r.id);
-                                }}
-                                className="w-full text-left rounded px-1 py-0.5 truncate text-[10px] leading-tight transition-opacity hover:opacity-80 cursor-pointer"
-                                style={{
-                                  borderLeft: `2px solid ${statusColor[r.status]}`,
-                                  backgroundColor: "var(--color-surface-container-low)",
-                                }}
-                              >
-                                <span className="font-semibold" style={{ color: statusColor[r.status] }}>
-                                  {(r.time || "").slice(0, 5)}
-                                </span>{" "}
-                                <span className="text-[var(--color-on-surface-variant)]">
-                                  {guestName(r)}
+                        {coarse ? (
+                          <button
+                            type="button"
+                            onClick={() => onDayClick?.(cell.date)}
+                            aria-current={isToday ? "date" : undefined}
+                            aria-label={`${describe}. Tag öffnen`}
+                            className="hidden @3xl:flex flex-col w-full h-full p-1.5 text-left hover:bg-[var(--color-surface-container-low)] transition-colors cursor-pointer"
+                          >
+                            <span className="flex items-center justify-between gap-1 mb-1">
+                              <span className={dayNumber}>{cell.date.getDate()}</span>
+                              {closedMark}
+                            </span>
+                            {reasonLine}
+                            <span className="flex-1 overflow-hidden flex flex-col gap-px">
+                              {previews.map((r) => (
+                                <span key={r.id} className={cn(previewClass, "block")} style={previewStyle(r)}>
+                                  {previewText(r)}
                                 </span>
-                              </button>
-                            ))}
-                            {count > 3 && (
+                              ))}
+                              {count > 3 && <span className={moreClass}>+{count - 3} weitere</span>}
+                            </span>
+                          </button>
+                        ) : (
+                          <div className="hidden @3xl:flex flex-col h-full p-1.5">
+                            <div className="flex items-center justify-between gap-1 mb-1">
                               <button
                                 type="button"
                                 onClick={() => onDayClick?.(cell.date)}
-                                className="text-[10px] font-bold text-[var(--color-primary)] px-1 mt-0.5 text-left hover:underline cursor-pointer"
+                                aria-current={isToday ? "date" : undefined}
+                                aria-label={`${describe}. Tag öffnen`}
+                                className={cn(dayNumber, !isToday && "hover:bg-[var(--color-surface-container)]", "cursor-pointer")}
                               >
-                                +{count - 3} weitere
+                                {cell.date.getDate()}
                               </button>
-                            )}
+                              {closedMark}
+                            </div>
+                            {reasonLine}
+
+                            {/* Reservation previews */}
+                            <div className="flex-1 overflow-hidden flex flex-col gap-px">
+                              {previews.map((r) => (
+                                <button
+                                  key={r.id}
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openReservationDetail(r.id);
+                                  }}
+                                  className={cn(previewClass, "transition-opacity hover:opacity-80 cursor-pointer")}
+                                  style={previewStyle(r)}
+                                >
+                                  {previewText(r)}
+                                </button>
+                              ))}
+                              {count > 3 && (
+                                <button
+                                  type="button"
+                                  onClick={() => onDayClick?.(cell.date)}
+                                  className={cn(moreClass, "hover:underline cursor-pointer")}
+                                >
+                                  +{count - 3} weitere
+                                </button>
+                              )}
+                            </div>
                           </div>
-                        </div>
+                        )}
                       </div>
                     );
                   })}

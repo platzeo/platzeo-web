@@ -531,12 +531,13 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
                           >
                             <span className="truncate">{t.name}</span>
                           </div>
-                          <div className="relative h-6 rounded-sm bg-[var(--color-surface-container)]/60">
+                          {/* 24 px a row with a mouse, 44 px where a finger does the pointing. */}
+                          <div className="relative isolate overflow-hidden h-6 pointer-coarse:h-11 rounded-sm bg-[var(--color-surface-container)]/60">
                             {/* Grid lines */}
                             {gridLines.map((leftPct, i) => (
                               <span
                                 key={i}
-                                className="absolute top-0 bottom-0 w-px bg-[var(--color-surface-container-high)]/70"
+                                className="absolute top-0 bottom-0 w-px bg-[var(--color-surface-container-high)]/70 pointer-events-none"
                                 style={{ left: `${leftPct}%` }}
                               />
                             ))}
@@ -576,8 +577,12 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
                                   // 8 px wide and pushed it into the next one. In the
                                   // week and the month a day is a few dozen pixels, and
                                   // a bar is a mark of at least 8 px, or nobody saw it.
+                                  // A bar cannot be wider than that, so on a touch
+                                  // screen a narrow one also takes taps 18 px to its left
+                                  // and right, underneath every other bar of the row.
                                   className={cn(
-                                    "absolute top-0 bottom-0 rounded-sm transition-opacity hover:opacity-80 cursor-pointer flex items-center overflow-hidden",
+                                    "absolute top-0 bottom-0 rounded-sm transition-opacity hover:opacity-80 cursor-pointer flex items-center",
+                                    "pointer-coarse:before:absolute pointer-coarse:before:inset-y-0 pointer-coarse:before:-inset-x-[18px] pointer-coarse:before:-z-10 pointer-coarse:before:content-['']",
                                     range !== "day" && "min-w-2",
                                   )}
                                   style={{

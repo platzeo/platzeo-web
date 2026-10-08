@@ -5,7 +5,7 @@
  * the arrows and "Heute", the segmented switch, and the time grid of one day.
  * The rules for the axis and for placing entries are in lib/calendar-layout.ts.
  */
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { minuteOfDayInTz } from "@/lib/dates";
@@ -265,9 +265,53 @@ export function useRestaurantMinute(): number {
   return minute;
 }
 
+const COARSE_POINTER = "(pointer: coarse)";
+
+function watchPointer(onChange: () => void): () => void {
+  const query = window.matchMedia(COARSE_POINTER);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+/** True where a finger does the pointing (phone, tablet). False on the server. */
+export function useCoarsePointer(): boolean {
+  return useSyncExternalStore(
+    watchPointer,
+    () => window.matchMedia(COARSE_POINTER).matches,
+    () => false,
+  );
+}
+
 /* ── The time grid ────────────────────────────────────────────────── */
 
-export const PX_PER_MINUTE = 0.8;
+/**
+ * How large the time grid is drawn. With a mouse an hour is 48 px and a
+ * stacked entry one line of text. A finger needs about 44 px to hit an entry,
+ * so on touch screens the grid is twice as tall: the same picture, the same
+ * entries in the same places, and every one of them a target of 44 px.
+ */
+export interface GridScale {
+  pxPerMinute: number;
+  /** Height of one stacked line in the week (small type) and in the day. */
+  rowWeek: number;
+  rowDay: number;
+  /** Least height of a block, however short the reservation is. */
+  minBlock: number;
+  /** Width of the "+n" counter, which is a tap target of its own. */
+  moreWidth: number;
+}
+
+const SCALE_FINE: GridScale = { pxPerMinute: 0.8, rowWeek: 20, rowDay: 24, minBlock: 24, moreWidth: 28 };
+// 46 px a line is 44 px for the entry and the hairline to the next one, and
+// at 1.6 px a minute still less than half an hour: reservations on the hour
+// and on the half hour stay below each other in one column, as with a mouse.
+const SCALE_COARSE: GridScale = { pxPerMinute: 1.6, rowWeek: 46, rowDay: 46, minBlock: 44, moreWidth: 44 };
+
+/** The scale of the time grid for the device in front of the user. */
+export function useGridScale(): GridScale {
+  return useCoarsePointer() ? SCALE_COARSE : SCALE_FINE;
+}
+
 /** Room above the first hour line, so that its label is not cut in half. */
 export const GRID_TOP = 10;
 /** Width of the column with the hour labels. */
@@ -278,16 +322,16 @@ const DAY_BLOCK_MIN = 140;
 /** Day view: narrowest line of a stacked entry (time and name). */
 export const DAY_LANE_MIN = 110;
 
-/** Height of one stacked line: small type in the week, normal type in the day. */
-const ROW_WEEK = 20;
-const ROW_DAY = 24;
+/** Line height of the first line of a stacked entry: time and name. */
+const TITLE_WEEK = 18;
+const TITLE_DAY = 22;
 
-export function gridHeight(axis: AxisRange): number {
-  return GRID_TOP + (axis.endHour - axis.startHour) * 60 * PX_PER_MINUTE;
+export function gridHeight(axis: AxisRange, scale: GridScale): number {
+  return GRID_TOP + (axis.endHour - axis.startHour) * 60 * scale.pxPerMinute;
 }
 
-function yOf(minute: number, axis: AxisRange): number {
-  return GRID_TOP + (minute - axis.startHour * 60) * PX_PER_MINUTE;
+function yOf(minute: number, axis: AxisRange, scale: GridScale): number {
+  return GRID_TOP + (minute - axis.startHour * 60) * scale.pxPerMinute;
 }
 
 function hoursOf(axis: AxisRange): number[] {
@@ -300,18 +344,18 @@ function hoursOf(axis: AxisRange): number[] {
  * per entry and "+n" for what starts at the same moment. Day: every entry is
  * drawn; the view widens the grid when the lines need more room.
  */
-export function layoutOptions(view: "week" | "day", width: number): LayoutOptions {
+export function layoutOptions(view: "week" | "day", width: number, scale: GridScale): LayoutOptions {
   if (view === "week") {
     return {
       maxColumns: Math.max(1, Math.floor(width / 70)),
       stackedLanes: Math.max(1, Math.floor(width / 110)),
-      titleMinutes: ROW_WEEK / PX_PER_MINUTE,
+      titleMinutes: scale.rowWeek / scale.pxPerMinute,
     };
   }
   return {
     maxColumns: Math.max(1, Math.floor(width / DAY_BLOCK_MIN)),
     stackedLanes: Infinity,
-    titleMinutes: ROW_DAY / PX_PER_MINUTE,
+    titleMinutes: scale.rowDay / scale.pxPerMinute,
   };
 }
 
@@ -319,19 +363,20 @@ export function placeDay(
   view: "week" | "day",
   reservations: readonly CalendarReservation[],
   width: number,
+  scale: GridScale,
 ): PlacedEntry<CalendarReservation>[] {
-  return layoutDay(reservations, layoutOptions(view, width));
+  return layoutDay(reservations, layoutOptions(view, width, scale));
 }
 
 /** The column with the hour labels. Stays in place when the grid scrolls sideways. */
-export function TimeLabels({ axis }: { axis: AxisRange }) {
+export function TimeLabels({ axis, scale }: { axis: AxisRange; scale: GridScale }) {
   return (
     <div className="sticky left-0 z-[25] bg-[var(--color-surface-container-lowest)] border-r border-[var(--color-surface-container)]">
       {hoursOf(axis).map((h) => (
         <div
           key={h}
           className="absolute w-full text-right pr-2 text-[10px] font-medium text-[var(--color-on-surface-variant)] -translate-y-1/2 whitespace-nowrap"
-          style={{ top: `${yOf(h * 60, axis)}px` }}
+          style={{ top: `${yOf(h * 60, axis, scale)}px` }}
         >
           {h} Uhr
         </div>
@@ -348,6 +393,8 @@ interface DayColumnProps {
   axis: AxisRange;
   /** Width of the column in px; decides how much of an entry fits on its line. */
   width: number;
+  /** How large the grid is drawn (useGridScale). */
+  scale: GridScale;
   isToday: boolean;
   /** The restaurant's minute of the day, for the red line on today's column. */
   nowMinute: number;
@@ -364,6 +411,7 @@ export function DayColumn({
   shifts,
   axis,
   width,
+  scale,
   isToday,
   nowMinute,
   onOpen,
@@ -371,7 +419,8 @@ export function DayColumn({
   className,
 }: DayColumnProps) {
   const dense = view === "week";
-  const row = dense ? ROW_WEEK : ROW_DAY;
+  const row = dense ? scale.rowWeek : scale.rowDay;
+  const titleLine = dense ? TITLE_WEEK : TITLE_DAY;
   const axisStart = axis.startHour * 60;
   const axisEnd = axis.endHour * 60;
 
@@ -382,7 +431,7 @@ export function DayColumn({
         <div
           key={h}
           className="absolute w-full border-t border-[var(--color-surface-container-low)]"
-          style={{ top: `${yOf(h * 60, axis)}px` }}
+          style={{ top: `${yOf(h * 60, axis, scale)}px` }}
         />
       ))}
 
@@ -397,7 +446,7 @@ export function DayColumn({
           <div
             key={i}
             className="absolute left-0 right-0 rounded-sm bg-[var(--color-primary)]/[0.04]"
-            style={{ top: `${yOf(start, axis)}px`, height: `${(end - start) * PX_PER_MINUTE}px` }}
+            style={{ top: `${yOf(start, axis, scale)}px`, height: `${(end - start) * scale.pxPerMinute}px` }}
           >
             <span className="absolute top-1 left-1.5 right-1 truncate text-[10px] font-medium text-[var(--color-primary)]/60">
               {shift.name}
@@ -411,7 +460,7 @@ export function DayColumn({
         <div
           data-now-line
           className="absolute left-0 right-0 z-20 pointer-events-none"
-          style={{ top: `${yOf(nowMinute, axis)}px` }}
+          style={{ top: `${yOf(nowMinute, axis, scale)}px` }}
         >
           <div className="flex items-center -translate-y-1/2">
             <div className="w-2 h-2 rounded-full bg-[var(--color-error)] -ml-1 flex-shrink-0" />
@@ -426,10 +475,10 @@ export function DayColumn({
         const name = guestName(r);
         const tables = tableLabel(r);
         const time = (r.time || "").slice(0, 5);
-        const top = yOf(p.start, axis);
-        const length = (Math.min(p.end, axisEnd) - p.start) * PX_PER_MINUTE;
+        const top = yOf(p.start, axis, scale);
+        const length = (Math.min(p.end, axisEnd) - p.start) * scale.pxPerMinute;
         // A stacked line leaves a hairline to the next one; a block is at least one line high.
-        const height = p.stacked ? Math.max(length - 2, row - 2) : Math.max(length, 24);
+        const height = p.stacked ? Math.max(length - 2, row - 2) : Math.max(length, scale.minBlock);
         const leftPct = (p.lane / p.lanes) * 100;
         const widthPct = (p.span / p.lanes) * 100;
         // On one line the name comes first; persons and table join it only
@@ -460,10 +509,10 @@ export function DayColumn({
               }}
             >
               {p.stacked ? (
-                <span className={cn("flex flex-col h-full", dense ? "px-1.5" : "px-2")}>
+                <span className={cn("flex flex-col h-full pointer-coarse:pt-1.5", dense ? "px-1.5" : "px-2")}>
                   <span
                     className={cn("flex items-baseline min-w-0", dense ? "gap-1" : "gap-1.5", p.more > 9 ? "pr-7" : p.more > 0 && "pr-5")}
-                    style={{ lineHeight: `${row - 2}px` }}
+                    style={{ lineHeight: `${titleLine}px` }}
                   >
                     <span
                       className={cn("font-bold flex-shrink-0", dense ? "text-[10px]" : "text-xs")}
@@ -531,8 +580,10 @@ export function DayColumn({
                 onClick={onMore}
                 title={`${p.more} weitere ${p.more === 1 ? "Reservierung" : "Reservierungen"} um diese Zeit`}
                 aria-label={`${p.more} weitere ${p.more === 1 ? "Reservierung" : "Reservierungen"} um diese Zeit, Tag öffnen`}
-                className="absolute top-0 right-0 w-7 rounded-r-md text-right pr-1.5 text-[11px] font-bold text-[var(--color-primary)] hover:underline cursor-pointer"
-                style={{ height: `${row - 2}px`, lineHeight: `${row - 2}px` }}
+                // On a touch screen the counter is a target of its own, 44 px
+                // each way; the number stays at the end of the first line.
+                className="absolute top-0 right-0 flex items-start justify-end rounded-r-md pr-1.5 pointer-coarse:pt-1.5 text-[11px] font-bold text-[var(--color-primary)] hover:underline cursor-pointer"
+                style={{ width: `${scale.moreWidth}px`, height: `${row - 2}px`, lineHeight: `${titleLine}px` }}
               >
                 +{p.more}
               </button>

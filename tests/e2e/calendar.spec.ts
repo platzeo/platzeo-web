@@ -177,6 +177,16 @@ test("many reservations at one time stay readable in the week and lead to the da
   const more = page.getByRole("button", { name: /weitere Reservierung(en)? um diese Zeit/ });
   await expect(more).toHaveCount(1);
   await expect(more).toHaveText(`+${BUSY - drawn}`);
+  if (test.info().project.name !== "desktop") {
+    // Where a finger does the pointing, an entry and its counter are 44 px targets.
+    for (let i = 0; i < drawn; i++) {
+      const box = await entries.nth(i).boundingBox();
+      expect(box!.height, "height of a week entry on a touch screen").toBeGreaterThanOrEqual(44);
+    }
+    const counter = await more.boundingBox();
+    expect(counter!.width, "width of the counter on a touch screen").toBeGreaterThanOrEqual(44);
+    expect(counter!.height, "height of the counter on a touch screen").toBeGreaterThanOrEqual(44);
+  }
   // The day header says how many there are in all.
   await expect(page.locator('[aria-current="date"]')).toContainText(`${BUSY} Res.`);
 
