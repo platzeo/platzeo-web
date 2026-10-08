@@ -77,7 +77,11 @@ export function GuestDialog({
 
   // Focus goes into the dialog and back to where it came from.
   useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // In the embed the button that opened the form is gone by now (the list
+    // is hidden while the form is open) and the focus lies on the body:
+    // that is "no opener", so closing asks `restoreFocus` for the new button.
+    const active = document.activeElement;
+    const opener = active instanceof HTMLElement && active !== document.body ? active : null;
     const panel = panelRef.current;
     panel?.focus({ preventScroll: !inline });
     if (inline) panel?.scrollIntoView({ block: "nearest", behavior: "smooth" });
