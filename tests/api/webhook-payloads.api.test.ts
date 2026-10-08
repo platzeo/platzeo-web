@@ -145,12 +145,17 @@ beforeAll(async () => {
     })
     .returning();
 
+  // The app keeps its connection pool on globalThis, and every test file of
+  // a run shares one process: a pool an earlier file closed must not be
+  // picked up here.
+  delete (globalThis as { dbClient?: unknown }).dbClient;
   hooks = await import("@/lib/webhooks");
 }, 120_000);
 
 afterAll(async () => {
   await new Promise((ok) => listener.close(ok));
   const client = (globalThis as unknown as { dbClient?: { end: (o: { timeout: number }) => Promise<void> } }).dbClient;
+  delete (globalThis as { dbClient?: unknown }).dbClient;
   await client?.end({ timeout: 5 });
 });
 

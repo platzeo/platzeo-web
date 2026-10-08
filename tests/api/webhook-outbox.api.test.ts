@@ -112,6 +112,8 @@ afterAll(async () => {
   await new Promise((ok) => listener.close(ok));
   // The pool of the app's database module, opened by the import above.
   const client = (globalThis as unknown as { dbClient?: { end: (o: { timeout: number }) => Promise<void> } }).dbClient;
+  // Forgotten as well: the next file of the run would pick up the closed pool.
+  delete (globalThis as { dbClient?: unknown }).dbClient;
   await client?.end({ timeout: 5 });
 });
 

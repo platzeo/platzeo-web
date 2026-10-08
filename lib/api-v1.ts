@@ -54,6 +54,8 @@ export function v1WholeNumber(
   params: URLSearchParams,
   name: string,
   range: { min: number; max: number },
+  /** The upper limit to name in the refusal, when it is not `range.max`. */
+  shownMax: number = range.max,
 ): number | null | Response {
   const all = params.getAll(name);
   if (all.length === 0) return null;
@@ -63,8 +65,8 @@ export function v1WholeNumber(
     return v1Error(
       400,
       "INVALID_PARAMETER",
-      `Der Parameter ${name} muss eine ganze Zahl von ${range.min} bis ${range.max} sein.`,
-      { parameter: name, min: range.min, max: range.max },
+      `Der Parameter ${name} muss eine ganze Zahl von ${range.min} bis ${shownMax} sein.`,
+      { parameter: name, min: range.min, max: shownMax },
     );
   }
   return value;

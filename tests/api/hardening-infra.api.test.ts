@@ -230,11 +230,20 @@ describe("uploads", () => {
     const upper = await request(`${url}/gibt-es-nicht.SVG`);
     expect(upper.headers["content-security-policy"]).toBe(SVG_POLICY);
 
-    // Other images keep the site's policy and are shown, not downloaded.
+    // A name written with percent-escapes does not match the SVG rule, but
+    // nothing below /uploads is ever a page that may run something (VG-04).
+    for (const name of ["logo%2Esvg", "logo.sv%67", "logo%2ESVG"]) {
+      const encoded = await request(`${url}/${name}`);
+      expect(encoded.headers["content-security-policy"], name).toBe(SVG_POLICY);
+      expect(encoded.headers["x-content-type-options"], name).toBe("nosniff");
+    }
+
+    // Other images are shown, not downloaded, under the same policy.
     writeFileSync(join(dir, "logo.webp"), await picture("#aa0000").webp().toBuffer());
     const webp = await request(`${url}/logo.webp`);
+    expect(webp.status).toBe(200);
     expect(webp.headers["content-disposition"]).toBeUndefined();
-    expect(webp.headers["content-security-policy"]).toContain("default-src 'self'");
+    expect(webp.headers["content-security-policy"]).toBe(SVG_POLICY);
   });
 
   it("still refuses other file types and paths outside the folder", async () => {

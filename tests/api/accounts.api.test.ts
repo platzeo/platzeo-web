@@ -658,10 +658,15 @@ describe("guest password reset", () => {
 
   it("limits requests per address and per client", async () => {
     const guest = await guestAccount();
+    // Three mails an hour per client address and account. Beyond that the
+    // answer is 429, not "sent" (VG-08); another address is not affected
+    // (tests/api/login-limits.api.test.ts).
+    const sender = "198.51.100.40";
+    const answers: number[] = [];
     for (let i = 0; i < 6; i++) {
-      const res = await request("/api/my/auth/forgot-password", { json: { email: guest.email } });
-      expect(res.status).toBe(200);
+      answers.push((await request("/api/my/auth/forgot-password", { ip: sender, json: { email: guest.email } })).status);
     }
+    expect(answers).toEqual([200, 200, 200, 429, 429, 429]);
     // Mails are sent after the answer: wait for the third, then make sure no fourth follows.
     const deadline = Date.now() + 15_000;
     while ((await mailsTo(guest.email)).length < 3 && Date.now() < deadline) {

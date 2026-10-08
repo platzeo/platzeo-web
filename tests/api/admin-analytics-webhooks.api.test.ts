@@ -318,7 +318,8 @@ describe("webhooks: the secret", () => {
     const rows = log.json<{ event: string; error: string; success: boolean; attempt: number; test: boolean }[]>();
     expect(rows).toHaveLength(1);
     // Marked as a test by its own column, not by text in the reason (MA-15).
-    expect(rows[0]).toMatchObject({ event: "reservation.created", error: "dns_lookup_failed", test: true, success: false, attempt: 1 });
+    // The sample is of the event this webhook listens to, not of another one.
+    expect(rows[0]).toMatchObject({ event: "guest.created", error: "dns_lookup_failed", test: true, success: false, attempt: 1 });
     expect(log.body).not.toContain(secret);
   });
 

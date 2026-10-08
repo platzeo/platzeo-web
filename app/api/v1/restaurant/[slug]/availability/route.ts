@@ -93,7 +93,8 @@ export async function GET(
   if (unknown) return unknown;
   const wantedCount = v1WholeNumber(searchParams, "count", { min: 1, max: MAX_COUNT });
   if (wantedCount instanceof Response) return wantedCount;
-  const wantedParty = v1WholeNumber(searchParams, "partySize", { min: 1, max: 9999 });
+  // Read wide, so a party above the restaurant's limit gets its own answer below.
+  const wantedParty = v1WholeNumber(searchParams, "partySize", { min: 1, max: 9999 }, restaurant.maxPartySize);
   if (wantedParty instanceof Response) return wantedParty;
   // The booking page refuses a party above the restaurant's limit; so does this.
   if (wantedParty !== null && wantedParty > restaurant.maxPartySize) {
