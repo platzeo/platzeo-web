@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { loyaltyPrograms, loyaltyRewards } from "@/lib/db/schema";
+import { loyaltyPrograms, loyaltyRewards, restaurants } from "@/lib/db/schema";
 import { loyaltyAccessFor, type LoyaltyAccess } from "@/lib/loyalty/access";
 
 /**
@@ -23,7 +23,11 @@ export interface GuestProgram {
   rewards: GuestReward[];
   /** "full" unless the loyalty add-on is not booked (decision B13). */
   access: LoyaltyAccess;
-  /** New cards, stamps and points are possible: switched on and booked. */
+  /**
+   * New cards, stamps and points are possible: switched on, booked, and the
+   * restaurant is neither archived nor locked by the platform (the sign-up
+   * API refuses those too, see app/api/[slug]/loyalty/cards/route.ts).
+   */
   running: boolean;
 }
 
@@ -47,7 +51,13 @@ async function load(restaurantId: string): Promise<GuestProgram | null> {
     .map((r) => ({ id: r.id, title: r.title, description: r.description, kind: r.kind, cost: Math.max(0, r.cost) }));
 
   const access = await loyaltyAccessFor(restaurantId);
-  return { program, rewards, access, running: program.active && access === "full" };
+  const [restaurant] = await db
+    .select({ status: restaurants.status })
+    .from(restaurants)
+    .where(eq(restaurants.id, restaurantId))
+    .limit(1);
+  const closed = !restaurant || restaurant.status === "archived" || restaurant.status === "suspended";
+  return { program, rewards, access, running: program.active && access === "full" && !closed };
 }
 
 /** Per-request memoised (generateMetadata and the page body ask for the same thing). */
