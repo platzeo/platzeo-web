@@ -99,6 +99,12 @@ const FIXED_ENV = {
   RESTAURANT_TIMEZONE: "",
   ALLOW_SEED: "",
   ALLOW_SEED_PROD: "",
+  // Marks the test build. Nothing reads it yet. `next build` type-checks the
+  // whole project, so a type error in any file (a seed script, a test) stops
+  // the test server from being built. If that gets in the way,
+  // next.config.ts can set `typescript.ignoreBuildErrors` when this is "1";
+  // `npm run typecheck` stays the place where type errors are reported.
+  PLATZEO_TEST_BUILD: "1",
   // The production box runs in UTC while restaurants are in Europe/Berlin.
   // Running the test server the same way exposes code that asks the process
   // for "today" instead of lib/dates.ts.
