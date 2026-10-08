@@ -714,7 +714,7 @@ Der Scanner liest den QR-Code einer Treuekarte und zeigt die Karte zum Stempeln 
 
 Ihre gehostete Buchungsseite liegt unter \`https://ihr-slug.platzeo.de\`. Für das Einbinden in Ihre eigene Website gibt es eine Variante zum Einbetten: \`https://ihr-slug.platzeo.de/embed\`.
 
-> Ersetzen Sie \`ihr-slug\` überall durch den Slug Ihres Restaurants. Den fertigen Code mit Ihrem Slug finden Sie im Admin unter **Buchungsseite → Widgets**.
+> Ersetzen Sie \`ihr-slug\` überall durch den Slug Ihres Restaurants. Den fertigen Code mit Ihrem Slug finden Sie im Admin unter **Buchungsseite → Widgets & Integration**.
 
 ## Snippet
 
@@ -727,18 +727,23 @@ Ihre gehostete Buchungsseite liegt unter \`https://ihr-slug.platzeo.de\`. Für d
 <script async src="https://platzeo.de/widget.js"></script>
 \`\`\`
 
-Das Attribut \`data-platzeo-embed\` sorgt dafür, dass \`widget.js\` den iFrame erkennt und die **Höhe automatisch anpasst** – in jedem Schritt der Buchung, ohne Scrollbalken im iFrame. Ohne das Skript bleibt die Höhe fix; wählen Sie dann mindestens \`height="900"\`.
+Das Attribut \`data-platzeo-embed\` sorgt dafür, dass \`widget.js\` den iFrame erkennt und die **Höhe automatisch anpasst** – in jedem Schritt der Buchung, ohne Scrollbalken im iFrame. Die \`min-height\` im Snippet hält nur den Platz frei, bis der iFrame seine Höhe meldet; danach ist er so hoch wie sein Inhalt.
+
+Ohne das Skript bleibt die Höhe fest. Das Formular ist je nach Schritt und Bildschirmbreite zwischen etwa 900 und 1400 px hoch; was nicht in eine feste Höhe passt, scrollt im iFrame.
+
+Laden Sie \`widget.js\` von platzeo.de und nicht als Kopie von Ihrem eigenen Server.
 
 ## URL-Parameter
 
-Alle Parameter sind optional und werden an \`/embed?…\` angehängt:
+Alle Parameter sind optional und werden an \`/embed?…\` angehängt. Groß- und Kleinschreibung der Werte spielt keine Rolle.
 
-- \`id\` – Instanz-Kennung, wird in allen Events mitgeschickt (wichtig bei mehreren iFrames auf einer Seite)
+- \`id\` – Instanz-Kennung, wird in allen Events mitgeschickt. Je Seite eindeutig und höchstens 64 Zeichen lang. Fehlt sie, vergibt \`widget.js\` eine (\`platzeo-1\`, \`platzeo-2\`, …).
 - \`theme\` – \`light\`, \`dark\` oder \`auto\` (folgt der Systemeinstellung des Gastes)
-- \`primary\` – Hex-Farbe, überschreibt Ihre Primärfarbe (mit oder ohne \`#\`)
+- \`primary\` – sechsstellige Hex-Farbe wie \`14422b\`, überschreibt Ihre Primärfarbe (mit oder ohne \`#\`). Andere Schreibweisen werden ignoriert, ebenso eine Farbe, die sich vom Hintergrund des Formulars nicht abhebt (etwa Weiß im hellen Theme).
 - \`lang\` – \`de\` oder \`en\`, überschreibt die Sprache der Buchungsseite
 - \`compact=1\` – blendet den Kopfbereich (Logo, Willkommenstext, Adresse) aus
 - \`seamless=1\` – transparenter Hintergrund ohne Karte und Schatten, fügt sich in Ihr Layout ein
+- \`sections\` – zeigt unter dem Tischformular zusätzlich \`activities\` (Ihre Aktivitäten), \`events\` (Ihre Veranstaltungen) oder beides: \`sections=activities,events\` oder \`sections=all\`. Ohne den Parameter zeigt der iFrame nur das Tischformular. Anmeldung und Buchung öffnen sich im iFrame an Ort und Stelle.
 
 Beispiel: \`https://ihr-slug.platzeo.de/embed?lang=en&theme=dark&compact=1\`
 
@@ -756,15 +761,30 @@ document.addEventListener("platzeo:step-changed", (e) => {
 });
 \`\`\`
 
+\`platzeo:step-changed\` kommt beim Laden des Formulars mit \`datetime\` und danach bei jedem Schritt. Nimmt Ihr Restaurant gerade keine Online-Buchungen an, zeigt der iFrame einen Hinweis statt des Formulars und löst kein Event aus.
+
+Der Zurück-Button des Browsers führt im Formular einen Schritt zurück. Ist die Buchung abgeschickt, führt er wieder zur vorherigen Seite.
+
 ## Theming
 
-Der iFrame verwendet Ihr komplettes Design aus dem Admin (Farben, Schrift, Ecken, eigenes CSS). Über \`primary\`, \`theme\` und \`seamless\` passen Sie die Darstellung pro Einbindung an, ohne die Einstellungen im Admin zu ändern.`,
+Der iFrame verwendet Ihr komplettes Design aus dem Admin (Farben, Schrift, Ecken, eigenes CSS). Über \`primary\`, \`theme\` und \`seamless\` passen Sie die Darstellung pro Einbindung an, ohne die Einstellungen im Admin zu ändern.
+
+Mit \`seamless=1\` ist der Hintergrund des iFrames durchsichtig, die Schrift steht also auf dem Hintergrund Ihrer Website. Das Theme folgt dann nicht dem Gerät des Gastes: \`theme=auto\` bedeutet hell. Hat Ihre Website einen dunklen Hintergrund, geben Sie \`theme=dark\` an.
+
+## Content-Security-Policy
+
+Setzt Ihre Website eine Content-Security-Policy, braucht sie zwei Einträge: \`script-src https://platzeo.de\` für das Skript und \`frame-src https://ihr-slug.platzeo.de\` für den iFrame. Blockiert die Policy den iFrame, zeigt \`widget.js\` an seiner Stelle einen Link zu Ihrer Buchungsseite.
+
+## Fehlerbehebung
+
+- Der iFrame zeigt *Buchung nicht verfügbar*? Dann ist die Online-Buchung im Admin ausgeschaltet oder pausiert, oder der Slug in der Adresse stimmt nicht.
+- Der iFrame hat einen Scrollbalken? Dann fehlt \`widget.js\` oder das Attribut \`data-platzeo-embed\`.`,
       },
       {
         slug: "js-widget",
         title: "JavaScript-Widget",
         summary:
-          "Zwei Zeilen HTML: das Widget rendert die Buchung direkt in Ihre Seite und passt die Höhe automatisch an.",
+          "Zwei Zeilen HTML: das Widget setzt die Buchungsseite als iFrame in Ihre Seite und passt die Höhe automatisch an.",
         body: `# JavaScript-Widget
 
 Das Widget bindet die Buchungsseite an einer beliebigen Stelle Ihrer Website ein. Es lädt \`https://ihr-slug.platzeo.de/embed\` in einen iFrame, kümmert sich um die **automatische Höhe** und stellt Events bereit.
@@ -776,19 +796,25 @@ Das Widget bindet die Buchungsseite an einer beliebigen Stelle Ihrer Website ein
 <script async src="https://platzeo.de/widget.js"></script>
 \`\`\`
 
-Fertig. Das Skript sucht beim Laden alle Elemente mit \`data-platzeo-booking\` und rendert dort das Buchungsformular. Mehrere Widgets auf einer Seite sind möglich.
+Fertig. Das Skript sucht beim Laden alle Elemente mit \`data-platzeo-booking\` und setzt dort Ihre Buchungsseite als iFrame ein. Mehrere Widgets auf einer Seite sind möglich.
+
+Laden Sie das Skript von platzeo.de und nicht als Kopie von Ihrem eigenen Server oder aus einem Bundle: Es sucht die Buchungsseite neben der Adresse, von der es geladen wurde, und eine Kopie erhält keine Korrekturen. Setzen Sie deshalb auch kein \`integrity\`-Attribut.
+
+Der Slug besteht aus Kleinbuchstaben, Ziffern und Bindestrichen. Bei jedem anderen Wert bindet das Skript nichts ein und meldet das in der Browser-Konsole.
 
 ## Konfiguration
 
-Optionen als \`data\`-Attribute auf dem \`<div>\`:
+Optionen als \`data\`-Attribute auf dem \`<div>\`. Groß- und Kleinschreibung der Werte spielt keine Rolle.
 
 - \`data-theme\` – \`light\`, \`dark\` oder \`auto\` (folgt der Systemeinstellung des Gastes)
-- \`data-primary\` – Hex-Farbe, überschreibt Ihre Primärfarbe
-- \`data-lang\` – \`de\` oder \`en\`
+- \`data-primary\` – sechsstellige Hex-Farbe wie \`#14422b\`, überschreibt Ihre Primärfarbe. Andere Schreibweisen werden ignoriert, ebenso eine Farbe, die sich vom Hintergrund des Formulars nicht abhebt (etwa Weiß im hellen Theme).
+- \`data-lang\` – \`de\` oder \`en\`. Ohne Angabe gilt die Sprache Ihrer Buchungsseite.
 - \`data-compact="1"\` – blendet den Kopfbereich (Logo, Willkommenstext, Adresse) aus
-- \`data-seamless="1"\` – transparenter Hintergrund ohne Karte, fügt sich in Ihr Layout ein
-- \`data-id\` – Instanz-Kennung, wird in Events mitgeschickt (Standard: \`platzeo-1\`, \`platzeo-2\`, …)
-- \`data-min-height\` – Mindesthöhe in px, bevor die erste Höhenmeldung eintrifft (Standard: \`560\`)
+- \`data-seamless="1"\` – transparenter Hintergrund ohne Karte, fügt sich in Ihr Layout ein. Das Theme richtet sich dann nach dem Hintergrund Ihrer Seite (dunkle Seite, dunkles Theme) und nicht nach dem Gerät des Gastes. Mit \`data-theme="light"\` oder \`"dark"\` legen Sie es selbst fest.
+- \`data-sections\` – zeigt unter dem Tischformular zusätzlich Ihre Aktivitäten (\`activities\`), Ihre Veranstaltungen (\`events\`) oder beides (\`activities,events\` oder \`all\`). Standard: nur das Tischformular.
+- \`data-id\` – Instanz-Kennung, wird in Events mitgeschickt (Standard: \`platzeo-1\`, \`platzeo-2\`, …). Je Seite eindeutig und höchstens 64 Zeichen lang.
+- \`data-min-height\` – Höhe in px, bevor die erste Höhenmeldung eintrifft (Standard: \`560\`). Danach ist das Widget so hoch wie sein Inhalt.
+- \`data-scroll-offset\` – Platz in px, der oben frei bleibt, wenn die Seite nach einem Schritt an den Anfang des Formulars springt. Eine Kopfzeile, die beim Scrollen stehen bleibt, erkennt das Widget in der Regel selbst; \`scroll-margin-top\` auf dem \`<div>\` wirkt genauso.
 
 Beispiel:
 
@@ -806,19 +832,37 @@ Beispiel:
 Für dynamisch gerenderte Seiten (SPA, Tabs, Modals) steht \`window.Platzeo\` bereit:
 
 \`\`\`
-// Widget in ein Element mounten (Element oder CSS-Selektor)
+// Widget in ein Element mounten (Element oder CSS-Selektor).
+// Ein zweiter Aufruf für dasselbe Element ersetzt das Widget.
 Platzeo.mount("#reservierung", "ihr-slug", {
   theme: "auto",
   primary: "#14422b",
   lang: "de",
   compact: false,
   seamless: false,
+  sections: "events",
   id: "reservierung",
   minHeight: 560,
+  scrollOffset: 80,
 });
+
+// Widget wieder entfernen
+Platzeo.unmount("#reservierung");
 
 // Neu hinzugefügte data-platzeo-booking-Elemente einsammeln
 Platzeo.refresh();
+\`\`\`
+
+Das Skript lädt asynchron, \`window.Platzeo\` gibt es also erst, wenn es gelaufen ist. Über \`window.platzeoReady\` läuft Ihr Code, sobald das Widget bereit ist, egal ob er vor oder nach dem Skript steht:
+
+\`\`\`
+<div id="reservierung"></div>
+<script>
+  (window.platzeoReady = window.platzeoReady || []).push(function (Platzeo) {
+    Platzeo.mount("#reservierung", "ihr-slug");
+  });
+</script>
+<script async src="https://platzeo.de/widget.js"></script>
 \`\`\`
 
 ## Events abonnieren
@@ -835,6 +879,14 @@ document.addEventListener("platzeo:step-changed", (e) => {
   // step: "datetime" | "guest" | "confirm" | "done"
 });
 \`\`\`
+
+\`platzeo:step-changed\` kommt beim Laden des Formulars mit \`datetime\` und danach bei jedem Schritt. Nimmt Ihr Restaurant gerade keine Online-Buchungen an, zeigt das Widget einen Hinweis statt des Formulars und löst kein Event aus.
+
+Der Zurück-Button des Browsers führt im Formular einen Schritt zurück. Ist die Buchung abgeschickt, führt er wieder zur vorherigen Seite.
+
+## Content-Security-Policy
+
+Setzt Ihre Website eine Content-Security-Policy, braucht sie zwei Einträge: \`script-src https://platzeo.de\` für das Skript und \`frame-src https://ihr-slug.platzeo.de\` für den iFrame (für mehrere Restaurants: \`https://*.platzeo.de\`). Blockiert die Policy den iFrame, zeigt das Widget an seiner Stelle einen Link zu Ihrer Buchungsseite. Blockiert sie das Skript, bleibt das \`<div>\` leer.
 
 ## Eigener iFrame?
 

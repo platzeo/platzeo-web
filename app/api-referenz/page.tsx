@@ -252,15 +252,27 @@ document.addEventListener("platzeo:step-changed", (e) => {
 });`;
 
 const widgetAttributes: { attr: string; values: string; description: string }[] = [
-  { attr: "data-platzeo-booking", values: "Slug", description: "Ihr Restaurant-Slug (Pflicht). Lädt https://<slug>.platzeo.de/embed." },
-  { attr: "data-theme", values: "light · dark · auto", description: "Überschreibt das Theme der Buchungsseite." },
-  { attr: "data-primary", values: "#hex", description: "Überschreibt die Primärfarbe." },
-  { attr: "data-lang", values: "de · en", description: "Sprache des Formulars." },
+  { attr: "data-platzeo-booking", values: "Slug", description: "Ihr Restaurant-Slug (Pflicht): Kleinbuchstaben, Ziffern und Bindestriche, wie in https://<slug>.platzeo.de. Bei jedem anderen Wert bindet der Loader nichts ein und meldet das in der Browser-Konsole." },
+  { attr: "data-theme", values: "light · dark · auto", description: "Überschreibt das Theme der Buchungsseite. auto folgt der Systemeinstellung des Gastes." },
+  { attr: "data-primary", values: "#rrggbb", description: "Überschreibt die Primärfarbe. Nur sechsstellige Hex-Werte; alles andere wird ignoriert, ebenso eine Farbe, die sich vom Hintergrund des Formulars nicht abhebt (etwa Weiß im hellen Theme)." },
+  { attr: "data-lang", values: "de · en", description: "Sprache des Formulars. Ohne Angabe gilt die Sprache Ihrer Buchungsseite." },
   { attr: "data-compact", values: "1", description: "Blendet den Hero (Logo, Begrüßungstext) aus." },
-  { attr: "data-seamless", values: "1", description: "Transparenter Hintergrund, keine äußere Karte." },
-  { attr: "data-id", values: "Text", description: "Instanz-ID für Events, Standard platzeo-1, platzeo-2 …" },
-  { attr: "data-min-height", values: "px", description: "Mindesthöhe des iFrames, Standard 560." },
+  { attr: "data-seamless", values: "1", description: "Transparenter Hintergrund, keine äußere Karte. Das Theme richtet sich dann nach dem Hintergrund Ihrer Seite und nicht nach dem Gerät des Gastes, solange data-theme nicht light oder dark vorgibt." },
+  { attr: "data-sections", values: "activities · events · all", description: "Zeigt unter dem Tischformular zusätzlich Ihre Aktivitäten, Ihre Veranstaltungen oder beides (mit Komma getrennt oder all). Standard: nur das Tischformular." },
+  { attr: "data-id", values: "Text", description: "Instanz-ID für Events, Standard platzeo-1, platzeo-2 … Je Seite eindeutig, höchstens 64 Zeichen." },
+  { attr: "data-min-height", values: "px", description: "Höhe des iFrames, bis es seine eigene Höhe meldet. Standard 560." },
+  { attr: "data-scroll-offset", values: "px", description: "Platz, der oben frei bleibt, wenn die Seite nach einem Schritt an den Anfang des Formulars springt, zum Beispiel die Höhe einer fixierten Kopfzeile. scroll-margin-top auf dem Container wirkt genauso." },
 ];
+
+const widgetApiSnippet = `<div id="reservierung"></div>
+<script>
+  (window.platzeoReady = window.platzeoReady || []).push(function (Platzeo) {
+    Platzeo.mount("#reservierung", "ihr-slug", { lang: "de", sections: "events" });
+  });
+</script>
+<script async src="https://platzeo.de/widget.js"></script>`;
+
+const widgetCspSnippet = `Content-Security-Policy: script-src https://platzeo.de; frame-src https://ihr-slug.platzeo.de`;
 
 /*
  * Layout (DESIGN.md §7): every part of the reference is a section on the
@@ -566,9 +578,16 @@ export default function ApiRefPage() {
                 {widgetSnippet}
               </pre>
               <p className={bodyText}>
-                Der Container wird durch ein iFrame von{" "}
-                <code className={inlineCode}>https://ihr-slug.platzeo.de/embed</code>{" "}
-                ersetzt. Bis zum ersten Laden zeigt der Loader ein kurzes „Lädt…“.
+                Der Loader setzt in den Container ein iFrame von{" "}
+                <code className={inlineCode}>https://ihr-slug.platzeo.de/embed</code>.
+                Bis es geladen ist, zeigt er ein kurzes „Lädt…“.
+              </p>
+              <p className={bodyText}>
+                Binden Sie das Skript von platzeo.de ein und nicht als Kopie auf Ihrem Server
+                oder in einem Bundle: Der Loader sucht die Buchungsseite neben der Adresse, von
+                der er geladen wurde, und eine Kopie erhält keine Korrekturen. Aus demselben
+                Grund gehört kein <code className={inlineCode}>integrity</code>-Attribut an das
+                Skript.
               </p>
             </div>
 
@@ -589,14 +608,31 @@ export default function ApiRefPage() {
                 ))}
               </div>
               <p className={bodyText}>
-                Für Single-Page-Apps:{" "}
-                <code className={inlineCode}>
-                  Platzeo.mount(element, &quot;ihr-slug&quot;, {"{ theme, primary, lang, compact, seamless, id, minHeight }"})
-                </code>{" "}
-                und{" "}
-                <code className={inlineCode}>Platzeo.refresh()</code>{" "}
-                für nachträglich eingefügte Container.
+                Die Werte dürfen groß oder klein geschrieben sein.
               </p>
+            </div>
+
+            <div className={blockClass}>
+              <h3 className={subTitle}>JavaScript-API</h3>
+              <p className={bodyText}>
+                Für Single-Page-Apps, Tabs und Overlays:{" "}
+                <code className={inlineCode}>
+                  Platzeo.mount(element, &quot;ihr-slug&quot;, {"{ theme, primary, lang, compact, seamless, sections, id, minHeight, scrollOffset }"})
+                </code>{" "}
+                bindet das Widget ein oder ersetzt das dort eingebundene und gibt die Instanz-ID
+                zurück. <code className={inlineCode}>Platzeo.unmount(element)</code>{" "}
+                entfernt es wieder, <code className={inlineCode}>Platzeo.refresh()</code>{" "}
+                bindet nachträglich eingefügte Container ein.
+              </p>
+              <p className={bodyText}>
+                Das Skript lädt asynchron, <code className={inlineCode}>window.Platzeo</code>{" "}
+                gibt es also erst danach. Über{" "}
+                <code className={inlineCode}>window.platzeoReady</code>{" "}
+                läuft Ihr Code, sobald der Loader bereit ist, egal ob davor oder danach:
+              </p>
+              <pre className={codeBlock}>
+                {widgetApiSnippet}
+              </pre>
             </div>
 
             <div className={blockClass}>
@@ -604,10 +640,11 @@ export default function ApiRefPage() {
               <p className={bodyText}>
                 Sie können das iFrame auch selbst setzen. Die URL-Parameter{" "}
                 <code className={inlineCode}>theme</code>,{" "}
-                <code className={inlineCode}>primary</code> (Hex ohne #),{" "}
+                <code className={inlineCode}>primary</code> (sechsstelliger Hex-Wert ohne #),{" "}
                 <code className={inlineCode}>lang</code>,{" "}
                 <code className={inlineCode}>compact=1</code>,{" "}
-                <code className={inlineCode}>seamless=1</code> und{" "}
+                <code className={inlineCode}>seamless=1</code>,{" "}
+                <code className={inlineCode}>sections</code> und{" "}
                 <code className={inlineCode}>id</code>{" "}
                 entsprechen den Data-Attributen. Mit{" "}
                 <code className={inlineCode}>data-platzeo-embed</code>{" "}
@@ -616,6 +653,12 @@ export default function ApiRefPage() {
               <pre className={codeBlock}>
                 {iframeSnippet}
               </pre>
+              <p className={bodyText}>
+                Ein selbst gesetztes iFrame mit <code className={inlineCode}>seamless=1</code>{" "}
+                kennt den Hintergrund Ihrer Seite nicht. Es nimmt das helle Theme,{" "}
+                <code className={inlineCode}>theme=auto</code> eingeschlossen. Auf einer dunklen
+                Seite geben Sie <code className={inlineCode}>theme=dark</code> an.
+              </p>
             </div>
 
             <div className={blockClass}>
@@ -627,6 +670,29 @@ export default function ApiRefPage() {
               <pre className={codeBlock}>
                 {eventsSnippet}
               </pre>
+              <p className={bodyText}>
+                <code className={inlineCode}>platzeo:step-changed</code> kommt beim Laden des
+                Formulars mit <code className={inlineCode}>datetime</code> und danach bei jedem
+                Schritt. Nimmt das Restaurant gerade keine Online-Buchungen an, gibt es kein
+                Formular und kein Event.
+              </p>
+            </div>
+
+            <div className={blockClass}>
+              <h3 className={subTitle}>Content-Security-Policy</h3>
+              <p className={bodyText}>
+                Setzt Ihre Website eine Content-Security-Policy, braucht sie zwei Einträge: das
+                Skript von platzeo.de und das iFrame Ihrer Buchungsseite.
+              </p>
+              <pre className={codeBlock}>
+                {widgetCspSnippet}
+              </pre>
+              <p className={bodyText}>
+                Für mehrere Restaurants auf einer Website geht auch{" "}
+                <code className={inlineCode}>frame-src https://*.platzeo.de</code>. Fehlt der
+                Eintrag für das iFrame, zeigt der Loader an seiner Stelle einen Link zu Ihrer
+                Buchungsseite. Fehlt der Eintrag für das Skript, bleibt der Container leer.
+              </p>
             </div>
           </div>
 
