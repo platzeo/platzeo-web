@@ -473,7 +473,7 @@ function Closing() {
 /* ─── Page ──────────────────────────────────────────────────────── */
 export default function HomePage() {
   return (
-    <div className="flex min-h-screen flex-col overflow-x-clip bg-[var(--color-surface-container-lowest)] font-display text-[1.0625rem] leading-[1.6] text-[var(--color-on-surface-variant)]">
+    <div className="relative flex min-h-screen flex-col overflow-x-clip bg-[var(--color-surface-container-lowest)] font-display text-[1.0625rem] leading-[1.6] text-[var(--color-on-surface-variant)]">
       <script
         type="application/ld+json"
         // Static data from this file, serialised by JSON.stringify.
