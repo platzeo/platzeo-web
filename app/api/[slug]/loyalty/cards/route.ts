@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { restaurants, loyaltyPrograms } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { rateLimitDb } from "@/lib/api-rate-limit";
+import { loyaltyBlockedResponse } from "@/lib/billing/gate";
 import { clientIp } from "@/lib/security";
 import { issueCard } from "@/lib/loyalty/issuance";
 import { sendLoyaltyCardIssuedEmail } from "@/lib/email";
@@ -33,7 +34,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     );
   }
 
-  const body = await req.json();
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return Response.json({ error: "Invalid payload" }, { status: 400 });
+  }
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) {
     return Response.json({ error: "Invalid payload" }, { status: 400 });
@@ -71,6 +77,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   }
   if (program.signupRequireBirthday && !parsed.data.birthday) {
     return Response.json({ error: "Geburtstag ist erforderlich" }, { status: 400 });
+  }
+
+  // No new cards while the loyalty add-on is not booked (decision B13). The
+  // billing module decides; its own answer names the add-on and is meant for
+  // staff, so a guest gets the same answer as for a restaurant without a
+  // programme and never learns anything about the restaurant's subscription.
+  if (await loyaltyBlockedResponse(restaurant.id, "write")) {
+    return Response.json({ error: "Loyalty program not available" }, { status: 404 });
   }
 
   try {
