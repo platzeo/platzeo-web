@@ -785,7 +785,8 @@ export function userInviteHtml(data: {
       : `F&uuml;r Sie wurde bei platzeo ${place} angelegt. Sie sind als Inhaberin bzw. Inhaber eingetragen.`
     : who
       ? `${who} ein platzeo-Konto f&uuml;r Sie angelegt.`
-      : "Sie wurden zu platzeo eingeladen.";
+      : // Also sent after a sign-up and on every re-send: true for all of them.
+        "Ihr Konto bei platzeo ist angelegt.";
   return layout(`
     ${kicker("Einladung")}
     ${headline("Willkommen bei platzeo")}

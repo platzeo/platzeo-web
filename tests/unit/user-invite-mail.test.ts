@@ -27,9 +27,11 @@ describe("activation mail of an invited account", () => {
     expect(html).toContain("bei platzeo das Restaurant <strong>Gasthof Zum Löwen</strong> angelegt");
   });
 
-  it("keeps the plain sentence without either, as after a sign-up", () => {
-    expect(userInviteHtml(base)).toContain("Sie wurden zu platzeo eingeladen. Bitte aktivieren Sie Ihr Konto");
-    expect(userInviteHtml({ ...base, restaurantName: null, inviterName: null })).toContain("Sie wurden zu platzeo eingeladen.");
+  it("without either, as after a sign-up or on a re-send, it does not speak of an invitation (S2AC-3)", () => {
+    for (const html of [userInviteHtml(base), userInviteHtml({ ...base, restaurantName: null, inviterName: null })]) {
+      expect(html).toContain("Ihr Konto bei platzeo ist angelegt. Bitte aktivieren Sie Ihr Konto");
+      expect(html).not.toContain("eingeladen");
+    }
   });
 
   it("escapes both names", () => {
