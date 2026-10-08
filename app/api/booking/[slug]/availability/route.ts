@@ -1,4 +1,5 @@
 import { type NextRequest } from "next/server";
+import { isClosedOn, loadClosures } from "@/lib/closures";
 import { db } from "@/lib/db";
 import {
   restaurants,
@@ -146,6 +147,8 @@ export async function GET(
 
   const { today, maxDate } = bookableDateRange(restaurant, now);
   const availableDays: string[] = [];
+  // Days the restaurant has closed (holidays) offer nothing.
+  const closures = await loadClosures(restaurant.id, firstOfMonth, lastOfMonth);
 
   for (let day = 1; day <= daysInMonth; day++) {
     const dateStr = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
@@ -153,6 +156,7 @@ export async function GET(
     // Skip past dates and dates beyond max advance
     if (dateStr < today || dateStr > maxDate) continue;
 
+    if (isClosedOn(closures, dateStr)) continue;
     const dayShifts = getShiftsForDate(allShifts, dateStr);
     if (dayShifts.length === 0) continue;
 

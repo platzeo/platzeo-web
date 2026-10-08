@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { loyaltyCards, loyaltyPrograms, restaurants, guests } from "@/lib/db/schema";
@@ -34,7 +34,8 @@ export default async function LoyaltyCardPage({ params }: Props) {
     .where(and(eq(loyaltyCards.id, cardId), eq(restaurants.slug, slug)))
     .limit(1);
 
-  if (!row) notFound();
+  // Printed cards and wallet passes keep the address they were issued with.
+  if (!row) return redirectOldSlugOrNotFound(slug, `/loyalty/${encodeURIComponent(cardId)}`);
   const { card, program, restaurant, guest } = row;
 
   const color = program.primaryColor || restaurant.primaryColor || "#14422b";

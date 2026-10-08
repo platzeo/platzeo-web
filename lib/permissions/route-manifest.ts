@@ -199,6 +199,9 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
 
   ...p("GET", `${A}/shifts`, "settings.read"),
   ...p("PUT", `${A}/shifts`, "settings.hours"),
+  // Days without online booking (holidays), next to the weekly hours.
+  ...p("GET", `${A}/shifts/closures`, "settings.read"),
+  ...p(["POST", "DELETE"], `${A}/shifts/closures`, "settings.hours"),
 
   ...p("GET", `${A}/staff-app/devices`, "devices.read"),
   ...p(["PATCH", "DELETE"], `${A}/staff-app/devices/[id]`, "devices.manage"),

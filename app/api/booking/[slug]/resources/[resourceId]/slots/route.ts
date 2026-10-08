@@ -1,4 +1,5 @@
 import { type NextRequest } from "next/server";
+import { isRestaurantClosedOn } from "@/lib/closures";
 import { db } from "@/lib/db";
 import {
   restaurants,
@@ -153,6 +154,10 @@ export async function GET(
   // Compute opening windows (unwrapped minutes from local midnight)
   let windows: Window[] = [];
   if (resource.useRestaurantHours) {
+    // Follows the restaurant's hours, so also the days it has closed.
+    if (await isRestaurantClosedOn(restaurant.id, date)) {
+      return Response.json({ slots: [] }, { headers: CORS });
+    }
     const dayShifts = getShiftsForDate(
       await db
         .select()

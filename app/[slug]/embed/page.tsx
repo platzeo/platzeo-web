@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
 import { BookingPageShell } from "@/components/booking/booking-page-shell";
 import { EmbedBridge } from "./embed-bridge";
 import { normalizeHexInput, type BookingThemeMode } from "@/lib/booking-styling";
 import { getBookingStrings, type BookingLang } from "@/lib/booking-i18n";
 import { getPublicRestaurant } from "@/lib/public-restaurant";
+import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
 
 /*
  * iFrame embed. URL: https://<slug>.platzeo.de/embed (root hosts: /<slug>/embed)
@@ -81,9 +81,11 @@ const SCOPE = "platzeo-booking-embed";
 
 export default async function EmbedPage({ params, searchParams }: Props) {
   const { slug } = await params;
-  const opts = parseEmbedOptions(await searchParams);
+  const query = await searchParams;
+  const opts = parseEmbedOptions(query);
   const r = await getPublicRestaurant(slug);
-  if (!r) notFound();
+  // No restaurant under this address: it may be an old one that still redirects.
+  if (!r) return redirectOldSlugOrNotFound(slug, "/embed", query);
 
   return (
     <BookingPageShell

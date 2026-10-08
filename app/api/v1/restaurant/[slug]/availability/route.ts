@@ -1,4 +1,5 @@
 import { type NextRequest } from "next/server";
+import { isRestaurantClosedOn } from "@/lib/closures";
 import { db } from "@/lib/db";
 import {
   restaurants,
@@ -80,6 +81,9 @@ export async function GET(
     checkDate.setDate(checkDate.getDate() + dayOffset);
 
     const dateStr = checkDate.toISOString().split("T")[0]; // YYYY-MM-DD
+
+    // A day the restaurant has closed (holiday) offers nothing.
+    if (await isRestaurantClosedOn(restaurant.id, dateStr)) continue;
 
     // Get day of week (0=Monday, 6=Sunday) matching schema
     const jsDay = checkDate.getDay(); // 0=Sunday, 1=Monday...

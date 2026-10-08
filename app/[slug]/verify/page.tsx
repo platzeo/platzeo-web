@@ -9,7 +9,6 @@
 
 import type { CSSProperties } from "react";
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
 import { MapPin, UtensilsCrossed } from "lucide-react";
 import {
   buildScopedBookingCss,
@@ -21,6 +20,7 @@ import "@/components/booking/fonts/booking-fonts.css";
 import { getBookingStrings } from "@/lib/booking-i18n";
 import { resolveBookingLang, type BookingLang } from "@/lib/booking-errors";
 import { getPublicRestaurant } from "@/lib/public-restaurant";
+import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
 import { VerifyClient } from "./verify-client";
 
 interface Props {
@@ -48,9 +48,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function VerifyPage({ params, searchParams }: Props) {
   const { slug } = await params;
-  const { token } = await searchParams;
+  const query = await searchParams;
+  const { token } = query;
   const r = await getPublicRestaurant(slug);
-  if (!r) notFound();
+  // No restaurant under this address: it may be an old one that still
+  // redirects. Links in mails already sent carry the old slug and the token.
+  if (!r) return redirectOldSlugOrNotFound(slug, "/verify", query);
 
   const lang = resolveBookingLang(r.bookingLanguage);
   const t = getBookingStrings(lang);

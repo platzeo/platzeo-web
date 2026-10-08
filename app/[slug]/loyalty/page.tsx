@@ -1,8 +1,8 @@
-import { notFound } from "next/navigation";
 import { Gift, UtensilsCrossed } from "lucide-react";
 import { LoyaltySignupForm } from "@/components/loyalty/loyalty-signup-form";
 import { unitPlural } from "@/lib/loyalty/units";
 import { loadPublicLoyaltyProgram } from "@/lib/public-restaurant";
+import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
 
 interface Props {
   params: Promise<{ slug: string }>;
@@ -29,7 +29,8 @@ interface ProgramInfo {
 export default async function LoyaltyLandingPage({ params }: Props) {
   const { slug } = await params;
   const loaded = await loadPublicLoyaltyProgram(slug);
-  if (!loaded) notFound();
+  // An old address of the restaurant redirects; anything else is a 404.
+  if (!loaded) return redirectOldSlugOrNotFound(slug, "/loyalty");
   const program: ProgramInfo = loaded;
 
   const color = program.primaryColor || "#14422b";

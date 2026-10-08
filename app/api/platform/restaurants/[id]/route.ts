@@ -10,6 +10,7 @@ import { and, eq, ne } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { zodFieldErrors } from "@/lib/validations";
 import { isReservedSlug } from "@/app/api/signup/reserved-slugs";
+import { recordSlugChange, slugHeldByRedirect } from "@/lib/slug-redirects";
 import { RestaurantLimitError, assertRestaurantLimit } from "@/lib/billing/gate";
 import { z } from "zod";
 import { change, diff, recordEvent, touched } from "@/lib/events";
@@ -237,7 +238,8 @@ export async function PUT(
       .from(restaurants)
       .where(and(eq(restaurants.slug, slug.data), ne(restaurants.id, current.id)))
       .limit(1);
-    if (taken) return conflict(SLUG_TAKEN);
+    // An old address of another restaurant that still redirects is taken too.
+    if (taken || (await slugHeldByRedirect(slug.data, current.id))) return conflict(SLUG_TAKEN);
     updates.slug = slug.data;
   }
 
@@ -295,6 +297,10 @@ export async function PUT(
         .set(updates)
         .where(eq(restaurants.id, current.id))
         .returning();
+      // The old address keeps redirecting, as after a change in the admin.
+      if (row && before && before.slug !== row.slug) {
+        await recordSlugChange(tx, row.id, before.slug, row.slug);
+      }
       if (row && before) {
         const moved = before.orgId !== row.orgId;
         const date = (d: Date | null) => (d ? formatBerlinDate(d) : null);

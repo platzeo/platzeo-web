@@ -1,4 +1,5 @@
 import { type NextRequest } from "next/server";
+import { slugHeldByRedirect } from "@/lib/slug-redirects";
 import { db } from "@/lib/db";
 import {
   restaurants,
@@ -121,7 +122,8 @@ export async function POST(request: NextRequest) {
     .where(eq(restaurants.slug, data.slug))
     .limit(1);
 
-  if (existing) {
+  // An old address of another restaurant that still redirects is taken too.
+  if (existing || (await slugHeldByRedirect(data.slug))) {
     return Response.json(
       { error: "slug is already taken" },
       { status: 409 }

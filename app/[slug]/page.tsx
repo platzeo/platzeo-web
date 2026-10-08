@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
 import {
   BookingPageShell,
   resolveBookingLang,
@@ -9,6 +8,7 @@ import { ActivitiesSection } from "@/components/booking/activities-section";
 import { getBookingStrings } from "@/lib/booking-i18n";
 import { restaurantOrigin } from "@/lib/restaurant-url";
 import { getPublicRestaurant } from "@/lib/public-restaurant";
+import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
 
 interface Props {
   params: Promise<{ slug: string }>;
@@ -56,7 +56,8 @@ const SCOPE = "platzeo-booking-page";
 export default async function LandingPage({ params }: Props) {
   const { slug } = await params;
   const r = await getPublicRestaurant(slug);
-  if (!r) notFound();
+  // No restaurant under this address: it may be an old one that still redirects.
+  if (!r) return redirectOldSlugOrNotFound(slug);
   const lang = resolveBookingLang(r.bookingLanguage);
 
   return (

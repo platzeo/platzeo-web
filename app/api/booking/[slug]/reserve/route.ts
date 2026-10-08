@@ -1,4 +1,5 @@
 import { type NextRequest } from "next/server";
+import { isRestaurantClosedOn } from "@/lib/closures";
 import { db } from "@/lib/db";
 import {
   restaurants,
@@ -170,6 +171,11 @@ export async function POST(
   );
   if (!resolved.ok) {
     return bookingErrorResponse(resolved.code, resolved.status, lang, resolved.params, CORS);
+  }
+  // A day the restaurant has closed (holiday): the slots route offers
+  // nothing for it, so only a stale page or a forged request gets here.
+  if (await isRestaurantClosedOn(restaurant.id, date)) {
+    return bookingErrorResponse("RESTAURANT_CLOSED", 400, lang, undefined, CORS);
   }
   const { durationMinutes, bufferMinutes, interval: slot } = resolved;
 

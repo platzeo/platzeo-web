@@ -11,6 +11,7 @@ import { newCustomFieldId } from "@/lib/booking-fields";
 import { isUniqueViolation } from "@/lib/account";
 // One list of names a restaurant may not take, shared with self-signup.
 import { SLUG_MAX_LENGTH, isReservedSlug } from "@/app/api/signup/reserved-slugs";
+import { activeRedirectsOf, recordSlugChange, slugHeldByRedirect } from "@/lib/slug-redirects";
 
 type RestaurantUpdate = z.infer<typeof restaurantUpdateSchema>;
 
@@ -148,7 +149,11 @@ export async function GET() {
 
   if (!restaurant) return notFound("Restaurant not found");
 
-  return Response.json(restaurantForCaller(restaurant, ctx.can("billing.read")));
+  return Response.json({
+    ...restaurantForCaller(restaurant, ctx.can("billing.read")),
+    // Old addresses that still lead here (shown next to the slug field).
+    slugRedirects: await activeRedirectsOf(restaurant.id),
+  });
 }
 
 export async function PUT(request: NextRequest) {
@@ -208,7 +213,8 @@ export async function PUT(request: NextRequest) {
       .from(restaurants)
       .where(and(eq(restaurants.slug, slug), ne(restaurants.id, ctx.restaurantId)))
       .limit(1);
-    if (other) return slugTaken();
+    // An old address of another restaurant that still redirects is taken too.
+    if (other || (await slugHeldByRedirect(slug, ctx.restaurantId))) return slugTaken();
   }
 
   // The row as it was, for the audit diff.
@@ -230,11 +236,19 @@ export async function PUT(request: NextRequest) {
 
   let updated: typeof restaurants.$inferSelect | undefined;
   try {
-    [updated] = await db
-      .update(restaurants)
-      .set(updates)
-      .where(eq(restaurants.id, ctx.restaurantId))
-      .returning();
+    updated = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(restaurants)
+        .set(updates)
+        .where(eq(restaurants.id, ctx.restaurantId))
+        .returning();
+      // The old address keeps leading here (mails already sent, printed QR
+      // codes and embeds carry it), see lib/slug-redirects.ts.
+      if (row && slugChanges && before && before.slug !== row.slug) {
+        await recordSlugChange(tx, row.id, before.slug, row.slug);
+      }
+      return row;
+    });
   } catch (err) {
     // Two restaurants taking the same slug at the same moment: the unique
     // index decides, the loser gets the same answer as above.
@@ -259,5 +273,8 @@ export async function PUT(request: NextRequest) {
     });
   }
 
-  return Response.json(restaurantForCaller(updated, ctx.can("billing.read")));
+  return Response.json({
+    ...restaurantForCaller(updated, ctx.can("billing.read")),
+    slugRedirects: await activeRedirectsOf(updated.id),
+  });
 }

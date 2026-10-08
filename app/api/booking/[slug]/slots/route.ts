@@ -1,4 +1,5 @@
 import { type NextRequest } from "next/server";
+import { isRestaurantClosedOn } from "@/lib/closures";
 import { db } from "@/lib/db";
 import {
   restaurants,
@@ -90,6 +91,12 @@ export async function GET(
     return bookingErrorResponse("TOO_FAR_AHEAD", 400, lang, {
       days: restaurant.maxAdvanceDays,
     });
+  }
+
+  // A day the restaurant has closed (holiday): same answer as a closed weekday.
+  if (await isRestaurantClosedOn(restaurant.id, date)) {
+    const { error: message, code } = bookingError("RESTAURANT_CLOSED", lang);
+    return Response.json({ slots: [], message, code });
   }
 
   // Fetch shifts for this day

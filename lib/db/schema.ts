@@ -2158,3 +2158,42 @@ export const rateLimits = pgTable(
   },
   (t) => [index("rate_limits_reset_idx").on(t.resetAt)],
 );
+
+// ─── Old slugs and closed days (migration 0050) ───────────────────
+// A slug a restaurant used to have. Guest pages under it redirect to the
+// current slug until `expiresAt`; until then nobody else can take it.
+// See lib/slug-redirects.ts.
+
+export const restaurantSlugRedirects = pgTable(
+  "restaurant_slug_redirects",
+  {
+    oldSlug: varchar("old_slug", { length: 255 }).primaryKey(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [index("restaurant_slug_redirects_restaurant_idx").on(t.restaurantId)],
+);
+
+// Days without online booking (public holiday, company holiday): from
+// `startDate` to `endDate`, both included. See lib/closures.ts.
+
+export const restaurantClosures = pgTable(
+  "restaurant_closures",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    startDate: date("start_date").notNull(),
+    endDate: date("end_date").notNull(),
+    note: varchar("note", { length: 200 }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("restaurant_closures_restaurant_idx").on(t.restaurantId, t.endDate),
+    check("restaurant_closures_range", sql`${t.endDate} >= ${t.startDate}`),
+  ],
+);
