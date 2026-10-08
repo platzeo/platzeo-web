@@ -1,5 +1,5 @@
 import { type NextRequest } from "next/server";
-import { and, asc, eq, gte } from "drizzle-orm";
+import { and, asc, eq, gte, lte } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { restaurantClosures } from "@/lib/db/schema";
@@ -59,10 +59,39 @@ function refuse(error: string, status = 400): Response {
   return apiError(status === 404 ? "NOT_FOUND" : "VALIDATION_FAILED", { error, status });
 }
 
-/** Closures that are not over yet, earliest first. */
-export async function GET() {
+/** How many closures one answer holds at most. */
+const MAX_LISTED = 1000;
+
+/**
+ * Closures, earliest first.
+ *
+ * Without parameters: the ones that are not over yet, which is what the
+ * settings page lists. With `from` and/or `to` (YYYY-MM-DD): every closure
+ * that touches that range, past ones included. The calendar asks this way,
+ * so that a closed day of last month is still marked as closed (AO2-06).
+ */
+export async function GET(request: NextRequest) {
   const ctx = await authorize("settings.read");
   if (ctx instanceof Response) return ctx;
+
+  const query = request.nextUrl.searchParams;
+  const from = query.get("from") || null;
+  const to = query.get("to") || null;
+  for (const [parameter, value] of [["from", from], ["to", to]] as const) {
+    if (value !== null && !isRealDate(value)) {
+      return apiError("INVALID_PARAMETER", {
+        error: `„${parameter}“ muss ein Datum der Form JJJJ-MM-TT sein.`,
+        parameter,
+      });
+    }
+  }
+  if (from !== null && to !== null && to < from) {
+    return apiError("INVALID_PARAMETER", {
+      error: "„to“ darf nicht vor „from“ liegen.",
+      parameter: "to",
+    });
+  }
+  const ranged = from !== null || to !== null;
 
   const rows = await db
     .select({
@@ -75,10 +104,16 @@ export async function GET() {
     .where(
       and(
         eq(restaurantClosures.restaurantId, ctx.restaurantId),
-        gte(restaurantClosures.endDate, todayStr()),
+        ranged
+          ? and(
+              from !== null ? gte(restaurantClosures.endDate, from) : undefined,
+              to !== null ? lte(restaurantClosures.startDate, to) : undefined,
+            )
+          : gte(restaurantClosures.endDate, todayStr()),
       ),
     )
-    .orderBy(asc(restaurantClosures.startDate));
+    .orderBy(asc(restaurantClosures.startDate))
+    .limit(MAX_LISTED);
 
   return Response.json(rows);
 }

@@ -301,6 +301,37 @@ describe("closed days (AC-009)", () => {
     expect(await available()).toContain(closed);
   });
 
+  it("lists closed days that are over when the caller names a range (AO2-06)", async () => {
+    const today = todayStr();
+    const rows = await db
+      .insert(schema.restaurantClosures)
+      .values([
+        { restaurantId: home.restaurant.id, startDate: addDaysStr(today, -40), endDate: addDaysStr(today, -38), note: "Umbau" },
+        { restaurantId: home.restaurant.id, startDate: addDaysStr(today, -3), endDate: addDaysStr(today, 2), note: "Betriebsferien" },
+        { restaurantId: home.restaurant.id, startDate: addDaysStr(today, 50), endDate: addDaysStr(today, 50), note: "Feiertag" },
+      ])
+      .returning({ id: schema.restaurantClosures.id });
+    const notes = async (query: string) => {
+      const res = await request(`/api/admin/shifts/closures${query}`, { jar: owner });
+      expect(res.status, res.body).toBe(200);
+      return res.json<{ note: string | null }[]>().map((c) => c.note);
+    };
+    // The settings page: what is not over yet.
+    expect(await notes("")).toEqual(["Betriebsferien", "Feiertag"]);
+    // The calendar: also the past.
+    expect(await notes(`?from=${addDaysStr(today, -730)}`)).toEqual(["Umbau", "Betriebsferien", "Feiertag"]);
+    // A closure counts when it touches the range, on either end.
+    expect(await notes(`?from=${addDaysStr(today, -38)}&to=${addDaysStr(today, -3)}`)).toEqual(["Umbau", "Betriebsferien"]);
+    expect(await notes(`?to=${addDaysStr(today, -41)}`)).toEqual([]);
+
+    for (const bad of ["?from=gestern", "?from=2026-02-31", `?from=${today}&to=${addDaysStr(today, -1)}`]) {
+      const res = await request(`/api/admin/shifts/closures${bad}`, { jar: owner });
+      expect(res.status, bad).toBe(400);
+      expect(res.json<{ code: string }>().code).toBe("INVALID_PARAMETER");
+    }
+    for (const row of rows) await db.delete(schema.restaurantClosures).where(eq(schema.restaurantClosures.id, row.id));
+  });
+
   it("refuses impossible dates and callers without the permission", async () => {
     const post = (json: unknown, jar = owner) =>
       request("/api/admin/shifts/closures", { method: "POST", json, jar });

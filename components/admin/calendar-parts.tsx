@@ -8,7 +8,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { minuteOfDayInTz } from "@/lib/dates";
+import { addDaysStr, minuteOfDayInTz, todayStr } from "@/lib/dates";
 import { useAccess } from "@/components/access-provider";
 import { useRealtimeTick } from "@/lib/realtime-client";
 import type { CalendarClosure } from "@/lib/calendar-closures";
@@ -79,8 +79,8 @@ export function isDrawn(r: { status: ReservationStatus }): boolean {
 
 /**
  * The closed days the restaurant entered ("Geschlossene Tage"), for marking
- * them in the calendar. The route lists the ones that are not over yet and
- * asks for `settings.read`; a role without it gets an empty list and no
+ * them in the calendar: the ones ahead and those of the last two years. The
+ * route asks for `settings.read`; a role without it gets an empty list and no
  * request is made. A request that fails before any list arrived is reported
  * (`failed`): unmarked days would read as "open". A failed refresh keeps
  * the list that is on screen.
@@ -114,6 +114,9 @@ export interface ClosuresState {
   retry: () => void;
 }
 
+/** How far back the calendar knows the closed days. */
+const CLOSURES_LOOK_BACK_DAYS = 730;
+
 function useClosuresLoader(enabled: boolean): ClosuresState {
   const { can } = useAccess();
   const allowed = enabled && can("settings.read");
@@ -127,7 +130,11 @@ function useClosuresLoader(enabled: boolean): ClosuresState {
   useEffect(() => {
     if (!allowed) return;
     let cancelled = false;
-    fetch("/api/admin/shifts/closures", { credentials: "include" })
+    // With `from` the route also lists closed days that are over: the
+    // calendar goes back in time, and a closed day of last month is still a
+    // closed day there (AO2-06). Two years cover every week somebody looks up.
+    const from = addDaysStr(todayStr(), -CLOSURES_LOOK_BACK_DAYS);
+    fetch(`/api/admin/shifts/closures?from=${from}`, { credentials: "include" })
       .then((res) => {
         if (!res.ok) throw new Error(String(res.status));
         return res.json();
