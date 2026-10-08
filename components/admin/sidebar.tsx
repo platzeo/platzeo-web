@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
@@ -74,6 +75,23 @@ export function Sidebar() {
     icon: NAV_ICONS[entry.href] ?? LayoutDashboard,
   }));
 
+  // The menu as an overlay (below md): Escape closes it, focus moves into it
+  // when it opens and back to where it was when it closes.
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const previous = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSidebarOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      previous?.focus?.({ preventScroll: true });
+    };
+  }, [sidebarOpen, setSidebarOpen]);
+
   return (
     <>
       {/* Mobile backdrop */}
@@ -88,17 +106,21 @@ export function Sidebar() {
         className={cn(
           "w-60 flex flex-col bg-[var(--color-inverse-surface)] select-none",
           // Mobile: fixed overlay (full viewport height)
-          "fixed inset-y-0 left-0 z-50 transition-transform duration-200 ease-out",
+          "fixed inset-y-0 left-0 z-50 transition-[translate,visibility] duration-200 ease-out",
           // Desktop: fill parent flex container (respects impersonation bar)
           "md:relative md:translate-x-0 md:inset-auto md:h-auto md:self-stretch",
-          sidebarOpen ? "translate-x-0" : "-translate-x-full"
+          // Closed below md it is off screen and hidden: its links must not
+          // be reached by Tab or read out. (Hidden only after it slid out.)
+          sidebarOpen ? "translate-x-0" : "-translate-x-full max-md:invisible"
         )}
       >
         {/* Mobile close button */}
         <button
+          ref={closeRef}
+          type="button"
           onClick={() => setSidebarOpen(false)}
           aria-label="Menü schließen"
-          className="absolute top-4 right-3 w-8 h-8 rounded-md flex items-center justify-center text-[var(--color-inverse-on-surface-muted)] hover:bg-white/10 md:hidden"
+          className="absolute top-2.5 right-1.5 w-11 h-11 rounded-md flex items-center justify-center text-[var(--color-inverse-on-surface-muted)] hover:bg-white/10 md:hidden"
         >
           <X className="w-5 h-5" />
         </button>
@@ -183,7 +205,9 @@ export function Sidebar() {
                 className="text-[11px] leading-snug text-[var(--color-inverse-on-surface-muted)] break-words"
                 data-testid="sidebar-role"
               >
-                {roleContext.role}
+                {/* A soft hyphen: the column is too narrow for the word, and
+                    without it the line broke before the last letter. */}
+                {roleContext.role.replace(/^Organisationsinhaber/, "Organisations\u00ADinhaber")}
                 {roleContext.detail && <span className="block">{roleContext.detail}</span>}
               </p>
             </div>

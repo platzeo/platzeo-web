@@ -13,7 +13,7 @@ import { restaurantUpdateSchema, zodFieldErrors } from "@/lib/validations";
 import { newCustomFieldId } from "@/lib/booking-fields";
 import { isUniqueViolation } from "@/lib/account";
 // One list of names a restaurant may not take, shared with self-signup.
-import { SLUG_MAX_LENGTH, isReservedSlug } from "@/app/api/signup/reserved-slugs";
+import { SLUG_MAX_LENGTH, SLUG_MIN_LENGTH, isReservedSlug } from "@/app/api/signup/reserved-slugs";
 import { activeRedirectsOf, recordSlugChange, slugHeldByRedirect } from "@/lib/slug-redirects";
 
 type RestaurantUpdate = z.infer<typeof restaurantUpdateSchema>;
@@ -200,6 +200,13 @@ export async function PUT(request: NextRequest) {
   const slug = parsed.data.slug;
   const slugChanges = slug !== undefined && slug !== ctx.restaurant.slug;
   if (slugChanges) {
+    // The same lower limit as at signup; an address the restaurant already
+    // has is never refused, only a new one.
+    if (slug.length < SLUG_MIN_LENGTH) {
+      return slugRefused(
+        `Die Web-Adresse braucht mindestens ${SLUG_MIN_LENGTH} Zeichen`,
+      );
+    }
     if (slug.length > SLUG_MAX_LENGTH) {
       return slugRefused(
         `Die Web-Adresse darf höchstens ${SLUG_MAX_LENGTH} Zeichen lang sein`,

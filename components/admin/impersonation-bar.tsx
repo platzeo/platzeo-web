@@ -62,7 +62,7 @@ export function ImpersonationBar({
       </div>
       <button
         onClick={handleBack}
-        className="flex flex-shrink-0 items-center gap-1.5 px-3 py-1 rounded-md bg-white/15 hover:bg-white/25 transition-colors text-xs font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+        className="flex flex-shrink-0 items-center gap-1.5 px-3 py-1 rounded-md bg-white/15 hover:bg-white/25 transition-colors text-xs font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:px-4 [@media(pointer:coarse)]:text-sm"
       >
         <ArrowLeft className="w-3 h-3" aria-hidden />
         Zurück zur Plattform

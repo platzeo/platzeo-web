@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AdminHeader } from "@/components/admin/header";
+import { useAccess } from "@/components/access-provider";
 import { Button } from "@/components/ui/button";
 import { isPlanId, type PlanId } from "@/lib/billing/plans";
 import {
@@ -57,6 +58,7 @@ export function BillingPage() {
   const pathname = usePathname();
   const params = useSearchParams();
 
+  const hasOrganisation = useAccess().overview.restaurant?.hasOrganisation ?? false;
   const [overview, setOverview] = useState<BillingOverviewPayload | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [flash, setFlash] = useState<Flash | null>(null);
@@ -68,6 +70,14 @@ export function BillingPage() {
   const handledReturn = useRef(false);
 
   const load = useCallback(async (): Promise<BillingOverviewPayload | null> => {
+    // A restaurant without an organisation has no subscription to show.
+    // Asking anyway answers 409 and logs a failed request in the console.
+    if (!hasOrganisation) {
+      setLoadError(
+        "Diesem Restaurant ist keine Organisation zugeordnet, deshalb gibt es hier keine Abrechnung. Bitte wenden Sie sich an den Support.",
+      );
+      return null;
+    }
     try {
       const data = await billingRequest<BillingSummaryPayload | BillingOverviewPayload>(
         "/api/billing/status",
@@ -83,7 +93,7 @@ export function BillingPage() {
       setLoadError(err instanceof Error ? err.message : "Die Abrechnung konnte nicht geladen werden.");
       return null;
     }
-  }, []);
+  }, [hasOrganisation]);
 
   // First load, including the return from Stripe Checkout.
   useEffect(() => {

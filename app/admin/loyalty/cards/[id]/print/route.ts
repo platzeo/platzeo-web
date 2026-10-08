@@ -27,6 +27,13 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   // the platform lock.
   const overview = await loadAccessOverview();
   if (!overview) return message(401, "Bitte melden Sie sich an, um die Karte zu drucken.", "/login");
+  // A closed restaurant is not a missing permission: say what it is.
+  if (overview.restaurant?.locked) {
+    return message(403, "Dieses Restaurant ist gesperrt. Bitte wenden Sie sich an den Platzeo-Support.");
+  }
+  if (overview.restaurant?.archived === "closed") {
+    return message(403, "Dieses Restaurant ist archiviert. Wiederherstellen kann es die Inhaberin oder der Inhaber.");
+  }
   const allowed =
     overview.restaurant &&
     !overview.restaurant.locked &&

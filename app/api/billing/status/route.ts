@@ -1,5 +1,6 @@
 import { billingOverview, billingSummary } from "@/lib/billing/overview";
 import { requireBillingAuth } from "@/lib/billing/route-auth";
+import { notFound } from "@/lib/permissions/authorize";
 
 /**
  * GET /api/billing/status
@@ -15,10 +16,10 @@ export async function GET() {
   if (!auth) return denied;
   if (auth.canRead) {
     const overview = await billingOverview(auth.orgId);
-    if (!overview) return Response.json({ error: "Not found" }, { status: 404 });
+    if (!overview) return notFound("Organisation nicht gefunden");
     return Response.json({ ...overview, canManage: auth.canManage });
   }
   const base = await billingSummary(auth.orgId);
-  if (!base) return Response.json({ error: "Not found" }, { status: 404 });
+  if (!base) return notFound("Organisation nicht gefunden");
   return Response.json({ ...base.summary, canManage: false });
 }
