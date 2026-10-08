@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { customRoles, userRestaurants } from "@/lib/db/schema";
 import { isUniqueViolation } from "@/lib/account";
 import { authorize, notFound } from "@/lib/permissions/authorize";
+import { recordEvent, change, diff } from "@/lib/events";
 import {
   customRoleDescriptionSchema,
   customRoleNameSchema,
@@ -72,6 +73,22 @@ export async function PATCH(request: Request, { params }: Params) {
       .where(and(eq(customRoles.id, role.id), eq(customRoles.restaurantId, ctx.restaurantId)))
       .returning();
     if (!updated) return notFound(ROLE_NOT_FOUND);
+
+    // The permission list as what was added and what was taken away.
+    const added = permissions.filter((p) => !role.permissions.includes(p));
+    const removed = role.permissions.filter((p) => !permissions.includes(p));
+    const permissionChanges = [
+      ...(added.length > 0 ? change("permissionsAdded", null, added) : []),
+      ...(removed.length > 0 ? change("permissionsRemoved", removed, null) : []),
+    ];
+    await recordEvent(ctx, {
+      action: "role.updated",
+      entity: { type: "role", id: updated.id, label: updated.name },
+      changes: [...diff(role, updated, ["name", "description"]), ...permissionChanges],
+      // Everybody who has the role holds something else now.
+      reauthorize: { everyone: true },
+    });
+
     return Response.json({
       id: updated.id,
       name: updated.name,
@@ -120,5 +137,12 @@ export async function DELETE(_request: Request, { params }: Params) {
   await db
     .delete(customRoles)
     .where(and(eq(customRoles.id, role.id), eq(customRoles.restaurantId, ctx.restaurantId)));
+
+  await recordEvent(ctx, {
+    action: "role.deleted",
+    entity: { type: "role", id: role.id, label: role.name },
+    reauthorize: { everyone: true },
+  });
+
   return Response.json({ success: true });
 }

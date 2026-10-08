@@ -5,6 +5,8 @@ import { sendInviteToUser } from "@/lib/account";
 import { rateLimit } from "@/lib/security";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { canManageMember, cannotManageMember, loadMember } from "@/lib/permissions/team";
+import { recordEvent } from "@/lib/events";
+import { personName } from "@/lib/events/actor";
 
 /**
  * POST /api/admin/team/[userId]/resend-invite
@@ -47,7 +49,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ us
   }
 
   const [user] = await db
-    .select({ id: users.id, email: users.email, firstName: users.firstName })
+    .select({ id: users.id, email: users.email, firstName: users.firstName, lastName: users.lastName })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1);
@@ -57,5 +59,10 @@ export async function POST(_request: Request, { params }: { params: Promise<{ us
   if (!emailSent) {
     return Response.json({ error: "E-Mail konnte nicht gesendet werden" }, { status: 502 });
   }
+
+  await recordEvent(ctx, {
+    action: "team.invite.resent",
+    entity: { type: "user", id: user.id, label: personName(user) },
+  });
   return Response.json({ ok: true });
 }

@@ -16,6 +16,7 @@ import {
   oauthBaseUrl,
 } from "@/lib/oauth-clients";
 import { cookies } from "next/headers";
+import { recordEvent, change } from "@/lib/events";
 
 // Where an authorization may be sent is decided in lib/oauth-clients.ts
 // (`checkRedirectUri`); the rules are written down there.
@@ -213,6 +214,13 @@ export async function POST(request: NextRequest) {
     // The grant is for the restaurant that is active right now.
     restaurantId: ctx.restaurantId,
     expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+  });
+
+  // Audit: the person connected the application. Scopes only, never the code.
+  await recordEvent(ctx, {
+    action: "oauth.granted",
+    entity: { type: "oauth_client", id: clientId, label: client.name },
+    changes: change("scopes", null, requested.scopes),
   });
 
   const callbackUrl = new URL(redirect.url);

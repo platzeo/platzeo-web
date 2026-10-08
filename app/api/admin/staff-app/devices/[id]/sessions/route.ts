@@ -3,6 +3,7 @@ import { staffDevices, oauthTokens } from "@/lib/db/schema";
 import { eq, and, desc } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { isUuid } from "@/lib/permissions/access";
+import { recordEvent } from "@/lib/events";
 
 /**
  * GET /api/admin/staff-app/devices/[id]/sessions
@@ -81,6 +82,12 @@ export async function DELETE(
     .update(oauthTokens)
     .set({ revokedAt: new Date() })
     .where(eq(oauthTokens.deviceId, device.id));
+
+  await recordEvent(ctx, {
+    action: "device.sessions.revoked",
+    entity: { type: "device", id: device.id, label: device.name || device.model || "Gerät" },
+    reauthorize: { deviceId: device.id },
+  });
 
   return Response.json({ success: true });
 }

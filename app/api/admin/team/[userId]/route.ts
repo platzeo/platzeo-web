@@ -1,4 +1,10 @@
+import { eq } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { users } from "@/lib/db/schema";
+import { recordEvent, change } from "@/lib/events";
+import { personName } from "@/lib/events/actor";
 import { authorize, notFound } from "@/lib/permissions/authorize";
+import { roleLabel } from "@/lib/permissions/roles";
 import {
   canManageMember,
   cannotManageMember,
@@ -14,6 +20,20 @@ import {
 type Params = { params: Promise<{ userId: string }> };
 
 const MEMBER_NOT_FOUND = "Diese Person gehört nicht zum Team.";
+
+/** The member's full name, as audit entries show it. Never fails the request. */
+async function memberName(userId: string): Promise<string> {
+  try {
+    const [row] = await db
+      .select({ id: users.id, firstName: users.firstName, lastName: users.lastName, email: users.email })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    return personName(row);
+  } catch {
+    return personName(null);
+  }
+}
 
 /**
  * PATCH /api/admin/team/[userId]   { role } or { customRoleId }
@@ -50,6 +70,17 @@ export async function PATCH(request: Request, { params }: Params) {
   if (result === "not_found") return notFound(MEMBER_NOT_FOUND);
   if (result === "last_owner") return lastOwner();
 
+  await recordEvent(ctx, {
+    action: "team.member.role_changed",
+    entity: { type: "user", id: userId, label: await memberName(userId) },
+    changes: change(
+      "role",
+      member.customRoleId ? (member.customRoleName ?? "") : roleLabel(member.role),
+      choice.kind === "custom" ? choice.name : roleLabel(choice.role),
+    ),
+    reauthorize: { userId },
+  });
+
   return Response.json({
     userId,
     role: choice.kind === "builtin" ? choice.role : "custom",
@@ -82,6 +113,12 @@ export async function DELETE(_request: Request, { params }: Params) {
   const result = await removeMember(ctx.restaurantId, userId);
   if (result === "not_found") return notFound(MEMBER_NOT_FOUND);
   if (result === "last_owner") return lastOwner();
+
+  await recordEvent(ctx, {
+    action: "team.member.removed",
+    entity: { type: "user", id: userId, label: await memberName(userId) },
+    reauthorize: { userId },
+  });
 
   return Response.json({ success: true });
 }

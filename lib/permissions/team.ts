@@ -35,6 +35,7 @@ import {
   type MembershipRole,
 } from "./roles";
 import { STAFF_APP_CLIENT_ID } from "./identity";
+import { removePushTokensOfMember } from "@/lib/events/push/tokens";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Conn = typeof db | Tx;
@@ -348,6 +349,9 @@ export async function revokeRestaurantCredentials(
   userId: string,
 ): Promise<{ devices: number }> {
   const now = new Date();
+  // Their devices in this restaurant stop being notified (before the device
+  // rows go, which is how the tokens are found).
+  await removePushTokensOfMember(restaurantId, userId, conn);
   const devices = await conn
     .select({ id: staffDevices.id })
     .from(staffDevices)
@@ -394,7 +398,12 @@ export async function revokeAccountTokens(conn: Conn, userId: string): Promise<v
 
 export type RemoveResult = "removed" | "not_found" | "last_owner";
 
-/** Remove a membership with the last-owner check and credential clean-up. */
+/**
+ * Remove a membership with the last-owner check and credential clean-up.
+ * The audit entry is written by the calling route (admin: team.member.*,
+ * platform: platform.membership.*), not here; the same goes for
+ * changeMemberRole().
+ */
 export async function removeMember(restaurantId: string, userId: string): Promise<RemoveResult> {
   return db.transaction(async (tx) => {
     const member = await loadMember(restaurantId, userId, tx);

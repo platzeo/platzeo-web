@@ -5,6 +5,27 @@ import { authorize, notFound } from "@/lib/permissions/authorize";
 import { devicePermissions, isUuid, membershipPermissions } from "@/lib/permissions/access";
 import { DEVICE_PERMISSIONS, isPermission, type Permission } from "@/lib/permissions/catalogue";
 import { grantCheck, loadMember } from "@/lib/permissions/team";
+import { recordEvent, change, diff, type Change } from "@/lib/events";
+import { removePushTokensOfDevices } from "@/lib/events/push/tokens";
+
+/** No own set: the device may do what the paired person's role allows. */
+const ROLE_SET_LABEL = "Alle Rechte der Rolle";
+
+/** A change of the device's permission set for the audit entry: added and removed keys. */
+function permissionSetChanges(
+  before: readonly string[] | null,
+  after: readonly string[] | null,
+): Change[] {
+  if (before === null || after === null) {
+    return change("permissions", before ?? ROLE_SET_LABEL, after ?? ROLE_SET_LABEL);
+  }
+  const added = after.filter((p) => !before.includes(p));
+  const removed = before.filter((p) => !after.includes(p));
+  return [
+    ...(added.length > 0 ? change("permissionsAdded", null, added) : []),
+    ...(removed.length > 0 ? change("permissionsRemoved", removed, null) : []),
+  ];
+}
 
 /**
  * PATCH /api/admin/staff-app/devices/[id]
@@ -87,6 +108,8 @@ export async function PATCH(
         .update(oauthTokens)
         .set({ revokedAt: new Date() })
         .where(eq(oauthTokens.deviceId, device.id));
+      // A locked device is not notified any more.
+      await removePushTokensOfDevices([device.id]);
     } else {
       update.lockedAt = null;
       update.lockedBy = null;
@@ -103,6 +126,34 @@ export async function PATCH(
     .set(update)
     .where(eq(staffDevices.id, device.id))
     .returning();
+
+  if (updated) {
+    // One entry per request, named after what matters most:
+    // locked, then the permission set, then unlocked, then the rest.
+    const locking = body.locked === true;
+    const unlocking = body.locked === false && !!device.lockedAt;
+    const permissionChanges = permissionSetChanges(device.permissions, updated.permissions);
+    const changes = [
+      ...(locking ? change("locked", !!device.lockedAt, true) : []),
+      ...(locking ? change("lockedReason", null, updated.lockedReason) : []),
+      ...(unlocking ? change("locked", true, false) : []),
+      ...permissionChanges,
+      ...diff(device, updated, ["name"]),
+    ];
+    await recordEvent(ctx, {
+      action: locking
+        ? "device.locked"
+        : permissionChanges.length > 0
+          ? "device.permissions.updated"
+          : unlocking
+            ? "device.unlocked"
+            : "device.updated",
+      entity: { type: "device", id: device.id, label: updated.name || updated.model || "Gerät" },
+      // Locking ended the sessions even when the row looks the same as before.
+      ...(locking && changes.length === 0 ? {} : { changes }),
+      ...(locking || permissionChanges.length > 0 ? { reauthorize: { deviceId: device.id } } : {}),
+    });
+  }
 
   return Response.json({ device: updated });
 }
@@ -138,6 +189,13 @@ export async function DELETE(
     .where(eq(oauthTokens.deviceId, device.id));
 
   await db.delete(staffDevices).where(eq(staffDevices.id, device.id));
+
+  // The push token went with the device row (cascade).
+  await recordEvent(ctx, {
+    action: "device.removed",
+    entity: { type: "device", id: device.id, label: device.name || device.model || "Gerät" },
+    reauthorize: { deviceId: device.id },
+  });
 
   return Response.json({ success: true });
 }

@@ -16,6 +16,8 @@ import { authorize } from "@/lib/permissions/authorize";
 import { membershipPermissions } from "@/lib/permissions/access";
 import { missingFrom } from "@/lib/permissions/catalogue";
 import { roleLabel } from "@/lib/permissions/roles";
+import { recordEvent, change } from "@/lib/events";
+import { personName } from "@/lib/events/actor";
 import {
   DEFAULT_MEMBER_ROLE,
   describeAssignableRoles,
@@ -163,6 +165,8 @@ export async function POST(request: Request) {
   if (denied) return denied;
 
   const columns = membershipColumns(choice);
+  // The role as the audit entry names it.
+  const roleName = choice.kind === "custom" ? choice.name : roleLabel(choice.role);
   const existing = await findUserByEmail(data.email);
 
   if (existing) {
@@ -182,10 +186,19 @@ export async function POST(request: Request) {
         { status: 409 },
       );
     }
-    await db
+    const [added] = await db
       .insert(userRestaurants)
       .values({ userId: existing.id, restaurantId: ctx.restaurantId, ...columns })
-      .onConflictDoNothing();
+      .onConflictDoNothing()
+      .returning({ userId: userRestaurants.userId });
+    // Nothing is recorded when a parallel request added the person first.
+    if (added) {
+      await recordEvent(ctx, {
+        action: "team.member.added",
+        entity: { type: "user", id: existing.id, label: personName(existing) },
+        changes: change("role", null, roleName),
+      });
+    }
     // The name on file stays; the caller only supplied it for a new account.
     return Response.json(
       { userId: existing.id, email: existing.email, created: false, emailSent: false },
@@ -214,6 +227,16 @@ export async function POST(request: Request) {
       await tx
         .insert(userRestaurants)
         .values({ userId: user.id, restaurantId: ctx.restaurantId, ...columns });
+      await recordEvent(
+        ctx,
+        {
+          action: "team.member.added",
+          entity: { type: "user", id: user.id, label: `${data.firstName} ${data.lastName}` },
+          changes: change("role", null, roleName),
+          meta: { invited: true },
+        },
+        tx,
+      );
       return user;
     });
   } catch (err) {

@@ -3,6 +3,7 @@ import { webhooks } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { generateWebhookSecret } from "@/lib/webhooks";
+import { recordEvent } from "@/lib/events";
 
 export async function POST(
   _request: Request,
@@ -20,6 +21,12 @@ export async function POST(
     .returning();
 
   if (!updated) return notFound("Webhook not found");
+
+  // No values: that the secret was renewed is all the entry says.
+  await recordEvent(ctx, {
+    action: "webhook.secret.rotated",
+    entity: { type: "webhook", id: updated.id, label: updated.name },
+  });
 
   return Response.json({ id: updated.id, secret });
 }

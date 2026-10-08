@@ -3,6 +3,7 @@ import { apiKeys } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { isUuid } from "@/lib/permissions/access";
+import { recordEvent } from "@/lib/events";
 
 export async function DELETE(
   _request: Request,
@@ -18,11 +19,16 @@ export async function DELETE(
     .update(apiKeys)
     .set({ revokedAt: new Date() })
     .where(and(eq(apiKeys.id, id), eq(apiKeys.restaurantId, ctx.restaurantId)))
-    .returning({ id: apiKeys.id });
+    .returning({ id: apiKeys.id, name: apiKeys.name });
 
   if (!updated) {
     return notFound("API key not found");
   }
+
+  await recordEvent(ctx, {
+    action: "apikey.revoked",
+    entity: { type: "api_key", id: updated.id, label: updated.name },
+  });
 
   return Response.json({ success: true, id: updated.id });
 }

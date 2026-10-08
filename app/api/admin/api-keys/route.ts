@@ -6,6 +6,7 @@ import { authorize } from "@/lib/permissions/authorize";
 import { API_KEY_PERMISSIONS, isPermission, type Permission } from "@/lib/permissions/catalogue";
 import { grantCheck } from "@/lib/permissions/team";
 import { generateSecureToken, hashToken } from "@/lib/security";
+import { recordEvent, initial } from "@/lib/events";
 
 export async function GET() {
   const ctx = await authorize("apikeys.read");
@@ -126,6 +127,13 @@ export async function POST(request: NextRequest) {
       expiresAt,
     })
     .returning();
+
+  // Name, scopes and expiry only: never the key or its hash.
+  await recordEvent(ctx, {
+    action: "apikey.created",
+    entity: { type: "api_key", id: created.id, label: created.name },
+    changes: initial({ scopes, expiresAt }, ["scopes", "expiresAt"]),
+  });
 
   return Response.json(
     {

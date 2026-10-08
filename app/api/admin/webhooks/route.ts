@@ -9,6 +9,7 @@ import {
   type WebhookEvent,
 } from "@/lib/webhooks";
 import { isPublicHttpUrl } from "@/lib/security";
+import { recordEvent, initial } from "@/lib/events";
 import { z } from "zod";
 
 const webhookCreateSchema = z.object({
@@ -89,6 +90,13 @@ export async function POST(request: NextRequest) {
       contentType: parsed.data.contentType ?? "application/json",
     })
     .returning();
+
+  // Events and state only: never the secret or the header values.
+  await recordEvent(ctx, {
+    action: "webhook.created",
+    entity: { type: "webhook", id: created.id, label: created.name },
+    changes: initial({ events: created.events, active: created.active }, ["events", "active"]),
+  });
 
   // Return the full secret ONCE on creation so admin can copy it.
   return Response.json(created, { status: 201 });

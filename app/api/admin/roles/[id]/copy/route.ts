@@ -4,6 +4,7 @@ import { isUniqueViolation } from "@/lib/account";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { accessToRestaurant, isUuid } from "@/lib/permissions/access";
 import { grantCheck, loadCustomRole, roleNameTaken } from "@/lib/permissions/team";
+import { recordEvent, change } from "@/lib/events";
 
 /**
  * POST /api/admin/roles/[id]/copy   { restaurantId, name? }
@@ -62,6 +63,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         createdBy: ctx.user.id,
       })
       .returning();
+    // The new role lives in the target restaurant, so the entry is filed there.
+    await recordEvent(ctx, {
+      action: "role.copied",
+      restaurantId: target.restaurant.id,
+      organisationId: target.restaurant.orgId,
+      entity: { type: "role", id: created.id, label: created.name },
+      summary: `Rolle kopiert: ${created.name} (aus ${ctx.restaurant.name})`,
+      changes: change(
+        "permissions",
+        null,
+        role.permissions.length === 1 ? "1 Recht" : `${role.permissions.length} Rechte`,
+      ),
+    });
     return Response.json(
       {
         id: created.id,

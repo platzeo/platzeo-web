@@ -13,6 +13,7 @@ import { devicePermissions, membershipPermissions } from "@/lib/permissions/acce
 import { sanitizePermissions } from "@/lib/permissions/catalogue";
 import { roleLabel } from "@/lib/permissions/roles";
 import { loadMember } from "@/lib/permissions/team";
+import { recordEvent } from "@/lib/events";
 
 /**
  * POST /api/admin/staff-app/exchange
@@ -112,7 +113,7 @@ export async function POST(request: Request) {
     loginToken.permissions === null ? null : sanitizePermissions(loginToken.permissions);
 
   const [restaurant] = await db
-    .select({ name: restaurants.name })
+    .select({ name: restaurants.name, orgId: restaurants.orgId })
     .from(restaurants)
     .where(eq(restaurants.id, loginToken.restaurantId))
     .limit(1);
@@ -282,6 +283,23 @@ export async function POST(request: Request) {
     lastSeenAt: now,
     expiresAt: sessionExpiresAt,
   });
+
+  // Audit: the person the code was made for paired this device. Every call
+  // here redeems a pairing code; a running session is never refreshed here.
+  await recordEvent(
+    { user },
+    {
+      action: "device.paired",
+      restaurantId: loginToken.restaurantId,
+      organisationId: restaurant?.orgId ?? null,
+      entity: {
+        type: "device",
+        id: deviceRow.id,
+        label: deviceName || deviceRow.name || model || deviceRow.model || "Gerät",
+      },
+      ...(loginToken.deviceId ? { meta: { rePaired: true } } : {}),
+    },
+  );
 
   return Response.json({
     sessionToken,

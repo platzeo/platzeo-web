@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { customRoles } from "@/lib/db/schema";
 import { isUniqueViolation } from "@/lib/account";
 import { authorize } from "@/lib/permissions/authorize";
+import { recordEvent, change } from "@/lib/events";
 import {
   PERMISSIONS,
   PERMISSION_GROUPS,
@@ -97,6 +98,11 @@ export async function POST(request: Request) {
         createdBy: ctx.user.id,
       })
       .returning();
+    await recordEvent(ctx, {
+      action: "role.created",
+      entity: { type: "role", id: created.id, label: created.name },
+      changes: change("permissions", null, permissions.length === 1 ? "1 Recht" : `${permissions.length} Rechte`),
+    });
     return Response.json(
       {
         id: created.id,

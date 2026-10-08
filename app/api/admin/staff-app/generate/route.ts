@@ -1,6 +1,8 @@
 import { randomBytes } from "crypto";
 import { db } from "@/lib/db";
-import { staffLoginTokens, staffDevices } from "@/lib/db/schema";
+import { staffLoginTokens, staffDevices, users } from "@/lib/db/schema";
+import { recordEvent } from "@/lib/events";
+import { personName } from "@/lib/events/actor";
 import { eq, and } from "drizzle-orm";
 import { hashToken } from "@/lib/security";
 import { authorize, notFound } from "@/lib/permissions/authorize";
@@ -92,6 +94,8 @@ export async function POST(request: Request) {
   // The set the device ends up with. Pairing an existing device again without
   // naming a set keeps the one it has.
   let deviceSet: Permission[] | null = wanted.value ?? null;
+  // Name of the device that is paired again, for the audit entry.
+  let rePairedDevice: string | null = null;
 
   if (targetDeviceId) {
     const [device] = isUuid(targetDeviceId)
@@ -113,6 +117,7 @@ export async function POST(request: Request) {
       );
     }
     targetUserId = device.userId;
+    rePairedDevice = device.name || device.model || "Gerät";
   }
 
   // The person must be a member of THIS restaurant. Anybody else, including
@@ -140,6 +145,23 @@ export async function POST(request: Request) {
     deviceId: targetDeviceId,
     permissions: deviceSet,
     expiresAt,
+  });
+
+  // Audit: who the code is for and, when it pairs a device again, which one.
+  // Never the token.
+  const [person] = await db
+    .select({ id: users.id, firstName: users.firstName, lastName: users.lastName, email: users.email })
+    .from(users)
+    .where(eq(users.id, targetUserId!))
+    .limit(1)
+    .catch(() => []);
+  await recordEvent(ctx, {
+    action: "device.pairing.created",
+    entity: {
+      type: targetDeviceId ? "device" : "user",
+      id: targetDeviceId ?? targetUserId,
+      label: rePairedDevice ? `${personName(person)} (${rePairedDevice})` : personName(person),
+    },
   });
 
   // What the device will be able to do, for the confirmation screen.

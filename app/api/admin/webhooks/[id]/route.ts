@@ -5,7 +5,30 @@ import { and, eq } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { WEBHOOK_EVENTS, type WebhookEvent } from "@/lib/webhooks";
 import { isPublicHttpUrl } from "@/lib/security";
+import { recordEvent, change, diff, touched } from "@/lib/events";
 import { z } from "zod";
+
+const AUDIT_DIFF_FIELDS = [
+  "name",
+  "events",
+  "active",
+  "method",
+  "payloadTemplate",
+  "retryEnabled",
+  "maxRetries",
+  "timeoutMs",
+  "contentType",
+];
+
+/** A webhook URL as the audit log shows it: no credentials, no query string (both can carry tokens). */
+function urlForAudit(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.origin}${u.pathname}`;
+  } catch {
+    return "(ungültig)";
+  }
+}
 
 const webhookUpdateSchema = z.object({
   name: z.string().min(1).max(100).optional(),
@@ -78,6 +101,12 @@ export async function PATCH(
   }
   if (updates.events) updates.events = updates.events as WebhookEvent[];
 
+  const [before] = await db
+    .select()
+    .from(webhooks)
+    .where(and(eq(webhooks.id, id), eq(webhooks.restaurantId, ctx.restaurantId)))
+    .limit(1);
+
   const [updated] = await db
     .update(webhooks)
     .set(updates)
@@ -85,6 +114,21 @@ export async function PATCH(
     .returning();
 
   if (!updated) return notFound("Webhook not found");
+
+  if (before) {
+    const urlShown = change("url", urlForAudit(before.url), urlForAudit(updated.url));
+    await recordEvent(ctx, {
+      action: "webhook.updated",
+      entity: { type: "webhook", id: updated.id, label: updated.name },
+      changes: [
+        ...diff(before, updated, AUDIT_DIFF_FIELDS),
+        // Only the query string changed: that it changed is all that is kept.
+        ...(urlShown.length > 0 ? urlShown : touched(before, updated, ["url"])),
+        // Header values and the description are never stored, only that they changed.
+        ...touched(before, updated, ["headers", "description"]),
+      ],
+    });
+  }
 
   return Response.json({ ...updated, secret: maskSecret(updated.secret) });
 }
@@ -100,9 +144,14 @@ export async function DELETE(
   const [deleted] = await db
     .delete(webhooks)
     .where(and(eq(webhooks.id, id), eq(webhooks.restaurantId, ctx.restaurantId)))
-    .returning({ id: webhooks.id });
+    .returning({ id: webhooks.id, name: webhooks.name });
 
   if (!deleted) return notFound("Webhook not found");
+
+  await recordEvent(ctx, {
+    action: "webhook.deleted",
+    entity: { type: "webhook", id: deleted.id, label: deleted.name },
+  });
 
   return Response.json({ success: true, id: deleted.id });
 }
