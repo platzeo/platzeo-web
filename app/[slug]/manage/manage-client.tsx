@@ -510,7 +510,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, restaurant }: 
 
       {/* Reservation details */}
       <div className={`${cardClass} mb-4`} style={cardStyle}>
-        <div className="flex items-center justify-between gap-3 mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-6">
           <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
             {s.details[kind]}
           </h2>
