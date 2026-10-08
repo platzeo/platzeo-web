@@ -79,6 +79,68 @@ describe("a NUL byte in a body", () => {
   });
 });
 
+// S2CF-04: half of a surrogate pair is no character. The driver stored
+// U+FFFD in its place and the guest got a mail addressed to "a\uFFFDb".
+describe("text that is no text in a body", () => {
+  const guest = { lastName: "Halb", email: "halb@platzeo-test.example", phone: "+49 30 5550001" };
+
+  it("a lone surrogate is refused like a NUL byte, in a value, nested and as a key", async () => {
+    const slug = home.restaurant.slug;
+    const reserve = { date: day, time: "12:30", partySize: 2, ...guest };
+    const bodies: [string, string, string][] = [
+      ["reserve, high half", `/api/booking/${slug}/reserve`, JSON.stringify({ ...reserve, firstName: "a\ud800b" })],
+      ["reserve, low half", `/api/booking/${slug}/reserve`, JSON.stringify({ ...reserve, firstName: "a\udc00b" })],
+      ["reserve, halves the wrong way round", `/api/booking/${slug}/reserve`, JSON.stringify({ ...reserve, firstName: "a\ude00\ud83db" })],
+      ["reserve, upper-case escape", `/api/booking/${slug}/reserve`, `{"date":"${day}","time":"12:30","partySize":2,"firstName":"a\\uD800b","lastName":"Halb","email":"halb@platzeo-test.example","phone":"+49 30 5550001"}`],
+      ["reserve, nested", `/api/booking/${slug}/reserve`, JSON.stringify({ ...reserve, firstName: "Hanna", customFields: [{ id: "f", value: "x\ud800" }] })],
+      ["reserve, key", `/api/booking/${slug}/reserve`, JSON.stringify({ ...reserve, firstName: "Hanna", ["k\ud800"]: 1 })],
+      ["sign-up", `/api/booking/${slug}/events/weinabend/signup`, JSON.stringify({ partySize: 2, ...guest, firstName: "a\ud800b" })],
+      ["activity", `/api/booking/${slug}/resources/book`, JSON.stringify({ resourceId: "00000000-0000-4000-8000-000000000000", date: day, time: "18:00", durationMinutes: 60, partySize: 2, ...guest, firstName: "a\ud800b" })],
+    ];
+    for (const [what, path, body] of bodies) {
+      // The escape is what travels: JSON.stringify writes a lone half so.
+      expect(body, what).toMatch(/\\u[dD][89a-fA-F]/);
+      const res = await request(path, { method: "POST", body, headers: { "content-type": "application/json" } });
+      expect(res.status, `${what}: ${res.body.slice(0, 120)}`).toBe(400);
+      expect(res.json<{ code: string }>().code, what).toBe("INVALID_JSON");
+    }
+    expect((await db.select().from(schema.guests)).filter((g) => g.lastName === "Halb")).toEqual([]);
+    expect(await db.select().from(schema.eventSignups)).toEqual([]);
+  });
+
+  it("bytes that are not UTF-8 are refused, with or without a login", async () => {
+    const slug = home.restaurant.slug;
+    const head = Buffer.from(`{"date":"${day}","time":"12:30","partySize":2,"lastName":"Halb","email":"halb@platzeo-test.example","phone":"+49 30 5550001","firstName":"a`);
+    // A surrogate half as bytes (CESU-8), a byte that starts nothing, a cut sequence.
+    for (const junk of [[0xed, 0xa0, 0x80], [0xff], [0xc3]]) {
+      const body = Buffer.concat([head, Buffer.from(junk), Buffer.from('b"}')]);
+      const res = await request(`/api/booking/${slug}/reserve`, { method: "POST", body, headers: { "content-type": "application/json" } });
+      expect(res.status, `${junk}: ${res.body.slice(0, 120)}`).toBe(400);
+      expect(res.json<{ code: string }>().code).toBe("INVALID_JSON");
+    }
+    const ownerJar = await login(home.owner.email, DEFAULT_PASSWORD);
+    const tag = await request("/api/admin/tags", { method: "POST", jar: ownerJar, body: '{"name":"a\\ud800b"}', headers: { "content-type": "application/json" } });
+    expect([tag.status, tag.json<{ code: string }>().code]).toEqual([400, "INVALID_JSON"]);
+    expect((await db.select().from(schema.guests)).filter((g) => g.lastName === "Halb")).toEqual([]);
+  });
+
+  it("an emoji is taken, as a character and as a pair of escapes", async () => {
+    const slug = home.restaurant.slug;
+    const literal = await request(`/api/booking/${slug}/reserve`, {
+      json: { date: addDaysStr(day, 1), time: "13:00", partySize: 2, firstName: "Emil \u{1F600}", lastName: "Ganz", email: "emil.ganz@platzeo-test.example", phone: "+49 30 5550002" },
+    });
+    expect(literal.status, literal.body).toBe(201);
+    const escaped = await request(`/api/booking/${slug}/reserve`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: `{"date":"${addDaysStr(day, 2)}","time":"13:30","partySize":2,"firstName":"Emma \\ud83d\\ude00","lastName":"Ganz","email":"emma.ganz@platzeo-test.example","phone":"+49 30 5550003","notes":"Pfad C:\\\\ud800 als Text"}`,
+    });
+    expect(escaped.status, escaped.body).toBe(201);
+    const stored = (await db.select().from(schema.guests)).filter((g) => g.lastName === "Ganz").map((g) => g.firstName).sort();
+    expect(stored).toEqual(["Emil \u{1F600}", "Emma \u{1F600}"]);
+  });
+});
+
 describe("a path that cannot be one", () => {
   it("is a 400 or a 404 on every public route, never a 500", async () => {
     const paths = [

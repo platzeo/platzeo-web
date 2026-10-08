@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { safeRedirectTarget } from "@/lib/safe-redirect";
+import { hasIllFormedText } from "@/lib/api-errors";
 
 // Hostnames that serve the main app (admin/platform/login)
 const ROOT_HOSTNAMES = new Set([
@@ -312,6 +313,26 @@ function leaveForRootHost(target: string): NextResponse {
  */
 const NUL_IN_JSON = /\u0000|(?<!\\)(?:\\\\)*\\u0000/;
 const BODY_CHECK_LIMIT = 1024 * 1024;
+// The same for text that is no text (S2CF-04): bytes that are not UTF-8, and
+// half of a surrogate pair, which JSON can only spell as an escape. A body
+// with such an escape in it is parsed here to see whether the half stands
+// alone; an emoji written as two escapes is fine.
+const SURROGATE_ESCAPE = /\\u[dD][89a-fA-F][0-9a-fA-F]{2}/;
+
+function illFormedJson(bytes: ArrayBuffer, text: string): boolean {
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return true;
+  }
+  if (!SURROGATE_ESCAPE.test(text)) return false;
+  try {
+    return hasIllFormedText(JSON.parse(text));
+  } catch {
+    // Not JSON: the route says so in its own words.
+    return false;
+  }
+}
 
 async function unusableBody(req: NextRequest): Promise<NextResponse | null> {
   const { pathname } = req.nextUrl;
@@ -321,14 +342,16 @@ async function unusableBody(req: NextRequest): Promise<NextResponse | null> {
   const length = Number(req.headers.get("content-length") ?? "0");
   if (!req.body || length > BODY_CHECK_LIMIT) return null;
   let text: string;
+  let bytes: ArrayBuffer;
   try {
     // A copy: the request itself goes on to the login wrapper below, which
     // refuses a body somebody has read.
-    text = await req.clone().text();
+    bytes = await req.clone().arrayBuffer();
+    text = new TextDecoder().decode(bytes);
   } catch {
     return null;
   }
-  if (!NUL_IN_JSON.test(text)) return null;
+  if (!NUL_IN_JSON.test(text) && !illFormedJson(bytes, text)) return null;
   // The OAuth endpoints answer in the words of RFC 6749, also here.
   if (pathname.startsWith("/api/oauth/")) {
     return NextResponse.json(

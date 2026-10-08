@@ -234,7 +234,7 @@ export async function readJson(request: Request): Promise<Record<string, unknown
     return apiError("INVALID_JSON");
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) return apiError("INVALID_JSON");
-  if (hasNulByte(body)) return apiError("INVALID_JSON");
+  if (hasNulByte(body) || hasIllFormedText(body)) return apiError("INVALID_JSON");
   return body as Record<string, unknown>;
 }
 
@@ -249,6 +249,22 @@ export function hasNulByte(value: unknown, depth = 0): boolean {
   if (!value || typeof value !== "object" || depth > 20) return false;
   if (Array.isArray(value)) return value.some((item) => hasNulByte(item, depth + 1));
   return Object.entries(value).some(([key, item]) => key.includes("\u0000") || hasNulByte(item, depth + 1));
+}
+
+// A high surrogate without its low one, or a low one on its own.
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+/**
+ * Does any string in `value` (keys included, to any depth) hold half of a
+ * surrogate pair? JSON may spell one (`"a\ud800b"`), but it is no character:
+ * the database driver wrote U+FFFD in its place, so a guest was stored and
+ * addressed as "a\uFFFDb" (S2CF-04). Refused like a NUL byte.
+ */
+export function hasIllFormedText(value: unknown, depth = 0): boolean {
+  if (typeof value === "string") return LONE_SURROGATE.test(value);
+  if (!value || typeof value !== "object" || depth > 20) return false;
+  if (Array.isArray(value)) return value.some((item) => hasIllFormedText(item, depth + 1));
+  return Object.entries(value).some(([key, item]) => LONE_SURROGATE.test(key) || hasIllFormedText(item, depth + 1));
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
