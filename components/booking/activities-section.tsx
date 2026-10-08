@@ -470,7 +470,7 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
           the page like the form card does (also in the admin preview). The
           dialog stays outside: containment would pin its fixed layer here. */}
       <div className="@container">
-      <div className={seamless ? "" : "px-2 @xs:px-4 @md:px-6"}>
+      <div className={seamless ? "" : "px-2 @sm:px-4 @md:px-6"}>
       <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-4">
         {resolvedHeading}
       </h2>
@@ -542,7 +542,7 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
       </div>
       </div>
 
-      <div className={embedded && !seamless ? "px-2 min-[20rem]:px-4 min-[28rem]:px-6" : undefined}>
+      <div className={embedded && !seamless ? "px-2 min-[24rem]:px-4 min-[28rem]:px-6" : undefined}>
       {open && selected && (
         <GuestDialog
           title={selected.name}

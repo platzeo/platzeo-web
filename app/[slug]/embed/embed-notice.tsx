@@ -63,10 +63,10 @@ export function EmbedNotice() {
     >
       {css && <style>{css}</style>}
       <div className="@container">
-        <div className={opts.seamless ? "max-w-xl mx-auto py-4" : "max-w-xl mx-auto px-2 @xs:px-4 @md:px-6 py-10"}>
+        <div className={opts.seamless ? "max-w-xl mx-auto py-4" : "max-w-xl mx-auto px-2 @sm:px-4 @md:px-6 py-10"}>
           <div
             className={`flex flex-col items-center text-center${
-              opts.seamless ? "" : " bg-[var(--color-surface-container-lowest)] rounded-xl p-3 @xs:p-5 @md:p-8"
+              opts.seamless ? "" : " bg-[var(--color-surface-container-lowest)] rounded-xl p-3 @sm:p-5 @md:p-8"
             }`}
             style={opts.seamless ? undefined : { boxShadow: "var(--shadow-ambient)" }}
           >

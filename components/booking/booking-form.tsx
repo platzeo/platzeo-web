@@ -932,7 +932,7 @@ export function BookingForm({
             <div
               aria-busy={availabilityLoading}
               className={cn(
-                "bg-[var(--color-surface-container-low)] rounded-lg p-2 @md:p-4 transition-opacity",
+                "bg-[var(--color-surface-container-low)] rounded-lg p-1 @sm:p-2 @md:p-4 transition-opacity",
                 availabilityLoading && "opacity-60",
               )}
             >

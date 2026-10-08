@@ -238,10 +238,14 @@ export function BookingPageShell({
 
   // Less padding on a narrow container: on a 390 px phone the days of the
   // calendar are then 40 px wide, and the form fits a 240 px column of a
-  // website without scrolling sideways.
+  // website without scrolling sideways. Below 384 px (a phone of 360, or a
+  // 390 px phone whose website keeps its own margins around the widget)
+  // page, card and calendar give up most of their padding, so a day stays
+  // about 40 px wide down to 340 px (MA-W17). Seven such days and their
+  // gaps need 292 px; a narrower column cannot have them.
   const cardClass = seamless
     ? ""
-    : "bg-[var(--color-surface-container-lowest)] rounded-xl p-3 @xs:p-5 @md:p-8";
+    : "bg-[var(--color-surface-container-lowest)] rounded-xl p-3 @sm:p-5 @md:p-8";
   const cardStyle = seamless ? undefined : { boxShadow: "var(--shadow-ambient)" };
 
   const form = (
@@ -281,7 +285,7 @@ export function BookingPageShell({
           className={
             seamless
               ? `max-w-xl mx-auto${showHero ? " pt-8" : ""}`
-              : "max-w-xl mx-auto px-2 @xs:px-4 @md:px-6 pt-10"
+              : "max-w-xl mx-auto px-2 @sm:px-4 @md:px-6 pt-10"
           }
         >
           {inactive ? (
@@ -387,7 +391,7 @@ export function BookingPageShell({
 
       {/* Last on the page: activities and events used to follow below it. */}
       <div className="@container">
-        <div className={seamless ? "max-w-xl mx-auto" : "max-w-xl mx-auto px-2 @xs:px-4 @md:px-6 pb-10"}>
+        <div className={seamless ? "max-w-xl mx-auto" : "max-w-xl mx-auto px-2 @sm:px-4 @md:px-6 pb-10"}>
           <LegalFooter
             impressumUrl={r.impressumUrl ?? null}
             privacyUrl={r.privacyUrl ?? null}
