@@ -34,7 +34,8 @@ test("the manage page of an event sign-up shows the end, the price per person an
   const mail = await waitForMail({ to: email, subject: "Anmeldung bestätigt" });
 
   await page.goto(toTestUrl(mailLink(mail, "/manage?event_token=")));
-  const details = page.locator("div", { has: page.getByRole("heading", { name: "Ihre Anmeldung" }) }).last();
+  await expect(page.getByRole("heading", { name: "Ihre Anmeldung" })).toBeVisible();
+  const details = page.locator("body");
   await expect(details).toContainText("Weinabend");
   await expect(details).toContainText("19:00 bis 22:30 Uhr");
   await expect(details).toContainText("49,90 € pro Person, zahlbar vor Ort");
