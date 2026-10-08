@@ -79,7 +79,7 @@ const SUBJECTS = {
 
 /** "19:00:00" (the database's notation) → "19:00". */
 function shortTime(time: string): string {
-  return /^d{2}:d{2}:d{2}/.test(time) ? time.slice(0, 5) : time;
+  return /^[0-9]{2}:[0-9]{2}:[0-9]{2}/.test(time) ? time.slice(0, 5) : time;
 }
 
 /**
