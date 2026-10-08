@@ -53,7 +53,15 @@ type View =
   | { kind: "loading" }
   | { kind: "open"; invitation: OpenInvitation }
   | { kind: "closed"; state: ClosedState; restaurantName: string | null }
-  | { kind: "joined"; restaurantId: string; restaurantName: string; created: boolean; email: string }
+  | {
+      kind: "joined";
+      restaurantId: string;
+      restaurantName: string;
+      created: boolean;
+      email: string;
+      /** Somebody else's session in this browser (a new account was created next to it). */
+      otherSession: string | null;
+    }
   | { kind: "declinedNow"; restaurantName: string };
 
 const CLOSED_STATES: ClosedState[] = ["expired", "accepted", "declined", "withdrawn", "invalid", "missing"];
@@ -168,6 +176,10 @@ function TeamInvite() {
           restaurantName: data.restaurantName ?? invitation.restaurantName,
           created: data.created === true,
           email: invitation.email,
+          otherSession:
+            data.created === true && invitation.signedInAs && !invitation.signedInAs.matches
+              ? invitation.signedInAs.email
+              : null,
         });
         return;
       }
@@ -247,9 +259,30 @@ function TeamInvite() {
         title={`Willkommen im Team von ${view.restaurantName}`}
         intro={`Ihr Konto ist angelegt. Melden Sie sich mit ${view.email} und Ihrem neuen Passwort an.`}
       >
-        <Link href="/login" className={buttonLinkClass}>
-          Zur Anmeldung
-        </Link>
+        {view.otherSession ? (
+          // Somebody else is signed in here: the login page would lead
+          // straight into that person's admin (V2M-A5).
+          <div className="space-y-4">
+            <AuthMessage tone="info">
+              In diesem Browser ist noch <span className="break-all font-bold">{view.otherSession}</span>{" "}
+              angemeldet. Dieses Konto wird hier abgemeldet, damit Sie sich mit Ihrem eigenen anmelden können.
+            </AuthMessage>
+            <AuthButton
+              type="button"
+              disabled={busy === "open"}
+              onClick={() => {
+                setBusy("open");
+                void signOut({ callbackUrl: "/login" });
+              }}
+            >
+              {busy === "open" ? "Wird abgemeldet …" : "Abmelden und zur Anmeldung"}
+            </AuthButton>
+          </div>
+        ) : (
+          <Link href="/login" className={buttonLinkClass}>
+            Zur Anmeldung
+          </Link>
+        )}
       </AuthShell>
     ) : (
       <AuthShell
@@ -291,6 +324,14 @@ function TeamInvite() {
               Legen Sie ein Passwort fest, um die Einladung anzunehmen. Sie melden sich danach mit{" "}
               {address(invitation.email)} an.
             </p>
+            {signedInAs && (
+              <AuthMessage tone="info">
+                In diesem Browser ist <span className="break-all font-bold">{signedInAs.email}</span>{" "}
+                angemeldet. Die Einladung gilt für{" "}
+                <span className="break-all font-bold">{invitation.email}</span>: Mit dem Passwort legen Sie dafür
+                ein eigenes Konto an. Das angemeldete Konto bleibt, wie es ist.
+              </AuthMessage>
+            )}
             <AuthField
               label="Passwort"
               type="password"
