@@ -214,7 +214,7 @@ export function AuditLog({ scope }: { scope: "restaurant" | "platform" }) {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Suchen, zum Beispiel nach einem Namen oder einem Tisch"
+              placeholder="Name, Tisch oder Aktion suchen"
               aria-label="Im Protokoll suchen"
               className={cn(fieldClass, "pl-7")}
             />
@@ -368,8 +368,8 @@ export function AuditLog({ scope }: { scope: "restaurant" | "platform" }) {
                           </p>
                           <p className="mt-1 break-words text-xs leading-snug text-[var(--color-on-surface-variant)]">
                             {actorLine(entry)}
-                            {where ? `, ${where}` : ""}
-                            {`, ${AUDIT_AREAS[entry.area as AuditArea] ?? entry.area}`}
+                            {where ? ` · ${where}` : ""}
+                            {` · ${AUDIT_AREAS[entry.area as AuditArea] ?? entry.area}`}
                           </p>
                           {changes.length > 0 && (
                             <>
