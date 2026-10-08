@@ -1,14 +1,13 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
-import { guestAccountLangFromHeader, guestResetStrings } from "@/lib/guest-account-texts";
+import { guestResetStrings } from "@/lib/guest-account-texts";
 import { ResetPasswordForm } from "./_form";
+import { resetPageLang } from "./_lang";
 
 type Search = Promise<{ token?: string | string[] }>;
 
 export async function generateMetadata(): Promise<Metadata> {
-  const lang = guestAccountLangFromHeader((await headers()).get("accept-language"));
   return {
-    title: `${guestResetStrings(lang).resetTitle} – platzeo`,
+    title: `${guestResetStrings(await resetPageLang()).resetTitle} – platzeo`,
     robots: { index: false, follow: false },
     // The address carries the token: do not hand it to other sites.
     referrer: "no-referrer",
@@ -23,8 +22,7 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function GuestResetPasswordPage({ searchParams }: { searchParams: Search }) {
   const params = await searchParams;
-  const lang = guestAccountLangFromHeader((await headers()).get("accept-language"));
   const raw = Array.isArray(params.token) ? params.token[0] : params.token;
   const token = typeof raw === "string" && raw.length >= 16 && raw.length <= 256 ? raw : null;
-  return <ResetPasswordForm lang={lang} token={token} />;
+  return <ResetPasswordForm lang={await resetPageLang()} token={token} />;
 }
