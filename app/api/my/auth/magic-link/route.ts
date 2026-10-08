@@ -6,18 +6,33 @@ import { guestAccounts } from "@/lib/db/schema";
 import { issueMagicLinkToken } from "@/lib/guest-auth";
 import { sendGuestMagicLinkEmail } from "@/lib/email";
 import { clientIp } from "@/lib/security";
-import { rateLimitDb } from "@/lib/api-rate-limit";
+import { accountAttemptLimit, rateLimitDb } from "@/lib/api-rate-limit";
 
 const schema = z.object({
   email: z.string().email(),
 });
 
+/** No mail can be sent right now. Said as it is: "sent" would be a lie. */
+function tooMany(retryAfter: number): Response {
+  return Response.json(
+    { error: "too_many_requests", retryAfter },
+    { status: 429, headers: { "Retry-After": String(retryAfter) } },
+  );
+}
+
+/**
+ * POST /api/my/auth/magic-link
+ *
+ * Always `{ ok: true }` when a mail may be sent, whether or not the address
+ * has an account. When the limit is reached the answer is 429, for a known
+ * and an unknown address alike: three mails an hour per client address and
+ * account, and a ceiling per account that only several addresses together
+ * reach. One stranger can no longer use up the links meant for the guest.
+ */
 export async function POST(request: NextRequest) {
   const ip = clientIp(request);
   const rlIp = await rateLimitDb(`my:magic:ip:${ip}`, 10, 60 * 60_000);
-  if (!rlIp.ok) {
-    return Response.json({ ok: true });
-  }
+  if (!rlIp.ok) return tooMany(rlIp.retryAfter);
 
   let body: unknown;
   try {
@@ -33,10 +48,12 @@ export async function POST(request: NextRequest) {
   }
 
   const email = parsed.data.email.trim().toLowerCase();
-  const rlEmail = await rateLimitDb(`my:magic:email:${email}`, 3, 60 * 60_000);
-  if (!rlEmail.ok) {
-    return Response.json({ ok: true });
-  }
+  const rlEmail = await accountAttemptLimit("my:magic", email, ip, {
+    perAddress: [3, 60 * 60_000],
+    ceiling: [15, 60 * 60_000],
+    share: 3,
+  });
+  if (!rlEmail.ok) return tooMany(rlEmail.retryAfter);
 
   const [account] = await db
     .select({

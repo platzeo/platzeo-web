@@ -74,12 +74,15 @@ export function LoginForm({ lang }: { lang: GuestLang }) {
     setError(null);
     setLoading("link");
     try {
-      await fetch("/api/my/auth/magic-link", {
+      const res = await fetch("/api/my/auth/magic-link", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: email.trim() }),
       });
-      setMagicSent(true);
+      // Never "sent" when no mail went out.
+      if (res.status === 429) setError(t.tooManyAttempts);
+      else if (!res.ok) setError(s.errConnection);
+      else setMagicSent(true);
     } catch {
       setError(s.errConnection);
     } finally {

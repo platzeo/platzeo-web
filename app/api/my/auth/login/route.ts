@@ -17,7 +17,7 @@ import {
 } from "@/lib/guest-auth";
 import { sendGuestMagicLinkEmail } from "@/lib/email";
 import { appBaseUrl, clientIp } from "@/lib/security";
-import { rateLimitDb } from "@/lib/api-rate-limit";
+import { accountAttemptLimit, rateLimitDb } from "@/lib/api-rate-limit";
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -47,7 +47,14 @@ export async function POST(request: NextRequest) {
   }
 
   const email = parsed.data.email.trim().toLowerCase();
-  const rlEmail = await rateLimitDb(`my:login:email:${email}`, 10, 15 * 60_000);
+  // Per address and account; the ceiling per account takes several addresses
+  // to reach, so nobody keeps a guest out by typing wrong passwords for
+  // their address (VG-08).
+  const rlEmail = await accountAttemptLimit("my:login", email, ip, {
+    perAddress: [10, 15 * 60_000],
+    ceiling: [50, 60 * 60_000],
+    share: 5,
+  });
   if (!rlEmail.ok) {
     return Response.json(
       { error: "too_many_requests" },

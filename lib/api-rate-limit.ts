@@ -20,7 +20,7 @@ import { createHash } from "crypto";
 import { lt, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { rateLimits } from "@/lib/db/schema";
-import { rateLimit as rateLimitInMemory } from "@/lib/security";
+import { isClientAddressKnown, rateLimit as rateLimitInMemory } from "@/lib/security";
 
 const MAX_KEY_LENGTH = 255;
 
@@ -119,6 +119,56 @@ export async function rateLimitExceeded(
     console.error("[rate-limit] database read failed:", err);
     return { exceeded: false, retryAfter: 0 };
   }
+}
+
+export type AccountAttemptLimits = {
+  /** What one client address may try against one account: [attempts, window in ms]. */
+  perAddress: readonly [number, number];
+  /**
+   * The ceiling for the account, whoever asks: [attempts, window in ms]. It
+   * exists against guessing from many addresses at once.
+   */
+  ceiling: readonly [number, number];
+  /** How much of the ceiling one address can use up within its window. */
+  share: number;
+};
+
+/**
+ * The limit for something that is done TO an account by whoever knows its
+ * e-mail address: a login attempt, "send me a link".
+ *
+ * A limit per account alone lets anybody lock the owner of the address out,
+ * or use up the mails meant for them, by asking often enough. So:
+ *
+ *  - one client address against one account is counted for itself
+ *    (`perAddress`), and a request that is refused there counts nowhere else;
+ *  - the ceiling per account is only fed by requests that got through, and
+ *    by each address only up to `share`. One address can therefore never
+ *    reach it; `ceiling / share` different addresses can.
+ *
+ * Without a usable client address (no proxy in front: development, the test
+ * server) only the ceiling applies; counting everybody under one address
+ * would let one person's typos lock out the rest.
+ */
+export async function accountAttemptLimit(
+  scope: string,
+  account: string,
+  address: string,
+  limits: AccountAttemptLimits,
+): Promise<{ ok: boolean; retryAfter: number }> {
+  const ceilingKey = `${scope}:account:${account}`;
+  if (isClientAddressKnown(address)) {
+    const pair = await rateLimitDb(`${scope}:pair:${address}:${account}`, limits.perAddress[0], limits.perAddress[1]);
+    if (!pair.ok) return pair;
+    const share = await rateLimitDb(`${scope}:share:${address}:${account}`, limits.share, limits.ceiling[1]);
+    if (!share.ok) {
+      // This address has put its part into the ceiling already: the request
+      // is let through unless others have filled the rest.
+      const full = await rateLimitExceeded(ceilingKey, limits.ceiling[0]);
+      return { ok: !full.exceeded, retryAfter: full.retryAfter };
+    }
+  }
+  return rateLimitDb(ceilingKey, limits.ceiling[0], limits.ceiling[1]);
 }
 
 /** Deletes windows that ended more than an hour ago. Returns the row count. */

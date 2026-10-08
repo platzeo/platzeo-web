@@ -6,7 +6,7 @@ import { revokedSessions, users, userRestaurants } from "@/lib/db/schema";
 import { createHmac, randomUUID, timingSafeEqual } from "crypto";
 import { asc, eq, lt, sql } from "drizzle-orm";
 import { clientIp, isClientAddressKnown } from "@/lib/security";
-import { rateLimitDb } from "@/lib/api-rate-limit";
+import { accountAttemptLimit, rateLimitDb } from "@/lib/api-rate-limit";
 import { COOKIE_DOMAIN, COOKIE_SECURE } from "@/lib/cookie-scope";
 import { personName } from "@/lib/events/actor";
 import { recordEvent } from "@/lib/events/record";
@@ -228,29 +228,31 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
         const password = credentials.password as string;
 
         // Throttle guessing. Counted in Postgres, so it holds across
-        // restarts and processes. Three keys:
+        // restarts and processes. Three limits:
         //  - the address the request comes from, whatever account it tries
         //    (one address trying many accounts);
         //  - this account from this address (guessing one password), tight;
-        //  - this account from anywhere, loose. It has to be loose: a tight
-        //    limit per account lets anybody lock a colleague out by sending
-        //    wrong passwords for their e-mail address.
+        //  - this account from anywhere, loose, and fed by each address only
+        //    up to a tenth of it (`accountAttemptLimit`). Before, every
+        //    refused attempt of one address still counted against the
+        //    account, so a hundred wrong passwords from anywhere locked the
+        //    owner out for an hour, and could be repeated every hour (VG-02).
         //
         // The two limits per address only apply when the address names one
         // client. Without a proxy in front (development, the test server)
         // every request arrives from loopback; counting those together
         // would let one person's typos lock everybody on the machine out.
         const ip = request ? clientIp(request) : "unknown";
-        const perAddress = isClientAddressKnown(ip);
-        const [rlIp, rlPair, rlAccount] = await Promise.all([
-          perAddress ? rateLimitDb(`login:ip:${ip}`, 30, 15 * 60_000) : { ok: true },
-          perAddress ? rateLimitDb(`login:pair:${ip}:${email}`, 10, 15 * 60_000) : { ok: true },
-          rateLimitDb(`login:account:${email}`, 100, 60 * 60_000),
-        ]);
-        if (!rlIp.ok || !rlPair.ok || !rlAccount.ok) {
-          const waits = [rlIp, rlPair, rlAccount].map((r) => ("retryAfter" in r ? Number(r.retryAfter) : 0));
-          throw new TooManyLoginAttempts(Math.max(...waits));
-        }
+        const rlIp = isClientAddressKnown(ip)
+          ? await rateLimitDb(`login:ip:${ip}`, 30, 15 * 60_000)
+          : { ok: true, retryAfter: 0 };
+        if (!rlIp.ok) throw new TooManyLoginAttempts(rlIp.retryAfter);
+        const rlAccount = await accountAttemptLimit("login", email, ip, {
+          perAddress: [10, 15 * 60_000],
+          ceiling: [100, 60 * 60_000],
+          share: 10,
+        });
+        if (!rlAccount.ok) throw new TooManyLoginAttempts(rlAccount.retryAfter);
 
         const [user] = await db
           .select()

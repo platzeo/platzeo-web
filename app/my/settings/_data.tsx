@@ -67,12 +67,15 @@ export function DataSection({
     setBusy("link");
     setError(null);
     try {
-      await fetch("/api/my/auth/magic-link", {
+      const res = await fetch("/api/my/auth/magic-link", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email }),
       });
-      setLinkSent(true);
+      // Never "sent" when no mail went out.
+      if (res.status === 429) setError(t.tooManyAttempts);
+      else if (!res.ok) setError(s.errConnection);
+      else setLinkSent(true);
     } catch {
       setError(s.errConnection);
     } finally {

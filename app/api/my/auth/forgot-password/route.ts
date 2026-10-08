@@ -7,7 +7,7 @@ import { issueMagicLinkToken } from "@/lib/guest-auth";
 import { guestAccountLang } from "@/lib/guest-account-texts";
 import { sendGuestPasswordResetEmail } from "@/lib/email";
 import { appBaseUrl, clientIp } from "@/lib/security";
-import { rateLimitDb } from "@/lib/api-rate-limit";
+import { accountAttemptLimit, rateLimitDb } from "@/lib/api-rate-limit";
 
 const schema = z.object({
   email: z.string().trim().email().max(255),
@@ -25,8 +25,10 @@ const schema = z.object({
  * one this way) and one whose address is not confirmed yet (opening the link
  * confirms it and drops a password somebody else may have chosen).
  *
- * Limits: ten requests an hour per client address (429 beyond that), three
- * mails an hour per address (silently none beyond that).
+ * Limits: ten requests an hour per client address, three mails an hour per
+ * client address and account, and a ceiling per account that only several
+ * addresses together reach. Beyond any of them the answer is 429, for a known
+ * and an unknown address alike: the page never says "sent" when nothing was.
  */
 export async function POST(request: NextRequest) {
   const ip = clientIp(request);
@@ -45,9 +47,16 @@ export async function POST(request: NextRequest) {
   }
 
   const email = parsed.data.email.toLowerCase();
-  const rlEmail = await rateLimitDb(`my:forgot:email:${email}`, 3, 60 * 60_000);
+  const rlEmail = await accountAttemptLimit("my:forgot", email, ip, {
+    perAddress: [3, 60 * 60_000],
+    ceiling: [15, 60 * 60_000],
+    share: 3,
+  });
   if (!rlEmail.ok) {
-    return Response.json({ ok: true });
+    return Response.json(
+      { error: "too_many_requests", retryAfter: rlEmail.retryAfter },
+      { status: 429, headers: { "Retry-After": String(rlEmail.retryAfter) } },
+    );
   }
 
   try {
