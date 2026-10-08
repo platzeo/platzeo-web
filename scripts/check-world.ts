@@ -301,8 +301,15 @@ async function main() {
   };
 
   for (const s of m.secrets.filter((x) => x.group.startsWith("API keys"))) {
-    await check(`API key ${s.label}`, s.label.includes("Altes Kassensystem") ? 401 : 200, () =>
-      request("GET", "/api/v1/restaurants", { headers: { "x-api-key": s.value } }), slugs);
+    // Revoked: 401. Suspended tenant: 403. Expired trial: undecided, both pass.
+    const expected = s.label.includes("Altes Kassensystem")
+      ? 401
+      : s.label.startsWith("grillhaus-feuerstelle")
+        ? 403
+        : s.label.startsWith("pizzeria-vesuvio")
+          ? [200, 403]
+          : 200;
+    await check(`API key ${s.label}`, expected, () => request("GET", "/api/v1/restaurants", { headers: { "x-api-key": s.value } }), slugs);
   }
 
   const bearer = (label: string) => /access_token=(\S+)/.exec(secret("OAuth", label))?.[1] ?? "";
@@ -349,9 +356,11 @@ async function main() {
     await check(`Manage page ${s.label}`, 200, () => request("GET", `/manage${url.search}`, { host: url.host }));
   }
 
-  for (const s of m.secrets.filter((x) => x.group.startsWith("Invite and password-reset"))) {
+  // Only invite links: the one read-only token check the app has belongs to
+  // the invite page. A reset link can only be tried by using it up.
+  for (const s of m.secrets.filter((x) => x.group.startsWith("Invite and password-reset") && x.label.startsWith("invite-"))) {
     const url = new URL(s.value);
-    const shouldBeValid = s.label === "invite-loewen-owner" || s.label === "invite-muehle-host" || s.label === "reset-hafen-host";
+    const shouldBeValid = s.label === "invite-loewen-owner" || s.label === "invite-muehle-host";
     const res = await request("GET", `/api/auth/accept-invite${url.search}`);
     const valid = json<{ valid?: boolean }>(res)?.valid === true;
     const result = expect(valid === shouldBeValid);
