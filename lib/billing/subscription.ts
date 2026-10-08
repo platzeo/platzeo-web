@@ -392,6 +392,17 @@ export async function applySubscriptionSnapshot(
     set.billingStatus = "paused";
     set.pausedAt = prev.pausedAt ?? at;
     set.pausedReason = "stripe_paused";
+  } else if (
+    !adopting &&
+    args.at &&
+    org.pastDueSince &&
+    (org.billingStatus === "past_due" || wasPausedForPayment) &&
+    args.at.getTime() < org.pastDueSince.getTime()
+  ) {
+    // The payment failed after this snapshot was taken (`invoice.payment_failed`
+    // arrived first, then this older "active" event). It says nothing about
+    // the failure: stay past due. The event that follows the failure, or the
+    // payment, settles the state.
   } else {
     set.billingStatus = "active";
     set.pastDueSince = null;

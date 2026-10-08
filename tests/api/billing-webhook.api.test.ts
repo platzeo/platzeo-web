@@ -505,6 +505,37 @@ describe("failed payments (14 days of service, then paused)", () => {
     expect((await orgRow(org.id)).billingStatus).toBe("active");
   });
 
+  it("stays past due when the renewal's older \"active\" event arrives after the failed payment", async () => {
+    // Found in the Stripe test pass: Stripe sends `updated` (active, new
+    // period), then `updated` (past_due) and `invoice.payment_failed`. With
+    // the first one delivered late the organisation went back to active and
+    // got "Zahlung eingegangen" although nothing was paid.
+    const org = await createOrg({ plan: "starter" });
+    const sub = { id: org.stripeSubscriptionId!, customer: org.stripeCustomerId!, orgId: org.id, plan: "starter" as const };
+    const t = unix();
+    const inv = invoice({ subscription: sub.id, customer: sub.customer });
+
+    await deliver(event("invoice.payment_failed", inv, { created: t }));
+    const renewed = await deliver(
+      event("customer.subscription.updated", subscription({ ...sub, status: "active", periodEnd: t + 30 * DAY }), { created: t - 6 }),
+    );
+    expect(renewed.status).toBe(200);
+    const row = await orgRow(org.id);
+    expect(row.billingStatus).toBe("past_due");
+    expect(row.pastDueSince?.getTime()).toBe(t * 1000);
+    // The rest of the snapshot is applied.
+    expect(row.currentPeriodEnd?.getTime()).toBe((t + 30 * DAY) * 1000);
+
+    await deliver(event("customer.subscription.updated", subscription({ ...sub, status: "past_due" }), { created: t - 1 }));
+    expect((await orgRow(org.id)).pastDueSince?.getTime()).toBe(t * 1000);
+    expect((await subjects(org.billingEmail)).filter((s) => s.startsWith("Zahlung eingegangen"))).toEqual([]);
+
+    // An "active" event from after the failure does recover it.
+    await deliver(event("customer.subscription.updated", subscription({ ...sub, status: "active" }), { created: t + 60 }));
+    expect(await orgRow(org.id)).toMatchObject({ billingStatus: "active", pastDueSince: null });
+    expect((await subjects(org.billingEmail)).filter((s) => s.startsWith("Zahlung eingegangen"))).toHaveLength(1);
+  });
+
   it("pauses on day 14 and cancels when Stripe gives up", async () => {
     const org = await createOrg({ plan: "starter" });
     const sub = { id: org.stripeSubscriptionId!, customer: org.stripeCustomerId!, orgId: org.id, plan: "starter" as const };
