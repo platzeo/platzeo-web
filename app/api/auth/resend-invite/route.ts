@@ -1,7 +1,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { passwordResetTokens, users } from "@/lib/db/schema";
-import { sendInviteToUser } from "@/lib/account";
+import { resendInviteToUser } from "@/lib/invite-resend";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { authorize } from "@/lib/permissions/authorize";
 
@@ -54,7 +54,7 @@ export async function POST() {
     return Response.json({ error: "Nutzer nicht gefunden" }, { status: 404 });
   }
 
-  const sent = await sendInviteToUser(user);
+  const sent = await resendInviteToUser(user);
   if (!sent) {
     return Response.json(
       { error: "E-Mail konnte nicht gesendet werden" },

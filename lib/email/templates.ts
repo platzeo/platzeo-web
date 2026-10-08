@@ -766,6 +766,19 @@ export function bookingVerificationHtml(data: {
 
 // ─── Platform mails (staff; German only) ────────────────────────────
 
+/**
+ * Why the activation mail goes out (S2AC-3): somebody created the account
+ * (`invitation`, the default), its owner signed up (`signup`), or a new link
+ * was asked for (`resend`).
+ */
+export type InviteOccasion = "invitation" | "signup" | "resend";
+
+export const USER_INVITE_SUBJECTS: Record<InviteOccasion, string> = {
+  invitation: "Einladung zu platzeo – Konto aktivieren",
+  signup: "Ihre Registrierung bei platzeo – Konto aktivieren",
+  resend: "Ihr neuer Aktivierungslink für platzeo",
+};
+
 export function userInviteHtml(data: {
   firstName: string;
   inviteUrl: string;
@@ -773,9 +786,28 @@ export function userInviteHtml(data: {
   restaurantName?: string | null;
   /** The person of the platzeo team who created the account. */
   inviterName?: string | null;
+  occasion?: InviteOccasion;
 }): string {
   const inviter = data.inviterName?.trim() || null;
   const restaurant = data.restaurantName?.trim() || null;
+  if (data.occasion === "signup" || data.occasion === "resend") {
+    const signup = data.occasion === "signup";
+    const forPlace = restaurant ? ` f&uuml;r das Restaurant <strong>${h(restaurant)}</strong>` : "";
+    const text = signup
+      ? `vielen Dank f&uuml;r Ihre Registrierung bei platzeo. Ihr Konto${forPlace} ist angelegt. Bitte aktivieren Sie es und legen Sie ein Passwort fest.`
+      : `hier ist ein neuer Link, mit dem Sie Ihr platzeo-Konto${forPlace} aktivieren und ein Passwort festlegen. Links aus fr&uuml;heren E-Mails gelten nicht mehr.`;
+    return layout(`
+    ${kicker(signup ? "Registrierung" : "Aktivierung")}
+    ${headline(signup ? "Willkommen bei platzeo" : "Ihr neuer Aktivierungslink")}
+    ${paragraph(`Guten Tag ${h(data.firstName)},`)}
+    ${paragraph(text)}
+    ${primaryButton(data.inviteUrl, "Konto aktivieren")}
+    <p style="margin:16px 0 0;font-size:14px;color:${TEXT_MUTED};line-height:1.6;">
+      Dieser Link ist <strong>72 Stunden</strong> g&uuml;ltig.${signup ? "" : " Wenn Sie keinen neuen Link angefordert haben, hat ihn jemand aus Ihrem Team oder von platzeo f&uuml;r Sie ausgel&ouml;st."}
+    </p>
+    ${linkFallback(data.inviteUrl, "de")}
+  `, "platform");
+  }
   // PF-02: say what the account is for and who created it, where that is known.
   const who = inviter ? `${h(inviter)} vom platzeo-Team hat` : null;
   const place = restaurant ? `das Restaurant <strong>${h(restaurant)}</strong>` : null;

@@ -14,6 +14,8 @@ import {
   bookingVerificationHtml,
   passwordResetHtml,
   userInviteHtml,
+  USER_INVITE_SUBJECTS,
+  type InviteOccasion,
   signupExistingAccountHtml,
   guestPasswordResetHtml,
   guestMagicLinkHtml,
@@ -257,15 +259,18 @@ export async function sendUserInviteEmail(params: {
   /** The restaurant the account was created for, and who created it (PF-02). */
   restaurantName?: string | null;
   inviterName?: string | null;
+  /** Why the mail goes out; decides subject and wording (S2AC-3). */
+  occasion?: InviteOccasion;
 }): Promise<boolean> {
   return sendMail({
     to: params.email,
-    subject: "Einladung zu platzeo – Konto aktivieren",
+    subject: USER_INVITE_SUBJECTS[params.occasion ?? "invitation"],
     html: userInviteHtml({
       firstName: params.firstName,
       inviteUrl: params.inviteUrl,
       restaurantName: params.restaurantName,
       inviterName: params.inviterName,
+      occasion: params.occasion,
     }),
     fromName: "platzeo",
   });

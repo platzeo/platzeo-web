@@ -260,6 +260,8 @@ export async function POST(request: NextRequest) {
     email: data.email,
     firstName: created.firstName,
     inviteUrl,
+    restaurantName: data.restaurantName,
+    occasion: "signup",
   }).catch((err) =>
     console.error("[signup] Failed to send invite email:", err),
   );

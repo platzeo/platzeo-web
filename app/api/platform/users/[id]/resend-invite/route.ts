@@ -1,6 +1,7 @@
 import { type NextRequest } from "next/server";
 import { authorize } from "@/lib/permissions/authorize";
-import { loadManagedUser, sendInviteToUser } from "@/lib/account";
+import { loadManagedUser } from "@/lib/account";
+import { resendInviteToUser } from "@/lib/invite-resend";
 import { recordEvent } from "@/lib/events";
 import { personName } from "@/lib/events/actor";
 
@@ -22,7 +23,7 @@ export async function POST(
   const [target, targetErr] = await loadManagedUser(scope, id);
   if (targetErr) return targetErr;
 
-  const sent = await sendInviteToUser(target);
+  const sent = await resendInviteToUser(target);
   if (!sent) {
     return Response.json(
       { error: "Einladung konnte nicht gesendet werden (E-Mail-Versand fehlgeschlagen)", code: "MAIL_FAILED" },

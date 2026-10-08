@@ -1,7 +1,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { passwordResetTokens, users } from "@/lib/db/schema";
-import { sendInviteToUser } from "@/lib/account";
+import { resendInviteToUser } from "@/lib/invite-resend";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { apiError } from "@/lib/api-errors";
@@ -55,7 +55,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ us
     .limit(1);
   if (!user) return notFound("Diese Person gehört nicht zum Team.");
 
-  const emailSent = await sendInviteToUser(user);
+  const emailSent = await resendInviteToUser(user, { restaurantId: ctx.restaurantId });
   if (!emailSent) {
     return apiError("MAIL_FAILED");
   }

@@ -5,6 +5,7 @@ import { login, sessionOf, tryLogin } from "../helpers/auth";
 import { db, resetDb, schema } from "../helpers/db";
 import { TEST_ORIGIN, uniqueEmail, uniqueSlug } from "../helpers/env";
 import { auditOf } from "../helpers/events";
+import { createPlatformAdmin } from "../helpers/fixtures";
 import { request, requestUrl, tenantRequest } from "../helpers/http";
 import { clearInbox, mailLink, toTestUrl, waitForMail, type Mail } from "../helpers/mailpit";
 
@@ -107,6 +108,11 @@ describe("signup to first login", () => {
     token = new URL(link).searchParams.get("token")!;
     expect(token.length).toBeGreaterThan(20);
     expect(invite.html).toContain("Maria");
+    // It is a registration, not an invitation (S2AC-3).
+    expect(invite.subject).toBe("Ihre Registrierung bei platzeo – Konto aktivieren");
+    expect(invite.html).toContain("Registrierung bei platzeo");
+    expect(invite.html).toContain("Bella Italia Mitte");
+    expect(invite.html).not.toContain("Einladung");
   });
 
   it("does not allow a login before the password is set", async () => {
@@ -246,6 +252,31 @@ describe("signup to first login", () => {
 
 // The pricing page sends visitors to /signup?plan=<id>, and the form passes
 // the plan on. It is only noted: every plan starts with the same trial.
+describe("a new activation link (S2AC-3)", () => {
+  it("says that the link is new and names the restaurant, and the old link stops working", async () => {
+    const body = signupBody({ restaurantName: "Trattoria Nuova" });
+    const res = await request("/api/signup", { json: body });
+    expect(res.status, res.body).toBe(201);
+    const first = await waitForMail({ to: body.email, subject: "Konto aktivieren" });
+    const oldToken = new URL(mailLink(first, "/invite?token=")).searchParams.get("token")!;
+
+    const admin = await createPlatformAdmin();
+    const jar = await login(admin.email, admin.password);
+    const userId = res.json<{ userId: string }>().userId;
+    const again = await request(`/api/platform/users/${userId}/resend-invite`, { method: "POST", jar, json: {} });
+    expect(again.status, again.body).toBe(200);
+
+    const mail = await waitForMail({ to: body.email, subject: "Ihr neuer Aktivierungslink für platzeo" });
+    expect(mail.html).toContain("ein neuer Link");
+    expect(mail.html).toContain("Trattoria Nuova");
+    expect(mail.html).not.toContain("Einladung");
+    const token = new URL(mailLink(mail, "/invite?token=")).searchParams.get("token")!;
+    expect(token).not.toBe(oldToken);
+    expect((await request("/api/auth/accept-invite", { json: { token: oldToken, password: PASSWORD } })).status).not.toBe(200);
+    expect((await request("/api/auth/accept-invite", { json: { token, password: PASSWORD } })).status).toBe(200);
+  });
+});
+
 describe("signup with a plan from the pricing page", () => {
   async function organisationOf(restaurantId: string) {
     const [restaurant] = await db
