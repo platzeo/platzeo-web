@@ -14,7 +14,7 @@ test("a link into the admin is followed after the login", async ({ page }) => {
   await page.getByLabel("E-Mail").fill(home.owner.email);
   await page.getByLabel("Passwort").fill(home.owner.password);
   await page.getByRole("button", { name: /anmelden/i }).click();
-  await page.waitForURL("**/admin/guests");
+  await expect(page).toHaveURL(/\/admin\/guests$/);
   await expect(page.getByRole("heading", { name: "Gäste" })).toBeVisible();
 });
 
@@ -24,7 +24,7 @@ test("the login does not follow a return address that leaves the admin", async (
   await page.getByLabel("E-Mail").fill(home.owner.email);
   await page.getByLabel("Passwort").fill(home.owner.password);
   await page.getByRole("button", { name: /anmelden/i }).click();
-  await page.waitForURL("**/admin/dashboard");
+  await expect(page).toHaveURL(/\/admin\/dashboard$/);
 });
 
 test("an owner logs in through the form and lands on the dashboard", async ({ page, issues }) => {
