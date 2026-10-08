@@ -229,28 +229,28 @@ export async function consumeAuthToken(
 }
 
 /**
- * Whether a link would still be accepted, without using it up. For the page
- * behind a link, so that it can say at once that the link is dead instead
- * of showing a form first.
+ * What a reset link would do, without using it up. For the page behind the
+ * link: it says at once that a link is dead instead of showing a form
+ * first, and it words the form as setting a password when the account has
+ * none yet ("first") instead of as changing one ("change").
  */
-export async function authTokenIsLive(
-  token: string,
-  purpose: "magic" | "verify" | "reset",
-): Promise<boolean> {
-  if (!token) return false;
+export async function resetLinkState(token: string): Promise<"dead" | "first" | "change"> {
+  if (!token) return "dead";
   const [row] = await db
-    .select({ id: guestAuthTokens.id })
+    .select({ passwordHash: guestAccounts.passwordHash })
     .from(guestAuthTokens)
+    .innerJoin(guestAccounts, eq(guestAccounts.id, guestAuthTokens.accountId))
     .where(
       and(
         eq(guestAuthTokens.token, hashToken(token)),
-        eq(guestAuthTokens.purpose, purpose),
+        eq(guestAuthTokens.purpose, "reset"),
         isNull(guestAuthTokens.usedAt),
         gt(guestAuthTokens.expiresAt, new Date()),
       ),
     )
     .limit(1);
-  return !!row;
+  if (!row) return "dead";
+  return row.passwordHash === null ? "first" : "change";
 }
 
 /**

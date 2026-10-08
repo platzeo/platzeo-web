@@ -213,6 +213,68 @@ const GUEST_NOTICE_FOOTER: Record<GuestNoticeLang, string> = {
   en: "You are receiving this email because something changed in your platzeo guest account.",
 };
 
+export type GuestFirstPasswordMail = {
+  email: string;
+  firstName: string;
+  lang?: string | null;
+  /** The page behind the link (/my/reset-password?token=…). */
+  setUrl: string;
+};
+
+export function guestFirstPasswordSubject(lang: string | null | undefined): string {
+  return guestNoticeLang(lang) === "en" ? "Set a password – platzeo" : "Passwort festlegen – platzeo";
+}
+
+/**
+ * The link for an account that has no password yet (it signs in by link
+ * only). The same link as in the reset mail, but nothing is being reset:
+ * the guest sets a first password.
+ */
+export function guestFirstPasswordHtml(data: Omit<GuestFirstPasswordMail, "email">): string {
+  const lang = guestNoticeLang(data.lang);
+  const t =
+    lang === "en"
+      ? {
+          title: "Set a password",
+          hello: `Hello ${h(data.firstName)},`,
+          intro:
+            "your platzeo guest account has no password so far: you sign in with a link by email. Use the button below to set a password as well.",
+          button: "Set a password",
+          validity:
+            "This link is valid for <strong>1 hour</strong> and can only be used once. If you did not ask for this, you can ignore this email: nothing changes, and you keep signing in by link.",
+        }
+      : {
+          title: "Passwort festlegen",
+          hello: `Guten Tag ${h(data.firstName)},`,
+          intro:
+            "Ihr G&auml;stekonto bei platzeo hat bisher kein Passwort: Sie melden sich mit einem Link per E-Mail an. Mit dem folgenden Button legen Sie zus&auml;tzlich ein Passwort fest.",
+          button: "Passwort festlegen",
+          validity:
+            "Dieser Link ist <strong>1 Stunde</strong> g&uuml;ltig und kann nur einmal verwendet werden. Wenn Sie das nicht angefordert haben, k&ouml;nnen Sie diese E-Mail ignorieren: Es &auml;ndert sich nichts, und Sie melden sich weiter per Link an.",
+        };
+  return layout(
+    `
+    ${headline(t.title)}
+    ${paragraph(t.hello)}
+    ${paragraph(t.intro)}
+    ${primaryButton(data.setUrl, t.button)}
+    ${small(t.validity)}
+    ${linkFallback(data.setUrl, lang)}
+  `,
+    "platform",
+    lang,
+  );
+}
+
+export async function sendGuestFirstPasswordEmail(data: GuestFirstPasswordMail): Promise<boolean> {
+  return sendMail({
+    to: data.email,
+    subject: guestFirstPasswordSubject(data.lang),
+    html: guestFirstPasswordHtml(data),
+    fromName: "platzeo",
+  });
+}
+
 export type GuestPasswordChangedMail = {
   email: string;
   firstName: string;
@@ -242,7 +304,7 @@ export function guestPasswordChangedHtml(data: Omit<GuestPasswordChangedMail, "e
           title: "Your password was changed",
           hello: `Hello ${h(data.firstName)},`,
           what: data.byResetLink
-            ? "the password of your platzeo guest account was just set anew with a link from a reset email."
+            ? "the password of your platzeo guest account was just set with a link from an email."
             : "the password of your platzeo guest account was just changed in the account settings.",
           effect: "Every other device was signed out. If this was you, there is nothing more to do.",
           notYou:
@@ -253,7 +315,7 @@ export function guestPasswordChangedHtml(data: Omit<GuestPasswordChangedMail, "e
           title: "Ihr Passwort wurde ge&auml;ndert",
           hello: `Guten Tag ${h(data.firstName)},`,
           what: data.byResetLink
-            ? "das Passwort Ihres G&auml;stekontos bei platzeo wurde soeben &uuml;ber einen Link aus einer E-Mail zum Zur&uuml;cksetzen neu festgelegt."
+            ? "das Passwort Ihres G&auml;stekontos bei platzeo wurde soeben &uuml;ber einen Link aus einer E-Mail festgelegt."
             : "das Passwort Ihres G&auml;stekontos bei platzeo wurde soeben in den Kontoeinstellungen ge&auml;ndert.",
           effect: "Alle anderen Ger&auml;te wurden abgemeldet. Wenn Sie das waren, m&uuml;ssen Sie nichts weiter tun.",
           notYou:

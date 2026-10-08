@@ -6,6 +6,7 @@ import { guestAccounts } from "@/lib/db/schema";
 import { issueMagicLinkToken } from "@/lib/guest-auth";
 import { guestAccountLang } from "@/lib/guest-account-texts";
 import { sendGuestPasswordResetEmail } from "@/lib/email";
+import { sendGuestFirstPasswordEmail } from "@/lib/email/account-mails";
 import { appBaseUrl, clientIp } from "@/lib/security";
 import { accountAttemptLimit, rateLimitDb } from "@/lib/api-rate-limit";
 import { refuseForeignOrigin } from "@/lib/guest-origin";
@@ -70,6 +71,7 @@ export async function POST(request: NextRequest) {
         firstName: guestAccounts.firstName,
         email: guestAccounts.email,
         locale: guestAccounts.locale,
+        passwordHash: guestAccounts.passwordHash,
       })
       .from(guestAccounts)
       .where(eq(guestAccounts.email, email))
@@ -81,12 +83,12 @@ export async function POST(request: NextRequest) {
       // Built from the configured base URL, never from the Host header.
       const resetUrl = `${appBaseUrl()}/my/reset-password?token=${encodeURIComponent(token)}`;
       // Not awaited: a known and an unknown address answer equally fast.
-      sendGuestPasswordResetEmail({
-        email: account.email,
-        firstName: account.firstName,
-        resetUrl,
-        lang,
-      }).catch((err) => console.error("[guest forgot-password] mail failed:", err));
+      // An account without a password resets nothing: its mail says that a
+      // password is being set. Only the owner of the address reads it.
+      const mail: Promise<unknown> = account.passwordHash
+        ? sendGuestPasswordResetEmail({ email: account.email, firstName: account.firstName, resetUrl, lang })
+        : sendGuestFirstPasswordEmail({ email: account.email, firstName: account.firstName, setUrl: resetUrl, lang });
+      mail.catch((err) => console.error("[guest forgot-password] mail failed:", err));
     }
   } catch (err) {
     console.error("[guest forgot-password] failed:", err);

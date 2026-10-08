@@ -93,7 +93,7 @@ describe("mail after a password reset by link", () => {
     const set = await request("/api/my/auth/reset-password", { json: { token, password: "ein-neues-passwort-2" } });
     expect(set.status, set.body).toBe(200);
     const mail = await waitForMail({ to: g.email, subject: "Ihr Passwort bei platzeo wurde geändert" });
-    expect(mail.html).toContain("&uuml;ber einen Link aus einer E-Mail zum Zur&uuml;cksetzen neu festgelegt");
+    expect(mail.html).toContain("&uuml;ber einen Link aus einer E-Mail festgelegt");
     expect((await mailsTo(g.email)).length).toBe(2);
   });
 });

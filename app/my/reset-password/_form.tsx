@@ -6,7 +6,16 @@ import { Button } from "@/components/ui/button";
 import { guestResetStrings, type GuestAccountLang } from "@/lib/guest-account-texts";
 import { ResetField } from "../forgot-password/_field";
 
-export function ResetPasswordForm({ lang, token }: { lang: GuestAccountLang; token: string | null }) {
+export function ResetPasswordForm({
+  lang,
+  token,
+  first = false,
+}: {
+  lang: GuestAccountLang;
+  token: string | null;
+  /** The account has no password yet: this sets its first one. */
+  first?: boolean;
+}) {
   const t = guestResetStrings(lang);
   const [password, setPassword] = useState("");
   const [repeat, setRepeat] = useState("");
@@ -86,8 +95,10 @@ export function ResetPasswordForm({ lang, token }: { lang: GuestAccountLang; tok
   if (state === "done") {
     return (
       <div lang={t.lang} className="max-w-sm mx-auto px-4 py-12 space-y-3" role="status">
-        <h1 className="text-2xl font-display font-semibold">{t.doneTitle}</h1>
-        <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">{t.doneBody}</p>
+        <h1 className="text-2xl font-display font-semibold">{first ? t.firstDoneTitle : t.doneTitle}</h1>
+        <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">
+          {first ? t.firstDoneBody : t.doneBody}
+        </p>
         <p className="text-sm pt-2">
           {/* A plain link: the page has to load anew to see the session. */}
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
@@ -101,12 +112,12 @@ export function ResetPasswordForm({ lang, token }: { lang: GuestAccountLang; tok
 
   return (
     <div lang={t.lang} className="max-w-sm mx-auto px-4 py-12">
-      <h1 className="text-2xl font-display font-semibold">{t.resetTitle}</h1>
+      <h1 className="text-2xl font-display font-semibold">{first ? t.setTitle : t.resetTitle}</h1>
       <p className="text-sm text-[var(--color-on-surface-variant)] mt-1 mb-8 leading-relaxed">{t.resetIntro}</p>
 
       <form onSubmit={handleSubmit} className="space-y-5" noValidate>
         <ResetField
-          label={t.newPassword}
+          label={first ? t.firstPassword : t.newPassword}
           type="password"
           value={password}
           onChange={(v) => {

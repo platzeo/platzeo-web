@@ -64,6 +64,10 @@ export interface GuestResetStrings {
   saving: string;
   doneTitle: string;
   doneBody: string;
+  /** The same page for an account that had no password. */
+  firstPassword: string;
+  firstDoneTitle: string;
+  firstDoneBody: string;
   toAccount: string;
   linkInvalidTitle: string;
   linkInvalidBody: string;
@@ -119,6 +123,9 @@ const DE: GuestResetStrings = {
   saving: "Wird gespeichert…",
   doneTitle: "Passwort geändert",
   doneBody: "Ihr neues Passwort gilt ab sofort. Sie sind angemeldet.",
+  firstPassword: "Passwort",
+  firstDoneTitle: "Passwort festgelegt",
+  firstDoneBody: "Ihr Passwort gilt ab sofort. Sie sind angemeldet.",
   toAccount: "Zu meinen Karten",
   linkInvalidTitle: "Dieser Link gilt nicht mehr",
   linkInvalidBody: "Der Link ist abgelaufen oder wurde schon verwendet. Fordern Sie einfach einen neuen an.",
@@ -176,6 +183,9 @@ const EN: GuestResetStrings = {
   saving: "Saving…",
   doneTitle: "Password changed",
   doneBody: "Your new password works from now on. You are signed in.",
+  firstPassword: "Password",
+  firstDoneTitle: "Password set",
+  firstDoneBody: "Your password works from now on. You are signed in.",
   toAccount: "To my cards",
   linkInvalidTitle: "This link no longer works",
   linkInvalidBody: "The link has expired or was already used. Just request a new one.",
