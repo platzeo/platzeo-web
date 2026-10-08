@@ -395,9 +395,12 @@ export async function changePlan(
       409,
     );
   }
-  const { snap, planItemId } = await currentSubscription(stripe, state);
   const from = state.plan.id;
   const cmp = comparePlans(from, to);
+  // Checked before anything is changed at Stripe: a choice that does not fit
+  // the lower plan must not leave a scheduled downgrade behind.
+  if (cmp < 0) await keepChoiceFor(org.id, args.keepRestaurantIds, to);
+  const { snap, planItemId } = await currentSubscription(stripe, state);
   // Nothing to do when Stripe already bills this plan and no downgrade is pending.
   if (cmp === 0 && snap.plan === to && !state.pendingPlan) {
     return { kind: "same", effectiveAt: null };
@@ -440,6 +443,22 @@ export async function changePlan(
  * the oldest restaurants stay.
  */
 export async function setDowngradeKeepChoice(orgId: string, ids: unknown): Promise<string[]> {
+  const org = await loadOrg(orgId);
+  const keep = await keepChoiceFor(orgId, ids, isPlanId(org.pendingPlan) ? org.pendingPlan : null);
+  await db
+    .update(organisations)
+    .set({ pendingKeepRestaurants: keep.length > 0 ? keep : null, updatedAt: new Date() })
+    .where(eq(organisations.id, orgId));
+  return keep;
+}
+
+/**
+ * The restaurants of a keep choice that belong to the organisation, in the
+ * order given. More of them than the plan they are chosen for has places is
+ * refused: the surplus would silently go offline with the downgrade, and
+ * which ones would depend on the order of the list.
+ */
+async function keepChoiceFor(orgId: string, ids: unknown, plan: PlanId | null): Promise<string[]> {
   const wanted = Array.isArray(ids) ? ids.filter((v): v is string => typeof v === "string") : [];
   const own = new Set(
     (
@@ -450,10 +469,13 @@ export async function setDowngradeKeepChoice(orgId: string, ids: unknown): Promi
     ).map((r) => r.id),
   );
   const keep = [...new Set(wanted)].filter((id) => own.has(id));
-  await db
-    .update(organisations)
-    .set({ pendingKeepRestaurants: keep.length > 0 ? keep : null, updatedAt: new Date() })
-    .where(eq(organisations.id, orgId));
+  const limit = plan ? PLANS[plan].restaurantLimit : null;
+  if (plan && limit != null && keep.length > limit) {
+    throw new BillingError(
+      "too_many_restaurants",
+      `Der Tarif ${PLANS[plan].name} umfasst ${limit === 1 ? "ein Restaurant" : `${limit} Restaurants`}. Bitte wählen Sie höchstens ${limit === 1 ? "eines" : limit}, das online bleibt.`,
+    );
+  }
   return keep;
 }
 

@@ -332,7 +332,11 @@ export function usageText(o: BillingOverviewPayload): { headline: string; detail
         ? "In der Testphase gibt es kein Limit."
         : !o.subscription.exists
           ? "Ohne laufendes Abonnement wird nichts gezählt."
-          : `Der Tarif ${o.plan.name} hat kein Limit.`;
+          : o.bookingPaused
+            ? // Paused with a subscription (14 days without payment): the plan
+              // has its limit, there is just nothing to count against it.
+              "Solange die Online-Reservierung pausiert ist, wird nichts gezählt."
+            : `Der Tarif ${o.plan.name} hat kein Limit.`;
     return {
       headline: `${u.countedThisMonth} Online-Reservierungen im ${month}`,
       detail: why,

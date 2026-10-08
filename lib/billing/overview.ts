@@ -30,12 +30,17 @@ export async function billingSummary(orgId: string, now: Date = new Date()) {
     usage,
     quota,
     summary: {
-      /** trialing | active | past_due | paused | cancelled; `exempt` wins over it. */
-      status: state.status,
+      /**
+       * trialing | active | past_due | paused | cancelled. An exempt
+       * organisation is never paused and reads "active" here, whatever its
+       * stored trial or subscription says: a client that looks at `status`
+       * alone must not show a pause that does not exist.
+       */
+      status: state.exempt ? ("active" as const) : state.status,
       exempt: state.exempt,
       /** Online booking is closed for the whole organisation. */
       bookingPaused: !state.serviceActive,
-      pausedReason: state.pausedReason,
+      pausedReason: state.exempt ? null : state.pausedReason,
       trialEndsAt: state.status === "trialing" ? iso(state.trialEndsAt) : null,
       /** While past due: when online booking pauses. */
       pausesAt: iso(state.pausesAt),
