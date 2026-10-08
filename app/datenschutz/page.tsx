@@ -532,9 +532,17 @@ const sections: LegalSection[] = [
           im SessionStorage Ihres Browsers eine zufällige Sitzungskennung für
           die Nutzungsstatistik des Restaurants ab (Abschnitt 14) sowie einen
           technischen Merker, der ein wiederholtes Neuladen der Seite
-          verhindert; beides verfällt mit dem Schließen des Tabs. Im Dashboard
-          merkt sich Ihr Browser im LocalStorage, ob Sie die
-          Einrichtungshilfe ausgeblendet haben.
+          verhindert; beides verfällt mit dem Schließen des Tabs. Damit Ihre
+          Angaben beim Neuladen der Seite oder beim Zurückblättern nicht
+          verloren gehen, speichert das Buchungsformular dort außerdem einen
+          Entwurf Ihrer Eingaben (Datum, Uhrzeit, Personenzahl, Name,
+          E-Mail-Adresse, Telefonnummer, Anmerkungen, Anlass und Antworten
+          auf Zusatzfragen des Restaurants). Der Entwurf verlässt Ihren
+          Browser nicht, wird nach dem Absenden der Buchung gelöscht, nach
+          zwei Stunden nicht mehr verwendet und verfällt spätestens mit dem
+          Schließen des Tabs. Ihre Einwilligungen werden nicht
+          zwischengespeichert. Im Dashboard merkt sich Ihr Browser im
+          LocalStorage, ob Sie die Einrichtungshilfe ausgeblendet haben.
         </p>
         <p className="mt-3">
           Ein Einwilligungsbanner setzen wir nicht ein, da wir keine nicht
