@@ -109,6 +109,18 @@ export async function POST(req: Request) {
     );
   }
 
+  // Said with a code, so that a client can tell it from other refusals
+  // (W-129); `issueCard` checks again.
+  if (!program.active) {
+    return Response.json(
+      {
+        error: "Das Treueprogramm ist ausgeschaltet. Schalten Sie es ein, um Karten auszugeben.",
+        code: "LOYALTY_PROGRAM_OFF",
+      },
+      { status: 409 },
+    );
+  }
+
   try {
     const expiresAt =
       parsed.data.expiresAt === undefined

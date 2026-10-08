@@ -273,6 +273,25 @@ describe("POST /api/admin/reservations", () => {
     expect(renamed.json<Refusal>().errors?.name).toBe("Bitte geben Sie einen Namen ein.");
   });
 
+  // W-129: the refusal had no code.
+  it("says with a code that no card is issued while the loyalty programme is off", async () => {
+    await db.update(schema.loyaltyPrograms).set({ active: false }).where(eq(schema.loyaltyPrograms.restaurantId, world.a1.restaurant.id));
+    try {
+      const res = await request("/api/admin/loyalty/cards", {
+        method: "POST",
+        jar: owner,
+        json: { email: "karte.aus@example.com", firstName: "Karla", lastName: "Aus", phone: "+49 30 5559876" },
+      });
+      expect(res.status, res.body).toBe(409);
+      expect(res.json<Refusal>()).toEqual({
+        error: "Das Treueprogramm ist ausgeschaltet. Schalten Sie es ein, um Karten auszugeben.",
+        code: "LOYALTY_PROGRAM_OFF",
+      });
+    } finally {
+      await db.update(schema.loyaltyPrograms).set({ active: true }).where(eq(schema.loyaltyPrograms.restaurantId, world.a1.restaurant.id));
+    }
+  });
+
   it("answers an unknown table and a missing date with codes", async () => {
     const table = await request("/api/admin/reservations", {
       method: "POST",
