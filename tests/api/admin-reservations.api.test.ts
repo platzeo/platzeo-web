@@ -405,6 +405,18 @@ describe("entering a reservation", () => {
     expect(nothing.json<{ error: string }>().error).toContain("E-Mail-Adresse oder eine Telefonnummer");
   });
 
+  it("refuses an empty first name in German (W-119, S2AD-2)", async () => {
+    for (const guestFirstName of ["", "   "]) {
+      const res = await create({ guestFirstName });
+      expect(res.status, res.body).toBe(400);
+      expect(res.json<{ error: string; code: string; errors: Record<string, string> }>()).toMatchObject({
+        code: "VALIDATION_FAILED",
+        error: "Bitte geben Sie den Vornamen ein.",
+        errors: { guestFirstName: "Bitte geben Sie den Vornamen ein." },
+      });
+    }
+  });
+
   it("confirms to the guest by mail, with a link to manage the reservation", async () => {
     const to = uniqueEmail("bestaetigt");
     const res = await create({ guestEmail: to, notifyGuest: undefined, date: addDaysStr(today, 33) });

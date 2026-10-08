@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { restaurantClosures } from "@/lib/db/schema";
 import { authorize } from "@/lib/permissions/authorize";
-import { apiError } from "@/lib/api-errors";
+import { apiError, fieldErrors } from "@/lib/api-errors";
 import { change, recordEvent } from "@/lib/events";
 import { addDaysStr, todayStr } from "@/lib/dates";
 
@@ -27,9 +27,20 @@ function isRealDate(value: string): boolean {
 
 const closureSchema = z
   .object({
-    startDate: z.string().refine(isRealDate, "Bitte ein gültiges Datum für den ersten Tag wählen"),
-    endDate: z.string().refine(isRealDate, "Bitte ein gültiges Datum für den letzten Tag wählen").optional(),
-    note: z.string().trim().max(200, "Der Hinweis darf höchstens 200 Zeichen lang sein").optional(),
+    // The sentences also stand for a missing key or a value that is no text:
+    // the validator's own ones are English.
+    startDate: z
+      .string("Bitte ein gültiges Datum für den ersten Tag wählen")
+      .refine(isRealDate, "Bitte ein gültiges Datum für den ersten Tag wählen"),
+    endDate: z
+      .string("Bitte ein gültiges Datum für den letzten Tag wählen")
+      .refine(isRealDate, "Bitte ein gültiges Datum für den letzten Tag wählen")
+      .optional(),
+    note: z
+      .string("Der Hinweis muss ein Text sein")
+      .trim()
+      .max(200, "Der Hinweis darf höchstens 200 Zeichen lang sein")
+      .optional(),
   })
   .transform((v) => ({ ...v, endDate: v.endDate ?? v.startDate }));
 
@@ -79,7 +90,8 @@ export async function POST(request: NextRequest) {
   const body: unknown = await request.json().catch(() => null);
   const parsed = closureSchema.safeParse(body);
   if (!parsed.success) {
-    return refuse(parsed.error.issues[0]?.message ?? "Bitte prüfen Sie Ihre Eingaben.");
+    // fieldErrors: German also for what no sentence above covers (a body that is no object).
+    return refuse(Object.values(fieldErrors(parsed.error))[0] ?? "Bitte prüfen Sie Ihre Eingaben.");
   }
   const { startDate, endDate, note } = parsed.data;
 

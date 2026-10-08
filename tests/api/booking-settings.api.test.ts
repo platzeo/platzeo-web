@@ -308,6 +308,16 @@ describe("closed days (AC-009)", () => {
     expect((await post({ startDate: closed, endDate: addDaysStr(closed, -1) })).status).toBe(400);
     expect((await post({ startDate: "2020-01-01" })).status).toBe(400);
 
+    // Every refusal is a German sentence, also where a key is missing or no text (W-119).
+    for (const json of [{ date: "gestern" }, { startDate: 20261224 }, { startDate: closed, endDate: 5 }, { startDate: closed, note: 7 }, null, []]) {
+      const res = await post(json);
+      expect(res.status, res.body).toBe(400);
+      const { error, code } = res.json<{ error: string; code: string }>();
+      expect(code).toBe("VALIDATION_FAILED");
+      expect(error, JSON.stringify(json)).not.toMatch(/Invalid|expected|received|Too (small|big)|required/i);
+      expect(error).toMatch(/^(Bitte|Der|Dieser) /);
+    }
+
     const host = await createUser({ role: "host", restaurantId: home.restaurant.id });
     const hostJar = await login(host.email, host.password);
     const denied = await post({ startDate: closed }, hostJar);

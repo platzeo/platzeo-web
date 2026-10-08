@@ -9,7 +9,7 @@ import {
 } from "@/lib/db/schema";
 import { eq, and, sql, inArray, getTableColumns, gt, gte, lte, desc } from "drizzle-orm";
 import { authorize, type RestaurantContext } from "@/lib/permissions/authorize";
-import { apiError, readJson, validationError } from "@/lib/api-errors";
+import { apiError, fieldErrors, readJson, validationError } from "@/lib/api-errors";
 import {
   canSeeReservationDate,
   guestOnReservation,
@@ -252,7 +252,12 @@ export async function POST(request: NextRequest) {
 
   const parsed = adminReservationApiSchema.safeParse(body);
   if (!parsed.success) {
-    return validationError(parsed.error);
+    const errors = fieldErrors(parsed.error);
+    // The schema's own sentence for an empty first name is English.
+    if (errors.guestFirstName === "guestFirstName is required") {
+      errors.guestFirstName = "Bitte geben Sie den Vornamen ein.";
+    }
+    return validationError(errors);
   }
 
   const { date, time, partySize } = parsed.data;
