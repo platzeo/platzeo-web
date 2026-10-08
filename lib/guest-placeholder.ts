@@ -26,6 +26,15 @@ export const WALKIN_GUEST_EMAIL = `walk-in@${PLACEHOLDER_EMAIL_DOMAIN}`;
 export const WALKIN_GUEST_FIRST_NAME = "Walk-in";
 export const WALKIN_GUEST_LAST_NAME = "";
 
+/**
+ * Deleting a guest keeps the reservations for the statistics and takes the
+ * person out of them: they then point at this one row per restaurant
+ * (DELETE /api/admin/guests/[id]). It is nobody, so the guest list hides it.
+ */
+export const DELETED_GUEST_EMAIL = `geloeschter-gast@${PLACEHOLDER_EMAIL_DOMAIN}`;
+export const DELETED_GUEST_FIRST_NAME = "Gelöschter Gast";
+export const DELETED_GUEST_LAST_NAME = "";
+
 /** True for an address that stands for "no address". */
 export function isPlaceholderEmail(email: string | null | undefined): boolean {
   if (!email) return true;
@@ -42,6 +51,20 @@ export function isWalkInEmail(email: string | null | undefined): boolean {
   if (!email) return false;
   const value = email.trim().toLowerCase();
   return value === WALKIN_GUEST_EMAIL || value.endsWith(`@${LEGACY_WALKIN_DOMAIN}`);
+}
+
+/** True for the row that stands in for deleted guests. */
+export function isDeletedGuestEmail(email: string | null | undefined): boolean {
+  return !!email && email.trim().toLowerCase() === DELETED_GUEST_EMAIL;
+}
+
+/**
+ * True for a guest row that several people share (all walk-ins, all deleted
+ * guests). Such a row is not a person: it has no profile to edit, export or
+ * delete.
+ */
+export function isSharedGuestEmail(email: string | null | undefined): boolean {
+  return isWalkInEmail(email) || isDeletedGuestEmail(email);
 }
 
 /** The address to show: empty for a placeholder. */

@@ -7,18 +7,50 @@ import {
   loyaltyCards,
   loyaltyPrograms,
 } from "@/lib/db/schema";
-import { eq, and } from "drizzle-orm";
+import { eq, and, desc, ne } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { z } from "zod";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { recordEvent, touched, shortGuestName } from "@/lib/events";
+import {
+  isDeletedGuestEmail,
+  isPlaceholderEmail,
+  isSharedGuestEmail,
+  phoneOnlyGuestEmail,
+} from "@/lib/guest-placeholder";
+import { isUuid } from "../_lib/export-data";
+import { eraseGuest } from "../_lib/erase";
+import { openBookingsMessage } from "../_lib/erase-text";
 
 const guestUpdateSchema = z.object({
-  firstName: z.string().min(1).optional(),
-  lastName: z.string().min(1).optional(),
-  phone: z.string().optional(),
-  notes: z.string().nullable().optional(),
+  firstName: z.string().trim().min(1).max(100).optional(),
+  lastName: z.string().trim().min(1).max(100).optional(),
+  // "" takes the address away again (the guest is then known by phone).
+  email: z.string().trim().toLowerCase().max(255).optional(),
+  phone: z.string().trim().max(50).optional(),
+  notes: z.string().max(5000).nullable().optional(),
 });
+
+const FIELD_MESSAGES: Record<string, string> = {
+  firstName: "Bitte geben Sie einen Vornamen ein (höchstens 100 Zeichen).",
+  lastName: "Bitte geben Sie einen Nachnamen ein (höchstens 100 Zeichen).",
+  email: "Bitte geben Sie eine gültige E-Mail-Adresse ein.",
+  phone: "Die Telefonnummer ist zu lang (höchstens 50 Zeichen).",
+  notes: "Die Notiz ist zu lang (höchstens 5000 Zeichen).",
+};
+
+function invalid(field: string, message = FIELD_MESSAGES[field] ?? "Die Angaben sind unvollständig oder ungültig."): Response {
+  return Response.json(
+    { error: message, code: "INVALID", ...(field ? { errors: { [field]: message } } : {}) },
+    { status: 400 },
+  );
+}
+
+function isUniqueViolation(err: unknown): boolean {
+  const code = (err as { code?: string; cause?: { code?: string } } | null)?.code
+    ?? (err as { cause?: { code?: string } } | null)?.cause?.code;
+  return code === "23505";
+}
 
 export async function GET(
   _request: NextRequest,
@@ -28,6 +60,7 @@ export async function GET(
   if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
+  if (!isUuid(id)) return notFound("Gast nicht gefunden");
 
   const [guest] = await db
     .select()
@@ -35,8 +68,9 @@ export async function GET(
     .where(and(eq(guests.id, id), eq(guests.restaurantId, ctx.restaurantId)))
     .limit(1);
 
-  if (!guest) {
-    return notFound("Guest not found");
+  // The stand-in row of deleted guests is nobody's profile.
+  if (!guest || isDeletedGuestEmail(guest.email)) {
+    return notFound("Gast nicht gefunden");
   }
 
   const guestReservations = await db
@@ -58,7 +92,8 @@ export async function GET(
         eq(reservations.restaurantId, ctx.restaurantId),
       ),
     )
-    .orderBy(reservations.date);
+    // Newest first: the next visit and the last one are what staff look for.
+    .orderBy(desc(reservations.date), desc(reservations.time));
 
   const [card] = await db
     .select({
@@ -130,14 +165,13 @@ export async function PUT(
   if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
-  const body = await request.json();
+  if (!isUuid(id)) return notFound("Gast nicht gefunden");
+  const body = await request.json().catch(() => null);
 
   const parsed = guestUpdateSchema.safeParse(body);
   if (!parsed.success) {
-    return Response.json(
-      { error: "Ungültige Daten", details: parsed.error.flatten().fieldErrors },
-      { status: 400 }
-    );
+    const field = String(parsed.error.issues[0]?.path[0] ?? "");
+    return invalid(field);
   }
 
   const [existing] = await db
@@ -146,6 +180,7 @@ export async function PUT(
       // For the audit entry: which of these changed.
       firstName: guests.firstName,
       lastName: guests.lastName,
+      email: guests.email,
       phone: guests.phone,
       notes: guests.notes,
     })
@@ -153,24 +188,89 @@ export async function PUT(
     .where(and(eq(guests.id, id), eq(guests.restaurantId, ctx.restaurantId)))
     .limit(1);
 
-  if (!existing) {
-    return notFound("Guest not found");
+  // The rows all walk-ins and all deleted guests share are not a person.
+  if (!existing || isSharedGuestEmail(existing.email)) {
+    return notFound("Gast nicht gefunden");
   }
 
-  const [updated] = await db
-    .update(guests)
-    .set({ ...parsed.data, updatedAt: new Date() })
-    .where(and(eq(guests.id, id), eq(guests.restaurantId, ctx.restaurantId)))
-    .returning();
+  const { email: givenEmail, ...fields } = parsed.data;
+  const changes: Partial<typeof guests.$inferInsert> = { ...fields };
+
+  // The address. A guest without one is stored with a placeholder, which the
+  // admin shows as empty: an empty field then means "still none".
+  if (givenEmail !== undefined) {
+    const hadAddress = !isPlaceholderEmail(existing.email);
+    if (givenEmail === "") {
+      if (hadAddress) {
+        // Taken away: the guest is known by name and phone from now on.
+        const key = phoneOnlyGuestEmail(
+          fields.phone ?? existing.phone ?? "",
+          fields.firstName ?? existing.firstName,
+          fields.lastName ?? existing.lastName,
+        );
+        if (!key) {
+          return invalid(
+            "email",
+            "Ohne E-Mail-Adresse braucht der Gast eine Telefonnummer. Bitte tragen Sie eine der beiden ein.",
+          );
+        }
+        changes.email = key;
+      }
+    } else {
+      if (!z.email().safeParse(givenEmail).success || isPlaceholderEmail(givenEmail)) return invalid("email");
+      if (givenEmail !== existing.email.toLowerCase()) changes.email = givenEmail;
+    }
+  }
+
+  const emailChanges = changes.email !== undefined && changes.email !== existing.email;
+  if (emailChanges) {
+    const [other] = await db
+      .select({ firstName: guests.firstName, lastName: guests.lastName })
+      .from(guests)
+      .where(
+        and(eq(guests.restaurantId, ctx.restaurantId), eq(guests.email, changes.email!), ne(guests.id, existing.id)),
+      )
+      .limit(1);
+    if (other) return duplicateEmail(other);
+  }
+
+  let updated: typeof guests.$inferSelect | undefined;
+  try {
+    updated = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(guests)
+        .set({
+          ...changes,
+          // A guest account was linked because it proved the old address.
+          // With another address the link no longer holds; the account of
+          // the new address links itself when it next signs in.
+          ...(emailChanges ? { accountId: null } : {}),
+          updatedAt: new Date(),
+        })
+        .where(and(eq(guests.id, id), eq(guests.restaurantId, ctx.restaurantId)))
+        .returning();
+      if (row && emailChanges) {
+        await tx
+          .update(loyaltyCards)
+          .set({ accountId: null, updatedAt: new Date() })
+          .where(eq(loyaltyCards.guestId, row.id));
+      }
+      return row;
+    });
+  } catch (err) {
+    // Two requests with the same new address at the same moment.
+    if (isUniqueViolation(err)) return duplicateEmail(null);
+    throw err;
+  }
+
+  if (!updated) return notFound("Gast nicht gefunden");
 
   // Personal data: the entry says which fields changed, never their content.
-  if (updated) {
-    await recordEvent(ctx, {
-      action: "guest.updated",
-      entity: { type: "guest", id: updated.id, label: shortGuestName(updated) },
-      changes: touched(existing, updated, ["firstName", "lastName", "phone", "notes"]),
-    });
-  }
+  await recordEvent(ctx, {
+    action: "guest.updated",
+    entity: { type: "guest", id: updated.id, label: shortGuestName(updated) },
+    changes: touched(existing, updated, ["firstName", "lastName", "email", "phone", "notes"]),
+  });
 
   dispatchWebhook({
     restaurantId: ctx.restaurantId,
@@ -179,4 +279,36 @@ export async function PUT(
   });
 
   return Response.json(updated);
+}
+
+function duplicateEmail(other: { firstName: string; lastName: string } | null): Response {
+  const name = other ? `${other.firstName} ${other.lastName}`.trim() : "";
+  const message = name
+    ? `Diese E-Mail-Adresse ist bereits bei ${name} hinterlegt. Zwei Gäste können nicht dieselbe Adresse haben.`
+    : "Diese E-Mail-Adresse ist bereits bei einem anderen Gast hinterlegt. Zwei Gäste können nicht dieselbe Adresse haben.";
+  return Response.json({ error: message, code: "EMAIL_TAKEN", errors: { email: message } }, { status: 409 });
+}
+
+/**
+ * Deletes the guest and takes the person out of everything that stays
+ * (see ../_lib/erase.ts). Refused with 409 while a visit is still ahead.
+ */
+export async function DELETE(
+  _request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const ctx = await authorize("guests.delete");
+  if (ctx instanceof Response) return ctx;
+
+  const { id } = await params;
+  const result = await eraseGuest(ctx, id);
+
+  if (result.outcome === "not_found") return notFound("Gast nicht gefunden");
+  if (result.outcome === "open") {
+    return Response.json(
+      { error: openBookingsMessage(result.open), code: "GUEST_HAS_OPEN_BOOKINGS", open: result.open },
+      { status: 409 },
+    );
+  }
+  return Response.json({ ok: true, anonymised: result.counts });
 }

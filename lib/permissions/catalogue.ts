@@ -94,6 +94,10 @@ export const PERMISSIONS = {
   // ── Guests ──────────────────────────────────────────────────────
   "guests.read": def("restaurant", "guests", "read", "Gästeliste und Gästeprofile ansehen", DEVICE_KEY),
   "guests.update": def("restaurant", "guests", "write", "Gästedaten und Notizen bearbeiten", DEVICE_KEY),
+  // Requests under data protection law (access, erasure). People only: no
+  // device, API key or OAuth client ever holds them.
+  "guests.export": def("restaurant", "guests", "read", "Gästedaten exportieren"),
+  "guests.delete": def("restaurant", "guests", "write", "Gäste löschen (Daten anonymisieren)"),
 
   // ── Events ──────────────────────────────────────────────────────
   "events.read": def("restaurant", "events", "read", "Veranstaltungen ansehen", DEVICE_KEY),

@@ -5,10 +5,10 @@ import {
   loyaltyCards,
   loyaltyPrograms,
 } from "@/lib/db/schema";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, ne, notLike, sql } from "drizzle-orm";
 import { type NextRequest } from "next/server";
 import { authorize } from "@/lib/permissions/authorize";
-import { isPlaceholderEmail } from "@/lib/guest-placeholder";
+import { DELETED_GUEST_EMAIL, WALKIN_GUEST_EMAIL, isPlaceholderEmail } from "@/lib/guest-placeholder";
 
 export async function GET(request: NextRequest) {
   const ctx = await authorize("guests.read");
@@ -28,7 +28,9 @@ export async function GET(request: NextRequest) {
         email: guests.email,
         phone: guests.phone,
         noShowCount: guests.noShowCount,
-        reservationCount: sql<number>`(select count(*)::int from ${reservations} where ${reservations.guestId} = ${guests.id})`,
+        // Written out with table names: inside a subquery drizzle renders
+        // the columns unqualified, and "id" would then be the reservation's.
+        reservationCount: sql<number>`(select count(*)::int from reservations r where r.guest_id = guests.id)`,
       })
       .from(guests)
       .where(and(eq(guests.restaurantId, ctx.restaurantId), eq(guests.email, email)))
@@ -63,12 +65,20 @@ export async function GET(request: NextRequest) {
         eq(reservations.restaurantId, ctx.restaurantId),
       ),
     )
-    .where(eq(guests.restaurantId, ctx.restaurantId))
-    .groupBy(guests.id)
-    .having(
-      sql`bool_or(${reservations.source} IS NULL OR ${reservations.source} <> 'walkin')`,
+    .where(
+      and(
+        eq(guests.restaurantId, ctx.restaurantId),
+        // Not people: the row all walk-ins share, the row deleted guests
+        // leave their reservations to, and the one-per-visit walk-in rows
+        // of older versions. Told by the address, so the shared rows stay
+        // out of the list whatever reservations they hold.
+        ne(guests.email, WALKIN_GUEST_EMAIL),
+        ne(guests.email, DELETED_GUEST_EMAIL),
+        notLike(guests.email, "%@walkin.platzeo.de"),
+      ),
     )
-    .orderBy(guests.lastName);
+    .groupBy(guests.id)
+    .orderBy(guests.lastName, guests.firstName);
 
   const cards = await db
     .select({

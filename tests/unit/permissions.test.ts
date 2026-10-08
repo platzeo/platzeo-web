@@ -177,6 +177,27 @@ describe("built-in roles", () => {
     expect(manager.has("webhooks.manage")).toBe(true);
   });
 
+  it("lets owner and manager hand out a guest's data and only the owner delete a guest", () => {
+    expect(PERMISSIONS["guests.export"].access).toBe("read");
+    expect(PERMISSIONS["guests.delete"].access).toBe("write");
+    for (const role of ["restaurant_owner", "org_owner", "platform_admin"] as const) {
+      expect(rolePermissions(role).has("guests.export"), role).toBe(true);
+      expect(rolePermissions(role).has("guests.delete"), role).toBe(true);
+    }
+    expect(rolePermissions("manager").has("guests.export")).toBe(true);
+    expect(rolePermissions("manager").has("guests.delete")).toBe(false);
+    for (const role of ["host", "service", "viewer", "accountant", "platform_support"] as const) {
+      expect(rolePermissions(role).has("guests.export"), role).toBe(false);
+      expect(rolePermissions(role).has("guests.delete"), role).toBe(false);
+    }
+    // People only: no device, API key or OAuth client.
+    for (const p of ["guests.export", "guests.delete"] as const) {
+      expect(DEVICE_PERMISSIONS.has(p), p).toBe(false);
+      expect(API_KEY_PERMISSIONS.has(p), p).toBe(false);
+      expect(OAUTH_PERMISSIONS.has(p), p).toBe(false);
+    }
+  });
+
   it("removes from the host exactly what R5 lists", () => {
     const host = rolePermissions("host");
     for (const p of [

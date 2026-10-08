@@ -40,12 +40,14 @@ const OWNER: RestaurantPermission[] = [...RESTAURANT_PERMISSIONS];
 // with the portal the invoices. That a restaurant is paused is told to every
 // member anyway (the summary of GET /api/billing/status). Custom roles and
 // the audit log are owner matters; everything else a manager could do before
-// stays.
+// stays. Deleting a guest cannot be undone and answers a legal request, so
+// it is the owner's; a manager can hand out the data (`guests.export`).
 const MANAGER: RestaurantPermission[] = without(OWNER, [
   "billing.read",
   "billing.manage",
   "roles.manage",
   "audit.read",
+  "guests.delete",
 ]);
 
 // What a host could do before the cut-over, minus decision R5: creating
@@ -105,10 +107,11 @@ const VIEWER: RestaurantPermission[] = ["reservations.read", "tables.read", "set
 // time limit.
 
 // Reads everything, enters restaurants read-only, changes nothing (R4). The
-// bulk export of contact data is not needed to help a customer.
+// bulk export of contact data is not needed to help a customer, and neither
+// is the file with everything about one guest.
 const PLATFORM_SUPPORT: Permission[] = without(
   [...RESTAURANT_PERMISSIONS, ...PLATFORM_PERMISSIONS].filter((p) => READ_PERMISSIONS.has(p)),
-  ["loyalty.export"],
+  ["loyalty.export", "guests.export"],
 );
 
 const ORG_OWNER: Permission[] = [...RESTAURANT_PERMISSIONS, ...ORGANISATION_PERMISSIONS];

@@ -112,6 +112,8 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p("GET", `${A}/guests`, "guests.read"),
   ...p("GET", `${A}/guests/[id]`, "guests.read"),
   ...p("PUT", `${A}/guests/[id]`, "guests.update"),
+  ...p("DELETE", `${A}/guests/[id]`, "guests.delete"),
+  ...p("GET", `${A}/guests/[id]/export`, "guests.export"),
 
   ...p("GET", `${A}/loyalty/cards`, "loyalty.read"),
   ...p("POST", `${A}/loyalty/cards`, "loyalty.cards.issue", [

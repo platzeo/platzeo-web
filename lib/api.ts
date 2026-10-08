@@ -53,6 +53,37 @@ async function parseErrorBody(res: Response): Promise<Record<string, any>> {
   return { error: res.statusText };
 }
 
+/** A file the server sends as a download, with the name it suggests. */
+export type DownloadedFile = { blob: Blob; filename: string | null };
+
+/** The file name of a `Content-Disposition` header (the UTF-8 form first). */
+function dispositionFilename(header: string | null): string | null {
+  if (!header) return null;
+  const extended = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (extended) {
+    try {
+      return decodeURIComponent(extended[1].trim());
+    } catch {
+      // fall through to the plain name
+    }
+  }
+  const plain = /filename="?([^";]+)"?/i.exec(header);
+  return plain ? plain[1].trim() : null;
+}
+
+/** Like `request`, for an answer that is a file. Errors are the same ApiError. */
+async function download(url: string): Promise<DownloadedFile> {
+  const res = await fetch(url, { credentials: "include" });
+  if (!res.ok) {
+    const body = await parseErrorBody(res);
+    throw new ApiError(res.status, body.error || res.statusText, body);
+  }
+  return {
+    blob: await res.blob(),
+    filename: dispositionFilename(res.headers.get("Content-Disposition")),
+  };
+}
+
 export const api = {
   admin: {
     getRestaurant: () => request<any>("/api/admin/restaurant"),
@@ -136,6 +167,14 @@ export const api = {
       request<any>(`/api/admin/guests/${id}`, {
         method: "PUT",
         body: JSON.stringify(data),
+      }),
+    /** Everything stored about one guest, as a file to hand out. */
+    exportGuest: (id: string, format: "json" | "csv") =>
+      download(`/api/admin/guests/${id}/export?format=${format}`),
+    /** Deletes the guest; the reservations stay without personal data. */
+    deleteGuest: (id: string) =>
+      request<{ ok: true; anonymised: Record<string, number> }>(`/api/admin/guests/${id}`, {
+        method: "DELETE",
       }),
     getShifts: () => request<any[]>("/api/admin/shifts"),
     updateShifts: (shifts: Record<string, unknown>[]) =>
