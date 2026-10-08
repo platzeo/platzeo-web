@@ -55,11 +55,14 @@ const EMPTY_ENTRY = {
 export function SignupsDialog({
   event,
   canManage,
+  archived = false,
   onClose,
   onChanged,
 }: {
   event: EventRow;
   canManage: boolean;
+  /** In an archived restaurant a sign-up is changed or cancelled, never entered or deleted. */
+  archived?: boolean;
   onClose: () => void;
   /** Something changed: the list behind the dialog shows counts too. */
   onChanged: () => void;
@@ -319,7 +322,7 @@ export function SignupsDialog({
               </p>
             )}
           </div>
-          {canManage && !loading && !loadError && (
+          {canManage && !archived && !loading && !loadError && (
             <Button size="sm" variant="secondary" onClick={openEntry} className="pointer-coarse:h-11">
               <Plus className="w-3.5 h-3.5" />
               Anmeldung eintragen
@@ -425,7 +428,7 @@ export function SignupsDialog({
                       variant="ghost"
                       aria-label={`Anmeldung von ${fullName(s)} löschen`}
                       title="Anmeldung löschen"
-                      className="w-11 h-11 px-0 pointer-fine:w-9 pointer-fine:h-8"
+                      className={`w-11 h-11 px-0 pointer-fine:w-9 pointer-fine:h-8${archived ? " hidden" : ""}`}
                       disabled={busy}
                       onClick={() => {
                         setQuestionError(null);

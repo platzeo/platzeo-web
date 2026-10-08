@@ -88,7 +88,9 @@ function EventImage({ url }: { url: string | null }) {
 }
 
 export default function EventsPage() {
-  const { can } = useAccess();
+  const { can, overview } = useAccess();
+  // Archived: the server takes changes to a sign-up, but no new one and no delete.
+  const archived = overview.restaurant?.archived != null;
   const { showNotice } = useAdminStore();
   const canManage = can("events.manage");
   const canReadSignups = can("events.signups.read");
@@ -452,6 +454,7 @@ export default function EventsPage() {
           key={signupsFor.id}
           event={events.find((e) => e.id === signupsFor.id) ?? signupsFor}
           canManage={canManageSignups}
+          archived={archived}
           onClose={() => setSignupsFor(null)}
           onChanged={load}
         />

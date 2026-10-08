@@ -67,9 +67,11 @@ export function BookingsTab({
   /** A booking was added, changed or removed: the activities' counts are stale. */
   onChanged: () => void;
 }) {
-  const { can } = useAccess();
+  const { can, overview } = useAccess();
   const { showNotice } = useAdminStore();
   const canUpdate = can("resources.bookings.update");
+  // Archived: a booking is changed or cancelled, the server enters no new one.
+  const canEnter = canUpdate && overview.restaurant?.archived == null;
   const canDelete = can("resources.bookings.delete");
 
   const [period, setPeriod] = useState<Period>("upcoming");
@@ -319,7 +321,7 @@ export function BookingsTab({
             className="pointer-coarse:min-h-11"
           />
         </div>
-        {canUpdate && (
+        {canEnter && (
           <Button variant="primary" size="sm" className={cn(TOUCH, "w-full sm:w-auto")} onClick={() => setEntryOpen(true)}>
             <CalendarPlus className="w-4 h-4" />
             Buchung eintragen
