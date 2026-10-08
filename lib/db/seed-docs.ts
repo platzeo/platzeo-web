@@ -18,6 +18,22 @@ import {
 } from "../billing/plans";
 // Relative import of a module without imports of its own, like the plans.
 import { GUEST_RETENTION_MONTHS } from "../guests/retention-period";
+// The same: the payloads of the webhook article are built by the functions
+// that build real deliveries, so the article cannot show a field that is
+// never sent.
+import {
+  WEBHOOK_FIELDS,
+  WEBHOOK_PAYLOAD_VERSION,
+  sampleWebhookData,
+  webhookEnvelope,
+} from "../webhook-payloads";
+
+/** "- `name` – meaning" per field, for the webhook article. */
+function fieldList(fields: Record<string, string>): string {
+  return Object.entries(fields)
+    .map(([name, meaning]) => `- \`${name}\` – ${meaning}`)
+    .join("\n");
+}
 import {
   GRACE_BY_PLAN,
   LOYALTY_PRICE,
@@ -252,7 +268,13 @@ Mit *Große Gruppen nur auf Anfrage* gilt der Anfragemodus nur oberhalb einer Pe
 
 ## Benachrichtigungen
 
-Gäste erhalten automatisch E-Mails: die Bestätigung (im Anfragemodus zuerst den Eingang der Anfrage), eine Nachricht bei Ablehnung oder Stornierung, eine Nachricht, wenn Ihr Team Datum oder Uhrzeit ändert, und am Tag vor dem Besuch eine Erinnerung.
+Gäste erhalten automatisch E-Mails: die Bestätigung (im Anfragemodus zuerst den Eingang der Anfrage), eine Nachricht bei Ablehnung oder Stornierung, eine Nachricht, wenn Ihr Team Datum oder Uhrzeit ändert, und etwa 24 Stunden vor dem Besuch eine Erinnerung.
+
+Die Erinnerung geht nur an bestätigte Reservierungen. Wer weniger als 36 Stunden vor dem Besuch bucht, bekommt keine: Die Bestätigung ist dann noch frisch.
+
+Ist eine Anfrage am Vortag des Besuchs noch offen, erinnert platzeo Sie per E-Mail noch einmal daran. Der Gast erfährt zur selben Zeit, dass seine Anfrage noch nicht bestätigt ist, und bekommt Ihre Telefonnummer. platzeo bestätigt oder storniert eine Anfrage nie von selbst.
+
+Verlangt Ihre Buchungsseite, dass Gäste ihre E-Mail-Adresse bestätigen, und der Gast tut das nicht rechtzeitig, verfällt die Reservierung. Der Gast erhält darüber eine E-Mail mit dem Weg zu einer neuen Buchung.
 
 ## Im Admin
 
@@ -911,7 +933,7 @@ Das Plugin *platzeo Reservations* ergänzt WordPress um vier Gutenberg-Blöcke u
 
 In WordPress unter *Einstellungen → platzeo Reservations* gibt es zwei Wege:
 
-- **Mit platzeo verbinden** – Sie melden sich bei platzeo an und erlauben dem Plugin den Zugriff auf Ihr Restaurant (OAuth).
+- **Mit platzeo verbinden** – Sie melden sich bei platzeo an und erlauben dem Plugin den Zugriff auf Ihr Restaurant (OAuth). Das können Inhaber und Manager. Die Verbindung sehen und trennen Sie später im platzeo-Admin unter **Einstellungen → Anwendungen**.
 - **API-Key** – Sie erstellen im platzeo-Admin unter **Einstellungen → API-Schlüssel** einen Schlüssel, der Restaurantprofil und freie Zeiten abrufen darf, und fügen ihn in WordPress ein.
 
 Danach legen Sie dort die Standardwerte fest: Standard-Restaurant, Theme, Sprache, Kompakt-Modus, Primärfarbe und minimale Höhe.
@@ -968,7 +990,7 @@ platzeo.de hat eine lesende API unter \`https://platzeo.de/api/v1\`. Jede Anfrag
 ## API-Schlüssel erstellen
 
 1. Öffnen Sie im Admin **Einstellungen → API-Schlüssel** und klicken Sie auf *Schlüssel erstellen*.
-2. Vergeben Sie einen Namen, auf Wunsch ein Ablaufdatum, und wählen Sie, was der Schlüssel darf: das Restaurantprofil mit Öffnungszeiten abrufen, freie Zeiten abrufen oder beides.
+2. Vergeben Sie einen Namen, auf Wunsch ein Ablaufdatum, und wählen Sie, was der Schlüssel darf: das Restaurantprofil mit Öffnungszeiten abrufen, freie Zeiten abrufen oder beides. Andere Berechtigungen kann ein Schlüssel nicht bekommen, weil die API dafür keine Endpunkte hat.
 3. Der Schlüssel wird nur dieses eine Mal angezeigt. Kopieren Sie ihn und bewahren Sie ihn sicher auf.
 
 Einen Schlüssel, den Sie nicht mehr brauchen, widerrufen Sie auf derselben Seite. Er wird danach sofort abgelehnt.
@@ -985,6 +1007,20 @@ curl https://platzeo.de/api/v1/restaurants \\
 ## OAuth für Anwendungen
 
 Anwendungen, die im Namen einer Person auf ein Restaurant zugreifen, nutzen OAuth 2.0 mit Authorization Code und PKCE. So verbindet sich zum Beispiel das WordPress-Plugin. Das Zugriffstoken beginnt mit \`plz_at_\`, gilt eine Stunde und steht im Header \`Authorization: Bearer\`. Die Clients registriert platzeo. Ablauf und Adressen stehen in der [API-Referenz](/api-referenz).
+
+Verbinden kann, wer im Restaurant externe Anwendungen verbinden darf: Inhaber und Manager, dazu eigene Rollen mit diesem Recht. Wer für mehrere Restaurants verbinden darf, wählt auf der Freigabeseite eines aus.
+
+## Verbundene Anwendungen
+
+Unter **Einstellungen → Anwendungen** sehen Inhaber und Manager jede verbundene Anwendung: ihren Namen, die Website, was sie abrufen darf, wer sie wann verbunden hat und wann sie zuletzt verwendet wurde. Mit *Trennen* endet die Verbindung sofort.
+
+Eine Verbindung endet außerdem,
+
+- wenn die Anwendung sie selbst trennt,
+- wenn die Person, die sie hergestellt hat, das Team des Restaurants verlässt oder ihr Passwort ändert,
+- nach zwölf Monaten ohne Nutzung.
+
+Danach verbinden Sie die Anwendung neu.
 
 ## Limit
 
@@ -1007,14 +1043,14 @@ Im Admin unter **Webhooks → Neuer Webhook**:
 2. Ereignisse auswählen.
 3. Bei Bedarf Methode (POST, PUT oder PATCH), Payload-Format, eigene Header, Timeout und Wiederholungen anpassen.
 
-Nach dem Erstellen zeigt platzeo das Secret des Webhooks an. Es beginnt mit \`whsec_\`. Kopieren Sie es gleich. Mit *Testen* schicken Sie eine Probe-Zustellung, unter *Letzte Zustellungen* sehen Sie jeden Versuch.
+Nach dem Erstellen zeigt platzeo das Secret des Webhooks an. Es beginnt mit \`whsec_\`. Kopieren Sie es gleich. Mit *Testereignis senden* schicken Sie eine Probe-Zustellung, unter *Letzte Zustellungen* sehen Sie jeden Versuch.
 
 ## Ereignisse
 
-- \`reservation.created\` – Reservierung erstellt
-- \`reservation.updated\` – Reservierung geändert
+- \`reservation.created\` – Reservierung erstellt, online oder von Ihrem Team
+- \`reservation.updated\` – Tag, Uhrzeit, Personenzahl, Tisch oder Wünsche geändert
 - \`reservation.confirmed\` – Reservierung bestätigt
-- \`reservation.cancelled\` – Reservierung storniert
+- \`reservation.cancelled\` – Reservierung storniert oder Anfrage abgelehnt
 - \`reservation.seated\` – Gast am Tisch
 - \`reservation.completed\` – Besuch abgeschlossen
 - \`reservation.no_show\` – Gast nicht erschienen
@@ -1023,6 +1059,99 @@ Nach dem Erstellen zeigt platzeo das Secret des Webhooks an. Es beginnt mit \`wh
 - \`loyalty.card.created\` – Treuekarte erstellt
 - \`loyalty.stamp.added\` – Stempel oder Punkte gutgeschrieben
 - \`loyalty.reward.redeemed\` – Prämie eingelöst
+
+### Welche Ereignisse eine Änderung sendet
+
+Ändert eine Reservierung ihren Status, kommt genau ein Ereignis: das des neuen Status. \`reservation.updated\` kommt dann nicht zusätzlich; es steht für alle anderen Änderungen.
+
+Beginnt eine Reservierung in einem Status mit eigenem Ereignis, folgt es direkt auf \`reservation.created\`: \`reservation.confirmed\` bei einer sofort bestätigten Online-Buchung und bei einer Reservierung, die Ihr Team einträgt, \`reservation.seated\` bei Laufkundschaft. Wer alle bestätigten Reservierungen braucht, abonniert also nur \`reservation.confirmed\`.
+
+Gehören mehrere Ereignisse zu einer Aktion, sendet platzeo sie nacheinander in fester Reihenfolge: erst der Gast, dann \`reservation.created\`, dann der Status. Eine Wiederholung nach einem Fehlschlag kann später ankommen als das nächste Ereignis.
+
+## Aufbau einer Zustellung
+
+Dies ist Version ${WEBHOOK_PAYLOAD_VERSION} der Inhalte. Im Standard-Format liegt um die Daten ein Umschlag:
+
+\`\`\`
+${JSON.stringify(
+  webhookEnvelope({
+    id: "0b6f6a52-6c1e-4c0e-9a51-3d8f3f1f2a77",
+    event: "reservation.created",
+    timestamp: 1791475200,
+    restaurantId: "9b206577-1a4b-4497-9378-48b66f49c18c",
+    data: sampleWebhookData("reservation.created"),
+  }),
+  null,
+  2,
+)}
+\`\`\`
+
+- \`id\` – Kennung der Zustellung, bei jedem Versuch dieselbe
+- \`event\` – Name des Ereignisses
+- \`version\` – Version der Inhalte, auch im Header \`X-platzeo-Payload-Version\`
+- \`timestamp\` – Zeitpunkt des Ereignisses in Sekunden seit 1970
+- \`restaurantId\` – Kennung Ihres Restaurants
+- \`data\` – der Inhalt, je nach Ereignis
+
+Mit dem Payload-Format *Raw (nur Daten)* besteht der Body nur aus dem Inhalt von \`data\`.
+
+Gesendet werden genau die Felder, die hier stehen. Neue Felder können jederzeit dazukommen. Fällt ein Feld weg oder ändert es seine Bedeutung, steigt die Version.
+
+### Reservierungen
+
+Alle Ereignisse, die mit \`reservation.\` beginnen, tragen \`reservation\` und \`guest\`.
+
+Felder von \`reservation\`:
+
+${fieldList(WEBHOOK_FIELDS.reservation)}
+
+Felder von \`guest\`:
+
+${fieldList(WEBHOOK_FIELDS.guest)}
+
+\`guest\` ist \`null\` bei Laufkundschaft ohne Namen. Interne Notizen zum Gast werden nicht gesendet.
+
+\`reservation.cancelled\` nennt zusätzlich \`cancelledBy\`: \`guest\` (über den Link in der E-Mail), \`restaurant\` oder \`expired\` (der Gast hat seine E-Mail-Adresse nicht rechtzeitig bestätigt).
+
+\`\`\`
+${JSON.stringify({ data: sampleWebhookData("reservation.cancelled") }, null, 2)}
+\`\`\`
+
+### Gäste
+
+\`guest.created\` und \`guest.updated\` tragen \`guest\` mit den Feldern oben und zusätzlich:
+
+${fieldList(WEBHOOK_FIELDS.guestProfile)}
+
+\`\`\`
+${JSON.stringify({ data: sampleWebhookData("guest.created") }, null, 2)}
+\`\`\`
+
+### Treueprogramm
+
+Alle Ereignisse, die mit \`loyalty.\` beginnen, tragen \`card\`:
+
+${fieldList(WEBHOOK_FIELDS.card)}
+
+Der QR-Code der Karte wird nie gesendet. \`loyalty.stamp.added\` trägt zusätzlich \`delta\`, die gutgeschriebenen Stempel oder Punkte. \`loyalty.reward.redeemed\` trägt \`delta\` (abgezogen, negativ) und \`reward\` mit \`id\` und \`title\`.
+
+\`\`\`
+${JSON.stringify({ data: sampleWebhookData("loyalty.reward.redeemed") }, null, 2)}
+\`\`\`
+
+## Testereignis
+
+*Testereignis senden* schickt ein Beispiel des ersten Ereignisses, das der Webhook abonniert hat, mit erfundenen Daten in genau der Form oben. Der Body trägt zusätzlich \`"test": true\`, die Anfrage den Header \`X-platzeo-Test: true\`. Prüfen Sie eines von beiden, bevor Sie die Daten verarbeiten. Ein Test wird nicht wiederholt.
+
+## Umstieg von Version 1
+
+Bis Oktober 2026 enthielt \`data\` ganze Datensätze ohne Versionsangabe. Wenn Ihr Empfänger aus dieser Zeit stammt, prüfen Sie:
+
+- Felder außerhalb der Listen oben gibt es nicht mehr, zum Beispiel \`restaurantId\`, \`tableId\` und \`guestId\` in der Reservierung (jetzt \`tables\` und \`guest.id\`), \`notes\` und \`noShowCount\` beim Gast, \`qrToken\`, \`stampCount\` und \`pointsBalance\` bei der Karte (jetzt \`stamps\` und \`points\`).
+- Uhrzeiten kommen als \`HH:MM\` ohne Sekunden.
+- Ein Statuswechsel sendet ein Ereignis statt zwei. Wer bisher nur \`reservation.updated\` abonniert hat, erfährt Statuswechsel jetzt über die Status-Ereignisse.
+- \`source\` bei \`reservation.cancelled\` heißt jetzt \`cancelledBy\`.
+- Das Testereignis hat die Form eines echten Ereignisses und trägt \`"test": true\`.
 
 ## Signatur prüfen
 
@@ -1073,7 +1202,7 @@ Liefert eine Liste mit genau einem Eintrag: Slug, Name, Tarif, Primärfarbe und 
 GET /api/v1/restaurant/{slug}/info
 \`\`\`
 
-Liefert Name, Adresse, Telefon und die Öffnungszeiten je Wochentag. Berechtigung: \`api.restaurants.read\`.
+Liefert Name, Adresse, Telefon und die Öffnungszeiten je Wochentag. Endet eine Schicht nach Mitternacht, steht dort die Uhrzeit des Folgetags, zum Beispiel \`17:00–01:00\`. Berechtigung: \`api.restaurants.read\`.
 
 ## Freie Zeiten
 
@@ -1081,7 +1210,21 @@ Liefert Name, Adresse, Telefon und die Öffnungszeiten je Wochentag. Berechtigun
 GET /api/v1/restaurant/{slug}/availability?count=3&partySize=2
 \`\`\`
 
-Liefert die nächsten freien Zeiten für eine Online-Reservierung aus den kommenden sieben Tagen, jeweils mit Datum, Uhrzeit und der größten Personenzahl, für die noch ein Tisch frei ist. \`count\` ist die Zahl der Zeiten (1 bis 10, ohne Angabe 3), \`partySize\` die Personenzahl (ohne Angabe 2). Berechtigung: \`api.availability.read\`.
+Liefert die nächsten freien Zeiten für eine Online-Reservierung aus den kommenden sieben Tagen: genau die Zeiten, die auch Ihre Buchungsseite für diese Personenzahl anbietet. \`count\` ist die Zahl der Zeiten (1 bis 10, ohne Angabe 3), \`partySize\` die Personenzahl (von 1 bis zur größten Gruppe, die Sie online annehmen, ohne Angabe 2). Berechtigung: \`api.availability.read\`.
+
+Jede Zeit hat vier Felder:
+
+- \`date\` und \`time\` – Tag (JJJJ-MM-TT) und Uhrzeit (HH:MM)
+- \`request\` – \`true\`, wenn eine Buchung für diese Personenzahl eine Anfrage ist, die Sie erst bestätigen müssen
+- \`maxGuests\` – die größte Personenzahl, die Ihre Buchungsseite zu dieser Zeit noch annimmt
+
+Die Antwort nennt in \`count\` und \`partySize\`, wofür sie gilt. \`bookingOpen\` ist \`false\`, wenn Ihr Restaurant gerade keine Online-Reservierungen annimmt.
+
+Ein Wert außerhalb der Grenzen wird mit Status 400 abgelehnt und nie durch einen anderen ersetzt (\`INVALID_PARAMETER\`, \`PARTY_SIZE_TOO_LARGE\`). Andere Parameter kennt der Endpunkt nicht (\`UNKNOWN_PARAMETER\`); ein Datum lässt sich nicht vorgeben.
+
+## Fehler
+
+Jeder Fehler ist JSON mit einem deutschen Satz im Feld \`error\` und einem festen \`code\`: \`UNAUTHENTICATED\` (401), \`FORBIDDEN\` (403), \`NOT_FOUND\` (404), \`METHOD_NOT_ALLOWED\` (405), \`RATE_LIMITED\` (429) und die drei Codes oben (400).
 
 ## Reservierungen auf Ihrer Website
 
@@ -1141,8 +1284,8 @@ Ein *Organisationsinhaber* hat in allen Restaurants der Organisation die Rechte 
 - **Plattform-Support** – Mitarbeiter von platzeo.de, die alles sehen und ein Restaurant nur lesend öffnen können.
 - **Organisationsinhaber** – alle Restaurants der eigenen Organisation mit den Rechten eines Inhabers, dazu Abrechnung und Nutzer.
 - **Inhaber** – alle Rechte in einem Restaurant, einschließlich Abrechnung, Team und Rollen.
-- **Manager** – führt den Betrieb und richtet das Restaurant ein. Keine Abrechnung, keine eigenen Rollen, kein Aktivitätsprotokoll. Gäste löschen kann nur der Inhaber.
-- **Empfang** – Reservierungen, Gäste, Tischstatus und Treuekarten im Tagesgeschäft, keine Einrichtung.
+- **Manager** – führt den Betrieb und richtet das Restaurant ein, einschließlich Webhooks, API-Schlüsseln und verbundenen Anwendungen. Keine Abrechnung, keine eigenen Rollen, kein Aktivitätsprotokoll. Gäste löschen kann nur der Inhaber.
+- **Empfang** – Reservierungen, Gäste, Tischstatus und Treuekarten im Tagesgeschäft, keine Einrichtung. Websites und andere Anwendungen verbinden Inhaber und Manager.
 - **Buchhaltung** – sieht Abrechnung, Rechnungen und Auswertungen. Ändert nichts.
 - **Service** – sieht den Tagesplan, ändert Reservierungs- und Tischstatus, stempelt Treuekarten.
 - **Nur ansehen** – sieht den Tagesplan und die Tische, zum Beispiel in der Küche.

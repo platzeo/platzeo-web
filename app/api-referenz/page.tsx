@@ -9,6 +9,13 @@ import {
   textLinkClass,
 } from "@/components/marketing/page-shell";
 import { marketingMetadata } from "@/components/marketing/site";
+import {
+  WEBHOOK_FIELDS,
+  WEBHOOK_PAYLOAD_VERSION,
+  sampleWebhookData,
+  webhookEnvelope,
+  type WebhookEvent,
+} from "@/lib/webhook-payloads";
 
 export const metadata = marketingMetadata({
   title: "API-Referenz: API, OAuth, Webhooks, Widget | platzeo.de",
@@ -19,7 +26,8 @@ export const metadata = marketingMetadata({
 
 // Everything on this page is read off the code: app/api/v1/**,
 // lib/permissions/{authorize,identity,oauth-scopes}.ts, app/api/oauth/**,
-// lib/webhooks.ts and public/widget.js. Change the page with the code.
+// lib/webhooks.ts, lib/webhook-payloads.ts and public/widget.js. Change the
+// page with the code.
 
 type Endpoint = {
   method: "GET" | "POST";
@@ -73,7 +81,7 @@ const apiEndpoints: ApiEndpoint[] = [
     description: "Name, Adresse, Telefon und Öffnungszeiten.",
     scope: "api.restaurants.read",
     details: [
-      "hours enthält jeden Wochentag als Text: die Zeiten der aktiven Schichten, mehrere durch Komma getrennt, oder „Geschlossen“.",
+      "hours enthält jeden Wochentag als Text: die Zeiten der aktiven Schichten, mehrere durch Komma getrennt, oder „Geschlossen“. Endet eine Schicht nach Mitternacht, steht dort die Uhrzeit des Folgetags, zum Beispiel 17:00–01:00.",
       "address und phone sind leere Texte, wenn nichts hinterlegt ist. cuisine ist immer eine leere Liste.",
     ],
     response: `{
@@ -98,24 +106,42 @@ const apiEndpoints: ApiEndpoint[] = [
     description: "Die nächsten freien Zeiten für eine Online-Reservierung.",
     scope: "api.availability.read",
     details: [
-      "Parameter count: wie viele Zeiten Sie möchten, 1 bis 10. Ohne Angabe sind es 3. Parameter partySize: für wie viele Personen gesucht wird, von 1 bis zur größten online buchbaren Gruppe. Ohne Angabe sind es 2. Gesucht wird in den nächsten 7 Tagen.",
-      "Parameter partySize: für wie viele Personen. Ohne Angabe sind es 2.",
-      "Die Antwort enthält genau die Zeiten, die auch die Buchungsseite für die nächsten sieben Tage anbietet.",
-      "Jeder Eintrag hat date (JJJJ-MM-TT), time (HH:MM) und maxGuests, die größte Personenzahl, für die zu dieser Zeit noch ein Tisch frei ist. Ist nichts frei, ist slots leer.",
+      "Parameter count: wie viele Zeiten Sie möchten, eine ganze Zahl von 1 bis 10. Ohne Angabe sind es 3. Parameter partySize: für wie viele Personen gesucht wird, eine ganze Zahl von 1 bis zur größten Gruppe, die das Restaurant online annimmt. Ohne Angabe sind es 2. Gesucht wird in den nächsten 7 Tagen.",
+      "Ein Wert außerhalb dieser Grenzen wird mit 400 abgelehnt und nie durch einen anderen ersetzt: INVALID_PARAMETER nennt den Parameter und seine Grenzen, PARTY_SIZE_TOO_LARGE im Feld max die größte mögliche Gruppe. Andere Parameter kennt der Endpunkt nicht (400 UNKNOWN_PARAMETER); ein Datum lässt sich nicht vorgeben. Die Antwort nennt in count und partySize, wofür sie gilt.",
+      "Die Antwort enthält genau die Zeiten, die auch die Buchungsseite in den nächsten sieben Tagen für diese Personenzahl anbietet, auch für große Gruppen, die das Restaurant auf mehrere Tische verteilt.",
+      "Jeder Eintrag hat date (JJJJ-MM-TT), time (HH:MM), request und maxGuests. request ist true, wenn eine Buchung für diese Personenzahl zu dieser Zeit eine Anfrage ist, die das Restaurant erst bestätigen muss: weil es alle Buchungen von Hand bestätigt oder weil die Gruppe über seiner Grenze für Sofortbuchungen liegt. maxGuests ist die größte Personenzahl, die die Buchungsseite zu dieser Zeit noch annimmt, als Buchung oder als Anfrage. Der Wert hängt nicht von partySize ab. Ist nichts frei, ist slots leer.",
       "bookingOpen ist false, wenn das Restaurant gerade keine Online-Reservierungen annimmt. slots ist dann leer.",
     ],
     response: `{
   "slots": [
-    { "date": "2026-10-09", "time": "18:00", "maxGuests": 6 },
-    { "date": "2026-10-09", "time": "18:30", "maxGuests": 6 },
-    { "date": "2026-10-09", "time": "19:00", "maxGuests": 4 }
+    { "date": "2026-10-09", "time": "18:00", "maxGuests": 8, "request": false },
+    { "date": "2026-10-09", "time": "18:30", "maxGuests": 8, "request": false },
+    { "date": "2026-10-09", "time": "19:00", "maxGuests": 4, "request": false }
   ],
-  "bookingOpen": true
+  "bookingOpen": true,
+  "partySize": 2,
+  "count": 3
 }`,
   },
 ];
 
 const errors: { status: string; code: string; description: string }[] = [
+  {
+    status: "400",
+    code: "INVALID_PARAMETER",
+    description:
+      "Ein Parameter ist keine ganze Zahl in seinen Grenzen. Die Felder parameter, min und max nennen ihn.",
+  },
+  {
+    status: "400",
+    code: "PARTY_SIZE_TOO_LARGE",
+    description: "partySize ist größer als die größte Gruppe, die das Restaurant online annimmt. Das Feld max nennt sie.",
+  },
+  {
+    status: "400",
+    code: "UNKNOWN_PARAMETER",
+    description: "Der Endpunkt kennt den Parameter nicht. Das Feld parameter nennt ihn.",
+  },
   {
     status: "401",
     code: "UNAUTHENTICATED",
@@ -135,9 +161,14 @@ const errors: { status: string; code: string; description: string }[] = [
   },
   {
     status: "404",
-    code: "",
+    code: "NOT_FOUND",
     description:
-      "Der Slug gehört nicht zum Restaurant des Schlüssels oder Tokens. Die Antwort hat nur das Feld error.",
+      "Der Slug gehört nicht zum Restaurant des Schlüssels oder Tokens, oder den Endpunkt gibt es nicht.",
+  },
+  {
+    status: "405",
+    code: "METHOD_NOT_ALLOWED",
+    description: "Die API kennt nur GET. Der Header Allow nennt die erlaubten Methoden.",
   },
   {
     status: "429",
@@ -158,19 +189,19 @@ const oauthEndpoints: Endpoint[] = [
     method: "GET",
     path: "https://oauth.platzeo.de/authorize",
     description:
-      "Startet die Freigabe im Browser. Parameter: response_type=code, client_id, redirect_uri, code_challenge, code_challenge_method=S256, scope und optional state. Die Person meldet sich bei Platzeo an und erlaubt den Zugriff auf das Restaurant, das bei ihr gerade ausgewählt ist. Danach leitet Platzeo mit code und state an redirect_uri weiter, bei einer Ablehnung mit error=access_denied.",
+      "Startet die Freigabe im Browser. Parameter: response_type=code, client_id, redirect_uri, code_challenge, code_challenge_method=S256, scope und optional state. Die Person meldet sich bei Platzeo an und erlaubt den Zugriff auf ein Restaurant. Darf sie für mehrere Restaurants Anwendungen verbinden, wählt sie auf der Freigabeseite eines aus. Danach geht es mit code und state zu redirect_uri, bei einer Ablehnung mit error=access_denied.",
   },
   {
     method: "POST",
     path: "https://oauth.platzeo.de/token",
     description:
-      "Tauscht den Code gegen Tokens: grant_type=authorization_code mit code, redirect_uri, client_id und code_verifier. Erneuert Tokens: grant_type=refresh_token mit refresh_token und client_id. Der Body ist JSON oder ein Formular.",
+      "Tauscht den Code gegen Tokens: grant_type=authorization_code mit code, redirect_uri, client_id und code_verifier. Erneuert Tokens: grant_type=refresh_token mit refresh_token und client_id. Der Body ist JSON oder ein Formular. Die Antwort darf nicht zwischengespeichert werden (Cache-Control: no-store).",
   },
   {
     method: "POST",
     path: "https://oauth.platzeo.de/revoke",
     description:
-      "Widerruft das Token-Paar. Das Zugriffstoken steht im Header Authorization: Bearer.",
+      "Trennt die Verbindung, zu der das Token gehört. Das Zugriffs- oder Refresh-Token steht im Header Authorization: Bearer oder im Formularfeld token. Ohne Token antwortet der Endpunkt mit 401, mit einem unbekannten oder schon widerrufenen mit 200.",
   },
 ];
 
@@ -185,14 +216,21 @@ const tokenExample = `curl https://oauth.platzeo.de/token \\
   "access_token": "plz_at_...",
   "refresh_token": "plz_rt_...",
   "token_type": "Bearer",
-  "expires_in": 3600
+  "expires_in": 3600,
+  "scope": "restaurants"
 }`;
 
-const webhookEvents: { event: string; description: string }[] = [
-  { event: "reservation.created", description: "Reservierung erstellt" },
-  { event: "reservation.updated", description: "Reservierung geändert" },
-  { event: "reservation.confirmed", description: "Reservierung bestätigt" },
-  { event: "reservation.cancelled", description: "Reservierung storniert" },
+const webhookEvents: { event: WebhookEvent; description: string }[] = [
+  { event: "reservation.created", description: "Reservierung erstellt, online oder vom Team" },
+  {
+    event: "reservation.updated",
+    description: "Tag, Uhrzeit, Personenzahl, Tisch oder Wünsche geändert. Nicht bei einem Statuswechsel, der ein eigenes Ereignis hat.",
+  },
+  {
+    event: "reservation.confirmed",
+    description: "Reservierung bestätigt: sofort beim Anlegen, durch das Restaurant oder durch den Link in der E-Mail an den Gast",
+  },
+  { event: "reservation.cancelled", description: "Reservierung storniert oder Anfrage abgelehnt. cancelledBy nennt, durch wen." },
   { event: "reservation.seated", description: "Gast am Tisch" },
   { event: "reservation.completed", description: "Besuch abgeschlossen" },
   { event: "reservation.no_show", description: "Gast nicht erschienen" },
@@ -203,6 +241,37 @@ const webhookEvents: { event: string; description: string }[] = [
   { event: "loyalty.reward.redeemed", description: "Prämie eingelöst" },
 ];
 
+// Built by the functions that build real deliveries (lib/webhook-payloads.ts),
+// so the examples cannot show a field that is never sent.
+const sampleData = (event: WebhookEvent) => JSON.stringify({ data: sampleWebhookData(event) }, null, 2);
+
+const webhookDataExamples: { event: WebhookEvent; body: string }[] = (
+  ["reservation.cancelled", "guest.created", "loyalty.stamp.added", "loyalty.reward.redeemed"] as const
+).map((event) => ({ event, body: sampleData(event) }));
+
+const webhookFieldGroups: { title: string; note: string; fields: Record<string, string> }[] = [
+  {
+    title: "data.reservation",
+    note: "In allen Ereignissen, die mit reservation. beginnen.",
+    fields: WEBHOOK_FIELDS.reservation,
+  },
+  {
+    title: "data.guest",
+    note: "In allen Reservierungs- und Gast-Ereignissen. Bei einer Reservierung ist guest null, wenn es Laufkundschaft ohne Namen ist.",
+    fields: WEBHOOK_FIELDS.guest,
+  },
+  {
+    title: "data.guest, zusätzlich",
+    note: "Nur in guest.created und guest.updated.",
+    fields: WEBHOOK_FIELDS.guestProfile,
+  },
+  {
+    title: "data.card",
+    note: "In allen Ereignissen, die mit loyalty. beginnen. Der QR-Code der Karte wird nie gesendet.",
+    fields: WEBHOOK_FIELDS.card,
+  },
+];
+
 const webhookExample = `POST /ihr-endpunkt
 Content-Type: application/json
 User-Agent: platzeo-Webhooks/1.0
@@ -211,17 +280,19 @@ X-platzeo-Delivery: 0b6f6a52-6c1e-4c0e-9a51-3d8f3f1f2a77
 X-platzeo-Attempt: 1
 X-platzeo-Timestamp: 1791475200
 X-platzeo-Signature: t=1791475200,v1=5d41...
+X-platzeo-Payload-Version: ${WEBHOOK_PAYLOAD_VERSION}
 
-{
-  "id": "0b6f6a52-6c1e-4c0e-9a51-3d8f3f1f2a77",
-  "event": "reservation.created",
-  "timestamp": 1791475200,
-  "restaurantId": "...",
-  "data": {
-    "reservation": { ... },
-    "guest": { ... }
-  }
-}`;
+${JSON.stringify(
+  webhookEnvelope({
+    id: "0b6f6a52-6c1e-4c0e-9a51-3d8f3f1f2a77",
+    event: "reservation.created",
+    timestamp: 1791475200,
+    restaurantId: "9b206577-1a4b-4497-9378-48b66f49c18c",
+    data: sampleWebhookData("reservation.created"),
+  }),
+  null,
+  2,
+)}`;
 
 const widgetSnippet = `<div data-platzeo-booking="ihr-slug"></div>
 <script async src="https://platzeo.de/widget.js"></script>`;
@@ -377,7 +448,7 @@ export default function ApiRefPage() {
             <h2 className={sectionTitle}>Berechtigungen</h2>
             <p className={bodyText}>
               Die API prüft zwei Berechtigungen. Ein Schlüssel braucht die des Endpunkts,
-              den er aufruft.
+              den er aufruft. Andere Berechtigungen kann ein neuer Schlüssel nicht bekommen.
             </p>
             <div className={rowList}>
               {scopes.map((s) => (
@@ -389,10 +460,13 @@ export default function ApiRefPage() {
             </div>
             <p className={bodyText}>
               Bei OAuth heißt der Zugriffsumfang <code className={inlineCode}>restaurants</code>{" "}
-              und steht für beide Berechtigungen. Der Umfang{" "}
-              <code className={inlineCode}>reservations</code> lässt sich ebenfalls anfragen,
-              öffnet aber derzeit keinen Endpunkt dieser API. Jeder andere Name wird
-              abgelehnt.
+              und steht für beide Berechtigungen. Den Umfang{" "}
+              <code className={inlineCode}>reservations</code> dürfen Sie mit anfragen, er
+              öffnet aber keinen Endpunkt: Er steht nicht auf der Freigabeseite und gehört
+              nicht zur Freigabe. Welchen Umfang ein Token trägt, steht im Feld{" "}
+              <code className={inlineCode}>scope</code> der Token-Antwort. Eine Anfrage nur
+              nach <code className={inlineCode}>reservations</code> und jeder andere Name
+              werden mit <code className={inlineCode}>invalid_scope</code> abgelehnt.
             </p>
           </div>
 
@@ -427,9 +501,12 @@ export default function ApiRefPage() {
           <div id="fehler" className={apiSection}>
             <h2 className={sectionTitle}>Fehler und Limit</h2>
             <p className={bodyText}>
-              Fehler kommen als JSON mit dem Feld <code className={inlineCode}>error</code>{" "}
-              und meist einem <code className={inlineCode}>code</code>. Das Limit liegt bei
-              100 Anfragen pro Minute je API-Schlüssel, bei OAuth je Person.
+              Fehler kommen als JSON mit einem deutschen Satz im Feld{" "}
+              <code className={inlineCode}>error</code> und einem festen{" "}
+              <code className={inlineCode}>code</code>, an dem Ihr Programm den Fall erkennt. Das
+              Limit liegt bei 100 Anfragen pro Minute je API-Schlüssel, bei OAuth je Person. Keine
+              Antwort der API darf zwischengespeichert werden (
+              <code className={inlineCode}>Cache-Control: no-store</code>).
             </p>
             <div className={rowList}>
               {errors.map((e) => (
@@ -467,18 +544,60 @@ export default function ApiRefPage() {
               Zugriffs- und Refresh-Token, das alte ist danach ungültig.
             </p>
             <p className={bodyText}>
+              Ein Refresh-Token gilt für genau einen Tausch. Erneuern zwei Anfragen im selben
+              Moment mit demselben Token, bekommt eine das neue Paar und die andere 409 mit{" "}
+              <code className={inlineCode}>temporarily_unavailable</code>: Die Verbindung
+              besteht weiter, verwenden Sie das Paar der ersten Anfrage. Wird ein schon
+              getauschtes Refresh-Token später als eine Minute nach dem Tausch noch einmal
+              vorgelegt, ist eine Kopie im Umlauf. Platzeo beendet dann die ganze Verbindung
+              und antwortet mit <code className={inlineCode}>invalid_grant</code>.
+            </p>
+            <p className={bodyText}>
+              Auf <code className={inlineCode}>oauth.platzeo.de</code> sind{" "}
+              <code className={inlineCode}>/authorize</code>,{" "}
+              <code className={inlineCode}>/token</code> und{" "}
+              <code className={inlineCode}>/revoke</code> Kurzformen von{" "}
+              <code className={inlineCode}>/api/oauth/authorize</code>,{" "}
+              <code className={inlineCode}>/api/oauth/token</code> und{" "}
+              <code className={inlineCode}>/api/oauth/revoke</code>.
+            </p>
+            <p className={bodyText}>
               <code className={inlineCode}>redirect_uri</code> muss genau einer registrierten
               Adresse entsprechen. Für das WordPress-Plugin ist die Adresse{" "}
               <code className={inlineCode}>
                 /wp-admin/admin-post.php?action=platzeo_oauth_callback
               </code>{" "}
-              jeder Website mit https erlaubt. Die Freigabeseite nennt dann den Host dieser
-              Website.
+              jeder Website mit https erlaubt, für lokale Installationen auch mit http auf{" "}
+              <code className={inlineCode}>localhost</code>,{" "}
+              <code className={inlineCode}>127.0.0.1</code> und{" "}
+              <code className={inlineCode}>[::1]</code>. Die Freigabeseite nennt den Host
+              dieser Website. Ist die Anfrage fehlerhaft, zeigt Platzeo der Person eine Seite
+              mit dem Weg zurück und übergibt Ihrer Anwendung den Fehler an{" "}
+              <code className={inlineCode}>redirect_uri</code> (
+              <code className={inlineCode}>invalid_scope</code>,{" "}
+              <code className={inlineCode}>invalid_request</code>,{" "}
+              <code className={inlineCode}>unsupported_response_type</code>). Nur bei einem
+              unbekannten Client oder einer nicht erlaubten{" "}
+              <code className={inlineCode}>redirect_uri</code> leitet Platzeo nirgendwohin.
             </p>
             <p className={bodyText}>
-              Freigeben kann, wer im Restaurant externe Anwendungen verbinden darf. Das Token
-              kann nie mehr als diese Person, und der Zugriff endet, wenn sie das Team des
-              Restaurants verlässt. Fehler des Token-Endpunkts kommen mit Status 400 und den
+              Freigeben kann, wer im Restaurant externe Anwendungen verbinden darf: Inhaberinnen,
+              Inhaber und die Restaurantleitung, dazu eigene Rollen mit diesem Recht. Wer es
+              nicht darf, sieht eine Seite, die das erklärt, und kommt von dort mit{" "}
+              <code className={inlineCode}>error=access_denied</code> zurück zu Ihrer Anwendung.
+              Das Token kann nie mehr als die Person, die freigegeben hat.
+            </p>
+            <p className={bodyText}>
+              Eine Verbindung endet, wenn Ihre Anwendung sie widerruft, wenn jemand sie im Admin
+              unter{" "}
+              <Link href="/admin/settings/connected-apps" className={textLinkClass}>
+                Einstellungen, Verbundene Anwendungen
+              </Link>{" "}
+              trennt, wenn die Person, die freigegeben hat, das Team des Restaurants verlässt
+              oder ihr Passwort ändert, und nach zwölf Monaten ohne Nutzung (kein API-Aufruf und
+              kein Erneuern). Danach antwortet die API mit 401 und der Token-Endpunkt mit{" "}
+              <code className={inlineCode}>invalid_grant</code>; die Person muss neu verbinden.
+              Fehler des Token-Endpunkts kommen mit Status 400 (409 im Fall oben) und den
               Feldern <code className={inlineCode}>error</code> und{" "}
               <code className={inlineCode}>error_description</code>.
             </p>
@@ -506,13 +625,90 @@ export default function ApiRefPage() {
               <h3 className={subTitle}>Anfrage</h3>
               <pre className={codeBlock}>{webhookExample}</pre>
               <p className={bodyText}>
-                Unter <code className={inlineCode}>data</code> stehen die betroffenen Objekte,
-                je nach Ereignis zum Beispiel <code className={inlineCode}>reservation</code>,{" "}
-                <code className={inlineCode}>guest</code> oder{" "}
-                <code className={inlineCode}>card</code>. Mit der Einstellung „Raw (nur
-                Daten)“ besteht der Body nur aus dem Inhalt von{" "}
-                <code className={inlineCode}>data</code>. Statt POST können Sie PUT oder PATCH
-                wählen.
+                <code className={inlineCode}>version</code> ist die Version der Inhalte, zurzeit{" "}
+                {WEBHOOK_PAYLOAD_VERSION}. Sie steht auch im Header{" "}
+                <code className={inlineCode}>X-platzeo-Payload-Version</code>. Neue Felder können
+                jederzeit dazukommen. Fällt ein Feld weg oder ändert es seine Bedeutung, steigt
+                die Version. Mit der Einstellung „Raw (nur Daten)“ besteht der Body nur aus dem
+                Inhalt von <code className={inlineCode}>data</code>. Statt POST können Sie PUT
+                oder PATCH wählen.
+              </p>
+            </div>
+            <div className={blockClass}>
+              <h3 className={subTitle}>Inhalt der Ereignisse</h3>
+              <p className={bodyText}>
+                Gesendet werden genau die folgenden Felder. Reservierungs-Ereignisse tragen{" "}
+                <code className={inlineCode}>data.reservation</code> und{" "}
+                <code className={inlineCode}>data.guest</code>,{" "}
+                <code className={inlineCode}>reservation.cancelled</code> dazu{" "}
+                <code className={inlineCode}>cancelledBy</code>:{" "}
+                <code className={inlineCode}>guest</code> (über den Link in der E-Mail),{" "}
+                <code className={inlineCode}>restaurant</code> oder{" "}
+                <code className={inlineCode}>expired</code> (die E-Mail-Adresse wurde nicht
+                rechtzeitig bestätigt). Gast-Ereignisse tragen{" "}
+                <code className={inlineCode}>data.guest</code>. Treue-Ereignisse tragen{" "}
+                <code className={inlineCode}>data.card</code>,{" "}
+                <code className={inlineCode}>loyalty.stamp.added</code> dazu{" "}
+                <code className={inlineCode}>delta</code> (gutgeschriebene Stempel oder Punkte),{" "}
+                <code className={inlineCode}>loyalty.reward.redeemed</code>{" "}
+                <code className={inlineCode}>delta</code> (abgezogen, negativ) und{" "}
+                <code className={inlineCode}>reward</code> mit{" "}
+                <code className={inlineCode}>id</code> und{" "}
+                <code className={inlineCode}>title</code>.
+              </p>
+              {webhookFieldGroups.map((group) => (
+                <div key={group.title}>
+                  <p className={bodyText}>
+                    <code className={inlineCode}>{group.title}</code>: {group.note}
+                  </p>
+                  <div className={rowList}>
+                    {Object.entries(group.fields).map(([name, meaning]) => (
+                      <div key={name} className={row}>
+                        <code className={rowKey}>{name}</code>
+                        <p>{meaning}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              {webhookDataExamples.map((example) => (
+                <div key={example.event}>
+                  <p className={bodyText}>
+                    <code className={inlineCode}>{example.event}</code>
+                  </p>
+                  <pre className={codeBlock}>{example.body}</pre>
+                </div>
+              ))}
+            </div>
+            <div className={blockClass}>
+              <h3 className={subTitle}>Welche Ereignisse eine Änderung sendet</h3>
+              <p className={bodyText}>
+                Ändert eine Reservierung ihren Status, kommt genau ein Ereignis, das des neuen
+                Status. <code className={inlineCode}>reservation.updated</code> kommt dann
+                nicht zusätzlich. Beginnt eine Reservierung in einem Status mit eigenem Ereignis,
+                folgt es direkt auf <code className={inlineCode}>reservation.created</code>: bei
+                einer sofort bestätigten Online-Buchung und einer vom Team eingetragenen
+                Reservierung <code className={inlineCode}>reservation.confirmed</code>, bei
+                Laufkundschaft <code className={inlineCode}>reservation.seated</code>. Wer alle
+                bestätigten Reservierungen braucht, abonniert also nur{" "}
+                <code className={inlineCode}>reservation.confirmed</code>.
+              </p>
+              <p className={bodyText}>
+                Gehören mehrere Ereignisse zu einer Aktion, sendet Platzeo sie nacheinander in
+                fester Reihenfolge: erst der Gast, dann{" "}
+                <code className={inlineCode}>reservation.created</code>, dann der Status. Eine
+                Wiederholung nach einem Fehlschlag kann später ankommen als das nächste Ereignis.
+              </p>
+            </div>
+            <div className={blockClass}>
+              <h3 className={subTitle}>Test</h3>
+              <p className={bodyText}>
+                „Testereignis senden“ im Admin schickt ein Beispiel des ersten Ereignisses, das
+                der Webhook abonniert hat, mit erfundenen Daten in genau der Form oben. Der Body
+                trägt zusätzlich <code className={inlineCode}>&quot;test&quot;: true</code>, die
+                Anfrage den Header <code className={inlineCode}>X-platzeo-Test: true</code>.
+                Prüfen Sie eines von beiden, bevor Sie die Daten verarbeiten. Ein Test wird
+                nicht wiederholt.
               </p>
             </div>
             <div className={blockClass}>
