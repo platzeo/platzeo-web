@@ -106,6 +106,27 @@ const nextConfig: NextConfig = {
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
         ],
       },
+      {
+        // SVG files in the uploads folder. Nothing can upload one any more
+        // (app/api/admin/upload converts to WebP), but old ones may still be
+        // there, and an SVG opened as a page runs its scripts in our origin.
+        // So: a download instead of a page, and a policy that lets nothing
+        // run even if a browser shows it anyway. An <img> or a CSS background
+        // is not affected by either header, so an old SVG logo still shows.
+        // This rule has to be here and not only in app/uploads: a file that
+        // was on disk when the server started is served straight from
+        // public/ and never reaches that route. It comes last because the
+        // last rule wins for a header that two rules set.
+        source: "/uploads/:file(.*\\.[sS][vV][gG])",
+        headers: [
+          { key: "Content-Disposition", value: "attachment" },
+          {
+            key: "Content-Security-Policy",
+            value: "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+          },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+        ],
+      },
     ];
   },
   async rewrites() {

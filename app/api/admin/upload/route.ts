@@ -107,7 +107,11 @@ export async function POST(request: NextRequest) {
   // replaces the image that is there.
   await writeFile(filePath, webp);
 
-  const url = `/uploads/${ctx.restaurantId}/${filename}`;
+  // The file name is always the same, so the stored address carries a
+  // version. A replaced image then has a new address, which gets it past
+  // every copy a browser, a crawler or a wallet kept of the old one. The
+  // route that serves the file ignores the query string.
+  const url = `/uploads/${ctx.restaurantId}/${filename}?v=${Date.now().toString(36)}`;
 
   const field = FIELD_BY_TYPE[type];
   const [updated] = await db
