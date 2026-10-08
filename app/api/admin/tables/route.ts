@@ -6,6 +6,8 @@ import { authorize } from "@/lib/permissions/authorize";
 import { belongsToRestaurant } from "@/lib/permissions/ownership";
 import { tableSchema, zodFieldErrors } from "@/lib/validations";
 import { recordEvent, initial } from "@/lib/events";
+import { tableNameTakenResponse } from "@/lib/table-name";
+import { tableNameTaken } from "@/lib/table-name-check";
 
 export async function GET() {
   const ctx = await authorize("tables.read");
@@ -49,6 +51,12 @@ export async function POST(request: NextRequest) {
   }
 
   const data = parsed.data;
+
+  // A second table with a name that exists already is refused: nobody could
+  // tell the two apart on the plan, in a list or in a confirmation.
+  if (await tableNameTaken(ctx.restaurantId, data.name)) {
+    return tableNameTakenResponse(data.name);
+  }
 
   // Ids that get stored as references must be the caller's own.
   if (!(await belongsToRestaurant(areas, data.areaId, ctx.restaurantId))) {

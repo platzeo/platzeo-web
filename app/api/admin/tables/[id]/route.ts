@@ -6,6 +6,8 @@ import { z } from "zod";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { belongsToRestaurant } from "@/lib/permissions/ownership";
 import { tableUpdateSchema, zodFieldErrors } from "@/lib/validations";
+import { tableNameTakenResponse } from "@/lib/table-name";
+import { tableRenameCollides } from "@/lib/table-name-check";
 import { recordEvent, diff, touched } from "@/lib/events";
 import { recordReservationChanged } from "@/lib/events";
 import { dispatchWebhook } from "@/lib/webhooks";
@@ -98,6 +100,11 @@ export async function PUT(
         },
         { status: 400 }
       );
+    }
+
+    // Renaming a table to the name of another one is refused, as in POST.
+    if (data.name !== undefined && (await tableRenameCollides(ctx.restaurantId, id, data.name))) {
+      return tableNameTakenResponse(data.name);
     }
 
     // Ids that get stored as references must be the caller's own.
