@@ -298,14 +298,85 @@ function leaveForRootHost(target: string): NextResponse {
   );
 }
 
+/**
+ * A JSON body with a NUL character in it, for any route below /api. The
+ * database stores no NUL in text and answers one with an error, which
+ * reached the caller as a 500 wherever a route forgot its own check. No
+ * name, note or address holds one, so such a body is refused here, once,
+ * before a route sees it. Next buffers the body for the proxy, the route
+ * reads it again.
+ *
+ * Not judged here: bodies that are not JSON (uploads are binary; the forms
+ * of the OAuth routes check themselves) and the payment provider's signed
+ * events, which are only read after their signature has been checked.
+ */
+const NUL_IN_JSON = /\u0000|(?<!\\)(?:\\\\)*\\u0000/;
+const BODY_CHECK_LIMIT = 1024 * 1024;
+
+async function unusableBody(req: NextRequest): Promise<NextResponse | null> {
+  const { pathname } = req.nextUrl;
+  if (!pathname.startsWith("/api/") || pathname === "/api/billing/webhook") return null;
+  if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") return null;
+  if (!/\bjson\b/i.test(req.headers.get("content-type") ?? "")) return null;
+  const length = Number(req.headers.get("content-length") ?? "0");
+  if (!req.body || length > BODY_CHECK_LIMIT) return null;
+  let text: string;
+  try {
+    // A copy: the request itself goes on to the login wrapper below, which
+    // refuses a body somebody has read.
+    text = await req.clone().text();
+  } catch {
+    return null;
+  }
+  if (!NUL_IN_JSON.test(text)) return null;
+  return NextResponse.json(
+    { error: "Die Anfrage konnte nicht gelesen werden.", code: "INVALID_JSON" },
+    { status: 400, headers: { "Cache-Control": "no-store" } },
+  );
+}
+
+// Folders whose requests used to bypass this file altogether (they were
+// left out of the matcher). A GET or HEAD for them still goes straight on.
+const FILE_PREFIXES = ["/_next/static/", "/_next/image", "/logos/", "/photos/", "/uploads/", "/fonts/"];
+
+/**
+ * A file is read, never written: any other method on a path outside /api
+ * that ends in a file name is a 405 that names what works. The file server
+ * behind this answered such a request with a 500.
+ */
+function fileRequestAnswer(req: NextRequest): NextResponse | null {
+  const { pathname } = req.nextUrl;
+  if (pathname.startsWith("/api/")) return null;
+  const reads = req.method === "GET" || req.method === "HEAD";
+  if (reads) {
+    return pathname === "/favicon.ico" || FILE_PREFIXES.some((prefix) => pathname.startsWith(prefix))
+      ? NextResponse.next()
+      : null;
+  }
+  const lastSegment = pathname.slice(pathname.lastIndexOf("/") + 1);
+  if (!/\.[a-z0-9]+$/i.test(lastSegment) && !pathname.startsWith("/_next/static/")) return null;
+  const headers = { Allow: "GET, HEAD, OPTIONS" };
+  if (req.method === "OPTIONS") return new NextResponse(null, { status: 204, headers });
+  return new NextResponse("Method Not Allowed", {
+    status: 405,
+    headers: { ...headers, "Content-Type": "text/plain; charset=utf-8" },
+  });
+}
+
 const ROOT_FILE = /^\/[^/]+\.[a-z0-9]+$/i;
 
-export default function middleware(req: NextRequest) {
+export default async function middleware(req: NextRequest) {
   const hostname = req.headers.get("host") || "";
   const { pathname } = req.nextUrl;
 
   const unusable = unusablePath(req);
   if (unusable) return unusable;
+
+  const fileAnswer = fileRequestAnswer(req);
+  if (fileAnswer) return fileAnswer;
+
+  const badBody = await unusableBody(req);
+  if (badBody) return badBody;
 
   const legacyRedirect = legacyHostRedirect(req);
   if (legacyRedirect) return legacyRedirect;
@@ -389,8 +460,9 @@ export default function middleware(req: NextRequest) {
   return (mainDomainMiddleware as any)(req);
 }
 
+// Every path. The folders of files used to be left out, so a NUL byte or a
+// broken escape below /uploads and another method on a file never came
+// here and were answered with a 500 (VG-06, V2M-3).
 export const config = {
-  matcher: [
-    "/((?!_next/static|_next/image|favicon\\.ico|logos/|photos/|uploads/).*)",
-  ],
+  matcher: ["/(.*)"],
 };

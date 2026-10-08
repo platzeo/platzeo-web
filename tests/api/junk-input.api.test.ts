@@ -4,12 +4,15 @@
  * percent-escape that does not decode. Every one is a 400 or a 404 now, and
  * nothing is written.
  */
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { addDaysStr, todayStr } from "@/lib/dates";
-import { apiKeyRequest } from "../helpers/auth";
+import { apiKeyRequest, login } from "../helpers/auth";
 import { db, resetDb, schema } from "../helpers/db";
-import { createApiKey, createOwnedRestaurant, type OwnedRestaurant } from "../helpers/fixtures";
+import { DEFAULT_PASSWORD, createApiKey, createOwnedRestaurant, type OwnedRestaurant } from "../helpers/fixtures";
 import { request, tenantRequest } from "../helpers/http";
+import { WEB_DIR } from "../../scripts/test-env.mjs";
 
 let home: OwnedRestaurant;
 let key: string;
@@ -123,5 +126,127 @@ describe("a path that cannot be one", () => {
       const res = await request("/api/oauth/token", { method: "POST", json });
       expect(res.status, JSON.stringify(json)).toBe(400);
     }
+  });
+});
+
+/**
+ * Every route below app/api that takes a write, found on disk so that a new
+ * route is part of the sweep the day it is added: `[slug]` becomes the
+ * restaurant, every other parameter an id nobody has.
+ */
+function writeRoutes(slug: string): { method: string; path: string }[] {
+  const out: { method: string; path: string }[] = [];
+  const walk = (dir: string, url: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        const name = entry.name;
+        const segment = name === "[slug]"
+          ? slug
+          : name.startsWith("[...")
+            ? "x"
+            : name.startsWith("[")
+              ? "00000000-0000-4000-8000-000000000000"
+              : name;
+        walk(join(dir, name), `${url}/${segment}`);
+      } else if (entry.name === "route.ts") {
+        const source = readFileSync(join(dir, entry.name), "utf8");
+        for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+          if (new RegExp(`export\\s+(?:async\\s+function|const)\\s+${method}\\b`).test(source)) out.push({ method, path: url });
+        }
+      }
+    }
+  };
+  walk(join(WEB_DIR, "app", "api"), "/api");
+  return out;
+}
+
+describe("a NUL character in a JSON body, on every route (VG-06)", () => {
+  it("is a 400 before any route reads it, with or without a login", async () => {
+    const routes = writeRoutes(home.restaurant.slug);
+    const ownerJar = await login(home.owner.email, DEFAULT_PASSWORD);
+    const guestsBefore = (await db.select().from(schema.guests)).length;
+    expect(routes.length).toBeGreaterThan(150);
+    const json = { name: `a${NUL}b`, firstName: "Nina", email: "nina.null@platzeo-test.example", nested: { note: [`x${NUL}`] } };
+    const wrong: string[] = [];
+    for (const { method, path } of routes) {
+      // The payment provider's events are judged by their signature first.
+      if (path === "/api/billing/webhook") continue;
+      for (const jar of [undefined, ownerJar]) {
+        const res = await request(path, { method, json, jar });
+        const code = res.status === 400 ? (JSON.parse(res.body) as { code?: string }).code : undefined;
+        if (code !== "INVALID_JSON") wrong.push(`${method} ${path}${jar ? " (owner)" : ""} -> ${res.status} ${res.body.slice(0, 80)}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+    expect((await db.select().from(schema.guests)).length).toBe(guestsBefore);
+
+    const signed = await request("/api/billing/webhook", { json });
+    // 400 without a signature, 503 where no payment provider is configured
+    // (the test server): the route's own answer, not the proxy's.
+    expect(signed.body).not.toContain("INVALID_JSON");
+    expect([400, 503]).toContain(signed.status);
+  });
+
+  it("takes the six characters of the escape when they are text", async () => {
+    // A backslash followed by "u0000" is text a guest may type, not a NUL.
+    const res = await request(`/api/booking/${home.restaurant.slug}/reserve`, {
+      json: { date: day, time: "12:30", partySize: 2, firstName: "Nora", lastName: "Null", email: "nora.null@platzeo-test.example", phone: "+49 30 5550001", notes: "Pfad C:\\u0000 und \\\\u0000" },
+    });
+    expect(res.status, res.body).toBe(201);
+    const rows = await db.select({ notes: schema.reservations.notes }).from(schema.reservations);
+    expect(rows.map((row) => row.notes)).toContain("Pfad C:\\u0000 und \\\\u0000");
+  });
+});
+
+describe("folders of files (VG-06, V2M-3)", () => {
+  it("answer a NUL byte or a broken escape in the path with 400, on both kinds of host", async () => {
+    const paths = [
+      "/uploads/%E0%A4%A",
+      "/uploads/x/%E0%A4%A",
+      "/uploads/%zz",
+      "/uploads/x/a%",
+      "/uploads/%00",
+      "/uploads/x/%00.webp",
+      "/logos/%E0%A4%A",
+      "/photos/%zz",
+      "/fonts/%00.woff2",
+      "/_next/static/%E0%A4%A",
+      "/_next/static/chunks/a%00.js",
+      "/favicon.ico/%E0%A4%A",
+    ];
+    for (const path of paths) {
+      for (const method of ["GET", "POST"]) {
+        const root = await request(path, { method });
+        expect(root.status, `${method} ${path}`).toBe(400);
+        const tenant = await tenantRequest(home.restaurant.slug, path, { method });
+        expect(tenant.status, `tenant ${method} ${path}`).toBe(400);
+      }
+    }
+  });
+
+  it("serve a file to GET and HEAD and answer every other method with 405", async () => {
+    const files = ["/widget.js", "/logos/platzeo-header.svg", "/favicon.ico", "/platzeo-reservations.zip", "/fonts/inter-latin.woff2"];
+    for (const path of files) {
+      for (const method of ["GET", "HEAD"]) {
+        const res = await request(path, { method });
+        expect(res.status, `${method} ${path}`).toBe(200);
+        expect(res.setCookies, `${method} ${path}`).toEqual([]);
+      }
+      for (const method of ["POST", "PUT", "DELETE", "PATCH"]) {
+        const res = await request(path, { method });
+        expect(res.status, `${method} ${path}`).toBe(405);
+        expect(res.headers.allow, `${method} ${path}`).toBe("GET, HEAD, OPTIONS");
+      }
+      const options = await request(path, { method: "OPTIONS" });
+      expect(options.status, `OPTIONS ${path}`).toBe(204);
+      expect(options.headers.allow).toBe("GET, HEAD, OPTIONS");
+    }
+    // Files that do not exist, a file below a restaurant's host, generated files.
+    for (const path of ["/_next/static/chunks/nope.js", "/photos/nope.jpg", "/uploads/x/logo.webp", "/robots.txt", "/sitemap.xml"]) {
+      const res = await request(path, { method: "POST" });
+      expect(res.status, `POST ${path}`).toBe(405);
+    }
+    const tenant = await tenantRequest(home.restaurant.slug, "/widget.js", { method: "POST" });
+    expect(tenant.status).toBe(405);
   });
 });
