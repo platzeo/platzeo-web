@@ -386,7 +386,10 @@ describe("changing a sign-up", () => {
     expect(mail.html).toContain("Guten Tag Karla Kolumna,");
     expect(mail.html).toContain("Austern &amp; Riesling");
     expect(mail.html).toContain("+49 40 123456");
-    expect(mail.html).toMatch(/\d{1,2}\. [^\s,]+ \d{4}, \d{2}:\d{2} Uhr/);
+    // The whole time of the event under the same label as in the
+    // confirmation, not only its start (S2CB-02).
+    expect(mail.html).toMatch(/\d{1,2}\. [^\s,]+ \d{4}, \d{2}:\d{2}–\d{2}:\d{2} Uhr/);
+    expect(mail.html).toContain("Datum &amp; Uhrzeit");
   });
 
   it("confirms by mail when a sign-up becomes confirmed, and stays quiet for other changes", async () => {
@@ -648,6 +651,7 @@ describe("deleting an event", () => {
       expect(mail.subject).toBe("Veranstaltung abgesagt – Hafengeburtstag");
       expect(mail.html).toContain(`Guten Tag ${guest.firstName} ${guest.lastName},`);
       expect(mail.html).toContain("Ihre Anmeldung ist damit hinfällig");
+      expect(mail.html).toMatch(/, \d{2}:\d{2}–\d{2}:\d{2} Uhr/);
     }
     // Who had cancelled already hears nothing.
     await expectNoMail(gone.email, 1000);

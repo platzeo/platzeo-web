@@ -208,6 +208,7 @@ export async function DELETE(
             restaurantEmail: restaurant?.email,
             eventTitle: deleted.title,
             eventStartsAt: deleted.startsAt,
+            eventEndsAt: deleted.endsAt,
             partySize: g.partySize,
             lang: guestLangOf(g, restaurant?.bookingLanguage),
           }).catch((err) => {

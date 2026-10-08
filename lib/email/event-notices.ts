@@ -8,7 +8,8 @@
  */
 import { sendMail } from "./transport";
 import { withRestaurantBrand } from "./brand";
-import { dateStrInTz, timeStrInTz } from "@/lib/dates";
+import { dateStrInTz } from "@/lib/dates";
+import { eventTimeRange } from "./event-time";
 import { escapeHtml } from "@/lib/security";
 import {
   formatEmailDate,
@@ -30,7 +31,7 @@ const COPY = {
   de: {
     greeting: (name: string) => `Guten Tag ${h(name)},`,
     event: "Veranstaltung",
-    dateTime: "Datum und Uhrzeit",
+    dateTime: "Datum &amp; Uhrzeit",
     persons: "Personen",
     time: (t: string) => `${t} Uhr`,
     contact: "Bei Fragen erreichen Sie",
@@ -50,7 +51,7 @@ const COPY = {
   en: {
     greeting: (name: string) => `Dear ${h(name)},`,
     event: "Event",
-    dateTime: "Date and time",
+    dateTime: "Date &amp; time",
     persons: "Guests",
     time: (t: string) => t,
     contact: "For questions, please contact",
@@ -80,6 +81,8 @@ export interface EventNoticeParams {
   restaurantEmail?: string | null;
   eventTitle: string;
   eventStartsAt: Date;
+  /** When the event ends; the mail then shows "19:00–22:00" like the confirmation (S2CB-02). */
+  eventEndsAt?: Date | null;
   partySize: number;
   /** `restaurants.bookingLanguage`; anything but "en" is German. */
   lang?: EmailLang | string | null;
@@ -102,7 +105,7 @@ function details(rows: [string, string][]): string {
 function noticeHtml(kind: "signupCancelled" | "eventCancelled", params: EventNoticeParams, lang: EmailLang): string {
   const c = COPY[lang];
   const date = formatEmailDate(dateStrInTz(params.eventStartsAt), lang);
-  const time = c.time(timeStrInTz(params.eventStartsAt));
+  const time = c.time(eventTimeRange(params.eventStartsAt, params.eventEndsAt));
   // Without a phone number the line says how else, or that there is no way.
   const contact = restaurantContactLine(
     {

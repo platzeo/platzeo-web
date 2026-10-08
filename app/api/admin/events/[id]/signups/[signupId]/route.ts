@@ -166,6 +166,7 @@ export async function PUT(
           restaurantEmail: restaurant?.email,
           eventTitle: event.title,
           eventStartsAt: event.startsAt,
+          eventEndsAt: event.endsAt,
           partySize: updated.partySize,
           lang: guestLangOf(updated, restaurant?.bookingLanguage),
         }).catch((err) => {

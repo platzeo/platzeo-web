@@ -608,6 +608,7 @@ async function cancelEventSignup(slug: string, token: string): Promise<Response>
     restaurantEmail: restaurant.email,
     eventTitle: event.title,
     eventStartsAt: event.startsAt,
+    eventEndsAt: event.endsAt,
     partySize: signup.partySize,
     lang,
   }).catch((err) => console.error("event cancellation mail failed", err));

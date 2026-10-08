@@ -1,6 +1,7 @@
 import { sendMail } from "./transport";
 import { withRestaurantBrand } from "./brand";
 import { dateStrInTz, timeStrInTz } from "@/lib/dates";
+import { eventTimeRange } from "./event-time";
 import { getLoyaltyStrings } from "@/lib/loyalty/guest-i18n";
 import {
   bookingConfirmedHtml,
@@ -381,12 +382,7 @@ export async function sendEventSignupConfirmedEmail(params: {
 }) {
   const lang = emailLang(params.lang);
   const date = dateStrInTz(params.eventStartsAt);
-  const start = timeStrInTz(params.eventStartsAt);
-  // The end only as a time of day: an event that ends more than a day
-  // later would read as shorter than it is.
-  const ends = params.eventEndsAt;
-  const withEnd = !!ends && ends > params.eventStartsAt && ends.getTime() - params.eventStartsAt.getTime() < 24 * 3_600_000;
-  const time = withEnd ? `${start}–${timeStrInTz(ends)}` : start;
+  const time = eventTimeRange(params.eventStartsAt, params.eventEndsAt);
   await sendMail({
     to: params.to,
     subject: (params.repeated ? SUBJECTS[lang].eventSignupRepeated : SUBJECTS[lang].eventSignup)(params.eventTitle),
@@ -425,6 +421,8 @@ export async function sendEventSignupCancelledEmail(params: MailLangParam & {
   restaurantPhone: string;
   eventTitle: string;
   eventStartsAt: Date;
+  /** When the event ends; shown as in the confirmation when given (S2CB-02). */
+  eventEndsAt?: Date | null;
   partySize: number;
 }) {
   const mailLang = emailLang(params.lang);
@@ -439,7 +437,7 @@ export async function sendEventSignupCancelledEmail(params: MailLangParam & {
       restaurantEmail: params.restaurantEmail,
       eventTitle: params.eventTitle,
       date: formatEmailDate(dateStrInTz(params.eventStartsAt), mailLang),
-      time: timeStrInTz(params.eventStartsAt),
+      time: eventTimeRange(params.eventStartsAt, params.eventEndsAt),
       partySize: params.partySize,
     }), params),
     fromName: params.restaurantName,

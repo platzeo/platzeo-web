@@ -356,6 +356,7 @@ export async function announceCancelledAhead(restaurant: Restaurant, cancelled: 
         restaurantEmail: restaurant.email,
         eventTitle: event.title,
         eventStartsAt: event.startsAt,
+        eventEndsAt: event.endsAt,
         partySize: signup.partySize,
         lang: guestLangOf(signup, restaurant.bookingLanguage),
       }).catch((err) => {
