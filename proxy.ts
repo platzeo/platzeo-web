@@ -356,6 +356,12 @@ function fileRequestAnswer(req: NextRequest): NextResponse | null {
   if (pathname.startsWith("/api/")) return null;
   const reads = req.method === "GET" || req.method === "HEAD";
   if (reads) {
+    // A dotfile below /uploads (the `.gitkeep` that keeps the folder in the
+    // repository) is no upload. The file server finds it in public/ before
+    // the uploads route is asked and answered with a 500 (S2GU-06).
+    if (pathname.startsWith("/uploads/") && decodeURIComponent(pathname).split("/").some((part) => part.startsWith("."))) {
+      return new NextResponse("Not Found", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+    }
     return pathname === "/favicon.ico" || FILE_PREFIXES.some((prefix) => pathname.startsWith(prefix))
       ? NextResponse.next()
       : null;

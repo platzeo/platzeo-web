@@ -251,4 +251,15 @@ describe("folders of files (VG-06, V2M-3)", () => {
     const tenant = await tenantRequest(home.restaurant.slug, "/widget.js", { method: "POST" });
     expect(tenant.status).toBe(405);
   });
+
+  it("answer a dotfile below /uploads with 404, not with the file or a 500 (S2GU-06)", async () => {
+    for (const path of ["/uploads/.gitkeep", "/uploads/%2Egitkeep", "/uploads/x/.env", "/uploads/.hidden/logo.webp"]) {
+      for (const method of ["GET", "HEAD"]) {
+        const root = await request(path, { method });
+        expect(root.status, `${method} ${path}`).toBe(404);
+        const tenant = await tenantRequest(home.restaurant.slug, path, { method });
+        expect(tenant.status, `tenant ${method} ${path}`).toBe(404);
+      }
+    }
+  });
 });
