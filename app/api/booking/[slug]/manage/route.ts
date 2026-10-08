@@ -6,15 +6,42 @@ import {
   guests,
   tables,
   reservationManageTokens,
+  resources,
+  resourceBookings,
+  resourceBookingManageTokens,
+  events,
+  eventSignups,
 } from "@/lib/db/schema";
 import { eq, and, inArray } from "drizzle-orm";
-import { sendBookingCancelledEmail } from "@/lib/email";
+import {
+  sendBookingCancelledEmail,
+  sendEventSignupCancelledEmail,
+  sendResourceBookingCancelledEmail,
+} from "@/lib/email";
 import { dispatchWebhook } from "@/lib/webhooks";
-import { recordReservationChanged } from "@/lib/events";
+import { change, recordEvent, recordReservationChanged, shortGuestName } from "@/lib/events";
+import { shortDate } from "@/lib/events/diff";
 import { clientIp, hashToken } from "@/lib/security";
 import { rateLimitDb } from "@/lib/api-rate-limit";
-import { bookingErrorResponse, resolveBookingLang } from "@/lib/booking-errors";
+import {
+  bookingErrorResponse,
+  resolveBookingLang,
+  type BookingErrorCode,
+  type BookingErrorParams,
+  type BookingLang,
+} from "@/lib/booking-errors";
 import { releaseReservationQuota } from "@/lib/billing/quota";
+import { dateStrInTz, timeStrInTz } from "@/lib/dates";
+import {
+  cancelDeadline,
+  cancelRefusal,
+  eventSignupIdFromToken,
+  manageLinkExpired,
+  reservationStart,
+  type CancelRefusal,
+  type ManageKind,
+} from "@/lib/manage-links";
+import { formatRestaurantAddress } from "@/lib/restaurant-address";
 
 /**
  * The manage page is reached via an e-mailed link, so the restaurant (and
@@ -23,7 +50,7 @@ import { releaseReservationQuota } from "@/lib/billing/quota";
  * let a probing client learn a restaurant's language, which is harmless, so
  * we do it for the token errors that guests actually see.
  */
-async function langForSlug(slug: string): Promise<"de" | "en"> {
+async function langForSlug(slug: string): Promise<BookingLang> {
   const [row] = await db
     .select({ bookingLanguage: restaurants.bookingLanguage })
     .from(restaurants)
@@ -32,15 +59,153 @@ async function langForSlug(slug: string): Promise<"de" | "en"> {
   return resolveBookingLang(row?.bookingLanguage);
 }
 
-/** GET /api/booking/[slug]/manage?token=xxx - fetch reservation details */
+/** What the page shows of the restaurant: public data, in its booking look. */
+const RESTAURANT_COLUMNS = {
+  id: restaurants.id,
+  orgId: restaurants.orgId,
+  slug: restaurants.slug,
+  name: restaurants.name,
+  address: restaurants.address,
+  city: restaurants.city,
+  phone: restaurants.phone,
+  primaryColor: restaurants.primaryColor,
+  logoUrl: restaurants.logoUrl,
+  heroImageUrl: restaurants.heroImageUrl,
+  themeMode: restaurants.themeMode,
+  fontFamily: restaurants.fontFamily,
+  cornerRadius: restaurants.cornerRadius,
+  buttonStyle: restaurants.buttonStyle,
+  heroStyle: restaurants.heroStyle,
+  customCss: restaurants.customCss,
+  pageTitle: restaurants.pageTitle,
+  welcomeText: restaurants.welcomeText,
+  bookingLanguage: restaurants.bookingLanguage,
+};
+
+type RestaurantRow = Awaited<ReturnType<typeof loadRestaurant>>;
+
+/** The restaurant a booking belongs to, only under the slug in the URL. */
+async function loadRestaurant(restaurantId: string, slug: string) {
+  const [row] = await db
+    .select(RESTAURANT_COLUMNS)
+    .from(restaurants)
+    .where(and(eq(restaurants.id, restaurantId), eq(restaurants.slug, slug)))
+    .limit(1);
+  return row ?? null;
+}
+
+function publicRestaurant(restaurant: NonNullable<RestaurantRow>) {
+  // Internal ids stay on the server.
+  const { id: _id, orgId: _orgId, ...rest } = restaurant;
+  void _id;
+  void _orgId;
+  return rest;
+}
+
+const REFUSAL_CODES: Record<CancelRefusal, BookingErrorCode> = {
+  already_cancelled: "ALREADY_CANCELLED",
+  not_allowed: "CANCELLATION_NOT_ALLOWED",
+  too_late: "CANCELLATION_TOO_LATE",
+};
+
+function refusalResponse(refusal: CancelRefusal, lang: BookingLang, hours?: number | null) {
+  const params: BookingErrorParams | undefined =
+    refusal === "too_late" && hours && hours > 0 ? { hours } : undefined;
+  return bookingErrorResponse(REFUSAL_CODES[refusal], 400, lang, params);
+}
+
+/** What a guest may do with the booking right now. */
+function cancelState(
+  booking: { status: string; startsAt: Date; cancellationHours?: number | null },
+  now: Date,
+) {
+  return {
+    canCancel: cancelRefusal(booking, now) === null,
+    cancelUntil: cancelDeadline(booking).toISOString(),
+  };
+}
+
+type TokenInput = { kind: ManageKind; token: string };
+
+/** The kind of booking and its token, from the query or the body. */
+function readToken(source: {
+  token?: unknown;
+  resource_token?: unknown;
+  resourceToken?: unknown;
+  event_token?: unknown;
+  eventToken?: unknown;
+  kind?: unknown;
+}): TokenInput | null {
+  const text = (v: unknown) => (typeof v === "string" && v.length > 0 && v.length <= 512 ? v : null);
+  const resource = text(source.resource_token) ?? text(source.resourceToken);
+  if (resource) return { kind: "resource", token: resource };
+  const event = text(source.event_token) ?? text(source.eventToken);
+  if (event) return { kind: "event", token: event };
+  const token = text(source.token);
+  if (!token) return null;
+  const kind = source.kind === "resource" || source.kind === "event" ? source.kind : "reservation";
+  return { kind, token };
+}
+
+// ─── Lookups ────────────────────────────────────────────────────────
+
+async function findReservation(token: string) {
+  const [manageToken] = await db
+    .select()
+    .from(reservationManageTokens)
+    .where(eq(reservationManageTokens.token, hashToken(token)))
+    .limit(1);
+  if (!manageToken) return null;
+  const [reservation] = await db
+    .select()
+    .from(reservations)
+    .where(eq(reservations.id, manageToken.reservationId))
+    .limit(1);
+  return reservation ?? null;
+}
+
+async function findResourceBooking(token: string) {
+  const [manageToken] = await db
+    .select()
+    .from(resourceBookingManageTokens)
+    .where(eq(resourceBookingManageTokens.token, hashToken(token)))
+    .limit(1);
+  if (!manageToken) return null;
+  const [row] = await db
+    .select({ booking: resourceBookings, resource: resources })
+    .from(resourceBookings)
+    .innerJoin(resources, eq(resources.id, resourceBookings.resourceId))
+    .where(eq(resourceBookings.id, manageToken.bookingId))
+    .limit(1);
+  return row ?? null;
+}
+
+async function findEventSignup(token: string) {
+  const signupId = eventSignupIdFromToken(token);
+  if (!signupId) return null;
+  const [row] = await db
+    .select({ signup: eventSignups, event: events })
+    .from(eventSignups)
+    .innerJoin(events, eq(events.id, eventSignups.eventId))
+    .where(eq(eventSignups.id, signupId))
+    .limit(1);
+  return row ?? null;
+}
+
+/** GET /api/booking/[slug]/manage?token=… | resource_token=… | event_token=… */
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ slug: string }> }
 ) {
   const { slug } = await params;
-  const token = request.nextUrl.searchParams.get("token");
+  const query = request.nextUrl.searchParams;
+  const input = readToken({
+    token: query.get("token"),
+    resource_token: query.get("resource_token"),
+    event_token: query.get("event_token"),
+  });
 
-  if (!token) {
+  if (!input) {
     return bookingErrorResponse("TOKEN_REQUIRED", 400, "de");
   }
 
@@ -52,58 +217,101 @@ export async function GET(
     });
   }
 
-  // Look up token (stored hashed at rest)
-  const [manageToken] = await db
-    .select()
-    .from(reservationManageTokens)
-    .where(eq(reservationManageTokens.token, hashToken(token)))
-    .limit(1);
+  const now = new Date();
 
-  if (!manageToken) {
+  if (input.kind === "resource") {
+    const found = await findResourceBooking(input.token);
+    if (!found) return bookingErrorResponse("TOKEN_INVALID", 404, await langForSlug(slug));
+    const { booking, resource } = found;
+    const restaurant = await loadRestaurant(booking.restaurantId, slug);
+    if (!restaurant) return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug));
+    const lang = resolveBookingLang(restaurant.bookingLanguage);
+    if (manageLinkExpired(booking.startsAt, now)) {
+      return bookingErrorResponse("TOKEN_EXPIRED", 410, lang);
+    }
+    const [guest] = await db
+      .select({
+        firstName: guests.firstName,
+        lastName: guests.lastName,
+        email: guests.email,
+        phone: guests.phone,
+      })
+      .from(guests)
+      .where(eq(guests.id, booking.guestId))
+      .limit(1);
+    return Response.json({
+      kind: "resource",
+      booking: {
+        id: booking.id,
+        resourceName: resource.name,
+        date: dateStrInTz(booking.startsAt),
+        time: timeStrInTz(booking.startsAt),
+        endTime: timeStrInTz(booking.endsAt),
+        startsAt: booking.startsAt,
+        endsAt: booking.endsAt,
+        partySize: booking.partySize,
+        status: booking.status,
+        notes: booking.notes,
+        priceCents: booking.priceCents,
+        cancellationHours: resource.cancellationHours,
+      },
+      guest: guest ?? null,
+      restaurant: publicRestaurant(restaurant),
+      ...cancelState(
+        { status: booking.status, startsAt: booking.startsAt, cancellationHours: resource.cancellationHours },
+        now,
+      ),
+    });
+  }
+
+  if (input.kind === "event") {
+    const found = await findEventSignup(input.token);
+    if (!found) return bookingErrorResponse("TOKEN_INVALID", 404, await langForSlug(slug));
+    const { signup, event } = found;
+    const restaurant = await loadRestaurant(event.restaurantId, slug);
+    if (!restaurant) return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug));
+    const lang = resolveBookingLang(restaurant.bookingLanguage);
+    if (manageLinkExpired(event.startsAt, now)) {
+      return bookingErrorResponse("TOKEN_EXPIRED", 410, lang);
+    }
+    return Response.json({
+      kind: "event",
+      signup: {
+        id: signup.id,
+        eventTitle: event.title,
+        date: dateStrInTz(event.startsAt),
+        time: timeStrInTz(event.startsAt),
+        startsAt: event.startsAt,
+        endsAt: event.endsAt,
+        partySize: signup.partySize,
+        status: signup.status,
+        notes: signup.notes,
+        priceCents: event.signupPriceCents,
+      },
+      guest: {
+        firstName: signup.firstName,
+        lastName: signup.lastName,
+        email: signup.email,
+        phone: signup.phone,
+      },
+      restaurant: publicRestaurant(restaurant),
+      ...cancelState({ status: signup.status, startsAt: event.startsAt }, now),
+    });
+  }
+
+  const reservation = await findReservation(input.token);
+  if (!reservation) {
     return bookingErrorResponse("TOKEN_INVALID", 404, await langForSlug(slug));
   }
 
-  // Fetch reservation with guest and restaurant
-  const [reservation] = await db
-    .select()
-    .from(reservations)
-    .where(eq(reservations.id, manageToken.reservationId))
-    .limit(1);
-
-  if (!reservation) {
-    return bookingErrorResponse("RESERVATION_NOT_FOUND", 404, await langForSlug(slug));
-  }
-
-  const [restaurant] = await db
-    .select({
-      id: restaurants.id,
-      slug: restaurants.slug,
-      name: restaurants.name,
-      address: restaurants.address,
-      city: restaurants.city,
-      phone: restaurants.phone,
-      email: restaurants.email,
-      primaryColor: restaurants.primaryColor,
-      logoUrl: restaurants.logoUrl,
-      heroImageUrl: restaurants.heroImageUrl,
-      // Design settings, so any client of this endpoint (staff app, plugins)
-      // can render the reservation in the restaurant's booking-page look.
-      themeMode: restaurants.themeMode,
-      fontFamily: restaurants.fontFamily,
-      cornerRadius: restaurants.cornerRadius,
-      buttonStyle: restaurants.buttonStyle,
-      heroStyle: restaurants.heroStyle,
-      customCss: restaurants.customCss,
-      pageTitle: restaurants.pageTitle,
-      welcomeText: restaurants.welcomeText,
-      bookingLanguage: restaurants.bookingLanguage,
-    })
-    .from(restaurants)
-    .where(and(eq(restaurants.id, reservation.restaurantId), eq(restaurants.slug, slug)))
-    .limit(1);
-
+  const restaurant = await loadRestaurant(reservation.restaurantId, slug);
   if (!restaurant) {
     return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug));
+  }
+  const lang = resolveBookingLang(restaurant.bookingLanguage);
+  const startsAt = reservationStart(reservation);
+  if (manageLinkExpired(startsAt, now)) {
+    return bookingErrorResponse("TOKEN_EXPIRED", 410, lang);
   }
 
   const [guest] = await db
@@ -126,44 +334,46 @@ export async function GET(
     : [null];
 
   return Response.json({
+    kind: "reservation",
     reservation: {
       id: reservation.id,
       date: reservation.date,
-      time: reservation.time,
+      // "19:00", not the "19:00:00" the time column returns.
+      time: reservation.time.slice(0, 5),
       partySize: reservation.partySize,
       durationMinutes: reservation.durationMinutes,
       status: reservation.status,
       occasion: reservation.occasion,
       notes: reservation.notes,
       customFields: reservation.customFields ?? [],
-      source: reservation.source,
-      createdAt: reservation.createdAt,
     },
     guest,
     table: table ? { name: table.name } : null,
-    restaurant,
+    restaurant: publicRestaurant(restaurant),
+    ...cancelState({ status: reservation.status, startsAt }, now),
   });
 }
 
-/** POST /api/booking/[slug]/manage - cancel reservation */
+/** POST /api/booking/[slug]/manage - cancel a reservation, an activity booking or an event sign-up */
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ slug: string }> }
 ) {
   const { slug } = await params;
-  let body: { token?: unknown; action?: unknown };
+  let body: Record<string, unknown> | null;
   try {
-    body = await request.json();
+    const parsed: unknown = await request.json();
+    body = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
   } catch {
     return bookingErrorResponse("INVALID_JSON", 400, "de");
   }
-  const { token, action } = body ?? {};
 
-  if (!token || typeof token !== "string") {
+  const input = body ? readToken(body) : null;
+  if (!input) {
     return bookingErrorResponse("TOKEN_REQUIRED", 400, "de");
   }
 
-  if (action !== "cancel") {
+  if (body?.action !== "cancel") {
     return bookingErrorResponse("INVALID_ACTION", 400, "de");
   }
 
@@ -175,47 +385,29 @@ export async function POST(
     });
   }
 
-  // Look up token (stored hashed at rest)
-  const [manageToken] = await db
-    .select()
-    .from(reservationManageTokens)
-    .where(eq(reservationManageTokens.token, hashToken(token)))
-    .limit(1);
+  if (input.kind === "resource") return cancelResourceBooking(slug, input.token);
+  if (input.kind === "event") return cancelEventSignup(slug, input.token);
 
-  if (!manageToken) {
+  const reservation = await findReservation(input.token);
+  if (!reservation) {
     return bookingErrorResponse("TOKEN_INVALID", 404, await langForSlug(slug));
   }
 
-  // Fetch reservation
-  const [reservation] = await db
-    .select()
-    .from(reservations)
-    .where(eq(reservations.id, manageToken.reservationId))
-    .limit(1);
-
-  if (!reservation) {
-    return bookingErrorResponse("RESERVATION_NOT_FOUND", 404, await langForSlug(slug));
-  }
-
   // Verify restaurant slug matches
-  const [restaurant] = await db
-    .select()
-    .from(restaurants)
-    .where(and(eq(restaurants.id, reservation.restaurantId), eq(restaurants.slug, slug)))
-    .limit(1);
-
+  const restaurant = await loadRestaurant(reservation.restaurantId, slug);
   if (!restaurant) {
     return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug));
   }
   const lang = resolveBookingLang(restaurant.bookingLanguage);
 
-  // Only allow cancellation of pending/confirmed reservations
-  if (reservation.status === "cancelled") {
-    return bookingErrorResponse("ALREADY_CANCELLED", 400, lang);
+  const now = new Date();
+  const startsAt = reservationStart(reservation);
+  if (manageLinkExpired(startsAt, now)) {
+    return bookingErrorResponse("TOKEN_EXPIRED", 410, lang);
   }
-  if (!["pending", "confirmed"].includes(reservation.status)) {
-    return bookingErrorResponse("CANCELLATION_NOT_ALLOWED", 400, lang);
-  }
+  // Only pending and confirmed reservations, and only before they start.
+  const refusal = cancelRefusal({ status: reservation.status, startsAt }, now);
+  if (refusal) return refusalResponse(refusal, lang);
 
   // Cancel the reservation. A reservation that was counted against the
   // monthly quota and is cancelled before its start gives its unit back
@@ -253,7 +445,7 @@ export async function POST(
       guestFirstName: guest.firstName,
       guestLastName: guest.lastName,
       restaurantName: restaurant.name,
-      restaurantAddress: `${restaurant.address || ""}, ${restaurant.city || ""}`.replace(/^, |, $/g, ""),
+      restaurantAddress: formatRestaurantAddress(restaurant.address, restaurant.city),
       restaurantPhone: restaurant.phone || "",
       date: reservation.date,
       time: reservation.time,
@@ -276,5 +468,138 @@ export async function POST(
     data: { reservation: updated },
   });
 
-  return Response.json({ status: "cancelled", reservation: updated });
+  // The page needs the new status; the row itself stays on the server.
+  return Response.json({
+    status: "cancelled",
+    reservation: { id: updated.id, status: updated.status },
+  });
+}
+
+async function cancelResourceBooking(slug: string, token: string): Promise<Response> {
+  const found = await findResourceBooking(token);
+  if (!found) return bookingErrorResponse("TOKEN_INVALID", 404, await langForSlug(slug));
+  const { booking, resource } = found;
+  const restaurant = await loadRestaurant(booking.restaurantId, slug);
+  if (!restaurant) return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug));
+  const lang = resolveBookingLang(restaurant.bookingLanguage);
+
+  const now = new Date();
+  if (manageLinkExpired(booking.startsAt, now)) {
+    return bookingErrorResponse("TOKEN_EXPIRED", 410, lang);
+  }
+  const refusal = cancelRefusal(
+    { status: booking.status, startsAt: booking.startsAt, cancellationHours: resource.cancellationHours },
+    now,
+  );
+  if (refusal) return refusalResponse(refusal, lang, resource.cancellationHours);
+
+  const [guest] = await db.select().from(guests).where(eq(guests.id, booking.guestId)).limit(1);
+
+  const updated = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(resourceBookings)
+      .set({ status: "cancelled", updatedAt: new Date() })
+      .where(
+        and(
+          eq(resourceBookings.id, booking.id),
+          inArray(resourceBookings.status, ["pending", "confirmed"]),
+        ),
+      )
+      .returning();
+    if (row) {
+      await recordEvent(
+        { guest: guest ? { id: guest.id, firstName: guest.firstName, lastName: guest.lastName } : null },
+        {
+          action: "resource.booking.cancelled",
+          restaurantId: restaurant.id,
+          organisationId: restaurant.orgId,
+          entity: {
+            type: "resource_booking",
+            id: row.id,
+            label: `${guest ? shortGuestName(guest) + ", " : ""}${resource.name}, ${shortDate(dateStrInTz(row.startsAt))} ${timeStrInTz(row.startsAt)} Uhr`,
+          },
+          changes: change("status", booking.status, row.status),
+          realtime: { date: dateStrInTz(row.startsAt) },
+        },
+        tx,
+      );
+    }
+    return row;
+  });
+  if (!updated) return bookingErrorResponse("ALREADY_CANCELLED", 400, lang);
+
+  if (guest) {
+    void sendResourceBookingCancelledEmail({
+      to: guest.email,
+      guestName: `${guest.firstName} ${guest.lastName}`,
+      restaurantName: restaurant.name,
+      restaurantPhone: restaurant.phone || "",
+      resourceName: resource.name,
+      startsAt: booking.startsAt,
+      endsAt: booking.endsAt,
+      partySize: booking.partySize,
+      lang,
+    }).catch((err) => console.error("resource cancellation mail failed", err));
+  }
+
+  return Response.json({ status: "cancelled", booking: { id: updated.id, status: updated.status } });
+}
+
+async function cancelEventSignup(slug: string, token: string): Promise<Response> {
+  const found = await findEventSignup(token);
+  if (!found) return bookingErrorResponse("TOKEN_INVALID", 404, await langForSlug(slug));
+  const { signup, event } = found;
+  const restaurant = await loadRestaurant(event.restaurantId, slug);
+  if (!restaurant) return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug));
+  const lang = resolveBookingLang(restaurant.bookingLanguage);
+
+  const now = new Date();
+  if (manageLinkExpired(event.startsAt, now)) {
+    return bookingErrorResponse("TOKEN_EXPIRED", 410, lang);
+  }
+  const refusal = cancelRefusal({ status: signup.status, startsAt: event.startsAt }, now);
+  if (refusal) return refusalResponse(refusal, lang);
+
+  const updated = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(eventSignups)
+      .set({ status: "cancelled", updatedAt: new Date() })
+      .where(
+        and(eq(eventSignups.id, signup.id), inArray(eventSignups.status, ["pending", "confirmed"])),
+      )
+      .returning();
+    if (row) {
+      await recordEvent(
+        { guest: { firstName: row.firstName, lastName: row.lastName } },
+        {
+          action: "event.signup.updated",
+          restaurantId: restaurant.id,
+          organisationId: restaurant.orgId,
+          entity: {
+            type: "event_signup",
+            id: row.id,
+            label: `${shortGuestName(row)}, ${event.title}`,
+          },
+          summary: `Anmeldung storniert: ${shortGuestName(row)}, ${event.title}`,
+          changes: change("status", signup.status, row.status),
+        },
+        tx,
+      );
+    }
+    return row;
+  });
+  if (!updated) return bookingErrorResponse("ALREADY_CANCELLED", 400, lang);
+
+  void sendEventSignupCancelledEmail({
+    to: signup.email,
+    guestName: `${signup.firstName} ${signup.lastName}`,
+    restaurantName: restaurant.name,
+    restaurantPhone: restaurant.phone || "",
+    eventTitle: event.title,
+    eventStartsAt: event.startsAt,
+    partySize: signup.partySize,
+    lang,
+  }).catch((err) => console.error("event cancellation mail failed", err));
+
+  return Response.json({ status: "cancelled", signup: { id: updated.id, status: updated.status } });
 }

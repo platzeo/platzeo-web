@@ -25,7 +25,7 @@ interface VerifyResult {
   message?: string;
 }
 
-type Failure = "TOKEN_EXPIRED" | "ALREADY_VERIFIED" | "TOKEN_INVALID" | "NETWORK";
+type Failure = "TOKEN_EXPIRED" | "ALREADY_VERIFIED" | "ALREADY_CANCELLED" | "TOKEN_INVALID" | "NETWORK";
 
 const STRINGS = {
   de: {
@@ -48,6 +48,10 @@ const STRINGS = {
       ALREADY_VERIFIED: {
         title: "Bereits bestätigt",
         body: "Diese Reservierung wurde bereits bestätigt.",
+      },
+      ALREADY_CANCELLED: {
+        title: "Reservierung storniert",
+        body: "Diese Reservierung wurde in der Zwischenzeit storniert und kann nicht mehr bestätigt werden. Bitte buchen Sie erneut oder rufen Sie das Restaurant an.",
       },
       TOKEN_INVALID: {
         title: "Ungültiger Link",
@@ -79,6 +83,10 @@ const STRINGS = {
       ALREADY_VERIFIED: {
         title: "Already confirmed",
         body: "This reservation has already been confirmed.",
+      },
+      ALREADY_CANCELLED: {
+        title: "Reservation cancelled",
+        body: "This reservation was cancelled in the meantime and can no longer be confirmed. Please book again or call the restaurant.",
       },
       TOKEN_INVALID: {
         title: "Invalid link",
@@ -113,7 +121,14 @@ function useBookingPageHref(slug: string): string {
 
 function failureFor(result: VerifyResult | null): Failure {
   const code = result?.code;
-  if (code === "TOKEN_EXPIRED" || code === "ALREADY_VERIFIED" || code === "NETWORK") return code;
+  if (
+    code === "TOKEN_EXPIRED" ||
+    code === "ALREADY_VERIFIED" ||
+    code === "ALREADY_CANCELLED" ||
+    code === "NETWORK"
+  ) {
+    return code;
+  }
   return "TOKEN_INVALID";
 }
 

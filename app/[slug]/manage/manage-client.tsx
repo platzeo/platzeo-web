@@ -1,7 +1,8 @@
 "use client";
 
-// Client half of /[slug]/manage: loads the reservation behind the e-mailed
-// token, shows it and offers cancellation. Colours come exclusively from the
+// Client half of /[slug]/manage: loads the booking behind the e-mailed
+// token (a table reservation, an activity booking or an event sign-up),
+// shows it and offers cancellation. Colours come exclusively from the
 // booking CSS variables set by the server page (page.tsx) so the restaurant's
 // theme (light / dark / auto, primary colour, font, corner radius, custom
 // CSS) applies here exactly as on the booking page.
@@ -33,15 +34,26 @@ export interface ManageRestaurantInfo {
   phone: string | null;
 }
 
+export type ManageKind = "reservation" | "resource" | "event";
+
+/** Query parameter of the API for each kind (lib/manage-links.ts). */
+const TOKEN_PARAM: Record<ManageKind, string> = {
+  reservation: "token",
+  resource: "resource_token",
+  event: "event_token",
+};
+
 interface ManageClientProps {
   slug: string;
+  kind: ManageKind;
   token: string | null;
   lang: BookingLang;
   restaurant: ManageRestaurantInfo;
 }
 
 interface ManageData {
-  reservation: {
+  kind?: ManageKind;
+  reservation?: {
     id: string;
     date: string;
     time: string;
@@ -51,16 +63,103 @@ interface ManageData {
     occasion: string | null;
     notes: string | null;
     customFields?: { label: string; value: string }[] | null;
-    source: string;
-    createdAt: string;
+  };
+  /** An activity booking. */
+  booking?: {
+    id: string;
+    resourceName: string;
+    date: string;
+    time: string;
+    endTime: string;
+    partySize: number;
+    status: string;
+    notes: string | null;
+    priceCents: number | null;
+    cancellationHours: number | null;
+  };
+  /** An event sign-up. */
+  signup?: {
+    id: string;
+    eventTitle: string;
+    date: string;
+    time: string;
+    partySize: number;
+    status: string;
+    notes: string | null;
+    priceCents: number | null;
   };
   guest: {
     firstName: string;
     lastName: string;
     email: string;
     phone: string | null;
-  };
-  table: { name: string } | null;
+  } | null;
+  table?: { name: string } | null;
+  /** The guest may still cancel online (the server decides, see cancelRefusal). */
+  canCancel?: boolean;
+}
+
+/** What the page shows, whatever kind of booking it is. */
+interface ManageView {
+  status: string;
+  /** Activity or event name; a table reservation has none. */
+  subject: { label: string; value: string } | null;
+  date: string;
+  time: string;
+  partySize: number;
+  occasion: string | null;
+  notes: string | null;
+  customFields: { label: string; value: string }[];
+  cancellationHours: number | null;
+}
+
+function viewOf(data: ManageData, s: { activity: string; event: string }): ManageView | null {
+  if (data.booking) {
+    const b = data.booking;
+    return {
+      status: b.status,
+      subject: { label: s.activity, value: b.resourceName },
+      date: b.date,
+      time: `${b.time}–${b.endTime}`,
+      partySize: b.partySize,
+      occasion: null,
+      notes: b.notes,
+      customFields: [],
+      cancellationHours: b.cancellationHours,
+    };
+  }
+  if (data.signup) {
+    const e = data.signup;
+    return {
+      status: e.status,
+      subject: { label: s.event, value: e.eventTitle },
+      date: e.date,
+      time: e.time,
+      partySize: e.partySize,
+      occasion: null,
+      notes: e.notes,
+      customFields: [],
+      cancellationHours: null,
+    };
+  }
+  if (data.reservation) {
+    const r = data.reservation;
+    return {
+      status: r.status,
+      subject: null,
+      date: r.date,
+      // The database returns "17:00:00"; a guest reads "17:00".
+      time: r.time.slice(0, 5),
+      partySize: r.partySize,
+      occasion: r.occasion,
+      notes: r.notes,
+      customFields: (r.customFields ?? []).filter(
+        (f) => f && typeof f.value === "string" && f.value.trim() !== "",
+      ),
+      cancellationHours: null,
+    };
+  }
+  return null;
 }
 
 type StatusKey = "confirmed" | "pending" | "seated" | "completed" | "cancelled" | "no_show";
@@ -79,10 +178,21 @@ const STATUS_COLORS: Record<StatusKey, string> = {
 // from there so the wording stays identical to the booking page.
 const STRINGS = {
   de: {
-    loading: "Reservierung wird geladen…",
+    loading: "Wird geladen…",
     noToken: "Kein gültiger Link. Bitte verwenden Sie den Link aus Ihrer Bestätigungs-E-Mail.",
     invalidTitle: "Link ungültig",
-    details: "Reservierungsdetails",
+    details: {
+      reservation: "Reservierungsdetails",
+      resource: "Buchungsdetails",
+      event: "Ihre Anmeldung",
+    } satisfies Record<ManageKind, string>,
+    activity: "Aktivität",
+    event: "Veranstaltung",
+    backToBooking: "Zur Buchungsseite",
+    tooLate: (hours: number | null) =>
+      hours && hours > 0
+        ? `Eine Stornierung ist online nur bis ${hours} ${hours === 1 ? "Stunde" : "Stunden"} vor dem Termin möglich. Bitte rufen Sie das Restaurant an.`
+        : "Eine Stornierung ist online nicht mehr möglich. Bitte rufen Sie das Restaurant an.",
     contact: "Kontaktdaten",
     restaurant: "Restaurant",
     moreDetails: "Weitere Angaben",
@@ -94,23 +204,45 @@ const STRINGS = {
       cancelled: "Storniert",
       no_show: "Nicht erschienen",
     } satisfies Record<StatusKey, string>,
-    cancel: "Reservierung stornieren",
-    cancelConfirmTitle: "Reservierung wirklich stornieren?",
+    cancel: {
+      reservation: "Reservierung stornieren",
+      resource: "Buchung stornieren",
+      event: "Anmeldung stornieren",
+    } satisfies Record<ManageKind, string>,
+    cancelConfirmTitle: {
+      reservation: "Reservierung wirklich stornieren?",
+      resource: "Buchung wirklich stornieren?",
+      event: "Anmeldung wirklich stornieren?",
+    } satisfies Record<ManageKind, string>,
     cancelConfirmBody:
       "Diese Aktion kann nicht rückgängig gemacht werden. Sie erhalten eine Bestätigung per E-Mail.",
     keep: "Abbrechen",
     cancelYes: "Ja, stornieren",
     cancelling: "Wird storniert…",
-    cancelledTitle: "Reservierung storniert",
-    cancelledBody:
-      "Ihre Reservierung wurde erfolgreich storniert. Sie erhalten eine Bestätigung per E-Mail.",
+    cancelledTitle: {
+      reservation: "Reservierung storniert",
+      resource: "Buchung storniert",
+      event: "Anmeldung storniert",
+    } satisfies Record<ManageKind, string>,
+    cancelledBody: "Die Stornierung ist eingegangen. Sie erhalten eine Bestätigung per E-Mail.",
     footer: "Bei Fragen kontaktieren Sie bitte direkt das Restaurant.",
   },
   en: {
-    loading: "Loading your reservation…",
+    loading: "Loading…",
     noToken: "This link is not valid. Please use the link from your confirmation e-mail.",
     invalidTitle: "Invalid link",
-    details: "Reservation details",
+    details: {
+      reservation: "Reservation details",
+      resource: "Booking details",
+      event: "Your sign-up",
+    } satisfies Record<ManageKind, string>,
+    activity: "Activity",
+    event: "Event",
+    backToBooking: "To the booking page",
+    tooLate: (hours: number | null) =>
+      hours && hours > 0
+        ? `Online cancellation is only possible up to ${hours} ${hours === 1 ? "hour" : "hours"} before the start. Please call the restaurant.`
+        : "Online cancellation is no longer possible. Please call the restaurant.",
     contact: "Contact details",
     restaurant: "Restaurant",
     moreDetails: "Additional details",
@@ -122,15 +254,26 @@ const STRINGS = {
       cancelled: "Cancelled",
       no_show: "No-show",
     } satisfies Record<StatusKey, string>,
-    cancel: "Cancel reservation",
-    cancelConfirmTitle: "Really cancel this reservation?",
+    cancel: {
+      reservation: "Cancel reservation",
+      resource: "Cancel booking",
+      event: "Cancel sign-up",
+    } satisfies Record<ManageKind, string>,
+    cancelConfirmTitle: {
+      reservation: "Really cancel this reservation?",
+      resource: "Really cancel this booking?",
+      event: "Really cancel this sign-up?",
+    } satisfies Record<ManageKind, string>,
     cancelConfirmBody: "This cannot be undone. You will receive a confirmation by e-mail.",
-    keep: "Keep reservation",
+    keep: "Keep it",
     cancelYes: "Yes, cancel",
     cancelling: "Cancelling…",
-    cancelledTitle: "Reservation cancelled",
-    cancelledBody:
-      "Your reservation has been cancelled. You will receive a confirmation by e-mail.",
+    cancelledTitle: {
+      reservation: "Reservation cancelled",
+      resource: "Booking cancelled",
+      event: "Sign-up cancelled",
+    } satisfies Record<ManageKind, string>,
+    cancelledBody: "Your cancellation has been received. You will receive a confirmation by e-mail.",
     footer: "If you have any questions, please contact the restaurant directly.",
   },
 } as const;
@@ -193,7 +336,7 @@ function DetailRow({
   );
 }
 
-export function ManageClient({ slug, token, lang, restaurant }: ManageClientProps) {
+export function ManageClient({ slug, kind, token, lang, restaurant }: ManageClientProps) {
   const t = getBookingStrings(lang);
   const s = STRINGS[lang];
   const bookingHref = useBookingPageHref(slug);
@@ -210,7 +353,7 @@ export function ManageClient({ slug, token, lang, restaurant }: ManageClientProp
     if (!token) return;
     const controller = new AbortController();
 
-    fetch(`/api/booking/${slug}/manage?token=${encodeURIComponent(token)}`, {
+    fetch(`/api/booking/${slug}/manage?${TOKEN_PARAM[kind]}=${encodeURIComponent(token)}`, {
       signal: controller.signal,
     })
       .then(async (res) => {
@@ -227,7 +370,7 @@ export function ManageClient({ slug, token, lang, restaurant }: ManageClientProp
       });
 
     return () => controller.abort();
-  }, [slug, token, lang]);
+  }, [slug, kind, token, lang]);
 
   async function handleCancel() {
     if (!token) return;
@@ -237,7 +380,7 @@ export function ManageClient({ slug, token, lang, restaurant }: ManageClientProp
       const res = await fetch(`/api/booking/${slug}/manage`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, action: "cancel" }),
+        body: JSON.stringify({ token, kind, action: "cancel" }),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
@@ -246,7 +389,15 @@ export function ManageClient({ slug, token, lang, restaurant }: ManageClientProp
       setCancelled(true);
       setShowCancelConfirm(false);
       setData((d) =>
-        d ? { ...d, reservation: { ...d.reservation, status: "cancelled" } } : d,
+        d
+          ? {
+              ...d,
+              canCancel: false,
+              reservation: d.reservation && { ...d.reservation, status: "cancelled" },
+              booking: d.booking && { ...d.booking, status: "cancelled" },
+              signup: d.signup && { ...d.signup, status: "cancelled" },
+            }
+          : d,
       );
     } catch (err: unknown) {
       setCancelError(translateBookingError(err, lang));
@@ -275,23 +426,33 @@ export function ManageClient({ slug, token, lang, restaurant }: ManageClientProp
             {s.invalidTitle}
           </h2>
           <p className="text-sm text-[var(--color-on-surface-variant)]">{error}</p>
+          {/* A dead link is not a dead end: the booking page is one tap away. */}
+          <a
+            href={bookingHref}
+            className="inline-block mt-5 text-sm font-medium text-[var(--color-primary-text)] hover:underline"
+          >
+            {s.backToBooking}
+          </a>
         </div>
       </div>
     );
   }
 
-  if (!data) return null;
+  const view = data ? viewOf(data, s) : null;
+  if (!data || !view) return null;
 
-  const { reservation, guest } = data;
-  const statusKey = (reservation.status in STATUS_COLORS ? reservation.status : "confirmed") as StatusKey;
+  const { guest } = data;
+  const reservation = view;
+  const statusKey = (view.status in STATUS_COLORS ? view.status : "confirmed") as StatusKey;
   const statusColor = STATUS_COLORS[statusKey];
-  const canCancel = ["pending", "confirmed"].includes(reservation.status) && !cancelled;
-  const customFields = (reservation.customFields ?? []).filter(
-    (f) => f && typeof f.value === "string" && f.value.trim() !== "",
-  );
+  const stillOpen = ["pending", "confirmed"].includes(view.status) && !cancelled;
+  // The server says whether cancelling online is still possible (before the
+  // start, and for activities before their deadline).
+  const canCancel = stillOpen && data.canCancel !== false;
+  const tooLate = stillOpen && data.canCancel === false;
+  const customFields = view.customFields;
   const restaurantAddress = formatRestaurantAddress(restaurant.address, restaurant.city);
-  // The database returns "17:00:00"; a guest reads "17:00 Uhr".
-  const time = `${reservation.time.slice(0, 5)} ${t.timesUhr}`.trim();
+  const time = `${view.time} ${t.timesUhr}`.trim();
 
   return (
     <div className="max-w-xl mx-auto px-6 py-8">
@@ -301,7 +462,7 @@ export function ManageClient({ slug, token, lang, restaurant }: ManageClientProp
             <Check className="w-5 h-5 text-[var(--color-on-error-container)]" />
           </div>
           <div>
-            <h3 className="font-semibold text-[var(--color-on-surface)] mb-1">{s.cancelledTitle}</h3>
+            <h3 className="font-semibold text-[var(--color-on-surface)] mb-1">{s.cancelledTitle[kind]}</h3>
             <p className="text-sm text-[var(--color-on-surface-variant)]">{s.cancelledBody}</p>
           </div>
         </div>
@@ -311,7 +472,7 @@ export function ManageClient({ slug, token, lang, restaurant }: ManageClientProp
       <div className={`${cardClass} mb-4`} style={cardStyle}>
         <div className="flex items-center justify-between gap-3 mb-6">
           <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
-            {s.details}
+            {s.details[kind]}
           </h2>
           <span
             className="text-xs font-semibold px-3 py-1.5 rounded-full whitespace-nowrap"
@@ -325,6 +486,13 @@ export function ManageClient({ slug, token, lang, restaurant }: ManageClientProp
         </div>
 
         <div className="space-y-4">
+          {view.subject && (
+            <DetailRow
+              icon={<PartyPopper className="w-5 h-5" />}
+              label={view.subject.label}
+              value={view.subject.value}
+            />
+          )}
           <DetailRow
             icon={<CalendarDays className="w-5 h-5" />}
             label={t.summaryDate}
@@ -377,6 +545,7 @@ export function ManageClient({ slug, token, lang, restaurant }: ManageClientProp
       </div>
 
       {/* Guest */}
+      {guest && (
       <div className={`${cardClass} mb-4`} style={cardStyle}>
         <h3 className="text-sm font-semibold text-[var(--color-on-surface)] mb-4">{s.contact}</h3>
         <div className="space-y-2 text-sm">
@@ -400,6 +569,7 @@ export function ManageClient({ slug, token, lang, restaurant }: ManageClientProp
           )}
         </div>
       </div>
+      )}
 
       {/* Restaurant */}
       {(restaurantAddress || restaurant.phone) && (
@@ -416,7 +586,7 @@ export function ManageClient({ slug, token, lang, restaurant }: ManageClientProp
               <div className="flex items-center gap-3">
                 <Phone className="w-4 h-4 text-[var(--color-outline)] flex-shrink-0" />
                 <a
-                  href={`tel:${restaurant.phone}`}
+                  href={`tel:${restaurant.phone.replace(/[^0-9+]/g, "")}`}
                   className="text-sm text-[var(--color-primary-text)] hover:underline"
                 >
                   {restaurant.phone}
@@ -427,6 +597,13 @@ export function ManageClient({ slug, token, lang, restaurant }: ManageClientProp
         </div>
       )}
 
+      {/* Too late to cancel online: say so, the phone number is right above. */}
+      {tooLate && (
+        <p className="text-sm text-[var(--color-on-surface-variant)] text-center" role="status">
+          {s.tooLate(view.cancellationHours)}
+        </p>
+      )}
+
       {/* Cancellation */}
       {canCancel && (
         !showCancelConfirm ? (
@@ -435,7 +612,7 @@ export function ManageClient({ slug, token, lang, restaurant }: ManageClientProp
             onClick={() => setShowCancelConfirm(true)}
             className="w-full py-3 rounded-xl text-sm font-semibold bg-[var(--color-error-container)] text-[var(--color-on-error-container)] hover:opacity-90 transition-opacity cursor-pointer"
           >
-            {s.cancel}
+            {s.cancel[kind]}
           </button>
         ) : (
           <div
@@ -446,7 +623,7 @@ export function ManageClient({ slug, token, lang, restaurant }: ManageClientProp
               <AlertTriangle className="w-5 h-5 text-[var(--color-error)] flex-shrink-0 mt-0.5" />
               <div>
                 <h3 className="font-semibold text-[var(--color-on-surface)] mb-1">
-                  {s.cancelConfirmTitle}
+                  {s.cancelConfirmTitle[kind]}
                 </h3>
                 <p className="text-sm text-[var(--color-on-surface-variant)]">{s.cancelConfirmBody}</p>
               </div>

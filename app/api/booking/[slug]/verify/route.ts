@@ -6,7 +6,7 @@ import {
   restaurants,
   guests,
 } from "@/lib/db/schema";
-import { eq, and } from "drizzle-orm";
+import { eq, and, isNull } from "drizzle-orm";
 import {
   sendBookingConfirmedEmail,
   sendBookingPendingEmail,
@@ -22,20 +22,26 @@ import {
   type BookingLang,
 } from "@/lib/booking-errors";
 import { releaseReservationQuota } from "@/lib/billing/quota";
+import { newReservationManageUrl } from "@/lib/manage-links";
+import { formatRestaurantAddress } from "@/lib/restaurant-address";
 
-type VerifyFailure = "invalid" | "expired" | "already_verified";
+type VerifyFailure = "invalid" | "expired" | "already_verified" | "cancelled";
+
+/** Thrown inside the verify transaction to roll it back. */
+class CancelledMeanwhile extends Error {}
 
 const VERIFY_CODES: Record<VerifyFailure, BookingErrorCode> = {
   invalid: "TOKEN_INVALID",
   expired: "TOKEN_EXPIRED",
   already_verified: "ALREADY_VERIFIED",
+  cancelled: "ALREADY_CANCELLED",
 };
 
 /**
  * Failure body for the verify page: `{ valid: false, error, code }` like every
  * other booking API error — `error` is the localised message, the page
  * (app/[slug]/verify/verify-client.tsx) branches on `code`
- * (TOKEN_INVALID | TOKEN_EXPIRED | ALREADY_VERIFIED).
+ * (TOKEN_INVALID | TOKEN_EXPIRED | ALREADY_VERIFIED | ALREADY_CANCELLED).
  */
 function verifyFailure(reason: VerifyFailure, lang: BookingLang, status = 200) {
   return bookingErrorResponse(VERIFY_CODES[reason], status, lang, undefined, undefined, {
@@ -115,6 +121,14 @@ export async function GET(
     return verifyFailure("already_verified", lang);
   }
 
+  // The link confirms a reservation that is waiting for it, nothing else. If
+  // staff declined or cancelled it in the meantime (or it ran out), it stays
+  // that way: opening the link must not bring it back and mail a
+  // confirmation for a table that may be gone.
+  if (reservation.status !== "pending") {
+    return verifyFailure(reservation.status === "cancelled" ? "cancelled" : "already_verified", lang);
+  }
+
   if (new Date() > verification.expiresAt) {
     // Cancel the unverified reservation (only if it is still pending — the
     // reminder cron may already have done this).
@@ -153,12 +167,6 @@ export async function GET(
     return verifyFailure("expired", lang);
   }
 
-  // Mark as verified
-  await db
-    .update(bookingVerifications)
-    .set({ verifiedAt: new Date() })
-    .where(eq(bookingVerifications.id, verification.id));
-
   // Determine the correct status now that email is verified
   const newStatus =
     isRequestMode(restaurant, reservation.partySize) ||
@@ -166,12 +174,34 @@ export async function GET(
       ? "pending"
       : "confirmed";
 
-  const [updated] = await db
-    .update(reservations)
-    .set({ status: newStatus, updatedAt: new Date() })
-    .where(eq(reservations.id, reservation.id))
-    .returning();
-  if (updated) await recordReservationVerified({ guest }, { before: reservation, after: updated, guest });
+  // Use the link and change the reservation in one step, each only if it is
+  // still as it was read above: two requests with the same link, or a
+  // cancellation at the same moment, cannot both win.
+  const outcome = await db.transaction(async (tx) => {
+    const [used] = await tx
+      .update(bookingVerifications)
+      .set({ verifiedAt: new Date() })
+      .where(and(eq(bookingVerifications.id, verification.id), isNull(bookingVerifications.verifiedAt)))
+      .returning({ id: bookingVerifications.id });
+    if (!used) return "already_verified" as const;
+    const [row] = await tx
+      .update(reservations)
+      .set({ status: newStatus, updatedAt: new Date() })
+      .where(and(eq(reservations.id, reservation.id), eq(reservations.status, "pending")))
+      .returning();
+    // Cancelled between the read and here: leave the transaction, so the
+    // link stays unused.
+    if (!row) throw new CancelledMeanwhile();
+    await recordReservationVerified({ guest }, { before: reservation, after: row, guest }, tx);
+    return row;
+  }).catch((err: unknown) => {
+    if (err instanceof CancelledMeanwhile) return "cancelled" as const;
+    throw err;
+  });
+  if (outcome === "already_verified" || outcome === "cancelled") {
+    return verifyFailure(outcome, lang);
+  }
+  const updated = outcome;
 
   if (newStatus === "confirmed") {
     dispatchWebhook({
@@ -187,18 +217,20 @@ export async function GET(
   });
 
   if (guest) {
-    // Manage tokens are stored hashed at rest; the raw URL was delivered
-    // in the original booking-created email and can't be rebuilt here.
+    // Manage tokens are stored hashed, so the link from the booking request
+    // cannot be repeated here. This mail is the first one that says the
+    // reservation stands, so it gets a link of its own.
     const emailParams = {
       guestEmail: guest.email,
       guestFirstName: guest.firstName,
       guestLastName: guest.lastName,
       restaurantName: restaurant.name,
-      restaurantAddress: `${restaurant.address || ""}, ${restaurant.city || ""}`.replace(/^, |, $/g, ""),
+      restaurantAddress: formatRestaurantAddress(restaurant.address, restaurant.city),
       restaurantPhone: restaurant.phone || "",
       date: reservation.date,
       time: reservation.time,
       partySize: reservation.partySize,
+      manageUrl: await newReservationManageUrl(slug, reservation.id),
       lang,
       occasion: reservation.occasion,
       notes: reservation.notes,
