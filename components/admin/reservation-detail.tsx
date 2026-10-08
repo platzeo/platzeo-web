@@ -31,7 +31,14 @@ type ActionDef = {
   target: ReservationStatus;
   variant: "primary" | "secondary" | "destructive" | "tertiary";
   /** Asked before the action runs; the guest may get a mail, or it counts against them. */
-  confirm?: { question: string; yes: string };
+  confirm?: {
+    question: string;
+    yes: string;
+    /** How the "yes" button looks; destructive unless said otherwise. */
+    yesVariant?: "primary" | "secondary" | "destructive";
+    /** Offer "Tisch wählen" first: the reservation has no table yet. */
+    offerTable?: boolean;
+  };
   /** What the confirmation line says afterwards. */
   done: string;
   /** Taking a status back, offered below the forward steps. */
@@ -45,7 +52,24 @@ function actionsFor(reservation: Reservation, hasMail: boolean): ActionDef[] {
   switch (reservation.status) {
     case "pending":
       return [
-        { label: "Bestätigen", target: "confirmed", variant: "primary", done: "Reservierung bestätigt." },
+        {
+          label: "Bestätigen",
+          target: "confirmed",
+          variant: "primary",
+          // Without a table nothing is held for the guest, and the conflict
+          // check has nothing to check: staff decide that knowingly.
+          confirm: reservation.tableId
+            ? undefined
+            : {
+                question: `Für diese Anfrage ist noch kein Tisch gewählt. Ohne Tisch wird für den Gast kein Platz freigehalten.${
+                  mail ? " Mit der Bestätigung erhält der Gast eine E-Mail." : ""
+                }`,
+                yes: "Ohne Tisch bestätigen",
+                yesVariant: "secondary",
+                offerTable: true,
+              },
+          done: reservation.tableId ? "Reservierung bestätigt." : "Reservierung ohne Tisch bestätigt.",
+        },
         {
           label: "Ablehnen",
           target: "cancelled",
@@ -469,8 +493,13 @@ export function ReservationDetail() {
                       <p className="text-sm font-medium text-[var(--color-on-surface)]">
                         {confirming.confirm?.question}
                       </p>
+                      {confirming.confirm?.offerTable && editable && (
+                        <Button variant="primary" className="w-full h-11" disabled={busy} onClick={startEdit}>
+                          Tisch wählen
+                        </Button>
+                      )}
                       <Button
-                        variant="destructive"
+                        variant={confirming.confirm?.yesVariant ?? "destructive"}
                         className="w-full h-11"
                         disabled={busy}
                         onClick={() => changeStatus(confirming)}
