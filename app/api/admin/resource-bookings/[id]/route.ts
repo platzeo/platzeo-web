@@ -17,6 +17,7 @@ import {
   sendBookingCancelledMail,
   sendBookingConfirmedMail,
 } from "@/lib/resource-admin";
+import { inHouseBlock, loadHouseBlocks } from "@/lib/resource-event-blocks";
 
 const NOT_FOUND = { error: "Buchung nicht gefunden" };
 
@@ -61,6 +62,11 @@ const HOLDS_A_UNIT: ReadonlySet<Booking["status"]> = new Set(["pending", "confir
  *   cancelled is told as declined. Nothing is sent for other changes, for a
  *   guest without an address, or with `notifyGuest: false`. `guestNotified`
  *   in the answer says what happened.
+ * - A booking that becomes open or confirmed (a request is accepted, a
+ *   cancelled one is brought back) while an event takes the whole house in
+ *   its time is accepted and reported in `warnings` (`EVENT_WHOLE_HOUSE`),
+ *   as on POST: the booking page offers no activity then, staff may know
+ *   better.
  */
 export async function PATCH(
   request: NextRequest,
@@ -164,7 +170,29 @@ export async function PATCH(
     }
   }
 
-  return Response.json({ ...updated, guestNotified });
+  // The booking page offers no activity while an event takes the whole
+  // house. A booking that is put (back) into such a time is said, not
+  // refused, as when staff enter one (LG-08, S2BK-3).
+  const warnings: { code: string; message: string }[] = [];
+  const holdsNow =
+    data.status !== undefined &&
+    updated.status !== before.status &&
+    (updated.status === "pending" || updated.status === "confirmed");
+  if (holdsNow && stillToCome) {
+    try {
+      const blocks = await loadHouseBlocks(restaurantId, updated.startsAt, updated.endsAt);
+      if (inHouseBlock(blocks, updated.startsAt, updated.endsAt)) {
+        warnings.push({
+          code: "EVENT_WHOLE_HOUSE",
+          message: "In dieser Zeit findet eine Veranstaltung statt, die das ganze Haus belegt.",
+        });
+      }
+    } catch (err) {
+      console.error("checking the events around a resource booking failed", err);
+    }
+  }
+
+  return Response.json({ ...updated, guestNotified, warnings });
 }
 
 /**

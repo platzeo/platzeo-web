@@ -499,6 +499,22 @@ describe("staff enter a booking", () => {
     // Before it starts there is nothing to say.
     const before = await enter({ startsAt: `${dayIn(12)}T16:00` });
     expect(json(before).warnings).toEqual([]);
+
+    // S2BK-3: the same hint when a booking is put back into that time, and
+    // none for a change that does not put it there.
+    const change = (id: string, body: Record<string, unknown>) =>
+      patch(`/api/admin/resource-bookings/${id}`, owner, body);
+    const cancelled = await change(json(during).id, { status: "cancelled", notifyGuest: false });
+    expect(cancelled.status, cancelled.body).toBe(200);
+    expect(json(cancelled).warnings).toEqual([]);
+    const back = await change(json(during).id, { status: "confirmed", notifyGuest: false });
+    expect(back.status, back.body).toBe(200);
+    expect(json(back).warnings).toEqual([
+      { code: "EVENT_WHOLE_HOUSE", message: expect.stringMatching(/Veranstaltung.*ganze Haus/) },
+    ]);
+    expect(json(await change(json(during).id, { notes: "Fenster" })).warnings).toEqual([]);
+    expect(json(await change(json(before).id, { status: "cancelled", notifyGuest: false })).warnings).toEqual([]);
+    expect(json(await change(json(before).id, { status: "confirmed", notifyGuest: false })).warnings).toEqual([]);
     await db.delete(schema.events).where(eq(schema.events.id, event.id));
   });
 
