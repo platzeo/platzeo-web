@@ -153,6 +153,10 @@ describe("token and preferences of a device", () => {
     await registerToken(device.token, pushToken("prefs"));
     expect((await request(path, { bearer: device.token })).json()).toMatchObject({ preferences: { cancellation: false } });
     expect((await request(path, { bearer: tablet.token })).json()).toMatchObject({ preferences: { cancellation: true } });
+
+    // Without its token the device is out of the later tests, which would
+    // otherwise depend on whether the restaurant is open right now.
+    await request("/api/admin/staff-app/push/token", { bearer: device.token, method: "DELETE" });
   });
 });
 
