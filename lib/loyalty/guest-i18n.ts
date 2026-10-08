@@ -58,7 +58,6 @@ export interface LoyaltyGuestStrings {
   phone: string;
   phoneOptional: string;
   consentDefault: string;
-  consentPrivacyLink: string;
   consentRequired: string;
   submit: string;
   submitting: string;
@@ -150,8 +149,6 @@ export interface LoyaltyGuestStrings {
     allCards: string;
     blocked: string;
     expired: string;
-    notFoundTitle: string;
-    notFoundBody: string;
     pageNotFoundTitle: string;
     pageNotFoundBody: string;
     loginTitle: string;
@@ -255,7 +252,6 @@ const DE: LoyaltyGuestStrings = {
   phoneOptional: "Telefon (optional)",
   consentDefault:
     "Ich bin einverstanden, dass meine Angaben gespeichert werden, um meine Treuekarte zu führen.",
-  consentPrivacyLink: "Datenschutzerklärung",
   consentRequired: "Bitte stimmen Sie der Speicherung Ihrer Angaben zu.",
   submit: "Karte anfordern",
   submitting: "Wird gesendet…",
@@ -350,8 +346,6 @@ const DE: LoyaltyGuestStrings = {
     allCards: "Alle Karten",
     blocked: "Gesperrt",
     expired: "Abgelaufen",
-    notFoundTitle: "Karte nicht gefunden",
-    notFoundBody: "Diese Karte gibt es nicht, oder sie gehört zu einem anderen Konto.",
     pageNotFoundTitle: "Diese Seite gibt es nicht",
     pageNotFoundBody:
       "Unter dieser Adresse ist in Ihrem Konto nichts zu finden. Eine Karte, die hier fehlt, wurde gelöscht oder gehört zu einem anderen Konto.",
@@ -457,7 +451,6 @@ const EN: LoyaltyGuestStrings = {
   phone: "Phone",
   phoneOptional: "Phone (optional)",
   consentDefault: "I agree that my details are stored to run my loyalty card.",
-  consentPrivacyLink: "Privacy policy",
   consentRequired: "Please agree to your details being stored.",
   submit: "Request card",
   submitting: "Sending…",
@@ -547,8 +540,6 @@ const EN: LoyaltyGuestStrings = {
     allCards: "All cards",
     blocked: "Blocked",
     expired: "Expired",
-    notFoundTitle: "Card not found",
-    notFoundBody: "This card does not exist, or it belongs to another account.",
     pageNotFoundTitle: "This page does not exist",
     pageNotFoundBody:
       "There is nothing at this address in your account. A card that is missing here was deleted or belongs to another account.",
