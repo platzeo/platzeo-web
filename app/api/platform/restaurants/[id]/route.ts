@@ -12,6 +12,9 @@ import { zodFieldErrors } from "@/lib/validations";
 import { isReservedSlug } from "@/app/api/signup/reserved-slugs";
 import { RestaurantLimitError, assertRestaurantLimit } from "@/lib/billing/gate";
 import { z } from "zod";
+import { change, diff, recordEvent, touched } from "@/lib/events";
+import { organisationName, planLabel } from "@/lib/events/billing";
+import { formatBerlinDate } from "@/lib/billing/time";
 
 // A slug becomes a host name (<slug>.platzeo.de): one DNS label.
 const slugSchema = z
@@ -282,11 +285,55 @@ export async function PUT(
   try {
     updated = await db.transaction(async (tx) => {
       if (joinsOrgId) await assertRestaurantLimit(tx, joinsOrgId);
+      const [before] = await tx
+        .select()
+        .from(restaurants)
+        .where(eq(restaurants.id, current.id))
+        .limit(1);
       const [row] = await tx
         .update(restaurants)
         .set(updates)
         .where(eq(restaurants.id, current.id))
         .returning();
+      if (row && before) {
+        const moved = before.orgId !== row.orgId;
+        const date = (d: Date | null) => (d ? formatBerlinDate(d) : null);
+        await recordEvent(
+          ctx,
+          {
+            action: "platform.restaurant.updated",
+            restaurantId: row.id,
+            organisationId: row.orgId,
+            entity: { type: "restaurant", id: row.id, label: row.name },
+            changes: [
+              ...diff(before, row, ["name", "slug", "customDomain", "status", "city", "country", "primaryColor"]),
+              ...change("plan", planLabel(before.plan), planLabel(row.plan)),
+              // The organisation by name, not by id.
+              ...(moved
+                ? change(
+                    "organisation",
+                    await organisationName(before.orgId, tx),
+                    await organisationName(row.orgId, tx),
+                  )
+                : []),
+              ...change("trialEndsAt", date(before.trialEndsAt), date(row.trialEndsAt)),
+              // Contact data, long texts and image addresses: that they changed, not their content.
+              ...touched(before, row, [
+                "description",
+                "address",
+                "phone",
+                "email",
+                "ownerEmail",
+                "logoUrl",
+                "heroImageUrl",
+              ]),
+            ],
+            // A lock, or another organisation, changes who may open the restaurant.
+            ...(before.status !== row.status || moved ? { reauthorize: { everyone: true } } : {}),
+          },
+          tx,
+        );
+      }
       return row;
     });
   } catch (err) {

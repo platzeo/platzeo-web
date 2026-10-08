@@ -5,6 +5,7 @@ import { restaurants } from "@/lib/db/schema";
 import { and, eq, ne } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import type { RestaurantPermission } from "@/lib/permissions/catalogue";
+import { recordEvent, diff, touched, type EventInput } from "@/lib/events";
 import { restaurantUpdateSchema, zodFieldErrors } from "@/lib/validations";
 import { isUniqueViolation } from "@/lib/account";
 // One list of names a restaurant may not take, shared with self-signup.
@@ -82,6 +83,36 @@ const PERMISSION_BY_FIELD: Record<keyof RestaurantUpdate, RestaurantPermission> 
   floorPlanElements: "floorplan.edit",
   tablePresets: "floorplan.edit",
 };
+
+// One audit entry per group of fields that changed.
+const AUDIT_ACTION_BY_PERMISSION: ReadonlyArray<[RestaurantPermission, EventInput["action"]]> = [
+  ["settings.profile", "settings.profile.updated"],
+  ["settings.booking_rules", "settings.booking_rules.updated"],
+  ["settings.booking_page", "settings.booking_page.updated"],
+  ["floorplan.edit", "floorplan.updated"],
+];
+
+// Long texts, JSON and image paths: the entry says that they changed, not
+// what they contain.
+const AUDIT_WITHOUT_VALUES: ReadonlySet<string> = new Set<keyof RestaurantUpdate>([
+  "description",
+  "turnoverByPartySize",
+  "logoUrl",
+  "heroImageUrl",
+  "ogImageUrl",
+  "deactivationMessage",
+  "customCss",
+  "welcomeText",
+  "stepLabels",
+  "confirmationMsg",
+  "pendingMsg",
+  "footerText",
+  "occasionOptions",
+  "customFields",
+  "ogDescription",
+  "floorPlanElements",
+  "tablePresets",
+]);
 
 function slugTaken(): Response {
   const message = "Diese Web-Adresse ist bereits vergeben";
@@ -174,6 +205,13 @@ export async function PUT(request: NextRequest) {
 
   const updates: Record<string, unknown> = { updatedAt: new Date(), ...parsed.data };
 
+  // The row as it was, for the audit diff.
+  const [before] = await db
+    .select()
+    .from(restaurants)
+    .where(eq(restaurants.id, ctx.restaurantId))
+    .limit(1);
+
   let updated: typeof restaurants.$inferSelect | undefined;
   try {
     [updated] = await db
@@ -189,6 +227,21 @@ export async function PUT(request: NextRequest) {
   }
 
   if (!updated) return notFound("Restaurant not found");
+
+  const sentFields = Object.keys(parsed.data) as (keyof RestaurantUpdate)[];
+  for (const [permission, action] of AUDIT_ACTION_BY_PERMISSION) {
+    const fields = sentFields.filter((f) => PERMISSION_BY_FIELD[f] === permission);
+    if (fields.length === 0) continue;
+    // Nothing is recorded for a group whose values stayed the same.
+    await recordEvent(ctx, {
+      action,
+      entity: { type: "restaurant", id: updated.id, label: updated.name },
+      changes: [
+        ...diff(before, updated, fields.filter((f) => !AUDIT_WITHOUT_VALUES.has(f))),
+        ...touched(before, updated, fields.filter((f) => AUDIT_WITHOUT_VALUES.has(f))),
+      ],
+    });
+  }
 
   return Response.json(restaurantForCaller(updated, ctx.can("billing.read")));
 }
