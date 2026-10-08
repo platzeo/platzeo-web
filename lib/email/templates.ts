@@ -669,6 +669,39 @@ export function signupExistingAccountHtml(data: {
 
 // ─── Guest account mails ────────────────────────────────────────────
 
+/** Guest account: the link for setting a new password (/my/forgot-password). */
+export function guestPasswordResetHtml(data: { lang?: EmailLang; firstName: string; resetUrl: string }): string {
+  const resetLang: EmailLang = data.lang === "en" ? "en" : "de";
+  const t =
+    resetLang === "en"
+      ? {
+          kicker: "Password",
+          title: "Set a new password",
+          intro: "you asked to reset the password of your platzeo account. Use the button below to set a new one.",
+          button: "Set a new password",
+          validity:
+            "This link is valid for <strong>1 hour</strong> and can only be used once. If you did not ask for this, you can ignore this email: your password stays as it is.",
+        }
+      : {
+          kicker: "Passwort",
+          title: "Neues Passwort festlegen",
+          intro:
+            "Sie haben angefordert, das Passwort Ihres platzeo-Kontos zur&uuml;ckzusetzen. Mit dem folgenden Button legen Sie ein neues fest.",
+          button: "Neues Passwort festlegen",
+          validity:
+            "Dieser Link ist <strong>1 Stunde</strong> g&uuml;ltig und kann nur einmal verwendet werden. Wenn Sie das nicht angefordert haben, k&ouml;nnen Sie diese E-Mail ignorieren: Ihr Passwort bleibt, wie es ist.",
+        };
+  return layout(`
+    ${kicker(t.kicker)}
+    ${headline(t.title)}
+    ${paragraph(copy(resetLang).hello(data.firstName))}
+    ${paragraph(t.intro)}
+    ${primaryButton(data.resetUrl, t.button)}
+    <p style="margin:16px 0 0;font-size:14px;color:${TEXT_MUTED};line-height:1.6;">${t.validity}</p>
+    ${linkFallback(data.resetUrl, resetLang)}
+  `, "platform", resetLang);
+}
+
 export function guestMagicLinkHtml(data: {
   lang?: EmailLang;
   firstName: string;

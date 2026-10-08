@@ -16,6 +16,9 @@ export const GUEST_SESSION_COOKIE = "platzeo_guest_session";
 
 const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const AUTH_TOKEN_LIFETIME_MS = 15 * 60 * 1000; // 15 minutes
+// A reset link is not used on the spot like a login link: the guest reads
+// the mail, thinks of a password, maybe changes device. Same as for staff.
+const RESET_TOKEN_LIFETIME_MS = 60 * 60 * 1000; // 1 hour
 
 
 export interface GuestSessionUser {
@@ -122,6 +125,30 @@ export async function destroyGuestSession(token: string): Promise<void> {
     .where(eq(guestSessions.token, hashToken(token)));
 }
 
+/**
+ * Store a new password for a guest account and end everything that was
+ * signed in or still open under the old state: every session of the account
+ * (on every device) and every unused login, verification and reset link.
+ * The caller signs the guest in again where the change was made.
+ */
+export async function setGuestPassword(accountId: string, passwordHash: string): Promise<void> {
+  const now = new Date();
+  await db.transaction(async (tx) => {
+    await tx
+      .update(guestAccounts)
+      .set({ passwordHash, updatedAt: now })
+      .where(eq(guestAccounts.id, accountId));
+    await tx
+      .update(guestSessions)
+      .set({ revokedAt: now })
+      .where(and(eq(guestSessions.accountId, accountId), isNull(guestSessions.revokedAt)));
+    await tx
+      .update(guestAuthTokens)
+      .set({ usedAt: now })
+      .where(and(eq(guestAuthTokens.accountId, accountId), isNull(guestAuthTokens.usedAt)));
+  });
+}
+
 export async function findOrCreateGuestAccount(params: {
   email: string;
   firstName: string;
@@ -158,7 +185,9 @@ export async function issueMagicLinkToken(
   purpose: "magic" | "verify" | "reset",
 ): Promise<string> {
   const token = generateAuthToken();
-  const expiresAt = new Date(Date.now() + AUTH_TOKEN_LIFETIME_MS);
+  const expiresAt = new Date(
+    Date.now() + (purpose === "reset" ? RESET_TOKEN_LIFETIME_MS : AUTH_TOKEN_LIFETIME_MS),
+  );
 
   await db.insert(guestAuthTokens).values({
     accountId,

@@ -12,6 +12,7 @@ import {
   passwordResetHtml,
   userInviteHtml,
   signupExistingAccountHtml,
+  guestPasswordResetHtml,
   guestMagicLinkHtml,
   guestLoyaltyCardIssuedHtml,
   eventSignupConfirmedHtml,
@@ -258,6 +259,14 @@ export async function sendPasswordResetEmail(params: {
     html: passwordResetHtml({ firstName: params.firstName, resetUrl: params.resetUrl }),
     fromName: "platzeo",
   });
+}
+
+/** Guest account: the link for setting a new password, in the account's language. */
+export async function sendGuestPasswordResetEmail(reset: { email: string; firstName: string; resetUrl: string; lang?: string | null }) {
+  const resetLang = emailLang(reset.lang);
+  const resetSubject = resetLang === "en" ? "Reset your password – platzeo" : "Passwort zurücksetzen – platzeo";
+  const resetHtml = guestPasswordResetHtml({ lang: resetLang, firstName: reset.firstName, resetUrl: reset.resetUrl });
+  await sendMail({ to: reset.email, subject: resetSubject, html: resetHtml, fromName: "platzeo" });
 }
 
 export async function sendGuestMagicLinkEmail(params: {

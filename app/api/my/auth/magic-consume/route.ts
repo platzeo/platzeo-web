@@ -12,8 +12,10 @@ import { clientIp } from "@/lib/security";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 
 const schema = z.object({
-  token: z.string().min(1),
-  purpose: z.enum(["magic", "verify", "reset"]).optional(),
+  token: z.string().min(1).max(256),
+  // A reset link is not a login link: it only works at
+  // /api/my/auth/reset-password, where a new password is set with it.
+  purpose: z.enum(["magic", "verify"]).optional(),
 });
 
 export async function POST(request: NextRequest) {
