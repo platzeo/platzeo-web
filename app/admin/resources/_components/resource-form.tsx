@@ -4,6 +4,8 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
+import { NUMBERS_REFUSED, NumberInput, useNumberProblems } from "@/components/ui/number-input";
+import { numberToText } from "@/lib/number-input";
 import { Modal } from "@/components/ui/modal";
 import { api, ApiError } from "@/lib/api";
 import { adminErrorMessage } from "@/lib/admin-errors";
@@ -162,16 +164,32 @@ export function ResourceForm({
     };
   }, [open, resource, hoursAttempt]);
 
-  const dirty = useMemo(() => JSON.stringify([form, hours]) !== initial, [form, hours, initial]);
+  const changed = useMemo(() => JSON.stringify([form, hours]) !== initial, [form, hours, initial]);
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((f) => ({ ...f, [key]: value }));
     setFieldErrors((e) => (e[key] ? { ...e, [key]: "" } : e));
   };
-  const num = (key: keyof FormState, fallback: number) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    const n = parseInt(e.target.value, 10);
-    set(key, (Number.isNaN(n) ? fallback : n) as never);
-  };
+  // Number fields whose text is refused (components/ui/number-input.tsx):
+  // the form keeps their last valid value and does not send meanwhile.
+  const numbers = useNumberProblems();
+  type NumberKey = {
+    [K in keyof FormState]: FormState[K] extends number ? K : never;
+  }[keyof FormState];
+  const numberField = (key: NumberKey, label: string, min: number, max: number) => (
+    <NumberInput
+      label={label}
+      required
+      min={min}
+      max={max}
+      value={form[key]}
+      error={fieldErrors[key] || undefined}
+      onChange={(v) => set(key, v)}
+      onProblem={numbers.report(key)}
+    />
+  );
+  // A refused number is typed input too: closing asks before it is lost.
+  const dirty = changed || numbers.invalid;
   const setRow = (idx: number, patch: Partial<HoursRow>) => {
     setHours((rows) => rows.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
     setRowErrors({});
@@ -183,6 +201,10 @@ export function ResourceForm({
     setError(null);
     setFieldErrors({});
     setRowErrors({});
+    if (numbers.invalid) {
+      setError(NUMBERS_REFUSED);
+      return;
+    }
 
     const ownHours = !form.useRestaurantHours;
     if (ownHours) {
@@ -289,26 +311,8 @@ export function ResourceForm({
         <section className={SECTION}>
           <h3 className={SECTION_TITLE}>Buchungsregeln</h3>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-3 gap-y-4">
-            <Input
-              type="number"
-              inputMode="numeric"
-              label="Anzahl (gleichzeitig buchbar)"
-              min={1}
-              max={200}
-              value={form.quantity}
-              error={fieldErrors.quantity || undefined}
-              onChange={num("quantity", 1)}
-            />
-            <Input
-              type="number"
-              inputMode="numeric"
-              label="Höchstens Personen"
-              min={1}
-              max={200}
-              value={form.maxPartySize}
-              error={fieldErrors.maxPartySize || undefined}
-              onChange={num("maxPartySize", 1)}
-            />
+            {numberField("quantity", "Anzahl (gleichzeitig buchbar)", 1, 200)}
+            {numberField("maxPartySize", "Höchstens Personen", 1, 200)}
             <Select
               label="Bestätigung"
               value={form.confirmationMode}
@@ -318,79 +322,13 @@ export function ResourceForm({
                 { value: "request", label: "Auf Anfrage" },
               ]}
             />
-            <Input
-              type="number"
-              inputMode="numeric"
-              label="Kürzeste Dauer (Min.)"
-              min={15}
-              max={720}
-              step={15}
-              value={form.minDurationMinutes}
-              error={fieldErrors.minDurationMinutes || undefined}
-              onChange={num("minDurationMinutes", 60)}
-            />
-            <Input
-              type="number"
-              inputMode="numeric"
-              label="Längste Dauer (Min.)"
-              min={15}
-              max={720}
-              step={15}
-              value={form.maxDurationMinutes}
-              error={fieldErrors.maxDurationMinutes || undefined}
-              onChange={num("maxDurationMinutes", 180)}
-            />
-            <Input
-              type="number"
-              inputMode="numeric"
-              label="Beginn möglich alle (Min.)"
-              min={15}
-              max={120}
-              step={15}
-              value={form.slotIntervalMinutes}
-              error={fieldErrors.slotIntervalMinutes || undefined}
-              onChange={num("slotIntervalMinutes", 30)}
-            />
-            <Input
-              type="number"
-              inputMode="numeric"
-              label="Pause zwischen Buchungen (Min.)"
-              min={0}
-              max={120}
-              value={form.bufferMinutes}
-              error={fieldErrors.bufferMinutes || undefined}
-              onChange={num("bufferMinutes", 0)}
-            />
-            <Input
-              type="number"
-              inputMode="numeric"
-              label="Vorlauf mindestens (Std.)"
-              min={0}
-              max={720}
-              value={form.minAdvanceHours}
-              error={fieldErrors.minAdvanceHours || undefined}
-              onChange={num("minAdvanceHours", 0)}
-            />
-            <Input
-              type="number"
-              inputMode="numeric"
-              label="Buchbar im Voraus (Tage)"
-              min={1}
-              max={365}
-              value={form.maxAdvanceDays}
-              error={fieldErrors.maxAdvanceDays || undefined}
-              onChange={num("maxAdvanceDays", 60)}
-            />
-            <Input
-              type="number"
-              inputMode="numeric"
-              label="Stornofrist (Std.)"
-              min={0}
-              max={720}
-              value={form.cancellationHours}
-              error={fieldErrors.cancellationHours || undefined}
-              onChange={num("cancellationHours", 0)}
-            />
+            {numberField("minDurationMinutes", "Kürzeste Dauer (Min.)", 15, 720)}
+            {numberField("maxDurationMinutes", "Längste Dauer (Min.)", 15, 720)}
+            {numberField("slotIntervalMinutes", "Beginn möglich alle (Min.)", 15, 120)}
+            {numberField("bufferMinutes", "Pause zwischen Buchungen (Min.)", 0, 120)}
+            {numberField("minAdvanceHours", "Vorlauf mindestens (Std.)", 0, 720)}
+            {numberField("maxAdvanceDays", "Buchbar im Voraus (Tage)", 1, 365)}
+            {numberField("cancellationHours", "Stornofrist (Std.)", 0, 720)}
           </div>
         </section>
 
@@ -408,27 +346,22 @@ export function ResourceForm({
                 { value: "per_person", label: "Pro Person" },
               ]}
             />
-            <Input
-              type="number"
-              inputMode="decimal"
-              label="Preis (€)"
-              min={0}
-              step="0.01"
-              disabled={form.priceMode === "free"}
-              value={form.priceCents != null ? (form.priceCents / 100).toFixed(2) : ""}
-              error={fieldErrors.priceCents || undefined}
-              onChange={(e) => set("priceCents", e.target.value ? Math.round(parseFloat(e.target.value) * 100) : 0)}
-            />
-            <Input
-              type="number"
-              inputMode="numeric"
-              label="MwSt. (%)"
-              min={0}
-              max={50}
-              value={form.taxRate}
-              error={fieldErrors.taxRate || undefined}
-              onChange={num("taxRate", 0)}
-            />
+            {form.priceMode === "free" ? (
+              <Input label="Preis (€)" disabled readOnly value={numberToText((form.priceCents ?? 0) / 100, 2)} />
+            ) : (
+              <NumberInput
+                label="Preis (€)"
+                required
+                decimals={2}
+                min={0}
+                max={10_000}
+                value={(form.priceCents ?? 0) / 100}
+                error={fieldErrors.priceCents || undefined}
+                onChange={(v) => set("priceCents", Math.round(v * 100))}
+                onProblem={numbers.report("priceCents")}
+              />
+            )}
+            {numberField("taxRate", "MwSt. (%)", 0, 50)}
           </div>
           <p className={HINT}>Der Preis wird dem Gast angezeigt. Bezahlt wird vor Ort.</p>
         </section>

@@ -33,24 +33,43 @@ export function units(
 }
 
 export const controlCls =
-  "w-full min-h-11 border border-[var(--color-outline-variant)] rounded-md px-3 py-2 text-sm bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] disabled:opacity-60";
+  "w-full min-h-11 border border-[var(--color-outline-variant)] rounded-md px-3 py-2 text-sm bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] disabled:opacity-60 aria-[invalid=true]:border-[var(--color-error)]";
 
 /**
  * A group of settings: a heading with a one-line explanation and its fields
  * below. Groups sit on one surface and are separated by space, not by boxes.
+ *
+ * `disabled` switches the fields off and leaves the heading alone, so a role
+ * that may only read can still open the group (V2G-201). `intro` stands above
+ * the fields and stays usable then (a link, a copy button).
  */
 export function Section({
   title,
   description,
   defaultOpen = true,
+  disabled = false,
+  openSignal = 0,
+  intro,
   children,
 }: {
   title: string;
   description?: string;
   defaultOpen?: boolean;
+  disabled?: boolean;
+  /**
+   * Counted up to open the group from outside (a field in it has a message).
+   * The group is not mounted anew for that: what was typed in it stays.
+   */
+  openSignal?: number;
+  intro?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
+  const [seenSignal, setSeenSignal] = useState(openSignal);
+  if (seenSignal !== openSignal) {
+    setSeenSignal(openSignal);
+    if (openSignal > seenSignal) setOpen(true);
+  }
   const id = useId();
   return (
     <section className="py-2">
@@ -72,7 +91,10 @@ export function Section({
         />
       </button>
       <div id={id} hidden={!open} className="pt-3 pb-4 space-y-4">
-        {children}
+        {intro}
+        <fieldset disabled={disabled} className="min-w-0 space-y-4">
+          {children}
+        </fieldset>
       </div>
     </section>
   );
@@ -111,76 +133,6 @@ export function Field({
         hint && <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">{hint}</p>
       )}
     </div>
-  );
-}
-
-/**
- * A whole number that can be typed like text: the field may be empty while
- * somebody types and nothing jumps back. The value goes up as soon as the
- * text is a number; an empty field counts as `emptyValue`.
- */
-export function NumberInput({
-  value,
-  onChange,
-  emptyValue,
-  min,
-  max,
-  placeholder,
-  disabled,
-  invalid,
-  className,
-  ...rest
-}: {
-  value: number | null;
-  onChange: (value: number | null) => void;
-  /** What an empty field means (null for "not set"). */
-  emptyValue: number | null;
-  min?: number;
-  max?: number;
-  placeholder?: string;
-  disabled?: boolean;
-  invalid?: boolean;
-  className?: string;
-  "aria-label"?: string;
-}) {
-  const [text, setText] = useState(value === null ? "" : String(value));
-  // Follow a value that changes from outside (reset, saved answer), without
-  // touching what is being typed when the text already means that value.
-  const [seen, setSeen] = useState(value);
-  if (seen !== value) {
-    setSeen(value);
-    const parsed = text.trim() === "" ? emptyValue : Number(text);
-    if (parsed !== value) setText(value === null ? "" : String(value));
-  }
-
-  return (
-    <input
-      {...rest}
-      type="text"
-      inputMode="numeric"
-      autoComplete="off"
-      value={text}
-      placeholder={placeholder}
-      disabled={disabled}
-      aria-invalid={invalid || undefined}
-      onChange={(e) => {
-        const next = e.target.value.replace(/[^\d]/g, "");
-        setText(next);
-        if (next === "") onChange(emptyValue);
-        else onChange(Number(next));
-      }}
-      onBlur={() => {
-        if (text === "") return;
-        let n = Number(text);
-        if (min !== undefined && n < min) n = min;
-        if (max !== undefined && n > max) n = max;
-        if (String(n) !== text) {
-          setText(String(n));
-          onChange(n);
-        }
-      }}
-      className={cn(controlCls, invalid && "border-[var(--color-error)]", className)}
-    />
   );
 }
 

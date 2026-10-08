@@ -5,6 +5,8 @@ import { Loader2, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Input, Select } from "@/components/ui/input";
+import { NumberInput } from "@/components/ui/number-input";
+import { parseNumberInput } from "@/lib/number-input";
 import { api, ApiError } from "@/lib/api";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { useAdminStore } from "@/lib/store";
@@ -30,6 +32,9 @@ type Question =
 
 const fullName = (s: Pick<SignupRow, "firstName" | "lastName">) => `${s.firstName} ${s.lastName}`.trim();
 const hasAddress = (s: Pick<SignupRow, "email">) => s.email.trim().includes("@");
+
+/** Persons of one sign-up, as the server takes them (eventStaffSignupSchema). */
+const PARTY_RULE = { min: 1, max: 500, required: true } as const;
 
 const EMPTY_ENTRY = {
   firstName: "",
@@ -194,10 +199,11 @@ export function SignupsDialog({
   async function submitEntry(force: boolean) {
     if (busy) return;
     const found: Record<string, string> = {};
-    const partySize = Number(entry.partySize);
+    const party = parseNumberInput(entry.partySize, PARTY_RULE);
+    const partySize = party.ok && party.value != null ? party.value : 0;
     if (!entry.firstName.trim()) found.firstName = "Bitte geben Sie den Vornamen ein.";
     if (!entry.lastName.trim()) found.lastName = "Bitte geben Sie den Nachnamen ein.";
-    if (!Number.isInteger(partySize) || partySize < 1) found.partySize = "Bitte eine ganze Zahl ab 1 eingeben.";
+    if (!party.ok) found.partySize = party.message;
     const email = entry.email.trim();
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       found.email = "Bitte eine gültige E-Mail-Adresse eingeben.";
@@ -467,15 +473,13 @@ export function SignupsDialog({
               onChange={(e) => setEntryField("lastName", e.target.value)}
             />
           </div>
-          <Input
+          <NumberInput
             id="su-party"
-            type="number"
-            inputMode="numeric"
-            min={1}
             label="Personen"
-            value={entry.partySize}
+            {...PARTY_RULE}
+            text={entry.partySize}
             error={entryErrors.partySize}
-            onChange={(e) => setEntryField("partySize", e.target.value)}
+            onText={(text) => setEntryField("partySize", text)}
           />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input

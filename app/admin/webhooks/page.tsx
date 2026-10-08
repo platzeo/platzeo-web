@@ -24,6 +24,8 @@ import { useAccess } from "@/components/access-provider";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
+import { NumberInput } from "@/components/ui/number-input";
+import { numberValue, parseNumberInput } from "@/lib/number-input";
 import { api, ApiError } from "@/lib/api";
 import {
   WEBHOOK_FIELDS,
@@ -148,6 +150,10 @@ const EMPTY_FORM = {
 };
 
 type FormState = typeof EMPTY_FORM;
+
+// The two number fields of the form, as the server takes them.
+const TIMEOUT_RULE = { min: 1000, max: 30000, required: true } as const;
+const RETRIES_RULE = { min: 0, max: 10, required: true } as const;
 type FieldErrors = Record<string, string>;
 
 /** The fields of the form from top to bottom: the first one with an error is scrolled into view. */
@@ -1094,13 +1100,11 @@ function checkForm(form: FormState): FieldErrors {
     }
   }
   if (form.events.length === 0) errors.events = "Bitte wählen Sie mindestens ein Ereignis.";
-  const timeout = Number(form.timeoutMs);
-  if (form.timeoutMs.trim() === "" || !Number.isInteger(timeout) || timeout < 1000 || timeout > 30000) {
+  if (!parseNumberInput(form.timeoutMs, TIMEOUT_RULE).ok) {
     errors.timeoutMs = "Das Zeitlimit muss zwischen 1.000 und 30.000 Millisekunden liegen.";
   }
   if (form.retryEnabled) {
-    const retries = Number(form.maxRetries);
-    if (form.maxRetries.trim() === "" || !Number.isInteger(retries) || retries < 0 || retries > 10) {
+    if (!parseNumberInput(form.maxRetries, RETRIES_RULE).ok) {
       errors.maxRetries = "Die Zahl der Wiederholungen muss zwischen 0 und 10 liegen.";
     }
   }
@@ -1210,8 +1214,10 @@ function WebhookModal({
       retryEnabled: form.retryEnabled,
       // Kept as it was while retries are off, so switching them on again
       // brings the old number back.
-      maxRetries: form.retryEnabled ? Number(form.maxRetries) : (editingHook?.maxRetries ?? 3),
-      timeoutMs: Number(form.timeoutMs),
+      maxRetries: form.retryEnabled
+        ? (numberValue(form.maxRetries, RETRIES_RULE) ?? 3)
+        : (editingHook?.maxRetries ?? 3),
+      timeoutMs: numberValue(form.timeoutMs, TIMEOUT_RULE) ?? 10000,
       contentType: form.contentType.trim() || "application/json",
       headers: headersObj,
     };
@@ -1400,17 +1406,13 @@ function WebhookModal({
             />
           </div>
           <div data-field="timeoutMs">
-            <Input
+            <NumberInput
               id="webhook-timeout"
               label="Zeitlimit (ms)"
-              type="number"
-              inputMode="numeric"
-              min={1000}
-              max={30000}
-              step={500}
-              value={form.timeoutMs}
+              {...TIMEOUT_RULE}
+              text={form.timeoutMs}
               error={errors.timeoutMs}
-              onChange={(e) => update({ timeoutMs: e.target.value })}
+              onText={(text) => update({ timeoutMs: text })}
             />
           </div>
         </div>
@@ -1483,16 +1485,13 @@ function WebhookModal({
           </label>
           {form.retryEnabled && (
             <div data-field="maxRetries" className="pb-2">
-              <Input
+              <NumberInput
                 id="webhook-retries"
                 label="Wiederholungen (0 bis 10)"
-                type="number"
-                inputMode="numeric"
-                min={0}
-                max={10}
-                value={form.maxRetries}
+                {...RETRIES_RULE}
+                text={form.maxRetries}
                 error={errors.maxRetries}
-                onChange={(e) => update({ maxRetries: e.target.value })}
+                onText={(text) => update({ maxRetries: text })}
               />
             </div>
           )}

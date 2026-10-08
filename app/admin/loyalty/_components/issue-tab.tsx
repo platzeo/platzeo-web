@@ -3,13 +3,14 @@
 import { useRef, useState } from "react";
 import { ChevronDown, Loader2, Printer, Send, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { NumberInput } from "@/components/ui/number-input";
 import { useAccess } from "@/components/access-provider";
 import { useAdminStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { isDateStr, todayStr, zonedEndOfDay } from "@/lib/dates";
 import { maxCorrection } from "@/lib/loyalty/card-state";
 import { unitPlural } from "@/lib/loyalty/units";
-import { Field, NumberInput, Toggle, controlCls, num, units } from "./shared";
+import { Field, Toggle, controlCls, num, units } from "./shared";
 import { fieldErrorsOf, loyaltyError, loyaltyRequest } from "./request";
 import type { Program } from "./types";
 
@@ -47,6 +48,8 @@ export function IssueTab({
   const [sendEmail, setSendEmail] = useState(true);
   const [consent, setConsent] = useState(false);
   const [initialBalance, setInitialBalance] = useState<number | null>(0);
+  /** Why the typed start balance is refused; no card is issued while this is set. */
+  const [balanceProblem, setBalanceProblem] = useState<string | null>(null);
   const [customExpiry, setCustomExpiry] = useState(false);
   const [expiresOn, setExpiresOn] = useState("");
   const [noExpiry, setNoExpiry] = useState(false);
@@ -80,6 +83,11 @@ export function IssueTab({
     e.preventDefault();
     setError(null);
     setErrors({});
+    if (canAdjust && balanceProblem) {
+      setShowAdvanced(true);
+      setError(`Startguthaben: ${balanceProblem}`);
+      return;
+    }
     if (!consent) {
       setError("Bitte bestätigen Sie, dass der Gast der Treuekarte zugestimmt hat.");
       return;
@@ -213,14 +221,22 @@ export function IssueTab({
             {canAdjust && (
               <Field
                 label={`Startguthaben in ${unit}`}
-                error={errors.initialStamps ?? errors.initialPoints}
+                error={balanceProblem ?? errors.initialStamps ?? errors.initialPoints}
                 hint={
                   welcomeBonus > 0
                     ? `Zusätzlich zum Willkommensbonus von ${units(program, welcomeBonus)}. Höchstens ${num(maxStart)}.`
                     : `Höchstens ${num(maxStart)}.`
                 }
               >
-                <NumberInput value={initialBalance} onChange={setInitialBalance} emptyValue={0} min={0} max={maxStart} className="max-w-[12rem]" />
+                <NumberInput
+                  bare
+                  className={`${controlCls} max-w-[12rem]`}
+                  value={initialBalance}
+                  onChange={setInitialBalance}
+                  onProblem={setBalanceProblem}
+                  min={0}
+                  max={maxStart}
+                />
               </Field>
             )}
 

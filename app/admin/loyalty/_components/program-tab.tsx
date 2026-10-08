@@ -3,10 +3,11 @@
 import { useEffect, useState } from "react";
 import { Check, Copy, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { NUMBERS_REFUSED, NumberInput, useNumberProblems } from "@/components/ui/number-input";
 import { useAdminStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { RewardsSection } from "./rewards-section";
-import { Field, Note, NumberInput, Section, Toggle, controlCls, num } from "./shared";
+import { Field, Note, Section, Toggle, controlCls, num } from "./shared";
 import { fieldErrorsOf, loyaltyError, loyaltyRequest } from "./request";
 import type { Program } from "./types";
 
@@ -87,8 +88,15 @@ export function ProgramTab({
   /** Bumped to remount the sections so that the one with the error is open. */
   const [openSection, setOpenSection] = useState<{ key: string; n: number } | null>(null);
 
+  // Number fields whose text is refused (components/ui/number-input.tsx).
+  // The form keeps their last valid value and does not send while one is
+  // listed here.
+  const numbers = useNumberProblems();
+  /** Bumped by "Verwerfen" so that the number fields drop a refused text too. */
+  const [epoch, setEpoch] = useState(0);
+
   const saved = editable(program);
-  const dirty = JSON.stringify(p) !== JSON.stringify(saved);
+  const dirty = JSON.stringify(p) !== JSON.stringify(saved) || numbers.invalid;
   useEffect(() => {
     onDirty(dirty);
   }, [dirty, onDirty]);
@@ -136,6 +144,13 @@ export function ProgramTab({
 
   async function save(confirmedMode = false) {
     setError(null);
+    if (numbers.invalid) {
+      // The sentence stands at the field; its section opens.
+      const section = numbers.first ? SECTION_OF[numbers.first] : undefined;
+      if (section) setOpenSection((prev) => ({ key: section, n: (prev?.n ?? 0) + 1 }));
+      setError(NUMBERS_REFUSED);
+      return;
+    }
     const local = localErrors();
     if (Object.keys(local).length > 0) {
       showErrors(local);
@@ -173,6 +188,34 @@ export function ProgramTab({
     setErrors({});
     setError(null);
     setAskMode(false);
+    setEpoch((n) => n + 1);
+  }
+
+  /** Label, message and the shared number field for one whole-number setting. */
+  function numberField(
+    key: "stampsRequired" | "pointsPerVisit" | "rewardPointsCost" | "earnCooldownMinutes" | "maxEarnPerDay" | "welcomeBonus",
+    label: string,
+    hint: string,
+    min: number,
+    max: number,
+    className?: string,
+  ) {
+    return (
+      <Field label={label} hint={hint} error={numbers.problems[key] ?? errors[key]} className={className}>
+        <NumberInput
+          key={epoch}
+          bare
+          required
+          className={controlCls}
+          value={p[key]}
+          onChange={(v) => set(key, v)}
+          onProblem={numbers.report(key)}
+          min={min}
+          max={max}
+          aria-invalid={!!errors[key] || undefined}
+        />
+      </Field>
+    );
   }
 
   async function copySignupUrl() {
@@ -184,13 +227,12 @@ export function ProgramTab({
     }
   }
 
-  const sectionKey = (key: string) => `${key}:${openSection?.key === key ? openSection.n : 0}`;
-  const opened = (key: string, fallback: boolean) => (openSection?.key === key ? true : fallback);
+  const signalOf = (key: string) => (openSection?.key === key ? openSection.n : 0);
 
   return (
     <div className="max-w-3xl">
-      <fieldset disabled={readOnly} className="min-w-0">
-        <Section key={sectionKey("mode")} title="Belohnungsart" description="Wie Gäste Guthaben sammeln." defaultOpen={opened("mode", true)}>
+      <div className="min-w-0">
+        <Section title="Belohnungsart" description="Wie Gäste Guthaben sammeln." defaultOpen={true} openSignal={signalOf("mode")} disabled={readOnly}>
           <div className="grid sm:grid-cols-2 gap-x-6 gap-y-1" role="radiogroup" aria-label="Belohnungsart">
             {(
               [
@@ -225,22 +267,16 @@ export function ProgramTab({
           )}
 
           {p.mode === "stamp" ? (
-            <Field label="Stempel bis zur Belohnung" hint="Üblich sind 10." error={errors.stampsRequired} className="max-w-[16rem]">
-              <NumberInput value={p.stampsRequired} onChange={(v) => set("stampsRequired", v ?? 10)} emptyValue={10} min={1} max={100} invalid={!!errors.stampsRequired} />
-            </Field>
+            numberField("stampsRequired", "Stempel bis zur Belohnung", "Üblich sind 10. Möglich sind 1 bis 100.", 1, 100, "max-w-[16rem]")
           ) : (
             <div className="grid sm:grid-cols-2 gap-3">
-              <Field label="Punkte pro Besuch" hint="So viel schreibt ein Tipp auf „gutschreiben“ gut." error={errors.pointsPerVisit}>
-                <NumberInput value={p.pointsPerVisit} onChange={(v) => set("pointsPerVisit", v ?? 1)} emptyValue={1} min={1} max={10000} invalid={!!errors.pointsPerVisit} />
-              </Field>
-              <Field label="Kosten der Belohnung in Punkten" hint="Ab diesem Guthaben kann der Gast die Belohnung einlösen." error={errors.rewardPointsCost}>
-                <NumberInput value={p.rewardPointsCost} onChange={(v) => set("rewardPointsCost", v ?? 0)} emptyValue={0} min={0} max={1_000_000} invalid={!!errors.rewardPointsCost} />
-              </Field>
+              {numberField("pointsPerVisit", "Punkte pro Besuch", "So viel schreibt ein Tipp auf „gutschreiben“ gut.", 1, 10000)}
+              {numberField("rewardPointsCost", "Kosten der Belohnung in Punkten", "Ab diesem Guthaben kann der Gast die Belohnung einlösen.", 0, 1_000_000)}
             </div>
           )}
         </Section>
 
-        <Section key={sectionKey("reward")} title="Belohnung" description="Was der Gast bekommt." defaultOpen={opened("reward", true)}>
+        <Section title="Belohnung" description="Was der Gast bekommt." defaultOpen={true} openSignal={signalOf("reward")} disabled={readOnly}>
           <Field label="Titel" error={errors.rewardTitle}>
             <input value={p.rewardTitle} onChange={(e) => set("rewardTitle", e.target.value)} maxLength={200} placeholder="z. B. 1 Hauptgericht gratis" className={controlCls} />
           </Field>
@@ -264,7 +300,7 @@ export function ProgramTab({
 
         <RewardsSection mode={p.mode} unitPlural={unit} readOnly={readOnly} />
 
-        <Section key={sectionKey("names")} title="Benennung" description="Wie die Einheiten heißen, die Gäste sammeln." defaultOpen={opened("names", false)}>
+        <Section title="Benennung" description="Wie die Einheiten heißen, die Gäste sammeln." defaultOpen={false} openSignal={signalOf("names")} disabled={readOnly}>
           <div className="grid sm:grid-cols-2 gap-3">
             <Field label="Einzahl" hint={`Leer: „${p.mode === "stamp" ? "Stempel" : "Punkt"}“.`} error={errors.unitNameSingular}>
               <input maxLength={40} placeholder={p.mode === "stamp" ? "Stempel" : "Punkt"} value={p.unitNameSingular ?? ""} onChange={(e) => set("unitNameSingular", e.target.value || null)} className={controlCls} />
@@ -276,36 +312,38 @@ export function ProgramTab({
           <p className="text-sm text-[var(--color-on-surface-variant)]">Zum Beispiel Sterne, Kronen, Münzen oder Herzen.</p>
         </Section>
 
-        <Section key={sectionKey("earn")} title="Gutschriften" description="Wie oft eine Karte Guthaben bekommt." defaultOpen={opened("earn", false)}>
+        <Section title="Gutschriften" description="Wie oft eine Karte Guthaben bekommt." defaultOpen={false} openSignal={signalOf("earn")} disabled={readOnly}>
           <div className="grid sm:grid-cols-3 gap-3">
-            <Field label="Pause zwischen Gutschriften (Minuten)" hint="0: keine Pause." error={errors.earnCooldownMinutes}>
-              <NumberInput value={p.earnCooldownMinutes} onChange={(v) => set("earnCooldownMinutes", v ?? 0)} emptyValue={0} min={0} max={1440} invalid={!!errors.earnCooldownMinutes} />
-            </Field>
-            <Field label="Gutschriften pro Tag" hint="Je Karte und Kalendertag." error={errors.maxEarnPerDay}>
-              <NumberInput value={p.maxEarnPerDay} onChange={(v) => set("maxEarnPerDay", v ?? 1)} emptyValue={1} min={1} max={50} invalid={!!errors.maxEarnPerDay} />
-            </Field>
-            <Field label="Willkommensbonus" hint={`${unit} auf jeder neuen Karte.`} error={errors.welcomeBonus}>
-              <NumberInput value={p.welcomeBonus} onChange={(v) => set("welcomeBonus", v ?? 0)} emptyValue={0} min={0} max={1000} invalid={!!errors.welcomeBonus} />
-            </Field>
+            {numberField("earnCooldownMinutes", "Pause zwischen Gutschriften (Minuten)", "0: keine Pause. Höchstens 1.440 (ein Tag).", 0, 1440)}
+            {numberField("maxEarnPerDay", "Gutschriften pro Tag", "Je Karte und Kalendertag, 1 bis 50.", 1, 50)}
+            {numberField("welcomeBonus", "Willkommensbonus", `${unit} auf jeder neuen Karte, höchstens 1.000.`, 0, 1000)}
           </div>
         </Section>
 
-        <Section key={sectionKey("signup")} title="Anmeldung" description="Wie Gäste an eine Karte kommen." defaultOpen={opened("signup", false)}>
-          <div className="text-sm">
-            <p className="font-medium">Adresse der Anmeldeseite</p>
-            <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <a href={program.meta.signupUrl} target="_blank" rel="noreferrer" className="text-[var(--color-primary)] underline break-all">
-                {program.meta.signupUrl}
-              </a>
-              <button type="button" onClick={copySignupUrl} className="min-h-11 inline-flex items-center gap-1.5 text-[var(--color-primary)] font-medium hover:underline">
-                <Copy className="w-4 h-4" /> Kopieren
-              </button>
-            </p>
-            <p className="text-[var(--color-on-surface-variant)]">
-              Geben Sie diese Adresse an Ihre Gäste weiter, zum Beispiel als QR-Code auf dem Tisch oder als Link auf Ihrer
-              Website.
-            </p>
-          </div>
+        <Section
+          title="Anmeldung"
+          description="Wie Gäste an eine Karte kommen."
+          defaultOpen={false}
+          openSignal={signalOf("signup")}
+          disabled={readOnly}
+          intro={
+            <div className="text-sm">
+              <p className="font-medium">Adresse der Anmeldeseite</p>
+              <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <a href={program.meta.signupUrl} target="_blank" rel="noreferrer" className="text-[var(--color-primary)] underline break-all">
+                  {program.meta.signupUrl}
+                </a>
+                <button type="button" onClick={copySignupUrl} className="min-h-11 inline-flex items-center gap-1.5 text-[var(--color-primary)] font-medium hover:underline">
+                  <Copy className="w-4 h-4" /> Kopieren
+                </button>
+              </p>
+              <p className="text-[var(--color-on-surface-variant)]">
+                Geben Sie diese Adresse an Ihre Gäste weiter, zum Beispiel als QR-Code auf dem Tisch oder als Link auf Ihrer
+                Website.
+              </p>
+            </div>
+          }
+        >
           <Toggle
             label="Gäste können sich selbst anmelden"
             description="Ausgeschaltet gibt nur das Team Karten aus; die Anmeldeseite sagt das den Gästen."
@@ -323,13 +361,24 @@ export function ProgramTab({
           </Field>
         </Section>
 
-        <Section key={sectionKey("expiry")} title="Gültigkeit" description="Wie lange Karten gelten." defaultOpen={opened("expiry", false)}>
-          <Field label="Gültigkeit in Monaten" hint="Leer: Karten laufen nicht ab. Gilt für neue Karten." error={errors.expiryMonths} className="max-w-[16rem]">
-            <NumberInput value={p.expiryMonths} onChange={(v) => set("expiryMonths", v && v > 0 ? v : null)} emptyValue={null} min={1} max={240} placeholder="unbegrenzt" invalid={!!errors.expiryMonths} />
+        <Section title="Gültigkeit" description="Wie lange Karten gelten." defaultOpen={false} openSignal={signalOf("expiry")} disabled={readOnly}>
+          <Field label="Gültigkeit in Monaten" hint="Leer: Karten laufen nicht ab. Gilt für neue Karten. Möglich sind 1 bis 240." error={numbers.problems.expiryMonths ?? errors.expiryMonths} className="max-w-[16rem]">
+            <NumberInput
+              key={epoch}
+              bare
+              className={controlCls}
+              value={p.expiryMonths}
+              onChange={(v) => set("expiryMonths", v)}
+              onProblem={numbers.report("expiryMonths")}
+              min={1}
+              max={240}
+              placeholder="unbegrenzt"
+              aria-invalid={!!errors.expiryMonths || undefined}
+            />
           </Field>
         </Section>
 
-        <Section key={sectionKey("look")} title="Erscheinungsbild" description="Farbe und Logo der Karte." defaultOpen={opened("look", false)}>
+        <Section title="Erscheinungsbild" description="Farbe und Logo der Karte." defaultOpen={false} openSignal={signalOf("look")} disabled={readOnly}>
           <div className="sm:max-w-[20rem]">
             <ColorField label="Farbe der Karte" hint="Leer: die Farbe des Restaurants." value={p.primaryColor} fallback="#14422b" error={errors.primaryColor} onChange={(v) => set("primaryColor", v)} />
           </div>
@@ -345,7 +394,7 @@ export function ProgramTab({
             </p>
           )}
         </Section>
-      </fieldset>
+      </div>
 
       {!readOnly && (
         <div className="sticky bottom-0 -mx-4 sm:-mx-8 px-4 sm:px-8 py-3 mt-4 bg-[var(--color-surface)]/95 backdrop-blur" data-testid="loyalty-save-bar">

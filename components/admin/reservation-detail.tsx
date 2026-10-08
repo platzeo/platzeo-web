@@ -13,6 +13,7 @@ import {
 import { StatusRibbon } from "@/components/ui/status-ribbon";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
+import { NumberInput } from "@/components/ui/number-input";
 import { TablePicker } from "@/components/admin/table-picker";
 import { useAccess } from "@/components/access-provider";
 import { api } from "@/lib/api";
@@ -266,6 +267,8 @@ export function ReservationDetail() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shownFor, setShownFor] = useState<string | null>(null);
+  /** Why the typed number of persons is refused (components/ui/number-input.tsx). */
+  const [partyProblem, setPartyProblem] = useState<string | null>(null);
 
   // A different reservation (or a closed drawer) starts in the view again.
   if (shownFor !== reservationId) {
@@ -365,7 +368,8 @@ export function ReservationDetail() {
     if (form.occasion !== original.occasion) changes.occasion = form.occasion || null;
     if (form.notes !== original.notes) changes.notes = form.notes.trim() ? form.notes : null;
   }
-  const dirty = mode === "edit" && Object.keys(changes).length > 0;
+  // A refused number of persons is typed input too.
+  const dirty = mode === "edit" && (Object.keys(changes).length > 0 || partyProblem !== null);
   const whenChanged = changes.date !== undefined || changes.time !== undefined;
   const offersMail =
     whenChanged &&
@@ -376,6 +380,11 @@ export function ReservationDetail() {
 
   async function save() {
     if (!reservation || !form || busy) return;
+    if (partyProblem) {
+      // The sentence stands at the field; nothing is sent with a refused number.
+      setError("Nicht gespeichert. Bitte prüfen Sie die Personenzahl.");
+      return;
+    }
     if (!dirty) {
       setMode("view");
       return;
@@ -612,18 +621,17 @@ export function ReservationDetail() {
                     >
                       −
                     </button>
-                    <input
+                    <NumberInput
+                      bare
                       id="edit-reservation-party"
-                      type="number"
-                      inputMode="numeric"
+                      required
                       min={1}
                       max={200}
                       value={form.partySize}
                       disabled={!canEdit}
-                      onChange={(e) => {
-                        const n = parseInt(e.target.value, 10);
-                        setForm({ ...form, partySize: Number.isFinite(n) ? Math.min(200, Math.max(1, n)) : 1 });
-                      }}
+                      onChange={(n) => setForm({ ...form, partySize: n })}
+                      onProblem={setPartyProblem}
+                      aria-describedby={partyProblem ? "edit-reservation-party-error" : undefined}
                       className="input-underline w-16 h-11 text-center text-base font-display font-semibold text-[var(--color-on-surface)] bg-transparent"
                     />
                     <button
@@ -636,6 +644,11 @@ export function ReservationDetail() {
                       +
                     </button>
                   </div>
+                  {partyProblem && (
+                    <p id="edit-reservation-party-error" className="text-xs text-[var(--color-error)] mt-0.5">
+                      {partyProblem}
+                    </p>
+                  )}
                 </div>
 
                 <TablePicker

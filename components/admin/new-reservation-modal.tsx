@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { Modal } from "@/components/ui/modal";
 import { Input, Select } from "@/components/ui/input";
+import { NumberInput } from "@/components/ui/number-input";
 import { Button } from "@/components/ui/button";
 import { useAdminStore } from "@/lib/store";
 import { useAccess } from "@/components/access-provider";
@@ -105,6 +106,8 @@ export function NewReservationModal() {
   const [knownGuest, setKnownGuest] = useState<KnownGuest | null>(null);
   const [updateGuest, setUpdateGuest] = useState(false);
   const [notifyGuest, setNotifyGuest] = useState(true);
+  /** Why the typed number of persons is refused (components/ui/number-input.tsx). */
+  const [partyProblem, setPartyProblem] = useState<string | null>(null);
 
   // Table availability state
   const [tables, setTables] = useState<TableAvailability[]>([]);
@@ -256,6 +259,12 @@ export function NewReservationModal() {
 
   async function handleSubmit() {
     if (submitting) return;
+    if (partyProblem) {
+      // The sentence stands at the field; nothing is sent with a refused number.
+      setErrors((e) => ({ ...e, partySize: partyProblem }));
+      revealFirstInvalid(formRef.current);
+      return;
+    }
     if (!validate()) return;
     setSubmitError(null);
     setSubmitting(true);
@@ -301,6 +310,8 @@ export function NewReservationModal() {
   const footerError =
     submitError ??
     (Object.values(errors).some(Boolean) ? "Bitte prüfen Sie die markierten Felder." : null);
+
+  const partyMessage = partyProblem ?? (errors.partySize || null);
 
   const dirty =
     form.firstName !== "" || form.lastName !== "" || form.email !== "" || form.phone !== "" || form.notes !== "";
@@ -484,17 +495,16 @@ export function NewReservationModal() {
                 >
                   −
                 </button>
-                <input
+                <NumberInput
+                  bare
                   id="new-reservation-party"
-                  type="number"
-                  inputMode="numeric"
+                  required
                   min={1}
                   max={MAX_STAFF_PARTY}
                   value={form.partySize}
-                  onChange={(e) => {
-                    const n = parseInt(e.target.value, 10);
-                    set("partySize", Number.isFinite(n) ? Math.min(MAX_STAFF_PARTY, Math.max(1, n)) : 1);
-                  }}
+                  onChange={(n) => set("partySize", n)}
+                  onProblem={setPartyProblem}
+                  aria-describedby={partyMessage ? "new-reservation-party-error" : undefined}
                   className="input-underline w-14 h-11 text-center font-display font-semibold text-base text-[var(--color-on-surface)] bg-transparent"
                 />
                 <button
@@ -506,6 +516,11 @@ export function NewReservationModal() {
                   +
                 </button>
               </div>
+              {partyMessage && (
+                <p id="new-reservation-party-error" className="text-xs text-[var(--color-error)] mt-0.5 sm:max-w-[11rem]">
+                  {partyMessage}
+                </p>
+              )}
             </div>
           </div>
 

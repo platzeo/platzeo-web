@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
+import { NumberInput } from "@/components/ui/number-input";
 import { api, ApiError } from "@/lib/api";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { todayStr } from "@/lib/dates";
@@ -74,6 +75,8 @@ export function BookingForm({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   /** The server said that no unit is free; the next save may insist. */
   const [full, setFull] = useState(false);
+  /** Why the typed number of persons is refused (components/ui/number-input.tsx). */
+  const [partyProblem, setPartyProblem] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -102,7 +105,8 @@ export function BookingForm({
 
   const resource = bookable.find((r) => r.id === form?.resourceId);
   const durations = useMemo(() => durationsOf(resource), [resource]);
-  const dirty = !!form && JSON.stringify(form) !== initial;
+  // A refused number of persons is typed input too: closing asks first.
+  const dirty = (!!form && JSON.stringify(form) !== initial) || partyProblem !== null;
 
   if (!form) return null;
 
@@ -132,6 +136,8 @@ export function BookingForm({
     if (!form.time) missing.time = "Bitte eine Uhrzeit angeben.";
     if (!form.firstName.trim()) missing.firstName = "Vorname ist erforderlich";
     if (!form.lastName.trim()) missing.lastName = "Nachname ist erforderlich";
+    // The sentence stands at the field; nothing is sent with a refused number.
+    if (partyProblem) missing.partySize = partyProblem;
     if (Object.keys(missing).length > 0) {
       setFieldErrors(missing);
       setError("Bitte prüfen Sie die markierten Felder.");
@@ -284,16 +290,16 @@ export function BookingForm({
               onChange={(e) => set("durationMinutes", parseInt(e.target.value, 10))}
               options={durations.map((d) => ({ value: String(d), label: durationLabel(d) }))}
             />
-            <Input
-              type="number"
-              inputMode="numeric"
+            <NumberInput
               id={`${formId}-party`}
               label="Personen"
+              required
               min={1}
-              max={resource?.maxPartySize}
+              max={resource?.maxPartySize ?? 200}
               value={form.partySize}
               error={fieldErrors.partySize || undefined}
-              onChange={(e) => set("partySize", Math.max(1, parseInt(e.target.value, 10) || 1))}
+              onChange={(v) => set("partySize", v)}
+              onProblem={setPartyProblem}
             />
           </div>
           {resource && (

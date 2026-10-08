@@ -5,6 +5,8 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Input, Select } from "@/components/ui/input";
+import { NumberInput } from "@/components/ui/number-input";
+import { parseNumberInput, type NumberRule } from "@/lib/number-input";
 import { api, ApiError } from "@/lib/api";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { fromDateTimeLocalValue, toDateTimeLocalValue } from "@/lib/dates";
@@ -63,6 +65,9 @@ function initialState(ev: EventRow | null): FormState {
   };
 }
 
+/** "Plätze": a whole number from 1, or empty for no limit. */
+const CAPACITY_RULE: NumberRule = { min: 1, max: EVENT_MAX_CAPACITY };
+
 const SECTION_HEADING = "text-sm font-semibold text-[var(--color-on-surface)]";
 const FIELD_LABEL =
   "text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-1";
@@ -110,7 +115,8 @@ export function EventForm({
   const startsAt = fromDateTimeLocalValue(form.startsAt);
   const endsAt = fromDateTimeLocalValue(form.endsAt);
   const closesAt = fromDateTimeLocalValue(form.signupClosesAt);
-  const capacity = form.signupCapacity.trim() === "" ? null : Number(form.signupCapacity);
+  const capacityParse = parseNumberInput(form.signupCapacity, CAPACITY_RULE);
+  const capacity = capacityParse.ok ? capacityParse.value : null;
   const signedUp = editing?.signupPersons ?? 0;
 
   // Hints: things worth a second look that staff may still want.
@@ -137,10 +143,8 @@ export function EventForm({
     if (!endsAt) found.endsAt = "Bitte geben Sie Datum und Uhrzeit des Endes ein.";
     if (form.imageUrl.trim() && !isEventImageUrl(form.imageUrl)) found.imageUrl = EVENT_IMAGE_MESSAGE;
     if (form.signupEnabled) {
-      if (capacity != null && (!Number.isInteger(capacity) || capacity < 1)) {
-        found.signupCapacity = "Bitte eine ganze Zahl ab 1 eingeben oder das Feld leer lassen.";
-      } else if (capacity != null && capacity > EVENT_MAX_CAPACITY) {
-        found.signupCapacity = EVENT_CAPACITY_MESSAGE;
+      if (!capacityParse.ok) {
+        found.signupCapacity = capacityParse.problem === "max" ? EVENT_CAPACITY_MESSAGE : capacityParse.message;
       }
       if (form.signupClosesAt && !closesAt) found.signupClosesAt = "Bitte ein gültiges Datum mit Uhrzeit eingeben.";
       const price = parsePrice(form.signupPrice);
@@ -365,13 +369,11 @@ export function EventForm({
           {form.signupEnabled && (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
               <div className="min-w-0">
-                <Input
+                <NumberInput
                   id="ev-capacity"
-                  type="number"
-                  inputMode="numeric"
                   label="Plätze"
-                  min={1}
-                  value={form.signupCapacity}
+                  {...CAPACITY_RULE}
+                  text={form.signupCapacity}
                   error={errors.signupCapacity}
                   placeholder="unbegrenzt"
                   onText={(text) => set("signupCapacity", text)}

@@ -3,11 +3,12 @@
 import { useState } from "react";
 import { Loader2, Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { NumberInput } from "@/components/ui/number-input";
 import { useAccess } from "@/components/access-provider";
 import { useAdminStore } from "@/lib/store";
 import { cardProgress, maxCorrection } from "@/lib/loyalty/card-state";
 import { unitLabel, unitPlural } from "@/lib/loyalty/units";
-import { Field, NumberInput, StatusText, controlCls, dayLabel, num, units } from "./shared";
+import { Field, StatusText, controlCls, dayLabel, num, units } from "./shared";
 import { idempotencyKey, loyaltyError, loyaltyRequest } from "./request";
 import type { CardView, LoyaltyAccess, RewardOption } from "./types";
 
@@ -35,6 +36,8 @@ export function CardPanel({
   const [busy, setBusy] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [correction, setCorrection] = useState<number | null>(null);
+  /** Why the typed amount is refused; nothing is booked while this is set. */
+  const [correctionProblem, setCorrectionProblem] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [showCorrection, setShowCorrection] = useState(false);
 
@@ -97,6 +100,10 @@ export function CardPanel({
   }
 
   async function correct(sign: 1 | -1) {
+    if (correctionProblem) {
+      showNotice({ tone: "error", text: `Nichts gebucht. ${correctionProblem}` });
+      return;
+    }
     if (!correction) {
       showNotice({ tone: "error", text: "Bitte eine Anzahl größer als 0 eingeben." });
       return;
@@ -259,8 +266,17 @@ export function CardPanel({
           {showCorrection && (
             <div className="space-y-3 pt-1">
               <div className="grid gap-3 sm:grid-cols-[10rem_1fr]">
-                <Field label={`Anzahl ${unit}`}>
-                  <NumberInput value={correction} onChange={setCorrection} emptyValue={null} min={1} max={correctionMax} disabled={!canCorrect} />
+                <Field label={`Anzahl ${unit}`} error={correctionProblem ?? undefined}>
+                  <NumberInput
+                    bare
+                    className={controlCls}
+                    value={correction}
+                    onChange={setCorrection}
+                    onProblem={setCorrectionProblem}
+                    min={1}
+                    max={correctionMax}
+                    disabled={!canCorrect}
+                  />
                 </Field>
                 <Field label="Grund (optional)">
                   <input

@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/input";
+import { Select } from "@/components/ui/input";
+import { NumberInput } from "@/components/ui/number-input";
+import { parseNumberInput } from "@/lib/number-input";
 import { Modal } from "@/components/ui/modal";
 import { api, ApiError } from "@/lib/api";
 import type { AdminRestaurant } from "@/lib/api-types";
@@ -82,10 +84,13 @@ function stateOf(r: RulesRestaurant): FormState {
   };
 }
 
-/** A whole number typed into a field, or null when it is not one. */
+/**
+ * A whole number typed into a field, or null when it is not one (or the
+ * field is empty). Read with the rule the fields show their sentence by.
+ */
 function wholeNumber(text: string): number | null {
-  const t = text.trim();
-  return /^\d+$/.test(t) ? Number(t) : null;
+  const parsed = parseNumberInput(text);
+  return parsed.ok ? parsed.value : null;
 }
 
 /**
@@ -191,16 +196,14 @@ export function BookingRulesForm({
     const field = NUMBER_FIELDS.find((f) => f.key === key)!;
     const { min, max } = BOOKING_RULE_BOUNDS[key];
     return (
-      <Input
+      <NumberInput
         label={field.label}
-        type="number"
-        inputMode="numeric"
+        required
         min={min}
         max={max}
-        step={1}
         disabled={!canEdit}
-        value={form.numbers[key]}
-        onChange={(e) => patch({ numbers: { ...form.numbers, [key]: e.target.value } }, key)}
+        text={form.numbers[key]}
+        onText={(text) => patch({ numbers: { ...form.numbers, [key]: text } }, key)}
         error={errors[key]}
       />
     );
@@ -241,32 +244,30 @@ export function BookingRulesForm({
             {form.stays.map((row, index) => (
               <div key={row.key} className="flex items-end gap-3">
                 <div className="flex-1 min-w-0">
-                  <Input
+                  <NumberInput
+                    id={`stay-size-${row.key}`}
                     label={index === 0 ? "Personen" : undefined}
                     aria-label={index === 0 ? undefined : `Personen, Zeile ${index + 1}`}
-                    type="number"
-                    inputMode="numeric"
                     min={1}
                     max={BOOKING_RULE_BOUNDS.maxPartySize.max}
                     disabled={!canEdit}
-                    value={row.size}
-                    onChange={(e) =>
-                      patch({ stays: form.stays.map((s) => (s.key === row.key ? { ...s, size: e.target.value } : s)) }, "turnoverByPartySize")
+                    text={row.size}
+                    onText={(text) =>
+                      patch({ stays: form.stays.map((s) => (s.key === row.key ? { ...s, size: text } : s)) }, "turnoverByPartySize")
                     }
                   />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <Input
+                  <NumberInput
+                    id={`stay-minutes-${row.key}`}
                     label={index === 0 ? "Dauer (Min.)" : undefined}
                     aria-label={index === 0 ? undefined : `Dauer in Minuten, Zeile ${index + 1}`}
-                    type="number"
-                    inputMode="numeric"
                     min={BOOKING_RULE_BOUNDS.defaultTurnoverMinutes.min}
                     max={BOOKING_RULE_BOUNDS.defaultTurnoverMinutes.max}
                     disabled={!canEdit}
-                    value={row.minutes}
-                    onChange={(e) =>
-                      patch({ stays: form.stays.map((s) => (s.key === row.key ? { ...s, minutes: e.target.value } : s)) }, "turnoverByPartySize")
+                    text={row.minutes}
+                    onText={(text) =>
+                      patch({ stays: form.stays.map((s) => (s.key === row.key ? { ...s, minutes: text } : s)) }, "turnoverByPartySize")
                     }
                   />
                 </div>
@@ -339,15 +340,14 @@ export function BookingRulesForm({
           </div>
           {form.requestLarge && (
             <div className="mt-3 max-w-[14rem]">
-              <Input
+              <NumberInput
                 label="Auf Anfrage ab mehr als … Personen"
-                type="number"
-                inputMode="numeric"
+                required
                 min={1}
                 max={BOOKING_RULE_BOUNDS.maxPartySize.max}
                 disabled={!canEdit}
-                value={form.requestAbove}
-                onChange={(e) => patch({ requestAbove: e.target.value }, "requestModeAbovePartySize")}
+                text={form.requestAbove}
+                onText={(text) => patch({ requestAbove: text }, "requestModeAbovePartySize")}
                 error={errors.requestModeAbovePartySize}
               />
             </div>

@@ -3,6 +3,8 @@
 import { useState, useEffect, useMemo } from "react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
+import { NumberInput } from "@/components/ui/number-input";
+import { parseNumberInput } from "@/lib/number-input";
 import { useAdminStore } from "@/lib/store";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { timeStrInTz, todayStr } from "@/lib/dates";
@@ -31,6 +33,10 @@ export function WalkInModal() {
 
   const [partySize, setPartySize] = useState(2);
   const [displayedPartySize, setDisplayedPartySize] = useState(2);
+  // "Größere Gruppe" keeps what was typed (components/ui/number-input.tsx);
+  // the party size follows it while the text is a number the field takes.
+  const [groupText, setGroupText] = useState("");
+  const [groupProblem, setGroupProblem] = useState<string | null>(null);
   const [time, setTime] = useState(currentTimeHHMM());
   const [requiredTagIds, setRequiredTagIds] = useState<string[]>([]);
   const [tables, setTables] = useState<TableAvailability[]>([]);
@@ -44,6 +50,7 @@ export function WalkInModal() {
       // A fresh form every time the dialog opens.
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setPartySize(2);
+      setGroupText("");
       setDisplayedPartySize(2);
       setTables([]);
       setCombinations([]);
@@ -126,6 +133,11 @@ export function WalkInModal() {
 
   async function seat(tableId: string, combined: string[]) {
     if (submitting) return;
+    if (groupProblem) {
+      // The sentence stands at the field; nobody is seated with a refused number.
+      setSubmitError(`Nicht gesetzt. Größere Gruppe: ${groupProblem}`);
+      return;
+    }
     setSubmitting(tableId);
     setSubmitError(null);
     try {
@@ -201,7 +213,10 @@ export function WalkInModal() {
               <button
                 key={n}
                 type="button"
-                onClick={() => setPartySize(n)}
+                onClick={() => {
+                  setPartySize(n);
+                  setGroupText("");
+                }}
                 className={cn(
                   "h-14 rounded-lg font-display text-xl font-semibold transition-all",
                   partySize === n
@@ -215,22 +230,29 @@ export function WalkInModal() {
           </div>
           <div className="flex items-center gap-2 mt-3 text-sm text-[var(--color-on-surface-variant)]">
             <label htmlFor="walkin-party-size">Größere Gruppe:</label>
-            <input
+            <NumberInput
+              bare
               id="walkin-party-size"
-              type="number"
-              inputMode="numeric"
               min={1}
               max={200}
-              value={partySize > quickSizes ? partySize : ""}
+              text={groupText}
               placeholder={String(quickSizes + 1)}
-              onChange={(e) => {
-                const n = parseInt(e.target.value, 10);
-                if (Number.isFinite(n) && n >= 1) setPartySize(Math.min(200, n));
+              onText={(text) => {
+                setGroupText(text);
+                const parsed = parseNumberInput(text, { min: 1, max: 200 });
+                if (parsed.ok && parsed.value !== null) setPartySize(parsed.value);
               }}
+              onProblem={setGroupProblem}
+              aria-describedby={groupProblem ? "walkin-party-size-error" : undefined}
               className="input-underline w-20 h-11 text-center text-base font-display font-semibold text-[var(--color-on-surface)] bg-transparent"
             />
             <span>Personen</span>
           </div>
+          {groupProblem && (
+            <p id="walkin-party-size-error" className="text-xs text-[var(--color-error)] mt-1">
+              {groupProblem}
+            </p>
+          )}
         </div>
 
         {/* Time + Tag filter */}

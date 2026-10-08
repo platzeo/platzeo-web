@@ -12,6 +12,7 @@ import { adminErrorMessage } from "@/lib/admin-errors";
 import { revealFirstInvalid } from "@/components/admin/error-line";
 import type { Table, SeatLayout, TablePreset } from "@/lib/types";
 import { tableSchema, zodFieldErrors } from "@/lib/validations";
+import { NumberInput, useNumberProblems } from "@/components/ui/number-input";
 import { cn } from "@/lib/utils";
 
 // ── Defaults for size presets ────────────────────────────────────────
@@ -203,6 +204,9 @@ function EdgeInput({
 // away when a field loses the focus then moves nothing, and the button the
 // pointer is on its way to stays where it was.
 
+/** No table seats more; larger numbers are typing slips. */
+const MAX_TABLE_SEATS = 999;
+
 function FieldError({ id, message }: { id?: string; message?: string }) {
   return (
     <p id={id} role={message ? "alert" : undefined} className="min-h-4 text-xs leading-4 text-[var(--color-error)]">
@@ -341,7 +345,10 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
     floorWidth, floorHeight, useSeatLayout ? seatLayout : null, combinableWith, combiSeatsLost, selectedTagIds,
   ]);
   if (open && pristine === null) setPristine(snapshot);
-  const dirty = open && pristine !== null && pristine !== snapshot;
+  // Number fields whose text is refused (components/ui/number-input.tsx):
+  // the form keeps their last valid value and does not send meanwhile.
+  const numbers = useNumberProblems();
+  const dirty = open && pristine !== null && (pristine !== snapshot || numbers.invalid);
 
   function validateField(field: string) {
     const data = {
@@ -414,6 +421,11 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (numbers.invalid) {
+      // The sentence stands at the field.
+      revealInvalid();
+      return;
+    }
     if (!validate()) {
       revealInvalid();
       return;
@@ -728,25 +740,25 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
 
             <div className="flex flex-col gap-1">
               <div className="grid grid-cols-2 gap-4">
-                <Input
+                <NumberInput
                   label="Min. Personen"
-                  type="number"
-                  inputMode="numeric"
                   min={1}
-                  value={minCapacity || ""}
-                  onChange={(e) => setMinCapacity(Number(e.target.value))}
+                  max={MAX_TABLE_SEATS}
+                  value={minCapacity || null}
+                  onChange={(v) => setMinCapacity(v ?? 0)}
+                  onProblem={numbers.report("minCapacity")}
                   onBlur={validateCapacity}
                   aria-invalid={errors.minCapacity ? true : undefined}
                   aria-describedby={capacityErrorId}
                   className={errors.minCapacity ? "border-b-[var(--color-error)]" : undefined}
                 />
-                <Input
+                <NumberInput
                   label="Max. Personen"
-                  type="number"
-                  inputMode="numeric"
                   min={1}
-                  value={maxCapacity || ""}
-                  onChange={(e) => setMaxCapacity(Number(e.target.value))}
+                  max={MAX_TABLE_SEATS}
+                  value={maxCapacity || null}
+                  onChange={(v) => setMaxCapacity(v ?? 0)}
+                  onProblem={numbers.report("maxCapacity")}
                   onBlur={validateCapacity}
                   aria-invalid={errors.maxCapacity ? true : undefined}
                   aria-describedby={capacityErrorId}
@@ -845,19 +857,24 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
                               <span className="text-[11px] text-[var(--color-on-surface-variant)] whitespace-nowrap">
                                 Plätze fallen weg:
                               </span>
-                              <input
-                                type="number"
+                              <NumberInput
+                                bare
+                                required
                                 min={0}
                                 max={20}
                                 value={combiSeatsLost[t.id] ?? 0}
-                                onChange={(e) => {
-                                  const v = Math.max(0, Math.min(20, Number(e.target.value) || 0));
-                                  setCombiSeatsLost((sl) => ({ ...sl, [t.id]: v }));
-                                }}
+                                onChange={(v) => setCombiSeatsLost((sl) => ({ ...sl, [t.id]: v }))}
+                                onProblem={numbers.report(`lost-${t.id}`)}
                                 aria-label={`Plätze, die mit ${t.name} wegfallen`}
+                                aria-describedby={numbers.problems[`lost-${t.id}`] ? `lost-${t.id}-error` : undefined}
                                 className="w-14 h-6 pointer-coarse:h-11 pointer-coarse:text-base rounded bg-[var(--color-surface-container-high)] border border-[var(--color-outline-variant)]/30 text-center text-xs text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary)]"
                               />
                             </div>
+                          )}
+                          {isLinked && numbers.problems[`lost-${t.id}`] && (
+                            <p id={`lost-${t.id}-error`} className="ml-6 text-xs text-[var(--color-error)]">
+                              {numbers.problems[`lost-${t.id}`]}
+                            </p>
                           )}
                         </div>
                       );

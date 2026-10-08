@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { NUMBERS_REFUSED, NumberInput, useNumberProblems } from "@/components/ui/number-input";
 import { useAdminStore } from "@/lib/store";
 import { fromDateTimeLocalValue, toDateTimeLocalValue } from "@/lib/dates";
-import { Field, NumberInput, Section, Toggle, controlCls, dayLabel, num } from "./shared";
+import { Field, Section, Toggle, controlCls, dayLabel, num } from "./shared";
 import { fieldErrorsOf, loyaltyError, loyaltyRequest } from "./request";
 import type { Reward } from "./types";
 
@@ -197,6 +198,8 @@ function RewardEditor({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"save" | "delete" | null>(null);
   const [askDelete, setAskDelete] = useState(false);
+  // Number fields whose text is refused: the editor does not send then.
+  const numbers = useNumberProblems();
 
   function set<K extends keyof Draft>(key: K, value: Draft[K]) {
     setR((prev) => ({ ...prev, [key]: value }));
@@ -217,10 +220,17 @@ function RewardEditor({
 
   async function save() {
     setError(null);
+    if (numbers.invalid) {
+      setError(NUMBERS_REFUSED);
+      return;
+    }
     const local: Record<string, string> = {};
     if (!r.title.trim()) local.title = "Bitte einen Titel eingeben.";
-    if (r.kind === "coupon" && r.couponType === "percent" && r.couponValue > 100) {
-      local.couponValue = "Ein Rabatt kann höchstens 100 % betragen.";
+    if (r.kind === "coupon" && r.couponType === "percent" && (r.couponValue < 1 || r.couponValue > 100)) {
+      local.couponValue = "Bitte den Rabatt in Prozent eingeben, von 1 bis 100.";
+    }
+    if (r.kind === "coupon" && r.couponType === "fixed_cents" && r.couponValue < 1) {
+      local.couponValue = "Bitte den Rabatt in Euro eingeben.";
     }
     if (r.validFrom && r.validUntil && new Date(r.validUntil).getTime() <= new Date(r.validFrom).getTime()) {
       local.validUntil = "„Gültig bis“ muss nach „Gültig ab“ liegen.";
@@ -289,14 +299,14 @@ function RewardEditor({
       </Field>
 
       <div className="grid sm:grid-cols-3 gap-3">
-        <Field label={costLabel} error={errors.cost}>
-          <NumberInput value={r.cost} onChange={(v) => set("cost", v ?? 0)} emptyValue={0} min={0} max={mode === "stamp" ? 1000 : 1_000_000} invalid={!!errors.cost} />
+        <Field label={costLabel} error={numbers.problems.cost ?? errors.cost}>
+          <NumberInput bare required className={controlCls} value={r.cost} onChange={(v) => set("cost", v)} onProblem={numbers.report("cost")} min={0} max={mode === "stamp" ? 1000 : 1_000_000} aria-invalid={!!errors.cost || undefined} />
         </Field>
-        <Field label="Höchstens insgesamt" hint="Leer: unbegrenzt." error={errors.maxRedemptions}>
-          <NumberInput value={r.maxRedemptions} onChange={(v) => set("maxRedemptions", v && v > 0 ? v : null)} emptyValue={null} min={1} max={1_000_000} placeholder="unbegrenzt" invalid={!!errors.maxRedemptions} />
+        <Field label="Höchstens insgesamt" hint="Leer: unbegrenzt." error={numbers.problems.maxRedemptions ?? errors.maxRedemptions}>
+          <NumberInput bare className={controlCls} value={r.maxRedemptions} onChange={(v) => set("maxRedemptions", v)} onProblem={numbers.report("maxRedemptions")} min={1} max={1_000_000} placeholder="unbegrenzt" aria-invalid={!!errors.maxRedemptions || undefined} />
         </Field>
-        <Field label="Höchstens pro Karte" error={errors.maxPerCard}>
-          <NumberInput value={r.maxPerCard} onChange={(v) => set("maxPerCard", v ?? 1)} emptyValue={1} min={1} max={1000} invalid={!!errors.maxPerCard} />
+        <Field label="Höchstens pro Karte" error={numbers.problems.maxPerCard ?? errors.maxPerCard}>
+          <NumberInput bare required className={controlCls} value={r.maxPerCard} onChange={(v) => set("maxPerCard", v)} onProblem={numbers.report("maxPerCard")} min={1} max={1000} aria-invalid={!!errors.maxPerCard || undefined} />
         </Field>
       </div>
 
@@ -322,13 +332,24 @@ function RewardEditor({
             </select>
           </Field>
           {r.couponType === "percent" && (
-            <Field label="Prozent (1 bis 100)" error={errors.couponValue}>
-              <NumberInput value={r.couponValue} onChange={(v) => set("couponValue", v ?? 0)} emptyValue={0} min={0} max={100} invalid={!!errors.couponValue} />
+            <Field label="Prozent (1 bis 100)" error={numbers.problems.percent ?? errors.couponValue}>
+              <NumberInput bare required className={controlCls} value={r.couponValue > 0 ? r.couponValue : null} onChange={(v) => set("couponValue", v)} onProblem={numbers.report("percent")} min={1} max={100} aria-invalid={!!errors.couponValue || undefined} />
             </Field>
           )}
           {r.couponType === "fixed_cents" && (
-            <Field label="Rabatt in Euro" error={errors.couponValue}>
-              <EuroInput cents={r.couponValue} onChange={(c) => set("couponValue", c)} />
+            <Field label="Rabatt in Euro" hint="Zum Beispiel 5 oder 7,50." error={numbers.problems.euro ?? errors.couponValue}>
+              <NumberInput
+                bare
+                required
+                className={controlCls}
+                value={r.couponValue > 0 ? r.couponValue / 100 : null}
+                onChange={(v) => set("couponValue", Math.round(v * 100))}
+                onProblem={numbers.report("euro")}
+                decimals={2}
+                min={0.01}
+                max={10_000}
+                aria-invalid={!!errors.couponValue || undefined}
+              />
             </Field>
           )}
         </div>
@@ -343,8 +364,8 @@ function RewardEditor({
         </Field>
       </div>
 
-      <Field label="Position in der Liste" hint="Kleinere Zahlen stehen weiter oben." error={errors.sortOrder} className="max-w-[12rem]">
-        <NumberInput value={r.sortOrder} onChange={(v) => set("sortOrder", v ?? 0)} emptyValue={0} min={0} max={10000} />
+      <Field label="Position in der Liste" hint="Kleinere Zahlen stehen weiter oben." error={numbers.problems.sortOrder ?? errors.sortOrder} className="max-w-[12rem]">
+        <NumberInput bare required className={controlCls} value={r.sortOrder} onChange={(v) => set("sortOrder", v)} onProblem={numbers.report("sortOrder")} min={0} max={10000} aria-invalid={!!errors.sortOrder || undefined} />
       </Field>
 
       <Toggle label="Aktiv" description="Ausgeschaltet wird die Belohnung nicht angeboten." checked={r.active} onChange={(v) => set("active", v)} />
@@ -383,35 +404,5 @@ function RewardEditor({
         </div>
       )}
     </div>
-  );
-}
-
-/** Euro amount typed with a comma or a point, stored in cents. */
-export function EuroInput({
-  cents,
-  onChange,
-  disabled,
-}: {
-  cents: number;
-  onChange: (cents: number) => void;
-  disabled?: boolean;
-}) {
-  const format = (c: number) => (c / 100).toFixed(2).replace(".", ",");
-  const [text, setText] = useState(format(cents));
-  return (
-    <input
-      type="text"
-      inputMode="decimal"
-      value={text}
-      disabled={disabled}
-      onChange={(e) => {
-        const next = e.target.value.replace(/[^\d.,]/g, "");
-        setText(next);
-        const parsed = Number.parseFloat(next.replace(",", "."));
-        onChange(Number.isFinite(parsed) ? Math.round(parsed * 100) : 0);
-      }}
-      onBlur={() => setText(format(cents))}
-      className={controlCls}
-    />
   );
 }
