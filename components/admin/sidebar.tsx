@@ -83,7 +83,9 @@ export function Sidebar() {
     const previous = document.activeElement as HTMLElement | null;
     closeRef.current?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSidebarOpen(false);
+      // Something inside the menu (the open restaurant list) has taken this
+      // Escape for itself: it closes first, the menu with the next one.
+      if (e.key === "Escape" && !e.defaultPrevented) setSidebarOpen(false);
     };
     document.addEventListener("keydown", onKey);
     return () => {
