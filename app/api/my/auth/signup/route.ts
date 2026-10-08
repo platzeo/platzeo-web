@@ -51,6 +51,10 @@ export async function POST(request: NextRequest) {
   }
 
   const data = parsed.data;
+  // Postgres refuses a NUL byte in text; answer it like any other bad value.
+  if (Object.values(data).some((v) => typeof v === "string" && v.includes("\u0000"))) {
+    return Response.json({ error: "validation_failed" }, { status: 400 });
+  }
   const email = data.email.trim().toLowerCase();
 
   // If any account already exists for this email, refuse. Silent hijack of
