@@ -452,6 +452,46 @@ describe("a paid checkout whose webhook has not arrived", () => {
     expect(await orgRow(other.org.id)).toMatchObject({ billingStatus: "active", stripeSubscriptionId: other.subId });
   });
 
+  it("the nightly job takes over a new subscription of an organisation that was cancelled before (S2CC-1)", async () => {
+    const fake = createFakeStripe();
+    // The first subscription ended; a new checkout was paid, none of its
+    // events arrived and the owner did not come back to the billing page.
+    const org = await createOrg({
+      billingStatus: "cancelled",
+      stripeSubscriptionId: "sub_ended_before",
+      stripeSubscriptionStatus: "canceled",
+    });
+    const customer = `cus_again_${org.id.slice(0, 8)}`;
+    await db.update(schema.organisations).set({ stripeCustomerId: customer }).where(eq(schema.organisations.id, org.id));
+    const subId = `sub_again_${org.id.slice(0, 8)}`;
+    fake.addSubscription({ id: subId, customer, orgId: org.id, plan: "starter" });
+    // Cancelled, with a customer, and nothing new at Stripe: stays as it is.
+    const quiet = await createOrg({
+      billingStatus: "cancelled",
+      stripeSubscriptionId: "sub_quiet_before",
+      stripeSubscriptionStatus: "canceled",
+    });
+    await db
+      .update(schema.organisations)
+      .set({ stripeCustomerId: `cus_quiet_${quiet.id.slice(0, 8)}` })
+      .where(eq(schema.organisations.id, quiet.id));
+
+    await billing.cron.runBillingNightly(new Date(), fake.client);
+    expect(await orgRow(org.id)).toMatchObject({
+      billingStatus: "active",
+      plan: "starter",
+      stripeSubscriptionId: subId,
+      stripeSubscriptionStatus: "active",
+    });
+    expect(await orgRow(quiet.id)).toMatchObject({
+      billingStatus: "cancelled",
+      stripeSubscriptionId: "sub_quiet_before",
+      stripeSubscriptionStatus: "canceled",
+    });
+    // The ended subscription itself is not asked for again.
+    expect(fake.callsTo("subscriptions.retrieve").map((c) => c.args[0])).not.toContain("sub_quiet_before");
+  });
+
   it("changes nothing when the customer has no live subscription at Stripe", async () => {
     const fake = createFakeStripe();
     const org = await createTrialOrg(new Date(Date.now() + 5 * DAY_MS));

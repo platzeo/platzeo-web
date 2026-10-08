@@ -367,6 +367,15 @@ export async function runBillingNightly(
           // A checkout was started and no subscription is known: if it was
           // paid and the webhook never arrived, this takes it over.
           and(isNotNull(organisations.stripeCustomerId), isNull(organisations.stripeSubscriptionId)),
+          // The same for an organisation whose subscription ended: it may
+          // have paid a new checkout since, and without its events it would
+          // stay cancelled, booking page closed, while it pays (S2CC-1).
+          // `refreshSubscription` looks at the customer's subscriptions at
+          // Stripe; with none that is live it changes nothing.
+          and(
+            isNotNull(organisations.stripeCustomerId),
+            eq(organisations.stripeSubscriptionStatus, "canceled"),
+          ),
         ),
       );
     for (const { id } of orgs) {
