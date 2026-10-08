@@ -329,7 +329,7 @@ export function TablePicker({
         <div className="relative z-50">
           <div className="absolute top-0 left-0 right-0 bg-[var(--color-surface-container-lowest)] border border-[var(--color-surface-container-high)] rounded-lg shadow-lg overflow-hidden max-h-72 flex flex-col">
             {/* Search input */}
-            <div className="flex items-center gap-2 px-3 py-2 border-b border-[var(--color-surface-container)]">
+            <div className="flex items-center gap-2 px-3 py-2 pointer-coarse:py-0 pointer-coarse:min-h-11 border-b border-[var(--color-surface-container)]">
               <Search className="w-3.5 h-3.5 text-[var(--color-outline)] flex-shrink-0" />
               <input
                 ref={inputRef}
@@ -338,7 +338,7 @@ export function TablePicker({
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Tisch suchen…"
                 aria-label="Tisch suchen"
-                className="flex-1 min-w-0 text-base pointer-fine:text-sm bg-transparent outline-none text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)]"
+                className="flex-1 min-w-0 pointer-coarse:self-stretch pointer-coarse:min-h-11 text-base pointer-fine:text-sm bg-transparent outline-none text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)]"
               />
               {search && (
                 <button

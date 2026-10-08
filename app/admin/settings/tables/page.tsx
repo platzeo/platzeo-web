@@ -66,7 +66,7 @@ export default function TableEditorPage() {
                 aria-label="Raumplan"
                 aria-pressed={viewMode === "floorplan"}
                 className={cn(
-                  "flex items-center gap-1.5 px-3 h-9 sm:pointer-fine:h-7 pointer-coarse:h-11 rounded-md text-xs font-medium transition-colors",
+                  "flex items-center justify-center gap-1.5 px-3 h-9 sm:pointer-fine:h-7 pointer-coarse:h-11 pointer-coarse:min-w-11 rounded-md text-xs font-medium transition-colors",
                   viewMode === "floorplan"
                     ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
                     : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
@@ -80,7 +80,7 @@ export default function TableEditorPage() {
                 aria-label="Liste"
                 aria-pressed={viewMode === "list"}
                 className={cn(
-                  "flex items-center gap-1.5 px-3 h-9 sm:pointer-fine:h-7 pointer-coarse:h-11 rounded-md text-xs font-medium transition-colors",
+                  "flex items-center justify-center gap-1.5 px-3 h-9 sm:pointer-fine:h-7 pointer-coarse:h-11 pointer-coarse:min-w-11 rounded-md text-xs font-medium transition-colors",
                   viewMode === "list"
                     ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
                     : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
