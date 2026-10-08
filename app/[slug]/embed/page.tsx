@@ -6,7 +6,7 @@ import { EmbedBridge } from "./embed-bridge";
 import { parseEmbedOptions, resolveEmbedTheme, usablePrimary, type EmbedSearchParams } from "./options";
 import { normalizeThemeMode } from "@/lib/booking-styling";
 import { getBookingStrings } from "@/lib/booking-i18n";
-import { getPublicRestaurant } from "@/lib/public-restaurant";
+import { closedPanelEmail, getPublicRestaurant } from "@/lib/public-restaurant";
 import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
 
 /*
@@ -79,7 +79,7 @@ export default async function EmbedPage({ params, searchParams }: Props) {
 
   return (
     <BookingPageShell
-      restaurant={r}
+      restaurant={{ ...r, email: await closedPanelEmail(r) }}
       slug={slug}
       scope={SCOPE}
       mode="embed"

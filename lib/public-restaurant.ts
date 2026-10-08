@@ -35,8 +35,6 @@ export async function loadPublicRestaurant(slug: string) {
       city: restaurants.city,
       country: restaurants.country,
       phone: restaurants.phone,
-      // Shown in the "not bookable online" panel when there is no phone number.
-      email: restaurants.email,
       primaryColor: restaurants.primaryColor,
       logoUrl: restaurants.logoUrl,
       heroImageUrl: restaurants.heroImageUrl,
@@ -156,6 +154,25 @@ export type PublicRestaurant = NonNullable<Awaited<ReturnType<typeof loadPublicR
 
 /** Per-request memoised variant for pages (generateMetadata + page body). */
 export const getPublicRestaurant = cache(loadPublicRestaurant);
+
+/**
+ * The e-mail address for the "not bookable online" panel, and only for it:
+ * a closed restaurant without a phone number shows its address there so the
+ * panel is never empty (VB-005). The public payload above stays without the
+ * address (`/api/booking/<slug>` must not hand it out), so the booking page
+ * and the embed ask here, on the server, in exactly that case.
+ */
+export async function closedPanelEmail(r: {
+  id: string;
+  phone?: string | null;
+  bookingPageActive?: boolean | null;
+  bookingOpen?: boolean | null;
+}): Promise<string | null> {
+  const closed = r.bookingPageActive === false || r.bookingOpen === false;
+  if (!closed || (r.phone ?? "").trim()) return null;
+  const [row] = await db.select({ email: restaurants.email }).from(restaurants).where(eq(restaurants.id, r.id)).limit(1);
+  return row?.email?.trim() || null;
+}
 
 /** Public view of an active loyalty programme, or null when there is none. */
 export async function loadPublicLoyaltyProgram(slug: string) {

@@ -7,7 +7,7 @@ import { EventsList } from "@/components/booking/events-list";
 import { ActivitiesSection } from "@/components/booking/activities-section";
 import { getBookingStrings } from "@/lib/booking-i18n";
 import { restaurantOrigin } from "@/lib/restaurant-url";
-import { getPublicRestaurant } from "@/lib/public-restaurant";
+import { closedPanelEmail, getPublicRestaurant } from "@/lib/public-restaurant";
 import { getGuestProgram } from "@/lib/loyalty/public";
 import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
 
@@ -69,7 +69,7 @@ export default async function LandingPage({ params }: Props) {
     loyalty?.running && loyalty.program.signupPublic ? `${restaurantOrigin(slug)}/loyalty` : null;
 
   return (
-    <BookingPageShell restaurant={r} slug={slug} scope={SCOPE} mode="page" loyaltyHref={loyaltyHref}>
+    <BookingPageShell restaurant={{ ...r, email: await closedPanelEmail(r) }} slug={slug} scope={SCOPE} mode="page" loyaltyHref={loyaltyHref}>
       <ActivitiesSection slug={slug} lang={lang} privacyUrl={r.privacyUrl} />
       <EventsList slug={slug} lang={lang} privacyUrl={r.privacyUrl} />
     </BookingPageShell>
