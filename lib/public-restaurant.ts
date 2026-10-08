@@ -2,6 +2,7 @@ import { cache } from "react";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { loyaltyPrograms, restaurants, shifts } from "@/lib/db/schema";
+import { restaurantIsLive } from "@/lib/availability";
 import { loadBookingGate } from "@/lib/billing/gate";
 import { withCustomFieldIds } from "@/lib/booking-fields";
 
@@ -34,7 +35,6 @@ export async function loadPublicRestaurant(slug: string) {
       city: restaurants.city,
       country: restaurants.country,
       phone: restaurants.phone,
-      email: restaurants.email,
       primaryColor: restaurants.primaryColor,
       logoUrl: restaurants.logoUrl,
       heroImageUrl: restaurants.heroImageUrl,
@@ -101,20 +101,33 @@ export async function loadPublicRestaurant(slug: string) {
   void _status;
   void _overPlanLimit;
   const ownSwitchOff = restaurant.bookingPageActive === false;
+  // A restaurant nobody has set up yet offers nothing, whatever the gate
+  // says: it has no hours and no tables, and the form would only tell the
+  // guest that no dates are free.
+  const live = restaurantIsLive(restaurant);
 
+  // What a guest may know about a shift: when it is. Capacity, ids and
+  // timestamps of the row stay on the server.
   const restaurantShifts = await db
-    .select()
+    .select({
+      dayOfWeek: shifts.dayOfWeek,
+      name: shifts.name,
+      startTime: shifts.startTime,
+      endTime: shifts.endTime,
+      isActive: shifts.isActive,
+    })
     .from(shifts)
     .where(eq(shifts.restaurantId, restaurant.id))
     .orderBy(shifts.dayOfWeek, shifts.startTime);
 
-  const openingHours: Record<string, { open: boolean; shifts: typeof restaurantShifts }> = {};
+  type PublicShift = { dayOfWeek: number; name: string; startTime: string; endTime: string };
+  const openingHours: Record<string, { open: boolean; shifts: PublicShift[] }> = {};
   for (const day of DAY_NAMES) {
     openingHours[day] = { open: false, shifts: [] };
   }
-  for (const shift of restaurantShifts) {
+  for (const { isActive, ...shift } of restaurantShifts) {
     // A paused shift offers no slots; a day with only paused shifts is closed.
-    if (!shift.isActive) continue;
+    if (!isActive) continue;
     const dayName = DAY_NAMES[shift.dayOfWeek];
     openingHours[dayName].open = true;
     openingHours[dayName].shifts.push(shift);
@@ -125,12 +138,12 @@ export async function loadPublicRestaurant(slug: string) {
     // Every custom field with its stable id; clients send answers by id.
     customFields: restaurant.customFields ? withCustomFieldIds(restaurant.customFields) : null,
     /** Table reservations can be made online right now. */
-    bookingOpen: gate.table.open,
+    bookingOpen: live && gate.table.open,
     /** Event signups and resource bookings can be made online right now. */
-    extrasBookingOpen: gate.extras.open,
+    extrasBookingOpen: live && gate.extras.open,
     // Clients that predate `bookingOpen` (the WordPress plugin, older widget
     // builds) decide on this field, so it mirrors the gate.
-    bookingPageActive: gate.table.open,
+    bookingPageActive: live && gate.table.open,
     // The restaurant's own message only fits its own switch.
     deactivationMessage: ownSwitchOff ? restaurant.deactivationMessage : null,
     openingHours,

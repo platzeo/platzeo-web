@@ -6,6 +6,7 @@ import {
   restaurants,
 } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
+import { restaurantIsLive } from "@/lib/availability";
 import { bookingErrorResponse } from "@/lib/booking-errors";
 import { loadBookingGate } from "@/lib/billing/gate";
 
@@ -44,7 +45,7 @@ export async function GET(
   // While online booking is paused nothing is offered for booking, so the
   // activities section does not render and the guest sees the one panel
   // with the phone number, not a calendar without slots.
-  if (!(await loadBookingGate(restaurant)).extras.open) {
+  if (!restaurantIsLive(restaurant) || !(await loadBookingGate(restaurant)).extras.open) {
     return Response.json(
       { categories: [], resources: [], bookingOpen: false },
       { headers: CORS },
@@ -77,7 +78,15 @@ export async function GET(
 
   return Response.json(
     {
-      categories: cats,
+      // What the page shows of a category, not the row.
+      categories: cats.map((c) => ({
+        id: c.id,
+        name: c.name,
+        slug: c.slug,
+        description: c.description,
+        icon: c.icon,
+        sortOrder: c.sortOrder,
+      })),
       resources: items.map((r) => ({
         id: r.id,
         categoryId: r.categoryId,

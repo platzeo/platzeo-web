@@ -2,6 +2,7 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { events, eventSignups, restaurants } from "@/lib/db/schema";
 import { and, eq, gte, sql } from "drizzle-orm";
+import { restaurantIsLive } from "@/lib/availability";
 import { bookingErrorResponse } from "@/lib/booking-errors";
 import { loadBookingGate } from "@/lib/billing/gate";
 
@@ -40,6 +41,11 @@ export async function GET(
   }
 
   const now = new Date();
+  // A restaurant that is not set up yet, or that the platform has locked,
+  // shows nothing.
+  if (!restaurantIsLive(restaurant) || restaurant.status === "suspended") {
+    return Response.json({ events: [], bookingOpen: false }, { headers: CORS });
+  }
   // Events stay visible while online booking is paused; signing up is closed.
   const bookingOpen = (await loadBookingGate(restaurant, now)).extras.open;
 

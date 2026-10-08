@@ -2,13 +2,15 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { events, eventSignups, restaurants } from "@/lib/db/schema";
 import { and, eq, sql } from "drizzle-orm";
-import { eventSignupSchema, zodFieldErrors } from "@/lib/validations";
+import { eventSignupSchema } from "@/lib/validations";
 import { clientIp } from "@/lib/security";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { sendEventSignupConfirmedEmail } from "@/lib/email";
 import { dateStrInTz } from "@/lib/dates";
-import { BookingConflictError, bookingLock } from "@/lib/availability";
-import { bookingErrorResponse, resolveBookingLang } from "@/lib/booking-errors";
+import { BookingConflictError, bookingLock, restaurantIsLive } from "@/lib/availability";
+import { bookingErrorResponse, bookingFieldErrors, resolveBookingLang } from "@/lib/booking-errors";
+import { eventSignupManageUrl } from "@/lib/manage-links";
+import { formatRestaurantAddress } from "@/lib/restaurant-address";
 import { loadBookingGate } from "@/lib/billing/gate";
 import { recordEvent, initial, shortGuestName } from "@/lib/events";
 
@@ -51,7 +53,7 @@ export async function POST(
   // Event signups are not counted against the quota, but they follow every
   // pause state (platform lock, paused or ended subscription, restaurant limit).
   const gate = await loadBookingGate(restaurant);
-  if (!gate.extras.open) {
+  if (!restaurantIsLive(restaurant) || !gate.extras.open) {
     return bookingErrorResponse("BOOKING_DISABLED", 403, lang, undefined, CORS);
   }
 
@@ -89,15 +91,33 @@ export async function POST(
   }
   const parsed = eventSignupSchema.safeParse(body);
   if (!parsed.success) {
-    return bookingErrorResponse("VALIDATION_FAILED", 400, lang, undefined, CORS, {
-      errors: zodFieldErrors(parsed.error),
-    });
+    return bookingErrorResponse(
+      "VALIDATION_FAILED",
+      400,
+      lang,
+      undefined,
+      CORS,
+      bookingFieldErrors(parsed.error, lang),
+    );
   }
   const data = parsed.data;
   const partySize = data.partySize ?? 1;
   const email = data.email.trim().toLowerCase();
 
+  // One sign-up is one party, as large as the restaurant takes online. A
+  // single request for 50 seats used to book a whole event out.
+  if (partySize > restaurant.maxPartySize) {
+    return bookingErrorResponse(
+      "PARTY_SIZE_TOO_LARGE",
+      400,
+      lang,
+      { max: restaurant.maxPartySize },
+      CORS,
+    );
+  }
+
   let signup: typeof eventSignups.$inferSelect;
+  let repeated = false;
   try {
     signup = await db.transaction(async (tx) => {
       // Serialise signups per event so the capacity check + insert cannot
@@ -105,6 +125,25 @@ export async function POST(
       await tx.execute(
         bookingLock(restaurant.id, event.id, dateStrInTz(event.startsAt)),
       );
+
+      // One sign-up per address and event. A second one changes nothing and
+      // is answered like the first, so nobody learns from the answer who is
+      // coming; the address gets the confirmation with its link again.
+      const [existing] = await tx
+        .select()
+        .from(eventSignups)
+        .where(
+          and(
+            eq(eventSignups.eventId, event.id),
+            eq(eventSignups.email, email),
+            sql`${eventSignups.status} != 'cancelled'`,
+          ),
+        )
+        .limit(1);
+      if (existing) {
+        repeated = true;
+        return existing;
+      }
 
       if (event.signupCapacity != null) {
         const [{ count }] = await tx
@@ -118,8 +157,12 @@ export async function POST(
               sql`${eventSignups.status} != 'cancelled'`,
             ),
           );
-        if (count + partySize > event.signupCapacity) {
+        const seats = event.signupCapacity - count;
+        if (seats <= 0) {
           throw BookingConflictError.code("EVENT_SOLD_OUT", lang);
+        }
+        if (partySize > seats) {
+          throw BookingConflictError.code("EVENT_NOT_ENOUGH_SEATS", lang, { seats });
         }
       }
 
@@ -166,9 +209,12 @@ export async function POST(
     guestName: `${signup.firstName} ${signup.lastName}`,
     restaurantName: restaurant.name,
     restaurantPhone: restaurant.phone || "",
+    restaurantAddress: formatRestaurantAddress(restaurant.address, restaurant.city),
     eventTitle: event.title,
     eventStartsAt: event.startsAt,
-    partySize,
+    partySize: signup.partySize,
+    priceCents: event.signupPriceCents,
+    manageUrl: eventSignupManageUrl(slug, signup.id),
     lang,
   }).catch((err) => {
     console.error("event signup mail failed", err);
@@ -177,12 +223,14 @@ export async function POST(
   return Response.json(
     {
       success: true,
+      // What the caller sent. A repeated sign-up gets the same shape and
+      // nothing that is stored for the address.
       signup: {
-        id: signup.id,
-        firstName: signup.firstName,
-        lastName: signup.lastName,
-        partySize: signup.partySize,
-        status: signup.status,
+        id: repeated ? null : signup.id,
+        firstName: data.firstName,
+        lastName: data.lastName,
+        partySize,
+        status: "confirmed",
       },
     },
     { headers: CORS },

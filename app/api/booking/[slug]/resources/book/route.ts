@@ -10,16 +10,8 @@ import {
   resourceBlocks,
 } from "@/lib/db/schema";
 import { and, eq, gt, lt, sql } from "drizzle-orm";
-import {
-  resourceBookingPublicSchema,
-  zodFieldErrors,
-} from "@/lib/validations";
-import {
-  appBaseUrl,
-  clientIp,
-  generateSecureToken,
-  hashToken,
-} from "@/lib/security";
+import { resourceBookingPublicSchema } from "@/lib/validations";
+import { clientIp, generateSecureToken, hashToken } from "@/lib/security";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { computeResourcePriceCents } from "@/lib/resource-pricing";
 import { sendResourceBookingConfirmedEmail } from "@/lib/email";
@@ -30,13 +22,17 @@ import {
   checkResourceAdvance,
   countResourceConflicts,
   resourceBlockConflicts,
+  restaurantIsLive,
 } from "@/lib/availability";
 import {
   bookingErrorResponse,
+  bookingFieldErrors,
   resolveBookingLang,
   type BookingErrorCode,
   type BookingErrorParams,
 } from "@/lib/booking-errors";
+import { manageUrl as manageLink } from "@/lib/manage-links";
+import { resourceTimeProblem } from "@/lib/resource-hours";
 import { loadBookingGate } from "@/lib/billing/gate";
 import { recordEvent, initial, shortGuestName } from "@/lib/events";
 import { shortDate } from "@/lib/events/diff";
@@ -84,7 +80,7 @@ export async function POST(
   const lang = resolveBookingLang(restaurant.bookingLanguage);
   // Resource bookings are not counted against the quota, but they follow
   // every pause state.
-  if (!(await loadBookingGate(restaurant)).extras.open) {
+  if (!restaurantIsLive(restaurant) || !(await loadBookingGate(restaurant)).extras.open) {
     return bookingErrorResponse("BOOKING_DISABLED", 403, lang, undefined, CORS);
   }
 
@@ -96,9 +92,14 @@ export async function POST(
   }
   const parsed = resourceBookingPublicSchema.safeParse(body);
   if (!parsed.success) {
-    return bookingErrorResponse("VALIDATION_FAILED", 400, lang, undefined, CORS, {
-      errors: zodFieldErrors(parsed.error),
-    });
+    return bookingErrorResponse(
+      "VALIDATION_FAILED",
+      400,
+      lang,
+      undefined,
+      CORS,
+      bookingFieldErrors(parsed.error, lang),
+    );
   }
   const data = parsed.data;
   const startsAt = new Date(data.startsAt);
@@ -157,6 +158,19 @@ export async function POST(
           ? { days: resource.maxAdvanceDays }
           : undefined;
     return bookingErrorResponse(ADVANCE_CODES[advanceReason], 400, lang, params, CORS);
+  }
+
+  // Only what the slots route would have offered: not on a closed day, not
+  // outside the opening hours, not off the slot grid.
+  const timeProblem = await resourceTimeProblem(resource, startsAt, durationMinutes);
+  if (timeProblem) {
+    return bookingErrorResponse(
+      timeProblem === "closed" ? "RESOURCE_CLOSED" : "RESOURCE_OUTSIDE_HOURS",
+      400,
+      lang,
+      undefined,
+      CORS,
+    );
   }
 
   // A linked table reservation must belong to this restaurant.
@@ -319,8 +333,7 @@ export async function POST(
 
   const { booking, guest } = created;
 
-  const base = appBaseUrl();
-  const manageUrl = `${base}/${slug}/manage?resource_token=${encodeURIComponent(manageToken)}`;
+  const manageUrl = manageLink(slug, "resource", manageToken);
 
   void sendResourceBookingConfirmedEmail({
     to: guest.email,

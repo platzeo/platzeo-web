@@ -1,26 +1,22 @@
 import { type NextRequest } from "next/server";
-import { isRestaurantClosedOn } from "@/lib/closures";
 import { db } from "@/lib/db";
 import {
   restaurants,
   resources,
-  resourceOpeningHours,
   resourceBlocks,
   resourceBookings,
-  shifts,
 } from "@/lib/db/schema";
 import { and, eq, gt, lt, sql } from "drizzle-orm";
-import { addDaysStr, todayStr, zonedMidnight } from "@/lib/dates";
+import { addDaysStr, isDateStr, todayStr, zonedMidnight } from "@/lib/dates";
 import {
-  MINUTES_PER_DAY,
   bufferedOverlap,
-  getShiftsForDate,
   instantToMinutes,
   minutesToTime,
-  shiftDayOfWeek,
+  resourceStartMinutes,
+  restaurantIsLive,
   slotInstant,
-  timeToMinutes,
 } from "@/lib/availability";
+import { loadResourceDay } from "@/lib/resource-hours";
 import {
   bookingError,
   bookingErrorResponse,
@@ -41,26 +37,7 @@ export async function OPTIONS() {
   });
 }
 
-interface Window {
-  startMin: number;
-  endMin: number;
-}
-
-function mergeWindows(input: Window[]): Window[] {
-  if (input.length === 0) return [];
-  const sorted = [...input].sort((a, b) => a.startMin - b.startMin);
-  const out: Window[] = [sorted[0]];
-  for (let i = 1; i < sorted.length; i++) {
-    const last = out[out.length - 1];
-    const cur = sorted[i];
-    if (cur.startMin <= last.endMin) {
-      last.endMin = Math.max(last.endMin, cur.endMin);
-    } else {
-      out.push(cur);
-    }
-  }
-  return out;
-}
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function GET(
   request: NextRequest,
@@ -76,12 +53,15 @@ export async function GET(
     // date, partySize and durationMinutes are required
     return bookingErrorResponse("MISSING_PARAMETERS", 400, "de", undefined, CORS);
   }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+  // A real calendar day: "2026-11-31" used to be answered with the slots
+  // of 1 December.
+  if (!isDateStr(date)) {
     return bookingErrorResponse("INVALID_DATE", 400, "de", undefined, CORS);
   }
 
-  const partySize = parseInt(partySizeStr, 10);
-  const duration = parseInt(durationStr, 10);
+  const whole = (v: string) => (/^\d{1,5}$/.test(v) ? parseInt(v, 10) : NaN);
+  const partySize = whole(partySizeStr);
+  const duration = whole(durationStr);
   if (isNaN(partySize) || partySize < 1) {
     return bookingErrorResponse("INVALID_PARTY_SIZE", 400, "de", undefined, CORS);
   }
@@ -98,9 +78,14 @@ export async function GET(
     return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, "de", undefined, CORS);
   }
   const lang = resolveBookingLang(restaurant.bookingLanguage);
-  if (!(await loadBookingGate(restaurant)).extras.open) {
+  if (!restaurantIsLive(restaurant) || !(await loadBookingGate(restaurant)).extras.open) {
     const { error: message, code } = bookingError("BOOKING_DISABLED", lang);
     return Response.json({ slots: [], bookingOpen: false, message, code }, { headers: CORS });
+  }
+
+  // An id that is no id names no activity (and would fail in the database).
+  if (!UUID.test(resourceId)) {
+    return bookingErrorResponse("RESOURCE_NOT_FOUND", 404, lang, undefined, CORS);
   }
 
   const [resource] = await db
@@ -149,49 +134,13 @@ export async function GET(
   }
   const earliestStartMs = now.getTime() + resource.minAdvanceHours * 3600_000;
 
-  const dayOfWeek = shiftDayOfWeek(date);
-
-  // Compute opening windows (unwrapped minutes from local midnight)
-  let windows: Window[] = [];
-  if (resource.useRestaurantHours) {
-    // Follows the restaurant's hours, so also the days it has closed.
-    if (await isRestaurantClosedOn(restaurant.id, date)) {
-      return Response.json({ slots: [] }, { headers: CORS });
-    }
-    const dayShifts = getShiftsForDate(
-      await db
-        .select()
-        .from(shifts)
-        .where(
-          and(
-            eq(shifts.restaurantId, restaurant.id),
-            eq(shifts.dayOfWeek, dayOfWeek),
-            eq(shifts.isActive, true),
-          ),
-        ),
-      date,
-    );
-    windows = dayShifts.map((s) => ({
-      startMin: timeToMinutes(s.startTime),
-      endMin: timeToMinutes(s.endTime),
-    }));
-  } else {
-    const dayHours = await db
-      .select()
-      .from(resourceOpeningHours)
-      .where(
-        and(
-          eq(resourceOpeningHours.resourceId, resource.id),
-          eq(resourceOpeningHours.dayOfWeek, dayOfWeek),
-          eq(resourceOpeningHours.isActive, true),
-        ),
-      );
-    windows = dayHours.map((s) => ({
-      startMin: timeToMinutes(s.startTime),
-      endMin: timeToMinutes(s.endTime),
-    }));
+  // Opening windows (unwrapped minutes from local midnight); the book route
+  // reads the same ones (lib/resource-hours.ts).
+  const day = await loadResourceDay(resource, date);
+  if (day.closedDay) {
+    return Response.json({ slots: [] }, { headers: CORS });
   }
-  windows = mergeWindows(windows);
+  const windows = day.windows;
 
   if (windows.length === 0) {
     const { error: message, code } = bookingError("RESOURCE_CLOSED", lang);
@@ -238,40 +187,31 @@ export async function GET(
     end: instantToMinutes(b.endsAt, date),
   }));
 
-  const slotInterval = Math.max(5, resource.slotIntervalMinutes || 30);
   const quantity = Math.max(1, resource.quantity);
   const buffer = resource.bufferMinutes;
 
   const slots: { time: string; available: boolean }[] = [];
-  const seen = new Set<number>();
 
-  for (const w of windows) {
-    // Booking must end within the window; start times are clamped to the
-    // calendar day (see generateSlotMinutes in lib/availability).
-    const lastStart = Math.min(w.endMin - duration, MINUTES_PER_DAY - 1);
-    for (let m = w.startMin; m <= lastStart; m += slotInterval) {
-      if (seen.has(m)) continue;
-      seen.add(m);
+  // A booking must end within a window and start on the grid, before 24:00.
+  for (const m of resourceStartMinutes(windows, duration, resource.slotIntervalMinutes)) {
+    // Skip slots inside the minimum advance window
+    if (slotInstant(date, m).getTime() < earliestStartMs) continue;
 
-      // Skip slots inside the minimum advance window
-      if (slotInstant(date, m).getTime() < earliestStartMs) continue;
-
-      const start = m;
-      const end = m + duration;
-      // Same semantics as resources/book: buffer after both bookings for
-      // booking-vs-booking, buffer only on the new booking against blocks.
-      const blocked = blockBusy.some((b) =>
-        bufferedOverlap(start, end, b.start, b.end, buffer, 0),
-      );
-      const overlapping = bookingBusy.reduce(
-        (n, b) => (bufferedOverlap(start, end, b.start, b.end, buffer, buffer) ? n + 1 : n),
-        0,
-      );
-      slots.push({
-        time: minutesToTime(m),
-        available: !blocked && overlapping < quantity,
-      });
-    }
+    const start = m;
+    const end = m + duration;
+    // Same semantics as resources/book: buffer after both bookings for
+    // booking-vs-booking, buffer only on the new booking against blocks.
+    const blocked = blockBusy.some((b) =>
+      bufferedOverlap(start, end, b.start, b.end, buffer, 0),
+    );
+    const overlapping = bookingBusy.reduce(
+      (n, b) => (bufferedOverlap(start, end, b.start, b.end, buffer, buffer) ? n + 1 : n),
+      0,
+    );
+    slots.push({
+      time: minutesToTime(m),
+      available: !blocked && overlapping < quantity,
+    });
   }
 
   return Response.json(
