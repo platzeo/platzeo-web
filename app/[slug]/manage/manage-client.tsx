@@ -601,21 +601,21 @@ export function ManageClient({ slug, kind, token, lang, linkLang, restaurant }: 
         <h3 className="text-sm font-semibold text-[var(--color-on-surface)] mb-4">{s.contact}</h3>
         <div className="space-y-2 text-sm">
           <div className="flex justify-between gap-4">
-            <span className="text-[var(--color-on-surface-variant)]">{t.summaryName}</span>
+            <span className="flex-shrink-0 whitespace-nowrap text-[var(--color-on-surface-variant)]">{t.summaryName}</span>
             <span className="min-w-0 font-medium text-[var(--color-on-surface)] text-right [overflow-wrap:anywhere]">
               {guest.firstName} {guest.lastName}
             </span>
           </div>
           <div className="flex justify-between gap-4">
-            <span className="text-[var(--color-on-surface-variant)]">{t.summaryEmail}</span>
-            <span className="min-w-0 font-medium text-[var(--color-on-surface)] text-right break-all">
+            <span className="flex-shrink-0 whitespace-nowrap text-[var(--color-on-surface-variant)]">{t.summaryEmail}</span>
+            <span className="min-w-0 font-medium text-[var(--color-on-surface)] text-right [overflow-wrap:anywhere]">
               {guest.email}
             </span>
           </div>
           {guest.phone && (
             <div className="flex justify-between gap-4">
-              <span className="text-[var(--color-on-surface-variant)]">{t.summaryPhone}</span>
-              <span className="font-medium text-[var(--color-on-surface)] text-right">{guest.phone}</span>
+              <span className="flex-shrink-0 whitespace-nowrap text-[var(--color-on-surface-variant)]">{t.summaryPhone}</span>
+              <span className="min-w-0 font-medium text-[var(--color-on-surface)] text-right [overflow-wrap:anywhere]">{guest.phone}</span>
             </div>
           )}
         </div>
