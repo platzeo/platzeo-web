@@ -1,6 +1,5 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { widgetPage } from "../helpers/widget-page";
 
 // public/widget.js resizes an embedded booking form when the frame reports
 // its height. It only listens to frames of the site it was loaded from.
@@ -9,64 +8,17 @@ import { describe, expect, it } from "vitest";
 // http://<slug>.localhost:<port>. The trusted origins now follow the origin
 // of the script itself. This runs the real file against a minimal page.
 
-const SOURCE = readFileSync(path.join(process.cwd(), "public/widget.js"), "utf8");
-
-type Listener = (event: { origin: string; data: unknown; source: unknown }) => void;
-
-function anchor() {
-  const a: Record<string, string> = {};
-  Object.defineProperty(a, "href", {
-    set(value: string) {
-      const u = new URL(value);
-      Object.assign(a, {
-        protocol: u.protocol,
-        hostname: u.hostname,
-        host: u.host,
-        port: u.port,
-        pathname: u.pathname,
-        search: u.search,
-        hash: u.hash,
-      });
-    },
-  });
-  return a;
-}
-
 /** Loads widget.js as if `scriptSrc` had been on a page with one hand-written embed frame. */
 function loadWidget(scriptSrc: string, frameSrc: string) {
-  const listeners: Record<string, Listener> = {};
-  const contentWindow = {};
-  const attributes: Record<string, string> = { src: frameSrc, "data-platzeo-embed": "" };
-  const iframe = {
-    style: {} as Record<string, string>,
-    contentWindow,
-    getAttribute: (name: string) => (name in attributes ? attributes[name] : null),
-    setAttribute: (name: string, value: string) => {
-      attributes[name] = value;
-    },
-  };
-  const document = {
-    currentScript: { src: scriptSrc },
-    readyState: "complete",
-    createElement: () => anchor(),
-    getElementsByTagName: () => [],
-    querySelectorAll: (selector: string) => (selector.startsWith("iframe") ? [iframe] : []),
-    addEventListener: () => {},
-    dispatchEvent: () => true,
-  };
-  const window = {
-    location: { href: "https://www.restaurant-website.example/", hostname: "www.restaurant-website.example" },
-    addEventListener: (name: string, fn: Listener) => {
-      listeners[name] = fn;
-    },
-  };
-  new Function("window", "document", "getComputedStyle", SOURCE)(window, document, () => ({ position: "static" }));
+  const page = widgetPage({ script: scriptSrc });
+  const iframe = page.add("iframe", { "data-platzeo-embed": "", src: frameSrc });
+  page.load();
 
   return {
     iframe,
     /** A resize message from `origin`; returns the height the frame has afterwards. */
-    resizeFrom(origin: string, height: number, source: unknown = contentWindow): string | undefined {
-      listeners.message({ origin, data: { type: "platzeo:resize", id: "platzeo-1", height }, source });
+    resizeFrom(origin: string, height: number, source: unknown = iframe.contentWindow): string | undefined {
+      page.message(iframe, { type: "platzeo:resize", id: "platzeo-1", height }, { origin, source });
       return iframe.style.height;
     },
   };
