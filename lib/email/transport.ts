@@ -48,6 +48,22 @@ function isAddress(value: string | null | undefined): value is string {
   return !!value && /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/.test(value.trim());
 }
 
+/**
+ * For the server log: how many recipients, never who. The log is read by
+ * people who have no business with a guest's address, and it is kept longer
+ * than the guest's data may be (finding MA-23). The message id is what the
+ * mail server's own log is searched with.
+ */
+function recipientCount(list: readonly string[]): string {
+  return list.length === 1 ? "1 recipient" : `${list.length} recipients`;
+}
+
+/** An error text without the addresses a mail server likes to repeat in it. */
+function withoutAddresses(error: unknown): string {
+  const text = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  return text.replace(/[^\s<>"'(),;:]+@[^\s<>"'(),;:]+/g, "<address>");
+}
+
 export async function sendMail({
   to: recipients,
   subject,
@@ -62,11 +78,10 @@ export async function sendMail({
     (address) => !!address && !isPlaceholderEmail(address),
   );
   if (list.length === 0) return false;
-  const to = list.join(", ");
 
   const transporter = createTransporter();
   if (!transporter) {
-    console.warn("[email] Skipping email to", to, "- SMTP not configured");
+    console.warn(`[email] Skipping a mail (${recipientCount(list)}) - SMTP not configured`);
     return false;
   }
 
@@ -85,10 +100,10 @@ export async function sendMail({
       text: text ?? htmlToText(html),
       ...(isAddress(replyTo) ? { replyTo: replyTo.trim() } : {}),
     });
-    console.log("[email] Sent to", to, "messageId:", info.messageId);
+    console.log(`[email] Sent (${recipientCount(list)}) messageId:`, info.messageId);
     return true;
   } catch (error) {
-    console.error("[email] Failed to send to", to, ":", error);
+    console.error(`[email] Failed to send (${recipientCount(list)}):`, withoutAddresses(error));
     return false;
   }
 }

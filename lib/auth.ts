@@ -207,6 +207,21 @@ class TooManyLoginAttempts extends CredentialsSignin {
 
 
 export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
+  // A wrong password or a limit that was reached is an everyday answer, not
+  // a fault: one line in the log, without the stack the library prints for
+  // every error (117 of them in one afternoon, finding MA-23). Everything
+  // else keeps its stack.
+  logger: {
+    error(error) {
+      if (error instanceof CredentialsSignin) {
+        console.warn(`[auth] sign-in refused (${error.code ?? "credentials"})`);
+        return;
+      }
+      console.error(`[auth][error] ${error.name}: ${error.message}`);
+      const cause = (error as { cause?: { err?: unknown } }).cause?.err;
+      console.error(cause instanceof Error ? (cause.stack ?? cause.message) : (error.stack ?? ""));
+    },
+  },
   pages: {
     signIn: "/login",
     // An unknown login route or a broken callback ends on our own login
