@@ -180,6 +180,8 @@ const STRINGS = {
   de: {
     loading: "Wird geladen…",
     noToken: "Kein gültiger Link. Bitte verwenden Sie den Link aus Ihrer Bestätigungs-E-Mail.",
+    otherRestaurant:
+      "Dieser Link gehört nicht zu diesem Restaurant. Bitte öffnen Sie ihn genau so, wie er in Ihrer E-Mail steht.",
     invalidTitle: "Link ungültig",
     details: {
       reservation: "Reservierungsdetails",
@@ -230,6 +232,8 @@ const STRINGS = {
   en: {
     loading: "Loading…",
     noToken: "This link is not valid. Please use the link from your confirmation e-mail.",
+    otherRestaurant:
+      "This link does not belong to this restaurant. Please open it exactly as it appears in your e-mail.",
     invalidTitle: "Invalid link",
     details: {
       reservation: "Reservation details",
@@ -363,14 +367,18 @@ export function ManageClient({ slug, kind, token, lang, restaurant }: ManageClie
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
-        setError(translateBookingError(err, lang));
+        // This page only renders for a restaurant that exists, so "not
+        // found" here means the link was opened on another restaurant's
+        // address (VG-13).
+        const code = typeof err === "object" && err !== null ? (err as { code?: unknown }).code : undefined;
+        setError(code === "RESTAURANT_NOT_FOUND" ? s.otherRestaurant : translateBookingError(err, lang));
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
 
     return () => controller.abort();
-  }, [slug, kind, token, lang]);
+  }, [slug, kind, token, lang, s.otherRestaurant]);
 
   async function handleCancel() {
     if (!token) return;
