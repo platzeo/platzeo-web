@@ -180,16 +180,16 @@ export async function sendQuotaMails(
   orgId: string,
   period: string,
   kinds: readonly QuotaMailKind[],
-): Promise<void> {
-  if (kinds.length === 0) return;
+): Promise<number> {
+  if (kinds.length === 0) return 0;
   const [org] = await db
     .select()
     .from(organisations)
     .where(eq(organisations.id, orgId))
     .limit(1);
-  if (!org) return;
+  if (!org) return 0;
   const state = resolveBillingState(org);
-  if (!isMetered(state)) return;
+  if (!isMetered(state)) return 0;
   const q = quotaStatus(state, await loadUsage(orgId, period));
   const ctx: Partial<BillingMailContext> = {
     planName: state.plan.name,
@@ -202,9 +202,11 @@ export async function sendQuotaMails(
     graceLeft: q.graceLeft,
     credits: q.packCredits,
   };
+  let sentCount = 0;
   for (const kind of kinds) {
-    await sendBillingMail(orgId, kind, period, ctx);
+    if ((await sendBillingMail(orgId, kind, period, ctx)) === "sent") sentCount += 1;
   }
+  return sentCount;
 }
 
 /** Fire-and-forget variant for request handlers: never throws, never blocks the response. */
