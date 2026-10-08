@@ -31,6 +31,18 @@ export const SHARE_IMAGE = {
 };
 
 /**
+ * Home-screen icon and web app manifest of the site: static files in
+ * public/, linked from the pages that use `marketingMetadata` and from no
+ * other. Next's file conventions (app/apple-icon.png, app/manifest.ts) would
+ * put the links on every page, also on the restaurants' booking pages, where
+ * these paths answer 404 and a manifest named platzeo would be wrong.
+ */
+const SITE_ICONS: Pick<Metadata, "icons" | "manifest"> = {
+  icons: { apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }] },
+  manifest: "/manifest.webmanifest",
+};
+
+/**
  * Title, description, canonical address and share data of one marketing
  * page. `path` is the address as a visitor types it; relative addresses are
  * resolved against `metadataBase` of the root layout.
@@ -54,6 +66,7 @@ export function marketingMetadata({
     title,
     description,
     alternates: { canonical: path },
+    ...SITE_ICONS,
     ...(index ? {} : { robots: { index: false, follow: false } }),
     openGraph: {
       type: "website",

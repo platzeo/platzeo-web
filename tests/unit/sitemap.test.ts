@@ -52,9 +52,13 @@ describe("sitemap pages", () => {
   });
 
   it("leaves out the forms, the private areas and the restaurants' pages", () => {
-    for (const name of ["admin", "platform", "my", "login", "signup", "invite", "forgot-password", "reset-password", "[slug]"]) {
+    for (const name of ["admin", "platform", "my", "login", "invite", "forgot-password", "reset-password", "[slug]"]) {
       expect(NOT_IN_SITEMAP, name).toContain(name);
     }
+    // The sign-up form is a page to be found (M-034): listed, and not kept
+    // from crawlers.
+    expect(SITEMAP_PAGES).toContain("/signup");
+    expect(ROBOTS_DISALLOW).not.toContain("/signup");
     expect(SITEMAP_PAGES).toContain("/");
     expect(new Set(SITEMAP_PAGES).size).toBe(SITEMAP_PAGES.length);
   });

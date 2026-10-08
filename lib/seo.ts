@@ -20,6 +20,9 @@ export const SITEMAP_PAGES = [
   "/support",
   "/status",
   "/ueber-uns",
+  // The sign-up form is the page the site sends everybody to: it is meant
+  // to be found, unlike the forms for people who already have an account.
+  "/signup",
   "/impressum",
   "/datenschutz",
   "/agb",
@@ -36,7 +39,6 @@ export const NOT_IN_SITEMAP = [
   "platform",
   "my",
   "login",
-  "signup",
   "invite",
   "forgot-password",
   "reset-password",
@@ -56,7 +58,6 @@ export const ROBOTS_DISALLOW = [
   // crawlers out of /api-referenz, a page the sitemap lists.
   "/api/",
   "/login",
-  "/signup",
   "/invite",
   "/reset-password",
   "/forgot-password",

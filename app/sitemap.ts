@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
  * (lib/seo.ts) and every published help article.
  *
  * Not in it, on purpose:
- *  - login, signup, password and invitation forms, /admin, /platform, /my
+ *  - login, password and invitation forms, /admin, /platform, /my
  *    and the API (robots.txt keeps crawlers out of them as well);
  *  - the restaurants' booking pages. Each lives on its own host
  *    (`<slug>.platzeo.de`), and a sitemap may only list addresses of the
