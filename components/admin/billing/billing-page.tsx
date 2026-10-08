@@ -173,11 +173,14 @@ export function BillingPage() {
           {loadError && !overview && (
             <div>
               <InlineError message={loadError} />
-              <div className="mt-4">
-                <Button variant="secondary" onClick={() => void load()}>
-                  Erneut versuchen
-                </Button>
-              </div>
+              {/* Without an organisation there is nothing a retry could load. */}
+              {hasOrganisation && (
+                <div className="mt-4">
+                  <Button variant="secondary" onClick={() => void load()}>
+                    Erneut versuchen
+                  </Button>
+                </div>
+              )}
             </div>
           )}
           {!overview && !loadError && <Muted>Die Abrechnung wird geladen …</Muted>}
