@@ -1581,12 +1581,16 @@ export const loyaltyTransactions = pgTable(
     type: loyaltyTxTypeEnum("type").notNull(),
     delta: integer("delta").notNull(),
     note: text("note"),
+    // The reward a redemption was for; NULL for the programme's main reward
+    // and for everything that is not a redemption.
+    rewardId: uuid("reward_id").references(() => loyaltyRewards.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     index("loyalty_transactions_card_idx").on(t.cardId),
     index("loyalty_transactions_reservation_idx").on(t.reservationId),
     index("loyalty_transactions_user_idx").on(t.userId),
+    index("loyalty_transactions_reward_idx").on(t.rewardId),
   ]
 );
 
