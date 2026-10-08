@@ -973,7 +973,8 @@ describe("data a role may not see", () => {
       await request(`/api/admin/reservations?date=${a.reservation.date}`, { jar: service }),
     );
     expect(today.map((r) => r.id)).toContain(a.reservation.id);
-    for (const r of today) expect(Object.keys(r.guest).sort()).toEqual(["firstName", "id", "lastName"]);
+    // The name, and whether a mail can reach the guest (LT-002), not the address.
+    for (const r of today) expect(Object.keys(r.guest).sort()).toEqual(["firstName", "hasEmail", "id", "lastName"]);
 
     const old = await request(`/api/admin/reservations?date=${a.oldReservation.date}`, { jar: service });
     expect(json<unknown[]>(old)).toEqual([]);

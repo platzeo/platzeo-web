@@ -251,8 +251,32 @@ describe("POST /api/admin/reservations", () => {
 
     const res = await request("/api/admin/reservations", { method: "POST", jar, json: { ...entry("rita.rest@example.com"), time: "20:00" } });
     expect(res.status, res.body).toBe(201);
-    const guest = res.json<{ guest: Record<string, unknown> }>().guest;
-    expect(Object.keys(guest).sort()).toEqual(["firstName", "id", "lastName"]);
+    const created = res.json<{ id: string; guest: Record<string, unknown> }>();
+    const guest = created.guest;
+    // LT-002: the name, and whether a mail can reach the guest. The page
+    // builds "Der Gast erhält eine E-Mail." from that; the address stays out.
+    expect(guest).toEqual({ id: guest.id, firstName: guest.firstName, lastName: guest.lastName, hasEmail: true });
+    expect(res.body).not.toContain("rita.rest@example.com");
+
+    const noAddress = await request("/api/admin/reservations", {
+      method: "POST",
+      jar,
+      json: { ...entry(""), guestFirstName: "Otto", guestLastName: "Ohne", guestPhone: "+49 30 5551234", date: "2031-05-07" },
+    });
+    expect(noAddress.status, noAddress.body).toBe(201);
+    const second = noAddress.json<{ id: string; guest: Record<string, unknown> }>();
+    expect(second.guest.hasEmail).toBe(false);
+
+    type Listed = { id: string; guest: Record<string, unknown> };
+    const one = await request(`/api/admin/reservations/${created.id}`, { jar });
+    expect(one.json<Listed>().guest).toEqual(guest);
+    const list = (await request(`/api/admin/reservations?date=${entry("x").date}`, { jar })).json<Listed[]>();
+    expect(list.find((r) => r.id === created.id)?.guest).toEqual(guest);
+    const nextDay = (await request("/api/admin/reservations?date=2031-05-07", { jar })).json<Listed[]>();
+    expect(nextDay.find((r) => r.id === second.id)?.guest.hasEmail).toBe(false);
+    // With guest data the flag is there as well.
+    const full = (await request(`/api/admin/reservations/${created.id}`, { jar: owner })).json<Listed>();
+    expect(full.guest).toMatchObject({ email: "rita.rest@example.com", hasEmail: true });
   });
 
   // W-119: zod's own sentence for a missing name is English.

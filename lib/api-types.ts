@@ -114,7 +114,10 @@ export type ReservationRow = Row<typeof reservations>;
 
 /** The guest on a reservation: the whole row with `guests.read`, the name without. */
 export type ReservationGuest = Pick<GuestRow, "id" | "firstName" | "lastName"> &
-  Partial<Omit<GuestRow, "id" | "firstName" | "lastName">>;
+  Partial<Omit<GuestRow, "id" | "firstName" | "lastName">> & {
+    /** Whether a mail can reach the guest; sent to every role, the address is not. */
+    hasEmail?: boolean;
+  };
 
 /** A reservation with its guest and its (first) table, as the lists send it. */
 export type ReservationWithGuest = ReservationRow & {

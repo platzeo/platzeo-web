@@ -9,6 +9,7 @@ import {
 } from "@/lib/db/schema";
 import { eq, and, sql, inArray, getTableColumns, gt, gte, lte, desc } from "drizzle-orm";
 import { authorize, type RestaurantContext } from "@/lib/permissions/authorize";
+import { withMailFlag } from "@/lib/reservation-guest-mail";
 import { apiError, fieldErrors, readJson, validationError } from "@/lib/api-errors";
 import {
   canSeeReservationDate,
@@ -125,7 +126,7 @@ async function searchReservations(ctx: RestaurantContext, rawQuery: string) {
       ...r.reservation,
       declined: requestKinds.get(r.reservation.id) === "declined",
       withdrawn: requestKinds.get(r.reservation.id) === "withdrawn",
-      guest: guestOnReservation(ctx, r.guest),
+      guest: withMailFlag(guestOnReservation(ctx, r.guest), r.guest),
       table: r.table,
     })),
   );
@@ -165,7 +166,7 @@ async function openRequests(ctx: RestaurantContext) {
       ...r.reservation,
       declined: false,
       withdrawn: false,
-      guest: guestOnReservation(ctx, r.guest),
+      guest: withMailFlag(guestOnReservation(ctx, r.guest), r.guest),
       table: r.table,
     })),
   );
@@ -243,7 +244,7 @@ export async function GET(request: NextRequest) {
     // A request the guest cancelled or that ran out: it goes back to an
     // open request, not to a confirmed reservation.
     withdrawn: requestKinds.get(r.reservation.id) === "withdrawn",
-    guest: guestOnReservation(ctx, r.guest),
+    guest: withMailFlag(guestOnReservation(ctx, r.guest), r.guest),
     table: r.table,
   }));
 
@@ -578,7 +579,7 @@ export async function POST(request: NextRequest) {
 
   if (created.duplicate) {
     return Response.json(
-      { ...reservation, guest: guestOnReservation(ctx, guest), duplicate: true },
+      { ...reservation, guest: withMailFlag(guestOnReservation(ctx, guest), guest), duplicate: true },
       { status: 200 },
     );
   }
@@ -639,5 +640,5 @@ export async function POST(request: NextRequest) {
 
   // Without `guests.read` the answer names the guest and nothing more, like
   // the lists do; the stored row carries contact data and notes.
-  return Response.json({ ...reservation, guest: guestOnReservation(ctx, guest) }, { status: 201 });
+  return Response.json({ ...reservation, guest: withMailFlag(guestOnReservation(ctx, guest), guest) }, { status: 201 });
 }

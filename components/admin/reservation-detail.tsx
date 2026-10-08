@@ -309,7 +309,9 @@ export function ReservationDetail() {
   const canMoveTable = canEdit || canStatus;
 
   const email = reservation ? guestEmail(reservation) : "";
-  const hasMail = email !== "";
+  // The server says whether a mail can reach the guest; a role without
+  // guest data does not get the address itself (LT-002).
+  const hasMail = reservation?.guest?.hasEmail ?? email !== "";
   const actions = reservation
     ? actionsFor(reservation, hasMail).filter((a) => {
         // Only steps the server takes (lib/reservation-status.ts).

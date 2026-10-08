@@ -5,6 +5,7 @@ import { eq, and, gte, lte } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { apiError } from "@/lib/api-errors";
 import { clampToReservationWindow, guestOnReservation } from "@/lib/permissions/day-plan";
+import { withMailFlag } from "@/lib/reservation-guest-mail";
 import { reservationTableIds } from "@/lib/table-state";
 
 export async function GET(request: NextRequest) {
@@ -66,7 +67,7 @@ export async function GET(request: NextRequest) {
     const tableIds = reservationTableIds(r.reservation);
     return {
       ...r.reservation,
-      guest: guestOnReservation(ctx, r.guest),
+      guest: withMailFlag(guestOnReservation(ctx, r.guest), r.guest),
       table: r.table,
       tableIds,
       tableNames: tableIds.flatMap((id) => tableNameById.get(id) ?? []),

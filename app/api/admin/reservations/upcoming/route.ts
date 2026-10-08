@@ -8,6 +8,7 @@ import {
 import { eq, and, gte, lte, sql } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { guestOnReservation, reservationWindow } from "@/lib/permissions/day-plan";
+import { withMailFlag } from "@/lib/reservation-guest-mail";
 import { todayStr } from "@/lib/dates";
 
 export async function GET(request: NextRequest) {
@@ -52,7 +53,7 @@ export async function GET(request: NextRequest) {
 
   const result = rows.map((r) => ({
     ...r.reservation,
-    guest: guestOnReservation(ctx, r.guest),
+    guest: withMailFlag(guestOnReservation(ctx, r.guest), r.guest),
     table: r.table,
   }));
 

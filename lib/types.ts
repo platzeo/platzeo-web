@@ -237,6 +237,8 @@ export interface Guest {
   // Contact data, notes and counters are sent to roles with `guests.read`
   // only; the others get the name.
   email?: string;
+  /** On a reservation: whether a mail can reach the guest. Sent to every role. */
+  hasEmail?: boolean;
   phone?: string | null;
   notes?: string | null;
   marketingConsent?: boolean;

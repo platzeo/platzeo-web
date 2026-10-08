@@ -13,6 +13,7 @@ import { authorize, notFound } from "@/lib/permissions/authorize";
 import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import type { RestaurantPermission } from "@/lib/permissions/catalogue";
 import { canSeeReservationDate, guestOnReservation } from "@/lib/permissions/day-plan";
+import { withMailFlag } from "@/lib/reservation-guest-mail";
 import {
   sendBookingConfirmedEmail,
   sendBookingCancelledEmail,
@@ -94,7 +95,7 @@ export async function GET(
     ...row.reservation,
     declined: requestKind === "declined",
     withdrawn: requestKind === "withdrawn",
-    guest: guestOnReservation(ctx, row.guest),
+    guest: withMailFlag(guestOnReservation(ctx, row.guest), row.guest),
     table: row.table,
   });
 }
