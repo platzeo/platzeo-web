@@ -1,8 +1,10 @@
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { validationError } from "@/lib/api-errors";
-import { isUuid, listReachableRestaurants } from "@/lib/permissions/access";
+import { accountPermissions, isUuid, listReachableRestaurants } from "@/lib/permissions/access";
+import { recordEvent } from "@/lib/events";
+import { loadMember } from "@/lib/permissions/team";
 import { loadAccessOverview } from "@/lib/permissions/overview";
-import { writeSelection } from "@/lib/permissions/selection";
+import { readSelection, writeSelection } from "@/lib/permissions/selection";
 
 /**
  * POST /api/admin/me/restaurant   { restaurantId }
@@ -23,12 +25,37 @@ export async function POST(request: Request) {
   }
 
   const reachable = await listReachableRestaurants(ctx.user);
-  if (!reachable.some((r) => r.id === restaurantId)) {
+  const target = reachable.find((r) => r.id === restaurantId);
+  if (!target) {
     // Same answer for "does not exist" and "not yours".
     return notFound("Restaurant nicht gefunden");
   }
 
+  // Read before the selection is written: was the restaurant open already?
+  const { selectedRestaurantId: before } = await readSelection(ctx.user.id);
   await writeSelection(ctx.user.id, restaurantId);
+
+  // An organisation owner who opens a restaurant through the organisation
+  // (not as a member of its team) leaves the same entry as platform staff
+  // entering it: the team sees in its activity log who came in from above.
+  // Recorded when the restaurant changes, not when the open one is chosen again.
+  if (
+    target.via === "organisation" &&
+    before !== restaurantId &&
+    accountPermissions(ctx.user).has("org.restaurants.enter") &&
+    // A member of the team is no visitor: switching between one's own
+    // restaurants is not an entry.
+    !(await loadMember(restaurantId, ctx.user.id))
+  ) {
+    await recordEvent({ user: ctx.user, via: "organisation" }, {
+      action: "access.entered",
+      restaurantId: target.id,
+      organisationId: ctx.user.orgId,
+      entity: { type: "restaurant", id: target.id, label: target.name },
+      summary: `Restaurant geöffnet als Organisationsinhaber: ${target.name}`,
+      meta: { mode: "organisation" },
+    });
+  }
 
   // The cookie written above is not visible to this request, so build the
   // answer for the new restaurant explicitly.
