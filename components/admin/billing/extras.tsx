@@ -204,7 +204,7 @@ export function LoyaltySection({
                 <>
                   Das Treueprogramm läuft{periodEnd ? ` noch bis ${periodEnd}` : " bis zum Ende des bezahlten Zeitraums"}{" "}
                   und wird danach eingefroren: keine neuen Karten, Stempel oder Punkte. Bestehende
-                  Karten bleiben sichtbar, verdiente Prämien können noch{" "}
+                  Karten bleiben sichtbar, verdiente Belohnungen können noch{" "}
                   {LOYALTY_REDEEM_GRACE_DAYS} Tage eingelöst werden.
                   Es wird nichts gelöscht und nichts erstattet.
                 </>

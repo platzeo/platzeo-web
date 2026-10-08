@@ -102,7 +102,7 @@ const faqs = [
   },
   {
     q: "Wie funktioniert das Treueprogramm-Add-on?",
-    a: `In der Testphase ist das Treueprogramm enthalten. Danach buchen Sie es für ${LOYALTY_PRICE} pro Monat zusätzlich zu Ihrem Tarif: Stempelkarten oder Punktesysteme inkl. Apple & Google Wallet, verfügbar für alle Tarife. Wenn Sie das Add-on kündigen, läuft es bis zum Ende des Abrechnungszeitraums. Danach werden keine neuen Karten, Stempel oder Punkte mehr vergeben. Bestehende Karten bleiben sichtbar, und bereits verdiente Prämien können noch ${LOYALTY_REDEEM_GRACE_DAYS} Tage eingelöst werden. Es wird nichts gelöscht: Wenn Sie das Add-on wieder buchen, ist alles wie zuvor.`,
+    a: `In der Testphase ist das Treueprogramm enthalten. Danach buchen Sie es für ${LOYALTY_PRICE} pro Monat zusätzlich zu Ihrem Tarif: Stempelkarten oder Punktesysteme inkl. Apple & Google Wallet, verfügbar für alle Tarife. Wenn Sie das Add-on kündigen, läuft es bis zum Ende des Abrechnungszeitraums. Danach werden keine neuen Karten, Stempel oder Punkte mehr vergeben. Bestehende Karten bleiben sichtbar, und bereits verdiente Belohnungen können noch ${LOYALTY_REDEEM_GRACE_DAYS} Tage eingelöst werden. Es wird nichts gelöscht: Wenn Sie das Add-on wieder buchen, ist alles wie zuvor.`,
   },
   {
     q: "Wie wird abgerechnet?",

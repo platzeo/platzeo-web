@@ -62,7 +62,7 @@ const groups = [
     items: [
       {
         title: "Stempelkarten oder Punkte",
-        description: `Pro Restaurant konfigurierbar, mit Prämien beim Erreichen von Meilensteinen. In der Testphase enthalten, danach als Add-on für ${LOYALTY_PRICE} im Monat.`,
+        description: `Pro Restaurant konfigurierbar, mit Belohnungen beim Erreichen von Meilensteinen. In der Testphase enthalten, danach als Add-on für ${LOYALTY_PRICE} im Monat.`,
       },
       {
         title: "Apple Wallet und Google Wallet",

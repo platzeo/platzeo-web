@@ -405,7 +405,7 @@ export function loyaltyText(o: BillingOverviewPayload, now: Date = new Date()): 
   if (o.loyalty.booked && o.loyalty.endsAt) {
     return {
       headline: `Läuft bis ${formatDate(o.loyalty.endsAt)}`,
-      detail: `Danach werden keine neuen Karten, Stempel oder Punkte mehr vergeben. Bestehende Karten bleiben sichtbar, und verdiente Prämien können noch ${LOYALTY_REDEEM_GRACE_DAYS} Tage eingelöst werden. Es wird nichts gelöscht.`,
+      detail: `Danach werden keine neuen Karten, Stempel oder Punkte mehr vergeben. Bestehende Karten bleiben sichtbar, und verdiente Belohnungen können noch ${LOYALTY_REDEEM_GRACE_DAYS} Tage eingelöst werden. Es wird nichts gelöscht.`,
     };
   }
   if (o.loyalty.booked) {
@@ -415,8 +415,8 @@ export function loyaltyText(o: BillingOverviewPayload, now: Date = new Date()): 
     const until = new Date(new Date(o.loyalty.endedAt).getTime() + LOYALTY_REDEEM_GRACE_DAYS * DAY_MS);
     const redeem =
       until.getTime() > now.getTime()
-        ? `Verdiente Prämien können noch bis ${formatDate(until)} eingelöst werden.`
-        : "Die Frist zum Einlösen verdienter Prämien ist abgelaufen.";
+        ? `Verdiente Belohnungen können noch bis ${formatDate(until)} eingelöst werden.`
+        : "Die Frist zum Einlösen verdienter Belohnungen ist abgelaufen.";
     return {
       headline: `Beendet am ${formatDate(o.loyalty.endedAt)}`,
       detail: `Bestehende Karten bleiben sichtbar, neue Stempel oder Punkte werden nicht vergeben. ${redeem} Wenn Sie das Treueprogramm wieder buchen, ist alles wie zuvor.`,

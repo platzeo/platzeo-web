@@ -1434,7 +1434,7 @@ Ein Paket enthält ${RESERVATION_PACK.size} Online-Reservierungen und kostet ein
 
 ## Treueprogramm
 
-Das Treueprogramm ist in der Testphase enthalten und danach ein Add-on für ${LOYALTY_PRICE} pro Monat. Wenn Sie es kündigen, läuft es bis zum Ende des Abrechnungszeitraums. Danach werden keine neuen Karten, Stempel oder Punkte mehr vergeben. Bestehende Karten und Wallet-Pässe bleiben sichtbar, und verdiente Prämien können noch ${LOYALTY_REDEEM_GRACE_DAYS} Tage eingelöst werden. Es wird nichts gelöscht: Wenn Sie das Add-on wieder buchen, ist alles wie zuvor.
+Das Treueprogramm ist in der Testphase enthalten und danach ein Add-on für ${LOYALTY_PRICE} pro Monat. Wenn Sie es kündigen, läuft es bis zum Ende des Abrechnungszeitraums. Danach werden keine neuen Karten, Stempel oder Punkte mehr vergeben. Bestehende Karten und Wallet-Pässe bleiben sichtbar, und verdiente Belohnungen können noch ${LOYALTY_REDEEM_GRACE_DAYS} Tage eingelöst werden. Es wird nichts gelöscht: Wenn Sie das Add-on wieder buchen, ist alles wie zuvor.
 
 ## Tarif wechseln
 

@@ -356,7 +356,7 @@ export const BILLING_MAILS = {
     title: "Das Treueprogramm ist aktiv",
     paragraphs: [
       `das Zusatzmodul Treueprogramm ist für ${c.orgName} gebucht (${LOYALTY_PRICE} pro Monat, zusätzlich zu Ihrem Tarif).`,
-      "Sie können jetzt Treuekarten ausgeben, Stempel oder Punkte vergeben und Prämien einlösen. Karten und Guthaben aus einer früheren Nutzung sind wieder da.",
+      "Sie können jetzt Treuekarten ausgeben, Stempel oder Punkte vergeben und Belohnungen einlösen. Karten und Guthaben aus einer früheren Nutzung sind wieder da.",
     ],
     button: { label: "Abrechnung öffnen", url: c.billingUrl },
   }),
@@ -365,7 +365,7 @@ export const BILLING_MAILS = {
     title: "Das Treueprogramm ist gekündigt",
     paragraphs: [
       `das Zusatzmodul Treueprogramm für ${c.orgName} endet am ${c.date}. Bis dahin funktioniert alles wie gewohnt.`,
-      "Danach wird das Programm eingefroren: keine neuen Karten, keine neuen Stempel oder Punkte. Bestehende Karten und Wallet-Pässe Ihrer Gäste bleiben sichtbar, und bereits verdiente Prämien können noch 90 Tage eingelöst werden. Es wird nichts gelöscht.",
+      "Danach wird das Programm eingefroren: keine neuen Karten, keine neuen Stempel oder Punkte. Bestehende Karten und Wallet-Pässe Ihrer Gäste bleiben sichtbar, und bereits verdiente Belohnungen können noch 90 Tage eingelöst werden. Es wird nichts gelöscht.",
     ],
     button: { label: "Abrechnung öffnen", url: c.billingUrl },
   }),
@@ -374,7 +374,7 @@ export const BILLING_MAILS = {
     title: "Das Treueprogramm ist eingefroren",
     paragraphs: [
       `das Zusatzmodul Treueprogramm für ${c.orgName} ist beendet. Neue Karten, Stempel und Punkte sind nicht mehr möglich.`,
-      `Bestehende Karten und Wallet-Pässe bleiben sichtbar. Bereits verdiente Prämien können Ihre Gäste noch bis zum ${c.date} einlösen. Wenn Sie das Modul wieder buchen, ist alles unverändert wieder da.`,
+      `Bestehende Karten und Wallet-Pässe bleiben sichtbar. Bereits verdiente Belohnungen können Ihre Gäste noch bis zum ${c.date} einlösen. Wenn Sie das Modul wieder buchen, ist alles unverändert wieder da.`,
     ],
     button: { label: "Abrechnung öffnen", url: c.billingUrl },
   }),
