@@ -13,12 +13,13 @@
 // mail is never sent half-styled.
 
 import { contrastRatio, isValidHex, mixHex } from "@/lib/booking-styling";
+import { ownImagePath } from "@/lib/own-image";
 import { escapeHtml, escapeUrl } from "@/lib/security";
 
 export interface MailBrand {
   /** Restaurant name, shown next to the logo. */
   name: string;
-  /** As stored: a path of this app ("/uploads/…") or an https address. */
+  /** As stored: a path of this app ("/uploads/…"). */
   logoUrl?: string | null;
   /** `#rrggbb` as stored. */
   primaryColor?: string | null;
@@ -51,22 +52,25 @@ export function mailAccentColor(primary: string | null | undefined): string | nu
 /**
  * Absolute address of a logo a mail client can show, or `null`.
  *
+ * Only an image of this app (an upload, or a picture the app ships): the
+ * same rule as on the restaurant's pages (lib/own-image.ts), so a mail never
+ * makes a guest's mail client fetch from another server.
+ *
  * Not SVG: Gmail, Outlook and most webmailers do not show SVG images. PNG,
  * JPEG, GIF and WebP are let through. Uploaded logos are stored as WebP,
  * which Gmail, Apple Mail and Outlook on the web show; the classic Outlook
- * for Windows does not, and shows the restaurant's name (the alt text)
- * in its place.
+ * for Windows does not, and shows the restaurant's name without the
+ * picture.
  */
 export function mailLogoUrl(logoUrl: string | null | undefined, baseUrl: string): string | null {
-  const raw = (logoUrl ?? "").trim();
-  if (!raw) return null;
+  const path = ownImagePath((logoUrl ?? "").trim());
+  if (!path) return null;
   let url: URL;
   try {
-    url = raw.startsWith("/") && !raw.startsWith("//") ? new URL(raw, baseUrl) : new URL(raw);
+    url = new URL(path, baseUrl);
   } catch {
     return null;
   }
-  if (url.protocol !== "https:" && !(raw.startsWith("/") && url.protocol === "http:")) return null;
   if (!/\.(png|jpe?g|gif|webp)$/i.test(url.pathname)) return null;
   return url.toString();
 }

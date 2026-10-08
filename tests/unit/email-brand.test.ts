@@ -43,14 +43,15 @@ describe("the restaurant's colour in a mail", () => {
 });
 
 describe("the restaurant's logo in a mail", () => {
-  it("is an uploaded or https raster image, with its full address", () => {
+  it("is an uploaded raster image of this app, with its full address", () => {
     expect(mailLogoUrl("/uploads/abc/logo.webp", BASE)).toBe("https://platzeo.de/uploads/abc/logo.webp");
-    expect(mailLogoUrl("https://cdn.example/logo.PNG?v=2", BASE)).toBe("https://cdn.example/logo.PNG?v=2");
+    expect(mailLogoUrl("/uploads/abc/logo.webp?v=17", BASE)).toBe("https://platzeo.de/uploads/abc/logo.webp?v=17");
     expect(mailLogoUrl("/uploads/abc/logo.jpeg", "http://localhost:3000")).toBe("http://localhost:3000/uploads/abc/logo.jpeg");
+    expect(mailLogoUrl("/logos/platzeo-header.png", BASE)).toBe("https://platzeo.de/logos/platzeo-header.png");
   });
 
-  it("is never an SVG, a plain http address of another site or something that is no address", () => {
-    for (const value of [null, "", "/logos/platzeo-icon-green.svg", "https://cdn.example/logo.svg", "http://cdn.example/logo.png", "//cdn.example/logo.png", "javascript:alert(1)", "data:image/png;base64,AAAA", "logo"]) {
+  it("is never an SVG, an address of another server or something that is no address", () => {
+    for (const value of [null, "", "/logos/platzeo-icon-green.svg", "https://cdn.example/logo.svg", "https://cdn.example/logo.png", "http://cdn.example/logo.png", "//cdn.example/logo.png", "/uploads/../admin/logo.png", "/elsewhere/logo.png", "javascript:alert(1)", "data:image/png;base64,AAAA", "logo"]) {
       expect(mailLogoUrl(value, BASE), String(value)).toBeNull();
     }
   });
