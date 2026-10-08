@@ -10,6 +10,7 @@ import {
 import { eq, and, inArray } from "drizzle-orm";
 import { sendBookingCancelledEmail } from "@/lib/email";
 import { dispatchWebhook } from "@/lib/webhooks";
+import { recordReservationChanged } from "@/lib/events";
 import { clientIp, hashToken, rateLimit } from "@/lib/security";
 import { bookingErrorResponse, resolveBookingLang } from "@/lib/booking-errors";
 import { releaseReservationQuota } from "@/lib/billing/quota";
@@ -231,6 +232,7 @@ export async function POST(
       )
       .returning();
     if (row) await releaseReservationQuota(tx, row.id);
+    if (row) await recordReservationChanged({ guest: null }, { before: reservation, after: row }, tx);
     return row;
   });
   if (!updated) {

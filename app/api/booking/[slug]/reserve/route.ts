@@ -19,6 +19,7 @@ import {
 } from "@/lib/email";
 import { bookingReserveApiSchema, zodFieldErrors } from "@/lib/validations";
 import { dispatchWebhook } from "@/lib/webhooks";
+import { recordReservationCreated } from "@/lib/events";
 import {
   appBaseUrl,
   clientIp,
@@ -317,6 +318,8 @@ export async function POST(
           expiresAt: new Date(Date.now() + 30 * 60 * 1000), // 30 minutes
         });
       }
+
+      await recordReservationCreated({ guest }, { reservation, guest, awaitingVerification: !!verifyToken }, tx);
 
       // Count the reservation against the organisation's monthly allowance.
       // Last step on purpose: it takes the counter lock, which is held until

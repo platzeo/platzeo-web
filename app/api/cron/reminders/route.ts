@@ -11,6 +11,7 @@ import { sendBookingReminderEmail } from "@/lib/email";
 import { appBaseUrl, generateSecureToken, hashToken, safeEqual } from "@/lib/security";
 import { addDaysStr, todayStr } from "@/lib/dates";
 import { dispatchWebhook } from "@/lib/webhooks";
+import { recordReservationChanged } from "@/lib/events";
 import { releaseReservationQuota } from "@/lib/billing/quota";
 
 /**
@@ -207,6 +208,9 @@ async function cancelExpiredVerifications(): Promise<{ cancelled: number }> {
       )
       .returning();
     for (const row of rows) await releaseReservationQuota(tx, row.id, { now });
+    for (const row of rows) {
+      await recordReservationChanged({ system: "cron" }, { before: { ...row, status: "pending" }, after: row, expired: true }, tx);
+    }
     return rows;
   });
 

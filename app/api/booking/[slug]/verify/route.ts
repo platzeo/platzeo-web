@@ -13,6 +13,7 @@ import {
 } from "@/lib/email";
 import { hashToken } from "@/lib/security";
 import { dispatchWebhook } from "@/lib/webhooks";
+import { recordReservationChanged, recordReservationVerified } from "@/lib/events";
 import { isRequestMode } from "@/lib/availability";
 import {
   bookingErrorResponse,
@@ -130,6 +131,9 @@ export async function GET(
         )
         .returning();
       if (row) await releaseReservationQuota(tx, row.id);
+      if (row) {
+        await recordReservationChanged({ system: "system" }, { before: reservation, after: row, guest, expired: true }, tx);
+      }
       return row;
     });
 
@@ -167,6 +171,7 @@ export async function GET(
     .set({ status: newStatus, updatedAt: new Date() })
     .where(eq(reservations.id, reservation.id))
     .returning();
+  if (updated) await recordReservationVerified({ guest }, { before: reservation, after: updated, guest });
 
   if (newStatus === "confirmed") {
     dispatchWebhook({
