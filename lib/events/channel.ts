@@ -10,7 +10,7 @@ export const EVENTS_CHANNEL = "platzeo_events";
  * types only, never names or contact data.
  */
 export type NotifyPayload = {
-  /** Restaurant. */
+  /** Restaurant; "*" for a close that applies wherever the person is connected. */
   r: string;
   /** Id of the realtime_events row; absent when nothing is published. */
   i?: number;

@@ -17,6 +17,7 @@ import postgres from "postgres";
 import { db } from "@/lib/db";
 import { realtimeEvents } from "@/lib/db/schema";
 import { dayPlanWindowAt } from "@/lib/permissions/day-plan";
+import { MAX_STREAMS_PER_DEVICE, MAX_STREAMS_PER_USER } from "./catalogue";
 import { EVENTS_CHANNEL, type NotifyPayload } from "./channel";
 
 /** What a stream sends to its client for one change. */
@@ -40,9 +41,7 @@ export type Subscriber = {
   close(reason: string): void;
 };
 
-/** Open streams per person and per device, in one server process. */
-export const MAX_STREAMS_PER_USER = 6;
-export const MAX_STREAMS_PER_DEVICE = 2;
+export { MAX_STREAMS_PER_DEVICE, MAX_STREAMS_PER_USER };
 
 type Hub = {
   subscribers: Map<string, Set<Subscriber>>;
@@ -97,6 +96,20 @@ function mayReceive(sub: Subscriber, permission: string, topic: string, date: st
 function deliver(payload: NotifyPayload): void {
   const h = hub();
   if (payload.i && payload.i > h.lastSeenId) h.lastSeenId = payload.i;
+
+  if (payload.r === "*") {
+    // A person or device named without a restaurant: close them everywhere.
+    if (payload.c && (payload.c.u || payload.c.d)) {
+      for (const set of h.subscribers.values()) {
+        for (const sub of [...set]) {
+          if ((!!payload.c.u && sub.userId === payload.c.u) || (!!payload.c.d && sub.deviceId === payload.c.d)) {
+            sub.close("access-changed");
+          }
+        }
+      }
+    }
+    return;
+  }
 
   const subs = h.subscribers.get(payload.r);
   if (subs && subs.size > 0) {

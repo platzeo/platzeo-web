@@ -26,7 +26,7 @@
  */
 import { eq, sql } from "drizzle-orm";
 import { db, type Database } from "@/lib/db";
-import { apiKeys, auditLog, pushOutbox, realtimeEvents } from "@/lib/db/schema";
+import { apiKeys, auditLog, pushOutbox, realtimeEvents, restaurants } from "@/lib/db/schema";
 import { resolveActor, type EventBy, type ResolvedActor } from "./actor";
 import { ACTIONS, REALTIME_TOPICS, type AuditAction } from "./catalogue";
 import type { Change } from "./diff";
@@ -117,64 +117,94 @@ async function write(conn: Database | Tx, by: EventBy, event: EventInput): Promi
     });
   }
 
-  // Everything below is about one restaurant.
-  if (!restaurantId) return false;
-
   const topic = "topic" in def ? def.topic : undefined;
   const publish = topic !== undefined && event.realtime !== false;
   const close = event.reauthorize;
   const push = event.push ?? null;
   if (!publish && !close && !push) return false;
 
-  const payload: NotifyPayload = { r: restaurantId };
-
-  if (publish && topic) {
-    const date = event.realtime ? (event.realtime.date ?? null) : null;
-    const permission = REALTIME_TOPICS[topic];
-    const [row] = await conn
-      .insert(realtimeEvents)
-      .values({
-        restaurantId,
-        topic,
-        action: event.action,
-        entityId: clip(event.entity?.id ?? null, 64),
-        entityDate: date,
-        permission,
-      })
-      .returning({ id: realtimeEvents.id });
-    payload.i = row.id;
-    payload.t = topic;
-    payload.a = event.action;
-    payload.e = event.entity?.id ?? null;
-    payload.d = date;
-    payload.p = permission;
+  // Realtime is per restaurant. An event of an organisation (its billing
+  // state, mostly) goes to every restaurant of it.
+  let targets: string[] = [];
+  if (restaurantId) {
+    targets = [restaurantId];
+  } else if (organisationId && (publish || close?.everyone)) {
+    const rows = await conn
+      .select({ id: restaurants.id })
+      .from(restaurants)
+      .where(eq(restaurants.orgId, organisationId));
+    targets = rows.map((r) => r.id);
   }
 
-  if (close) {
-    payload.c = {
-      ...(close.userId ? { u: close.userId } : {}),
-      ...(close.deviceId ? { d: close.deviceId } : {}),
-      ...(close.everyone ? { all: true } : {}),
-    };
+  const notify = (payload: NotifyPayload) =>
+    // Delivered when the surrounding transaction commits, dropped if it rolls back.
+    conn.execute(sql`SELECT pg_notify(${EVENTS_CHANNEL}, ${JSON.stringify(payload)})`);
+
+  let notified = false;
+  for (const target of targets) {
+    const payload: NotifyPayload = { r: target };
+
+    if (publish && topic) {
+      const date = event.realtime ? (event.realtime.date ?? null) : null;
+      const permission = REALTIME_TOPICS[topic];
+      const [row] = await conn
+        .insert(realtimeEvents)
+        .values({
+          restaurantId: target,
+          topic,
+          action: event.action,
+          entityId: clip(event.entity?.id ?? null, 64),
+          entityDate: date,
+          permission,
+        })
+        .returning({ id: realtimeEvents.id });
+      payload.i = row.id;
+      payload.t = topic;
+      payload.a = event.action;
+      payload.e = event.entity?.id ?? null;
+      payload.d = date;
+      payload.p = permission;
+    }
+
+    if (close) {
+      payload.c = {
+        ...(close.userId ? { u: close.userId } : {}),
+        ...(close.deviceId ? { d: close.deviceId } : {}),
+        ...(close.everyone ? { all: true } : {}),
+      };
+    }
+
+    // A push notification is always about one restaurant's reservation.
+    if (push && restaurantId) {
+      const [row] = await conn
+        .insert(pushOutbox)
+        .values({
+          restaurantId,
+          kind: push.kind,
+          reservationId: push.reservationId,
+          payload: push.payload,
+          originDeviceId: actor.deviceId,
+        })
+        .returning({ id: pushOutbox.id });
+      payload.o = row.id;
+    }
+
+    if (payload.i || payload.c || payload.o) {
+      await notify(payload);
+      notified = true;
+    }
   }
 
-  if (push) {
-    const [row] = await conn
-      .insert(pushOutbox)
-      .values({
-        restaurantId,
-        kind: push.kind,
-        reservationId: push.reservationId,
-        payload: push.payload,
-        originDeviceId: actor.deviceId,
-      })
-      .returning({ id: pushOutbox.id });
-    payload.o = row.id;
+  // A person or device named without a restaurant (an account role changed,
+  // a user was deleted): their streams are closed wherever they are open.
+  if (!restaurantId && close && (close.userId || close.deviceId)) {
+    await notify({
+      r: "*",
+      c: { ...(close.userId ? { u: close.userId } : {}), ...(close.deviceId ? { d: close.deviceId } : {}) },
+    });
+    notified = true;
   }
-
-  // Delivered when the surrounding transaction commits, dropped if it rolls back.
-  await conn.execute(sql`SELECT pg_notify(${EVENTS_CHANNEL}, ${JSON.stringify(payload)})`);
-  return true;
+  return notified;
 }
 
 export async function recordEvent(by: EventBy, event: EventInput, tx?: Tx): Promise<void> {

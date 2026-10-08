@@ -82,6 +82,10 @@ export type RealtimeTopic = keyof typeof REALTIME_TOPICS;
 
 export const REALTIME_TOPIC_KEYS = Object.keys(REALTIME_TOPICS) as RealtimeTopic[];
 
+/** Open streams per person and per device, in one server process. */
+export const MAX_STREAMS_PER_USER = 6;
+export const MAX_STREAMS_PER_DEVICE = 2;
+
 /** Any of these is enough to open the stream. */
 export const STREAM_PERMISSIONS: readonly RestaurantPermission[] = [
   ...new Set<RestaurantPermission>(Object.values(REALTIME_TOPICS)),
@@ -125,6 +129,8 @@ export const ACTIONS = {
 
   // Guests
   "guest.updated": a("guests", "Gast geändert", "guest"),
+  "guest.exported": a("guests", "Gästedaten exportiert"),
+  "guest.deleted": a("guests", "Gast gelöscht (Daten anonymisiert)", "guest"),
 
   // Events
   "event.created": a("events", "Veranstaltung angelegt", "event"),
