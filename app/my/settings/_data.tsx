@@ -48,6 +48,7 @@ export function DataSection({
       });
       if (res.ok) {
         // A full load: the header and the navigation belong to the account that is gone.
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
         window.location.assign("/my/login?deleted=1");
         return;
       }

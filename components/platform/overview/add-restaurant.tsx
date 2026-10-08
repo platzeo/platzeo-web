@@ -49,6 +49,8 @@ function PlanFull({ limit, data }: { limit: Limit; data: OrganisationOverviewDat
         body: JSON.stringify({ restaurantId: target.id }),
       });
       if (!res.ok) throw new Error();
+      // A full load: the admin reads the active restaurant on the server.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       window.location.assign("/admin/billing");
     } catch {
       setError("Die Abrechnung konnte nicht geöffnet werden. Bitte versuchen Sie es erneut.");
@@ -179,6 +181,7 @@ export function AddRestaurant() {
       if (res.status === 201) {
         // The route made the new restaurant the active one. A full load: the
         // admin reads the active restaurant on the server.
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
         window.location.assign("/admin/dashboard");
         return;
       }

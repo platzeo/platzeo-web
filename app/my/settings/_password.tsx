@@ -89,7 +89,9 @@ export function PasswordSection({
         retryAfter?: number;
       } | null;
       if (res.status === 401) {
-        // The session ended meanwhile (signed out or changed elsewhere).
+        // The session ended meanwhile (signed out or changed elsewhere): a full
+        // load, so nothing of the signed-in pages stays in the browser.
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
         window.location.assign("/my/login?next=/my/settings");
       } else if (res.status === 429) {
         setError(tooMany(res, data));

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { isPlanId } from "@/lib/billing/plans";
 import { NETWORK_ERROR_MESSAGE, billingErrorMessage } from "@/lib/billing/page-texts";
 
@@ -30,6 +31,7 @@ export function PricingButton({
   className?: string;
   children: React.ReactNode;
 }) {
+  const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -42,14 +44,14 @@ export function PricingButton({
       const res = await fetch("/api/billing/status", { credentials: "include", cache: "no-store" });
       if (res.status === 401) {
         leaving = true;
-        window.location.assign(`/signup${query}`);
+        router.push(`/signup${query}`);
         return;
       }
       const body: unknown = await res.json().catch(() => null);
       if (res.ok) {
         if ((body as { canManage?: unknown } | null)?.canManage === true) {
           leaving = true;
-          window.location.assign(`/admin/billing${query}`);
+          router.push(`/admin/billing${query}`);
           return;
         }
         setMessage(
@@ -61,7 +63,7 @@ export function PricingButton({
     } catch {
       setMessage(NETWORK_ERROR_MESSAGE);
     } finally {
-      // Stay busy while the browser is on its way to the next page.
+      // Stay busy while the next page is on its way.
       if (!leaving) setLoading(false);
     }
   }

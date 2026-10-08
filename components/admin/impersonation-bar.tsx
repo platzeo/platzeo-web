@@ -20,6 +20,8 @@ export function ImpersonationBar({
 }) {
   async function handleBack() {
     await fetch("/api/platform/impersonate/clear", { method: "POST" });
+    // A full load: nothing of the restaurant that was entered may stay on the page.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.href = "/platform/restaurants";
   }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, Suspense } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import {
@@ -78,6 +78,7 @@ const LINK_SCREENS: Record<LinkState, { title: string; body: string; first: "log
 const LINK_STATES = Object.keys(LINK_SCREENS) as LinkState[];
 
 function InvitePageInner() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const token = searchParams.get("token");
 
@@ -157,7 +158,7 @@ function InvitePageInner() {
 
       setSuccess(true);
       setTimeout(() => {
-        window.location.href = "/login";
+        router.push("/login");
       }, 3000);
     } catch {
       setError("Ein Fehler ist aufgetreten. Bitte versuchen Sie es erneut.");

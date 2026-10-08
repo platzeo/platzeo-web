@@ -36,6 +36,7 @@ export function ResetPasswordForm({ lang, token }: { lang: GuestAccountLang; tok
         setState("done");
         // Full reload so the header and the pages read the new session.
         window.setTimeout(() => {
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination
           window.location.href = "/my";
         }, 2000);
         return;

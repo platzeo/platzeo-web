@@ -204,6 +204,8 @@ function TeamInvite() {
     } catch {
       // The admin then opens with the restaurant that was active before.
     }
+    // A full load: the admin reads the active restaurant on the server.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.assign("/admin/dashboard");
   }
 

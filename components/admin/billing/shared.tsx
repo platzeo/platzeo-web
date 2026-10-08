@@ -48,6 +48,8 @@ export async function billingRequest<T>(
   if (res.ok) return body as T;
   if (res.status === 401 && typeof window !== "undefined") {
     const back = `${window.location.pathname}${window.location.search}`;
+    // The session has ended: a full load of the login page (and no router in a helper).
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.assign(`/login?callbackUrl=${encodeURIComponent(back)}`);
   }
   const code =

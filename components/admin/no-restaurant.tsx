@@ -44,6 +44,8 @@ export function NoRestaurant({ overview }: { overview: AccessOverview }) {
         const body = await res.json().catch(() => null);
         throw new Error(body?.error ?? "Das Restaurant konnte nicht geöffnet werden.");
       }
+      // A full load: the admin reads the active restaurant on the server.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       window.location.assign("/admin/dashboard");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Das Restaurant konnte nicht geöffnet werden.");

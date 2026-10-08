@@ -16,6 +16,8 @@ export function BottomNav({ lang }: { lang: GuestLang }) {
     try {
       await fetch("/api/my/auth/logout", { method: "POST" });
     } finally {
+      // A full load: nothing of the signed-in pages may stay in the browser.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       window.location.href = "/my/login";
     }
   }

@@ -268,6 +268,8 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
     setError(null);
     try {
       await platformRequest("/api/platform/impersonate", { json: { restaurantId: id } });
+      // A full load: the admin reads on the server whose restaurant this now is.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       window.location.href = "/admin/dashboard";
     } catch (err) {
       setError(message(err, "Der Restaurant-Admin konnte nicht geöffnet werden."));

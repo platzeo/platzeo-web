@@ -13,7 +13,9 @@ export function LogoutButton({ lang }: { lang: GuestLang }) {
       await fetch("/api/my/auth/logout", { method: "POST" });
     } finally {
       // Always navigate to login - even on network error - so the user
-      // visibly leaves the authenticated shell.
+      // visibly leaves the authenticated shell. A full load, so nothing of
+      // the signed-in pages stays in the browser.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       window.location.href = "/my/login";
     }
   }
