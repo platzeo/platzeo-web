@@ -44,9 +44,11 @@ export function PageGate({
           Kein Zugriff auf {entry?.label ?? "diese Seite"}
         </h1>
         <p className="mt-3 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
-          {area === "admin"
-            ? `Ihre Rolle${overview.roleLabel ? ` (${overview.roleLabel})` : ""} in ${overview.restaurant?.name ?? "diesem Restaurant"} umfasst diesen Bereich nicht. Wenn Sie ihn für Ihre Arbeit brauchen, kann die Inhaberin oder der Inhaber Ihre Rolle anpassen.`
-            : "Ihr Konto hat für diesen Bereich keine Berechtigung."}
+          {area !== "admin"
+            ? "Ihr Konto hat für diesen Bereich keine Berechtigung."
+            : overview.via === "support" || overview.via === "impersonation"
+              ? `Der Zugang als ${overview.roleLabel ?? "Plattform-Konto"} umfasst diesen Bereich in ${overview.restaurant?.name ?? "diesem Restaurant"} nicht.`
+              : `Ihre Rolle${overview.roleLabel ? ` (${overview.roleLabel})` : ""} in ${overview.restaurant?.name ?? "diesem Restaurant"} umfasst diesen Bereich nicht. Wenn Sie ihn für Ihre Arbeit brauchen, kann die Inhaberin oder der Inhaber Ihre Rolle anpassen.`}
         </p>
         <Link
           href={home}

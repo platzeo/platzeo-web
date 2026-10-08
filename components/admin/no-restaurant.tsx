@@ -18,6 +18,12 @@ export function NoRestaurant({ overview }: { overview: AccessOverview }) {
   const locked = overview.restaurant?.locked === true;
   const lost = overview.restaurantState === "lost";
   const hasPlatformArea = overview.accountPermissions.length > 0;
+  // Platform staff get into a restaurant for a limited time only.
+  const entryEnded =
+    lost &&
+    overview.accountPermissions.some(
+      (p) => p === "platform.impersonate" || p === "platform.support.enter",
+    );
   // A locked restaurant stays in the list so the person sees which one it is;
   // the others are the ones worth switching to.
   const choices = overview.restaurants.filter((r) => r.id !== overview.restaurant?.id);
@@ -44,12 +50,16 @@ export function NoRestaurant({ overview }: { overview: AccessOverview }) {
 
   const title = locked
     ? `${overview.restaurant?.name ?? "Dieses Restaurant"} ist gesperrt`
-    : lost
-      ? "Dieses Restaurant ist für Sie nicht mehr verfügbar"
-      : "Kein Restaurant ausgewählt";
+    : entryEnded
+      ? "Ihr Zugang zu diesem Restaurant ist beendet"
+      : lost
+        ? "Dieses Restaurant ist für Sie nicht mehr verfügbar"
+        : "Kein Restaurant ausgewählt";
 
   const text = locked
     ? "Der Zugang zu diesem Restaurant wurde von Platzeo gesperrt. Ihre Daten sind unverändert vorhanden. Bitte wenden Sie sich an den Support, um den Zugang wieder freizuschalten."
+    : entryEnded
+      ? "Der Zugang über die Plattform ist zeitlich begrenzt und abgelaufen. Öffnen Sie das Restaurant bei Bedarf erneut aus der Übersicht."
     : lost
       ? "Ihr Zugang zu dem zuletzt geöffneten Restaurant wurde entfernt, oder das Restaurant gibt es nicht mehr."
       : hasPlatformArea
