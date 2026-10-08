@@ -101,8 +101,10 @@ export function NotificationPanel({ open, onClose }: NotificationPanelProps) {
           Letzte Aktivität heute
         </h3>
         {reservationsError ? (
-          // A list that did not arrive is not a day without activity.
-          <p role="alert" className="text-sm text-[var(--color-on-surface)] py-8 text-center">
+          // A list that did not arrive is not a day without activity. (No
+          // alert role: the panel is in the page while it is closed, and the
+          // screen behind it announces the failure already.)
+          <p className="text-sm text-[var(--color-on-surface)] py-8 text-center">
             {reservationsError}
           </p>
         ) : !reservationsLoaded ? (
