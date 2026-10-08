@@ -16,7 +16,7 @@
  * Both run in one transaction that locks the organisation row first, so an
  * archive, a restore and "add a restaurant" cannot overtake each other.
  */
-import { and, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   eventSignups,
@@ -35,7 +35,7 @@ import {
   assertRestaurantLimit,
 } from "@/lib/billing/gate";
 import { resolveBillingState } from "@/lib/billing/state";
-import { todayStr } from "@/lib/dates";
+import { dateStrInTz, minuteOfDayInTz } from "@/lib/dates";
 
 type RestaurantRow = typeof restaurants.$inferSelect;
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -137,7 +137,12 @@ export async function restoreRestaurant(
 }
 
 export type ArchiveImpact = {
-  /** Reservations from today on that are not cancelled, declined or over. */
+  /**
+   * Open and confirmed reservations that have not begun. One of today whose
+   * time has passed is a party at its table or one that did not come: the
+   * cancel option leaves it alone (`cancelBookingsAhead`), so it is not
+   * counted here either.
+   */
   upcomingReservations: number;
   /** Sign-ups for events that have not ended. */
   upcomingEventSignups: number;
@@ -151,7 +156,9 @@ export type ArchiveImpact = {
 
 /** What archiving a restaurant touches, for the question before it is done. */
 export async function archiveImpact(restaurantId: string, now: Date = new Date()): Promise<ArchiveImpact> {
-  const today = todayStr();
+  const today = dateStrInTz(now);
+  const minute = minuteOfDayInTz(now);
+  const clock = `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}:00`;
   const count = sql<number>`count(*)::int`;
   const [[r], [s], [b], [staff], [devices]] = await Promise.all([
     db
@@ -160,7 +167,7 @@ export async function archiveImpact(restaurantId: string, now: Date = new Date()
       .where(
         and(
           eq(reservations.restaurantId, restaurantId),
-          gte(reservations.date, today),
+          or(gt(reservations.date, today), and(eq(reservations.date, today), gt(reservations.time, clock))),
           inArray(reservations.status, ["pending", "confirmed"]),
         ),
       ),
@@ -181,7 +188,7 @@ export async function archiveImpact(restaurantId: string, now: Date = new Date()
       .where(
         and(
           eq(resourceBookings.restaurantId, restaurantId),
-          gte(resourceBookings.endsAt, now),
+          gt(resourceBookings.endsAt, now),
           inArray(resourceBookings.status, ["pending", "confirmed"]),
         ),
       ),
