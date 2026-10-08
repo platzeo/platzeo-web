@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { restaurants, bookingEvents } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
+import { isDateStr } from "@/lib/dates";
 import { clientIp } from "@/lib/security";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { bookingErrorResponse } from "@/lib/booking-errors";
@@ -16,6 +17,21 @@ const CORS = {
 export async function OPTIONS() {
   return new Response(null, { status: 204, headers: CORS });
 }
+
+// `meta` is a handful of facts about one step of the form ("status",
+// "error", "newsletterOptIn"). It is stored as sent, so it is bounded: a few
+// short keys, plain values, no nesting. Anything else is refused.
+const META_MAX_KEYS = 12;
+const META_MAX_BYTES = 2000;
+const metaText = z.string().max(2000).transform((s) => s.slice(0, 300));
+const metaValue = z.union([metaText, z.number().finite(), z.boolean(), z.null()]);
+const metaSchema = z
+  .record(z.string().min(1).max(40), metaValue)
+  .refine((m) => Object.keys(m).length <= META_MAX_KEYS, "too many keys")
+  .refine((m) => Buffer.byteLength(JSON.stringify(m)) <= META_MAX_BYTES, "too large");
+
+/** Bodies are small; anything longer is not read into memory as JSON. */
+const BODY_MAX_BYTES = 8000;
 
 const eventSchema = z.object({
   sessionId: z
@@ -33,17 +49,14 @@ const eventSchema = z.object({
     "submit_succeeded",
     "submit_failed",
   ]),
-  date: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .optional(),
+  date: z.string().refine(isDateStr).optional(),
   time: z
     .string()
     .regex(/^\d{2}:\d{2}$/)
     .optional(),
   partySize: z.number().int().min(1).max(50).optional(),
   step: z.string().max(32).optional(),
-  meta: z.record(z.string(), z.unknown()).optional(),
+  meta: metaSchema.optional(),
   referrer: z.string().max(2000).optional(),
 });
 
@@ -63,17 +76,14 @@ export async function POST(
       "Retry-After": String(rlIp.retryAfter),
     });
   }
-  const rlSlug = await rateLimitDb(`track:slug:${slug}`, 600, 60_000);
-  if (!rlSlug.ok) {
-    return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
-      ...CORS,
-      "Retry-After": String(rlSlug.retryAfter),
-    });
-  }
 
   let body: unknown;
   try {
-    body = await request.json();
+    const text = await request.text();
+    if (Buffer.byteLength(text) > BODY_MAX_BYTES) {
+      return bookingErrorResponse("VALIDATION_FAILED", 413, "de", undefined, CORS);
+    }
+    body = JSON.parse(text);
   } catch {
     return bookingErrorResponse("INVALID_JSON", 400, "de", undefined, CORS);
   }
@@ -81,7 +91,17 @@ export async function POST(
   const parsed = eventSchema.safeParse(body);
   if (!parsed.success) {
     return bookingErrorResponse("VALIDATION_FAILED", 400, "de", undefined, CORS, {
-      issues: parsed.error.issues,
+      fields: [...new Set(parsed.error.issues.map((i) => String(i.path[0] ?? "")))].filter(Boolean),
+    });
+  }
+
+  // Counted after validation: junk cannot use up a restaurant's allowance
+  // and switch its statistics off.
+  const rlSlug = await rateLimitDb(`track:slug:${slug}`, 600, 60_000);
+  if (!rlSlug.ok) {
+    return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
+      ...CORS,
+      "Retry-After": String(rlSlug.retryAfter),
     });
   }
 
