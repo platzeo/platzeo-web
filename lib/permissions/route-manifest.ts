@@ -199,6 +199,10 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p(["PATCH", "DELETE"], `${A}/roles/[id]`, "roles.manage"),
   ...p("POST", `${A}/roles/[id]/copy`, "roles.manage"),
 
+  // First steps of a new restaurant: what is missing, and going live.
+  ...p("GET", `${A}/setup`, "settings.read"),
+  ...p("POST", `${A}/setup`, "settings.booking_page"),
+
   ...p("GET", `${A}/shifts`, "settings.read"),
   ...p("PUT", `${A}/shifts`, "settings.hours"),
   // Days without online booking (holidays), next to the weekly hours.
