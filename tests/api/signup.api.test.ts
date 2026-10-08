@@ -353,7 +353,10 @@ describe("signup validation", () => {
     expect(Object.keys(sameEmail.json<object>()).sort()).toEqual(Object.keys(created.json<object>()).sort());
     expect(await db.select().from(schema.users).where(eq(schema.users.email, first.email))).toHaveLength(1);
     expect(await db.select().from(schema.restaurants).where(eq(schema.restaurants.slug, again.slug))).toEqual([]);
-    await waitForMail({ to: first.email, subject: "Sie haben bereits ein platzeo-Konto" });
+    const known = await waitForMail({ to: first.email, subject: "Sie haben bereits ein platzeo-Konto" });
+    // V2A-207: the text part read "Hier setzen Sie es zurück.: http://…".
+    expect(known.text).toMatch(/Passwort vergessen\? Neues Passwort festlegen: http\S+\/forgot-password\S*\s/);
+    expect(known.text).not.toMatch(/\.: http/);
 
     const sameSlug = await request("/api/signup", { json: signupBody({ slug: first.slug }) });
     expect(sameSlug.status).toBe(409);

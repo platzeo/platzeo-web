@@ -858,7 +858,9 @@ export function signupExistingAccountHtml(data: {
     ${paragraph("f&uuml;r diese E-Mail-Adresse wurde gerade eine Registrierung bei platzeo versucht. Zu der Adresse gibt es bereits ein Konto, deshalb wurde nichts Neues angelegt.")}
     ${primaryButton(data.loginUrl, "Zur Anmeldung")}
     <p style="margin:16px 0 0;font-size:14px;color:${TEXT_MUTED};line-height:1.6;">
-      Passwort vergessen? <a href="${u(data.resetUrl)}" style="color:${BRAND_GREEN};">Hier setzen Sie es zur&uuml;ck.</a>
+      Passwort vergessen? <a href="${u(data.resetUrl)}" style="color:${BRAND_GREEN};">Neues Passwort festlegen</a>
+    </p>
+    <p style="margin:8px 0 0;font-size:14px;color:${TEXT_MUTED};line-height:1.6;">
       Wenn Sie das nicht waren, m&uuml;ssen Sie nichts tun: Ihr Konto ist unver&auml;ndert.
     </p>
   `, "platform");
