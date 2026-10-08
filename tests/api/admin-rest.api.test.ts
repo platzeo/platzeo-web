@@ -1,0 +1,373 @@
+/**
+ * What the admin and platform API answer when a request is wrong, and a few
+ * rules that used to be missing (findings/roles-build.md, events.md EV-003,
+ * roles-ui.md RU-08, staff-r1.md R1-09).
+ *
+ *  - No route answers 500 for an id that is not a uuid or a body that is not
+ *    JSON; every refusal carries a `code`.
+ *  - Tags and areas: empty update, sort order, duplicate names.
+ *  - Platform: the plan follows the subscription and the organisation, a
+ *    custom domain cannot be one of Platzeo's names.
+ *  - A reservation is answered with the guest's name only without
+ *    `guests.read`; an invitation that ran out is marked.
+ */
+import { and, eq } from "drizzle-orm";
+import { beforeAll, describe, expect, it } from "vitest";
+import { db, resetDb, schema } from "../helpers/db";
+import { createUser, type TestUser } from "../helpers/fixtures";
+import { request, type CookieJar } from "../helpers/http";
+import { apiRoutes, routeCalls } from "../helpers/routes";
+import {
+  addMember,
+  buildRolesWorld,
+  createFullRestaurant,
+  createOrganisation,
+  sessionOf,
+  type RolesWorld,
+} from "../helpers/roles";
+
+let world: RolesWorld;
+let owner: CookieJar;
+let admin: CookieJar;
+
+type Refusal = { error: string; code: string; errors?: Record<string, string> };
+
+/** German, as far as a test can tell: none of the words the old answers used. */
+const ENGLISH = /\b(validation failed|invalid|not found|required|must be|is locked|too many requests|no changes|no fields)\b/i;
+
+beforeAll(async () => {
+  await resetDb();
+  world = await buildRolesWorld();
+  owner = await sessionOf(world.members.restaurant_owner);
+  admin = await sessionOf(world.platformAdmin);
+});
+
+// ── No 500 for a malformed id or body ───────────────────────────────
+
+const dynamicCalls = [
+  ...routeCalls(apiRoutes("app/api/admin")),
+  ...routeCalls(apiRoutes("app/api/platform")),
+].filter((call) => call.label.includes("["));
+
+const writeCalls = [
+  ...routeCalls(apiRoutes("app/api/admin")),
+  ...routeCalls(apiRoutes("app/api/platform")),
+].filter((call) => call.method !== "GET" && call.method !== "DELETE");
+
+const jarFor = (label: string) => (label.includes("/api/platform") ? admin : owner);
+
+describe("an id that is not a uuid", () => {
+  it("finds the routes with an id", () => {
+    expect(dynamicCalls.length).toBeGreaterThan(40);
+  });
+
+  it.each(dynamicCalls)("$label answers 4xx", async ({ label, method, path }) => {
+    const res = await request(path.replaceAll("00000000-0000-4000-8000-000000000000", "abc"), {
+      method,
+      jar: jarFor(label),
+      ...(method === "GET" || method === "DELETE" ? {} : { json: {} }),
+    });
+    expect(res.status, `${label}: ${res.body.slice(0, 200)}`).toBeGreaterThanOrEqual(400);
+    expect(res.status, `${label}: ${res.body.slice(0, 200)}`).toBeLessThan(500);
+    // Codes and German sentences are promised for the admin API. The
+    // platform routes only have to stay clear of a 500 (see AR-03).
+    if (!label.includes("/api/admin")) return;
+    const body = res.json<Refusal>();
+    expect(typeof body.code, `${label}: ${res.body.slice(0, 200)}`).toBe("string");
+    expect(ENGLISH.test(body.error), `${label}: ${body.error}`).toBe(false);
+  });
+});
+
+describe("a body that is not JSON", () => {
+  it.each(writeCalls)("$label does not answer 500", async ({ label, method, path }) => {
+    const res = await request(path, {
+      method,
+      jar: jarFor(label),
+      headers: { "Content-Type": "application/json" },
+      body: "{not json",
+    });
+    expect(res.status, `${label}: ${res.body.slice(0, 200)}`).toBeLessThan(500);
+    if (label.includes("/api/admin") && res.status >= 400 && res.status !== 404 && res.status !== 405) {
+      expect(typeof res.json<Refusal>().code, `${label}: ${res.body.slice(0, 200)}`).toBe("string");
+    }
+  });
+});
+
+// ── Tags and areas ──────────────────────────────────────────────────
+
+describe("tags", () => {
+  it("refuses an update that changes nothing (was a 500)", async () => {
+    const res = await request(`/api/admin/tags/${world.a1.tag.id}`, { method: "PUT", jar: owner, json: {} });
+    expect(res.status, res.body).toBe(400);
+    expect(res.json<Refusal>().code).toBe("NO_CHANGES");
+  });
+
+  it.each(["x", 1.5, 99999, null])("refuses the sort order %j", async (sortOrder) => {
+    const res = await request(`/api/admin/tags/${world.a1.tag.id}`, { method: "PUT", jar: owner, json: { sortOrder } });
+    expect(res.status, res.body).toBe(400);
+    expect(res.json<Refusal>().errors?.sortOrder).toBeTruthy();
+  });
+
+  it("takes a sort order and a new name", async () => {
+    const res = await request(`/api/admin/tags/${world.a1.tag.id}`, {
+      method: "PUT",
+      jar: owner,
+      json: { sortOrder: 4, name: "Fensterplatz" },
+    });
+    expect(res.status, res.body).toBe(200);
+    expect(res.json<{ sortOrder: number; name: string }>()).toMatchObject({ sortOrder: 4, name: "Fensterplatz" });
+  });
+
+  it("refuses a second tag with the name, whatever the case, and leaves other restaurants alone", async () => {
+    const twice = await request("/api/admin/tags", { method: "POST", jar: owner, json: { name: "FENSTERPLATZ" } });
+    expect(twice.status, twice.body).toBe(409);
+    expect(twice.json<Refusal>().code).toBe("NAME_TAKEN");
+    expect(twice.json<Refusal>().errors?.name).toBeTruthy();
+
+    await db.insert(schema.tags).values({ restaurantId: world.b1.restaurant.id, name: "Kamin" });
+    const ours = await request("/api/admin/tags", { method: "POST", jar: owner, json: { name: "Kamin" } });
+    expect(ours.status, ours.body).toBe(201);
+  });
+});
+
+describe("areas", () => {
+  it("refuses a second area with the same name on create and on rename", async () => {
+    const name = world.a1.area.name;
+    const create = await request("/api/admin/areas", { method: "POST", jar: owner, json: { name: ` ${name.toUpperCase()} ` } });
+    expect(create.status, create.body).toBe(409);
+    expect(create.json<Refusal>().code).toBe("NAME_TAKEN");
+
+    const other = await request("/api/admin/areas", { method: "POST", jar: owner, json: { name: "Empore" } });
+    expect(other.status, other.body).toBe(201);
+    const id = other.json<{ id: string }>().id;
+    const rename = await request(`/api/admin/areas/${id}`, { method: "PUT", jar: owner, json: { name } });
+    expect(rename.status, rename.body).toBe(409);
+    const same = await request(`/api/admin/areas/${id}`, { method: "PUT", jar: owner, json: { name: "Empore", sortOrder: 2 } });
+    expect(same.status, same.body).toBe(200);
+  });
+
+  it("says how many tables keep an area from being deleted", async () => {
+    const res = await request(`/api/admin/areas/${world.a1.area.id}`, { method: "DELETE", jar: owner });
+    expect(res.status, res.body).toBe(409);
+    const body = res.json<Refusal & { tables: number }>();
+    expect(body.code).toBe("AREA_HAS_TABLES");
+    expect(body.tables).toBeGreaterThan(0);
+  });
+});
+
+// ── Reservations ────────────────────────────────────────────────────
+
+describe("POST /api/admin/reservations", () => {
+  const entry = (email: string) => ({
+    date: "2031-05-06",
+    time: "18:00",
+    partySize: 2,
+    guestFirstName: "Rita",
+    guestLastName: "Rest",
+    guestEmail: email,
+    guestPhone: "0171 5550199",
+    notifyGuest: false,
+  });
+
+  it("returns contact data to a role with guest access", async () => {
+    const res = await request("/api/admin/reservations", { method: "POST", jar: owner, json: entry("rita.rest@example.com") });
+    expect(res.status, res.body).toBe(201);
+    expect(res.json<{ guest: Record<string, unknown> }>().guest.email).toBe("rita.rest@example.com");
+  });
+
+  it("returns the name only to a role that may create reservations but not read guests", async () => {
+    const [role] = await db
+      .insert(schema.customRoles)
+      .values({
+        restaurantId: world.a1.restaurant.id,
+        name: "Telefon",
+        permissions: ["reservations.read", "reservations.read_all", "reservations.create"],
+      })
+      .returning();
+    const phone: TestUser = await createUser({ role: "viewer", orgId: world.orgA.id, lastName: "telefon" });
+    await addMember(phone.user.id, world.a1.restaurant.id, "viewer", { customRoleId: role.id });
+    const jar = await sessionOf(phone);
+
+    const res = await request("/api/admin/reservations", { method: "POST", jar, json: { ...entry("rita.rest@example.com"), time: "20:00" } });
+    expect(res.status, res.body).toBe(201);
+    const guest = res.json<{ guest: Record<string, unknown> }>().guest;
+    expect(Object.keys(guest).sort()).toEqual(["firstName", "id", "lastName"]);
+  });
+
+  it("answers an unknown table and a missing date with codes", async () => {
+    const table = await request("/api/admin/reservations", {
+      method: "POST",
+      jar: owner,
+      json: { ...entry("tisch@example.com"), tableId: "abc" },
+    });
+    expect(table.status, table.body).toBe(400);
+    const list = await request("/api/admin/reservations", { jar: owner });
+    expect(list.status).toBe(400);
+    expect(list.json<Refusal>().code).toBe("MISSING_PARAMETER");
+  });
+});
+
+// ── Team ────────────────────────────────────────────────────────────
+
+describe("GET /api/admin/team (RU-08)", () => {
+  it("marks an invitation whose link has run out", async () => {
+    const invited = await createUser({ role: "viewer", orgId: world.orgA.id, lastName: "eingeladen" });
+    await addMember(invited.user.id, world.a1.restaurant.id, "host");
+    const [token] = await db
+      .insert(schema.passwordResetTokens)
+      .values({
+        userId: invited.user.id,
+        token: `invite-${invited.user.id}`,
+        purpose: "invite",
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      })
+      .returning();
+
+    type Member = { userId: string; pendingInvite: boolean; inviteExpired: boolean };
+    const find = async () =>
+      (await request("/api/admin/team", { jar: owner }))
+        .json<{ members: Member[] }>()
+        .members.find((m) => m.userId === invited.user.id)!;
+
+    expect(await find()).toMatchObject({ pendingInvite: true, inviteExpired: false });
+    await db
+      .update(schema.passwordResetTokens)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(schema.passwordResetTokens.id, token.id));
+    expect(await find()).toMatchObject({ pendingInvite: true, inviteExpired: true });
+  });
+});
+
+// ── Platform ────────────────────────────────────────────────────────
+
+describe("platform: plan, organisation, custom domain", () => {
+  const put = (path: string, json: unknown) => request(path, { method: "PUT", jar: admin, json });
+  const overLimit = async (orgId: string) =>
+    (await db.select().from(schema.restaurants).where(and(eq(schema.restaurants.orgId, orgId), eq(schema.restaurants.overPlanLimit, true))))
+      .length;
+
+  it("refuses a plan change while a subscription runs, and takes the plan it has", async () => {
+    const org = await createOrganisation("Abo läuft");
+    await db
+      .update(schema.organisations)
+      .set({ billingExempt: false, plan: "starter", stripeSubscriptionId: "sub_test_running", stripeSubscriptionStatus: "active" })
+      .where(eq(schema.organisations.id, org.id));
+
+    const res = await put(`/api/platform/organisations/${org.id}`, { plan: "kette" });
+    expect(res.status, res.body).toBe(409);
+    expect(res.json<Refusal>().code).toBe("PLAN_FOLLOWS_SUBSCRIPTION");
+    const [row] = await db.select().from(schema.organisations).where(eq(schema.organisations.id, org.id));
+    expect(row.plan).toBe("starter");
+
+    const same = await put(`/api/platform/organisations/${org.id}`, { plan: "starter", name: "Abo läuft weiter" });
+    expect(same.status, same.body).toBe(200);
+  });
+
+  it("applies the restaurant limit of the new plan when there is no subscription", async () => {
+    const org = await createOrganisation("Ohne Abo");
+    await db.update(schema.organisations).set({ billingExempt: false, plan: "pro" }).where(eq(schema.organisations.id, org.id));
+    await createFullRestaurant(org.id, "ohne-abo-1");
+    await createFullRestaurant(org.id, "ohne-abo-2");
+    expect(await overLimit(org.id)).toBe(0);
+
+    const down = await put(`/api/platform/organisations/${org.id}`, { plan: "starter" });
+    expect(down.status, down.body).toBe(200);
+    expect(await overLimit(org.id)).toBe(1);
+
+    const up = await put(`/api/platform/organisations/${org.id}`, { plan: "pro" });
+    expect(up.status, up.body).toBe(200);
+    expect(await overLimit(org.id)).toBe(0);
+  });
+
+  it("does not delete an organisation whose subscription still runs", async () => {
+    const org = await createOrganisation("Leer mit Abo");
+    await db
+      .update(schema.organisations)
+      .set({ stripeSubscriptionId: "sub_test_empty", stripeSubscriptionStatus: "past_due" })
+      .where(eq(schema.organisations.id, org.id));
+    const res = await request(`/api/platform/organisations/${org.id}`, { method: "DELETE", jar: admin });
+    expect(res.status, res.body).toBe(409);
+    expect(res.json<Refusal>().code).toBe("ORGANISATION_HAS_SUBSCRIPTION");
+
+    await db.update(schema.organisations).set({ stripeSubscriptionStatus: "canceled" }).where(eq(schema.organisations.id, org.id));
+    const gone = await request(`/api/platform/organisations/${org.id}`, { method: "DELETE", jar: admin });
+    expect(gone.status, gone.body).toBe(200);
+  });
+
+  it("keeps the plan on a restaurant in line with its organisation", async () => {
+    const restaurant = world.a1.restaurant;
+    const [org] = await db.select().from(schema.organisations).where(eq(schema.organisations.id, world.orgA.id));
+    const other = org.plan === "kette" ? "pro" : "kette";
+    const res = await put(`/api/platform/restaurants/${restaurant.id}`, { plan: other });
+    expect(res.status, res.body).toBe(409);
+    expect(res.json<Refusal>().code).toBe("PLAN_BELONGS_TO_ORGANISATION");
+    const ok = await put(`/api/platform/restaurants/${restaurant.id}`, { plan: org.plan, name: restaurant.name });
+    expect(ok.status, ok.body).toBe(200);
+  });
+
+  it.each(["x.platzeo.de", "platzeo.de", "www.platzeo.de", "abc.platzeo.rbm.systems"])(
+    "refuses the custom domain %s",
+    async (customDomain) => {
+      const res = await put(`/api/platform/restaurants/${world.a1.restaurant.id}`, { customDomain });
+      expect(res.status, res.body).toBe(400);
+      expect(res.json<Refusal>().code).toBe("DOMAIN_RESERVED");
+      expect(res.json<Refusal>().errors?.customDomain).toBeTruthy();
+    },
+  );
+
+  it("takes a domain of the restaurant's own and refuses it for a second restaurant", async () => {
+    const first = await put(`/api/platform/restaurants/${world.a1.restaurant.id}`, { customDomain: "tisch.gasthaus-a1.example" });
+    expect(first.status, first.body).toBe(200);
+    const second = await put(`/api/platform/restaurants/${world.a2.restaurant.id}`, { customDomain: "tisch.gasthaus-a1.example" });
+    expect(second.status, second.body).toBe(409);
+    expect(second.json<Refusal>().code).toBe("DOMAIN_TAKEN");
+  });
+
+  it("answers a help article in a category that does not exist with 400", async () => {
+    const res = await request("/api/platform/documentation/articles", {
+      method: "POST",
+      jar: admin,
+      json: { categoryId: "00000000-0000-4000-8000-000000000000", slug: "test", title: "Test" },
+    });
+    expect(res.status, res.body).toBe(400);
+    expect(res.json<Refusal>().errors?.categoryId).toBeTruthy();
+  });
+
+  it("does not delete a help category together with its articles", async () => {
+    const category = await request("/api/platform/documentation/categories", {
+      method: "POST",
+      jar: admin,
+      json: { slug: "erste-schritte-test", title: "Erste Schritte" },
+    });
+    expect(category.status, category.body).toBe(201);
+    const id = category.json<{ id: string }>().id;
+    const article = await request("/api/platform/documentation/articles", {
+      method: "POST",
+      jar: admin,
+      json: { categoryId: id, slug: "anmelden-test", title: "Anmelden" },
+    });
+    expect(article.status, article.body).toBe(201);
+
+    const refused = await request(`/api/platform/documentation/categories/${id}`, { method: "DELETE", jar: admin });
+    expect(refused.status, refused.body).toBe(409);
+    expect(refused.json<Refusal>().code).toBe("DOC_CATEGORY_HAS_ARTICLES");
+
+    const twice = await request("/api/platform/documentation/categories", {
+      method: "POST",
+      jar: admin,
+      json: { slug: "erste-schritte-test", title: "Noch einmal" },
+    });
+    expect(twice.status, twice.body).toBe(409);
+    expect(twice.json<Refusal>().code).toBe("SLUG_TAKEN");
+  });
+
+  it("refuses a status outside the list", async () => {
+    const res = await request(`/api/platform/restaurants/${world.a2.restaurant.id}/status`, {
+      method: "PATCH",
+      jar: admin,
+      json: { status: "bogus" },
+    });
+    expect(res.status, res.body).toBe(400);
+    expect(res.json<Refusal>().errors?.status).toBeTruthy();
+  });
+});
