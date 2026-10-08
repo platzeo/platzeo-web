@@ -3,7 +3,9 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { reservations, guests, restaurants, tables } from "@/lib/db/schema";
 import { eq, and, inArray, ne, sql } from "drizzle-orm";
-import { requireRestaurantAuth, requireRole, STAFF_OPS_ROLES } from "@/lib/api-auth";
+import { authorize, notFound } from "@/lib/permissions/authorize";
+import type { RestaurantPermission } from "@/lib/permissions/catalogue";
+import { canSeeReservationDate, guestOnReservation } from "@/lib/permissions/day-plan";
 import {
   sendBookingConfirmedEmail,
   sendBookingCancelledEmail,
@@ -21,8 +23,9 @@ export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("reservations.read");
+  if (ctx instanceof Response) return ctx;
+  const { restaurantId } = ctx;
 
   const { id } = await params;
 
@@ -43,13 +46,14 @@ export async function GET(
     )
     .limit(1);
 
-  if (!row) {
-    return Response.json({ error: "Not found" }, { status: 404 });
+  // Outside the day plan a reservation is answered like a missing one.
+  if (!row || !canSeeReservationDate(ctx, row.reservation.date)) {
+    return notFound("Not found");
   }
 
   return Response.json({
     ...row.reservation,
-    guest: row.guest,
+    guest: guestOnReservation(ctx, row.guest),
     table: row.table,
   });
 }
@@ -87,12 +91,26 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_OPS_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize([
+    "reservations.status",
+    "reservations.update",
+    "reservations.cancel",
+  ]);
+  if (ctx instanceof Response) return ctx;
+  const { restaurantId } = ctx;
 
   const { id } = await params;
+
+  const [existing] = await db
+    .select()
+    .from(reservations)
+    .where(and(eq(reservations.id, id), eq(reservations.restaurantId, restaurantId)))
+    .limit(1);
+  // Outside the day plan a reservation is answered like a missing one.
+  if (!existing || !canSeeReservationDate(ctx, existing.date)) {
+    return notFound("Reservation not found");
+  }
+
   const body = await request.json();
 
   const parsed = patchSchema.safeParse(body);
@@ -104,13 +122,35 @@ export async function PATCH(
   }
   const data = parsed.data;
 
-  const [existing] = await db
-    .select()
-    .from(reservations)
-    .where(and(eq(reservations.id, id), eq(reservations.restaurantId, restaurantId)))
-    .limit(1);
-  if (!existing) {
-    return Response.json({ error: "Reservation not found" }, { status: 404 });
+  // Which permissions this body needs, decided from the validated keys.
+  const needed = new Set<RestaurantPermission>();
+  if (data.status === "cancelled") {
+    needed.add("reservations.cancel");
+  } else if (data.status !== undefined) {
+    needed.add("reservations.status");
+  }
+  if (
+    data.notes !== undefined ||
+    data.time !== undefined ||
+    data.date !== undefined ||
+    data.partySize !== undefined ||
+    data.durationMinutes !== undefined ||
+    data.occasion !== undefined
+  ) {
+    needed.add("reservations.update");
+  }
+  // Seating a guest at a table is part of the status flow, so a table change
+  // is covered by either reservations.status or reservations.update.
+  if (
+    data.tableId !== undefined &&
+    !needed.has("reservations.status") &&
+    !needed.has("reservations.update")
+  ) {
+    needed.add(ctx.can("reservations.status") ? "reservations.status" : "reservations.update");
+  }
+  for (const permission of needed) {
+    const denied = await ctx.require(permission);
+    if (denied) return denied;
   }
 
   const updates: Partial<typeof reservations.$inferInsert> = { updatedAt: new Date() };
@@ -209,7 +249,7 @@ export async function PATCH(
         await tx
           .update(guests)
           .set({ noShowCount: sql`${guests.noShowCount} + 1`, updatedAt: new Date() })
-          .where(eq(guests.id, row.guestId));
+          .where(and(eq(guests.id, row.guestId), eq(guests.restaurantId, restaurantId)));
       }
 
       return row;
@@ -222,7 +262,7 @@ export async function PATCH(
   }
 
   if (!updated) {
-    return Response.json({ error: "Reservation not found" }, { status: 404 });
+    return notFound("Reservation not found");
   }
 
   const statusChanged = data.status !== undefined && data.status !== existing.status;
@@ -283,6 +323,7 @@ export async function PATCH(
         .set({ status: "occupied" })
         .where(
           and(
+            eq(tables.restaurantId, restaurantId),
             inArray(tables.id, affectedTableIds),
             ne(tables.status, "maintenance"),
           ),
@@ -297,6 +338,7 @@ export async function PATCH(
         .set({ status: "free" })
         .where(
           and(
+            eq(tables.restaurantId, restaurantId),
             inArray(tables.id, affectedTableIds),
             ne(tables.status, "maintenance"),
           ),

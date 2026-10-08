@@ -8,7 +8,7 @@ import {
   guests,
 } from "@/lib/db/schema";
 import { eq, and, gte, lte, sql, desc } from "drizzle-orm";
-import { requireRestaurantAuth } from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
 
 function isoDate(d: Date): string {
   return d.toISOString().split("T")[0];
@@ -20,8 +20,9 @@ function parseDateParam(value: string | null, fallback: string): string {
 }
 
 export async function GET(request: NextRequest) {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("analytics.read");
+  if (ctx instanceof Response) return ctx;
+  const restaurantId = ctx.restaurantId;
 
   const today = new Date();
   const defaultFrom = new Date(today);

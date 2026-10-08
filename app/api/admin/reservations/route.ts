@@ -7,7 +7,8 @@ import {
   restaurants,
 } from "@/lib/db/schema";
 import { eq, and, sql, inArray, getTableColumns } from "drizzle-orm";
-import { requireRestaurantAuth, requireRole, STAFF_OPS_ROLES } from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
+import { canSeeReservationDate, guestOnReservation } from "@/lib/permissions/day-plan";
 import { adminReservationApiSchema, zodFieldErrors } from "@/lib/validations";
 import { dispatchWebhook } from "@/lib/webhooks";
 import {
@@ -21,8 +22,9 @@ import {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function GET(request: NextRequest) {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("reservations.read");
+  if (ctx instanceof Response) return ctx;
+  const { restaurantId } = ctx;
 
   const date = request.nextUrl.searchParams.get("date");
   if (!date) {
@@ -30,6 +32,10 @@ export async function GET(request: NextRequest) {
       { error: "date query parameter is required" },
       { status: 400 },
     );
+  }
+  // Day plan: without reservations.read_all only today is visible.
+  if (!canSeeReservationDate(ctx, date)) {
+    return Response.json([]);
   }
 
   const rows = await db
@@ -51,7 +57,7 @@ export async function GET(request: NextRequest) {
 
   const result = rows.map((r) => ({
     ...r.reservation,
-    guest: r.guest,
+    guest: guestOnReservation(ctx, r.guest),
     table: r.table,
   }));
 
@@ -59,10 +65,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_OPS_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("reservations.create");
+  if (ctx instanceof Response) return ctx;
+  const { restaurantId } = ctx;
 
   const body = await request.json();
 

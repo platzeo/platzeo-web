@@ -5,12 +5,14 @@ import {
   guests,
   tables as tablesSchema,
 } from "@/lib/db/schema";
-import { eq, and, sql } from "drizzle-orm";
-import { requireRestaurantAuth } from "@/lib/api-auth";
+import { eq, and, gte, lte, sql } from "drizzle-orm";
+import { authorize } from "@/lib/permissions/authorize";
+import { guestOnReservation, reservationWindow } from "@/lib/permissions/day-plan";
 
 export async function GET(request: NextRequest) {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("reservations.read");
+  if (ctx instanceof Response) return ctx;
+  const { restaurantId } = ctx;
 
   const limitParam = request.nextUrl.searchParams.get("limit");
   const limit = Math.min(Math.max(parseInt(limitParam || "10", 10), 1), 50);
@@ -21,6 +23,8 @@ export async function GET(request: NextRequest) {
   const dateClause = includeToday
     ? sql`${reservations.date} >= ${today}::date`
     : sql`${reservations.date} > ${today}::date`;
+  // Day plan: without reservations.read_all nothing after today is visible.
+  const dateWindow = reservationWindow(ctx);
 
   const rows = await db
     .select({
@@ -35,6 +39,9 @@ export async function GET(request: NextRequest) {
       and(
         eq(reservations.restaurantId, restaurantId),
         dateClause,
+        ...(dateWindow
+          ? [gte(reservations.date, dateWindow.from), lte(reservations.date, dateWindow.to)]
+          : []),
         sql`${reservations.status} NOT IN ('cancelled', 'no_show')`,
       ),
     )
@@ -43,7 +50,7 @@ export async function GET(request: NextRequest) {
 
   const result = rows.map((r) => ({
     ...r.reservation,
-    guest: r.guest,
+    guest: guestOnReservation(ctx, r.guest),
     table: r.table,
   }));
 

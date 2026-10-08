@@ -8,7 +8,7 @@ import {
   loyaltyPrograms,
 } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
-import { requireRestaurantAuth, requireRole, STAFF_OPS_ROLES } from "@/lib/api-auth";
+import { authorize, notFound } from "@/lib/permissions/authorize";
 import { z } from "zod";
 import { dispatchWebhook } from "@/lib/webhooks";
 
@@ -23,19 +23,19 @@ export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("guests.read");
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
 
   const [guest] = await db
     .select()
     .from(guests)
-    .where(and(eq(guests.id, id), eq(guests.restaurantId, restaurantId)))
+    .where(and(eq(guests.id, id), eq(guests.restaurantId, ctx.restaurantId)))
     .limit(1);
 
   if (!guest) {
-    return Response.json({ error: "Guest not found" }, { status: 404 });
+    return notFound("Guest not found");
   }
 
   const guestReservations = await db
@@ -44,8 +44,19 @@ export async function GET(
       table: tablesSchema,
     })
     .from(reservations)
-    .leftJoin(tablesSchema, eq(reservations.tableId, tablesSchema.id))
-    .where(eq(reservations.guestId, id))
+    .leftJoin(
+      tablesSchema,
+      and(
+        eq(reservations.tableId, tablesSchema.id),
+        eq(tablesSchema.restaurantId, ctx.restaurantId),
+      ),
+    )
+    .where(
+      and(
+        eq(reservations.guestId, guest.id),
+        eq(reservations.restaurantId, ctx.restaurantId),
+      ),
+    )
     .orderBy(reservations.date);
 
   const [card] = await db
@@ -72,7 +83,7 @@ export async function GET(
     .where(
       and(
         eq(loyaltyCards.guestId, id),
-        eq(loyaltyPrograms.restaurantId, restaurantId),
+        eq(loyaltyPrograms.restaurantId, ctx.restaurantId),
       ),
     )
     .limit(1);
@@ -114,10 +125,8 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_OPS_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("guests.update");
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
   const body = await request.json();
@@ -133,21 +142,21 @@ export async function PUT(
   const [existing] = await db
     .select({ id: guests.id })
     .from(guests)
-    .where(and(eq(guests.id, id), eq(guests.restaurantId, restaurantId)))
+    .where(and(eq(guests.id, id), eq(guests.restaurantId, ctx.restaurantId)))
     .limit(1);
 
   if (!existing) {
-    return Response.json({ error: "Guest not found" }, { status: 404 });
+    return notFound("Guest not found");
   }
 
   const [updated] = await db
     .update(guests)
     .set({ ...parsed.data, updatedAt: new Date() })
-    .where(eq(guests.id, id))
+    .where(and(eq(guests.id, id), eq(guests.restaurantId, ctx.restaurantId)))
     .returning();
 
   dispatchWebhook({
-    restaurantId,
+    restaurantId: ctx.restaurantId,
     event: "guest.updated",
     data: { guest: updated },
   });

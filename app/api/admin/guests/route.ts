@@ -5,12 +5,12 @@ import {
   loyaltyCards,
   loyaltyPrograms,
 } from "@/lib/db/schema";
-import { eq, sql } from "drizzle-orm";
-import { requireRestaurantAuth } from "@/lib/api-auth";
+import { and, eq, sql } from "drizzle-orm";
+import { authorize } from "@/lib/permissions/authorize";
 
 export async function GET() {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("guests.read");
+  if (ctx instanceof Response) return ctx;
 
   const result = await db
     .select({
@@ -32,8 +32,14 @@ export async function GET() {
       >`max(case when ${reservations.status} in ('completed','seated') then ${reservations.date} else null end)`,
     })
     .from(guests)
-    .leftJoin(reservations, eq(guests.id, reservations.guestId))
-    .where(eq(guests.restaurantId, restaurantId))
+    .leftJoin(
+      reservations,
+      and(
+        eq(guests.id, reservations.guestId),
+        eq(reservations.restaurantId, ctx.restaurantId),
+      ),
+    )
+    .where(eq(guests.restaurantId, ctx.restaurantId))
     .groupBy(guests.id)
     .having(
       sql`bool_or(${reservations.source} IS NULL OR ${reservations.source} <> 'walkin')`,
@@ -53,7 +59,7 @@ export async function GET() {
     })
     .from(loyaltyCards)
     .innerJoin(loyaltyPrograms, eq(loyaltyCards.programId, loyaltyPrograms.id))
-    .where(eq(loyaltyPrograms.restaurantId, restaurantId));
+    .where(eq(loyaltyPrograms.restaurantId, ctx.restaurantId));
 
   const cardByGuest = new Map(cards.map((c) => [c.guestId, c]));
 

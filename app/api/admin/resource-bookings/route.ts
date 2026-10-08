@@ -2,11 +2,12 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { resourceBookings, resources, guests } from "@/lib/db/schema";
 import { and, eq, gte, sql } from "drizzle-orm";
-import { requireRestaurantAuth } from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
 
 export async function GET(request: NextRequest) {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("resources.bookings.read");
+  if (ctx instanceof Response) return ctx;
+  const { restaurantId } = ctx;
 
   const fromParam = request.nextUrl.searchParams.get("from");
   const limitParam = request.nextUrl.searchParams.get("limit");

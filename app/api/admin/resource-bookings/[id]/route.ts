@@ -1,36 +1,38 @@
 import { type NextRequest } from "next/server";
+import { z } from "zod";
 import { db } from "@/lib/db";
-import { resourceBookings } from "@/lib/db/schema";
+import { resourceBookings, resourceBookingStatusEnum } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
-import {
-  requireRestaurantAuth,
-  requireRole,
-  STAFF_OPS_ROLES,
-} from "@/lib/api-auth";
+import { authorize, notFound } from "@/lib/permissions/authorize";
+import { zodFieldErrors } from "@/lib/validations";
 
-const VALID_STATUS = new Set([
-  "pending",
-  "confirmed",
-  "cancelled",
-  "completed",
-  "no_show",
-]);
+const patchSchema = z.object({
+  status: z.enum(resourceBookingStatusEnum.enumValues).optional(),
+  notes: z.string().max(2000).nullable().optional(),
+  partySize: z.number().int().min(1).max(500).optional(),
+});
 
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_OPS_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("resources.bookings.update");
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
-  const body = await request.json();
-  const updates: Record<string, unknown> = { updatedAt: new Date() };
-  if (typeof body.notes === "string") updates.notes = body.notes;
-  if (body.status && VALID_STATUS.has(body.status)) updates.status = body.status;
-  if (typeof body.partySize === "number") updates.partySize = body.partySize;
+  const body: unknown = await request.json().catch(() => null);
+  const parsed = patchSchema.safeParse(body);
+  if (!parsed.success) {
+    return Response.json(
+      { error: "Ungültige Eingabe", errors: zodFieldErrors(parsed.error) },
+      { status: 400 },
+    );
+  }
+
+  const updates: Partial<typeof resourceBookings.$inferInsert> = { updatedAt: new Date() };
+  if (parsed.data.notes !== undefined) updates.notes = parsed.data.notes;
+  if (parsed.data.status !== undefined) updates.status = parsed.data.status;
+  if (parsed.data.partySize !== undefined) updates.partySize = parsed.data.partySize;
 
   const [updated] = await db
     .update(resourceBookings)
@@ -38,12 +40,12 @@ export async function PATCH(
     .where(
       and(
         eq(resourceBookings.id, id),
-        eq(resourceBookings.restaurantId, restaurantId),
+        eq(resourceBookings.restaurantId, ctx.restaurantId),
       ),
     )
     .returning();
 
-  if (!updated) return Response.json({ error: "Not found" }, { status: 404 });
+  if (!updated) return notFound("Not found");
   return Response.json(updated);
 }
 
@@ -51,10 +53,8 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_OPS_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("resources.bookings.delete");
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
   const [deleted] = await db
@@ -62,11 +62,11 @@ export async function DELETE(
     .where(
       and(
         eq(resourceBookings.id, id),
-        eq(resourceBookings.restaurantId, restaurantId),
+        eq(resourceBookings.restaurantId, ctx.restaurantId),
       ),
     )
     .returning();
 
-  if (!deleted) return Response.json({ error: "Not found" }, { status: 404 });
+  if (!deleted) return notFound("Not found");
   return Response.json({ success: true });
 }

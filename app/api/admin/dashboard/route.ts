@@ -1,11 +1,12 @@
 import { db } from "@/lib/db";
 import { reservations, tables } from "@/lib/db/schema";
 import { eq, and, sql } from "drizzle-orm";
-import { requireRestaurantAuth } from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
 
 export async function GET() {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("reservations.read");
+  if (ctx instanceof Response) return ctx;
+  const restaurantId = ctx.restaurantId;
 
   const today = new Date().toISOString().split("T")[0];
 
