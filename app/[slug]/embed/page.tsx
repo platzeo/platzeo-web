@@ -3,7 +3,7 @@ import { BookingPageShell, resolveBookingLang } from "@/components/booking/booki
 import { ActivitiesSection } from "@/components/booking/activities-section";
 import { EventsList } from "@/components/booking/events-list";
 import { EmbedBridge } from "./embed-bridge";
-import { parseEmbedOptions, resolveEmbedTheme, usablePrimary, type EmbedSearchParams } from "./options";
+import { parseEmbedOptions, resolveEmbedLook, usablePrimary, type EmbedSearchParams } from "./options";
 import { normalizeThemeMode } from "@/lib/booking-styling";
 import { getBookingStrings } from "@/lib/booking-i18n";
 import { closedPanelEmail, getPublicRestaurant } from "@/lib/public-restaurant";
@@ -22,7 +22,9 @@ import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
  *   compact=1|true         hides the hero (logo/title/welcome/address): card + form only
  *   seamless=1|true        transparent page background, no outer card/shadow.
  *                          The theme then never follows the device: "auto"
- *                          means light (see resolveEmbedTheme).
+ *                          means light, and a restaurant whose own theme is
+ *                          dark keeps its background unless the address says
+ *                          theme=dark (see resolveEmbedLook).
  *   sections=<list>        what follows the table form: "activities", "events",
  *                          both separated by a comma, or "all". Default: none.
  *                          The embed shows the table form only unless the
@@ -39,6 +41,10 @@ import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
  *                                             none while booking is closed
  * The loader https://platzeo.de/widget.js auto-resizes any
  * <iframe data-platzeo-embed …> based on the resize messages.
+ * postMessage (parent → iframe), read by ./embed-bridge.tsx:
+ *   {type:"platzeo:backdrop", backdrop}       backdrop ∈ light|dark|unknown: what is
+ *                                             behind a seamless frame whose address
+ *                                             names no light or dark theme
  *
  * An address that matches no restaurant shows ./not-found.tsx, a short notice
  * that fits into a restaurant's website, not the main site's 404 page.
@@ -73,7 +79,8 @@ export default async function EmbedPage({ params, searchParams }: Props) {
   const lang = opts.lang ?? resolveBookingLang(r.bookingLanguage);
   // For the frame's `title` on the website: what it is and whose.
   const title = getBookingStrings(lang).bookingTitle;
-  const theme = resolveEmbedTheme(opts, r.themeMode);
+  const look = resolveEmbedLook(opts, r.themeMode);
+  const theme = look.theme;
   // The same condition as the shell's closed state: no form, no steps.
   const closed = r.bookingPageActive === false || r.bookingOpen === false;
 
@@ -84,22 +91,23 @@ export default async function EmbedPage({ params, searchParams }: Props) {
       scope={SCOPE}
       mode="embed"
       showHero={!opts.compact}
-      seamless={opts.seamless}
+      seamless={look.seamless}
       themeOverride={theme}
       primaryOverride={usablePrimary(opts.primary, theme ?? normalizeThemeMode(r.themeMode))}
       langOverride={opts.lang}
     >
       {opts.activities && (
-        <ActivitiesSection slug={slug} lang={lang} privacyUrl={r.privacyUrl} restaurantName={r.name} embedded seamless={opts.seamless} />
+        <ActivitiesSection slug={slug} lang={lang} privacyUrl={r.privacyUrl} restaurantName={r.name} embedded seamless={look.seamless} />
       )}
       {opts.events && (
-        <EventsList slug={slug} lang={lang} privacyUrl={r.privacyUrl} restaurantName={r.name} embedded seamless={opts.seamless} />
+        <EventsList slug={slug} lang={lang} privacyUrl={r.privacyUrl} restaurantName={r.name} embedded seamless={look.seamless} />
       )}
       <EmbedBridge
         widgetId={opts.widgetId}
         hasForm={!closed}
         lang={lang}
         title={r.name ? `${title} – ${r.name}` : title}
+        backdropGuess={look.guess}
       />
     </BookingPageShell>
   );

@@ -1023,6 +1023,10 @@ export default function BookingPagePage() {
                     {" "}<code>lang=en</code> (Sprache),
                     {" "}<code>primary=1a73e8</code> (Primärfarbe),
                     {" "}<code>seamless=1</code> (ohne eigenen Hintergrund, der Ihrer Seite scheint durch).
+                    Mit <code>seamless=1</code> richtet sich der Farbmodus nach dem Hintergrund Ihrer Seite, solange
+                    das Script mit eingebunden ist. Ohne das Script, bei einem Hintergrundbild oder einem Verlauf von
+                    hell nach dunkel geben Sie <code>theme=light</code> oder <code>theme=dark</code> selbst an. Fehlt
+                    die Angabe, ist das Formular hell, oder es behält seinen eigenen Hintergrund.
                     Bei mehreren iFrames auf einer Seite jedem eine eigene <code>id</code> geben.
                   </p>
                   <div className="mt-2">

@@ -22,7 +22,12 @@
  *   data-seamless="1"              transparent background, no outer card. The
  *                                  theme then follows the background of the
  *                                  page, not the visitor's device, unless
- *                                  data-theme says light or dark.
+ *                                  data-theme says light or dark. Where the
+ *                                  loader cannot tell light from dark (a
+ *                                  picture without a background colour, a
+ *                                  gradient from light to dark) the widget
+ *                                  keeps its own background; data-theme
+ *                                  "light" or "dark" makes it see-through.
  *   data-sections="activities,events"  show the restaurant's activities and/or
  *                                  events below the table form ("all": both)
  *   data-id="my-form"              instance id (used in events), default
@@ -36,6 +41,9 @@
  * Already embedding the iframe yourself? Add data-platzeo-embed and the loader
  * will auto-resize it:
  *   <iframe data-platzeo-embed src="https://your-slug.platzeo.de/embed?id=main"></iframe>
+ * For a frame with seamless=1 and no theme=light|dark in its address the
+ * loader also tells the frame what is behind it, and the frame takes the
+ * fitting theme.
  *
  * JavaScript API (for SPAs that inject containers after load):
  *   window.Platzeo.mount(elOrSelector, slug, { theme, primary, lang, compact,
@@ -225,26 +233,108 @@
   // ── What is behind a seamless widget ──────────────────────────────────
   // A seamless frame is see-through. Its text has to be readable on the page
   // behind it, and that page does not change with the visitor's device.
-  // true: dark, false: light, null: cannot tell.
+  // Verdicts: true dark, false light, null cannot tell, undefined nothing
+  // painted here (look further up).
+  var RGB = "rgba?\\(\\s*([\\d.]+)[,\\s]+([\\d.]+)[,\\s]+([\\d.]+)(?:[,\\s/]+([\\d.]+)(%)?)?\\s*\\)";
+  var RGB_ONLY = new RegExp("^" + RGB + "$");
+  // Colours the browser may write in another notation; those are not read.
+  var OTHER_COLOUR = /(?:color|color-mix|lab|lch|oklab|oklch|hsla?|hwb|light-dark)\(|#[0-9a-f]{3,8}\b|currentcolor/i;
+
+  /** A match of RGB: its opacity and whether white text reads better on it. */
+  function shade(m) {
+    var lum = 0, weights = [0.2126, 0.7152, 0.0722];
+    for (var i = 0; i < 3; i++) {
+      var c = parseFloat(m[i + 1]) / 255;
+      lum += weights[i] * (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+    }
+    return {
+      alpha: m[4] == null ? 1 : parseFloat(m[4]) / (m[5] ? 100 : 1),
+      // Below this luminance white text has the better contrast.
+      dark: lum < 0.18,
+    };
+  }
+
+  function colourVerdict(value) {
+    value = String(value || "");
+    if (!value || value === "transparent") return undefined;
+    var m = RGB_ONLY.exec(value);
+    if (!m) return null;
+    var c = shade(m);
+    return c.alpha < 0.5 ? undefined : c.dark;
+  }
+
+  // Gradients only: dark when every colour stop is dark, light when every
+  // one is light. A gradient from light to dark has no answer.
+  function gradientVerdict(image) {
+    var re = new RegExp(RGB, "g"), m, solid = 0, clear = 0, dark = 0;
+    while ((m = re.exec(image))) {
+      var c = shade(m);
+      if (c.alpha < 0.5) { clear++; continue; }
+      solid++;
+      if (c.dark) dark++;
+    }
+    if (OTHER_COLOUR.test(image.replace(re, ""))) return null;
+    if (!solid) return clear ? undefined : null;
+    if (clear) return null;
+    return dark === solid ? true : dark === 0 ? false : null;
+  }
+
+  function paintVerdict(style) {
+    var colour = colourVerdict(style.backgroundColor);
+    var image = String(style.backgroundImage || "none");
+    if (image === "none") return colour;
+    if (/gradient\(/.test(image) && !/(?:url|image-set|image|element|cross-fade)\(/.test(image)) {
+      var verdict = gradientVerdict(image);
+      return verdict === undefined ? colour : verdict;
+    }
+    // A picture: nobody can know what it shows. A colour on the same element
+    // (a texture over a colour) is taken as what is around the text.
+    return colour === undefined ? null : colour;
+  }
+
+  // The page itself, where no element has a background: white, or the
+  // browser's dark canvas on a page that declares color-scheme.
+  function canvasIsDark() {
+    var root = document.documentElement, probe = document.createElement("div");
+    probe.style.cssText = "position:absolute;width:0;height:0;visibility:hidden;background-color:Canvas";
+    root.appendChild(probe);
+    var verdict = colourVerdict(getComputedStyle(probe).backgroundColor);
+    root.removeChild(probe);
+    return verdict === true;
+  }
+
   function backdropIsDark(el) {
     try {
       for (var node = el; node && node.nodeType === 1; node = node.parentNode) {
-        var value = String(getComputedStyle(node).backgroundColor || "");
-        if (!value || value === "transparent") continue;
-        var m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+)(%)?)?\s*\)$/.exec(value);
-        if (!m) return null;
-        var alpha = m[4] == null ? 1 : parseFloat(m[4]) / (m[5] ? 100 : 1);
-        if (alpha < 0.5) continue;
-        var lum = 0, weights = [0.2126, 0.7152, 0.0722];
-        for (var i = 0; i < 3; i++) {
-          var c = parseFloat(m[i + 1]) / 255;
-          lum += weights[i] * (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
-        }
-        // Below this luminance white text has the better contrast.
-        return lum < 0.18;
+        var verdict = paintVerdict(getComputedStyle(node));
+        if (verdict !== undefined) return verdict;
       }
+      return canvasIsDark();
     } catch (e) { /* not a rendered element */ }
     return null;
+  }
+
+  var backdropWarned = false;
+  function warnAboutBackdrop(cure) {
+    if (backdropWarned) return;
+    backdropWarned = true;
+    warn("seamless: the loader cannot tell whether the page behind the widget is light or dark (a background " +
+      "picture without a background colour, or a gradient from light to dark). The widget keeps its own " +
+      "background. " + cure + " makes it see-through.");
+  }
+
+  // A page that declares color-scheme: dark gives a frame of the other
+  // scheme an opaque white canvas, under the light text of the dark theme.
+  // The embed declares none, which counts as light; the same on the frame
+  // keeps it see-through.
+  function keepSeeThrough(iframe) {
+    iframe.style.colorScheme = "light";
+  }
+
+  /** A flag in an embed address, read as the embed reads it. */
+  function flagOf(url, name) {
+    var v = text(url.searchParams.get(name)).toLowerCase();
+    return v === "1" || v === "true" || v === "yes" || v === "on";
   }
 
   // ── Registry ──────────────────────────────────────────────────────────
@@ -336,7 +426,14 @@
 
     if (seamless && theme !== "light" && theme !== "dark") {
       var dark = backdropIsDark(el);
-      if (dark !== null) theme = dark ? "dark" : "light";
+      if (dark === null) {
+        // Light text on a light picture cannot be read. With its own
+        // background the widget can be read on every page.
+        seamless = false;
+        warnAboutBackdrop('data-theme="light" or data-theme="dark" on the container');
+      } else {
+        theme = dark ? "dark" : "light";
+      }
     }
 
     var q = url.searchParams;
@@ -371,10 +468,12 @@
     iframe.setAttribute("allow", "payment");
     iframe.setAttribute("loading", "eager");
     styleFrame(iframe, minHeight);
+    if (seamless) keepSeeThrough(iframe);
 
     var entry = {
       id: id, iframe: iframe, slug: slug, el: el, placeholder: ph, lang: lang, ownTitle: true,
       sized: false, stepSeen: false, alive: false, blocked: false, link: null, autoOffset: false,
+      adaptive: false, ownScheme: false,
     };
 
     // "Lädt…" goes once the frame has loaded, whatever it shows. It used to
@@ -413,6 +512,7 @@
     } else {
       entry.iframe.removeAttribute("data-platzeo-id");
       if (entry.blocked) entry.iframe.style.display = "block";
+      if (entry.ownScheme) entry.iframe.style.colorScheme = "";
     }
   }
 
@@ -430,10 +530,17 @@
     iframe.setAttribute("data-platzeo-mounted", id);
     styleFrame(iframe, parseInt(iframe.getAttribute("data-min-height"), 10) || 0);
     setScrollOffset(iframe, iframe.getAttribute("data-scroll-offset"));
+    var seamless = flagOf(url, "seamless");
+    var theme = text(url.searchParams.get("theme")).toLowerCase();
+    var ownScheme = seamless && !iframe.style.colorScheme;
+    if (ownScheme) keepSeeThrough(iframe);
     frames[id] = {
       id: id, iframe: iframe, slug: slug, el: null, placeholder: null,
       lang: hostLang(text(url.searchParams.get("lang")).toLowerCase()), ownTitle: !iframe.getAttribute("title"),
       sized: false, stepSeen: false, alive: false, blocked: false, link: null, autoOffset: false,
+      // Seamless without a fixed theme: the frame cannot see the page, so it
+      // is told what is behind it once it is ready (see tellBackdrop).
+      adaptive: seamless && theme !== "light" && theme !== "dark", ownScheme: ownScheme,
     };
     iframe.setAttribute("data-platzeo-id", id);
     if (isRefused(frames[id])) showLink(frames[id]);
@@ -578,6 +685,21 @@
     } catch (e) { /* ignore */ }
   }
 
+  // A hand-written seamless frame without theme=light|dark guesses: light and
+  // see-through, or its own background for a restaurant with a dark theme.
+  // It loads itself again with the right theme when the guess does not fit
+  // the page; its src attribute stays as written.
+  function tellBackdrop(entry, ev) {
+    var dark = backdropIsDark(entry.iframe);
+    if (dark === null) warnAboutBackdrop("theme=light or theme=dark in the frame's address");
+    try {
+      ev.source.postMessage(
+        { type: "platzeo:backdrop", id: entry.id, backdrop: dark === null ? "unknown" : dark ? "dark" : "light" },
+        ev.origin
+      );
+    } catch (e) { /* the frame is gone */ }
+  }
+
   window.addEventListener("message", function (ev) {
     if (!isAllowedOrigin(ev.origin)) return;
     var d = ev.data;
@@ -600,6 +722,7 @@
       // The frame knows the restaurant's language and name, the loader did not.
       if (d.lang === "de" || d.lang === "en") entry.lang = d.lang;
       if (entry.ownTitle && typeof d.title === "string" && d.title) entry.iframe.title = d.title.slice(0, 200);
+      if (entry.adaptive) tellBackdrop(entry, ev);
     } else if (d.type === "platzeo:step-changed") {
       emit("platzeo:step-changed", entry, d.step);
       // Not for the step the form starts with: the guest may be reading

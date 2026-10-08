@@ -764,7 +764,7 @@ Alle Parameter sind optional und werden an \`/embed?…\` angehängt. Groß- und
 - \`primary\` – sechsstellige Hex-Farbe wie \`14422b\`, überschreibt Ihre Primärfarbe (mit oder ohne \`#\`). Andere Schreibweisen werden ignoriert, ebenso eine Farbe, die sich vom Hintergrund des Formulars nicht abhebt (etwa Weiß im hellen Theme).
 - \`lang\` – \`de\` oder \`en\`, überschreibt die Sprache der Buchungsseite
 - \`compact=1\` – blendet den Kopfbereich (Logo, Willkommenstext, Adresse) aus
-- \`seamless=1\` – transparenter Hintergrund ohne Karte und Schatten, fügt sich in Ihr Layout ein
+- \`seamless=1\` – transparenter Hintergrund ohne Karte und Schatten, fügt sich in Ihr Layout ein. Welches Theme der iFrame dann nimmt, steht unten unter *Theming*.
 - \`sections\` – zeigt unter dem Tischformular zusätzlich \`activities\` (Ihre Aktivitäten), \`events\` (Ihre Veranstaltungen) oder beides: \`sections=activities,events\` oder \`sections=all\`. Ohne den Parameter zeigt der iFrame nur das Tischformular. Anmeldung und Buchung öffnen sich im iFrame an Ort und Stelle.
 
 Beispiel: \`https://ihr-slug.platzeo.de/embed?lang=en&theme=dark&compact=1\`
@@ -800,7 +800,15 @@ Der Zurück-Button des Browsers führt im Formular einen Schritt zurück. Ist di
 
 Der iFrame verwendet Ihr komplettes Design aus dem Admin (Farben, Schrift, Ecken, eigenes CSS). Über \`primary\`, \`theme\` und \`seamless\` passen Sie die Darstellung pro Einbindung an, ohne die Einstellungen im Admin zu ändern.
 
-Mit \`seamless=1\` ist der Hintergrund des iFrames durchsichtig, die Schrift steht also auf dem Hintergrund Ihrer Website. Das Theme folgt dann nicht dem Gerät des Gastes: \`theme=auto\` bedeutet hell. Hat Ihre Website einen dunklen Hintergrund, geben Sie \`theme=dark\` an.
+Mit \`seamless=1\` ist der Hintergrund des iFrames durchsichtig, die Schrift steht also auf dem Hintergrund Ihrer Website. Das Theme folgt dann nicht dem Gerät des Gastes, sondern Ihrer Seite:
+
+- Mit \`widget.js\` auf der Seite (wie im Snippet oben) erkennt das Skript, ob der Hintergrund hinter dem iFrame hell oder dunkel ist, und der iFrame nimmt das passende Theme.
+- Ohne \`widget.js\` sieht der iFrame Ihre Seite nicht. Er nimmt das helle Theme, auch bei \`theme=auto\`. Hat Ihre Website einen dunklen Hintergrund, geben Sie \`theme=dark\` an.
+- Ist das Theme Ihrer Buchungsseite dunkel und die Adresse nennt keines, behält der iFrame ohne \`widget.js\` seinen dunklen Hintergrund. Helle Schrift auf einer Seite, die er nicht kennt, wäre oft nicht lesbar. Mit \`theme=dark\` oder \`theme=light\` ist er immer durchsichtig.
+
+Die Erkennung liest Hintergrundfarben und Farbverläufe. Ein Hintergrundbild ohne Hintergrundfarbe auf demselben Element und ein Verlauf von hell nach dunkel gelten als unbekannt: Das Formular behält dann seinen eigenen Hintergrund, und \`widget.js\` meldet das in der Browser-Konsole. Geben Sie in diesem Fall \`theme=light\` oder \`theme=dark\` an.
+
+Deklariert Ihre Website \`color-scheme: dark\`, legt der Browser unter einen iFrame ohne \`widget.js\` eine weiße Fläche. Ergänzen Sie dann \`color-scheme:light\` im \`style\` des iFrames.
 
 ## Content-Security-Policy
 
@@ -841,7 +849,7 @@ Optionen als \`data\`-Attribute auf dem \`<div>\`. Groß- und Kleinschreibung de
 - \`data-primary\` – sechsstellige Hex-Farbe wie \`#14422b\`, überschreibt Ihre Primärfarbe. Andere Schreibweisen werden ignoriert, ebenso eine Farbe, die sich vom Hintergrund des Formulars nicht abhebt (etwa Weiß im hellen Theme).
 - \`data-lang\` – \`de\` oder \`en\`. Ohne Angabe gilt die Sprache Ihrer Buchungsseite.
 - \`data-compact="1"\` – blendet den Kopfbereich (Logo, Willkommenstext, Adresse) aus
-- \`data-seamless="1"\` – transparenter Hintergrund ohne Karte, fügt sich in Ihr Layout ein. Das Theme richtet sich dann nach dem Hintergrund Ihrer Seite (dunkle Seite, dunkles Theme) und nicht nach dem Gerät des Gastes. Mit \`data-theme="light"\` oder \`"dark"\` legen Sie es selbst fest.
+- \`data-seamless="1"\` – transparenter Hintergrund ohne Karte, fügt sich in Ihr Layout ein. Das Theme richtet sich dann nach dem Hintergrund Ihrer Seite (dunkle Seite, dunkles Theme) und nicht nach dem Gerät des Gastes. Mit \`data-theme="light"\` oder \`"dark"\` legen Sie es selbst fest. Das Skript liest dafür Hintergrundfarben und Farbverläufe. Bei einem Hintergrundbild ohne Hintergrundfarbe oder einem Verlauf von hell nach dunkel kann es nicht entscheiden: Das Widget behält dann seinen eigenen Hintergrund und meldet das in der Browser-Konsole, bis Sie \`data-theme\` angeben.
 - \`data-sections\` – zeigt unter dem Tischformular zusätzlich Ihre Aktivitäten (\`activities\`), Ihre Veranstaltungen (\`events\`) oder beides (\`activities,events\` oder \`all\`). Standard: nur das Tischformular.
 - \`data-id\` – Instanz-Kennung, wird in Events mitgeschickt (Standard: \`platzeo-1\`, \`platzeo-2\`, …). Je Seite eindeutig und höchstens 64 Zeichen lang.
 - \`data-min-height\` – Höhe in px, bevor die erste Höhenmeldung eintrifft (Standard: \`560\`). Danach ist das Widget so hoch wie sein Inhalt.

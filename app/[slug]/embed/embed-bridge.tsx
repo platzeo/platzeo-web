@@ -14,6 +14,9 @@ interface EmbedBridgeProps {
    *  Left out: taken from the document. */
   lang?: "de" | "en";
   title?: string;
+  /** What a seamless frame without a fixed theme was drawn as (EmbedLook in
+   *  ./options.ts). Null or left out: the frame takes no word about the page. */
+  backdropGuess?: "light" | "own" | null;
 }
 
 const ID_MAX = 64;
@@ -46,8 +49,12 @@ function post(id: string, type: string, extra?: Record<string, unknown>) {
  *   platzeo:resize             { height }
  *   platzeo:step-changed       { step }
  *   platzeo:booking-confirmed  { status }        confirmed | pending | unverified
+ *
+ * and takes one message from it:
+ *
+ *   platzeo:backdrop           { backdrop }      light | dark | unknown
  */
-export function EmbedBridge({ widgetId, hasForm = true, lang, title }: EmbedBridgeProps) {
+export function EmbedBridge({ widgetId, hasForm = true, lang, title, backdropGuess = null }: EmbedBridgeProps) {
   // Height of the content, reported whenever it changes.
   useEffect(() => {
     const id = widgetId ?? idFromAddress();
@@ -166,6 +173,35 @@ export function EmbedBridge({ widgetId, hasForm = true, lang, title }: EmbedBrid
       window.removeEventListener("platzeo:step-changed", handleStepChanged);
     };
   }, [widgetId, hasForm, lang, title]);
+
+  // A seamless frame whose address names no light or dark theme was drawn on
+  // a guess. public/widget.js sees the page and says what is behind the
+  // frame; when the guess does not fit, the frame loads itself once more
+  // with the theme spelled out. After that the address is explicit, the
+  // guess is null and nothing listens any more.
+  useEffect(() => {
+    if (!backdropGuess || window.parent === window) return;
+    function handleBackdrop(e: MessageEvent) {
+      if (e.source !== window.parent) return;
+      const data = e.data as { type?: unknown; backdrop?: unknown } | null;
+      if (!data || typeof data !== "object" || data.type !== "platzeo:backdrop") return;
+      const url = new URL(window.location.href);
+      if (data.backdrop === "light" || data.backdrop === "dark") {
+        if (data.backdrop === "light" && backdropGuess === "light") return;
+        url.searchParams.set("theme", data.backdrop);
+      } else if (data.backdrop === "unknown") {
+        // Nobody can tell what is behind the frame: its own background.
+        if (backdropGuess === "own") return;
+        url.searchParams.delete("seamless");
+      } else {
+        return;
+      }
+      window.removeEventListener("message", handleBackdrop);
+      window.location.replace(url.href);
+    }
+    window.addEventListener("message", handleBackdrop);
+    return () => window.removeEventListener("message", handleBackdrop);
+  }, [backdropGuess]);
 
   return null;
 }

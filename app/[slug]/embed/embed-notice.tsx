@@ -3,7 +3,7 @@
 import { useEffect, useSyncExternalStore, type CSSProperties } from "react";
 import { CalendarX2 } from "lucide-react";
 import { EmbedBridge } from "./embed-bridge";
-import { parseEmbedOptions, resolveEmbedTheme } from "./options";
+import { parseEmbedOptions, resolveEmbedLook } from "./options";
 import { DARK_SURFACE_VARS } from "@/lib/booking-styling";
 import { getBookingStrings, type BookingLang } from "@/lib/booking-i18n";
 
@@ -35,7 +35,8 @@ export function EmbedNotice() {
   const [search, browserLang] = useSyncExternalStore(subscribe, clientSnapshot, serverSnapshot).split("\n");
   const opts = parseEmbedOptions(Object.fromEntries(new URLSearchParams(search)));
   const lang: BookingLang = opts.lang ?? (!browserLang || /^de/i.test(browserLang) ? "de" : "en");
-  const theme = resolveEmbedTheme(opts, null) ?? "light";
+  const look = resolveEmbedLook(opts, null);
+  const theme = look.theme ?? "light";
   const heading = getBookingStrings(lang).bookingUnavailable;
 
   // The root layout says lang="de" and names the main site in the title.
@@ -77,7 +78,7 @@ export function EmbedNotice() {
           </div>
         </div>
       </div>
-      <EmbedBridge hasForm={false} lang={lang} title={heading} />
+      <EmbedBridge hasForm={false} lang={lang} title={heading} backdropGuess={look.guess} />
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMBED_ID_MAX, parseEmbedOptions, resolveEmbedTheme, usablePrimary } from "@/app/[slug]/embed/options";
+import { EMBED_ID_MAX, parseEmbedOptions, resolveEmbedLook, usablePrimary } from "@/app/[slug]/embed/options";
 
 // The query parameters of /embed (findings MA-W1, MA-W11 and MA-W20).
 
@@ -61,30 +61,36 @@ describe("embed address: options", () => {
 });
 
 // MA-W1: near-white text on a light website for every visitor whose device
-// is in dark mode.
-describe("embed address: theme of a seamless embed", () => {
+// is in dark mode, and for every visitor of a seamless frame that took a
+// restaurant's dark theme without being asked.
+describe("embed address: look of a seamless embed", () => {
   const seamless = (theme: "light" | "dark" | "auto" | null) => ({ seamless: true, theme });
 
   it("never follows the device", () => {
-    expect(resolveEmbedTheme(seamless("auto"), "light")).toBe("light");
-    expect(resolveEmbedTheme(seamless("auto"), "dark")).toBe("light");
-    expect(resolveEmbedTheme(seamless(null), "auto")).toBe("light");
+    expect(resolveEmbedLook(seamless("auto"), "light")).toEqual({ theme: "light", seamless: true, guess: "light" });
+    expect(resolveEmbedLook(seamless("auto"), "dark")).toEqual({ theme: "light", seamless: true, guess: "light" });
+    expect(resolveEmbedLook(seamless(null), "auto")).toEqual({ theme: "light", seamless: true, guess: "light" });
   });
 
-  it("is dark when the address asks for it", () => {
-    expect(resolveEmbedTheme(seamless("dark"), "light")).toBe("dark");
-    expect(resolveEmbedTheme(seamless("light"), "dark")).toBe("light");
+  it("is see-through in the theme the address asks for, and guesses nothing", () => {
+    expect(resolveEmbedLook(seamless("dark"), "light")).toEqual({ theme: "dark", seamless: true, guess: null });
+    expect(resolveEmbedLook(seamless("light"), "dark")).toEqual({ theme: "light", seamless: true, guess: null });
+    expect(resolveEmbedLook(seamless("dark"), "dark")).toEqual({ theme: "dark", seamless: true, guess: null });
   });
 
-  it("keeps a restaurant's own light or dark theme", () => {
-    expect(resolveEmbedTheme(seamless(null), "dark")).toBeNull();
-    expect(resolveEmbedTheme(seamless(null), "light")).toBeNull();
-    expect(resolveEmbedTheme(seamless(null), null)).toBeNull();
+  it("keeps a light restaurant light and see-through", () => {
+    expect(resolveEmbedLook(seamless(null), "light")).toEqual({ theme: null, seamless: true, guess: "light" });
+    expect(resolveEmbedLook(seamless(null), null)).toEqual({ theme: null, seamless: true, guess: "light" });
+  });
+
+  // Light text of the dark theme on a page nobody has looked at.
+  it("gives a dark restaurant its own background when the address names no theme", () => {
+    expect(resolveEmbedLook(seamless(null), "dark")).toEqual({ theme: null, seamless: false, guess: "own" });
   });
 
   it("leaves an embed with its own background as it was", () => {
     for (const theme of ["light", "dark", "auto", null] as const) {
-      expect(resolveEmbedTheme({ seamless: false, theme }, "auto")).toBe(theme);
+      expect(resolveEmbedLook({ seamless: false, theme }, "auto")).toEqual({ theme, seamless: false, guess: null });
     }
   });
 });

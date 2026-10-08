@@ -71,25 +71,47 @@ export function parseEmbedOptions(sp: EmbedSearchParams): EmbedOptions {
   };
 }
 
+/** How an embed is drawn, worked out from its address and the restaurant. */
+export interface EmbedLook {
+  /** The theme override for the shell (null: the restaurant's own setting). */
+  theme: BookingThemeMode | null;
+  /** See-through, without card and page padding. */
+  seamless: boolean;
+  /**
+   * Set when the address asks for seamless without saying light or dark:
+   * what was drawn without knowing the page behind the frame. "light" is the
+   * light theme, see-through; "own" is the restaurant's dark theme with its
+   * own background. public/widget.js then tells the frame what is behind it
+   * (./embed-bridge.tsx).
+   */
+  guess: "light" | "own" | null;
+}
+
 /**
- * The theme override for the shell (null: the restaurant's own setting).
- *
  * A seamless embed is see-through: its text sits on the website's background,
  * and that background does not change with the visitor's device. "auto"
  * (from the address or from the restaurant's setting) used to follow the
  * device there, which put near-white text on a light website for every
  * visitor whose phone is in dark mode. Seamless therefore never follows the
- * device: "auto" means the light theme, and dark has to be asked for
- * (`theme=dark`, or a restaurant whose own theme is dark). public/widget.js
- * asks for it by itself when the page behind the widget is dark.
+ * device: "auto" means the light theme, and dark has to be asked for with
+ * `theme=dark`. public/widget.js asks for it by itself when the page behind
+ * the widget is dark.
+ *
+ * A restaurant whose own theme is dark used to get that theme see-through
+ * when the address named none: near-white text on whatever the website has,
+ * which is a light page more often than not. Nobody asked for dark there, so
+ * such a frame keeps the dark theme and its own background.
  */
-export function resolveEmbedTheme(
+export function resolveEmbedLook(
   opts: Pick<EmbedOptions, "theme" | "seamless">,
   restaurantTheme: string | null | undefined,
-): BookingThemeMode | null {
-  if (!opts.seamless) return opts.theme;
-  const wanted = opts.theme ?? normalizeThemeMode(restaurantTheme);
-  return wanted === "auto" ? "light" : opts.theme;
+): EmbedLook {
+  if (!opts.seamless) return { theme: opts.theme, seamless: false, guess: null };
+  if (opts.theme === "light" || opts.theme === "dark") return { theme: opts.theme, seamless: true, guess: null };
+  if (opts.theme === "auto") return { theme: "light", seamless: true, guess: "light" };
+  const own = normalizeThemeMode(restaurantTheme);
+  if (own === "dark") return { theme: null, seamless: false, guess: "own" };
+  return { theme: own === "auto" ? "light" : null, seamless: true, guess: "light" };
 }
 
 /** Least contrast a colour from the address needs against the form's surfaces. */

@@ -202,14 +202,36 @@ describe("widget.js: options", () => {
 // MA-W1: a seamless frame is see-through, so the theme has to fit the page
 // behind it and not the visitor's device.
 describe("widget.js: theme of a seamless widget", () => {
-  function seamless(background: string | null, attributes: Record<string, string> = {}) {
+  type Paint = string | { color?: string; image?: string } | null;
+
+  function paint(page: ReturnType<typeof widgetPage>, background: Paint) {
+    if (typeof background === "string") page.body.computed.backgroundColor = background;
+    else if (background) {
+      if (background.color) page.body.computed.backgroundColor = background.color;
+      if (background.image) page.body.computed.backgroundImage = background.image;
+    }
+  }
+
+  function mountSeamless(background: Paint, attributes: Record<string, string> = {}, canvas?: string) {
     const page = widgetPage();
-    if (background) page.body.computed.backgroundColor = background;
+    paint(page, background);
+    // What the browser answers for the system colour Canvas.
+    if (canvas) {
+      const create = page.document.createElement;
+      page.document.createElement = (tagName: string) => {
+        const el = create(tagName);
+        if (tagName === "div") el.computed.backgroundColor = canvas;
+        return el;
+      };
+    }
     const section = page.add("section");
     const el = page.add("div", { "data-platzeo-booking": "cafe-morgenrot", "data-seamless": "1", ...attributes }, section);
     page.load();
-    return src(page.frameOf(el)).searchParams.get("theme");
+    const frame = page.frameOf(el)!;
+    return { page, frame, query: src(frame).searchParams };
   }
+  const seamless = (background: Paint, attributes: Record<string, string> = {}, canvas?: string) =>
+    mountSeamless(background, attributes, canvas).query.get("theme");
 
   it("asks for the light theme on a light page", () => {
     expect(seamless("rgb(244, 239, 230)")).toBe("light");
@@ -226,10 +248,56 @@ describe("widget.js: theme of a seamless widget", () => {
     expect(seamless("rgb(255, 255, 255)", { "data-theme": "dark" })).toBe("dark");
   });
 
-  it("leaves the choice to the embed when it cannot tell", () => {
-    expect(seamless(null)).toBeNull();
-    expect(seamless("oklch(0.2 0 0)")).toBeNull();
-    expect(seamless(null, { "data-theme": "auto" })).toBe("auto");
+  it("reads a gradient whose colours are all dark or all light", () => {
+    expect(seamless({ image: "linear-gradient(rgb(20, 24, 28), rgb(28, 34, 40))" }, { "data-theme": "auto" })).toBe("dark");
+    expect(seamless({ image: "radial-gradient(circle, rgb(255, 255, 255) 0%, rgb(244, 239, 230) 100%)" })).toBe("light");
+    // A see-through gradient over a colour: the colour counts.
+    expect(seamless({ color: "rgb(18, 18, 18)", image: "linear-gradient(rgba(255, 255, 255, 0.05), rgba(0, 0, 0, 0))" })).toBe("dark");
+  });
+
+  it("takes the page's canvas where no element has a background", () => {
+    expect(seamless(null)).toBe("light");
+    expect(seamless(null, { "data-theme": "auto" }, "rgb(255, 255, 255)")).toBe("light");
+    expect(seamless(null, {}, "rgb(18, 18, 18)")).toBe("dark");
+  });
+
+  it("takes a picture over a colour as that colour", () => {
+    expect(seamless({ color: "rgb(20, 24, 28)", image: 'url("https://www.restaurant-website.example/holz.jpg")' })).toBe("dark");
+  });
+
+  // Light text on a light picture, dark text on the dark end of a gradient.
+  it.each([
+    ["a picture without a colour", { image: 'url("https://www.restaurant-website.example/gastraum.jpg")' }],
+    ["a gradient from light to dark", { image: "linear-gradient(rgb(255, 255, 255), rgb(20, 24, 28))" }],
+    ["a gradient over a picture", { image: 'linear-gradient(rgb(0, 0, 0), rgb(10, 10, 10)), url("x.jpg")' }],
+    ["a half see-through gradient", { image: "linear-gradient(rgba(0, 0, 0, 0.2), rgb(0, 0, 0))" }],
+    ["a colour in a notation it does not read", { color: "oklch(0.2 0 0)" }],
+    ["a gradient in such a notation", { image: "linear-gradient(oklch(0.2 0 0), rgb(0, 0, 0))" }],
+  ] as [string, Paint][])("keeps its own background behind %s, and says so once", (_name, background) => {
+    const { page, query, frame } = mountSeamless(background, { "data-theme": "auto" });
+    expect(query.has("seamless")).toBe(false);
+    expect(query.get("theme")).toBe("auto");
+    expect(frame.style.colorScheme).toBeUndefined();
+    page.api.mount(page.add("div"), "cafe-morgenrot", { seamless: true });
+    expect(page.warnings).toHaveLength(1);
+    expect(page.warnings[0]).toContain("data-theme");
+  });
+
+  it("is see-through there when the page says light or dark", () => {
+    const { page, query } = mountSeamless({ image: 'url("x.jpg")' }, { "data-theme": "dark" });
+    expect(query.get("seamless")).toBe("1");
+    expect(query.get("theme")).toBe("dark");
+    expect(page.warnings).toEqual([]);
+  });
+
+  // FG-W1: on a page that declares color-scheme: dark the browser paints a
+  // white canvas under a frame of the other scheme.
+  it("keeps a seamless frame in the light colour scheme", () => {
+    expect(mountSeamless("rgb(18, 18, 18)").frame.style.colorScheme).toBe("light");
+    const page = widgetPage();
+    const el = page.container("cafe-morgenrot");
+    page.load();
+    expect(page.frameOf(el)!.style.colorScheme).toBeUndefined();
   });
 
   it("does not look at the page for a widget with its own background", () => {
@@ -238,6 +306,44 @@ describe("widget.js: theme of a seamless widget", () => {
     const el = page.container("cafe-morgenrot");
     page.load();
     expect(src(page.frameOf(el)).searchParams.has("theme")).toBe(false);
+  });
+
+  describe("a hand-written seamless frame", () => {
+    function handWritten(query: string, background: Paint) {
+      const page = widgetPage();
+      paint(page, background);
+      const frame = page.add("iframe", { "data-platzeo-embed": "", src: `https://cafe-morgenrot.platzeo.de/embed?${query}` });
+      const told: { data: unknown; origin: string }[] = [];
+      frame.contentWindow = { postMessage: (data: unknown, origin: string) => told.push({ data, origin }) };
+      page.load();
+      page.message(frame, { type: "platzeo:ready", id: "a", lang: "de", title: "Reservierung" });
+      return { page, frame, told };
+    }
+
+    it("is told what is behind it once it is ready", () => {
+      const dark = handWritten("id=a&seamless=1", "rgb(20, 24, 28)");
+      expect(dark.told).toEqual([
+        { data: { type: "platzeo:backdrop", id: "a", backdrop: "dark" }, origin: "https://cafe-morgenrot.platzeo.de" },
+      ]);
+      expect(dark.frame.src).toBe("https://cafe-morgenrot.platzeo.de/embed?id=a&seamless=1");
+      expect(dark.frame.style.colorScheme).toBe("light");
+      expect(handWritten("id=a&seamless=true&theme=auto", "rgb(244, 239, 230)").told[0].data).toMatchObject({ backdrop: "light" });
+    });
+
+    it("is told when nobody can tell, with a warning", () => {
+      const { told, page } = handWritten("id=a&seamless=1", { image: 'url("x.jpg")' });
+      expect(told[0].data).toMatchObject({ backdrop: "unknown" });
+      expect(page.warnings).toHaveLength(1);
+      expect(page.warnings[0]).toContain("theme=light or theme=dark");
+    });
+
+    it("is left alone with a fixed theme or its own background", () => {
+      expect(handWritten("id=a&seamless=1&theme=dark", "rgb(244, 239, 230)").told).toEqual([]);
+      expect(handWritten("id=a&seamless=1&theme=LIGHT", "rgb(20, 24, 28)").told).toEqual([]);
+      const own = handWritten("id=a&theme=auto", "rgb(20, 24, 28)");
+      expect(own.told).toEqual([]);
+      expect(own.frame.style.colorScheme).toBeUndefined();
+    });
   });
 });
 

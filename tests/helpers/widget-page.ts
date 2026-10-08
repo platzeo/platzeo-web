@@ -180,6 +180,7 @@ export function widgetPage(options: WidgetPageOptions = {}) {
   const computedStyle = (el: FakeElement) => ({
     position: "static",
     backgroundColor: "rgba(0, 0, 0, 0)",
+    backgroundImage: "none",
     scrollMarginTop: "0px",
     scrollPaddingTop: "auto",
     ...el.computed,

@@ -331,7 +331,7 @@ const widgetAttributes: { attr: string; values: string; description: string }[] 
   { attr: "data-primary", values: "#rrggbb", description: "Überschreibt die Primärfarbe. Nur sechsstellige Hex-Werte; alles andere wird ignoriert, ebenso eine Farbe, die sich vom Hintergrund des Formulars nicht abhebt (etwa Weiß im hellen Theme)." },
   { attr: "data-lang", values: "de · en", description: "Sprache des Formulars. Ohne Angabe gilt die Sprache Ihrer Buchungsseite." },
   { attr: "data-compact", values: "1", description: "Blendet den Hero (Logo, Begrüßungstext) aus." },
-  { attr: "data-seamless", values: "1", description: "Transparenter Hintergrund, keine äußere Karte. Das Theme richtet sich dann nach dem Hintergrund Ihrer Seite und nicht nach dem Gerät des Gastes, solange data-theme nicht light oder dark vorgibt." },
+  { attr: "data-seamless", values: "1", description: "Transparenter Hintergrund, keine äußere Karte. Das Theme richtet sich dann nach dem Hintergrund Ihrer Seite und nicht nach dem Gerät des Gastes, solange data-theme nicht light oder dark vorgibt. Erkennt der Loader nicht, ob Ihre Seite hell oder dunkel ist (ein Hintergrundbild ohne Hintergrundfarbe, ein Verlauf von hell nach dunkel), behält das Widget seinen eigenen Hintergrund und meldet das in der Browser-Konsole. Mit data-theme light oder dark wird es dann durchsichtig." },
   { attr: "data-sections", values: "activities · events · all", description: "Zeigt unter dem Tischformular zusätzlich Ihre Aktivitäten, Ihre Veranstaltungen oder beides (mit Komma getrennt oder all). Standard: nur das Tischformular." },
   { attr: "data-id", values: "Text", description: "Instanz-ID für Events, Standard platzeo-1, platzeo-2 … Je Seite eindeutig, höchstens 64 Zeichen." },
   { attr: "data-min-height", values: "px", description: "Höhe des iFrames, bis es seine eigene Höhe meldet. Standard 560." },
@@ -854,9 +854,28 @@ export default function ApiRefPage() {
               </pre>
               <p className={bodyText}>
                 Ein selbst gesetztes iFrame mit <code className={inlineCode}>seamless=1</code>{" "}
-                kennt den Hintergrund Ihrer Seite nicht. Es nimmt das helle Theme,{" "}
-                <code className={inlineCode}>theme=auto</code> eingeschlossen. Auf einer dunklen
-                Seite geben Sie <code className={inlineCode}>theme=dark</code> an.
+                sieht den Hintergrund Ihrer Seite nicht. Steht widget.js auf der Seite, teilt der
+                Loader ihm mit, ob die Seite dahinter hell oder dunkel ist, und das iFrame nimmt
+                das passende Theme. Ohne widget.js nimmt es das helle Theme,{" "}
+                <code className={inlineCode}>theme=auto</code> eingeschlossen; auf einer dunklen
+                Seite geben Sie dann <code className={inlineCode}>theme=dark</code> an.
+              </p>
+              <p className={bodyText}>
+                Ist das Theme Ihrer Buchungsseite dunkel und die Adresse nennt keines, behält das
+                iFrame ohne widget.js seinen dunklen Hintergrund, statt helle Schrift auf eine
+                Seite zu setzen, die es nicht kennt. Mit{" "}
+                <code className={inlineCode}>theme=dark</code> oder{" "}
+                <code className={inlineCode}>theme=light</code> ist es immer durchsichtig.
+              </p>
+              <p className={bodyText}>
+                Die Erkennung liest Hintergrundfarben und Farbverläufe. Ein Hintergrundbild ohne
+                Hintergrundfarbe auf demselben Element und ein Verlauf von hell nach dunkel gelten
+                als unbekannt: Das Formular behält dann seinen eigenen Hintergrund, bis Sie das
+                Theme angeben. Deklariert Ihre Seite{" "}
+                <code className={inlineCode}>color-scheme: dark</code>, braucht ein iFrame ohne
+                widget.js zusätzlich{" "}
+                <code className={inlineCode}>style=&quot;color-scheme:light&quot;</code>, sonst
+                legt der Browser eine weiße Fläche darunter.
               </p>
             </div>
 
