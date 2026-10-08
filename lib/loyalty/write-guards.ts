@@ -29,10 +29,13 @@ export function loyaltyWriteErrorResponse(err: unknown): Response | null {
 
 /** 409 unless the card is active and not past its expiry date. */
 export function assertCardUsable(card: { status: string; expiresAt: Date | null }): void {
-  if (card.status === "expired") throw new LoyaltyWriteError(409, "Karte abgelaufen");
-  if (card.status !== "active") throw new LoyaltyWriteError(409, "Karte ist nicht aktiv");
+  const expired = "Diese Karte ist abgelaufen. Mit einem neuen Ablaufdatum kann sie wieder verwendet werden.";
+  if (card.status === "expired") throw new LoyaltyWriteError(409, expired);
+  if (card.status !== "active") {
+    throw new LoyaltyWriteError(409, "Diese Karte ist gesperrt. Bitte zuerst freigeben.");
+  }
   if (card.expiresAt && card.expiresAt.getTime() < Date.now()) {
-    throw new LoyaltyWriteError(409, "Karte abgelaufen");
+    throw new LoyaltyWriteError(409, expired);
   }
 }
 
@@ -50,6 +53,6 @@ export async function lockCardForUpdate(tx: Tx, cardId: string, restaurantId: st
     .where(and(eq(loyaltyCards.id, cardId), eq(loyaltyPrograms.restaurantId, restaurantId)))
     .limit(1)
     .for("update", { of: loyaltyCards });
-  if (!row) throw new LoyaltyWriteError(404, "Not found");
+  if (!row) throw new LoyaltyWriteError(404, "Diese Karte gibt es nicht (mehr).");
   return row;
 }

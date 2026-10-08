@@ -4,7 +4,39 @@ import { and, eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { ensureLoyaltyProgram } from "@/lib/loyalty/issuance";
 import { recordEvent, diff, touched } from "@/lib/events";
+import { loyaltyAccessFor } from "@/lib/loyalty/access";
+import { unreadableBodyResponse, validationResponse } from "@/lib/loyalty/messages";
+import { walletAvailability } from "@/lib/loyalty/wallet-config";
+import { restaurantOrigin } from "@/lib/restaurant-url";
+import { restaurants } from "@/lib/db/schema";
 import { z } from "zod";
+
+type ProgramRow = Awaited<ReturnType<typeof ensureLoyaltyProgram>>;
+
+/**
+ * The programme plus what the admin has to know around it: whether the
+ * add-on allows changes (decision B13), whether this server can produce
+ * wallet passes, and the address of the public sign-up page.
+ */
+async function withMeta(program: ProgramRow, restaurantId: string) {
+  const [restaurant] = await db
+    .select({ slug: restaurants.slug })
+    .from(restaurants)
+    .where(eq(restaurants.id, restaurantId))
+    .limit(1);
+  // The Google class ids are of no use to a browser.
+  const { googleClassId: _googleClassId, googleClassPublishedAt: _published, ...fields } = program;
+  void _googleClassId;
+  void _published;
+  return {
+    ...fields,
+    meta: {
+      access: await loyaltyAccessFor(restaurantId),
+      wallet: walletAvailability(),
+      signupUrl: restaurant ? `${restaurantOrigin(restaurant.slug)}/loyalty` : "",
+    },
+  };
+}
 
 // Texts, colours and images: the audit entry says that they changed, not how.
 const TOUCHED_FIELDS = new Set([
@@ -25,10 +57,56 @@ export async function GET() {
   if (ctx instanceof Response) return ctx;
 
   const program = await ensureLoyaltyProgram(ctx.restaurantId);
-  return Response.json(program);
+  return Response.json(await withMeta(program, ctx.restaurantId));
 }
 
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+// Shown on guest pages: an address of this app ("/uploads/…") or an https address.
+const imageUrl = z
+  .string()
+  .max(1000)
+  .refine((v) => /^https:\/\/\S+$/i.test(v) || /^\/(?!\/)\S*$/.test(v));
+
+const LABELS: Record<string, string> = {
+  active: "Aktiv",
+  mode: "Belohnungsart",
+  stampsRequired: "Stempel bis zur Belohnung",
+  pointsPerVisit: "Punkte pro Besuch",
+  rewardTitle: "Titel der Belohnung",
+  rewardDescription: "Beschreibung",
+  terms: "Bedingungen",
+  expiryMonths: "Gültigkeit in Monaten",
+  primaryColor: "Farbe der Karte",
+  logoUrl: "Adresse des Logos",
+  heroUrl: "Adresse des Titelbilds",
+  earnMode: "Art der Gutschrift",
+  earnCooldownMinutes: "Pause zwischen Gutschriften",
+  minSpendCents: "Mindestumsatz",
+  pointsPerEuro: "Punkte pro Euro Umsatz",
+  maxEarnPerDay: "Gutschriften pro Tag",
+  welcomeBonus: "Willkommensbonus",
+  birthdayBonus: "Geburtstagsbonus",
+  rewardPointsCost: "Kosten der Belohnung in Punkten",
+  signupConsentText: "Text zur Einwilligung",
+  signupWelcomeMessage: "Willkommenstext",
+  inactivityMonths: "Ablauf ohne Nutzung",
+  remindBeforeExpiryDays: "Erinnerung vor Ablauf",
+  cardHeroMessage: "Zeile auf der Karte",
+  passTextColor: "Textfarbe im Wallet-Pass",
+  passExtraInfo: "Text auf der Rückseite des Passes",
+  unitNameSingular: "Einzahl",
+  unitNamePlural: "Mehrzahl",
+};
+
+/** Sentences for the fields whose rule a number range does not explain. */
+const OVERRIDES: Record<string, string> = {
+  primaryColor: "Farbe der Karte: Bitte eine Farbe wie #14422b eingeben.",
+  passTextColor: "Textfarbe im Wallet-Pass: Bitte eine Farbe wie #ffffff eingeben.",
+  pointsPerEuro:
+    "Punkte pro Euro Umsatz: Bitte eine Zahl wie 1 oder 1.5 eingeben (höchstens zwei Nachkommastellen).",
+  logoUrl: "Adresse des Logos: Bitte eine Adresse eingeben, die mit https:// beginnt.",
+  heroUrl: "Adresse des Titelbilds: Bitte eine Adresse eingeben, die mit https:// beginnt.",
+};
 
 const updateSchema = z.object({
   active: z.boolean().optional(),
@@ -36,12 +114,12 @@ const updateSchema = z.object({
   stampsRequired: z.number().int().min(1).max(100).optional(),
   pointsPerVisit: z.number().int().min(0).max(10000).optional(),
   rewardTitle: z.string().max(200).optional(),
-  rewardDescription: z.string().nullable().optional(),
-  terms: z.string().nullable().optional(),
+  rewardDescription: z.string().max(2000).nullable().optional(),
+  terms: z.string().max(5000).nullable().optional(),
   expiryMonths: z.number().int().min(0).max(240).nullable().optional(),
   primaryColor: hexColor.nullable().optional(),
-  logoUrl: z.string().nullable().optional(),
-  heroUrl: z.string().nullable().optional(),
+  logoUrl: imageUrl.nullable().optional(),
+  heroUrl: imageUrl.nullable().optional(),
 
   // Earning
   earnMode: z.enum(["manual", "auto_on_reservation", "auto_on_completed"]).optional(),
@@ -88,13 +166,19 @@ export async function PUT(req: Request) {
   if (ctx instanceof Response) return ctx;
   const { restaurantId } = ctx;
 
-  const body: unknown = await req.json().catch(() => null);
+  const body: unknown = await req.json().catch(() => undefined);
+  if (body === undefined) return unreadableBodyResponse();
   const parsed = updateSchema.safeParse(body);
-  if (!parsed.success) {
-    return Response.json({ error: "Invalid payload", issues: parsed.error.issues }, { status: 400 });
-  }
+  if (!parsed.success) return validationResponse(parsed.error.issues, LABELS, OVERRIDES);
 
   const program = await ensureLoyaltyProgram(restaurantId);
+
+  // Rules across fields, checked on what the programme will be afterwards.
+  const next = { ...program, ...parsed.data };
+  if (next.mode === "stamp" && next.welcomeBonus >= next.stampsRequired) {
+    const message = `Der Willkommensbonus (${next.welcomeBonus}) muss kleiner sein als die Stempel bis zur Belohnung (${next.stampsRequired}).`;
+    return Response.json({ error: message, errors: { welcomeBonus: message } }, { status: 400 });
+  }
 
   const [updated] = await db
     .update(loyaltyPrograms)
@@ -114,5 +198,5 @@ export async function PUT(req: Request) {
     });
   }
 
-  return Response.json(updated);
+  return Response.json(await withMeta(updated ?? program, restaurantId));
 }

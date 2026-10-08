@@ -10,6 +10,8 @@ import {
 } from "@/lib/db/schema";
 import { cardNumberSuffix, loyaltyQrToken, findUniqueShortHash } from "./short-hash";
 import { isGoogleWalletConfigured, upsertLoyaltyClass, upsertLoyaltyObject } from "./google-pass";
+import { defaultExpiry } from "./expiry";
+import { LoyaltyWriteError } from "./write-guards";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { recordEvent, change, touched, shortGuestName, type EventBy } from "@/lib/events";
 
@@ -93,6 +95,9 @@ export interface IssuedCard {
   guestId: string;
   accountId: string | null;
   created: boolean;
+  /** The holder as stored: for a guest who was known already, not what was typed now. */
+  firstName: string;
+  lastName: string;
 }
 
 /**
@@ -102,10 +107,17 @@ export interface IssuedCard {
  * transaction; callers do not write an audit entry of their own.
  */
 export async function issueCard(input: IssueCardInput): Promise<IssuedCard> {
-  if (!input.consent) throw new Error("Consent required to issue card");
+  if (!input.consent) {
+    throw new LoyaltyWriteError(400, "Ohne die Zustimmung des Gastes kann keine Karte ausgegeben werden.");
+  }
 
   const program = await ensureLoyaltyProgram(input.restaurantId);
-  if (!program.active) throw new Error("Loyalty program is not active");
+  if (!program.active) {
+    throw new LoyaltyWriteError(
+      409,
+      "Das Treueprogramm ist ausgeschaltet. Schalten Sie es ein, um Karten auszugeben.",
+    );
+  }
 
   const email = input.email.trim().toLowerCase();
 
@@ -178,14 +190,17 @@ export async function issueCard(input: IssueCardInput): Promise<IssuedCard> {
     const cardNumber = `${program.slug}-${String(nextSequence).padStart(4, "0")}-${cardNumberSuffix(4)}`;
     const qrToken = loyaltyQrToken();
     const appleSerialNumber = crypto.randomUUID();
+    // "6 Monate" are six calendar months, up to the end of that day on the
+    // restaurant's clock.
     const expiresAt =
-      input.expiresAt !== undefined
-        ? input.expiresAt
-        : program.expiryMonths
-        ? new Date(Date.now() + program.expiryMonths * 30 * 24 * 60 * 60 * 1000)
-        : null;
+      input.expiresAt !== undefined ? input.expiresAt : defaultExpiry(program.expiryMonths);
 
-    const welcomeStamps = program.mode === "stamp" ? (program.welcomeBonus ?? 0) : 0;
+    // A bonus that was set for points must not fill a stamp card (or two):
+    // on a stamp card it always stays below a full card.
+    const welcomeStamps =
+      program.mode === "stamp"
+        ? Math.min(program.welcomeBonus ?? 0, Math.max(0, program.stampsRequired - 1))
+        : 0;
     const welcomePoints = program.mode === "points" ? (program.welcomeBonus ?? 0) : 0;
     const stampCount = Math.max(0, (input.initialStamps ?? 0) + welcomeStamps);
     const pointsBalance = Math.max(0, (input.initialPoints ?? 0) + welcomePoints);
@@ -268,6 +283,8 @@ export async function issueCard(input: IssueCardInput): Promise<IssuedCard> {
     guestId: guest.id,
     accountId,
     created,
+    firstName: guest.firstName,
+    lastName: guest.lastName,
   };
 }
 

@@ -1,5 +1,6 @@
 import { sendMail } from "./transport";
 import { dateStrInTz, timeStrInTz } from "@/lib/dates";
+import { getLoyaltyStrings } from "@/lib/loyalty/guest-i18n";
 import {
   bookingConfirmedHtml,
   bookingPendingHtml,
@@ -425,15 +426,23 @@ export async function sendLoyaltyCardIssuedEmail(params: {
   restaurantName: string;
   cardNumber: string;
   cardUrl: string;
+  /** Pass a wallet link only when this server can produce the pass. */
   appleWalletUrl?: string;
   googleWalletUrl?: string;
   rewardTitle: string;
+  balance?: string;
+  validUntil?: string;
+  selfSignup?: boolean;
+  blocked?: boolean;
   createAccountUrl?: string;
+  lang?: EmailLang | string | null;
 }) {
+  const lang = emailLang(params.lang);
   await sendMail({
     to: params.email,
-    subject: `Deine Treuekarte für ${params.restaurantName}`,
+    subject: getLoyaltyStrings(lang).mailSubject(params.restaurantName),
     html: guestLoyaltyCardIssuedHtml({
+      lang,
       firstName: params.firstName,
       restaurantName: params.restaurantName,
       cardNumber: params.cardNumber,
@@ -441,6 +450,10 @@ export async function sendLoyaltyCardIssuedEmail(params: {
       appleWalletUrl: params.appleWalletUrl,
       googleWalletUrl: params.googleWalletUrl,
       rewardTitle: params.rewardTitle,
+      balance: params.balance,
+      validUntil: params.validUntil,
+      selfSignup: params.selfSignup,
+      blocked: params.blocked,
       createAccountUrl: params.createAccountUrl,
     }),
     fromName: params.restaurantName,

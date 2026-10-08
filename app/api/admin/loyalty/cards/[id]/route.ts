@@ -4,6 +4,10 @@ import { and, eq } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { markCardUpdatedAndNotify } from "@/lib/loyalty/apns";
 import { todayStr } from "@/lib/dates";
+import { cardFields } from "@/lib/loyalty/card-fields";
+import { isUuid } from "@/lib/loyalty/card-state";
+import { CARD_NOT_FOUND, unreadableBodyResponse, validationResponse } from "@/lib/loyalty/messages";
+import { findCardById, staffCardView } from "@/lib/loyalty/staff-view";
 import { recordEvent, diff, touched, shortGuestName } from "@/lib/events";
 import { z } from "zod";
 
@@ -22,6 +26,8 @@ async function holderLabel(guestId: string, restaurantId: string) {
 }
 
 async function loadCard(id: string, restaurantId: string) {
+  // Not a uuid: no card has that id, and the database would refuse the query.
+  if (!isUuid(id)) return undefined;
   const [row] = await db
     .select({ card: loyaltyCards, program: loyaltyPrograms })
     .from(loyaltyCards)
@@ -31,22 +37,21 @@ async function loadCard(id: string, restaurantId: string) {
   return row;
 }
 
+/**
+ * One card with its programme, its holder and what it can redeem: the same
+ * answer the scan gives. The QR token, the link to the guest's card page and
+ * the guest's contact data are only sent to roles with `loyalty.export`, the
+ * rule of the card list.
+ */
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await authorize("loyalty.read");
   if (ctx instanceof Response) return ctx;
-  const { restaurantId } = ctx;
   const { id } = await params;
 
-  const row = await loadCard(id, restaurantId);
-  if (!row) return notFound("Not found");
+  const row = isUuid(id) ? await findCardById(ctx.restaurantId, id) : null;
+  if (!row) return notFound(CARD_NOT_FOUND);
 
-  const [guest] = await db
-    .select({ firstName: guests.firstName, lastName: guests.lastName, email: guests.email })
-    .from(guests)
-    .where(and(eq(guests.id, row.card.guestId), eq(guests.restaurantId, restaurantId)))
-    .limit(1);
-
-  return Response.json({ ...row.card, guest });
+  return Response.json(await staffCardView(row, { canExport: ctx.can("loyalty.export") }));
 }
 
 const patchSchema = z.object({
@@ -61,18 +66,53 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const { id } = await params;
 
   const existing = await loadCard(id, ctx.restaurantId);
-  if (!existing) return notFound("Not found");
+  if (!existing) return notFound(CARD_NOT_FOUND);
 
-  const body: unknown = await req.json().catch(() => null);
+  const body: unknown = await req.json().catch(() => undefined);
+  if (body === undefined) return unreadableBodyResponse();
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
-    return Response.json({ error: "Invalid payload", issues: parsed.error.issues }, { status: 400 });
+    return validationResponse(parsed.error.issues, {
+      status: "Status",
+      expiresAt: "Gültig bis",
+      adminNotes: "Interne Notiz",
+    });
+  }
+
+  // A card whose date has passed cannot be used whatever its status says, so
+  // "Freigeben" would change nothing: it needs a new date first (or none).
+  if (parsed.data.status === "active") {
+    const expiresAt =
+      parsed.data.expiresAt === undefined
+        ? existing.card.expiresAt
+        : parsed.data.expiresAt === null
+          ? null
+          : new Date(parsed.data.expiresAt);
+    if (expiresAt && expiresAt.getTime() < Date.now()) {
+      return Response.json(
+        {
+          error:
+            "Das Ablaufdatum der Karte liegt in der Vergangenheit. Bitte zuerst ein neues Datum speichern, dann lässt sie sich freigeben.",
+          code: "CARD_EXPIRED",
+        },
+        { status: 409 },
+      );
+    }
   }
 
   const patch: Record<string, unknown> = { updatedAt: new Date() };
   if (parsed.data.status !== undefined) patch.status = parsed.data.status;
   if (parsed.data.expiresAt !== undefined) {
     patch.expiresAt = parsed.data.expiresAt === null ? null : new Date(parsed.data.expiresAt);
+    // A new date (or none) in the future makes a card usable again that had
+    // only run out; a blocked card stays blocked.
+    if (
+      parsed.data.status === undefined &&
+      existing.card.status === "expired" &&
+      (patch.expiresAt === null || (patch.expiresAt as Date).getTime() > Date.now())
+    ) {
+      patch.status = "active";
+    }
   }
   if (parsed.data.adminNotes !== undefined) patch.adminNotes = parsed.data.adminNotes;
 
@@ -101,7 +141,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   // (and gets a 410 for non-active cards), the Google object flips its state.
   void markCardUpdatedAndNotify(id);
 
-  return Response.json(updated);
+  // Without the QR token and the wallet ids.
+  return Response.json(updated ? cardFields(updated) : null);
 }
 
 /**
@@ -117,7 +158,7 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   const { id } = await params;
 
   const existing = await loadCard(id, ctx.restaurantId);
-  if (!existing) return notFound("Not found");
+  if (!existing) return notFound(CARD_NOT_FOUND);
 
   // The note is read by the restaurant: its day, not the UTC day.
   const stamp = todayStr();

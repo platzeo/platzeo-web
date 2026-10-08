@@ -1,10 +1,12 @@
 import { db } from "@/lib/db";
-import { loyaltyCards, loyaltyPrograms, guests, restaurants } from "@/lib/db/schema";
+import { loyaltyCards, guests } from "@/lib/db/schema";
 import { desc, eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { ensureLoyaltyProgram, issueCard } from "@/lib/loyalty/issuance";
-import { sendLoyaltyCardIssuedEmail } from "@/lib/email";
-import { appleWalletUrl, cardPageUrl, googleWalletUrl } from "@/lib/restaurant-url";
+import { sendCardMail } from "@/lib/loyalty/card-mail";
+import { effectiveCardStatus } from "@/lib/loyalty/card-state";
+import { unreadableBodyResponse, validationResponse } from "@/lib/loyalty/messages";
+import { loyaltyWriteErrorResponse } from "@/lib/loyalty/write-guards";
 import { z } from "zod";
 
 export async function GET() {
@@ -42,20 +44,23 @@ export async function GET() {
     .where(eq(loyaltyCards.programId, program.id))
     .orderBy(desc(loyaltyCards.issuedAt));
 
+  const now = new Date();
   return Response.json(
     rows.map((r) => ({
       ...r,
       ...(full ? {} : { qrToken: null, email: null, phone: null }),
+      // What the list shows: a card past its date is expired whatever the row says.
+      effectiveStatus: effectiveCardStatus(r, now),
       hasAccount: !!r.hasAccount,
     }))
   );
 }
 
 const issueSchema = z.object({
-  email: z.string().email(),
-  firstName: z.string().min(1).max(100),
-  lastName: z.string().min(1).max(100),
-  phone: z.string().max(50).optional(),
+  email: z.string().trim().email().max(255),
+  firstName: z.string().trim().min(1).max(100),
+  lastName: z.string().trim().min(1).max(100),
+  phone: z.string().trim().max(50).optional(),
   sendEmail: z.boolean().optional().default(true),
   initialStamps: z.number().int().min(0).max(1000).optional(),
   initialPoints: z.number().int().min(0).max(1_000_000).optional(),
@@ -63,12 +68,24 @@ const issueSchema = z.object({
   adminNotes: z.string().max(2000).optional(),
 });
 
+const ISSUE_LABELS = {
+  email: "E-Mail",
+  firstName: "Vorname",
+  lastName: "Nachname",
+  phone: "Telefon",
+  initialStamps: "Startguthaben",
+  initialPoints: "Startguthaben",
+  expiresAt: "Gültig bis",
+  adminNotes: "Interne Notiz",
+};
+
 export async function POST(req: Request) {
   const ctx = await authorize("loyalty.cards.issue");
   if (ctx instanceof Response) return ctx;
   const { restaurantId } = ctx;
 
-  const body: unknown = await req.json().catch(() => null);
+  const body: unknown = await req.json().catch(() => undefined);
+  if (body === undefined) return unreadableBodyResponse();
 
   // A starting balance or an internal note is a manual correction. Decided on
   // the raw body so that it is refused before anything is validated.
@@ -80,8 +97,27 @@ export async function POST(req: Request) {
   }
 
   const parsed = issueSchema.safeParse(body);
-  if (!parsed.success) {
-    return Response.json({ error: "Invalid payload", issues: parsed.error.issues }, { status: 400 });
+  if (!parsed.success) return validationResponse(parsed.error.issues, ISSUE_LABELS);
+
+  const program = await ensureLoyaltyProgram(restaurantId);
+  // The same rule as on the public sign-up page.
+  if (program.signupRequirePhone && !parsed.data.phone) {
+    return Response.json(
+      {
+        error: "Telefon: Bitte ausfüllen. Die Telefonnummer ist für dieses Programm Pflicht.",
+        errors: { phone: "Bitte ausfüllen. Die Telefonnummer ist für dieses Programm Pflicht." },
+      },
+      { status: 400 },
+    );
+  }
+  if (parsed.data.expiresAt && new Date(parsed.data.expiresAt).getTime() < Date.now()) {
+    return Response.json(
+      {
+        error: "Gültig bis: Das Datum liegt in der Vergangenheit.",
+        errors: { expiresAt: "Das Datum liegt in der Vergangenheit." },
+      },
+      { status: 400 },
+    );
   }
 
   try {
@@ -105,43 +141,33 @@ export async function POST(req: Request) {
       adminNotes: parsed.data.adminNotes,
     });
 
+    // A guest who has a card already is not mailed again without being
+    // asked: staff see "hat bereits eine Karte" and can send it from there.
     let emailSent: boolean | null = null;
-    if (parsed.data.sendEmail) {
-      const [restaurant] = await db
-        .select({ name: restaurants.name, slug: restaurants.slug })
-        .from(restaurants)
-        .where(eq(restaurants.id, restaurantId))
-        .limit(1);
-      const [program] = await db
-        .select({ rewardTitle: loyaltyPrograms.rewardTitle })
-        .from(loyaltyPrograms)
-        .where(eq(loyaltyPrograms.restaurantId, restaurantId))
-        .limit(1);
-
-      const slug = restaurant?.slug ?? "";
-      // The helper resolves void and swallows transport errors, so this
-      // only catches hard failures - never claim success beyond that.
-      try {
-        await sendLoyaltyCardIssuedEmail({
-          email: parsed.data.email,
-          firstName: parsed.data.firstName,
-          restaurantName: restaurant?.name ?? "",
-          cardNumber: card.cardNumber,
-          cardUrl: cardPageUrl(slug, card.cardId),
-          appleWalletUrl: appleWalletUrl(slug, card.cardId),
-          googleWalletUrl: googleWalletUrl(slug, card.cardId),
-          rewardTitle: program?.rewardTitle ?? "",
-        });
-        emailSent = true;
-      } catch (err) {
-        console.error("[loyalty] issue email failed:", err);
-        emailSent = false;
-      }
+    if (parsed.data.sendEmail && card.created) {
+      emailSent = (await sendCardMail(card.cardId)).sent;
     }
 
-    return Response.json({ ...card, emailSent }, { status: card.created ? 201 : 200 });
+    // The QR token stays out of the answer: it is the card.
+    return Response.json(
+      {
+        cardId: card.cardId,
+        cardNumber: card.cardNumber,
+        guestId: card.guestId,
+        created: card.created,
+        firstName: card.firstName,
+        lastName: card.lastName,
+        emailSent,
+      },
+      { status: card.created ? 201 : 200 },
+    );
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to issue card";
-    return Response.json({ error: message }, { status: 400 });
+    const refused = loyaltyWriteErrorResponse(err);
+    if (refused) return refused;
+    console.error("[loyalty] issue failed:", err);
+    return Response.json(
+      { error: "Die Karte konnte nicht ausgegeben werden. Bitte versuchen Sie es erneut." },
+      { status: 500 },
+    );
   }
 }

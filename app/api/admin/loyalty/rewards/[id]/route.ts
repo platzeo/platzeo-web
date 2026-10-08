@@ -4,6 +4,20 @@ import { and, eq } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { ensureLoyaltyProgram } from "@/lib/loyalty/issuance";
 import { recordEvent, diff, touched } from "@/lib/events";
+import { isUuid } from "@/lib/loyalty/card-state";
+import {
+  REWARD_NOT_FOUND,
+  isUniqueViolation,
+  unreadableBodyResponse,
+  validationResponse,
+} from "@/lib/loyalty/messages";
+import {
+  REWARD_LABELS,
+  couponCodeTaken,
+  duplicateCouponResponse,
+  normaliseCouponCode,
+  rewardRuleResponse,
+} from "@/lib/loyalty/reward-rules";
 import { z } from "zod";
 
 // Long text, the image and the coupon code: recorded as changed, without values.
@@ -12,7 +26,7 @@ const TOUCHED_FIELDS = new Set(["description", "imageUrl", "couponCode"]);
 interface RouteParams { params: Promise<{ id: string }>; }
 
 const updateSchema = z.object({
-  title: z.string().min(1).max(200).optional(),
+  title: z.string().trim().min(1).max(200).optional(),
   description: z.string().max(2000).nullable().optional(),
   kind: z.enum(["threshold", "points_cost", "coupon"]).optional(),
   cost: z.number().int().min(0).max(1_000_000).optional(),
@@ -38,11 +52,12 @@ export async function PATCH(req: Request, { params }: RouteParams) {
   if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
-  const body: unknown = await req.json().catch(() => null);
+  // Not a uuid: no reward has that id, and the database would refuse the query.
+  if (!isUuid(id)) return notFound(REWARD_NOT_FOUND);
+  const body: unknown = await req.json().catch(() => undefined);
+  if (body === undefined) return unreadableBodyResponse();
   const parsed = updateSchema.safeParse(body);
-  if (!parsed.success) {
-    return Response.json({ error: "Invalid payload", issues: parsed.error.issues }, { status: 400 });
-  }
+  if (!parsed.success) return validationResponse(parsed.error.issues, REWARD_LABELS);
 
   const programId = await loadProgramScope(ctx.restaurantId);
 
@@ -51,6 +66,9 @@ export async function PATCH(req: Request, { params }: RouteParams) {
     if (v === undefined) continue;
     if (k === "validFrom" || k === "validUntil") {
       patch[k] = v ? new Date(v as string) : null;
+    } else if (k === "couponCode") {
+      // An empty code is no code: two rewards without one do not clash.
+      patch[k] = normaliseCouponCode(v as string | null);
     } else {
       patch[k] = v;
     }
@@ -62,13 +80,30 @@ export async function PATCH(req: Request, { params }: RouteParams) {
     .where(and(eq(loyaltyRewards.id, id), eq(loyaltyRewards.programId, programId)))
     .limit(1);
 
-  const [row] = await db
-    .update(loyaltyRewards)
-    .set(patch)
-    .where(and(eq(loyaltyRewards.id, id), eq(loyaltyRewards.programId, programId)))
-    .returning();
+  if (!before) return notFound(REWARD_NOT_FOUND);
 
-  if (!row) return notFound("Not found");
+  // Rules across fields, checked on what the reward will be afterwards.
+  const next = { ...before, ...patch } as typeof before;
+  const refused = rewardRuleResponse(next);
+  if (refused) return refused;
+  if ("couponCode" in patch && (await couponCodeTaken(programId, next.couponCode, id))) {
+    return duplicateCouponResponse();
+  }
+
+  let row: typeof before | undefined;
+  try {
+    [row] = await db
+      .update(loyaltyRewards)
+      .set(patch)
+      .where(and(eq(loyaltyRewards.id, id), eq(loyaltyRewards.programId, programId)))
+      .returning();
+  } catch (err) {
+    // Two requests with the same code at the same moment: the index decides.
+    if (isUniqueViolation(err)) return duplicateCouponResponse();
+    throw err;
+  }
+
+  if (!row) return notFound(REWARD_NOT_FOUND);
 
   const fields = Object.keys(patch);
   await recordEvent(ctx, {
@@ -88,6 +123,7 @@ export async function DELETE(_req: Request, { params }: RouteParams) {
   if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
+  if (!isUuid(id)) return notFound(REWARD_NOT_FOUND);
   const programId = await loadProgramScope(ctx.restaurantId);
 
   const [deleted] = await db
@@ -96,7 +132,7 @@ export async function DELETE(_req: Request, { params }: RouteParams) {
     .returning({ id: loyaltyRewards.id, title: loyaltyRewards.title });
 
   // A reward of another restaurant is answered like one that does not exist.
-  if (!deleted) return notFound("Not found");
+  if (!deleted) return notFound(REWARD_NOT_FOUND);
 
   await recordEvent(ctx, {
     action: "loyalty.reward.deleted",

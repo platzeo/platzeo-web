@@ -1,75 +1,46 @@
-import { db } from "@/lib/db";
-import { loyaltyCards, loyaltyPrograms, guests } from "@/lib/db/schema";
-import { and, eq } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
+import { unreadableBodyResponse } from "@/lib/loyalty/messages";
+import { findCardByCode, staffCardView } from "@/lib/loyalty/staff-view";
 import { z } from "zod";
 
-const schema = z.object({
-  qrToken: z.string().min(8).max(128),
-});
+const schema = z
+  .object({
+    /** What the staff app sends: the content of the QR code. */
+    qrToken: z.string().trim().min(1).max(128).optional(),
+    /** What a person types or pastes: the QR content or the printed card number. */
+    code: z.string().trim().min(1).max(128).optional(),
+  })
+  .refine((v) => v.qrToken || v.code);
 
 /**
  * POST /api/admin/loyalty/scan
- * Look up a loyalty card by its QR token (scoped to caller's restaurant).
- * Returns 404 if the token doesn't match any card for this restaurant.
+ *
+ * Looks a card of the caller's restaurant up by the content of its QR code
+ * or by the card number printed under it. It only reads: crediting and
+ * redeeming are the adjust and redeem routes.
+ *
+ * The answer is the card with its programme, its holder and what it can
+ * redeem right now. A blocked or expired card is answered like any other,
+ * with its `effectiveStatus`; the caller shows that. The guest's contact data
+ * is only sent to roles with `loyalty.export`, the rule of the card list.
  */
 export async function POST(req: Request) {
   const ctx = await authorize("loyalty.scan");
   if (ctx instanceof Response) return ctx;
-  const { restaurantId } = ctx;
 
-  const body = await req.json().catch(() => ({}));
+  const body: unknown = await req.json().catch(() => undefined);
+  if (body === undefined) return unreadableBodyResponse();
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
     return Response.json(
-      { error: "Invalid payload", issues: parsed.error.issues },
+      { error: "Bitte eine Kartennummer oder den Inhalt des QR-Codes angeben." },
       { status: 400 },
     );
   }
 
-  const [row] = await db
-    .select({
-      card: loyaltyCards,
-      program: loyaltyPrograms,
-      guest: guests,
-    })
-    .from(loyaltyCards)
-    .innerJoin(loyaltyPrograms, eq(loyaltyCards.programId, loyaltyPrograms.id))
-    .innerJoin(guests, eq(loyaltyCards.guestId, guests.id))
-    .where(
-      and(
-        eq(loyaltyCards.qrToken, parsed.data.qrToken),
-        eq(loyaltyPrograms.restaurantId, restaurantId),
-      ),
-    )
-    .limit(1);
+  const code = parsed.data.code ?? parsed.data.qrToken ?? "";
+  const row = await findCardByCode(ctx.restaurantId, code);
+  if (!row) return notFound("Karte nicht gefunden");
 
-  if (!row) {
-    return notFound("Karte nicht gefunden");
-  }
-
-  return Response.json({
-    card: {
-      id: row.card.id,
-      cardNumber: row.card.cardNumber,
-      stampCount: row.card.stampCount,
-      pointsBalance: row.card.pointsBalance,
-      redeemedCount: row.card.redeemedCount,
-      status: row.card.status,
-      expiresAt: row.card.expiresAt,
-    },
-    program: {
-      id: row.program.id,
-      mode: row.program.mode,
-      stampsRequired: row.program.stampsRequired,
-      pointsPerVisit: row.program.pointsPerVisit,
-      rewardTitle: row.program.rewardTitle,
-    },
-    guest: {
-      id: row.guest.id,
-      firstName: row.guest.firstName,
-      lastName: row.guest.lastName,
-      email: row.guest.email,
-    },
-  });
+  return Response.json(await staffCardView(row, { canExport: ctx.can("loyalty.export") }));
 }

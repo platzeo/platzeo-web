@@ -1,4 +1,5 @@
 import { escapeHtml, escapeUrl } from "@/lib/security";
+import { getLoyaltyStrings } from "@/lib/loyalty/guest-i18n";
 
 export type EmailLang = "de" | "en";
 
@@ -319,9 +320,9 @@ function header(): string {
 </td></tr>`;
 }
 
-function footer(context: "reservation" | "platform", lang: EmailLang): string {
+function footer(context: "reservation" | "platform", lang: EmailLang, note?: string): string {
   const c = copy(lang);
-  const contextNote = context === "reservation" ? c.footerReservation : c.footerPlatform;
+  const contextNote = note ?? (context === "reservation" ? c.footerReservation : c.footerPlatform);
 
   return `<tr><td class="pz-pad" style="padding:24px 40px;background-color:${SURFACE};border-top:1px solid ${BORDER_COLOR};">
   <p style="margin:0 0 12px;font-size:12px;color:${TEXT_MUTED};line-height:1.6;">
@@ -349,6 +350,8 @@ function layout(
   body: string,
   context: "reservation" | "platform" = "reservation",
   lang: EmailLang = "de",
+  /** Replaces the first footer sentence, for mails that are neither (already escaped HTML). */
+  footerNote?: string,
 ): string {
   return `<!DOCTYPE html>
 <html lang="${lang}">
@@ -373,7 +376,7 @@ ${header()}
 <tr><td class="pz-pad" style="padding:36px 40px;background-color:#ffffff;overflow-wrap:anywhere;">
   ${body}
 </td></tr>
-${footer(context, lang)}
+${footer(context, lang, footerNote)}
 </table>
 <!--[if mso]></td></tr></table><![endif]-->
 </td></tr>
@@ -687,73 +690,88 @@ export function guestMagicLinkHtml(data: {
 }
 
 export function guestLoyaltyCardIssuedHtml(data: {
+  lang?: EmailLang;
   firstName: string;
   restaurantName: string;
   cardNumber: string;
   cardUrl: string;
+  /** Only when this server can produce the pass; a button without one leads nowhere. */
   appleWalletUrl?: string;
   googleWalletUrl?: string;
   rewardTitle: string;
+  /** "17 Seemeilen", already in the guest's language. */
+  balance?: string;
+  /** The card's last day, formatted. */
+  validUntil?: string;
+  /** The guest signed up on the public page (otherwise staff issued the card). */
+  selfSignup?: boolean;
+  /** The card is blocked right now. */
+  blocked?: boolean;
   createAccountUrl?: string;
 }): string {
+  const lang: EmailLang = data.lang === "en" ? "en" : "de";
+  const t = getLoyaltyStrings(lang);
   const walletButtons: string[] = [];
   if (data.appleWalletUrl) {
     walletButtons.push(
       `<a href="${u(data.appleWalletUrl)}" style="display:inline-block;margin:6px;text-decoration:none;vertical-align:middle;">
-        <img src="${u(baseUrl() + "/logos/wallet-badges/add-to-apple-wallet.svg")}" alt="Zu Apple Wallet hinzufügen" width="173" height="54" style="display:block;border:0;outline:none;width:173px;height:54px;" />
+        <img src="${u(baseUrl() + "/logos/wallet-badges/add-to-apple-wallet.svg")}" alt="${h(t.appleAlt)}" width="173" height="54" style="display:block;border:0;outline:none;width:173px;height:54px;" />
       </a>`,
     );
   }
   if (data.googleWalletUrl) {
     walletButtons.push(
       `<a href="${u(data.googleWalletUrl)}" style="display:inline-block;margin:6px;text-decoration:none;vertical-align:middle;">
-        <img src="${u(baseUrl() + "/logos/wallet-badges/add-to-google-wallet.svg")}" alt="Zu Google Wallet hinzufügen" width="195" height="54" style="display:block;border:0;outline:none;width:195px;height:54px;" />
+        <img src="${u(baseUrl() + "/logos/wallet-badges/add-to-google-wallet.svg")}" alt="${h(t.googleAlt)}" width="195" height="54" style="display:block;border:0;outline:none;width:195px;height:54px;" />
       </a>`,
     );
   }
 
   const accountCta = data.createAccountUrl
-    ? `<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin:28px 0 0;background-color:${SURFACE};border:1px solid ${BORDER_COLOR};border-radius:8px;">
-    <tr><td style="padding:20px 24px;">
-      <p style="margin:0 0 8px;font-size:16px;color:${TEXT_PRIMARY};font-weight:600;">Alle Karten an einem Ort</p>
-      <p style="margin:0 0 16px;font-size:14px;color:${TEXT_SECONDARY};line-height:1.6;">
-        Erstellen Sie ein kostenloses platzeo-Konto, um alle Ihre Treuekarten zu verwalten.
-      </p>
-      <a href="${u(data.createAccountUrl)}" style="display:inline-block;padding:11px 24px;background-color:${BRAND_GREEN};color:#ffffff;text-decoration:none;border-radius:6px;font-size:14px;font-weight:600;">
-        Konto erstellen
-      </a>
-    </td></tr>
-    </table>`
+    ? `<p style="margin:24px 0 0;padding-top:20px;border-top:1px solid ${BORDER_COLOR};font-size:14px;color:${TEXT_SECONDARY};line-height:1.6;">
+      ${h(t.accountPrompt)} <a href="${u(data.createAccountUrl)}" style="color:${BRAND_GREEN};font-weight:600;">${h(t.accountLink)}</a> ${h(t.accountPromptRest)}
+    </p>`
     : "";
 
+  const row = (label: string, value: string, mono = false) =>
+    `<p style="margin:0 0 4px;font-size:13px;color:${TEXT_MUTED};">${h(label)}</p>
+      <p style="margin:0 0 16px;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};${mono ? "font-family:'SF Mono',Menlo,Monaco,Consolas,monospace;" : ""}">${h(value)}</p>`;
+  const rows = [
+    row(t.cardNumber, data.cardNumber, true),
+    data.rewardTitle ? row(t.mailReward, data.rewardTitle) : "",
+    data.balance ? row(t.mailBalance, data.balance) : "",
+    data.validUntil ? row(t.mailValidUntil, data.validUntil) : "",
+  ].join("");
+
+  const intro = data.selfSignup ? t.mailIntroSignup(data.restaurantName) : t.mailIntroStaff(data.restaurantName);
+
   return layout(`
-    ${kicker("Treuekarte")}
-    ${headline(`Ihre Treuekarte f&uuml;r ${h(data.restaurantName)}`)}
-    ${paragraph(`Hallo ${h(data.firstName)},`)}
-    ${paragraph(`sch&ouml;n, dass Sie zu Gast waren. Hier ist Ihre pers&ouml;nliche Treuekarte f&uuml;r <strong style="color:${TEXT_PRIMARY};">${h(data.restaurantName)}</strong>.`)}
-    <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background-color:${SURFACE};border:1px solid ${BORDER_COLOR};border-radius:8px;margin:20px 0;">
-    <tr><td style="padding:20px 24px;">
-      <p style="margin:0 0 6px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:0.5px;">Kartennummer</p>
-      <p style="margin:0 0 18px;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};font-family:'SF Mono',Menlo,Monaco,Consolas,monospace;">${h(data.cardNumber)}</p>
-      <p style="margin:0 0 6px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:0.5px;">Belohnung</p>
-      <p style="margin:0;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};">${h(data.rewardTitle)}</p>
+    ${headline(h(t.mailTitle(data.restaurantName)))}
+    ${paragraph(h(t.mailHello(data.firstName)))}
+    ${paragraph(h(intro))}
+    ${data.blocked ? paragraph(`<strong style="color:${TEXT_PRIMARY};">${h(t.mailBlocked)}</strong>`) : ""}
+    <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background-color:${SURFACE};border-radius:8px;margin:20px 0;">
+    <tr><td style="padding:20px 24px 4px;">
+      ${rows}
     </td></tr>
     </table>
-    ${primaryButton(data.cardUrl, "Karte öffnen")}
+    ${primaryButton(data.cardUrl, t.mailOpenCard)}
+    <p style="margin:0;font-size:13px;color:${TEXT_MUTED};line-height:1.5;text-align:center;">${h(t.mailOpenCardHint)}</p>
     ${
       walletButtons.length
-        ? `<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin:12px 0;">
+        ? `<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin:20px 0 0;">
+    <tr><td align="center" style="padding-bottom:4px;">
+      <p style="margin:0;font-size:13px;color:${TEXT_MUTED};line-height:1.5;">${h(t.mailWalletHint)}</p>
+    </td></tr>
     <tr><td align="center">
       ${walletButtons.join("")}
-    </td></tr>
-    <tr><td align="center" style="padding-top:8px;">
-      <p style="margin:0;font-size:12px;color:${TEXT_MUTED};line-height:1.5;">Zur mobilen Wallet hinzuf&uuml;gen</p>
     </td></tr>
     </table>`
         : ""
     }
+    ${linkFallback(data.cardUrl, lang)}
     ${accountCta}
-  `, "reservation");
+  `, "reservation", lang, h(t.mailFooter(data.restaurantName)));
 }
 
 // ─── Events / activities ────────────────────────────────────────────
