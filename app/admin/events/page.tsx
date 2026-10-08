@@ -20,6 +20,7 @@ import { Input, Select } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { api } from "@/lib/api";
 import { useAsyncAction } from "@/components/admin/use-async-action";
+import { DEFAULT_TIMEZONE, fromDateTimeLocalValue, toDateTimeLocalValue } from "@/lib/dates";
 
 interface EventRow {
   id: string;
@@ -74,20 +75,15 @@ const EMPTY_FORM: Omit<EventRow, "id" | "signupCount"> = {
   blockedTableIds: [],
 };
 
+// Event times are entered and shown on the restaurant's clock, whatever zone
+// the browser is in.
 function toLocalInput(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return toDateTimeLocalValue(iso);
 }
 
 function fromLocalInput(local: string): string {
-  if (!local) return "";
-  // Browsers give us "YYYY-MM-DDTHH:MM" — interpret as local time and serialise as ISO.
-  const d = new Date(local);
-  if (isNaN(d.getTime())) return "";
-  return d.toISOString();
+  // Browsers give us "YYYY-MM-DDTHH:MM"; read it as restaurant time and serialise as ISO.
+  return fromDateTimeLocalValue(local)?.toISOString() ?? "";
 }
 
 function slugify(input: string): string {
@@ -105,6 +101,7 @@ function slugify(input: string): string {
 function formatDateTime(iso: string): string {
   const d = new Date(iso);
   return d.toLocaleString("de-DE", {
+    timeZone: DEFAULT_TIMEZONE,
     weekday: "short",
     day: "2-digit",
     month: "2-digit",

@@ -44,6 +44,25 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { unitPlural } from "@/lib/loyalty/units";
+import {
+  DEFAULT_TIMEZONE,
+  dateStrInTz,
+  fromDateTimeLocalValue,
+  isDateStr,
+  toDateTimeLocalValue,
+  todayStr,
+  zonedEndOfDay,
+} from "@/lib/dates";
+
+/** "31.10.2026": the restaurant's calendar day of an instant. */
+function restaurantDayLabel(iso: string): string {
+  return new Date(iso).toLocaleDateString("de-DE", { timeZone: DEFAULT_TIMEZONE });
+}
+
+/** A card expires at the end of the chosen day on the restaurant's clock. */
+function expiryInstant(day: string): string | null {
+  return isDateStr(day) ? zonedEndOfDay(day).toISOString() : null;
+}
 
 // ─── Types ─────────────────────────────────────────────────────────
 
@@ -783,7 +802,7 @@ function CardsTab({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `treuekarten-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `treuekarten-${todayStr()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -954,7 +973,7 @@ function CardListRow({
               {card.status === "active" ? "Aktiv" : card.status === "blocked" ? "Gesperrt" : "Abgelaufen"}
             </Badge>
             {card.expiresAt && card.status === "active" && (
-              <span title={`Läuft ab am ${new Date(card.expiresAt).toLocaleDateString("de-DE")}`}>
+              <span title={`Läuft ab am ${restaurantDayLabel(card.expiresAt)}`}>
                 <Clock className="w-3.5 h-3.5 text-[var(--color-on-surface-variant)]" />
               </span>
             )}
@@ -981,7 +1000,7 @@ function CardListRow({
           </div>
           <div>
             <div className="text-[var(--color-on-surface-variant)]">Läuft ab</div>
-            <div>{card.expiresAt ? new Date(card.expiresAt).toLocaleDateString("de-DE") : "-"}</div>
+            <div>{card.expiresAt ? restaurantDayLabel(card.expiresAt) : "-"}</div>
           </div>
           <div>
             <div className="text-[var(--color-on-surface-variant)]">Eingelöst</div>
@@ -1042,7 +1061,8 @@ function CardActionsDialog({
   const [adjustAmount, setAdjustAmount] = useState<number>(1);
   const [adjustNote, setAdjustNote] = useState("");
   const [expiresAt, setExpiresAt] = useState<string>(
-    card.expiresAt ? card.expiresAt.slice(0, 10) : ""
+    // The day on the restaurant's calendar, the same one the list shows.
+    card.expiresAt ? dateStrInTz(new Date(card.expiresAt)) : ""
   );
   const [adminNotes, setAdminNotes] = useState(card.adminNotes ?? "");
 
@@ -1100,7 +1120,7 @@ function CardActionsDialog({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          expiresAt: expiresAt ? new Date(expiresAt + "T23:59:59Z").toISOString() : null,
+          expiresAt: expiresAt ? expiryInstant(expiresAt) : null,
           adminNotes: adminNotes || null,
         }),
       })
@@ -1332,7 +1352,7 @@ function IssueTab({
       }
       if (customExpiry) {
         if (noExpiry) body.expiresAt = null;
-        else if (expiresAt) body.expiresAt = new Date(expiresAt + "T23:59:59Z").toISOString();
+        else if (expiresAt) body.expiresAt = expiryInstant(expiresAt);
       }
       if (adminNotes.trim()) body.adminNotes = adminNotes.trim();
 
@@ -1780,15 +1800,15 @@ function RewardEditor({
         <Field label="Gültig ab" hint="Leer = sofort">
           <Input
             type="datetime-local"
-            value={r.validFrom ? r.validFrom.slice(0, 16) : ""}
-            onChange={(e) => set("validFrom", e.target.value ? new Date(e.target.value).toISOString() : null)}
+            value={toDateTimeLocalValue(r.validFrom)}
+            onChange={(e) => set("validFrom", fromDateTimeLocalValue(e.target.value)?.toISOString() ?? null)}
           />
         </Field>
         <Field label="Gültig bis" hint="Leer = unbegrenzt">
           <Input
             type="datetime-local"
-            value={r.validUntil ? r.validUntil.slice(0, 16) : ""}
-            onChange={(e) => set("validUntil", e.target.value ? new Date(e.target.value).toISOString() : null)}
+            value={toDateTimeLocalValue(r.validUntil)}
+            onChange={(e) => set("validUntil", fromDateTimeLocalValue(e.target.value)?.toISOString() ?? null)}
           />
         </Field>
       </div>

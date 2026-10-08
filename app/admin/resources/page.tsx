@@ -21,6 +21,7 @@ import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { priceLabelFor, formatPriceCents, type ResourcePriceMode } from "@/lib/resource-pricing";
 import { useAsyncAction } from "@/components/admin/use-async-action";
+import { DEFAULT_TIMEZONE } from "@/lib/dates";
 
 type Tab = "resources" | "categories" | "bookings";
 
@@ -121,8 +122,10 @@ function slugify(input: string): string {
     .substring(0, 80);
 }
 
+// Booking times are shown on the restaurant's clock, whatever zone the browser is in.
 function formatDateTime(iso: string): string {
   return new Date(iso).toLocaleString("de-DE", {
+    timeZone: DEFAULT_TIMEZONE,
     weekday: "short",
     day: "2-digit",
     month: "2-digit",
@@ -593,7 +596,7 @@ export default function ResourcesPage() {
                     </p>
                     <p className="text-xs text-[var(--color-on-surface-variant)] mt-1 flex items-center gap-2 flex-wrap">
                       <CalendarClock className="w-3.5 h-3.5" />
-                      {formatDateTime(b.startsAt)} – {new Date(b.endsAt).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}
+                      {formatDateTime(b.startsAt)} – {new Date(b.endsAt).toLocaleTimeString("de-DE", { timeZone: DEFAULT_TIMEZONE, hour: "2-digit", minute: "2-digit" })}
                       <span>·</span>
                       <Users className="w-3.5 h-3.5" />
                       {b.partySize}
