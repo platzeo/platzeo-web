@@ -273,7 +273,8 @@ const STATUS_VALUES: Record<string, string> = {
 const KEY_VALUES: Record<string, string> = {
   starter: "Starter",
   pro: "Pro",
-  kette: "Kette",
+  // The plan id "kette" is the plan customers know as "Max" (lib/billing/plans.ts).
+  kette: "Max",
   max: "Max",
   instant: "Sofort bestätigt",
   request: "Auf Anfrage",
