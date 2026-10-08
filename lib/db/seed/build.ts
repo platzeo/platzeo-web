@@ -19,7 +19,7 @@ import {
   seedSubscriptionExtras,
   seedWebhooks,
 } from "./extras";
-import { createVenue, seedAlteMuehleFloor, seedHafenkuecheFloor, seedSmallFloors, type Venue } from "./floor";
+import { createVenue, occupySeatedTables, seedAlteMuehleFloor, seedHafenkuecheFloor, seedSmallFloors, type Venue } from "./floor";
 import { seedOrganisations, seedRestaurants, seedUsers } from "./world";
 
 /**
@@ -105,6 +105,9 @@ export function buildWorld(ctx: Ctx) {
 
   seedStripeEvents(ctx);
   seedSubscriptionExtras(ctx);
+
+  // Every reservation exists now: a table with a seated party is occupied.
+  occupySeatedTables(ctx);
 
   listStableIds(ctx, venues);
 

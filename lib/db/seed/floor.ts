@@ -341,8 +341,13 @@ export function seedAlteMuehleFloor(ctx: Ctx, venue: Venue) {
       { id: uid("fp", "muehle", "divider-terrasse"), type: "divider", points: [{ x: 54, y: 50 }, { x: 96, y: 50 }, { x: 96, y: 92 }] },
       { id: uid("fp", "muehle", "door-eingang"), type: "door", x: 26, y: 54, width: 6, angle: 0, wallId: uid("fp", "muehle", "wall-gaststube") },
       { id: uid("fp", "muehle", "door-wintergarten"), type: "door", x: 48, y: 20, width: 5, angle: 90 },
-      { id: uid("fp", "muehle", "label-theke"), type: "label", x: 40, y: 50, text: "Theke", fontSize: 12 },
-      { id: uid("fp", "muehle", "label-main"), type: "label", x: 75, y: 96, text: "Mainufer →", fontSize: 10, rotation: 0 },
+      // Labels carry no fontSize: the size is in plan units (a table is 7 to
+      // 18 wide), so the 12 and 10 they once had drew the words across the
+      // Stammtisch, T6 and the terrace. Without one they get the size of a
+      // label made in the editor. "Theke" stands in the free strip between
+      // T4 and the Stammtisch, "Mainufer" below the terrace.
+      { id: uid("fp", "muehle", "label-theke"), type: "label", x: 40, y: 34, text: "Theke" },
+      { id: uid("fp", "muehle", "label-main"), type: "label", x: 75, y: 96, text: "Mainufer →", rotation: 0 },
       {
         id: uid("fp", "muehle", "area-wintergarten"),
         type: "areaShape",
@@ -447,7 +452,7 @@ export function seedHafenkuecheFloor(ctx: Ctx, venue: Venue) {
       { id: uid("fp", "hafen", "wall-main"), type: "wall", points: box(4, 4, 96, 48), thickness: 2 },
       { id: uid("fp", "hafen", "divider-bar"), type: "divider", points: [{ x: 56, y: 4 }, { x: 56, y: 48 }] },
       { id: uid("fp", "hafen", "door"), type: "door", x: 50, y: 48, width: 6, angle: 0 },
-      { id: uid("fp", "hafen", "label-elbe"), type: "label", x: 30, y: 90, text: "Elbe", fontSize: 14 },
+      { id: uid("fp", "hafen", "label-elbe"), type: "label", x: 30, y: 84, text: "Elbe" },
       {
         id: uid("fp", "hafen", "area-kai"),
         type: "areaShape",
@@ -582,4 +587,36 @@ export function seedSmallFloors(ctx: Ctx, venues: Map<string, Venue>) {
   });
 
   // zum-loewen (status setup) deliberately gets nothing.
+}
+
+/**
+ * A table is "occupied" exactly while a party is seated at it (the rule is
+ * written down in lib/table-state.ts). The server sets that when it seats a
+ * reservation; the seed writes its rows directly, so it does the same here,
+ * after every reservation exists: each table of a seated reservation, also
+ * every table of a combination, becomes occupied.
+ *
+ * That includes the party that was seated yesterday and never closed
+ * (alte-muehle, "stale-seated"): nobody freed its table, so it still shows
+ * as occupied this morning. Setting it free by hand completes that
+ * reservation, which is how staff get rid of it.
+ */
+export function occupySeatedTables(ctx: Ctx) {
+  const tableById = new Map(ctx.rows.tables.map((t) => [t.id, t]));
+  const occupied = new Set<string>();
+  for (const r of ctx.rows.reservations) {
+    if (r.status !== "seated") continue;
+    const combined = Array.isArray(r.combinedTableIds) ? (r.combinedTableIds as string[]) : [];
+    for (const id of new Set([...(r.tableId ? [r.tableId] : []), ...combined])) {
+      const table = tableById.get(id);
+      // A table in maintenance stays in maintenance, as in lib/table-sync.ts.
+      if (!table || table.status === "maintenance") continue;
+      table.status = "occupied";
+      occupied.add(id);
+    }
+  }
+  ctx.manifest.facts.push({
+    group: "Tables",
+    text: `Every table with a seated reservation has status "occupied" (${occupied.size} tables at seed time), including the table of yesterday's party that was never closed (alte-muehle, stale-seated). All other tables are "free", except T6 at alte-muehle (maintenance).`,
+  });
 }

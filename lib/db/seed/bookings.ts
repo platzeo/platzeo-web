@@ -1,4 +1,5 @@
 import { hashToken } from "../../security";
+import { WALKIN_GUEST_EMAIL, WALKIN_GUEST_FIRST_NAME, WALKIN_GUEST_LAST_NAME } from "../../guest-placeholder";
 import type { BookingSource, Ctx, ReservationStatus } from "./context";
 import type { GuestRef, Venue, VenueTable } from "./floor";
 import { APP_URL } from "./world";
@@ -204,24 +205,39 @@ function findTable(venue: Venue, spec: ReservationSpec, start: number, end: numb
   return candidates.find((t) => isFree(venue, t.id, spec.date, start, end)) ?? null;
 }
 
-let walkinCounter = 0;
+// The shared walk-in row of each restaurant, per world that is being built.
+const walkinGuests = new WeakMap<Ctx, Map<string, Ctx["rows"]["guests"][number]>>();
 
 function walkinGuest(ctx: Ctx, venue: Venue, spec: ReservationSpec): string {
-  // components/admin/walkin-modal.tsx creates one throw-away guest per walk-in.
+  // Like POST /api/admin/reservations: a walk-in is anonymous, so every
+  // walk-in of a restaurant points at one shared guest row with an address
+  // that can never receive mail (lib/guest-placeholder.ts).
   const instant = ctx.clock.on(spec.date, spec.time);
-  const id = uid("guest", venue.key, "walkin", spec.key);
-  walkinCounter += 1;
-  ctx.rows.guests.push({
-    id,
+  let perVenue = walkinGuests.get(ctx);
+  if (!perVenue) {
+    perVenue = new Map();
+    walkinGuests.set(ctx, perVenue);
+  }
+  const existing = perVenue.get(venue.key);
+  if (existing) {
+    // Created with the first walk-in, touched by every later one.
+    if (existing.createdAt && instant < existing.createdAt) existing.createdAt = instant;
+    if (existing.updatedAt && instant > existing.updatedAt) existing.updatedAt = instant;
+    return existing.id!;
+  }
+  const row: Ctx["rows"]["guests"][number] = {
+    id: uid("guest", venue.key, "walkin"),
     restaurantId: venue.id,
-    firstName: "Walk-in",
-    lastName: `${spec.time} · ${spec.party}P`,
-    email: `${instant.getTime() + walkinCounter}@walkin.platzeo.de`,
+    firstName: WALKIN_GUEST_FIRST_NAME,
+    lastName: WALKIN_GUEST_LAST_NAME,
+    email: WALKIN_GUEST_EMAIL,
     phone: "",
     createdAt: instant,
     updatedAt: instant,
-  });
-  return id;
+  };
+  ctx.rows.guests.push(row);
+  perVenue.set(venue.key, row);
+  return row.id!;
 }
 
 export function addReservation(ctx: Ctx, venue: Venue, spec: ReservationSpec): string {
