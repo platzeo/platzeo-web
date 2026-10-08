@@ -22,13 +22,19 @@ export async function POST(request: Request) {
     );
   }
 
-  const body = await request.json();
-  const email = body.email?.trim()?.toLowerCase();
+  // Anything that is not `{ "email": "<address>" }` gets the same answer as
+  // an unknown address: nothing to look up, nothing revealed.
+  const body: unknown = await request.json().catch(() => null);
+  const rawEmail =
+    body && typeof body === "object" && !Array.isArray(body)
+      ? (body as Record<string, unknown>).email
+      : null;
+  const email = typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
 
   const successMessage =
     "Falls ein Konto mit dieser E-Mail existiert, haben wir Ihnen einen Link zum Zurücksetzen gesendet.";
 
-  if (!email) {
+  if (!email || email.length > 255 || /[\u0000-\u001f\u007f]/.test(email)) {
     return Response.json({ message: successMessage });
   }
 
