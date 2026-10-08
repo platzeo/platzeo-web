@@ -31,7 +31,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   const { slug } = await params;
 
   const [restaurant] = await db
-    .select({ id: restaurants.id, bookingLanguage: restaurants.bookingLanguage })
+    .select({ id: restaurants.id, bookingLanguage: restaurants.bookingLanguage, status: restaurants.status })
     .from(restaurants)
     .where(eq(restaurants.slug, slug))
     .limit(1);
@@ -40,6 +40,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     Response.json({ error, ...extra }, { status, headers });
 
   if (!restaurant) return refuse(404, t.errUnavailable, { code: "NOT_AVAILABLE" });
+  // An archived restaurant and one the platform has locked are closed for
+  // guests: no new cards, and the same answer as for a programme that is off.
+  if (restaurant.status === "archived" || restaurant.status === "suspended") {
+    return refuse(404, t.errUnavailable, { code: "NOT_AVAILABLE" });
+  }
 
   let body: unknown;
   try {
