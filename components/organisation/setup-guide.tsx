@@ -10,6 +10,12 @@ import type { SetupState, SetupStep } from "@/lib/organisation/setup";
 
 const HIDDEN_KEY = "platzeo_setup_guide_hidden";
 
+// The step links and "Ausblenden" stand alone in their row: on a phone and
+// on any touch screen they get the 44 px a finger needs (V2A-204). Links
+// inside a sentence stay as they are.
+const TOUCH_TARGET =
+  "max-sm:inline-flex max-sm:min-h-11 max-sm:items-center pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center";
+
 const STEP_TEXT: Record<SetupStep, { open: string; done: string; href: string }> = {
   hours: {
     open: "Öffnungszeiten eintragen",
@@ -164,7 +170,7 @@ export function SetupGuide() {
         <button
           type="button"
           onClick={hide}
-          className="text-xs text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] hover:underline cursor-pointer"
+          className={`text-xs text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] hover:underline cursor-pointer ${TOUCH_TARGET}`}
         >
           Ausblenden
         </button>
@@ -174,11 +180,23 @@ export function SetupGuide() {
           const text = STEP_TEXT[step.id];
           const waits = step.id === "bookingPage" && !step.done && !prerequisitesDone;
           return (
-            <li key={step.id} className="flex items-start gap-2 text-sm leading-snug" data-step={step.id} data-done={step.done}>
+            <li
+              key={step.id}
+              className={`flex gap-2 text-sm leading-snug ${
+                step.done || waits ? "items-start" : "items-start max-sm:items-center pointer-coarse:items-center"
+              }`}
+              data-step={step.id}
+              data-done={step.done}
+            >
               {step.done ? (
                 <Check className="mt-0.5 h-4 w-4 flex-shrink-0 text-[var(--color-primary)]" aria-hidden />
               ) : (
-                <Circle className="mt-0.5 h-4 w-4 flex-shrink-0 text-[var(--color-outline)]" aria-hidden />
+                <Circle
+                  className={`h-4 w-4 flex-shrink-0 text-[var(--color-outline)] ${
+                    waits ? "mt-0.5" : "mt-0.5 max-sm:mt-0 pointer-coarse:mt-0"
+                  }`}
+                  aria-hidden
+                />
               )}
               {step.done ? (
                 <span className="text-[var(--color-on-surface-variant)]">{text.done}</span>
@@ -191,12 +209,12 @@ export function SetupGuide() {
                   type="button"
                   onClick={goLive}
                   disabled={busy}
-                  className="font-medium text-[var(--color-primary)] hover:underline disabled:opacity-60 cursor-pointer text-left"
+                  className={`font-medium text-[var(--color-primary)] hover:underline disabled:opacity-60 cursor-pointer text-left ${TOUCH_TARGET}`}
                 >
                   {busy ? "Wird eingeschaltet …" : text.open}
                 </button>
               ) : (
-                <Link href={text.href} className="font-medium text-[var(--color-primary)] hover:underline">
+                <Link href={text.href} className={`font-medium text-[var(--color-primary)] hover:underline ${TOUCH_TARGET}`}>
                   {text.open}
                 </Link>
               )}
