@@ -128,6 +128,12 @@ export function RestaurantsSection({
         {o.restaurants.map((r) => (
           <li key={r.id} className="text-sm text-[var(--color-on-surface)]">
             {r.name}
+            {r.platformLocked && (
+              <span className="text-[var(--color-on-surface-variant)]">
+                {" "}
+                – von Platzeo gesperrt, zählt weiter zum Tarif
+              </span>
+            )}
             {r.overPlanLimit && (
               <span className="text-[var(--color-error)]">
                 {" "}

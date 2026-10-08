@@ -83,6 +83,7 @@ export async function billingOverview(orgId: string, now: Date = new Date()) {
       name: restaurants.name,
       slug: restaurants.slug,
       overPlanLimit: restaurants.overPlanLimit,
+      status: restaurants.status,
     })
     .from(restaurants)
     // Archived restaurants take no place in the plan and cannot be "kept".
@@ -134,7 +135,12 @@ export async function billingOverview(orgId: string, now: Date = new Date()) {
       endedAt: iso(state.addonLoyaltyEndedAt),
       priceCents: LOYALTY_ADDON.priceCents,
     },
-    restaurants: rows.map((r) => ({ ...r, keepOnDowngrade: keep.has(r.id) })),
+    restaurants: rows.map(({ status, ...r }) => ({
+      ...r,
+      keepOnDowngrade: keep.has(r.id),
+      // Locked by the platform: it keeps its place in the plan (BU-012).
+      platformLocked: status === "suspended",
+    })),
     credits: {
       balance: state.packCredits,
       ledger: await listCreditLedger(orgId, 50),

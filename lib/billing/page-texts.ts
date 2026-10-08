@@ -98,6 +98,8 @@ export interface BillingOverviewPayload extends BillingSummaryPayload {
     slug: string;
     overPlanLimit: boolean;
     keepOnDowngrade: boolean;
+    /** Locked by the platform. It still takes a place in the plan. */
+    platformLocked?: boolean;
   }>;
   credits: { balance: number; ledger: LedgerRowPayload[] };
   catalogue: {
