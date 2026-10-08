@@ -57,36 +57,28 @@ export async function POST(request: NextRequest) {
   const ctx = await authorize("settings.booking_page");
   if (ctx instanceof Response) return ctx;
 
-  const formData = await request.formData();
-  const file = formData.get("file") as File | null;
-  const type = formData.get("type") as string | null;
+  // Every refusal is a 400 with a German sentence: the upload field shows
+  // `error` as it is.
+  const refuse = (error: string) => Response.json({ error }, { status: 400 });
 
-  if (!file || !type) {
-    return Response.json(
-      { error: "File and type are required" },
-      { status: 400 }
-    );
+  const formData = await request.formData().catch(() => null);
+  const file = formData?.get("file");
+  const type = formData?.get("type");
+
+  if (!(file instanceof File) || typeof type !== "string") {
+    return refuse("Bitte wählen Sie eine Bilddatei aus.");
   }
 
   if (!isImageType(type)) {
-    return Response.json(
-      { error: 'Type must be "logo", "hero" or "og"' },
-      { status: 400 }
-    );
+    return refuse("Unbekannte Bildart.");
   }
 
   if (!ALLOWED_TYPES.includes(file.type)) {
-    return Response.json(
-      { error: "Only JPEG, PNG, and WebP files are allowed" },
-      { status: 400 }
-    );
+    return refuse("Nur JPEG, PNG und WebP sind erlaubt.");
   }
 
   if (file.size > MAX_SIZE) {
-    return Response.json(
-      { error: "File size must not exceed 5MB" },
-      { status: 400 }
-    );
+    return refuse("Die Datei ist zu groß (höchstens 5 MB).");
   }
 
   const uploadDir = path.join(process.cwd(), "public", "uploads", ctx.restaurantId);
@@ -96,12 +88,24 @@ export async function POST(request: NextRequest) {
   const filename = `${type}.webp`;
   const filePath = path.join(uploadDir, filename);
 
-  // Raster images: resize and convert to webp
+  // Raster images: resize and convert to webp. A file that only claims to be
+  // an image (wrong content behind a .png name, a truncated download) makes
+  // sharp throw; that used to surface as "Internal Server Error".
   const config = IMAGE_CONFIG[type];
-  await sharp(buffer)
-    .resize(config.width, config.height, { fit: "inside", withoutEnlargement: true })
-    .webp({ quality: 85 })
-    .toFile(filePath);
+  let webp: Buffer;
+  try {
+    webp = await sharp(buffer)
+      .resize(config.width, config.height, { fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 85 })
+      .toBuffer();
+  } catch {
+    return refuse(
+      "Diese Datei lässt sich nicht als Bild lesen. Bitte laden Sie ein JPEG, PNG oder WebP hoch.",
+    );
+  }
+  // Written only once the conversion worked, so a broken upload never
+  // replaces the image that is there.
+  await writeFile(filePath, webp);
 
   const url = `/uploads/${ctx.restaurantId}/${filename}`;
 
@@ -135,10 +139,7 @@ export async function DELETE(request: NextRequest) {
     body && typeof body === "object" ? (body as { type?: unknown }).type : null;
 
   if (typeof type !== "string" || !isImageType(type)) {
-    return Response.json(
-      { error: 'Type must be "logo", "hero" or "og"' },
-      { status: 400 }
-    );
+    return Response.json({ error: "Unbekannte Bildart." }, { status: 400 });
   }
 
   // Try to delete both possible file extensions

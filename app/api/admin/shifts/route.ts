@@ -37,8 +37,18 @@ export async function PUT(request: NextRequest) {
 
   const parsed = shiftsUpdateSchema.safeParse(body);
   if (!parsed.success) {
+    // One German sentence for the editor, which shows `error` next to its
+    // save button. The messages come from shiftSchema.
+    const first = parsed.error.issues[0];
+    const row = first && first.path[0] === "shifts" && typeof first.path[1] === "number"
+      ? (body as { shifts?: { name?: unknown }[] } | null)?.shifts?.[first.path[1]]
+      : undefined;
+    const name = typeof row?.name === "string" && row.name.trim() ? `Schicht „${row.name.trim().slice(0, 40)}“: ` : "";
     return Response.json(
-      { error: "Validation failed", errors: zodFieldErrors(parsed.error) },
+      {
+        error: first ? `${name}${first.message}` : "Bitte prüfen Sie die Öffnungszeiten.",
+        errors: zodFieldErrors(parsed.error),
+      },
       { status: 400 }
     );
   }
