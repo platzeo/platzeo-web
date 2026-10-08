@@ -1,55 +1,76 @@
-import { cookies } from "next/headers";
-import { requirePlatformAuth } from "@/lib/api-auth";
-import { db } from "@/lib/db";
-import { restaurants, users } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { authorize, notFound } from "@/lib/permissions/authorize";
+import { isUuid, loadRestaurantSummary } from "@/lib/permissions/access";
+import { recordAccessEvent } from "@/lib/permissions/audit";
+import { writePlatformEntry, writeSelection } from "@/lib/permissions/selection";
 
-const isProduction = process.env.NODE_ENV === "production";
+/**
+ * POST /api/platform/impersonate   { restaurantId }
+ * Enter a restaurant's admin from the platform area.
+ *
+ *  - Platform admin: full rights in that restaurant (billing read-only),
+ *    for four hours. `mode: "admin"`.
+ *  - Platform support: read-only, for four hours. `mode: "support"`.
+ *  - Organisation owner: a restaurant of the own organisation, with owner
+ *    rights and no time limit; this is their own business. `mode: "organisation"`.
+ *
+ * The restaurant must exist. For an organisation owner a restaurant outside
+ * the organisation is answered like one that does not exist.
+ */
+export async function POST(request: Request) {
+  const ctx = await authorize([
+    "platform.impersonate",
+    "platform.support.enter",
+    "org.restaurants.enter",
+  ]);
+  if (ctx instanceof Response) return ctx;
 
-export async function POST(req: Request) {
-  const [user, errorRes] = await requirePlatformAuth();
-  if (errorRes) return errorRes;
-
-  const { restaurantId } = await req.json();
-  if (!restaurantId || typeof restaurantId !== "string") {
-    return Response.json({ error: "restaurantId required" }, { status: 400 });
+  const body: unknown = await request.json().catch(() => null);
+  const restaurantId =
+    body && typeof body === "object" ? (body as { restaurantId?: unknown }).restaurantId : null;
+  if (!isUuid(restaurantId)) {
+    return Response.json({ error: "restaurantId fehlt oder ist ungültig" }, { status: 400 });
   }
 
-  // platform_admin may impersonate anywhere. org_owner must stay inside their
-  // own organisation - without this check an org_owner could override into any
-  // restaurant on the platform simply by knowing its id.
-  if (user.role === "org_owner") {
-    const [me] = await db
-      .select({ orgId: users.orgId })
-      .from(users)
-      .where(eq(users.id, user.id))
-      .limit(1);
-    const [target] = await db
-      .select({ orgId: restaurants.orgId })
-      .from(restaurants)
-      .where(eq(restaurants.id, restaurantId))
-      .limit(1);
-    if (!me?.orgId || !target?.orgId || me.orgId !== target.orgId) {
-      return Response.json({ error: "Forbidden" }, { status: 403 });
-    }
+  const restaurant = await loadRestaurantSummary(restaurantId);
+  if (!restaurant) return notFound("Restaurant nicht gefunden");
+
+  const platformMode = ctx.can("platform.impersonate")
+    ? "admin"
+    : ctx.can("platform.support.enter")
+      ? "support"
+      : null;
+
+  if (!platformMode) {
+    // Organisation owner: only inside the own organisation.
+    if (!ctx.orgId || restaurant.orgId !== ctx.orgId) return notFound("Restaurant nicht gefunden");
+    await writeSelection(ctx.user.id, restaurant.id);
+    return Response.json({
+      ok: true,
+      mode: "organisation",
+      restaurant: { id: restaurant.id, name: restaurant.name, slug: restaurant.slug },
+      expiresAt: null,
+    });
   }
 
-  const cookieStore = await cookies();
-  cookieStore.set("platform_restaurant_override", restaurantId, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: isProduction,
-    path: "/",
-    // Ride along with the session: a platform_admin has no userRestaurants
-    // membership, so the whole admin dashboard depends on this cookie to
-    // resolve a restaurant. If it expires before the 30-day session JWT,
-    // every admin API call starts 403ing "No restaurant assigned" until the
-    // admin re-impersonates. Impersonation is already cleared on sign-out and
-    // via the "stop impersonating" button, so it should live as long as the
-    // session — and share its domain so it survives subdomain navigation.
-    domain: isProduction ? ".platzeo.de" : undefined,
-    maxAge: 30 * 24 * 60 * 60, // 30 days, matching the NextAuth session
+  const entry = await writePlatformEntry(ctx.user.id, restaurant.id, platformMode);
+  if (!entry) {
+    console.error("[impersonate] AUTH_SECRET is not set; cannot sign a platform entry");
+    return Response.json(
+      { error: "Der Zugang konnte nicht geöffnet werden." },
+      { status: 500 },
+    );
+  }
+  recordAccessEvent({
+    action: "platform.enter",
+    actorUserId: ctx.user.id,
+    restaurantId: restaurant.id,
+    detail: { mode: platformMode, expiresAt: entry.expiresAt.toISOString() },
   });
 
-  return Response.json({ ok: true });
+  return Response.json({
+    ok: true,
+    mode: platformMode,
+    restaurant: { id: restaurant.id, name: restaurant.name, slug: restaurant.slug },
+    expiresAt: entry.expiresAt.toISOString(),
+  });
 }

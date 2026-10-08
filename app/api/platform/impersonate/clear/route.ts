@@ -1,20 +1,29 @@
-import { cookies } from "next/headers";
-import { requirePlatformAuth } from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
+import { recordAccessEvent } from "@/lib/permissions/audit";
+import { clearPlatformEntry, readSelection } from "@/lib/permissions/selection";
 
-const isProduction = process.env.NODE_ENV === "production";
-
+/**
+ * POST /api/platform/impersonate/clear
+ * Leave the restaurant that was entered from the platform area. The active
+ * restaurant falls back to the caller's own default.
+ */
 export async function POST() {
-  const [, errorRes] = await requirePlatformAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize([
+    "platform.impersonate",
+    "platform.support.enter",
+    "org.restaurants.enter",
+  ]);
+  if (ctx instanceof Response) return ctx;
 
-  const cookieStore = await cookies();
-  // Must match the domain/path the cookie was set with (see impersonate route),
-  // otherwise the domain-scoped prod cookie isn't matched and survives.
-  cookieStore.delete({
-    name: "platform_restaurant_override",
-    path: "/",
-    domain: isProduction ? ".platzeo.de" : undefined,
-  });
-
+  const { entry } = await readSelection(ctx.user.id);
+  await clearPlatformEntry();
+  if (entry) {
+    recordAccessEvent({
+      action: "platform.leave",
+      actorUserId: ctx.user.id,
+      restaurantId: entry.restaurantId,
+      detail: { mode: entry.mode },
+    });
+  }
   return Response.json({ ok: true });
 }
