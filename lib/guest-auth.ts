@@ -229,6 +229,31 @@ export async function consumeAuthToken(
 }
 
 /**
+ * Whether a link would still be accepted, without using it up. For the page
+ * behind a link, so that it can say at once that the link is dead instead
+ * of showing a form first.
+ */
+export async function authTokenIsLive(
+  token: string,
+  purpose: "magic" | "verify" | "reset",
+): Promise<boolean> {
+  if (!token) return false;
+  const [row] = await db
+    .select({ id: guestAuthTokens.id })
+    .from(guestAuthTokens)
+    .where(
+      and(
+        eq(guestAuthTokens.token, hashToken(token)),
+        eq(guestAuthTokens.purpose, purpose),
+        isNull(guestAuthTokens.usedAt),
+        gt(guestAuthTokens.expiresAt, new Date()),
+      ),
+    )
+    .limit(1);
+  return !!row;
+}
+
+/**
  * Whoever opened a link that was mailed to the account's address controls
  * that address. Called for every consumed link.
  *

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { authTokenIsLive } from "@/lib/guest-auth";
 import { guestResetStrings } from "@/lib/guest-account-texts";
 import { ResetPasswordForm } from "./_form";
 import { resetPageLang } from "./_lang";
@@ -16,13 +17,15 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /**
  * Guest account: the page behind the link of the reset mail. Open without a
- * login. Whether the link is still good is only decided when the form is
- * sent, so opening the page (or a mail scanner doing so) uses nothing up and
- * reveals nothing about the account.
+ * login. A link that is unknown, expired or already used is said to be dead
+ * at once; the guest used to fill in the form first and learn it only then.
+ * Looking does not use the link up, so a mail scanner that opens the page
+ * costs the guest nothing. The form's request decides again when it is sent.
  */
 export default async function GuestResetPasswordPage({ searchParams }: { searchParams: Search }) {
   const params = await searchParams;
   const raw = Array.isArray(params.token) ? params.token[0] : params.token;
-  const token = typeof raw === "string" && raw.length >= 16 && raw.length <= 256 ? raw : null;
+  const wellFormed = typeof raw === "string" && raw.length >= 16 && raw.length <= 256 ? raw : null;
+  const token = wellFormed && (await authTokenIsLive(wellFormed, "reset")) ? wellFormed : null;
   return <ResetPasswordForm lang={await resetPageLang()} token={token} />;
 }
