@@ -17,6 +17,7 @@ import { authorize } from "@/lib/permissions/authorize";
 import { isUuid } from "@/lib/permissions/access";
 import { OWNER_ROLE } from "@/lib/permissions/team";
 import { restaurantCreateApiSchema } from "@/lib/validations";
+import { ADDRESS_HELD_MESSAGE, addressHeldForUndo } from "@/lib/email-change";
 import {
   isUniqueViolation,
   normalizeEmail,
@@ -171,6 +172,18 @@ export async function POST(request: NextRequest) {
       },
       { status: 400 }
     );
+  }
+
+  // An address that is kept free for the account that moved away from it
+  // gets no new account (FA-2); an address with an account is attached below.
+  if (ownerEmail && (await addressHeldForUndo(ownerEmail))) {
+    const [account] = await db.select({ id: users.id }).from(users).where(eq(users.email, ownerEmail)).limit(1);
+    if (!account) {
+      return Response.json(
+        { error: ADDRESS_HELD_MESSAGE, errors: { ownerEmail: ADDRESS_HELD_MESSAGE }, code: "EMAIL_TAKEN" },
+        { status: 409 },
+      );
+    }
   }
 
   // The real password is set through the invitation link.

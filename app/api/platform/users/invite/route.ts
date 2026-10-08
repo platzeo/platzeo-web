@@ -12,6 +12,7 @@ import { change, recordEvent, touched } from "@/lib/events";
 import { personName } from "@/lib/events/actor";
 import { organisationName } from "@/lib/events/billing";
 import { userInviteApiSchema } from "@/lib/validations";
+import { ADDRESS_HELD_MESSAGE, addressHeldForUndo } from "@/lib/email-change";
 import {
   findUserByEmail,
   isUniqueViolation,
@@ -190,6 +191,11 @@ export async function POST(request: NextRequest) {
 
   const existing = await findUserByEmail(data.email);
   if (existing) return apiError("EMAIL_TAKEN", { existingUserId: existing.id });
+  // Kept free for the account that moved away from it (FA-2). Only platform
+  // staff get this far, and they may know.
+  if (await addressHeldForUndo(data.email)) {
+    return apiError("EMAIL_TAKEN", { error: ADDRESS_HELD_MESSAGE, errors: { email: ADDRESS_HELD_MESSAGE } });
+  }
 
   // Seed the account with an unreachable random password - the user sets a
   // real one through the invite link.

@@ -12,7 +12,7 @@ import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { forgetLogins, login, tryLogin } from "../helpers/auth";
 import { db, resetDb, schema } from "../helpers/db";
-import { uniqueEmail } from "../helpers/env";
+import { uniqueEmail, uniqueSlug } from "../helpers/env";
 import { auditMark, auditSince, secretsIn } from "../helpers/events";
 import { createUser, type TestUser } from "../helpers/fixtures";
 import { request, type CookieJar, type TestResponse } from "../helpers/http";
@@ -485,6 +485,77 @@ describe("changing the login address", () => {
     });
     expect(self.status).toBe(403);
     expect((await userByEmail(world.orgOwner.email))?.id).toBe(world.orgOwner.user.id);
+  });
+
+  // FA-2: every way to create an account treats the held address as taken.
+  it("an address that is kept for the way back gets no new account by sign-up, invitation or the platform", async () => {
+    const { user, jar } = await person();
+    const next = uniqueEmail("weggezogen");
+    expect((await put(jar, { email: next, currentPassword: user.password })).status).toBe(200);
+    const confirmToken = tokenOf(mailLink(await waitForMail({ to: next, subject: "neue Anmelde-Adresse" }), "/invite/email"));
+    const objectToken = tokenOf(mailLink(await waitForMail({ to: user.email, subject: "soll geändert werden" }), "/invite/email"));
+    expect((await useLink(confirmToken)).status).toBe(200);
+    expect(await userByEmail(user.email)).toBeNull();
+
+    // Sign-up: the answer of a known address, a mail to it, nothing created.
+    const slug = uniqueSlug("gehalten");
+    const signup = await request("/api/signup", {
+      json: { firstName: "Fremd", lastName: "Person", email: user.email, restaurantName: "Zum gehaltenen Platz", slug },
+    });
+    expect(signup.status, signup.body).toBe(201);
+    expect(Object.keys(json(signup)).sort()).toEqual(["restaurantId", "slug", "userId"]);
+    expect(await userByEmail(user.email)).toBeNull();
+    expect(await db.select().from(schema.restaurants).where(eq(schema.restaurants.slug, slug))).toEqual([]);
+    await waitForMail({ to: user.email, subject: "Sie haben bereits ein platzeo-Konto" });
+
+    // A team invitation can be sent (it tells nothing), but setting a
+    // password does not create the account; the invitation stays open.
+    forgetLogins();
+    const teamOwner = await login(world.members.restaurant_owner.email, world.members.restaurant_owner.password);
+    const sent = await request("/api/admin/team", {
+      jar: teamOwner,
+      json: { firstName: "Ina", lastName: "Eingeladen", email: user.email, role: "host" },
+    });
+    expect(sent.status, sent.body).toBe(201);
+    const inviteToken = tokenOf(mailLink(await waitForMail({ to: user.email, subject: "Einladung ins Team" }), "/invite/team"));
+    const accept = () =>
+      request("/api/auth/team-invitation", {
+        method: "POST",
+        json: { token: inviteToken, action: "accept", password: "Ein-gutes-Passwort-2026" },
+      });
+    const refused = await accept();
+    expect(refused.status, refused.body).toBe(409);
+    expect(json(refused)).toMatchObject({ code: "ADDRESS_HELD" });
+    expect(await userByEmail(user.email)).toBeNull();
+    expect(json(await request(`/api/auth/team-invitation?token=${encodeURIComponent(inviteToken)}`))).toMatchObject({
+      state: "pending",
+    });
+
+    // Platform staff: an account with a role above the restaurants, and the
+    // owner of a new restaurant.
+    const admin = await login(world.platformAdmin.email, world.platformAdmin.password);
+    const invited = await request("/api/platform/users/invite", {
+      jar: admin,
+      json: { firstName: "Fremd", lastName: "Person", email: user.email, accountRole: "platform_support" },
+    });
+    expect(invited.status, invited.body).toBe(409);
+    expect(json(invited)).toMatchObject({ code: "EMAIL_TAKEN" });
+    const restaurantSlug = uniqueSlug("gehalten-p");
+    const restaurant = await request("/api/platform/restaurants", {
+      jar: admin,
+      json: { name: "Gehaltener Platz", slug: restaurantSlug, ownerEmail: user.email },
+    });
+    expect(restaurant.status, restaurant.body).toBe(409);
+    expect(json<{ errors: Record<string, string> }>(restaurant).errors.ownerEmail).toMatch(/sieben Tage/);
+    expect(await db.select().from(schema.restaurants).where(eq(schema.restaurants.slug, restaurantSlug))).toEqual([]);
+    expect(await userByEmail(user.email)).toBeNull();
+
+    // So the way back still works.
+    expect((await useLink(objectToken)).status).toBe(200);
+    expect((await userByEmail(user.email))?.id).toBe(user.user.id);
+    expect(await userByEmail(next)).toBeNull();
+    // And the invitation now belongs to an address with an account.
+    expect((await accept()).status).toBe(401);
   });
 
   it("a staff-app device cannot start a change, and junk gets a 4xx", async () => {

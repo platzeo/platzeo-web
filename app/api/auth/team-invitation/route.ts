@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { userRestaurants, users } from "@/lib/db/schema";
 import { PASSWORD_MIN_LENGTH, isUniqueViolation } from "@/lib/account";
+import { addressHeldForUndo } from "@/lib/email-change";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { recordEvent, change } from "@/lib/events";
 import { personName } from "@/lib/events/actor";
@@ -233,6 +234,21 @@ export async function POST(request: Request) {
         errors: { password: "Bitte legen Sie ein Passwort fest." },
       },
       { status: 400 },
+    );
+  }
+  // The address belonged to an account until a few days ago and is kept for
+  // it: the link "that was not me" in the notice to this mailbox puts it
+  // back, and could not if a new account took the address now (FA-2). Only
+  // the holder of the invitation link reads this, and that mailbox got the
+  // notice. The invitation stays open.
+  if (await addressHeldForUndo(invitation.email)) {
+    return Response.json(
+      {
+        error:
+          "Mit dieser E-Mail-Adresse lässt sich im Moment kein Konto anlegen. Sie gehörte bis vor Kurzem zu einem Konto, dessen Anmelde-Adresse geändert wurde, und bleibt sieben Tage lang für dieses Konto frei. Waren Sie das nicht, nutzen Sie bitte den Link „Das war ich nicht“ aus unserer E-Mail an diese Adresse. Haben Sie die Adresse selbst geändert, bitten Sie das Restaurant um eine Einladung an Ihre neue Adresse.",
+        code: "ADDRESS_HELD",
+      },
+      { status: 409 },
     );
   }
   const passwordHash = await bcrypt.hash(password, 12);

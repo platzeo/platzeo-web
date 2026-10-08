@@ -110,6 +110,14 @@ export async function addressHeldForUndo(
   return row ?? null;
 }
 
+/**
+ * What platform staff read when they try to give a held address to a new
+ * account. Only for people who may see every account; everybody else gets an
+ * answer that does not tell.
+ */
+export const ADDRESS_HELD_MESSAGE =
+  "Diese Adresse gehörte bis vor Kurzem zu einem Konto, dessen Anmelde-Adresse geändert wurde. Sie bleibt sieben Tage lang frei, damit die Änderung zurückgenommen werden kann. Bitte verwenden Sie die neue Adresse des Kontos oder eine andere.";
+
 /** Who asked for the change when it was not the account's own person. */
 export type EmailChangeRequester = { name: string };
 

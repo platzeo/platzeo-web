@@ -28,6 +28,7 @@ import { change, recordEvent } from "@/lib/events";
 import { planLabel } from "@/lib/events/billing";
 import { restaurantNameSchema, restaurantSlugSchema } from "@/lib/organisation/restaurant-input";
 import { NEW_RESTAURANT } from "@/lib/organisation/setup";
+import { addressHeldForUndo } from "@/lib/email-change";
 
 // Length limits follow the column sizes, so nothing reaches the database
 // that it would refuse.
@@ -131,6 +132,14 @@ export async function POST(request: NextRequest) {
     .limit(1);
   if (existingUser) {
     return alreadyRegistered(data.email, existingUser.firstName, data.slug);
+  }
+  // An address an account moved away from less than seven days ago is kept
+  // for it: the link "that was not me" puts it back, and it could not if a
+  // new account had taken the address meanwhile (FA-2). Same answer and same
+  // mail as for an address with an account.
+  const held = await addressHeldForUndo(data.email);
+  if (held) {
+    return alreadyRegistered(data.email, held.firstName, data.slug);
   }
 
   const inviteToken = generateSecureToken(32);
