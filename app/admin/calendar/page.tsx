@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AdminHeader, QuickAddButton, QuickWalkInButton } from "@/components/admin/header";
 import { WeekCalendar } from "@/components/admin/week-calendar";
 import { DayCalendar } from "@/components/admin/day-calendar";
@@ -9,6 +9,8 @@ import { OccupancyCalendar } from "@/components/admin/occupancy-calendar";
 import { ClosuresLoadHint, ClosuresProvider, Segmented } from "@/components/admin/calendar-parts";
 import { useAccess } from "@/components/access-provider";
 import { todayAsLocalDate } from "@/lib/dates";
+import { useAdminStore } from "@/lib/store";
+import { localDateStr } from "@/lib/utils";
 
 type CalendarView = "day" | "week" | "month" | "occupancy";
 
@@ -28,6 +30,15 @@ export default function CalendarPage() {
   const [view, setView] = useState<CalendarView>(dayPlanOnly ? "day" : "week");
   // The calendars calculate with local Date fields; start on the restaurant's day.
   const [date, setDate] = useState(() => todayAsLocalDate());
+
+  // "Neue Reservierung" starts on the day the day view shows, as it does on
+  // the reservation list (V2A-403). The other views show many days.
+  const { setViewedDate } = useAdminStore();
+  const viewedDay = view === "day" ? localDateStr(date) : null;
+  useEffect(() => {
+    setViewedDate(viewedDay);
+    return () => setViewedDate(null);
+  }, [viewedDay, setViewedDate]);
 
   function handleDayClick(d: Date) {
     setDate(d);
