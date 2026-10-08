@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Menu, X } from "lucide-react";
 import { TRIAL_DAYS } from "@/lib/billing/plans";
+
+/** Tailwind's `lg`: from here on the desktop navigation is shown instead. */
+const DESKTOP_QUERY = "(min-width: 1024px)";
 
 export function MobileMenu({
   items,
@@ -11,41 +14,89 @@ export function MobileMenu({
   items: { label: string; href: string }[];
 }) {
   const [open, setOpen] = useState(false);
+  const openButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
+  // Only a menu that was open hands the focus back to its button.
+  const wasOpen = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      if (wasOpen.current) openButton.current?.focus();
+      wasOpen.current = false;
+      return;
+    }
+    wasOpen.current = true;
+    closeButton.current?.focus();
+
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        setOpen(false);
+        return;
+      }
+      if (e.key !== "Tab" || !dialog.current) return;
+      // Keep the focus inside the dialog: it covers the whole page.
+      const focusable = dialog.current.querySelectorAll<HTMLElement>("a[href], button:not([disabled])");
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || !dialog.current.contains(active))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (active === last || !dialog.current.contains(active))) {
+        e.preventDefault();
+        first.focus();
+      }
     };
+
+    // Rotating a tablet or widening the window can cross into the desktop
+    // layout, where the menu is hidden: close it, or the page stays locked.
+    const desktop = window.matchMedia(DESKTOP_QUERY);
+    const onDesktop = () => {
+      if (desktop.matches) setOpen(false);
+    };
+
     document.addEventListener("keydown", onKey);
+    desktop.addEventListener("change", onDesktop);
+    const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = "";
+      desktop.removeEventListener("change", onDesktop);
+      document.body.style.overflow = previousOverflow;
     };
   }, [open]);
 
   return (
     <div className="justify-self-end lg:hidden">
       <button
+        ref={openButton}
         type="button"
         aria-label="Menü öffnen"
+        aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(true)}
         className="-mr-2.5 flex h-11 w-11 items-center justify-center"
       >
-        <Menu className="w-6 h-6" />
+        <Menu className="w-6 h-6" aria-hidden="true" />
       </button>
 
       {open && (
         <div
+          ref={dialog}
           role="dialog"
           aria-modal="true"
           aria-label="Menü"
           className="fixed inset-0 z-[60] flex flex-col overflow-y-auto bg-[var(--color-surface-container-lowest)] font-display text-[var(--color-on-surface)]"
         >
           <div className="marketing-gutter flex h-16 flex-shrink-0 items-center justify-between">
-            <Link href="/" onClick={() => setOpen(false)}>
+            <Link
+              href="/"
+              aria-label="platzeo Startseite"
+              onClick={() => setOpen(false)}
+              className="flex min-h-11 items-center"
+            >
               <img
                 src="/logos/platzeo-header.svg"
                 alt="platzeo"
@@ -53,16 +104,17 @@ export function MobileMenu({
               />
             </Link>
             <button
+              ref={closeButton}
               type="button"
               aria-label="Menü schließen"
               onClick={() => setOpen(false)}
               className="-mr-2.5 flex h-11 w-11 items-center justify-center"
             >
-              <X className="w-6 h-6" />
+              <X className="w-6 h-6" aria-hidden="true" />
             </button>
           </div>
 
-          <nav className="marketing-gutter flex flex-1 flex-col pt-6">
+          <nav aria-label="Hauptmenü" className="marketing-gutter flex flex-1 flex-col pt-6">
             {items.map((item) => (
               <Link
                 key={item.href}
