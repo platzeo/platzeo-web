@@ -492,7 +492,10 @@ export async function POST(request: NextRequest) {
   const { reservation, guest, isNewGuest } = created;
 
   if (created.duplicate) {
-    return Response.json({ ...reservation, guest, duplicate: true }, { status: 200 });
+    return Response.json(
+      { ...reservation, guest: guestOnReservation(ctx, guest), duplicate: true },
+      { status: 200 },
+    );
   }
 
   if (created.tablesChanged) {
@@ -547,5 +550,7 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  return Response.json({ ...reservation, guest }, { status: 201 });
+  // Without `guests.read` the answer names the guest and nothing more, like
+  // the lists do; the stored row carries contact data and notes.
+  return Response.json({ ...reservation, guest: guestOnReservation(ctx, guest) }, { status: 201 });
 }
