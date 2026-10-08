@@ -3,92 +3,124 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { guests, resources, resourceBookings, resourceBookingStatusEnum } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
-import { authorize, notFound } from "@/lib/permissions/authorize";
-import { zodFieldErrors } from "@/lib/validations";
-import { recordEvent, diff, touched, shortGuestName } from "@/lib/events";
-import { shortDate } from "@/lib/events/diff";
-import { dateStrInTz, timeStrInTz } from "@/lib/dates";
+import { authorize } from "@/lib/permissions/authorize";
+import { recordEvent, diff, touched } from "@/lib/events";
+import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
+import { bookingLock } from "@/lib/availability";
+import { dateStrInTz } from "@/lib/dates";
+import {
+  bookingAuditLabel,
+  hasMailAddress,
+  isComing,
+  loadRestaurantForMail,
+  noUnitFree,
+  sendBookingCancelledMail,
+  sendBookingConfirmedMail,
+} from "@/lib/resource-admin";
 
-/**
- * How the audit log names a booking: "A. Müller, Billardtisch, 12.10. 19:00 Uhr".
- * Works for a booking that was just deleted, and never fails the request.
- */
-async function bookingLabel(booking: typeof resourceBookings.$inferSelect): Promise<string> {
-  const when = `${shortDate(dateStrInTz(booking.startsAt))} ${timeStrInTz(booking.startsAt)} Uhr`;
-  try {
-    const [row] = await db
-      .select({
-        firstName: guests.firstName,
-        lastName: guests.lastName,
-        resourceName: resources.name,
-      })
-      .from(resources)
-      .leftJoin(
-        guests,
-        and(eq(guests.id, booking.guestId), eq(guests.restaurantId, booking.restaurantId)),
-      )
-      .where(
-        and(eq(resources.id, booking.resourceId), eq(resources.restaurantId, booking.restaurantId)),
-      )
-      .limit(1);
-    return `${shortGuestName(row)}, ${row?.resourceName ?? "Aktivität"}, ${when}`;
-  } catch {
-    return `Buchung, ${when}`;
-  }
+const NOT_FOUND = { error: "Buchung nicht gefunden" };
+
+type Booking = typeof resourceBookings.$inferSelect;
+
+/** The booking with the activity and the guest it belongs to, inside the restaurant. */
+async function loadBooking(id: string, restaurantId: string) {
+  const [row] = await db
+    .select({ booking: resourceBookings, resource: resources, guest: guests })
+    .from(resourceBookings)
+    .leftJoin(resources, eq(resourceBookings.resourceId, resources.id))
+    .leftJoin(
+      guests,
+      and(eq(guests.id, resourceBookings.guestId), eq(guests.restaurantId, resourceBookings.restaurantId)),
+    )
+    .where(and(eq(resourceBookings.id, id), eq(resourceBookings.restaurantId, restaurantId)))
+    .limit(1);
+  return row;
 }
 
 const patchSchema = z.object({
   status: z.enum(resourceBookingStatusEnum.enumValues).optional(),
-  notes: z.string().max(2000).nullable().optional(),
-  partySize: z.number().int().min(1).max(500).optional(),
+  notes: z.string().max(2000, "Höchstens 2000 Zeichen").nullable().optional(),
+  partySize: z.number().int("Bitte eine ganze Zahl angeben.").min(1, "Mindestens 1 Person").max(500).optional(),
+  /** false: change the status without a mail to the guest. */
+  notifyGuest: z.boolean().optional(),
+  /** true: bring a booking back although no unit is free in its time. */
+  force: z.boolean().optional(),
 });
 
+const HOLDS_A_UNIT: ReadonlySet<Booking["status"]> = new Set(["pending", "confirmed", "completed"]);
+
+/**
+ * Changes status, notes or the number of persons.
+ *
+ * - More persons than the activity allows: 400.
+ * - Bringing a cancelled or no-show booking back while no unit is free in
+ *   its time: 409 RESOURCE_FULL. `force: true` does it anyway.
+ * - The guest gets a mail when a request is confirmed (open to confirmed)
+ *   and when a booking that is still to come is cancelled. Nothing is sent
+ *   for other changes, for a guest without an address, or with
+ *   `notifyGuest: false`. `guestNotified` in the answer says what happened.
+ */
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const ctx = await authorize("resources.bookings.update");
   if (ctx instanceof Response) return ctx;
+  const { restaurantId } = ctx;
 
   const { id } = await params;
-  const body: unknown = await request.json().catch(() => null);
+  if (!isUuid(id)) return apiError("NOT_FOUND", NOT_FOUND);
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
   const parsed = patchSchema.safeParse(body);
-  if (!parsed.success) {
-    return Response.json(
-      { error: "Ungültige Eingabe", errors: zodFieldErrors(parsed.error) },
-      { status: 400 },
-    );
+  if (!parsed.success) return validationError(parsed.error);
+  const data = parsed.data;
+
+  const found = await loadBooking(id, restaurantId);
+  if (!found) return apiError("NOT_FOUND", NOT_FOUND);
+  const { booking: before, resource, guest } = found;
+
+  if (data.partySize !== undefined && resource && data.partySize > resource.maxPartySize) {
+    return validationError({
+      partySize: `Für diese Aktivität sind höchstens ${resource.maxPartySize} Personen möglich.`,
+    });
   }
 
   const updates: Partial<typeof resourceBookings.$inferInsert> = { updatedAt: new Date() };
-  if (parsed.data.notes !== undefined) updates.notes = parsed.data.notes;
-  if (parsed.data.status !== undefined) updates.status = parsed.data.status;
-  if (parsed.data.partySize !== undefined) updates.partySize = parsed.data.partySize;
+  if (data.notes !== undefined) updates.notes = data.notes;
+  if (data.status !== undefined) updates.status = data.status;
+  if (data.partySize !== undefined) updates.partySize = data.partySize;
 
-  // The row as it was, for the audit diff.
-  const [before] = await db
-    .select()
-    .from(resourceBookings)
-    .where(
-      and(
-        eq(resourceBookings.id, id),
-        eq(resourceBookings.restaurantId, ctx.restaurantId),
-      ),
-    )
-    .limit(1);
+  // A booking that held no unit (cancelled, not shown up) takes one again.
+  const takesUnitAgain =
+    data.status !== undefined && HOLDS_A_UNIT.has(data.status) && !HOLDS_A_UNIT.has(before.status);
 
-  const [updated] = await db
-    .update(resourceBookings)
-    .set(updates)
-    .where(
-      and(
-        eq(resourceBookings.id, id),
-        eq(resourceBookings.restaurantId, ctx.restaurantId),
-      ),
-    )
-    .returning();
-
-  if (!updated) return notFound("Not found");
+  class Full extends Error {}
+  let updated: Booking | undefined;
+  try {
+    updated = await db.transaction(async (tx) => {
+      if (takesUnitAgain && resource) {
+        await tx.execute(bookingLock(restaurantId, resource.id, dateStrInTz(before.startsAt)));
+        if (!data.force && (await noUnitFree(tx, resource, before, before.id))) throw new Full();
+      }
+      const [row] = await tx
+        .update(resourceBookings)
+        .set(updates)
+        .where(and(eq(resourceBookings.id, id), eq(resourceBookings.restaurantId, restaurantId)))
+        .returning();
+      return row;
+    });
+  } catch (err) {
+    if (err instanceof Full) {
+      return apiError("RESOURCE_FULL", {
+        error:
+          "In dieser Zeit ist die Aktivität inzwischen ausgebucht. Die Buchung würde sie überbuchen.",
+      });
+    }
+    console.error("updating a resource booking failed", err);
+    return apiError("INTERNAL_ERROR");
+  }
+  if (!updated) return apiError("NOT_FOUND", NOT_FOUND);
 
   // Notes can hold personal data: that they changed is recorded, not what they say.
   const changes = [
@@ -96,43 +128,87 @@ export async function PATCH(
     ...touched(before, updated, ["notes"]),
   ];
   if (changes.length > 0) {
-    const cancelled = updated.status === "cancelled" && before?.status !== "cancelled";
+    const cancelled = updated.status === "cancelled" && before.status !== "cancelled";
     await recordEvent(ctx, {
       action: cancelled ? "resource.booking.cancelled" : "resource.booking.updated",
-      entity: { type: "resource_booking", id: updated.id, label: await bookingLabel(updated) },
+      entity: {
+        type: "resource_booking",
+        id: updated.id,
+        label: bookingAuditLabel(guest, resource?.name, updated.startsAt),
+      },
       changes,
+      ...(takesUnitAgain && data.force ? { meta: { forced: true } } : {}),
       realtime: { date: dateStrInTz(updated.startsAt) },
     });
   }
 
-  return Response.json(updated);
+  // The two changes a guest has to hear about, while the booking is still to come.
+  let guestNotified = false;
+  const stillToCome = updated.endsAt > new Date();
+  const confirmedNow = before.status === "pending" && updated.status === "confirmed";
+  const cancelledNow = isComing(before) && updated.status === "cancelled";
+  if (data.notifyGuest !== false && stillToCome && (confirmedNow || cancelledNow) && guest && hasMailAddress(guest)) {
+    const restaurant = await loadRestaurantForMail(restaurantId);
+    if (restaurant) {
+      const name = resource?.name ?? "Aktivität";
+      guestNotified = confirmedNow
+        ? await sendBookingConfirmedMail(restaurant, name, updated, guest)
+        : await sendBookingCancelledMail(restaurant, name, updated, guest);
+    }
+  }
+
+  return Response.json({ ...updated, guestNotified });
 }
 
+/**
+ * Deletes a booking for good. A booking that is still to come (open or
+ * confirmed, not over) is a cancellation for the guest: they get the
+ * cancellation mail first, unless `?notifyGuest=0` or they have no address.
+ */
 export async function DELETE(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const ctx = await authorize("resources.bookings.delete");
   if (ctx instanceof Response) return ctx;
+  const { restaurantId } = ctx;
 
   const { id } = await params;
+  if (!isUuid(id)) return apiError("NOT_FOUND", NOT_FOUND);
+  const notify = !["0", "false"].includes(request.nextUrl.searchParams.get("notifyGuest") ?? "");
+
+  const found = await loadBooking(id, restaurantId);
+  if (!found) return apiError("NOT_FOUND", NOT_FOUND);
+
   const [deleted] = await db
     .delete(resourceBookings)
-    .where(
-      and(
-        eq(resourceBookings.id, id),
-        eq(resourceBookings.restaurantId, ctx.restaurantId),
-      ),
-    )
+    .where(and(eq(resourceBookings.id, id), eq(resourceBookings.restaurantId, restaurantId)))
     .returning();
+  if (!deleted) return apiError("NOT_FOUND", NOT_FOUND);
 
-  if (!deleted) return notFound("Not found");
-
+  const wasComing = isComing(deleted);
   await recordEvent(ctx, {
     action: "resource.booking.deleted",
-    entity: { type: "resource_booking", id: deleted.id, label: await bookingLabel(deleted) },
+    entity: {
+      type: "resource_booking",
+      id: deleted.id,
+      label: bookingAuditLabel(found.guest, found.resource?.name, deleted.startsAt),
+    },
     realtime: { date: dateStrInTz(deleted.startsAt) },
   });
 
-  return Response.json({ success: true });
+  let guestNotified = false;
+  if (notify && wasComing && found.guest && hasMailAddress(found.guest)) {
+    const restaurant = await loadRestaurantForMail(restaurantId);
+    if (restaurant) {
+      guestNotified = await sendBookingCancelledMail(
+        restaurant,
+        found.resource?.name ?? "Aktivität",
+        deleted,
+        found.guest,
+      );
+    }
+  }
+
+  return Response.json({ success: true, guestNotified });
 }

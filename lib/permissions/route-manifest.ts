@@ -166,6 +166,7 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p("GET", `${A}/reservations/week`, "reservations.read"),
 
   ...p("GET", `${A}/resource-bookings`, "resources.bookings.read"),
+  ...p("POST", `${A}/resource-bookings`, "resources.bookings.update"),
   ...p("PATCH", `${A}/resource-bookings/[id]`, "resources.bookings.update"),
   ...p("DELETE", `${A}/resource-bookings/[id]`, "resources.bookings.delete"),
   ...p("GET", `${A}/resource-categories`, "resources.read"),
