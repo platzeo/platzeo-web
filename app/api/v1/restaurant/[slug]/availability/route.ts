@@ -17,19 +17,30 @@ import {
   computeDaySlots,
   eventBlocksForDate,
   filterOnlineBookableTables,
-  findFreeTable,
+  filterOnlineTables,
   getShiftsForDate,
+  isRequestMode,
   relativeToDate,
   restaurantAcceptsBookings,
-  turnoverMinutesFor,
   type TableLike,
 } from "@/lib/availability";
+import {
+  isPlausibleSlug,
+  v1Error,
+  v1Json,
+  v1RestaurantNotFound,
+  v1UnknownParameter,
+  v1WholeNumber,
+} from "@/lib/api-v1";
 import { loadBookingGate } from "@/lib/billing/gate";
 import { authorize } from "@/lib/permissions/authorize";
 import { HOLDING_STATUSES, notFreeRightNow, rightNow } from "@/lib/table-state";
 
 /** How far ahead the next free slots are looked for. */
 const DAYS_AHEAD = 7;
+const MAX_COUNT = 10;
+const DEFAULT_COUNT = 3;
+const DEFAULT_PARTY_SIZE = 2;
 
 /**
  * GET /api/v1/restaurant/[slug]/availability?count=3&partySize=2
@@ -37,11 +48,24 @@ const DAYS_AHEAD = 7;
  * The next free slots, for a website or a plugin that wants to show "next
  * table: today 19:00". It answers with the booking page's own logic
  * (lib/availability.ts): the same shifts, slot grid, lead time and booking
- * horizon, closed days, area rules, events that block tables, and the same
- * rule for which reservations hold a table. A slot listed here is one the
- * booking page offers, and when the booking page is closed (the restaurant's
- * own switch, a platform lock, a paused subscription, a used-up quota, a
- * restaurant that is not set up yet) the list is empty.
+ * horizon, closed days, area rules, events that block tables, the same rule
+ * for which reservations hold a table, and the same rule for large parties
+ * that are taken as a request and seated at several tables. A slot listed
+ * here is one the booking page offers for this party size, and when the
+ * booking page is closed (the restaurant's own switch, a platform lock, a
+ * paused subscription, a used-up quota, a restaurant that is not set up yet)
+ * the list is empty.
+ *
+ * Per slot:
+ *  - `request`: a booking of this party at this time is a request that the
+ *    restaurant still has to confirm (the restaurant confirms everything by
+ *    hand, or the party is above its limit for instant bookings);
+ *  - `maxGuests`: the largest party the booking page takes at this time, as
+ *    a booking or as a request. It does not depend on `partySize`.
+ *
+ * Parameters outside their range are refused with 400, never replaced by
+ * another value: the answer also says which `count` and `partySize` it is
+ * for.
  */
 export async function GET(
   request: NextRequest,
@@ -52,35 +76,45 @@ export async function GET(
 
   const { slug } = await params;
 
-  const searchParams = request.nextUrl.searchParams;
-  const whole = (name: string, fallback: number, max: number) => {
-    const raw = searchParams.get(name);
-    if (raw === null || !/^\d{1,3}$/.test(raw)) return fallback;
-    const n = parseInt(raw, 10);
-    return n >= 1 ? Math.min(n, max) : fallback;
-  };
-  const count = whole("count", 3, 10);
-
   // The credential is for one restaurant. Any other slug, existing or not,
-  // gets the same 404.
-  const [restaurant] = await db
-    .select()
-    .from(restaurants)
-    .where(and(eq(restaurants.id, ctx.restaurantId), eq(restaurants.slug, slug)))
-    .limit(1);
+  // gets the same 404. (A slug that cannot be one never reaches the query.)
+  const [restaurant] = isPlausibleSlug(slug)
+    ? await db
+        .select()
+        .from(restaurants)
+        .where(and(eq(restaurants.id, ctx.restaurantId), eq(restaurants.slug, slug)))
+        .limit(1)
+    : [];
 
-  if (!restaurant) {
-    return Response.json({ error: "Restaurant not found" }, { status: 404 });
+  if (!restaurant) return v1RestaurantNotFound();
+
+  const searchParams = request.nextUrl.searchParams;
+  const unknown = v1UnknownParameter(searchParams, ["count", "partySize"]);
+  if (unknown) return unknown;
+  const wantedCount = v1WholeNumber(searchParams, "count", { min: 1, max: MAX_COUNT });
+  if (wantedCount instanceof Response) return wantedCount;
+  const wantedParty = v1WholeNumber(searchParams, "partySize", { min: 1, max: 9999 });
+  if (wantedParty instanceof Response) return wantedParty;
+  // The booking page refuses a party above the restaurant's limit; so does this.
+  if (wantedParty !== null && wantedParty > restaurant.maxPartySize) {
+    return v1Error(
+      400,
+      "PARTY_SIZE_TOO_LARGE",
+      `Online sind höchstens ${restaurant.maxPartySize} Personen möglich.`,
+      { parameter: "partySize", max: restaurant.maxPartySize },
+    );
   }
-
-  const partySize = whole("partySize", 2, restaurant.maxPartySize);
+  const count = wantedCount ?? DEFAULT_COUNT;
+  const partySize = wantedParty ?? Math.min(DEFAULT_PARTY_SIZE, restaurant.maxPartySize);
   const now = new Date();
+  const answer = (slots: ResultSlot[], bookingOpen: boolean) =>
+    v1Json({ slots, bookingOpen, partySize, count });
 
   // Closed for online booking: nothing to offer. The reason is not part of
   // the answer, as on the booking page.
   const gate = await loadBookingGate(restaurant, now);
   if (restaurantAcceptsBookings(restaurant, gate.table)) {
-    return Response.json({ slots: [], bookingOpen: false });
+    return answer([], false);
   }
 
   const [allShifts, allTables, allAreas] = await Promise.all([
@@ -92,9 +126,16 @@ export async function GET(
     db.select().from(areas).where(eq(areas.restaurantId, restaurant.id)),
   ]);
   const availableTables = filterOnlineBookableTables(allTables, allAreas, partySize);
-  if (availableTables.length === 0) {
-    return Response.json({ slots: [], bookingOpen: true });
+  // A request of a large party needs seats, not one table: every online
+  // table counts (the booking page and the reserve route do the same).
+  const onlineTables = filterOnlineTables(allTables, allAreas);
+  const requestTablesFor = (size: number) => (isRequestMode(restaurant, size) ? onlineTables : undefined);
+  const onlineSeats = onlineTables.reduce((sum, t) => sum + t.maxCapacity, 0);
+  if (availableTables.length === 0 && !(requestTablesFor(partySize) && onlineSeats >= partySize)) {
+    return answer([], true);
   }
+  // This party's booking is a request the restaurant has to confirm.
+  const request_ = restaurant.confirmationMode === "request" || isRequestMode(restaurant, partySize);
 
   // Today in the restaurant's time zone, not the server's.
   const { today, maxDate } = bookableDateRange(restaurant, now);
@@ -141,9 +182,8 @@ export async function GET(
   }
 
   const tableNow = rightNow(now);
-  const durationMinutes = turnoverMinutesFor(restaurant, partySize);
   const bufferMinutes = restaurant.bufferMinutes;
-  const resultSlots: Array<{ date: string; time: string; maxGuests: number }> = [];
+  const resultSlots: ResultSlot[] = [];
 
   for (let date = today; date <= lastDay && resultSlots.length < count; date = addDaysStr(date, 1)) {
     if (isClosedOn(closures, date)) continue;
@@ -165,6 +205,43 @@ export async function GET(
         now: tableNow,
       });
 
+    // The free times of this day for a party of `size`, exactly as the
+    // booking page computes them. Kept per size: `maxGuests` asks for others.
+    const freeBySize = new Map<number, Set<string>>();
+    const freeTimes = (size: number): Set<string> => {
+      let free = freeBySize.get(size);
+      if (!free) {
+        free = new Set(
+          computeDaySlots({
+            restaurant,
+            dayShifts,
+            date,
+            partySize: size,
+            tables: size === partySize ? availableTables : filterOnlineBookableTables(allTables, allAreas, size),
+            reservations: dayReservations,
+            eventBlocks,
+            requestTables: requestTablesFor(size),
+            alsoBlocked: (table, slot) => alsoBlocked(table, slot),
+            now,
+          })
+            .filter((s) => s.available)
+            .map((s) => s.time),
+        );
+        freeBySize.set(size, free);
+      }
+      return free;
+    };
+    // The largest party the booking page takes at `time`. A larger party can
+    // stay longer and needs other tables, so each size is asked for itself,
+    // from the top; the asked size is the floor.
+    const maxGuestsAt = (time: string): number => {
+      for (let size = restaurant.maxPartySize; size > partySize; size--) {
+        if (freeTimes(size).has(time)) return size;
+      }
+      return partySize;
+    };
+
+    // In the order of the day: computeDaySlots sorts by time.
     const daySlots = computeDaySlots({
       restaurant,
       dayShifts,
@@ -173,6 +250,7 @@ export async function GET(
       tables: availableTables,
       reservations: dayReservations,
       eventBlocks,
+      requestTables: requestTablesFor(partySize),
       alsoBlocked: (table, slot) => alsoBlocked(table, slot),
       now,
     });
@@ -180,28 +258,11 @@ export async function GET(
     for (const slot of daySlots) {
       if (resultSlots.length >= count) break;
       if (!slot.available) continue;
-      // The largest party one free table seats at this time: the tables are
-      // sorted smallest first, so look from the other end.
-      const interval = {
-        start: slot.slotMinutes,
-        end: slot.slotMinutes + durationMinutes + bufferMinutes,
-      };
-      const largest = findFreeTable(
-        [...availableTables].reverse(),
-        interval,
-        dayReservations,
-        eventBlocks,
-        bufferMinutes,
-        null,
-        alsoBlocked,
-      );
-      resultSlots.push({
-        date,
-        time: slot.time,
-        maxGuests: Math.min(largest?.maxCapacity ?? partySize, restaurant.maxPartySize),
-      });
+      resultSlots.push({ date, time: slot.time, maxGuests: maxGuestsAt(slot.time), request: request_ });
     }
   }
 
-  return Response.json({ slots: resultSlots, bookingOpen: true });
+  return answer(resultSlots, true);
 }
+
+type ResultSlot = { date: string; time: string; maxGuests: number; request: boolean };

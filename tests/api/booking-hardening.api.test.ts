@@ -741,8 +741,8 @@ describe("/api/v1 availability", () => {
     const offered = page.json<{ slots: { time: string; available: boolean }[] }>().slots;
     expect(offered.find((s) => s.time === first.time)?.available).toBe(true);
     expect(first.date >= todayStr()).toBe(true);
-    // The largest table a party of two may get seats four (T2).
-    expect(first.maxGuests).toBe(4);
+    // The largest party the page takes at that time: six, at T3 (MA-08).
+    expect(first.maxGuests).toBe(6);
 
     await set({ minAdvanceHours: 30 });
     const lead = await v1("count=1");

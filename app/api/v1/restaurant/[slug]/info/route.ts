@@ -2,7 +2,9 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { restaurants, shifts } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
+import { isPlausibleSlug, v1Json, v1RestaurantNotFound } from "@/lib/api-v1";
 import { authorize } from "@/lib/permissions/authorize";
+import { displayClock } from "@/lib/resource-slots";
 
 const DAY_NAMES = [
   "monday",
@@ -24,16 +26,16 @@ export async function GET(
   const { slug } = await params;
 
   // The credential is for one restaurant. Any other slug, existing or not,
-  // gets the same 404.
-  const [restaurant] = await db
-    .select()
-    .from(restaurants)
-    .where(and(eq(restaurants.id, ctx.restaurantId), eq(restaurants.slug, slug)))
-    .limit(1);
+  // gets the same 404. (A slug that cannot be one never reaches the query.)
+  const [restaurant] = isPlausibleSlug(slug)
+    ? await db
+        .select()
+        .from(restaurants)
+        .where(and(eq(restaurants.id, ctx.restaurantId), eq(restaurants.slug, slug)))
+        .limit(1)
+    : [];
 
-  if (!restaurant) {
-    return Response.json({ error: "Restaurant not found" }, { status: 404 });
-  }
+  if (!restaurant) return v1RestaurantNotFound();
 
   // Fetch active shifts for opening hours
   const restaurantShifts = await db
@@ -69,16 +71,14 @@ export async function GET(
     const dayName = DAY_NAMES[dayIndex];
     if (dayName) {
       // Format each shift range and join with ", " if multiple shifts in one day
-      const ranges = dayShifts.map((s) => {
-        const start = s.startTime.slice(0, 5); // "HH:MM"
-        const end = s.endTime.slice(0, 5);
-        return `${start}\u2013${end}`;
-      });
+      // A shift that runs past midnight is stored with an end like "25:00";
+      // a website prints the time a clock shows, "01:00".
+      const ranges = dayShifts.map((s) => `${displayClock(s.startTime)}\u2013${displayClock(s.endTime)}`);
       hours[dayName] = ranges.join(", ");
     }
   }
 
-  return Response.json({
+  return v1Json({
     name: restaurant.name,
     address: restaurant.address ?? "",
     phone: restaurant.phone ?? "",

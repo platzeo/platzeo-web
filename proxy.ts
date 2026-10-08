@@ -191,12 +191,94 @@ function legacyHostRedirect(req: NextRequest): NextResponse | null {
   });
 }
 
+// ── Requests of machines ──────────────────────────────────────────
+//
+// The public API. The table says which endpoints exist, so that everything
+// else below /api/v1 gets an answer a program can read: JSON with a code,
+// not the marketing site's 404 page, and a 405 that names the method that
+// works. Keep it in step with the folders under app/api/v1.
+const PUBLIC_API_ENDPOINTS = [
+  /^\/api\/v1\/restaurants$/,
+  /^\/api\/v1\/restaurant\/[^/]+\/(?:info|availability)$/,
+];
+
+function publicApiAnswer(req: NextRequest): NextResponse | null {
+  const path = req.nextUrl.pathname.replace(/\/+$/, "");
+  if (path !== "/api/v1" && !path.startsWith("/api/v1/")) return null;
+  const headers = { "Cache-Control": "no-store" };
+  if (!PUBLIC_API_ENDPOINTS.some((endpoint) => endpoint.test(path))) {
+    return NextResponse.json(
+      { error: "Diesen Endpunkt gibt es nicht.", code: "NOT_FOUND" },
+      { status: 404, headers },
+    );
+  }
+  if (req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS") {
+    return NextResponse.json(
+      { error: "Diese Methode wird hier nicht unterstützt.", code: "METHOD_NOT_ALLOWED" },
+      { status: 405, headers: { ...headers, Allow: "GET, HEAD" } },
+    );
+  }
+  return null;
+}
+
+/**
+ * A request that brings its own credential (a staff-app session, an OAuth
+ * token, an API key) or goes to an endpoint only programs call. It has no
+ * browser session, so it must not be handed login cookies: passed through
+ * the auth wrapper below, every answer carried `authjs.csrf-token` and
+ * `authjs.callback-url`, also a 401 and a 429. Its answers are also never
+ * stored on the way: they hold guests' data or tokens.
+ */
+function isMachineRequest(req: NextRequest): boolean {
+  const { pathname } = req.nextUrl;
+  if (!pathname.startsWith("/api/")) return false;
+  if (
+    pathname.startsWith("/api/v1/") ||
+    pathname.startsWith("/api/cron/") ||
+    pathname === "/api/health" ||
+    pathname === "/api/oauth/token" ||
+    pathname === "/api/oauth/revoke" ||
+    pathname.startsWith("/api/oauth/fonts/")
+  ) {
+    return true;
+  }
+  return /^Bearer\s/i.test(req.headers.get("authorization") ?? "") || req.headers.has("x-api-key");
+}
+
+/**
+ * A path no route can answer: a NUL byte (the database refuses it with an
+ * error, which reached the caller as a 500) or a percent-escape that does
+ * not decode. Refused here, once, for pages and API alike.
+ */
+function unusablePath(req: NextRequest): NextResponse | null {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(req.nextUrl.pathname);
+  } catch {
+    decoded = "\u0000";
+  }
+  if (!decoded.includes("\u0000")) return null;
+  if (req.nextUrl.pathname.startsWith("/api/")) {
+    return NextResponse.json(
+      { error: "Diese Adresse ist ungültig.", code: "INVALID_PATH" },
+      { status: 400, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+  return new NextResponse("Bad Request", { status: 400, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+}
+
 export default function middleware(req: NextRequest) {
   const hostname = req.headers.get("host") || "";
   const { pathname } = req.nextUrl;
 
+  const unusable = unusablePath(req);
+  if (unusable) return unusable;
+
   const legacyRedirect = legacyHostRedirect(req);
   if (legacyRedirect) return legacyRedirect;
+
+  const apiAnswer = publicApiAnswer(req);
+  if (apiAnswer) return apiAnswer;
 
   // Restaurant subdomain - handle BEFORE auth so req.nextUrl keeps the real
   // subdomain hostname. If handled inside auth(), req.nextUrl is normalised to
@@ -245,6 +327,12 @@ export default function middleware(req: NextRequest) {
   // of the two a client kept was a matter of order.
   if (pathname.startsWith("/api/auth/")) {
     return NextResponse.next();
+  }
+
+  if (isMachineRequest(req)) {
+    const res = NextResponse.next();
+    if (!pathname.startsWith("/api/oauth/fonts/")) res.headers.set("Cache-Control", "no-store");
+    return res;
   }
 
   // Main domain - auth-protected routes

@@ -165,10 +165,11 @@ async function apiRateLimit(identity: Identity): Promise<Response | null> {
   const result = await checkRateLimit(key, 100, 60_000);
   if (result.allowed) return null;
   return Response.json(
-    { error: "Rate limit exceeded. Try again later.", code: "RATE_LIMITED" },
+    { error: "Zu viele Anfragen. Bitte versuchen Sie es in Kürze erneut.", code: "RATE_LIMITED" },
     {
       status: 429,
       headers: {
+        "Cache-Control": "no-store",
         "Retry-After": String(Math.max(1, Math.ceil((result.resetAt - Date.now()) / 1000))),
         "X-RateLimit-Remaining": String(result.remaining),
       },
