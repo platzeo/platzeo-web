@@ -80,13 +80,15 @@ function responseTime(response: unknown): Date | null {
 export async function syncSubscription(
   orgId: string,
   subscription: Stripe.Subscription,
+  /** Stripe's time of the response, when the subscription came out of a list. */
+  at: Date | null = responseTime(subscription),
 ): Promise<SubscriptionSnapshot> {
   const snap = snapshotOf(subscription);
   const effects: BillingEffect[] = await db.transaction(async (tx) => {
     const result = await applySubscriptionSnapshot(tx, {
       orgId,
       snap,
-      at: responseTime(subscription),
+      at,
       source: "sync",
     });
     return result.effects;
@@ -95,9 +97,40 @@ export async function syncSubscription(
   return snap;
 }
 
-/** Fetch the organisation's subscription from Stripe and apply it (return from checkout, reconcile). */
+/**
+ * A live subscription of the organisation's customer that the organisation
+ * does not know yet: the checkout was paid, but its webhook events have not
+ * arrived (or never will). The newest one with a plan price of ours.
+ */
+function unlinkedLiveSubscription(subscriptions: Stripe.Subscription[]): Stripe.Subscription | null {
+  const live = subscriptions
+    .filter((s) => (LIVE_SUBSCRIPTION_STATUSES as readonly string[]).includes(s.status))
+    .filter((s) => snapshotOf(s).plan != null)
+    .sort((a, b) => b.created - a.created);
+  return live[0] ?? null;
+}
+
+/**
+ * Fetch the organisation's subscription from Stripe and apply it (return from
+ * checkout, reconcile). Without a live subscription on record it looks at the
+ * customer's subscriptions at Stripe, so a paid checkout takes effect even
+ * when the webhook is late or lost.
+ */
 export async function refreshSubscription(stripe: Stripe, orgId: string): Promise<boolean> {
   const org = await loadOrg(orgId);
+  const state = resolveBillingState(org);
+  if (!state.hasLiveSubscription) {
+    if (org.stripeCustomerId && !state.exempt) {
+      const list = await stripe.subscriptions.list({ customer: org.stripeCustomerId, status: "all", limit: 20 });
+      const found = unlinkedLiveSubscription(list.data);
+      if (found) {
+        await syncSubscription(orgId, found, responseTime(list));
+        return true;
+      }
+    }
+    // Nothing live at Stripe. An ended subscription has nothing new to say.
+    if (org.stripeSubscriptionStatus === "canceled") return false;
+  }
   if (!org.stripeSubscriptionId) return false;
   const subscription = await stripe.subscriptions.retrieve(org.stripeSubscriptionId);
   await syncSubscription(orgId, subscription);
@@ -185,6 +218,10 @@ export async function startSubscriptionCheckout(
   // The webhook may not have arrived yet: ask Stripe as well.
   const existing = await stripe.subscriptions.list({ customer, status: "all", limit: 20 });
   if (existing.data.some((s) => (LIVE_SUBSCRIPTION_STATUSES as readonly string[]).includes(s.status))) {
+    // Paid already, and the organisation does not know: take it over now, so
+    // the billing page shows the subscription instead of a dead end.
+    const found = unlinkedLiveSubscription(existing.data);
+    if (found) await syncSubscription(org.id, found, responseTime(existing));
     throw SUBSCRIPTION_EXISTS();
   }
   // One open checkout per organisation: a session left open in another tab

@@ -404,6 +404,67 @@ describe("cancel, reactivate, portal", () => {
   });
 });
 
+describe("a paid checkout whose webhook has not arrived", () => {
+  // Found in the Stripe test pass: after paying, the organisation stayed on
+  // its trial until the webhook came, and a new checkout was refused because
+  // Stripe already had the subscription. With the webhook lost, a dead end.
+  async function paidButUnlinked(fake: ReturnType<typeof createFakeStripe>) {
+    const org = await createTrialOrg(new Date(Date.now() + 5 * DAY_MS));
+    const customer = `cus_unlinked_${org.id.slice(0, 8)}`;
+    await db.update(schema.organisations).set({ stripeCustomerId: customer }).where(eq(schema.organisations.id, org.id));
+    const subId = `sub_unlinked_${org.id.slice(0, 8)}`;
+    fake.addSubscription({ id: subId, customer, orgId: org.id, plan: "pro", loyalty: true });
+    return { org, subId };
+  }
+
+  it("is taken over when the owner returns to the billing page", async () => {
+    const fake = createFakeStripe();
+    const { org, subId } = await paidButUnlinked(fake);
+
+    expect(await billing.checkout.refreshSubscription(fake.client, org.id)).toBe(true);
+    expect(await orgRow(org.id)).toMatchObject({
+      billingStatus: "active",
+      plan: "pro",
+      addonLoyalty: true,
+      stripeSubscriptionId: subId,
+      stripeSubscriptionStatus: "active",
+    });
+    await waitForMail({ to: org.billingEmail, subject: "Ihr Abonnement ist aktiv" });
+
+    // With the subscription on record it is read by id, as before.
+    await billing.checkout.refreshSubscription(fake.client, org.id);
+    expect(fake.callsTo("subscriptions.list")).toHaveLength(1);
+    expect(fake.callsTo("subscriptions.retrieve").map((c) => c.args[0])).toEqual([subId]);
+  });
+
+  it("is taken over when the owner tries to book again, and the nightly job finds it too", async () => {
+    const fake = createFakeStripe();
+    const { org, subId } = await paidButUnlinked(fake);
+    await expect(
+      billing.checkout.startSubscriptionCheckout(fake.client, { orgId: org.id, plan: "starter" }),
+    ).rejects.toMatchObject({ code: "subscription_exists" });
+    expect(fake.callsTo("checkout.sessions.create")).toEqual([]);
+    expect(await orgRow(org.id)).toMatchObject({ billingStatus: "active", plan: "pro", stripeSubscriptionId: subId });
+
+    const other = await paidButUnlinked(fake);
+    // (Other tests' organisations are still in the database; only this one counts.)
+    await billing.cron.runBillingNightly(new Date(), fake.client);
+    expect(await orgRow(other.org.id)).toMatchObject({ billingStatus: "active", stripeSubscriptionId: other.subId });
+  });
+
+  it("changes nothing when the customer has no live subscription at Stripe", async () => {
+    const fake = createFakeStripe();
+    const org = await createTrialOrg(new Date(Date.now() + 5 * DAY_MS));
+    await db.update(schema.organisations).set({ stripeCustomerId: "cus_nothing_yet" }).where(eq(schema.organisations.id, org.id));
+    expect(await billing.checkout.refreshSubscription(fake.client, org.id)).toBe(false);
+    expect(await orgRow(org.id)).toMatchObject({ billingStatus: "trialing", stripeSubscriptionId: null });
+
+    const ended = await createOrg({ billingStatus: "cancelled", stripeSubscriptionId: "sub_over", stripeSubscriptionStatus: "canceled" });
+    expect(await billing.checkout.refreshSubscription(fake.client, ended.id)).toBe(false);
+    expect(fake.callsTo("subscriptions.retrieve")).toEqual([]);
+  });
+});
+
 describe("reconcile", () => {
   it("re-reads every live subscription from Stripe and corrects local state", async () => {
     // Only the organisations of this test: the job walks through all of them.

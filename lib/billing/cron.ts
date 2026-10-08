@@ -12,7 +12,7 @@
  * add-ons. Nightly: reconcile with Stripe (only with a key), ledger check,
  * pruning of the event log.
  */
-import { and, eq, gt, isNotNull, lt, lte, sql } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type Stripe from "stripe";
 import { db } from "@/lib/db";
 import { billingPeriods, organisations, stripeEvents } from "@/lib/db/schema";
@@ -359,9 +359,14 @@ export async function runBillingNightly(
       .select({ id: organisations.id })
       .from(organisations)
       .where(
-        and(
-          isNotNull(organisations.stripeSubscriptionId),
-          sql`COALESCE(${organisations.stripeSubscriptionStatus}, '') <> 'canceled'`,
+        or(
+          and(
+            isNotNull(organisations.stripeSubscriptionId),
+            sql`COALESCE(${organisations.stripeSubscriptionStatus}, '') <> 'canceled'`,
+          ),
+          // A checkout was started and no subscription is known: if it was
+          // paid and the webhook never arrived, this takes it over.
+          and(isNotNull(organisations.stripeCustomerId), isNull(organisations.stripeSubscriptionId)),
         ),
       );
     for (const { id } of orgs) {
