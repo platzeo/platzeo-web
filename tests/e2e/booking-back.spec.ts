@@ -7,12 +7,17 @@ import { tenantUrl, uniqueEmail } from "../helpers/env";
 import { createBookableRestaurant } from "../helpers/fixtures";
 import { expect, expectNoHorizontalOverflow, test, type Page } from "./fixtures";
 
-/** First step up to "Weiter": the first free day and 18:00. */
+// The days of the calendar. `aria-pressed` alone no longer finds them: the
+// party sizes and the times carry it too.
+const DAY = "div.grid.grid-cols-7 > button";
+const CHOSEN_DAY = `${DAY}[aria-pressed="true"]`;
+
+/** First step up to "Weiter": the second free day and 18:00. */
 async function chooseDayAndTime(page: Page): Promise<void> {
-  const day = page.locator("button[aria-pressed]:not([disabled])").first();
-  await expect(day).toBeVisible();
+  const free = page.locator(`${DAY}:not([disabled])`);
+  await expect(free.first()).toBeVisible();
   // Today may be over for bookings: the second free day is always open.
-  await page.locator("button[aria-pressed]:not([disabled])").nth(1).click();
+  await free.nth(1).click();
   await page.getByRole("button", { name: "18:00", exact: true }).click();
 }
 
@@ -24,7 +29,7 @@ test("Back and Forward walk the steps of the booking form, a reload keeps the en
   await page.goto(tenantUrl(restaurant.slug, "/verify"));
   await page.goto(tenantUrl(restaurant.slug));
   await chooseDayAndTime(page);
-  const chosenDay = await page.locator('button[aria-pressed="true"]').getAttribute("aria-label");
+  const chosenDay = await page.locator(CHOSEN_DAY).getAttribute("aria-label");
   await page.getByRole("button", { name: "Weiter", exact: true }).click();
   await page.getByLabel("Vorname").fill("Greta");
   await page.getByLabel("Nachname").fill("Gast");
@@ -34,7 +39,7 @@ test("Back and Forward walk the steps of the booking form, a reload keeps the en
   await page.goBack();
   await expect(page.getByRole("button", { name: "18:00", exact: true })).toBeVisible();
   expect(new URL(page.url()).pathname).toBe("/");
-  await expect(page.locator('button[aria-pressed="true"]')).toHaveAttribute("aria-label", chosenDay ?? "");
+  await expect(page.locator(CHOSEN_DAY)).toHaveAttribute("aria-label", chosenDay ?? "");
 
   // Forward: the second step with what was typed.
   await page.goForward();
