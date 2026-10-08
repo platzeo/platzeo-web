@@ -115,7 +115,7 @@ const COPY = {
       kicker: "Nicht best&auml;tigt",
       title: "Ihre Reservierung ist verfallen",
       intro: (r: string) =>
-        `Ihre Reservierung bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> wurde nicht abgeschlossen: Der Link in unserer E-Mail, mit dem Sie die Reservierung best&auml;tigen sollten, wurde nicht rechtzeitig ge&ouml;ffnet. F&uuml;r den folgenden Termin ist deshalb <strong>kein Tisch f&uuml;r Sie reserviert</strong>.`,
+        `Ihre Reservierung bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> wurde nicht abgeschlossen: Sie wurde nicht rechtzeitig &uuml;ber den Link in unserer E-Mail best&auml;tigt. F&uuml;r den folgenden Termin ist deshalb <strong>kein Tisch f&uuml;r Sie reserviert</strong>.`,
       again: "Wenn Sie weiterhin kommen m&ouml;chten, reservieren Sie bitte neu.",
       button: "Neu reservieren",
       contact: "Oder wenden Sie sich direkt an",
@@ -250,7 +250,7 @@ const COPY = {
       kicker: "Not confirmed",
       title: "Your reservation has expired",
       intro: (r: string) =>
-        `your reservation at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> was not completed: the link in our e-mail that confirms the reservation was not opened in time. <strong>No table is reserved for you</strong> for the date below.`,
+        `your reservation at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> was not completed: it was not confirmed in time through the link in our e-mail. <strong>No table is reserved for you</strong> for the date below.`,
       again: "If you would still like to come, please book again.",
       button: "Book again",
       contact: "Or contact",
