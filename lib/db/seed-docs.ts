@@ -1,8 +1,11 @@
-import "dotenv/config";
+// No `dotenv/config` here on purpose: `.env` holds the production database
+// tunnel, the real SMTP account and the live Stripe key. This script takes
+// DATABASE_URL from its environment only, and only a local one (see main()).
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { sql } from "drizzle-orm";
 import * as schema from "./schema";
+import { LOCAL_DB_NAMES, LOCAL_DB_PORT, checkLocalDatabaseUrl } from "./seed/guard";
 import {
   LOYALTY_REDEEM_GRACE_DAYS,
   PAST_DUE_GRACE_DAYS,
@@ -1233,6 +1236,18 @@ function parseUpdateSlugs(argv: string[]): Set<string> {
 }
 
 async function main() {
+  // Same rule as the seed (lib/db/seed/guard.ts): the local docker databases
+  // and nothing else, with no override. The documentation seed deletes
+  // nothing, so it does not ask for ALLOW_SEED.
+  const target = checkLocalDatabaseUrl(process.env.DATABASE_URL, "1");
+  if (!target.ok) {
+    console.error(`Refusing to run: ${target.reason}.`);
+    console.error(
+      `The documentation seed only runs against postgres://…@127.0.0.1:${LOCAL_DB_PORT}/{${LOCAL_DB_NAMES.join("|")}}, ` +
+        "with DATABASE_URL set explicitly. `node scripts/local.mjs seed` runs it for the local database.",
+    );
+    process.exit(1);
+  }
   const client = postgres(process.env.DATABASE_URL!, { max: 1 });
   const db = drizzle(client, { schema });
   const updateSlugs = parseUpdateSlugs(process.argv.slice(2));
