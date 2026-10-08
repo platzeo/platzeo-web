@@ -22,6 +22,7 @@ import {
   type CustomFieldConfig,
   type IdentifiedCustomField,
 } from "@/lib/booking-fields";
+import { historyDepth, useHistoryDepth } from "@/components/booking/history-depth";
 
 type TrackEvent =
   | "view"
@@ -105,6 +106,10 @@ function isBookingClosed(err: unknown): boolean {
 
 type Step = "datetime" | "guest" | "confirm";
 
+/** Order of the steps; the index is the depth in the browser history. */
+const STEPS: readonly Step[] = ["datetime", "guest", "confirm"];
+const STEP_HISTORY_KEY = "platzeoBookingStep";
+
 export type BookingPreviewStep = Step | "done";
 export type BookingPreviewDoneVariant = "confirmed" | "pending" | "verify";
 
@@ -155,6 +160,68 @@ interface Slot {
   time: string;
   available: boolean;
   requestMode: boolean;
+}
+
+/* ── What the guest has entered, kept across a reload ───────────────────── */
+
+// Reloading the page (or coming back to it with Forward) used to empty the
+// form. The entries are kept in the tab's session storage: they never leave
+// the browser, end with the tab and are removed once the booking is sent.
+// The consent boxes are not kept; consent is given anew.
+const SAVED_FORM_MAX_AGE_MS = 2 * 60 * 60 * 1000;
+
+interface SavedForm {
+  savedAt: number;
+  booking: BookingState;
+  customFieldValues: Record<string, string>;
+}
+
+function savedFormKey(slug: string): string {
+  return `platzeo:bk_form:${slug}`;
+}
+
+function readSavedForm(slug: string): SavedForm | null {
+  try {
+    const raw = window.sessionStorage.getItem(savedFormKey(slug));
+    if (!raw) return null;
+    const data = JSON.parse(raw) as Partial<SavedForm> | null;
+    const b = data?.booking as Partial<BookingState> | undefined;
+    if (!data || !b || typeof data.savedAt !== "number") return null;
+    if (Date.now() - data.savedAt > SAVED_FORM_MAX_AGE_MS) return null;
+    const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+    const custom: Record<string, string> = {};
+    if (data.customFieldValues && typeof data.customFieldValues === "object") {
+      for (const [k, v] of Object.entries(data.customFieldValues)) {
+        if (typeof v === "string") custom[k] = v.slice(0, BOOKING_FIELD_LIMITS.customFieldValue);
+      }
+    }
+    return {
+      savedAt: data.savedAt,
+      booking: {
+        date: /^\d{4}-\d{2}-\d{2}$/.test(text(b.date, 10)) ? text(b.date, 10) : "",
+        time: /^\d{2}:\d{2}$/.test(text(b.time, 5)) ? text(b.time, 5) : "",
+        partySize: typeof b.partySize === "number" && Number.isInteger(b.partySize) && b.partySize > 0 ? b.partySize : 2,
+        firstName: text(b.firstName, 100),
+        lastName: text(b.lastName, 100),
+        email: text(b.email, 254),
+        phone: text(b.phone, 50),
+        notes: text(b.notes, 1000),
+        occasion: text(b.occasion, 100),
+      },
+      customFieldValues: custom,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedForm(slug: string, form: Omit<SavedForm, "savedAt"> | null) {
+  try {
+    if (form) window.sessionStorage.setItem(savedFormKey(slug), JSON.stringify({ ...form, savedAt: Date.now() }));
+    else window.sessionStorage.removeItem(savedFormKey(slug));
+  } catch {
+    // No storage (private mode, blocked in a frame): the form works without.
+  }
 }
 
 function getDaysInMonth(year: number, month: number) {
@@ -285,6 +352,9 @@ export function BookingForm({
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [showNotes, setShowNotes] = useState(() => previewSeed?.showNotes ?? false);
+  // The party size the calendar and the times were asked for. It follows the
+  // chosen size after a short pause, so tapping "+" four times asks once.
+  const [fetchPartySize, setFetchPartySize] = useState(() => previewSeed?.booking.partySize ?? 2);
   const [availableDays, setAvailableDays] = useState<Set<string>>(new Set());
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const [availabilityError, setAvailabilityError] = useState<string | null>(null);
@@ -328,6 +398,56 @@ export function BookingForm({
       });
     },
     [slug, previewMode],
+  );
+
+  // After a reload: bring back what the guest had entered, and the step the
+  // browser history still stands on, as far as the entries carry it. The
+  // history is left alone until this has run.
+  const [restored, setRestored] = useState(false);
+  useEffect(() => {
+    if (previewMode) return;
+    const saved = readSavedForm(slug);
+    if (saved) {
+      const b = saved.booking;
+      const partySize = Math.min(Math.max(1, b.partySize), Math.max(1, maxPartySize));
+      // A day that has passed in the meantime is not brought back.
+      const date = b.date && b.date >= todayStr() ? b.date : "";
+      const time = date ? b.time : "";
+      setBooking({ ...b, partySize, date, time });
+      setFetchPartySize(partySize);
+      setCustomFieldValues(saved.customFieldValues);
+      if (b.notes) setShowNotes(true);
+      if (date) setCalMonth({ year: Number(date.slice(0, 4)), month: Number(date.slice(5, 7)) - 1 });
+      // Step 3 only without a consent box: consent is not kept.
+      const reachable = !date || !time ? 0 : !b.firstName || !b.lastName || !b.email || termsEnabled ? 1 : 2;
+      const depth = Math.min(historyDepth(STEP_HISTORY_KEY), reachable);
+      if (depth > 0) setStep(STEPS[depth]);
+    }
+    setRestored(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (previewMode || !restored || done) return;
+    writeSavedForm(slug, { booking, customFieldValues });
+  }, [slug, previewMode, restored, done, booking, customFieldValues]);
+
+  // The browser's Back button walks the steps instead of leaving the page
+  // (and Forward walks them again, as far as they are filled in). Once the
+  // booking is sent there is nothing to go back to: the step entries are
+  // taken out of the history, so Back does not return to a form that would
+  // book a second time.
+  useHistoryDepth(
+    done ? 0 : STEPS.indexOf(step),
+    (depth) => {
+      if (done) return false;
+      const target = STEPS[depth] ?? "datetime";
+      if (target !== "datetime" && (!booking.date || !booking.time)) return false;
+      if (target === "confirm" && !validateGuestStep()) return false;
+      setStep(target);
+    },
+    STEP_HISTORY_KEY,
+    !previewMode && restored,
   );
 
   // What is wrong with a name or the address, in the page language. The
@@ -410,13 +530,20 @@ export function BookingForm({
           slug,
           calMonth.year,
           calMonth.month + 1,
-          booking.partySize
+          fetchPartySize
         );
         if (!cancelled) {
           const closed = (data as { bookingOpen?: boolean }).bookingOpen === false;
           if (closed && reloadIntoClosedPanel()) return;
-          setAvailableDays(new Set(data.availableDays));
+          const days = new Set(data.availableDays);
+          setAvailableDays(days);
           availabilityLoadedRef.current = true;
+          // The chosen day stays when it is still free for the new party
+          // size (or after a reload); otherwise it is taken back.
+          const monthPrefix = `${calMonth.year}-${String(calMonth.month + 1).padStart(2, "0")}-`;
+          setBooking((b) =>
+            b.date.startsWith(monthPrefix) && !days.has(b.date) ? { ...b, date: "", time: "" } : b,
+          );
           // Never an empty calendar for a closed restaurant: say so.
           if (closed) setAvailabilityError(translateBookingError({ code: "BOOKING_DISABLED" }, lang));
         }
@@ -432,7 +559,19 @@ export function BookingForm({
     }
     fetchAvailability();
     return () => { cancelled = true; };
-  }, [slug, calMonth.year, calMonth.month, booking.partySize, previewMode, lang, t]);
+  }, [slug, calMonth.year, calMonth.month, fetchPartySize, previewMode, lang, t]);
+
+  useEffect(() => {
+    if (booking.partySize === fetchPartySize) return;
+    const id = setTimeout(() => setFetchPartySize(booking.partySize), 250);
+    return () => clearTimeout(id);
+  }, [booking.partySize, fetchPartySize]);
+
+  // A later step without a day and a time cannot be: back to the first.
+  useEffect(() => {
+    if (previewMode || done || step === "datetime") return;
+    if (!booking.date || !booking.time) setStep("datetime");
+  }, [previewMode, done, step, booking.date, booking.time]);
 
   useEffect(() => {
     if (!booking.date) {
@@ -451,9 +590,14 @@ export function BookingForm({
       setSlotsError(null);
       setSlots([]);
       try {
-        const data = await api.booking.getSlots(slug, booking.date, booking.partySize);
+        const data = await api.booking.getSlots(slug, booking.date, fetchPartySize);
         if (!cancelled) {
-          setSlots(data.slots || []);
+          const list: Slot[] = data.slots || [];
+          setSlots(list);
+          // The chosen time stays when it is still offered.
+          setBooking((b) =>
+            b.time && !list.some((s) => s.available && s.time === b.time) ? { ...b, time: "" } : b,
+          );
         }
       } catch (err) {
         if (!cancelled) setSlotsError(apiErrorMessage(err, lang, t.slotsLoadError));
@@ -463,7 +607,7 @@ export function BookingForm({
     }
     fetchSlots();
     return () => { cancelled = true; };
-  }, [slug, booking.date, booking.partySize, previewMode, lang, t]);
+  }, [slug, booking.date, fetchPartySize, previewMode, lang, t]);
 
   function selectDate(dateStr: string) {
     setBooking((b) => ({ ...b, date: dateStr, time: "" }));
@@ -477,7 +621,9 @@ export function BookingForm({
 
   function changePartySize(n: number) {
     if (n < 1 || n > maxPartySize) return;
-    setBooking((b) => ({ ...b, partySize: n, date: "", time: "" }));
+    // Day and time stay; they are taken back only if the new party size
+    // does not fit them (see the two fetches above).
+    setBooking((b) => ({ ...b, partySize: n }));
     track("party_size_selected", { partySize: n });
   }
 
@@ -562,6 +708,7 @@ export function BookingForm({
       setReservationStatus(result.status || "confirmed");
       setVerificationRequired(!!result.verificationRequired);
       setDone(true);
+      writeSavedForm(slug, null);
       track("submit_succeeded", {
         date: booking.date,
         time: booking.time,
@@ -692,10 +839,8 @@ export function BookingForm({
       <div className="flex items-center gap-0 mb-8">
         {(["datetime", "guest", "confirm"] as Step[]).map((s, i) => {
           const isActive = step === s;
-          const isPast =
-            (s === "datetime") ||
-            (s === "guest" && (step === "guest" || step === "confirm")) ||
-            (s === "confirm" && step === "confirm");
+          // A step the guest has finished shows a tick instead of its number.
+          const isDone = i < STEPS.indexOf(step);
           return (
             <div key={s} className="flex items-start flex-1 min-w-0">
               <div className="flex flex-col items-center gap-1 min-w-0">
@@ -703,11 +848,18 @@ export function BookingForm({
                   "w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-colors",
                   isActive
                     ? "gradient-primary text-[var(--color-on-primary)]"
-                    : isPast && !isActive
+                    : isDone
                     ? "bg-[var(--color-primary-text)]/10 text-[var(--color-primary-text)]"
                     : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)]"
                 )}>
-                  {i + 1}
+                  {isDone ? (
+                    <>
+                      <Check className="w-4 h-4" aria-hidden="true" />
+                      <span className="sr-only">{i + 1} {t.stepDone}</span>
+                    </>
+                  ) : (
+                    i + 1
+                  )}
                 </div>
                 <span className={cn("text-xs text-center leading-tight [overflow-wrap:anywhere]", isActive ? "text-[var(--color-primary-text)] font-medium" : "text-[var(--color-on-surface-variant)]")}>
                   {stepLabelList[i]}
@@ -739,7 +891,7 @@ export function BookingForm({
           </div>
 
           {/* Calendar */}
-          {availabilityLoading ? (
+          {availabilityLoading && availableDays.size === 0 ? (
             <div className="flex items-center gap-2 py-4">
               <Loader2 className="w-4 h-4 animate-spin text-[var(--color-outline)]" />
               <span className="text-sm text-[var(--color-on-surface-variant)]">{t.checkingAvailability}</span>
@@ -754,7 +906,13 @@ export function BookingForm({
             <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">
               {t.date}
             </p>
-            <div className="bg-[var(--color-surface-container-low)] rounded-lg p-4">
+            <div
+              aria-busy={availabilityLoading}
+              className={cn(
+                "bg-[var(--color-surface-container-low)] rounded-lg p-2 @md:p-4 transition-opacity",
+                availabilityLoading && "opacity-60",
+              )}
+            >
               <div className="flex items-center justify-between mb-4">
                 <button type="button" aria-label={t.prevMonth} disabled={!canPageBack} onClick={() => shiftMonth(-1)} className="w-10 h-10 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors disabled:opacity-30 disabled:pointer-events-none">
                   <ChevronLeft className="w-4 h-4" />
@@ -783,7 +941,7 @@ export function BookingForm({
                   const isPast = dateStr < today;
                   const isSelected = booking.date === dateStr;
                   const hasAvailability = availableDays.has(dateStr);
-                  const isUnavailable = !isPast && !availabilityLoading && !hasAvailability;
+                  const isUnavailable = !isPast && !hasAvailability;
                   return (
                     <button
                       key={d}
@@ -805,7 +963,7 @@ export function BookingForm({
                   );
                 })}
               </div>
-              {availableDays.size === 0 && (
+              {availableDays.size === 0 && !availabilityLoading && (
                 <p className="text-sm text-[var(--color-on-surface-variant)] text-center mt-4" role="status">
                   {t.noAvailabilityMonth(booking.partySize)}
                 </p>
@@ -851,7 +1009,7 @@ export function BookingForm({
           )}
 
           <Button
-            disabled={!booking.date || !booking.time}
+            disabled={!booking.date || !booking.time || slotsLoading || booking.partySize !== fetchPartySize}
             onClick={() => setStep("guest")}
             className="w-full"
             size="lg"
