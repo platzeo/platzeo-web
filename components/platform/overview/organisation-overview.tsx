@@ -66,7 +66,7 @@ const CLOSED_REASON: Record<string, string> = {
 function bookingText(location: OrganisationLocation): string {
   if (location.booking.open) return "Buchungsseite geöffnet";
   // A restaurant that was just added: the owner has not gone live yet.
-  if (location.status === "setup" && location.booking.reason === "restaurant_off") {
+  if (location.booking.reason === "setup") {
     return "In Einrichtung: Die Buchungsseite ist noch nicht eingeschaltet";
   }
   return `Buchungsseite geschlossen: ${CLOSED_REASON[location.booking.reason] ?? "nicht buchbar"}`;
@@ -76,7 +76,9 @@ function bookingText(location: OrganisationLocation): string {
 function accentOf(location: OrganisationLocation): string {
   if (location.locked) return "var(--color-error)";
   if (location.booking.open) return "var(--color-primary)";
-  if (location.booking.reason === "restaurant_off") return "var(--color-outline-variant)";
+  if (location.booking.reason === "restaurant_off" || location.booking.reason === "setup") {
+    return "var(--color-outline-variant)";
+  }
   return "var(--color-status-pending)";
 }
 
@@ -169,7 +171,7 @@ function Location({
       <dl className="mt-5 grid grid-cols-3 gap-x-4">
         <Figure value={location.today.reservations} label="Reservierungen" />
         <Figure value={location.today.covers} label="Gäste" />
-        <Figure value={location.openRequests} label="Offene Anfragen" />
+        <Figure value={location.openRequests} label="Offene Anfragen, ab heute" />
       </dl>
 
       <p className="mt-4 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">

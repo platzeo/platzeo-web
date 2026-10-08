@@ -15,6 +15,7 @@ import {
 import { resolveIdentity, type Identity } from "./identity";
 import { roleLabel } from "./roles";
 import { readSelection } from "./selection";
+import { lockReasonFor } from "@/lib/platform/lock-info";
 import type { ActiveSelection } from "./access";
 import {
   allowedWhileArchived,
@@ -44,6 +45,8 @@ export type AccessOverview = {
     status: string;
     /** Locked by the platform: every restaurant call answers 403 TENANT_LOCKED. */
     locked: boolean;
+    /** What the platform wrote when it locked the restaurant; null when it is not locked or gave no reason. */
+    lockReason: string | null;
     /** False for a stand-alone restaurant: it has no billing state to ask for. */
     hasOrganisation: boolean;
     /**
@@ -79,6 +82,8 @@ export type AccessOverview = {
     role: string;
     roleLabel: string;
     via: "membership" | "organisation";
+    /** Taken out of service by its organisation. */
+    archived: boolean;
   }>;
   /** Set while a platform account is inside a restaurant. */
   entry: { mode: "admin" | "support"; restaurantId: string; expiresAt: string } | null;
@@ -134,6 +139,7 @@ export async function overviewFor(
       role: r.role,
       roleLabel: r.customRoleName ?? roleLabel(r.role),
       via: r.via,
+      archived: r.archived,
     }));
   } else {
     access = await resolveBoundAccess(identity);
@@ -148,11 +154,15 @@ export async function overviewFor(
         role: access.role,
         roleLabel: describeRole(access),
         via: "membership",
+        archived: access.restaurant.status === "archived",
       },
     ];
   }
 
   const archived = access ? archivedAccess(access.restaurant, access.via, access.permissions) : null;
+  // Only asked for a locked restaurant: the reason the platform gave.
+  const lockReason =
+    access && tenantLocked(access.restaurant) ? await lockReasonFor(access.restaurant).catch(() => null) : null;
   const usable = !access
     ? []
     : archived === "closed"
@@ -179,6 +189,7 @@ export async function overviewFor(
           slug: access.restaurant.slug,
           status: access.restaurant.status,
           locked: tenantLocked(access.restaurant) && !bypassesLock(access.via),
+          lockReason,
           hasOrganisation: access.restaurant.orgId !== null,
           archived,
         }

@@ -30,6 +30,8 @@ import { addDays, billingPeriodFor } from "./time";
 export type GateClosedReason =
   /** Taken out of service by the organisation's owner (`restaurants.status = 'archived'`). */
   | "archived"
+  /** Still being set up: it has not gone live yet (`restaurants.status = 'setup'`). */
+  | "setup"
   /** The restaurant switched its booking page off itself. */
   | "restaurant_off"
   /** Locked by a platform admin (`restaurants.status = 'suspended'`). */
@@ -84,6 +86,10 @@ export function bookingGate(
   // Before everything else, for both kinds and also for exempt organisations:
   // an archived restaurant takes no booking of any sort.
   if (restaurant.status === ARCHIVED_STATUS) return closed("archived");
+  // A restaurant in setup offers nothing to guests yet, whatever its switch
+  // says (`restaurantIsLive` in lib/availability.ts is the guest side of
+  // this rule; here the overviews learn the same answer).
+  if (restaurant.status === "setup") return closed("setup");
   if (kind === "table" && restaurant.bookingPageActive === false) return closed("restaurant_off");
   if (restaurant.status === "suspended") return closed("platform_lock");
   if (state.exempt) return OPEN;

@@ -1,17 +1,15 @@
 import { type NextRequest } from "next/server";
-import { fieldErrors } from "@/lib/api-errors";
+import { fieldErrors, validationError } from "@/lib/api-errors";
+import {
+  RESTAURANT_PAGE_SIZE,
+  isRestaurantFilter,
+  loadPlatformRestaurants,
+  pageOfRestaurants,
+} from "@/lib/platform/restaurants";
 import { slugHeldByRedirect } from "@/lib/slug-redirects";
 import { db } from "@/lib/db";
-import {
-  restaurants,
-  organisations,
-  reservations,
-  restaurantStatusEnum,
-  tables,
-  userRestaurants,
-  users,
-} from "@/lib/db/schema";
-import { eq, sql } from "drizzle-orm";
+import { restaurants, organisations, userRestaurants, users } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { z } from "zod";
@@ -27,40 +25,51 @@ import {
 } from "@/lib/account";
 import { RestaurantLimitError, assertRestaurantLimit } from "@/lib/billing/gate";
 import { createTrialOrganisation } from "@/lib/billing/organisation";
+import { NEW_RESTAURANT } from "@/lib/organisation/setup";
 import { SLUG_MAX_LENGTH, SLUG_MIN_LENGTH, isReservedSlug } from "@/app/api/signup/reserved-slugs";
 import { change, initial, recordEvent, touched } from "@/lib/events";
 import { planLabel } from "@/lib/events/billing";
 
-// With org.restaurants.read the caller sees only the restaurants of their
-// own organisation.
-export async function GET() {
+/**
+ * GET /api/platform/restaurants
+ * With org.restaurants.read the caller sees only the restaurants of their
+ * own organisation.
+ *
+ * Without `page` the answer is the whole list (the selects of the other
+ * platform pages use it). With `page` it is one page of it:
+ * `?page=1&q=<search>&filter=all|open|closed|setup|locked|archived`, answered
+ * as `{ rows, total, page, pageSize, pages, summary }`. `summary` counts
+ * every restaurant in scope, whatever was searched. Each row says whether
+ * guests can book there right now (`booking`), computed like the overview.
+ */
+export async function GET(request: NextRequest) {
   const ctx = await authorize(["platform.restaurants.read", "org.restaurants.read"]);
   if (ctx instanceof Response) return ctx;
 
-  const result = await db
-    .select({
-      id: restaurants.id,
-      slug: restaurants.slug,
-      name: restaurants.name,
-      status: restaurants.status,
-      // The plan that applies is the organisation's; the column on the
-      // restaurant is a copy nothing keeps in step and is not read.
-      orgPlan: organisations.plan,
-      city: restaurants.city,
-      ownerEmail: restaurants.ownerEmail,
-      logoUrl: restaurants.logoUrl,
-      orgId: restaurants.orgId,
-      orgName: organisations.name,
-      createdAt: restaurants.createdAt,
-      tableCount: sql<number>`(select count(*)::int from ${tables} where ${tables.restaurantId} = ${restaurants.id})`,
-      reservationCount: sql<number>`(select count(*)::int from ${reservations} where ${reservations.restaurantId} = ${restaurants.id})`,
-    })
-    .from(restaurants)
-    .leftJoin(organisations, eq(restaurants.orgId, organisations.id))
-    .where(ctx.orgId !== null ? eq(restaurants.orgId, ctx.orgId) : undefined)
-    .orderBy(restaurants.createdAt);
+  const { rows, periodLabel } = await loadPlatformRestaurants({ orgId: ctx.orgId });
 
-  return Response.json(result);
+  const params = request.nextUrl.searchParams;
+  const pageParam = params.get("page");
+  if (pageParam === null) return Response.json(rows);
+
+  const page = Number(pageParam);
+  const filter = params.get("filter") ?? "all";
+  if (!Number.isInteger(page) || page < 1) {
+    return validationError({ page: "Bitte geben Sie eine Seitenzahl ab 1 an." });
+  }
+  if (!isRestaurantFilter(filter)) {
+    return validationError({ filter: "Diesen Filter gibt es nicht." });
+  }
+  const pageSize = Number(params.get("pageSize") ?? RESTAURANT_PAGE_SIZE);
+  return Response.json(
+    pageOfRestaurants(rows, periodLabel, {
+      query: (params.get("q") ?? "").slice(0, 200),
+      filter,
+      page,
+      pageSize: Number.isInteger(pageSize) ? pageSize : RESTAURANT_PAGE_SIZE,
+    }),
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }
 
 const ownerNameSchema = z.string().trim().max(100).optional();
@@ -111,11 +120,14 @@ export async function POST(request: NextRequest) {
       { status: 400 }
     );
   }
-  const status = data.status ?? "setup";
-  // A restaurant is not created in the archive.
-  if (status === "archived" || !(restaurantStatusEnum.enumValues as readonly string[]).includes(status)) {
+  // Every restaurant starts in setup with the booking page off and goes live
+  // through its first steps (lib/organisation/setup.ts), also one the
+  // platform creates. A status in the request can only say the same.
+  if (data.status !== undefined && data.status !== NEW_RESTAURANT.status) {
+    const message =
+      "Ein neues Restaurant beginnt in der Einrichtung. In Betrieb geht es, sobald Öffnungszeiten und ein Tisch angelegt sind und die Buchungsseite eingeschaltet wird.";
     return Response.json(
-      { error: "Bitte prüfen Sie Ihre Eingaben.", errors: { status: "Unbekannter Status" }, code: "VALIDATION_FAILED" },
+      { error: message, errors: { status: message }, code: "VALIDATION_FAILED" },
       { status: 400 }
     );
   }
@@ -206,7 +218,7 @@ export async function POST(request: NextRequest) {
           email: data.email || "",
           ownerEmail,
           plan: planCopy,
-          status: status as (typeof restaurantStatusEnum.enumValues)[number],
+          ...NEW_RESTAURANT,
           ...(data.slotIntervalMinutes !== undefined && { slotIntervalMinutes: data.slotIntervalMinutes }),
           ...(data.defaultTurnoverMinutes !== undefined && { defaultTurnoverMinutes: data.defaultTurnoverMinutes }),
           ...(data.maxPartySize !== undefined && { maxPartySize: data.maxPartySize }),

@@ -78,6 +78,16 @@ export function NoRestaurant({ overview }: { overview: AccessOverview }) {
       <div className="w-full max-w-lg">
         <h1 className="font-display text-2xl font-semibold text-[var(--color-on-surface)]">{title}</h1>
         <p className="mt-3 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">{text}</p>
+        {locked && overview.restaurant?.lockReason && (
+          <p
+            data-testid="lock-reason"
+            className="mt-4 pl-4 text-sm leading-relaxed text-[var(--color-on-surface)] break-words"
+            style={{ borderLeft: "4px solid var(--color-error)" }}
+          >
+            <span className="block text-xs text-[var(--color-on-surface-variant)]">Grund der Sperre</span>
+            {overview.restaurant.lockReason}
+          </p>
+        )}
 
         {choices.length > 0 && (
           <div className="mt-8">

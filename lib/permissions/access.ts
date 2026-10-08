@@ -371,6 +371,8 @@ export async function listReachableRestaurants(user: AccountUser): Promise<
     role: string;
     customRoleName: string | null;
     via: "membership" | "organisation";
+    /** Taken out of service by its organisation; the switcher says so. */
+    archived: boolean;
   }>
 > {
   const memberRows = await db
@@ -380,6 +382,7 @@ export async function listReachableRestaurants(user: AccountUser): Promise<
       slug: restaurants.slug,
       city: restaurants.city,
       orgId: restaurants.orgId,
+      status: restaurants.status,
       role: userRestaurants.role,
       customRoleName: customRoles.name,
     })
@@ -406,6 +409,7 @@ export async function listReachableRestaurants(user: AccountUser): Promise<
       role: viaOrg ? user.role : r.customRoleName ? "custom" : r.role,
       customRoleName: viaOrg ? null : r.customRoleName,
       via: viaOrg ? ("organisation" as const) : ("membership" as const),
+      archived: r.status === "archived",
     };
   });
 
@@ -417,13 +421,23 @@ export async function listReachableRestaurants(user: AccountUser): Promise<
         name: restaurants.name,
         slug: restaurants.slug,
         city: restaurants.city,
+        status: restaurants.status,
       })
       .from(restaurants)
       .where(eq(restaurants.orgId, user.orgId!))
       .orderBy(asc(restaurants.createdAt), asc(restaurants.id));
     for (const r of orgRows) {
       if (seen.has(r.id)) continue;
-      out.push({ ...r, role: user.role, customRoleName: null, via: "organisation" });
+      out.push({
+        id: r.id,
+        name: r.name,
+        slug: r.slug,
+        city: r.city,
+        role: user.role,
+        customRoleName: null,
+        via: "organisation",
+        archived: r.status === "archived",
+      });
     }
   }
   return out;

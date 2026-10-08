@@ -101,6 +101,11 @@ export const API_ERRORS = {
   EMAIL_TAKEN: { status: 409, error: "Diese E-Mail-Adresse wird bereits verwendet." },
   LAST_PLATFORM_ADMIN: { status: 409, error: "Die Plattform braucht mindestens eine Administratorin oder einen Administrator." },
   OWN_ACCOUNT: { status: 409, error: "Ihr eigenes Konto können Sie hier nicht löschen." },
+  ROLE_IS_PER_RESTAURANT: { status: 400, error: "Die Rolle in einem Restaurant gehört zur Zuordnung zu diesem Restaurant und wird dort geändert, nicht am Konto." },
+  OTHER_ORGANISATION: { status: 409, error: "Dieses Konto gehört zu einer anderen Organisation. Laden Sie die Person stattdessen in das Team des Restaurants ein; sie entscheidet dann selbst." },
+  RESTAURANT_REQUIRED: { status: 400, error: "Bitte wählen Sie ein Restaurant, in dessen Team die Person eingeladen wird." },
+  EXEMPT_NEEDS_NO_SUBSCRIPTION: { status: 409, error: "Diese Organisation hat ein laufendes Abonnement. Solange es läuft, wird es weiter abgebucht; eine Freistellung ist erst möglich, wenn das Abonnement gekündigt und ausgelaufen ist." },
+  TRIAL_NOT_APPLICABLE: { status: 409, error: "Diese Organisation ist nicht in der Testphase. Ein Ende der Testphase lässt sich nur für Organisationen ohne Abonnement festlegen." },
   DOC_CATEGORY_HAS_ARTICLES: { status: 409, error: "Die Kategorie enthält noch Artikel. Bitte verschieben oder löschen Sie diese zuerst." },
 } as const satisfies Record<string, ErrorDef>;
 

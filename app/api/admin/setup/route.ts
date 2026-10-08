@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { restaurants } from "@/lib/db/schema";
 import { change, recordEvent } from "@/lib/events";
-import { goLiveProblem, loadSetupState } from "@/lib/organisation/setup";
+import { goLiveColumns, goLiveProblem, loadSetupState } from "@/lib/organisation/setup";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 
 /**
@@ -55,11 +55,7 @@ export async function POST(request: Request) {
     await db.transaction(async (tx) => {
       await tx
         .update(restaurants)
-        .set({
-          bookingPageActive: true,
-          ...(before.status === "setup" ? { status: "active" as const } : {}),
-          updatedAt: new Date(),
-        })
+        .set({ ...goLiveColumns(before.status), updatedAt: new Date() })
         .where(and(eq(restaurants.id, ctx.restaurantId)));
       await recordEvent(
         ctx,

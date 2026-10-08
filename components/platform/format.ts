@@ -145,6 +145,7 @@ export function nextDateText(next: PlatformOrganisation["next"]): string {
 
 const GATE_REASON: Record<GateClosedReason, string> = {
   archived: "archiviert",
+  setup: "in Einrichtung, noch nicht eingeschaltet",
   restaurant_off: "vom Restaurant abgeschaltet",
   platform_lock: "von der Plattform gesperrt",
   paused: "Organisation pausiert",
@@ -197,7 +198,7 @@ export class PlatformRequestError extends Error {
 /** Fetch JSON from an API route; rejects with a `PlatformRequestError`. */
 export async function platformRequest<T>(
   path: string,
-  init: { method?: "GET" | "POST" | "PATCH"; json?: unknown } = {},
+  init: { method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE"; json?: unknown } = {},
 ): Promise<T> {
   let res: Response;
   try {

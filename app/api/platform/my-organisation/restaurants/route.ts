@@ -7,6 +7,7 @@ import { RestaurantLimitError, assertRestaurantLimit } from "@/lib/billing/gate"
 import { BILLING_PAGE_PATH } from "@/lib/billing/urls";
 import { initial, recordEvent } from "@/lib/events";
 import { addRestaurantSchema, fieldErrors } from "@/lib/organisation/restaurant-input";
+import { NEW_RESTAURANT } from "@/lib/organisation/setup";
 import { authorize, forbidden, notFound } from "@/lib/permissions/authorize";
 import { writeSelection } from "@/lib/permissions/selection";
 import { OWNER_ROLE } from "@/lib/permissions/team";
@@ -91,8 +92,7 @@ export async function POST(request: NextRequest) {
           // Same value as the organisation, which is the one billing reads.
           plan: org.plan,
           // Not bookable until hours and tables exist and the owner says so.
-          status: "setup",
-          bookingPageActive: false,
+          ...NEW_RESTAURANT,
         })
         .returning();
 

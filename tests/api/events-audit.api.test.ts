@@ -311,7 +311,12 @@ describe("one entry per action, with the right actor", () => {
     const admin = await sessionOf(world.platformAdmin);
     const target = world.a2.restaurant.id;
     const entries = await entriesOf(() =>
-      request(`/api/platform/restaurants/${target}/status`, { jar: admin, method: "PATCH", json: { status: "suspended" } }),
+      // A lock takes a reason; the owner reads it on the locked page.
+      request(`/api/platform/restaurants/${target}/status`, {
+        jar: admin,
+        method: "PATCH",
+        json: { status: "suspended", reason: "Prüfung der Betreiberdaten" },
+      }),
     );
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({
@@ -321,7 +326,10 @@ describe("one entry per action, with the right actor", () => {
       actorUserId: world.platformAdmin.user.id,
       actorVia: "platform",
     });
-    expect(entries[0].changes).toEqual([{ field: "status", from: "active", to: "suspended" }]);
+    expect(entries[0].changes).toEqual([
+      { field: "status", from: "active", to: "suspended" },
+      { field: "lockReason", from: null, to: "Prüfung der Betreiberdaten" },
+    ]);
     await request(`/api/platform/restaurants/${target}/status`, { jar: admin, method: "PATCH", json: { status: "active" } });
   });
 });

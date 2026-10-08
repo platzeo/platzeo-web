@@ -557,6 +557,37 @@ function addMonths(month: string, delta: number): string {
 
 const billingReasons = new Set<GateClosedReason>(["paused", "over_plan_limit", "quota"]);
 
+/**
+ * Whether guests can book at a restaurant right now, and every reason why
+ * not. The gate (lib/billing/gate.ts) names the first reason only; a page
+ * can be closed for several. One function for the overview and for the
+ * restaurant list and page, so they cannot say different things.
+ */
+export function bookingHealth(
+  r: { status: string; bookingPageActive: boolean | null; overPlanLimit: boolean },
+  state: BillingState,
+  usageNow: Parameters<typeof bookingGate>[2],
+): RestaurantHealth["booking"] {
+  const gate = bookingGate(r, state, usageNow);
+  const reasons: GateClosedReason[] = [];
+  if (r.status === "archived") reasons.push("archived");
+  if (r.status === "setup") reasons.push("setup");
+  // In setup the switch says nothing: the restaurant has not gone live.
+  else if (r.bookingPageActive === false) reasons.push("restaurant_off");
+  if (r.status === "suspended") reasons.push("platform_lock");
+  const billing = bookingGate(
+    { bookingPageActive: true, status: "active", overPlanLimit: r.overPlanLimit },
+    state,
+    usageNow,
+  );
+  if (!billing.open && billingReasons.has(billing.reason)) reasons.push(billing.reason);
+  return {
+    open: gate.open,
+    reasons: gate.open ? [] : reasons,
+    pausedReason: reasons.includes("paused") ? state.pausedReason : null,
+  };
+}
+
 export async function loadPlatformOverview(now: Date = new Date()): Promise<PlatformOverview> {
   const loaded = await loadOrganisations(now);
   const { period, states, organisations: orgs, restaurantRows, usageByOrg } = loaded;
@@ -743,18 +774,6 @@ export async function loadPlatformOverview(now: Date = new Date()): Promise<Plat
       const usageNow = counter
         ? { period, used: counter.used, packUsed: counter.packUsed, overage: counter.overage }
         : null;
-      const gate = bookingGate(r, state, usageNow);
-      // The gate names the first reason only; a page can be closed for several.
-      const reasons: GateClosedReason[] = [];
-      if (r.status === "archived") reasons.push("archived");
-      if (r.bookingPageActive === false) reasons.push("restaurant_off");
-      if (r.status === "suspended") reasons.push("platform_lock");
-      const billing = bookingGate(
-        { bookingPageActive: true, status: "active", overPlanLimit: r.overPlanLimit },
-        state,
-        usageNow,
-      );
-      if (!billing.open && billingReasons.has(billing.reason)) reasons.push(billing.reason);
       return {
         id: r.id,
         name: r.name,
@@ -765,11 +784,7 @@ export async function loadPlatformOverview(now: Date = new Date()): Promise<Plat
         lastReservationAt: iso(lastReservationAt.get(r.id)),
         lastStaffLoginAt: iso(lastLoginAt.get(r.id)),
         lastDeviceSeenAt: iso(lastDeviceAt.get(r.id)),
-        booking: {
-          open: gate.open,
-          reasons: gate.open ? [] : reasons,
-          pausedReason: reasons.includes("paused") ? state.pausedReason : null,
-        },
+        booking: bookingHealth(r, state, usageNow),
         overPlanLimit: r.overPlanLimit,
       };
     })

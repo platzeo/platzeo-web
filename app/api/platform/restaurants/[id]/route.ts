@@ -16,7 +16,9 @@ import { RestaurantLimitError, assertRestaurantLimit } from "@/lib/billing/gate"
 import { z } from "zod";
 import { change, diff, recordEvent, touched } from "@/lib/events";
 import { organisationName, planLabel } from "@/lib/events/billing";
-import { formatBerlinDate } from "@/lib/billing/time";
+import { bookingPageOn, loadSetupState } from "@/lib/organisation/setup";
+import { loadLockInfo } from "@/lib/platform/lock";
+import { loadPlatformRestaurants } from "@/lib/platform/restaurants";
 
 // A slug becomes a host name (<slug>.platzeo.de): one DNS label.
 const slugSchema = z
@@ -168,10 +170,36 @@ export async function GET(
   if (!row) return apiError("NOT_FOUND", { error: NOT_FOUND });
 
   // The plan that applies is the organisation's. The copy on the restaurant
-  // row is left out, so no screen shows a plan that is not the real one.
-  const { plan: _planCopy, ...restaurant } = row.restaurant;
+  // row is left out, so no screen shows a plan that is not the real one. The
+  // trial end on the row is a leftover of the same kind: the trial is the
+  // organisation's.
+  const { plan: _planCopy, trialEndsAt: _trialCopy, ...restaurant } = row.restaurant;
   void _planCopy;
-  return Response.json({ ...restaurant, orgName: row.orgName, orgPlan: row.orgPlan });
+  void _trialCopy;
+
+  // The numbers and the booking state as the list and the overview have them.
+  const [{ rows }, setup, lock] = await Promise.all([
+    loadPlatformRestaurants({ ids: [id] }),
+    loadSetupState(id),
+    row.restaurant.status === "suspended" ? loadLockInfo(id) : null,
+  ]);
+  const facts = rows[0];
+
+  return Response.json({
+    ...restaurant,
+    // The booking-page switch as guests experience it (never on in setup).
+    bookingPageActive: bookingPageOn(row.restaurant),
+    orgName: row.orgName,
+    orgPlan: row.orgPlan,
+    tableCount: facts?.tableCount ?? 0,
+    reservationCount: facts?.reservationCount ?? 0,
+    countedThisMonth: facts?.countedThisMonth ?? 0,
+    booking: facts?.booking ?? { open: false, reasons: [], pausedReason: null },
+    setup: setup ? { hasHours: setup.hasHours, hasTables: setup.hasTables } : null,
+    lock: lock
+      ? { reason: lock.reason, lockedAt: lock.lockedAt.toISOString(), statusBefore: lock.statusBefore }
+      : null,
+  });
 }
 
 export async function PUT(
@@ -209,8 +237,11 @@ export async function PUT(
 
   if (!current) return apiError("NOT_FOUND", { error: NOT_FOUND });
 
-  // Into the archive and out of it only through the archive and restore
-  // routes: they free and take the place in the plan.
+  // The status is not a field of this form. Into the archive and out of it
+  // lead the archive and restore routes (they free and take the place in the
+  // plan), a lock is set and lifted with its reason through the status
+  // route, and a restaurant goes live through its first steps
+  // (lib/organisation/setup.ts), never by a status written here.
   if (data.status !== undefined && data.status !== current.status) {
     if (current.status === "archived") {
       return apiError("RESTAURANT_IS_ARCHIVED", { errors: { status: "Bitte stellen Sie das Restaurant zuerst wieder her." } });
@@ -219,6 +250,14 @@ export async function PUT(
       const message = "Bitte archivieren Sie das Restaurant über „Archivieren“, nicht über den Status.";
       return badRequest(message, { status: message });
     }
+    const message =
+      "Der Status wird hier nicht gesetzt. Ein Restaurant sperren oder freigeben Sie über „Sperren“ und „Reaktivieren“; in Betrieb geht es über die ersten Schritte im Restaurant.";
+    return badRequest(message, { status: message });
+  }
+  // The trial belongs to the organisation and is set on its billing page.
+  if (data.trialEndsAt !== undefined) {
+    const message = "Die Testphase gehört zur Organisation und wird in deren Abrechnung festgelegt.";
+    return badRequest(message, { trialEndsAt: message });
   }
 
   // The plan that counts is the organisation's (limits, quota, price). The
@@ -251,13 +290,9 @@ export async function PUT(
   if (data.email !== undefined) updates.email = data.email;
   if (data.ownerEmail !== undefined) updates.ownerEmail = data.ownerEmail;
   if (data.plan !== undefined) updates.plan = data.plan;
-  if (data.status !== undefined) updates.status = data.status;
   if (data.primaryColor !== undefined) updates.primaryColor = data.primaryColor;
   if (data.logoUrl !== undefined) updates.logoUrl = data.logoUrl;
   if (data.heroImageUrl !== undefined) updates.heroImageUrl = data.heroImageUrl;
-  if (data.trialEndsAt !== undefined) {
-    updates.trialEndsAt = data.trialEndsAt === null ? null : new Date(data.trialEndsAt);
-  }
 
   if (data.slug !== undefined && data.slug !== current.slug) {
     const slug = slugSchema.safeParse(data.slug);
@@ -349,7 +384,6 @@ export async function PUT(
       }
       if (row && before) {
         const moved = before.orgId !== row.orgId;
-        const date = (d: Date | null) => (d ? formatBerlinDate(d) : null);
         await recordEvent(
           ctx,
           {
@@ -358,7 +392,7 @@ export async function PUT(
             organisationId: row.orgId,
             entity: { type: "restaurant", id: row.id, label: row.name },
             changes: [
-              ...diff(before, row, ["name", "slug", "customDomain", "status", "city", "country", "primaryColor"]),
+              ...diff(before, row, ["name", "slug", "customDomain", "city", "country", "primaryColor"]),
               ...change("plan", planLabel(before.plan), planLabel(row.plan)),
               // The organisation by name, not by id.
               ...(moved
@@ -368,7 +402,6 @@ export async function PUT(
                     await organisationName(row.orgId, tx),
                   )
                 : []),
-              ...change("trialEndsAt", date(before.trialEndsAt), date(row.trialEndsAt)),
               // Contact data, long texts and image addresses: that they changed, not their content.
               ...touched(before, row, [
                 "description",
@@ -380,8 +413,8 @@ export async function PUT(
                 "heroImageUrl",
               ]),
             ],
-            // A lock, or another organisation, changes who may open the restaurant.
-            ...(before.status !== row.status || moved ? { reauthorize: { everyone: true } } : {}),
+            // Another organisation changes who may open the restaurant.
+            ...(moved ? { reauthorize: { everyone: true } } : {}),
           },
           tx,
         );

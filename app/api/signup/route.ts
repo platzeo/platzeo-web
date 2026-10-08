@@ -12,6 +12,9 @@ import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { z } from "zod";
 import { rateLimitDb } from "@/lib/api-rate-limit";
+// Turns the validator's own English texts ("Too big: expected number to be
+// <=100") into German sentences; messages the schema names are kept.
+import { fieldErrors } from "@/lib/api-errors";
 import { sendSignupExistingAccountEmail, sendUserInviteEmail } from "@/lib/email";
 import {
   appBaseUrl,
@@ -24,6 +27,7 @@ import { isPlanId, type PlanId } from "@/lib/billing/plans";
 import { change, recordEvent } from "@/lib/events";
 import { planLabel } from "@/lib/events/billing";
 import { restaurantNameSchema, restaurantSlugSchema } from "@/lib/organisation/restaurant-input";
+import { NEW_RESTAURANT } from "@/lib/organisation/setup";
 
 // Length limits follow the column sizes, so nothing reaches the database
 // that it would refuse.
@@ -53,15 +57,6 @@ const signupSchema = z.object({
   // page. Without it the organisation starts as Starter.
   plan: z.custom<PlanId>(isPlanId, "Unbekannter Tarif").optional(),
 });
-
-function fieldErrors(error: z.ZodError): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const issue of error.issues) {
-    const key = String(issue.path[0] ?? "");
-    if (key && !out[key]) out[key] = issue.message;
-  }
-  return out;
-}
 
 function isUniqueViolation(err: unknown, constraint: string): boolean {
   const e = err as { code?: string; constraint_name?: string; cause?: { code?: string; constraint_name?: string } };
@@ -169,8 +164,7 @@ export async function POST(request: NextRequest) {
           // switches the page on from the first-steps guide (decision B21),
           // like a restaurant added later. The trial lives on the
           // organisation and starts now all the same.
-          status: "setup",
-          bookingPageActive: false,
+          ...NEW_RESTAURANT,
           confirmationMode: data.confirmationMode,
           slotIntervalMinutes: data.slotIntervalMinutes,
           maxPartySize: data.maxPartySize,

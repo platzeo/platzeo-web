@@ -217,7 +217,7 @@ export function RestaurantSwitcher() {
                       <span className="block break-words text-[11px] leading-snug text-[var(--color-inverse-on-surface-muted)]">
                         {busy === r.id
                           ? "Wird geöffnet …"
-                          : [r.city, r.roleLabel].filter(Boolean).join(" · ")}
+                          : [r.city, r.roleLabel, r.archived ? "archiviert" : null].filter(Boolean).join(" · ")}
                       </span>
                     </span>
                     {current && (

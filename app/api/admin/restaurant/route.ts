@@ -5,7 +5,7 @@ import { restaurants } from "@/lib/db/schema";
 import { and, eq, ne } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { apiError, validationError } from "@/lib/api-errors";
-import { goLiveProblem, loadSetupState } from "@/lib/organisation/setup";
+import { bookingPageOn, goLiveColumns, goLiveProblem, loadSetupState } from "@/lib/organisation/setup";
 import { change } from "@/lib/events";
 import type { RestaurantPermission } from "@/lib/permissions/catalogue";
 import { recordEvent, diff, touched, type EventInput } from "@/lib/events";
@@ -133,8 +133,17 @@ function restaurantForCaller<R extends Record<string, unknown>>(
   row: R,
   canReadBilling: boolean,
 ): Partial<R> {
-  if (canReadBilling) return row;
-  const rest: Record<string, unknown> = { ...row };
+  // The booking-page switch as guests experience it: a restaurant in setup
+  // is never online, whatever the column says (lib/organisation/setup.ts).
+  const shown: Record<string, unknown> = { ...row };
+  if (typeof row.status === "string" && "bookingPageActive" in row) {
+    shown.bookingPageActive = bookingPageOn({
+      status: row.status,
+      bookingPageActive: row.bookingPageActive as boolean | null,
+    });
+  }
+  if (canReadBilling) return shown as Partial<R>;
+  const rest: Record<string, unknown> = { ...shown };
   delete rest.stripeCustomerId;
   delete rest.stripeSubscriptionId;
   return rest as Partial<R>;
@@ -237,7 +246,7 @@ export async function PUT(request: NextRequest) {
   // first-steps guide (POST /api/admin/setup), whichever screen it comes
   // from: refused while opening hours or a table are missing, and a
   // restaurant that was still being set up is in operation afterwards.
-  const goesLive = parsed.data.bookingPageActive === true && !!before && !before.bookingPageActive;
+  const goesLive = parsed.data.bookingPageActive === true && !!before && !bookingPageOn(before);
   if (goesLive) {
     const setup = await loadSetupState(ctx.restaurantId);
     const problem = setup ? goLiveProblem(setup) : null;
@@ -249,7 +258,7 @@ export async function PUT(request: NextRequest) {
         missing: problem.missing,
       });
     }
-    if (before.status === "setup") updates.status = "active";
+    Object.assign(updates, goLiveColumns(before.status));
   }
 
   // Every custom field is stored with a stable id; answers are matched by it.

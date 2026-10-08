@@ -235,6 +235,12 @@ export const FIELD_LABELS: Record<string, string> = {
   billingEmail: "Rechnungs-E-Mail",
   role: "Rolle",
   restaurantRole: "Rolle im Restaurant",
+  accountRole: "Rolle auf Konto-Ebene",
+  summary: "Kurzbeschreibung",
+  body: "Text",
+  lockReason: "Grund der Sperre",
+  unlockNote: "Anmerkung zur Freigabe",
+  creditNote: "Grund der Guthabenänderung",
 };
 
 /** Amounts stored in cents. */

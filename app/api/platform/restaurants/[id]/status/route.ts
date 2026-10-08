@@ -1,11 +1,29 @@
 import { type NextRequest } from "next/server";
-import { db } from "@/lib/db";
-import { restaurants } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
-import { change, recordEvent } from "@/lib/events";
+import {
+  LOCK_REASON_MAX,
+  LOCK_REASON_MIN,
+  loadLockInfo,
+  lockRestaurant,
+  unlockRestaurant,
+} from "@/lib/platform/lock";
 
+const NOT_FOUND = "Restaurant nicht gefunden";
+
+/**
+ * PATCH /api/platform/restaurants/[id]/status
+ * The platform's lock on a restaurant.
+ *
+ *   { status: "suspended", reason }   lock it; the reason is shown to the owner
+ *   { status: "active", reason? }     lift the lock
+ *
+ * Nothing else is set here. Lifting a lock gives the restaurant back the
+ * status it had before: one that was still being set up returns to setup
+ * and goes live through the first-steps guide (lib/organisation/setup.ts),
+ * like every other restaurant. Into and out of the archive lead the archive
+ * and restore routes.
+ */
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -14,49 +32,46 @@ export async function PATCH(
   if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
-  if (!isUuid(id)) return apiError("NOT_FOUND", { error: "Restaurant nicht gefunden" });
+  if (!isUuid(id)) return apiError("NOT_FOUND", { error: NOT_FOUND });
   const body = await readJson(request);
   if (body instanceof Response) return body;
 
-  const validStatuses = ["active", "trial", "suspended", "setup"] as const;
-  const status = validStatuses.find((s) => s === body.status);
-  if (!status) {
+  if (body.status !== "suspended" && body.status !== "active") {
     return validationError({
-      status: `Bitte wählen Sie einen gültigen Status (${validStatuses.join(", ")}).`,
+      status:
+        "Hier lässt sich ein Restaurant nur sperren oder wieder freigeben. In Betrieb geht es über die ersten Schritte im Restaurant, ins Archiv über „Archivieren“.",
+    });
+  }
+  if (body.reason !== undefined && body.reason !== null && typeof body.reason !== "string") {
+    return validationError({ reason: "Bitte geben Sie den Grund als Text an." });
+  }
+  const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+  if (reason.length > LOCK_REASON_MAX) {
+    return validationError({ reason: `Der Grund darf höchstens ${LOCK_REASON_MAX} Zeichen lang sein.` });
+  }
+  // The owner reads the reason on the page that replaces the admin.
+  if (body.status === "suspended" && reason.length < LOCK_REASON_MIN) {
+    return validationError({
+      reason: "Bitte geben Sie einen Grund an. Die Inhaberin oder der Inhaber liest ihn auf der Sperrseite.",
     });
   }
 
-  const [before] = await db
-    .select({ status: restaurants.status })
-    .from(restaurants)
-    .where(eq(restaurants.id, id))
-    .limit(1);
-  // Leaving the archive takes a place in the plan again; that is what
-  // POST /api/platform/restaurants/[id]/restore checks.
-  if (before?.status === "archived") return apiError("RESTAURANT_IS_ARCHIVED");
+  const result =
+    body.status === "suspended"
+      ? await lockRestaurant(ctx, id, reason)
+      : await unlockRestaurant(ctx, id, reason || null);
 
-  const [updated] = await db
-    .update(restaurants)
-    .set({ status, updatedAt: new Date() })
-    .where(eq(restaurants.id, id))
-    .returning();
+  if (!result.ok) {
+    // Leaving the archive takes a place in the plan again; that is what
+    // POST /api/platform/restaurants/[id]/restore checks.
+    if (result.reason === "archived") return apiError("RESTAURANT_IS_ARCHIVED");
+    return apiError("NOT_FOUND", { error: NOT_FOUND });
+  }
 
-  if (!updated) return apiError("NOT_FOUND", { error: "Restaurant nicht gefunden" });
-
-  await recordEvent(ctx, {
-    action: "platform.restaurant.status",
-    restaurantId: updated.id,
-    organisationId: updated.orgId,
-    entity: { type: "restaurant", id: updated.id, label: updated.name },
-    ...(updated.status === "suspended"
-      ? { summary: `Restaurant gesperrt: ${updated.name}` }
-      : before?.status === "suspended"
-        ? { summary: `Restaurant entsperrt: ${updated.name}` }
-        : {}),
-    changes: change("status", before?.status ?? null, updated.status),
-    // A lock closes the restaurant for everybody; lifting it opens it again.
-    reauthorize: { everyone: true },
+  const lock = result.restaurant.status === "suspended" ? await loadLockInfo(result.restaurant.id) : null;
+  return Response.json({
+    ...result.restaurant,
+    lockReason: lock?.reason ?? null,
+    lockedAt: lock?.lockedAt.toISOString() ?? null,
   });
-
-  return Response.json(updated);
 }

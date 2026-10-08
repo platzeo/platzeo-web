@@ -26,6 +26,53 @@ export type SetupState = {
 
 export type SetupStep = "hours" | "tables" | "bookingPage";
 
+/**
+ * How every restaurant starts, whichever way it comes into being (signup,
+ * added by an organisation owner, created by the platform): in setup with
+ * the booking page off. It goes live through one step only, `goLiveColumns`
+ * after `goLiveProblem` said nothing is missing.
+ */
+export const NEW_RESTAURANT = { status: "setup", bookingPageActive: false } as const;
+
+/**
+ * Is the booking page switched on, as guests experience it? A restaurant in
+ * setup is never online, whatever the column says: older rows the platform
+ * created carry `booking_page_active = true` from the column default. Every
+ * screen that shows the switch reads it through here, so the admin never
+ * says "on" while guests see the closed panel. Pure.
+ */
+export function bookingPageOn(restaurant: {
+  status: string;
+  bookingPageActive: boolean | null;
+}): boolean {
+  return restaurant.status !== "setup" && restaurant.bookingPageActive !== false;
+}
+
+/**
+ * The columns that change when a restaurant goes live: the page is on, and
+ * a restaurant that was being set up is in operation. Used by the last step
+ * of the first-steps guide and by the switch in the booking-page editor.
+ * Call it only after `goLiveProblem` returned null. Pure.
+ */
+export function goLiveColumns(status: string): { bookingPageActive: true; status?: "active" } {
+  return status === "setup" ? { bookingPageActive: true, status: "active" } : { bookingPageActive: true };
+}
+
+/**
+ * The status a restaurant gets back when a platform lock is lifted: the one
+ * it had before the lock. A restaurant that was still being set up returns
+ * to setup, so it goes live through the guide like any other. Without a
+ * known earlier status the facts decide: without opening hours or a table
+ * it cannot have been in operation. Pure.
+ */
+export function statusAfterUnlock(
+  before: string | null | undefined,
+  state: Pick<SetupState, "hasHours" | "hasTables">,
+): "active" | "trial" | "setup" {
+  if (before === "active" || before === "trial" || before === "setup") return before;
+  return goLiveProblem(state) ? "setup" : "active";
+}
+
 /** The steps still open, in the order they are worked through. Pure. */
 export function openSetupSteps(
   state: Pick<SetupState, "hasHours" | "hasTables" | "bookingPageActive">,
@@ -102,6 +149,8 @@ export async function loadSetupState(restaurantId: string): Promise<SetupState |
     .where(and(eq(restaurants.id, restaurantId)))
     .limit(1);
   if (!row) return null;
-  const steps = guideSteps(row);
-  return { ...row, complete: steps === null, steps };
+  // The switch as it applies (see `bookingPageOn`).
+  const state = { ...row, bookingPageActive: bookingPageOn(row) };
+  const steps = guideSteps(state);
+  return { ...state, complete: steps === null, steps };
 }
