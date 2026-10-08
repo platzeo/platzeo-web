@@ -90,6 +90,12 @@ export const userRoleEnum = pgEnum("user_role", [
   "restaurant_owner",
   "manager",
   "host",
+  // Added in 0043 (decision R4). Postgres appends new enum values, so the
+  // order here is the order of creation, not of rank.
+  "accountant",
+  "service",
+  "viewer",
+  "platform_support",
 ]);
 
 export const loyaltyModeEnum = pgEnum("loyalty_mode", ["stamp", "points"]);
@@ -222,14 +228,14 @@ export const restaurants = pgTable(
     // Booking page customization
     bookingPageActive: boolean("booking_page_active").notNull().default(true),
     deactivationMessage: text("deactivation_message"),
+    /** Kept offline because the organisation's plan allows fewer restaurants. */
+    overPlanLimit: boolean("over_plan_limit").notNull().default(false),
     // Design & Layout
     themeMode: varchar("theme_mode", { length: 10 }).default("light"),
     fontFamily: varchar("font_family", { length: 50 }).default("Inter"),
     cornerRadius: integer("corner_radius").default(8),
     buttonStyle: varchar("button_style", { length: 20 }).default("filled"),
     heroStyle: varchar("hero_style", { length: 20 }).default("gradient"),
-    /** Kept offline because the organisation's plan allows fewer restaurants. */
-    overPlanLimit: boolean("over_plan_limit").notNull().default(false),
     customCss: text("custom_css"),
     // Content & Text
     pageTitle: text("page_title"),
@@ -587,6 +593,9 @@ export const users = pgTable(
     email: varchar("email", { length: 255 }).notNull(),
     passwordHash: text("password_hash").notNull(),
     role: userRoleEnum("role").notNull().default("host"),
+    // Bumped on every password change or reset; a browser session issued
+    // with an older value is rejected (lib/permissions/identity.ts).
+    sessionVersion: integer("session_version").notNull().default(0),
     lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -605,6 +614,31 @@ export const usersRelations = relations(users, ({ one, many }) => ({
   userRestaurants: many(userRestaurants),
 }));
 
+// ─── Custom roles (per restaurant) ──────────────────────────────────
+// A named set of restaurant-scope permission keys from
+// lib/permissions/catalogue.ts, built by an owner and assigned to staff.
+
+export const customRoles = pgTable(
+  "custom_roles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    name: varchar("name", { length: 100 }).notNull(),
+    description: text("description").notNull().default(""),
+    permissions: jsonb("permissions").$type<string[]>().notNull().default([]),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // The unique index is on (restaurant_id, lower(name)), see 0043.
+    index("custom_roles_restaurant_idx").on(t.restaurantId),
+    index("custom_roles_created_by_idx").on(t.createdBy),
+  ]
+);
+
 // ─── User ↔ Restaurant (many-to-many) ──────────────────────────────
 
 export const userRestaurants = pgTable(
@@ -616,12 +650,21 @@ export const userRestaurants = pgTable(
     restaurantId: uuid("restaurant_id")
       .notNull()
       .references(() => restaurants.id, { onDelete: "cascade" }),
+    // Always a restaurant-level role (check constraint in 0044). This is the
+    // role that counts inside the restaurant, for the web admin and the staff
+    // app alike; users.role only matters above the restaurant.
     role: userRoleEnum("role").notNull().default("host"),
+    // When set, the permissions of the member come from this custom role
+    // instead of `role`. If the custom role is deleted, `role` applies again.
+    customRoleId: uuid("custom_role_id").references(() => customRoles.id, {
+      onDelete: "set null",
+    }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("user_restaurants_pk").on(t.userId, t.restaurantId),
     index("user_restaurants_restaurant_idx").on(t.restaurantId),
+    index("user_restaurants_custom_role_idx").on(t.customRoleId),
   ]
 );
 
@@ -804,14 +847,17 @@ export const apiKeys = pgTable(
   "api_keys",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
+    // Who created the key. The key belongs to the restaurant: it survives the
+    // account of its creator and does not depend on their memberships.
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
     restaurantId: uuid("restaurant_id")
       .notNull()
       .references(() => restaurants.id, { onDelete: "cascade" }),
     key: varchar("key", { length: 64 }).notNull(),
     name: varchar("name", { length: 100 }).notNull(),
+    // Permission keys from the catalogue (apiKey: true only).
+    scopes: jsonb("scopes").$type<string[]>().notNull().default([]),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
@@ -872,6 +918,10 @@ export const oauthAuthorizationCodes = pgTable(
     codeChallenge: varchar("code_challenge", { length: 128 }).notNull(),
     redirectUri: text("redirect_uri").notNull(),
     scope: varchar("scope", { length: 255 }),
+    // The restaurant the user granted access to (their active one).
+    restaurantId: uuid("restaurant_id").references(() => restaurants.id, {
+      onDelete: "cascade",
+    }),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     consumedAt: timestamp("consumed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -880,6 +930,7 @@ export const oauthAuthorizationCodes = pgTable(
     uniqueIndex("oauth_authorization_codes_hash_idx").on(t.codeHash),
     index("oauth_authorization_codes_user_idx").on(t.userId),
     index("oauth_authorization_codes_expires_idx").on(t.expiresAt),
+    index("oauth_authorization_codes_restaurant_idx").on(t.restaurantId),
   ]
 );
 
@@ -1034,6 +1085,11 @@ export const oauthTokens = pgTable(
     accessToken: varchar("access_token", { length: 255 }).notNull(),
     refreshToken: varchar("refresh_token", { length: 255 }),
     scope: varchar("scope", { length: 255 }),
+    // OAuth grants: the one restaurant the token is for. Staff-app sessions
+    // leave it empty; their restaurant is that of the device.
+    restaurantId: uuid("restaurant_id").references(() => restaurants.id, {
+      onDelete: "cascade",
+    }),
     deviceId: uuid("device_id").references(() => staffDevices.id, { onDelete: "cascade" }),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
@@ -1046,6 +1102,7 @@ export const oauthTokens = pgTable(
     index("oauth_tokens_user_idx").on(t.userId),
     index("oauth_tokens_client_idx").on(t.clientId),
     index("oauth_tokens_device_idx").on(t.deviceId),
+    index("oauth_tokens_restaurant_idx").on(t.restaurantId),
   ]
 );
 
@@ -1080,6 +1137,9 @@ export const staffLoginTokens = pgTable(
     // creating a new one — preserves the device identity (and any permissions
     // bound to it) across tablet re-pairings.
     deviceId: uuid("device_id").references(() => staffDevices.id, { onDelete: "cascade" }),
+    // Permission set chosen at pairing; copied to the device on exchange.
+    // null = no limit beyond the role of the person and the hard device limit.
+    permissions: jsonb("permissions").$type<string[]>(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     usedAt: timestamp("used_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -1121,6 +1181,10 @@ export const staffDevices = pgTable(
     platform: varchar("platform", { length: 20 }).notNull().default(""),
     appVersion: varchar("app_version", { length: 20 }).notNull().default(""),
     model: varchar("model", { length: 100 }).notNull().default(""),
+    // Per-device permission set (decision R8). The device holds the
+    // permissions of the paired person, cut down to this list and to the hard
+    // device limit in the catalogue. null = no extra limit.
+    permissions: jsonb("permissions").$type<string[]>(),
     lockedAt: timestamp("locked_at", { withTimezone: true }),
     lockedBy: uuid("locked_by").references(() => users.id, { onDelete: "set null" }),
     lockedReason: text("locked_reason"),
