@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Plus,
   Webhook as WebhookIcon,
@@ -17,18 +17,30 @@ import {
   X,
   PlusCircle,
   MinusCircle,
-  Eye,
 } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
+import { useAccess } from "@/components/access-provider";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
-import { api } from "@/lib/api";
+import { Modal } from "@/components/ui/modal";
+import { api, ApiError } from "@/lib/api";
+import { adminErrorMessage } from "@/lib/admin-errors";
+import { useAdminStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import {
+  DELIVERY_LOG_REQUEST_CHARS,
+  DELIVERY_LOG_RESPONSE_CHARS,
+  DELIVERY_LOG_RETENTION_DAYS,
+  deliveryTime,
+  describeDelivery,
+  responseText,
+} from "@/lib/webhook-delivery-text";
 
 interface Webhook {
   id: string;
   name: string;
   url: string;
+  /** A masked hint. The whole secret is only in the answers to create and rotate. */
   secret: string;
   events: string[];
   active: boolean;
@@ -64,7 +76,21 @@ interface Delivery {
   responseBody: string | null;
   error: string | null;
   createdAt: string;
+  /** When the next attempt is due, for a delivery that is retried. */
+  nextAttemptAt?: string | null;
 }
+
+interface TestResult {
+  success: boolean;
+  statusCode: number | null;
+  error: string | null;
+  durationMs: number | null;
+  /** The request to the server itself failed: a sentence for the person. */
+  requestError?: string;
+}
+
+/** How many entries of the delivery log the page loads. */
+const LOG_ENTRIES = 50;
 
 const SAMPLE_EVENT_DATA: Record<string, Record<string, unknown>> = {
   "reservation.created": {
@@ -197,25 +223,68 @@ const EMPTY_FORM = {
   method: "POST",
   payloadTemplate: "standard" as "standard" | "raw",
   retryEnabled: true,
-  maxRetries: 3,
-  timeoutMs: 10000,
+  // Numbers are edited as text, so a field can be emptied while typing.
+  maxRetries: "3",
+  timeoutMs: "10000",
   contentType: "application/json",
   headers: [] as { key: string; value: string }[],
 };
 
 type FormState = typeof EMPTY_FORM;
+type FieldErrors = Record<string, string>;
+
+/** The fields of the form from top to bottom: the first one with an error is scrolled into view. */
+const FIELD_ORDER = [
+  "name",
+  "url",
+  "description",
+  "events",
+  "method",
+  "payloadTemplate",
+  "contentType",
+  "timeoutMs",
+  "headers",
+  "retryEnabled",
+  "maxRetries",
+  "active",
+];
+
+/** Small headings and labels the page writes itself: sentence case. */
+const groupLabel = "text-sm font-medium text-[var(--color-on-surface)]";
+/** Icon buttons: 44 px to tap. */
+const iconButton =
+  "w-11 h-11 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors disabled:opacity-50";
+const textButton =
+  "min-h-11 inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-primary)] hover:underline disabled:opacity-50";
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
 
 export default function WebhooksPage() {
+  const { can } = useAccess();
+  const canManage = can("webhooks.manage");
+  const { showNotice } = useAdminStore();
+
   const [hooks, setHooks] = useState<Webhook[]>([]);
   const [events, setEvents] = useState<EventOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [modalMode, setModalMode] = useState<"create" | "edit" | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [createdSecret, setCreatedSecret] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  /** A secret that was just made, shown once. */
+  const [revealed, setRevealed] = useState<{ secret: string; rotated: boolean; name: string } | null>(null);
+  const [deleting, setDeleting] = useState<Webhook | null>(null);
+  const [rotating, setRotating] = useState<Webhook | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [dialogError, setDialogError] = useState<string | null>(null);
 
-  async function load() {
+  const load = useCallback(async () => {
     try {
       const [hs, evs] = await Promise.all([
         api.admin.listWebhooks(),
@@ -223,16 +292,17 @@ export default function WebhooksPage() {
       ]);
       setHooks(hs);
       setEvents(evs);
-    } catch (err: any) {
-      setError(err.message ?? "Fehler beim Laden");
+      setError(null);
+    } catch (err) {
+      setError(adminErrorMessage(err, "Die Webhooks konnten nicht geladen werden. Bitte versuchen Sie es erneut."));
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
-    load();
-  }, []);
+    void load();
+  }, [load]);
 
   function openCreate() {
     setEditingId(null);
@@ -244,22 +314,62 @@ export default function WebhooksPage() {
     setModalMode("edit");
   }
 
-  async function handleDelete(id: string) {
-    if (!confirm("Diesen Webhook wirklich löschen?")) return;
+  function askDelete(h: Webhook) {
+    setDialogError(null);
+    setDeleting(h);
+  }
+
+  function askRotate(h: Webhook) {
+    setDialogError(null);
+    setRotating(h);
+  }
+
+  async function confirmDelete() {
+    if (!deleting) return;
+    setBusy(true);
+    setDialogError(null);
     try {
-      await api.admin.deleteWebhook(id);
+      await api.admin.deleteWebhook(deleting.id);
+      showNotice({ text: `Webhook „${deleting.name}“ gelöscht.` });
+      setDeleting(null);
       await load();
-    } catch (err: any) {
-      alert(err.message);
+    } catch (err) {
+      // Somebody else deleted it in the meantime: the list is simply out of date.
+      if (err instanceof ApiError && err.status === 404) {
+        setDeleting(null);
+        await load();
+      } else {
+        setDialogError(adminErrorMessage(err, "Der Webhook konnte nicht gelöscht werden. Bitte versuchen Sie es erneut."));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmRotate() {
+    if (!rotating) return;
+    setBusy(true);
+    setDialogError(null);
+    try {
+      const r = await api.admin.rotateWebhookSecret(rotating.id);
+      setRevealed({ secret: r.secret, rotated: true, name: rotating.name });
+      setRotating(null);
+      // An open edit form stays as it is: it reads the new hint from the list.
+      await load();
+    } catch (err) {
+      setDialogError(adminErrorMessage(err, "Das Secret konnte nicht neu erzeugt werden. Bitte versuchen Sie es erneut."));
+    } finally {
+      setBusy(false);
     }
   }
 
   async function handleToggleActive(h: Webhook) {
     try {
       await api.admin.updateWebhook(h.id, { active: !h.active });
+      showNotice({ text: h.active ? `Webhook „${h.name}“ pausiert.` : `Webhook „${h.name}“ aktiviert.` });
       await load();
-    } catch (err: any) {
-      alert(err.message);
+    } catch (err) {
+      showNotice({ tone: "error", text: adminErrorMessage(err, "Der Webhook konnte nicht geändert werden.") });
     }
   }
 
@@ -269,10 +379,18 @@ export default function WebhooksPage() {
         title="Webhooks"
         subtitle="Ereignisse an Ihre eigenen Endpunkte senden"
         action={
-          <Button size="sm" variant="primary" onClick={openCreate}>
-            <Plus className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Neuer Webhook</span>
-          </Button>
+          canManage ? (
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={openCreate}
+              aria-label="Neuer Webhook"
+              className="h-11 min-w-11 lg:h-8"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Neuer Webhook</span>
+            </Button>
+          ) : undefined
         }
       />
 
@@ -282,48 +400,63 @@ export default function WebhooksPage() {
             <Loader2 className="w-6 h-6 animate-spin text-[var(--color-outline)]" />
           </div>
         ) : error ? (
-          <div className="p-4 bg-[var(--color-error-container)] text-[var(--color-on-error-container)] rounded-md text-sm">
+          <div
+            role="alert"
+            className="p-4 bg-[var(--color-error-container)] text-[var(--color-on-error-container)] rounded-md text-sm"
+          >
             {error}
           </div>
         ) : hooks.length === 0 ? (
-          <EmptyState onCreate={openCreate} />
+          <EmptyState onCreate={canManage ? openCreate : null} />
         ) : (
-          <div className="space-y-3">
-            {hooks.map((h) => (
-              <WebhookCard
-                key={h.id}
-                hook={h}
-                events={events}
-                expanded={expandedId === h.id}
-                onToggleExpand={() =>
-                  setExpandedId(expandedId === h.id ? null : h.id)
-                }
-                onEdit={() => openEdit(h.id)}
-                onDelete={() => handleDelete(h.id)}
-                onToggleActive={() => handleToggleActive(h)}
-                onReload={load}
-              />
-            ))}
-          </div>
+          <>
+            {!canManage && (
+              <p className="text-sm text-[var(--color-on-surface-variant)] mb-4">
+                Sie können die Webhooks und ihr Zustellprotokoll ansehen. Zum Ändern fehlt Ihrer Rolle die Berechtigung.
+              </p>
+            )}
+            <div className="space-y-3">
+              {hooks.map((h) => (
+                <WebhookCard
+                  key={h.id}
+                  hook={h}
+                  events={events}
+                  canManage={canManage}
+                  expanded={expandedId === h.id}
+                  onToggleExpand={() =>
+                    setExpandedId(expandedId === h.id ? null : h.id)
+                  }
+                  onEdit={() => openEdit(h.id)}
+                  onDelete={() => askDelete(h)}
+                  onRotate={() => askRotate(h)}
+                  onToggleActive={() => handleToggleActive(h)}
+                  onReload={load}
+                />
+              ))}
+            </div>
+          </>
         )}
 
-        <div className="mt-10 p-4 rounded-md bg-[var(--color-surface-container-low)] border border-[var(--color-surface-container)]">
+        <div className="mt-10 p-4 rounded-md bg-[var(--color-surface-container-low)]">
           <h3 className="font-display text-sm font-semibold mb-2 flex items-center gap-2">
             <WebhookIcon className="w-4 h-4" />
             So funktionieren Webhooks
           </h3>
-          <ul className="text-xs text-[var(--color-on-surface-variant)] space-y-1.5 leading-relaxed">
-            <li>• Jedes Ereignis sendet eine HTTP-Anfrage an Ihre URL.</li>
+          <ul className="text-xs text-[var(--color-on-surface-variant)] space-y-1.5 leading-relaxed list-disc pl-4">
+            <li>Jedes Ereignis sendet eine HTTP-Anfrage an Ihre Adresse.</li>
             <li>
-              • Jede Anfrage enthält einen <code>X-platzeo-Signature</code>{" "}
-              Header (HMAC-SHA256) zur Verifizierung.
+              Jede Anfrage trägt den Header <code>X-platzeo-Signature</code>{" "}
+              (HMAC-SHA256 mit dem Secret des Webhooks). Damit prüfen Sie, dass sie von Platzeo kommt.
             </li>
             <li>
-              • Antworten mit Status 2xx gelten als Erfolg. Bei Fehlschlägen
-              wird mit exponentiellem Backoff erneut versucht.
+              Eine Antwort mit Status 200 bis 299 gilt als zugestellt. Schlägt eine Zustellung fehl,
+              wird sie in wachsenden Abständen wiederholt, so oft wie beim Webhook eingestellt.
             </li>
             <li>
-              • Sie können eigene Header konfigurieren (z. B. für API-Auth).
+              Die Adresse muss öffentlich erreichbar sein und mit https:// beginnen.
+            </li>
+            <li>
+              Eigene Header sind möglich, zum Beispiel für die Anmeldung beim Empfänger.
             </li>
           </ul>
         </div>
@@ -338,8 +471,10 @@ export default function WebhooksPage() {
             setModalMode(null);
             setEditingId(null);
           }}
-          onSaved={async (createdFullSecret) => {
-            if (createdFullSecret) setCreatedSecret(createdFullSecret);
+          onRotate={askRotate}
+          onSaved={async (created) => {
+            if (created) setRevealed({ secret: created.secret, rotated: false, name: created.name });
+            else showNotice({ text: "Webhook gespeichert." });
             setModalMode(null);
             setEditingId(null);
             await load();
@@ -347,17 +482,84 @@ export default function WebhooksPage() {
         />
       )}
 
-      {createdSecret && (
+      <Modal
+        open={deleting !== null}
+        onClose={() => !busy && setDeleting(null)}
+        title="Webhook löschen?"
+        className="max-w-md"
+        footer={
+          <DialogFooter error={dialogError}>
+            <Button variant="ghost" className="h-11" onClick={() => setDeleting(null)} disabled={busy}>
+              Abbrechen
+            </Button>
+            <Button variant="destructive" className="h-11" onClick={confirmDelete} disabled={busy}>
+              {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+              Löschen
+            </Button>
+          </DialogFooter>
+        }
+      >
+        {deleting && (
+          <p className="text-sm text-[var(--color-on-surface)] leading-relaxed">
+            „{deleting.name}“ wird gelöscht. An <span className="break-all">{hostOf(deleting.url)}</span> werden
+            keine Ereignisse mehr gesendet, und das Zustellprotokoll dieses Webhooks wird mit gelöscht. Das lässt
+            sich nicht rückgängig machen.
+          </p>
+        )}
+      </Modal>
+
+      <Modal
+        open={rotating !== null}
+        onClose={() => !busy && setRotating(null)}
+        title="Secret neu erzeugen?"
+        className="max-w-md"
+        footer={
+          <DialogFooter error={dialogError}>
+            <Button variant="ghost" className="h-11" onClick={() => setRotating(null)} disabled={busy}>
+              Abbrechen
+            </Button>
+            <Button className="h-11" onClick={confirmRotate} disabled={busy}>
+              {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+              Neu erzeugen
+            </Button>
+          </DialogFooter>
+        }
+      >
+        {rotating && (
+          <p className="text-sm text-[var(--color-on-surface)] leading-relaxed">
+            „{rotating.name}“ bekommt ein neues Secret. Das bisherige gilt ab sofort nicht mehr: Ein Empfänger,
+            der die Signatur prüft, lehnt Zustellungen ab, bis dort das neue Secret eingetragen ist.
+          </p>
+        )}
+      </Modal>
+
+      {revealed && (
         <SecretRevealModal
-          secret={createdSecret}
-          onClose={() => setCreatedSecret(null)}
+          secret={revealed.secret}
+          rotated={revealed.rotated}
+          name={revealed.name}
+          onClose={() => setRevealed(null)}
         />
       )}
     </div>
   );
 }
 
-function EmptyState({ onCreate }: { onCreate: () => void }) {
+/** Buttons of a dialog with the error next to them, where the person is looking. */
+function DialogFooter({ error, children }: { error?: string | null; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+      {error && (
+        <p role="alert" className="text-xs text-[var(--color-error)] sm:flex-1">
+          {error}
+        </p>
+      )}
+      <div className="flex justify-end gap-2 sm:ml-auto flex-shrink-0">{children}</div>
+    </div>
+  );
+}
+
+function EmptyState({ onCreate }: { onCreate: (() => void) | null }) {
   return (
     <div className="py-16 flex flex-col items-center justify-center text-center">
       <div className="w-14 h-14 rounded-full bg-[var(--color-surface-container-low)] flex items-center justify-center mb-4">
@@ -366,14 +568,22 @@ function EmptyState({ onCreate }: { onCreate: () => void }) {
       <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] mb-1">
         Noch keine Webhooks
       </h3>
-      <p className="text-sm text-[var(--color-on-surface-variant)] max-w-sm mb-5">
-        Verbinden Sie platzeo mit Ihren Systemen. Lassen Sie sich Reservierungen
-        und Ereignisse automatisch an Ihre URL senden.
-      </p>
-      <Button onClick={onCreate} size="md">
-        <Plus className="w-4 h-4" />
-        Ersten Webhook anlegen
-      </Button>
+      {onCreate ? (
+        <>
+          <p className="text-sm text-[var(--color-on-surface-variant)] max-w-sm mb-5">
+            Verbinden Sie Platzeo mit Ihren Systemen. Lassen Sie sich Reservierungen
+            und Ereignisse automatisch an Ihre Adresse senden.
+          </p>
+          <Button onClick={onCreate} size="md" className="h-11">
+            <Plus className="w-4 h-4" />
+            Ersten Webhook anlegen
+          </Button>
+        </>
+      ) : (
+        <p className="text-sm text-[var(--color-on-surface-variant)] max-w-sm">
+          Für dieses Restaurant ist kein Webhook eingerichtet. Zum Anlegen fehlt Ihrer Rolle die Berechtigung.
+        </p>
+      )}
     </div>
   );
 }
@@ -381,37 +591,48 @@ function EmptyState({ onCreate }: { onCreate: () => void }) {
 function WebhookCard({
   hook,
   events,
+  canManage,
   expanded,
   onToggleExpand,
   onEdit,
   onDelete,
+  onRotate,
   onToggleActive,
   onReload,
 }: {
   hook: Webhook;
   events: EventOption[];
+  canManage: boolean;
   expanded: boolean;
   onToggleExpand: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  onRotate: () => void;
   onToggleActive: () => void;
   onReload: () => Promise<void>;
 }) {
   const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<{
-    success: boolean;
-    statusCode: number | null;
-    responseBody: string | null;
-    error: string | null;
-    durationMs: number;
-  } | null>(null);
+  const [testResult, setTestResult] = useState<TestResult | null>(null);
   const [deliveries, setDeliveries] = useState<Delivery[] | null>(null);
   const [loadingDeliveries, setLoadingDeliveries] = useState(false);
+  const [deliveriesError, setDeliveriesError] = useState<string | null>(null);
 
-  const eventLabels = useMemo(() => {
+  const eventLabel = useMemo(() => {
     const map = new Map(events.map((e) => [e.key, e.label]));
-    return hook.events.map((e) => map.get(e) ?? e);
-  }, [events, hook.events]);
+    return (key: string) => map.get(key) ?? key;
+  }, [events]);
+
+  const loadDeliveries = useCallback(async () => {
+    setLoadingDeliveries(true);
+    setDeliveriesError(null);
+    try {
+      setDeliveries(await api.admin.getWebhookDeliveries(hook.id, LOG_ENTRIES));
+    } catch (err) {
+      setDeliveriesError(adminErrorMessage(err, "Das Zustellprotokoll konnte nicht geladen werden."));
+    } finally {
+      setLoadingDeliveries(false);
+    }
+  }, [hook.id]);
 
   async function handleTest() {
     setTesting(true);
@@ -420,72 +641,59 @@ function WebhookCard({
       const r = await api.admin.testWebhook(hook.id);
       setTestResult(r);
       await onReload();
-    } catch (err: any) {
+      // The test is an entry of the log: show it there too.
+      if (deliveries !== null) void loadDeliveries();
+    } catch (err) {
       setTestResult({
         success: false,
         statusCode: null,
-        responseBody: null,
-        error: err.message,
-        durationMs: 0,
+        error: null,
+        durationMs: null,
+        requestError: adminErrorMessage(err, "Der Test konnte nicht gestartet werden. Bitte versuchen Sie es erneut."),
       });
     } finally {
       setTesting(false);
     }
   }
 
-  async function loadDeliveries() {
-    setLoadingDeliveries(true);
-    try {
-      const d = await api.admin.getWebhookDeliveries(hook.id, 25);
-      setDeliveries(d);
-    } catch (err: any) {
-      setDeliveries([]);
-    } finally {
-      setLoadingDeliveries(false);
-    }
-  }
-
   function handleToggleExpand() {
     onToggleExpand();
-    if (!expanded && deliveries === null) loadDeliveries();
+    if (!expanded && deliveries === null) void loadDeliveries();
   }
 
-  const total = hook.successCount + hook.failureCount;
-  const successRate = total > 0 ? Math.round((hook.successCount / total) * 100) : null;
+  const shownEvents = hook.events.slice(0, 4).map(eventLabel);
+  const moreEvents = hook.events.length - shownEvents.length;
+  const lastFailed = hook.lastError !== null && hook.lastError !== "";
+  const lastResponse = responseText(hook.lastStatusCode);
+  const test = testResult && !testResult.requestError ? describeDelivery(testResult) : null;
 
   return (
     <div className="rounded-md bg-[var(--color-surface-container-lowest)] border border-[var(--color-surface-container)] overflow-hidden">
       <div className="p-4 sm:p-5">
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-3">
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="font-display text-sm font-semibold text-[var(--color-on-surface)] truncate">
-                {hook.name}
-              </h3>
-              <span
-                className={cn(
-                  "text-[10px] px-1.5 py-0.5 rounded-full uppercase tracking-wider font-semibold",
-                  hook.active
-                    ? "bg-[var(--color-status-confirmed)]/15 text-[var(--color-status-confirmed)]"
-                    : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)]",
-                )}
-              >
+            <h3 className="font-display text-sm font-semibold text-[var(--color-on-surface)] break-words">
+              {hook.name}
+            </h3>
+            <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[var(--color-on-surface-variant)]">
+              <span className="inline-flex items-center gap-1.5">
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "w-2 h-2 rounded-full flex-shrink-0",
+                    hook.active ? "bg-[var(--color-status-confirmed)]" : "bg-[var(--color-outline)]",
+                  )}
+                />
                 {hook.active ? "Aktiv" : "Pausiert"}
               </span>
-              {hook.lastStatusCode !== null && (
-                <span
-                  className={cn(
-                    "text-[10px] px-1.5 py-0.5 rounded-full font-mono",
-                    hook.lastStatusCode >= 200 && hook.lastStatusCode < 300
-                      ? "bg-[var(--color-status-confirmed)]/15 text-[var(--color-status-confirmed)]"
-                      : "bg-[var(--color-error-container)] text-[var(--color-on-error-container)]",
-                  )}
-                >
-                  {hook.lastStatusCode}
+              {hook.lastTriggeredAt && (
+                <span className={lastFailed ? "text-[var(--color-error)]" : undefined}>
+                  {lastFailed ? "Zuletzt fehlgeschlagen" : "Zuletzt zugestellt"}
+                  {lastResponse && ` (${lastResponse})`}
                 </span>
               )}
-            </div>
-            <p className="text-xs text-[var(--color-on-surface-variant)] mt-1 font-mono truncate">
+            </p>
+            <p className="text-xs text-[var(--color-on-surface-variant)] mt-1.5 font-mono break-all">
               {hook.method} {hook.url}
             </p>
             {hook.description && (
@@ -493,144 +701,160 @@ function WebhookCard({
                 {hook.description}
               </p>
             )}
-            <div className="flex flex-wrap gap-1 mt-2.5">
-              {eventLabels.slice(0, 5).map((label, i) => (
-                <span
-                  key={i}
-                  className="text-[10px] px-1.5 py-0.5 rounded-sm bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)]"
-                >
-                  {label}
-                </span>
-              ))}
-              {eventLabels.length > 5 && (
-                <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)]">
-                  +{eventLabels.length - 5}
-                </span>
-              )}
+            <p className="text-xs text-[var(--color-on-surface-variant)] mt-2">
+              <span className="text-[var(--color-on-surface)]">Ereignisse:</span>{" "}
+              {shownEvents.join(", ")}
+              {moreEvents > 0 && ` und ${moreEvents} ${moreEvents === 1 ? "weiteres" : "weitere"}`}
+            </p>
+          </div>
+          {canManage && (
+            <div className="flex items-center gap-1 flex-shrink-0 -ml-2.5 sm:ml-0">
+              <button
+                type="button"
+                onClick={handleTest}
+                disabled={testing}
+                title="Testereignis senden"
+                aria-label={`Testereignis an ${hook.name} senden`}
+                className={iconButton}
+              >
+                {testing ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Play className="w-4 h-4" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={onToggleActive}
+                title={hook.active ? "Pausieren" : "Aktivieren"}
+                aria-label={hook.active ? `${hook.name} pausieren` : `${hook.name} aktivieren`}
+                className={iconButton}
+              >
+                {hook.active ? (
+                  <MinusCircle className="w-4 h-4" />
+                ) : (
+                  <PlusCircle className="w-4 h-4" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={onEdit}
+                className="h-11 px-3 rounded-md text-xs font-medium text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
+              >
+                Bearbeiten
+              </button>
+              <button
+                type="button"
+                onClick={onDelete}
+                title="Löschen"
+                aria-label={`${hook.name} löschen`}
+                className={cn(iconButton, "text-[var(--color-error)] hover:bg-[var(--color-error-container)]/40")}
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
             </div>
-          </div>
-          <div className="flex items-center gap-1 flex-shrink-0">
-            <button
-              onClick={handleTest}
-              disabled={testing}
-              title="Testen"
-              className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors disabled:opacity-50"
-            >
-              {testing ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Play className="w-4 h-4" />
-              )}
-            </button>
-            <button
-              onClick={onToggleActive}
-              title={hook.active ? "Pausieren" : "Aktivieren"}
-              className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
-            >
-              {hook.active ? (
-                <MinusCircle className="w-4 h-4" />
-              ) : (
-                <PlusCircle className="w-4 h-4" />
-              )}
-            </button>
-            <button
-              onClick={onEdit}
-              title="Bearbeiten"
-              className="h-8 px-3 rounded-md text-xs font-medium text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
-            >
-              Bearbeiten
-            </button>
-            <button
-              onClick={onDelete}
-              title="Löschen"
-              className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--color-error)] hover:bg-[var(--color-error-container)]/40 transition-colors"
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
-          </div>
+          )}
         </div>
 
         {testResult && (
           <div
+            role="status"
+            data-test-result=""
             className={cn(
-              "mt-3 p-2.5 rounded-md flex items-start gap-2 text-xs",
+              "mt-3 pl-3 pr-1 py-1 rounded-md flex items-start gap-2 text-xs",
               testResult.success
-                ? "bg-[var(--color-status-confirmed)]/10 text-[var(--color-status-confirmed)]"
+                ? "bg-[var(--color-status-confirmed)]/10 text-[var(--color-on-surface)]"
                 : "bg-[var(--color-error-container)] text-[var(--color-on-error-container)]",
             )}
           >
             {testResult.success ? (
-              <CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-3.5 text-[var(--color-status-confirmed)]" />
             ) : (
-              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-3.5" />
             )}
-            <div className="flex-1 min-w-0">
+            <div className="flex-1 min-w-0 py-3">
               <p className="font-medium">
                 {testResult.success ? "Test erfolgreich" : "Test fehlgeschlagen"}
-                {testResult.statusCode != null && ` · HTTP ${testResult.statusCode}`}
-                {` · ${testResult.durationMs}ms`}
+                {test?.response && ` · ${test.response}`}
+                {testResult.durationMs != null && ` · ${testResult.durationMs} ms`}
               </p>
-              {testResult.error && <p className="mt-0.5">{testResult.error}</p>}
-              {testResult.responseBody && (
-                <pre className="mt-1 p-1.5 bg-black/10 rounded overflow-x-auto whitespace-pre-wrap break-all font-mono text-[10px]">
-                  {testResult.responseBody.slice(0, 400)}
-                </pre>
+              {testResult.requestError && <p className="mt-0.5">{testResult.requestError}</p>}
+              {test?.reason && <p className="mt-0.5">{test.reason}</p>}
+              {test?.raw && (
+                <p className="mt-1 font-mono break-all">Gemeldet wurde: {test.raw}</p>
               )}
             </div>
-            <button onClick={() => setTestResult(null)}>
-              <X className="w-3.5 h-3.5" />
+            <button
+              type="button"
+              onClick={() => setTestResult(null)}
+              aria-label="Testergebnis schließen"
+              className="w-11 h-11 flex-shrink-0 rounded-md flex items-center justify-center hover:bg-black/5"
+            >
+              <X className="w-4 h-4" />
             </button>
           </div>
         )}
 
-        <div className="mt-3 flex items-center justify-between text-[11px] text-[var(--color-on-surface-variant)]">
-          <div className="flex items-center gap-3">
-            <span>Erfolg: {hook.successCount}</span>
-            <span>Fehler: {hook.failureCount}</span>
-            {successRate !== null && <span>Rate: {successRate}%</span>}
-            {hook.lastTriggeredAt && (
-              <span className="hidden sm:inline">
-                Zuletzt: {new Date(hook.lastTriggeredAt).toLocaleString("de-DE")}
-              </span>
-            )}
-          </div>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 text-xs text-[var(--color-on-surface-variant)]">
+          <p className="py-1">
+            {hook.successCount.toLocaleString("de-DE")} zugestellt, {hook.failureCount.toLocaleString("de-DE")}{" "}
+            fehlgeschlagen
+            {hook.lastTriggeredAt && <> · zuletzt gesendet {deliveryTime(hook.lastTriggeredAt)}</>}
+          </p>
           <button
+            type="button"
             onClick={handleToggleExpand}
-            className="flex items-center gap-1 hover:text-[var(--color-on-surface)]"
+            aria-expanded={expanded}
+            className="min-h-11 -my-1 flex items-center gap-1 font-medium hover:text-[var(--color-on-surface)]"
           >
             {expanded ? (
-              <ChevronDown className="w-3 h-3" />
+              <ChevronDown className="w-3.5 h-3.5" />
             ) : (
-              <ChevronRight className="w-3 h-3" />
+              <ChevronRight className="w-3.5 h-3.5" />
             )}
-            Details & Verlauf
+            Details und Verlauf
           </button>
         </div>
       </div>
 
       {expanded && (
-        <div className="border-t border-[var(--color-surface-container)] bg-[var(--color-surface-container-low)]/50 p-4 sm:p-5 space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+        <div className="border-t border-[var(--color-surface-container)] bg-[var(--color-surface-container-low)]/50 p-4 sm:p-5 space-y-5">
+          <dl className="grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-3 text-xs">
             <MetaField label="Methode" value={hook.method} />
             <MetaField label="Content-Type" value={hook.contentType} />
-            <MetaField label="Timeout" value={`${hook.timeoutMs} ms`} />
+            <MetaField label="Zeitlimit" value={`${hook.timeoutMs.toLocaleString("de-DE")} ms`} />
             <MetaField
-              label="Retries"
-              value={hook.retryEnabled ? `${hook.maxRetries}` : "Aus"}
+              label="Wiederholungen"
+              value={hook.retryEnabled ? `höchstens ${hook.maxRetries}` : "aus"}
+              mono={false}
             />
-            <MetaField label="Payload" value={hook.payloadTemplate} />
-            <MetaField label="Secret" value={hook.secret} />
-          </div>
+            <MetaField
+              label="Payload-Format"
+              value={hook.payloadTemplate === "raw" ? "Raw (nur Daten)" : "Standard (mit Metadaten)"}
+              mono={false}
+            />
+            <div className="col-span-2 lg:col-span-3">
+              <MetaField label="Secret" value={hook.secret} />
+              <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">
+                Das vollständige Secret wurde nur beim Anlegen angezeigt.
+                {canManage && " Ist es verloren gegangen, erzeugen Sie ein neues."}
+              </p>
+              {canManage && (
+                <button type="button" onClick={onRotate} className={textButton}>
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Secret neu erzeugen
+                </button>
+              )}
+            </div>
+          </dl>
 
           {Object.keys(hook.headers ?? {}).length > 0 && (
             <div>
-              <h4 className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-on-surface-variant)] mb-1.5">
-                Custom Headers
-              </h4>
-              <div className="space-y-1 font-mono text-[11px]">
+              <h4 className={cn(groupLabel, "mb-1.5")}>Eigene Header</h4>
+              <div className="space-y-1 font-mono text-xs">
                 {Object.entries(hook.headers).map(([k, v]) => (
                   <div key={k} className="flex gap-2">
-                    <span className="text-[var(--color-primary)]">{k}:</span>
+                    <span className="text-[var(--color-primary)] flex-shrink-0">{k}:</span>
                     <span className="text-[var(--color-on-surface-variant)] break-all">
                       {v}
                     </span>
@@ -641,33 +865,40 @@ function WebhookCard({
           )}
 
           <div>
-            <div className="flex items-center justify-between mb-2">
-              <h4 className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-on-surface-variant)]">
-                Letzte Zustellungen
-              </h4>
-              <button
-                onClick={loadDeliveries}
-                className="text-[11px] text-[var(--color-primary)] hover:underline flex items-center gap-1"
-              >
-                <RefreshCw className="w-3 h-3" />
+            <div className="flex items-center justify-between gap-3">
+              <h4 className={groupLabel}>Letzte Zustellungen</h4>
+              <button type="button" onClick={loadDeliveries} disabled={loadingDeliveries} className={textButton}>
+                <RefreshCw className={cn("w-3.5 h-3.5", loadingDeliveries && "animate-spin")} />
                 Aktualisieren
               </button>
             </div>
-            {loadingDeliveries ? (
+            {deliveriesError ? (
+              <p role="alert" className="text-xs text-[var(--color-error)] py-2">
+                {deliveriesError}
+              </p>
+            ) : deliveries === null ? (
               <div className="flex justify-center py-4">
                 <Loader2 className="w-4 h-4 animate-spin text-[var(--color-outline)]" />
               </div>
-            ) : !deliveries || deliveries.length === 0 ? (
-              <p className="text-xs text-[var(--color-on-surface-variant)] italic py-2">
+            ) : deliveries.length === 0 ? (
+              <p className="text-xs text-[var(--color-on-surface-variant)] py-2">
                 Noch keine Zustellungen.
               </p>
             ) : (
-              <div className="space-y-1">
+              <ul className="space-y-1">
                 {deliveries.map((d) => (
-                  <DeliveryRow key={d.id} delivery={d} />
+                  <DeliveryRow key={d.id} delivery={d} label={eventLabel(d.event)} />
                 ))}
-              </div>
+              </ul>
             )}
+            <p className="text-xs text-[var(--color-on-surface-variant)] mt-3 leading-relaxed">
+              Angezeigt werden die letzten {LOG_ENTRIES} Zustellungen, jede mit ihrer Anfrage (bis{" "}
+              {DELIVERY_LOG_REQUEST_CHARS.toLocaleString("de-DE")} Zeichen) und der Antwort des Empfängers (bis{" "}
+              {DELIVERY_LOG_RESPONSE_CHARS.toLocaleString("de-DE")} Zeichen). Zeiten sind die Ortszeit des
+              Restaurants.
+              {DELIVERY_LOG_RETENTION_DAYS !== null &&
+                ` Einträge werden nach ${DELIVERY_LOG_RETENTION_DAYS} Tagen gelöscht.`}
+            </p>
           </div>
         </div>
       )}
@@ -675,74 +906,152 @@ function WebhookCard({
   );
 }
 
-function DeliveryRow({ delivery }: { delivery: Delivery }) {
+/** JSON with line breaks when the text is JSON, the text itself otherwise. */
+function readable(body: string): string {
+  try {
+    return JSON.stringify(JSON.parse(body), null, 2);
+  } catch {
+    return body;
+  }
+}
+
+function DeliveryRow({ delivery, label }: { delivery: Delivery; label: string }) {
   const [open, setOpen] = useState(false);
+  const text = describeDelivery(delivery);
+  const waiting = !delivery.success && !!delivery.nextAttemptAt;
   return (
-    <div className="rounded border border-[var(--color-surface-container)] bg-[var(--color-surface-container-lowest)]">
+    <li className="rounded bg-[var(--color-surface-container-lowest)] border border-[var(--color-surface-container)]">
       <button
+        type="button"
         onClick={() => setOpen(!open)}
-        className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-xs"
+        aria-expanded={open}
+        className="w-full min-h-11 px-3 py-2 text-left text-xs grid grid-cols-[auto_minmax(0,1fr)] xl:grid-cols-[auto_minmax(0,1fr)_minmax(0,1.3fr)_auto] gap-x-2.5 gap-y-0.5 items-center"
       >
-        {delivery.success ? (
-          <CheckCircle2 className="w-3.5 h-3.5 text-[var(--color-status-confirmed)] flex-shrink-0" />
-        ) : (
-          <AlertCircle className="w-3.5 h-3.5 text-[var(--color-error)] flex-shrink-0" />
-        )}
-        <span className="font-mono">{delivery.event}</span>
-        <span className="text-[var(--color-on-surface-variant)]">
-          {delivery.statusCode ?? "-"}
+        <span
+          aria-hidden="true"
+          className={cn(
+            "w-2 h-2 rounded-full",
+            delivery.success
+              ? "bg-[var(--color-status-confirmed)]"
+              : text.unsent
+                ? "bg-[var(--color-outline)]"
+                : "bg-[var(--color-error)]",
+          )}
+        />
+        <span className="font-medium text-[var(--color-on-surface)] break-words">{label}</span>
+        <span
+          className={cn(
+            "col-start-2 xl:col-start-auto",
+            delivery.success ? "text-[var(--color-on-surface-variant)]" : "text-[var(--color-error)]",
+          )}
+        >
+          {text.status}
+          {text.response && ` · ${text.response}`}
+          {` · ${delivery.attempt}. Versuch`}
         </span>
-        <span className="text-[var(--color-on-surface-variant)] ml-auto">
-          {new Date(delivery.createdAt).toLocaleString("de-DE")}
+        <span className="col-start-2 xl:col-start-auto text-[var(--color-on-surface-variant)] tabular-nums xl:text-right">
+          {deliveryTime(delivery.createdAt)}
         </span>
-        {delivery.durationMs != null && (
-          <span className="text-[var(--color-on-surface-variant)] font-mono">
-            {delivery.durationMs}ms
-          </span>
-        )}
       </button>
       {open && (
-        <div className="px-3 py-2 border-t border-[var(--color-surface-container)] space-y-2 text-[11px]">
-          {delivery.error && (
-            <div className="text-[var(--color-error)]">Error: {delivery.error}</div>
+        <div className="px-3 pt-2 pb-3 border-t border-[var(--color-surface-container)] space-y-2.5 text-xs">
+          {text.reason && <p className="text-[var(--color-on-surface)]">{text.reason}</p>}
+          {text.raw && (
+            <p className="text-[var(--color-on-surface-variant)]">
+              Gemeldet wurde: <span className="font-mono break-all">{text.raw}</span>
+            </p>
           )}
+          {text.followUp && <p className="text-[var(--color-on-surface-variant)]">{text.followUp}</p>}
+          {waiting && (
+            <p className="text-[var(--color-on-surface-variant)]">
+              Nächster Versuch: {deliveryTime(delivery.nextAttemptAt)}
+            </p>
+          )}
+          <p className="text-[var(--color-on-surface-variant)]">
+            Ereignis <span className="font-mono break-all">{delivery.event}</span>
+            {delivery.durationMs != null && ` · Dauer ${delivery.durationMs.toLocaleString("de-DE")} ms`}
+          </p>
           {delivery.requestBody && (
-            <details>
-              <summary className="cursor-pointer text-[var(--color-on-surface-variant)]">
-                Request
-              </summary>
-              <pre className="mt-1 p-2 bg-[var(--color-surface-container)] rounded overflow-x-auto font-mono text-[10px]">
-                {delivery.requestBody}
+            <div>
+              <p className="font-medium text-[var(--color-on-surface)] mb-1">Anfrage</p>
+              <pre className="p-2 bg-[var(--color-surface-container)] rounded font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all max-h-72 overflow-y-auto">
+                {readable(delivery.requestBody)}
               </pre>
-            </details>
+            </div>
           )}
-          {delivery.responseBody && (
-            <details>
-              <summary className="cursor-pointer text-[var(--color-on-surface-variant)]">
-                Response
-              </summary>
-              <pre className="mt-1 p-2 bg-[var(--color-surface-container)] rounded overflow-x-auto font-mono text-[10px]">
-                {delivery.responseBody}
+          {delivery.responseBody ? (
+            <div>
+              <p className="font-medium text-[var(--color-on-surface)] mb-1">Antwort des Empfängers</p>
+              <pre className="p-2 bg-[var(--color-surface-container)] rounded font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all max-h-72 overflow-y-auto">
+                {readable(delivery.responseBody)}
               </pre>
-            </details>
+            </div>
+          ) : (
+            delivery.statusCode != null && (
+              <p className="text-[var(--color-on-surface-variant)]">Die Antwort des Empfängers hatte keinen Inhalt.</p>
+            )
           )}
         </div>
       )}
+    </li>
+  );
+}
+
+function MetaField({ label, value, mono = true }: { label: string; value: string; mono?: boolean }) {
+  return (
+    <div>
+      <dt className="text-xs text-[var(--color-on-surface-variant)] mb-0.5">{label}</dt>
+      <dd className={cn("text-xs text-[var(--color-on-surface)]", mono ? "font-mono break-all" : "break-words")}>{value}</dd>
     </div>
   );
 }
 
-function MetaField({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <div className="text-[10px] uppercase tracking-wider font-bold text-[var(--color-on-surface-variant)] mb-0.5">
-        {label}
-      </div>
-      <div className="font-mono text-[11px] text-[var(--color-on-surface)] break-all">
-        {value}
-      </div>
-    </div>
-  );
+function formFromHook(hook: Webhook | null): FormState {
+  if (!hook) return { ...EMPTY_FORM };
+  return {
+    name: hook.name,
+    url: hook.url,
+    description: hook.description ?? "",
+    events: [...hook.events],
+    active: hook.active,
+    method: hook.method,
+    payloadTemplate: hook.payloadTemplate,
+    retryEnabled: hook.retryEnabled,
+    maxRetries: String(hook.maxRetries),
+    timeoutMs: String(hook.timeoutMs),
+    contentType: hook.contentType,
+    headers: Object.entries(hook.headers ?? {}).map(([key, value]) => ({ key, value })),
+  };
+}
+
+/** What the form can tell without asking the server. The server checks everything again. */
+function checkForm(form: FormState): FieldErrors {
+  const errors: FieldErrors = {};
+  if (!form.name.trim()) errors.name = "Bitte geben Sie einen Namen ein.";
+  if (!form.url.trim()) errors.url = "Bitte geben Sie eine Adresse ein.";
+  else {
+    try {
+      const u = new URL(form.url.trim());
+      if (u.protocol !== "https:") errors.url = "Die Adresse muss mit https:// beginnen.";
+    } catch {
+      errors.url = "Bitte geben Sie eine vollständige Adresse ein, zum Beispiel https://example.com/webhooks/platzeo.";
+    }
+  }
+  if (form.events.length === 0) errors.events = "Bitte wählen Sie mindestens ein Ereignis.";
+  const timeout = Number(form.timeoutMs);
+  if (form.timeoutMs.trim() === "" || !Number.isInteger(timeout) || timeout < 1000 || timeout > 30000) {
+    errors.timeoutMs = "Das Zeitlimit muss zwischen 1.000 und 30.000 Millisekunden liegen.";
+  }
+  if (form.retryEnabled) {
+    const retries = Number(form.maxRetries);
+    if (form.maxRetries.trim() === "" || !Number.isInteger(retries) || retries < 0 || retries > 10) {
+      errors.maxRetries = "Die Zahl der Wiederholungen muss zwischen 0 und 10 liegen.";
+    }
+  }
+  if (form.headers.some((h) => !h.key.trim() && h.value.trim())) {
+    errors.headers = "Ein Header hat einen Wert, aber keinen Namen.";
+  }
+  return errors;
 }
 
 function WebhookModal({
@@ -750,73 +1059,72 @@ function WebhookModal({
   editingHook,
   events,
   onClose,
+  onRotate,
   onSaved,
 }: {
   mode: "create" | "edit";
   editingHook: Webhook | null;
   events: EventOption[];
   onClose: () => void;
-  onSaved: (createdFullSecret?: string) => Promise<void>;
+  onRotate: (hook: Webhook) => void;
+  onSaved: (created?: { secret: string; name: string }) => Promise<void>;
 }) {
-  const [form, setForm] = useState<FormState>(() => {
-    if (editingHook) {
-      return {
-        name: editingHook.name,
-        url: editingHook.url,
-        description: editingHook.description ?? "",
-        events: [...editingHook.events],
-        active: editingHook.active,
-        method: editingHook.method,
-        payloadTemplate: editingHook.payloadTemplate,
-        retryEnabled: editingHook.retryEnabled,
-        maxRetries: editingHook.maxRetries,
-        timeoutMs: editingHook.timeoutMs,
-        contentType: editingHook.contentType,
-        headers: Object.entries(editingHook.headers ?? {}).map(([key, value]) => ({
-          key,
-          value,
-        })),
-      };
-    }
-    return { ...EMPTY_FORM };
-  });
+  const [initial] = useState<FormState>(() => formFromHook(editingHook));
+  const [form, setForm] = useState<FormState>(initial);
   const [saving, setSaving] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  /** An error that belongs to no field (no connection, no permission, …). */
+  const [failure, setFailure] = useState<string | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+
+  const dirty = useMemo(() => JSON.stringify(form) !== JSON.stringify(initial), [form, initial]);
+
+  /** Change fields and take back the error of each one that is being corrected. */
+  function update(patch: Partial<FormState>) {
+    setForm((f) => ({ ...f, ...patch }));
+    setFailure(null);
+    setErrors((e) => {
+      const keys = Object.keys(patch).filter((k) => e[k]);
+      if (keys.length === 0) return e;
+      const next = { ...e };
+      for (const k of keys) delete next[k];
+      return next;
+    });
+  }
 
   function toggleEvent(key: string) {
-    setForm((f) => ({
-      ...f,
-      events: f.events.includes(key)
-        ? f.events.filter((e) => e !== key)
-        : [...f.events, key],
-    }));
+    update({
+      events: form.events.includes(key)
+        ? form.events.filter((e) => e !== key)
+        : [...form.events, key],
+    });
   }
 
   function updateHeader(i: number, field: "key" | "value", v: string) {
-    setForm((f) => ({
-      ...f,
-      headers: f.headers.map((h, idx) => (idx === i ? { ...h, [field]: v } : h)),
-    }));
+    update({ headers: form.headers.map((h, idx) => (idx === i ? { ...h, [field]: v } : h)) });
   }
 
-  function addHeader() {
-    setForm((f) => ({ ...f, headers: [...f.headers, { key: "", value: "" }] }));
-  }
-
-  function removeHeader(i: number) {
-    setForm((f) => ({ ...f, headers: f.headers.filter((_, idx) => idx !== i) }));
+  /** Mark the fields and bring the first one into view. */
+  function showErrors(found: FieldErrors) {
+    setErrors(found);
+    const first = FIELD_ORDER.find((k) => found[k]) ?? Object.keys(found)[0];
+    if (!first) return;
+    // After the render that puts the messages on the page.
+    requestAnimationFrame(() => {
+      const el = bodyRef.current?.querySelector<HTMLElement>(`[data-field="${first}"]`);
+      if (!el) return;
+      el.scrollIntoView({ block: "center", behavior: "smooth" });
+      el.querySelector<HTMLElement>("input, select, textarea, button")?.focus({ preventScroll: true });
+    });
   }
 
   async function handleSubmit() {
-    setErr(null);
-    if (!form.name.trim()) return setErr("Name ist erforderlich");
-    if (!form.url.trim()) return setErr("URL ist erforderlich");
-    try {
-      new URL(form.url);
-    } catch {
-      return setErr("Ungültige URL");
+    setFailure(null);
+    const found = checkForm(form);
+    if (Object.keys(found).length > 0) {
+      showErrors(found);
+      return;
     }
-    if (form.events.length === 0) return setErr("Mindestens ein Ereignis wählen");
 
     const headersObj: Record<string, string> = {};
     for (const h of form.headers) {
@@ -832,9 +1140,11 @@ function WebhookModal({
       method: form.method,
       payloadTemplate: form.payloadTemplate,
       retryEnabled: form.retryEnabled,
-      maxRetries: form.maxRetries,
-      timeoutMs: form.timeoutMs,
-      contentType: form.contentType,
+      // Kept as it was while retries are off, so switching them on again
+      // brings the old number back.
+      maxRetries: form.retryEnabled ? Number(form.maxRetries) : (editingHook?.maxRetries ?? 3),
+      timeoutMs: Number(form.timeoutMs),
+      contentType: form.contentType.trim() || "application/json",
       headers: headersObj,
     };
 
@@ -842,262 +1152,302 @@ function WebhookModal({
     try {
       if (mode === "create") {
         const created = await api.admin.createWebhook(payload);
-        await onSaved(created.secret);
+        await onSaved({ secret: created.secret, name: created.name });
       } else if (editingHook) {
         await api.admin.updateWebhook(editingHook.id, payload);
         await onSaved();
       }
-    } catch (e: any) {
-      setErr(e.message ?? "Speichern fehlgeschlagen");
+    } catch (e) {
+      if (e instanceof ApiError && e.fieldErrors && Object.keys(e.fieldErrors).length > 0) {
+        showErrors(e.fieldErrors);
+      } else {
+        setFailure(adminErrorMessage(e, "Der Webhook konnte nicht gespeichert werden. Bitte versuchen Sie es erneut."));
+      }
     } finally {
       setSaving(false);
     }
   }
 
-  async function handleRotateSecret() {
-    if (!editingHook) return;
-    if (!confirm("Secret neu generieren? Alte Signaturen werden ungültig.")) return;
-    try {
-      const r = await api.admin.rotateWebhookSecret(editingHook.id);
-      alert(`Neues Secret:\n\n${r.secret}\n\nBitte jetzt sicher speichern.`);
-    } catch (e: any) {
-      alert(e.message);
-    }
-  }
+  const errorCount = Object.keys(errors).length;
+  const footerError =
+    failure ??
+    (errorCount === 1
+      ? Object.values(errors)[0]
+      : errorCount > 1
+        ? `Bitte prüfen Sie die ${errorCount} markierten Felder.`
+        : null);
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
-      onClick={onClose}
+    <Modal
+      open
+      onClose={onClose}
+      title={mode === "create" ? "Neuer Webhook" : "Webhook bearbeiten"}
+      className="max-w-2xl"
+      dirty={dirty}
+      footer={
+        <DialogFooter error={footerError}>
+          <Button variant="ghost" className="h-11" onClick={onClose} disabled={saving}>
+            Abbrechen
+          </Button>
+          <Button className="h-11" onClick={handleSubmit} disabled={saving}>
+            {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+            {mode === "create" ? "Erstellen" : "Speichern"}
+          </Button>
+        </DialogFooter>
+      }
     >
-      <div
-        className="bg-[var(--color-surface-container-lowest)] rounded-lg shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--color-surface-container)]">
-          <h2 className="font-display text-base font-semibold">
-            {mode === "create" ? "Neuer Webhook" : "Webhook bearbeiten"}
-          </h2>
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
-          >
-            <X className="w-4 h-4" />
-          </button>
+      <div ref={bodyRef} className="space-y-5">
+        <div data-field="name">
+          <Input
+            id="webhook-name"
+            label="Name"
+            placeholder="z. B. Kassensystem"
+            value={form.name}
+            maxLength={100}
+            error={errors.name}
+            onChange={(e) => update({ name: e.target.value })}
+          />
         </div>
 
-        <div className="px-6 py-5 space-y-5">
-          {err && (
-            <div className="p-2.5 bg-[var(--color-error-container)] text-[var(--color-on-error-container)] text-xs rounded-md">
-              {err}
-            </div>
-          )}
-
+        <div data-field="url">
           <Input
-            label="Name"
-            placeholder="z. B. Slack Benachrichtigungen"
-            value={form.name}
-            onChange={(e) => setForm({ ...form, name: e.target.value })}
-          />
-
-          <Input
+            id="webhook-url"
             label="URL"
+            type="url"
+            inputMode="url"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             placeholder="https://example.com/webhooks/platzeo"
             value={form.url}
-            onChange={(e) => setForm({ ...form, url: e.target.value })}
+            error={errors.url}
+            aria-describedby="webhook-url-hint"
+            onChange={(e) => update({ url: e.target.value })}
           />
+          {!errors.url && (
+            <p id="webhook-url-hint" className="text-xs text-[var(--color-on-surface-variant)] mt-1">
+              Öffentlich erreichbare Adresse, die mit https:// beginnt.
+            </p>
+          )}
+        </div>
 
-          <div>
-            <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
-              Beschreibung (optional)
-            </label>
-            <textarea
-              className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent mt-1 resize-none"
-              rows={2}
-              placeholder="Wofür wird dieser Webhook verwendet?"
-              value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
-            />
-          </div>
+        <div data-field="description">
+          <label htmlFor="webhook-description" className={groupLabel}>
+            Beschreibung (optional)
+          </label>
+          <textarea
+            id="webhook-description"
+            className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent mt-1 resize-none"
+            rows={2}
+            maxLength={1000}
+            placeholder="Wofür wird dieser Webhook verwendet?"
+            value={form.description}
+            onChange={(e) => update({ description: e.target.value })}
+          />
+          {errors.description && <p className="text-xs text-[var(--color-error)] mt-0.5">{errors.description}</p>}
+        </div>
 
-          <div>
-            <div className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
-              Ereignisse
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-              {events.map((ev) => {
-                const active = form.events.includes(ev.key);
-                return (
-                  <button
-                    key={ev.key}
-                    type="button"
-                    onClick={() => toggleEvent(ev.key)}
-                    className={cn(
-                      "flex items-center justify-between gap-2 px-3 py-2 rounded-md text-xs text-left transition-colors border",
-                      active
-                        ? "bg-[var(--color-primary)]/10 border-[var(--color-primary)] text-[var(--color-primary)]"
-                        : "border-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)]",
-                    )}
-                  >
-                    <div className="min-w-0">
-                      <div className="font-medium truncate">{ev.label}</div>
-                      <div className="font-mono text-[10px] opacity-70 truncate">
-                        {ev.key}
-                      </div>
+        <fieldset data-field="events">
+          <legend className={cn(groupLabel, "mb-2")}>Ereignisse</legend>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            {events.map((ev) => {
+              const active = form.events.includes(ev.key);
+              return (
+                <button
+                  key={ev.key}
+                  type="button"
+                  role="checkbox"
+                  aria-checked={active}
+                  onClick={() => toggleEvent(ev.key)}
+                  className={cn(
+                    "min-h-11 flex items-center justify-between gap-2 px-3 py-2 rounded-md text-xs text-left transition-colors border",
+                    active
+                      ? "bg-[var(--color-primary)]/10 border-[var(--color-primary)] text-[var(--color-primary)]"
+                      : "border-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)]",
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="font-medium truncate">{ev.label}</div>
+                    <div className="font-mono text-[11px] opacity-70 truncate">
+                      {ev.key}
                     </div>
-                    {active && <Check className="w-3.5 h-3.5 flex-shrink-0" />}
-                  </button>
-                );
-              })}
-            </div>
+                  </div>
+                  {active && <Check className="w-3.5 h-3.5 flex-shrink-0" />}
+                </button>
+              );
+            })}
           </div>
+          {errors.events && (
+            <p className="text-xs text-[var(--color-error)] mt-1.5">{errors.events}</p>
+          )}
+        </fieldset>
 
-          <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div data-field="method">
             <Select
+              id="webhook-method"
               label="HTTP-Methode"
               value={form.method}
-              onChange={(e) => setForm({ ...form, method: e.target.value })}
+              error={errors.method}
+              onChange={(e) => update({ method: e.target.value })}
               options={[
                 { value: "POST", label: "POST" },
                 { value: "PUT", label: "PUT" },
                 { value: "PATCH", label: "PATCH" },
               ]}
             />
+          </div>
+          <div data-field="payloadTemplate">
             <Select
+              id="webhook-payload"
               label="Payload-Format"
               value={form.payloadTemplate}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  payloadTemplate: e.target.value as "standard" | "raw",
-                })
-              }
+              error={errors.payloadTemplate}
+              onChange={(e) => update({ payloadTemplate: e.target.value as "standard" | "raw" })}
               options={[
                 { value: "standard", label: "Standard (mit Metadaten)" },
                 { value: "raw", label: "Raw (nur Daten)" },
               ]}
             />
           </div>
+        </div>
 
-          <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div data-field="contentType">
             <Input
+              id="webhook-content-type"
               label="Content-Type"
               value={form.contentType}
-              onChange={(e) => setForm({ ...form, contentType: e.target.value })}
+              maxLength={50}
+              error={errors.contentType}
+              onChange={(e) => update({ contentType: e.target.value })}
             />
+          </div>
+          <div data-field="timeoutMs">
             <Input
-              label="Timeout (ms)"
+              id="webhook-timeout"
+              label="Zeitlimit (ms)"
               type="number"
+              inputMode="numeric"
+              min={1000}
+              max={30000}
+              step={500}
               value={form.timeoutMs}
-              onChange={(e) =>
-                setForm({ ...form, timeoutMs: Number(e.target.value) || 10000 })
-              }
+              error={errors.timeoutMs}
+              onChange={(e) => update({ timeoutMs: e.target.value })}
             />
           </div>
+        </div>
 
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <div className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
-                Custom Headers
-              </div>
-              <button
-                type="button"
-                onClick={addHeader}
-                className="text-xs text-[var(--color-primary)] flex items-center gap-1 hover:underline"
-              >
-                <Plus className="w-3 h-3" />
-                Header hinzufügen
-              </button>
-            </div>
-            {form.headers.length === 0 ? (
-              <p className="text-xs text-[var(--color-on-surface-variant)] italic">
-                Keine zusätzlichen Header.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {form.headers.map((h, i) => (
-                  <div key={i} className="flex gap-2 items-center">
-                    <input
-                      className="input-underline flex-1 py-1.5 text-xs font-mono bg-transparent"
-                      placeholder="Authorization"
-                      value={h.key}
-                      onChange={(e) => updateHeader(i, "key", e.target.value)}
-                    />
-                    <input
-                      className="input-underline flex-1 py-1.5 text-xs font-mono bg-transparent"
-                      placeholder="Bearer …"
-                      value={h.value}
-                      onChange={(e) => updateHeader(i, "value", e.target.value)}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => removeHeader(i)}
-                      className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--color-error)] hover:bg-[var(--color-error-container)]/40"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
+        <div data-field="headers">
+          <div className="flex items-center justify-between gap-3">
+            <div className={groupLabel}>Eigene Header</div>
+            <button
+              type="button"
+              onClick={() => update({ headers: [...form.headers, { key: "", value: "" }] })}
+              className={textButton}
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Header hinzufügen
+            </button>
           </div>
-
-          <div className="rounded-md bg-[var(--color-surface-container-low)] p-4 space-y-3">
-            <label className="flex items-center gap-2 text-sm cursor-pointer">
-              <input
-                type="checkbox"
-                checked={form.retryEnabled}
-                onChange={(e) => setForm({ ...form, retryEnabled: e.target.checked })}
-              />
-              <span>Automatisch wiederholen bei Fehlschlägen</span>
-            </label>
-            {form.retryEnabled && (
-              <Input
-                label="Max. Versuche"
-                type="number"
-                value={form.maxRetries}
-                onChange={(e) =>
-                  setForm({ ...form, maxRetries: Number(e.target.value) || 0 })
-                }
-              />
-            )}
-            <label className="flex items-center gap-2 text-sm cursor-pointer">
-              <input
-                type="checkbox"
-                checked={form.active}
-                onChange={(e) => setForm({ ...form, active: e.target.checked })}
-              />
-              <span>Webhook aktiv</span>
-            </label>
-          </div>
-
-          <PayloadPreview form={form} />
-
-          {mode === "edit" && editingHook && (
-            <div className="pt-4 border-t border-[var(--color-surface-container)]">
-              <button
-                type="button"
-                onClick={handleRotateSecret}
-                className="text-xs text-[var(--color-error)] hover:underline flex items-center gap-1"
-              >
-                <RefreshCw className="w-3 h-3" />
-                Secret neu generieren
-              </button>
+          {form.headers.length === 0 ? (
+            <p className="text-xs text-[var(--color-on-surface-variant)]">
+              Keine zusätzlichen Header.
+            </p>
+          ) : (
+            <div className="space-y-1">
+              {form.headers.map((h, i) => (
+                <div key={i} className="flex gap-2 items-center">
+                  <input
+                    aria-label={`Name von Header ${i + 1}`}
+                    className="input-underline flex-1 min-w-0 py-2 text-xs font-mono bg-transparent"
+                    placeholder="Authorization"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    value={h.key}
+                    onChange={(e) => updateHeader(i, "key", e.target.value)}
+                  />
+                  <input
+                    aria-label={`Wert von Header ${i + 1}`}
+                    className="input-underline flex-1 min-w-0 py-2 text-xs font-mono bg-transparent"
+                    placeholder="Bearer …"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    value={h.value}
+                    onChange={(e) => updateHeader(i, "value", e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => update({ headers: form.headers.filter((_, idx) => idx !== i) })}
+                    aria-label={`Header ${i + 1} entfernen`}
+                    className={cn(iconButton, "flex-shrink-0 text-[var(--color-error)] hover:bg-[var(--color-error-container)]/40")}
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
             </div>
+          )}
+          {errors.headers && (
+            <p className="text-xs text-[var(--color-error)] mt-1.5">{errors.headers}</p>
           )}
         </div>
 
-        <div className="px-6 py-4 border-t border-[var(--color-surface-container)] flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>
-            Abbrechen
-          </Button>
-          <Button onClick={handleSubmit} disabled={saving}>
-            {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-            {mode === "create" ? "Erstellen" : "Speichern"}
-          </Button>
+        <div className="rounded-md bg-[var(--color-surface-container-low)] px-4 py-2">
+          <label data-field="retryEnabled" className="min-h-11 flex items-center gap-2 text-sm cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.retryEnabled}
+              onChange={(e) => update({ retryEnabled: e.target.checked })}
+            />
+            <span>Fehlgeschlagene Zustellungen wiederholen</span>
+          </label>
+          {form.retryEnabled && (
+            <div data-field="maxRetries" className="pb-2">
+              <Input
+                id="webhook-retries"
+                label="Wiederholungen (0 bis 10)"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={10}
+                value={form.maxRetries}
+                error={errors.maxRetries}
+                onChange={(e) => update({ maxRetries: e.target.value })}
+              />
+            </div>
+          )}
+          <label data-field="active" className="min-h-11 flex items-center gap-2 text-sm cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.active}
+              onChange={(e) => update({ active: e.target.checked })}
+            />
+            <span>Webhook aktiv</span>
+          </label>
         </div>
+
+        <PayloadPreview form={form} />
+
+        {mode === "edit" && editingHook && (
+          <div className="pt-4 border-t border-[var(--color-surface-container)]">
+            <div className={groupLabel}>Secret</div>
+            <p className="text-xs font-mono text-[var(--color-on-surface)] break-all mt-1">{editingHook.secret}</p>
+            <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">
+              Das vollständige Secret wurde nur beim Anlegen angezeigt. Ist es verloren gegangen, erzeugen Sie
+              ein neues.
+            </p>
+            <button type="button" onClick={() => onRotate(editingHook)} className={textButton}>
+              <RefreshCw className="w-3.5 h-3.5" />
+              Secret neu erzeugen
+            </button>
+          </div>
+        )}
       </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -1142,24 +1492,18 @@ function PayloadPreview({ form }: { form: FormState }) {
 
   return (
     <div className="pt-4 border-t border-[var(--color-surface-container)]">
-      <div className="flex items-center justify-between mb-2">
-        <div className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
-          Payload-Vorschau
-        </div>
+      <div className="flex items-center justify-between gap-3">
+        <div className={groupLabel}>Payload-Vorschau</div>
         {preview && (
-          <button
-            type="button"
-            onClick={copyBody}
-            className="text-[11px] text-[var(--color-primary)] hover:underline flex items-center gap-1"
-          >
+          <button type="button" onClick={copyBody} className={textButton}>
             {copied ? (
               <>
-                <Check className="w-3 h-3" />
+                <Check className="w-3.5 h-3.5" />
                 Kopiert
               </>
             ) : (
               <>
-                <Copy className="w-3 h-3" />
+                <Copy className="w-3.5 h-3.5" />
                 Body kopieren
               </>
             )}
@@ -1168,43 +1512,34 @@ function PayloadPreview({ form }: { form: FormState }) {
       </div>
 
       {form.events.length === 0 ? (
-        <p className="text-xs text-[var(--color-on-surface-variant)] italic">
-          Wählen Sie ein Ereignis oben, um die Vorschau zu sehen.
+        <p className="text-xs text-[var(--color-on-surface-variant)]">
+          Wählen Sie oben ein Ereignis, um die Vorschau zu sehen.
         </p>
       ) : (
         <>
           {form.events.length > 1 && (
-            <div className="flex flex-wrap gap-1 mb-2">
-              {form.events.map((ev) => (
-                <button
-                  key={ev}
-                  type="button"
-                  onClick={() => setSelectedEvent(ev)}
-                  className={cn(
-                    "text-[10px] px-2 py-0.5 rounded-full font-mono transition-colors",
-                    ev === activeEvent
-                      ? "bg-[var(--color-primary)] text-[var(--color-on-primary)]"
-                      : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]",
-                  )}
-                >
-                  {ev}
-                </button>
-              ))}
+            <div className="mb-2 max-w-xs">
+              <Select
+                id="webhook-preview-event"
+                aria-label="Ereignis der Vorschau"
+                value={activeEvent ?? ""}
+                onChange={(e) => setSelectedEvent(e.target.value)}
+                options={form.events.map((ev) => ({ value: ev, label: ev }))}
+                className="font-mono text-xs min-h-11"
+              />
             </div>
           )}
 
           <div className="rounded-md border border-[var(--color-surface-container)] overflow-hidden">
-            <div className="px-3 py-2 bg-[var(--color-surface-container-low)] text-[11px] font-mono text-[var(--color-on-surface-variant)] flex items-center gap-2">
-              <span className="px-1.5 py-0.5 rounded bg-[var(--color-primary)]/15 text-[var(--color-primary)] font-semibold">
-                {form.method}
-              </span>
-              <span className="truncate">{form.url || "https://example.com/…"}</span>
+            <div className="px-3 py-2 bg-[var(--color-surface-container-low)] text-xs font-mono text-[var(--color-on-surface-variant)] break-all">
+              <span className="font-semibold text-[var(--color-on-surface)]">{form.method}</span>{" "}
+              {form.url || "https://example.com/…"}
             </div>
             <div className="px-3 py-2 border-t border-[var(--color-surface-container)] bg-[var(--color-surface-container-lowest)]">
-              <div className="text-[10px] uppercase tracking-wider font-bold text-[var(--color-on-surface-variant)] mb-1">
-                Headers
+              <div className="text-xs font-medium text-[var(--color-on-surface-variant)] mb-1">
+                Header
               </div>
-              <div className="font-mono text-[10px] leading-relaxed space-y-0.5">
+              <div className="font-mono text-[11px] leading-relaxed space-y-0.5">
                 {previewHeaders.map((h, i) => (
                   <div key={i} className="flex gap-2">
                     <span className="text-[var(--color-primary)] flex-shrink-0">
@@ -1218,17 +1553,16 @@ function PayloadPreview({ form }: { form: FormState }) {
               </div>
             </div>
             <div className="px-3 py-2 border-t border-[var(--color-surface-container)] bg-[var(--color-surface-container-lowest)]">
-              <div className="text-[10px] uppercase tracking-wider font-bold text-[var(--color-on-surface-variant)] mb-1">
+              <div className="text-xs font-medium text-[var(--color-on-surface-variant)] mb-1">
                 Body
               </div>
-              <pre className="font-mono text-[10px] leading-relaxed text-[var(--color-on-surface)] overflow-x-auto whitespace-pre">
+              <pre className="font-mono text-[11px] leading-relaxed text-[var(--color-on-surface)] whitespace-pre-wrap break-all">
                 {preview?.body}
               </pre>
             </div>
           </div>
-          <p className="mt-2 text-[10px] text-[var(--color-on-surface-variant)]">
-            Beispieldaten · tatsächliche Payloads enthalten echte IDs und
-            Zeitstempel.
+          <p className="mt-2 text-xs text-[var(--color-on-surface-variant)]">
+            Beispieldaten. Echte Zustellungen enthalten die tatsächlichen IDs und Zeitstempel.
           </p>
         </>
       )}
@@ -1238,53 +1572,56 @@ function PayloadPreview({ form }: { form: FormState }) {
 
 function SecretRevealModal({
   secret,
+  rotated,
+  name,
   onClose,
 }: {
   secret: string;
+  rotated: boolean;
+  name: string;
   onClose: () => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+  /** Closing without having copied asks once: the secret cannot be shown again. */
+  const [asking, setAsking] = useState(false);
+  const everCopied = useRef(false);
+
   async function copy() {
-    await navigator.clipboard.writeText(secret);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(secret);
+      everCopied.current = true;
+      setCopied(true);
+      setCopyFailed(false);
+      setAsking(false);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopyFailed(true);
+    }
   }
+
+  function requestClose() {
+    if (everCopied.current || asking) onClose();
+    else setAsking(true);
+  }
+
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
-      onClick={onClose}
-    >
-      <div
-        className="bg-[var(--color-surface-container-lowest)] rounded-lg shadow-xl w-full max-w-md"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="px-6 py-5">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="w-10 h-10 rounded-full bg-[var(--color-status-confirmed)]/15 flex items-center justify-center">
-              <Eye className="w-5 h-5 text-[var(--color-status-confirmed)]" />
-            </div>
-            <div>
-              <h2 className="font-display text-base font-semibold">
-                Webhook erstellt
-              </h2>
-              <p className="text-xs text-[var(--color-on-surface-variant)]">
-                Dieses Secret wird nur einmal angezeigt.
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-4 p-3 bg-[var(--color-surface-container-low)] rounded-md font-mono text-xs break-all">
-            {secret}
-          </div>
-
-          <div className="mt-4 p-3 bg-[var(--color-tertiary-container)]/30 rounded-md text-xs text-[var(--color-on-surface-variant)]">
-            Verwenden Sie dieses Secret, um die <code>X-platzeo-Signature</code>{" "}
-            zu verifizieren (HMAC-SHA256 über{" "}
-            <code>&#123;timestamp&#125;.&#123;body&#125;</code>).
-          </div>
-        </div>
-        <div className="px-6 py-4 border-t border-[var(--color-surface-container)] flex justify-end gap-2">
-          <Button variant="secondary" onClick={copy}>
+    <Modal
+      open
+      onClose={requestClose}
+      title={rotated ? "Neues Secret" : "Webhook erstellt"}
+      className="max-w-md"
+      footer={
+        <DialogFooter
+          error={
+            asking
+              ? "Das Secret wird nicht noch einmal angezeigt. Haben Sie es gespeichert?"
+              : copyFailed
+                ? "Das Kopieren hat nicht geklappt. Bitte markieren Sie das Secret und kopieren Sie es von Hand."
+                : null
+          }
+        >
+          <Button variant="secondary" className="h-11" onClick={copy}>
             {copied ? (
               <>
                 <Check className="w-4 h-4" />
@@ -1297,9 +1634,31 @@ function SecretRevealModal({
               </>
             )}
           </Button>
-          <Button onClick={onClose}>Schließen</Button>
-        </div>
+          <Button className="h-11" onClick={requestClose}>
+            {asking ? "Trotzdem schließen" : "Schließen"}
+          </Button>
+        </DialogFooter>
+      }
+    >
+      <p className="text-sm text-[var(--color-on-surface)] leading-relaxed">
+        {rotated
+          ? `Das Secret von „${name}“ wurde neu erzeugt. Das bisherige gilt nicht mehr.`
+          : `„${name}“ ist angelegt.`}{" "}
+        Das Secret wird nur jetzt vollständig angezeigt. Bitte kopieren Sie es und bewahren Sie es sicher auf.
+        Später sehen Sie nur noch einen Ausschnitt.
+      </p>
+
+      <div
+        data-secret=""
+        className="mt-4 p-3 bg-[var(--color-surface-container-low)] rounded-md font-mono text-xs break-all select-all"
+      >
+        {secret}
       </div>
-    </div>
+
+      <p className="mt-4 text-xs text-[var(--color-on-surface-variant)] leading-relaxed">
+        Mit dem Secret prüfen Sie den Header <code>X-platzeo-Signature</code>: HMAC-SHA256 über{" "}
+        <code>&#123;timestamp&#125;.&#123;body&#125;</code>.
+      </p>
+    </Modal>
   );
 }
