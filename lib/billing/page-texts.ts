@@ -8,6 +8,7 @@
 import {
   LOYALTY_ADDON,
   LOYALTY_REDEEM_GRACE_DAYS,
+  PAST_DUE_GRACE_DAYS,
   QUOTA_WARNING_SHARE,
   TRIAL_REMINDER_DAYS,
   formatEur,
@@ -290,7 +291,7 @@ export function stateText(o: BillingOverviewPayload): StateText {
         o.pausedReason === "trial_expired"
           ? "Die Testphase ist abgelaufen, und es wurde kein Tarif gebucht."
           : o.pausedReason === "payment_failed"
-            ? "Die Zahlung ist seit 14 Tagen offen."
+            ? `Die Zahlung ist seit ${PAST_DUE_GRACE_DAYS} Tagen offen.`
             : o.pausedReason === "subscription_ended"
               ? "Das Abonnement ist beendet."
               : "Das Abonnement ruht.";

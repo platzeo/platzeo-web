@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { LOYALTY_ADDON, formatEur } from "@/lib/billing/plans";
+import { LOYALTY_ADDON, LOYALTY_REDEEM_GRACE_DAYS, formatEur } from "@/lib/billing/plans";
 import {
   STRIPE_UNAVAILABLE_NOTE,
   formatAmount,
@@ -204,7 +204,8 @@ export function LoyaltySection({
                 <>
                   Das Treueprogramm läuft{periodEnd ? ` noch bis ${periodEnd}` : " bis zum Ende des bezahlten Zeitraums"}{" "}
                   und wird danach eingefroren: keine neuen Karten, Stempel oder Punkte. Bestehende
-                  Karten bleiben sichtbar, verdiente Prämien können noch 90 Tage eingelöst werden.
+                  Karten bleiben sichtbar, verdiente Prämien können noch{" "}
+                  {LOYALTY_REDEEM_GRACE_DAYS} Tage eingelöst werden.
                   Es wird nichts gelöscht und nichts erstattet.
                 </>
               }

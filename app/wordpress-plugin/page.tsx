@@ -4,6 +4,7 @@ import {
   MarketingPageShell,
   PageHeader,
 } from "@/components/marketing/page-shell";
+import { TRIAL_DAYS } from "@/lib/billing/plans";
 
 export const metadata = {
   title: "WordPress Plugin - platzeo.de",
@@ -192,7 +193,7 @@ export default function WordPressPluginPage() {
             Noch kein platzeo.de Account?
           </h2>
           <p className="text-[var(--color-on-surface-variant)]">
-            Das Plugin benötigt einen aktiven platzeo.de Account. 14 Tage
+            Das Plugin benötigt einen aktiven platzeo.de Account. {TRIAL_DAYS} Tage
             kostenlos testen.
           </p>
           <Link

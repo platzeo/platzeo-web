@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Menu, X } from "lucide-react";
+import { TRIAL_DAYS } from "@/lib/billing/plans";
 
 export function MobileMenu({
   items,
@@ -80,7 +81,7 @@ export function MobileMenu({
               onClick={() => setOpen(false)}
               className="flex min-h-14 items-center justify-center rounded-md bg-[var(--color-primary)] text-lg font-bold text-white"
             >
-              14 Tage kostenlos testen
+              {TRIAL_DAYS} Tage kostenlos testen
             </Link>
             <Link
               href="/admin"
