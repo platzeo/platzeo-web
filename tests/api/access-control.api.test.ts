@@ -74,7 +74,7 @@ describe("without a session", () => {
     ]) {
       const res = await request(path);
       expect(res.status, path).toBe(307);
-      expect(res.location.endsWith("/login?callbackUrl=" + kept), path + " -> " + res.location).toBe(true);
+      expect(String(res.location).endsWith("/login?callbackUrl=" + kept), path + " -> " + res.location).toBe(true);
     }
     const my = await request("/my");
     expect(my.status).toBe(307);
