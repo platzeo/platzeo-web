@@ -142,7 +142,10 @@ async function buildReservation(row: OutboxRow, restaurant: NoticeRestaurant): P
     mail: reservationNotice({
       kind:
         kind === "reservation.request"
-          ? "request"
+          ? // Queued again the day before the visit (lib/reminders.ts).
+            (row.payload as { reminder?: unknown }).reminder === true
+            ? "unanswered"
+            : "request"
           : kind === "reservation.cancelled"
             ? "cancelled"
             : kind === "reservation.changed"

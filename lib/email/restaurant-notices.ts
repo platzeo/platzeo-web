@@ -122,7 +122,7 @@ function wrap(body: string, restaurant: NoticeRestaurant): string {
 
 // ── Reservations ──────────────────────────────────────────────────
 
-export type ReservationNoticeKind = "request" | "confirmed" | "cancelled" | "changed";
+export type ReservationNoticeKind = "request" | "unanswered" | "confirmed" | "cancelled" | "changed";
 
 export type ReservationNotice = {
   kind: ReservationNoticeKind;
@@ -152,6 +152,15 @@ const RESERVATION_COPY: Record<
     title: "Neue Reservierungsanfrage",
     intro:
       "ein Gast hat online angefragt. Die Anfrage ist noch nicht best&auml;tigt: Der Gast wartet auf Ihre Antwort und erh&auml;lt eine E-Mail, sobald Sie best&auml;tigen oder ablehnen.",
+    button: "Anfrage öffnen",
+  },
+  // The day before the visit, for a request that is still open
+  // (lib/reminders.ts). The guest was told the same at the same time.
+  unanswered: {
+    subject: "Noch offen",
+    title: "Diese Anfrage f&uuml;r morgen ist noch offen",
+    intro:
+      "diese Anfrage f&uuml;r morgen haben Sie noch nicht beantwortet. Der Gast wei&szlig;, dass sie noch nicht best&auml;tigt ist, und wartet auf Ihre Antwort. Bitte best&auml;tigen Sie die Anfrage oder lehnen Sie sie ab.",
     button: "Anfrage öffnen",
   },
   confirmed: {

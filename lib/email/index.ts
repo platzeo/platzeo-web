@@ -9,6 +9,8 @@ import {
   bookingDeclinedHtml,
   bookingChangedHtml,
   bookingReminderHtml,
+  bookingUnansweredHtml,
+  bookingExpiredHtml,
   bookingVerificationHtml,
   passwordResetHtml,
   userInviteHtml,
@@ -63,6 +65,8 @@ const SUBJECTS = {
     declined: (r: string) => `Ihre Reservierungsanfrage – ${r}`,
     changed: (r: string) => `Reservierung geändert – ${r}`,
     reminder: (r: string) => `Erinnerung: Reservierung morgen – ${r}`,
+    unanswered: (r: string) => `Ihre Anfrage für morgen ist noch nicht bestätigt – ${r}`,
+    expired: (r: string) => `Reservierung verfallen – ${r}`,
     verification: (r: string) => `Reservierung bestätigen – ${r}`,
     magicLink: "Ihr Anmeldelink – platzeo",
     eventSignup: (title: string) => `Anmeldung bestätigt – ${title}`,
@@ -78,6 +82,8 @@ const SUBJECTS = {
     declined: (r: string) => `Your reservation request – ${r}`,
     changed: (r: string) => `Reservation changed – ${r}`,
     reminder: (r: string) => `Reminder: your reservation tomorrow – ${r}`,
+    unanswered: (r: string) => `Your request for tomorrow is not confirmed yet – ${r}`,
+    expired: (r: string) => `Reservation expired – ${r}`,
     verification: (r: string) => `Please confirm your reservation – ${r}`,
     magicLink: "Your sign-in link – platzeo",
     eventSignup: (title: string) => `Sign-up confirmed – ${title}`,
@@ -192,6 +198,33 @@ export async function sendBookingReminderEmail(params: SendReservationEmailParam
     to: params.guestEmail,
     subject: SUBJECTS[data.lang].reminder(params.restaurantName),
     html: await withRestaurantBrand(bookingReminderHtml(data), params),
+    fromName: params.restaurantName,
+    replyTo: params.restaurantEmail,
+  });
+}
+
+/**
+ * The evening before the visit, for a request the restaurant has not
+ * answered: it is not confirmed, and the restaurant was reminded.
+ */
+export async function sendBookingUnansweredEmail(params: SendReservationEmailParams) {
+  const data = buildData(params);
+  await sendMail({
+    to: params.guestEmail,
+    subject: SUBJECTS[data.lang].unanswered(params.restaurantName),
+    html: await withRestaurantBrand(bookingUnansweredHtml(data), params),
+    fromName: params.restaurantName,
+    replyTo: params.restaurantEmail,
+  });
+}
+
+/** The booking ran out of time because its e-mail address was never confirmed. */
+export async function sendBookingExpiredEmail(params: SendReservationEmailParams & { bookingUrl?: string }) {
+  const data = buildData(params);
+  await sendMail({
+    to: params.guestEmail,
+    subject: SUBJECTS[data.lang].expired(params.restaurantName),
+    html: await withRestaurantBrand(bookingExpiredHtml({ ...data, bookingUrl: params.bookingUrl }), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
   });

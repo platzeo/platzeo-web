@@ -104,6 +104,22 @@ const COPY = {
         `eine kurze Erinnerung an Ihre Reservierung <strong>morgen</strong> bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>. Das Team freut sich auf Ihren Besuch.`,
       contact: "Sollten Sie verhindert sein, stornieren Sie bitte &uuml;ber den obigen Link oder kontaktieren Sie",
     },
+    unanswered: {
+      kicker: "Anfrage noch offen",
+      title: "Ihre Anfrage f&uuml;r morgen ist noch nicht best&auml;tigt",
+      intro: (r: string) =>
+        `<strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> hat Ihre Reservierungsanfrage f&uuml;r <strong>morgen</strong> noch nicht beantwortet. Sie ist deshalb noch <strong>keine best&auml;tigte Reservierung</strong>. Wir haben das Restaurant gerade noch einmal an Ihre Anfrage erinnert. Sobald es antwortet, erhalten Sie eine E-Mail.`,
+      contact: "Wenn Sie vorher Gewissheit brauchen, erreichen Sie",
+    },
+    expired: {
+      kicker: "Nicht best&auml;tigt",
+      title: "Ihre Reservierung ist verfallen",
+      intro: (r: string) =>
+        `Ihre Reservierung bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> wurde nicht abgeschlossen: Der Link in unserer E-Mail, mit dem Sie die Reservierung best&auml;tigen sollten, wurde nicht rechtzeitig ge&ouml;ffnet. F&uuml;r den folgenden Termin ist deshalb <strong>kein Tisch f&uuml;r Sie reserviert</strong>.`,
+      again: "Wenn Sie weiterhin kommen m&ouml;chten, reservieren Sie bitte neu.",
+      button: "Neu reservieren",
+      contact: "Oder wenden Sie sich direkt an",
+    },
     verification: {
       kicker: "Best&auml;tigung erforderlich",
       title: "Bitte best&auml;tigen Sie Ihre Reservierung",
@@ -222,6 +238,22 @@ const COPY = {
       intro: (r: string) =>
         `a quick reminder of your reservation <strong>tomorrow</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>. The team looks forward to your visit.`,
       contact: "If you cannot make it, please cancel via the link above or contact",
+    },
+    unanswered: {
+      kicker: "Request still open",
+      title: "Your request for tomorrow is not confirmed yet",
+      intro: (r: string) =>
+        `<strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> has not answered your reservation request for <strong>tomorrow</strong> yet. It is therefore <strong>not a confirmed reservation</strong>. We have just reminded the restaurant of your request. You will receive an e-mail as soon as it answers.`,
+      contact: "If you need to be sure before that, please contact",
+    },
+    expired: {
+      kicker: "Not confirmed",
+      title: "Your reservation has expired",
+      intro: (r: string) =>
+        `your reservation at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> was not completed: the link in our e-mail that confirms the reservation was not opened in time. <strong>No table is reserved for you</strong> for the date below.`,
+      again: "If you would still like to come, please book again.",
+      button: "Book again",
+      contact: "Or contact",
     },
     verification: {
       kicker: "Confirmation required",
@@ -589,6 +621,41 @@ export function bookingChangedHtml(
     <p style="margin:16px 0 0;font-size:14px;color:${TEXT_MUTED};line-height:1.5;">${c.changed.previous}: ${h(data.previousDate)}, ${timeLabel(data.previousTime, data.lang)}</p>
     ${manageBlock(data.manageUrl, data.lang)}
     ${restaurantContactLine(data, c.changed.contact)}
+  `, "reservation", data.lang);
+}
+
+/**
+ * The evening before: a request the restaurant has not answered. The guest
+ * is told the truth (not confirmed) instead of "see you tomorrow".
+ */
+export function bookingUnansweredHtml(data: ReservationEmailData): string {
+  const c = copy(data.lang);
+  return layout(`
+    ${kicker(c.unanswered.kicker, "#b8860b")}
+    ${headline(c.unanswered.title, TEXT_PRIMARY)}
+    ${paragraph(c.greeting(data.guestName))}
+    ${paragraph(c.unanswered.intro(data.restaurantName))}
+    ${detailsBlock(data)}
+    ${manageBlock(data.manageUrl, data.lang)}
+    ${restaurantContactLine(data, c.unanswered.contact)}
+  `, "reservation", data.lang);
+}
+
+/**
+ * The booking was cancelled because its e-mail address was never confirmed.
+ * `bookingUrl` is the restaurant's booking page, for a new attempt.
+ */
+export function bookingExpiredHtml(data: ReservationEmailData & { bookingUrl?: string }): string {
+  const c = copy(data.lang);
+  return layout(`
+    ${kicker(c.expired.kicker, "#c0392b")}
+    ${headline(c.expired.title, TEXT_PRIMARY)}
+    ${paragraph(c.greeting(data.guestName))}
+    ${paragraph(c.expired.intro(data.restaurantName))}
+    ${detailsBlock(data)}
+    ${paragraph(c.expired.again)}
+    ${data.bookingUrl ? primaryButton(data.bookingUrl, c.expired.button) : ""}
+    ${restaurantContactLine(data, c.expired.contact)}
   `, "reservation", data.lang);
 }
 
