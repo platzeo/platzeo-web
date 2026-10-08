@@ -794,7 +794,7 @@ export function BookingForm({
 
     return (
       <div className="flex flex-col items-center justify-center py-16 gap-4 text-center">
-        <div className="w-16 h-16 rounded-full gradient-primary flex items-center justify-center mb-2">
+        <div className="w-16 h-16 rounded-full gradient-primary primary-edge flex items-center justify-center mb-2">
           {verificationRequired ? <Mail className="w-8 h-8 text-[var(--color-on-primary)]" /> : <Check className="w-8 h-8 text-[var(--color-on-primary)]" />}
         </div>
         <h2 className="font-display text-2xl font-semibold text-[var(--color-on-surface)]">
@@ -851,7 +851,7 @@ export function BookingForm({
                 <div className={cn(
                   "w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-colors",
                   isActive
-                    ? "gradient-primary text-[var(--color-on-primary)]"
+                    ? "gradient-primary primary-edge text-[var(--color-on-primary)]"
                     : isDone
                     ? "bg-[var(--color-primary-text)]/10 text-[var(--color-primary-text)]"
                     : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)]"
@@ -933,7 +933,7 @@ export function BookingForm({
               </div>
               <div className="grid grid-cols-7 mb-1">
                 {t.daysShort.map((d) => (
-                  <div key={d} className="text-center text-[10px] font-bold uppercase tracking-[0.05em] text-[var(--color-outline)] py-1">
+                  <div key={d} className="text-center text-[10px] font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] py-1">
                     {d}
                   </div>
                 ))}
@@ -994,7 +994,7 @@ export function BookingForm({
                   <p className="text-sm text-[var(--color-on-surface-variant)]">
                     {t.noTimes}
                   </p>
-                  <p className="text-xs text-[var(--color-outline)] mt-1">
+                  <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">
                     {t.pickAnother}
                   </p>
                 </div>
@@ -1471,6 +1471,8 @@ function PartySizePicker({
       {Array.from({ length: max }, (_, i) => i + 1).map((n) => (
         <button
           key={n}
+          type="button"
+          aria-pressed={value === n}
           onClick={() => onChange(n)}
           className={cn(
             "w-10 h-10 rounded-md text-sm font-medium transition-colors",
@@ -1526,6 +1528,8 @@ function TimeSlotPicker({
         {slots.map((time) => (
           <button
             key={time}
+            type="button"
+            aria-pressed={value === time}
             onClick={() => onChange(time)}
             className={cn(
               "w-full px-4 h-11 rounded-md text-sm font-medium transition-colors flex items-center",
@@ -1547,6 +1551,8 @@ function TimeSlotPicker({
       {slots.map((time) => (
         <button
           key={time}
+          type="button"
+          aria-pressed={value === time}
           onClick={() => onChange(time)}
           className={cn(
             "px-3 h-10 rounded-md text-sm font-medium transition-colors",

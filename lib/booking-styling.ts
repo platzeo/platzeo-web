@@ -399,7 +399,13 @@ export function normalizeThemeMode(v: unknown): BookingThemeMode {
  * A few mid-tones (a medium grey, some oranges) take neither with 4.5:1; the
  * fill is then moved a few percent until one of them does.
  */
-export function primaryFillColors(primary: string): { fill: string; container: string; on: string } {
+export function primaryFillColors(primary: string): {
+  fill: string;
+  container: string;
+  on: string;
+  /** The fill while the pointer is over a button; the text stays readable on it. */
+  hover: string;
+} {
   let fill = primary;
   const on =
     contrastRatio(TEXT_ON_DARK_FILL, fill) >= contrastRatio(TEXT_ON_LIGHT_FILL, fill)
@@ -415,7 +421,57 @@ export function primaryFillColors(primary: string): { fill: string; container: s
       ? [lightenHex(fill, 0.25), lightenHex(fill, 0.12), darkenHex(fill, 0.15)]
       : [darkenHex(fill, 0.15), darkenHex(fill, 0.07), lightenHex(fill, 0.2)];
   const container = candidates.find((c) => contrastRatio(on, c) >= MIN_TEXT_CONTRAST) ?? fill;
-  return { fill, container, on };
+  // Hover used to fade the whole button to 90 %, which took a mid-tone such
+  // as #e63946 from 4.5:1 to 4.2:1. It is a second fill now, on which the
+  // text is checked like on the first.
+  const hoverCandidates =
+    on === TEXT_ON_DARK_FILL
+      ? [darkenHex(fill, 0.2), lightenHex(fill, 0.12)]
+      : [darkenHex(fill, 0.1), lightenHex(fill, 0.25)];
+  const hover =
+    hoverCandidates.find((c) => c !== fill && contrastRatio(on, c) >= MIN_TEXT_CONTRAST) ?? fill;
+  return { fill, container, on, hover };
+}
+
+/** Smallest contrast the shape of a control needs against what surrounds it
+ *  (WCAG 1.4.11): a selected day against its neighbours, a button against
+ *  the card. */
+export const MIN_SHAPE_CONTRAST = 3;
+
+/**
+ * Shares of the accent that the button styles paint over the surface:
+ * a bookable day, the "soft" button, and what the pointer adds. None exceeds
+ * ACCENT_TINT, up to which the accent is readable on its own tint.
+ */
+export const BUTTON_TINTS = { day: 0.1, soft: 0.15, softHover: 0.2, outlinedHover: 0.1 } as const;
+
+/**
+ * What a primary button sits on: the card of the form and of a dialog. (A
+ * selected day sits on the calendar panel, but a selection always carries
+ * its ring. A seamless embed has no card: there the button sits on the
+ * website around it, whose colour nobody here can know.)
+ */
+function buttonBackground(scheme: BookingScheme): string {
+  const v = scheme === "dark" ? DARK_SURFACE_VARS : LIGHT_SURFACE_VARS;
+  return v["--color-surface-container-lowest"];
+}
+
+/**
+ * The line drawn around a filled button. A fill that stands out from the card
+ * it sits on needs none ("transparent"). A very light brand colour on the light theme,
+ * or a very dark one on the dark theme, would leave a button that cannot be
+ * told from the card it sits on (#fff7d6 on white: 1.08:1); it gets a line in
+ * the accent, which has 4.5:1 on every surface.
+ */
+export function primaryEdgeColor(primary: string, scheme: BookingScheme): string {
+  const { fill, container } = primaryFillColors(primary);
+  // Both ends of the gradient count: a button must not fade into the card
+  // at one corner.
+  const card = buttonBackground(scheme);
+  const standsOut =
+    contrastRatio(fill, card) >= MIN_SHAPE_CONTRAST &&
+    contrastRatio(container, card) >= MIN_SHAPE_CONTRAST;
+  return standsOut ? "transparent" : primaryAccentColor(primary, scheme);
 }
 
 /** Surfaces that text in the primary colour sits on, per scheme. */
@@ -499,6 +555,7 @@ function schemeVars(primary: string, scheme: BookingScheme): Record<string, stri
     ...(scheme === "dark" ? DARK_SURFACE_VARS : LIGHT_SURFACE_VARS),
     "--color-primary-text": accent,
     "--color-status-confirmed": accent,
+    "--color-primary-edge": primaryEdgeColor(primary, scheme),
   };
 }
 
@@ -522,7 +579,7 @@ export function computeBookingVars({
 }): BookingVars {
   const primary = isValidHex(primaryColor) ? primaryColor.toLowerCase() : DEFAULT_PRIMARY_COLOR;
   const mode = normalizeThemeMode(themeMode);
-  const { fill, container, on } = primaryFillColors(primary);
+  const { fill, container, on, hover } = primaryFillColors(primary);
   const textOnPhoto = hasHeroImage && heroStyle !== "sidebyside";
 
   // Hero text: on the photo (darkened by HERO_IMAGE_OVERLAY) it is white; on
@@ -546,7 +603,7 @@ export function computeBookingVars({
   const inlineVars: Record<string, string> = {
     "--color-primary": fill,
     "--color-primary-container": container,
-    "--color-primary-hover": darkenHex(fill, 0.2),
+    "--color-primary-hover": hover,
     "--color-on-primary": on,
     ...heroVars,
   };
@@ -663,23 +720,66 @@ export function buildScopedBookingCss({
   // went transparent and left white text on the light page. Text and outline
   // use the accent (`--color-primary-text`), which is readable on the page
   // surfaces in both schemes; the fill colour is not.
+  //
+  // Every style gives an enabled button a shape that has 3:1 against the
+  // card: its fill, or a line in the accent where the fill cannot ("soft",
+  // "outlined", and a filled button in a colour close to the page). A soft
+  // button in a pale brand colour used to be a grey bar that read as
+  // disabled. The line is an inset shadow, so no button changes its size.
   const pressable = `.${scope} button.gradient-primary, .${scope} a.gradient-primary`;
+  const hovered = `.${scope} button.gradient-primary:hover:not(:disabled), .${scope} a.gradient-primary:hover`;
+  const accent = "var(--color-primary-text)";
+  const tint = (share: number) => `color-mix(in srgb, ${accent} ${Math.round(share * 100)}%, transparent)`;
+  // Hover never fades the button (`hover:opacity-90` cost the label its
+  // contrast); it changes the fill to one the label is readable on.
+  let hover: string;
   if (buttonStyle === "outlined") {
     parts.push(
       `${pressable} {`,
       `  background: transparent !important;`,
-      `  color: var(--color-primary-text) !important;`,
-      `  border: 1px solid var(--color-primary-text) !important;`,
+      `  color: ${accent} !important;`,
+      `  box-shadow: inset 0 0 0 1px ${accent};`,
       `}`,
     );
+    hover = `background: ${tint(BUTTON_TINTS.outlinedHover)} !important`;
   } else if (buttonStyle === "soft") {
     parts.push(
       `${pressable} {`,
-      `  background: color-mix(in srgb, var(--color-primary-text) 15%, transparent) !important;`,
-      `  color: var(--color-primary-text) !important;`,
+      `  background: ${tint(BUTTON_TINTS.soft)} !important;`,
+      `  color: ${accent} !important;`,
+      `  box-shadow: inset 0 0 0 1px ${accent};`,
       `}`,
     );
+    hover = `background: ${tint(BUTTON_TINTS.softHover)} !important`;
+  } else {
+    parts.push(`${pressable} { box-shadow: inset 0 0 0 1px var(--color-primary-edge, transparent); }`);
+    // As an image, like the gradient it replaces. A background colour would
+    // fade in from transparent (the buttons animate their colours) while
+    // the gradient is gone at once: the button flashed white under the
+    // pointer.
+    hover = "background-image: linear-gradient(var(--color-primary-hover), var(--color-primary-hover))";
   }
+  // The same line for what is always filled, whatever the button style: the
+  // circle of the current step, the tick of the done screen and the buttons
+  // of the event and activity dialogs.
+  parts.push(`.${scope} .primary-edge { box-shadow: inset 0 0 0 1px var(--color-primary-edge, transparent); }`);
+  // Only where a pointer can hover: on a touch screen the hover of the last
+  // tap would stick to the day or time the guest has just chosen.
+  parts.push(`@media (hover: hover) { ${hovered} { ${hover}; opacity: 1; } }`);
+
+  // What the guest has chosen (day, time, party size, and the slot and
+  // duration in the activity dialog) is told apart by more than a colour: a
+  // ring in the accent and bolder digits, in every button style. The ring
+  // has 4.5:1 against the neighbours and the surface whatever the brand
+  // colour is. With "soft" the selected day used to differ from the other
+  // days by 1.1:1 and nothing else. After the button rules on purpose: same
+  // specificity, so the ring replaces the thinner line of a button.
+  parts.push(
+    `.${scope} button[aria-pressed="true"] {`,
+    `  box-shadow: inset 0 0 0 var(--selected-ring, 2px) ${accent};`,
+    `  font-weight: 600;`,
+    `}`,
+  );
 
   if (autoDarkVars && Object.keys(autoDarkVars).length > 0) {
     const decls = Object.entries(autoDarkVars)

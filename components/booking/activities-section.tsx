@@ -404,7 +404,7 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, embe
         className={
           "px-2 min-h-10 rounded-md text-sm font-medium border transition-colors " +
           (isSelected
-            ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-[var(--color-on-primary)]"
+            ? "[--selected-ring:1px] border-[var(--color-primary-text)] bg-[var(--color-primary)] text-[var(--color-on-primary)]"
             : s.available
               ? "border-[var(--color-outline-variant)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)]"
               : "border-[var(--color-outline-variant)] text-[var(--color-on-surface-variant)] opacity-30 cursor-not-allowed")
@@ -567,7 +567,7 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, embe
                         className={
                           "px-3 min-h-10 rounded-md text-sm font-medium border " +
                           (d === duration
-                            ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-[var(--color-on-primary)]"
+                            ? "[--selected-ring:1px] border-[var(--color-primary-text)] bg-[var(--color-primary)] text-[var(--color-on-primary)]"
                             : "border-[var(--color-outline-variant)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)]")
                         }
                       >
@@ -631,7 +631,7 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, embe
                 type="button"
                 disabled={!slot}
                 onClick={() => setStep("form")}
-                className="w-full mt-2 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-md bg-[var(--color-primary)] text-[var(--color-on-primary)] text-sm font-semibold disabled:opacity-50 cursor-pointer"
+                className="w-full mt-2 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-md bg-[var(--color-primary)] primary-edge text-[var(--color-on-primary)] text-sm font-semibold disabled:opacity-50 cursor-pointer"
               >
                 {t.next}
               </button>
@@ -745,7 +745,7 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, embe
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full mt-2 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-md bg-[var(--color-primary)] text-[var(--color-on-primary)] text-sm font-semibold disabled:opacity-50 cursor-pointer"
+                className="w-full mt-2 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-md bg-[var(--color-primary)] primary-edge text-[var(--color-on-primary)] text-sm font-semibold disabled:opacity-50 cursor-pointer"
               >
                 {submitting && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
                 {selected.confirmationMode === "request" ? t.submitRequest : t.submit}

@@ -366,7 +366,7 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, embedded = 
                       <button
                         type="button"
                         onClick={() => openEvent(ev)}
-                        className="text-sm font-medium px-4 min-h-11 flex-shrink-0 rounded-md bg-[var(--color-primary)] text-[var(--color-on-primary)] cursor-pointer"
+                        className="text-sm font-medium px-4 min-h-11 flex-shrink-0 rounded-md bg-[var(--color-primary)] primary-edge text-[var(--color-on-primary)] cursor-pointer"
                       >
                         {t.signUp}
                       </button>
@@ -533,7 +533,7 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, embedded = 
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full mt-2 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-md bg-[var(--color-primary)] text-[var(--color-on-primary)] text-sm font-semibold disabled:opacity-50 cursor-pointer"
+                className="w-full mt-2 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-md bg-[var(--color-primary)] primary-edge text-[var(--color-on-primary)] text-sm font-semibold disabled:opacity-50 cursor-pointer"
               >
                 {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
                 {t.submit}

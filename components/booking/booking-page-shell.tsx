@@ -411,7 +411,7 @@ function LegalFooter({
         href="https://platzeo.de"
         target="_blank"
         rel="noopener noreferrer"
-        className="text-[11px] text-[var(--color-outline)] hover:underline"
+        className="text-[11px] text-[var(--color-on-surface-variant)] hover:underline"
       >
         {t.poweredBy}
       </a>

@@ -3,11 +3,13 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
   BOOKING_FONTS,
+  BUTTON_TINTS,
   CUSTOM_CSS_MAX_LENGTH,
   DARK_SURFACE_VARS,
   DEFAULT_PRIMARY_COLOR,
   HERO_IMAGE_OVERLAY,
   LIGHT_SURFACE_VARS,
+  MIN_SHAPE_CONTRAST,
   MIN_TEXT_CONTRAST,
   accentContrast,
   buildScopedBookingCss,
@@ -24,15 +26,23 @@ import {
   normalizeHexInput,
   normalizeThemeMode,
   primaryAccentColor,
+  primaryEdgeColor,
   primaryFillColors,
   sanitizeCustomCss,
 } from "@/lib/booking-styling";
 
-// Every stylesheet carries this rule (the focus line of an input in the
-// readable accent colour); the tests below look at what comes on top of it.
+// Every stylesheet carries these rules: the focus line of an input in the
+// readable accent colour, the line around a filled button that would vanish
+// on the page, the hover fill and the ring of a selected day, time or party
+// size. The tests below look at what comes on top of them.
 const FOCUS_RULE = ".s .input-underline:focus { border-bottom-color: var(--color-primary-text); }";
-const withoutFocusRule = (css: string) =>
-  css.split("\n").filter((line) => line !== FOCUS_RULE).join("\n");
+const BASE_CSS = buildScopedBookingCss({ scope: "s" });
+const SELECTED_RULE = [
+  '.s button[aria-pressed="true"] {',
+  "  box-shadow: inset 0 0 0 var(--selected-ring, 2px) var(--color-primary-text);",
+  "  font-weight: 600;",
+  "}",
+].join("\n");
 
 describe("booking fonts", () => {
   it("offers the five fonts and nothing else", () => {
@@ -447,8 +457,12 @@ describe("computeBookingVars", () => {
 });
 
 describe("buildScopedBookingCss", () => {
-  it("emits only the focus rule without settings", () => {
-    expect(buildScopedBookingCss({ scope: "s" })).toBe(FOCUS_RULE);
+  it("always carries the focus line, the hover fill and the ring of a selection", () => {
+    expect(BASE_CSS.split("\n")[0]).toBe(FOCUS_RULE);
+    expect(BASE_CSS).toContain(".s button.gradient-primary, .s a.gradient-primary { box-shadow: inset 0 0 0 1px var(--color-primary-edge, transparent); }");
+    expect(BASE_CSS).toContain(".s .primary-edge { box-shadow: inset 0 0 0 1px var(--color-primary-edge, transparent); }");
+    expect(BASE_CSS).toContain("{ background-image: linear-gradient(var(--color-primary-hover), var(--color-primary-hover)); opacity: 1; } }");
+    expect(BASE_CSS.endsWith(SELECTED_RULE)).toBe(true);
   });
 
   it("scopes the font to the booking page", () => {
@@ -465,25 +479,30 @@ describe("buildScopedBookingCss", () => {
   });
 
   it("ignores a corner radius that is not a finite number", () => {
-    expect(buildScopedBookingCss({ scope: "s", cornerRadius: Number.NaN })).toBe(FOCUS_RULE);
-    expect(buildScopedBookingCss({ scope: "s", cornerRadius: Number.POSITIVE_INFINITY })).toBe(FOCUS_RULE);
-    expect(buildScopedBookingCss({ scope: "s", cornerRadius: null })).toBe(FOCUS_RULE);
+    expect(buildScopedBookingCss({ scope: "s", cornerRadius: Number.NaN })).toBe(BASE_CSS);
+    expect(buildScopedBookingCss({ scope: "s", cornerRadius: Number.POSITIVE_INFINITY })).toBe(BASE_CSS);
+    expect(buildScopedBookingCss({ scope: "s", cornerRadius: null })).toBe(BASE_CSS);
   });
 
   it("styles the primary button for outlined and soft, and leaves filled alone", () => {
-    expect(buildScopedBookingCss({ scope: "s", buttonStyle: "outlined" })).toContain("border: 1px solid var(--color-primary-text)");
-    expect(buildScopedBookingCss({ scope: "s", buttonStyle: "soft" })).toContain("color-mix(in srgb, var(--color-primary-text) 15%, transparent)");
-    expect(buildScopedBookingCss({ scope: "s", buttonStyle: "filled" })).toBe(FOCUS_RULE);
-    expect(buildScopedBookingCss({ scope: "s", buttonStyle: "anything" })).toBe(FOCUS_RULE);
+    const outlined = buildScopedBookingCss({ scope: "s", buttonStyle: "outlined" });
+    expect(outlined).toContain("background: transparent !important;");
+    expect(outlined).toContain("box-shadow: inset 0 0 0 1px var(--color-primary-text);");
+    const soft = buildScopedBookingCss({ scope: "s", buttonStyle: "soft" });
+    expect(soft).toContain("background: color-mix(in srgb, var(--color-primary-text) 15%, transparent) !important;");
+    expect(soft).toContain("box-shadow: inset 0 0 0 1px var(--color-primary-text);");
+    expect(buildScopedBookingCss({ scope: "s", buttonStyle: "filled" })).toBe(BASE_CSS);
+    expect(buildScopedBookingCss({ scope: "s", buttonStyle: "anything" })).toBe(BASE_CSS);
   });
 
   // AC-002: the rules used to match every `.gradient-primary`. The hero has
   // that class as well, lost its background and kept its white text.
   it("restyles buttons and links only, never the hero", () => {
-    for (const buttonStyle of ["outlined", "soft"]) {
-      const css = withoutFocusRule(buildScopedBookingCss({ scope: "s", buttonStyle }));
-      const selector = css.slice(0, css.indexOf("{")).trim();
-      expect(selector, buttonStyle).toBe(".s button.gradient-primary, .s a.gradient-primary");
+    for (const buttonStyle of ["filled", "outlined", "soft"]) {
+      const css = buildScopedBookingCss({ scope: "s", buttonStyle });
+      const uses = css.match(/\S*\.gradient-primary/g) ?? [];
+      expect(uses.length, buttonStyle).toBeGreaterThan(0);
+      for (const use of uses) expect(["button.gradient-primary", "a.gradient-primary"], buttonStyle).toContain(use);
     }
   });
 
@@ -513,12 +532,12 @@ describe("buildScopedBookingCss", () => {
   });
 
   it("wraps accepted custom CSS in the scope and drops rejected custom CSS", () => {
-    expect(withoutFocusRule(buildScopedBookingCss({ scope: "s", customCss: "h1 { color: red }" }))).toBe(".s { h1 { color: red } }");
-    expect(buildScopedBookingCss({ scope: "s", customCss: "} body { display:none } .x {" })).toBe(FOCUS_RULE);
-    expect(buildScopedBookingCss({ scope: "s", customCss: "</style><script>alert(1)</script>" })).toBe(FOCUS_RULE);
+    expect(buildScopedBookingCss({ scope: "s", customCss: "h1 { color: red }" })).toBe(`${BASE_CSS}\n.s { h1 { color: red } }`);
+    expect(buildScopedBookingCss({ scope: "s", customCss: "} body { display:none } .x {" })).toBe(BASE_CSS);
+    expect(buildScopedBookingCss({ scope: "s", customCss: "</style><script>alert(1)</script>" })).toBe(BASE_CSS);
     // Stored CSS with an address of another server: the address never reaches the page.
-    expect(withoutFocusRule(buildScopedBookingCss({ scope: "s", customCss: "h1 { color: red } p { background: image-set('https://evil.example/a.png' 1x) }" }))).toBe(
-      ".s { h1 { color: red } p { background: image-set('' 1x) } }",
+    expect(buildScopedBookingCss({ scope: "s", customCss: "h1 { color: red } p { background: image-set('https://evil.example/a.png' 1x) }" })).toBe(
+      `${BASE_CSS}\n.s { h1 { color: red } p { background: image-set('' 1x) } }`,
     );
   });
 
@@ -599,7 +618,10 @@ describe("readable colours for every design combination", () => {
       fill: DEFAULT_PRIMARY_COLOR,
       container: lightenHex(DEFAULT_PRIMARY_COLOR, 0.25),
       on: "#ffffff",
+      hover: darkenHex(DEFAULT_PRIMARY_COLOR, 0.2),
     });
+    // A fill that stands out from the page gets no line around it.
+    expect(primaryEdgeColor(DEFAULT_PRIMARY_COLOR, "light")).toBe("transparent");
     expect(primaryAccentColor(DEFAULT_PRIMARY_COLOR, "light")).toBe(DEFAULT_PRIMARY_COLOR);
     // Only the unreadable mid-tones are moved, and only a little.
     expect(primaryFillColors("#ffd400").fill).toBe("#ffd400");
@@ -697,5 +719,289 @@ describe("readable colours for every design combination", () => {
       }
     }
     expect(combinations).toBe(PRIMARIES.length * 3 * 3 * 4 * 2);
+  });
+});
+
+/* ── What the guest has chosen, and what can be pressed ───────────────────
+ * G-07, VP-02: with "Sanft" the selected day differed from the other days by
+ * 1.1:1 and nothing else, for every brand colour; a very light colour on the
+ * light theme left a filled selection at 1.2:1 and a soft "Weiter" that read
+ * as disabled. The rules:
+ *   - a selected day, time or party size carries a ring and bolder digits,
+ *     and its fill or its ring has 3:1 against every neighbour and surface;
+ *   - an enabled primary button has a label with 4.5:1 and a shape (fill or
+ *     line) with 3:1 against the card; disabled, both drop by a third or more;
+ *   - the label keeps 4.5:1 while the pointer is over the button.
+ * The colours below are what the stylesheet of buildScopedBookingCss paints;
+ * the test further down ties the two together.
+ * ─────────────────────────────────────────────────────────────────────── */
+
+type ButtonStyle = (typeof BUTTON_STYLES)[number];
+
+interface ControlLook {
+  /** One colour, or both ends of the gradient. */
+  fills: string[];
+  label: string;
+  /** The 1 px line of a button, if it has one. */
+  line: string | null;
+  hoverFills: string[];
+}
+
+/** A primary button, or the fill and label of a selection, on `bg`. */
+function controlLook(
+  buttonStyle: ButtonStyle,
+  inline: Record<string, string>,
+  scheme: Record<string, string>,
+  bg: string,
+): ControlLook {
+  const accent = scheme["--color-primary-text"];
+  if (buttonStyle === "outlined") {
+    return { fills: [bg], label: accent, line: accent, hoverFills: [mixHex(accent, bg, BUTTON_TINTS.outlinedHover)] };
+  }
+  if (buttonStyle === "soft") {
+    return {
+      fills: [mixHex(accent, bg, BUTTON_TINTS.soft)],
+      label: accent,
+      line: accent,
+      hoverFills: [mixHex(accent, bg, BUTTON_TINTS.softHover)],
+    };
+  }
+  const edge = scheme["--color-primary-edge"];
+  return {
+    fills: [inline["--color-primary"], inline["--color-primary-container"]],
+    label: inline["--color-on-primary"],
+    line: edge === "transparent" ? null : edge,
+    hoverFills: [inline["--color-primary-hover"]],
+  };
+}
+
+const lowest = (values: number[]) => Math.min(...values);
+
+/** Every combination of brand colour, theme and button style, per scheme. */
+function forEveryDesign(
+  run: (design: {
+    label: string;
+    buttonStyle: ButtonStyle;
+    inline: Record<string, string>;
+    scheme: Record<string, string>;
+    /** Where a selection can sit. */
+    surfaces: string[];
+    /** Where a primary button sits: the card of the form or of a dialog. */
+    buttonSurfaces: string[];
+  }) => void,
+): number {
+  let count = 0;
+  for (const primaryColor of PRIMARIES) {
+    for (const themeMode of THEMES) {
+      for (const buttonStyle of BUTTON_STYLES) {
+        const vars = computeBookingVars({ primaryColor, themeMode, hasHeroImage: false });
+        const schemes =
+          themeMode === "auto"
+            ? ([["light", vars.baseVars], ["dark", vars.autoDarkVars]] as const)
+            : ([[themeMode, vars.inlineVars]] as const);
+        for (const [name, scheme] of schemes) {
+          count++;
+          const v = scheme as Record<string, string>;
+          run({
+            label: `${primaryColor} ${themeMode}/${name} ${buttonStyle}`,
+            buttonStyle,
+            inline: vars.inlineVars,
+            scheme: v,
+            // The card, the calendar, the page (seamless embed) and a panel.
+            surfaces: [
+              v["--color-surface-container-lowest"],
+              v["--color-surface-container-low"],
+              v["--color-surface"],
+              v["--color-surface-container"],
+            ],
+            buttonSurfaces: [v["--color-surface-container-lowest"]],
+          });
+        }
+      }
+    }
+  }
+  return count;
+}
+
+describe("selected against unselected, enabled against disabled", () => {
+  it("tells the selected day, time and party size apart by a ring with 3:1, in every design", () => {
+    const count = forEveryDesign(({ label, buttonStyle, inline, scheme, surfaces }) => {
+      const ring = scheme["--color-primary-text"];
+      for (const bg of surfaces) {
+        const selected = controlLook(buttonStyle, inline, scheme, bg);
+        // What sits next to a selection: the surface itself, a bookable day
+        // (also under the pointer), a time or party size (also under the
+        // pointer), and an outlined slot of the activity dialog.
+        const neighbours = [
+          bg,
+          mixHex(ring, bg, BUTTON_TINTS.day),
+          mixHex(ring, bg, 0.2),
+          scheme["--color-surface-container"],
+          scheme["--color-surface-container-high"],
+        ];
+        for (const neighbour of neighbours) {
+          const byFill = lowest(selected.fills.map((fill) => contrastRatio(fill, neighbour)));
+          const byRing = contrastRatio(ring, neighbour);
+          expect(Math.max(byFill, byRing), `${label}: selection on ${bg} next to ${neighbour}`).toBeGreaterThanOrEqual(MIN_SHAPE_CONTRAST);
+          // The ring alone is enough, so the rule holds whatever the fill is.
+          expect(byRing, `${label}: ring on ${bg} next to ${neighbour}`).toBeGreaterThanOrEqual(MIN_SHAPE_CONTRAST);
+        }
+        for (const fill of selected.fills) {
+          expect(contrastRatio(selected.label, fill), `${label}: digits of the selection on ${fill}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+        }
+      }
+    });
+    // light, dark, and both schemes of auto
+    expect(count).toBe(PRIMARIES.length * 4 * BUTTON_STYLES.length);
+  });
+
+  it("gives an enabled primary button a readable label and a shape with 3:1, and takes both away when disabled", () => {
+    forEveryDesign(({ label, buttonStyle, inline, scheme, buttonSurfaces }) => {
+      for (const bg of buttonSurfaces) {
+        const button = controlLook(buttonStyle, inline, scheme, bg);
+        const enabledLabel = lowest(button.fills.map((fill) => contrastRatio(button.label, fill)));
+        const enabledShape = Math.max(
+          lowest(button.fills.map((fill) => contrastRatio(fill, bg))),
+          button.line ? contrastRatio(button.line, bg) : 0,
+        );
+        expect(enabledLabel, `${label}: label on ${bg}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+        expect(enabledShape, `${label}: shape on ${bg}`).toBeGreaterThanOrEqual(MIN_SHAPE_CONTRAST);
+
+        // Disabled: the whole button at 50 % (`disabled:opacity-50`).
+        const faded = (colour: string) => mixHex(colour, bg, 0.5);
+        const disabledLabel = lowest(button.fills.map((fill) => contrastRatio(faded(button.label), faded(fill))));
+        const disabledShape = Math.max(
+          lowest(button.fills.map((fill) => contrastRatio(faded(fill), bg))),
+          button.line ? contrastRatio(faded(button.line), bg) : 0,
+        );
+        expect(disabledLabel * 1.5, `${label}: disabled label ${disabledLabel.toFixed(2)} against ${enabledLabel.toFixed(2)} on ${bg}`).toBeLessThanOrEqual(enabledLabel);
+        expect(disabledShape * 1.5, `${label}: disabled shape ${disabledShape.toFixed(2)} against ${enabledShape.toFixed(2)} on ${bg}`).toBeLessThanOrEqual(enabledShape);
+      }
+    });
+  });
+
+  // VP-03: hover faded a filled button to 90 %, 4.19:1 for #e63946.
+  it("keeps the label readable while the pointer is over a button", () => {
+    forEveryDesign(({ label, buttonStyle, inline, scheme, surfaces }) => {
+      for (const bg of surfaces) {
+        const button = controlLook(buttonStyle, inline, scheme, bg);
+        for (const fill of button.hoverFills) {
+          expect(contrastRatio(button.label, fill), `${label}: label on hover fill ${fill}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+        }
+      }
+    });
+    for (const primary of [...PRIMARIES, "#e63946", "#7f7f7f", "#d9477a"]) {
+      const { on, hover } = primaryFillColors(primary);
+      expect(contrastRatio(on, hover), primary).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+    }
+    // The fade is switched off where the hover fill is set.
+    for (const buttonStyle of BUTTON_STYLES) {
+      const css = buildScopedBookingCss({ scope: "s", buttonStyle });
+      expect(css, buttonStyle).toMatch(/@media \(hover: hover\) \{ \.s button\.gradient-primary:hover:not\(:disabled\), \.s a\.gradient-primary:hover \{ background(?:-image)?: [^;]+; opacity: 1; \} \}/);
+    }
+  });
+
+  it("draws a line around a filled button only where the fill cannot be told from the page", () => {
+    // The verifier's cases: #fff7d6 on the light theme, #0a0a14 on the dark one.
+    expect(contrastRatio("#fff7d6", LIGHT_SURFACE_VARS["--color-surface-container-lowest"])).toBeLessThan(1.2);
+    expect(primaryEdgeColor("#fff7d6", "light")).toBe(primaryAccentColor("#fff7d6", "light"));
+    expect(primaryEdgeColor("#fff7d6", "dark")).toBe("transparent");
+    expect(primaryEdgeColor("#0a0a14", "dark")).toBe(primaryAccentColor("#0a0a14", "dark"));
+    expect(primaryEdgeColor("#0a0a14", "light")).toBe("transparent");
+    // Every seeded colour and the usual reds and golds stand out from a
+    // light card on their own; a yellow does not.
+    for (const plain of ["#0f4c5c", "#6b1f3a", "#7a4a21", "#2e7d4f", "#b8860b", "#c2553f", "#d9477a", "#e63946"]) {
+      expect(primaryEdgeColor(plain, "light"), plain).toBe("transparent");
+    }
+    expect(primaryEdgeColor("#ffd400", "light")).toBe(primaryAccentColor("#ffd400", "light"));
+    // The line follows the scheme, so in auto mode it is not inline.
+    const auto = computeBookingVars({ primaryColor: "#fff7d6", themeMode: "auto", hasHeroImage: false });
+    expect(auto.inlineVars["--color-primary-edge"]).toBeUndefined();
+    expect(auto.baseVars?.["--color-primary-edge"]).toBe(primaryAccentColor("#fff7d6", "light"));
+    expect(auto.autoDarkVars?.["--color-primary-edge"]).toBe("transparent");
+  });
+
+  // The colours above are only worth something if the page uses them.
+  it("paints exactly these colours: the stylesheet and the components agree with the test", () => {
+    const tint = (share: number) => `color-mix(in srgb, var(--color-primary-text) ${Math.round(share * 100)}%, transparent)`;
+    for (const buttonStyle of BUTTON_STYLES) {
+      const css = buildScopedBookingCss({ scope: "s", buttonStyle });
+      // The ring comes last among the button rules, so it wins over the line.
+      expect(css.endsWith(SELECTED_RULE), buttonStyle).toBe(true);
+      if (buttonStyle === "soft") {
+        expect(css).toContain(`background: ${tint(BUTTON_TINTS.soft)} !important;`);
+        expect(css).toContain(`{ background: ${tint(BUTTON_TINTS.softHover)} !important; opacity: 1; }`);
+      }
+      if (buttonStyle === "outlined") {
+        expect(css).toContain(`{ background: ${tint(BUTTON_TINTS.outlinedHover)} !important; opacity: 1; }`);
+      }
+    }
+    // Tints never go past the share up to which the accent is checked.
+    for (const share of Object.values(BUTTON_TINTS)) expect(share).toBeLessThanOrEqual(0.2);
+
+    const read = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8");
+    const form = read("components/booking/booking-form.tsx");
+    // Day, party size and both time pickers announce and mark the selection.
+    expect(form.match(/aria-pressed=\{isSelected\}/g)?.length).toBe(1);
+    expect(form.match(/aria-pressed=\{value === n\}/g)?.length).toBe(1);
+    expect(form.match(/aria-pressed=\{value === time\}/g)?.length).toBe(2);
+    expect(form).toContain(`bg-[var(--color-primary-text)]/${BUTTON_TINTS.day * 100} text-[var(--color-primary-text)]`);
+    // The primary button fades to 50 % when disabled.
+    expect(read("components/ui/button.tsx")).toContain("disabled:opacity-50");
+    // Slot and duration in the activity dialog: accent border plus one pixel of ring.
+    const activities = read("components/booking/activities-section.tsx");
+    expect(activities.match(/aria-pressed=/g)?.length).toBe(2);
+    expect(activities.match(/\[--selected-ring:1px\] border-\[var\(--color-primary-text\)\] bg-\[var\(--color-primary\)\]/g)?.length).toBe(2);
+    // Always-filled parts carry the line of a filled button.
+    for (const file of ["components/booking/booking-form.tsx", "components/booking/activities-section.tsx", "components/booking/events-list.tsx"]) {
+      const text = read(file);
+      const filled = text.match(/(?:gradient-primary|bg-\[var\(--color-primary\)\]) (?:primary-edge|\S+)/g) ?? [];
+      const withoutLine = text
+        .split("\n")
+        .filter((line) => /bg-\[var\(--color-primary\)\]/.test(line) && !line.includes("primary-edge") && !line.includes("--selected-ring"));
+      expect(withoutLine, file).toEqual([]);
+      expect(filled.length, file).toBeGreaterThan(0);
+    }
+  });
+});
+
+/* ── Small grey text ──────────────────────────────────────────────────────
+ * VP-03: the weekday row of the calendar and "Powered by platzeo" used the
+ * outline grey, 4.03:1 and 4.22:1 on the light theme for every brand colour.
+ * ─────────────────────────────────────────────────────────────────────── */
+describe("grey text on the booking page", () => {
+  it("has 4.5:1 for secondary text on every surface, which the outline grey has not", () => {
+    for (const vars of [LIGHT_SURFACE_VARS, DARK_SURFACE_VARS]) {
+      for (const name of ["--color-surface", "--color-surface-container-lowest", "--color-surface-container-low", "--color-surface-container"]) {
+        expect(contrastRatio(vars["--color-on-surface-variant"], vars[name]), name).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+      }
+    }
+    expect(contrastRatio(LIGHT_SURFACE_VARS["--color-outline"], LIGHT_SURFACE_VARS["--color-surface-container-low"])).toBeLessThan(MIN_TEXT_CONTRAST);
+    expect(contrastRatio(LIGHT_SURFACE_VARS["--color-outline"], LIGHT_SURFACE_VARS["--color-surface"])).toBeLessThan(MIN_TEXT_CONTRAST);
+  });
+
+  it("uses the outline grey for no text a guest has to read", () => {
+    const root = process.cwd();
+    for (const file of [
+      "components/booking/booking-form.tsx",
+      "components/booking/booking-page-shell.tsx",
+      "components/booking/events-list.tsx",
+      "components/booking/activities-section.tsx",
+      "components/booking/guest-dialog.tsx",
+    ]) {
+      const lines = readFileSync(path.join(root, file), "utf8").split("\n");
+      const offenders = lines.filter(
+        (line) =>
+          /(?<![:\w-])text-\[var\(--color-outline\)\]/.test(line) &&
+          // A spinner is not text, and a day that cannot be booked is disabled.
+          !line.includes("Loader2") &&
+          !line.includes("opacity-40"),
+      );
+      expect(offenders, file).toEqual([]);
+    }
+    const form = readFileSync(path.join(root, "components/booking/booking-form.tsx"), "utf8");
+    expect(form).toMatch(/t\.daysShort\.map\(\(d\) => \(\s*<div key=\{d\} className="[^"]*text-\[var\(--color-on-surface-variant\)\]/);
+    const shell = readFileSync(path.join(root, "components/booking/booking-page-shell.tsx"), "utf8");
+    expect(shell).toMatch(/className="text-\[11px\] text-\[var\(--color-on-surface-variant\)\] hover:underline"\s*>\s*\{t\.poweredBy\}/);
   });
 });
