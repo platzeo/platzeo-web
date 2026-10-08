@@ -27,6 +27,8 @@ export type TeamMember = {
   roleLabel: string;
   customRole: { id: string; name: string } | null;
   pendingInvite: boolean;
+  /** The invitation was never accepted and its link no longer works. */
+  inviteExpired?: boolean;
   deviceCount: number;
   isSelf: boolean;
   manageable: boolean;
@@ -263,9 +265,15 @@ function MemberRow({
             )}
           </p>
           <p className="break-all text-sm text-[var(--color-on-surface-variant)]">{member.email}</p>
-          {member.pendingInvite && (
+          {member.pendingInvite && !member.inviteExpired && (
             <p className="mt-1 text-sm text-[var(--color-status-pending)]">
               Einladung offen: Die Person hat noch kein Passwort festgelegt.
+            </p>
+          )}
+          {member.inviteExpired && (
+            <p className="mt-1 text-sm text-[var(--color-error)]">
+              Einladung abgelaufen: Der Link aus der E-Mail gilt nicht mehr. Bitte senden Sie die
+              Einladung erneut.
             </p>
           )}
         </div>

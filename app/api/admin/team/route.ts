@@ -56,6 +56,15 @@ export async function GET() {
           and ${passwordResetTokens.purpose} = 'invite'
           and ${passwordResetTokens.usedAt} is null
       )`,
+      // An invitation link works for 72 hours. Afterwards the person is
+      // still "invited", but the link in their mail is dead.
+      inviteUsable: sql<boolean>`exists (
+        select 1 from ${passwordResetTokens}
+        where ${passwordResetTokens.userId} = ${users.id}
+          and ${passwordResetTokens.purpose} = 'invite'
+          and ${passwordResetTokens.usedAt} is null
+          and ${passwordResetTokens.expiresAt} > now()
+      )`,
       deviceCount: sql<number>`(
         select count(*)::int from ${staffDevices}
         where ${staffDevices.userId} = ${users.id}
@@ -88,6 +97,7 @@ export async function GET() {
       memberSince: r.memberSince,
       lastLoginAt: r.lastLoginAt,
       pendingInvite: r.pendingInvite,
+      inviteExpired: r.pendingInvite && !r.inviteUsable,
       deviceCount: r.deviceCount,
       isSelf: r.userId === ctx.user.id,
       // The server decides again on every change; this only saves the UI
