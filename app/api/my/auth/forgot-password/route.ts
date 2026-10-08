@@ -10,6 +10,7 @@ import { sendGuestFirstPasswordEmail } from "@/lib/email/account-mails";
 import { appBaseUrl, clientIp } from "@/lib/security";
 import { accountAttemptLimit, rateLimitDb } from "@/lib/api-rate-limit";
 import { refuseForeignOrigin } from "@/lib/guest-origin";
+import { answerFloor } from "@/lib/answer-floor";
 
 const schema = z.object({
   email: z.string().trim().email().max(255),
@@ -45,9 +46,14 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // From here on every answer takes equally long: with an account there is
+  // a token to write, without one nothing (S2CG-1).
+  const hold = answerFloor();
+
   // Whatever is wrong with the body: the same answer as for a real request.
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
+    await hold();
     return Response.json({ ok: true });
   }
 
@@ -58,6 +64,7 @@ export async function POST(request: NextRequest) {
     share: 3,
   });
   if (!rlEmail.ok) {
+    await hold();
     return Response.json(
       { error: "too_many_requests", retryAfter: rlEmail.retryAfter },
       { status: 429, headers: { "Retry-After": String(rlEmail.retryAfter) } },
@@ -94,5 +101,6 @@ export async function POST(request: NextRequest) {
     console.error("[guest forgot-password] failed:", err);
   }
 
+  await hold();
   return Response.json({ ok: true });
 }

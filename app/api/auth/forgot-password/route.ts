@@ -9,6 +9,7 @@ import {
   hashToken,
 } from "@/lib/security";
 import { rateLimitDb } from "@/lib/api-rate-limit";
+import { answerFloor } from "@/lib/answer-floor";
 
 export async function POST(request: Request) {
   // Per-IP and per-email throttle to blunt account-enumeration and
@@ -21,6 +22,10 @@ export async function POST(request: Request) {
       { status: 429, headers: { "Retry-After": String(rlIp.retryAfter) } }
     );
   }
+
+  // From here on every answer takes equally long, whether or not the
+  // address has an account (S2CG-1).
+  const hold = answerFloor();
 
   // Anything that is not `{ "email": "<address>" }` gets the same answer as
   // an unknown address: nothing to look up, nothing revealed.
@@ -35,11 +40,13 @@ export async function POST(request: Request) {
     "Falls ein Konto mit dieser E-Mail existiert, haben wir Ihnen einen Link zum Zurücksetzen gesendet.";
 
   if (!email || email.length > 255 || /[\u0000-\u001f\u007f]/.test(email)) {
+    await hold();
     return Response.json({ message: successMessage });
   }
 
   const rlEmail = await rateLimitDb(`forgot:email:${email}`, 5, 60 * 60_000);
   if (!rlEmail.ok) {
+    await hold();
     return Response.json({ message: successMessage });
   }
 
@@ -50,6 +57,7 @@ export async function POST(request: Request) {
     .limit(1);
 
   if (!user) {
+    await hold();
     return Response.json({ message: successMessage });
   }
 
@@ -66,6 +74,7 @@ export async function POST(request: Request) {
     );
 
   if (recentTokens.length >= 3) {
+    await hold();
     return Response.json({ message: successMessage });
   }
 
@@ -83,15 +92,14 @@ export async function POST(request: Request) {
   // Host-header injection cannot redirect users to an attacker.
   const resetUrl = `${appBaseUrl()}/reset-password?token=${encodeURIComponent(token)}`;
 
-  try {
-    await sendPasswordResetEmail({
-      email: user.email,
-      firstName: user.firstName,
-      resetUrl,
-    });
-  } catch (err) {
-    console.error("[forgot-password] Failed to send email:", err);
-  }
+  // Not awaited: the answer must not wait for the mail server, which only
+  // an address with an account would make it do.
+  sendPasswordResetEmail({
+    email: user.email,
+    firstName: user.firstName,
+    resetUrl,
+  }).catch((err) => console.error("[forgot-password] Failed to send email:", err));
 
+  await hold();
   return Response.json({ message: successMessage });
 }

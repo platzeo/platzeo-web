@@ -12,6 +12,7 @@ import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { z } from "zod";
 import { rateLimitDb } from "@/lib/api-rate-limit";
+import { SIGNUP_FLOOR_MS, answerFloor } from "@/lib/answer-floor";
 // Turns the validator's own English texts ("Too big: expected number to be
 // <=100") into German sentences; messages the schema names are kept.
 import { fieldErrors } from "@/lib/api-errors";
@@ -120,6 +121,10 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // From here on a known and a new address do different work: one floor
+  // under both answers (S2CG-1).
+  const hold = answerFloor(SIGNUP_FLOOR_MS);
+
   // Seed the account with an unreachable random password.  The user sets a real
   // password via the invite email link; there is no auto-login path.
   // Hashed before the address is looked up, so both outcomes take equally long.
@@ -131,7 +136,9 @@ export async function POST(request: NextRequest) {
     .where(eq(users.email, data.email))
     .limit(1);
   if (existingUser) {
-    return alreadyRegistered(data.email, existingUser.firstName, data.slug);
+    const answer = await alreadyRegistered(data.email, existingUser.firstName, data.slug);
+    await hold();
+    return answer;
   }
   // An address an account moved away from less than seven days ago is kept
   // for it: the link "that was not me" puts it back, and it could not if a
@@ -246,7 +253,9 @@ export async function POST(request: NextRequest) {
       );
     }
     if (isUniqueViolation(err, "users_email_idx")) {
-      return alreadyRegistered(data.email, data.firstName, data.slug);
+      const answer = await alreadyRegistered(data.email, data.firstName, data.slug);
+      await hold();
+      return answer;
     }
     console.error("[signup] failed:", err);
     return Response.json(
@@ -265,6 +274,8 @@ export async function POST(request: NextRequest) {
   }).catch((err) =>
     console.error("[signup] Failed to send invite email:", err),
   );
+
+  await hold();
 
   return Response.json(
     {

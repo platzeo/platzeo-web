@@ -8,6 +8,7 @@ import { sendGuestMagicLinkEmail } from "@/lib/email";
 import { clientIp } from "@/lib/security";
 import { accountAttemptLimit, rateLimitDb } from "@/lib/api-rate-limit";
 import { refuseForeignOrigin } from "@/lib/guest-origin";
+import { answerFloor } from "@/lib/answer-floor";
 
 const schema = z.object({
   email: z.string().email(),
@@ -38,16 +39,22 @@ export async function POST(request: NextRequest) {
   const rlIp = await rateLimitDb(`my:magic:ip:${ip}`, 10, 60 * 60_000);
   if (!rlIp.ok) return tooMany(rlIp.retryAfter);
 
+  // From here on every answer takes equally long, whether or not the
+  // address has an account (S2CG-1).
+  const hold = answerFloor();
+
   let body: unknown;
   try {
     body = await request.json();
   } catch {
     // Always return ok=true - don't leak whether email parsing failed.
+    await hold();
     return Response.json({ ok: true });
   }
 
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
+    await hold();
     return Response.json({ ok: true });
   }
 
@@ -57,7 +64,10 @@ export async function POST(request: NextRequest) {
     ceiling: [15, 60 * 60_000],
     share: 3,
   });
-  if (!rlEmail.ok) return tooMany(rlEmail.retryAfter);
+  if (!rlEmail.ok) {
+    await hold();
+    return tooMany(rlEmail.retryAfter);
+  }
 
   const [account] = await db
     .select({
@@ -75,16 +85,19 @@ export async function POST(request: NextRequest) {
       const token = await issueMagicLinkToken(account.id, "magic");
       const baseUrl = process.env.AUTH_URL || "http://localhost:3000";
       const loginUrl = `${baseUrl}/my/magic/${token}`;
-      await sendGuestMagicLinkEmail({
+      // Not awaited: the answer must not wait for the mail server, which
+      // only an address with an account would make it do.
+      sendGuestMagicLinkEmail({
         email: account.email,
         firstName: account.firstName,
         loginUrl,
         lang: account.locale,
-      });
+      }).catch((err) => console.error("[guest magic-link] mail failed:", err));
     } catch (err) {
       console.error("[guest magic-link] failed:", err);
     }
   }
 
+  await hold();
   return Response.json({ ok: true });
 }

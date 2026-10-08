@@ -20,6 +20,7 @@ import { clientIp } from "@/lib/security";
 import { guestLangFromHeader } from "@/lib/loyalty/guest-i18n";
 import { GUEST_PASSWORD_MAX, GUEST_PASSWORD_MIN } from "@/lib/guest-account-texts";
 import { rateLimitDb } from "@/lib/api-rate-limit";
+import { SIGNUP_FLOOR_MS, answerFloor } from "@/lib/answer-floor";
 import { refuseForeignOrigin } from "@/lib/guest-origin";
 
 const signupSchema = z.object({
@@ -57,6 +58,10 @@ export async function POST(request: NextRequest) {
       { status: 400 },
     );
   }
+
+  // From here on an address with an account and a new one do different
+  // work: one floor under both answers (S2CG-1).
+  const hold = answerFloor(SIGNUP_FLOOR_MS);
 
   const data = parsed.data;
   // Postgres refuses a NUL byte in text; answer it like any other bad value.
@@ -124,6 +129,7 @@ export async function POST(request: NextRequest) {
         console.error("[guest signup] issue sign-in token failed:", err);
       }
     }
+    await hold();
     return Response.json({ ok: true, verificationRequired: true });
   }
 
@@ -172,5 +178,6 @@ export async function POST(request: NextRequest) {
     console.error("[guest signup] issue verify token failed:", err);
   }
 
+  await hold();
   return Response.json({ ok: true, verificationRequired: true });
 }
