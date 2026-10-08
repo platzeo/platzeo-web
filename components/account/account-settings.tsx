@@ -6,6 +6,10 @@ import { Check, KeyRound, Loader2, Shield, User, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
+// A sentence somebody can act on: a 5xx or a dropped connection has no text
+// for people ("Internal Server Error", "Failed to fetch"); the server's own
+// German refusals are passed on (S2AD-1).
+import { adminErrorMessage, CONNECTION_ERROR, SERVER_ERROR } from "@/lib/admin-errors";
 import { usePathname, useRouter } from "next/navigation";
 import { useOptionalAccess } from "@/components/access-provider";
 import { useRoleContext } from "@/components/admin/access/role-context";
@@ -146,7 +150,7 @@ export function AccountSettings() {
       // The shell shows the name too; let the layout read it again.
       router.refresh();
     } catch (err) {
-      setProfileError(err instanceof Error ? err.message : "Speichern fehlgeschlagen");
+      setProfileError(adminErrorMessage(err, "Die Änderungen konnten nicht gespeichert werden. Bitte versuchen Sie es erneut."));
     } finally {
       setProfileLoading(false);
     }
@@ -160,7 +164,7 @@ export function AccountSettings() {
       setPendingEmail(sent?.pendingEmail ?? null);
       setPendingMail(sent?.mailed === false ? "failed" : "resent");
     } catch (err) {
-      setProfileError(err instanceof Error ? err.message : "Die E-Mail konnte nicht gesendet werden.");
+      setProfileError(adminErrorMessage(err, "Die E-Mail konnte nicht gesendet werden. Bitte versuchen Sie es erneut."));
     } finally {
       setPendingBusy(false);
     }
@@ -170,11 +174,21 @@ export function AccountSettings() {
     setPendingBusy(true);
     setProfileError(null);
     try {
-      const res = await fetch("/api/platform/settings/email-change", { method: "DELETE" });
+      let res: Response;
+      try {
+        res = await fetch("/api/platform/settings/email-change", { method: "DELETE" });
+      } catch {
+        throw new Error(CONNECTION_ERROR);
+      }
       // 404: nothing is waiting any more (confirmed or run out meanwhile).
       if (!res.ok && res.status !== 404) {
+        if (res.status >= 500) throw new Error(SERVER_ERROR);
         const body = await res.json().catch(() => null);
-        throw new Error(body?.error ?? "Die Änderung konnte nicht abgebrochen werden.");
+        throw new Error(
+          typeof body?.error === "string" && body.error
+            ? body.error
+            : "Die Änderung konnte nicht abgebrochen werden. Bitte versuchen Sie es erneut.",
+        );
       }
       setPendingEmail(null);
       if (res.status === 404) {
@@ -209,7 +223,7 @@ export function AccountSettings() {
       setPasswordSuccess(true);
       setTimeout(() => setPasswordSuccess(false), 3000);
     } catch (err) {
-      setPasswordError(err instanceof Error ? err.message : "Das Passwort konnte nicht geändert werden");
+      setPasswordError(adminErrorMessage(err, "Das Passwort konnte nicht geändert werden. Bitte versuchen Sie es erneut."));
     } finally {
       setPasswordLoading(false);
     }
