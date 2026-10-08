@@ -38,6 +38,8 @@ export interface CalendarReservation {
   tableNames?: string[];
   guest: { firstName: string; lastName: string } | null;
   table: { name: string } | null;
+  /** When the row last changed (ISO); for a completed visit, when it was completed. */
+  updatedAt?: string | null;
 }
 
 export interface CalendarShift {

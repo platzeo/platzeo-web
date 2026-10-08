@@ -10,7 +10,7 @@ import { db, schema } from "../helpers/db";
 import { uniqueEmail } from "../helpers/env";
 import { createOwnedRestaurant, createUser, type OwnedRestaurant } from "../helpers/fixtures";
 import { createOrganisation } from "../helpers/roles";
-import { todayStr } from "@/lib/dates";
+import { dateStrInTz, timeStrInTz, todayStr } from "@/lib/dates";
 import { expect, expectNoHorizontalOverflow, loginAs, test, type Page } from "./fixtures";
 
 const VIEWS = ["Tag", "Woche", "Monat", "Belegung"];
@@ -297,6 +297,55 @@ test("a closed day says Geschlossen with its reason and keeps its reservations",
   await expectNoHorizontalOverflow(page);
   // No failed request and no console error for a role that may not edit the hours.
   expect(issues.all()).toEqual([]);
+});
+
+test("a table that was seated again shows its two visits next to each other in the occupancy view", async ({
+  page,
+  context,
+}) => {
+  // The first party sat down 40 minutes ago and has just left; the next one
+  // sits at the same table now. Both were planned for 90 minutes.
+  const now = new Date();
+  const before = new Date(now.getTime() - 40 * 60_000);
+  test.skip(dateStrInTz(before) !== todayStr(), "needs 40 minutes of today behind it");
+  const home = await calendarWorld([]);
+  const restaurantId = home.restaurant.id;
+  const visit = async (name: string, at: Date, status: "completed" | "seated") => {
+    const [guest] = await db
+      .insert(schema.guests)
+      .values({ restaurantId, firstName: name, lastName: "Test", email: uniqueEmail("gast") })
+      .returning();
+    await db.insert(schema.reservations).values({
+      restaurantId,
+      guestId: guest.id,
+      tableId: home.tables[0].id,
+      date: todayStr(),
+      time: timeStrInTz(at),
+      partySize: 2,
+      durationMinutes: 90,
+      status,
+      source: "walkin",
+      // The status change sets this; for the first party it is when it left.
+      updatedAt: now,
+    });
+  };
+  await visit("Erst", before, "completed");
+  await visit("Zweit", now, "seated");
+  await loginAs(context, home.owner.email, home.owner.password);
+
+  await openCalendar(page, "Belegung");
+  const first = page.getByRole("button", { name: /· Erst Test ·/ });
+  const second = page.getByRole("button", { name: /· Zweit Test ·/ });
+  await expect(first).toHaveCount(1);
+  await expect(second).toHaveCount(1);
+  // The finished visit says when it ended, and its bar ends there.
+  await expect(first).toHaveAccessibleName(new RegExp(` ${timeStrInTz(before)} bis ${timeStrInTz(now)} · Erst Test · 2 Personen$`));
+  // The timeline scrolls sideways on narrow screens; positions are compared, not visibility.
+  const a = await first.evaluate((el) => el.getBoundingClientRect().toJSON());
+  const b = await second.evaluate((el) => el.getBoundingClientRect().toJSON());
+  expect(a.width, "the finished visit is drawn").toBeGreaterThan(10);
+  expect(a.x + a.width, "the first bar ends where the second starts").toBeLessThanOrEqual(b.x + 0.5);
+  expect(b.x - (a.x + a.width), "and no gap opens between them").toBeLessThan(2);
 });
 
 test("service gets the day plan and no buttons for what it may not do", async ({ page, context, issues }) => {

@@ -9,6 +9,7 @@ import { useAdminStore } from "@/lib/store";
 import { useRealtimeTick } from "@/lib/realtime-client";
 import type { ReservationStatus } from "@/lib/types";
 import { axisRange, tableLabel, timeToMinutes } from "@/lib/calendar-layout";
+import { minuteToTime, tableSpans, visitSpan, type VisitSpan } from "@/lib/calendar-visits";
 import { closedLabel, closureOn, closureReason, closureSentence, closuresInRange } from "@/lib/calendar-closures";
 import {
   CalendarNav,
@@ -177,18 +178,6 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
     return reservations.filter((r) => r.date >= fromStr && r.date <= toStr && isDrawn(r));
   }, [reservations, fromStr, toStr]);
 
-  // The hours of the day view: the shifts of that weekday and every
-  // reservation of the day, also one outside the opening hours.
-  const { startHour, endHour } = useMemo(() => {
-    const dayShifts = shifts.filter((s) => s.isActive && s.dayOfWeek === dayOfWeek);
-    return axisRange(dayShifts, range === "day" ? rangeRes : [], {
-      padHours: 0,
-      fallback: { startHour: 17, endHour: 24 },
-    });
-  }, [shifts, dayOfWeek, range, rangeRes]);
-
-  const totalMinutes = (endHour - startHour) * 60;
-
   const sortedTables = useMemo(() => {
     return [...tables].sort((a, b) => {
       const areaCmp = areaName(a.area).localeCompare(areaName(b.area));
@@ -214,18 +203,51 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
     return map;
   }, [rangeRes]);
 
+  // From when to when each party holds each of its tables. A visit that is
+  // over is drawn as long as it lasted, not as long as it was planned: a
+  // table that was seated again would otherwise show two bars on top of each
+  // other (lib/calendar-visits.ts). The row without a table is no table,
+  // so nothing there is cut to fit its neighbour.
+  const spansByTable = useMemo(() => {
+    const map = new Map<string, Map<string, VisitSpan>>();
+    for (const [tableId, list] of resByTable) {
+      map.set(tableId, tableId === NO_TABLE_ROW ? new Map(list.map((r) => [r.id, visitSpan(r)])) : tableSpans(list));
+    }
+    return map;
+  }, [resByTable]);
+
+  // The hours of the day view: the shifts of that weekday and every
+  // reservation of the day as it is drawn, also one outside the opening
+  // hours and one that stayed longer than planned.
+  const { startHour, endHour } = useMemo(() => {
+    const dayShifts = shifts.filter((s) => s.isActive && s.dayOfWeek === dayOfWeek);
+    const drawn =
+      range === "day"
+        ? [...spansByTable.values()].flatMap((spans) =>
+            [...spans].map(([id, span]) => ({
+              id,
+              time: minuteToTime(span.start),
+              durationMinutes: Math.max(1, span.end - span.start),
+            })),
+          )
+        : [];
+    return axisRange(dayShifts, drawn, {
+      padHours: 0,
+      fallback: { startHour: 17, endHour: 24 },
+    });
+  }, [shifts, dayOfWeek, range, spansByTable]);
+
+  const totalMinutes = (endHour - startHour) * 60;
+
   // For day-range: x axis = minutes in hour window
   // For week/month: x axis = days (full day)
   const totalUnits =
     range === "day" ? totalMinutes : rangeDays * 24 * 60;
 
-  function reservationBar(r: OccReservation): { leftPct: number; widthPct: number } | null {
+  function reservationBar(r: OccReservation, span: VisitSpan): { leftPct: number; widthPct: number } | null {
     if (range === "day") {
-      const start = Math.max(timeToMinutes(r.time), startHour * 60);
-      const end = Math.min(
-        timeToMinutes(r.time) + (r.durationMinutes || 90),
-        endHour * 60,
-      );
+      const start = Math.max(span.start, startHour * 60);
+      const end = Math.min(span.end, endHour * 60);
       if (end <= start) return null;
       return {
         leftPct: ((start - startHour * 60) / totalMinutes) * 100,
@@ -237,8 +259,9 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
     // clocks go forward, and off by one west of UTC.
     const dayIndex = daysBetweenStr(fromStr, r.date);
     if (dayIndex < 0 || dayIndex >= rangeDays) return null;
-    const startMin = dayIndex * 24 * 60 + timeToMinutes(r.time);
-    const endMin = startMin + (r.durationMinutes || 90);
+    const startMin = dayIndex * 24 * 60 + span.start;
+    const endMin = dayIndex * 24 * 60 + span.end;
+    if (endMin <= startMin) return null;
     return {
       leftPct: (startMin / totalUnits) * 100,
       widthPct: ((endMin - startMin) / totalUnits) * 100,
@@ -250,18 +273,18 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
     let occupied = 0;
     for (const t of sortedTables) {
       const list = resByTable.get(t.id) || [];
+      const spans = spansByTable.get(t.id);
       for (const r of list) {
+        const span = spans?.get(r.id);
+        if (!span) continue;
         if (range === "day") {
-          const start = Math.max(timeToMinutes(r.time), startHour * 60);
-          const end = Math.min(
-            timeToMinutes(r.time) + (r.durationMinutes || 90),
-            endHour * 60,
-          );
+          const start = Math.max(span.start, startHour * 60);
+          const end = Math.min(span.end, endHour * 60);
           if (end > start) occupied += end - start;
         } else {
           const dayIndex = daysBetweenStr(fromStr, r.date);
           if (dayIndex < 0 || dayIndex >= rangeDays) continue;
-          occupied += r.durationMinutes || 90;
+          occupied += Math.max(0, span.end - span.start);
         }
       }
     }
@@ -270,6 +293,7 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
   }, [
     sortedTables,
     resByTable,
+    spansByTable,
     range,
     rangeDays,
     fromStr,
@@ -495,6 +519,7 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
                       ...sortedTables,
                     ].map((t) => {
                       const list = resByTable.get(t.id) || [];
+                      const spans = spansByTable.get(t.id);
                       return (
                         <div
                           key={t.id}
@@ -517,16 +542,21 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
                             ))}
                             {/* Reservations */}
                             {list.map((r) => {
-                              const bar = reservationBar(r);
-                              if (!bar) return null;
+                              const span = spans?.get(r.id);
+                              const bar = span ? reservationBar(r, span) : null;
+                              if (!span || !bar) return null;
                               const tables = tableLabel(r);
                               const combined = tablesOf(r).length > 1;
-                              const title = `${shortDate(r.date)} ${(r.time || "").slice(
-                                0,
-                                5,
-                              )} · ${guestName(r)} · ${r.partySize} ${
-                                r.partySize === 1 ? "Person" : "Personen"
-                              }${combined ? ` · Tische ${tables}` : ""}`;
+                              const time = (r.time || "").slice(0, 5);
+                              // A visit that is over says when it ended; one that was
+                              // over before its planned time says so in words.
+                              const ended = span.actual ? minuteToTime(span.end) : null;
+                              const endedEarly = span.actual && span.end <= timeToMinutes(r.time);
+                              const title = `${shortDate(r.date)} ${time}${ended && !endedEarly ? ` bis ${ended}` : ""} · ${guestName(
+                                r,
+                              )} · ${r.partySize} ${r.partySize === 1 ? "Person" : "Personen"}${
+                                combined ? ` · Tische ${tables}` : ""
+                              }${endedEarly ? ` · beendet um ${ended}` : ""}`;
                               // Wide enough for "19:30 · 2P" at the narrowest the track gets.
                               const showLabel =
                                 range === "day" &&
@@ -541,7 +571,15 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
                                   }}
                                   title={title}
                                   aria-label={title}
-                                  className="absolute top-0 bottom-0 rounded-sm transition-opacity hover:opacity-80 cursor-pointer flex items-center px-1 overflow-hidden"
+                                  // In the day a bar is exactly as wide as its time. It
+                                  // has no padding of its own, which kept a short visit
+                                  // 8 px wide and pushed it into the next one. In the
+                                  // week and the month a day is a few dozen pixels, and
+                                  // a bar is a mark of at least 8 px, or nobody saw it.
+                                  className={cn(
+                                    "absolute top-0 bottom-0 rounded-sm transition-opacity hover:opacity-80 cursor-pointer flex items-center overflow-hidden",
+                                    range !== "day" && "min-w-2",
+                                  )}
                                   style={{
                                     left: `${bar.leftPct}%`,
                                     width: `${bar.widthPct}%`,
@@ -549,8 +587,8 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
                                   }}
                                 >
                                   {showLabel && (
-                                    <span className="text-[10px] font-semibold text-white whitespace-nowrap truncate">
-                                      {(r.time || "").slice(0, 5)} ·{" "}
+                                    <span className="min-w-0 px-1 text-[10px] font-semibold text-white whitespace-nowrap truncate">
+                                      {time} ·{" "}
                                       {r.partySize}P
                                       {combined ? ` · ${tables}` : ""}
                                     </span>
