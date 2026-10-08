@@ -249,7 +249,7 @@ export function restaurantDefs(ctx: Ctx): RestaurantDef[] {
       status: "suspended",
       ageDays: 200,
       special:
-        "Suspended. Staff get 403 on restaurant endpoints. Has future reservations (the reminder cron must skip them) and an API key.",
+        "Suspended. Staff get 403 on restaurant endpoints. Has future reservations (the reminder cron still reminds their guests: decision B8) and an API key.",
       settings: {
         description: "Steaks und Burger vom Holzkohlegrill.",
         address: "Schanzenstraße 7, 20357 Hamburg",
