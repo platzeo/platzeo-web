@@ -22,6 +22,7 @@ import { formatRestaurantAddress } from "@/lib/restaurant-address";
 import "@/components/booking/fonts/booking-fonts.css";
 import { getBookingStrings } from "@/lib/booking-i18n";
 import { resolveBookingLang, type BookingLang } from "@/lib/booking-errors";
+import { storedGuestLang } from "@/lib/guest-language";
 import { getPublicRestaurant } from "@/lib/public-restaurant";
 import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
 import { ManageClient, type ManageKind } from "./manage-client";
@@ -30,6 +31,8 @@ type Query = {
   token?: string | string[];
   resource_token?: string | string[];
   event_token?: string | string[];
+  /** The language the guest booked in; links in mails carry it. */
+  lang?: string | string[];
 };
 
 interface Props {
@@ -66,9 +69,10 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const { slug } = await params;
   const r = await getPublicRestaurant(slug);
   if (!r) return {};
-  const lang = resolveBookingLang(r.bookingLanguage);
+  const query = await searchParams;
+  const lang = storedGuestLang(query.lang) ?? resolveBookingLang(r.bookingLanguage);
   const name = r.pageTitle || r.name;
-  const label = PAGE_LABEL[lang][linkOf(await searchParams).kind];
+  const label = PAGE_LABEL[lang][linkOf(query).kind];
   return {
     title: name ? `${label} – ${name}` : label,
     // A page behind a personal link has no place in a search index.
@@ -85,7 +89,7 @@ export default async function ManageReservationPage({ params, searchParams }: Pr
   // redirects. Links in mails already sent carry the old slug and the token.
   if (!r) return redirectOldSlugOrNotFound(slug, "/manage", query);
 
-  const lang = resolveBookingLang(r.bookingLanguage);
+  const lang = storedGuestLang(query.lang) ?? resolveBookingLang(r.bookingLanguage);
   const t = getBookingStrings(lang);
   const hasHeroImage = !!r.heroImageUrl;
 

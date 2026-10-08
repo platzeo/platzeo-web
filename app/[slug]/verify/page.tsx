@@ -19,13 +19,14 @@ import { formatRestaurantAddress } from "@/lib/restaurant-address";
 import "@/components/booking/fonts/booking-fonts.css";
 import { getBookingStrings } from "@/lib/booking-i18n";
 import { resolveBookingLang, type BookingLang } from "@/lib/booking-errors";
+import { storedGuestLang } from "@/lib/guest-language";
 import { getPublicRestaurant } from "@/lib/public-restaurant";
 import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
 import { VerifyClient } from "./verify-client";
 
 interface Props {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ token?: string | string[] }>;
+  searchParams: Promise<{ token?: string | string[]; lang?: string | string[] }>;
 }
 
 const SCOPE = "platzeo-verify-page";
@@ -35,11 +36,11 @@ const PAGE_LABEL: Record<BookingLang, string> = {
   en: "Confirm reservation",
 };
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { slug } = await params;
   const r = await getPublicRestaurant(slug);
   if (!r) return {};
-  const lang = resolveBookingLang(r.bookingLanguage);
+  const lang = storedGuestLang((await searchParams).lang) ?? resolveBookingLang(r.bookingLanguage);
   const name = r.pageTitle || r.name;
   return {
     title: name ? `${PAGE_LABEL[lang]} – ${name}` : PAGE_LABEL[lang],
@@ -55,7 +56,7 @@ export default async function VerifyPage({ params, searchParams }: Props) {
   // redirects. Links in mails already sent carry the old slug and the token.
   if (!r) return redirectOldSlugOrNotFound(slug, "/verify", query);
 
-  const lang = resolveBookingLang(r.bookingLanguage);
+  const lang = storedGuestLang(query.lang) ?? resolveBookingLang(r.bookingLanguage);
   const t = getBookingStrings(lang);
   const hasHeroImage = !!r.heroImageUrl;
 
