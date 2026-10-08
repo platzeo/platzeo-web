@@ -160,11 +160,14 @@ export async function safeRequest(
 
   return new Promise((resolve, reject) => {
     let settled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Started before the request exists; it can only fire once `req` does.
+    const timer = setTimeout(() => {
+      req.destroy(new Error("timeout"));
+    }, timeoutMs);
     const finish = (fn: () => void) => {
       if (settled) return;
       settled = true;
-      if (timer) clearTimeout(timer);
+      clearTimeout(timer);
       fn();
     };
 
@@ -217,10 +220,6 @@ export async function safeRequest(
         res.on("error", (err) => finish(() => reject(err)));
       },
     );
-
-    timer = setTimeout(() => {
-      req.destroy(new Error("timeout"));
-    }, timeoutMs);
 
     req.on("error", (err) => finish(() => reject(err)));
     if (options.body !== undefined) req.write(options.body);

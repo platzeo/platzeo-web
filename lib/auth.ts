@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { revokedSessions, users, userRestaurants } from "@/lib/db/schema";
 import { createHmac, randomUUID, timingSafeEqual } from "crypto";
 import { asc, eq, lt, sql } from "drizzle-orm";
-import { clientIp, isClientAddressKnown, rateLimit } from "@/lib/security";
+import { clientIp, isClientAddressKnown } from "@/lib/security";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { COOKIE_DOMAIN, COOKIE_SECURE } from "@/lib/cookie-scope";
 import { personName } from "@/lib/events/actor";
@@ -195,6 +195,9 @@ class TooManyLoginAttempts extends CredentialsSignin {
 export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
   pages: {
     signIn: "/login",
+    // An unknown login route or a broken callback ends on our own login
+    // page, not on the library's English error page.
+    error: "/login",
   },
   cookies: {
     sessionToken: {
@@ -263,18 +266,23 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
           // most five entries per account and hour so an attack cannot flood
           // it. Not awaited: a known and an unknown address answer equally
           // fast. Neither the password nor the address typed is stored.
-          if (rateLimit(`audit-login-failed:${user.id}`, 5, 3_600_000).ok) {
-            void recordEvent(
-              { unknown: true },
-              {
-                action: "auth.login_failed",
-                restaurantId: null,
-                organisationId: user.orgId,
-                entity: { type: "user", id: user.id, label: personName(user) },
-                summary: "Anmeldung fehlgeschlagen: falsches Passwort",
-              },
-            );
-          }
+          // Counted in the database like every other limit, so a restart or
+          // a second server process does not start the count again.
+          void rateLimitDb(`audit-login-failed:${user.id}`, 5, 3_600_000)
+            .then((limit) => {
+              if (!limit.ok) return;
+              return recordEvent(
+                { unknown: true },
+                {
+                  action: "auth.login_failed",
+                  restaurantId: null,
+                  organisationId: user.orgId,
+                  entity: { type: "user", id: user.id, label: personName(user) },
+                  summary: "Anmeldung fehlgeschlagen: falsches Passwort",
+                },
+              );
+            })
+            .catch((err) => console.error("[auth] could not record a failed sign-in:", err));
           return null;
         }
 

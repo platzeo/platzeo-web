@@ -44,6 +44,7 @@ import {
   resourceBookingManageTokens,
   resourceBookings,
   webhookDeliveries,
+  webhookOutbox,
   webhooks,
 } from "@/lib/db/schema";
 import {
@@ -206,6 +207,24 @@ export async function anonymiseGuest(
           tx.select({ id: webhooks.id }).from(webhooks).where(eq(webhooks.restaurantId, restaurantId)),
         ),
         or(...mentions),
+      ),
+    );
+
+  // Deliveries that still wait for a retry hold the same payload and would
+  // send it after the guest is gone: they are removed, unsent.
+  const waiting = [sql`strpos(${webhookOutbox.body}, ${guest.id}) > 0`];
+  if (!isPlaceholderEmail(guest.email)) {
+    waiting.push(sql`strpos(lower(${webhookOutbox.body}), ${guest.email.toLowerCase()}) > 0`);
+  }
+  await tx
+    .delete(webhookOutbox)
+    .where(
+      and(
+        inArray(
+          webhookOutbox.webhookId,
+          tx.select({ id: webhooks.id }).from(webhooks).where(eq(webhooks.restaurantId, restaurantId)),
+        ),
+        or(...waiting),
       ),
     );
 

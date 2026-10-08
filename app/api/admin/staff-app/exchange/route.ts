@@ -282,7 +282,7 @@ export async function POST(request: Request) {
         .returning();
       deviceRow = inserted;
     } else {
-      await db
+      const [refreshed] = await db
         .update(staffDevices)
         .set({
           name: deviceName || existingDevice.name,
@@ -292,8 +292,11 @@ export async function POST(request: Request) {
           permissions: deviceSet,
           lastSeenAt: now,
         })
-        .where(eq(staffDevices.id, existingDevice.id));
-      deviceRow = existingDevice;
+        .where(eq(staffDevices.id, existingDevice.id))
+        .returning();
+      // The row as it is now: the answer names the device as it was just
+      // renamed, not as it was called before.
+      deviceRow = refreshed ?? existingDevice;
     }
   }
 

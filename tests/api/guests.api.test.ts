@@ -204,6 +204,11 @@ async function person(options: { restaurant?: "a1" | "b1"; email?: string; phone
       { webhookId: rows.webhook.id, event: "reservation.created", statusCode: 200, success: true, requestBody: '{"data":{"guest":{"id":"somebody-else"}}}' },
     ])
     .returning();
+  // Webhook deliveries that still wait for a retry (H2-I-2): one carries the guest, one somebody else.
+  await db.insert(schema.webhookOutbox).values([
+    { webhookId: rows.webhook.id, event: "guest.updated", body: JSON.stringify({ outboxOf: guest.id, guest: { email } }) },
+    { webhookId: rows.webhook.id, event: "guest.updated", body: JSON.stringify({ outboxOf: "somebody-else" }) },
+  ]);
 
   return { guest, lastName, email, visit, cancelled, noShow, card, event, signup, otherSignup, booking, push, delivery, otherDelivery, restaurantId };
 }
@@ -584,6 +589,16 @@ describe("deleting a guest", () => {
         event: "reservation.created",
       });
       expect((await one(db.select().from(schema.webhookDeliveries).where(eq(schema.webhookDeliveries.id, p.otherDelivery.id))))?.requestBody).toContain("somebody-else");
+    });
+
+    it("removes the webhook deliveries of the guest that still wait for a retry (H2-I-2)", async () => {
+      const waitingOutbox = await db
+        .select({ body: schema.webhookOutbox.body })
+        .from(schema.webhookOutbox)
+        .where(eq(schema.webhookOutbox.webhookId, p.delivery.webhookId));
+      const outboxBodies = waitingOutbox.map((w) => w.body ?? "");
+      expect(outboxBodies.some((b) => b.includes(p.guest.id) || b.includes(p.email))).toBe(false);
+      expect(outboxBodies.some((b) => b.includes('"outboxOf":"somebody-else"'))).toBe(true);
     });
 
     it("keeps the stand-in row out of the guest list and away from every guest route", async () => {

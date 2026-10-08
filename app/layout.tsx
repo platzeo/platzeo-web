@@ -29,7 +29,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="de" className={`${inter.variable} ${manrope.variable} h-full`}>
+    // suppressHydrationWarning: English guest pages (app/my/layout.tsx) set
+    // `lang` on this element with an inline script before React takes over,
+    // which React otherwise reports as a mismatch on every such page. It only
+    // covers the attributes of <html> itself.
+    <html lang="de" className={`${inter.variable} ${manrope.variable} h-full`} suppressHydrationWarning>
       <body className="min-h-full antialiased">
         {/*
           Deliberately no global providers/banners here: the root layout also
