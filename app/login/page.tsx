@@ -34,7 +34,9 @@ function LoginForm() {
       } else {
         const role = session.user?.role;
         if (isAboveRestaurantRole(role)) {
-          router.push("/platform/overview");
+          // /platform decides: the overview, or the one restaurant of an
+          // organisation owner who has just that one.
+          router.push("/platform");
         } else {
           router.push("/admin/dashboard");
         }
@@ -105,7 +107,7 @@ function LoginForm() {
     const role = session?.user?.role;
 
     if (isAboveRestaurantRole(role)) {
-      router.push("/platform/overview");
+      router.push("/platform");
     } else {
       router.push("/admin/dashboard");
     }
