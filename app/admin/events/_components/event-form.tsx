@@ -376,7 +376,7 @@ export function EventForm({
                   text={form.signupCapacity}
                   error={errors.signupCapacity}
                   placeholder="unbegrenzt"
-                  onChange={(e) => set("signupCapacity", e.target.value)}
+                  onText={(text) => set("signupCapacity", text)}
                 />
                 {!errors.signupCapacity && capacityHint && <p className={HINT}>{capacityHint}</p>}
               </div>
