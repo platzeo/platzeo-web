@@ -2,16 +2,13 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { resourceCategories } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
-import {
-  requireRestaurantAuth,
-  requireRole,
-  STAFF_ADMIN_ROLES,
-} from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
 import { resourceCategorySchema, zodFieldErrors } from "@/lib/validations";
 
 export async function GET() {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("resources.read");
+  if (ctx instanceof Response) return ctx;
+  const { restaurantId } = ctx;
 
   const rows = await db
     .select()
@@ -23,10 +20,9 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("resources.manage");
+  if (ctx instanceof Response) return ctx;
+  const { restaurantId } = ctx;
 
   const body = await request.json();
   const parsed = resourceCategorySchema.safeParse(body);

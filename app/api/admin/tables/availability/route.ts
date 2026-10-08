@@ -7,7 +7,7 @@ import {
   restaurants,
 } from "@/lib/db/schema";
 import { eq, and, sql } from "drizzle-orm";
-import { requireRestaurantAuth } from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
 import {
   conflictingReservation,
   minutesToTime,
@@ -21,8 +21,9 @@ import {
  * plus upcoming reservations within the warning window and combination groups.
  */
 export async function GET(request: NextRequest) {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("tables.read");
+  if (ctx instanceof Response) return ctx;
+  const restaurantId = ctx.restaurantId;
 
   const date = request.nextUrl.searchParams.get("date");
   const time = request.nextUrl.searchParams.get("time");
@@ -63,7 +64,10 @@ export async function GET(request: NextRequest) {
       areaName: areasSchema.name,
     })
     .from(tablesSchema)
-    .leftJoin(areasSchema, eq(tablesSchema.areaId, areasSchema.id))
+    .leftJoin(
+      areasSchema,
+      and(eq(tablesSchema.areaId, areasSchema.id), eq(areasSchema.restaurantId, restaurantId)),
+    )
     .where(eq(tablesSchema.restaurantId, restaurantId))
     .orderBy(tablesSchema.sortOrder, tablesSchema.name);
 

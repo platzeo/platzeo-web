@@ -2,11 +2,7 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { resources, resourceOpeningHours } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
-import {
-  requireRestaurantAuth,
-  requireRole,
-  STAFF_ADMIN_ROLES,
-} from "@/lib/api-auth";
+import { authorize, notFound } from "@/lib/permissions/authorize";
 import {
   resourceOpeningHoursUpdateSchema,
   zodFieldErrors,
@@ -25,12 +21,12 @@ export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("resources.read");
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
-  const owned = await ensureOwned(id, restaurantId);
-  if (!owned) return Response.json({ error: "Not found" }, { status: 404 });
+  const owned = await ensureOwned(id, ctx.restaurantId);
+  if (!owned) return notFound("Not found");
 
   const rows = await db
     .select()
@@ -45,14 +41,12 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("resources.manage");
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
-  const owned = await ensureOwned(id, restaurantId);
-  if (!owned) return Response.json({ error: "Not found" }, { status: 404 });
+  const owned = await ensureOwned(id, ctx.restaurantId);
+  if (!owned) return notFound("Not found");
 
   const body = await request.json();
   const parsed = resourceOpeningHoursUpdateSchema.safeParse(body);

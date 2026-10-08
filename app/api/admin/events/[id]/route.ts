@@ -1,29 +1,26 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { events } from "@/lib/db/schema";
+import { events, tables } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
-import {
-  requireRestaurantAuth,
-  requireRole,
-  STAFF_ADMIN_ROLES,
-} from "@/lib/api-auth";
+import { authorize, notFound } from "@/lib/permissions/authorize";
+import { belongsToRestaurant } from "@/lib/permissions/ownership";
 import { eventUpdateSchema, zodFieldErrors } from "@/lib/validations";
 
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("events.read");
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
   const [row] = await db
     .select()
     .from(events)
-    .where(and(eq(events.id, id), eq(events.restaurantId, restaurantId)))
+    .where(and(eq(events.id, id), eq(events.restaurantId, ctx.restaurantId)))
     .limit(1);
 
-  if (!row) return Response.json({ error: "Not found" }, { status: 404 });
+  if (!row) return notFound("Not found");
   return Response.json(row);
 }
 
@@ -31,10 +28,8 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("events.manage");
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
   const body = await request.json();
@@ -84,13 +79,25 @@ export async function PUT(
     );
   }
 
+  // Tables an event blocks are stored as references: they must be the
+  // caller's own.
+  if (!(await belongsToRestaurant(tables, data.blockedTableIds, ctx.restaurantId))) {
+    return Response.json(
+      {
+        error: "Tisch nicht gefunden",
+        errors: { blockedTableIds: "Tisch nicht gefunden" },
+      },
+      { status: 400 },
+    );
+  }
+
   const [updated] = await db
     .update(events)
     .set(updates)
-    .where(and(eq(events.id, id), eq(events.restaurantId, restaurantId)))
+    .where(and(eq(events.id, id), eq(events.restaurantId, ctx.restaurantId)))
     .returning();
 
-  if (!updated) return Response.json({ error: "Not found" }, { status: 404 });
+  if (!updated) return notFound("Not found");
   return Response.json(updated);
 }
 
@@ -98,17 +105,15 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("events.manage");
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
   const [deleted] = await db
     .delete(events)
-    .where(and(eq(events.id, id), eq(events.restaurantId, restaurantId)))
+    .where(and(eq(events.id, id), eq(events.restaurantId, ctx.restaurantId)))
     .returning();
 
-  if (!deleted) return Response.json({ error: "Not found" }, { status: 404 });
+  if (!deleted) return notFound("Not found");
   return Response.json({ success: true });
 }

@@ -1,23 +1,32 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { tables, tableStatusEnum } from "@/lib/db/schema";
+import { tables, areas, tags, tableStatusEnum } from "@/lib/db/schema";
 import { eq, and, ne } from "drizzle-orm";
 import { z } from "zod";
-import {
-  requireRestaurantAuth,
-  requireRole,
-  STAFF_ADMIN_ROLES,
-  STAFF_OPS_ROLES,
-} from "@/lib/api-auth";
+import { authorize, notFound } from "@/lib/permissions/authorize";
+import { belongsToRestaurant } from "@/lib/permissions/ownership";
 import { tableUpdateSchema, zodFieldErrors } from "@/lib/validations";
 const tableStatusSchema = z.enum(tableStatusEnum.enumValues);
+
+// Where and how a table sits on the floor plan. A body with nothing but
+// these needs `floorplan.edit` instead of `tables.manage`.
+const FLOOR_PLAN_FIELDS: ReadonlySet<string> = new Set([
+  "posX",
+  "posY",
+  "rotation",
+  "shape",
+  "size",
+  "floorWidth",
+  "floorHeight",
+  "seatLayout",
+]);
 
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize(["tables.set_status", "tables.manage", "floorplan.edit"]);
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
   const body: unknown = await request.json();
@@ -27,13 +36,15 @@ export async function PUT(
 
   const bodyKeys = Object.keys(body);
   const statusOnly = bodyKeys.length === 1 && bodyKeys[0] === "status";
+  const floorPlanOnly =
+    bodyKeys.length > 0 && bodyKeys.every((key) => FLOOR_PLAN_FIELDS.has(key));
 
   const updates: Record<string, unknown> = {};
 
   if (statusOnly) {
-    // Floor staff (incl. hosts on the staff app) may flip a table's state.
-    const forbidden = requireRole(user, STAFF_OPS_ROLES);
-    if (forbidden) return forbidden;
+    // Flipping a table's state is day-to-day floor work.
+    const denied = await ctx.require("tables.set_status");
+    if (denied) return denied;
 
     const status = tableStatusSchema.safeParse((body as { status: unknown }).status);
     if (!status.success) {
@@ -44,9 +55,10 @@ export async function PUT(
     }
     updates.status = status.data;
   } else {
-    // Everything else is layout / configuration — admin roles only.
-    const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-    if (forbidden) return forbidden;
+    // Moving or reshaping a table on the plan is floor-plan work; everything
+    // else is configuration.
+    const denied = await ctx.require(floorPlanOnly ? "floorplan.edit" : "tables.manage");
+    if (denied) return denied;
 
     const parsed = tableUpdateSchema.safeParse(body);
     if (!parsed.success) {
@@ -70,6 +82,26 @@ export async function PUT(
       );
     }
 
+    // Ids that get stored as references must be the caller's own.
+    if (!(await belongsToRestaurant(areas, data.areaId, ctx.restaurantId))) {
+      return Response.json(
+        { error: "Bereich nicht gefunden", errors: { areaId: "Bereich nicht gefunden" } },
+        { status: 400 }
+      );
+    }
+    if (!(await belongsToRestaurant(tags, data.tags, ctx.restaurantId))) {
+      return Response.json(
+        { error: "Tag nicht gefunden", errors: { tags: "Tag nicht gefunden" } },
+        { status: 400 }
+      );
+    }
+    if (!(await belongsToRestaurant(tables, data.combinableWith, ctx.restaurantId))) {
+      return Response.json(
+        { error: "Tisch nicht gefunden", errors: { combinableWith: "Tisch nicht gefunden" } },
+        { status: 400 }
+      );
+    }
+
     for (const [field, value] of Object.entries(data)) {
       if (value !== undefined) updates[field] = value;
     }
@@ -83,12 +115,10 @@ export async function PUT(
   const [updated] = await db
     .update(tables)
     .set(updates)
-    .where(and(eq(tables.id, id), eq(tables.restaurantId, restaurantId)))
+    .where(and(eq(tables.id, id), eq(tables.restaurantId, ctx.restaurantId)))
     .returning();
 
-  if (!updated) {
-    return Response.json({ error: "Table not found" }, { status: 404 });
-  }
+  if (!updated) return notFound("Table not found");
 
   // Sync bidirectional combinableWith when it changes
   if (updates.combinableWith !== undefined) {
@@ -98,7 +128,7 @@ export async function PUT(
     const siblings = await db
       .select({ id: tables.id, combinableWith: tables.combinableWith, combiSeatsLost: tables.combiSeatsLost })
       .from(tables)
-      .where(and(eq(tables.restaurantId, restaurantId), ne(tables.id, id)));
+      .where(and(eq(tables.restaurantId, ctx.restaurantId), ne(tables.id, id)));
 
     for (const sibling of siblings) {
       const siblingCombines = (sibling.combinableWith as string[]) ?? [];
@@ -110,7 +140,7 @@ export async function PUT(
         await db
           .update(tables)
           .set({ combinableWith: [...siblingCombines, id] })
-          .where(eq(tables.id, sibling.id));
+          .where(and(eq(tables.id, sibling.id), eq(tables.restaurantId, ctx.restaurantId)));
       } else if (!shouldLink && isLinked) {
         // Remove this table from sibling's combinableWith and clean up combiSeatsLost
         const siblingSeatsLost = (sibling.combiSeatsLost as Record<string, number>) ?? {};
@@ -121,7 +151,7 @@ export async function PUT(
             combinableWith: siblingCombines.filter((x) => x !== id),
             combiSeatsLost: cleanedSeatsLost,
           })
-          .where(eq(tables.id, sibling.id));
+          .where(and(eq(tables.id, sibling.id), eq(tables.restaurantId, ctx.restaurantId)));
       }
     }
   }
@@ -133,27 +163,23 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("tables.manage");
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
 
   const [deleted] = await db
     .delete(tables)
-    .where(and(eq(tables.id, id), eq(tables.restaurantId, restaurantId)))
+    .where(and(eq(tables.id, id), eq(tables.restaurantId, ctx.restaurantId)))
     .returning();
 
-  if (!deleted) {
-    return Response.json({ error: "Table not found" }, { status: 404 });
-  }
+  if (!deleted) return notFound("Table not found");
 
   // Remove deleted table from all other tables' combinableWith and combiSeatsLost
   const siblings = await db
     .select({ id: tables.id, combinableWith: tables.combinableWith, combiSeatsLost: tables.combiSeatsLost })
     .from(tables)
-    .where(eq(tables.restaurantId, restaurantId));
+    .where(eq(tables.restaurantId, ctx.restaurantId));
 
   for (const sibling of siblings) {
     const siblingCombines = (sibling.combinableWith as string[]) ?? [];
@@ -166,7 +192,7 @@ export async function DELETE(
           combinableWith: siblingCombines.filter((x) => x !== id),
           combiSeatsLost: cleanedSeatsLost,
         })
-        .where(eq(tables.id, sibling.id));
+        .where(and(eq(tables.id, sibling.id), eq(tables.restaurantId, ctx.restaurantId)));
     }
   }
 

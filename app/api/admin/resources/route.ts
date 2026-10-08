@@ -1,19 +1,17 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { resources, resourceBookings } from "@/lib/db/schema";
+import { resources, resourceBookings, resourceCategories } from "@/lib/db/schema";
 import { and, eq, gt, inArray } from "drizzle-orm";
-import {
-  requireRestaurantAuth,
-  requireRole,
-  STAFF_ADMIN_ROLES,
-} from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
+import { belongsToRestaurant } from "@/lib/permissions/ownership";
 import { resourceSchema, zodFieldErrors } from "@/lib/validations";
 
 type FloorStatus = "free" | "reserved" | "occupied" | "maintenance";
 
 export async function GET() {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("resources.read");
+  if (ctx instanceof Response) return ctx;
+  const { restaurantId } = ctx;
 
   const rows = await db
     .select()
@@ -72,10 +70,9 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("resources.manage");
+  if (ctx instanceof Response) return ctx;
+  const { restaurantId } = ctx;
 
   const body = await request.json();
   const parsed = resourceSchema.safeParse(body);
@@ -87,6 +84,11 @@ export async function POST(request: NextRequest) {
   }
 
   const data = parsed.data;
+  // The category is stored as a reference, so it must be one of this restaurant.
+  if (!(await belongsToRestaurant(resourceCategories, data.categoryId, restaurantId))) {
+    return Response.json({ error: "Kategorie nicht gefunden" }, { status: 400 });
+  }
+
   const [created] = await db
     .insert(resources)
     .values({

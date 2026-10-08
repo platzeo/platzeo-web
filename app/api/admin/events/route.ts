@@ -1,17 +1,14 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { events, eventSignups } from "@/lib/db/schema";
+import { events, eventSignups, tables } from "@/lib/db/schema";
 import { and, eq, sql } from "drizzle-orm";
-import {
-  requireRestaurantAuth,
-  requireRole,
-  STAFF_ADMIN_ROLES,
-} from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
+import { belongsToRestaurant } from "@/lib/permissions/ownership";
 import { eventCreateSchema, zodFieldErrors } from "@/lib/validations";
 
 export async function GET() {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("events.read");
+  if (ctx instanceof Response) return ctx;
 
   const rows = await db
     .select({
@@ -26,7 +23,7 @@ export async function GET() {
         sql`${eventSignups.status} != 'cancelled'`,
       ),
     )
-    .where(eq(events.restaurantId, restaurantId))
+    .where(eq(events.restaurantId, ctx.restaurantId))
     .groupBy(events.id)
     .orderBy(events.startsAt);
 
@@ -36,10 +33,8 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("events.manage");
+  if (ctx instanceof Response) return ctx;
 
   const body = await request.json();
   const parsed = eventCreateSchema.safeParse(body);
@@ -52,10 +47,22 @@ export async function POST(request: NextRequest) {
 
   const data = parsed.data;
 
+  // Tables an event blocks are stored as references: they must be the
+  // caller's own.
+  if (!(await belongsToRestaurant(tables, data.blockedTableIds, ctx.restaurantId))) {
+    return Response.json(
+      {
+        error: "Tisch nicht gefunden",
+        errors: { blockedTableIds: "Tisch nicht gefunden" },
+      },
+      { status: 400 },
+    );
+  }
+
   const [created] = await db
     .insert(events)
     .values({
-      restaurantId,
+      restaurantId: ctx.restaurantId,
       title: data.title,
       slug: data.slug,
       description: data.description ?? "",

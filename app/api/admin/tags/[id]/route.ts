@@ -2,16 +2,14 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { tags, tables } from "@/lib/db/schema";
 import { eq, and, ne } from "drizzle-orm";
-import { requireRestaurantAuth, requireRole, STAFF_ADMIN_ROLES } from "@/lib/api-auth";
+import { authorize, notFound } from "@/lib/permissions/authorize";
 
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("tables.manage");
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
   const body = await request.json();
@@ -30,7 +28,7 @@ export async function PUT(
       .from(tags)
       .where(
         and(
-          eq(tags.restaurantId, restaurantId),
+          eq(tags.restaurantId, ctx.restaurantId),
           eq(tags.name, name),
           ne(tags.id, id),
         ),
@@ -51,11 +49,11 @@ export async function PUT(
   const [updated] = await db
     .update(tags)
     .set(updates)
-    .where(and(eq(tags.id, id), eq(tags.restaurantId, restaurantId)))
+    .where(and(eq(tags.id, id), eq(tags.restaurantId, ctx.restaurantId)))
     .returning();
 
   if (!updated) {
-    return Response.json({ error: "Tag not found" }, { status: 404 });
+    return notFound("Tag not found");
   }
 
   return Response.json(updated);
@@ -65,27 +63,25 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("tables.manage");
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
 
   const [deleted] = await db
     .delete(tags)
-    .where(and(eq(tags.id, id), eq(tags.restaurantId, restaurantId)))
+    .where(and(eq(tags.id, id), eq(tags.restaurantId, ctx.restaurantId)))
     .returning();
 
   if (!deleted) {
-    return Response.json({ error: "Tag not found" }, { status: 404 });
+    return notFound("Tag not found");
   }
 
   // Remove the deleted tag ID from any tables that reference it
   const affected = await db
     .select({ id: tables.id, tags: tables.tags })
     .from(tables)
-    .where(eq(tables.restaurantId, restaurantId));
+    .where(eq(tables.restaurantId, ctx.restaurantId));
 
   for (const row of affected) {
     const current = (row.tags as string[]) ?? [];
@@ -93,7 +89,7 @@ export async function DELETE(
       await db
         .update(tables)
         .set({ tags: current.filter((t) => t !== id) })
-        .where(eq(tables.id, row.id));
+        .where(and(eq(tables.id, row.id), eq(tables.restaurantId, ctx.restaurantId)));
     }
   }
 

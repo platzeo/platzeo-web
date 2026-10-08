@@ -2,26 +2,24 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { tags } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
-import { requireRestaurantAuth, requireRole, STAFF_ADMIN_ROLES } from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
 
 export async function GET() {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("tables.read");
+  if (ctx instanceof Response) return ctx;
 
   const result = await db
     .select()
     .from(tags)
-    .where(eq(tags.restaurantId, restaurantId))
+    .where(eq(tags.restaurantId, ctx.restaurantId))
     .orderBy(tags.sortOrder);
 
   return Response.json(result);
 }
 
 export async function POST(request: NextRequest) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("tables.manage");
+  if (ctx instanceof Response) return ctx;
 
   const body = await request.json();
   const name = typeof body.name === "string" ? body.name.trim() : "";
@@ -36,7 +34,7 @@ export async function POST(request: NextRequest) {
   const existing = await db
     .select({ id: tags.id })
     .from(tags)
-    .where(and(eq(tags.restaurantId, restaurantId), eq(tags.name, name)))
+    .where(and(eq(tags.restaurantId, ctx.restaurantId), eq(tags.name, name)))
     .limit(1);
   if (existing.length > 0) {
     return Response.json({ error: "Tag mit diesem Namen existiert bereits" }, { status: 409 });
@@ -45,7 +43,7 @@ export async function POST(request: NextRequest) {
   const [tag] = await db
     .insert(tags)
     .values({
-      restaurantId,
+      restaurantId: ctx.restaurantId,
       name,
       sortOrder: body.sortOrder ?? 0,
     })

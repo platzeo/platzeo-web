@@ -2,11 +2,7 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { resourceCategories } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
-import {
-  requireRestaurantAuth,
-  requireRole,
-  STAFF_ADMIN_ROLES,
-} from "@/lib/api-auth";
+import { authorize, notFound } from "@/lib/permissions/authorize";
 import {
   resourceCategoryUpdateSchema,
   zodFieldErrors,
@@ -16,13 +12,12 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("resources.manage");
+  if (ctx instanceof Response) return ctx;
+  const { restaurantId } = ctx;
 
   const { id } = await params;
-  const body = await request.json();
+  const body: unknown = await request.json().catch(() => null);
   const parsed = resourceCategoryUpdateSchema.safeParse(body);
   if (!parsed.success) {
     return Response.json(
@@ -31,6 +26,9 @@ export async function PUT(
     );
   }
 
+  // The schema fills in defaults for keys that were not sent (description,
+  // icon), so only the keys the caller really sent are applied.
+  const sent = new Set(Object.keys(body as Record<string, unknown>));
   const updates: Record<string, unknown> = { updatedAt: new Date() };
   for (const k of [
     "name",
@@ -40,7 +38,7 @@ export async function PUT(
     "sortOrder",
     "isActive",
   ] as const) {
-    if (parsed.data[k] !== undefined) updates[k] = parsed.data[k];
+    if (sent.has(k) && parsed.data[k] !== undefined) updates[k] = parsed.data[k];
   }
 
   const [updated] = await db
@@ -54,7 +52,7 @@ export async function PUT(
     )
     .returning();
 
-  if (!updated) return Response.json({ error: "Not found" }, { status: 404 });
+  if (!updated) return notFound("Not found");
   return Response.json(updated);
 }
 
@@ -62,10 +60,9 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("resources.manage");
+  if (ctx instanceof Response) return ctx;
+  const { restaurantId } = ctx;
 
   const { id } = await params;
   const [deleted] = await db
@@ -78,6 +75,6 @@ export async function DELETE(
     )
     .returning();
 
-  if (!deleted) return Response.json({ error: "Not found" }, { status: 404 });
+  if (!deleted) return notFound("Not found");
   return Response.json({ success: true });
 }

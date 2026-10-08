@@ -1,13 +1,14 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { tables, areas } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
-import { requireRestaurantAuth } from "@/lib/api-auth";
+import { tables, areas, tags } from "@/lib/db/schema";
+import { and, eq } from "drizzle-orm";
+import { authorize } from "@/lib/permissions/authorize";
+import { belongsToRestaurant } from "@/lib/permissions/ownership";
 import { tableSchema, zodFieldErrors } from "@/lib/validations";
 
 export async function GET() {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("tables.read");
+  if (ctx instanceof Response) return ctx;
 
   const rows = await db
     .select({
@@ -15,8 +16,13 @@ export async function GET() {
       area: areas,
     })
     .from(tables)
-    .leftJoin(areas, eq(tables.areaId, areas.id))
-    .where(eq(tables.restaurantId, restaurantId))
+    // The area is joined only when it is the caller's own, so a foreign area
+    // id that got stored on a table never brings that area's row along.
+    .leftJoin(
+      areas,
+      and(eq(tables.areaId, areas.id), eq(areas.restaurantId, ctx.restaurantId))
+    )
+    .where(eq(tables.restaurantId, ctx.restaurantId))
     .orderBy(tables.sortOrder);
 
   const result = rows.map((r) => ({
@@ -28,8 +34,8 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("tables.manage");
+  if (ctx instanceof Response) return ctx;
 
   const body = await request.json();
 
@@ -43,10 +49,30 @@ export async function POST(request: NextRequest) {
 
   const data = parsed.data;
 
+  // Ids that get stored as references must be the caller's own.
+  if (!(await belongsToRestaurant(areas, data.areaId, ctx.restaurantId))) {
+    return Response.json(
+      { error: "Bereich nicht gefunden", errors: { areaId: "Bereich nicht gefunden" } },
+      { status: 400 }
+    );
+  }
+  if (!(await belongsToRestaurant(tags, data.tags, ctx.restaurantId))) {
+    return Response.json(
+      { error: "Tag nicht gefunden", errors: { tags: "Tag nicht gefunden" } },
+      { status: 400 }
+    );
+  }
+  if (!(await belongsToRestaurant(tables, data.combinableWith, ctx.restaurantId))) {
+    return Response.json(
+      { error: "Tisch nicht gefunden", errors: { combinableWith: "Tisch nicht gefunden" } },
+      { status: 400 }
+    );
+  }
+
   const [table] = await db
     .insert(tables)
     .values({
-      restaurantId,
+      restaurantId: ctx.restaurantId,
       name: data.name,
       areaId: data.areaId || null,
       minCapacity: data.minCapacity,

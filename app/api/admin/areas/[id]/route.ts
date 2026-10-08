@@ -2,38 +2,66 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { areas, tables } from "@/lib/db/schema";
 import { eq, and, count } from "drizzle-orm";
-import { requireRestaurantAuth, requireRole, STAFF_ADMIN_ROLES } from "@/lib/api-auth";
+import { z } from "zod";
+import { authorize, notFound } from "@/lib/permissions/authorize";
+import { zodFieldErrors } from "@/lib/validations";
+
+// Same rules as POST /api/admin/areas, every field optional.
+const areaUpdateSchema = z.object({
+  name: z
+    .string("Name ist erforderlich")
+    .trim()
+    .min(1, "Name ist erforderlich")
+    .max(100, "Name darf höchstens 100 Zeichen lang sein")
+    .optional(),
+  sortOrder: z.number().int().min(-32768).max(32767).optional(),
+  isActive: z.boolean().optional(),
+  isOnlineBookable: z.boolean().optional(),
+  color: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/, "Farbe muss ein Hex-Wert wie #14422b sein")
+    .nullable()
+    .optional(),
+});
 
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("tables.manage");
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
-  const body = await request.json();
+  const body: unknown = await request.json().catch(() => null);
 
-  const allowedFields = ["name", "sortOrder", "isActive", "isOnlineBookable", "color"] as const;
+  const parsed = areaUpdateSchema.safeParse(body);
+  if (!parsed.success) {
+    return Response.json(
+      { error: "Ungültige Daten", errors: zodFieldErrors(parsed.error) },
+      { status: 400 }
+    );
+  }
 
-  const updates: Record<string, unknown> = {};
-  for (const field of allowedFields) {
-    if (body[field] !== undefined) {
-      updates[field] = body[field];
-    }
+  const updates: Partial<typeof areas.$inferInsert> = {};
+  if (parsed.data.name !== undefined) updates.name = parsed.data.name;
+  if (parsed.data.sortOrder !== undefined) updates.sortOrder = parsed.data.sortOrder;
+  if (parsed.data.isActive !== undefined) updates.isActive = parsed.data.isActive;
+  if (parsed.data.isOnlineBookable !== undefined) {
+    updates.isOnlineBookable = parsed.data.isOnlineBookable;
+  }
+  if (parsed.data.color !== undefined) updates.color = parsed.data.color;
+
+  if (Object.keys(updates).length === 0) {
+    return Response.json({ error: "Keine Änderungen angegeben" }, { status: 400 });
   }
 
   const [updated] = await db
     .update(areas)
     .set(updates)
-    .where(and(eq(areas.id, id), eq(areas.restaurantId, restaurantId)))
+    .where(and(eq(areas.id, id), eq(areas.restaurantId, ctx.restaurantId)))
     .returning();
 
-  if (!updated) {
-    return Response.json({ error: "Area not found" }, { status: 404 });
-  }
+  if (!updated) return notFound("Area not found");
 
   return Response.json(updated);
 }
@@ -42,18 +70,25 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("tables.manage");
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
 
-  // Check if area has tables
+  // The area must be the caller's before anything about it is counted, so a
+  // foreign id is answered exactly like an unknown one.
+  const [area] = await db
+    .select({ id: areas.id })
+    .from(areas)
+    .where(and(eq(areas.id, id), eq(areas.restaurantId, ctx.restaurantId)))
+    .limit(1);
+
+  if (!area) return notFound("Area not found");
+
   const [{ tableCount }] = await db
     .select({ tableCount: count() })
     .from(tables)
-    .where(eq(tables.areaId, id));
+    .where(and(eq(tables.areaId, id), eq(tables.restaurantId, ctx.restaurantId)));
 
   if (tableCount > 0) {
     return Response.json(
@@ -64,12 +99,10 @@ export async function DELETE(
 
   const [deleted] = await db
     .delete(areas)
-    .where(and(eq(areas.id, id), eq(areas.restaurantId, restaurantId)))
+    .where(and(eq(areas.id, id), eq(areas.restaurantId, ctx.restaurantId)))
     .returning();
 
-  if (!deleted) {
-    return Response.json({ error: "Area not found" }, { status: 404 });
-  }
+  if (!deleted) return notFound("Area not found");
 
   return Response.json({ success: true });
 }

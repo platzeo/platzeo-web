@@ -2,12 +2,10 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { eventSignups, events } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
-import {
-  requireRestaurantAuth,
-  requireRole,
-  STAFF_OPS_ROLES,
-} from "@/lib/api-auth";
+import { authorize, notFound } from "@/lib/permissions/authorize";
 
+// Signups carry no restaurant id of their own: the event is loaded with the
+// caller's restaurant first, and the signup is then matched by event id.
 async function loadEvent(id: string, restaurantId: string) {
   const [row] = await db
     .select({ id: events.id })
@@ -21,14 +19,12 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string; signupId: string }> },
 ) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_OPS_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("events.signups.manage");
+  if (ctx instanceof Response) return ctx;
 
   const { id, signupId } = await params;
-  const event = await loadEvent(id, restaurantId);
-  if (!event) return Response.json({ error: "Not found" }, { status: 404 });
+  const event = await loadEvent(id, ctx.restaurantId);
+  if (!event) return notFound("Not found");
 
   const body = await request.json();
   const updates: Record<string, unknown> = { updatedAt: new Date() };
@@ -40,10 +36,10 @@ export async function PUT(
   const [updated] = await db
     .update(eventSignups)
     .set(updates)
-    .where(and(eq(eventSignups.id, signupId), eq(eventSignups.eventId, id)))
+    .where(and(eq(eventSignups.id, signupId), eq(eventSignups.eventId, event.id)))
     .returning();
 
-  if (!updated) return Response.json({ error: "Not found" }, { status: 404 });
+  if (!updated) return notFound("Not found");
   return Response.json(updated);
 }
 
@@ -51,20 +47,18 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string; signupId: string }> },
 ) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_OPS_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("events.signups.manage");
+  if (ctx instanceof Response) return ctx;
 
   const { id, signupId } = await params;
-  const event = await loadEvent(id, restaurantId);
-  if (!event) return Response.json({ error: "Not found" }, { status: 404 });
+  const event = await loadEvent(id, ctx.restaurantId);
+  if (!event) return notFound("Not found");
 
   const [deleted] = await db
     .delete(eventSignups)
-    .where(and(eq(eventSignups.id, signupId), eq(eventSignups.eventId, id)))
+    .where(and(eq(eventSignups.id, signupId), eq(eventSignups.eventId, event.id)))
     .returning();
 
-  if (!deleted) return Response.json({ error: "Not found" }, { status: 404 });
+  if (!deleted) return notFound("Not found");
   return Response.json({ success: true });
 }
