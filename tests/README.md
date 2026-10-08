@@ -7,12 +7,14 @@ Three suites, all run from `web/`:
 | `npm run test:unit` | Vitest, pure logic in `tests/unit` | nothing |
 | `npm run test:api` | Vitest, real HTTP against the test server, `tests/api` | docker stack |
 | `npm run test:e2e` | Playwright (Chromium) at 1440, 820 and 390 px, `tests/e2e` | docker stack |
-| `npm test` | typecheck, unit, api, e2e in that order, one summary | docker stack |
+| `npm test` | typecheck, lint, unit, api, e2e in that order, one summary | docker stack |
 
 `npm run typecheck` and `npm run lint` cover the test files too: they are part
 of the same TypeScript project and the same ESLint config as the app.
-`npm test -- --lint` adds ESLint to the run. It is not in the default run
-because the app code has lint errors of its own at the moment.
+`npm test` runs ESLint as its second stage and fails on a warning as well as
+on an error (`eslint --max-warnings 0`); `npm run lint` alone only fails on
+errors. Where a rule is wrong for one line, the line says why in a comment
+next to its `eslint-disable-next-line`.
 
 The docker stack is Postgres and Mailpit from `dev/docker-compose.yml`
 (`node scripts/local.mjs up`).

@@ -3,7 +3,7 @@
  * `npm test`: every check in order, with one summary at the end.
  *
  *   typecheck   tsc --noEmit
- *   lint        eslint (only with --lint; see tests/README.md)
+ *   lint        eslint; a warning fails the stage too
  *   unit        vitest, pure logic
  *   server      build and start the test server, migrate the test database
  *   api         vitest against the test server
@@ -14,7 +14,6 @@
  *
  *   npm test                        everything
  *   npm test -- --only unit,api     some stages
- *   npm test -- --lint              also run eslint
  *   npm test -- --no-build          reuse the last test build
  *   npm test -- --stop              stop the test server afterwards
  */
@@ -28,7 +27,7 @@ const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
 const onlyAt = args.indexOf("--only");
 const only = onlyAt >= 0 ? new Set((args[onlyAt + 1] ?? "").split(",")) : null;
-const wanted = (stage) => (only ? only.has(stage) : stage !== "lint" || flag("--lint"));
+const wanted = (stage) => (only ? only.has(stage) : true);
 
 const bin = (...parts) => join(WEB_DIR, "node_modules", ...parts);
 const KNOWN_BUG = /\[known bug: ([^\]]+)\]/;
@@ -125,7 +124,8 @@ if (wanted("typecheck")) {
 }
 
 if (wanted("lint")) {
-  record("lint", run("lint", bin("eslint", "bin", "eslint.js"), []));
+  // The tree is free of warnings; `--max-warnings 0` keeps it that way.
+  record("lint", run("lint", bin("eslint", "bin", "eslint.js"), ["--max-warnings", "0"]));
 }
 
 if (wanted("unit")) {
