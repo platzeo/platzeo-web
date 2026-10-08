@@ -4,7 +4,22 @@ import { and, eq } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { markCardUpdatedAndNotify } from "@/lib/loyalty/apns";
 import { todayStr } from "@/lib/dates";
+import { recordEvent, diff, touched, shortGuestName } from "@/lib/events";
 import { z } from "zod";
+
+/** The card holder as audit entries name them: "A. Müller". Never fails the request. */
+async function holderLabel(guestId: string, restaurantId: string) {
+  try {
+    const [guest] = await db
+      .select({ firstName: guests.firstName, lastName: guests.lastName })
+      .from(guests)
+      .where(and(eq(guests.id, guestId), eq(guests.restaurantId, restaurantId)))
+      .limit(1);
+    return shortGuestName(guest);
+  } catch {
+    return shortGuestName(null);
+  }
+}
 
 async function loadCard(id: string, restaurantId: string) {
   const [row] = await db
@@ -67,6 +82,21 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     .where(and(eq(loyaltyCards.id, id), eq(loyaltyCards.programId, existing.program.id)))
     .returning();
 
+  if (updated) {
+    await recordEvent(ctx, {
+      action: "loyalty.card.updated",
+      entity: {
+        type: "loyalty_card",
+        id: updated.id,
+        label: await holderLabel(updated.guestId, ctx.restaurantId),
+      },
+      changes: [
+        ...diff(existing.card, updated, ["status", "expiresAt"]),
+        ...touched(existing.card, updated, ["adminNotes"]),
+      ],
+    });
+  }
+
   // Status / expiry changes must reach the wallets: Apple re-fetches the pass
   // (and gets a 410 for non-active cards), the Google object flips its state.
   void markCardUpdatedAndNotify(id);
@@ -100,6 +130,15 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
     .update(loyaltyCards)
     .set({ status: "blocked", adminNotes, updatedAt: new Date() })
     .where(and(eq(loyaltyCards.id, id), eq(loyaltyCards.programId, existing.program.id)));
+
+  await recordEvent(ctx, {
+    action: "loyalty.card.deleted",
+    entity: {
+      type: "loyalty_card",
+      id,
+      label: await holderLabel(existing.card.guestId, ctx.restaurantId),
+    },
+  });
 
   void markCardUpdatedAndNotify(id);
 

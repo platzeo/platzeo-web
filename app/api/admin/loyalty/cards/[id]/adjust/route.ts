@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { loyaltyCards, loyaltyTransactions } from "@/lib/db/schema";
+import { guests, loyaltyCards, loyaltyTransactions } from "@/lib/db/schema";
 import { and, count, desc, eq, gt, gte, sql } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import type { RestaurantPermission } from "@/lib/permissions/catalogue";
@@ -13,6 +13,7 @@ import {
 } from "@/lib/loyalty/write-guards";
 import { todayStr, zonedMidnight } from "@/lib/dates";
 import { dispatchWebhook } from "@/lib/webhooks";
+import { recordEvent, change, shortGuestName, type EventBy } from "@/lib/events";
 import { z } from "zod";
 
 // Hard cap on delta magnitude. Caps a compromised staff bearer to small
@@ -63,7 +64,15 @@ interface AdjustInput {
   delta: number;
   type: AdjustType;
   note: string | null;
+  /** Who acts, for the audit entry. */
+  by: EventBy;
 }
+
+const AUDIT_ACTION = {
+  earn: "loyalty.stamped",
+  redeem: "loyalty.redeemed",
+  adjust: "loyalty.adjusted",
+} as const;
 
 /**
  * Atomic balance write: lock the card, enforce program rules, apply the
@@ -71,7 +80,7 @@ interface AdjustInput {
  * ledger - all in one transaction.
  */
 async function applyAdjust(input: AdjustInput) {
-  const { cardId, restaurantId, userId, delta, type, note } = input;
+  const { cardId, restaurantId, userId, delta, type, note, by } = input;
 
   const outcome = await db.transaction(async (tx) => {
     const { card, program } = await lockCardForUpdate(tx, cardId, restaurantId);
@@ -155,6 +164,25 @@ async function applyAdjust(input: AdjustInput) {
       note,
     });
 
+    const [holder] = await tx
+      .select({ firstName: guests.firstName, lastName: guests.lastName })
+      .from(guests)
+      .where(eq(guests.id, next.guestId))
+      .limit(1);
+    await recordEvent(
+      by,
+      {
+        action: AUDIT_ACTION[type],
+        entity: { type: "loyalty_card", id: cardId, label: shortGuestName(holder) },
+        changes: [
+          ...change("balance", before, after),
+          // The reason staff gave for a manual correction, kept short.
+          ...(type === "adjust" && note ? change("reason", null, note.slice(0, 120)) : []),
+        ],
+      },
+      tx,
+    );
+
     return { card: next, appliedDelta };
   });
 
@@ -208,6 +236,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         delta,
         type,
         note: note ?? null,
+        by: ctx,
       }),
     );
     return Response.json(result);

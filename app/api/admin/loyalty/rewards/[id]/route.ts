@@ -3,7 +3,11 @@ import { loyaltyRewards } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { ensureLoyaltyProgram } from "@/lib/loyalty/issuance";
+import { recordEvent, diff, touched } from "@/lib/events";
 import { z } from "zod";
+
+// Long text, the image and the coupon code: recorded as changed, without values.
+const TOUCHED_FIELDS = new Set(["description", "imageUrl", "couponCode"]);
 
 interface RouteParams { params: Promise<{ id: string }>; }
 
@@ -52,6 +56,12 @@ export async function PATCH(req: Request, { params }: RouteParams) {
     }
   }
 
+  const [before] = await db
+    .select()
+    .from(loyaltyRewards)
+    .where(and(eq(loyaltyRewards.id, id), eq(loyaltyRewards.programId, programId)))
+    .limit(1);
+
   const [row] = await db
     .update(loyaltyRewards)
     .set(patch)
@@ -59,6 +69,17 @@ export async function PATCH(req: Request, { params }: RouteParams) {
     .returning();
 
   if (!row) return notFound("Not found");
+
+  const fields = Object.keys(patch);
+  await recordEvent(ctx, {
+    action: "loyalty.reward.updated",
+    entity: { type: "loyalty_reward", id: row.id, label: row.title },
+    changes: [
+      ...diff(before, row, fields.filter((f) => !TOUCHED_FIELDS.has(f))),
+      ...touched(before, row, fields.filter((f) => TOUCHED_FIELDS.has(f))),
+    ],
+  });
+
   return Response.json(row);
 }
 
@@ -72,9 +93,15 @@ export async function DELETE(_req: Request, { params }: RouteParams) {
   const [deleted] = await db
     .delete(loyaltyRewards)
     .where(and(eq(loyaltyRewards.id, id), eq(loyaltyRewards.programId, programId)))
-    .returning({ id: loyaltyRewards.id });
+    .returning({ id: loyaltyRewards.id, title: loyaltyRewards.title });
 
   // A reward of another restaurant is answered like one that does not exist.
   if (!deleted) return notFound("Not found");
+
+  await recordEvent(ctx, {
+    action: "loyalty.reward.deleted",
+    entity: { type: "loyalty_reward", id: deleted.id, label: deleted.title },
+  });
+
   return new Response(null, { status: 204 });
 }

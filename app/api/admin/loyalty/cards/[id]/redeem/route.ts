@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { loyaltyCards, loyaltyRewards, loyaltyTransactions } from "@/lib/db/schema";
+import { guests, loyaltyCards, loyaltyRewards, loyaltyTransactions } from "@/lib/db/schema";
 import { and, count, eq, sql } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { markCardUpdatedAndNotify } from "@/lib/loyalty/apns";
@@ -12,6 +12,7 @@ import {
   loyaltyWriteErrorResponse,
 } from "@/lib/loyalty/write-guards";
 import { dispatchWebhook } from "@/lib/webhooks";
+import { recordEvent, change, shortGuestName, type EventBy } from "@/lib/events";
 import { z } from "zod";
 
 /**
@@ -68,8 +69,10 @@ async function applyRedeem(input: {
   restaurantId: string;
   userId: string;
   rewardId: string | null;
+  /** Who acts, for the audit entry. */
+  by: EventBy;
 }) {
-  const { cardId, restaurantId, userId, rewardId } = input;
+  const { cardId, restaurantId, userId, rewardId, by } = input;
 
   const outcome = await db.transaction(async (tx) => {
     const { card, program } = await lockCardForUpdate(tx, cardId, restaurantId);
@@ -169,6 +172,28 @@ async function applyRedeem(input: {
       note: reward.title,
     });
 
+    const [holder] = await tx
+      .select({ firstName: guests.firstName, lastName: guests.lastName })
+      .from(guests)
+      .where(eq(guests.id, next.guestId))
+      .limit(1);
+    // The balance stays as it is when the programme does not deduct on
+    // redemption: the entry is written anyway, without a diff.
+    const balance = change("balance", before, after);
+    await recordEvent(
+      by,
+      {
+        action: "loyalty.redeemed",
+        entity: {
+          type: "loyalty_card",
+          id: cardId,
+          label: `${shortGuestName(holder)}, ${reward.title}`,
+        },
+        ...(balance.length > 0 ? { changes: balance } : {}),
+      },
+      tx,
+    );
+
     return { card: next, appliedDelta, reward };
   });
 
@@ -215,6 +240,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         restaurantId,
         userId: ctx.user.id,
         rewardId: parsed.data.rewardId ?? null,
+        by: ctx,
       }),
     );
     return Response.json(result);

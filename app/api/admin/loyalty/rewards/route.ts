@@ -3,6 +3,7 @@ import { loyaltyRewards } from "@/lib/db/schema";
 import { asc, eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { ensureLoyaltyProgram } from "@/lib/loyalty/issuance";
+import { recordEvent, initial } from "@/lib/events";
 import { z } from "zod";
 
 const createSchema = z.object({
@@ -67,6 +68,12 @@ export async function POST(req: Request) {
       imageUrl: parsed.data.imageUrl ?? null,
     })
     .returning();
+
+  await recordEvent(ctx, {
+    action: "loyalty.reward.created",
+    entity: { type: "loyalty_reward", id: row.id, label: row.title },
+    changes: initial(row, ["kind", "cost"]),
+  });
 
   return Response.json(row, { status: 201 });
 }

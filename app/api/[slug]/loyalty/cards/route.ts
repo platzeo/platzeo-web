@@ -95,6 +95,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
       lastName: parsed.data.lastName,
       phone: parsed.data.phone,
       consent: true, // guest submitted the form themselves
+      by: "guest", // records loyalty.card.signup when the card is new
     });
 
     // The card exists at this point; a mail failure must not turn into a 500

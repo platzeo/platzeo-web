@@ -11,6 +11,7 @@ import {
 import { cardNumberSuffix, loyaltyQrToken, findUniqueShortHash } from "./short-hash";
 import { isGoogleWalletConfigured, upsertLoyaltyClass, upsertLoyaltyObject } from "./google-pass";
 import { dispatchWebhook } from "@/lib/webhooks";
+import { recordEvent, change, touched, shortGuestName, type EventBy } from "@/lib/events";
 
 function shortHashSecret(): string {
   const secret = process.env.LOYALTY_SHORT_HASH_SECRET;
@@ -76,6 +77,12 @@ export interface IssueCardInput {
   expiresAt?: Date | null;
   /** Internal staff note attached to the card. */
   adminNotes?: string | null;
+  /**
+   * Who creates the card, for the audit entry: the context of the staff
+   * member who issues it, or "guest" when the guest signs up on the public
+   * page. Left out: nothing is recorded.
+   */
+  by?: EventBy | "guest";
 }
 
 export interface IssuedCard {
@@ -91,7 +98,8 @@ export interface IssuedCard {
 /**
  * Find-or-create a per-restaurant guest, auto-link to a matching
  * guest_account if one exists, then create (or return existing) loyalty
- * card. Caller is responsible for writing any audit entry.
+ * card. A newly created card is recorded here (see `by`), in the same
+ * transaction; callers do not write an audit entry of their own.
  */
 export async function issueCard(input: IssueCardInput): Promise<IssuedCard> {
   if (!input.consent) throw new Error("Consent required to issue card");
@@ -199,6 +207,24 @@ export async function issueCard(input: IssueCardInput): Promise<IssuedCard> {
       .onConflictDoNothing({ target: [loyaltyCards.programId, loyaltyCards.guestId] })
       .returning();
     if (card) {
+      if (input.by) {
+        const balance = program.mode === "stamp" ? card.stampCount : card.pointsBalance;
+        const changes = [
+          ...(balance > 0 ? change("balance", null, balance) : []),
+          ...(input.expiresAt ? change("expiresAt", null, card.expiresAt) : []),
+          ...touched({}, { adminNotes: input.adminNotes }, ["adminNotes"]),
+        ];
+        await recordEvent(
+          input.by === "guest" ? { guest } : input.by,
+          {
+            action: input.by === "guest" ? "loyalty.card.signup" : "loyalty.card.issued",
+            restaurantId: input.restaurantId,
+            entity: { type: "loyalty_card", id: card.id, label: shortGuestName(guest) },
+            ...(changes.length > 0 ? { changes } : {}),
+          },
+          tx,
+        );
+      }
       return { card, created: true, guest, guestCreated, accountId };
     }
 

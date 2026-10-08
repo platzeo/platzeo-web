@@ -3,7 +3,22 @@ import { loyaltyPrograms } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { ensureLoyaltyProgram } from "@/lib/loyalty/issuance";
+import { recordEvent, diff, touched } from "@/lib/events";
 import { z } from "zod";
+
+// Texts, colours and images: the audit entry says that they changed, not how.
+const TOUCHED_FIELDS = new Set([
+  "rewardDescription",
+  "terms",
+  "primaryColor",
+  "logoUrl",
+  "heroUrl",
+  "signupConsentText",
+  "signupWelcomeMessage",
+  "cardHeroMessage",
+  "passTextColor",
+  "passExtraInfo",
+]);
 
 export async function GET() {
   const ctx = await authorize("loyalty.read");
@@ -86,6 +101,18 @@ export async function PUT(req: Request) {
     .set({ ...parsed.data, updatedAt: new Date() })
     .where(and(eq(loyaltyPrograms.id, program.id), eq(loyaltyPrograms.restaurantId, restaurantId)))
     .returning();
+
+  if (updated) {
+    const fields = Object.keys(parsed.data);
+    await recordEvent(ctx, {
+      action: "loyalty.program.updated",
+      entity: { type: "loyalty_program", id: updated.id },
+      changes: [
+        ...diff(program, updated, fields.filter((f) => !TOUCHED_FIELDS.has(f))),
+        ...touched(program, updated, fields.filter((f) => TOUCHED_FIELDS.has(f))),
+      ],
+    });
+  }
 
   return Response.json(updated);
 }
