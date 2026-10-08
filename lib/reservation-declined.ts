@@ -29,6 +29,12 @@ const STATUS_ACTIONS = ["reservation.cancelled", "reservation.expired", "reserva
 export type CancelledRequestKind = "declined" | "withdrawn";
 
 /**
+ * The same, with the two ways a request is withdrawn told apart: the mail
+ * about a reopened request says which of the three it was (S2CH-2).
+ */
+export type CancelledRequestEnding = "declined" | "guest" | "expired";
+
+/**
  * Of `reservationIds` (cancelled reservations of the restaurant): those that
  * were cancelled out of `pending`, and how. A reservation that is not in the
  * map was a reservation when it was cancelled, or has no entry any more.
@@ -38,7 +44,16 @@ export async function cancelledRequestKinds(
   reservationIds: string[],
   conn: Conn = db,
 ): Promise<Map<string, CancelledRequestKind>> {
-  const kinds = new Map<string, CancelledRequestKind>();
+  const endings = await cancelledRequestEndings(restaurantId, reservationIds, conn);
+  return new Map([...endings].map(([id, ending]) => [id, ending === "declined" ? "declined" : "withdrawn"]));
+}
+
+async function cancelledRequestEndings(
+  restaurantId: string,
+  reservationIds: string[],
+  conn: Conn = db,
+): Promise<Map<string, CancelledRequestEnding>> {
+  const kinds = new Map<string, CancelledRequestEnding>();
   if (reservationIds.length === 0) return kinds;
 
   // Newest first; the first entry seen per reservation is the one that set
@@ -70,8 +85,10 @@ export async function cancelledRequestKinds(
     if (!statusChange) continue;
     seen.add(row.entityId);
     if (statusChange.from !== "pending" || statusChange.to !== "cancelled") continue;
-    if (row.action === "reservation.expired" || row.actorKind === "guest") {
-      kinds.set(row.entityId, "withdrawn");
+    if (row.action === "reservation.expired") {
+      kinds.set(row.entityId, "expired");
+    } else if (row.actorKind === "guest") {
+      kinds.set(row.entityId, "guest");
     } else if (row.action === "reservation.cancelled") {
       kinds.set(row.entityId, "declined");
     }
@@ -87,6 +104,15 @@ export async function declinedReservationIds(
 ): Promise<Set<string>> {
   const kinds = await cancelledRequestKinds(restaurantId, reservationIds, conn);
   return new Set([...kinds].filter(([, kind]) => kind === "declined").map(([id]) => id));
+}
+
+/** How this one cancelled reservation ended as a request, in the finer terms of the reopening mail. */
+export async function cancelledRequestEnding(
+  restaurantId: string,
+  reservationId: string,
+  conn: Conn = db,
+): Promise<CancelledRequestEnding | null> {
+  return (await cancelledRequestEndings(restaurantId, [reservationId], conn)).get(reservationId) ?? null;
 }
 
 /** How this one cancelled reservation ended as a request, or null if it was a reservation. */

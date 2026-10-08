@@ -349,7 +349,7 @@ describe("changing a reservation (AO-02, AO-20)", () => {
     expect(back.status).toBe(200);
     expect(back.json()).toMatchObject({ status: "pending", declined: false, guestNotified: "reopened" });
     const mail = await waitForMail({ to, subject: "Ihre Anfrage ist wieder offen" });
-    expect(mail.html).toContain("gilt nicht mehr");
+    expect(mail.html).toContain("Die Absage, die Sie zuvor erhalten haben, gilt nicht mehr.");
     expect(mail.html).toContain("noch nicht reserviert");
 
     // From there it is confirmed like any request.
@@ -404,7 +404,11 @@ describe("changing a reservation (AO-02, AO-20)", () => {
     const back = await patch(id, { status: "pending" });
     expect(back.status, back.body).toBe(200);
     expect(back.json()).toMatchObject({ status: "pending", withdrawn: false, guestNotified: "reopened" });
-    await waitForMail({ to, subject: "Ihre Anfrage ist wieder offen" });
+    // The guest got no refusal: the mail takes back the guest's own cancellation (S2CH-2).
+    const reopened = await waitForMail({ to, subject: "Ihre Anfrage ist wieder offen" });
+    expect(reopened.html).toContain("Ihre Stornierung der Anfrage gilt damit nicht mehr.");
+    expect(reopened.html).not.toContain("Absage");
+    expect(reopened.text).toContain("Ihre Stornierung der Anfrage gilt damit nicht mehr.");
     expect((await patch(id, { status: "confirmed" })).json()).toMatchObject({ status: "confirmed" });
 
     // A confirmed reservation the guest cancels is a cancelled reservation.

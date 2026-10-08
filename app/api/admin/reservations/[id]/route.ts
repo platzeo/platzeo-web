@@ -49,7 +49,7 @@ import {
   canChangeStatus,
   reservationStatusLabel,
 } from "@/lib/reservation-status";
-import { cancelledRequestKind } from "@/lib/reservation-declined";
+import { cancelledRequestEnding, cancelledRequestKind } from "@/lib/reservation-declined";
 import { sendReservationReopenedEmail } from "@/lib/email/reservation-reopened";
 
 const RESERVATION_NOT_FOUND = "Reservierung nicht gefunden";
@@ -202,7 +202,8 @@ export async function PATCH(
   // into a confirmed reservation. The same holds for a request the guest
   // cancelled or that ran out unconfirmed (V2A-404): nobody said yes to it,
   // and it has no table.
-  const requestKind = existing.status === "cancelled" ? await cancelledRequestKind(restaurantId, id) : null;
+  const requestEnding = existing.status === "cancelled" ? await cancelledRequestEnding(restaurantId, id) : null;
+  const requestKind = requestEnding === null ? null : requestEnding === "declined" ? "declined" : "withdrawn";
   const wasDeclined = requestKind === "declined";
   const wasWithdrawn = requestKind === "withdrawn";
   if (data.status !== undefined && !canChangeStatus(existing.status, data.status, requestKind !== null)) {
@@ -562,6 +563,9 @@ export async function PATCH(
         time: updated.time,
         partySize: updated.partySize,
         lang: guestLangOf(updated, restaurant.bookingLanguage),
+        // What the guest holds: a refusal, the own cancellation, or the
+        // notice that the request ran out. The mail takes back that one.
+        ending: requestEnding ?? "declined",
       }).catch((err) => console.error("reservation reopened mail failed", err));
     }
   }

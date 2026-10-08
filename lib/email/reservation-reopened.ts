@@ -29,7 +29,13 @@ const COPY = {
     title: "Ihre Anfrage ist wieder offen",
     greeting: (name: string) => `Guten Tag ${h(name)},`,
     intro: (restaurant: string) =>
-      `<strong style="color:${TEXT_PRIMARY};">${h(restaurant)}</strong> prüft Ihre Reservierungsanfrage für den folgenden Termin erneut. Die Absage, die Sie zuvor erhalten haben, gilt nicht mehr.`,
+      `<strong style="color:${TEXT_PRIMARY};">${h(restaurant)}</strong> prüft Ihre Reservierungsanfrage für den folgenden Termin erneut.`,
+    // What no longer applies depends on how the request had ended.
+    takenBack: {
+      declined: "Die Absage, die Sie zuvor erhalten haben, gilt nicht mehr.",
+      guest: "Ihre Stornierung der Anfrage gilt damit nicht mehr.",
+      expired: "Die Nachricht, dass Ihre Anfrage verfallen ist, gilt nicht mehr.",
+    },
     next: "Der Tisch ist damit noch nicht reserviert. Sie erhalten eine weitere E-Mail, sobald Ihre Anfrage bestätigt ist.",
     restaurant: "Restaurant",
     dateTime: "Datum &amp; Uhrzeit",
@@ -42,7 +48,12 @@ const COPY = {
     title: "Your request is open again",
     greeting: (name: string) => `Dear ${h(name)},`,
     intro: (restaurant: string) =>
-      `<strong style="color:${TEXT_PRIMARY};">${h(restaurant)}</strong> is looking at your reservation request for the date below again. The earlier message that it could not be accepted no longer applies.`,
+      `<strong style="color:${TEXT_PRIMARY};">${h(restaurant)}</strong> is looking at your reservation request for the date below again.`,
+    takenBack: {
+      declined: "The earlier message that it could not be accepted no longer applies.",
+      guest: "Your cancellation of the request no longer applies.",
+      expired: "The message that your request had expired no longer applies.",
+    },
     next: "This does not reserve the table yet. You will get another e-mail as soon as your request is confirmed.",
     restaurant: "Restaurant",
     dateTime: "Date &amp; time",
@@ -67,6 +78,12 @@ export interface ReservationReopenedMail {
   partySize: number;
   /** `restaurants.bookingLanguage`. */
   lang?: string | null;
+  /**
+   * How the request had ended: declined by the restaurant (the default),
+   * cancelled by the guest, or run out unconfirmed. The guest holds a
+   * different message in each case, and the mail names the right one.
+   */
+  ending?: "declined" | "guest" | "expired";
 }
 
 export function reservationReopenedHtml(data: ReservationReopenedMail): string {
@@ -81,7 +98,7 @@ export function reservationReopenedHtml(data: ReservationReopenedMail): string {
     `
     ${headline(c.title, TEXT_PRIMARY)}
     ${paragraph(c.greeting(name))}
-    ${paragraph(c.intro(data.restaurantName))}
+    ${paragraph(`${c.intro(data.restaurantName)} ${c.takenBack[data.ending ?? "declined"]}`)}
     ${detailTable(
       [
         detailRow(c.restaurant, h(data.restaurantName)),
