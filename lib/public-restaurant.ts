@@ -35,6 +35,8 @@ export async function loadPublicRestaurant(slug: string) {
       city: restaurants.city,
       country: restaurants.country,
       phone: restaurants.phone,
+      // Shown in the "not bookable online" panel when there is no phone number.
+      email: restaurants.email,
       primaryColor: restaurants.primaryColor,
       logoUrl: restaurants.logoUrl,
       heroImageUrl: restaurants.heroImageUrl,

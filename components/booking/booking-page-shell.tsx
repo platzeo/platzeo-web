@@ -33,6 +33,8 @@ export interface BookingRestaurantData {
   description?: string | null;
   address?: string | null;
   phone?: string | null;
+  /** The restaurant's contact address; shown only in the closed panel. */
+  email?: string | null;
   logoUrl?: string | null;
   heroImageUrl?: string | null;
   primaryColor?: string | null;
@@ -194,6 +196,11 @@ export function BookingPageShell({
   // One closed state for guests: the restaurant's own switch and every
   // billing or platform reason render the same panel with the phone number.
   const inactive = r.bookingPageActive === false || r.bookingOpen === false;
+  // A real address only (staff entries without one use a placeholder domain).
+  const closedEmail =
+    typeof r.email === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.email.trim()) && !/\.invalid$/i.test(r.email.trim())
+      ? r.email.trim()
+      : null;
   const title = r.pageTitle || r.name || "Restaurant";
   const welcome = r.welcomeText || r.description || "";
 
@@ -266,11 +273,32 @@ export function BookingPageShell({
                 <CalendarX2 className="w-8 h-8 text-[var(--color-on-surface-variant)]" />
               </div>
               <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-2">
-                {mode === "embed" ? t.embedUnavailable : t.bookingUnavailable}
+                {t.bookingUnavailable}
               </h2>
               {r.deactivationMessage && (
                 <p className="text-sm text-[var(--color-on-surface-variant)] mb-4 max-w-sm">
                   {r.deactivationMessage}
+                </p>
+              )}
+              {/* Never only the heading (VB-005): the phone number, else the
+                  e-mail address, else the address with a sentence. */}
+              {!r.phone && closedEmail && (
+                <p className="text-sm text-[var(--color-on-surface-variant)] [overflow-wrap:anywhere]">
+                  {t.emailAvailable}{" "}
+                  <a href={`mailto:${closedEmail}`} className="font-medium text-[var(--color-on-surface)] underline">
+                    {closedEmail}
+                  </a>
+                </p>
+              )}
+              {!r.phone && !closedEmail && (
+                <p className="text-sm text-[var(--color-on-surface-variant)] max-w-sm">
+                  {t.contactRestaurant}
+                  {r.address && (
+                    <>
+                      <br />
+                      <span className="font-medium text-[var(--color-on-surface)]">{r.address}</span>
+                    </>
+                  )}
                 </p>
               )}
               {r.phone && (

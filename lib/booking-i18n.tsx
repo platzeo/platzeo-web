@@ -20,8 +20,13 @@ export type { BookingErrorCode, BookingErrorMessages, BookingErrorParams };
 export interface BookingStrings {
   bookingTitle: string;
   bookingUnavailable: string;
+  /** The same words as `bookingUnavailable` (VB-002); kept for callers that ask for the embed's. */
   embedUnavailable: string;
   phoneAvailable: string;
+  /** Closed panel without a phone number: the restaurant's address for mail. */
+  emailAvailable: string;
+  /** Closed panel without phone and e-mail: where to turn instead. */
+  contactRestaurant: string;
   persons: string;
   person: string;
   date: string;
@@ -116,12 +121,21 @@ export interface BookingStrings {
   htmlLang: string;
 }
 
+// Heading of the "not bookable online" panel: one wording for the booking
+// page and the embed (VB-002).
+const UNAVAILABLE = {
+  de: "Buchung derzeit nicht verfügbar",
+  en: "Booking currently unavailable",
+} as const;
+
 const STRINGS: Record<"de" | "en", BookingStrings> = {
   de: {
     bookingTitle: "Tisch reservieren",
-    bookingUnavailable: "Buchung derzeit nicht verfügbar",
-    embedUnavailable: "Buchung nicht verfügbar",
+    bookingUnavailable: UNAVAILABLE.de,
+    embedUnavailable: UNAVAILABLE.de,
     phoneAvailable: "Telefonisch erreichbar:",
+    emailAvailable: "Per E-Mail erreichbar:",
+    contactRestaurant: "Bitte wenden Sie sich direkt an das Restaurant.",
     persons: "Personen",
     person: "Person",
     date: "Datum",
@@ -215,9 +229,11 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
   },
   en: {
     bookingTitle: "Reserve a table",
-    bookingUnavailable: "Booking currently unavailable",
-    embedUnavailable: "Booking unavailable",
+    bookingUnavailable: UNAVAILABLE.en,
+    embedUnavailable: UNAVAILABLE.en,
     phoneAvailable: "Reach us by phone:",
+    emailAvailable: "Reach us by e-mail:",
+    contactRestaurant: "Please contact the restaurant directly.",
     persons: "guests",
     person: "guest",
     date: "Date",

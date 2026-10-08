@@ -375,7 +375,7 @@ describe("what a guest sees while online booking is closed", () => {
       expect(page.body, name).toContain("+49 30 1234567");
 
       const embed = await tenantRequest(slug, "/embed");
-      expect(embed.body, name).toContain("Buchung nicht verfügbar");
+      expect(embed.body, name).toContain("Buchung derzeit nicht verfügbar");
       expect(embed.body, name).toContain("+49 30 1234567");
 
       const english = await tenantRequest(slug, "/embed?lang=en");
