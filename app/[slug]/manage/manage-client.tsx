@@ -525,7 +525,7 @@ export function ManageClient({ slug, kind, token, lang, restaurant }: ManageClie
               <p className="text-xs text-[var(--color-outline)] uppercase tracking-wider font-medium mb-1">
                 {t.notesLabel}
               </p>
-              <p className="text-sm text-[var(--color-on-surface-variant)] whitespace-pre-line">
+              <p className="text-sm text-[var(--color-on-surface-variant)] whitespace-pre-line [overflow-wrap:anywhere]">
                 {reservation.notes}
               </p>
             </div>
@@ -539,9 +539,14 @@ export function ManageClient({ slug, kind, token, lang, restaurant }: ManageClie
               </div>
               <dl className="space-y-1.5 text-sm">
                 {customFields.map((f, i) => (
+                  // A label or an answer may be one long word (up to 100 and
+                  // 500 characters). Both wrap inside the card: the answer
+                  // keeps its width up to 60 % of the row, the label takes
+                  // the rest. A flex item does not shrink below its longest
+                  // word otherwise, and the page grew to 2534 px on a phone.
                   <div key={`${f.label}-${i}`} className="flex justify-between gap-4">
-                    <dt className="text-[var(--color-on-surface-variant)]">{f.label}</dt>
-                    <dd className="font-medium text-[var(--color-on-surface)] text-right break-words">
+                    <dt className="min-w-0 text-[var(--color-on-surface-variant)] [overflow-wrap:anywhere]">{f.label}</dt>
+                    <dd className="max-w-[60%] flex-shrink-0 font-medium text-[var(--color-on-surface)] text-right [overflow-wrap:anywhere]">
                       {f.value}
                     </dd>
                   </div>
@@ -559,13 +564,13 @@ export function ManageClient({ slug, kind, token, lang, restaurant }: ManageClie
         <div className="space-y-2 text-sm">
           <div className="flex justify-between gap-4">
             <span className="text-[var(--color-on-surface-variant)]">{t.summaryName}</span>
-            <span className="font-medium text-[var(--color-on-surface)] text-right">
+            <span className="min-w-0 font-medium text-[var(--color-on-surface)] text-right [overflow-wrap:anywhere]">
               {guest.firstName} {guest.lastName}
             </span>
           </div>
           <div className="flex justify-between gap-4">
             <span className="text-[var(--color-on-surface-variant)]">{t.summaryEmail}</span>
-            <span className="font-medium text-[var(--color-on-surface)] text-right break-all">
+            <span className="min-w-0 font-medium text-[var(--color-on-surface)] text-right break-all">
               {guest.email}
             </span>
           </div>
