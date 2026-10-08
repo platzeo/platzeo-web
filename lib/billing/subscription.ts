@@ -20,7 +20,7 @@
  *   period end (`pending_plan`). Past due: 14 days of service from the first
  *   failure, kept across further events.
  */
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, gte, inArray } from "drizzle-orm";
 import type Stripe from "stripe";
 import { organisations, restaurants, stripeObjects } from "@/lib/db/schema";
 import type { BillingMailContext, BillingMailKind } from "@/lib/email/billing-templates";
@@ -382,7 +382,19 @@ export async function applySubscriptionSnapshot(
   // from the first failure; the clock does not restart with later events.
   const wasPausedForPayment = org.billingStatus === "paused" && org.pausedReason === "payment_failed";
   if (snap.status === "past_due" || snap.status === "unpaid") {
-    if (!wasPausedForPayment) {
+    // A paid invoice recovered the organisation after this snapshot was taken
+    // (`invoice.paid` arrived first, then this older "past due" event). The
+    // payment is the newer fact: delivered in order, the two end as active
+    // too. Without this the organisation went past due again until the next
+    // event, with a new start of the 14 days and a second recovery mail.
+    const paidSince =
+      !adopting && args.at && org.billingStatus === "active" && !org.pastDueSince
+        ? await paidInvoiceSince(tx, org.id, args.at)
+        : false;
+    if (paidSince) {
+      // Stay active; the stored Stripe status follows the payment as well.
+      set.stripeSubscriptionStatus = org.stripeSubscriptionStatus;
+    } else if (!wasPausedForPayment) {
       set.billingStatus = "past_due";
       set.pastDueSince = org.pastDueSince ?? at;
       set.pausedAt = null;
@@ -506,6 +518,27 @@ export async function applySubscriptionSnapshot(
   }
 
   return { outcome: "applied", effects };
+}
+
+/**
+ * Whether `invoice.paid` was recorded for the organisation at or after `at`
+ * (Stripe's clock, whole seconds). In the same second the payment wins: Stripe
+ * reports "past due" before the payment that ends it, never after.
+ */
+async function paidInvoiceSince(tx: Tx, orgId: string, at: Date): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: stripeObjects.objectId })
+    .from(stripeObjects)
+    .where(
+      and(
+        eq(stripeObjects.orgId, orgId),
+        eq(stripeObjects.kind, "invoice"),
+        eq(stripeObjects.lastEventType, "invoice.paid"),
+        gte(stripeObjects.lastEventCreated, at),
+      ),
+    )
+    .limit(1);
+  return !!row;
 }
 
 /** The "downgrade applied" mail; same key from the webhook and the cron, so it goes out once. */

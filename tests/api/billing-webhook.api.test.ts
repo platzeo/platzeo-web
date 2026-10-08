@@ -536,6 +536,33 @@ describe("failed payments (14 days of service, then paused)", () => {
     expect((await subjects(org.billingEmail)).filter((s) => s.startsWith("Zahlung eingegangen"))).toHaveLength(1);
   });
 
+  it("stays active when an older \"past due\" event arrives after the paid invoice (S2SP-003)", async () => {
+    // The mirror case: `invoice.paid` delivered first, then the older
+    // `updated` (past_due), then `updated` (active). The organisation went
+    // past due again in between and could get a second "Zahlung eingegangen".
+    const t = unix();
+    const org = await createOrg({ plan: "starter", billingStatus: "past_due", pastDueSince: new Date((t - 3 * DAY) * 1000), stripeSubscriptionStatus: "past_due" });
+    const sub = { id: org.stripeSubscriptionId!, customer: org.stripeCustomerId!, orgId: org.id, plan: "starter" as const };
+    const inv = invoice({ subscription: sub.id, customer: sub.customer });
+
+    await deliver(event("invoice.paid", { ...inv, status: "paid" }, { created: t }));
+    expect(await orgRow(org.id)).toMatchObject({ billingStatus: "active", pastDueSince: null });
+
+    const older = await deliver(event("customer.subscription.updated", subscription({ ...sub, status: "past_due" }), { created: t - 4 }));
+    expect(older.status).toBe(200);
+    expect(await orgRow(org.id)).toMatchObject({ billingStatus: "active", pastDueSince: null, stripeSubscriptionStatus: "active" });
+
+    await deliver(event("customer.subscription.updated", subscription({ ...sub, status: "active" }), { created: t + 1 }));
+    expect(await orgRow(org.id)).toMatchObject({ billingStatus: "active", pastDueSince: null });
+    expect((await subjects(org.billingEmail)).filter((s) => s.startsWith("Zahlung eingegangen"))).toHaveLength(1);
+
+    // A failure after the payment counts again.
+    await deliver(event("customer.subscription.updated", subscription({ ...sub, status: "past_due" }), { created: t + 30 * DAY }));
+    const again = await orgRow(org.id);
+    expect(again.billingStatus).toBe("past_due");
+    expect(again.pastDueSince?.getTime()).toBe((t + 30 * DAY) * 1000);
+  });
+
   it("pauses on day 14 and cancels when Stripe gives up", async () => {
     const org = await createOrg({ plan: "starter" });
     const sub = { id: org.stripeSubscriptionId!, customer: org.stripeCustomerId!, orgId: org.id, plan: "starter" as const };
