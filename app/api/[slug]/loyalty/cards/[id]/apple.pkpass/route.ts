@@ -18,14 +18,17 @@ export async function GET(
   const { slug, id } = await params;
   let lang = "de";
   let cardId: string | undefined;
+  let themeMode: string | null = null;
   try {
     const loaded = await loadWalletCard(slug, id);
     lang = loaded.lang;
+    themeMode = loaded.themeMode;
     const refusal = walletRefusal({
       wallet: "Apple Wallet",
       configured: isAppleWalletConfigured(),
       slug,
       lang,
+      themeMode,
       row: loaded.row,
     });
     if (refusal || !loaded.row) return refusal as Response;
@@ -76,6 +79,6 @@ export async function GET(
     });
   } catch (err) {
     console.error("[apple.pkpass] failed:", err);
-    return walletFailedPage("Apple Wallet", lang, slug, cardId);
+    return walletFailedPage("Apple Wallet", lang, slug, cardId, themeMode);
   }
 }

@@ -86,12 +86,19 @@ export function walletMessagePage(opts: {
 /** The card a wallet link is about, with what the pass needs. */
 export async function loadWalletCard(slug: string, id: string) {
   const [restaurant] = await db
-    .select({ id: restaurants.id, bookingLanguage: restaurants.bookingLanguage })
+    .select({
+      id: restaurants.id,
+      bookingLanguage: restaurants.bookingLanguage,
+      themeMode: restaurants.themeMode,
+    })
     .from(restaurants)
     .where(eq(restaurants.slug, slug))
     .limit(1);
   const lang = resolveGuestLang(restaurant?.bookingLanguage);
-  if (!restaurant || !isUuid(id)) return { lang, row: null };
+  // The restaurant's theme, also when there is no card: the pages for an
+  // unknown card and for a pass that could not be made follow it too.
+  const themeMode = restaurant?.themeMode ?? null;
+  if (!restaurant || !isUuid(id)) return { lang, themeMode, row: null };
 
   const [row] = await db
     .select({ card: loyaltyCards, program: loyaltyPrograms, restaurant: restaurants, guest: guests })
@@ -101,7 +108,7 @@ export async function loadWalletCard(slug: string, id: string) {
     .innerJoin(guests, eq(loyaltyCards.guestId, guests.id))
     .where(and(eq(loyaltyCards.id, id), eq(restaurants.id, restaurant.id)))
     .limit(1);
-  return { lang, row: row ?? null };
+  return { lang, themeMode, row: row ?? null };
 }
 
 /**
@@ -114,6 +121,8 @@ export function walletRefusal(opts: {
   configured: boolean;
   slug: string;
   lang: string;
+  /** `themeMode` of `loadWalletCard`: the restaurant's theme, with or without a card. */
+  themeMode?: string | null;
   row: {
     card: { id: string; status: string; expiresAt: Date | null };
     /** Present on what `loadWalletCard` returns; gives the page its theme. */
@@ -127,10 +136,11 @@ export function walletRefusal(opts: {
       lang: opts.lang,
       title: t.walletCardMissingTitle,
       message: t.walletCardMissingBody,
+      themeMode: opts.themeMode,
     });
   }
   const cardUrl = cardPageUrl(opts.slug, opts.row.card.id);
-  const themeMode = opts.row.restaurant?.themeMode;
+  const themeMode = opts.row.restaurant?.themeMode ?? opts.themeMode;
   // A blocked card, and one whose date has passed whatever its status says.
   if (effectiveCardStatus(opts.row.card) !== "active") {
     return walletMessagePage({
@@ -155,7 +165,14 @@ export function walletRefusal(opts: {
   return null;
 }
 
-export function walletFailedPage(wallet: WalletName, lang: string, slug: string, cardId?: string): Response {
+export function walletFailedPage(
+  wallet: WalletName,
+  lang: string,
+  slug: string,
+  cardId?: string,
+  /** `restaurants.theme_mode`, when the restaurant was read before the failure. */
+  themeMode?: string | null,
+): Response {
   const t = getLoyaltyStrings(lang);
   return walletMessagePage({
     status: 502,
@@ -163,5 +180,6 @@ export function walletFailedPage(wallet: WalletName, lang: string, slug: string,
     title: t.walletFailedTitle(wallet),
     message: t.walletFailedBody,
     cardUrl: cardId ? cardPageUrl(slug, cardId) : undefined,
+    themeMode,
   });
 }

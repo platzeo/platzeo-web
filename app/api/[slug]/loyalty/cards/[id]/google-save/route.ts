@@ -22,14 +22,17 @@ export async function GET(
   const { slug, id } = await params;
   let lang = "de";
   let cardId: string | undefined;
+  let themeMode: string | null = null;
   try {
     const loaded = await loadWalletCard(slug, id);
     lang = loaded.lang;
+    themeMode = loaded.themeMode;
     const refusal = walletRefusal({
       wallet: "Google Wallet",
       configured: isGoogleWalletConfigured(),
       slug,
       lang,
+      themeMode,
       row: loaded.row,
     });
     if (refusal || !loaded.row) return refusal as Response;
@@ -51,13 +54,13 @@ export async function GET(
       .limit(1);
 
     if (!fresh?.googleObjectId || !freshProgram?.googleClassId) {
-      return walletFailedPage("Google Wallet", lang, slug, cardId);
+      return walletFailedPage("Google Wallet", lang, slug, cardId, themeMode);
     }
 
     const url = await buildSaveUrl(fresh.googleObjectId, freshProgram.googleClassId);
     return Response.redirect(url, 302);
   } catch (err) {
     console.error("[google-save] failed:", err);
-    return walletFailedPage("Google Wallet", lang, slug, cardId);
+    return walletFailedPage("Google Wallet", lang, slug, cardId, themeMode);
   }
 }

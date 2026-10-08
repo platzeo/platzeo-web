@@ -180,4 +180,19 @@ describe("wallet page when no pass can be made (V2G-307)", () => {
     expect(res.body).toContain('<meta name="color-scheme" content="light">');
     expect(res.body).not.toContain("#121416");
   });
+
+  it("is dark at a dark restaurant for a card that does not exist, too (S2G2-1)", async () => {
+    const { restaurant } = await restaurantWithProgramme({ themeMode: "dark" });
+    const unknown = "00000000-0000-4000-8000-000000000000";
+    for (const wallet of ["apple.pkpass", "google-save"]) {
+      const res = await request(`/api/${restaurant.slug}/loyalty/cards/${unknown}/${wallet}`);
+      expect(res.status, wallet).toBe(404);
+      expect(res.body, wallet).toContain('<meta name="color-scheme" content="dark">');
+      expect(res.body, wallet).toContain("html,body{background:#121416");
+    }
+    // An id that is no id at all gets the same page.
+    const junk = await request(`/api/${restaurant.slug}/loyalty/cards/keine-karte/apple.pkpass`);
+    expect(junk.status).toBe(404);
+    expect(junk.body).toContain('<meta name="color-scheme" content="dark">');
+  });
 });
