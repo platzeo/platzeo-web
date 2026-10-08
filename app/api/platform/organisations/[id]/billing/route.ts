@@ -104,6 +104,11 @@ export async function PATCH(request: Request, { params }: Params) {
 
   const { id } = await params;
   if (!isUuid(id)) return notFound(ORG_NOT_FOUND);
+  // Whether the organisation exists comes before what the body says: an
+  // unknown id used to answer 400 "Es wurde nichts geändert." for a body
+  // the schema did not like (S2AC-1).
+  const [known] = await db.select({ id: organisations.id }).from(organisations).where(eq(organisations.id, id)).limit(1);
+  if (!known) return notFound(ORG_NOT_FOUND);
 
   const parsed = patchSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {

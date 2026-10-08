@@ -313,6 +313,19 @@ describe("creating restaurants in the platform", () => {
 describe("the platform's billing switches", () => {
   const path = (orgId: string) => `/api/platform/organisations/${orgId}/billing`;
 
+  it("an organisation nobody has is a 404, whatever the body says (S2AC-1)", async () => {
+    const nobody = path("00000000-0000-4000-8000-000000000000");
+    for (const body of [{ billingExempt: true }, {}, { exempt: true }, { exempt: "ja" }]) {
+      const res = await send("PATCH", nobody, platformAdmin, body);
+      expect(res.status, JSON.stringify(body)).toBe(404);
+      expect(json<{ error: string }>(res).error).toBe("Organisation nicht gefunden");
+    }
+    expect((await send("PATCH", path("keine-id"), platformAdmin, { exempt: true })).status).toBe(404);
+    // On an organisation that exists, a body without a change stays a 400.
+    const org = await createOrg({});
+    expect((await send("PATCH", path(org.id), platformAdmin, { billingExempt: true })).status).toBe(400);
+  });
+
   it("exempts an organisation and ends the exemption with a fresh trial", async () => {
     const org = await createOrg({ billingStatus: "cancelled", pausedAt: new Date(Date.now() - 20 * DAY), pausedReason: "subscription_ended" });
     const on = await send("PATCH", path(org.id), platformAdmin, { exempt: true });
