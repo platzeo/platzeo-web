@@ -1,0 +1,511 @@
+/**
+ * What a webhook says: one explicit payload per event type.
+ *
+ * Until version 2 the `data` of an event was whatever database rows the call
+ * site had at hand. That sent a loyalty card's QR token (the secret staff
+ * scan to stamp and redeem), wallet ids, admin notes, a guest's internal
+ * notes and no-show count to the receiver, and stored all of it in the
+ * delivery log (findings MA-07, LF-03). Now every event has a shape that is
+ * written down here, built by this file and by nothing else: a field that is
+ * not listed below is not sent, whatever a call site passes in.
+ *
+ * Pure (no database, no Node imports): the admin's webhook page shows the
+ * samples and the field lists, the tests check the shapes, and the help
+ * article is checked against this file.
+ *
+ * Changing a payload: add fields freely. Removing or renaming one, or
+ * changing what a field means, is a new `WEBHOOK_PAYLOAD_VERSION`, and the
+ * change belongs in the help article "Webhook-Events".
+ */
+
+export const WEBHOOK_PAYLOAD_VERSION = 2;
+
+export const WEBHOOK_EVENTS = [
+  "reservation.created",
+  "reservation.updated",
+  "reservation.confirmed",
+  "reservation.cancelled",
+  "reservation.seated",
+  "reservation.completed",
+  "reservation.no_show",
+  "guest.created",
+  "guest.updated",
+  "loyalty.card.created",
+  "loyalty.stamp.added",
+  "loyalty.reward.redeemed",
+] as const;
+
+export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
+
+export const WEBHOOK_EVENT_LABELS: Record<WebhookEvent, string> = {
+  "reservation.created": "Reservierung erstellt",
+  "reservation.updated": "Reservierung aktualisiert",
+  "reservation.confirmed": "Reservierung bestätigt",
+  "reservation.cancelled": "Reservierung storniert",
+  "reservation.seated": "Gast eingecheckt",
+  "reservation.completed": "Reservierung abgeschlossen",
+  "reservation.no_show": "Gast nicht erschienen",
+  "guest.created": "Neuer Gast",
+  "guest.updated": "Gast aktualisiert",
+  "loyalty.card.created": "Treuekarte erstellt",
+  "loyalty.stamp.added": "Stempel/Punkte vergeben",
+  "loyalty.reward.redeemed": "Prämie eingelöst",
+};
+
+// ── The shapes ────────────────────────────────────────────────────
+
+export type WebhookReservation = {
+  id: string;
+  status: string;
+  /** YYYY-MM-DD, the restaurant's day. */
+  date: string;
+  /** HH:MM, the restaurant's clock. */
+  time: string;
+  partySize: number;
+  durationMinutes: number;
+  /** Empty while no table is assigned. */
+  tables: { id: string; name: string | null }[];
+  /** online | phone | walkin | … : how the reservation came in. */
+  source: string;
+  occasion: string | null;
+  /** What the guest asked for with this reservation. */
+  notes: string | null;
+  /** The restaurant's own questions on the booking form, as answered. */
+  customFields: { label: string; value: string }[];
+  createdAt: string | null;
+  updatedAt: string | null;
+};
+
+export type WebhookGuest = {
+  id: string;
+  firstName: string;
+  lastName: string;
+  /** null when the restaurant has no address for the guest. */
+  email: string | null;
+  phone: string | null;
+};
+
+/** `guest.created` and `guest.updated` also say whether the guest may get advertising. */
+export type WebhookGuestProfile = WebhookGuest & {
+  marketingConsent: boolean;
+  createdAt: string | null;
+};
+
+export type WebhookLoyaltyCard = {
+  id: string;
+  cardNumber: string;
+  guestId: string;
+  programId: string;
+  /** active | blocked | … */
+  status: string;
+  stamps: number;
+  points: number;
+  rewardsRedeemed: number;
+  issuedAt: string | null;
+  expiresAt: string | null;
+};
+
+export type WebhookData =
+  | { reservation: WebhookReservation; guest: WebhookGuest | null; cancelledBy?: "guest" | "restaurant" | "expired" }
+  | { guest: WebhookGuestProfile }
+  | { card: WebhookLoyaltyCard; delta?: number; reward?: { id: string; title: string } };
+
+/** Every field of every payload, for the reference in the admin and the help article. */
+export const WEBHOOK_FIELDS = {
+  reservation: {
+    id: "Kennung der Reservierung",
+    status: "pending, confirmed, seated, completed, cancelled oder no_show",
+    date: "Tag der Reservierung, JJJJ-MM-TT",
+    time: "Uhrzeit, HH:MM",
+    partySize: "Personenzahl",
+    durationMinutes: "geplante Dauer in Minuten",
+    tables: "zugewiesene Tische mit id und name; leer, solange kein Tisch zugewiesen ist",
+    source: "wie die Reservierung entstand, zum Beispiel online, phone oder walkin",
+    occasion: "Anlass, sonst null",
+    notes: "Wünsche des Gastes zu dieser Reservierung, sonst null",
+    customFields: "Antworten auf Ihre eigenen Fragen im Buchungsformular, je label und value",
+    createdAt: "angelegt, ISO 8601",
+    updatedAt: "zuletzt geändert, ISO 8601",
+  },
+  guest: {
+    id: "Kennung des Gastes",
+    firstName: "Vorname",
+    lastName: "Nachname",
+    email: "E-Mail-Adresse, null wenn keine bekannt ist",
+    phone: "Telefonnummer, null wenn keine bekannt ist",
+  },
+  guestProfile: {
+    marketingConsent: "true, wenn der Gast Werbung zugestimmt hat",
+    createdAt: "angelegt, ISO 8601",
+  },
+  card: {
+    id: "Kennung der Karte",
+    cardNumber: "Kartennummer, wie sie auf der Karte steht",
+    guestId: "Kennung des Gastes",
+    programId: "Kennung des Treueprogramms",
+    status: "active oder blocked",
+    stamps: "Stempel auf der Karte",
+    points: "Punkte auf der Karte",
+    rewardsRedeemed: "bisher eingelöste Prämien",
+    issuedAt: "ausgestellt, ISO 8601",
+    expiresAt: "Ablauf, ISO 8601, sonst null",
+  },
+} as const;
+
+// ── From rows to payloads ─────────────────────────────────────────
+
+type Row = Record<string, unknown>;
+
+const PLACEHOLDER_EMAIL = /@platzeo\.invalid$/i;
+
+function isRow(value: unknown): value is Row {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function text(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed === "" ? null : value;
+}
+
+function int(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+function iso(value: unknown): string | null {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  if (typeof value === "string" && value !== "") {
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  }
+  return null;
+}
+
+/** "16:00:00" → "16:00", as the API gives times. */
+function clock(value: unknown): string {
+  return typeof value === "string" ? value.slice(0, 5) : "";
+}
+
+/** Ids of the tables a reservation row holds, the main one first. */
+export function reservationTableIds(row: Row): string[] {
+  const combined = Array.isArray(row.combinedTableIds) ? row.combinedTableIds : [];
+  const ids = [row.tableId, ...combined].filter((id): id is string => typeof id === "string" && id !== "");
+  return [...new Set(ids)];
+}
+
+export function reservationPayload(row: Row, tableNames: ReadonlyMap<string, string> = new Map()): WebhookReservation {
+  const fields = Array.isArray(row.customFields) ? row.customFields : [];
+  return {
+    id: String(row.id ?? ""),
+    status: String(row.status ?? ""),
+    date: String(row.date ?? ""),
+    time: clock(row.time),
+    partySize: int(row.partySize),
+    durationMinutes: int(row.durationMinutes),
+    tables: reservationTableIds(row).map((id) => ({ id, name: tableNames.get(id) ?? null })),
+    source: String(row.source ?? ""),
+    occasion: text(row.occasion),
+    notes: text(row.notes),
+    customFields: fields
+      .filter(isRow)
+      .map((f) => ({ label: String(f.label ?? ""), value: String(f.value ?? "") }))
+      .filter((f) => f.label !== "" && f.value !== ""),
+    createdAt: iso(row.createdAt),
+    updatedAt: iso(row.updatedAt),
+  };
+}
+
+/**
+ * The guest of a reservation. null for the rows that are not a person: the
+ * shared walk-in row and a deleted guest (both have an address under
+ * platzeo.invalid and no last name of their own). A guest who is known by
+ * phone only keeps the name and gets `email: null`.
+ */
+export function guestPayload(row: Row | null | undefined): WebhookGuest | null {
+  if (!isRow(row)) return null;
+  const email = typeof row.email === "string" ? row.email : "";
+  const placeholder = PLACEHOLDER_EMAIL.test(email);
+  if (placeholder && /^(walk-in|geloeschter-gast)@/i.test(email)) return null;
+  return {
+    id: String(row.id ?? ""),
+    firstName: String(row.firstName ?? ""),
+    lastName: String(row.lastName ?? ""),
+    email: placeholder || email === "" ? null : email,
+    phone: text(row.phone),
+  };
+}
+
+export function guestProfilePayload(row: Row): WebhookGuestProfile {
+  const base = guestPayload(row) ?? {
+    id: String(row.id ?? ""),
+    firstName: String(row.firstName ?? ""),
+    lastName: String(row.lastName ?? ""),
+    email: null,
+    phone: null,
+  };
+  return { ...base, marketingConsent: row.marketingConsent === true, createdAt: iso(row.createdAt) };
+}
+
+export function cardPayload(row: Row): WebhookLoyaltyCard {
+  return {
+    id: String(row.id ?? ""),
+    cardNumber: String(row.cardNumber ?? ""),
+    guestId: String(row.guestId ?? ""),
+    programId: String(row.programId ?? ""),
+    status: String(row.status ?? ""),
+    stamps: int(row.stampCount),
+    points: int(row.pointsBalance),
+    rewardsRedeemed: int(row.redeemedCount),
+    issuedAt: iso(row.issuedAt),
+    expiresAt: iso(row.expiresAt),
+  };
+}
+
+const CANCELLED_BY: Record<string, "guest" | "restaurant" | "expired"> = {
+  guest_self_service: "guest",
+  verification_expired: "expired",
+};
+
+/**
+ * The `data` of an event, from what the call site handed to
+ * dispatchWebhook(). `lookups` are the rows the dispatcher read in addition:
+ * the guest when the call site did not pass one, and the names of the tables.
+ */
+export function webhookData(
+  event: WebhookEvent,
+  raw: Row,
+  lookups: { guest?: Row | null; tableNames?: ReadonlyMap<string, string> } = {},
+): WebhookData {
+  if (event.startsWith("reservation.")) {
+    const reservation = isRow(raw.reservation) ? raw.reservation : {};
+    const guest = isRow(raw.guest) ? raw.guest : (lookups.guest ?? null);
+    return {
+      reservation: reservationPayload(reservation, lookups.tableNames),
+      guest: guestPayload(guest),
+      ...(event === "reservation.cancelled"
+        ? { cancelledBy: CANCELLED_BY[String(raw.source ?? "")] ?? "restaurant" }
+        : {}),
+    };
+  }
+  if (event.startsWith("guest.")) {
+    return { guest: guestProfilePayload(isRow(raw.guest) ? raw.guest : {}) };
+  }
+  const reward = isRow(raw.reward) ? raw.reward : null;
+  return {
+    card: cardPayload(isRow(raw.card) ? raw.card : {}),
+    ...(event === "loyalty.card.created" ? {} : { delta: int(raw.delta) }),
+    ...(event === "loyalty.reward.redeemed" && reward
+      ? { reward: { id: String(reward.id ?? ""), title: String(reward.title ?? "") } }
+      : {}),
+  };
+}
+
+/** The body of a delivery in the standard format. */
+export function webhookEnvelope(args: {
+  id: string;
+  event: WebhookEvent;
+  /** Seconds since 1970: when the event happened. */
+  timestamp: number;
+  restaurantId: string;
+  data: WebhookData;
+  test?: boolean;
+}): Record<string, unknown> {
+  return {
+    id: args.id,
+    event: args.event,
+    version: WEBHOOK_PAYLOAD_VERSION,
+    timestamp: args.timestamp,
+    restaurantId: args.restaurantId,
+    ...(args.test ? { test: true } : {}),
+    data: args.data,
+  };
+}
+
+// ── Which events an action sends, and in which order ──────────────
+
+const STATUS_EVENTS: Record<string, WebhookEvent> = {
+  confirmed: "reservation.confirmed",
+  cancelled: "reservation.cancelled",
+  seated: "reservation.seated",
+  completed: "reservation.completed",
+  no_show: "reservation.no_show",
+};
+const STATUS_EVENT_NAMES = new Set<string>(Object.values(STATUS_EVENTS));
+
+/** Lower goes first. */
+const EVENT_ORDER: Record<WebhookEvent, number> = {
+  "guest.created": 0,
+  "guest.updated": 1,
+  "reservation.created": 2,
+  "reservation.updated": 3,
+  "reservation.confirmed": 4,
+  "reservation.seated": 4,
+  "reservation.completed": 4,
+  "reservation.no_show": 4,
+  "reservation.cancelled": 4,
+  "loyalty.card.created": 5,
+  "loyalty.stamp.added": 6,
+  "loyalty.reward.redeemed": 7,
+};
+
+export type QueuedWebhookEvent = { event: WebhookEvent; data: Row };
+
+function reservationIdOf(item: QueuedWebhookEvent): string | null {
+  const reservation = item.data.reservation;
+  return isRow(reservation) && typeof reservation.id === "string" ? reservation.id : null;
+}
+
+/**
+ * The events of one action, as they are sent. The rules a receiver can rely
+ * on:
+ *
+ *  1. One event per change of status. A reservation that changes its status
+ *     sends the event of the new status (`reservation.confirmed`, `.seated`,
+ *     `.completed`, `.no_show`, `.cancelled`) and no `reservation.updated`
+ *     next to it. `reservation.updated` stands for everything else: day,
+ *     time, party, table, notes (and a status without an event of its own).
+ *  2. A reservation that starts in a status with an event sends that event
+ *     right after `reservation.created`: an online booking that is confirmed
+ *     at once, a reservation staff enter as confirmed, a walk-in that is
+ *     seated. So "every confirmed reservation" is one subscription.
+ *  3. The order: the guest before the reservation, `created` before the
+ *     status. Events of the same kind keep the order they happened in.
+ *
+ * Call sites dispatch what happened, one call per event; this function is
+ * where the rules are applied, so they hold for every call site.
+ */
+export function orderWebhookEvents(items: readonly QueuedWebhookEvent[]): QueuedWebhookEvent[] {
+  const statusFor = new Set<string>();
+  for (const item of items) {
+    const id = reservationIdOf(item);
+    if (id && STATUS_EVENT_NAMES.has(item.event)) statusFor.add(`${id}:${item.event}`);
+  }
+  const hasStatusEvent = (id: string) => [...statusFor].some((key) => key.startsWith(`${id}:`));
+
+  const out: (QueuedWebhookEvent & { index: number })[] = [];
+  const seen = new Set<string>();
+  items.forEach((item, index) => {
+    const id = reservationIdOf(item);
+    // Rule 1.
+    if (item.event === "reservation.updated" && id && hasStatusEvent(id)) return;
+    // The same event for the same reservation twice in one action is one event.
+    if (id) {
+      const key = `${id}:${item.event}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+    }
+    out.push({ ...item, index });
+    // Rule 2.
+    if (item.event === "reservation.created" && id) {
+      const reservation = item.data.reservation as Row;
+      const initial = STATUS_EVENTS[String(reservation.status ?? "")];
+      if (initial && !statusFor.has(`${id}:${initial}`)) {
+        out.push({ event: initial, data: item.data, index });
+        seen.add(`${id}:${initial}`);
+      }
+    }
+  });
+  return out
+    .sort((a, b) => EVENT_ORDER[a.event] - EVENT_ORDER[b.event] || a.index - b.index)
+    .map(({ event, data }) => ({ event, data }));
+}
+
+// ── Samples ───────────────────────────────────────────────────────
+// Made-up rows that go through the same functions as real ones, so the test
+// delivery, the preview in the admin and the documentation cannot show a
+// shape that no real event has. The rows carry the fields that must NOT come
+// out the other end on purpose.
+
+const SAMPLE_TABLE = "5f0c2f6e-9d1b-4c1e-8a57-2b1f0c3d4e5f";
+const SAMPLE_TABLE_NAMES = new Map([[SAMPLE_TABLE, "Tisch 4"]]);
+
+const SAMPLE_GUEST: Row = {
+  id: "0d9c8b7a-6f5e-4d3c-9b2a-1f0e9d8c7b6a",
+  restaurantId: "9b206577-1a4b-4497-9378-48b66f49c18c",
+  firstName: "Anna",
+  lastName: "Beispiel",
+  email: "anna.beispiel@example.com",
+  phone: "+49 30 1234567",
+  notes: "intern",
+  marketingConsent: false,
+  noShowCount: 1,
+  accountId: null,
+  createdAt: "2026-03-02T09:15:00.000Z",
+  updatedAt: "2026-04-15T14:30:00.000Z",
+};
+
+const SAMPLE_RESERVATION: Row = {
+  id: "3a4b5c6d-7e8f-4a1b-9c2d-3e4f5a6b7c8d",
+  restaurantId: "9b206577-1a4b-4497-9378-48b66f49c18c",
+  guestId: SAMPLE_GUEST.id,
+  tableId: SAMPLE_TABLE,
+  combinedTableIds: [],
+  date: "2026-04-20",
+  time: "19:30:00",
+  partySize: 4,
+  durationMinutes: 120,
+  status: "confirmed",
+  occasion: "Geburtstag",
+  notes: "Bitte ein Tisch am Fenster.",
+  customFields: [{ id: "f1", label: "Kinderstuhl", value: "Ja" }],
+  source: "online",
+  reminderSentAt: null,
+  createdAt: "2026-04-15T14:30:00.000Z",
+  updatedAt: "2026-04-15T14:30:00.000Z",
+};
+
+const SAMPLE_CARD: Row = {
+  id: "7c6b5a49-3827-4615-a0b9-c8d7e6f5a4b3",
+  programId: "2e3f4a5b-6c7d-4e8f-9a0b-1c2d3e4f5a6b",
+  guestId: SAMPLE_GUEST.id,
+  accountId: null,
+  cardNumber: "PLZ-4821-7730",
+  qrToken: "never-sent",
+  stampCount: 7,
+  pointsBalance: 0,
+  redeemedCount: 1,
+  status: "active",
+  appleSerialNumber: "never-sent",
+  googleObjectId: "never-sent",
+  adminNotes: "never-sent",
+  issuedAt: "2026-03-02T09:15:00.000Z",
+  expiresAt: null,
+};
+
+const SAMPLE_STATUS: Partial<Record<WebhookEvent, string>> = {
+  "reservation.created": "confirmed",
+  "reservation.updated": "confirmed",
+  "reservation.confirmed": "confirmed",
+  "reservation.cancelled": "cancelled",
+  "reservation.seated": "seated",
+  "reservation.completed": "completed",
+  "reservation.no_show": "no_show",
+};
+
+/** The `data` of a realistic example of `event`. */
+export function sampleWebhookData(event: WebhookEvent): WebhookData {
+  if (event.startsWith("reservation.")) {
+    return webhookData(
+      event,
+      {
+        reservation: { ...SAMPLE_RESERVATION, status: SAMPLE_STATUS[event] },
+        guest: SAMPLE_GUEST,
+        ...(event === "reservation.cancelled" ? { source: "guest_self_service" } : {}),
+      },
+      { tableNames: SAMPLE_TABLE_NAMES },
+    );
+  }
+  if (event.startsWith("guest.")) return webhookData(event, { guest: SAMPLE_GUEST });
+  if (event === "loyalty.card.created") return webhookData(event, { card: { ...SAMPLE_CARD, stampCount: 0, redeemedCount: 0 } });
+  if (event === "loyalty.stamp.added") return webhookData(event, { card: SAMPLE_CARD, delta: 1 });
+  return webhookData(event, {
+    card: { ...SAMPLE_CARD, stampCount: 0, redeemedCount: 2 },
+    delta: -10,
+    reward: { id: "6b5a4938-2716-4504-b9a8-d7c6e5f4a3b2", title: "Gratis Kaffee" },
+  });
+}
+
+/** The event the test button sends for a webhook: the first one it listens to. */
+export function testEventFor(subscribed: readonly string[]): WebhookEvent {
+  return WEBHOOK_EVENTS.find((event) => subscribed.includes(event)) ?? "reservation.created";
+}

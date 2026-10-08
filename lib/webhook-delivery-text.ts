@@ -5,8 +5,9 @@
  * the target check (`private_ip`, `https_required`, `dns_lookup_failed`),
  * `HTTP 405`, the message of a network error (`connect ECONNREFUSED …`,
  * `timeout`), what the delivery queue appends (`; gave up after 4 attempts`),
- * `not sent: …` for a delivery that was ended without a request, and
- * `[TEST] …` for the test button. This module turns that into German
+ * `not sent: …` for a delivery that was ended without a request. A test
+ * delivery is marked by its `test` column (older entries by `[TEST] …` in
+ * the text). This module turns that into German
  * sentences. Text it does not know is handed back as `raw`, to be shown as
  * it is below a general sentence: nothing is hidden, and nothing English is
  * passed off as the explanation.
@@ -44,6 +45,8 @@ export interface DeliveryInput {
   statusCode: number | null;
   error: string | null;
   attempt?: number | null;
+  /** Sent by the test button (entries before October 2026: "[TEST]" in `error`). */
+  test?: boolean | null;
 }
 
 export interface DeliveryText {
@@ -161,9 +164,10 @@ export function reasonText(reason: string): string | null {
 export function describeDelivery(delivery: DeliveryInput): DeliveryText {
   let text = (delivery.error ?? "").trim();
 
-  const test = text.startsWith("[TEST]");
-  if (test) text = text.slice("[TEST]".length).trim();
-  if (test && text === "OK") text = "";
+  const marked = text.startsWith("[TEST]");
+  const test = marked || delivery.test === true;
+  if (marked) text = text.slice("[TEST]".length).trim();
+  if (marked && text === "OK") text = "";
 
   const response = responseText(delivery.statusCode);
   const label = (word: string) => (test ? `Test ${word.charAt(0).toLowerCase()}${word.slice(1)}` : word);

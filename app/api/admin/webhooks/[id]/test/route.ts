@@ -16,9 +16,10 @@ export async function POST(
   const webhookNotFound = () => apiError("NOT_FOUND", { error: "Diesen Webhook gibt es nicht (mehr)." });
   if (!isUuid(id)) return webhookNotFound();
 
-  // The body is optional: without one the test sends "reservation.created".
-  // A body that is there has to be JSON, and an event it names has to exist.
-  let event: WebhookEvent = "reservation.created";
+  // The body is optional: without one the test sends the first event the
+  // webhook listens to. A body that is there has to be JSON, and an event it
+  // names has to exist.
+  let event: WebhookEvent | undefined;
   const text = await request.text();
   if (text.trim() !== "") {
     let body: unknown;
@@ -56,5 +57,7 @@ export async function POST(
     statusCode: result.statusCode,
     error: result.error,
     durationMs: result.durationMs,
+    // Which event the sample was of.
+    event: result.event,
   });
 }

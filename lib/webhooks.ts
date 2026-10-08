@@ -4,41 +4,26 @@ import http from "http";
 import https from "https";
 import { isIP } from "net";
 import { db } from "@/lib/db";
-import { webhooks, webhookDeliveries, webhookOutbox } from "@/lib/db/schema";
+import { guests, tables, webhooks, webhookDeliveries, webhookOutbox } from "@/lib/db/schema";
 import { and, eq, inArray, lt, ne, sql } from "drizzle-orm";
 import { isAddressAllowed, isPublicHttpUrl } from "@/lib/security";
+import {
+  WEBHOOK_PAYLOAD_VERSION,
+  orderWebhookEvents,
+  reservationTableIds,
+  sampleWebhookData,
+  testEventFor,
+  webhookData,
+  webhookEnvelope,
+  type QueuedWebhookEvent,
+  type WebhookData,
+  type WebhookEvent,
+} from "@/lib/webhook-payloads";
 
-export const WEBHOOK_EVENTS = [
-  "reservation.created",
-  "reservation.updated",
-  "reservation.confirmed",
-  "reservation.cancelled",
-  "reservation.seated",
-  "reservation.completed",
-  "reservation.no_show",
-  "guest.created",
-  "guest.updated",
-  "loyalty.card.created",
-  "loyalty.stamp.added",
-  "loyalty.reward.redeemed",
-] as const;
-
-export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
-
-export const WEBHOOK_EVENT_LABELS: Record<WebhookEvent, string> = {
-  "reservation.created": "Reservierung erstellt",
-  "reservation.updated": "Reservierung aktualisiert",
-  "reservation.confirmed": "Reservierung bestätigt",
-  "reservation.cancelled": "Reservierung storniert",
-  "reservation.seated": "Gast eingecheckt",
-  "reservation.completed": "Reservierung abgeschlossen",
-  "reservation.no_show": "Gast nicht erschienen",
-  "guest.created": "Neuer Gast",
-  "guest.updated": "Gast aktualisiert",
-  "loyalty.card.created": "Treuekarte erstellt",
-  "loyalty.stamp.added": "Stempel/Punkte vergeben",
-  "loyalty.reward.redeemed": "Prämie eingelöst",
-};
+// The event names, their labels and the payload of every event are in
+// lib/webhook-payloads.ts, which has no database import and can be used by
+// the admin's page.
+export { WEBHOOK_EVENTS, WEBHOOK_EVENT_LABELS, type WebhookEvent } from "@/lib/webhook-payloads";
 
 export function generateWebhookSecret(): string {
   return "whsec_" + randomBytes(24).toString("hex");
@@ -303,20 +288,22 @@ function buildBody(
   hook: WebhookRow,
   deliveryId: string,
   event: WebhookEvent,
-  data: Record<string, unknown>,
+  data: WebhookData,
   at: Date,
+  test = false,
 ): string {
   return JSON.stringify(
     hook.payloadTemplate === "raw"
       ? data
-      : {
+      : webhookEnvelope({
           id: deliveryId,
           event,
           // When the event happened; the same for every attempt.
           timestamp: Math.floor(at.getTime() / 1000),
           restaurantId: hook.restaurantId,
           data,
-        },
+          test,
+        }),
   );
 }
 
@@ -344,6 +331,7 @@ async function sendSigned(
     "X-platzeo-Attempt": String(request.attempt),
     "X-platzeo-Timestamp": String(timestamp),
     "X-platzeo-Signature": `t=${timestamp},v1=${signature}`,
+    "X-platzeo-Payload-Version": String(WEBHOOK_PAYLOAD_VERSION),
     ...(request.test ? { "X-platzeo-Test": "true" } : {}),
     ...(hook.headers ?? {}),
   };
@@ -520,55 +508,140 @@ async function endUnsent(
  * Fire-and-forget: returns immediately, sends requests in the background,
  * and records each delivery attempt. Failures are logged but never thrown -
  * webhooks must not break the main request path.
+ *
+ * `data` is what the call site has at hand (the reservation row, the guest
+ * row, the card row). What is sent is built from it by
+ * lib/webhook-payloads.ts and holds only the fields listed there.
+ *
+ * The events an action dispatches one after the other, without awaiting
+ * anything in between, are one batch: `orderWebhookEvents` decides which of
+ * them are sent and in which order (one event per change of status, the
+ * guest before the reservation, `created` before `confirmed`).
  */
 export function dispatchWebhook(opts: DispatchOptions): void {
-  queueMicrotask(() => {
-    void runDispatch(opts).catch((err) => {
-      console.error("[webhooks] dispatch failed", err);
+  let batch = pendingBatches.get(opts.restaurantId);
+  if (!batch) {
+    const collected: QueuedWebhookEvent[] = [];
+    batch = collected;
+    pendingBatches.set(opts.restaurantId, collected);
+    queueMicrotask(() => {
+      pendingBatches.delete(opts.restaurantId);
+      void runDispatch(opts.restaurantId, collected).catch((err) => {
+        console.error("[webhooks] dispatch failed", err);
+      });
     });
-  });
+  }
+  batch.push({ event: opts.event, data: opts.data });
 }
 
-async function runDispatch(opts: DispatchOptions) {
-  const { restaurantId, event, data } = opts;
+/** Events dispatched in the current tick, by restaurant. */
+const pendingBatches = new Map<string, QueuedWebhookEvent[]>();
+
+type Row = Record<string, unknown>;
+
+/**
+ * What the payloads need beyond the rows the call sites passed: the guest of
+ * a reservation when only the reservation was handed over, and the names of
+ * the tables. Read once per batch, and only when a webhook listens.
+ */
+async function loadLookups(restaurantId: string, events: readonly QueuedWebhookEvent[]) {
+  const guestIds = new Set<string>();
+  const tableIds = new Set<string>();
+  for (const { event, data } of events) {
+    if (!event.startsWith("reservation.")) continue;
+    const reservation = data.reservation as Row | undefined;
+    if (!reservation || typeof reservation !== "object") continue;
+    if (!data.guest && typeof reservation.guestId === "string") guestIds.add(reservation.guestId);
+    for (const id of reservationTableIds(reservation)) tableIds.add(id);
+  }
+  const [guestRows, tableRows] = await Promise.all([
+    guestIds.size > 0
+      ? db
+          .select({
+            id: guests.id,
+            firstName: guests.firstName,
+            lastName: guests.lastName,
+            email: guests.email,
+            phone: guests.phone,
+          })
+          .from(guests)
+          .where(and(eq(guests.restaurantId, restaurantId), inArray(guests.id, [...guestIds])))
+      : [],
+    tableIds.size > 0
+      ? db
+          .select({ id: tables.id, name: tables.name })
+          .from(tables)
+          .where(and(eq(tables.restaurantId, restaurantId), inArray(tables.id, [...tableIds])))
+      : [],
+  ]);
+  return {
+    guests: new Map(guestRows.map((g) => [g.id, g as Row])),
+    tableNames: new Map(tableRows.map((t) => [t.id, t.name])),
+  };
+}
+
+async function runDispatch(restaurantId: string, batch: readonly QueuedWebhookEvent[]) {
+  const events = orderWebhookEvents(batch);
+  if (events.length === 0) return;
 
   const hooks = await db
     .select()
     .from(webhooks)
-    .where(
-      and(
-        eq(webhooks.restaurantId, restaurantId),
-        eq(webhooks.active, true),
-        sql`${webhooks.events}::jsonb @> ${JSON.stringify([event])}::jsonb`,
-      ),
-    );
+    .where(and(eq(webhooks.restaurantId, restaurantId), eq(webhooks.active, true)));
+  const listening = hooks
+    .map((hook) => ({ hook, events: events.filter(({ event }) => (hook.events ?? []).includes(event)) }))
+    .filter((entry) => entry.events.length > 0);
+  if (listening.length === 0) return;
 
-  if (hooks.length === 0) return;
-
+  const lookups = await loadLookups(restaurantId, listening.flatMap((entry) => entry.events));
   const now = new Date();
-  await Promise.all(
-    hooks.map(async (hook) => {
-      const id = randomUUID();
-      const body = buildBody(hook, id, event, data, now);
 
-      // Written already claimed (one attempt, a lease): the first attempt is
-      // made right here, and nobody else takes the row while it runs.
+  await Promise.all(
+    listening.map(async ({ hook, events: mine }) => {
+      // Every delivery of this webhook is written first, already claimed (one
+      // attempt, a lease that covers the requests in front of it), so nobody
+      // else takes a row while its turn has not come.
+      const deliveries = mine.map(({ event, data }, index) => {
+        const reservation = data.reservation as Row | undefined;
+        const guestId = reservation && typeof reservation.guestId === "string" ? reservation.guestId : null;
+        const id = randomUUID();
+        const body = buildBody(
+          hook,
+          id,
+          event,
+          webhookData(event, data, {
+            guest: guestId ? (lookups.guests.get(guestId) ?? null) : null,
+            tableNames: lookups.tableNames,
+          }),
+          now,
+        );
+        const lease = new Date(now.getTime() + LEASE_SECONDS * 1000 + index * (hook.timeoutMs || 10000));
+        return { id, event, body, lease };
+      });
+
       let queued = true;
       try {
-        await db.insert(webhookOutbox).values({
-          id,
-          webhookId: hook.id,
-          event,
-          body,
-          attempts: 1,
-          nextAttemptAt: new Date(now.getTime() + LEASE_SECONDS * 1000),
-        });
+        await db.insert(webhookOutbox).values(
+          deliveries.map((d) => ({
+            id: d.id,
+            webhookId: hook.id,
+            event: d.event,
+            body: d.body,
+            attempts: 1,
+            nextAttemptAt: d.lease,
+          })),
+        );
       } catch (err) {
         // Better one attempt without a retry than no webhook at all.
         queued = false;
         console.error("[webhooks] could not queue the delivery, sending it once:", err);
       }
-      await attemptDelivery(hook, { id, event, body, attempts: 1 }, now, queued);
+      // One after the other: the receiver gets the events of an action in
+      // their order. (A retry of a failed one comes later, out of order; the
+      // receiver tells by `timestamp` and the delivery id.)
+      for (const d of deliveries) {
+        await attemptDelivery(hook, { id: d.id, event: d.event, body: d.body, attempts: 1 }, now, queued);
+      }
     }),
   );
 }
@@ -724,26 +797,28 @@ export async function pruneWebhooks(
  * Synchronous variant that sends immediately and waits. Use for the
  * "Test webhook" button so the admin sees the result without polling.
  * One attempt, never queued, never retried.
+ *
+ * The test is a sample of a real event: the event is one the webhook listens
+ * to (the first one, unless the caller names another), and `data` has
+ * exactly the shape of that event (`sampleWebhookData`). What tells it from
+ * a real delivery is `"test": true` in the body and the header
+ * `X-platzeo-Test: true`; a receiver should check for one of them before it
+ * acts on the data, which is made up.
  */
 export async function deliverTest(
   hook: WebhookRow,
-  event: WebhookEvent = "reservation.created",
+  named?: WebhookEvent,
 ): Promise<{
   success: boolean;
   statusCode: number | null;
   responseBody: string | null;
   error: string | null;
   durationMs: number;
+  event: WebhookEvent;
 }> {
-  const testData: Record<string, unknown> = {
-    test: true,
-    message: "This is a test event from platzeo",
-    event,
-    triggeredAt: new Date().toISOString(),
-  };
-
+  const event = named ?? testEventFor(hook.events ?? []);
   const deliveryId = randomUUID();
-  const body = buildBody(hook, deliveryId, event, testData, new Date());
+  const body = buildBody(hook, deliveryId, event, sampleWebhookData(event), new Date(), true);
   const result = await sendSigned(hook, { deliveryId, event, body, attempt: 1, test: true });
 
   try {
@@ -756,7 +831,9 @@ export async function deliverTest(
       durationMs: result.durationMs,
       requestBody: body.slice(0, 8000),
       responseBody: result.responseText,
-      error: result.errorMsg ? `[TEST] ${result.errorMsg}` : "[TEST] OK",
+      error: result.errorMsg,
+      deliveryId,
+      test: true,
     });
     await db
       .update(webhooks)
@@ -777,5 +854,6 @@ export async function deliverTest(
     responseBody: result.responseText,
     error: result.errorMsg,
     durationMs: result.durationMs,
+    event,
   };
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import {
   Plus,
   Webhook as WebhookIcon,
@@ -24,6 +25,13 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { api, ApiError } from "@/lib/api";
+import {
+  WEBHOOK_FIELDS,
+  WEBHOOK_PAYLOAD_VERSION,
+  sampleWebhookData,
+  testEventFor,
+  webhookEnvelope,
+} from "@/lib/webhook-payloads";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { useAdminStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -78,6 +86,8 @@ interface Delivery {
   createdAt: string;
   /** When the next attempt is due, for a delivery that is retried. */
   nextAttemptAt?: string | null;
+  /** Sent by the test button. */
+  test?: boolean;
 }
 
 interface TestResult {
@@ -85,6 +95,8 @@ interface TestResult {
   statusCode: number | null;
   error: string | null;
   durationMs: number | null;
+  /** The event the sample was of. */
+  event?: string;
   /** The request to the server itself failed: a sentence for the person. */
   requestError?: string;
 }
@@ -92,127 +104,31 @@ interface TestResult {
 /** How many entries of the delivery log the page loads. */
 const LOG_ENTRIES = 50;
 
-const SAMPLE_EVENT_DATA: Record<string, Record<string, unknown>> = {
-  "reservation.created": {
-    reservation: {
-      id: "0d7a9b12-6d8b-4f7e-9b2e-7a1d9a8f1b22",
-      restaurantId: "9b206577-1a4b-4497-9378-48b66f49c18c",
-      guestId: "b4f0a0f3-5e1a-4b9a-9c8d-2d4a7b7e0e11",
-      tableId: "f28e0c8a-1a4a-4b2e-9c3a-0f7c2a1d5e88",
-      date: "2026-05-12",
-      time: "19:30",
-      partySize: 4,
-      durationMinutes: 90,
-      status: "confirmed",
-      occasion: "Geburtstag",
-      notes: "Fensterplatz bevorzugt",
-      source: "online",
-      createdAt: "2026-04-15T14:22:11.000Z",
-    },
-    guest: {
-      id: "b4f0a0f3-5e1a-4b9a-9c8d-2d4a7b7e0e11",
-      firstName: "Anna",
-      lastName: "Müller",
-      email: "anna.mueller@example.com",
-      phone: "+49 30 12345678",
-    },
-  },
-  "reservation.updated": {
-    reservation: {
-      id: "0d7a9b12-6d8b-4f7e-9b2e-7a1d9a8f1b22",
-      status: "seated",
-      partySize: 4,
-      date: "2026-05-12",
-      time: "19:30",
-      updatedAt: "2026-04-15T19:35:02.000Z",
-    },
-  },
-  "reservation.confirmed": {
-    reservation: {
-      id: "0d7a9b12-6d8b-4f7e-9b2e-7a1d9a8f1b22",
-      status: "confirmed",
-      date: "2026-05-12",
-      time: "19:30",
-      partySize: 4,
-    },
-  },
-  "reservation.cancelled": {
-    reservation: {
-      id: "0d7a9b12-6d8b-4f7e-9b2e-7a1d9a8f1b22",
-      status: "cancelled",
-      date: "2026-05-12",
-      time: "19:30",
-    },
-    source: "guest_self_service",
-  },
-  "reservation.seated": {
-    reservation: { id: "0d7a9b12-6d8b-4f7e-9b2e-7a1d9a8f1b22", status: "seated" },
-  },
-  "reservation.completed": {
-    reservation: { id: "0d7a9b12-6d8b-4f7e-9b2e-7a1d9a8f1b22", status: "completed" },
-  },
-  "reservation.no_show": {
-    reservation: { id: "0d7a9b12-6d8b-4f7e-9b2e-7a1d9a8f1b22", status: "no_show" },
-  },
-  "guest.created": {
-    guest: {
-      id: "b4f0a0f3-5e1a-4b9a-9c8d-2d4a7b7e0e11",
-      firstName: "Anna",
-      lastName: "Müller",
-      email: "anna.mueller@example.com",
-      phone: "+49 30 12345678",
-      createdAt: "2026-04-15T14:22:11.000Z",
-    },
-  },
-  "guest.updated": {
-    guest: {
-      id: "b4f0a0f3-5e1a-4b9a-9c8d-2d4a7b7e0e11",
-      firstName: "Anna",
-      lastName: "Müller-Schmidt",
-      phone: "+49 30 87654321",
-      updatedAt: "2026-04-15T14:40:00.000Z",
-    },
-  },
-  "loyalty.card.created": {
-    card: {
-      id: "1a2b3c4d-5e6f-7890-abcd-ef0123456789",
-      programId: "c9f8e7d6-5b4a-3210-9876-543210fedcba",
-      guestId: "b4f0a0f3-5e1a-4b9a-9c8d-2d4a7b7e0e11",
-      stamps: 0,
-      points: 0,
-      status: "active",
-    },
-  },
-  "loyalty.stamp.added": {
-    card: { id: "1a2b3c4d-5e6f-7890-abcd-ef0123456789", stamps: 3, points: 0 },
-    delta: 1,
-  },
-  "loyalty.reward.redeemed": {
-    card: { id: "1a2b3c4d-5e6f-7890-abcd-ef0123456789", stamps: 0, points: 120 },
-    reward: { id: "r1", title: "Gratis Kaffee", kind: "threshold" },
-  },
-};
-
+/**
+ * The body of an example delivery. The data comes from
+ * lib/webhook-payloads.ts, through the same functions that build real
+ * deliveries, so the preview cannot show a field that is never sent.
+ */
 function buildPreviewPayload(
   form: { events: string[]; payloadTemplate: "standard" | "raw" },
   restaurantId = "9b206577-1a4b-4497-9378-48b66f49c18c",
 ): { event: string; body: string } {
-  const event = form.events[0] ?? "reservation.created";
-  const data =
-    SAMPLE_EVENT_DATA[event] ?? { note: "Keine Beispieldaten für dieses Ereignis." };
-  const timestamp = Math.floor(Date.now() / 1000);
+  const event = testEventFor(form.events);
+  const data = sampleWebhookData(event);
   const payload =
     form.payloadTemplate === "raw"
       ? data
-      : {
-          id: "evt_" + "a1b2c3d4e5f6".slice(0, 12),
+      : webhookEnvelope({
+          id: PREVIEW_DELIVERY_ID,
           event,
-          timestamp,
+          timestamp: Math.floor(Date.now() / 1000),
           restaurantId,
           data,
-        };
+        });
   return { event, body: JSON.stringify(payload, null, 2) };
 }
+
+const PREVIEW_DELIVERY_ID = "4f1c2d3e-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
 
 const EMPTY_FORM = {
   name: "",
@@ -458,7 +374,18 @@ export default function WebhooksPage() {
             <li>
               Eigene Header sind möglich, zum Beispiel für die Anmeldung beim Empfänger.
             </li>
+            <li>
+              Ändert eine Reservierung ihren Status, kommt genau ein Ereignis, das des neuen Status.{" "}
+              <code>reservation.updated</code> steht für alle anderen Änderungen (Tag, Uhrzeit, Personen,
+              Tisch, Wünsche).
+            </li>
+            <li>
+              „Testereignis senden“ schickt ein Beispiel eines Ereignisses, das der Webhook abonniert hat, mit
+              erfundenen Daten. Es trägt <code>&quot;test&quot;: true</code> und den Header{" "}
+              <code>X-platzeo-Test: true</code>.
+            </li>
           </ul>
+          <PayloadReference />
         </div>
       </main>
 
@@ -542,6 +469,66 @@ export default function WebhooksPage() {
         />
       )}
     </div>
+  );
+}
+
+const REFERENCE_GROUPS: { title: string; note: string; fields: Record<string, string>[] }[] = [
+  {
+    title: "Reservierungen",
+    note: "reservation.created, .updated, .confirmed, .seated, .completed, .no_show und .cancelled senden data.reservation und data.guest. Der Gast ist null bei Laufkundschaft ohne Namen. reservation.cancelled nennt zusätzlich cancelledBy: guest, restaurant oder expired (E-Mail-Adresse nicht bestätigt).",
+    fields: [WEBHOOK_FIELDS.reservation, WEBHOOK_FIELDS.guest],
+  },
+  {
+    title: "Gäste",
+    note: "guest.created und guest.updated senden data.guest mit den Feldern des Gastes und zusätzlich:",
+    fields: [WEBHOOK_FIELDS.guestProfile],
+  },
+  {
+    title: "Treueprogramm",
+    note: "loyalty.card.created sendet data.card. loyalty.stamp.added sendet dazu delta (gutgeschriebene Stempel oder Punkte), loyalty.reward.redeemed delta (abgezogen, negativ) und reward mit id und title.",
+    fields: [WEBHOOK_FIELDS.card],
+  },
+];
+
+/**
+ * Every field of every payload (version 2), from lib/webhook-payloads.ts.
+ * Closed by default: it is a reference for whoever builds the receiver.
+ */
+function PayloadReference() {
+  return (
+    <details className="mt-4 text-xs text-[var(--color-on-surface-variant)]">
+      <summary className="cursor-pointer text-sm font-medium text-[var(--color-primary)] rounded-[4px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]">
+        Was ein Ereignis enthält (Version {WEBHOOK_PAYLOAD_VERSION})
+      </summary>
+      <p className="mt-3 leading-relaxed max-w-3xl">
+        Im Standard-Format liegt um die Daten ein Umschlag mit <code>id</code> (Kennung der Zustellung, bei
+        jedem Versuch dieselbe), <code>event</code>, <code>version</code>, <code>timestamp</code> (Sekunden seit
+        1970, Zeitpunkt des Ereignisses), <code>restaurantId</code> und <code>data</code>. Das Raw-Format sendet
+        nur <code>data</code>; die Version steht dann im Header <code>X-platzeo-Payload-Version</code>. Gesendet
+        werden nur die hier genannten Felder. Neue Felder können dazukommen; fällt eines weg oder ändert es
+        seine Bedeutung, steigt die Version. Ausführlich mit Beispielen:{" "}
+        <Link href="/dokumentation/webhook-events" className="text-[var(--color-primary)] underline underline-offset-2">
+          Webhook-Events
+        </Link>
+        .
+      </p>
+      {REFERENCE_GROUPS.map((group) => (
+        <section key={group.title} className="mt-4 max-w-3xl">
+          <h4 className="text-sm font-medium text-[var(--color-on-surface)]">{group.title}</h4>
+          <p className="mt-1 leading-relaxed">{group.note}</p>
+          <dl className="mt-2 grid grid-cols-1 sm:grid-cols-[11rem_1fr] gap-x-4 gap-y-1">
+            {group.fields.flatMap((fields) =>
+              Object.entries(fields).map(([name, meaning]) => (
+                <div key={`${group.title}-${name}`} className="contents">
+                  <dt className="font-mono text-[var(--color-on-surface)] break-all">{name}</dt>
+                  <dd className="mb-1 sm:mb-0 leading-relaxed">{meaning}</dd>
+                </div>
+              )),
+            )}
+          </dl>
+        </section>
+      ))}
+    </details>
   );
 }
 
@@ -779,6 +766,12 @@ function WebhookCard({
                 {testResult.durationMs != null && ` · ${testResult.durationMs} ms`}
               </p>
               {testResult.requestError && <p className="mt-0.5">{testResult.requestError}</p>}
+              {testResult.event && (
+                <p className="mt-0.5">
+                  Gesendet wurde ein Beispiel für „{eventLabel(testResult.event)}“ (
+                  <span className="font-mono">{testResult.event}</span>) mit erfundenen Daten.
+                </p>
+              )}
               {test?.reason && <p className="mt-0.5">{test.reason}</p>}
               {test?.raw && (
                 <p className="mt-1 font-mono break-all">Gemeldet wurde: {test.raw}</p>
@@ -1471,7 +1464,8 @@ function PayloadPreview({ form }: { form: FormState }) {
     { key: "Content-Type", value: form.contentType || "application/json" },
     { key: "User-Agent", value: "platzeo-Webhooks/1.0" },
     { key: "X-platzeo-Event", value: activeEvent ?? "-" },
-    { key: "X-platzeo-Delivery", value: "evt_a1b2c3d4e5f6" },
+    { key: "X-platzeo-Delivery", value: PREVIEW_DELIVERY_ID },
+    { key: "X-platzeo-Payload-Version", value: String(WEBHOOK_PAYLOAD_VERSION) },
     {
       key: "X-platzeo-Signature",
       value: "t=1744728600,v1=7f2e…<HMAC-SHA256>",

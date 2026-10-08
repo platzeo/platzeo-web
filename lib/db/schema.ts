@@ -952,6 +952,9 @@ export const webhookDeliveries = pgTable(
     // deliveries have neither (migration 0052).
     deliveryId: uuid("delivery_id"),
     nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
+    // Sent by the test button (migration 0061). Before that the mark was the
+    // text "[TEST]" at the start of `error`.
+    test: boolean("test").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

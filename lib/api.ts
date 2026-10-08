@@ -247,6 +247,7 @@ export const api = {
         responseBody: string | null;
         error: string | null;
         durationMs: number;
+        event?: string;
       }>(`/api/admin/webhooks/${id}/test`, {
         method: "POST",
         body: JSON.stringify({ event }),
