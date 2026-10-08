@@ -182,6 +182,7 @@ export const PERMISSIONS = {
   "platform.billing.manage": def("platform", "platform", "write", "Abrechnung von Organisationen ändern (Freistellung, Rabatt)"),
   "platform.docs.read": def("platform", "platform", "read", "Dokumentation im Redaktionsbereich ansehen"),
   "platform.docs.manage": def("platform", "platform", "write", "Dokumentation schreiben und veröffentlichen"),
+  "platform.audit.read": def("platform", "platform", "read", "Änderungsprotokoll aller Restaurants ansehen"),
 } as const satisfies Record<string, PermissionDefinition>;
 
 export type Permission = keyof typeof PERMISSIONS;

@@ -29,6 +29,7 @@ export const ADMIN_NAV: readonly NavEntry[] = [
   { href: "/admin/webhooks", label: "Webhooks", anyOf: ["webhooks.read"] },
   { href: "/admin/staff-app", label: "Staff App", anyOf: ["devices.read"] },
   { href: "/admin/billing", label: "Abrechnung", anyOf: ["billing.read"] },
+  { href: "/admin/activity", label: "Aktivität", anyOf: ["audit.read"] },
   // Always there: "Mein Konto" lives on this page. Its other tabs are gated
   // one by one (ADMIN_SETTINGS_TABS).
   { href: "/admin/settings", label: "Einstellungen", anyOf: [] },
@@ -56,6 +57,7 @@ export const PLATFORM_NAV: readonly NavEntry[] = [
   { href: "/platform/organisations", label: "Organisationen", anyOf: ["platform.organisations.read"] },
   { href: "/platform/users", label: "Nutzer", anyOf: ["platform.users.read", "org.users.read"] },
   { href: "/platform/billing", label: "Billing", anyOf: ["platform.billing.read"] },
+  { href: "/platform/activity", label: "Aktivität", anyOf: ["platform.audit.read"] },
   { href: "/platform/documentation", label: "Dokumentation", anyOf: ["platform.docs.read"] },
   { href: "/platform/settings", label: "Einstellungen", anyOf: [] },
 ];

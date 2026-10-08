@@ -1,0 +1,322 @@
+/**
+ * How the audit page words the diff of an entry: German names for the
+ * fields and readable values. No imports, client components use this file.
+ *
+ * A field without a label is shown by its key; that is a gap in this list,
+ * not an error.
+ */
+
+export const FIELD_LABELS: Record<string, string> = {
+  // Reservations, signups, activity bookings
+  status: "Status",
+  date: "Datum",
+  time: "Uhrzeit",
+  partySize: "Personen",
+  durationMinutes: "Dauer (Minuten)",
+  occasion: "Anlass",
+  table: "Tisch",
+  notes: "Notizen",
+  source: "Quelle",
+
+  // Tables, areas, tags, floor plan
+  name: "Name",
+  minCapacity: "Min. Personen",
+  maxCapacity: "Max. Personen",
+  isOnlineBookable: "Online buchbar",
+  isCombinable: "Kombinierbar",
+  sortOrder: "Reihenfolge",
+  area: "Bereich",
+  tags: "Tags",
+  combinableWith: "Kombinierbar mit",
+  combiSeatsLost: "Sitzplatzverlust bei Kombination",
+  posX: "Position (waagerecht)",
+  posY: "Position (senkrecht)",
+  rotation: "Drehung",
+  shape: "Form",
+  floorShape: "Form",
+  size: "Größe",
+  floorWidth: "Breite im Raumplan",
+  floorHeight: "Höhe im Raumplan",
+  seatLayout: "Sitzanordnung",
+  isActive: "Aktiv",
+  color: "Farbe",
+  floorPlanElements: "Raumplan-Elemente",
+  tablePresets: "Tischvorlagen",
+
+  // Restaurant profile
+  slug: "Web-Adresse",
+  description: "Beschreibung",
+  address: "Adresse",
+  city: "Ort",
+  country: "Land",
+  phone: "Telefon",
+  email: "E-Mail",
+
+  // Booking rules
+  minAdvanceHours: "Mindestvorlauf (Stunden)",
+  maxAdvanceDays: "Buchbar im Voraus (Tage)",
+  slotIntervalMinutes: "Zeitraster (Minuten)",
+  defaultTurnoverMinutes: "Aufenthaltsdauer (Minuten)",
+  turnoverByPartySize: "Aufenthaltsdauer nach Gruppengröße",
+  bufferMinutes: "Puffer (Minuten)",
+  maxPartySize: "Max. Gruppengröße",
+  requestModeAbovePartySize: "Anfrage ab Gruppengröße",
+  confirmationMode: "Bestätigung",
+  requireEmailVerification: "E-Mail-Bestätigung erforderlich",
+  capacityUnit: "Kapazität zählt in",
+  tableWarningMinutes: "Tischwarnung (Minuten)",
+
+  // Booking page
+  primaryColor: "Primärfarbe",
+  logoUrl: "Logo",
+  heroImageUrl: "Hero-Bild",
+  ogImageUrl: "Vorschaubild",
+  bookingPageActive: "Buchungsseite aktiv",
+  deactivationMessage: "Hinweis bei deaktivierter Seite",
+  themeMode: "Farbschema",
+  fontFamily: "Schriftart",
+  cornerRadius: "Eckenradius",
+  buttonStyle: "Button-Stil",
+  heroStyle: "Hero-Stil",
+  customCss: "Eigenes CSS",
+  pageTitle: "Seitentitel",
+  welcomeText: "Begrüßungstext",
+  formHeading: "Formularüberschrift",
+  stepLabels: "Schrittbezeichnungen",
+  confirmationMsg: "Bestätigungstext",
+  pendingMsg: "Text bei Anfrage",
+  footerText: "Fußzeile",
+  bookingLanguage: "Sprache",
+  phoneVisible: "Telefonfeld",
+  notesVisible: "Anmerkungsfeld",
+  occasionVisible: "Anlassfeld",
+  occasionOptions: "Anlässe",
+  customFields: "Eigene Felder",
+  termsEnabled: "AGB-Zustimmung",
+  termsUrl: "AGB-Link",
+  impressumUrl: "Impressum-Link",
+  privacyUrl: "Datenschutz-Link",
+  newsletterEnabled: "Newsletter-Abfrage",
+  newsletterLabel: "Newsletter-Text",
+  guestCountStyle: "Auswahl Personenzahl",
+  timeSlotStyle: "Auswahl Uhrzeit",
+  ogTitle: "Vorschautitel",
+  ogDescription: "Vorschautext",
+
+  // Events
+  title: "Titel",
+  startsAt: "Beginn",
+  endsAt: "Ende",
+  published: "Veröffentlicht",
+  signupEnabled: "Anmeldung aktiv",
+  signupCapacity: "Plätze",
+  signupClosesAt: "Anmeldeschluss",
+  signupPriceCents: "Preis",
+  blockEnabled: "Tische sperren",
+  blockWholeHouse: "Ganzes Haus sperren",
+  blockedTableIds: "Gesperrte Tische",
+  imageUrl: "Bild",
+
+  // Activities
+  category: "Kategorie",
+  quantity: "Anzahl",
+  minDurationMinutes: "Mindestdauer (Minuten)",
+  maxDurationMinutes: "Höchstdauer (Minuten)",
+  priceMode: "Preismodell",
+  priceCents: "Preis",
+  taxRate: "MwSt.-Satz",
+  cancellationHours: "Stornofrist (Stunden)",
+  useRestaurantHours: "Öffnungszeiten des Restaurants",
+  icon: "Symbol",
+
+  // Guests and people
+  firstName: "Vorname",
+  lastName: "Nachname",
+
+  // Billing
+  billingStatus: "Abo-Status",
+  pausedReason: "Grund der Pause",
+  plan: "Tarif",
+  pendingPlan: "Vorgemerkter Tarif",
+  pendingPlanFrom: "Tarifwechsel zum",
+  effectiveAt: "Gilt ab",
+  cancelAtPeriodEnd: "Zum Periodenende gekündigt",
+  pastDueSince: "Zahlung offen seit",
+  addonLoyalty: "Treueprogramm-Zusatz",
+  addonLoyaltyEndedAt: "Treueprogramm-Zusatz endet am",
+  billingExempt: "Kostenlos freigeschaltet",
+  trialEndsAt: "Ende der Testphase",
+  packCredits: "Paketguthaben",
+  restaurantsOverLimit: "Restaurants über dem Tariflimit",
+  keepRestaurants: "Restaurants, die online bleiben",
+
+  // Loyalty
+  balance: "Guthaben",
+  reason: "Grund",
+  expiresAt: "Gültig bis",
+  adminNotes: "Interne Notiz",
+  active: "Aktiv",
+  mode: "Modus",
+  stampsRequired: "Stempel bis zur Prämie",
+  pointsPerVisit: "Punkte pro Besuch",
+  rewardTitle: "Titel der Prämie",
+  rewardDescription: "Beschreibung der Prämie",
+  expiryMonths: "Gültigkeit der Karten (Monate)",
+  earnMode: "Art der Gutschrift",
+  earnCooldownMinutes: "Wartezeit zwischen Gutschriften (Minuten)",
+  minSpendCents: "Mindestumsatz",
+  pointsPerEuro: "Punkte pro Euro",
+  maxEarnPerDay: "Gutschriften pro Tag (max.)",
+  welcomeBonus: "Willkommensbonus",
+  birthdayBonus: "Geburtstagsbonus",
+  rewardAutoRedeem: "Prämie automatisch einlösen",
+  rewardResetsProgress: "Guthaben nach Einlösung abziehen",
+  rewardPointsCost: "Punktekosten der Prämie",
+  signupPublic: "Öffentliche Anmeldung",
+  signupRequirePhone: "Telefonnummer erforderlich",
+  signupRequireBirthday: "Geburtstag erforderlich",
+  inactivityMonths: "Inaktivität (Monate)",
+  remindBeforeExpiryDays: "Erinnerung vor Ablauf (Tage)",
+  notifyOnReward: "Benachrichtigung bei Prämie",
+  notifyOnEarn: "Benachrichtigung bei Gutschrift",
+  passBackPhone: "Telefon auf der Kartenrückseite",
+  passBackWebsite: "Website auf der Kartenrückseite",
+  passBackInstagram: "Instagram auf der Kartenrückseite",
+  unitNameSingular: "Einheit (Einzahl)",
+  unitNamePlural: "Einheit (Mehrzahl)",
+  terms: "Teilnahmebedingungen",
+  heroUrl: "Titelbild",
+  signupConsentText: "Einwilligungstext",
+  signupWelcomeMessage: "Willkommensnachricht",
+  cardHeroMessage: "Text auf der Karte",
+  passTextColor: "Textfarbe der Wallet-Karte",
+  passExtraInfo: "Zusatzinfo auf der Kartenrückseite",
+  kind: "Art",
+  cost: "Kosten",
+  couponType: "Gutscheinart",
+  couponValue: "Gutscheinwert",
+  couponCode: "Gutscheincode",
+  maxRedemptions: "Einlösungen insgesamt (max.)",
+  maxPerCard: "Einlösungen pro Karte (max.)",
+  validFrom: "Gültig ab",
+  validUntil: "Gültig bis",
+
+  // API keys, webhooks, connected applications
+  scopes: "Berechtigungen",
+  url: "URL",
+  events: "Ereignisse",
+  method: "HTTP-Methode",
+  payloadTemplate: "Datenformat",
+  retryEnabled: "Wiederholen bei Fehler",
+  maxRetries: "Wiederholungen (max.)",
+  timeoutMs: "Zeitlimit (ms)",
+  contentType: "Content-Type",
+  headers: "Zusätzliche Header",
+
+  // Roles and devices
+  permissions: "Rechte",
+  permissionsAdded: "Rechte hinzugefügt",
+  permissionsRemoved: "Rechte entfernt",
+  locked: "Gesperrt",
+  lockedReason: "Grund der Sperre",
+
+  // Platform
+  customDomain: "Eigene Domain",
+  organisation: "Organisation",
+  ownerEmail: "E-Mail des Inhabers",
+  billingEmail: "Rechnungs-E-Mail",
+  role: "Rolle",
+  restaurantRole: "Rolle im Restaurant",
+};
+
+/** Amounts stored in cents. */
+const CENT_FIELDS = new Set(["signupPriceCents", "priceCents", "minSpendCents"]);
+
+const STATUS_VALUES: Record<string, string> = {
+  pending: "Offen",
+  confirmed: "Bestätigt",
+  seated: "Platziert",
+  completed: "Abgeschlossen",
+  cancelled: "Storniert",
+  no_show: "Nicht erschienen",
+  free: "Frei",
+  occupied: "Besetzt",
+  reserved: "Reserviert",
+  maintenance: "Gesperrt",
+  active: "Aktiv",
+  suspended: "Gesperrt",
+  setup: "In Einrichtung",
+  blocked: "Gesperrt",
+  expired: "Abgelaufen",
+  trialing: "Testphase",
+  past_due: "Zahlung offen",
+  paused: "Pausiert",
+  exempt: "Freigestellt",
+  waitlist: "Warteliste",
+};
+
+/** Values of other fields that are keys, not text. */
+const KEY_VALUES: Record<string, string> = {
+  starter: "Starter",
+  pro: "Pro",
+  kette: "Kette",
+  max: "Max",
+  instant: "Sofort bestätigt",
+  request: "Auf Anfrage",
+  online: "Online",
+  phone: "Telefon",
+  walkin: "Walk-in",
+  stamp: "Stempel",
+  points: "Punkte",
+  covers: "Personen",
+  tables: "Tische",
+};
+
+export function fieldLabel(field: string): string {
+  return FIELD_LABELS[field] ?? field;
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+/** A stored diff value as the page shows it. */
+export function formatChangeValue(field: string, value: unknown): string {
+  if (value === null || value === undefined || value === "") return "leer";
+  if (typeof value === "boolean") return value ? "Ja" : "Nein";
+  if (typeof value === "number") {
+    if (CENT_FIELDS.has(field)) {
+      return new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
+    }
+    return String(value).replace(".", ",");
+  }
+  if (typeof value === "string") {
+    if (/status$/i.test(field) && STATUS_VALUES[value]) return STATUS_VALUES[value];
+    if (KEY_VALUES[value]) return KEY_VALUES[value];
+    if (ISO_DATE.test(value)) {
+      const [y, m, d] = value.split("-");
+      return `${d}.${m}.${y}`;
+    }
+    if (ISO_DATETIME.test(value)) {
+      const at = new Date(value);
+      if (!Number.isNaN(at.getTime())) {
+        return new Intl.DateTimeFormat("de-DE", {
+          timeZone: "Europe/Berlin",
+          day: "2-digit",
+          month: "2-digit",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        }).format(at);
+      }
+    }
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.length === 0 ? "leer" : value.map((v) => formatChangeValue(field, v)).join(", ");
+  }
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return "(geändert)";
+  }
+}

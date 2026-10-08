@@ -17,6 +17,7 @@ import {
   X,
   Menu,
   BookOpen,
+  History,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -31,6 +32,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   "/platform/organisations": Building2,
   "/platform/users": Users,
   "/platform/billing": CreditCard,
+  "/platform/activity": History,
   "/platform/documentation": BookOpen,
   "/platform/settings": Settings,
 };

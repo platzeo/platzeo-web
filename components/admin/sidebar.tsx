@@ -23,6 +23,7 @@ import {
   PartyPopper,
   Gamepad2,
   CreditCard,
+  History,
   type LucideIcon,
 } from "lucide-react";
 import { useAdminStore } from "@/lib/store";
@@ -48,6 +49,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   "/admin/webhooks": Webhook,
   "/admin/staff-app": Smartphone,
   "/admin/billing": CreditCard,
+  "/admin/activity": History,
   "/admin/settings": Settings,
 };
 
