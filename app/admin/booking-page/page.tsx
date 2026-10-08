@@ -325,10 +325,14 @@ export default function BookingPagePage() {
   const sidebysideWithoutImage = r.heroStyle === "sidebyside" && !r.heroImageUrl;
   const customFields: IdentifiedCustomField[] = withCustomFieldIds(r.customFields);
 
-  // Errors of settings that are not on the open tab, named with their tab.
-  const errorsElsewhere = Object.entries(fieldErrors)
-    .filter(([k]) => tabOf(k) && tabOf(k)?.id !== activeTab)
-    .map(([k, message]) => `${tabOf(k)?.label}, ${FIELD_LABELS[k] ?? k}: ${message}`);
+  // Every refusal once more next to the save button, which is always in
+  // view: the field itself may be further down the tab or on another tab
+  // (then with the tab's name).
+  const errorsElsewhere = Object.entries(fieldErrors).map(([k, message]) => {
+    const tab = tabOf(k);
+    const field = FIELD_LABELS[k] ?? k;
+    return tab && tab.id !== activeTab ? `${tab.label}, ${field}: ${message}` : `${field}: ${message}`;
+  });
   const dirtyTabLabels = TABS.filter((t) => dirtyTabs.has(t.id)).map((t) => t.label);
   const deactivationDirty = "deactivationMessage" in edits;
   const savedAll = save.success === "all";
