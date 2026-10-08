@@ -16,6 +16,7 @@ import {
 import { sendGuestMagicLinkEmail } from "@/lib/email";
 import { clientIp } from "@/lib/security";
 import { guestLangFromHeader } from "@/lib/loyalty/guest-i18n";
+import { GUEST_PASSWORD_MAX, GUEST_PASSWORD_MIN } from "@/lib/guest-account-texts";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 
 const signupSchema = z.object({
@@ -23,7 +24,7 @@ const signupSchema = z.object({
   firstName: z.string().trim().min(1).max(100),
   lastName: z.string().trim().min(1).max(100),
   phone: z.string().trim().max(50).optional(),
-  password: z.string().min(8).max(200).optional(),
+  password: z.string().min(GUEST_PASSWORD_MIN).max(GUEST_PASSWORD_MAX).optional(),
 });
 
 export async function POST(request: NextRequest) {

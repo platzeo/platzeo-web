@@ -1,13 +1,21 @@
 /**
  * What a guest reads while resetting the password of the guest account
- * (/my/forgot-password, /my/reset-password), in German (formal "Sie") and
- * English.
+ * (/my/forgot-password, /my/reset-password) or changing it in the settings
+ * (/my/settings), in German (formal "Sie") and English.
  *
  * Dependency-free, so the server pages, the client forms and the routes read
  * the same table.
  */
 
 export type GuestAccountLang = "de" | "en";
+
+/**
+ * The one rule for a guest account's password, wherever one is chosen
+ * (sign-up, reset by mail, change in the settings). bcrypt reads 72 bytes;
+ * the upper bound keeps the hashing cost bounded.
+ */
+export const GUEST_PASSWORD_MIN = 8;
+export const GUEST_PASSWORD_MAX = 200;
 
 /** "en…" is English, everything else German. */
 export function guestAccountLang(value: string | null | undefined): GuestAccountLang {
@@ -61,6 +69,20 @@ export interface GuestResetStrings {
   linkInvalidBody: string;
   requestNewLink: string;
 
+  // ── settings of the account: change the password, or set the first one ──
+  changeTitle: string;
+  changeIntro: string;
+  currentPassword: string;
+  repeatNewPassword: string;
+  changeSave: string;
+  changeDone: string;
+  setTitle: string;
+  setBody: string;
+  setSent: (email: string) => string;
+  errCurrentMissing: string;
+  errCurrentWrong: string;
+  errPasswordSame: string;
+
   // ── errors ──
   errEmail: string;
   errPasswordShort: string;
@@ -101,6 +123,21 @@ const DE: GuestResetStrings = {
   linkInvalidTitle: "Dieser Link gilt nicht mehr",
   linkInvalidBody: "Der Link ist abgelaufen oder wurde schon verwendet. Fordern Sie einfach einen neuen an.",
   requestNewLink: "Neuen Link anfordern",
+
+  changeTitle: "Passwort ändern",
+  changeIntro: "Sie bleiben hier angemeldet. Auf anderen Geräten werden Sie abgemeldet.",
+  currentPassword: "Aktuelles Passwort",
+  repeatNewPassword: "Neues Passwort wiederholen",
+  changeSave: "Passwort ändern",
+  changeDone: "Ihr neues Passwort gilt ab sofort. Auf anderen Geräten wurden Sie abgemeldet.",
+  setTitle: "Passwort festlegen",
+  setBody:
+    "Ihr Konto hat kein Passwort: Sie melden sich mit einem Link per E-Mail an. Wenn Sie zusätzlich ein Passwort möchten, senden wir Ihnen einen Link, mit dem Sie eines festlegen.",
+  setSent: (email) =>
+    `Wir haben einen Link an ${email} geschickt, mit dem Sie Ihr Passwort festlegen. Er ist eine Stunde gültig.`,
+  errCurrentMissing: "Bitte geben Sie Ihr aktuelles Passwort ein.",
+  errCurrentWrong: "Das aktuelle Passwort ist nicht richtig.",
+  errPasswordSame: "Das neue Passwort muss sich vom aktuellen unterscheiden.",
 
   errEmail: "Bitte geben Sie eine gültige E-Mail-Adresse ein.",
   errPasswordShort: "Das Passwort braucht mindestens 8 Zeichen.",
@@ -143,6 +180,20 @@ const EN: GuestResetStrings = {
   linkInvalidTitle: "This link no longer works",
   linkInvalidBody: "The link has expired or was already used. Just request a new one.",
   requestNewLink: "Request a new link",
+
+  changeTitle: "Change password",
+  changeIntro: "You stay signed in here and are signed out on other devices.",
+  currentPassword: "Current password",
+  repeatNewPassword: "Repeat new password",
+  changeSave: "Change password",
+  changeDone: "Your new password works from now on. You have been signed out on other devices.",
+  setTitle: "Set a password",
+  setBody:
+    "Your account has no password: you sign in with a link by e-mail. If you would also like a password, we will send you a link to set one.",
+  setSent: (email) => `We have sent a link to ${email} for setting your password. It is valid for one hour.`,
+  errCurrentMissing: "Please enter your current password.",
+  errCurrentWrong: "The current password is not correct.",
+  errPasswordSame: "The new password must differ from the current one.",
 
   errEmail: "Please enter a valid e-mail address.",
   errPasswordShort: "The password needs at least 8 characters.",

@@ -765,6 +765,7 @@ describe("junk input", () => {
 
   const ROUTES: [string, string, "guest" | "staff" | "none"][] = [
     ["PATCH", "/api/my/account", "guest"],
+    ["POST", "/api/my/account/password", "guest"],
     ["POST", "/api/my/auth/login", "none"],
     ["POST", "/api/my/auth/logout", "none"],
     ["POST", "/api/my/auth/magic-consume", "none"],

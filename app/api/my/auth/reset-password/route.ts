@@ -13,14 +13,14 @@ import {
   guestCookieOptions,
   setGuestPassword,
 } from "@/lib/guest-auth";
+import { GUEST_PASSWORD_MAX, GUEST_PASSWORD_MIN } from "@/lib/guest-account-texts";
 import { recordEvent, shortGuestName } from "@/lib/events";
 import { clientIp } from "@/lib/security";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 
 const schema = z.object({
   token: z.string().min(16).max(256),
-  // bcrypt reads 72 bytes; 200 characters keeps the hashing cost bounded.
-  password: z.string().min(8).max(200),
+  password: z.string().min(GUEST_PASSWORD_MIN).max(GUEST_PASSWORD_MAX),
 });
 
 /**

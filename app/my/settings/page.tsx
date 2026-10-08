@@ -6,6 +6,7 @@ import { count, eq } from "drizzle-orm";
 import { getLoyaltyStrings, resolveGuestLang } from "@/lib/loyalty/guest-i18n";
 import { DataSection } from "./_data";
 import { SettingsForm } from "./_form";
+import { PasswordSection } from "./_password";
 
 export default async function SettingsPage() {
   const user = await getGuestSession();
@@ -37,6 +38,7 @@ export default async function SettingsPage() {
       <p className="text-sm text-[var(--color-on-surface-variant)] mb-8">{t.settingsSubtitle}</p>
       {/* Keyed by language: after a change the form starts again in the new one. */}
       <SettingsForm key={lang} account={{ ...profile, locale: lang }} />
+      <PasswordSection lang={lang} email={account.email} hasPassword={passwordHash !== null} />
       <DataSection lang={lang} email={account.email} hasPassword={passwordHash !== null} hasCards={(cards?.n ?? 0) > 0} />
     </div>
   );
