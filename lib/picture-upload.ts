@@ -25,6 +25,18 @@ const MAX_HEIGHT = 900;
 
 export type PictureFolder = "events" | "activities";
 
+/**
+ * JPEG, PNG or WebP by the first bytes of the file. Everything else (SVG,
+ * GIF, TIFF, HEIC, a text file) is refused before anything parses it.
+ */
+export function isRasterPicture(bytes: Uint8Array): boolean {
+  const starts = (sig: number[], at = 0) => sig.every((b, i) => bytes[at + i] === b);
+  if (starts([0xff, 0xd8, 0xff])) return true; // JPEG
+  if (starts([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return true; // PNG
+  // "RIFF" <size> "WEBP"
+  return starts([0x52, 0x49, 0x46, 0x46]) && starts([0x57, 0x45, 0x42, 0x50], 8);
+}
+
 /** Every refusal is a 400 with a German sentence the form shows as it is. */
 const refuse = (error: string) => apiError("UPLOAD_REFUSED", { error });
 
@@ -39,9 +51,22 @@ export async function storePicture(request: Request, restaurantId: string, folde
   if (!ALLOWED_TYPES.includes(file.type)) return refuse("Nur JPEG, PNG und WebP sind erlaubt.");
   if (file.size > MAX_SIZE) return refuse("Die Datei ist zu groß (höchstens 5 MB).");
 
+  // What the file is, not what the browser says it is: an SVG sent as
+  // image/png used to reach the image library, which reads SVG (S2CD-2).
+  const bytes = Buffer.from(await file.arrayBuffer());
+  if (!isRasterPicture(bytes)) {
+    // Markup (SVG, HTML) is named as the wrong kind of file, anything else
+    // as a file that is no picture.
+    return refuse(
+      /^(?:\uFEFF)?\s*</.test(bytes.subarray(0, 64).toString("utf8"))
+        ? "Nur JPEG, PNG und WebP sind erlaubt."
+        : "Diese Datei lässt sich nicht als Bild lesen. Bitte laden Sie ein JPEG, PNG oder WebP hoch.",
+    );
+  }
+
   let webp: Buffer;
   try {
-    webp = await sharp(Buffer.from(await file.arrayBuffer()))
+    webp = await sharp(bytes)
       .rotate()
       .resize(MAX_WIDTH, MAX_HEIGHT, { fit: "inside", withoutEnlargement: true })
       .webp({ quality: 82 })

@@ -84,6 +84,31 @@ describe("uploading a picture", () => {
     expect(none.status).toBe(400);
   });
 
+  // S2CD-2: the declared type is what the sender says. An SVG sent as a PNG
+  // used to be read by the image library and stored as a WebP.
+  it("judges a file by its content, not by the type it is sent with", async () => {
+    const svg = Buffer.from("<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'><script>alert(1)</script><rect width='10' height='10'/></svg>");
+    for (const route of ["events", "resources"] as const) {
+      for (const content of [svg, Buffer.concat([Buffer.from("\n  <?xml version='1.0'?>"), svg])]) {
+        const res = await upload(route, owner, content, "image/png");
+        expect(res.status, res.body).toBe(400);
+        expect(res.json<{ code: string; error: string }>()).toMatchObject({
+          code: "UPLOAD_REFUSED",
+          error: "Nur JPEG, PNG und WebP sind erlaubt.",
+        });
+      }
+    }
+    const gif = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
+    expect((await upload("events", owner, gif, "image/png")).status).toBe(400);
+    // The three kinds that are taken, whatever of the three they are sent as.
+    const jpeg = await sharp(png).jpeg().toBuffer();
+    const webp = await sharp(png).webp().toBuffer();
+    for (const content of [png, jpeg, webp]) {
+      const res = await upload("events", owner, content, "image/jpeg");
+      expect(res.status, res.body).toBe(201);
+    }
+  });
+
   it("is for those who may edit events and activities", async () => {
     expect((await upload("events", host)).status).toBe(403);
     expect((await upload("resources", host)).status).toBe(403);
