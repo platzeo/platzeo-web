@@ -310,6 +310,14 @@ export async function POST(request: NextRequest) {
   } else {
     return validationError({ durationMinutes: "Bitte die Dauer oder das Ende angeben." });
   }
+  // Staff are not held to the offered lengths, but a booking is entered to
+  // the minute: seconds were stored as sent and then blocked the next slot.
+  if (startsAt.getTime() % 60_000 !== 0) {
+    return validationError({ startsAt: "Bitte den Beginn auf die Minute genau angeben, ohne Sekunden." });
+  }
+  if (endsAt.getTime() % 60_000 !== 0) {
+    return validationError({ endsAt: "Bitte das Ende auf die Minute genau angeben, ohne Sekunden." });
+  }
   const durationMinutes = Math.round((endsAt.getTime() - startsAt.getTime()) / 60_000);
   if (durationMinutes <= 0) return validationError({ endsAt: "Das Ende muss nach dem Beginn liegen." });
   if (durationMinutes > 1440) return validationError({ endsAt: "Eine Buchung darf höchstens 24 Stunden dauern." });

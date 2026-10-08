@@ -113,6 +113,12 @@ export async function POST(
   if (isNaN(startsAt.getTime()) || isNaN(endsAt.getTime())) {
     return bookingErrorResponse("RESOURCE_INVALID_RANGE", 400, lang, undefined, CORS);
   }
+  // Whole minutes only. An end of 17:30:25 used to be rounded to an offered
+  // length and stored with its seconds, and the slot after it was then
+  // offered but refused as taken.
+  if (startsAt.getTime() % 60_000 !== 0 || endsAt.getTime() % 60_000 !== 0) {
+    return bookingErrorResponse("RESOURCE_INVALID_RANGE", 400, lang, undefined, CORS);
+  }
   const candidate = { startsAt, endsAt };
 
   const [resource] = await db
