@@ -1,184 +1,206 @@
-import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
-import Link from "next/link";
-import { db } from "@/lib/db";
-import { loyaltyCards, loyaltyPrograms, restaurants, guests } from "@/lib/db/schema";
+// A guest's loyalty card (https://<slug>.platzeo.de/loyalty/<card id>), the
+// page the card mail links to. It follows the restaurant's design settings
+// and booking language like the booking, manage and verify pages.
+
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import QRCode from "qrcode";
-import { Gift, ShieldOff, UtensilsCrossed } from "lucide-react";
-import { isGoogleWalletConfigured } from "@/lib/loyalty/google-pass";
-import { unitPlural } from "@/lib/loyalty/units";
+import { LoyaltyFrame, loyaltyPanelClass, loyaltyPanelStyle } from "@/components/loyalty/loyalty-frame";
+import { db } from "@/lib/db";
+import { guests, loyaltyCards } from "@/lib/db/schema";
+import { DEFAULT_TIMEZONE } from "@/lib/dates";
+import { cardBalance, cardProgress, effectiveCardStatus, isUuid } from "@/lib/loyalty/card-state";
+import { formatGuestDay, getLoyaltyStrings, guestUnitNames, resolveGuestLang } from "@/lib/loyalty/guest-i18n";
+import { getGuestProgram } from "@/lib/loyalty/public";
+import { walletAvailability } from "@/lib/loyalty/wallet-config";
+import { getPublicRestaurant } from "@/lib/public-restaurant";
+import { rootOrigin } from "@/lib/restaurant-url";
+import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
 
 interface Props {
   params: Promise<{ slug: string; cardId: string }>;
 }
 
-/** True when the card's validity date has passed (evaluated per request). */
-function isPastExpiry(expiresAt: Date | null): boolean {
-  return !!expiresAt && new Date(expiresAt).getTime() < Date.now();
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { slug } = await params;
+  const r = await getPublicRestaurant(slug);
+  // The address is the key to the card: it must not end up in a search index.
+  const robots = { index: false, follow: false };
+  if (!r) return { robots };
+  const t = getLoyaltyStrings(resolveGuestLang(r.bookingLanguage));
+  return { title: t.cardPageTitle(r.pageTitle || r.name), robots };
 }
 
 export default async function LoyaltyCardPage({ params }: Props) {
   const { slug, cardId } = await params;
+  const r = await getPublicRestaurant(slug);
+  // Printed cards and wallet passes keep the address they were issued with.
+  if (!r) return redirectOldSlugOrNotFound(slug, `/loyalty/${encodeURIComponent(cardId)}`);
+
+  const loaded = await getGuestProgram(r.id);
+  // Not a card id (a card number typed into the address, say): no such page.
+  if (!loaded || !isUuid(cardId)) notFound();
+  const { program, rewards, running } = loaded;
 
   const [row] = await db
-    .select({
-      card: loyaltyCards,
-      program: loyaltyPrograms,
-      restaurant: restaurants,
-      guest: guests,
-    })
+    .select({ card: loyaltyCards, guest: guests })
     .from(loyaltyCards)
-    .innerJoin(loyaltyPrograms, eq(loyaltyCards.programId, loyaltyPrograms.id))
-    .innerJoin(restaurants, eq(loyaltyPrograms.restaurantId, restaurants.id))
     .innerJoin(guests, eq(loyaltyCards.guestId, guests.id))
-    .where(and(eq(loyaltyCards.id, cardId), eq(restaurants.slug, slug)))
+    .where(and(eq(loyaltyCards.id, cardId), eq(loyaltyCards.programId, program.id)))
     .limit(1);
+  if (!row) notFound();
+  const { card, guest } = row;
 
-  // Printed cards and wallet passes keep the address they were issued with.
-  if (!row) return redirectOldSlugOrNotFound(slug, `/loyalty/${encodeURIComponent(cardId)}`);
-  const { card, program, restaurant, guest } = row;
-
-  const color = program.primaryColor || restaurant.primaryColor || "#14422b";
+  const lang = resolveGuestLang(r.bookingLanguage);
+  const t = getLoyaltyStrings(lang);
+  const units = guestUnitNames(program, lang);
 
   // Blocked / expired cards show no QR code and no wallet buttons - the
   // staff scan endpoint and both wallet routes reject them anyway.
-  const dateExpired = isPastExpiry(card.expiresAt);
-  const usable = card.status === "active" && !dateExpired;
-  const blockedLabel =
-    card.status === "expired" || dateExpired ? "Karte abgelaufen" : "Karte gesperrt";
-  const blockedHint =
-    card.status === "expired" || dateExpired
-      ? "Diese Treuekarte ist abgelaufen und kann nicht mehr verwendet werden. Bitte wende dich an das Restaurant."
-      : "Diese Treuekarte wurde gesperrt und kann derzeit nicht verwendet werden. Bitte wende dich an das Restaurant.";
-
+  const status = effectiveCardStatus(card);
+  const usable = status === "active";
   const qrDataUrl = usable
-    ? await QRCode.toDataURL(card.qrToken, {
-        errorCorrectionLevel: "M",
-        margin: 1,
-        width: 320,
-      })
+    ? await QRCode.toDataURL(card.qrToken, { errorCorrectionLevel: "M", margin: 2, width: 480 })
     : null;
 
-  const unit = unitPlural(program);
-  const progress =
-    program.mode === "stamp"
-      ? { label: unit, value: `${card.stampCount} / ${program.stampsRequired}` }
-      : { label: unit, value: String(card.pointsBalance) };
-
-  const googleAvailable = isGoogleWalletConfigured();
+  const progress = cardProgress(card, program);
+  const balance = cardBalance(card, program);
+  const wallet = walletAvailability();
+  const showWallet = usable && (wallet.apple || wallet.google);
 
   return (
-    <main className="min-h-screen bg-slate-50 pb-12">
-      <div
-        className="text-white"
-        style={{ background: `linear-gradient(135deg, ${color}, ${color}cc)` }}
-      >
-        <div className="max-w-lg mx-auto px-6 pt-8 pb-6 text-center">
-          <div className="flex items-center justify-center gap-3 mb-3">
-            <div className="w-10 h-10 rounded-lg bg-white/15 flex items-center justify-center overflow-hidden">
-              {restaurant.logoUrl ? (
-                <img src={restaurant.logoUrl} alt="" className="w-full h-full object-cover" />
-              ) : (
-                <UtensilsCrossed className="w-5 h-5" />
-              )}
-            </div>
-            <h1 className="font-display text-xl font-bold">{restaurant.name}</h1>
-          </div>
-          <div className="inline-flex items-center gap-2 bg-white/15 px-3 py-1 rounded-full text-sm">
-            <Gift className="w-4 h-4" /> Treuekarte
-          </div>
-        </div>
-      </div>
-
-      <div className="max-w-lg mx-auto px-4 sm:px-6 pt-6 space-y-4">
-        <div className="bg-white rounded-2xl shadow-lg border border-slate-100 overflow-hidden">
-          <div
-            className="px-6 py-4 text-white"
-            style={{ background: `linear-gradient(135deg, ${color}, ${color}cc)` }}
-          >
-            <div className="text-xs uppercase tracking-wide text-white/75">Belohnung</div>
-            <div className="text-lg font-semibold">{program.rewardTitle}</div>
-          </div>
-
-          <div className="p-6">
-            <div className="text-xs uppercase tracking-wide text-slate-400">Karte</div>
-            <div className="font-mono text-sm text-slate-700">{card.cardNumber}</div>
-            <div className="text-sm text-slate-500 mt-1">
-              {guest.firstName} {guest.lastName}
-            </div>
-
-            <div className="mt-5 flex items-center justify-between gap-4">
-              <div className="min-w-0">
-                <div className="text-xs uppercase tracking-wide text-slate-400">{progress.label}</div>
-                <div className="text-3xl font-bold leading-tight" style={{ color }}>{progress.value}</div>
-              </div>
-              {qrDataUrl ? (
-                <img src={qrDataUrl} alt="QR" className="w-28 h-28 sm:w-32 sm:h-32 shrink-0" />
-              ) : (
-                <div className="w-28 h-28 sm:w-32 sm:h-32 shrink-0 rounded-lg bg-slate-100 border border-slate-200 flex flex-col items-center justify-center text-slate-400 text-xs text-center px-2">
-                  <ShieldOff className="w-6 h-6 mb-1" />
-                  {blockedLabel}
-                </div>
-              )}
-            </div>
-            {!usable && (
-              <div className="mt-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
-                <span className="font-medium">{blockedLabel}.</span> {blockedHint}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {usable && (
-        <div className="bg-white rounded-2xl shadow-lg border border-slate-100 p-6">
-          <div className="text-sm font-medium text-slate-700 mb-3">Karte speichern</div>
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            <a
-              href={`/api/${slug}/loyalty/cards/${cardId}/apple.pkpass`}
-              aria-label="Zu Apple Wallet hinzufügen"
-              className="inline-block"
-            >
-              <img
-                src="/logos/wallet-badges/add-to-apple-wallet.svg"
-                alt="Zu Apple Wallet hinzufügen"
-                width={173}
-                height={54}
-                className="block h-[54px] w-auto"
-              />
-            </a>
-            {googleAvailable ? (
-              <a
-                href={`/api/${slug}/loyalty/cards/${cardId}/google-save`}
-                aria-label="Zu Google Wallet hinzufügen"
-                className="inline-block"
-              >
-                <img
-                  src="/logos/wallet-badges/add-to-google-wallet.svg"
-                  alt="Zu Google Wallet hinzufügen"
-                  width={195}
-                  height={54}
-                  className="block h-[54px] w-auto"
-                />
-              </a>
-            ) : (
-              <div className="text-xs text-slate-400 text-center w-full">
-                Google Wallet ist für diese Installation noch nicht konfiguriert.
-              </div>
-            )}
-          </div>
-        </div>
+    <LoyaltyFrame restaurant={r} slug={slug} primaryColor={program.primaryColor} logoUrl={program.logoUrl} t={t} label={t.card}>
+      <div className={loyaltyPanelClass} style={loyaltyPanelStyle}>
+        <p className="font-display text-lg font-semibold break-words [overflow-wrap:anywhere]">
+          {guest.firstName} {guest.lastName}
+        </p>
+        <p className="text-sm text-[var(--color-on-surface-variant)]">
+          {t.cardNumber}: <span className="font-mono">{card.cardNumber}</span>
+        </p>
+        {program.cardHeroMessage && (
+          <p className="text-sm text-[var(--color-on-surface-variant)] mt-1 break-words">{program.cardHeroMessage}</p>
         )}
 
-        <div className="bg-white rounded-2xl shadow-lg border border-slate-100 p-6 text-sm text-slate-600">
-          <p className="font-medium text-slate-800 mb-1">Willst du alle deine Karten sehen?</p>
-          <p>
-            <Link href="/my/signup" className="underline" style={{ color }}>
-              Erstelle ein Konto
-            </Link>{" "}
-            - dann findest du alle deine Treuekarten an einem Ort.
+        <div className="mt-6" data-testid="loyalty-progress">
+          <p className="font-display text-3xl font-bold leading-tight text-[var(--color-primary-text,var(--color-primary))]">
+            {progress.target > 0 ? t.ofTarget(progress.current, progress.target, units) : t.balance(balance, units)}
+          </p>
+          {progress.target > 0 && (
+            <div
+              className="h-2 rounded-full overflow-hidden mt-3 bg-[var(--color-surface-container)]"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={progress.target}
+              aria-valuenow={Math.min(progress.current, progress.target)}
+            >
+              <div className="h-full rounded-full gradient-primary" style={{ width: `${progress.percent}%` }} />
+            </div>
+          )}
+          {program.rewardTitle && progress.target > 0 && (
+            <p className="text-sm mt-3 break-words">
+              {progress.rewardReady ? (
+                <>
+                  <span className="font-semibold">{t.rewardReady}:</span> {program.rewardTitle}.{" "}
+                  <span className="text-[var(--color-on-surface-variant)]">{t.rewardReadyHint}</span>
+                </>
+              ) : (
+                <span className="text-[var(--color-on-surface-variant)]">
+                  {t.missing(progress.missing, units, program.rewardTitle)}
+                </span>
+              )}
+            </p>
+          )}
+          {program.rewardTitle && progress.target === 0 && (
+            <p className="text-sm text-[var(--color-on-surface-variant)] mt-3 break-words">{program.rewardTitle}</p>
+          )}
+          <p className="text-sm text-[var(--color-on-surface-variant)] mt-2">
+            {card.redeemedCount > 0 && t.redeemedTimes(card.redeemedCount)}
+            {card.redeemedCount > 0 && card.expiresAt && usable && " · "}
+            {card.expiresAt && usable && t.validUntil(formatGuestDay(card.expiresAt, lang, DEFAULT_TIMEZONE))}
           </p>
         </div>
+
+        {!running && usable && <p className="text-sm mt-4">{t.pausedBody}</p>}
+
+        {usable && qrDataUrl ? (
+          <div className="mt-6 flex flex-col items-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={qrDataUrl} alt={t.qrAlt} width={208} height={208} className="w-52 h-52 rounded-lg bg-white" />
+            <p className="text-sm text-[var(--color-on-surface-variant)] mt-2 text-center">{t.qrHint}</p>
+          </div>
+        ) : (
+          <div className="mt-6" role="status" data-testid="loyalty-card-unusable">
+            <p className="font-semibold text-[var(--color-error)]">
+              {status === "expired" ? t.expiredTitle : t.blockedTitle}
+            </p>
+            <p className="text-sm text-[var(--color-on-surface-variant)] mt-1">
+              {status === "expired" ? t.expiredBody : t.blockedBody}
+            </p>
+          </div>
+        )}
+
+        {rewards.length > 0 && (
+          <div className="mt-8">
+            <h2 className="text-sm font-semibold mb-1">{t.yourRewards}</h2>
+            <ul className="text-sm">
+              {rewards.map((reward) => (
+                <li key={reward.id} className="flex justify-between gap-4 py-1.5">
+                  <span className="break-words min-w-0">{reward.title}</span>
+                  {reward.cost > 0 && (
+                    <span className="text-[var(--color-on-surface-variant)] whitespace-nowrap">
+                      {t.rewardCost(reward.cost, reward.cost === 1 ? units.singular : units.plural)}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {showWallet && (
+          <div className="mt-8">
+            <h2 className="text-sm font-semibold mb-3">{t.saveToWallet}</h2>
+            <div className="flex flex-wrap items-center gap-3">
+              {wallet.apple && (
+                <a href={`/api/${slug}/loyalty/cards/${card.id}/apple.pkpass`} className="inline-block">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/logos/wallet-badges/add-to-apple-wallet.svg"
+                    alt={t.appleAlt}
+                    width={173}
+                    height={54}
+                    className="block h-[54px] w-auto"
+                  />
+                </a>
+              )}
+              {wallet.google && (
+                <a href={`/api/${slug}/loyalty/cards/${card.id}/google-save`} className="inline-block">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/logos/wallet-badges/add-to-google-wallet.svg"
+                    alt={t.googleAlt}
+                    width={195}
+                    height={54}
+                    className="block h-[54px] w-auto"
+                  />
+                </a>
+              )}
+            </div>
+          </div>
+        )}
+
+        <p className="mt-8 text-sm text-[var(--color-on-surface-variant)]">
+          {t.accountPrompt}{" "}
+          <a
+            href={`${rootOrigin()}/my/signup`}
+            className="underline text-[var(--color-primary-text,var(--color-primary))]"
+          >
+            {t.accountLink}
+          </a>{" "}
+          {t.accountPromptRest}
+        </p>
       </div>
-    </main>
+    </LoyaltyFrame>
   );
 }

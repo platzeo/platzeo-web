@@ -2,89 +2,100 @@ import { db } from "@/lib/db";
 import { restaurants, loyaltyPrograms } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { rateLimitDb } from "@/lib/api-rate-limit";
-import { loyaltyBlockedResponse } from "@/lib/billing/gate";
 import { clientIp } from "@/lib/security";
+import { loyaltyAccessFor } from "@/lib/loyalty/access";
+import { sendCardMail } from "@/lib/loyalty/card-mail";
+import { getLoyaltyStrings, resolveGuestLang } from "@/lib/loyalty/guest-i18n";
 import { issueCard } from "@/lib/loyalty/issuance";
-import { sendLoyaltyCardIssuedEmail } from "@/lib/email";
-import { appleWalletUrl, cardPageUrl, googleWalletUrl } from "@/lib/restaurant-url";
 import { z } from "zod";
 
 const bodySchema = z.object({
-  email: z.string().email(),
-  firstName: z.string().min(1).max(100),
-  lastName: z.string().min(1).max(100),
-  phone: z.string().max(50).optional(),
-  // YYYY-MM-DD. Only validated (and required when the program says so);
-  // guests has no birthday column yet, so it is not persisted.
-  birthday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  email: z.string().trim().email().max(255),
+  firstName: z.string().trim().min(1).max(100),
+  lastName: z.string().trim().min(1).max(100),
+  phone: z.string().trim().max(50).optional(),
+  // The form's checkbox. The guest agrees to their data being stored.
+  consent: z.literal(true),
+  // Sent by older copies of the form. Not asked for any more and never
+  // stored: there is nothing yet that would use a birthday.
+  birthday: z.string().max(20).optional(),
 });
 
+/**
+ * POST /api/[slug]/loyalty/cards
+ *
+ * The public sign-up for a loyalty card. Every refusal is a sentence in the
+ * restaurant's booking language that the form can show as it is.
+ */
 export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
 
-  // Rate-limit: 5 requests/hour per client address per restaurant. The
-  // address comes from clientIp (trusted proxy rule), not from the first
-  // X-Forwarded-For value, which the caller chooses.
-  const ip = clientIp(req);
-  const rl = await rateLimitDb(`loyalty_issue:${slug}:${ip}`, 5, 60 * 60 * 1000);
-  if (!rl.ok) {
-    return Response.json(
-      { error: "Too many requests" },
-      { status: 429, headers: { "Retry-After": String(rl.retryAfter) } },
-    );
-  }
+  const [restaurant] = await db
+    .select({ id: restaurants.id, bookingLanguage: restaurants.bookingLanguage })
+    .from(restaurants)
+    .where(eq(restaurants.slug, slug))
+    .limit(1);
+  const t = getLoyaltyStrings(resolveGuestLang(restaurant?.bookingLanguage));
+  const refuse = (status: number, error: string, extra: Record<string, unknown> = {}, headers?: HeadersInit) =>
+    Response.json({ error, ...extra }, { status, headers });
+
+  if (!restaurant) return refuse(404, t.errUnavailable, { code: "NOT_AVAILABLE" });
 
   let body: unknown;
   try {
     body = await req.json();
   } catch {
-    return Response.json({ error: "Invalid payload" }, { status: 400 });
+    return refuse(400, t.errUnreadable, { code: "INVALID_JSON" });
   }
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) {
-    return Response.json({ error: "Invalid payload" }, { status: 400 });
+    const errors: Record<string, string> = {};
+    const text: Record<string, string> = {
+      firstName: t.errFirstName,
+      lastName: t.errLastName,
+      email: t.errEmail,
+      phone: t.errPhoneLength,
+      consent: t.errConsent,
+    };
+    for (const issue of parsed.error.issues) {
+      const field = String(issue.path[0] ?? "");
+      if (text[field] && !errors[field]) errors[field] = text[field];
+    }
+    const first = Object.values(errors)[0] ?? t.errUnreadable;
+    return refuse(400, first, { code: "VALIDATION_FAILED", errors });
   }
-
-  const [restaurant] = await db
-    .select({ id: restaurants.id, name: restaurants.name, slug: restaurants.slug })
-    .from(restaurants)
-    .where(eq(restaurants.slug, slug))
-    .limit(1);
-  if (!restaurant) return Response.json({ error: "Restaurant not found" }, { status: 404 });
 
   const [program] = await db
     .select({
       active: loyaltyPrograms.active,
-      rewardTitle: loyaltyPrograms.rewardTitle,
       signupPublic: loyaltyPrograms.signupPublic,
       signupRequirePhone: loyaltyPrograms.signupRequirePhone,
-      signupRequireBirthday: loyaltyPrograms.signupRequireBirthday,
     })
     .from(loyaltyPrograms)
     .where(eq(loyaltyPrograms.restaurantId, restaurant.id))
     .limit(1);
-  if (!program?.active) {
-    return Response.json({ error: "Loyalty program not available" }, { status: 404 });
-  }
-  if (!program.signupPublic) {
-    return Response.json(
-      { error: "Die öffentliche Anmeldung ist deaktiviert - Karten werden vom Personal ausgegeben." },
-      { status: 403 },
-    );
-  }
-  if (program.signupRequirePhone && !parsed.data.phone?.trim()) {
-    return Response.json({ error: "Telefonnummer ist erforderlich" }, { status: 400 });
-  }
-  if (program.signupRequireBirthday && !parsed.data.birthday) {
-    return Response.json({ error: "Geburtstag ist erforderlich" }, { status: 400 });
+  if (!program?.active) return refuse(404, t.errUnavailable, { code: "NOT_AVAILABLE" });
+  if (!program.signupPublic) return refuse(403, t.errStaffOnly, { code: "STAFF_ONLY" });
+  if (program.signupRequirePhone && !parsed.data.phone) {
+    return refuse(400, t.errPhoneRequired, { code: "VALIDATION_FAILED", errors: { phone: t.errPhoneRequired } });
   }
 
-  // No new cards while the loyalty add-on is not booked (decision B13). The
-  // billing module decides; its own answer names the add-on and is meant for
-  // staff, so a guest gets the same answer as for a restaurant without a
-  // programme and never learns anything about the restaurant's subscription.
-  if (await loyaltyBlockedResponse(restaurant.id, "write")) {
-    return Response.json({ error: "Loyalty program not available" }, { status: 404 });
+  // No new cards while the loyalty add-on is not booked (decision B13). A
+  // guest gets the same answer as for a programme that is switched off and
+  // learns nothing about the restaurant's subscription.
+  if ((await loyaltyAccessFor(restaurant.id)) !== "full") {
+    return refuse(404, t.errUnavailable, { code: "NOT_AVAILABLE" });
+  }
+
+  // 5 cards an hour per client address and restaurant. Counted here, after
+  // the form has been checked: a guest who mistypes their address five times
+  // must not be locked out for an hour. The address comes from clientIp (the
+  // trusted proxy rule), not from the first X-Forwarded-For value, which the
+  // caller chooses.
+  const ip = clientIp(req);
+  const rl = await rateLimitDb(`loyalty_issue:${slug}:${ip}`, 5, 60 * 60 * 1000);
+  if (!rl.ok) {
+    return refuse(429, t.errRateLimited, { code: "RATE_LIMITED" }, { "Retry-After": String(rl.retryAfter) });
   }
 
   try {
@@ -94,32 +105,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
       firstName: parsed.data.firstName,
       lastName: parsed.data.lastName,
       phone: parsed.data.phone,
-      consent: true, // guest submitted the form themselves
+      consent: true, // the guest ticked the box themselves
       by: "guest", // records loyalty.card.signup when the card is new
     });
 
     // The card exists at this point; a mail failure must not turn into a 500
-    // (the guest would retry and hit the rate limit). Report it instead.
-    let emailSent = false;
-    try {
-      await sendLoyaltyCardIssuedEmail({
-        email: parsed.data.email,
-        firstName: parsed.data.firstName,
-        restaurantName: restaurant.name,
-        cardNumber: card.cardNumber,
-        cardUrl: cardPageUrl(slug, card.cardId),
-        appleWalletUrl: appleWalletUrl(slug, card.cardId),
-        googleWalletUrl: googleWalletUrl(slug, card.cardId),
-        rewardTitle: program.rewardTitle,
-      });
-      emailSent = true;
-    } catch (err) {
-      console.error("[loyalty] Public issue email failed:", err);
-    }
-
-    return Response.json({ ok: true, emailSent });
+    // (the guest would retry and hit the rate limit). Report it instead. The
+    // answer is the same whether the card is new or the address had one
+    // already, so the form does not tell who has a card.
+    const mail = await sendCardMail(card.cardId, { selfSignup: card.created });
+    return Response.json({ ok: true, emailSent: mail.sent });
   } catch (err) {
     console.error("[loyalty] Public issue failed:", err);
-    return Response.json({ error: "Could not issue card" }, { status: 500 });
+    return refuse(500, t.errGeneric, { code: "INTERNAL_ERROR" });
   }
 }
