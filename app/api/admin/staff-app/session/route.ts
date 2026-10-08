@@ -21,6 +21,15 @@ import { ANY_DEVICE_PERMISSION } from "@/lib/permissions/device-caller";
  * what the device may do there (`permissions`), so the app can hide the rest.
  * Updates last-seen on the session and the device.
  *
+ * `restaurant.archived: true`: the organisation took the restaurant out of
+ * service. `permissions` then holds only what still works: what the role
+ * reads, and of the writes `reservations.status`, `reservations.update`,
+ * `reservations.cancel`, `events.signups.manage` and
+ * `resources.bookings.update`, for the bookings that exist. Every other
+ * write, a new reservation included, answers 403 `RESTAURANT_ARCHIVED`. An
+ * archived restaurant whose device holds nothing of this has an empty
+ * `permissions` list and gets that 403 on every other call.
+ *
  * 401: the session is gone. The app has to pair again. `reason` says why,
  *      so the app can tell the person something true:
  *        signed_out         the session was ended (in the app, or by the
@@ -121,6 +130,8 @@ export async function GET(request: Request) {
       name: overview.restaurant.name,
       // Locked by the platform: every other call answers 403 TENANT_LOCKED.
       locked: overview.restaurant.locked,
+      // Archived by its organisation: no new bookings, see `permissions`.
+      archived: overview.restaurant.archived !== null,
     },
     device: {
       id: identity.deviceId,
