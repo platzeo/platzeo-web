@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
+import { todayStr } from "@/lib/dates";
 
 export function LoyaltySignupForm({
   slug,
@@ -106,7 +107,7 @@ export function LoyaltySignupForm({
             value={birthday}
             onChange={(e) => setBirthday(e.target.value)}
             required
-            max={new Date().toISOString().slice(0, 10)}
+            max={todayStr()}
           />
         </label>
       )}

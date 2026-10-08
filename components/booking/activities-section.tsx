@@ -15,6 +15,7 @@ import {
   priceLabelFor,
   type ResourcePriceMode,
 } from "@/lib/resource-pricing";
+import { addDaysStr, todayStr, zonedDateTime } from "@/lib/dates";
 
 interface PublicCategory {
   id: string;
@@ -150,26 +151,19 @@ interface Props {
   lang?: ActivitiesLang;
 }
 
-function pad2(n: number) {
-  return String(n).padStart(2, "0");
-}
-
+// The day and the slot times are the restaurant's, not those of the guest's
+// browser: a guest who books from another time zone still means 18:00 at the
+// restaurant.
 function todayDateStr(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  return todayStr();
 }
 
 function addDateStr(date: string, days: number): string {
-  const d = new Date(date + "T00:00:00");
-  d.setDate(d.getDate() + days);
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  return addDaysStr(date, days);
 }
 
 function combineDateTime(date: string, time: string, plusMinutes = 0): string {
-  const [h, m] = time.split(":").map(Number);
-  const d = new Date(date + "T00:00:00");
-  d.setHours(h, m + plusMinutes, 0, 0);
-  return d.toISOString();
+  return new Date(zonedDateTime(date, time.slice(0, 5)).getTime() + plusMinutes * 60_000).toISOString();
 }
 
 /** "2026-09-09" → "09.09.2026" (de) / "09/09/2026" (en-GB). */

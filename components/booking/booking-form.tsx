@@ -13,6 +13,7 @@ import {
   translateBookingError,
   type BookingLang,
 } from "@/lib/booking-i18n";
+import { todayStr, zonedParts } from "@/lib/dates";
 
 type TrackEvent =
   | "view"
@@ -266,8 +267,9 @@ export function BookingForm({
     firstName: "", lastName: "", email: "", phone: "", notes: "", occasion: "",
   });
   const [calMonth, setCalMonth] = useState(() => {
-    const d = new Date();
-    return { year: d.getFullYear(), month: d.getMonth() };
+    // The month the restaurant is in.
+    const now = zonedParts();
+    return { year: now.year, month: now.month - 1 };
   });
   const [done, setDone] = useState(() => previewSeed?.done ?? false);
   const [reservationStatus, setReservationStatus] = useState<string>(() => previewSeed?.reservationStatus ?? "confirmed");
@@ -382,8 +384,9 @@ export function BookingForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  // The restaurant's today: a guest in another time zone books the
+  // restaurant's days, not the days of their own clock.
+  const today = todayStr();
 
   // Fetch monthly availability (mocked in preview mode: every other day)
   useEffect(() => {
@@ -738,8 +741,7 @@ export function BookingForm({
                 {Array.from({ length: daysInMonth }, (_, i) => {
                   const d = i + 1;
                   const dateStr = `${calMonth.year}-${String(calMonth.month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-                  const dateObj = new Date(calMonth.year, calMonth.month, d);
-                  const isPast = dateObj < today;
+                  const isPast = dateStr < today;
                   const isSelected = booking.date === dateStr;
                   const hasAvailability = availableDays.has(dateStr);
                   const isUnavailable = !isPast && !availabilityLoading && !hasAvailability;

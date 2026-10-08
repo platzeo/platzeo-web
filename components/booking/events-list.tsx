@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { CalendarClock, Users, Loader2, X, Check } from "lucide-react";
+import { DEFAULT_TIMEZONE } from "@/lib/dates";
 
 interface PublicEvent {
   id: string;
@@ -65,9 +66,12 @@ function localeFor(lang: EventsListLang): string {
   return lang === "en" ? "en-GB" : "de-DE";
 }
 
+// An event starts on the restaurant's clock; a guest in another time zone
+// must not see it shifted to their own.
 function formatDateTime(iso: string, lang: EventsListLang): string {
   const d = new Date(iso);
   return d.toLocaleString(localeFor(lang), {
+    timeZone: DEFAULT_TIMEZONE,
     weekday: "long",
     day: "2-digit",
     month: "long",
