@@ -212,6 +212,8 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...other("POST", `${A}/staff-app/exchange`, "public"),
   ...p("POST", `${A}/staff-app/generate`, "devices.pair"),
   ...other("GET", `${A}/staff-app/session`, "device"),
+  // "Abmelden" in the app: the device ends its own session.
+  ...other("DELETE", `${A}/staff-app/session`, "device"),
   // Push token and notification preferences of the calling device.
   ...other("GET", `${A}/staff-app/push/token`, "device"),
   ...other("PUT", `${A}/staff-app/push/token`, "device"),

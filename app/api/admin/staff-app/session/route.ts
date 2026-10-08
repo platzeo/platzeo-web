@@ -1,7 +1,9 @@
 import { db } from "@/lib/db";
-import { oauthTokens, staffDevices } from "@/lib/db/schema";
+import { oauthTokens, restaurants, staffDevices } from "@/lib/db/schema";
 import { eq, and, isNull } from "drizzle-orm";
 import { hashToken } from "@/lib/security";
+import { recordEvent } from "@/lib/events";
+import { authorize } from "@/lib/permissions/authorize";
 import {
   STAFF_APP_CLIENT_ID,
   STAFF_TOKEN_PREFIX,
@@ -104,4 +106,99 @@ export async function GET(request: Request) {
     permissions: overview.permissions,
     expiresAt: identity.tokenExpiresAt.toISOString(),
   });
+}
+
+/**
+ * DELETE /api/admin/staff-app/session
+ * Header: Authorization: Bearer plz_staff_...
+ *
+ * "Abmelden" in the staff app: ends the session of the token that is sent,
+ * and only that one. Other tablets of the same person keep working. The
+ * device stays in the list with its name and permission set, so it can be
+ * paired again; from now on it gets no push notifications.
+ *
+ * 200 `{ ok: true }`: the session is over. Also when it was over already
+ *      (ended before, expired, device locked), so the app can repeat the call.
+ * 401: no staff-app token, or one the server does not know.
+ *
+ * A locked device and a device of a paused restaurant can still sign out.
+ */
+export async function DELETE(request: Request) {
+  const authHeader = request.headers.get("authorization");
+  const token = authHeader?.replace(/^Bearer\s+/i, "").trim();
+
+  if (!token?.startsWith(STAFF_TOKEN_PREFIX) || token.length > 256) {
+    return Response.json({ error: "Invalid token", code: "UNAUTHENTICATED" }, { status: 401 });
+  }
+
+  const [row] = await db
+    .select({
+      tokenId: oauthTokens.id,
+      revokedAt: oauthTokens.revokedAt,
+      userId: oauthTokens.userId,
+      deviceId: staffDevices.id,
+      deviceName: staffDevices.name,
+      deviceModel: staffDevices.model,
+      restaurantId: staffDevices.restaurantId,
+    })
+    .from(oauthTokens)
+    .innerJoin(staffDevices, eq(staffDevices.id, oauthTokens.deviceId))
+    .where(
+      and(
+        eq(oauthTokens.accessToken, hashToken(token)),
+        eq(oauthTokens.clientId, STAFF_APP_CLIENT_ID),
+      ),
+    )
+    .limit(1);
+  if (!row) {
+    return Response.json({ error: "Session expired", code: "UNAUTHENTICATED" }, { status: 401 });
+  }
+
+  // Who is signing out, for the audit entry: the device, while its session
+  // still resolves. Read before the session ends.
+  const ctx = row.revokedAt ? null : await authorize("settings.read");
+
+  const [ended] = await db
+    .update(oauthTokens)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(oauthTokens.id, row.tokenId), isNull(oauthTokens.revokedAt)))
+    .returning({ id: oauthTokens.id });
+
+  if (ended) {
+    const entity = {
+      type: "device",
+      id: row.deviceId,
+      label: row.deviceName || row.deviceModel || "Gerät",
+    };
+    const summary = `Gerät in der App abgemeldet: ${entity.label}`;
+    if (ctx && !(ctx instanceof Response) && ctx.device?.id === row.deviceId) {
+      await recordEvent(ctx, {
+        action: "device.sessions.revoked",
+        entity,
+        summary,
+        reauthorize: { deviceId: row.deviceId },
+      });
+    } else {
+      // The device could not be resolved as an actor (locked, restaurant
+      // paused, person removed): record the sign-out under the restaurant.
+      const [restaurant] = await db
+        .select({ orgId: restaurants.orgId })
+        .from(restaurants)
+        .where(eq(restaurants.id, row.restaurantId))
+        .limit(1);
+      await recordEvent(
+        { system: "system" },
+        {
+          action: "device.sessions.revoked",
+          restaurantId: row.restaurantId,
+          organisationId: restaurant?.orgId ?? null,
+          entity,
+          summary,
+          reauthorize: { deviceId: row.deviceId },
+        },
+      );
+    }
+  }
+
+  return Response.json({ ok: true });
 }

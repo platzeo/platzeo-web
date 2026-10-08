@@ -142,6 +142,12 @@ async function call(
   if (actor.kind === "session" && entry.path.startsWith("/api/platform/impersonate")) {
     await ensureInside(actor.role);
   }
+  // Signing out is a route under test too, and it works: the device needs a
+  // new session for the calls that follow.
+  if (actor.kind === "device" && entry.method === "DELETE" && entry.path === "/api/admin/staff-app/session") {
+    const device = await pairDevice(world.members[actor.role].user.id, world.a1.restaurant.id);
+    deviceTokens.set(actor.role, device.token);
+  }
   return res;
 }
 
