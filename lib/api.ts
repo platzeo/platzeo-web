@@ -289,7 +289,7 @@ export const api = {
       );
     },
     createResourceBooking: (data: Record<string, unknown>) =>
-      request<any>("/api/admin/resource-bookings", {
+      request<{ id: string; guestNotified?: boolean; warnings?: { code: string; message: string }[] }>("/api/admin/resource-bookings", {
         method: "POST",
         body: JSON.stringify(data),
       }),
