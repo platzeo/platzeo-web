@@ -251,7 +251,7 @@ export async function PUT(request: NextRequest) {
     const setup = await loadSetupState(ctx.restaurantId);
     const problem = setup ? goLiveProblem(setup) : null;
     if (problem) {
-      const message = `${problem.message} Bitte legen Sie diese zuerst an und schalten Sie die Buchungsseite dann ein.`;
+      const message = `${problem.message} Bitte holen Sie das zuerst nach und schalten Sie die Buchungsseite dann ein.`;
       return apiError("SETUP_INCOMPLETE", {
         error: message,
         errors: { bookingPageActive: message },
