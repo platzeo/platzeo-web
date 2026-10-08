@@ -1,29 +1,94 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { Check, Loader2, Palette, FileText, FormInput, Code2, Plus, X, Copy, ClipboardCheck, ExternalLink, Monitor, Smartphone } from "lucide-react";
+import { useState, useEffect, useMemo } from "react";
+import { Check, Loader2, Plus, X, Copy, ClipboardCheck, ExternalLink, Monitor, Smartphone, Eye } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
+import { Modal } from "@/components/ui/modal";
 import { FileUpload } from "@/components/ui/file-upload";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { isValidHex } from "@/lib/booking-styling";
+import {
+  BOOKING_FIELD_LIMITS,
+  BOOKING_TEXT_LIMITS,
+  newCustomFieldId,
+  withCustomFieldIds,
+  type CustomFieldConfig,
+  type IdentifiedCustomField,
+} from "@/lib/booking-fields";
+import { restaurantUpdateSchema, zodFieldErrors } from "@/lib/validations";
 import { restaurantOrigin, rootOrigin } from "@/lib/restaurant-url";
 import { useAsyncAction } from "@/components/admin/use-async-action";
+import { useAccess } from "@/components/access-provider";
+import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
 import { BookingPageShell } from "@/components/booking/booking-page-shell";
 import { ActivitiesSection } from "@/components/booking/activities-section";
 import { EventsList } from "@/components/booking/events-list";
 import type { BookingPreviewStep, BookingPreviewDoneVariant } from "@/components/booking/booking-form";
+import { PreviewFrame, type PreviewWidth } from "./preview-frame";
 
+// Each tab with the settings it holds. One "Speichern" saves every pending
+// edit, whatever tab it was made on; the keys say where an edit or an error
+// belongs, so the page can name the tab.
 const TABS = [
-  { id: "design",  label: "Design & Layout",   icon: Palette },
-  { id: "content", label: "Inhalte & Texte",   icon: FileText },
-  { id: "fields",  label: "Formularfelder",    icon: FormInput },
-  { id: "widgets", label: "Widgets",           icon: Code2 },
+  {
+    id: "design",
+    label: "Design & Layout",
+    keys: ["primaryColor", "heroStyle", "themeMode", "fontFamily", "cornerRadius", "buttonStyle", "customCss"],
+  },
+  {
+    id: "content",
+    label: "Inhalte & Texte",
+    keys: ["pageTitle", "welcomeText", "formHeading", "stepLabels", "confirmationMsg", "pendingMsg", "footerText", "impressumUrl", "privacyUrl", "bookingLanguage"],
+  },
+  {
+    id: "fields",
+    label: "Formularfelder",
+    keys: ["phoneVisible", "notesVisible", "occasionVisible", "occasionOptions", "termsEnabled", "termsUrl", "newsletterEnabled", "newsletterLabel", "guestCountStyle", "timeSlotStyle", "customFields"],
+  },
+  {
+    id: "widgets",
+    label: "Widgets",
+    keys: ["ogTitle", "ogDescription"],
+  },
 ] as const;
 
 type Tab = (typeof TABS)[number]["id"];
+
+// Names of the settings as the page shows them, for messages that are not
+// next to their field (an error on another tab).
+const FIELD_LABELS: Record<string, string> = {
+  primaryColor: "Primärfarbe",
+  heroStyle: "Hero-Stil",
+  themeMode: "Farbmodus",
+  fontFamily: "Schriftart",
+  cornerRadius: "Eckenradius",
+  buttonStyle: "Button-Stil",
+  customCss: "Eigenes CSS",
+  pageTitle: "Seitentitel",
+  welcomeText: "Willkommenstext",
+  formHeading: "Formular-Überschrift",
+  stepLabels: "Schritt-Bezeichnungen",
+  confirmationMsg: "Bestätigungsnachricht",
+  pendingMsg: "Anfrage-Nachricht",
+  footerText: "Footer-Text",
+  impressumUrl: "Impressum-URL",
+  privacyUrl: "Datenschutz-URL",
+  bookingLanguage: "Sprache",
+  occasionOptions: "Anlass-Optionen",
+  termsUrl: "AGB-URL",
+  newsletterLabel: "Newsletter-Label",
+  customFields: "Eigene Felder",
+  ogTitle: "Titel beim Teilen",
+  ogDescription: "Beschreibung beim Teilen",
+  deactivationMessage: "Nachricht bei Deaktivierung",
+};
+
+function tabOf(key: string): (typeof TABS)[number] | null {
+  return TABS.find((t) => (t.keys as readonly string[]).includes(key)) ?? null;
+}
 
 const PREVIEW_STEPS: { id: BookingPreviewStep; label: string }[] = [
   { id: "datetime", label: "Schritt 1" },
@@ -37,8 +102,6 @@ const PREVIEW_DONE_VARIANTS: { id: BookingPreviewDoneVariant; label: string }[] 
   { id: "pending",   label: "Anfrage" },
   { id: "verify",    label: "E-Mail-Bestätigung" },
 ];
-
-type PreviewWidth = "desktop" | "mobile";
 
 // The admin restaurant payload is the loosely-typed API response; this page
 // reads dozens of optional fields from it, so it stays untyped here.
@@ -54,13 +117,45 @@ function parseCornerRadius(raw: string, previous: number): number {
   return Math.max(0, Math.min(24, Math.round(n)));
 }
 
+/** A sentence the owner can act on, whatever the server or the network said. */
+function readableError(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) {
+    if (err.status === 401) return "Sie sind nicht mehr angemeldet. Bitte melden Sie sich erneut an.";
+    if (err.status === 403) return err.message || "Dafür fehlt Ihnen die Berechtigung.";
+    if (err.status === 413) return "Die Datei ist zu groß.";
+    // A 5xx carries no text for people ("Internal Server Error").
+    if (err.status >= 500) return "Der Server hat einen Fehler gemeldet. Bitte versuchen Sie es in einem Moment erneut.";
+    return err.message || fallback;
+  }
+  return "Keine Verbindung zum Server. Bitte prüfen Sie Ihre Internetverbindung.";
+}
+
+/** True from the `lg` breakpoint up, where preview and settings sit side by side. */
+function useWideLayout(): boolean {
+  const [wide, setWide] = useState(true);
+  useEffect(() => {
+    const query = window.matchMedia("(min-width: 1024px)");
+    const update = () => setWide(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return wide;
+}
+
 export default function BookingPagePage() {
+  const { can } = useAccess();
+  // The server checks every save; this only decides what the page offers.
+  const canEdit = can("settings.booking_page");
+
   const [activeTab, setActiveTab] = useState<Tab>("design");
   const [restaurant, setRestaurant] = useState<RestaurantDraft | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  // Save state (pending / error / "Gespeichert" flash keyed by tab).
+  // Save state (pending / error / "Gespeichert" flash).
   const save = useAsyncAction();
+  // Messages per setting, from the check before saving or from the server.
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   // Single pending-edits buffer. Every input is controlled via effective = {...restaurant, ...edits}.
   // This makes the preview update on every keystroke without touching the server.
@@ -69,19 +164,14 @@ export default function BookingPagePage() {
   const [previewStep, setPreviewStep] = useState<BookingPreviewStep>("datetime");
   const [previewDoneVariant, setPreviewDoneVariant] = useState<BookingPreviewDoneVariant>("confirmed");
   const [previewWidth, setPreviewWidth] = useState<PreviewWidth>("desktop");
+  // Below `lg` the preview is a sheet over the settings, opened on demand:
+  // stacked above them it pushed the first setting 1600 px down the page.
+  const wide = useWideLayout();
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [confirmDeactivate, setConfirmDeactivate] = useState(false);
 
-  // Per-tab saves mean a user can leave with pending edits on another tab.
   const hasEdits = Object.keys(edits).length > 0;
-  useEffect(() => {
-    if (!hasEdits) return;
-    function warn(e: BeforeUnloadEvent) {
-      e.preventDefault();
-      // Legacy browsers need returnValue for the prompt to appear.
-      e.returnValue = "";
-    }
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [hasEdits]);
+  const unsaved = useUnsavedChanges(hasEdits);
 
   useEffect(() => {
     let cancelled = false;
@@ -91,7 +181,7 @@ export default function BookingPagePage() {
         if (cancelled) return;
         setRestaurant(r);
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error && err.message ? err.message : "Fehler beim Laden");
+        if (!cancelled) setError(readableError(err, "Fehler beim Laden"));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -100,43 +190,95 @@ export default function BookingPagePage() {
     return () => { cancelled = true; };
   }, []);
 
+  // A phone starts with the phone preview.
+  useEffect(() => {
+    if (window.matchMedia("(max-width: 639px)").matches) setPreviewWidth("mobile");
+  }, []);
+
   function setField(key: string, value: unknown) {
     setEdits((e) => ({ ...e, [key]: value }));
+    setFieldErrors((errs) => {
+      if (!(key in errs)) return errs;
+      const next = { ...errs };
+      delete next[key];
+      return next;
+    });
   }
 
   // Effective values = saved restaurant overlaid with pending edits
   const eff: RestaurantDraft | null = restaurant ? { ...restaurant, ...edits } : null;
 
-  async function saveFields(keys: string[], tabId: string) {
-    if (!eff) return;
-    const data: Record<string, unknown> = {};
-    for (const k of keys) {
-      if (k in edits) data[k] = edits[k];
-    }
-    if (Object.keys(data).length === 0) {
-      save.flashSuccess(tabId);
-      return;
-    }
-    await save.run(async () => {
-      const updated = await api.admin.updateRestaurant(data);
-      setRestaurant(updated);
-      setEdits((e) => {
-        const next = { ...e };
-        for (const k of keys) delete next[k];
-        return next;
-      });
-    }, tabId);
+  // Tabs that hold unsaved edits or errors, for the marks in the tab row.
+  const dirtyTabs = useMemo(
+    () => new Set(Object.keys(edits).map((k) => tabOf(k)?.id).filter(Boolean) as Tab[]),
+    [edits],
+  );
+  const errorTabs = useMemo(
+    () => new Set(Object.keys(fieldErrors).map((k) => tabOf(k)?.id).filter(Boolean) as Tab[]),
+    [fieldErrors],
+  );
+
+  /** Shows the errors and opens the first tab that has one. */
+  function showFieldErrors(errors: Record<string, string>) {
+    setFieldErrors(errors);
+    const first = Object.keys(errors).map((k) => tabOf(k)).find(Boolean);
+    if (first && !Object.keys(errors).some((k) => tabOf(k)?.id === activeTab)) setActiveTab(first.id);
   }
 
-  async function toggleActivation() {
+  /** Saves every pending edit, on whichever tab it was made. */
+  async function saveAll(only?: string[]) {
     if (!eff) return;
-    const newVal = !eff.bookingPageActive;
+    const data: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(edits)) {
+      if (!only || only.includes(k)) data[k] = v;
+    }
+    const keys = Object.keys(data);
+    if (keys.length === 0) return;
+
+    // The same schema the server uses, so a refusal shows up at the field
+    // before anything is sent.
+    const checked = restaurantUpdateSchema.safeParse(data);
+    if (!checked.success) {
+      showFieldErrors(zodFieldErrors(checked.error));
+      save.setError("Bitte prüfen Sie die markierten Angaben.");
+      return;
+    }
+    setFieldErrors({});
+
+    await save.run(async () => {
+      try {
+        const updated = await api.admin.updateRestaurant(data);
+        setRestaurant(updated);
+        setEdits((e) => {
+          const next = { ...e };
+          for (const k of keys) delete next[k];
+          return next;
+        });
+      } catch (err) {
+        if (err instanceof ApiError && err.fieldErrors) showFieldErrors(err.fieldErrors);
+        throw new Error(readableError(err, "Die Änderungen konnten nicht gespeichert werden."));
+      }
+    }, only ? only[0] : "all");
+  }
+
+  function discardEdits() {
+    setEdits({});
+    setFieldErrors({});
+    save.clearError();
+  }
+
+  async function setActivation(newVal: boolean) {
+    if (!eff) return;
     // Optimistic: write to restaurant directly
     const previous = restaurant;
     setRestaurant({ ...restaurant, bookingPageActive: newVal });
     const ok = await save.run(async () => {
-      const updated = await api.admin.updateRestaurant({ bookingPageActive: newVal });
-      setRestaurant(updated);
+      try {
+        const updated = await api.admin.updateRestaurant({ bookingPageActive: newVal });
+        setRestaurant(updated);
+      } catch (err) {
+        throw new Error(readableError(err, "Die Buchungsseite konnte nicht umgeschaltet werden."));
+      }
     }, null);
     if (!ok) setRestaurant({ ...previous, bookingPageActive: !newVal });
   }
@@ -147,10 +289,12 @@ export default function BookingPagePage() {
     setTimeout(() => setCopied(null), 2000);
   }
 
+  const subtitle = "Gestalten Sie Ihre Online-Buchungsseite";
+
   if (loading) {
     return (
       <div className="flex-1 flex flex-col">
-        <AdminHeader title="Buchungsseite" subtitle="Gestalte deine Online-Buchungsseite" />
+        <AdminHeader title="Buchungsseite" subtitle={subtitle} />
         <div className="flex-1 flex items-center justify-center">
           <Loader2 className="w-6 h-6 animate-spin text-[var(--color-outline)]" />
         </div>
@@ -161,9 +305,9 @@ export default function BookingPagePage() {
   if (error && !restaurant) {
     return (
       <div className="flex-1 flex flex-col">
-        <AdminHeader title="Buchungsseite" subtitle="Gestalte deine Online-Buchungsseite" />
+        <AdminHeader title="Buchungsseite" subtitle={subtitle} />
         <div className="flex-1 flex items-center justify-center">
-          <p className="text-sm text-[var(--color-error)]">{error}</p>
+          <p className="text-sm text-[var(--color-error)]" role="alert">{error}</p>
         </div>
       </div>
     );
@@ -179,143 +323,218 @@ export default function BookingPagePage() {
   const jsEmbedCode = `<div data-platzeo-booking="${r.slug}"></div>\n${widgetScriptTag}`;
   const primaryInvalid = typeof r.primaryColor === "string" && r.primaryColor !== "" && !isValidHex(r.primaryColor);
   const sidebysideWithoutImage = r.heroStyle === "sidebyside" && !r.heroImageUrl;
+  const customFields: IdentifiedCustomField[] = withCustomFieldIds(r.customFields);
+
+  // Errors of settings that are not on the open tab, named with their tab.
+  const errorsElsewhere = Object.entries(fieldErrors)
+    .filter(([k]) => tabOf(k) && tabOf(k)?.id !== activeTab)
+    .map(([k, message]) => `${tabOf(k)?.label}, ${FIELD_LABELS[k] ?? k}: ${message}`);
+  const dirtyTabLabels = TABS.filter((t) => dirtyTabs.has(t.id)).map((t) => t.label);
+  const deactivationDirty = "deactivationMessage" in edits;
+  const savedAll = save.success === "all";
+
+  const upload = (type: "logo" | "hero" | "og") => ({
+    onUpload: async (file: File) => {
+      try {
+        const { url, restaurant: updated } = await api.admin.uploadImage(file, type);
+        setRestaurant(updated);
+        return url;
+      } catch (err) {
+        throw new Error(readableError(err, "Das Bild konnte nicht hochgeladen werden."));
+      }
+    },
+    onRemove: async () => {
+      try {
+        const { restaurant: updated } = await api.admin.removeImage(type);
+        setRestaurant(updated);
+      } catch (err) {
+        throw new Error(readableError(err, "Das Bild konnte nicht entfernt werden."));
+      }
+    },
+  });
+
+  const previewControls = (
+    <>
+      <div className="flex items-center gap-2 mb-3 flex-wrap">
+        <span className="text-sm font-medium text-[var(--color-on-surface)]">Vorschau</span>
+        {hasEdits && (
+          <span className="text-xs text-[var(--color-on-surface-variant)]">
+            mit ungespeicherten Änderungen
+          </span>
+        )}
+        <div className="ml-auto flex items-center gap-1">
+          <SegmentedControl
+            ariaLabel="Vorschau-Breite"
+            value={previewWidth}
+            onChange={setPreviewWidth}
+            options={[
+              { id: "desktop", label: "Desktop", icon: Monitor },
+              { id: "mobile",  label: "Mobil",   icon: Smartphone },
+            ]}
+          />
+          <a
+            href={bookingUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 h-10 lg:h-7 px-2 rounded-md text-xs font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container)] transition-colors"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            Live-Seite öffnen
+          </a>
+        </div>
+      </div>
+
+      {/* Step switcher: every setting in "Formularfelder" and "Inhalte" is
+          visible on some step, so the preview can be driven to each one. */}
+      <div className="flex items-center gap-2 mb-3 flex-wrap">
+        <SegmentedControl
+          ariaLabel="Vorschau-Schritt"
+          value={previewStep}
+          onChange={setPreviewStep}
+          options={PREVIEW_STEPS}
+        />
+        {previewStep === "done" && (
+          <SegmentedControl
+            ariaLabel="Bestätigungs-Variante"
+            value={previewDoneVariant}
+            onChange={setPreviewDoneVariant}
+            options={PREVIEW_DONE_VARIANTS}
+          />
+        )}
+      </div>
+    </>
+  );
+
+  // The same shell as the public page, laid out at the width of the chosen
+  // device (see PreviewFrame), so "Desktop" shows the desktop layout.
+  const previewPage = (
+    <PreviewFrame width={previewWidth}>
+      <BookingPageShell
+        restaurant={r}
+        slug={r.slug}
+        scope={PREVIEW_SCOPE}
+        mode="preview"
+        formProps={{ previewMode: true, previewStep, previewDoneVariant }}
+      >
+        <ActivitiesSection slug={r.slug} />
+        <EventsList slug={r.slug} />
+      </BookingPageShell>
+    </PreviewFrame>
+  );
 
   return (
     <div className="flex-1 flex flex-col">
-      <AdminHeader title="Buchungsseite" subtitle="Gestalte deine Online-Buchungsseite" />
+      <AdminHeader title="Buchungsseite" subtitle={subtitle} />
 
       <div className="flex flex-col md:flex-row flex-1 min-h-0">
         {/* Tab navigation */}
         <aside className="md:w-48 bg-[var(--color-surface-container-low)] md:py-6 px-3 flex-shrink-0 border-b md:border-b-0 md:border-r border-[var(--color-surface-container)]">
-          <div className="flex md:flex-col items-center md:items-stretch gap-3 md:gap-0 px-3 py-2 md:pb-5 md:mb-4 md:border-b border-[var(--color-surface-container)]">
-            <div className="flex items-center gap-2 md:justify-between md:mb-2">
-              <span
-                className={cn(
-                  "text-xs font-bold uppercase tracking-[0.05em]",
-                  isActive ? "text-[var(--color-status-confirmed)]" : "text-[var(--color-error)]"
-                )}
-              >
-                {isActive ? "Aktiv" : "Deaktiviert"}
+          <div className="px-3 py-3 md:pt-0 md:pb-5 md:mb-4 md:border-b border-[var(--color-surface-container)]">
+            <label className="flex items-center justify-between gap-3 cursor-pointer">
+              <span className="text-sm text-[var(--color-on-surface)]">
+                {isActive ? "Online buchbar" : "Nicht buchbar"}
               </span>
-              <Toggle checked={isActive} onChange={toggleActivation} />
-            </div>
+              <Toggle
+                checked={isActive}
+                disabled={!canEdit || save.pending}
+                ariaLabel="Online-Buchung"
+                onChange={(next) => {
+                  // Switching off stops every online booking: ask first.
+                  if (next) setActivation(true);
+                  else setConfirmDeactivate(true);
+                }}
+              />
+            </label>
           </div>
 
-          <nav className="flex md:flex-col gap-0.5 overflow-x-auto py-2 md:py-0 md:space-y-0.5">
-            {TABS.map(({ id, label }) => (
-              <button
-                key={id}
-                onClick={() => { setActiveTab(id); save.clearError(); }}
-                className={cn(
-                  "whitespace-nowrap text-left px-3 py-2 rounded-md text-sm transition-colors",
-                  activeTab === id
-                    ? "bg-[var(--color-surface-container-lowest)] font-medium text-[var(--color-primary)]"
-                    : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
-                )}
-              >
-                {label}
-              </button>
-            ))}
+          {/* All four tabs stay on screen: they wrap on a phone instead of
+              running out to the right. */}
+          <nav aria-label="Bereiche der Buchungsseite" className="flex flex-wrap md:flex-col gap-0.5 pb-2 md:pb-0 md:space-y-0.5">
+            {TABS.map(({ id, label }) => {
+              const dirty = dirtyTabs.has(id);
+              const invalid = errorTabs.has(id);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setActiveTab(id)}
+                  aria-current={activeTab === id ? "page" : undefined}
+                  className={cn(
+                    "flex items-center gap-2 whitespace-nowrap text-left px-3 py-2.5 md:py-2 rounded-md text-sm transition-colors cursor-pointer",
+                    activeTab === id
+                      ? "bg-[var(--color-surface-container-lowest)] font-medium text-[var(--color-primary)]"
+                      : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
+                  )}
+                >
+                  <span>{label}</span>
+                  {(dirty || invalid) && (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "w-1.5 h-1.5 rounded-full flex-shrink-0",
+                          invalid ? "bg-[var(--color-error)]" : "bg-[var(--color-primary)]"
+                        )}
+                      />
+                      <span className="sr-only">
+                        {invalid ? "(enthält Fehler)" : "(ungespeicherte Änderungen)"}
+                      </span>
+                    </>
+                  )}
+                </button>
+              );
+            })}
           </nav>
         </aside>
 
         {/* Preview + Settings split */}
-        <div className="flex-1 flex flex-col lg:flex-row min-h-0">
+        <div className="flex-1 flex flex-col lg:flex-row min-h-0 min-w-0">
           {/* Live preview — renders the same layout as the public /[slug] page, inline */}
-          <div className="lg:w-[46%] xl:w-[50%] bg-[var(--color-surface-container-low)] border-b lg:border-b-0 lg:border-r border-[var(--color-surface-container)] p-4 sm:p-6 overflow-y-auto">
-            <div className="flex items-center gap-2 mb-3 flex-wrap">
-              <span className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
-                Vorschau
-              </span>
-              {hasEdits && (
-                <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-[var(--color-primary-container)] text-[var(--color-on-primary-container)]">
-                  Ungespeicherte Änderungen
-                </span>
-              )}
-              <div className="ml-auto flex items-center gap-1">
-                <SegmentedControl
-                  ariaLabel="Vorschau-Breite"
-                  value={previewWidth}
-                  onChange={setPreviewWidth}
-                  options={[
-                    { id: "desktop", label: "Desktop", icon: Monitor },
-                    { id: "mobile",  label: "Mobil",   icon: Smartphone },
-                  ]}
-                />
-                <a
-                  href={bookingUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-xs font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container)] transition-colors"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  Live-Seite öffnen
-                </a>
-              </div>
+          {wide && (
+            // Stays in view while the settings scroll: the effect of a change
+            // is always next to the setting.
+            <div className="lg:w-[50%] xl:w-[54%] lg:sticky lg:top-0 lg:self-start lg:max-h-screen bg-[var(--color-surface-container-low)] border-r border-[var(--color-surface-container)] p-6 overflow-y-auto">
+              {previewControls}
+              {previewPage}
             </div>
-
-            {/* Step switcher: every setting in "Formularfelder" and "Inhalte" is
-                visible on some step, so the preview can be driven to each one. */}
-            <div className="flex items-center gap-2 mb-3 flex-wrap">
-              <SegmentedControl
-                ariaLabel="Vorschau-Schritt"
-                value={previewStep}
-                onChange={setPreviewStep}
-                options={PREVIEW_STEPS}
-              />
-              {previewStep === "done" && (
-                <SegmentedControl
-                  ariaLabel="Bestätigungs-Variante"
-                  value={previewDoneVariant}
-                  onChange={setPreviewDoneVariant}
-                  options={PREVIEW_DONE_VARIANTS}
-                />
-              )}
-            </div>
-
-            <div
-              className={cn("mx-auto transition-[max-width] duration-200", previewWidth === "mobile" ? "max-w-[375px]" : "max-w-none")}
-            >
-              <BookingPageShell
-                restaurant={r}
-                slug={r.slug}
-                scope={PREVIEW_SCOPE}
-                mode="preview"
-                className="rounded-xl overflow-hidden border border-[var(--color-surface-container)]"
-                formProps={{ previewMode: true, previewStep, previewDoneVariant }}
-              >
-                <ActivitiesSection slug={r.slug} />
-                <EventsList slug={r.slug} />
-              </BookingPageShell>
-            </div>
-          </div>
+          )}
 
           {/* Content */}
-          <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 overflow-y-auto">
+          <main className="flex-1 min-w-0 flex flex-col">
+          <div className="flex-1 px-4 sm:px-8 py-6 sm:py-8">
+
+          {!canEdit && (
+            <p className="max-w-lg mb-6 text-sm text-[var(--color-on-surface-variant)]">
+              Ihre Rolle darf die Buchungsseite ansehen, aber nicht ändern.
+            </p>
+          )}
 
           {!isActive && (
-            <div className="max-w-lg mb-8 p-4 rounded-lg border border-[var(--color-error)]/30 bg-[var(--color-error-container)]/10">
-              <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] mb-4">
-                Deaktivierungshinweis
+            <div className="max-w-lg mb-8 pl-4 border-l-4 border-[var(--color-error)]">
+              <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] mb-1">
+                Die Online-Buchung ist ausgeschaltet
               </h3>
+              <p className="text-sm text-[var(--color-on-surface-variant)] mb-4">
+                Gäste sehen statt des Formulars einen Hinweis mit Ihrer Telefonnummer. Hier können Sie einen eigenen Text dazu schreiben.
+              </p>
               <div className="space-y-4">
                 <div className="flex flex-col gap-1">
-                  <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+                  <label htmlFor="deactivation-message" className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
                     Nachricht bei Deaktivierung
                   </label>
                   <textarea
+                    id="deactivation-message"
                     value={r.deactivationMessage ?? ""}
                     onChange={e => setField("deactivationMessage", e.target.value)}
                     rows={3}
+                    maxLength={BOOKING_TEXT_LIMITS.deactivationMessage}
                     placeholder="z.B. Wir sind derzeit im Urlaub. Ab dem 01.01. sind wir wieder für Sie da."
                     className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent resize-none"
                   />
+                  <FieldError message={fieldErrors.deactivationMessage} />
                 </div>
-                {save.error && (
-                  <p className="text-sm text-[var(--color-error)]" role="alert">{save.error}</p>
-                )}
-                <Button size="sm" onClick={() => saveFields(["deactivationMessage"], "deactivation")} disabled={save.pending || !("deactivationMessage" in edits)}>
-                  Nachricht speichern
+                <Button size="sm" onClick={() => saveAll(["deactivationMessage"])} disabled={!canEdit || save.pending || !deactivationDirty}>
+                  {save.success === "deactivationMessage" ? "Gespeichert" : "Nachricht speichern"}
                 </Button>
               </div>
             </div>
@@ -329,17 +548,19 @@ export default function BookingPagePage() {
               </h3>
               <div className="space-y-5">
                 <div>
-                  <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
+                  <label htmlFor="primary-color-text" className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
                     Primärfarbe
                   </label>
                   <div className="flex items-center gap-3">
                     <input
                       type="color"
+                      aria-label="Primärfarbe wählen"
                       value={isValidHex(r.primaryColor) ? r.primaryColor : "#14422b"}
                       onChange={e => setField("primaryColor", e.target.value)}
                       className="w-10 h-10 rounded-md cursor-pointer border-none"
                     />
                     <Input
+                      id="primary-color-text"
                       value={r.primaryColor ?? ""}
                       onChange={e => setField("primaryColor", e.target.value.trim())}
                       placeholder="#14422b"
@@ -347,42 +568,29 @@ export default function BookingPagePage() {
                       error={primaryInvalid ? "Bitte als #rrggbb angeben, z. B. #14422b" : undefined}
                     />
                   </div>
+                  <p className="text-xs text-[var(--color-on-surface-variant)] mt-2">
+                    Texte und Schaltflächen bleiben mit jeder Farbe lesbar: wo es nötig ist, wird die Farbe für Schrift automatisch abgedunkelt oder aufgehellt.
+                  </p>
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
+                  <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
                     Logo
-                  </label>
+                  </p>
                   <FileUpload
                     currentUrl={r.logoUrl}
-                    onUpload={async (file) => {
-                      const { url, restaurant: updated } = await api.admin.uploadImage(file, "logo");
-                      setRestaurant(updated);
-                      return url;
-                    }}
-                    onRemove={async () => {
-                      const { restaurant: updated } = await api.admin.removeImage("logo");
-                      setRestaurant(updated);
-                    }}
+                    {...upload("logo")}
                     recommendation="Empfohlen: 200 × 200 px"
                   />
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
+                  <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
                     Hero-Bild
-                  </label>
+                  </p>
                   <FileUpload
                     currentUrl={r.heroImageUrl}
-                    onUpload={async (file) => {
-                      const { url, restaurant: updated } = await api.admin.uploadImage(file, "hero");
-                      setRestaurant(updated);
-                      return url;
-                    }}
-                    onRemove={async () => {
-                      const { restaurant: updated } = await api.admin.removeImage("hero");
-                      setRestaurant(updated);
-                    }}
+                    {...upload("hero")}
                     recommendation="Empfohlen: 1200 × 600 px"
                   />
                 </div>
@@ -415,18 +623,23 @@ export default function BookingPagePage() {
                   ]}
                 />
 
-                <Select
-                  label="Schriftart"
-                  value={r.fontFamily ?? "Inter"}
-                  onChange={e => setField("fontFamily", e.target.value)}
-                  options={[
-                    { value: "Inter",            label: "Inter" },
-                    { value: "DM Sans",          label: "DM Sans" },
-                    { value: "Playfair Display", label: "Playfair Display" },
-                    { value: "Lora",             label: "Lora" },
-                    { value: "Space Grotesk",    label: "Space Grotesk" },
-                  ]}
-                />
+                <div>
+                  <Select
+                    label="Schriftart"
+                    value={r.fontFamily ?? "Inter"}
+                    onChange={e => setField("fontFamily", e.target.value)}
+                    options={[
+                      { value: "Inter",            label: "Inter" },
+                      { value: "DM Sans",          label: "DM Sans" },
+                      { value: "Playfair Display", label: "Playfair Display" },
+                      { value: "Lora",             label: "Lora" },
+                      { value: "Space Grotesk",    label: "Space Grotesk" },
+                    ]}
+                  />
+                  <p className="text-xs text-[var(--color-on-surface-variant)] mt-2">
+                    Die Schriften liefert platzeo selbst aus. Ihre Gäste werden dafür mit keinem anderen Anbieter verbunden.
+                  </p>
+                </div>
 
                 <Input
                   label="Eckenradius (px)"
@@ -436,6 +649,7 @@ export default function BookingPagePage() {
                   max={24}
                   step={1}
                   onChange={e => setField("cornerRadius", parseCornerRadius(e.target.value, r.cornerRadius ?? 8))}
+                  error={fieldErrors.cornerRadius}
                 />
 
                 <Select
@@ -450,33 +664,28 @@ export default function BookingPagePage() {
                 />
 
                 <div className="flex flex-col gap-1">
-                  <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+                  <label htmlFor="custom-css" className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
                     Eigenes CSS
                   </label>
                   <p className="text-xs text-[var(--color-on-surface-variant)] mb-1">
                     Fortgeschritten: Der Code wird in <code>.platzeo-booking-page {"{"} … {"}"}</code> eingebettet. Erlaubt sind daher
                     CSS-Deklarationen (z.&nbsp;B. <code>letter-spacing: 0.02em;</code>) oder verschachtelte Regeln
                     (CSS Nesting, z.&nbsp;B. <code>h1 {"{"} text-transform: uppercase; {"}"}</code>). Ganze Selektoren auf oberster Ebene funktionieren nicht.
+                    Bilder in <code>url(…)</code> müssen von platzeo kommen (z.&nbsp;B. Ihr hochgeladenes Hero-Bild), nicht von anderen Servern.
                   </p>
                   <textarea
+                    id="custom-css"
                     value={r.customCss ?? ""}
                     onChange={e => setField("customCss", e.target.value)}
                     rows={4}
                     placeholder="letter-spacing: 0.02em;"
                     spellCheck={false}
+                    aria-invalid={fieldErrors.customCss ? true : undefined}
                     className="input-underline w-full py-2 text-xs font-mono text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent resize-none"
                   />
+                  <FieldError message={fieldErrors.customCss} />
                 </div>
               </div>
-              <SaveButton
-                tab="design"
-                keys={["primaryColor", "heroStyle", "themeMode", "fontFamily", "cornerRadius", "buttonStyle", "customCss"]}
-                edits={edits}
-                savedTab={save.success}
-                saving={save.pending}
-                error={save.error}
-                onSave={saveFields}
-              />
             </section>
           )}
 
@@ -491,111 +700,114 @@ export default function BookingPagePage() {
                   label="Seitentitel"
                   value={r.pageTitle ?? ""}
                   placeholder={r.name}
+                  maxLength={BOOKING_TEXT_LIMITS.pageTitle}
                   onChange={e => setField("pageTitle", e.target.value)}
+                  error={fieldErrors.pageTitle}
                 />
 
-                <div className="flex flex-col gap-1">
-                  <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
-                    Willkommenstext
-                  </label>
-                  <textarea
-                    value={r.welcomeText ?? ""}
-                    onChange={e => setField("welcomeText", e.target.value)}
-                    rows={3}
-                    placeholder="Willkommen bei unserem Restaurant..."
-                    className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent resize-none"
-                  />
-                </div>
+                <TextArea
+                  id="welcome-text"
+                  label="Willkommenstext"
+                  value={r.welcomeText ?? ""}
+                  onChange={v => setField("welcomeText", v)}
+                  rows={3}
+                  maxLength={BOOKING_TEXT_LIMITS.welcomeText}
+                  placeholder="Willkommen bei unserem Restaurant..."
+                  error={fieldErrors.welcomeText}
+                />
 
                 <Input
                   label="Formular-Überschrift"
                   value={r.formHeading ?? ""}
                   placeholder="Tisch reservieren"
+                  maxLength={BOOKING_TEXT_LIMITS.formHeading}
                   onChange={e => setField("formHeading", e.target.value)}
+                  error={fieldErrors.formHeading}
                 />
 
                 <div>
-                  <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
+                  <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
                     Schritt-Bezeichnungen
-                  </label>
+                  </p>
                   <div className="space-y-3">
                     <Input
                       label="Schritt 1"
                       value={r.stepLabels?.step1 ?? ""}
                       placeholder="Datum & Uhrzeit"
+                      maxLength={BOOKING_TEXT_LIMITS.stepLabel}
                       onChange={e => setField("stepLabels", { ...(r.stepLabels ?? {}), step1: e.target.value })}
                     />
                     <Input
                       label="Schritt 2"
                       value={r.stepLabels?.step2 ?? ""}
                       placeholder="Ihre Daten"
+                      maxLength={BOOKING_TEXT_LIMITS.stepLabel}
                       onChange={e => setField("stepLabels", { ...(r.stepLabels ?? {}), step2: e.target.value })}
                     />
                     <Input
                       label="Schritt 3"
                       value={r.stepLabels?.step3 ?? ""}
                       placeholder="Bestätigung"
+                      maxLength={BOOKING_TEXT_LIMITS.stepLabel}
                       onChange={e => setField("stepLabels", { ...(r.stepLabels ?? {}), step3: e.target.value })}
                     />
                   </div>
+                  <FieldError message={fieldErrors.stepLabels} />
                 </div>
 
-                <div className="flex flex-col gap-1">
-                  <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
-                    Bestätigungsnachricht
-                  </label>
-                  <textarea
-                    value={r.confirmationMsg ?? ""}
-                    onChange={e => setField("confirmationMsg", e.target.value)}
-                    rows={3}
-                    placeholder="Vielen Dank! Ihre Reservierung wurde bestätigt."
-                    className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent resize-none"
-                  />
-                </div>
+                <TextArea
+                  id="confirmation-msg"
+                  label="Bestätigungsnachricht"
+                  value={r.confirmationMsg ?? ""}
+                  onChange={v => setField("confirmationMsg", v)}
+                  rows={3}
+                  maxLength={BOOKING_TEXT_LIMITS.confirmationMsg}
+                  placeholder="Vielen Dank! Ihre Reservierung wurde bestätigt."
+                  error={fieldErrors.confirmationMsg}
+                />
 
-                <div className="flex flex-col gap-1">
-                  <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
-                    Anfrage-Nachricht
-                  </label>
-                  <textarea
-                    value={r.pendingMsg ?? ""}
-                    onChange={e => setField("pendingMsg", e.target.value)}
-                    rows={3}
-                    placeholder="Ihre Anfrage wird geprüft. Sie erhalten eine Bestätigung per E-Mail."
-                    className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent resize-none"
-                  />
-                </div>
+                <TextArea
+                  id="pending-msg"
+                  label="Anfrage-Nachricht"
+                  value={r.pendingMsg ?? ""}
+                  onChange={v => setField("pendingMsg", v)}
+                  rows={3}
+                  maxLength={BOOKING_TEXT_LIMITS.pendingMsg}
+                  placeholder="Ihre Anfrage wird geprüft. Sie erhalten eine Bestätigung per E-Mail."
+                  error={fieldErrors.pendingMsg}
+                />
 
-                <div className="flex flex-col gap-1">
-                  <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
-                    Footer-Text
-                  </label>
-                  <textarea
-                    value={r.footerText ?? ""}
-                    onChange={e => setField("footerText", e.target.value)}
-                    rows={2}
-                    placeholder=""
-                    className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent resize-none"
-                  />
-                </div>
+                <TextArea
+                  id="footer-text"
+                  label="Footer-Text"
+                  value={r.footerText ?? ""}
+                  onChange={v => setField("footerText", v)}
+                  rows={2}
+                  maxLength={BOOKING_TEXT_LIMITS.footerText}
+                  error={fieldErrors.footerText}
+                />
 
                 <div className="space-y-3">
                   <Input
                     label="Impressum-URL"
                     type="url"
+                    inputMode="url"
                     value={r.impressumUrl ?? ""}
                     placeholder="https://www.beispiel.de/impressum"
-                    onChange={e => setField("impressumUrl", e.target.value)}
+                    onChange={e => setField("impressumUrl", e.target.value.trim())}
+                    error={fieldErrors.impressumUrl}
                   />
                   <Input
                     label="Datenschutz-URL"
                     type="url"
+                    inputMode="url"
                     value={r.privacyUrl ?? ""}
                     placeholder="https://www.beispiel.de/datenschutz"
-                    onChange={e => setField("privacyUrl", e.target.value)}
+                    onChange={e => setField("privacyUrl", e.target.value.trim())}
+                    error={fieldErrors.privacyUrl}
                   />
                   <p className="text-xs text-[var(--color-on-surface-variant)]">
-                    Die Links erscheinen im Footer der Buchungsseite und des Embeds. Leer lassen, um sie auszublenden.
+                    Die Links erscheinen im Footer der Buchungsseite und des Embeds. Bitte die vollständige Adresse mit <code>https://</code> eintragen. Leer lassen, um sie auszublenden.
                   </p>
                 </div>
 
@@ -609,15 +821,6 @@ export default function BookingPagePage() {
                   ]}
                 />
               </div>
-              <SaveButton
-                tab="content"
-                keys={["pageTitle", "welcomeText", "formHeading", "stepLabels", "confirmationMsg", "pendingMsg", "footerText", "impressumUrl", "privacyUrl", "bookingLanguage"]}
-                edits={edits}
-                savedTab={save.success}
-                saving={save.pending}
-                error={save.error}
-                onSave={saveFields}
-              />
             </section>
           )}
 
@@ -651,42 +854,15 @@ export default function BookingPagePage() {
 
                 {(r.occasionVisible ?? false) && (
                   <div className="pl-1 py-3 border-t border-[var(--color-surface-container)]">
-                    <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
+                    <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
                       Anlass-Optionen
-                    </label>
-                    <div className="space-y-2">
-                      {(r.occasionOptions ?? []).map((option: string, idx: number) => (
-                        <div key={idx} className="flex items-center gap-2">
-                          <input
-                            type="text"
-                            value={option}
-                            onChange={e => {
-                              const updated = [...(r.occasionOptions ?? [])];
-                              updated[idx] = e.target.value;
-                              setField("occasionOptions", updated);
-                            }}
-                            className="input-underline flex-1 py-1.5 text-sm text-[var(--color-on-surface)] bg-transparent"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setField("occasionOptions", (r.occasionOptions ?? []).filter((_: string, i: number) => i !== idx));
-                            }}
-                            className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors cursor-pointer"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
-                      <button
-                        type="button"
-                        onClick={() => setField("occasionOptions", [...(r.occasionOptions ?? []), ""])}
-                        className="flex items-center gap-1.5 text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        Option hinzufügen
-                      </button>
-                    </div>
+                    </p>
+                    <OptionList
+                      options={r.occasionOptions ?? []}
+                      onChange={(next) => setField("occasionOptions", next)}
+                      itemLabel="Anlass"
+                    />
+                    <FieldError message={fieldErrors.occasionOptions} />
                   </div>
                 )}
 
@@ -701,9 +877,12 @@ export default function BookingPagePage() {
                   <div className="pl-1 pb-3">
                     <Input
                       label="AGB-URL"
+                      type="url"
+                      inputMode="url"
                       value={r.termsUrl ?? ""}
-                      placeholder="https://..."
-                      onChange={e => setField("termsUrl", e.target.value)}
+                      placeholder="https://www.beispiel.de/agb"
+                      onChange={e => setField("termsUrl", e.target.value.trim())}
+                      error={fieldErrors.termsUrl}
                     />
                   </div>
                 )}
@@ -721,7 +900,9 @@ export default function BookingPagePage() {
                       label="Newsletter-Label"
                       value={r.newsletterLabel ?? ""}
                       placeholder="Ich möchte den Newsletter erhalten"
+                      maxLength={BOOKING_TEXT_LIMITS.newsletterLabel}
                       onChange={e => setField("newsletterLabel", e.target.value)}
+                      error={fieldErrors.newsletterLabel}
                     />
                   </div>
                 )}
@@ -751,27 +932,20 @@ export default function BookingPagePage() {
 
                 {/* Custom fields */}
                 <div className="pt-4 border-t border-[var(--color-surface-container)]">
-                  <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-1">
+                  <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-1">
                     Eigene Felder
-                  </label>
+                  </p>
                   <p className="text-xs text-[var(--color-on-surface-variant)] mb-3">
-                    Bis zu 3 zusätzliche Felder im Buchungsformular (z.&nbsp;B. Firmenname, Allergien).
+                    Bis zu {BOOKING_FIELD_LIMITS.customFields} zusätzliche Felder im Buchungsformular (z.&nbsp;B. Firmenname, Allergien).
+                    Eine Bezeichnung darf höchstens {BOOKING_FIELD_LIMITS.customFieldLabel} Zeichen lang sein.
                   </p>
                   <CustomFieldsEditor
-                    fields={r.customFields ?? []}
+                    fields={customFields}
                     onChange={(next) => setField("customFields", next)}
                   />
+                  <FieldError message={fieldErrors.customFields} />
                 </div>
               </div>
-              <SaveButton
-                tab="fields"
-                keys={["phoneVisible", "notesVisible", "occasionVisible", "occasionOptions", "termsEnabled", "termsUrl", "newsletterEnabled", "newsletterLabel", "guestCountStyle", "timeSlotStyle", "customFields"]}
-                edits={edits}
-                savedTab={save.success}
-                saving={save.pending}
-                error={save.error}
-                onSave={saveFields}
-              />
             </section>
           )}
 
@@ -783,44 +957,30 @@ export default function BookingPagePage() {
               </h3>
               <div className="space-y-6">
                 <div>
-                  <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
+                  <label htmlFor="booking-link" className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
                     Direkter Buchungslink
                   </label>
                   <div className="flex items-center gap-2">
                     <input
+                      id="booking-link"
                       type="text"
                       readOnly
                       value={bookingUrl}
-                      className="input-underline flex-1 py-2 text-sm text-[var(--color-on-surface)] bg-transparent"
+                      className="input-underline flex-1 min-w-0 py-2 text-sm text-[var(--color-on-surface)] bg-transparent"
                     />
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => copyToClipboard(bookingUrl, "link")}
-                    >
-                      {copied === "link" ? (
-                        <span className="flex items-center gap-1.5">
-                          <ClipboardCheck className="w-3.5 h-3.5" />
-                          Kopiert
-                        </span>
-                      ) : (
-                        <span className="flex items-center gap-1.5">
-                          <Copy className="w-3.5 h-3.5" />
-                          Kopieren
-                        </span>
-                      )}
-                    </Button>
+                    <CopyButton copied={copied === "link"} label="Kopieren" onClick={() => copyToClipboard(bookingUrl, "link")} />
                   </div>
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
+                  <label htmlFor="embed-code" className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
                     Embed-Code (iFrame)
                   </label>
                   <p className="text-xs text-[var(--color-on-surface-variant)] leading-relaxed mb-3">
                     Das Script passt die Höhe des iFrames automatisch an den Inhalt an – kein Scrollen im Formular.
                   </p>
                   <textarea
+                    id="embed-code"
                     readOnly
                     value={embedCode}
                     rows={5}
@@ -831,61 +991,33 @@ export default function BookingPagePage() {
                     {" "}<code>compact=1</code> (ohne Kopfbereich, nur Formular),
                     {" "}<code>theme=dark</code> oder <code>theme=auto</code> (Farbmodus),
                     {" "}<code>lang=en</code> (Sprache),
-                    {" "}<code>primary=1a73e8</code> (Primärfarbe).
+                    {" "}<code>primary=1a73e8</code> (Primärfarbe),
+                    {" "}<code>seamless=1</code> (ohne eigenen Hintergrund, der Ihrer Seite scheint durch).
                     Bei mehreren iFrames auf einer Seite jedem eine eigene <code>id</code> geben.
                   </p>
                   <div className="mt-2">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => copyToClipboard(embedCode, "embed")}
-                    >
-                      {copied === "embed" ? (
-                        <span className="flex items-center gap-1.5">
-                          <ClipboardCheck className="w-3.5 h-3.5" />
-                          Kopiert
-                        </span>
-                      ) : (
-                        <span className="flex items-center gap-1.5">
-                          <Copy className="w-3.5 h-3.5" />
-                          Code kopieren
-                        </span>
-                      )}
-                    </Button>
+                    <CopyButton copied={copied === "embed"} label="Code kopieren" onClick={() => copyToClipboard(embedCode, "embed")} />
                   </div>
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
+                  <label htmlFor="js-embed-code" className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
                     JavaScript Widget
                   </label>
                   <p className="text-xs text-[var(--color-on-surface-variant)] leading-relaxed mb-3">
-                    Einbettbar auf jeder Website per Script-Tag. Kein iFrame, voll integrierbar in Ihre Seite.
+                    Die kürzeste Variante: Das Script setzt das Buchungsformular an die Stelle des <code>div</code> und
+                    passt die Höhe automatisch an. Technisch ist auch das ein iFrame, das CSS Ihrer Website wirkt
+                    darin also nicht; Farben, Schrift und eigenes CSS stellen Sie hier unter „Design & Layout“ ein.
                   </p>
                   <textarea
+                    id="js-embed-code"
                     readOnly
                     value={jsEmbedCode}
                     rows={3}
                     className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent resize-none font-mono text-xs"
                   />
                   <div className="mt-2">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => copyToClipboard(jsEmbedCode, "jsEmbed")}
-                    >
-                      {copied === "jsEmbed" ? (
-                        <span className="flex items-center gap-1.5">
-                          <ClipboardCheck className="w-3.5 h-3.5" />
-                          Kopiert
-                        </span>
-                      ) : (
-                        <span className="flex items-center gap-1.5">
-                          <Copy className="w-3.5 h-3.5" />
-                          Code kopieren
-                        </span>
-                      )}
-                    </Button>
+                    <CopyButton copied={copied === "jsEmbed"} label="Code kopieren" onClick={() => copyToClipboard(jsEmbedCode, "jsEmbed")} />
                   </div>
                 </div>
 
@@ -904,60 +1036,152 @@ export default function BookingPagePage() {
                     label="Titel beim Teilen"
                     value={r.ogTitle ?? ""}
                     placeholder={r.pageTitle || r.name || "Tisch reservieren"}
+                    maxLength={BOOKING_TEXT_LIMITS.ogTitle}
                     onChange={e => setField("ogTitle", e.target.value)}
+                    error={fieldErrors.ogTitle}
                   />
 
-                  <div className="flex flex-col gap-1">
-                    <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
-                      Beschreibung beim Teilen
-                    </label>
-                    <textarea
-                      value={r.ogDescription ?? ""}
-                      onChange={e => setField("ogDescription", e.target.value)}
-                      rows={2}
-                      placeholder={r.welcomeText || "Reservieren Sie ganz einfach online einen Tisch."}
-                      className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent resize-none"
-                    />
-                  </div>
+                  <TextArea
+                    id="og-description"
+                    label="Beschreibung beim Teilen"
+                    value={r.ogDescription ?? ""}
+                    onChange={v => setField("ogDescription", v)}
+                    rows={2}
+                    maxLength={BOOKING_TEXT_LIMITS.ogDescription}
+                    placeholder={r.welcomeText || "Reservieren Sie ganz einfach online einen Tisch."}
+                    error={fieldErrors.ogDescription}
+                  />
 
                   <div>
-                    <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
+                    <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
                       Vorschaubild
-                    </label>
+                    </p>
                     <FileUpload
                       currentUrl={r.ogImageUrl}
-                      onUpload={async (file) => {
-                        const { url, restaurant: updated } = await api.admin.uploadImage(file, "og");
-                        setRestaurant(updated);
-                        return url;
-                      }}
-                      onRemove={async () => {
-                        const { restaurant: updated } = await api.admin.removeImage("og");
-                        setRestaurant(updated);
-                      }}
+                      {...upload("og")}
                       recommendation="Empfohlen: 1200 × 630 px"
                     />
                     <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">
                       Ohne eigenes Bild wird das Hero-Bild verwendet.
                     </p>
                   </div>
-
-                  <SaveButton
-                    tab="og"
-                    keys={["ogTitle", "ogDescription"]}
-                    edits={edits}
-                    savedTab={save.success}
-                    saving={save.pending}
-                    error={save.error}
-                    onSave={saveFields}
-                  />
                 </div>
               </div>
             </section>
           )}
+          </div>
+
+          {/* Save bar. Stays at the lower edge on every tab, so the button and
+              any message are where the eye is, on a phone as on a desktop. */}
+          <div className="sticky bottom-0 z-10 border-t border-[var(--color-surface-container)] bg-[var(--color-surface-container-lowest)] px-4 sm:px-8 py-3">
+            {(save.error || errorsElsewhere.length > 0) && (
+              <div className="mb-2 text-sm text-[var(--color-error)]" role="alert">
+                {save.error && <p>{save.error}</p>}
+                {errorsElsewhere.map((line) => (
+                  <p key={line}>{line}</p>
+                ))}
+              </div>
+            )}
+            <div className="flex items-center gap-3 flex-wrap">
+              {!wide && (
+                <Button variant="secondary" onClick={() => setPreviewOpen(true)}>
+                  <Eye className="w-4 h-4" />
+                  Vorschau
+                </Button>
+              )}
+              <Button
+                onClick={() => saveAll()}
+                disabled={!canEdit || savedAll || save.pending || !hasEdits}
+                className={cn("transition-all", savedAll && "bg-[var(--color-status-confirmed)] opacity-100")}
+              >
+                {savedAll ? (
+                  <span className="flex items-center gap-2">
+                    <Check className="w-4 h-4" />
+                    Gespeichert
+                  </span>
+                ) : save.pending ? (
+                  "Speichern…"
+                ) : (
+                  "Speichern"
+                )}
+              </Button>
+              {hasEdits && (
+                <>
+                  <Button variant="ghost" onClick={discardEdits} disabled={save.pending}>
+                    Verwerfen
+                  </Button>
+                  <p className="text-xs text-[var(--color-on-surface-variant)] basis-full sm:basis-auto">
+                    Ungespeicherte Änderungen
+                    {dirtyTabLabels.length > 0 ? ` in ${dirtyTabLabels.join(", ")}` : ""}
+                    {deactivationDirty && dirtyTabLabels.length > 0 ? " und im Hinweis zur Deaktivierung" : ""}
+                    {deactivationDirty && dirtyTabLabels.length === 0 ? " im Hinweis zur Deaktivierung" : ""}
+                  </p>
+                </>
+              )}
+            </div>
+          </div>
           </main>
         </div>
       </div>
+
+      {/* Preview as a sheet over the settings (phone, portrait tablet). */}
+      {!wide && previewOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Vorschau der Buchungsseite"
+          className="fixed inset-0 z-50 flex flex-col bg-[var(--color-surface-container-low)]"
+        >
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+            {previewControls}
+            {previewPage}
+          </div>
+          <div className="border-t border-[var(--color-surface-container)] bg-[var(--color-surface-container-lowest)] px-4 py-3">
+            <Button variant="secondary" className="w-full" onClick={() => setPreviewOpen(false)}>
+              Zurück zu den Einstellungen
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Switching the booking page off stops all online bookings. */}
+      <Modal open={confirmDeactivate} onClose={() => setConfirmDeactivate(false)} title="Online-Buchung ausschalten?" className="max-w-md">
+        <p className="text-sm text-[var(--color-on-surface)] leading-relaxed">
+          Gäste können dann nicht mehr online reservieren, weder auf Ihrer Buchungsseite noch im eingebetteten Formular auf Ihrer Website.
+          Sie sehen einen Hinweis mit Ihrer Telefonnummer. Bestehende Reservierungen bleiben erhalten.
+        </p>
+        <div className="mt-6 flex flex-wrap justify-end gap-3">
+          <Button variant="secondary" onClick={() => setConfirmDeactivate(false)}>
+            Abbrechen
+          </Button>
+          <Button
+            variant="destructive"
+            onClick={() => {
+              setConfirmDeactivate(false);
+              setActivation(false);
+            }}
+          >
+            Ausschalten
+          </Button>
+        </div>
+      </Modal>
+
+      {/* Leaving through a link with unsaved edits. */}
+      <Modal open={unsaved.pendingHref !== null} onClose={unsaved.stay} title="Ungespeicherte Änderungen" className="max-w-md">
+        <p className="text-sm text-[var(--color-on-surface)] leading-relaxed">
+          Sie haben Änderungen
+          {dirtyTabLabels.length > 0 ? ` in ${dirtyTabLabels.join(", ")}` : ""}, die noch nicht gespeichert sind.
+          Wenn Sie die Seite verlassen, gehen sie verloren.
+        </p>
+        <div className="mt-6 flex flex-wrap justify-end gap-3">
+          <Button variant="secondary" onClick={unsaved.stay}>
+            Auf der Seite bleiben
+          </Button>
+          <Button variant="destructive" onClick={unsaved.leave}>
+            Verwerfen und verlassen
+          </Button>
+        </div>
+      </Modal>
     </div>
   );
 }
@@ -968,65 +1192,92 @@ export default function BookingPagePage() {
    remounted them on every keystroke).
    ────────────────────────────────────────────────────────── */
 
-function SaveButton({
-  tab,
-  keys,
-  edits,
-  savedTab,
-  saving,
+function FieldError({ message }: { message?: string }) {
+  if (!message) return null;
+  return <p className="text-xs text-[var(--color-error)] mt-1" role="alert">{message}</p>;
+}
+
+function TextArea({
+  id,
+  label,
+  value,
+  onChange,
+  rows,
+  maxLength,
+  placeholder,
   error,
-  onSave,
 }: {
-  tab: string;
-  keys: string[];
-  edits: Record<string, unknown>;
-  savedTab: string | null;
-  saving: boolean;
-  error?: string | null;
-  onSave: (keys: string[], tab: string) => void;
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  rows: number;
+  maxLength?: number;
+  placeholder?: string;
+  error?: string;
 }) {
-  const saved = savedTab === tab;
-  const dirty = keys.some((k) => k in edits);
   return (
-    <div className="space-y-2">
-      {error && (
-        <p className="text-sm text-[var(--color-error)]" role="alert">{error}</p>
-      )}
-      <Button
-        onClick={() => onSave(keys, tab)}
-        disabled={saved || saving || !dirty}
-        className={cn("transition-all", saved && "bg-[var(--color-status-confirmed)] opacity-100")}
-      >
-        {saved ? (
-          <span className="flex items-center gap-2">
-            <Check className="w-4 h-4" />
-            Gespeichert
-          </span>
-        ) : saving ? (
-          "Speichern…"
-        ) : (
-          "Speichern"
-        )}
-      </Button>
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+        {label}
+      </label>
+      <textarea
+        id={id}
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        rows={rows}
+        maxLength={maxLength}
+        placeholder={placeholder}
+        aria-invalid={error ? true : undefined}
+        className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent resize-none"
+      />
+      <FieldError message={error} />
     </div>
+  );
+}
+
+function CopyButton({ copied, label, onClick }: { copied: boolean; label: string; onClick: () => void }) {
+  return (
+    <Button size="sm" variant="secondary" onClick={onClick} className="h-10 lg:h-8 flex-shrink-0">
+      {copied ? (
+        <span className="flex items-center gap-1.5">
+          <ClipboardCheck className="w-3.5 h-3.5" />
+          Kopiert
+        </span>
+      ) : (
+        <span className="flex items-center gap-1.5">
+          <Copy className="w-3.5 h-3.5" />
+          {label}
+        </span>
+      )}
+    </Button>
   );
 }
 
 function Toggle({
   checked,
   onChange,
+  disabled,
+  ariaLabel,
 }: {
   checked: boolean;
   onChange: (val: boolean) => void;
+  disabled?: boolean;
+  ariaLabel?: string;
 }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
+      aria-label={ariaLabel}
+      disabled={disabled}
       onClick={() => onChange(!checked)}
+      // The pseudo-element makes the 44 × 24 switch a 44 × 44 touch target.
       className={cn(
         "relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-shrink-0 cursor-pointer",
+        "before:absolute before:-inset-y-2.5 before:inset-x-0 before:content-['']",
+        "disabled:opacity-50 disabled:cursor-not-allowed",
         checked
           ? "bg-[var(--color-primary)]"
           : "bg-[var(--color-surface-container-high)]"
@@ -1054,14 +1305,76 @@ function ToggleRow({
   onChange: (val: boolean) => void;
 }) {
   return (
-    <div className="flex items-center justify-between py-3 border-t border-[var(--color-surface-container)]">
+    <div className="flex items-center justify-between gap-4 py-3 border-t border-[var(--color-surface-container)]">
       <div>
         <p className="text-sm font-medium text-[var(--color-on-surface)]">{label}</p>
         {description && (
           <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">{description}</p>
         )}
       </div>
-      <Toggle checked={checked} onChange={onChange} />
+      <Toggle checked={checked} onChange={onChange} ariaLabel={label} />
+    </div>
+  );
+}
+
+/** Icon button to remove a row. 40 px on touch screens, 32 px from `lg` up. */
+function RemoveButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className="w-10 h-10 lg:w-8 lg:h-8 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors cursor-pointer flex-shrink-0"
+    >
+      <X className="w-4 h-4" />
+    </button>
+  );
+}
+
+/** Editable list of choices (occasions, options of a select field). */
+function OptionList({
+  options,
+  onChange,
+  itemLabel,
+}: {
+  options: string[];
+  onChange: (next: string[]) => void;
+  itemLabel: string;
+}) {
+  const full = options.length >= BOOKING_FIELD_LIMITS.options;
+  return (
+    <div className="space-y-2">
+      {options.map((option, idx) => (
+        <div key={idx} className="flex items-center gap-2">
+          <input
+            type="text"
+            aria-label={`${itemLabel} ${idx + 1}`}
+            value={option}
+            maxLength={BOOKING_FIELD_LIMITS.optionLength}
+            onChange={e => onChange(options.map((o, i) => (i === idx ? e.target.value : o)))}
+            className="input-underline flex-1 min-w-0 py-1.5 text-sm text-[var(--color-on-surface)] bg-transparent"
+          />
+          <RemoveButton
+            label={`${itemLabel} ${idx + 1} entfernen`}
+            onClick={() => onChange(options.filter((_, i) => i !== idx))}
+          />
+        </div>
+      ))}
+      {full ? (
+        <p className="text-xs text-[var(--color-on-surface-variant)]">
+          Mehr als {BOOKING_FIELD_LIMITS.options} Optionen sind nicht möglich.
+        </p>
+      ) : (
+        <button
+          type="button"
+          onClick={() => onChange([...options, ""])}
+          className="flex items-center gap-1.5 min-h-10 lg:min-h-0 text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          Option hinzufügen
+        </button>
+      )}
     </div>
   );
 }
@@ -1069,66 +1382,64 @@ function ToggleRow({
 /* ──────────────────────────────────────────────────────────
    Custom-fields editor (admin "customFields"). Up to 3 extra
    form fields, each text or select; select fields carry their
-   own option list.
+   own option list. Every field has a stable id from the moment
+   it is added: answers are matched by it, so two fields may
+   share a label and a label may be renamed later.
    ────────────────────────────────────────────────────────── */
-
-type CustomField = { label: string; type: string; required: boolean; options?: string[] };
 
 function CustomFieldsEditor({
   fields,
   onChange,
 }: {
-  fields: CustomField[];
-  onChange: (next: CustomField[]) => void;
+  fields: IdentifiedCustomField[];
+  onChange: (next: CustomFieldConfig[]) => void;
 }) {
-  const update = (idx: number, patch: Partial<CustomField>) =>
-    onChange(fields.map((f, i) => (i === idx ? { ...f, ...patch } : f)));
-  const remove = (idx: number) => onChange(fields.filter((_, i) => i !== idx));
+  const update = (id: string, patch: Partial<CustomFieldConfig>) =>
+    onChange(fields.map((f) => (f.id === id ? { ...f, ...patch } : f)));
+  const remove = (id: string) => onChange(fields.filter((f) => f.id !== id));
   const add = () => {
-    if (fields.length >= 3) return;
-    onChange([...fields, { label: "", type: "text", required: false }]);
+    if (fields.length >= BOOKING_FIELD_LIMITS.customFields) return;
+    onChange([...fields, { id: newCustomFieldId(), label: "", type: "text", required: false }]);
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-5">
       {fields.map((field, idx) => (
         <div
-          key={idx}
-          className="rounded-lg border border-[var(--color-surface-container)] p-3 space-y-3"
+          key={field.id}
+          // Separated by a line, not boxed: the settings column is one sheet.
+          className={cn("space-y-3", idx > 0 && "pt-5 border-t border-[var(--color-surface-container)]")}
         >
           <div className="flex items-center gap-2">
             <input
               type="text"
+              aria-label={`Bezeichnung von Feld ${idx + 1}`}
               value={field.label}
+              maxLength={BOOKING_FIELD_LIMITS.customFieldLabel}
               placeholder="Feldbezeichnung (z.B. Firmenname)"
-              onChange={e => update(idx, { label: e.target.value })}
-              className="input-underline flex-1 py-1.5 text-sm text-[var(--color-on-surface)] bg-transparent"
+              onChange={e => update(field.id, { label: e.target.value })}
+              className="input-underline flex-1 min-w-0 py-1.5 text-sm text-[var(--color-on-surface)] bg-transparent"
             />
-            <button
-              type="button"
-              onClick={() => remove(idx)}
-              className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors cursor-pointer flex-shrink-0"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+            <RemoveButton label={`Feld ${idx + 1} entfernen`} onClick={() => remove(field.id)} />
           </div>
 
           <div className="flex items-center gap-3 flex-wrap">
             <Select
+              aria-label={`Art von Feld ${idx + 1}`}
               value={field.type}
-              onChange={e => update(idx, { type: e.target.value })}
+              onChange={e => update(field.id, { type: e.target.value })}
               options={[
                 { value: "text",   label: "Textfeld" },
                 { value: "select", label: "Auswahl" },
               ]}
               className="max-w-[150px]"
             />
-            <label className="flex items-center gap-2 text-sm text-[var(--color-on-surface)] cursor-pointer">
+            <label className="flex items-center gap-2 min-h-10 text-sm text-[var(--color-on-surface)] cursor-pointer">
               <input
                 type="checkbox"
                 checked={field.required}
-                onChange={e => update(idx, { required: e.target.checked })}
-                className="accent-[var(--color-primary)]"
+                onChange={e => update(field.id, { required: e.target.checked })}
+                className="w-4 h-4 accent-[var(--color-primary)]"
               />
               Pflichtfeld
             </label>
@@ -1136,48 +1447,24 @@ function CustomFieldsEditor({
 
           {field.type === "select" && (
             <div className="pl-1 space-y-2">
-              <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block">
+              <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
                 Optionen
-              </label>
-              {(field.options ?? []).map((opt, optIdx) => (
-                <div key={optIdx} className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={opt}
-                    onChange={e => {
-                      const opts = [...(field.options ?? [])];
-                      opts[optIdx] = e.target.value;
-                      update(idx, { options: opts });
-                    }}
-                    className="input-underline flex-1 py-1.5 text-sm text-[var(--color-on-surface)] bg-transparent"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => update(idx, { options: (field.options ?? []).filter((_, i) => i !== optIdx) })}
-                    className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
-              <button
-                type="button"
-                onClick={() => update(idx, { options: [...(field.options ?? []), ""] })}
-                className="flex items-center gap-1.5 text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Option hinzufügen
-              </button>
+              </p>
+              <OptionList
+                options={field.options ?? []}
+                onChange={(next) => update(field.id, { options: next })}
+                itemLabel="Option"
+              />
             </div>
           )}
         </div>
       ))}
 
-      {fields.length < 3 && (
+      {fields.length < BOOKING_FIELD_LIMITS.customFields && (
         <button
           type="button"
           onClick={add}
-          className="flex items-center gap-1.5 text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
+          className="flex items-center gap-1.5 min-h-10 lg:min-h-0 text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
           Feld hinzufügen
@@ -1222,15 +1509,16 @@ function SegmentedControl<T extends string>({
             aria-checked={active}
             title={label}
             onClick={() => onChange(id)}
+            // 40 px high where fingers are used, compact from `lg` up.
             className={cn(
-              "inline-flex items-center gap-1 h-6 px-2 rounded text-xs font-medium transition-colors cursor-pointer",
+              "inline-flex items-center gap-1 h-10 lg:h-7 px-3 lg:px-2 rounded text-xs font-medium transition-colors cursor-pointer",
               active
                 ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
                 : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
             )}
           >
             {Icon && <Icon className="w-3.5 h-3.5" />}
-            <span className={Icon ? "hidden sm:inline" : undefined}>{label}</span>
+            <span>{label}</span>
           </button>
         );
       })}
