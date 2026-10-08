@@ -1,7 +1,20 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, useCallback, useMemo } from "react";
-import { Gamepad2, Loader2, Check, Clock } from "lucide-react";
+import {
+  Check,
+  CircleDot,
+  Clock,
+  Dices,
+  DoorOpen,
+  Gamepad2,
+  Loader2,
+  Music,
+  Target,
+  Trophy,
+  Volleyball,
+  type LucideIcon,
+} from "lucide-react";
 import {
   computeResourcePriceCents,
   formatPriceCents,
@@ -51,6 +64,20 @@ interface Slot {
   nextDay?: boolean;
 }
 
+// The symbols a category can have (the admin's list, by the same names).
+// An activity without a picture shows the symbol of its category; it used
+// to be the gamepad for every one of them (LG-07).
+const CATEGORY_ICONS: Record<string, LucideIcon> = {
+  Gamepad2,
+  CircleDot,
+  Target,
+  Dices,
+  Trophy,
+  Volleyball,
+  Music,
+  DoorOpen,
+};
+
 type Step = "configure" | "form" | "done";
 
 export type ActivitiesLang = "de" | "en";
@@ -58,6 +85,7 @@ export type ActivitiesLang = "de" | "en";
 const STRINGS = {
   de: {
     heading: "Aktivität reservieren",
+    otherActivities: "Weitere Aktivitäten",
     upTo: (maxPersons: number) => (maxPersons === 1 ? "1 Person" : `bis ${maxPersons} Personen`),
     durationRange: (min: string, max: string) => `${min} bis ${max}`,
     requestNote: "Anfrage – wird vom Restaurant bestätigt",
@@ -98,6 +126,7 @@ const STRINGS = {
   },
   en: {
     heading: "Book an activity",
+    otherActivities: "More activities",
     upTo: (maxPersons: number) => (maxPersons === 1 ? "1 guest" : `up to ${maxPersons} guests`),
     durationRange: (min: string, max: string) => `${min} to ${max}`,
     requestNote: "Request – to be confirmed by the restaurant",
@@ -256,13 +285,23 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
 
   const grouped = useMemo(() => {
     const buckets = new Map<string | null, PublicResource[]>();
+    // Categories in the restaurant's order; activities without one come
+    // last, under a heading of their own when there are categories at all.
+    // Without it they read as part of the category above them (LG-06).
+    for (const c of categories) buckets.set(c.id, []);
     for (const r of resources) {
-      const key = r.categoryId;
+      const key = r.categoryId && buckets.has(r.categoryId) ? r.categoryId : null;
       if (!buckets.has(key)) buckets.set(key, []);
       buckets.get(key)!.push(r);
     }
+    const loose = buckets.get(null);
+    if (loose) {
+      buckets.delete(null);
+      buckets.set(null, loose);
+    }
+    for (const [key, list] of buckets) if (list.length === 0) buckets.delete(key);
     return buckets;
-  }, [resources]);
+  }, [resources, categories]);
 
   // Only the answer to the newest question counts: the times of the day the
   // dialog opened with used to arrive after those of the day just chosen,
@@ -439,11 +478,13 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
       <div className="space-y-6">
         {Array.from(grouped.entries()).map(([catId, list]) => {
           const cat = catId ? categories.find((c) => c.id === catId) : null;
+          const groupName = cat ? cat.name : grouped.size > 1 ? t.otherActivities : null;
+          const Placeholder = (cat?.icon && CATEGORY_ICONS[cat.icon]) || Gamepad2;
           return (
             <div key={catId ?? "_none"}>
-              {cat && (
+              {groupName && (
                 <h3 className="text-sm font-semibold text-[var(--color-on-surface)] mb-2 [overflow-wrap:anywhere]">
-                  {cat.name}
+                  {groupName}
                 </h3>
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -473,7 +514,7 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
                         />
                       ) : (
                         <div className="h-24 gradient-primary flex items-center justify-center">
-                          <Gamepad2 className="w-8 h-8 text-white/60" aria-hidden="true" />
+                          <Placeholder className="w-8 h-8 text-white/60" aria-hidden="true" />
                         </div>
                       )}
                       <div className="p-4 flex-1 flex flex-col min-w-0">
