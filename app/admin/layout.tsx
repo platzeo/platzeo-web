@@ -72,6 +72,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
               <div className="flex-1 flex flex-col min-w-0 w-full overflow-y-auto">
                 {needsEmailVerification && <VerifyEmailBanner email={overview.user.email} />}
                 <BillingNotice />
+                <SetupGuide />
                 <PageGate area="admin">{children}</PageGate>
               </div>
             </div>

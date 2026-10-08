@@ -230,6 +230,8 @@ export const ACTIONS = {
   // Platform actions on tenants
   "signup.completed": a("platform", "Registrierung abgeschlossen"),
   "platform.restaurant.created": a("platform", "Restaurant angelegt"),
+  "organisation.restaurant.created": a("platform", "Weiteres Restaurant angelegt"),
+  "restaurant.setup.completed": a("settings", "Einrichtung abgeschlossen, Buchungsseite eingeschaltet", "settings"),
   "platform.restaurant.updated": a("platform", "Restaurant geändert", "settings"),
   "platform.restaurant.status": a("platform", "Status des Restaurants geändert", "settings"),
   "platform.organisation.created": a("platform", "Organisation angelegt"),

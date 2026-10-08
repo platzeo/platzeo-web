@@ -234,9 +234,12 @@ export function billingStateWords(
 }
 
 async function loadStaff(orgId: string, restaurantIds: string[]): Promise<OrganisationStaffMember[]> {
+  // "users"."id" is written out: the second query below selects from one
+  // table, and there Drizzle drops the table name of every column in such a
+  // fragment ("user_id = id" would compare two columns of the inner table).
   const pendingInvite = sql<boolean>`exists (
     select 1 from ${passwordResetTokens}
-    where ${passwordResetTokens.userId} = ${users.id}
+    where ${passwordResetTokens.userId} = "users"."id"
       and ${passwordResetTokens.purpose} = 'invite'
       and ${passwordResetTokens.usedAt} is null
   )`;

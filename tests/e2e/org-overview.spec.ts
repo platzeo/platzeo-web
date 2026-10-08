@@ -271,7 +271,8 @@ test("no restaurant yet: the page says so and still shows the plan", async ({ pa
   await expect(page.getByRole("heading", { name: "Noch kein Restaurant" })).toBeVisible();
   await expect(locations(page)).toHaveCount(0);
   await expect(page.getByText("Gäste heute im Vergleich")).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "support@platzeo.de" })).toBeVisible();
+  // The owner adds the first restaurant from here (decision B19).
+  await expect(page.getByRole("link", { name: "Restaurant anlegen" })).toHaveAttribute("href", "/platform/overview/add");
   await expect(plan(page)).toContainText("Starter");
   await expect(plan(page)).toContainText(/Testphase bis \d{2}\.\d{2}\.\d{4}/);
   await expect(plan(page)).toContainText("0 von 1 Restaurant des Tarifs genutzt.");

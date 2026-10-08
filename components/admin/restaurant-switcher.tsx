@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Plus } from "lucide-react";
 import { useAccess } from "@/components/access-provider";
 import type { AccessOverview } from "@/lib/permissions/overview";
 import { entryForPath, firstAdminPage, mayOpen } from "@/lib/permissions/navigation";
+import { ADD_RESTAURANT_PATH, mayAddRestaurant } from "@/lib/organisation/landing";
 import { cn } from "@/lib/utils";
 
 /** From this many restaurants on, the list gets a search field. */
@@ -54,7 +56,24 @@ export function RestaurantSwitcher() {
     target?.focus();
   }, [open]);
 
-  if (overview.restaurants.length < 2) return null;
+  // Organisation owners can add a restaurant from here (decision B19). With
+  // a single restaurant there is nothing to switch, only that entry.
+  const addEntry = mayAddRestaurant(overview) ? (
+    <Link
+      href={ADD_RESTAURANT_PATH}
+      className={cn(
+        "flex items-center gap-2 rounded-md px-3 py-2 text-xs text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)] transition-colors",
+        RING,
+      )}
+    >
+      <Plus className="w-3.5 h-3.5 opacity-70" aria-hidden />
+      Restaurant hinzufügen
+    </Link>
+  ) : null;
+
+  if (overview.restaurants.length < 2) {
+    return addEntry ? <div className="px-3 py-2 border-b border-white/5">{addEntry}</div> : null;
+  }
 
   function close(returnFocus = true) {
     setOpen(false);
@@ -214,6 +233,7 @@ export function RestaurantSwitcher() {
               </li>
             )}
           </ul>
+          {addEntry && <div className="mt-1">{addEntry}</div>}
         </div>
       )}
 

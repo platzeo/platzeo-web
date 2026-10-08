@@ -279,6 +279,7 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ]),
 
   ...p("GET", `${P}/my-organisation`, "org.read"),
+  ...p("POST", `${P}/my-organisation/restaurants`, "org.restaurants.create"),
   ...p("GET", `${P}/organisations`, ["platform.organisations.read", "org.read"]),
   ...p("POST", `${P}/organisations`, "platform.organisations.manage"),
   ...p(["PUT", "DELETE"], `${P}/organisations/[id]`, "platform.organisations.manage"),

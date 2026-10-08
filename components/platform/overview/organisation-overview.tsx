@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useAccess } from "@/components/access-provider";
 import { QUOTA_WARNING_SHARE } from "@/lib/billing/plans";
+import { ADD_RESTAURANT_PATH } from "@/lib/organisation/landing";
 import type {
   OrganisationBilling,
   OrganisationLocation,
@@ -61,6 +63,10 @@ const CLOSED_REASON: Record<string, string> = {
 
 function bookingText(location: OrganisationLocation): string {
   if (location.booking.open) return "Buchungsseite geöffnet";
+  // A restaurant that was just added: the owner has not gone live yet.
+  if (location.status === "setup" && location.booking.reason === "restaurant_off") {
+    return "In Einrichtung: Die Buchungsseite ist noch nicht eingeschaltet";
+  }
   return `Buchungsseite geschlossen: ${CLOSED_REASON[location.booking.reason] ?? "nicht buchbar"}`;
 }
 
@@ -567,6 +573,8 @@ function Shell({ subtitle, children }: { subtitle?: string; children: React.Reac
 export function OrganisationOverview() {
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const { busy, error: switchError, open } = useSwitch();
+  // Organisation owners add restaurants themselves (decision B19).
+  const mayAdd = useAccess().canAccount("org.restaurants.create");
 
   useEffect(() => {
     let cancelled = false;
@@ -667,23 +675,45 @@ export function OrganisationOverview() {
               >
                 Noch kein Restaurant
               </h2>
-              <p className="mt-3 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
-                In Ihrer Organisation ist noch kein Restaurant angelegt. Schreiben Sie an{" "}
-                <a href={`mailto:${SUPPORT_MAIL}`} className="text-[var(--color-primary)] hover:underline">
-                  {SUPPORT_MAIL}
-                </a>
-                , wir richten es für Sie ein. Danach sehen Sie hier Reservierungen, Gäste und offene
-                Anfragen des Tages.
-              </p>
+              {mayAdd ? (
+                <>
+                  <p className="mt-3 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+                    In Ihrer Organisation ist noch kein Restaurant angelegt. Legen Sie das erste an,
+                    danach sehen Sie hier Reservierungen, Gäste und offene Anfragen des Tages.
+                  </p>
+                  <Link
+                    href={ADD_RESTAURANT_PATH}
+                    className="mt-6 inline-flex h-10 items-center rounded-[6px] gradient-primary px-5 text-sm font-medium text-[var(--color-on-primary)] hover:opacity-90"
+                  >
+                    Restaurant anlegen
+                  </Link>
+                </>
+              ) : (
+                <p className="mt-3 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+                  In Ihrer Organisation ist noch kein Restaurant angelegt. Schreiben Sie an{" "}
+                  <a href={`mailto:${SUPPORT_MAIL}`} className="text-[var(--color-primary)] hover:underline">
+                    {SUPPORT_MAIL}
+                  </a>
+                  , wir richten es für Sie ein. Danach sehen Sie hier Reservierungen, Gäste und offene
+                  Anfragen des Tages.
+                </p>
+              )}
             </div>
           ) : (
             <>
-              <h2
-                id="org-locations-heading"
-                className="font-display text-base font-semibold text-[var(--color-on-surface)]"
-              >
-                {several ? "Standorte heute" : "Ihr Restaurant heute"}
-              </h2>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+                <h2
+                  id="org-locations-heading"
+                  className="font-display text-base font-semibold text-[var(--color-on-surface)]"
+                >
+                  {several ? "Standorte heute" : "Ihr Restaurant heute"}
+                </h2>
+                {mayAdd && (
+                  <Link href={ADD_RESTAURANT_PATH} className="text-sm text-[var(--color-primary)] hover:underline">
+                    Restaurant hinzufügen
+                  </Link>
+                )}
+              </div>
               <div
                 className={
                   several
