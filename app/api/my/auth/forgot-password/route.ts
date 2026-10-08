@@ -8,6 +8,7 @@ import { guestAccountLang } from "@/lib/guest-account-texts";
 import { sendGuestPasswordResetEmail } from "@/lib/email";
 import { appBaseUrl, clientIp } from "@/lib/security";
 import { accountAttemptLimit, rateLimitDb } from "@/lib/api-rate-limit";
+import { refuseForeignOrigin } from "@/lib/guest-origin";
 
 const schema = z.object({
   email: z.string().trim().email().max(255),
@@ -31,6 +32,9 @@ const schema = z.object({
  * and an unknown address alike: the page never says "sent" when nothing was.
  */
 export async function POST(request: NextRequest) {
+  const foreign = refuseForeignOrigin(request);
+  if (foreign) return foreign;
+
   const ip = clientIp(request);
   const rlIp = await rateLimitDb(`my:forgot:ip:${ip}`, 10, 60 * 60_000);
   if (!rlIp.ok) {

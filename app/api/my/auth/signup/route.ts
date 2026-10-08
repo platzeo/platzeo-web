@@ -18,6 +18,7 @@ import { clientIp } from "@/lib/security";
 import { guestLangFromHeader } from "@/lib/loyalty/guest-i18n";
 import { GUEST_PASSWORD_MAX, GUEST_PASSWORD_MIN } from "@/lib/guest-account-texts";
 import { rateLimitDb } from "@/lib/api-rate-limit";
+import { refuseForeignOrigin } from "@/lib/guest-origin";
 
 const signupSchema = z.object({
   email: z.string().trim().email().max(255),
@@ -28,6 +29,9 @@ const signupSchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
+  const foreign = refuseForeignOrigin(request);
+  if (foreign) return foreign;
+
   const ip = clientIp(request);
   const rl = await rateLimitDb(`my:signup:ip:${ip}`, 10, 60 * 60_000);
   if (!rl.ok) {

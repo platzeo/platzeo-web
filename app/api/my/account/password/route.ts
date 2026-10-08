@@ -15,6 +15,7 @@ import {
 } from "@/lib/guest-auth";
 import { GUEST_PASSWORD_MAX, GUEST_PASSWORD_MIN } from "@/lib/guest-account-texts";
 import { recordEvent, shortGuestName } from "@/lib/events";
+import { refuseForeignOrigin } from "@/lib/guest-origin";
 
 const schema = z.object({
   currentPassword: z.string().min(1).max(GUEST_PASSWORD_MAX),
@@ -42,6 +43,9 @@ const schema = z.object({
  *  - 429 `too_many_requests`: five tries in 15 minutes per account.
  */
 export async function POST(req: Request) {
+  const foreign = refuseForeignOrigin(req);
+  if (foreign) return foreign;
+
   const [user, err] = await requireGuestAuth();
   if (err) return err;
 

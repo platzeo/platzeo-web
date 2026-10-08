@@ -10,6 +10,7 @@ import {
 } from "@/lib/guest-auth";
 import { clientIp } from "@/lib/security";
 import { rateLimitDb } from "@/lib/api-rate-limit";
+import { refuseForeignOrigin } from "@/lib/guest-origin";
 
 const schema = z.object({
   token: z.string().min(1).max(256),
@@ -19,6 +20,9 @@ const schema = z.object({
 });
 
 export async function POST(request: NextRequest) {
+  const foreign = refuseForeignOrigin(request);
+  if (foreign) return foreign;
+
   const ip = clientIp(request);
   const rl = await rateLimitDb(`my:magic-consume:ip:${ip}`, 30, 60_000);
   if (!rl.ok) {

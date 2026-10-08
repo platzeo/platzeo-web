@@ -30,6 +30,11 @@ export function ResetPasswordForm({ lang, token }: { lang: GuestAccountLang; tok
       const res = await fetch("/api/my/auth/reset-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        // The page asks for no referrer (its address carries the token), and
+        // a browser then sends `Origin: null` with a POST. The API refuses
+        // that (lib/guest-origin.ts), so this one request names the origin,
+        // and nothing more than the origin.
+        referrerPolicy: "strict-origin",
         body: JSON.stringify({ token, password }),
       });
       if (res.ok) {

@@ -4,8 +4,12 @@ import {
   destroyGuestSession,
   guestCookieOptions,
 } from "@/lib/guest-auth";
+import { refuseForeignOrigin } from "@/lib/guest-origin";
 
-export async function POST() {
+export async function POST(request: Request) {
+  const foreign = refuseForeignOrigin(request);
+  if (foreign) return foreign;
+
   const cookieStore = await cookies();
   const token = cookieStore.get(GUEST_SESSION_COOKIE)?.value;
   if (token) {

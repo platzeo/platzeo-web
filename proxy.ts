@@ -267,6 +267,18 @@ function unusablePath(req: NextRequest): NextResponse | null {
   return new NextResponse("Bad Request", { status: 400, headers: { "Content-Type": "text/plain; charset=utf-8" } });
 }
 
+/**
+ * Where the guest account of a restaurant host lives: the root host above
+ * it. Null for a host that is not below one of ours; `/my` is then no valid
+ * path there and gets the 404 of the restaurant hosts.
+ */
+function guestAccountRoot(hostname: string): string | null {
+  const parent = hostname.toLowerCase().split(".").slice(1).join(".");
+  if (LOCAL_ROOT_HOST.test(parent)) return `http://${parent}`;
+  if (parent === "platzeo.de" || parent === LEGACY_ROOT_HOST) return "https://www.platzeo.de";
+  return null;
+}
+
 const ROOT_FILE = /^\/[^/]+\.[a-z0-9]+$/i;
 
 export default function middleware(req: NextRequest) {
@@ -287,13 +299,22 @@ export default function middleware(req: NextRequest) {
   // AUTH_URL (www.platzeo.de), making the rewrite cross-origin and causing a
   // redirect loop.
   if (!isRootHost(hostname)) {
+    // The guest account lives on the root host only. Its pages used to be
+    // served under every restaurant's name as well, where the account's
+    // API cannot tell its own pages from the restaurant's.
+    if (pathname === "/my" || pathname.startsWith("/my/")) {
+      const myRoot = guestAccountRoot(hostname);
+      if (myRoot) {
+        return NextResponse.redirect(`${myRoot}${pathname}${req.nextUrl.search}`, { status: 307 });
+      }
+    }
+
     if (
       pathname.startsWith("/api") ||
       pathname.startsWith("/_next") ||
       pathname.startsWith("/logos") ||
       pathname.startsWith("/photos") ||
       pathname.startsWith("/uploads") ||
-      pathname.startsWith("/my") ||
       // app/robots.ts must answer on tenant hosts too; without this it would
       // fall into the "invalid subpath" 404 below.
       pathname === "/robots.txt"

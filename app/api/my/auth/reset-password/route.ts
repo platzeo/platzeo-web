@@ -17,6 +17,7 @@ import { GUEST_PASSWORD_MAX, GUEST_PASSWORD_MIN } from "@/lib/guest-account-text
 import { recordEvent, shortGuestName } from "@/lib/events";
 import { clientIp } from "@/lib/security";
 import { rateLimitDb } from "@/lib/api-rate-limit";
+import { refuseForeignOrigin } from "@/lib/guest-origin";
 
 const schema = z.object({
   token: z.string().min(16).max(256),
@@ -36,6 +37,9 @@ const schema = z.object({
  *     still good. 400 `invalid_token`: unknown, expired or used link.
  */
 export async function POST(request: NextRequest) {
+  const foreign = refuseForeignOrigin(request);
+  if (foreign) return foreign;
+
   const ip = clientIp(request);
   const rl = await rateLimitDb(`my:reset:ip:${ip}`, 30, 60_000);
   if (!rl.ok) {

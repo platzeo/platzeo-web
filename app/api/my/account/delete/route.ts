@@ -7,6 +7,7 @@ import { guestAccounts } from "@/lib/db/schema";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { GUEST_SESSION_COOKIE, guestCookieOptions, requireGuestAuth } from "@/lib/guest-auth";
 import { FRESH_SESSION_MS, currentSessionCreatedAt, deleteAccount } from "../../_lib/account-data";
+import { refuseForeignOrigin } from "@/lib/guest-origin";
 
 const schema = z.object({
   /** Needed when the account has a password. */
@@ -31,6 +32,9 @@ const schema = z.object({
  * `error` is a code the settings page translates.
  */
 export async function POST(req: Request) {
+  const foreign = refuseForeignOrigin(req);
+  if (foreign) return foreign;
+
   const [user, err] = await requireGuestAuth();
   if (err) return err;
 

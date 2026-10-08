@@ -7,6 +7,7 @@ import { issueMagicLinkToken } from "@/lib/guest-auth";
 import { sendGuestMagicLinkEmail } from "@/lib/email";
 import { clientIp } from "@/lib/security";
 import { accountAttemptLimit, rateLimitDb } from "@/lib/api-rate-limit";
+import { refuseForeignOrigin } from "@/lib/guest-origin";
 
 const schema = z.object({
   email: z.string().email(),
@@ -30,6 +31,9 @@ function tooMany(retryAfter: number): Response {
  * reach. One stranger can no longer use up the links meant for the guest.
  */
 export async function POST(request: NextRequest) {
+  const foreign = refuseForeignOrigin(request);
+  if (foreign) return foreign;
+
   const ip = clientIp(request);
   const rlIp = await rateLimitDb(`my:magic:ip:${ip}`, 10, 60 * 60_000);
   if (!rlIp.ok) return tooMany(rlIp.retryAfter);

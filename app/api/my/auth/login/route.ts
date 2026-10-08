@@ -20,6 +20,7 @@ import { sendGuestMagicLinkEmail } from "@/lib/email";
 import { appBaseUrl, clientIp } from "@/lib/security";
 import { loginAttemptLimit, rateLimitDb, rememberLoginAddress } from "@/lib/api-rate-limit";
 import { claimGuestRecords } from "../../_lib/link-records";
+import { refuseForeignOrigin } from "@/lib/guest-origin";
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -64,6 +65,9 @@ async function mailLoginLink(
 }
 
 export async function POST(request: NextRequest) {
+  const foreign = refuseForeignOrigin(request);
+  if (foreign) return foreign;
+
   const ip = clientIp(request);
   const rlIp = await rateLimitDb(`my:login:ip:${ip}`, 20, 60_000);
   if (!rlIp.ok) {

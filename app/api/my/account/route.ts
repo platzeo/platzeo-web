@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { guestAccounts } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { refuseForeignOrigin } from "@/lib/guest-origin";
 
 const schema = z.object({
   firstName: z.string().trim().min(1).max(100),
@@ -18,6 +19,9 @@ const schema = z.object({
  * "validation").
  */
 export async function PATCH(req: Request) {
+  const foreign = refuseForeignOrigin(req);
+  if (foreign) return foreign;
+
   const [user, err] = await requireGuestAuth();
   if (err) return err;
 
