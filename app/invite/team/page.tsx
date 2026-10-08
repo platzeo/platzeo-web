@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Fragment, Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { signOut } from "next-auth/react";
@@ -19,6 +19,26 @@ export default function TeamInvitePage() {
     <Suspense fallback={<Loading />}>
       <TeamInvite />
     </Suspense>
+  );
+}
+
+/**
+ * An e-mail address in a sentence. It moves to the next line as a whole
+ * when it fits there; if it is longer than a line it breaks after the "@" or
+ * before a dot, and inside a part only when nothing else is left. `break-all`
+ * cut it wherever the line ended ("tresen@hafenkueche.te" / "st").
+ */
+function Address({ value, plain, className }: { value: string; plain?: boolean; className?: string }) {
+  const parts = value.split(/(?<=@)|(?=\.)/);
+  return (
+    <span className={[plain ? "" : "font-bold", "[overflow-wrap:anywhere]", className ?? ""].join(" ").trim()}>
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          {i > 0 && <wbr />}
+          {part}
+        </Fragment>
+      ))}
+    </span>
   );
 }
 
@@ -257,14 +277,19 @@ function TeamInvite() {
     return view.created ? (
       <AuthShell
         title={`Willkommen im Team von ${view.restaurantName}`}
-        intro={`Ihr Konto ist angelegt. Melden Sie sich mit ${view.email} und Ihrem neuen Passwort an.`}
+        intro={
+          <>
+            Ihr Konto ist angelegt. Melden Sie sich mit <Address value={view.email} plain /> und Ihrem neuen
+            Passwort an.
+          </>
+        }
       >
         {view.otherSession ? (
           // Somebody else is signed in here: the login page would lead
           // straight into that person's admin (V2M-A5).
           <div className="space-y-4">
             <AuthMessage tone="info">
-              In diesem Browser ist noch <span className="break-all font-bold">{view.otherSession}</span>{" "}
+              In diesem Browser ist noch <Address value={view.otherSession} />{" "}
               angemeldet. Dieses Konto wird hier abgemeldet, damit Sie sich mit Ihrem eigenen anmelden können.
             </AuthMessage>
             <AuthButton
@@ -304,9 +329,7 @@ function TeamInvite() {
   const signedInAs = invitation.signedInAs;
   const wrongAccount = invitation.hasAccount && signedInAs !== null && !signedInAs.matches;
   const ownAccount = invitation.hasAccount && signedInAs?.matches === true;
-  const address = (value: string) => (
-    <span className="break-all font-bold text-[var(--color-on-surface)]">{value}</span>
-  );
+  const address = (value: string) => <Address value={value} className="text-[var(--color-on-surface)]" />;
 
   return (
     <AuthShell title={`Einladung ins Team von ${invitation.restaurantName}`} intro={intro}>
@@ -326,9 +349,9 @@ function TeamInvite() {
             </p>
             {signedInAs && (
               <AuthMessage tone="info">
-                In diesem Browser ist <span className="break-all font-bold">{signedInAs.email}</span>{" "}
+                In diesem Browser ist <Address value={signedInAs.email} />{" "}
                 angemeldet. Die Einladung gilt für{" "}
-                <span className="break-all font-bold">{invitation.email}</span>: Mit dem Passwort legen Sie dafür
+                <Address value={invitation.email} />: Mit dem Passwort legen Sie dafür
                 ein eigenes Konto an. Das angemeldete Konto bleibt, wie es ist.
               </AuthMessage>
             )}
@@ -380,8 +403,8 @@ function TeamInvite() {
         {wrongAccount && signedInAs && (
           <>
             <AuthMessage tone="info">
-              Sie sind als <span className="break-all font-bold">{signedInAs.email}</span> angemeldet. Die
-              Einladung gilt für <span className="break-all font-bold">{invitation.email}</span>. Bitte melden Sie
+              Sie sind als <Address value={signedInAs.email} /> angemeldet. Die
+              Einladung gilt für <Address value={invitation.email} />. Bitte melden Sie
               sich mit diesem Konto an.
             </AuthMessage>
             <AuthButton type="button" onClick={() => signOut({ callbackUrl: loginHref })}>
