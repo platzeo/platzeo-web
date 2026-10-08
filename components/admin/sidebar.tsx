@@ -14,6 +14,7 @@ import {
   BarChart3,
   Settings,
   ChevronRight,
+  Building2,
   UtensilsCrossed,
   LogOut,
   X,
@@ -28,6 +29,7 @@ import { useAdminStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { useAccess } from "@/components/access-provider";
 import { RestaurantSwitcher } from "@/components/admin/restaurant-switcher";
+import { useRoleContext } from "@/components/admin/access/role-context";
 import { ADMIN_NAV, mayOpen } from "@/lib/permissions/navigation";
 
 // Entries, labels and the permission each needs come from
@@ -52,9 +54,15 @@ const NAV_ICONS: Record<string, LucideIcon> = {
 export function Sidebar() {
   const pathname = usePathname();
   const { data: session } = useSession();
-  const user = session?.user;
   const { restaurant, sidebarOpen, setSidebarOpen } = useAdminStore();
   const { overview } = useAccess();
+  // The layout already knows who is signed in; the session only adds a
+  // name that was changed on this page a moment ago.
+  const user = session?.user ?? overview.user;
+  const roleContext = useRoleContext(overview);
+  // Organisation owners and platform staff have an area above the restaurant.
+  const hasAreaAbove = overview.accountPermissions.length > 0;
+  const platformWide = overview.accountPermissions.includes("platform.restaurants.read");
   // Only what this person may open in the active restaurant.
   const navItems = ADMIN_NAV.filter((entry) => mayOpen(entry, overview.permissions)).map((entry) => ({
     ...entry,
@@ -84,6 +92,7 @@ export function Sidebar() {
         {/* Mobile close button */}
         <button
           onClick={() => setSidebarOpen(false)}
+          aria-label="Menü schließen"
           className="absolute top-4 right-3 w-8 h-8 rounded-md flex items-center justify-center text-[var(--color-inverse-on-surface-muted)] hover:bg-white/10 md:hidden"
         >
           <X className="w-5 h-5" />
@@ -136,26 +145,48 @@ export function Sidebar() {
           })}
         </nav>
 
+        {/* Back to the area above the restaurant. A platform entry ends
+            through the bar at the top instead. */}
+        {hasAreaAbove && !overview.entry && (
+          <div className="px-3 pb-2">
+            <Link
+              href={platformWide ? "/platform/restaurants" : "/platform/overview"}
+              onClick={() => setSidebarOpen(false)}
+              className="flex items-center gap-2.5 px-3 py-2 rounded-md text-xs text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+            >
+              <Building2 className="w-3.5 h-3.5 opacity-60" />
+              {platformWide ? "Zur Plattform" : "Zur Organisation"}
+            </Link>
+          </div>
+        )}
+
         {/* User profile */}
         <div className="px-3 py-4 border-t border-white/5">
-          <div className="flex items-center gap-3 px-3 py-2 rounded-md">
+          <div className="flex items-start gap-3 px-3 py-2 rounded-md">
             <div className="w-7 h-7 rounded-full bg-[var(--color-primary-container)] flex items-center justify-center flex-shrink-0">
               <span className="text-xs font-bold text-white">
-                {user?.firstName?.[0] ?? "?"}
+                {user.firstName?.[0] ?? "?"}
               </span>
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-xs font-medium text-[var(--color-inverse-on-surface)] truncate">
-                {user ? `${user.firstName} ${user.lastName}` : "..."}
+                {`${user.firstName} ${user.lastName}`}
               </p>
-              <p className="text-[10px] text-[var(--color-inverse-on-surface-muted)] truncate">
-                {overview.roleLabel ?? ""}
+              {/* The role in the active restaurant, and how the person got in
+                  when it is not a membership. */}
+              <p
+                className="text-[11px] leading-snug text-[var(--color-inverse-on-surface-muted)] break-words"
+                data-testid="sidebar-role"
+              >
+                {roleContext.role}
+                {roleContext.detail && <span className="block">{roleContext.detail}</span>}
               </p>
             </div>
             <button
               onClick={() => signOut({ callbackUrl: "/login" })}
-              className="p-1.5 rounded-md text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)] transition-colors cursor-pointer"
+              className="p-1.5 rounded-md text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
               title="Abmelden"
+              aria-label="Abmelden"
             >
               <LogOut className="w-3.5 h-3.5" />
             </button>

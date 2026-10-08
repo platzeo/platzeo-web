@@ -6,7 +6,10 @@ import { Check, KeyRound, Loader2, Shield, User, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
+import { usePathname } from "next/navigation";
 import { useOptionalAccess } from "@/components/access-provider";
+import { useRoleContext } from "@/components/admin/access/role-context";
+import type { AccessOverview } from "@/lib/permissions/overview";
 
 export const ROLE_LABELS: Record<string, string> = {
   platform_admin: "Platform Admin",
@@ -15,6 +18,30 @@ export const ROLE_LABELS: Record<string, string> = {
   manager: "Manager",
   host: "Host",
 };
+
+/**
+ * The role line of the account panel. In the restaurant admin it names the
+ * role in the active restaurant and how the person got in (membership,
+ * organisation, time-limited platform entry); in the platform area the
+ * account role, which is what counts there.
+ */
+function AccountRole({ overview }: { overview: AccessOverview }) {
+  const pathname = usePathname() ?? "";
+  const context = useRoleContext(overview);
+  const inRestaurant = pathname.startsWith("/admin") && overview.restaurant !== null;
+  return (
+    <p
+      className="min-w-0 break-words text-xs leading-relaxed text-[var(--color-on-surface-variant)]"
+      data-testid="account-role"
+    >
+      {inRestaurant ? `Rolle in ${overview.restaurant!.name}: ` : "Rolle: "}
+      <span className="font-semibold text-[var(--color-on-surface)]">
+        {inRestaurant ? context.role : overview.user.accountRoleLabel}
+      </span>
+      {inRestaurant && context.detail && <span className="block">{context.detail}</span>}
+    </p>
+  );
+}
 
 /**
  * Self-service "my account" panel: name / e-mail and password change.
@@ -163,19 +190,19 @@ export function AccountSettings() {
               </p>
             </div>
           )}
-          <div className="flex items-center justify-between gap-3 pt-2 border-t border-[var(--color-surface-container-low)]">
-            <div className="flex items-center gap-1.5">
-              <Shield className="w-3.5 h-3.5 text-[var(--color-on-surface-variant)]" />
-              <span className="text-xs text-[var(--color-on-surface-variant)]">
-                Rolle:{" "}
-                <span className="font-semibold text-[var(--color-on-surface)]">
-                  {access?.overview.roleLabel ??
-                    access?.overview.user.accountRoleLabel ??
-                    ROLE_LABELS[user?.role ?? ""] ??
-                    user?.role ??
-                    "-"}
+          <div className="flex flex-wrap items-start justify-between gap-3 pt-2 border-t border-[var(--color-surface-container-low)]">
+            <div className="flex min-w-0 items-start gap-1.5">
+              <Shield className="mt-0.5 w-3.5 h-3.5 flex-shrink-0 text-[var(--color-on-surface-variant)]" />
+              {access ? (
+                <AccountRole overview={access.overview} />
+              ) : (
+                <span className="text-xs text-[var(--color-on-surface-variant)]">
+                  Rolle:{" "}
+                  <span className="font-semibold text-[var(--color-on-surface)]">
+                    {ROLE_LABELS[user?.role ?? ""] ?? user?.role ?? "-"}
+                  </span>
                 </span>
-              </span>
+              )}
             </div>
             <div className="flex items-center gap-3 flex-wrap justify-end">
               {profileError && (
