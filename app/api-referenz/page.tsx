@@ -98,7 +98,7 @@ const apiEndpoints: ApiEndpoint[] = [
     description: "Die nächsten freien Zeiten für eine Online-Reservierung.",
     scope: "api.availability.read",
     details: [
-      "Parameter count: wie viele Zeiten Sie möchten, 1 bis 10. Ohne Angabe sind es 3.",
+      "Parameter count: wie viele Zeiten Sie möchten, 1 bis 10. Ohne Angabe sind es 3. Parameter partySize: für wie viele Personen gesucht wird, von 1 bis zur größten online buchbaren Gruppe. Ohne Angabe sind es 2. Gesucht wird in den nächsten 7 Tagen.",
       "Parameter partySize: für wie viele Personen. Ohne Angabe sind es 2.",
       "Die Antwort enthält genau die Zeiten, die auch die Buchungsseite für die nächsten sieben Tage anbietet.",
       "Jeder Eintrag hat date (JJJJ-MM-TT), time (HH:MM) und maxGuests, die größte Personenzahl, für die zu dieser Zeit noch ein Tisch frei ist. Ist nichts frei, ist slots leer.",
@@ -248,7 +248,7 @@ const eventsSnippet = `document.addEventListener("platzeo:booking-confirmed", (e
   gtag("event", "reservation", { restaurant: e.detail.slug });
 });
 document.addEventListener("platzeo:step-changed", (e) => {
-  // e.detail.step: 1 | 2 | 3 | "done"
+  // e.detail.step: "datetime" | "guest" | "confirm" | "done"
 });`;
 
 const widgetAttributes: { attr: string; values: string; description: string }[] = [
