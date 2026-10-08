@@ -618,6 +618,36 @@ describe("deleting a guest", () => {
     expect(await guestRow(p.guest.id)).toBeUndefined();
   });
 
+  // LF-04: the delete tells Google Wallet about the cards first
+  // (lib/loyalty/wallet-retire.ts). The test server has no wallet
+  // credentials, so that step must do nothing and the answer stays the same.
+  it("deletes a guest whose card was in Google Wallet as before when the server has no wallet credentials", async () => {
+    const p = await person();
+    await db.update(schema.loyaltyPrograms).set({ googleClassId: "3388000000000000000.platzeo_test" }).where(eq(schema.loyaltyPrograms.id, world.a1.program.id));
+    await db
+      .update(schema.loyaltyCards)
+      .set({ googleObjectId: "3388000000000000000.card_test", appleSerialNumber: "serial-of-a-pass" })
+      .where(eq(schema.loyaltyCards.id, p.card.id));
+    try {
+      const started = Date.now();
+      const res = await request(guestPath(p.guest.id), { method: "DELETE", jar: owner });
+      expect(res.status, res.body).toBe(200);
+      expect(res.json()).toEqual({
+        ok: true,
+        anonymised: { reservations: 3, loyaltyCards: 1, resourceBookings: 1, eventSignups: 1, auditEntries: 3 },
+      });
+      // No waiting for a wallet that is not there.
+      expect(Date.now() - started).toBeLessThan(5000);
+      expect(await guestRow(p.guest.id)).toBeUndefined();
+      expect(await db.select().from(schema.loyaltyCards).where(eq(schema.loyaltyCards.id, p.card.id))).toEqual([]);
+      const deleted = (await auditOf(p.restaurantId, "guest.deleted")).filter((e) => e.entityId === p.guest.id);
+      expect(deleted).toHaveLength(1);
+      expect(deleted[0].actorKind).toBe("user");
+    } finally {
+      await db.update(schema.loyaltyPrograms).set({ googleClassId: null }).where(eq(schema.loyaltyPrograms.id, world.a1.program.id));
+    }
+  });
+
   it("only unlinks the guest account: it stays, with the guest's records at other restaurants", async () => {
     const email = uniqueEmail("konto");
     const [account] = await db.insert(schema.guestAccounts).values({ email, firstName: "Erika", lastName: "Konto" }).returning();

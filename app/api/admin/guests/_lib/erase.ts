@@ -35,6 +35,7 @@ import { todayStr } from "@/lib/dates";
 import { recordEvent } from "@/lib/events";
 import { isSharedGuestEmail } from "@/lib/guest-placeholder";
 import { anonymiseGuest } from "@/lib/guests/anonymise";
+import { retireWalletPassesOfGuest } from "@/lib/loyalty/wallet-retire";
 import { signupsOfGuest } from "@/lib/guests/signups";
 import type { RestaurantContext } from "@/lib/permissions/authorize";
 import type { OpenBookings } from "./erase-text";
@@ -114,6 +115,12 @@ export async function eraseGuest(ctx: RestaurantContext, guestId: string): Promi
         open: { reservations: openReservations, resourceBookings: openBookings.n, eventSignups: openSignups.n },
       };
     }
+
+    // The loyalty cards go with the guest. A pass in Google Wallet lives at
+    // Google and has to be told while the card rows still exist. Without
+    // wallet credentials this does nothing; it never throws and gives up
+    // after ten seconds (lib/loyalty/wallet-retire.ts).
+    await retireWalletPassesOfGuest(guest.id);
 
     // ── Take the person out of everything (shared with the nightly
     //    retention job, lib/guests/retention.ts) ───────────────────
