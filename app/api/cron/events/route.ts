@@ -1,3 +1,4 @@
+import { pruneAccountTokens } from "@/lib/account-retention";
 import { pruneRateLimits } from "@/lib/api-rate-limit";
 import { drainRestaurantMail } from "@/lib/events/mail/drain";
 import { drainPushOutbox } from "@/lib/events/push/drain";
@@ -62,7 +63,9 @@ async function eventsJob(request: Request): Promise<Response> {
  * prune, nightly: also deletes settled webhook deliveries and the webhook
  * delivery log past their retention (lib/webhooks.ts), rate-limit windows
  * that have ended (lib/api-rate-limit.ts) and loyalty idempotency keys older
- * than a day (lib/loyalty/idempotency.ts). A count of null means that table
+ * than a day (lib/loyalty/idempotency.ts), and the links, sessions and
+ * requests of accounts that were used up or ran out more than 30 days ago
+ * (lib/account-retention.ts). A count of null means that table
  * could not be pruned this time; the others still were.
  */
 export async function GET(request: Request) {
@@ -78,6 +81,7 @@ export async function GET(request: Request) {
       webhookDeliveries: webhooks?.webhookDeliveries ?? null,
       rateLimits: await attempt("rate limits", () => pruneRateLimits()),
       idempotencyKeys: await attempt("idempotency keys", () => pruneIdempotencyKeys()),
+      accountTokens: await attempt("account tokens", () => pruneAccountTokens()),
     });
   }
   // The drains catch their own errors.

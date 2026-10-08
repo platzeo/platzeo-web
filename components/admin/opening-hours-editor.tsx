@@ -87,8 +87,6 @@ function validate(rows: Row[]): ValidationErrors {
         errors[`${s.key}.endTime`] = "Muss nach Startzeit liegen";
       }
     }
-    if (!Number.isInteger(s.capacity) || s.capacity < 1) errors[`${s.key}.capacity`] = "Min. 1";
-    else if (s.capacity > 10000) errors[`${s.key}.capacity`] = "Max. 10000";
     if (rows.some((other) => other !== s && shiftsOverlap(s, other))) {
       errors[`${s.key}.overlap`] = "Überschneidung mit anderer Schicht";
     }
@@ -167,7 +165,8 @@ function toRows(shifts: Shift[]): Row[] {
     name: s.name,
     startTime: s.startTime,
     endTime: s.endTime,
-    capacity: s.capacity,
+    // Not editable any more; a value the API would refuse must not block a save.
+    capacity: Number.isInteger(s.capacity) && s.capacity >= 1 && s.capacity <= 10000 ? s.capacity : 60,
     isActive: s.isActive,
   }));
 }
@@ -185,11 +184,12 @@ function toPayload(rows: Row[]) {
 
 interface OpeningHoursEditorProps {
   initialShifts: Shift[];
+  /** Not shown any more, see the note at the shift rows. */
   capacityUnit?: "covers" | "tables";
   onSaved?: (shifts: Shift[]) => void;
 }
 
-export function OpeningHoursEditor({ initialShifts, capacityUnit = "covers", onSaved }: OpeningHoursEditorProps) {
+export function OpeningHoursEditor({ initialShifts, onSaved }: OpeningHoursEditorProps) {
   // The server checks every save; this only decides what the page offers.
   const access = useOptionalAccess();
   const canEdit = access ? access.can("settings.hours") : true;
@@ -205,7 +205,6 @@ export function OpeningHoursEditor({ initialShifts, capacityUnit = "covers", onS
 
   const dirty = useMemo(() => JSON.stringify(toPayload(rows)) !== baseline, [rows, baseline]);
   const unsaved = useUnsavedChanges(dirty);
-  const capacityLabel = capacityUnit === "tables" ? "Tische" : "Plätze";
 
   function dayRows(day: number) {
     return rows.filter((s) => s.dayOfWeek === day);
@@ -385,10 +384,15 @@ export function OpeningHoursEditor({ initialShifts, capacityUnit = "covers", onS
                           position > 0 && "pt-4 border-t border-[var(--color-surface-container-low)]",
                         )}
                       >
-                        {/* Narrow column: name on its own line, then times,
-                            capacity and delete. Wide column: one row. */}
-                        <div className="grid grid-cols-[1fr_1fr_4.5rem_2.5rem] @xl:grid-cols-[minmax(9rem,1fr)_6.5rem_6.5rem_5rem_2.5rem] gap-x-3 gap-y-3 items-start">
-                          <div className="col-span-4 @xl:col-span-1 min-w-0">
+                        {/* Narrow column: name on its own line, then times
+                            and delete. Wide column: one row.
+                            A shift's "Plätze" (or "Tische") had a required
+                            field here. Nothing ever read the number: whether
+                            a time can be booked depends on the free tables.
+                            The field is gone until a limit per shift exists;
+                            the stored value is kept and sent back unchanged. */}
+                        <div className="grid grid-cols-[1fr_1fr_2.5rem] @xl:grid-cols-[minmax(9rem,1fr)_6.5rem_6.5rem_2.5rem] gap-x-3 gap-y-3 items-start">
+                          <div className="col-span-3 @xl:col-span-1 min-w-0">
                             <Input
                               id={fid("name")}
                               label="Bezeichnung"
@@ -417,20 +421,6 @@ export function OpeningHoursEditor({ initialShifts, capacityUnit = "covers", onS
                               value={toDisplayTime(shift.endTime)}
                               onChange={v => updateShift(key, { endTime: toStorageTime(v, endNextDay) })}
                               error={errors[`${key}.endTime`] || errors[`${key}.overlap`]}
-                            />
-                          </div>
-                          <div className="min-w-0">
-                            <Input
-                              id={fid("capacity")}
-                              label={capacityLabel}
-                              type="number"
-                              inputMode="numeric"
-                              min={1}
-                              disabled={!canEdit}
-                              value={Number.isFinite(shift.capacity) && shift.capacity > 0 ? shift.capacity : ""}
-                              onChange={e => updateShift(key, { capacity: parseInt(e.target.value) || 0 })}
-                              error={errors[`${key}.capacity`]}
-                              aria-invalid={errors[`${key}.capacity`] ? true : undefined}
                             />
                           </div>
                           {canEdit ? (

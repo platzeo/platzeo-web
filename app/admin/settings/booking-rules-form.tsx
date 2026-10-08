@@ -363,16 +363,10 @@ export function BookingRulesForm({
           )}
         </div>
 
-        <Select
-          label="Kapazitätseinheit (Schichten)"
-          value={form.capacityUnit}
-          disabled={!canEdit}
-          onChange={(e) => patch({ capacityUnit: e.target.value as FormState["capacityUnit"] })}
-          options={[
-            { value: "covers", label: "Plätze (Personen)" },
-            { value: "tables", label: "Tische" },
-          ]}
-        />
+        {/* "Kapazitätseinheit (Schichten)" stood here. It only named the
+            unit of a shift's capacity, which nothing reads; both fields are
+            off the screen until a limit per shift exists. The stored value
+            is kept and saved back unchanged. */}
 
         <div className="flex items-center justify-between gap-4 py-3 border-t border-[var(--color-surface-container)]">
           <div>
