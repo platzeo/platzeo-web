@@ -1,18 +1,25 @@
 "use client";
 
-import { use, useState, useEffect, useCallback } from "react";
+import { use, useState, useEffect, useCallback, useId, useRef } from "react";
 import Link from "next/link";
-import {
-  ArrowLeft,
-  ArrowRight,
-  Loader2,
-  Mail,
-  Minus,
-  Plus,
-} from "lucide-react";
+import { ArrowLeft, ArrowRight, Loader2, Minus, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  AuthButton,
+  AuthField,
+  AuthMessage,
+  authHeadingClass,
+  authLinkClass,
+  authPageClass,
+} from "@/components/marketing/auth";
+import { SkipLink } from "@/components/marketing/page-shell";
 import { PLANS, TRIAL_DAYS, isPlanId } from "@/lib/billing/plans";
 import { euro, quotaText, restaurantsText } from "@/lib/billing/plan-texts";
+import {
+  restaurantNameSchema,
+  restaurantSlugSchema,
+  slugFromName,
+} from "@/lib/organisation/restaurant-input";
 
 /** How long the link in the invite mail works (app/api/signup/route.ts). */
 const INVITE_LINK_HOURS = 72;
@@ -34,122 +41,109 @@ interface SignupForm {
   maxPartySize: number;
 }
 
+/** The step on which each field of the form is asked. */
+const FIELD_STEP: Record<string, 1 | 2 | 3> = {
+  firstName: 1,
+  lastName: 1,
+  email: 1,
+  restaurantName: 2,
+  slug: 2,
+  city: 2,
+  phone: 2,
+  confirmationMode: 3,
+  slotIntervalMinutes: 3,
+  maxPartySize: 3,
+};
+
+const SLUG_FORMAT = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
 // ─── Helpers ─────────────────────────────────────────────────────────
 
-function slugify(name: string): string {
-  return name
+/**
+ * What the owner types into the address field, kept to characters an
+ * address can have while they type: "Mühle am See" becomes "muehle-am-see".
+ * Unlike slugFromName it leaves a hyphen at the end, or nobody could type
+ * the next word.
+ */
+function slugWhileTyping(value: string): string {
+  return value
     .toLowerCase()
     .replace(/ä/g, "ae")
     .replace(/ö/g, "oe")
     .replace(/ü/g, "ue")
     .replace(/ß/g, "ss")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/^-/, "");
 }
 
-const STEP_META: Record<
-  1 | 2 | 3,
-  { label: string; title: string; subtitle: string }
-> = {
+const STEP_META: Record<1 | 2 | 3, { title: string; subtitle: string }> = {
   1: {
-    label: "Grundlagen",
     title: "Willkommen bei platzeo.",
-    subtitle:
-      "Erzählen Sie uns kurz von sich - dauert weniger als 60 Sekunden.",
+    subtitle: "Erzählen Sie uns kurz von sich. Das dauert weniger als 60 Sekunden.",
   },
   2: {
-    label: "Restaurant",
     title: "Ihr Restaurant.",
-    subtitle: "Wie heißt Ihr Betrieb? Die URL lässt sich später noch ändern.",
+    subtitle: "Wie heißt Ihr Betrieb? Die Adresse lässt sich später noch ändern.",
   },
   3: {
-    label: "Einstellungen",
     title: "Buchungseinstellungen.",
-    subtitle:
-      "Diese Einstellungen können jederzeit im Dashboard angepasst werden.",
+    subtitle: "Diese Einstellungen können jederzeit im Dashboard angepasst werden.",
   },
 };
 
 // ─── Sub-components ───────────────────────────────────────────────────
 
-function FieldLabel({
-  children,
-  optional,
-}: {
-  children: React.ReactNode;
-  optional?: boolean;
-}) {
-  return (
-    <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] flex items-center gap-2">
-      {children}
-      {optional && (
-        <span className="normal-case font-normal tracking-normal text-[var(--color-outline)] capitalize">
-          optional
-        </span>
-      )}
-    </label>
-  );
-}
-
-function FieldInput({
-  label,
-  optional,
-  error,
-  className,
-  ...props
-}: React.InputHTMLAttributes<HTMLInputElement> & {
-  label?: string;
-  optional?: boolean;
-  error?: string;
-}) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      {label && <FieldLabel optional={optional}>{label}</FieldLabel>}
-      <input
-        className={cn(
-          "input-underline w-full py-2.5 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent",
-          error && "border-b-[var(--color-error)]",
-          className,
-        )}
-        {...props}
-      />
-      {error && <p className="text-xs text-[var(--color-error)]">{error}</p>}
-    </div>
-  );
-}
+const groupLabelClass = "text-[0.9375rem] font-bold text-[var(--color-on-surface)]";
 
 function ToggleGroup<T extends string>({
   label,
+  hint,
   value,
   onChange,
   options,
 }: {
   label: string;
+  hint?: string;
   value: T;
   onChange: (v: T) => void;
   options: { value: T; label: string }[];
 }) {
+  const labelId = useId();
+  const hintId = useId();
   return (
     <div className="flex flex-col gap-2">
-      <FieldLabel>{label}</FieldLabel>
-      <div className="flex rounded-lg overflow-hidden border border-[var(--color-surface-container-high)]">
-        {options.map((opt, i) => (
+      <p id={labelId} className={groupLabelClass}>
+        {label}
+      </p>
+      <div
+        role="group"
+        aria-labelledby={labelId}
+        aria-describedby={hint ? hintId : undefined}
+        className="flex gap-1 rounded-md bg-[var(--color-surface-container-low)] p-1"
+      >
+        {options.map((opt) => (
           <button
             key={opt.value}
             type="button"
+            aria-pressed={value === opt.value}
             onClick={() => onChange(opt.value)}
             className={cn(
-              "flex-1 py-2.5 text-sm font-medium transition-all duration-150",
-              i > 0 && "border-l border-[var(--color-surface-container-high)]",
+              "min-h-11 flex-1 rounded px-2 text-base font-medium transition-colors duration-150",
               value === opt.value
-                ? "gradient-primary text-white"
-                : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] hover:text-[var(--color-on-surface)]",
+                ? "bg-[var(--color-primary)] font-bold text-white"
+                : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] hover:text-[var(--color-on-surface)]",
             )}
           >
             {opt.label}
           </button>
         ))}
       </div>
+      {hint && (
+        <p id={hintId} className="text-[0.9375rem] leading-snug">
+          {hint}
+        </p>
+      )}
     </div>
   );
 }
@@ -160,49 +154,81 @@ function NumberStepper({
   onChange,
   min = 1,
   max = 30,
-  suffix,
+  unit,
 }: {
   label: string;
   value: number;
   onChange: (v: number) => void;
   min?: number;
   max?: number;
-  suffix?: string;
+  /** What is counted, in the plural: "Personen". */
+  unit: string;
 }) {
+  const labelId = useId();
+  const buttonClass =
+    "flex h-12 w-12 items-center justify-center rounded-md bg-[var(--color-surface-container-low)] text-[var(--color-on-surface)] transition-colors hover:bg-[var(--color-surface-container)] disabled:cursor-not-allowed disabled:opacity-40";
   return (
     <div className="flex flex-col gap-2">
-      <FieldLabel>{label}</FieldLabel>
-      <div className="flex items-center gap-4">
+      <p id={labelId} className={groupLabelClass}>
+        {label}
+      </p>
+      <div role="group" aria-labelledby={labelId} className="flex items-center gap-4">
         <button
           type="button"
+          aria-label={`Weniger ${unit}`}
           onClick={() => onChange(Math.max(min, value - 1))}
           disabled={value <= min}
-          className="w-10 h-10 rounded-full border border-[var(--color-surface-container-high)] flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] hover:text-[var(--color-on-surface)] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+          className={buttonClass}
         >
-          <Minus className="w-4 h-4" />
+          <Minus className="h-4 w-4" aria-hidden="true" />
         </button>
-        <div className="w-20 text-center">
-          <span className="font-display text-3xl font-bold text-[var(--color-on-surface)]">
-            {value}
-          </span>
-          {suffix && (
-            <span className="text-xs text-[var(--color-outline)] ml-1">
-              {suffix}
-            </span>
-          )}
-        </div>
+        <p aria-live="polite" className="w-28 text-center">
+          <span className="text-3xl font-extrabold text-[var(--color-on-surface)]">{value}</span>{" "}
+          <span className="text-[0.9375rem]">{unit}</span>
+        </p>
         <button
           type="button"
+          aria-label={`Mehr ${unit}`}
           onClick={() => onChange(Math.min(max, value + 1))}
           disabled={value >= max}
-          className="w-10 h-10 rounded-full border border-[var(--color-surface-container-high)] flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] hover:text-[var(--color-on-surface)] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+          className={buttonClass}
         >
-          <Plus className="w-4 h-4" />
+          <Plus className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
     </div>
   );
 }
+
+/**
+ * Shown next to every button that creates the account. No checkbox: the
+ * offer is for businesses only (AGB § 1), where terms become part of the
+ * contract by a clear reference before it is concluded, and the privacy
+ * notice is information, not something to consent to.
+ */
+function LegalNote() {
+  return (
+    <p className="text-[0.9375rem] leading-relaxed">
+      Mit der Registrierung akzeptieren Sie unsere{" "}
+      <a href="/agb" target="_blank" rel="noopener" className="font-medium text-[var(--color-primary)] underline underline-offset-2">
+        AGB
+      </a>{" "}
+      und nehmen die{" "}
+      <a
+        href="/datenschutz"
+        target="_blank"
+        rel="noopener"
+        className="font-medium text-[var(--color-primary)] underline underline-offset-2"
+      >
+        Datenschutzerklärung
+      </a>{" "}
+      zur Kenntnis. Das Angebot richtet sich an Unternehmen.
+    </p>
+  );
+}
+
+const quietButtonClass =
+  "min-h-11 text-base font-medium text-[var(--color-on-surface-variant)] underline underline-offset-4 transition-colors hover:text-[var(--color-on-surface)] disabled:cursor-not-allowed disabled:opacity-40";
 
 // ─── Main component ───────────────────────────────────────────────────
 
@@ -225,6 +251,11 @@ export default function SignupPage({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [slugEdited, setSlugEdited] = useState(false);
   const [sentTo, setSentTo] = useState("");
+  const heading = useRef<HTMLHeadingElement>(null);
+  // The first step keeps the browser's own focus; later steps and the
+  // closing screen move it to their heading, so a screen reader says where
+  // the person now is.
+  const movedOn = useRef(false);
 
   const [form, setForm] = useState<SignupForm>({
     firstName: "",
@@ -241,30 +272,36 @@ export default function SignupPage({
 
   // Smooth step transition
   const goToStep = useCallback(
-    (next: Step, nextErrors: Record<string, string> = {}) => {
+    (next: Step, nextErrors: Record<string, string> = {}, nextSubmitError: string | null = null) => {
       setVisible(false);
       setTimeout(() => {
+        movedOn.current = true;
         setStep(next);
         setErrors(nextErrors);
-        setSubmitError(null);
+        setSubmitError(nextSubmitError);
         setVisible(true);
       }, 180);
     },
     [],
   );
 
+  useEffect(() => {
+    if (!movedOn.current) return;
+    // A step that comes back with a refused field puts the focus there.
+    const invalid = document.querySelector<HTMLElement>("[aria-invalid='true']");
+    (invalid ?? heading.current)?.focus();
+  }, [step]);
+
   // Auto-generate slug from restaurant name until manually edited
   useEffect(() => {
     if (!slugEdited && form.restaurantName) {
-      setForm((f) => ({ ...f, slug: slugify(f.restaurantName) }));
+      setForm((f) => ({ ...f, slug: slugFromName(f.restaurantName) }));
     }
   }, [form.restaurantName, slugEdited]);
 
-  function setField<K extends keyof SignupForm>(
-    field: K,
-    value: SignupForm[K],
-  ) {
+  function setField<K extends keyof SignupForm>(field: K, value: SignupForm[K]) {
     setForm((f) => ({ ...f, [field]: value }));
+    setSubmitError(null);
     setErrors((e) => {
       const n = { ...e };
       delete n[field as string];
@@ -280,21 +317,27 @@ export default function SignupPage({
     if (!form.lastName.trim()) e.lastName = "Nachname ist erforderlich";
     if (!form.email.trim()) {
       e.email = "E-Mail ist erforderlich";
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
       e.email = "Ungültige E-Mail-Adresse";
     }
     setErrors(e);
     return Object.keys(e).length === 0;
   }
 
+  // The same rules the server applies (lib/organisation/restaurant-input.ts),
+  // so a reserved or too short address is refused here, at its field, and
+  // not two steps later.
   function validateStep2(): boolean {
     const e: Record<string, string> = {};
-    if (!form.restaurantName.trim())
-      e.restaurantName = "Restaurantname ist erforderlich";
+    const name = restaurantNameSchema.safeParse(form.restaurantName);
+    if (!name.success) e.restaurantName = name.error.issues[0].message;
     if (!form.slug.trim()) {
-      e.slug = "URL-Slug ist erforderlich";
-    } else if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(form.slug)) {
-      e.slug = "Nur Kleinbuchstaben, Zahlen und Bindestriche";
+      e.slug = "Die Adresse ist erforderlich";
+    } else if (!SLUG_FORMAT.test(form.slug)) {
+      e.slug = "Nur Kleinbuchstaben, Zahlen und Bindestriche, kein Bindestrich am Anfang oder Ende";
+    } else {
+      const slug = restaurantSlugSchema.safeParse(form.slug);
+      if (!slug.success) e.slug = slug.error.issues[0].message;
     }
     setErrors(e);
     return Object.keys(e).length === 0;
@@ -327,16 +370,13 @@ export default function SignupPage({
         }),
       });
 
-      const data = await res.json();
+      // A refusal without a JSON body (a proxy's error page) still needs a
+      // sentence on the screen.
+      const data: { error?: string; message?: string; errors?: Record<string, string> } =
+        await res.json().catch(() => ({}));
 
       if (!res.ok) {
-        if (data.error === "email_taken") {
-          goToStep(1, { email: "Diese E-Mail wird bereits verwendet." });
-        } else if (data.error === "slug_taken") {
-          goToStep(2, { slug: "Dieser URL-Slug ist bereits vergeben." });
-        } else {
-          setSubmitError(data.message || "Ein Fehler ist aufgetreten.");
-        }
+        showRefusal(res.status, data);
         return;
       }
 
@@ -347,84 +387,99 @@ export default function SignupPage({
       goToStep("success");
     } catch {
       setSubmitError(
-        "Ein Fehler ist aufgetreten. Bitte versuchen Sie es erneut.",
+        "Die Verbindung ist fehlgeschlagen. Bitte prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.",
       );
     } finally {
       setLoading(false);
     }
   }
 
-  // ─── Progress ────────────────────────────────────────────────────────
+  /**
+   * Every refusal of the server ends up on the screen: at its field when
+   * the server names one (on the step that asks for it), otherwise next to
+   * the button that was pressed.
+   */
+  function showRefusal(
+    status: number,
+    data: { error?: string; message?: string; errors?: Record<string, string> },
+  ) {
+    const fieldErrors: Record<string, string> = { ...(data.errors ?? {}) };
+    if (data.error === "email_taken") fieldErrors.email = "Diese E-Mail wird bereits verwendet.";
+    if (data.error === "slug_taken") fieldErrors.slug = "Dieser URL-Slug ist bereits vergeben.";
 
-  const numericStep = step === "success" ? 4 : (step as number);
-  const progressPct = ((numericStep - 1) / 3) * 100;
+    const known = Object.keys(fieldErrors).filter((field) => FIELD_STEP[field]);
+    if (known.length > 0) {
+      const target = Math.min(...known.map((field) => FIELD_STEP[field])) as 1 | 2 | 3;
+      if (target === step) {
+        setErrors(fieldErrors);
+        const first = known.find((field) => FIELD_STEP[field] === target);
+        if (first) document.getElementById(`signup-${first}`)?.focus();
+      } else {
+        goToStep(target, fieldErrors);
+      }
+      return;
+    }
+
+    setSubmitError(
+      data.message ||
+        (status === 429
+          ? "Zu viele Registrierungen. Bitte versuchen Sie es später erneut."
+          : "Die Registrierung ist fehlgeschlagen. Bitte versuchen Sie es erneut."),
+    );
+  }
 
   // ─── Success screen ──────────────────────────────────────────────────
 
   if (step === "success") {
     return (
-      <div className="min-h-screen bg-[var(--color-surface-container-lowest)] flex flex-col">
-        <div className="h-0.5 bg-[var(--color-primary)]" />
-        <div className="flex-1 flex items-center justify-center px-6 py-16">
-          <div
-            className={cn(
-              "text-center space-y-6 max-w-sm transition-all duration-300",
-              visible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4",
-            )}
-          >
-            <div className="flex justify-center">
-              <div
-                className="w-20 h-20 rounded-full gradient-primary flex items-center justify-center"
-                style={{
-                  animation:
-                    "popIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards",
-                }}
-              >
-                <Mail className="w-9 h-9 text-white" strokeWidth={2} />
-              </div>
-            </div>
-            <div className="space-y-3">
-              <h1 className="font-display text-2xl font-bold text-[var(--color-on-surface)]">
-                Bitte prüfen Sie Ihr Postfach
-              </h1>
-              <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">
-                Wir haben eine E-Mail an{" "}
-                <strong className="font-semibold text-[var(--color-on-surface)] break-all">
-                  {sentTo}
-                </strong>{" "}
-                gesendet. Mit dem Link darin geht es weiter.
-              </p>
-              <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">
-                Für ein neues Konto legen Sie über diesen Link innerhalb von{" "}
-                {INVITE_LINK_HOURS} Stunden Ihr Passwort fest und melden sich
-                danach an.
-              </p>
-              <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">
-                Die Testphase dauert {TRIAL_DAYS} Tage. Es wird nichts
-                automatisch abgebucht: Einen Tarif buchen Sie nach der
-                Anmeldung auf der Seite „Abrechnung“.
-              </p>
-            </div>
-            <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">
-              Nichts angekommen? Sehen Sie bitte im Spam-Ordner nach. Einen
-              neuen Link erhalten Sie über{" "}
-              <Link
-                href="/forgot-password"
-                className="whitespace-nowrap font-medium text-[var(--color-primary)] underline underline-offset-2"
-              >
-                Passwort vergessen
-              </Link>
-              .
+      <main className={cn(authPageClass, "items-center px-5 py-10 sm:justify-center")}>
+        <div
+          className={cn(
+            "w-full max-w-[440px] space-y-6 transition-all duration-300",
+            visible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4",
+          )}
+        >
+          <Link href="/" aria-label="platzeo Startseite" className="flex min-h-11 items-center">
+            <img src="/logos/platzeo-header.svg" alt="platzeo" className="h-9 w-auto" />
+          </Link>
+          <div className="space-y-3">
+            <h1 ref={heading} tabIndex={-1} className={cn(authHeadingClass, "outline-none")}>
+              Bitte prüfen Sie Ihr Postfach
+            </h1>
+            <p className="leading-relaxed">
+              Wir haben eine E-Mail an{" "}
+              <strong className="font-bold text-[var(--color-on-surface)] break-all">
+                {sentTo}
+              </strong>{" "}
+              gesendet. Mit dem Link darin geht es weiter.
             </p>
-            <Link
-              href="/login"
-              className="inline-flex text-sm font-medium text-[var(--color-primary)] hover:opacity-80 transition-opacity"
-            >
-              Zur Anmeldung
-            </Link>
+            <p className="leading-relaxed">
+              Für ein neues Konto legen Sie über diesen Link innerhalb von{" "}
+              {INVITE_LINK_HOURS} Stunden Ihr Passwort fest und melden sich
+              danach an.
+            </p>
+            <p className="leading-relaxed">
+              Die Testphase dauert {TRIAL_DAYS} Tage. Es wird nichts
+              automatisch abgebucht: Einen Tarif buchen Sie nach der
+              Anmeldung auf der Seite „Abrechnung“.
+            </p>
           </div>
+          <p className="leading-relaxed">
+            Nichts angekommen? Sehen Sie bitte im Spam-Ordner nach. Einen
+            neuen Link erhalten Sie über{" "}
+            <Link
+              href="/forgot-password"
+              className="whitespace-nowrap font-medium text-[var(--color-primary)] underline underline-offset-2"
+            >
+              Passwort vergessen
+            </Link>
+            .
+          </p>
+          <Link href="/login" className={authLinkClass}>
+            Zur Anmeldung
+          </Link>
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -432,90 +487,85 @@ export default function SignupPage({
 
   const currentStep = step as 1 | 2 | 3;
   const meta = STEP_META[currentStep];
+  const errorBox = submitError && <AuthMessage>{submitError}</AuthMessage>;
+
+  function onSubmit(e: React.FormEvent) {
+    // Enter in a field does what the main button of the step does.
+    e.preventDefault();
+    if (loading) return;
+    if (currentStep === 1) {
+      if (validateStep1()) goToStep(2);
+    } else if (currentStep === 2) {
+      if (validateStep2()) goToStep(3);
+    } else {
+      submit();
+    }
+  }
 
   return (
-    <div className="min-h-screen bg-[var(--color-surface-container-lowest)] flex flex-col">
-      {/* Header */}
-      <header className="flex items-center justify-between px-6 h-14 border-b border-[var(--color-surface-container)]">
-        <div className="flex items-center gap-3">
+    <div className={authPageClass}>
+      <SkipLink />
+      <header className="flex h-16 items-center justify-between px-5">
+        <div className="flex items-center gap-2">
           {currentStep > 1 && (
             <button
               type="button"
+              aria-label="Einen Schritt zurück"
               onClick={() => goToStep((currentStep - 1) as Step)}
-              className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
+              className="-ml-2.5 flex h-11 w-11 items-center justify-center rounded-md text-[var(--color-on-surface-variant)] transition-colors hover:bg-[var(--color-surface-container-low)]"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="h-5 w-5" aria-hidden="true" />
             </button>
           )}
-          <img
-            src="/logos/platzeo-header.svg"
-            alt="platzeo"
-            className="h-8 w-auto"
-          />
-        </div>
-        <div className="flex items-center gap-4">
-          <span className="text-xs text-[var(--color-outline)] hidden sm:block">
-            Schritt {currentStep} von 3
-          </span>
-          <Link
-            href="/login"
-            className="text-sm text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] transition-colors"
-          >
-            Anmelden
+          <Link href="/" aria-label="platzeo Startseite" className="flex min-h-11 items-center">
+            <img src="/logos/platzeo-header.svg" alt="platzeo" className="h-8 w-auto" />
           </Link>
         </div>
+        <Link
+          href="/login"
+          className="flex min-h-11 items-center font-medium text-[var(--color-on-surface-variant)] transition-colors hover:text-[var(--color-on-surface)]"
+        >
+          Anmelden
+        </Link>
       </header>
 
-      {/* Progress bar */}
-      <div className="h-0.5 bg-[var(--color-surface-container-high)]">
+      {/* Progress: one bar, and the step in words under it */}
+      <div
+        role="progressbar"
+        aria-label="Fortschritt der Registrierung"
+        aria-valuemin={1}
+        aria-valuemax={3}
+        aria-valuenow={currentStep}
+        aria-valuetext={`Schritt ${currentStep} von 3`}
+        className="h-1 bg-[var(--color-surface-container-low)]"
+      >
         <div
           className="h-full bg-[var(--color-primary)] transition-all duration-500 ease-out"
-          style={{ width: `${progressPct}%` }}
+          style={{ width: `${(currentStep / 3) * 100}%` }}
         />
       </div>
 
-      {/* Step dots */}
-      <div className="flex justify-center gap-1.5 pt-5">
-        {([1, 2, 3] as const).map((s) => (
-          <div
-            key={s}
-            className={cn(
-              "h-1 rounded-full transition-all duration-300",
-              s === currentStep
-                ? "w-6 bg-[var(--color-primary)]"
-                : s < currentStep
-                  ? "w-3 bg-[var(--color-primary)]/40"
-                  : "w-3 bg-[var(--color-surface-container-high)]",
-            )}
-          />
-        ))}
-      </div>
-
-      {/* Content */}
-      <main className="flex-1 flex items-start justify-center px-4 pt-10 pb-16">
-        <div
+      <main id="inhalt" tabIndex={-1} className="flex flex-1 items-start justify-center px-5 pb-16 pt-10 outline-none">
+        <form
+          onSubmit={onSubmit}
+          noValidate
           className={cn(
-            "w-full max-w-md transition-all duration-300",
+            "w-full max-w-[440px] transition-all duration-300",
             visible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-3",
           )}
         >
-          {/* Heading */}
           <div className="mb-8">
-            <p className="text-xs font-bold uppercase tracking-[0.08em] text-[var(--color-primary)] mb-2">
-              {meta.label}
-            </p>
-            <h1 className="font-display text-3xl font-bold text-[var(--color-on-surface)] leading-tight mb-2">
+            <p className="mb-2 text-[0.9375rem]">Schritt {currentStep} von 3</p>
+            <h1 ref={heading} tabIndex={-1} className={cn(authHeadingClass, "mb-3 outline-none")}>
               {meta.title}
             </h1>
-            <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">
-              {meta.subtitle}
-            </p>
+            <p className="leading-relaxed">{meta.subtitle}</p>
             {currentStep === 1 && (
-              <div className="mt-5 space-y-2 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+              <div className="mt-5 space-y-2 text-[0.9375rem] leading-relaxed">
                 {chosenPlan && (
                   <p>
                     Gewählter Tarif:{" "}
-                    <strong className="font-semibold text-[var(--color-on-surface)]">
+                    <strong className="font-bold text-[var(--color-on-surface)]">
                       {chosenPlan.name}
                     </strong>
                     , {euro(chosenPlan.priceCents)} pro Monat,{" "}
@@ -540,11 +590,12 @@ export default function SignupPage({
             )}
           </div>
 
-          {/* ── Step 1: Grundlagen ────────────────────────────── */}
+          {/* ── Step 1: the person ────────────────────────────── */}
           {currentStep === 1 && (
             <div className="space-y-6">
-              <div className="grid grid-cols-2 gap-5">
-                <FieldInput
+              <div className="grid grid-cols-1 gap-6 min-[400px]:grid-cols-2 min-[400px]:gap-5">
+                <AuthField
+                  id="signup-firstName"
                   label="Vorname"
                   value={form.firstName}
                   onChange={(e) => setField("firstName", e.target.value)}
@@ -553,7 +604,8 @@ export default function SignupPage({
                   autoFocus
                   error={errors.firstName}
                 />
-                <FieldInput
+                <AuthField
+                  id="signup-lastName"
                   label="Nachname"
                   value={form.lastName}
                   onChange={(e) => setField("lastName", e.target.value)}
@@ -562,92 +614,103 @@ export default function SignupPage({
                   error={errors.lastName}
                 />
               </div>
-              <FieldInput
+              <AuthField
+                id="signup-email"
                 label="E-Mail-Adresse"
                 type="email"
+                inputMode="email"
                 value={form.email}
                 onChange={(e) => setField("email", e.target.value)}
                 placeholder="maria@restaurant.de"
                 autoComplete="email"
                 error={errors.email}
               />
-              <div className="pt-2 space-y-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (validateStep1()) goToStep(2);
-                  }}
+              <div className="space-y-3 pt-2">
+                <AuthButton
+                  type="submit"
                   disabled={!form.firstName || !form.lastName || !form.email}
-                  className="w-full gradient-primary text-white font-medium h-12 rounded-md flex items-center justify-center gap-2 text-base hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   Weiter
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-                <p className="text-center text-xs text-[var(--color-outline)]">
-                  Keine Kreditkarte · {TRIAL_DAYS} Tage kostenlos · Jederzeit
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </AuthButton>
+                <p className="text-center text-[0.9375rem]">
+                  Keine Kreditkarte, {TRIAL_DAYS} Tage kostenlos, jederzeit
                   kündbar
                 </p>
               </div>
             </div>
           )}
 
-          {/* ── Step 2: Restaurant ────────────────────────────── */}
+          {/* ── Step 2: the restaurant ────────────────────────── */}
           {currentStep === 2 && (
             <div className="space-y-6">
-              <FieldInput
+              <AuthField
+                id="signup-restaurantName"
                 label="Name des Restaurants"
                 value={form.restaurantName}
                 onChange={(e) => setField("restaurantName", e.target.value)}
                 placeholder="Bella Italia Mitte"
-                autoFocus
+                autoComplete="organization"
                 error={errors.restaurantName}
               />
-              <div>
-                <FieldInput
-                  label="Ihre Buchungs-URL"
-                  value={form.slug}
-                  onChange={(e) => {
-                    setSlugEdited(true);
-                    setField("slug", e.target.value);
-                  }}
-                  placeholder="bella-italia-mitte"
-                  error={errors.slug}
-                />
-                {form.slug && !errors.slug && (
-                  <p className="text-xs text-[var(--color-outline)] mt-1.5 font-mono">
-                    → {form.slug}.platzeo.de
-                  </p>
-                )}
-              </div>
-              <div className="grid grid-cols-2 gap-5">
-                <FieldInput
+              <AuthField
+                id="signup-slug"
+                label="Adresse Ihrer Buchungsseite"
+                value={form.slug}
+                onChange={(e) => {
+                  setSlugEdited(true);
+                  setField("slug", slugWhileTyping(e.target.value));
+                }}
+                placeholder="bella-italia-mitte"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                hint={
+                  form.slug ? (
+                    <>
+                      Ihre Gäste buchen unter{" "}
+                      <span className="break-all font-medium text-[var(--color-on-surface)]">
+                        {form.slug}.platzeo.de
+                      </span>
+                    </>
+                  ) : (
+                    "Kleinbuchstaben, Zahlen und Bindestriche. Daraus wird ihr-name.platzeo.de."
+                  )
+                }
+                error={errors.slug}
+              />
+              <div className="grid grid-cols-1 gap-6 min-[400px]:grid-cols-2 min-[400px]:gap-5">
+                <AuthField
+                  id="signup-city"
                   label="Stadt"
                   optional
                   value={form.city}
                   onChange={(e) => setField("city", e.target.value)}
                   placeholder="Berlin"
+                  autoComplete="address-level2"
+                  error={errors.city}
                 />
-                <FieldInput
+                <AuthField
+                  id="signup-phone"
                   label="Telefon"
                   optional
                   type="tel"
+                  inputMode="tel"
                   value={form.phone}
                   onChange={(e) => setField("phone", e.target.value)}
                   placeholder="+49 30 ..."
+                  autoComplete="tel"
+                  error={errors.phone}
                 />
               </div>
-              <div className="pt-2 space-y-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (validateStep2()) goToStep(3);
-                  }}
-                  disabled={!form.restaurantName || !form.slug}
-                  className="w-full gradient-primary text-white font-medium h-12 rounded-md flex items-center justify-center gap-2 text-base hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
-                >
+
+              {errorBox}
+
+              <div className="space-y-3 pt-2">
+                <AuthButton type="submit" disabled={!form.restaurantName || !form.slug || loading}>
                   Weiter zu den Einstellungen
-                  <ArrowRight className="w-4 h-4" />
-                </button>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </AuthButton>
                 <div className="text-center">
                   <button
                     type="button"
@@ -655,16 +718,17 @@ export default function SignupPage({
                       if (validateStep2()) submit();
                     }}
                     disabled={!form.restaurantName || !form.slug || loading}
-                    className="text-sm text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    className={quietButtonClass}
                   >
-                    Einstellungen überspringen & starten →
+                    {loading ? "Konto wird erstellt…" : "Einstellungen überspringen und starten"}
                   </button>
                 </div>
+                <LegalNote />
               </div>
             </div>
           )}
 
-          {/* ── Step 3: Buchungseinstellungen ─────────────────── */}
+          {/* ── Step 3: booking settings ──────────────────────── */}
           {currentStep === 3 && (
             <div className="space-y-8">
               <ToggleGroup
@@ -675,12 +739,12 @@ export default function SignupPage({
                   { value: "instant", label: "Sofortbestätigung" },
                   { value: "request", label: "Manuelle Freigabe" },
                 ]}
+                hint={
+                  form.confirmationMode === "instant"
+                    ? "Reservierungen werden sofort bestätigt."
+                    : "Sie prüfen jede Reservierungsanfrage manuell."
+                }
               />
-              <p className="text-xs text-[var(--color-outline)] -mt-4">
-                {form.confirmationMode === "instant"
-                  ? "Reservierungen werden sofort bestätigt."
-                  : "Sie prüfen jede Reservierungsanfrage manuell."}
-              </p>
 
               <ToggleGroup
                 label="Zeitslot-Intervall"
@@ -689,48 +753,37 @@ export default function SignupPage({
                   setField("slotIntervalMinutes", Number(v) as 15 | 30 | 60)
                 }
                 options={[
-                  { value: "15", label: "15 Min" },
-                  { value: "30", label: "30 Min" },
-                  { value: "60", label: "60 Min" },
+                  { value: "15", label: "15 Min." },
+                  { value: "30", label: "30 Min." },
+                  { value: "60", label: "60 Min." },
                 ]}
               />
 
               <NumberStepper
-                label="Max. Personenanzahl (Online)"
+                label="Größte Gruppe, die online buchen kann"
                 value={form.maxPartySize}
                 onChange={(v) => setField("maxPartySize", v)}
                 min={2}
                 max={30}
-                suffix="Pers."
+                unit="Personen"
               />
 
-              {submitError && (
-                <div className="rounded-md bg-[var(--color-error-container)] px-4 py-3">
-                  <p className="text-sm text-[var(--color-on-error-container)]">
-                    {submitError}
-                  </p>
-                </div>
-              )}
+              {errorBox}
 
-              <div className="pt-2 space-y-3">
-                <button
-                  type="button"
-                  onClick={() => submit()}
-                  disabled={loading}
-                  className="w-full gradient-primary text-white font-medium h-12 rounded-md flex items-center justify-center gap-2 text-base hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
-                >
+              <div className="space-y-3 pt-2">
+                <AuthButton type="submit" disabled={loading}>
                   {loading ? (
                     <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                       Konto wird erstellt…
                     </>
                   ) : (
                     <>
                       {TRIAL_DAYS}-Tage-Test starten
-                      <ArrowRight className="w-4 h-4" />
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
                     </>
                   )}
-                </button>
+                </AuthButton>
                 <div className="text-center">
                   <button
                     type="button"
@@ -742,15 +795,16 @@ export default function SignupPage({
                         maxPartySize: 8,
                       })
                     }
-                    className="text-sm text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    className={quietButtonClass}
                   >
-                    Standardwerte verwenden →
+                    Standardwerte verwenden
                   </button>
                 </div>
+                <LegalNote />
               </div>
             </div>
           )}
-        </div>
+        </form>
       </main>
     </div>
   );
