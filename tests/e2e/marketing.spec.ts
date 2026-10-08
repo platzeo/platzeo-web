@@ -1,5 +1,5 @@
 import { LOYALTY_ADDON, PLAN_LIST, RESERVATION_PACK, TRIAL_DAYS } from "@/lib/billing/plans";
-import { DEMO_SLUG } from "@/components/marketing/site";
+import { LOCAL_DEMO_SLUG as DEMO_SLUG } from "@/components/marketing/site";
 import { TEST_HOST, TEST_ORIGIN } from "../helpers/env";
 import { expect, expectNoHorizontalOverflow, test, type Page } from "./fixtures";
 

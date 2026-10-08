@@ -6,13 +6,16 @@ import type { Metadata } from "next";
  * screenshots themselves (public/photos/booking-*.webp are taken from this
  * restaurant's booking page).
  *
- * It must exist wherever the site runs. The local seed has it
- * (lib/db/seed/world.ts; tests/unit/marketing-site.test.ts checks that).
- * Production needs a restaurant with this slug that has opening hours and
- * tables, or the link leads to the 404 page.
+ * It must exist wherever the site runs. The default is production's demo
+ * restaurant, and the screenshots in public/photos are of its page. The
+ * local seed has no restaurant of that name, so local and test builds set
+ * NEXT_PUBLIC_DEMO_SLUG / NEXT_PUBLIC_DEMO_NAME to one the seed has
+ * (LOCAL_DEMO_SLUG; .env.development.local, scripts/test-env.mjs). Never set
+ * these two in .env.local: deploy builds read that file.
  */
-export const DEMO_SLUG = "alte-muehle";
-export const DEMO_NAME = "Alte Mühle";
+export const LOCAL_DEMO_SLUG = "alte-muehle";
+export const DEMO_SLUG = process.env.NEXT_PUBLIC_DEMO_SLUG || "bella-italia-mitte";
+export const DEMO_NAME = process.env.NEXT_PUBLIC_DEMO_NAME || "Bella Italia";
 
 export const SITE_NAME = "platzeo.de";
 

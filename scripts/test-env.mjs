@@ -71,6 +71,9 @@ const FIXED_ENV = {
   // http://localhost, where a browser drops cookies set for .platzeo.de.
   AUTH_COOKIE_DOMAIN: "host",
   NEXT_PUBLIC_APP_URL: TEST_ORIGIN,
+  // The marketing site's demo link must lead to a restaurant the seed has.
+  NEXT_PUBLIC_DEMO_SLUG: "alte-muehle",
+  NEXT_PUBLIC_DEMO_NAME: "Alte Mühle",
   SMTP_HOST: MAILPIT_SMTP_HOST,
   SMTP_PORT: String(MAILPIT_SMTP_PORT),
   SMTP_SECURE: "false",
@@ -149,6 +152,13 @@ export function testServerEnv() {
   // decisions we rely on, and NODE_ENV must be chosen by `next` itself.
   delete env.__NEXT_PROCESSED_ENV;
   delete env.NODE_ENV;
+  // Vitest marks its own process with VITEST, and a suite that finds no
+  // server starts one from there. The app reads that marker to tell "my code
+  // runs inside a test" (no listening connection, no timers); a server that
+  // inherits it never drains its outboxes by itself.
+  for (const key of Object.keys(env)) {
+    if (key === "VITEST" || key.startsWith("VITEST_")) delete env[key];
+  }
   return env;
 }
 

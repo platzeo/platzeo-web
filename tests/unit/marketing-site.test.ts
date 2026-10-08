@@ -9,7 +9,7 @@ import {
   STRIPE_EVENT_DAYS,
   WEBHOOK_LOG_DAYS,
 } from "@/components/marketing/privacy-facts";
-import { DEMO_SLUG, SHARE_IMAGE } from "@/components/marketing/site";
+import { DEMO_SLUG, LOCAL_DEMO_SLUG, SHARE_IMAGE } from "@/components/marketing/site";
 import { WEB_DIR } from "../../scripts/test-env.mjs";
 
 // What the marketing site, the legal pages and the help articles claim is
@@ -28,7 +28,10 @@ function numberIn(source: string, name: string): number {
 
 describe("the demo restaurant of the home page", () => {
   it("is part of the seeded world", () => {
-    expect(read("lib", "db", "seed", "world.ts")).toContain(`key: "${DEMO_SLUG}"`);
+    // Local and test builds point the demo at LOCAL_DEMO_SLUG; production
+    // keeps its own demo restaurant as the default.
+    expect(read("lib", "db", "seed", "world.ts")).toContain(`key: "${LOCAL_DEMO_SLUG}"`);
+    expect(read("scripts", "test-env.mjs")).toContain(`NEXT_PUBLIC_DEMO_SLUG: "${LOCAL_DEMO_SLUG}"`);
   });
 
   it("is named in one place only", () => {
