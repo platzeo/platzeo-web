@@ -6,7 +6,7 @@ import { authorize } from "@/lib/permissions/authorize";
 import { generateWebhookSecret, type WebhookEvent } from "@/lib/webhooks";
 import { recordEvent, initial } from "@/lib/events";
 import { readJson } from "@/lib/api-errors";
-import { parseWebhookInput, withMaskedSecret } from "./_lib/input";
+import { parseWebhookInput, webhookHostRefusal, withMaskedSecret } from "./_lib/input";
 
 export async function GET() {
   const ctx = await authorize("webhooks.read");
@@ -31,6 +31,9 @@ export async function POST(request: NextRequest) {
 
   const input = parseWebhookInput(body, "create");
   if (input instanceof Response) return input;
+  // A public-looking name that leads into a private network (AR-11).
+  const hostRefused = await webhookHostRefusal(input.url);
+  if (hostRefused) return hostRefused;
 
   const [created] = await db
     .insert(webhooks)

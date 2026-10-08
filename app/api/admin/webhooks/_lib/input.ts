@@ -8,6 +8,7 @@
  */
 import { z } from "zod";
 import { WEBHOOK_EVENTS } from "@/lib/webhooks";
+import { webhookHostCheck } from "@/lib/webhook-host-check";
 import { isPublicHttpUrl } from "@/lib/security";
 import { API_ERRORS, apiError, fieldErrors, validationError, type ApiErrorCode } from "@/lib/api-errors";
 
@@ -49,14 +50,32 @@ const URL_REFUSALS: Record<string, UrlRefusal> = {
 /**
  * Why `url` cannot be a webhook target, or null when it can. This is the
  * check by the text of the address; a public name that resolves to a private
- * address passes here and is refused when a delivery is made (`safeRequest`
- * in lib/webhooks.ts checks the address it connects to).
+ * address passes here and is refused by `webhookHostRefusal` below when the
+ * webhook is saved, and again when a delivery is made (`safeRequest` in
+ * lib/webhooks.ts checks the address it connects to).
  */
 export function webhookUrlRefusal(url: string): { code: UrlRefusal; reason: string } | null {
   const check = isPublicHttpUrl(url);
   if (check.ok) return null;
   const reason = check.reason ?? "blocked";
   return { code: URL_REFUSALS[reason] ?? "WEBHOOK_URL_NOT_PUBLIC", reason };
+}
+
+export const WEBHOOK_HOST_PRIVATE =
+  "Der Name dieser Adresse führt in ein privates Netz oder auf den eigenen Rechner. Ein Webhook braucht eine Adresse, die aus dem Internet erreichbar ist.";
+
+/**
+ * The second check of a target address, by where its name leads: the 400 to
+ * send when the host resolves to a private address, otherwise null. A name
+ * that does not resolve right now is saved; the delivery log reports it.
+ */
+export async function webhookHostRefusal(url: string): Promise<Response | null> {
+  if ((await webhookHostCheck(url)) !== "private") return null;
+  return apiError("WEBHOOK_URL_NOT_PUBLIC", {
+    error: WEBHOOK_HOST_PRIVATE,
+    errors: { url: WEBHOOK_HOST_PRIVATE },
+    reason: "private_ip",
+  });
 }
 
 // ── Custom headers ──────────────────────────────────────────────────

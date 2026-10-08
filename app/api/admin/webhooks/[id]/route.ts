@@ -6,7 +6,7 @@ import { authorize } from "@/lib/permissions/authorize";
 import { type WebhookEvent } from "@/lib/webhooks";
 import { recordEvent, change, diff, touched } from "@/lib/events";
 import { apiError, isUuid, readJson } from "@/lib/api-errors";
-import { parseWebhookInput, withMaskedSecret } from "../_lib/input";
+import { parseWebhookInput, webhookHostRefusal, withMaskedSecret } from "../_lib/input";
 
 const AUDIT_DIFF_FIELDS = [
   "name",
@@ -66,6 +66,10 @@ export async function PATCH(
 
   const input = parseWebhookInput(body, "update");
   if (input instanceof Response) return input;
+  if (input.url !== undefined) {
+    const hostRefused = await webhookHostRefusal(input.url);
+    if (hostRefused) return hostRefused;
+  }
 
   const updates: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(input)) {
