@@ -1362,7 +1362,7 @@ Ein Gerät der Staff-App arbeitet mit der Rolle der Person, für die es angemeld
 
 Neue Teammitglieder laden Sie unter **Einstellungen → Team** mit *Person einladen* ein: Name, E-Mail-Adresse und Rolle. Die Person erhält eine E-Mail mit einem Link, der 72 Stunden gilt. Darüber nimmt sie die Einladung an oder lehnt sie ab. Ohne platzeo-Konto legt sie beim Annehmen ihr Passwort fest, mit Konto meldet sie sich an und nimmt an. Zum Team gehört sie erst, wenn sie angenommen hat.
 
-Offene, abgelaufene und abgelehnte Einladungen stehen auf derselben Seite. Dort senden Sie eine Einladung mit *Erneut senden* noch einmal oder nehmen sie mit *Einladung zurückziehen* zurück.
+Offene, abgelaufene und abgelehnte Einladungen stehen auf derselben Seite. Dort senden Sie eine Einladung mit *Erneut senden* noch einmal oder nehmen sie mit *Zurückziehen* zurück.
 
 Der letzte Inhaber eines Restaurants lässt sich weder entfernen noch herabstufen.`,
       },
