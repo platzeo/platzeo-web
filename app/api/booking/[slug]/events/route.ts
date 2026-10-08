@@ -41,12 +41,12 @@ export async function GET(
   }
 
   const now = new Date();
-  // A restaurant that is not set up yet, or that the platform has locked,
-  // shows nothing.
-  if (!restaurantIsLive(restaurant) || restaurant.status === "suspended") {
+  // A restaurant that is not set up yet shows nothing.
+  if (!restaurantIsLive(restaurant)) {
     return Response.json({ events: [], bookingOpen: false }, { headers: CORS });
   }
-  // Events stay visible while online booking is paused; signing up is closed.
+  // Events stay visible while online booking is paused (also by a platform
+  // lock); signing up is closed.
   const bookingOpen = (await loadBookingGate(restaurant, now)).extras.open;
 
   const rows = await db

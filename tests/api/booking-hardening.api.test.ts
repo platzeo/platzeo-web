@@ -696,18 +696,8 @@ describe("a restaurant that is not live", () => {
     expect([signup.status, code(signup)]).toEqual([403, "BOOKING_DISABLED"]);
   });
 
-  it("shows no events of a restaurant the platform has locked", async () => {
-    const { restaurant } = await createBookableRestaurant({ status: "suspended" });
-    await db.insert(schema.events).values({
-      restaurantId: restaurant.id,
-      title: "Abend",
-      slug: "abend",
-      startsAt: zonedDateTime(DATE, "19:00"),
-      endsAt: zonedDateTime(DATE, "22:00"),
-      published: true,
-    });
-    expect((await request(`/api/booking/${restaurant.slug}/events`)).json()).toEqual({ events: [], bookingOpen: false });
-  });
+  // The events of a locked restaurant stay listed with sign-up closed; that
+  // is covered in tests/api/billing-quota.api.test.ts.
 
   // TT-028, G-30
   it("hands out opening hours without the rows behind them", async () => {
