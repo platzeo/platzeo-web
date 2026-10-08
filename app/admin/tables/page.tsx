@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { Armchair, ChevronDown, Globe, LayoutGrid, Link2, Map, Settings } from "lucide-react";
 import { AdminHeader, QuickAddButton, QuickWalkInButton } from "@/components/admin/header";
+import { Button } from "@/components/ui/button";
 import { useAccess } from "@/components/access-provider";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { todayStr } from "@/lib/dates";
@@ -123,7 +124,7 @@ function StatusDropdown({
 }
 
 export default function TablesPage() {
-  const { tables, areas, tags, resources, refetchTables, refetchResources, setSelectedDate } = useAdminStore();
+  const { tables, areas, tags, resources, refetchTables, refetchResources, setSelectedDate, error } = useAdminStore();
   const { canAny } = useAccess();
   const canManage = canAny(["tables.manage", "floorplan.edit"]);
 
@@ -171,7 +172,8 @@ export default function TablesPage() {
     <div className="flex-1 flex flex-col">
       <AdminHeader
         title="Tische"
-        subtitle={`${tables.length} Tische in ${areas.length} Bereichen`}
+        // Tables that did not load are not "0 Tische".
+        subtitle={error ? undefined : `${tables.length} Tische in ${areas.length} Bereichen`}
         action={
           <div className="flex items-center gap-2">
             <QuickWalkInButton />
@@ -220,6 +222,14 @@ export default function TablesPage() {
         }
       />
 
+      {error ? (
+        <div role="alert" className="flex-1 flex flex-col items-center justify-center gap-4 px-6 py-16 text-center">
+          <p className="text-sm text-[var(--color-on-surface)] max-w-sm">{error}</p>
+          <Button variant="secondary" className="h-11" onClick={() => window.location.reload()}>
+            Seite neu laden
+          </Button>
+        </div>
+      ) : (
       <main className="flex-1 px-4 sm:px-8 py-4 sm:py-6 flex flex-col gap-4 sm:gap-6">
         {/* Status summary */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -360,6 +370,7 @@ export default function TablesPage() {
           </div>
         )}
       </main>
+      )}
 
       <TableInfoPanel table={infoTable} onClose={() => setInfoTable(null)} />
       <ResourceInfoPanel resource={infoResource} onClose={() => setInfoResourceId(null)} />

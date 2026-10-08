@@ -28,6 +28,7 @@ export default function TableEditorPage() {
     openTableForm,
     openDeleteTable,
     closeModal,
+    error: loadError,
   } = useAdminStore();
 
   // The page opens for somebody who may manage tables or edit the plan
@@ -54,7 +55,8 @@ export default function TableEditorPage() {
     <div className="flex-1 flex flex-col">
       <AdminHeader
         title="Tische & Raumplan"
-        subtitle={`${tables.length} Tische · ${areas.length} Bereiche`}
+        // Tables that did not load are not "0 Tische".
+        subtitle={loadError ? undefined : `${tables.length} Tische · ${areas.length} Bereiche`}
         action={
           // On a phone the two view buttons show their icon only: with their
           // words the row was wider than the screen and "+ Tisch" was cut off.
@@ -118,6 +120,14 @@ export default function TableEditorPage() {
         )}
       </div>
 
+      {loadError ? (
+        <div role="alert" className="flex-1 flex flex-col items-center justify-center gap-4 px-6 py-16 text-center">
+          <p className="text-sm text-[var(--color-on-surface)] max-w-sm">{loadError}</p>
+          <Button variant="secondary" className="h-11" onClick={() => window.location.reload()}>
+            Seite neu laden
+          </Button>
+        </div>
+      ) : (
       <main className="flex-1 px-4 sm:px-8 py-4 sm:py-6 flex flex-col gap-4 sm:gap-6">
         {/* Areas and tags stand next to the plan only where it keeps enough
             room for itself; on a tablet they follow below it. */}
@@ -248,6 +258,7 @@ export default function TableEditorPage() {
           </aside>
         </div>
       </main>
+      )}
 
       <TableModal
         open={modal.type === "table-form"}

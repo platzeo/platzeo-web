@@ -160,7 +160,8 @@ const TABLE_STATUS_LABELS: Record<Table["status"], string> = {
 };
 
 interface StatItemProps {
-  value: number;
+  /** null: not known (still loading, or the request failed). Never shown as 0. */
+  value: number | null;
   label: string;
   sub: string;
   accentColor: string;
@@ -178,7 +179,7 @@ function StatItem({ value, label, sub, accentColor }: StatItemProps) {
           className="font-display text-[2rem] font-semibold leading-none"
           style={{ color: "var(--color-on-surface)" }}
         >
-          {value}
+          {value ?? <span aria-label="nicht bekannt">–</span>}
         </p>
         <p className="text-sm font-medium text-[var(--color-on-surface)] mt-2">
           {label}
@@ -248,6 +249,11 @@ export default function DashboardPage() {
 
   const sorted = [...reservations].sort((a, b) => a.time.localeCompare(b.time));
 
+  // A day whose list did not arrive is not a day with 0 reservations: the
+  // figures say so instead of counting an empty list.
+  const dayKnown = reservationsLoaded && !reservationsError;
+  const dayUnknown = reservationsError ? "nicht geladen" : "wird geladen…";
+
   if (loading && reservations.length === 0 && !reservationsLoaded && !reservationsError) {
     return (
       <div className="flex-1 flex flex-col">
@@ -281,15 +287,15 @@ export default function DashboardPage() {
         {/* ── Stats strip ─────────────────────────────────────── */}
         <div className="bg-[var(--color-surface-container-low)] rounded-xl px-4 sm:px-7 py-5 sm:py-6 grid grid-cols-2 xl:grid-cols-4 gap-4 sm:gap-8">
           <StatItem
-            value={stats.totalReservations}
+            value={dayKnown ? stats.totalReservations : null}
             label="Reservierungen"
-            sub="heute aktiv"
+            sub={dayKnown ? "heute aktiv" : dayUnknown}
             accentColor="var(--color-primary)"
           />
           <StatItem
-            value={stats.totalCovers}
+            value={dayKnown ? stats.totalCovers : null}
             label="Gäste"
-            sub="erwartete Personen"
+            sub={dayKnown ? "erwartete Personen" : dayUnknown}
             accentColor="var(--color-tertiary)"
           />
           <StatItem
@@ -299,9 +305,9 @@ export default function DashboardPage() {
             accentColor="var(--color-status-confirmed)"
           />
           <StatItem
-            value={stats.pending}
+            value={dayKnown ? stats.pending : null}
             label="Offene Anfragen"
-            sub="warten auf Bestätigung"
+            sub={dayKnown ? "warten auf Bestätigung" : dayUnknown}
             accentColor="var(--color-status-pending)"
           />
         </div>

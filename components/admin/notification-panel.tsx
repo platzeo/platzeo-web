@@ -47,7 +47,7 @@ function activityTime(r: Reservation): string {
 }
 
 export function NotificationPanel({ open, onClose }: NotificationPanelProps) {
-  const { reservations, openReservationDetail } = useAdminStore();
+  const { reservations, reservationsError, reservationsLoaded, openReservationDetail } = useAdminStore();
 
   const pending = reservations.filter((r) => r.status === "pending");
   const recent = [...reservations]
@@ -99,7 +99,16 @@ export function NotificationPanel({ open, onClose }: NotificationPanelProps) {
         <h3 className="text-sm font-semibold text-[var(--color-on-surface)] mb-3">
           Letzte Aktivität heute
         </h3>
-        {recent.length === 0 ? (
+        {reservationsError ? (
+          // A list that did not arrive is not a day without activity.
+          <p role="alert" className="text-sm text-[var(--color-on-surface)] py-8 text-center">
+            {reservationsError}
+          </p>
+        ) : !reservationsLoaded ? (
+          <p className="text-sm text-[var(--color-on-surface-variant)] py-8 text-center">
+            Wird geladen…
+          </p>
+        ) : recent.length === 0 ? (
           <p className="text-sm text-[var(--color-on-surface-variant)] py-8 text-center">
             Keine Aktivität
           </p>
