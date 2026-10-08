@@ -10,7 +10,14 @@ import { Modal } from "@/components/ui/modal";
 import { api, ApiError } from "@/lib/api";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import type { ResourcePriceMode } from "@/lib/resource-pricing";
-import { displayClock, endForStorage, endsNextDay, openingHoursProblems } from "@/lib/resource-slots";
+import {
+  displayClock,
+  endForStorage,
+  endsNextDay,
+  fullDayEnd,
+  isFullDay,
+  openingHoursProblems,
+} from "@/lib/resource-slots";
 import { cn } from "@/lib/utils";
 import { PictureField } from "@/components/admin/picture-field";
 import {
@@ -79,7 +86,9 @@ function formOf(r: ResourceRow): FormState {
 const stored = (h: HoursRow) => ({
   dayOfWeek: h.dayOfWeek,
   startTime: h.startTime,
-  endTime: endForStorage(h.startTime, h.endClock),
+  // The same time twice is 24 hours only when the row says so (AR-09).
+  endTime:
+    (h.allDay && h.startTime === h.endClock ? fullDayEnd(h.startTime) : null) ?? endForStorage(h.startTime, h.endClock),
   isActive: true,
 });
 
@@ -149,6 +158,7 @@ export function ResourceForm({
           dayOfWeek: r.dayOfWeek,
           startTime: displayClock(r.startTime),
           endClock: displayClock(r.endTime),
+          ...(isFullDay(r.startTime, r.endTime) ? { allDay: true } : {}),
         }));
         setHours(loaded);
         setInitial(JSON.stringify([formOf(resource), loaded]));
@@ -191,7 +201,15 @@ export function ResourceForm({
   // A refused number is typed input too: closing asks before it is lost.
   const dirty = changed || numbers.invalid;
   const setRow = (idx: number, patch: Partial<HoursRow>) => {
-    setHours((rows) => rows.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
+    setHours((rows) =>
+      rows.map((r, i) => {
+        if (i !== idx) return r;
+        const { allDay, ...next } = { ...r, ...patch };
+        // "Rund um die Uhr" belongs to the same time twice: once the times
+        // differ it is gone, so typing the same time again later asks anew.
+        return allDay && next.startTime === next.endClock ? { ...next, allDay: true } : next;
+      }),
+    );
     setRowErrors({});
   };
 
@@ -403,6 +421,8 @@ export function ResourceForm({
                   )}
                   {hours.map((h, idx) => {
                     const nextDay = endsNextDay(endForStorage(h.startTime, h.endClock));
+                    // Offered where it can be meant: the same time twice.
+                    const sameTime = h.startTime !== "" && h.startTime === h.endClock;
                     return (
                       <div key={idx} className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <div className="order-1 flex-1 min-w-[7rem] sm:flex-none sm:w-36">
@@ -446,6 +466,23 @@ export function ResourceForm({
                         >
                           <Trash2 className="w-4 h-4" />
                         </Button>
+                        {sameTime && (
+                          <label className={cn(CHECK_ROW, "order-4 basis-full")}>
+                            <input
+                              type="checkbox"
+                              className="mt-0.5"
+                              checked={h.allDay === true}
+                              onChange={(e) => setRow(idx, { allDay: e.target.checked })}
+                            />
+                            <span>
+                              Rund um die Uhr
+                              <span className={cn(HINT, "block")}>
+                                24 Stunden ab {h.startTime} Uhr, bis {h.endClock} Uhr am Folgetag. Ohne Haken hätte
+                                das Zeitfenster keine Dauer.
+                              </span>
+                            </span>
+                          </label>
+                        )}
                         {rowErrors[idx] ? (
                           <p role="alert" className="order-4 basis-full text-xs text-[var(--color-error)]">
                             {rowErrors[idx]}
@@ -470,6 +507,7 @@ export function ResourceForm({
                           dayOfWeek: rows.length > 0 ? Math.min(6, rows[rows.length - 1].dayOfWeek + 1) : 0,
                           startTime: rows[rows.length - 1]?.startTime ?? "10:00",
                           endClock: rows[rows.length - 1]?.endClock ?? "22:00",
+                          ...(rows[rows.length - 1]?.allDay ? { allDay: true } : {}),
                         },
                       ]);
                       setRowErrors({});

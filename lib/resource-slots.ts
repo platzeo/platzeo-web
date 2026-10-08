@@ -83,6 +83,23 @@ export function endForStorage(startTime: string, endClock: string): string {
   return minutesToClock(sameDay < start % MINUTES_PER_DAY ? sameDay + MINUTES_PER_DAY : sameDay);
 }
 
+/**
+ * A window of exactly 24 hours: on a clock it starts and ends at the same
+ * time, which `endForStorage` leaves as a window without length. The form
+ * asks ("rund um die Uhr") and stores this end when the answer is yes.
+ */
+export function fullDayEnd(startTime: string): string | null {
+  const start = clockToMinutes(startTime);
+  return start === null ? null : minutesToClock((start % MINUTES_PER_DAY) + MINUTES_PER_DAY);
+}
+
+/** Is this stored window exactly 24 hours long? */
+export function isFullDay(startTime: string, endTime: string): boolean {
+  const start = clockToMinutes(startTime);
+  const end = clockToMinutes(endTime);
+  return start !== null && end !== null && end - start === MINUTES_PER_DAY;
+}
+
 // ─── Checking a set of hours ────────────────────────────────────────
 
 export const HOURS_MESSAGES = {

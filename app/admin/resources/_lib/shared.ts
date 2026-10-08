@@ -51,6 +51,11 @@ export interface ResourceRow {
 
 /** A row of the hours editor: both times as a clock shows them ("17:00", "01:00"). */
 export interface HoursRow {
+  /**
+   * "Rund um die Uhr": the same time twice means 24 hours. Without it the
+   * same time twice is a window without length and is refused.
+   */
+  allDay?: boolean;
   dayOfWeek: number;
   startTime: string;
   endClock: string;

@@ -295,3 +295,19 @@ describe("bookingInstantProblem", () => {
     expect(bookingInstantProblem(RULES, start, plusMinutes(start, 150), night)).toBe("too_long");
   });
 });
+
+// AR-09: a window of exactly 24 hours starts and ends at the same clock time.
+describe("a window around the clock", () => {
+  it("ends 24 hours after its start and is told from a window without length", async () => {
+    const { fullDayEnd, isFullDay } = await import("@/lib/resource-slots");
+    expect(fullDayEnd("08:00")).toBe("32:00");
+    expect(fullDayEnd("00:00")).toBe("24:00");
+    expect(fullDayEnd("ab")).toBeNull();
+    expect(isFullDay("08:00:00", "32:00:00")).toBe(true);
+    expect(isFullDay("08:00", "08:00")).toBe(false);
+    expect(isFullDay("17:00", "25:00")).toBe(false);
+    // The stored form passes the check, the same time twice does not.
+    expect(openingHoursProblems([row(1, "08:00", "32:00")])).toEqual({});
+    expect(Object.keys(openingHoursProblems([row(1, "08:00", "08:00")]))).toEqual(["0"]);
+  });
+});
