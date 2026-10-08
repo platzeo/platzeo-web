@@ -300,7 +300,9 @@ function Trials({ data, now }: { data: Overview; now: string }) {
         {trials.endingSoon.length === 0
           ? `In den nächsten ${trials.windowDays} Tagen endet keine Testphase.`
           : `${plural(trials.endingSoon.length, "Testphase endet", "Testphasen enden")} in den nächsten ${trials.windowDays} Tagen.`}{" "}
-        Insgesamt {trials.running === 1 ? "läuft 1 Testphase" : `laufen ${trials.running} Testphasen`}.{" "}
+        {trials.running === 0
+          ? "Zurzeit läuft keine Testphase."
+          : `Insgesamt ${trials.running === 1 ? "läuft 1 Testphase" : `laufen ${trials.running} Testphasen`}.`}{" "}
         <Link href="/platform/billing?filter=trialing" className={linkClass}>
           Alle Testphasen
         </Link>
@@ -546,7 +548,11 @@ function Health({ data, now }: { data: Overview; now: string }) {
       <Lead>
         {rows.length === 0
           ? "Es gibt noch kein Restaurant."
-          : `${closed} von ${plural(rows.length, "Buchungsseite", "Buchungsseiten")} ${closed === 1 ? "ist" : "sind"} geschlossen. Geschlossene stehen oben.`}{" "}
+          : closed === 0
+            ? rows.length === 1
+              ? "Die Buchungsseite ist offen."
+              : `Alle ${rows.length} Buchungsseiten sind offen.`
+            : `${closed} von ${rows.length} Buchungsseiten ${closed === 1 ? "ist" : "sind"} geschlossen. Geschlossene stehen oben.`}{" "}
         Die letzte Anmeldung ist die jüngste Web-Anmeldung eines Teammitglieds des Restaurants.
       </Lead>
       {rows.length > 0 && (

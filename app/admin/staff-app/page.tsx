@@ -81,6 +81,39 @@ interface SessionRow {
   active: boolean;
 }
 
+type DeviceAction = "rename" | "lock" | "unlock" | "signout" | "remove";
+
+/** What a question asks, and the label of the button that confirms it. */
+const DEVICE_QUESTIONS: Record<Exclude<DeviceAction, "rename">, { text: string; confirm: string; destructive: boolean }> = {
+  lock: {
+    text: "Das Gerät wird sofort abgemeldet und kann nicht neu angemeldet werden, bis Sie es entsperren.",
+    confirm: "Gerät sperren",
+    destructive: true,
+  },
+  unlock: {
+    text: "Das Gerät kann danach wieder per QR-Code angemeldet werden. Frühere Sitzungen bleiben beendet.",
+    confirm: "Gerät entsperren",
+    destructive: false,
+  },
+  signout: {
+    text: "Alle aktiven Sitzungen dieses Geräts werden beendet. Das Gerät bleibt in der Liste und kann per QR-Code neu angemeldet werden.",
+    confirm: "Gerät abmelden",
+    destructive: true,
+  },
+  remove: {
+    text: "Das Gerät wird abgemeldet und aus der Liste entfernt. Das lässt sich nicht rückgängig machen; für eine neue Anmeldung koppeln Sie es wie ein neues Gerät.",
+    confirm: "Gerät entfernen",
+    destructive: true,
+  },
+};
+
+const DEVICE_QUESTION_TITLES: Record<Exclude<DeviceAction, "rename">, (name: string) => string> = {
+  lock: (name) => `${name} sperren?`,
+  unlock: (name) => `${name} entsperren?`,
+  signout: (name) => `${name} abmelden?`,
+  remove: (name) => `${name} entfernen?`,
+};
+
 /** The stored set of a device as the pickers need it. */
 function storedSet(device: Device): Permission[] | null {
   return device.permissions === null || device.permissions === undefined
@@ -124,6 +157,10 @@ export default function StaffAppPage() {
   const [accessSaving, setAccessSaving] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // The question that is open for one device (rename, lock, sign out, remove).
+  const [deviceAction, setDeviceAction] = useState<{ id: string; what: DeviceAction } | null>(null);
+  const [deviceBusy, setDeviceBusy] = useState(false);
+  const [renameValue, setRenameValue] = useState("");
   const detailRef = useRef<HTMLDivElement>(null);
   const [devices, setDevices] = useState<Device[]>([]);
   // `loading` = first load only (full spinner); `refreshing` = silent
@@ -321,16 +358,9 @@ export default function StaffAppPage() {
   }
 
   async function reauthenticateDevice(device: Device) {
-    if (device.locked) {
-      alert("Das Gerät ist gesperrt. Bitte zuerst entsperren.");
-      return;
-    }
-    if (
-      !confirm(
-        `Gerät "${device.name || "Unbenannt"}" neu anmelden? Alle aktiven Sitzungen werden beendet; bestehende Berechtigungen bleiben erhalten.`
-      )
-    )
-      return;
+    // The button is not offered for a locked device.
+    if (device.locked) return;
+    setDeviceAction(null);
     setGenerating(true);
     setSelectedUser(device.userId);
     setReauthDevice(device);
@@ -355,62 +385,52 @@ export default function StaffAppPage() {
     }
   }
 
-  async function toggleLock(device: Device) {
-    const locking = !device.locked;
-    if (locking && !confirm(`Gerät "${device.name || "Unbenannt"}" sperren? Aktive Sitzungen werden beendet.`)) return;
-    const res = await fetch(`/api/admin/staff-app/devices/${device.id}`, {
-      method: "PATCH",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ locked: locking }),
-    });
-    if (!res.ok) {
-      alert("Aktion fehlgeschlagen");
-      return;
+  /** Lock, unlock, sign out, remove or rename a device; errors stay in the page. */
+  async function runDeviceAction(device: Device, what: DeviceAction, name?: string) {
+    setDeviceBusy(true);
+    setActionError(null);
+    const label = device.name || "Das Gerät";
+    try {
+      if (what === "remove") {
+        await accessRequest(`/api/admin/staff-app/devices/${device.id}`, { method: "DELETE" });
+        setNotice(`${label} wurde entfernt und abgemeldet.`);
+      } else if (what === "signout") {
+        await accessRequest(`/api/admin/staff-app/devices/${device.id}/sessions`, { method: "DELETE" });
+        setNotice(`${label} wurde abgemeldet. Es kann per QR-Code neu angemeldet werden.`);
+      } else if (what === "rename") {
+        const next = (name ?? "").trim();
+        await accessRequest(`/api/admin/staff-app/devices/${device.id}`, {
+          method: "PATCH",
+          json: { name: next },
+        });
+        setNotice(`Das Gerät heißt jetzt „${next || "Unbenanntes Gerät"}“.`);
+      } else {
+        await accessRequest(`/api/admin/staff-app/devices/${device.id}`, {
+          method: "PATCH",
+          json: { locked: what === "lock" },
+        });
+        setNotice(
+          what === "lock"
+            ? `${label} ist gesperrt und wurde abgemeldet.`
+            : `${label} ist entsperrt. Es muss per QR-Code neu angemeldet werden.`,
+        );
+      }
+      setDeviceAction(null);
+      await load();
+    } catch (err) {
+      setActionError(messageOf(err));
+    } finally {
+      setDeviceBusy(false);
     }
-    await load();
   }
 
-  async function revokeSessions(device: Device) {
-    if (!confirm(`Alle aktiven Sitzungen für "${device.name || "Unbenannt"}" beenden?`)) return;
-    const res = await fetch(`/api/admin/staff-app/devices/${device.id}/sessions`, {
-      method: "DELETE",
-      credentials: "include",
-    });
-    if (!res.ok) {
-      alert("Abmelden fehlgeschlagen");
-      return;
-    }
-    await load();
-  }
-
-  async function removeDevice(device: Device) {
-    if (!confirm(`Gerät "${device.name || "Unbenannt"}" entfernen? Dies kann nicht rückgängig gemacht werden.`)) return;
-    const res = await fetch(`/api/admin/staff-app/devices/${device.id}`, {
-      method: "DELETE",
-      credentials: "include",
-    });
-    if (!res.ok) {
-      alert("Entfernen fehlgeschlagen");
-      return;
-    }
-    await load();
-  }
-
-  async function renameDevice(device: Device) {
-    const name = prompt("Neuer Name für das Gerät", device.name);
-    if (name == null || name === device.name) return;
-    const res = await fetch(`/api/admin/staff-app/devices/${device.id}`, {
-      method: "PATCH",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name }),
-    });
-    if (!res.ok) {
-      alert("Umbenennen fehlgeschlagen");
-      return;
-    }
-    await load();
+  function askDevice(device: Device, what: DeviceAction) {
+    setPairingFor(null);
+    setEditingAccess(null);
+    setActionError(null);
+    setNotice(null);
+    setRenameValue(device.name ?? "");
+    setDeviceAction({ id: device.id, what });
   }
 
   async function openSessions(device: Device) {
@@ -616,7 +636,7 @@ export default function StaffAppPage() {
                       {notice}
                     </p>
                   )}
-                  {actionError && !pairingFor && !editingAccess && (
+                  {actionError && !pairingFor && !editingAccess && !deviceAction && (
                     <p role="alert" className="mt-4 text-sm leading-relaxed text-[var(--color-error)]">
                       {actionError}
                     </p>
@@ -860,6 +880,21 @@ export default function StaffAppPage() {
                                     />
                                   </div>
                                 </div>
+                              ) : deviceAction?.id === d.id ? (
+                                <DeviceQuestion
+                                  key={`${d.id}-${deviceAction.what}`}
+                                  what={deviceAction.what}
+                                  deviceName={deviceName}
+                                  renameValue={renameValue}
+                                  onRename={setRenameValue}
+                                  busy={deviceBusy}
+                                  error={actionError}
+                                  onConfirm={() => runDeviceAction(d, deviceAction.what, renameValue)}
+                                  onCancel={() => {
+                                    setDeviceAction(null);
+                                    setActionError(null);
+                                  }}
+                                />
                               ) : (
                                 <div className="mt-3 flex gap-2 flex-wrap">
                                   {mayManage && !aboveMe && selectedRolePermissions !== null && (
@@ -871,6 +906,7 @@ export default function StaffAppPage() {
                                         setPairingFor(null);
                                         setActionError(null);
                                         setNotice(null);
+                                        setDeviceAction(null);
                                         setEditingAccess(d.id);
                                       }}
                                     >
@@ -896,16 +932,16 @@ export default function StaffAppPage() {
                                   )}
                                   {mayManage && (
                                     <>
-                                      <Button size="sm" variant="secondary" className={FOCUS_RING} onClick={() => renameDevice(d)}>
+                                      <Button size="sm" variant="secondary" className={FOCUS_RING} onClick={() => askDevice(d, "rename")}>
                                         Umbenennen
                                       </Button>
                                       {d.activeSessions > 0 && !d.locked && (
-                                        <Button size="sm" variant="secondary" className={FOCUS_RING} onClick={() => revokeSessions(d)}>
+                                        <Button size="sm" variant="secondary" className={FOCUS_RING} onClick={() => askDevice(d, "signout")}>
                                           <LogOut className="w-4 h-4" />
                                           Abmelden
                                         </Button>
                                       )}
-                                      <Button size="sm" variant="secondary" className={FOCUS_RING} onClick={() => toggleLock(d)}>
+                                      <Button size="sm" variant="secondary" className={FOCUS_RING} onClick={() => askDevice(d, d.locked ? "unlock" : "lock")}>
                                         {d.locked ? (
                                           <>
                                             <Unlock className="w-4 h-4" />
@@ -922,7 +958,7 @@ export default function StaffAppPage() {
                                         size="sm"
                                         variant="secondary"
                                         className={FOCUS_RING}
-                                        onClick={() => removeDevice(d)}
+                                        onClick={() => askDevice(d, "remove")}
                                         aria-label={`${deviceName} entfernen`}
                                       >
                                         <Trash2 className="w-4 h-4" />
@@ -1021,5 +1057,89 @@ export default function StaffAppPage() {
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * The question for one device, in place of its buttons: a new name, or a
+ * confirmation for locking, signing out and removing. Takes the focus when
+ * it opens.
+ */
+function DeviceQuestion({
+  what,
+  deviceName,
+  renameValue,
+  onRename,
+  busy,
+  error,
+  onConfirm,
+  onCancel,
+}: {
+  what: DeviceAction;
+  deviceName: string;
+  renameValue: string;
+  onRename: (value: string) => void;
+  busy: boolean;
+  error: string | null;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const first = useRef<HTMLInputElement & HTMLButtonElement>(null);
+  useEffect(() => {
+    first.current?.focus();
+  }, []);
+  const question = what === "rename" ? null : DEVICE_QUESTIONS[what];
+  const title = what === "rename" ? `${deviceName} umbenennen` : DEVICE_QUESTION_TITLES[what](deviceName);
+  return (
+    <form
+      role="group"
+      aria-label={title}
+      className="mt-4 rounded-lg bg-[var(--color-surface-container-lowest)] px-4 py-5 sm:px-6"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onConfirm();
+      }}
+    >
+      <h4 className="text-sm font-semibold text-[var(--color-on-surface)] break-words">{title}</h4>
+      {question ? (
+        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--color-on-surface)]">{question.text}</p>
+      ) : (
+        <div className="mt-3 flex max-w-md flex-col gap-1">
+          <label htmlFor="device-name" className="text-sm font-medium text-[var(--color-on-surface)]">
+            Name des Geräts
+          </label>
+          <input
+            id="device-name"
+            ref={first}
+            value={renameValue}
+            maxLength={100}
+            onChange={(e) => onRename(e.target.value)}
+            className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent"
+          />
+          <p className="text-xs leading-relaxed text-[var(--color-on-surface-variant)]">
+            Zum Beispiel „Tablet Empfang“. So erkennen Sie das Gerät in dieser Liste wieder.
+          </p>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="mt-3 text-sm leading-relaxed text-[var(--color-error)]">
+          {error}
+        </p>
+      )}
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Button
+          ref={question ? first : undefined}
+          type="submit"
+          variant={question?.destructive ? "destructive" : "primary"}
+          disabled={busy}
+          className={FOCUS_RING}
+        >
+          {busy ? "Einen Moment …" : question ? question.confirm : "Name speichern"}
+        </Button>
+        <Button type="button" variant="ghost" disabled={busy} onClick={onCancel} className={FOCUS_RING}>
+          Abbrechen
+        </Button>
+      </div>
+    </form>
   );
 }
