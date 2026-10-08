@@ -6,7 +6,7 @@ import { login } from "../helpers/auth";
 import { createBookableRestaurant, createOwnedRestaurant } from "../helpers/fixtures";
 import { mailLink, toTestUrl, waitForMail } from "../helpers/mailpit";
 import { request } from "../helpers/http";
-import { expect, expectNoHorizontalOverflow, knownBug, test, type Page } from "./fixtures";
+import { expect, expectNoHorizontalOverflow, test, type Page } from "./fixtures";
 
 /**
  * Pick a day in the booking calendar. The calendar opens on the current
@@ -116,8 +116,8 @@ test("the booking page itself refuses to be framed", async ({ page, partnerSite 
   await expect(page.frameLocator("#page").getByText("Nicht im Rahmen")).toHaveCount(0);
 });
 
-// The manage page prints the time as the database returns it.
-knownBug("TT-019", "the manage page shows the time without seconds", async ({ page }) => {
+// TT-019: the manage page printed the time as the database returns it.
+test("the manage page shows the time without seconds", async ({ page }) => {
   const { restaurant } = await createBookableRestaurant();
   const email = uniqueEmail("gast");
   const res = await request(`/api/booking/${restaurant.slug}/reserve`, {
