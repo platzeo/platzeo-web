@@ -1,8 +1,9 @@
+import { createHmac } from "crypto";
 import { type NextRequest } from "next/server";
 import { cookies } from "next/headers";
+import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { oauthAuthorizationCodes } from "@/lib/db/schema";
-import { recordEvent, change } from "@/lib/events";
 import { oauthBaseUrl } from "@/lib/oauth-clients";
 import { connectChoices, signedInPerson } from "@/lib/oauth/connect";
 import { htmlResponse, noticePage } from "@/lib/oauth/pages";
@@ -22,6 +23,20 @@ import { generateSecureToken, hashToken, safeEqual, appBaseUrl } from "@/lib/sec
 // read, and what is answered when it is wrong: lib/oauth/request.ts.
 
 const CSRF_COOKIE = "oauth_csrf";
+
+/**
+ * The authorization code of a consent form, derived from the value the form
+ * carries. A form that is posted twice (a double click on "Erlauben" with a
+ * slow network: both requests carry the cookie) therefore gets the same code
+ * twice, and the database holds one row for it (`consent_key`, finding
+ * V2M-O1). Without the server's secret nobody can compute the code from the
+ * form value, which the page and the address bar show.
+ */
+function consentCode(csrf: string): string {
+  const secret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
+  if (!secret) throw new Error("AUTH_SECRET is not set");
+  return createHmac("sha256", secret).update(`oauth-authorization-code:${csrf}`).digest("base64url");
+}
 
 /**
  * GET /api/oauth/authorize
@@ -97,8 +112,13 @@ function stale(request: Request, description: string, status = 400): Response {
 /**
  * POST /api/oauth/authorize
  * The consent form: "Erlauben" or "Ablehnen". Writes the authorization code
- * (once per form: the CSRF value is used up) and sends the browser on to the
- * application.
+ * (one per form, however often the form is posted) and sends the browser on
+ * to the application. Once the application has exchanged the code, the form
+ * is used up and a further post gets the "no longer valid" page.
+ *
+ * Nothing is written to the activity log here: a consent is not a
+ * connection yet. "Anwendung verbunden" is recorded when the application
+ * exchanges the code (app/api/oauth/token, finding V2M-O2).
  *
  * The answer is a small page that navigates to the application's site, not a
  * redirect: see `forwardPage` in lib/oauth/pages.ts (finding MA-01). The
@@ -130,7 +150,8 @@ export async function POST(request: NextRequest) {
   if (!csrfCookie || !submittedCsrf || !safeEqual(csrfCookie, submittedCsrf)) {
     return stale(request, "CSRF check failed");
   }
-  cookieStore.delete(CSRF_COOKIE);
+  // The cookie stays until it runs out: the second request of a double
+  // click must pass this check too, and gets the answer of the first.
 
   // Client, redirect target, challenge and scope again: the hidden form
   // fields could have been changed on the way.
@@ -156,9 +177,10 @@ export async function POST(request: NextRequest) {
       (choices.allowed.length === 1 ? choices.allowed[0] : undefined));
   if (!restaurant) return refusalResponse(request, authorization, person, choices);
 
-  // Generate authorization code; persist only SHA-256(code) in DB.
-  const code = generateSecureToken(32);
-  await db.insert(oauthAuthorizationCodes).values({
+  // One code per form; only SHA-256(code) is stored.
+  const code = consentCode(submittedCsrf);
+  const consentKey = hashToken(`oauth-consent:${submittedCsrf}`);
+  const wantedRow = {
     codeHash: hashToken(code),
     clientId: authorization.client.clientId,
     userId: person.id,
@@ -166,24 +188,27 @@ export async function POST(request: NextRequest) {
     redirectUri: authorization.redirectUri,
     scope: authorization.scopes.join(" "),
     restaurantId: restaurant.id,
-    expiresAt: new Date(Date.now() + 5 * 60 * 1000),
-  });
-
-  // Audit: the person connected the application. Scopes only, never the code.
-  await recordEvent(
-    { user: person },
-    {
-      action: "oauth.granted",
-      restaurantId: restaurant.id,
-      organisationId: restaurant.orgId,
-      entity: {
-        type: "oauth_client",
-        id: authorization.client.clientId,
-        label: `${authorization.client.name} (${host})`,
-      },
-      changes: change("scopes", null, authorization.scopes),
-    },
-  );
+  };
+  const inserted = await db
+    .insert(oauthAuthorizationCodes)
+    .values({ ...wantedRow, consentKey, expiresAt: new Date(Date.now() + 5 * 60 * 1000) })
+    .onConflictDoNothing()
+    .returning({ id: oauthAuthorizationCodes.id });
+  if (inserted.length === 0) {
+    // This form was posted before. The same answer again, as long as it is
+    // the same consent and the application has not used the code.
+    const [first] = await db
+      .select()
+      .from(oauthAuthorizationCodes)
+      .where(eq(oauthAuthorizationCodes.consentKey, consentKey))
+      .limit(1);
+    const same =
+      first &&
+      (Object.keys(wantedRow) as (keyof typeof wantedRow)[]).every((key) => first[key] === wantedRow[key]);
+    if (!same || first.consumedAt || first.expiresAt < new Date()) {
+      return stale(request, "This consent form was already used");
+    }
+  }
 
   return forwardResponse(codeCallback(authorization.redirect, code, authorization.state), host);
 }

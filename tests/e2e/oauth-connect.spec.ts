@@ -122,9 +122,10 @@ test("the owner logs in, allows the website and arrives there with a code that w
   expect(code).toBeTruthy();
   await expect(page.getByRole("heading", { name: "Kundenwebsite" })).toBeVisible();
 
-  // One click, one code, one entry in the activity log.
+  // One click, one code. The activity log says "verbunden" once the
+  // website has exchanged the code, not at the click (V2M-O2).
   expect(await codesOf(home.owner.user.id)).toHaveLength(1);
-  expect(await grantedEntries(home.restaurant.id)).toHaveLength(1);
+  expect(await grantedEntries(home.restaurant.id)).toHaveLength(0);
   expect(issues.blockedRequests).toEqual([]);
   expect(issues.all()).toEqual([]);
 
@@ -143,6 +144,9 @@ test("the owner logs in, allows the website and arrives there with a code that w
   const tokens = exchanged.json<{ access_token: string; scope: string }>();
   expect(tokens.scope).toBe("restaurants");
   expect((await request("/api/v1/restaurants", { bearer: tokens.access_token })).status).toBe(200);
+  const granted = await grantedEntries(home.restaurant.id);
+  expect(granted).toHaveLength(1);
+  expect(granted[0].actorUserId).toBe(home.owner.user.id);
 
   // The connection is listed in the admin and can be ended there.
   await page.goto("/admin/settings/connected-apps");
@@ -256,6 +260,19 @@ test("with several restaurants the person chooses which one the website is conne
 
   const [code] = await codesOf(home.owner.user.id);
   expect(code.restaurantId).toBe(second.id);
+  // The log entry is written at the exchange (V2M-O2), in the chosen restaurant.
+  expect(await grantedEntries(second.id)).toEqual([]);
+  const exchanged = await request("/api/oauth/token", {
+    method: "POST",
+    json: {
+      grant_type: "authorization_code",
+      client_id: "wordpress-plugin",
+      code: new URL(page.url()).searchParams.get("code"),
+      code_verifier: f.verifier,
+      redirect_uri: f.redirectUri,
+    },
+  });
+  expect(exchanged.status, exchanged.body).toBe(200);
   expect(await grantedEntries(second.id)).toHaveLength(1);
   expect(await grantedEntries(home.restaurant.id)).toEqual([]);
   expect(issues.all()).toEqual([]);

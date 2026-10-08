@@ -16,7 +16,11 @@
  *    is read,
  *  - a refresh token that was already exchanged is presented again later
  *    than `REFRESH_REUSE_GRACE_MS` after the exchange: a copy of it is in
- *    somebody else's hands, and nobody can tell which side is the thief.
+ *    somebody else's hands, and nobody can tell which side is the thief,
+ *  - the same site is connected again for the same restaurant: the new
+ *    grant replaces it (`replaced`). "The same site" is the same client and
+ *    the same redirect URI, not the same host: two WordPress installs in
+ *    folders of one host are two sites and keep a connection each (FA-5).
  *
  * It also stops working, without a row changing here, when the person who
  * gave it changes their password, leaves the restaurant's team or loses the
@@ -26,7 +30,7 @@
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { oauthClients, oauthGrants, oauthTokens, restaurants, users } from "@/lib/db/schema";
-import { recordEvent, type EventBy } from "@/lib/events";
+import { change, recordEvent, type EventBy } from "@/lib/events";
 import { personName } from "@/lib/events/actor";
 import { isOAuthScope, OAUTH_SCOPES, splitScopeString } from "@/lib/permissions/oauth-scopes";
 
@@ -40,7 +44,7 @@ const OAUTH_GRANT_IDLE_MS = OAUTH_GRANT_IDLE_DAYS * 86_400_000;
  */
 export const REFRESH_REUSE_GRACE_MS = 60_000;
 
-export type GrantEndReason = "disconnected" | "application" | "idle" | "replayed";
+export type GrantEndReason = "disconnected" | "application" | "idle" | "replayed" | "replaced";
 export type GrantRow = typeof oauthGrants.$inferSelect;
 
 /** When the grant was last used; a grant that was never used counts from its start. */
@@ -113,6 +117,7 @@ const END_SUMMARY: Record<Exclude<GrantEndReason, "disconnected">, string> = {
   application: "Anwendung hat ihre Verbindung selbst getrennt",
   idle: "Verbindung nach zwölf Monaten ohne Nutzung beendet",
   replayed: "Verbindung beendet, weil ein bereits getauschtes Token erneut vorgelegt wurde",
+  replaced: "Frühere Verbindung beendet, weil die Website neu verbunden wurde",
 };
 
 async function grantLabel(grant: Pick<GrantRow, "clientId" | "siteOrigin">): Promise<string> {
@@ -162,6 +167,45 @@ export async function recordGrantEnded(
     });
   } catch (err) {
     console.error("[oauth] could not record the end of a grant:", err);
+  }
+}
+
+/** The person a grant belongs to, as the actor of a log entry; "System" when the account is gone. */
+export async function grantActor(userId: string): Promise<EventBy> {
+  const [person] = await db
+    .select({ id: users.id, firstName: users.firstName, lastName: users.lastName, email: users.email })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  return person ? { user: person } : { system: "system" };
+}
+
+/**
+ * "Anwendung verbunden" in the log of the restaurant, by the person who gave
+ * consent. Written when the application has exchanged its code, which is
+ * when the connection comes into being: a consent whose code never arrives
+ * at the application connects nothing (finding V2M-O2). Never throws.
+ */
+export async function recordGrantStarted(
+  grant: Pick<GrantRow, "clientId" | "userId" | "restaurantId" | "siteOrigin" | "scope">,
+): Promise<void> {
+  try {
+    const label = await grantLabel(grant);
+    const [restaurant] = await db
+      .select({ orgId: restaurants.orgId })
+      .from(restaurants)
+      .where(eq(restaurants.id, grant.restaurantId))
+      .limit(1);
+    await recordEvent(await grantActor(grant.userId), {
+      action: "oauth.granted",
+      restaurantId: grant.restaurantId,
+      organisationId: restaurant?.orgId ?? null,
+      entity: { type: "oauth_client", id: grant.clientId, label },
+      // Scopes only, never the code or a token.
+      changes: change("scopes", null, splitScopeString(grant.scope)),
+    });
+  } catch (err) {
+    console.error("[oauth] could not record the start of a grant:", err);
   }
 }
 

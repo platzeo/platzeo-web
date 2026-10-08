@@ -185,18 +185,13 @@ describe("connecting", () => {
       .from(schema.oauthAuthorizationCodes)
       .where(eq(schema.oauthAuthorizationCodes.userId, owner.user.id));
     expect(codes).toHaveLength(1);
-    const granted = (await auditSince(mark)).filter((e) => e.action === "oauth.granted");
-    expect(granted).toHaveLength(1);
-    expect(granted[0]).toMatchObject({
-      restaurantId: world.a1.restaurant.id,
-      actorUserId: owner.user.id,
-      entityLabel: "platzeo WordPress Plugin (www.kunde.example)",
-    });
-    expect(secretsIn(granted, [code])).toEqual([]);
+    // A consent is not a connection yet: the log says nothing (V2M-O2).
+    expect((await auditSince(mark)).filter((e) => e.action === "oauth.granted")).toEqual([]);
 
-    // The form cannot be sent a second time.
-    const again = await approve(jar, started);
-    expect(again.status).toBe(400);
+    // The form sent a second time (a double click) answers with the same
+    // code and writes no second one (V2M-O1).
+    const again = forwardTarget(await approve(jar, started));
+    expect(again.searchParams.get("code")).toBe(code);
     expect(
       await db.select().from(schema.oauthAuthorizationCodes).where(eq(schema.oauthAuthorizationCodes.userId, owner.user.id)),
     ).toHaveLength(1);
@@ -206,6 +201,37 @@ describe("connecting", () => {
     expect(res.headers["cache-control"]).toContain("no-store");
     const tokens = json<Tokens>(res);
     expect(tokens).toMatchObject({ token_type: "Bearer", expires_in: 3600, scope: "restaurants" });
+
+    // Now the application is connected, by the person who gave consent.
+    const granted = (await auditSince(mark)).filter((e) => e.action === "oauth.granted");
+    expect(granted).toHaveLength(1);
+    expect(granted[0]).toMatchObject({
+      restaurantId: world.a1.restaurant.id,
+      actorKind: "user",
+      actorUserId: owner.user.id,
+      entityLabel: "platzeo WordPress Plugin (www.kunde.example)",
+    });
+    expect(secretsIn(granted, [code, tokens.access_token, tokens.refresh_token])).toEqual([]);
+
+    // Once the code is used, the form is used up: a page, no code, no entry.
+    const late = await approve(jar, started);
+    expect(late.status).toBe(400);
+    expect(json<{ error: string }>(late).error).toBe("invalid_request");
+    expect(late.body).not.toContain(code);
+    const latePage = await request("/api/oauth/authorize", {
+      method: "POST",
+      jar,
+      form: { ...started.fields, action: "approve" },
+      headers: { accept: "text/html" },
+    });
+    expect(latePage.status).toBe(400);
+    expect(latePage.body).toContain("Diese Seite ist nicht mehr gültig");
+    expect(latePage.body).not.toContain(code);
+    // And the code itself works once.
+    const second = await exchange(started, code);
+    expect(second.status).toBe(400);
+    expect(json<{ error: string }>(second).error).toBe("invalid_grant");
+    expect((await auditSince(mark)).filter((e) => e.action === "oauth.granted")).toHaveLength(1);
 
     const api = await request(info(), { bearer: tokens.access_token });
     expect(api.status).toBe(200);
@@ -226,6 +252,84 @@ describe("connecting", () => {
     expect(ends).toBeLessThan(366 * DAY);
 
     await request("/api/oauth/revoke", { method: "POST", bearer: tokens.access_token });
+  });
+
+  it("two posts of the form at the same moment get the same code, and one row is written (V2M-O1)", async () => {
+    const manager = world.members.manager;
+    const jar = await sessionOf(manager);
+    const mark = await auditMark();
+    const started = await start(jar, { site: "https://doppelklick.example" });
+    const answers = await Promise.all([approve(jar, started), approve(jar, started), approve(jar, started)]);
+    const codes = answers.map((res) => forwardTarget(res).searchParams.get("code"));
+    expect(new Set(codes).size).toBe(1);
+    expect(codes[0]).toBeTruthy();
+    expect(
+      await db.select().from(schema.oauthAuthorizationCodes).where(eq(schema.oauthAuthorizationCodes.userId, manager.user.id)),
+    ).toHaveLength(1);
+
+    // The same form with another challenge in it is not the same consent.
+    const changed = await approve(jar, started, {
+      code_challenge: createHash("sha256").update("x".repeat(50)).digest("base64url"),
+    });
+    expect(changed.status).toBe(400);
+    expect(changed.body).not.toContain(codes[0]!);
+
+    const [first, second] = await Promise.all([exchange(started, codes[0]!), exchange(started, codes[0]!)]);
+    expect([first.status, second.status].sort()).toEqual([200, 400]);
+    expect((await auditSince(mark)).filter((e) => e.action === "oauth.granted")).toHaveLength(1);
+    const ok = first.status === 200 ? first : second;
+    await request("/api/oauth/revoke", { method: "POST", bearer: json<Tokens>(ok).access_token });
+  });
+
+  it("a consent whose code never reaches the application connects nothing and is not in the log (V2M-O2)", async () => {
+    const owner = world.members.restaurant_owner;
+    const jar = await sessionOf(owner);
+    const mark = await auditMark();
+    const started = await start(jar, { site: "https://kommt-nie-an.example" });
+    expect(forwardTarget(await approve(jar, started)).searchParams.get("code")).toBeTruthy();
+    expect((await auditSince(mark)).filter((e) => e.action.startsWith("oauth."))).toEqual([]);
+    expect((await listed(jar)).some((a) => a.host === "kommt-nie-an.example")).toBe(false);
+  });
+
+  it("connecting the same site again replaces the earlier connection; another install on the host keeps its own (V2M-O3, FA-5)", async () => {
+    const owner = world.members.restaurant_owner;
+    const first = await connect(owner, { site: "https://zweimal.example" });
+    const other = await connect(owner, { site: "https://zweimal.example/blog" });
+    expect((await request(info(), { bearer: first.tokens.access_token })).status).toBe(200);
+
+    const mark = await auditMark();
+    const again = await connect(world.members.manager, { site: "https://zweimal.example" });
+    expect(again.grantId).not.toBe(first.grantId);
+
+    // The earlier pair of tokens is over, the grant says why.
+    expect(await grantRow(first.grantId)).toMatchObject({ revokedReason: "replaced" });
+    expect((await request(info(), { bearer: first.tokens.access_token })).status).toBe(401);
+    expect(json<{ error: string }>(await refresh(first.tokens.refresh_token)).error).toBe("invalid_grant");
+    // The new one and the install in the folder work.
+    expect((await request(info(), { bearer: again.tokens.access_token })).status).toBe(200);
+    expect((await request(info(), { bearer: other.tokens.access_token })).status).toBe(200);
+    expect((await grantRow(other.grantId)).revokedAt).toBeNull();
+
+    const rows = (await listed(again.jar)).filter((a) => a.host === "zweimal.example");
+    expect(rows.map((a) => a.id).sort()).toEqual([again.grantId, other.grantId].sort());
+
+    // One "getrennt" for the earlier connection, then one "verbunden", both by the person who reconnected.
+    const entries = (await auditSince(mark)).filter((e) => e.action.startsWith("oauth."));
+    expect(entries.map((e) => e.action)).toEqual(["oauth.revoked", "oauth.granted"]);
+    expect(entries[0]).toMatchObject({
+      actorKind: "user",
+      actorUserId: world.members.manager.user.id,
+      summary: "Frühere Verbindung beendet, weil die Website neu verbunden wurde: platzeo WordPress Plugin (zweimal.example)",
+    });
+    expect(entries[1]).toMatchObject({ actorUserId: world.members.manager.user.id });
+
+    // A grant from before the redirect URI was stored is left alone.
+    await db.update(schema.oauthGrants).set({ redirectUri: null }).where(eq(schema.oauthGrants.id, again.grantId));
+    const third = await connect(owner, { site: "https://zweimal.example" });
+    expect((await grantRow(again.grantId)).revokedAt).toBeNull();
+    for (const tokens of [again.tokens, other.tokens, third.tokens]) {
+      await request("/api/oauth/revoke", { method: "POST", bearer: tokens.access_token });
+    }
   });
 
   it("\"Ablehnen\" sends access_denied to the application and writes nothing", async () => {

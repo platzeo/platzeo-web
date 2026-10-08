@@ -1085,10 +1085,13 @@ export const oauthAuthorizationCodes = pgTable(
     }),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    // Hash of the consent form's value: a form posted twice finds its row (0064).
+    consentKey: varchar("consent_key", { length: 64 }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("oauth_authorization_codes_hash_idx").on(t.codeHash),
+    uniqueIndex("oauth_authorization_codes_consent_key_idx").on(t.consentKey),
     index("oauth_authorization_codes_user_idx").on(t.userId),
     index("oauth_authorization_codes_expires_idx").on(t.expiresAt),
     index("oauth_authorization_codes_restaurant_idx").on(t.restaurantId),
@@ -1254,10 +1257,13 @@ export const oauthGrants = pgTable(
     // Origin of the site (https://www.example.de). Empty for grants made
     // before the table existed.
     siteOrigin: text("site_origin"),
+    // The address the connection was made for; connecting it again replaces
+    // this grant. Empty for grants made before migration 0064.
+    redirectUri: text("redirect_uri"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
-    /** disconnected | application | idle | replayed */
+    /** disconnected | application | idle | replayed | replaced */
     revokedReason: varchar("revoked_reason", { length: 30 }),
   },
   (t) => [

@@ -1,7 +1,7 @@
 import { createHash } from "crypto";
 import { db } from "@/lib/db";
 import { oauthGrants, oauthTokens, oauthAuthorizationCodes } from "@/lib/db/schema";
-import { eq, and, isNull, sql } from "drizzle-orm";
+import { eq, and, inArray, isNull, sql } from "drizzle-orm";
 import {
   generateSecureToken,
   hashToken,
@@ -12,8 +12,11 @@ import {
   REFRESH_REUSE_GRACE_MS,
   endGrant,
   isGrantIdle,
+  grantActor,
   recordGrantEnded,
+  recordGrantStarted,
   siteOriginOf,
+  type GrantRow,
 } from "@/lib/oauth/grants";
 
 // RFC 6749, 5.1: an answer with tokens is never stored by anything on the
@@ -100,19 +103,23 @@ export async function POST(request: Request) {
     const codeHash = hashToken(code);
 
     // A code is used up by the first request that presents it, whatever else
-    // that request gets wrong: one DELETE claims the row, so of two requests
+    // that request gets wrong: one UPDATE claims the row, so of two requests
     // with the same code only one can go on, and a wrong verifier, client or
-    // redirect URI cannot be tried a second time.
+    // redirect URI cannot be tried a second time. The row stays, marked as
+    // used, so that the consent form it came from cannot hand the same code
+    // out again (V2M-O1); the nightly job deletes it after 30 days.
+    const now = new Date();
     const [storedCode] = await db
-      .delete(oauthAuthorizationCodes)
-      .where(eq(oauthAuthorizationCodes.codeHash, codeHash))
+      .update(oauthAuthorizationCodes)
+      .set({ consumedAt: now })
+      .where(and(eq(oauthAuthorizationCodes.codeHash, codeHash), isNull(oauthAuthorizationCodes.consumedAt)))
       .returning();
 
     if (!storedCode) {
       return tokenError("invalid_grant", "Invalid or expired authorization code");
     }
 
-    if (storedCode.consumedAt || storedCode.expiresAt < new Date()) {
+    if (storedCode.expiresAt < now) {
       return tokenError("invalid_grant", "Authorization code is no longer valid");
     }
 
@@ -136,9 +143,41 @@ export async function POST(request: Request) {
 
     // The grant is the connection people see under "Verbundene Anwendungen";
     // the token row is its first pair of tokens.
-    await db.transaction(async (tx) => {
+    const made = await db.transaction(async (tx) => {
       let grantId: string | null = null;
+      let started: GrantRow | null = null;
+      let replaced: GrantRow[] = [];
       if (storedCode.restaurantId) {
+        // The same site connected again: the earlier connection ends, so the
+        // list does not fill with rows that look alike and a forgotten pair
+        // of tokens does not stay good (V2M-O3). "The same site" is the same
+        // redirect URI; see lib/oauth/grants.ts.
+        replaced = await tx
+          .update(oauthGrants)
+          .set({ revokedAt: now, revokedReason: "replaced" })
+          .where(
+            and(
+              eq(oauthGrants.clientId, storedCode.clientId),
+              eq(oauthGrants.restaurantId, storedCode.restaurantId),
+              eq(oauthGrants.redirectUri, storedCode.redirectUri),
+              isNull(oauthGrants.revokedAt),
+            ),
+          )
+          .returning();
+        if (replaced.length > 0) {
+          await tx
+            .update(oauthTokens)
+            .set({ revokedAt: now })
+            .where(
+              and(
+                inArray(
+                  oauthTokens.grantId,
+                  replaced.map((g) => g.id),
+                ),
+                isNull(oauthTokens.revokedAt),
+              ),
+            );
+        }
         const [grant] = await tx
           .insert(oauthGrants)
           .values({
@@ -147,9 +186,11 @@ export async function POST(request: Request) {
             restaurantId: storedCode.restaurantId,
             scope: storedCode.scope || null,
             siteOrigin: siteOriginOf(storedCode.redirectUri),
+            redirectUri: storedCode.redirectUri,
           })
-          .returning({ id: oauthGrants.id });
+          .returning();
         grantId = grant.id;
+        started = grant;
       }
       await tx.insert(oauthTokens).values({
         clientId: storedCode.clientId,
@@ -161,7 +202,17 @@ export async function POST(request: Request) {
         grantId,
         expiresAt,
       });
+      return { started, replaced };
     });
+
+    // The activity log: the connection exists from here on, not from the
+    // click on the consent page (V2M-O2). The person who gave consent is
+    // the one who connected, and the one who replaced an earlier connection.
+    if (made.replaced.length > 0) {
+      const by = await grantActor(storedCode.userId);
+      for (const old of made.replaced) await recordGrantEnded(old, "replaced", { by });
+    }
+    if (made.started) await recordGrantStarted(made.started);
 
     return tokenAnswer(accessToken, refreshToken, storedCode.scope || null);
   }
