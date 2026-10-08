@@ -253,7 +253,8 @@ export const restaurants = pgTable(
     notesVisible: boolean("notes_visible").notNull().default(true),
     occasionVisible: boolean("occasion_visible").notNull().default(false),
     occasionOptions: jsonb("occasion_options").$type<string[]>(),
-    customFields: jsonb("custom_fields").$type<{ label: string; type: string; required: boolean; options?: string[] }[]>(),
+    // `id` is the stable key answers are matched by (lib/booking-fields.ts).
+    customFields: jsonb("custom_fields").$type<{ id?: string; label: string; type: string; required: boolean; options?: string[] }[]>(),
     termsEnabled: boolean("terms_enabled").notNull().default(false),
     termsUrl: text("terms_url"),
     // Legal footer (booking page + embed)
@@ -550,7 +551,8 @@ export const reservations = pgTable(
     status: reservationStatusEnum("status").notNull().default("pending"),
     occasion: varchar("occasion", { length: 100 }),
     notes: text("notes"),
-    customFields: jsonb("custom_fields").$type<{ label: string; value: string }[]>(),
+    // `id` of the answered field; absent on reservations made before fields had ids.
+    customFields: jsonb("custom_fields").$type<{ id?: string; label: string; value: string }[]>(),
     source: bookingSourceEnum("source").notNull().default("online"),
     reminderSentAt: timestamp("reminder_sent_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

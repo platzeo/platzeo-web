@@ -7,6 +7,7 @@ import { authorize, notFound } from "@/lib/permissions/authorize";
 import type { RestaurantPermission } from "@/lib/permissions/catalogue";
 import { recordEvent, diff, touched, type EventInput } from "@/lib/events";
 import { restaurantUpdateSchema, zodFieldErrors } from "@/lib/validations";
+import { newCustomFieldId } from "@/lib/booking-fields";
 import { isUniqueViolation } from "@/lib/account";
 // One list of names a restaurant may not take, shared with self-signup.
 import { SLUG_MAX_LENGTH, isReservedSlug } from "@/app/api/signup/reserved-slugs";
@@ -178,8 +179,15 @@ export async function PUT(request: NextRequest) {
 
   const parsed = restaurantUpdateSchema.safeParse(body);
   if (!parsed.success) {
+    // `errors` has one German message per field for the form; `error` is what
+    // a page shows when it has no place for a single field.
+    const errors = zodFieldErrors(parsed.error);
+    const messages = Object.values(errors);
     return Response.json(
-      { error: "Validation failed", errors: zodFieldErrors(parsed.error) },
+      {
+        error: messages.length === 1 ? messages[0] : "Bitte prüfen Sie Ihre Eingaben.",
+        errors,
+      },
       { status: 400 }
     );
   }
@@ -203,14 +211,22 @@ export async function PUT(request: NextRequest) {
     if (other) return slugTaken();
   }
 
-  const updates: Record<string, unknown> = { updatedAt: new Date(), ...parsed.data };
-
   // The row as it was, for the audit diff.
   const [before] = await db
     .select()
     .from(restaurants)
     .where(eq(restaurants.id, ctx.restaurantId))
     .limit(1);
+
+  const updates: Record<string, unknown> = { updatedAt: new Date(), ...parsed.data };
+
+  // Every custom field is stored with a stable id; answers are matched by it.
+  if (parsed.data.customFields) {
+    updates.customFields = parsed.data.customFields.map((field) => ({
+      ...field,
+      id: field.id ?? newCustomFieldId(),
+    }));
+  }
 
   let updated: typeof restaurants.$inferSelect | undefined;
   try {

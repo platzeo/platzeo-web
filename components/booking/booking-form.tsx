@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useId, useRef, useCallback } from "react";
 import { ChevronLeft, ChevronRight, Check, Loader2, Mail, Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +14,13 @@ import {
   type BookingLang,
 } from "@/lib/booking-i18n";
 import { todayStr, zonedParts } from "@/lib/dates";
+import {
+  BOOKING_FIELD_LIMITS,
+  answerableCustomFields,
+  usableOptions,
+  type CustomFieldConfig,
+  type IdentifiedCustomField,
+} from "@/lib/booking-fields";
 
 type TrackEvent =
   | "view"
@@ -152,6 +159,7 @@ interface Slot {
 function getDaysInMonth(year: number, month: number) {
   return new Date(year, month + 1, 0).getDate();
 }
+/** Column of the 1st in a week that starts on Monday (0 = Monday … 6 = Sunday). */
 function getFirstDayOfMonth(year: number, month: number) {
   return new Date(year, month, 1).getDay();
 }
@@ -192,22 +200,11 @@ export interface BookingFormProps {
 
 const DEFAULT_OCCASION_OPTIONS = ["Geburtstag", "Jubiläum", "Geschäftsessen", "Date", "Sonstiges"];
 
-/** Trims, drops empty rows and dedupes (admin may leave blank/duplicate rows). */
-function normalizeOptions(list: readonly string[] | null | undefined): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of list ?? []) {
-    const s = typeof raw === "string" ? raw.trim() : "";
-    if (s && !seen.has(s)) {
-      seen.add(s);
-      out.push(s);
-    }
-  }
-  return out;
-}
-
+// Options come through usableOptions (lib/booking-fields.ts): trimmed,
+// without blanks and repeats, and without anything the reserve route would
+// refuse, so a stored over-long option cannot fail a booking.
 function resolveOccasionOptions(list: readonly string[] | null | undefined): string[] {
-  const normalized = normalizeOptions(list);
+  const normalized = usableOptions(list);
   return normalized.length > 0 ? normalized : DEFAULT_OCCASION_OPTIONS;
 }
 
@@ -247,7 +244,12 @@ export function BookingForm({
   const lang: BookingLang = language === "en" ? "en" : "de";
   const t = getBookingStrings(lang);
 
-  const activeCustomFields = (customFields ?? []).filter((f) => f.label.trim());
+  // Fields carry a stable id (legacy ones get one from their position), so
+  // two fields with the same label stay two fields from here to the mail.
+  const activeCustomFields = answerableCustomFields(customFields);
+  // Prefix for DOM ids: unique per form, so the admin preview and a second
+  // form on the same page do not share ids.
+  const uid = useId();
 
   // Sample data for the admin preview: date/time are always preselected so
   // the slot picker is visible; guest fields are filled from step 2 on.
@@ -286,8 +288,8 @@ export function BookingForm({
   const [availabilityError, setAvailabilityError] = useState<string | null>(null);
   const [acceptedTerms, setAcceptedTerms] = useState(() => previewSeed?.acceptedTerms ?? false);
   const [newsletterOptIn, setNewsletterOptIn] = useState(false);
-  // Keyed by the field's index in `activeCustomFields` (labels may repeat).
-  const [customFieldValues, setCustomFieldValues] = useState<Record<number, string>>(() => previewSeed?.customFieldValues ?? {});
+  // Keyed by the field's id (labels may repeat).
+  const [customFieldValues, setCustomFieldValues] = useState<Record<string, string>>(() => previewSeed?.customFieldValues ?? {});
 
   // Re-seed whenever the admin changes the preview step / language / fields.
   // Runs after the lazy initialisers above, so the first paint is already
@@ -357,11 +359,11 @@ export function BookingForm({
     if (termsEnabled && !acceptedTerms) {
       filtered.terms = t.requiredAccept;
     }
-    activeCustomFields.forEach((field, index) => {
-      if (field.required && !(customFieldValues[index] ?? "").trim()) {
-        filtered[`custom:${index}`] = t.requiredFieldNamed(field.label);
+    for (const field of activeCustomFields) {
+      if (field.required && !(customFieldValues[field.id] ?? "").trim()) {
+        filtered[`custom:${field.id}`] = t.requiredFieldNamed(field.label);
       }
-    });
+    }
     setErrors(filtered);
     return Object.keys(filtered).length === 0;
   }
@@ -508,8 +510,9 @@ export function BookingForm({
       partySize: booking.partySize,
     });
     try {
+      // By id only: the label is the restaurant's text and the server knows it.
       const customFieldAnswers = activeCustomFields
-        .map((f, index) => ({ label: f.label, value: (customFieldValues[index] ?? "").trim() }))
+        .map((f) => ({ id: f.id, value: (customFieldValues[f.id] ?? "").trim() }))
         .filter((a) => a.value);
       const result = await api.booking.reserve(slug, {
         date: booking.date,
@@ -816,13 +819,24 @@ export function BookingForm({
 
       {/* Step 2: Guest details + submit */}
       {step === "guest" && (
-        <div className="space-y-5">
+        // A real <form> with named fields and autocomplete tokens, so phones
+        // and password managers offer the guest's name, e-mail and number.
+        // noValidate: the messages below are ours, in the page language.
+        <form
+          className="space-y-5"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (validateGuestStep()) setStep("confirm");
+          }}
+        >
           {/* Booking summary */}
           <div className="flex items-center justify-between px-4 py-3 bg-[var(--color-surface-container-low)] rounded-lg text-sm">
             <span className="text-[var(--color-on-surface)]">
               {formatBookingDate(booking.date, lang)} · {booking.time}{t.timesUhr ? ` ${t.timesUhr}` : ""} · {booking.partySize} {booking.partySize === 1 ? t.person : t.persons}
             </span>
             <button
+              type="button"
               onClick={() => setStep("datetime")}
               className="text-xs text-[var(--color-primary)] hover:underline ml-3 flex-shrink-0"
             >
@@ -832,6 +846,10 @@ export function BookingForm({
 
           <div className="grid grid-cols-2 gap-4">
             <Input
+              id={`${uid}-first-name`}
+              name="firstName"
+              autoComplete="given-name"
+              required
               label={t.firstName}
               value={booking.firstName}
               onChange={(e) => setBooking((b) => ({ ...b, firstName: e.target.value }))}
@@ -840,6 +858,10 @@ export function BookingForm({
               error={errors.firstName}
             />
             <Input
+              id={`${uid}-last-name`}
+              name="lastName"
+              autoComplete="family-name"
+              required
               label={t.lastName}
               value={booking.lastName}
               onChange={(e) => setBooking((b) => ({ ...b, lastName: e.target.value }))}
@@ -849,6 +871,11 @@ export function BookingForm({
             />
           </div>
           <Input
+            id={`${uid}-email`}
+            name="email"
+            autoComplete="email"
+            inputMode="email"
+            required
             label={t.email}
             type="email"
             value={booking.email}
@@ -859,6 +886,10 @@ export function BookingForm({
           />
           {phoneVisible && (
             <Input
+              id={`${uid}-phone`}
+              name="phone"
+              autoComplete="tel"
+              inputMode="tel"
               label={t.phoneOptional}
               type="tel"
               value={booking.phone}
@@ -870,10 +901,12 @@ export function BookingForm({
 
           {occasionVisible && (
             <div className="flex flex-col gap-1">
-              <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+              <label htmlFor={`${uid}-occasion`} className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
                 {t.occasionOptional}
               </label>
               <select
+                id={`${uid}-occasion`}
+                name="occasion"
                 value={booking.occasion}
                 onChange={(e) => setBooking((b) => ({ ...b, occasion: e.target.value }))}
                 className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent"
@@ -886,11 +919,12 @@ export function BookingForm({
             </div>
           )}
 
-          {activeCustomFields.map((field, index) => {
-            const errKey = `custom:${index}`;
-            const val = customFieldValues[index] ?? "";
+          {activeCustomFields.map((field) => {
+            const errKey = `custom:${field.id}`;
+            const inputId = `${uid}-cf-${field.id}`;
+            const val = customFieldValues[field.id] ?? "";
             const setVal = (v: string) => {
-              setCustomFieldValues((c) => ({ ...c, [index]: v }));
+              setCustomFieldValues((c) => ({ ...c, [field.id]: v }));
               if (errors[errKey] && v.trim()) {
                 setErrors((er) => { const n = { ...er }; delete n[errKey]; return n; });
               }
@@ -898,17 +932,20 @@ export function BookingForm({
             const labelText = field.required ? `${field.label} *` : field.label;
             if (field.type === "select") {
               return (
-                <div key={index} className="flex flex-col gap-1">
-                  <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+                <div key={field.id} className="flex flex-col gap-1">
+                  <label htmlFor={inputId} className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
                     {labelText}
                   </label>
                   <select
+                    id={inputId}
+                    name={`custom-${field.id}`}
+                    required={field.required}
                     value={val}
                     onChange={(e) => setVal(e.target.value)}
                     className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent"
                   >
                     <option value="">{t.pleaseSelect}</option>
-                    {normalizeOptions(field.options).map((opt, i) => (
+                    {usableOptions(field.options).map((opt, i) => (
                       <option key={`${i}-${opt}`} value={opt}>{opt}</option>
                     ))}
                   </select>
@@ -920,7 +957,11 @@ export function BookingForm({
             }
             return (
               <Input
-                key={index}
+                key={field.id}
+                id={inputId}
+                name={`custom-${field.id}`}
+                required={field.required}
+                maxLength={BOOKING_FIELD_LIMITS.customFieldValue}
                 label={labelText}
                 value={val}
                 onChange={(e) => setVal(e.target.value)}
@@ -932,6 +973,7 @@ export function BookingForm({
           {notesVisible && (
             !showNotes ? (
               <button
+                type="button"
                 onClick={() => setShowNotes(true)}
                 className="text-xs text-[var(--color-primary)] hover:underline text-left"
               >
@@ -939,10 +981,13 @@ export function BookingForm({
               </button>
             ) : (
               <div className="flex flex-col gap-1">
-                <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+                <label htmlFor={`${uid}-notes`} className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
                   {t.notesLabel}
                 </label>
                 <textarea
+                  id={`${uid}-notes`}
+                  name="notes"
+                  maxLength={1000}
                   value={booking.notes}
                   onChange={(e) => setBooking((b) => ({ ...b, notes: e.target.value }))}
                   placeholder={t.notesPlaceholder}
@@ -1006,19 +1051,19 @@ export function BookingForm({
           )}
 
           <div className="flex gap-3 pt-2">
-            <Button variant="secondary" onClick={() => setStep("datetime")} className="flex-1">
+            <Button type="button" variant="secondary" onClick={() => setStep("datetime")} className="flex-1">
               {t.back}
             </Button>
             <Button
+              type="submit"
               disabled={!booking.firstName || !booking.lastName || !booking.email}
-              onClick={() => { if (validateGuestStep()) setStep("confirm"); }}
               className="flex-1"
               size="lg"
             >
               {t.next}
             </Button>
           </div>
-        </div>
+        </form>
       )}
 
       {/* Step 3: Confirm */}
@@ -1034,7 +1079,7 @@ export function BookingForm({
               ...(booking.phone ? [{ label: t.summaryPhone, value: booking.phone }] : []),
               ...(booking.occasion ? [{ label: t.summaryOccasion, value: booking.occasion }] : []),
               ...activeCustomFields
-                .map((f, index) => ({ label: f.label, value: (customFieldValues[index] ?? "").trim() }))
+                .map((f) => ({ label: f.label, value: (customFieldValues[f.id] ?? "").trim() }))
                 .filter((row) => row.value),
               ...(booking.notes ? [{ label: t.summaryNotes, value: booking.notes }] : []),
             ].map(({ label, value }, i) => (
@@ -1086,7 +1131,7 @@ interface PreviewSeed {
   booking: BookingState;
   showNotes: boolean;
   acceptedTerms: boolean;
-  customFieldValues: Record<number, string>;
+  customFieldValues: Record<string, string>;
 }
 
 function previewSeedFor({
@@ -1102,17 +1147,17 @@ function previewSeedFor({
   t: ReturnType<typeof getBookingStrings>;
   occasionVisible: boolean;
   occasionOptions?: string[] | null;
-  customFields: CustomFieldConfig[];
+  customFields: IdentifiedCustomField[];
 }): PreviewSeed {
   const withGuest = step !== "datetime";
   const occasionList = resolveOccasionOptions(occasionOptions);
-  const customFieldValues: Record<number, string> = {};
+  const customFieldValues: Record<string, string> = {};
   if (withGuest) {
-    customFields.forEach((f, index) => {
-      customFieldValues[index] = f.type === "select"
-        ? normalizeOptions(f.options)[0] ?? ""
+    for (const f of customFields) {
+      customFieldValues[f.id] = f.type === "select"
+        ? usableOptions(f.options)[0] ?? ""
         : t.previewSampleValue;
-    });
+    }
   }
   return {
     step: step === "done" ? "confirm" : step,

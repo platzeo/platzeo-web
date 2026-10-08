@@ -129,7 +129,9 @@ describe("public booking request", () => {
     const answer = { label: "Frage", value: "Antwort" };
     expect(ok(bookingReserveApiSchema, booking({ customFields: [answer, answer, answer] }))).toBe(true);
     expect(rejected(bookingReserveApiSchema, booking({ customFields: [answer, answer, answer, answer] }))).toEqual(["customFields"]);
-    expect(rejected(bookingReserveApiSchema, booking({ customFields: [{ label: "", value: "x" }] }))).toEqual(["customFields"]);
+    // Answers are matched by field id; a label is optional (tests/unit/booking-fields.test.ts).
+    expect(ok(bookingReserveApiSchema, booking({ customFields: [{ id: "cf_a", value: "x" }] }))).toBe(true);
+    expect(rejected(bookingReserveApiSchema, booking({ customFields: [{ id: "cf_a", value: "x".repeat(501) }] }))).toEqual(["customFields"]);
   });
 
   it("drops fields the form does not have", () => {
@@ -357,7 +359,7 @@ describe("restaurant settings", () => {
 
   // A negative or fractional turnover time is stored and used as the length
   // of a reservation; a negative threshold puts every booking in request mode.
-  knownBug("TT-020", "rejects turnover times and thresholds that make no sense", () => {
+  it("rejects turnover times and thresholds that make no sense", () => {
     expect(ok(restaurantUpdateSchema, { turnoverByPartySize: { "2": -30 } })).toBe(false);
     expect(ok(restaurantUpdateSchema, { turnoverByPartySize: { "2": 12.5 } })).toBe(false);
     expect(ok(restaurantUpdateSchema, { requestModeAbovePartySize: -1 })).toBe(false);
@@ -488,7 +490,7 @@ describe("shifts", () => {
 
   // Such a shift is saved and never offers a slot, so the restaurant looks
   // closed that day without any hint why.
-  knownBug("TT-021", "rejects a shift that ends before it starts", () => {
+  it("rejects a shift that ends before it starts", () => {
     expect(ok(shiftSchema, { ...shift, startTime: "18:00", endTime: "12:00" })).toBe(false);
     expect(ok(shiftSchema, { ...shift, startTime: "18:00", endTime: "18:00" })).toBe(false);
   });
@@ -619,7 +621,7 @@ describe("resources", () => {
 
 describe("zodFieldErrors", () => {
   it("keeps the first message per top-level field", () => {
-    const res = bookingReserveApiSchema.safeParse(booking({ email: "", customFields: [{ label: "", value: "x" }] }));
+    const res = bookingReserveApiSchema.safeParse(booking({ email: "", customFields: [{ id: "cf_a", value: "x".repeat(501) }] }));
     expect(res.success).toBe(false);
     if (!res.success) {
       const errors = zodFieldErrors(res.error);

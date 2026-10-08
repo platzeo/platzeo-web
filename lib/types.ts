@@ -45,7 +45,7 @@ export interface Restaurant {
   notesVisible: boolean;
   occasionVisible: boolean;
   occasionOptions?: string[];
-  customFields?: { label: string; type: string; required: boolean; options?: string[] }[];
+  customFields?: { id?: string; label: string; type: string; required: boolean; options?: string[] }[];
   termsEnabled: boolean;
   termsUrl?: string;
   newsletterEnabled: boolean;
@@ -255,7 +255,7 @@ export interface Reservation {
   status: ReservationStatus;
   occasion?: string;
   notes?: string;
-  customFields?: { label: string; value: string }[];
+  customFields?: { id?: string; label: string; value: string }[];
   source: "online" | "phone" | "walkin" | "google" | "api";
   createdAt: string;
 }

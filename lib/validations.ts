@@ -1,3 +1,13 @@
+import {
+  BOOKING_FIELD_LIMITS,
+  BOOKING_RULE_BOUNDS,
+  BOOKING_TEXT_LIMITS,
+  boundedRule,
+  boundedText,
+  customFieldAnswersSchema,
+  customFieldsConfigSchema,
+  optionListSchema,
+} from "@/lib/booking-fields";
 import { z } from "zod";
 import { CUSTOM_CSS_MAX_LENGTH, isBookingFont, sanitizeCustomCss } from "@/lib/booking-styling";
 
@@ -81,23 +91,16 @@ export const adminReservationSchema = z
 export const bookingReserveApiSchema = z.object({
   date: dateField,
   time: timeField,
-  partySize: z.number().int().min(1, "partySize must be at least 1").max(200),
+  partySize: z.number().int().min(1, "partySize must be at least 1").max(BOOKING_FIELD_LIMITS.partySize),
   firstName: z.string().min(1, "firstName is required").max(100),
   lastName: z.string().min(1, "lastName is required").max(100),
   email: z.string().min(1, "email is required").email("email is invalid").max(254),
   phone: z.string().max(50).optional(),
-  occasion: z.string().max(100).optional(),
+  occasion: z.string().max(BOOKING_FIELD_LIMITS.optionLength).optional(),
   notes: z.string().max(1000).optional(),
   newsletterOptIn: z.boolean().optional(),
-  customFields: z
-    .array(
-      z.object({
-        label: z.string().min(1).max(100),
-        value: z.string().max(500),
-      }),
-    )
-    .max(3)
-    .optional(),
+  // Limits shared with the admin's field editor (lib/booking-fields.ts).
+  customFields: customFieldAnswersSchema.optional(),
 });
 
 // ── Server-side admin reservation create (API) ──────────────────────
@@ -172,30 +175,45 @@ export const restaurantCreateApiSchema = z.object({
 
 // ── Restaurant update (settings) ────────────────────────────────────
 
+const URL_NEEDS_SCHEME =
+  "Bitte die vollständige Adresse mit https:// angeben, z. B. https://www.beispiel.de/impressum";
+const STEP_LABEL_TOO_LONG = `Eine Schritt-Bezeichnung darf höchstens ${BOOKING_TEXT_LIMITS.stepLabel} Zeichen lang sein`;
+
 export const restaurantUpdateSchema = z.object({
-  name: z.string().min(1, "Name ist erforderlich").optional(),
-  description: z.string().optional(),
-  address: z.string().optional(),
-  city: z.string().optional(),
-  country: z.string().optional(),
-  phone: z.string().optional(),
+  // Lengths follow the columns; a longer value used to answer 500.
+  name: z.string().trim().min(1, "Name ist erforderlich").max(120, "Der Name darf höchstens 120 Zeichen lang sein").optional(),
+  description: z.string().max(2000, "Die Beschreibung darf höchstens 2000 Zeichen lang sein").optional(),
+  address: z.string().max(300, "Die Adresse darf höchstens 300 Zeichen lang sein").optional(),
+  city: z.string().max(120, "Der Ort darf höchstens 120 Zeichen lang sein").optional(),
+  country: z.string().max(2).optional(),
+  // Digits with the usual separators, or empty. "abc" used to end up on the
+  // booking page as the number to call.
+  phone: z.string().max(50, "Die Telefonnummer ist zu lang").regex(/^(?:\+?[0-9][0-9 ()\/.-]{3,})?$/, "Bitte eine Telefonnummer eingeben, z. B. 0611 123456").optional(),
   email: z.string().email("E-Mail ist ungültig").or(z.literal("")).optional(),
-  slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Ungültiger Slug").optional(),
+  slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Die Web-Adresse darf nur Kleinbuchstaben, Zahlen und Bindestriche enthalten").optional(),
   primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Primärfarbe muss ein Hex-Wert wie #14422b sein").or(z.literal("")).optional(),
   logoUrl: z.string().optional(),
   heroImageUrl: z.string().optional(),
-  minAdvanceHours: z.number().int().min(0).optional(),
-  maxAdvanceDays: z.number().int().min(1).optional(),
-  slotIntervalMinutes: z.number().int().min(5).optional(),
-  defaultTurnoverMinutes: z.number().int().min(15).optional(),
-  turnoverByPartySize: z.record(z.string(), z.number()).optional(),
-  bufferMinutes: z.number().int().min(0).optional(),
-  maxPartySize: z.number().int().min(1).optional(),
-  requestModeAbovePartySize: z.number().int().nullable().optional(),
+  // Bounds and messages: BOOKING_RULE_BOUNDS in lib/booking-fields.ts.
+  minAdvanceHours: boundedRule("minAdvanceHours").optional(),
+  maxAdvanceDays: boundedRule("maxAdvanceDays").optional(),
+  slotIntervalMinutes: boundedRule("slotIntervalMinutes").optional(),
+  defaultTurnoverMinutes: boundedRule("defaultTurnoverMinutes").optional(),
+  // Stay per party size: { "6": 150 } means parties of six stay 150 minutes.
+  turnoverByPartySize: z.record(
+    z.string().regex(/^[1-9][0-9]{0,2}$/, "Ungültige Personenzahl"),
+    boundedRule("defaultTurnoverMinutes"),
+  ).refine(
+    (v) => Object.keys(v).every((k) => Number(k) <= BOOKING_RULE_BOUNDS.maxPartySize.max),
+    { message: `Personenzahl höchstens ${BOOKING_RULE_BOUNDS.maxPartySize.max}` },
+  ).optional(),
+  bufferMinutes: boundedRule("bufferMinutes").optional(),
+  maxPartySize: boundedRule("maxPartySize").optional(),
+  requestModeAbovePartySize: boundedRule("maxPartySize").nullable().optional(),
   confirmationMode: z.enum(["instant", "request"]).optional(),
   requireEmailVerification: z.boolean().optional(),
   capacityUnit: z.enum(["covers", "tables"]).optional(),
-  tableWarningMinutes: z.number().int().min(0).optional(),
+  tableWarningMinutes: boundedRule("tableWarningMinutes").optional(),
   floorPlanElements: z.array(
     z.union([
       // Polyline (wall)
@@ -274,7 +292,7 @@ export const restaurantUpdateSchema = z.object({
   ).max(50).optional(),
   // Booking page customization
   bookingPageActive: z.boolean().optional(),
-  deactivationMessage: z.string().nullable().optional(),
+  deactivationMessage: boundedText("Die Nachricht", BOOKING_TEXT_LIMITS.deactivationMessage),
   // Design & Layout
   themeMode: z.enum(["light", "dark", "auto"]).optional(),
   fontFamily: z.string().refine(isBookingFont, { message: "Unbekannte Schriftart" }).optional(),
@@ -283,41 +301,38 @@ export const restaurantUpdateSchema = z.object({
   heroStyle: z.enum(["gradient", "fullwidth", "compact", "sidebyside"]).optional(),
   customCss: z.string().max(CUSTOM_CSS_MAX_LENGTH, "CSS ist zu lang").nullable().optional().refine((v) => v == null || v.trim() === "" || sanitizeCustomCss(v) === v, { message: "Ungültiges CSS" }),
   // Content & Text
-  pageTitle: z.string().nullable().optional(),
-  welcomeText: z.string().nullable().optional(),
-  formHeading: z.string().nullable().optional(),
+  pageTitle: boundedText("Der Seitentitel", BOOKING_TEXT_LIMITS.pageTitle),
+  welcomeText: boundedText("Der Willkommenstext", BOOKING_TEXT_LIMITS.welcomeText),
+  formHeading: boundedText("Die Formular-Überschrift", BOOKING_TEXT_LIMITS.formHeading),
   stepLabels: z.object({
-    step1: z.string().optional(),
-    step2: z.string().optional(),
-    step3: z.string().optional(),
+    step1: z.string().max(BOOKING_TEXT_LIMITS.stepLabel, STEP_LABEL_TOO_LONG).optional(),
+    step2: z.string().max(BOOKING_TEXT_LIMITS.stepLabel, STEP_LABEL_TOO_LONG).optional(),
+    step3: z.string().max(BOOKING_TEXT_LIMITS.stepLabel, STEP_LABEL_TOO_LONG).optional(),
   }).nullable().optional(),
-  confirmationMsg: z.string().nullable().optional(),
-  pendingMsg: z.string().nullable().optional(),
-  footerText: z.string().nullable().optional(),
+  confirmationMsg: boundedText("Die Bestätigungsnachricht", BOOKING_TEXT_LIMITS.confirmationMsg),
+  pendingMsg: boundedText("Die Anfrage-Nachricht", BOOKING_TEXT_LIMITS.pendingMsg),
+  footerText: boundedText("Der Footer-Text", BOOKING_TEXT_LIMITS.footerText),
   bookingLanguage: z.enum(["de", "en"]).optional(),
   // Form Fields
   phoneVisible: z.boolean().optional(),
   notesVisible: z.boolean().optional(),
   occasionVisible: z.boolean().optional(),
-  occasionOptions: z.array(z.string()).nullable().optional(),
-  customFields: z.array(z.object({
-    label: z.string().min(1),
-    type: z.enum(["text", "select"]),
-    required: z.boolean(),
-    options: z.array(z.string()).optional(),
-  })).max(3).nullable().optional(),
+  // Same limits as the guest route (lib/booking-fields.ts): a chosen occasion
+  // travels as `occasion`, a custom field's label and answer as `customFields`.
+  occasionOptions: optionListSchema.nullable().optional(),
+  customFields: customFieldsConfigSchema.nullable().optional(),
   termsEnabled: z.boolean().optional(),
-  termsUrl: z.string().max(2048).regex(/^https?:\/\/\S+$/i, "Ungültige URL (nur http/https)").or(z.literal("")).nullable().optional(),
+  termsUrl: z.string().max(2048).regex(/^https?:\/\/\S+$/i, URL_NEEDS_SCHEME).or(z.literal("")).nullable().optional(),
   // Legal footer (booking page + embed)
-  impressumUrl: z.string().max(2048).regex(/^https?:\/\/\S+$/i, "Ungültige URL (nur http/https)").or(z.literal("")).nullable().optional(),
-  privacyUrl: z.string().max(2048).regex(/^https?:\/\/\S+$/i, "Ungültige URL (nur http/https)").or(z.literal("")).nullable().optional(),
+  impressumUrl: z.string().max(2048).regex(/^https?:\/\/\S+$/i, URL_NEEDS_SCHEME).or(z.literal("")).nullable().optional(),
+  privacyUrl: z.string().max(2048).regex(/^https?:\/\/\S+$/i, URL_NEEDS_SCHEME).or(z.literal("")).nullable().optional(),
   newsletterEnabled: z.boolean().optional(),
-  newsletterLabel: z.string().nullable().optional(),
+  newsletterLabel: boundedText("Das Newsletter-Label", BOOKING_TEXT_LIMITS.newsletterLabel),
   guestCountStyle: z.enum(["buttons", "dropdown", "stepper"]).optional(),
   timeSlotStyle: z.enum(["buttons", "dropdown", "list"]).optional(),
   // Widgets & Social
-  ogTitle: z.string().nullable().optional(),
-  ogDescription: z.string().nullable().optional(),
+  ogTitle: boundedText("Der Titel", BOOKING_TEXT_LIMITS.ogTitle),
+  ogDescription: boundedText("Die Beschreibung", BOOKING_TEXT_LIMITS.ogDescription),
   ogImageUrl: z.string().nullable().optional(),
 }).refine((data) => Object.keys(data).length > 0, {
   message: "At least one field must be provided",
@@ -468,17 +483,52 @@ const extendedTimeField = z
     return h >= 0 && h <= 47 && m >= 0 && m <= 59;
   }, "Stunden 00–47, Minuten 00–59");
 
+// Name length is the column's (varchar 100): a longer one used to answer 500.
+// End after start: the editor always checked that, the API stored 22:00 to
+// 18:00 and the day then offered no slots.
 export const shiftSchema = z.object({
   dayOfWeek: z.number().int().min(0).max(6),
-  name: z.string().min(1, "Name ist erforderlich"),
+  name: z.string().trim().min(1, "Name ist erforderlich").max(100, "Der Name darf höchstens 100 Zeichen lang sein"),
   startTime: timeField,
   endTime: extendedTimeField,
-  capacity: z.number().int().min(1).optional(),
+  capacity: z.number().int().min(1, "Mindestens 1").max(10000, "Höchstens 10000").optional(),
   isActive: z.boolean().optional(),
+}).refine((s) => !isClockTime(s.startTime, 23) || !isClockTime(s.endTime, 47) || shiftMinutes(s.endTime) > shiftMinutes(s.startTime), {
+  message: "Das Ende einer Schicht muss nach ihrem Beginn liegen",
+  path: ["endTime"],
 });
 
+// Only compares times that are well-formed; a malformed one has its own message.
+function isClockTime(time: unknown, maxHour: number): time is string {
+  return (
+    typeof time === "string" &&
+    /^\d{2}:\d{2}$/.test(time) &&
+    Number(time.slice(0, 2)) <= maxHour &&
+    Number(time.slice(3)) <= 59
+  );
+}
+
+function shiftMinutes(time: string): number {
+  const [h, m] = time.split(":").map(Number);
+  return h * 60 + m;
+}
+
 export const shiftsUpdateSchema = z.object({
-  shifts: z.array(shiftSchema),
+  shifts: z.array(shiftSchema).max(70, "Zu viele Schichten").refine(
+    (list) =>
+      !list.some((a, i) =>
+        list.some(
+          (b, j) =>
+            j > i &&
+            a.dayOfWeek === b.dayOfWeek &&
+            [a.startTime, b.startTime].every((t) => isClockTime(t, 23)) &&
+            [a.endTime, b.endTime].every((t) => isClockTime(t, 47)) &&
+            shiftMinutes(a.startTime) < shiftMinutes(b.endTime) &&
+            shiftMinutes(b.startTime) < shiftMinutes(a.endTime),
+        ),
+      ),
+    { message: "Zwei Schichten am selben Tag überschneiden sich" },
+  ),
 });
 
 // ── Event schemas ───────────────────────────────────────────────────

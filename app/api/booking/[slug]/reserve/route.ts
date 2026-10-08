@@ -18,6 +18,7 @@ import {
   sendBookingVerificationEmail,
 } from "@/lib/email";
 import { bookingReserveApiSchema, zodFieldErrors } from "@/lib/validations";
+import { matchCustomFieldAnswers } from "@/lib/booking-fields";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { recordReservationCreated } from "@/lib/events";
 import {
@@ -122,23 +123,22 @@ export async function POST(
   // Validate & normalise custom-field answers against the restaurant's config.
   // We only persist answers for fields that are actually configured, and we
   // enforce the "required" flag server-side (the client enforces it too).
-  const configuredCustomFields = restaurant.customFields ?? [];
-  const submittedCustomFields = parsed.data.customFields ?? [];
-  const customFieldAnswers: { label: string; value: string }[] = [];
-  for (const field of configuredCustomFields) {
-    const answer = submittedCustomFields.find((a) => a.label === field.label);
-    const value = (answer?.value ?? "").trim();
-    if (field.required && !value) {
-      return bookingErrorResponse(
-        "CUSTOM_FIELD_REQUIRED",
-        400,
-        lang,
-        { label: field.label },
-        CORS,
-      );
-    }
-    if (value) customFieldAnswers.push({ label: field.label, value });
+  // Answers are matched by field id (by label and order for clients that do
+  // not send ids yet), so two fields with the same label keep their own value.
+  const customFieldMatch = matchCustomFieldAnswers(
+    restaurant.customFields,
+    parsed.data.customFields,
+  );
+  if (!customFieldMatch.ok) {
+    return bookingErrorResponse(
+      "CUSTOM_FIELD_REQUIRED",
+      400,
+      lang,
+      { label: customFieldMatch.missing.label },
+      CORS,
+    );
   }
+  const customFieldAnswers = customFieldMatch.answers;
 
   // Marketing opt-in is only honoured when the restaurant actually shows the
   // newsletter checkbox, so a forged request can't subscribe a guest silently.

@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { loyaltyPrograms, restaurants, shifts } from "@/lib/db/schema";
 import { loadBookingGate } from "@/lib/billing/gate";
+import { withCustomFieldIds } from "@/lib/booking-fields";
 
 /**
  * Public, guest-visible view of a restaurant: what the booking page, the
@@ -119,6 +120,8 @@ export async function loadPublicRestaurant(slug: string) {
 
   return {
     ...publicFields,
+    // Every custom field with its stable id; clients send answers by id.
+    customFields: restaurant.customFields ? withCustomFieldIds(restaurant.customFields) : null,
     /** Table reservations can be made online right now. */
     bookingOpen: gate.table.open,
     /** Event signups and resource bookings can be made online right now. */
