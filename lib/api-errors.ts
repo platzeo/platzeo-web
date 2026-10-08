@@ -245,10 +245,10 @@ export async function readJson(request: Request): Promise<Record<string, unknown
  * one; a body that does is refused as invalid before anything is asked.
  */
 export function hasNulByte(value: unknown, depth = 0): boolean {
-  if (typeof value === "string") return value.includes(" ");
+  if (typeof value === "string") return value.includes("\u0000");
   if (!value || typeof value !== "object" || depth > 20) return false;
   if (Array.isArray(value)) return value.some((item) => hasNulByte(item, depth + 1));
-  return Object.entries(value).some(([key, item]) => key.includes(" ") || hasNulByte(item, depth + 1));
+  return Object.entries(value).some(([key, item]) => key.includes("\u0000") || hasNulByte(item, depth + 1));
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
