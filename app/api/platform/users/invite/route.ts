@@ -3,9 +3,10 @@ import { db } from "@/lib/db";
 import { users, userRestaurants } from "@/lib/db/schema";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
-import { requirePlatformScope } from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
 import { userInviteApiSchema, zodFieldErrors } from "@/lib/validations";
 import {
+  assignableMembershipRoles,
   assignableRoles,
   canManageUser,
   defaultMembershipRole,
@@ -31,8 +32,8 @@ import {
  *      manage that account, so the UI can offer to assign it instead)
  */
 export async function POST(request: NextRequest) {
-  const [scope, errorRes] = await requirePlatformScope();
-  if (errorRes) return errorRes;
+  const scope = await authorize(["platform.users.manage", "org.users.manage"]);
+  if (scope instanceof Response) return scope;
 
   let body: unknown;
   try {
@@ -68,7 +69,8 @@ export async function POST(request: NextRequest) {
     }
   }
   const restaurantRole = data.restaurantRole ?? defaultMembershipRole(data.role);
-  if (restaurant && !allowedRoles.includes(restaurantRole)) {
+  // A membership never carries a role above the restaurant.
+  if (restaurant && !assignableMembershipRoles().includes(restaurantRole)) {
     return Response.json(
       { error: "Diese Restaurant-Rolle dürfen Sie nicht vergeben" },
       { status: 403 }

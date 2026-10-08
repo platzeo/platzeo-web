@@ -1,5 +1,5 @@
 import { type NextRequest } from "next/server";
-import { requirePlatformScope } from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
 import { loadManagedUser, sendInviteToUser } from "@/lib/account";
 
 /**
@@ -13,8 +13,8 @@ export async function POST(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [scope, errorRes] = await requirePlatformScope();
-  if (errorRes) return errorRes;
+  const scope = await authorize(["platform.users.manage", "org.users.manage"]);
+  if (scope instanceof Response) return scope;
 
   const { id } = await params;
   const [target, targetErr] = await loadManagedUser(scope, id);

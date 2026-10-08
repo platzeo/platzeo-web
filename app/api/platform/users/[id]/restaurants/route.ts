@@ -2,10 +2,10 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { userRestaurants, restaurants } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
-import { requirePlatformScope } from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
 import { membershipCreateApiSchema, zodFieldErrors } from "@/lib/validations";
 import {
-  assignableRoles,
+  assignableMembershipRoles,
   defaultMembershipRole,
   loadManagedUser,
   restaurantInScope,
@@ -16,8 +16,8 @@ export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [scope, errorRes] = await requirePlatformScope();
-  if (errorRes) return errorRes;
+  const scope = await authorize(["platform.users.read", "org.users.read"]);
+  if (scope instanceof Response) return scope;
 
   const { id } = await params;
   const [target, targetErr] = await loadManagedUser(scope, id, "read");
@@ -37,7 +37,7 @@ export async function GET(
       and(
         eq(userRestaurants.userId, target.id),
         // Org owners only see memberships in their own restaurants.
-        scope.orgId ? eq(restaurants.orgId, scope.orgId) : undefined,
+        scope.orgId !== null ? eq(restaurants.orgId, scope.orgId) : undefined,
       ),
     )
     .orderBy(restaurants.name);
@@ -50,8 +50,8 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [scope, errorRes] = await requirePlatformScope();
-  if (errorRes) return errorRes;
+  const scope = await authorize(["platform.memberships.manage", "org.memberships.manage"]);
+  if (scope instanceof Response) return scope;
 
   const { id } = await params;
 
@@ -78,11 +78,16 @@ export async function POST(
     return Response.json({ error: "Restaurant nicht gefunden" }, { status: 404 });
   }
 
+  // A membership never carries a role above the restaurant, whoever asks.
   const role = parsed.data.role ?? defaultMembershipRole(target.role);
-  if (!assignableRoles(scope).includes(role)) {
+  if (!assignableMembershipRoles().includes(role)) {
     return Response.json(
-      { error: "Diese Rolle dürfen Sie nicht vergeben" },
-      { status: 403 }
+      {
+        error: "Diese Rolle kann in einem Restaurant nicht vergeben werden.",
+        code: "INVALID_ROLE",
+        allowed: assignableMembershipRoles(),
+      },
+      { status: 400 }
     );
   }
 

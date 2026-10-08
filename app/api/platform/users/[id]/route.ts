@@ -1,11 +1,14 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { users, organisations } from "@/lib/db/schema";
-import { and, eq, ne, sql } from "drizzle-orm";
-import { requirePlatformScope } from "@/lib/api-auth";
+import { and, eq, inArray, ne } from "drizzle-orm";
+import { restaurants } from "@/lib/db/schema";
+import { authorize } from "@/lib/permissions/authorize";
+import { restaurantsWhereLastOwner } from "@/lib/permissions/team";
 import { userUpdateApiSchema, zodFieldErrors } from "@/lib/validations";
 import {
   assignableRoles,
+  isLastPlatformAdmin,
   isUniqueViolation,
   loadManagedUser,
   organisationInScope,
@@ -22,21 +25,12 @@ const userColumns = {
   createdAt: users.createdAt,
 } as const;
 
-/** Count how many platform admins exist other than `exceptId`. */
-async function otherPlatformAdminCount(exceptId: string): Promise<number> {
-  const [row] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(users)
-    .where(and(eq(users.role, "platform_admin"), ne(users.id, exceptId)));
-  return row?.count ?? 0;
-}
-
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [scope, errorRes] = await requirePlatformScope();
-  if (errorRes) return errorRes;
+  const scope = await authorize(["platform.users.read", "org.users.read"]);
+  if (scope instanceof Response) return scope;
 
   const { id } = await params;
   const [target, targetErr] = await loadManagedUser(scope, id, "read");
@@ -56,8 +50,8 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [scope, errorRes] = await requirePlatformScope();
-  if (errorRes) return errorRes;
+  const scope = await authorize(["platform.users.manage", "org.users.manage"]);
+  if (scope instanceof Response) return scope;
 
   const { id } = await params;
 
@@ -101,7 +95,7 @@ export async function PUT(
   }
 
   if (data.orgId !== undefined) {
-    if (scope.orgId) {
+    if (scope.orgId !== null) {
       // Org owners cannot move accounts between organisations.
       if (data.orgId !== scope.orgId) {
         return Response.json(
@@ -123,14 +117,11 @@ export async function PUT(
       );
     }
     // Never let the last platform admin be demoted out of the role.
-    if (target.role === "platform_admin") {
-      const others = await otherPlatformAdminCount(id);
-      if (others === 0) {
-        return Response.json(
-          { error: "Der letzte Plattform-Administrator kann nicht herabgestuft werden" },
-          { status: 409 }
-        );
-      }
+    if (await isLastPlatformAdmin(id)) {
+      return Response.json(
+        { error: "Der letzte Plattform-Administrator kann nicht herabgestuft werden" },
+        { status: 409 }
+      );
     }
     updates.role = data.role;
   }
@@ -157,8 +148,8 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [scope, errorRes] = await requirePlatformScope();
-  if (errorRes) return errorRes;
+  const scope = await authorize(["platform.users.manage", "org.users.manage"]);
+  if (scope instanceof Response) return scope;
 
   const { id } = await params;
 
@@ -172,17 +163,34 @@ export async function DELETE(
   const [target, targetErr] = await loadManagedUser(scope, id);
   if (targetErr) return targetErr;
 
-  if (target.role === "platform_admin") {
-    const others = await otherPlatformAdminCount(id);
-    if (others === 0) {
-      return Response.json(
-        { error: "Der letzte Plattform-Administrator kann nicht gelöscht werden" },
-        { status: 409 }
-      );
-    }
+  if (await isLastPlatformAdmin(id)) {
+    return Response.json(
+      { error: "Der letzte Plattform-Administrator kann nicht gelöscht werden" },
+      { status: 409 }
+    );
   }
 
-  // Memberships and tokens cascade via FK.
+  // A restaurant must not lose its only owner this way either.
+  const orphaned = await restaurantsWhereLastOwner(target.id);
+  if (orphaned.length > 0) {
+    const names = await db
+      .select({ name: restaurants.name })
+      .from(restaurants)
+      .where(inArray(restaurants.id, orphaned));
+    return Response.json(
+      {
+        error: `Dieses Konto ist die einzige Inhaberin bzw. der einzige Inhaber von: ${names
+          .map((r) => r.name)
+          .join(", ")}. Bitte geben Sie dort zuerst einer anderen Person die Inhaberrolle.`,
+        code: "LAST_OWNER",
+        restaurantIds: orphaned,
+      },
+      { status: 409 }
+    );
+  }
+
+  // Memberships, devices and tokens cascade via FK. API keys the account
+  // created stay with their restaurant.
   await db.delete(users).where(eq(users.id, id));
 
   return Response.json({ success: true });

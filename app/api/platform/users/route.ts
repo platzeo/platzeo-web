@@ -5,9 +5,9 @@ import {
   userRestaurants,
   passwordResetTokens,
 } from "@/lib/db/schema";
-import { and, eq, ne, sql } from "drizzle-orm";
-import { requirePlatformScope } from "@/lib/api-auth";
-import { canManageUser } from "@/lib/account";
+import { and, eq, notInArray, sql } from "drizzle-orm";
+import { authorize } from "@/lib/permissions/authorize";
+import { PLATFORM_LEVEL_ROLES, canManageUser } from "@/lib/account";
 
 /**
  * GET /api/platform/users
@@ -16,8 +16,8 @@ import { canManageUser } from "@/lib/account";
  * API would reject anyway.
  */
 export async function GET() {
-  const [scope, errorRes] = await requirePlatformScope();
-  if (errorRes) return errorRes;
+  const scope = await authorize(["platform.users.read", "org.users.read"]);
+  if (scope instanceof Response) return scope;
 
   const rows = await db
     .select({
@@ -42,15 +42,16 @@ export async function GET() {
     .from(users)
     .leftJoin(organisations, eq(users.orgId, organisations.id))
     .where(
-      scope.orgId
-        ? and(eq(users.orgId, scope.orgId), ne(users.role, "platform_admin"))
+      scope.orgId !== null
+        ? and(eq(users.orgId, scope.orgId), notInArray(users.role, PLATFORM_LEVEL_ROLES))
         : undefined,
     )
     .orderBy(users.createdAt);
 
+  const mayManage = scope.can("platform.users.manage") || scope.can("org.users.manage");
   const result = rows.map((row) => ({
     ...row,
-    manageable: canManageUser(scope, row),
+    manageable: mayManage && canManageUser(scope, row),
   }));
 
   return Response.json(result);
