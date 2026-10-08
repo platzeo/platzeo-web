@@ -3,8 +3,8 @@ import { db } from "@/lib/db";
 import { shifts } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
-import { apiError } from "@/lib/api-errors";
-import { shiftsUpdateSchema, zodFieldErrors } from "@/lib/validations";
+import { apiError, fieldErrors } from "@/lib/api-errors";
+import { shiftsUpdateSchema } from "@/lib/validations";
 import { recordEvent } from "@/lib/events";
 import { hoursChanges } from "@/lib/events/hours";
 
@@ -45,9 +45,12 @@ export async function PUT(request: NextRequest) {
       ? (body as { shifts?: { name?: unknown }[] } | null)?.shifts?.[first.path[1]]
       : undefined;
     const name = typeof row?.name === "string" && row.name.trim() ? `Schicht „${row.name.trim().slice(0, 40)}“: ` : "";
+    // German also where the validator would write its own English ("Invalid
+    // input: expected array, …"); messages shiftSchema names are kept.
+    const errors = fieldErrors(parsed.error);
     return apiError("VALIDATION_FAILED", {
-      error: first ? `${name}${first.message}` : "Bitte prüfen Sie die Öffnungszeiten.",
-      errors: zodFieldErrors(parsed.error),
+      error: first ? `${name}${Object.values(errors)[0]}` : "Bitte prüfen Sie die Öffnungszeiten.",
+      errors,
     });
   }
 

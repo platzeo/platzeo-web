@@ -10,7 +10,7 @@ import {
 } from "@/lib/db/schema";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { authorize } from "@/lib/permissions/authorize";
-import { apiError, validationError } from "@/lib/api-errors";
+import { apiError, fieldErrors, validationError } from "@/lib/api-errors";
 import { membershipPermissions } from "@/lib/permissions/access";
 import { missingFrom } from "@/lib/permissions/catalogue";
 import { roleLabel } from "@/lib/permissions/roles";
@@ -197,8 +197,10 @@ export async function POST(request: Request) {
   const body: unknown = await request.json().catch(() => null);
   const parsed = inviteSchema.safeParse(body);
   if (!parsed.success) {
-    const first = parsed.error.issues[0];
-    return validationError(parsed.error, first?.message ? { error: first.message } : {});
+    // The first field's message in German, also where the validator would
+    // write its own English ("Invalid input: expected string, …").
+    const errors = fieldErrors(parsed.error);
+    return validationError(errors, { error: Object.values(errors)[0] });
   }
   const data = parsed.data;
 
