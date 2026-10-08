@@ -5,6 +5,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { apiError, readJson, validationError } from "@/lib/api-errors";
 import { recordEvent } from "@/lib/events";
+import { tagNamesLock } from "@/lib/area-names";
 
 const NAME_REQUIRED = "Bitte geben Sie einen Namen ein.";
 const NAME_TOO_LONG = "Der Name darf höchstens 100 Zeichen lang sein.";
@@ -44,25 +45,26 @@ export async function POST(request: NextRequest) {
   }
 
   // "Fenster" and "fenster" are one tag to the person who filters by it.
-  const existing = await db
-    .select({ id: tags.id })
-    .from(tags)
-    .where(
-      and(eq(tags.restaurantId, ctx.restaurantId), sql`lower(${tags.name}) = ${name.toLowerCase()}`),
-    )
-    .limit(1);
-  if (existing.length > 0) {
-    return apiError("NAME_TAKEN", { error: NAME_TAKEN, errors: { name: NAME_TAKEN } });
-  }
-
-  const [tag] = await db
-    .insert(tags)
-    .values({
-      restaurantId: ctx.restaurantId,
-      name,
-      sortOrder: isSortOrder(body.sortOrder) ? body.sortOrder : 0,
-    })
-    .returning();
+  // Check and write under one lock, so that two requests at the same moment
+  // cannot both find the name free (S2RA-2).
+  const sortOrder = isSortOrder(body.sortOrder) ? body.sortOrder : 0;
+  const tag = await db.transaction(async (tx) => {
+    await tx.execute(tagNamesLock(ctx.restaurantId));
+    const [clash] = await tx
+      .select({ id: tags.id })
+      .from(tags)
+      .where(
+        and(eq(tags.restaurantId, ctx.restaurantId), sql`lower(btrim(${tags.name})) = ${name.toLowerCase()}`),
+      )
+      .limit(1);
+    if (clash) return null;
+    const [created] = await tx
+      .insert(tags)
+      .values({ restaurantId: ctx.restaurantId, name, sortOrder })
+      .returning();
+    return created;
+  });
+  if (!tag) return apiError("NAME_TAKEN", { error: NAME_TAKEN, errors: { name: NAME_TAKEN } });
 
   await recordEvent(ctx, {
     action: "tag.created",

@@ -10,3 +10,11 @@ import { sql } from "drizzle-orm";
 export function areaNamesLock(restaurantId: string) {
   return sql`select pg_advisory_xact_lock(hashtext(${`area-names:${restaurantId}`}::text))`;
 }
+
+/**
+ * The same for the tags of a restaurant (S2RA-2): held by a new tag and by a
+ * rename, from the check of the name to the write.
+ */
+export function tagNamesLock(restaurantId: string) {
+  return sql`select pg_advisory_xact_lock(hashtext(${`tag-names:${restaurantId}`}::text))`;
+}

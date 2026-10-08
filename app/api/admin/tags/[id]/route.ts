@@ -5,6 +5,7 @@ import { and, eq, ne, sql } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import { recordEvent, diff } from "@/lib/events";
+import { tagNamesLock } from "@/lib/area-names";
 
 const NAME_REQUIRED = "Bitte geben Sie einen Namen ein.";
 const NAME_TOO_LONG = "Der Name darf höchstens 100 Zeichen lang sein.";
@@ -34,20 +35,6 @@ export async function PUT(
     const name = typeof body.name === "string" ? body.name.trim() : "";
     if (!name) return validationError({ name: NAME_REQUIRED });
     if (name.length > 100) return validationError({ name: NAME_TOO_LONG });
-    const clash = await db
-      .select({ id: tags.id })
-      .from(tags)
-      .where(
-        and(
-          eq(tags.restaurantId, ctx.restaurantId),
-          sql`lower(${tags.name}) = ${name.toLowerCase()}`,
-          ne(tags.id, id),
-        ),
-      )
-      .limit(1);
-    if (clash.length > 0) {
-      return apiError("NAME_TAKEN", { error: NAME_TAKEN, errors: { name: NAME_TAKEN } });
-    }
     updates.name = name;
   }
   if (body.sortOrder !== undefined) {
@@ -57,20 +44,46 @@ export async function PUT(
   // Nothing to write: an UPDATE without columns is a database error.
   if (Object.keys(updates).length === 0) return apiError("NO_CHANGES");
 
-  // The row as it was, for the audit diff.
-  const [before] = await db
-    .select()
-    .from(tags)
-    .where(and(eq(tags.id, id), eq(tags.restaurantId, ctx.restaurantId)))
-    .limit(1);
+  // Check of the name and write under one lock, so that a rename and a new
+  // tag at the same moment cannot both take one name (S2RA-2).
+  const result = await db.transaction(async (tx) => {
+    const newName = updates.name;
+    if (newName !== undefined) {
+      await tx.execute(tagNamesLock(ctx.restaurantId));
+      const [clash] = await tx
+        .select({ id: tags.id })
+        .from(tags)
+        .where(
+          and(
+            eq(tags.restaurantId, ctx.restaurantId),
+            sql`lower(btrim(${tags.name})) = ${newName.toLowerCase()}`,
+            ne(tags.id, id),
+          ),
+        )
+        .limit(1);
+      if (clash) return "taken" as const;
+    }
 
-  const [updated] = await db
-    .update(tags)
-    .set(updates)
-    .where(and(eq(tags.id, id), eq(tags.restaurantId, ctx.restaurantId)))
-    .returning();
+    // The row as it was, for the audit diff.
+    const [before] = await tx
+      .select()
+      .from(tags)
+      .where(and(eq(tags.id, id), eq(tags.restaurantId, ctx.restaurantId)))
+      .limit(1);
 
-  if (!updated) return apiError("NOT_FOUND", { error: TAG_NOT_FOUND });
+    const [updated] = await tx
+      .update(tags)
+      .set(updates)
+      .where(and(eq(tags.id, id), eq(tags.restaurantId, ctx.restaurantId)))
+      .returning();
+    return updated ? { before, updated } : null;
+  });
+
+  if (result === "taken") {
+    return apiError("NAME_TAKEN", { error: NAME_TAKEN, errors: { name: NAME_TAKEN } });
+  }
+  if (!result) return apiError("NOT_FOUND", { error: TAG_NOT_FOUND });
+  const { before, updated } = result;
 
   await recordEvent(ctx, {
     action: "tag.updated",

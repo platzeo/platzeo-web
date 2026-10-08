@@ -128,6 +128,40 @@ describe("tags", () => {
     const ours = await request("/api/admin/tags", { method: "POST", jar: owner, json: { name: "Kamin" } });
     expect(ours.status, ours.body).toBe(201);
   });
+
+  // S2RA-2: check and insert were two statements, as for areas.
+  it("creates one tag when the same name arrives several times at the same moment", async () => {
+    const name = `Nische ${Date.now()}`;
+    const answers = await Promise.all(
+      [name, name.toUpperCase(), ` ${name} `, name, name.toLowerCase(), name].map((n) =>
+        request("/api/admin/tags", { method: "POST", jar: owner, json: { name: n } }),
+      ),
+    );
+    expect(answers.map((r) => r.status).sort()).toEqual([201, 409, 409, 409, 409, 409]);
+    const list = (await request("/api/admin/tags", { jar: owner })).json<{ name: string }[]>();
+    expect(list.filter((t) => t.name.trim().toLowerCase() === name.toLowerCase())).toHaveLength(1);
+
+    // Two renames onto one free name at the same moment: one of them wins.
+    const made = await Promise.all(
+      ["Links", "Rechts"].map((n) =>
+        request("/api/admin/tags", { method: "POST", jar: owner, json: { name: `${n} ${Date.now()}` } }),
+      ),
+    );
+    const target = `Erker ${Date.now()}`;
+    const renames = await Promise.all(
+      made.map((r) =>
+        request(`/api/admin/tags/${r.json<{ id: string }>().id}`, { method: "PUT", jar: owner, json: { name: target } }),
+      ),
+    );
+    expect(renames.map((r) => r.status).sort()).toEqual([200, 409]);
+    // A rename and a new tag with that name at the same moment.
+    const free = `Empore ${Date.now()}`;
+    const [renamed, created] = await Promise.all([
+      request(`/api/admin/tags/${made[0].json<{ id: string }>().id}`, { method: "PUT", jar: owner, json: { name: free } }),
+      request("/api/admin/tags", { method: "POST", jar: owner, json: { name: free } }),
+    ]);
+    expect([[200, 409], [409, 201]]).toContainEqual([renamed.status, created.status]);
+  });
 });
 
 describe("areas", () => {
