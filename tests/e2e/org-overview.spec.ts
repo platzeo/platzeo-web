@@ -281,3 +281,55 @@ test("no restaurant yet: the page says so and still shows the plan", async ({ pa
   await expectNoHorizontalOverflow(page);
   expect(issues.all()).toEqual([]);
 });
+
+test("quota used up, grace, pack credits and a paused organisation in plain words", async ({ page, context, issues }) => {
+  const world = await organisation(["Haus am Fluss", "Haus am Wald"], { plan: "pro" }, { used: 200, overage: 40 });
+  const orgId = world.org.id;
+  const setOrg = (values: Partial<typeof schema.organisations.$inferInsert>) =>
+    db.update(schema.organisations).set(values).where(eq(schema.organisations.id, orgId));
+  const setUsage = (values: { used?: number; packUsed?: number; overage?: number }) =>
+    db.update(schema.billingPeriods).set(values).where(eq(schema.billingPeriods.orgId, orgId));
+
+  await loginAs(context, world.orgOwner.email, world.orgOwner.password);
+
+  // Nothing left: every booking page is closed, and the page says until when.
+  await openOverview(page);
+  await expect(locations(page).nth(0)).toContainText("Buchungsseite geschlossen: Monatskontingent aufgebraucht");
+  await expect(locations(page).nth(1)).toContainText("Buchungsseite geschlossen: Monatskontingent aufgebraucht");
+  await expect(plan(page)).toContainText(/200 von 200 Online-Reservierungen im \S+ \d{4} genutzt/);
+  await expect(plan(page)).toContainText(
+    /Kontingent und Kulanz \(40\) sind aufgebraucht\. Die Online-Buchung ist für alle Standorte bis zum 1\. \S+ geschlossen\./,
+  );
+  await expectNoHorizontalOverflow(page);
+  await test.info().attach("stopped", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+
+  // Grace: still open, with the count.
+  await setUsage({ overage: 4 });
+  await openOverview(page);
+  await expect(locations(page).nth(0)).toContainText("Buchungsseite geöffnet");
+  await expect(plan(page)).toContainText("4 von 40 Kulanz-Reservierungen sind genutzt.");
+  await expect(plan(page)).toContainText(/Danach schließt die Online-Buchung bis zum 1\. \S+\./);
+
+  // Pack credits come before grace.
+  await setUsage({ overage: 0, packUsed: 12 });
+  await setOrg({ packCredits: 38 });
+  await openOverview(page);
+  await expect(plan(page)).toContainText(
+    "Weitere Buchungen gehen vom Zusatzguthaben ab: noch 38 Reservierungen, 12 in diesem Monat verbraucht.",
+  );
+  await expect(locations(page).nth(1)).toContainText("Buchungsseite geöffnet");
+
+  // Paused: closed everywhere, the reason in words, no meter.
+  await setOrg({ billingStatus: "paused", pausedAt: new Date(Date.now() - 86_400_000), pausedReason: "subscription_ended" });
+  await openOverview(page);
+  await expect(locations(page).nth(0)).toContainText("Buchungsseite geschlossen: Abonnement pausiert");
+  await expect(plan(page)).toContainText("Pausiert");
+  await expect(plan(page)).toContainText("Das Abonnement ist beendet. Die Online-Buchung ist für alle Standorte geschlossen");
+  await expect(plan(page)).toContainText("Die Online-Buchung ist pausiert, es wird nichts gezählt.");
+  await expect(plan(page)).toContainText("Zusatzguthaben: 38 Reservierungen. Es verfällt nicht.");
+  await expect(plan(page).getByRole("img")).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
+  await test.info().attach("paused", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+
+  expect(issues.all()).toEqual([]);
+});
