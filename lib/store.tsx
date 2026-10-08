@@ -440,12 +440,13 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       );
       try {
         await api.admin.updateResource(id, { posX, posY });
-      } catch {
-        // Revert on failure
+      } catch (err) {
+        // Revert on failure, and say so: a silent jump back looks like a bug.
+        showNotice({ tone: "error", text: `Die Position wurde nicht gespeichert. ${adminErrorMessage(err, "")}`.trim() });
         await refetchResources();
       }
     },
-    [refetchResources],
+    [refetchResources, showNotice],
   );
 
   // ── Date setter ──────────────────────────────────────────────────
@@ -658,12 +659,13 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       );
       try {
         await api.admin.updateTable(id, { posX, posY });
-      } catch {
-        // Revert on failure
+      } catch (err) {
+        // Revert on failure, and say so: a silent jump back looks like a bug.
+        showNotice({ tone: "error", text: `Die Position des Tisches wurde nicht gespeichert. ${adminErrorMessage(err, "")}`.trim() });
         await refetchTables();
       }
     },
-    [refetchTables],
+    [refetchTables, showNotice],
   );
 
   // ── Mutation: delete table ──────────────────────────────────────
@@ -711,16 +713,20 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         const updated = await api.admin.updateRestaurant({ floorPlanElements: elements });
         lastPersistedFloorPlanRef.current = elements;
         if (updated) setRestaurant(updated);
-      } catch {
+      } catch (err) {
         // Revert to the last persisted state — unless a newer commit is
         // already queued, in which case that one will overwrite anyway.
         if (floorPlanPendingRef.current == null) {
           setFloorPlanElements(lastPersistedFloorPlanRef.current);
+          showNotice({
+            tone: "error",
+            text: `Der Raumplan wurde nicht gespeichert, die letzte Änderung ist zurückgenommen. ${adminErrorMessage(err, "")}`.trim(),
+          });
         }
       }
     }
     for (const resolve of waiters) resolve();
-  }, []);
+  }, [showNotice]);
 
   const updateFloorPlanElements = useCallback(
     (elements: FloorPlanElement[]) => {

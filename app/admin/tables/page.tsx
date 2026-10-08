@@ -243,7 +243,7 @@ export default function TablesPage() {
         </div>
 
         {viewMode === "floorplan" && (
-          <FloorPlanView readOnly onSelectTable={setInfoTable} />
+          <FloorPlanView readOnly onSelectTable={setInfoTable} selectedTableId={infoTableId} />
         )}
 
         {viewMode === "list" && (
