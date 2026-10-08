@@ -307,6 +307,26 @@ const sections: LegalSection[] = [
           löschen wir das Konto für Sie: Eine Nachricht an
           datenschutz@platzeo.de genügt.
         </p>
+        <p className="mt-3">
+          Die heruntergeladene Datei enthält Ihre Kontodaten und, je
+          Restaurant, Ihre Reservierungen, Treuekarten mit Verlauf,
+          Anmeldungen zu Veranstaltungen und gebuchten Aktivitäten. Interne
+          Vermerke der Restaurants sind nicht enthalten; darüber gibt Ihnen
+          das jeweilige Restaurant Auskunft.
+        </p>
+        <p className="mt-3">
+          Wenn Sie das Konto löschen, löschen wir Ihre Anmeldedaten und alle
+          Sitzungen. Was Restaurants zu Ihnen gespeichert haben (Gästeprofil,
+          Reservierungen, Anmeldungen und Ihre Treuekarten, sofern Sie diese
+          nicht mitlöschen), bleibt beim jeweiligen Restaurant und ist danach
+          mit keinem Konto mehr verknüpft. Diese Daten werden nach Abschnitt 7
+          anonymisiert oder vom Restaurant auf Ihren Wunsch früher gelöscht.
+          Wählen Sie beim Löschen des Kontos auch die Löschung Ihrer
+          Treuekarten, löschen wir die Karten mit ihrem Verlauf bei allen
+          Restaurants. Im Aktivitätsprotokoll des Restaurants steht danach,
+          dass Sie die Karte gelöscht haben, mit Ihrem abgekürzten Namen
+          (Abschnitt 18).
+        </p>
       </>
     ),
   },
@@ -363,10 +383,15 @@ const sections: LegalSection[] = [
         <p className="mt-3">
           Apple und Google verarbeiten diese Daten auch außerhalb des EWR,
           insbesondere in den USA. Wird Ihr Gästeprofil gelöscht oder
-          anonymisiert (Abschnitt 7), löschen wir auch Ihre Treuekarte mit
-          ihrem Verlauf und den gespeicherten Gerätekennungen. Pässe, die
-          bereits in Apple Wallet oder Google Wallet gespeichert sind, werden
-          dabei nicht automatisch entfernt; bitte löschen Sie sie dort selbst.
+          anonymisiert (Abschnitt 7) oder löschen Sie Ihre Treuekarten
+          zusammen mit Ihrem Gäste-Konto (Abschnitt 8), löschen wir auch die
+          Treuekarte mit ihrem Verlauf und den gespeicherten Gerätekennungen.
+          Löscht das Restaurant Ihr Gästeprofil oder löschen Sie Ihre Karten
+          selbst, teilen wir Google außerdem mit, dass die Karte nicht mehr
+          gültig ist, sofern für sie ein Kartenobjekt bei Google besteht.
+          Pässe, die bereits in Apple Wallet oder Google Wallet gespeichert
+          sind, werden dabei nicht automatisch entfernt; bitte löschen Sie
+          sie dort selbst.
         </p>
       </>
     ),
@@ -649,7 +674,8 @@ const sections: LegalSection[] = [
           </li>
           <li>
             Treuekarten: bis zur Löschung oder Anonymisierung des
-            Gästeprofils
+            Gästeprofils oder bis Sie sie zusammen mit Ihrem Gäste-Konto
+            löschen
           </li>
           <li>Gäste-Konto: bis Sie es löschen oder löschen lassen</li>
           <li>
