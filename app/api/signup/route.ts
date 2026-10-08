@@ -115,7 +115,7 @@ export async function POST(request: NextRequest) {
   // An old address of another restaurant that still redirects is taken too.
   if (existingRestaurant || (await slugHeldByRedirect(data.slug))) {
     return Response.json(
-      { error: "slug_taken", message: "Dieser URL-Slug ist bereits vergeben." },
+      { error: "slug_taken", message: "Diese Adresse ist bereits vergeben. Bitte wählen Sie eine andere." },
       { status: 409 },
     );
   }
@@ -241,7 +241,7 @@ export async function POST(request: NextRequest) {
     // Two requests raced for the same slug or address.
     if (isUniqueViolation(err, "restaurants_slug_idx")) {
       return Response.json(
-        { error: "slug_taken", message: "Dieser URL-Slug ist bereits vergeben." },
+        { error: "slug_taken", message: "Diese Adresse ist bereits vergeben. Bitte wählen Sie eine andere." },
         { status: 409 },
       );
     }

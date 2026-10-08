@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useState, useEffect, useCallback, useId, useRef } from "react";
+import { historyDepth, useHistoryDepth } from "@/components/booking/history-depth";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Loader2, Minus, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -57,6 +58,114 @@ const FIELD_STEP: Record<string, 1 | 2 | 3> = {
 };
 
 const SLUG_FORMAT = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+// The form calls the field "Adresse Ihrer Buchungsseite"; "Slug" is a word
+// for developers.
+const SLUG_TAKEN_MESSAGE = "Diese Adresse ist bereits vergeben. Bitte wählen Sie eine andere.";
+
+const EMPTY_FORM: SignupForm = {
+  firstName: "",
+  lastName: "",
+  email: "",
+  restaurantName: "",
+  slug: "",
+  city: "",
+  phone: "",
+  confirmationMode: "instant",
+  slotIntervalMinutes: 30,
+  maxPartySize: 8,
+};
+
+/* ── What was typed, kept across a reload and the Back button ──────────── */
+
+// Reloading the page, or leaving it with Back and returning, used to empty
+// the wizard. The entries are kept in the tab's session storage: they never
+// leave the browser, end with the tab, are not used after two hours and are
+// removed once the account is created. The form has no password field.
+const DRAFT_KEY = "platzeo:signup_form";
+const DRAFT_MAX_AGE_MS = 2 * 60 * 60 * 1000;
+/** Name of the wizard's entries in `history.state` (one per step). */
+const STEP_HISTORY_KEY = "platzeoSignupStep";
+
+interface SignupDraft {
+  form: SignupForm;
+  slugEdited: boolean;
+}
+
+function readDraft(): SignupDraft | null {
+  try {
+    const raw = window.sessionStorage.getItem(DRAFT_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw) as { savedAt?: unknown; slugEdited?: unknown; form?: Record<string, unknown> } | null;
+    const f = data?.form;
+    if (!data || !f || typeof f !== "object" || typeof data.savedAt !== "number") return null;
+    if (Date.now() - data.savedAt > DRAFT_MAX_AGE_MS) {
+      window.sessionStorage.removeItem(DRAFT_KEY);
+      return null;
+    }
+    const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+    const size = typeof f.maxPartySize === "number" && Number.isInteger(f.maxPartySize) ? f.maxPartySize : 0;
+    return {
+      slugEdited: data.slugEdited === true,
+      form: {
+        firstName: text(f.firstName, 100),
+        lastName: text(f.lastName, 100),
+        email: text(f.email, 254),
+        restaurantName: text(f.restaurantName, 200),
+        slug: text(f.slug, 100),
+        city: text(f.city, 100),
+        phone: text(f.phone, 50),
+        confirmationMode: f.confirmationMode === "request" ? "request" : "instant",
+        slotIntervalMinutes: f.slotIntervalMinutes === 15 || f.slotIntervalMinutes === 60 ? f.slotIntervalMinutes : 30,
+        maxPartySize: size >= 1 && size <= 50 ? size : EMPTY_FORM.maxPartySize,
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeDraft(draft: SignupDraft | null) {
+  try {
+    if (draft) window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ ...draft, savedAt: Date.now() }));
+    else window.sessionStorage.removeItem(DRAFT_KEY);
+  } catch {
+    // No storage (private mode): the wizard works without.
+  }
+}
+
+/** What is wrong on step 1, by field. Empty when the step can be left. */
+function step1Errors(form: SignupForm): Record<string, string> {
+  const e: Record<string, string> = {};
+  if (!form.firstName.trim()) e.firstName = "Vorname ist erforderlich";
+  if (!form.lastName.trim()) e.lastName = "Nachname ist erforderlich";
+  if (!form.email.trim()) {
+    e.email = "E-Mail ist erforderlich";
+  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
+    e.email = "Ungültige E-Mail-Adresse";
+  }
+  return e;
+}
+
+// The same rules the server applies (lib/organisation/restaurant-input.ts),
+// so a reserved or too short address is refused at its field, and not two
+// steps later.
+function step2Errors(form: SignupForm): Record<string, string> {
+  const e: Record<string, string> = {};
+  const name = restaurantNameSchema.safeParse(form.restaurantName);
+  if (!name.success) e.restaurantName = name.error.issues[0].message;
+  if (!form.slug.trim()) {
+    e.slug = "Die Adresse ist erforderlich";
+  } else if (!SLUG_FORMAT.test(form.slug)) {
+    e.slug = "Nur Kleinbuchstaben, Zahlen und Bindestriche, kein Bindestrich am Anfang oder Ende";
+  } else {
+    const slug = restaurantSlugSchema.safeParse(form.slug);
+    if (!slug.success) e.slug = slug.error.issues[0].message;
+  }
+  return e;
+}
+
+const isEmpty = (errors: Record<string, string>) => Object.keys(errors).length === 0;
 
 // ─── Helpers ─────────────────────────────────────────────────────────
 
@@ -243,7 +352,10 @@ export default function SignupPage({
   // the organisation: the trial is the same for every plan, and nothing is
   // charged until the owner books the plan on the billing page.
   const query = use(searchParams);
-  const planParam = Array.isArray(query.plan) ? query.plan[0] : query.plan;
+  // The site calls the largest plan "Max"; its id is `kette`. A link written
+  // by hand with the name the visitor read still names the plan.
+  const planQuery = Array.isArray(query.plan) ? query.plan[0] : query.plan;
+  const planParam = planQuery?.toLowerCase() === "max" ? "kette" : planQuery;
   const chosenPlan = isPlanId(planParam) ? PLANS[planParam] : null;
 
   const [step, setStep] = useState<Step>(1);
@@ -259,18 +371,7 @@ export default function SignupPage({
   // the person now is.
   const movedOn = useRef(false);
 
-  const [form, setForm] = useState<SignupForm>({
-    firstName: "",
-    lastName: "",
-    email: "",
-    restaurantName: "",
-    slug: "",
-    city: "",
-    phone: "",
-    confirmationMode: "instant",
-    slotIntervalMinutes: 30,
-    maxPartySize: 8,
-  });
+  const [form, setForm] = useState<SignupForm>(EMPTY_FORM);
 
   // Smooth step transition
   const goToStep = useCallback(
@@ -285,6 +386,48 @@ export default function SignupPage({
       }, 180);
     },
     [],
+  );
+
+  // After a reload, or when the visitor comes back to the page: bring back
+  // what was typed and the step the browser history still stands on, as far
+  // as the steps before it are filled in. The history is left alone until
+  // this has run.
+  const [restored, setRestored] = useState(false);
+  useEffect(() => {
+    const draft = readDraft();
+    if (draft) {
+      setForm(draft.form);
+      setSlugEdited(draft.slugEdited);
+      const reachable = !isEmpty(step1Errors(draft.form)) ? 0 : !isEmpty(step2Errors(draft.form)) ? 1 : 2;
+      const depth = Math.min(historyDepth(STEP_HISTORY_KEY), reachable);
+      if (depth > 0) setStep((depth + 1) as Step);
+    }
+    setRestored(true);
+  }, []);
+
+  useEffect(() => {
+    if (!restored || step === "success") return;
+    writeDraft({ form, slugEdited });
+  }, [restored, step, form, slugEdited]);
+
+  // One history entry per step: the browser's Back button walks the steps
+  // instead of leaving the page, and Forward walks them again as far as
+  // they are filled in. Once the account is created the entries are taken
+  // out, so Back does not return to a form that would sign up twice.
+  useHistoryDepth(
+    step === "success" ? 0 : step - 1,
+    (depth) => {
+      if (step === "success" || loading) return false;
+      const target = Math.min(Math.max(depth, 0), 2);
+      if (target >= 1 && !isEmpty(step1Errors(form))) return false;
+      if (target >= 2 && !isEmpty(step2Errors(form))) return false;
+      movedOn.current = true;
+      setErrors({});
+      setSubmitError(null);
+      setStep((target + 1) as Step);
+    },
+    STEP_HISTORY_KEY,
+    restored,
   );
 
   useEffect(() => {
@@ -314,35 +457,15 @@ export default function SignupPage({
   // ─── Validation ─────────────────────────────────────────────────────
 
   function validateStep1(): boolean {
-    const e: Record<string, string> = {};
-    if (!form.firstName.trim()) e.firstName = "Vorname ist erforderlich";
-    if (!form.lastName.trim()) e.lastName = "Nachname ist erforderlich";
-    if (!form.email.trim()) {
-      e.email = "E-Mail ist erforderlich";
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
-      e.email = "Ungültige E-Mail-Adresse";
-    }
+    const e = step1Errors(form);
     setErrors(e);
-    return Object.keys(e).length === 0;
+    return isEmpty(e);
   }
 
-  // The same rules the server applies (lib/organisation/restaurant-input.ts),
-  // so a reserved or too short address is refused here, at its field, and
-  // not two steps later.
   function validateStep2(): boolean {
-    const e: Record<string, string> = {};
-    const name = restaurantNameSchema.safeParse(form.restaurantName);
-    if (!name.success) e.restaurantName = name.error.issues[0].message;
-    if (!form.slug.trim()) {
-      e.slug = "Die Adresse ist erforderlich";
-    } else if (!SLUG_FORMAT.test(form.slug)) {
-      e.slug = "Nur Kleinbuchstaben, Zahlen und Bindestriche, kein Bindestrich am Anfang oder Ende";
-    } else {
-      const slug = restaurantSlugSchema.safeParse(form.slug);
-      if (!slug.success) e.slug = slug.error.issues[0].message;
-    }
+    const e = step2Errors(form);
     setErrors(e);
-    return Object.keys(e).length === 0;
+    return isEmpty(e);
   }
 
   // ─── Submit (shared between step 2 skip + step 3) ───────────────────
@@ -386,6 +509,7 @@ export default function SignupPage({
       // invite mail. An address that already has an account gets the same
       // answer and a different mail, so the screen must fit both cases.
       setSentTo(payload.email.trim());
+      writeDraft(null);
       goToStep("success");
     } catch {
       setSubmitError(
@@ -407,7 +531,7 @@ export default function SignupPage({
   ) {
     const fieldErrors: Record<string, string> = { ...(data.errors ?? {}) };
     if (data.error === "email_taken") fieldErrors.email = "Diese E-Mail wird bereits verwendet.";
-    if (data.error === "slug_taken") fieldErrors.slug = "Dieser URL-Slug ist bereits vergeben.";
+    if (data.error === "slug_taken") fieldErrors.slug = SLUG_TAKEN_MESSAGE;
 
     const known = Object.keys(fieldErrors).filter((field) => FIELD_STEP[field]);
     if (known.length > 0) {

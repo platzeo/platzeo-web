@@ -121,8 +121,39 @@ test("a slug that is taken sends the owner back to step 2", async ({ page }) => 
   await page.getByPlaceholder("bella-italia-mitte").fill(slug);
   await page.getByRole("button", { name: /Einstellungen überspringen/ }).click();
 
-  await expect(page.getByText("Dieser URL-Slug ist bereits vergeben.")).toBeVisible();
+  await expect(page.getByText("Diese Adresse ist bereits vergeben. Bitte wählen Sie eine andere.")).toBeVisible();
   await expect(page.getByPlaceholder("bella-italia-mitte")).toHaveValue(slug);
+});
+
+// Back on step 2 used to leave the page, Forward returned to an empty step 1
+// and a reload emptied the form (finding M-037).
+test("the wizard keeps its entries across Back, Forward and a reload, and /signup?plan=max names the plan", async ({ page }) => {
+  const email = uniqueEmail("entwurf");
+  await page.goto("/preise");
+  await page.goto("/signup?plan=max");
+  await expect(page.getByText(PLANS.kette.name, { exact: true })).toBeVisible();
+  await page.getByPlaceholder("Maria", { exact: true }).fill("Maria");
+  await page.getByPlaceholder("Müller", { exact: true }).fill("Müller");
+  await page.getByPlaceholder("maria@restaurant.de").fill(email);
+  await page.getByRole("button", { name: "Weiter", exact: true }).click();
+  await page.getByPlaceholder("Bella Italia Mitte").fill("Trattoria Testa");
+  await expect(page.getByPlaceholder("bella-italia-mitte")).toHaveValue("trattoria-testa");
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/signup\?plan=max$/);
+  await expect(page.getByPlaceholder("maria@restaurant.de")).toHaveValue(email);
+  await page.goForward();
+  await expect(page.getByPlaceholder("Bella Italia Mitte")).toHaveValue("Trattoria Testa");
+
+  await page.reload();
+  await expect(page.getByPlaceholder("Bella Italia Mitte")).toHaveValue("Trattoria Testa");
+  await expect(page.getByPlaceholder("bella-italia-mitte")).toHaveValue("trattoria-testa");
+
+  // From step 1, Back leaves for the page the visitor came from.
+  await page.getByRole("button", { name: "Einen Schritt zurück" }).click();
+  await expect(page.getByPlaceholder("maria@restaurant.de")).toHaveValue(email);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/preise$/);
 });
 
 // After signup nothing forwards anywhere: the account has no password yet
