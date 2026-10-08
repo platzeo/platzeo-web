@@ -253,7 +253,7 @@ export const BILLING_MAILS = {
     ],
     facts: [
       ["Verbraucht", `${c.used} von ${c.quota}`],
-      ["Zurückgesetzt am", c.date ?? ""],
+      ["Neues Kontingent ab", c.date ?? ""],
     ],
     button: { label: "Abrechnung öffnen", url: c.billingUrl },
   }),
@@ -307,7 +307,7 @@ export const BILLING_MAILS = {
     paragraphs: [
       `die Abbuchung für das Abonnement von ${c.orgName} konnte nicht durchgeführt werden.`,
       `Sie können platzeo vorerst ohne Einschränkung weiter nutzen. Bitte prüfen Sie Ihr Zahlungsmittel bis zum ${c.date}. Wenn die Zahlung bis dahin nicht eingeht, wird die Online-Reservierung an diesem Tag pausiert.`,
-      "Im Kundenportal können Sie das Zahlungsmittel ändern und die offene Rechnung begleichen.",
+      "Auf der Abrechnungsseite können Sie das Zahlungsmittel ändern und die offene Rechnung begleichen.",
     ],
     button: { label: "Zahlungsmittel prüfen", url: c.billingUrl },
   }),
@@ -317,7 +317,7 @@ export const BILLING_MAILS = {
     paragraphs: [
       `die Abbuchung für das Abonnement von ${c.orgName} ist weiterhin nicht eingegangen.`,
       `Wenn die Zahlung bis zum ${c.date} nicht eingeht, wird die Online-Reservierung an diesem Tag pausiert. Ihre Gäste sehen dann einen Hinweis mit Ihrer Telefonnummer. Bestehende Reservierungen und Ihre Daten bleiben in jedem Fall erhalten.`,
-      "Im Kundenportal können Sie das Zahlungsmittel ändern und die offene Rechnung begleichen.",
+      "Auf der Abrechnungsseite können Sie das Zahlungsmittel ändern und die offene Rechnung begleichen.",
     ],
     button: { label: "Zahlungsmittel prüfen", url: c.billingUrl },
   }),
