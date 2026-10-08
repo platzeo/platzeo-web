@@ -1,34 +1,149 @@
 import { type NextRequest } from "next/server";
+import type { z } from "zod";
 import { db } from "@/lib/db";
 import { restaurants } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
-import { requireRestaurantAuth, requireRole, STAFF_ADMIN_ROLES } from "@/lib/api-auth";
+import { and, eq, ne } from "drizzle-orm";
+import { authorize, notFound } from "@/lib/permissions/authorize";
+import type { RestaurantPermission } from "@/lib/permissions/catalogue";
 import { restaurantUpdateSchema, zodFieldErrors } from "@/lib/validations";
+import { isUniqueViolation } from "@/lib/account";
+// One list of names a restaurant may not take, shared with self-signup.
+import { SLUG_MAX_LENGTH, isReservedSlug } from "@/app/api/signup/reserved-slugs";
+
+type RestaurantUpdate = z.infer<typeof restaurantUpdateSchema>;
+
+// Which permission each settings field needs. A body may touch several
+// groups; the caller needs the permission of every group it touches. A field
+// added to the schema does not compile until it is listed here.
+const PERMISSION_BY_FIELD: Record<keyof RestaurantUpdate, RestaurantPermission> = {
+  // Identity and contact
+  name: "settings.profile",
+  slug: "settings.profile",
+  description: "settings.profile",
+  address: "settings.profile",
+  city: "settings.profile",
+  country: "settings.profile",
+  phone: "settings.profile",
+  email: "settings.profile",
+
+  // Booking rules
+  minAdvanceHours: "settings.booking_rules",
+  maxAdvanceDays: "settings.booking_rules",
+  slotIntervalMinutes: "settings.booking_rules",
+  defaultTurnoverMinutes: "settings.booking_rules",
+  turnoverByPartySize: "settings.booking_rules",
+  bufferMinutes: "settings.booking_rules",
+  maxPartySize: "settings.booking_rules",
+  requestModeAbovePartySize: "settings.booking_rules",
+  confirmationMode: "settings.booking_rules",
+  requireEmailVerification: "settings.booking_rules",
+  capacityUnit: "settings.booking_rules",
+  tableWarningMinutes: "settings.booking_rules",
+
+  // Booking page: look, texts, form
+  primaryColor: "settings.booking_page",
+  logoUrl: "settings.booking_page",
+  heroImageUrl: "settings.booking_page",
+  bookingPageActive: "settings.booking_page",
+  deactivationMessage: "settings.booking_page",
+  themeMode: "settings.booking_page",
+  fontFamily: "settings.booking_page",
+  cornerRadius: "settings.booking_page",
+  buttonStyle: "settings.booking_page",
+  heroStyle: "settings.booking_page",
+  customCss: "settings.booking_page",
+  pageTitle: "settings.booking_page",
+  welcomeText: "settings.booking_page",
+  formHeading: "settings.booking_page",
+  stepLabels: "settings.booking_page",
+  confirmationMsg: "settings.booking_page",
+  pendingMsg: "settings.booking_page",
+  footerText: "settings.booking_page",
+  bookingLanguage: "settings.booking_page",
+  phoneVisible: "settings.booking_page",
+  notesVisible: "settings.booking_page",
+  occasionVisible: "settings.booking_page",
+  occasionOptions: "settings.booking_page",
+  customFields: "settings.booking_page",
+  termsEnabled: "settings.booking_page",
+  termsUrl: "settings.booking_page",
+  // Legal links shown on the booking page; its editor saves them.
+  impressumUrl: "settings.booking_page",
+  privacyUrl: "settings.booking_page",
+  newsletterEnabled: "settings.booking_page",
+  newsletterLabel: "settings.booking_page",
+  guestCountStyle: "settings.booking_page",
+  timeSlotStyle: "settings.booking_page",
+  ogTitle: "settings.booking_page",
+  ogDescription: "settings.booking_page",
+  ogImageUrl: "settings.booking_page",
+
+  // Floor plan
+  floorPlanElements: "floorplan.edit",
+  tablePresets: "floorplan.edit",
+};
+
+function slugTaken(): Response {
+  const message = "Diese Web-Adresse ist bereits vergeben";
+  return Response.json({ error: message, errors: { slug: message } }, { status: 409 });
+}
+
+function slugRefused(message: string): Response {
+  return Response.json({ error: message, errors: { slug: message } }, { status: 400 });
+}
+
+// The Stripe ids on the restaurant row are billing data.
+function restaurantForCaller<R extends Record<string, unknown>>(
+  row: R,
+  canReadBilling: boolean,
+): Partial<R> {
+  if (canReadBilling) return row;
+  const rest: Record<string, unknown> = { ...row };
+  delete rest.stripeCustomerId;
+  delete rest.stripeSubscriptionId;
+  return rest as Partial<R>;
+}
 
 export async function GET() {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("settings.read");
+  if (ctx instanceof Response) return ctx;
 
   const [restaurant] = await db
     .select()
     .from(restaurants)
-    .where(eq(restaurants.id, restaurantId))
+    .where(eq(restaurants.id, ctx.restaurantId))
     .limit(1);
 
-  if (!restaurant) {
-    return Response.json({ error: "Restaurant not found" }, { status: 404 });
-  }
+  if (!restaurant) return notFound("Restaurant not found");
 
-  return Response.json(restaurant);
+  return Response.json(restaurantForCaller(restaurant, ctx.can("billing.read")));
 }
 
 export async function PUT(request: NextRequest) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize([
+    "settings.profile",
+    "settings.booking_rules",
+    "settings.booking_page",
+    "floorplan.edit",
+  ]);
+  if (ctx instanceof Response) return ctx;
 
-  const body = await request.json();
+  const body: unknown = await request.json().catch(() => null);
+
+  // Permissions first, by the fields the body names, so a caller who may not
+  // change a group learns nothing from validating it.
+  if (body && typeof body === "object" && !Array.isArray(body)) {
+    const needed = new Set<RestaurantPermission>();
+    for (const key of Object.keys(body)) {
+      if (Object.prototype.hasOwnProperty.call(PERMISSION_BY_FIELD, key)) {
+        needed.add(PERMISSION_BY_FIELD[key as keyof RestaurantUpdate]);
+      }
+    }
+    for (const permission of needed) {
+      const denied = await ctx.require(permission);
+      if (denied) return denied;
+    }
+  }
 
   const parsed = restaurantUpdateSchema.safeParse(body);
   if (!parsed.success) {
@@ -38,13 +153,42 @@ export async function PUT(request: NextRequest) {
     );
   }
 
+  const slug = parsed.data.slug;
+  const slugChanges = slug !== undefined && slug !== ctx.restaurant.slug;
+  if (slugChanges) {
+    if (slug.length > SLUG_MAX_LENGTH) {
+      return slugRefused(
+        `Die Web-Adresse darf höchstens ${SLUG_MAX_LENGTH} Zeichen lang sein`,
+      );
+    }
+    if (isReservedSlug(slug)) {
+      return slugRefused("Diese Web-Adresse ist reserviert. Bitte wählen Sie eine andere.");
+    }
+    const [other] = await db
+      .select({ id: restaurants.id })
+      .from(restaurants)
+      .where(and(eq(restaurants.slug, slug), ne(restaurants.id, ctx.restaurantId)))
+      .limit(1);
+    if (other) return slugTaken();
+  }
+
   const updates: Record<string, unknown> = { updatedAt: new Date(), ...parsed.data };
 
-  const [updated] = await db
-    .update(restaurants)
-    .set(updates)
-    .where(eq(restaurants.id, restaurantId))
-    .returning();
+  let updated: typeof restaurants.$inferSelect | undefined;
+  try {
+    [updated] = await db
+      .update(restaurants)
+      .set(updates)
+      .where(eq(restaurants.id, ctx.restaurantId))
+      .returning();
+  } catch (err) {
+    // Two restaurants taking the same slug at the same moment: the unique
+    // index decides, the loser gets the same answer as above.
+    if (slugChanges && isUniqueViolation(err)) return slugTaken();
+    throw err;
+  }
 
-  return Response.json(updated);
+  if (!updated) return notFound("Restaurant not found");
+
+  return Response.json(restaurantForCaller(updated, ctx.can("billing.read")));
 }

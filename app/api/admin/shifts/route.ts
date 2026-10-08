@@ -2,17 +2,17 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { shifts } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
-import { requireRestaurantAuth, requireRole, STAFF_ADMIN_ROLES } from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
 import { shiftsUpdateSchema, zodFieldErrors } from "@/lib/validations";
 
 export async function GET() {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("settings.read");
+  if (ctx instanceof Response) return ctx;
 
   const result = await db
     .select()
     .from(shifts)
-    .where(eq(shifts.restaurantId, restaurantId))
+    .where(eq(shifts.restaurantId, ctx.restaurantId))
     .orderBy(shifts.dayOfWeek, shifts.startTime);
 
   // Normalize time values (strip seconds if present from legacy time columns)
@@ -26,12 +26,12 @@ export async function GET() {
 }
 
 export async function PUT(request: NextRequest) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("settings.hours");
+  if (ctx instanceof Response) return ctx;
 
-  const body = await request.json();
+  // A missing or unreadable body fails validation below (400) and never
+  // reaches the delete.
+  const body: unknown = await request.json().catch(() => null);
 
   const parsed = shiftsUpdateSchema.safeParse(body);
   if (!parsed.success) {
@@ -43,7 +43,7 @@ export async function PUT(request: NextRequest) {
 
   // Delete all existing shifts and insert new ones in a transaction
   const result = await db.transaction(async (tx) => {
-    await tx.delete(shifts).where(eq(shifts.restaurantId, restaurantId));
+    await tx.delete(shifts).where(eq(shifts.restaurantId, ctx.restaurantId));
 
     if (parsed.data.shifts.length === 0) return [];
 
@@ -56,7 +56,7 @@ export async function PUT(request: NextRequest) {
         capacity?: number;
         isActive?: boolean;
       }) => ({
-        restaurantId,
+        restaurantId: ctx.restaurantId,
         dayOfWeek: s.dayOfWeek,
         name: s.name,
         startTime: s.startTime,

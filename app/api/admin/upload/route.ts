@@ -2,7 +2,7 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { restaurants } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
-import { requireRestaurantAuth, requireRole, STAFF_ADMIN_ROLES } from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
 import { mkdir, unlink } from "fs/promises";
 import path from "path";
 import sharp from "sharp";
@@ -31,11 +31,23 @@ function isImageType(t: string | null): t is ImageType {
   return t === "logo" || t === "hero" || t === "og";
 }
 
+// Both methods answer with the restaurant row. Its Stripe ids are billing
+// data and only go to callers who may read billing, as in
+// GET /api/admin/restaurant.
+function restaurantForCaller<R extends Record<string, unknown>>(
+  row: R | undefined,
+  canReadBilling: boolean,
+): Partial<R> | undefined {
+  if (!row || canReadBilling) return row;
+  const rest: Record<string, unknown> = { ...row };
+  delete rest.stripeCustomerId;
+  delete rest.stripeSubscriptionId;
+  return rest as Partial<R>;
+}
+
 export async function POST(request: NextRequest) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("settings.booking_page");
+  if (ctx instanceof Response) return ctx;
 
   const formData = await request.formData();
   const file = formData.get("file") as File | null;
@@ -69,7 +81,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const uploadDir = path.join(process.cwd(), "public", "uploads", restaurantId);
+  const uploadDir = path.join(process.cwd(), "public", "uploads", ctx.restaurantId);
   await mkdir(uploadDir, { recursive: true });
 
   const buffer = Buffer.from(await file.arrayBuffer());
@@ -83,27 +95,30 @@ export async function POST(request: NextRequest) {
     .webp({ quality: 85 })
     .toFile(filePath);
 
-  const url = `/uploads/${restaurantId}/${filename}`;
+  const url = `/uploads/${ctx.restaurantId}/${filename}`;
 
   const field = FIELD_BY_TYPE[type];
   const [updated] = await db
     .update(restaurants)
     .set({ [field]: url, updatedAt: new Date() })
-    .where(eq(restaurants.id, restaurantId))
+    .where(eq(restaurants.id, ctx.restaurantId))
     .returning();
 
-  return Response.json({ url, restaurant: updated });
+  return Response.json({
+    url,
+    restaurant: restaurantForCaller(updated, ctx.can("billing.read")),
+  });
 }
 
 export async function DELETE(request: NextRequest) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("settings.booking_page");
+  if (ctx instanceof Response) return ctx;
 
-  const { type } = await request.json();
+  const body: unknown = await request.json().catch(() => null);
+  const type =
+    body && typeof body === "object" ? (body as { type?: unknown }).type : null;
 
-  if (!isImageType(type)) {
+  if (typeof type !== "string" || !isImageType(type)) {
     return Response.json(
       { error: 'Type must be "logo", "hero" or "og"' },
       { status: 400 }
@@ -111,7 +126,7 @@ export async function DELETE(request: NextRequest) {
   }
 
   // Try to delete both possible file extensions
-  const uploadDir = path.join(process.cwd(), "public", "uploads", restaurantId);
+  const uploadDir = path.join(process.cwd(), "public", "uploads", ctx.restaurantId);
   for (const ext of ["webp", "svg"]) {
     try {
       await unlink(path.join(uploadDir, `${type}.${ext}`));
@@ -124,8 +139,10 @@ export async function DELETE(request: NextRequest) {
   const [updated] = await db
     .update(restaurants)
     .set({ [field]: null, updatedAt: new Date() })
-    .where(eq(restaurants.id, restaurantId))
+    .where(eq(restaurants.id, ctx.restaurantId))
     .returning();
 
-  return Response.json({ restaurant: updated });
+  return Response.json({
+    restaurant: restaurantForCaller(updated, ctx.can("billing.read")),
+  });
 }
