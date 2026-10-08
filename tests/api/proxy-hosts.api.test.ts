@@ -44,9 +44,11 @@ describe("host routing in proxy.ts", () => {
     );
 
     it("names that merely contain localhost are not root hosts", async () => {
-      for (const host of [`xlocalhost:${TEST_PORT}`, "localhost.example.com", `localhost:${TEST_PORT}x`]) {
+      for (const host of [`xlocalhost:${TEST_PORT}`, "localhost.example.com"]) {
         expect((await get(host, "/preise")).status, host).toBe(404);
       }
+      // No host name at all: refused before anything is looked up (S2CF-01).
+      expect((await get(`localhost:${TEST_PORT}x`, "/preise")).status).toBe(400);
     });
   });
 

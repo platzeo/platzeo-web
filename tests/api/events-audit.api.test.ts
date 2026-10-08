@@ -837,6 +837,8 @@ describe("the pipeline itself, called in the test process", () => {
       "POST /api/admin/loyalty/scan", // looks a card up
       "POST /api/admin/me/restaurant", // switches the caller's own active restaurant
       "POST /api/admin/webhooks/[id]/test", // sends a test request, changes nothing
+      "POST /api/admin/events/image", // stores a picture; the event that takes it is logged when it is saved
+      "POST /api/admin/resources/image",
       "PUT /api/admin/staff-app/push/token", // device plumbing
       "DELETE /api/admin/staff-app/push/token",
       "PATCH /api/admin/staff-app/push/preferences", // a device's own notification settings

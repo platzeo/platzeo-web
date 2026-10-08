@@ -717,7 +717,7 @@ describe("the public sign-up (AC-114, AC-123, G-34)", () => {
   it("refuses a NUL character with a sentence and does not count it against the limit (AC-114)", async () => {
     const ip = "203.0.113.78";
     for (let i = 0; i < 6; i++) {
-      const res = await signup({ firstName: "A0000B", lastName: "Gast", email: uniqueEmail("nul"), consent: true }, ip);
+      const res = await signup({ firstName: "A\u0000B", lastName: "Gast", email: uniqueEmail("nul"), consent: true }, ip);
       expect(res.status, res.body).toBe(400);
       expect(res.json<Json>()).toMatchObject({ code: "INVALID_JSON", error: expect.stringMatching(/nicht gelesen/) });
     }
@@ -726,7 +726,7 @@ describe("the public sign-up (AC-114, AC-123, G-34)", () => {
 
     const staff = await post(owner, "/api/admin/loyalty/cards", {
       firstName: "Karla",
-      lastName: "Kar0000te",
+      lastName: "Kar\u0000te",
       email: uniqueEmail("nul"),
       sendEmail: false,
     });
