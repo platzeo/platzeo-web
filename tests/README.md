@@ -258,6 +258,33 @@ Every browser test runs in the three projects `desktop`, `tablet` and
 - `knownBug(finding, title, body)`, `knownBugIn(projects, finding)`
 - Requests to any host but the test server are blocked.
 
+## Billing tests
+
+`tests/api/billing-*.api.test.ts` and `tests/unit/billing.test.ts`. No test
+talks to Stripe: there is no key in the environment, and the Stripe client is
+a fake.
+
+- `billing-quota`: real HTTP against the test server. Counting at the limit,
+  pack credits, grace, the stop, parallel bookings, release on cancel, what
+  a guest sees while booking is closed, the billing routes per role.
+- `billing-webhook`: one signed fixture per webhook path. Events are built
+  in `tests/fixtures/stripe/events.ts` (shape of API version
+  2026-03-25.dahlia), signed with a test secret through the SDK's own
+  helper, and posted to the route handler.
+- `billing-cron`: the cron with a clock the test moves; each mail once.
+- `billing-stripe`: what the app would ask Stripe to do, against
+  `tests/helpers/fake-stripe.ts`, which records every call.
+
+The last three call the app's own code inside the test process, because the
+test server runs with an empty webhook secret (on purpose), the cron needs a
+clock that can be moved, and the Stripe operations need the fake.
+`tests/helpers/billing.ts` points that code at `platzeo_test` and Mailpit
+before it is loaded and exposes it as `billing`. Use it only where HTTP
+cannot do the job. It also has the fixtures for billing states:
+`createOrg`, `createTrialOrg`, `createOrgRestaurant`, `setUsage`,
+`grantCredits`, `deliver(event)` and `mailText(mail)` (the app sends HTML
+only, so `mail.text` is empty).
+
 ## Files that must not be deployed
 
 `tests/` (including `tests/.output` and `tests/.cache`), `vitest.config.ts`,

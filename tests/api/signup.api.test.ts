@@ -4,7 +4,6 @@ import { login, sessionOf, tryLogin } from "../helpers/auth";
 import { db, resetDb, schema } from "../helpers/db";
 import { TEST_ORIGIN, uniqueEmail, uniqueSlug } from "../helpers/env";
 import { request, requestUrl, tenantRequest } from "../helpers/http";
-import { knownBug } from "../helpers/known-bug";
 import { clearInbox, mailLink, toTestUrl, waitForMail, type Mail } from "../helpers/mailpit";
 
 const PASSWORD = "Sicheres-Passwort-2026";
@@ -57,10 +56,30 @@ describe("signup to first login", () => {
       .select()
       .from(schema.restaurants)
       .where(eq(schema.restaurants.id, created.restaurantId));
-    expect(restaurant).toMatchObject({ name: body.restaurantName, status: "trial", plan: "starter" });
-    const trialDays = (restaurant.trialEndsAt!.getTime() - Date.now()) / 86_400_000;
-    expect(trialDays).toBeGreaterThan(13.9);
-    expect(trialDays).toBeLessThan(14.1);
+    // The restaurant is simply active; the trial lives on its organisation
+    // and ends at 23:59:59 Berlin time on day 14.
+    expect(restaurant).toMatchObject({ name: body.restaurantName, status: "active", plan: "starter" });
+    const [org] = await db
+      .select()
+      .from(schema.organisations)
+      .where(eq(schema.organisations.id, restaurant.orgId!));
+    expect(org).toMatchObject({
+      name: body.restaurantName,
+      billingEmail: body.email,
+      billingStatus: "trialing",
+      billingExempt: false,
+      plan: "starter",
+    });
+    const trialDays = (org.trialEndsAt!.getTime() - Date.now()) / 86_400_000;
+    expect(trialDays).toBeGreaterThan(14);
+    expect(trialDays).toBeLessThanOrEqual(15);
+    const berlinTime = new Intl.DateTimeFormat("de-DE", {
+      timeZone: "Europe/Berlin",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    }).format(org.trialEndsAt!);
+    expect(berlinTime).toBe("23:59:59");
 
     const [user] = await db.select().from(schema.users).where(eq(schema.users.id, created.userId));
     expect(user).toMatchObject({ email: body.email, role: "restaurant_owner" });
@@ -141,13 +160,20 @@ describe("signup to first login", () => {
 });
 
 describe("signup validation", () => {
-  it("refuses an address or a slug that is already taken", async () => {
+  it("refuses a slug that is taken, and does not reveal that an address has an account", async () => {
     const first = signupBody();
-    expect((await request("/api/signup", { json: first })).status).toBe(201);
+    const created = await request("/api/signup", { json: first });
+    expect(created.status).toBe(201);
 
-    const sameEmail = await request("/api/signup", { json: signupBody({ email: first.email }) });
-    expect(sameEmail.status).toBe(409);
-    expect(sameEmail.json()).toMatchObject({ error: "email_taken" });
+    // Same answer as for a new address; nothing is created, and the owner of
+    // the address is told by mail.
+    const again = signupBody({ email: first.email });
+    const sameEmail = await request("/api/signup", { json: again });
+    expect(sameEmail.status).toBe(201);
+    expect(Object.keys(sameEmail.json<object>()).sort()).toEqual(Object.keys(created.json<object>()).sort());
+    expect(await db.select().from(schema.users).where(eq(schema.users.email, first.email))).toHaveLength(1);
+    expect(await db.select().from(schema.restaurants).where(eq(schema.restaurants.slug, again.slug))).toEqual([]);
+    await waitForMail({ to: first.email, subject: "Sie haben bereits ein platzeo-Konto" });
 
     const sameSlug = await request("/api/signup", { json: signupBody({ slug: first.slug }) });
     expect(sameSlug.status).toBe(409);
@@ -178,7 +204,7 @@ describe("signup validation", () => {
 
   // The login looks accounts up by the lower-cased address, signup stores
   // the address as typed. Someone who signs up as Maria@… can never log in.
-  knownBug("TT-008", "an owner who signed up with capitals in the address can log in", async () => {
+  it("an owner who signed up with capitals in the address can log in (TT-008)", async () => {
     const email = uniqueEmail("Maria.Gross");
     expect(email).not.toBe(email.toLowerCase());
     await signUpAndActivate({ email });
@@ -187,14 +213,14 @@ describe("signup validation", () => {
 
   // "preise", "admin", "api" … are reserved in proxy.ts and always answer
   // 404 as a tenant host, so a restaurant with such a slug has no booking page.
-  knownBug("TT-009", "refuses a slug that is reserved for the main site", async () => {
+  it("refuses a slug that is reserved for the main site (TT-009)", async () => {
     const res = await request("/api/signup", { json: signupBody({ slug: "preise" }) });
     expect(res.status).toBeGreaterThanOrEqual(400);
   });
 
   // Signup is open to the internet, creates rows and sends mail, and has no
   // rate limit, unlike login, booking and the guest account routes.
-  knownBug("TT-010", "limits how many accounts one address can create per minute", async () => {
+  it("limits how many accounts one address can create (TT-010)", async () => {
     const ip = "203.0.113.77";
     const statuses: number[] = [];
     for (let i = 0; i < 15; i++) {
