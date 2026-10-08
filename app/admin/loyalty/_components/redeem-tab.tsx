@@ -106,7 +106,9 @@ export function RedeemTab({
     void (async () => {
       await lookup(initialCode);
     })();
-    // Only once, for the code the tab was opened with.
+    // Only once, for the code the tab was opened with; `lookup` is a new
+    // function on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialCode]);
 
   const SEVERAL = "Mehrere Karten passen. Bitte eine aus der Liste wählen.";

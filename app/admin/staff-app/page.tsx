@@ -184,6 +184,8 @@ export default function StaffAppPage() {
 
   useEffect(() => {
     load();
+    // Once, when the page opens; `load` is a new function on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -248,6 +250,9 @@ export default function StaffAppPage() {
       }
     }, 1000);
     return () => clearInterval(interval);
+    // `devicesByUser` is left out on purpose: the baseline is the list at the
+    // moment the code is shown, and every poll below changes that list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [qrData, selectedUser, reauthDevice, qrIssuedAt]);
 
   // Auto-dismiss the success banner after a few seconds.
@@ -698,6 +703,8 @@ export default function StaffAppPage() {
                         <div className="flex flex-col md:flex-row gap-6 items-start">
                           <div className="bg-white rounded-xl p-3 shadow-sm shrink-0">
                             {qrImage ? (
+                              // A data URL drawn in the browser: nothing for next/image to optimise.
+                              // eslint-disable-next-line @next/next/no-img-element
                               <img
                                 src={qrImage}
                                 alt="QR-Code für die Anmeldung in der Staff App"
