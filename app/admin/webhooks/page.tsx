@@ -71,6 +71,8 @@ interface Webhook {
   createdAt: string;
   /** The last send was the test button: it set the status but is not counted. */
   lastDeliveryTest?: boolean;
+  /** The last attempt failed and the event will be sent again: not counted as failed yet. */
+  lastDeliveryRetrying?: boolean;
 }
 
 interface EventOption {
@@ -781,7 +783,9 @@ function WebhookCard({
                       ? "Letzter Test fehlgeschlagen"
                       : "Letzter Test zugestellt"
                     : lastFailed
-                      ? "Zuletzt fehlgeschlagen"
+                      ? hook.lastDeliveryRetrying
+                        ? "Letzter Versuch fehlgeschlagen, wird erneut versucht"
+                        : "Zuletzt fehlgeschlagen"
                       : "Zuletzt zugestellt"}
                   {lastResponse && ` (${lastResponse})`}
                 </span>

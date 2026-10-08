@@ -31,6 +31,8 @@ export async function GET() {
           .selectDistinctOn([webhookDeliveries.webhookId], {
             webhookId: webhookDeliveries.webhookId,
             test: webhookDeliveries.test,
+            success: webhookDeliveries.success,
+            nextAttemptAt: webhookDeliveries.nextAttemptAt,
           })
           .from(webhookDeliveries)
           .where(
@@ -41,12 +43,19 @@ export async function GET() {
           )
           .orderBy(webhookDeliveries.webhookId, desc(webhookDeliveries.createdAt), desc(webhookDeliveries.id));
   const lastWasTest = new Map(newest.map((d) => [d.webhookId, d.test]));
+  // The newest attempt failed and another one is due: the event is counted
+  // only when its last attempt is over, so the card must not call it failed
+  // next to "0 fehlgeschlagen" (S2CH-3).
+  const retrying = new Set(
+    newest.filter((d) => !d.test && !d.success && d.nextAttemptAt !== null).map((d) => d.webhookId),
+  );
 
   // Never the secret itself: a read shows a masked hint.
   return Response.json(
     rows.map((row) => ({
       ...withMaskedSecret(row),
       lastDeliveryTest: row.lastTriggeredAt !== null && lastWasTest.get(row.id) === true,
+      lastDeliveryRetrying: row.lastTriggeredAt !== null && retrying.has(row.id),
     })),
   );
 }
