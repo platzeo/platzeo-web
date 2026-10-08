@@ -1258,8 +1258,10 @@ Gäste können selbst:
 
 - über den Link in ihrer Bestätigungsmail ihre Reservierung ansehen und stornieren
 - mit einem Gästekonto unter [/my](/my) ihre Treuekarten ansehen und Name, Telefonnummer und Sprache ändern
+- in den Einstellungen des Gästekontos mit *Daten herunterladen* alles abrufen, was zu ihrem Konto gespeichert ist: die Kontodaten und, je Restaurant, Reservierungen, Treuekarten mit ihren Buchungen, Anmeldungen zu Veranstaltungen und gebuchte Aktivitäten. Ihre internen Notizen zum Gast sind nicht enthalten.
+- dort mit *Konto löschen* das Gästekonto löschen. Die Treuekarten bleiben gültig, wenn der Gast nicht ausdrücklich auch sie löscht.
 
-Einen Export oder die Löschung ihrer Daten können Gäste nicht selbst auslösen. Solche Anfragen richten sie an Ihr Restaurant, und Sie erledigen sie im Gästeprofil. Für das Gästekonto selbst ist platzeo.de zuständig: Gäste lassen es über datenschutz@platzeo.de löschen.
+Gäste ohne Gästekonto richten Anfragen nach Auskunft oder Löschung an Ihr Restaurant, und Sie erledigen sie im Gästeprofil. Löscht ein Gast sein Gästekonto, bleiben seine Daten bei Ihrem Restaurant gespeichert, bis Sie sie löschen oder die Aufbewahrungsfrist endet (siehe unten).
 
 ## Restaurant-Perspektive
 

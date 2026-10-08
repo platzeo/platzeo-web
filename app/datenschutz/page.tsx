@@ -301,8 +301,11 @@ const sections: LegalSection[] = [
         </p>
         <p className="mt-3">
           Name, Telefonnummer und Sprache können Sie im Konto selbst ändern.
-          Ihren Account können Sie unter datenschutz@platzeo.de löschen
-          lassen.
+          In den Einstellungen des Kontos können Sie außerdem Ihre Daten
+          herunterladen und das Konto löschen. Ihre Treuekarten bleiben dabei
+          bestehen, sofern Sie nicht auch deren Löschung wählen. Auf Wunsch
+          löschen wir das Konto für Sie: Eine Nachricht an
+          datenschutz@platzeo.de genügt.
         </p>
       </>
     ),
@@ -648,7 +651,7 @@ const sections: LegalSection[] = [
             Treuekarten: bis zur Löschung oder Anonymisierung des
             Gästeprofils
           </li>
-          <li>Gäste-Konto: bis zur Löschung auf Ihre Anfrage</li>
+          <li>Gäste-Konto: bis Sie es löschen oder löschen lassen</li>
           <li>
             Aktivitätsprotokoll des Dashboards: {AUDIT_GUEST_MONTHS} Monate
             für Einträge zu Reservierungen, Gästen, Veranstaltungen,
