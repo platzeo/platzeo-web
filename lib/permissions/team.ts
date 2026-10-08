@@ -36,6 +36,7 @@ import {
 } from "./roles";
 import { STAFF_APP_CLIENT_ID } from "./identity";
 import { removePushTokensOfMember } from "@/lib/events/push/tokens";
+import { noteDeviceSessionsOfLeaver } from "./ended-device-sessions";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Conn = typeof db | Tx;
@@ -387,7 +388,9 @@ export async function revokeRestaurantCredentials(
       .update(oauthTokens)
       .set({ revokedAt: now })
       .where(and(inArray(oauthTokens.deviceId, ids), isNull(oauthTokens.revokedAt)));
-    // The device rows go too; their tokens and QR logins cascade.
+    // The device rows go too; their tokens and QR logins cascade. What the
+    // tablets are told when they next ask is noted first (MA-19).
+    await noteDeviceSessionsOfLeaver(conn, ids);
     await conn.delete(staffDevices).where(inArray(staffDevices.id, ids));
   }
   await conn

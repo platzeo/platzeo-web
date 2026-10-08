@@ -11,6 +11,7 @@ import {
 } from "@/lib/permissions/identity";
 import { overviewFor } from "@/lib/permissions/overview";
 import { ANY_DEVICE_PERMISSION } from "@/lib/permissions/device-caller";
+import { wasSessionOfLeaver } from "@/lib/permissions/ended-device-sessions";
 
 /**
  * GET /api/admin/staff-app/session
@@ -36,6 +37,8 @@ import { ANY_DEVICE_PERMISSION } from "@/lib/permissions/device-caller";
  *                           restaurant under "Staff App")
  *        expired            the session ran out of time
  *        removed_from_team  the person is no longer in the restaurant's team
+ *                           (told for 30 days after they left; the device
+ *                           and its sessions are deleted with the membership)
  *        unknown            the server does not know this session (the
  *                           device was removed, or the token is not ours)
  *      `code` stays UNAUTHENTICATED for all of them.
@@ -81,7 +84,11 @@ export async function GET(request: Request) {
       .innerJoin(staffDevices, eq(staffDevices.id, oauthTokens.deviceId))
       .where(and(eq(oauthTokens.accessToken, hashToken(token)), eq(oauthTokens.clientId, STAFF_APP_CLIENT_ID)))
       .limit(1);
-    if (!row) return ended("unknown");
+    if (!row) {
+      // No row at all: the device was removed, the token is not ours, or the
+      // person left the team and their devices went with them (MA-19).
+      return ended((await wasSessionOfLeaver(hashToken(token))) ? "removed_from_team" : "unknown");
+    }
     if (row.lockedAt) {
       if (!row.revokedAt) {
         await db.update(oauthTokens).set({ revokedAt: new Date() }).where(eq(oauthTokens.id, row.tokenId));

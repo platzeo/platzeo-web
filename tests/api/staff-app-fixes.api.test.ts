@@ -77,10 +77,25 @@ describe("why a session ended", () => {
     const leaving = await createUser({ role: "viewer", orgId: world.orgA.id });
     await addMember(leaving.user.id, world.a1.restaurant.id, "service");
     const orphan = await pairDevice(leaving.user.id, world.a1.restaurant.id);
-    await db.delete(schema.userRestaurants).where(eq(schema.userRestaurants.userId, leaving.user.id));
+    // Through the product: the owner removes the person on the team page.
+    // That deletes the device and its session rows with the membership, and
+    // the tablet still hears the true reason (MA-19).
+    const removal = await request(`/api/admin/team/${leaving.user.id}`, { method: "DELETE", jar: owner });
+    expect(removal.status, removal.body).toBe(200);
+    expect(await db.select().from(schema.staffDevices).where(eq(schema.staffDevices.id, orphan.deviceId))).toEqual([]);
+    expect(await db.select().from(schema.oauthTokens).where(eq(schema.oauthTokens.deviceId, orphan.deviceId))).toEqual([]);
     res = await session(orphan.token);
     expect(res.status).toBe(401);
     expect(body(res)).toMatchObject({ code: "UNAUTHENTICATED", reason: "removed_from_team" });
+    expect(body<{ error: string }>(res).error).toContain("keinem Teammitglied");
+    // The token opens nothing else.
+    expect((await request("/api/admin/reservations?date=2026-10-08", { bearer: orphan.token })).status).toBe(401);
+    // A membership that went another way, with the device row still there.
+    const second = await createUser({ role: "viewer", orgId: world.orgA.id });
+    await addMember(second.user.id, world.a1.restaurant.id, "service");
+    const kept = await pairDevice(second.user.id, world.a1.restaurant.id);
+    await db.delete(schema.userRestaurants).where(eq(schema.userRestaurants.userId, second.user.id));
+    expect(body(await session(kept.token))).toMatchObject({ code: "UNAUTHENTICATED", reason: "removed_from_team" });
 
     // Ran out of time.
     const old = await pairDevice(world.members.host.user.id, world.a1.restaurant.id);
