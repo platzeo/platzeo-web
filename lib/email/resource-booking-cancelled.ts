@@ -36,6 +36,9 @@ const COPY = {
     declinedTitle: "Ihre Anfrage konnte nicht bestätigt werden",
     declinedIntro: (activity: string, restaurant: string) =>
       `leider kann <strong style="color:${TEXT_PRIMARY};">${h(restaurant)}</strong> Ihre Anfrage für <strong style="color:${TEXT_PRIMARY};">${h(activity)}</strong> zum folgenden Termin nicht annehmen. Es wurde keine Buchung für Sie eingetragen.`,
+    // The small print under a declined request: there never was a booking.
+    declinedFooter:
+      "Sie erhalten diese E-Mail, weil in Ihrem Namen eine Buchung angefragt wurde. Bei Fragen zu Ihrer Anfrage wenden Sie sich bitte direkt an das Restaurant.",
     activity: "Aktivität",
     dateTime: "Datum &amp; Uhrzeit",
     persons: "Personen",
@@ -53,6 +56,8 @@ const COPY = {
     declinedTitle: "Your request could not be confirmed",
     declinedIntro: (activity: string, restaurant: string) =>
       `unfortunately <strong style="color:${TEXT_PRIMARY};">${h(restaurant)}</strong> cannot accept your request for <strong style="color:${TEXT_PRIMARY};">${h(activity)}</strong> at the time below. No booking has been made for you.`,
+    declinedFooter:
+      "You are receiving this email because a booking was requested in your name. If you have questions about your request, please contact the restaurant directly.",
     activity: "Activity",
     dateTime: "Date &amp; time",
     persons: "Guests",
@@ -76,7 +81,7 @@ export interface ResourceBookingCancelledMail {
   startsAt: Date;
   endsAt: Date;
   partySize: number;
-  /** `restaurants.bookingLanguage`. */
+  /** The booking's language, else `restaurants.bookingLanguage`. */
   lang?: string | null;
   /**
    * The restaurant turned down a request that was still open. The guest
@@ -115,6 +120,7 @@ export function resourceBookingCancelledByRestaurantHtml(data: ResourceBookingCa
   `,
     "activity",
     lang,
+    data.declined ? c.declinedFooter : undefined,
   );
 }
 
