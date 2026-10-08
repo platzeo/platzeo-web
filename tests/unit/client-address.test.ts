@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { clientIp, normaliseClientAddress, rateLimit, trustedProxyHops } from "@/lib/security";
+import {
+  clientIp,
+  isClientAddressKnown,
+  normaliseClientAddress,
+  rateLimit,
+  trustedProxyHops,
+} from "@/lib/security";
 
 // api-auth finding 24 and TT-024: the address a rate limit is keyed on must
 // be the one our own proxy saw, not a value the client wrote into the header.
@@ -110,5 +116,48 @@ describe("normaliseClientAddress", () => {
     for (const value of ["", "unknown", "localhost", "999.1.1.1", "1.2.3", "<script>"]) {
       expect(normaliseClientAddress(value), value).toBe("invalid");
     }
+  });
+
+  it("calls every spelling of loopback local, not an address", () => {
+    for (const value of ["127.0.0.1", "127.0.0.1:51234", "127.8.9.10", "::1", "[::1]:3000", "0:0:0:0:0:0:0:1", "::ffff:127.0.0.1"]) {
+      expect(normaliseClientAddress(value), value).toBe("local");
+    }
+  });
+});
+
+// Found on the shared dev server: Next fills in X-Forwarded-For with the
+// peer address when no proxy did, so a browser on the same machine arrives
+// as ::1. Cut to its /64 that became the key "0:0:0:0::/64", one bucket for
+// every local browser and script, and the staff login counted them together.
+describe("requests from the same machine", () => {
+  it("are local, whichever header carries the loopback address", () => {
+    expect(clientIp(requestWith({ "x-forwarded-for": "::1" }), ONE_PROXY)).toBe("local");
+    expect(clientIp(requestWith({ "x-forwarded-for": "127.0.0.1" }), ONE_PROXY)).toBe("local");
+    expect(clientIp(requestWith({ "x-real-ip": "::1" }), ONE_PROXY)).toBe("local");
+    expect(clientIp(requestWith({ "x-forwarded-for": "198.51.100.7, ::1" }), ONE_PROXY)).toBe("local");
+  });
+
+  it("still yield the client when the proxy on this machine names one", () => {
+    expect(clientIp(requestWith({ "x-forwarded-for": "::1, 203.0.113.9" }), ONE_PROXY)).toBe("203.0.113.9");
+  });
+});
+
+describe("isClientAddressKnown", () => {
+  it("is true for an address", () => {
+    expect(isClientAddressKnown("203.0.113.9")).toBe(true);
+    expect(isClientAddressKnown("2001:db8:aaaa:bbbb::/64")).toBe(true);
+  });
+
+  it("is false for the keys that many clients share", () => {
+    for (const key of ["unknown", "local", "invalid", "direct"]) {
+      expect(isClientAddressKnown(key), key).toBe(false);
+    }
+  });
+
+  it("is false for whatever clientIp returns without a usable address", () => {
+    expect(isClientAddressKnown(clientIp(requestWith({}), ONE_PROXY))).toBe(false);
+    expect(isClientAddressKnown(clientIp(requestWith({ "x-forwarded-for": "::1" }), ONE_PROXY))).toBe(false);
+    expect(isClientAddressKnown(clientIp(requestWith({ "x-forwarded-for": "nonsense" }), ONE_PROXY))).toBe(false);
+    expect(isClientAddressKnown(clientIp(requestWith({ "x-forwarded-for": "203.0.113.9" }), { TRUSTED_PROXY_HOPS: "0" }))).toBe(false);
   });
 });

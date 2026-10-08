@@ -362,6 +362,11 @@ export function trustedProxyHops(
  * Canonical form of a client address for use as a rate-limit key: IPv4 as
  * is, IPv6 cut to its /64 (one customer line usually owns a whole /64, so
  * single addresses are free to rotate). Anything else is "invalid".
+ *
+ * A loopback address is "local": it is what the app sees when a request
+ * comes from the same machine with no proxy in front (development, the test
+ * server, a browser on the box). It says nothing about who the client is,
+ * so it must not be mistaken for one client; see `isClientAddressKnown`.
  */
 export function normaliseClientAddress(value: string): string {
   let v = value.trim().slice(0, 64);
@@ -372,6 +377,7 @@ export function normaliseClientAddress(value: string): string {
     v = v.slice(0, v.lastIndexOf(":")); // 1.2.3.4:5678
   }
   const version = isIP(v);
+  if (version !== 0 && classifyIpAddress(v) === "loopback") return "local";
   if (version === 4) return v;
   if (version === 6) {
     const g = ipv6Groups(v);
@@ -397,7 +403,9 @@ export function normaliseClientAddress(value: string): string {
  * fresh rate-limit bucket per request.
  *
  * With no usable header every request shares the key "unknown", which makes
- * limits stricter, not weaker.
+ * limits stricter, not weaker. The same goes for "local" (a loopback peer),
+ * "invalid" and "direct". A limit that would lock real people out when
+ * strangers share its key has to ask `isClientAddressKnown` first.
  */
 export function clientIp(
   req: Request,
@@ -424,4 +432,13 @@ export function clientIp(
     if (real) return normaliseClientAddress(real);
   }
   return "unknown";
+}
+
+/**
+ * Does a value returned by `clientIp` name one client? False for the shared
+ * keys "unknown", "local", "invalid" and "direct", under which everybody
+ * without a usable address is counted together.
+ */
+export function isClientAddressKnown(address: string): boolean {
+  return address !== "unknown" && address !== "local" && address !== "invalid" && address !== "direct";
 }
