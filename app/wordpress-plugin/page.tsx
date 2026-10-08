@@ -30,8 +30,8 @@ const features = [
 // The version of public/platzeo-reservations.zip, as its plugin header says
 // (wordpress-plugin/platzeo-reservations/platzeo-reservations.php). Change
 // both lines when a new zip is put into public/.
-const PLUGIN_VERSION = "1.2.0";
-const PLUGIN_REQUIREMENTS = "WordPress 6.0 bis 6.8, PHP ab 8.0";
+const PLUGIN_VERSION = "1.3.0";
+const PLUGIN_REQUIREMENTS = "WordPress 6.3 bis 7.1, PHP ab 8.0";
 
 const blocks = [
   {
