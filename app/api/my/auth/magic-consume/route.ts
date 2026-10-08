@@ -9,7 +9,10 @@ import {
   guestCookieOptions,
 } from "@/lib/guest-auth";
 import { clientIp } from "@/lib/security";
-import { rateLimitDb } from "@/lib/api-rate-limit";
+import { rateLimitDb, rememberLoginAddress } from "@/lib/api-rate-limit";
+import { eq } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { guestAccounts } from "@/lib/db/schema";
 import { refuseForeignOrigin } from "@/lib/guest-origin";
 
 const schema = z.object({
@@ -63,6 +66,17 @@ export async function POST(request: NextRequest) {
   if (signupProof) {
     cookieStore.set(GUEST_SIGNUP_COOKIE, "", guestCookieOptions(0));
   }
+
+  // Whoever opens a link from the mailbox is the guest: this address counts
+  // as known for the account from now on, as after a login with the
+  // password. Otherwise a guest who was asked to confirm by mail while the
+  // account was under attack would be asked again at the next login.
+  const [account] = await db
+    .select({ email: guestAccounts.email })
+    .from(guestAccounts)
+    .where(eq(guestAccounts.id, accountId))
+    .limit(1);
+  if (account) await rememberLoginAddress("my:login", account.email.toLowerCase(), ip);
 
   const userAgent = request.headers.get("user-agent") ?? undefined;
   const sessionToken = await createGuestSession(accountId, userAgent);
