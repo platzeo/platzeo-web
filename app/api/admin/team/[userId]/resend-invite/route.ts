@@ -2,7 +2,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { passwordResetTokens, users } from "@/lib/db/schema";
 import { sendInviteToUser } from "@/lib/account";
-import { rateLimit } from "@/lib/security";
+import { rateLimitDb } from "@/lib/api-rate-limit";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { canManageMember, cannotManageMember, loadMember } from "@/lib/permissions/team";
 import { recordEvent } from "@/lib/events";
@@ -40,7 +40,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ us
     );
   }
 
-  const limit = rateLimit(`team-reinvite:${userId}`, 3, 60 * 60 * 1000);
+  const limit = await rateLimitDb(`team-reinvite:${userId}`, 3, 60 * 60 * 1000);
   if (!limit.ok) {
     return Response.json(
       { error: "Die Einladung wurde gerade erst gesendet. Bitte versuchen Sie es später erneut." },

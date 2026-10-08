@@ -4,7 +4,7 @@ import { users } from "@/lib/db/schema";
 import { and, eq, ne } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { authorize } from "@/lib/permissions/authorize";
-import { rateLimit } from "@/lib/security";
+import { rateLimitDb } from "@/lib/api-rate-limit";
 import { accountUpdateApiSchema, zodFieldErrors } from "@/lib/validations";
 import { isUniqueViolation } from "@/lib/account";
 import { recordEvent, touched } from "@/lib/events";
@@ -73,7 +73,7 @@ export async function PUT(request: NextRequest) {
   if (data.lastName !== undefined) updates.lastName = data.lastName;
 
   if (data.email !== undefined && data.email !== user.email) {
-    const attempts = rateLimit(`account-email:${user.id}`, 10, 15 * 60 * 1000);
+    const attempts = await rateLimitDb(`account-email:${user.id}`, 10, 15 * 60 * 1000);
     if (!attempts.ok) {
       return Response.json(
         { error: "Zu viele Versuche. Bitte versuchen Sie es später erneut." },

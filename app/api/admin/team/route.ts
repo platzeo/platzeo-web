@@ -11,7 +11,7 @@ import {
   users,
 } from "@/lib/db/schema";
 import { findUserByEmail, isUniqueViolation, sendInviteToUser } from "@/lib/account";
-import { rateLimit } from "@/lib/security";
+import { rateLimitDb } from "@/lib/api-rate-limit";
 import { authorize } from "@/lib/permissions/authorize";
 import { membershipPermissions } from "@/lib/permissions/access";
 import { missingFrom } from "@/lib/permissions/catalogue";
@@ -139,7 +139,7 @@ export async function POST(request: Request) {
   // Adding somebody tells the caller whether an address has an account
   // (the person then shows up in the team). Keep that from being used to
   // probe addresses in bulk.
-  const limit = rateLimit(`team-invite:${ctx.user.id}`, 30, 60 * 60 * 1000);
+  const limit = await rateLimitDb(`team-invite:${ctx.user.id}`, 30, 60 * 60 * 1000);
   if (!limit.ok) {
     return Response.json(
       { error: "Zu viele Einladungen in kurzer Zeit. Bitte versuchen Sie es später erneut." },

@@ -11,13 +11,13 @@ import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { z } from "zod";
+import { rateLimitDb } from "@/lib/api-rate-limit";
 import { sendSignupExistingAccountEmail, sendUserInviteEmail } from "@/lib/email";
 import {
   appBaseUrl,
   clientIp,
   generateSecureToken,
   hashToken,
-  rateLimit,
 } from "@/lib/security";
 import { createTrialOrganisation } from "@/lib/billing/organisation";
 import { isPlanId, type PlanId } from "@/lib/billing/plans";
@@ -84,7 +84,7 @@ const HOUR_MS = 60 * 60 * 1000;
 
 export async function POST(request: NextRequest) {
   // Signup is open to the internet, creates a tenant and sends mail.
-  const limit = rateLimit(`signup:ip:${clientIp(request)}`, SIGNUPS_PER_HOUR, HOUR_MS);
+  const limit = await rateLimitDb(`signup:ip:${clientIp(request)}`, SIGNUPS_PER_HOUR, HOUR_MS);
   if (!limit.ok) {
     return Response.json(
       {
@@ -274,10 +274,10 @@ export async function POST(request: NextRequest) {
  * in the answer are random: a signup client has no use for them, they only
  * keep the two answers the same shape.
  */
-function alreadyRegistered(email: string, firstName: string, slug: string): Response {
+async function alreadyRegistered(email: string, firstName: string, slug: string): Promise<Response> {
   // At most one such mail per address and hour, so the form cannot be used
   // to flood someone's inbox.
-  if (rateLimit(`signup:known:${email}`, 1, HOUR_MS).ok) {
+  if ((await rateLimitDb(`signup:known:${email}`, 1, HOUR_MS)).ok) {
     sendSignupExistingAccountEmail({
       email,
       firstName,

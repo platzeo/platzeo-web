@@ -7,7 +7,7 @@ import { keepCurrentSession } from "@/lib/auth";
 import { authorize } from "@/lib/permissions/authorize";
 import { changePasswordApiSchema, zodFieldErrors } from "@/lib/validations";
 import { setAccountPassword } from "@/lib/account";
-import { rateLimit } from "@/lib/security";
+import { rateLimitDb } from "@/lib/api-rate-limit";
 import { recordEvent } from "@/lib/events";
 import { personName } from "@/lib/events/actor";
 
@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
 
   // The same limit as for changing the login e-mail: a session left open on
   // a shared computer must not be a way to guess the password.
-  const limit = rateLimit(`account-password:${user.id}`, 10, 15 * 60 * 1000);
+  const limit = await rateLimitDb(`account-password:${user.id}`, 10, 15 * 60 * 1000);
   if (!limit.ok) {
     return Response.json(
       {
