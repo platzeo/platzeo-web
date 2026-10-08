@@ -138,7 +138,7 @@ async function grantLabel(grant: Pick<GrantRow, "clientId" | "siteOrigin">): Pro
 export async function recordGrantEnded(
   grant: Pick<GrantRow, "clientId" | "userId" | "restaurantId" | "siteOrigin">,
   reason: GrantEndReason,
-  by?: EventBy,
+  options: { by?: EventBy } = {},
 ): Promise<void> {
   try {
     const label = await grantLabel(grant);
@@ -152,7 +152,7 @@ export async function recordGrantEnded(
       .from(restaurants)
       .where(eq(restaurants.id, grant.restaurantId))
       .limit(1);
-    await recordEvent(by ?? { system: "system" }, {
+    await recordEvent(options.by ?? { system: "system" }, {
       action: "oauth.revoked",
       restaurantId: grant.restaurantId,
       organisationId: restaurant?.orgId ?? null,

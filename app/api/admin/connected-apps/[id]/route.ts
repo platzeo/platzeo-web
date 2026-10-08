@@ -29,7 +29,8 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
 
   const grant = await endGrant(found.id, "disconnected");
   if (!grant) return notFound(NOT_FOUND);
-  await recordGrantEnded(grant, "disconnected", ctx);
+  // The audit entry: who disconnected which application.
+  await recordGrantEnded(grant, "disconnected", { by: ctx });
 
   return Response.json({ success: true, id: grant.id });
 }
