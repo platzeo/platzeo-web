@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Loader2, ExternalLink, Eye, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
+import { Modal } from "@/components/ui/modal";
+import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
 import { DocContent } from "@/components/marketing/doc-content";
 
 type Category = { id: string; title: string; slug: string };
@@ -83,21 +85,10 @@ export function ArticleEditor({
   // Typed and not saved yet: leaving asks first.
   const [dirty, setDirty] = useState(false);
 
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
-
-  /** Links inside the editor that lead away from it. */
-  function leave(e: React.MouseEvent) {
-    if (dirty && !window.confirm("Der Artikel hat ungespeicherte Änderungen. Seite trotzdem verlassen?")) {
-      e.preventDefault();
-    }
-  }
+  // Every link that leads away asks first: the editor's own back link and
+  // the entries of the sidebar alike (finding S2PB-04). Reload and closing
+  // the tab get the browser's question.
+  const unsaved = useUnsavedChanges(dirty);
 
   useEffect(() => {
     (async () => {
@@ -214,7 +205,6 @@ export function ArticleEditor({
         <div className="flex items-center gap-3 min-w-0">
           <Link
             href="/platform/documentation"
-            onClick={leave}
             aria-label="Zurück zur Dokumentation"
             className="w-8 h-8 inline-flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] hover:text-[var(--color-on-surface)]"
           >
@@ -384,6 +374,25 @@ export function ArticleEditor({
           )}
         </div>
       </main>
+
+      <Modal
+        open={unsaved.pendingHref !== null}
+        onClose={unsaved.stay}
+        title="Ungespeicherte Änderungen"
+        className="max-w-md"
+      >
+        <p className="text-sm text-[var(--color-on-surface)] leading-relaxed">
+          Der Artikel hat ungespeicherte Änderungen. Wenn Sie die Seite verlassen, gehen sie verloren.
+        </p>
+        <div className="mt-6 flex flex-wrap justify-end gap-3">
+          <Button variant="secondary" onClick={unsaved.stay}>
+            Auf der Seite bleiben
+          </Button>
+          <Button variant="destructive" onClick={unsaved.leave}>
+            Verwerfen und verlassen
+          </Button>
+        </div>
+      </Modal>
     </div>
   );
 }
