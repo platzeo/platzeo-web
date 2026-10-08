@@ -120,7 +120,7 @@ export const PERMISSIONS = {
   "loyalty.adjust": def("restaurant", "loyalty", "write", "Guthaben manuell korrigieren, Startguthaben vergeben", DEVICE),
   "loyalty.cards.issue": def("restaurant", "loyalty", "write", "Treuekarten ausstellen", DEVICE),
   "loyalty.cards.update": def("restaurant", "loyalty", "write", "Karten sperren, entsperren, Ablauf und Notizen ändern, Karten-E-Mail erneut senden", DEVICE),
-  "loyalty.cards.delete": def("restaurant", "loyalty", "write", "Treuekarten löschen", DEVICE),
+  "loyalty.cards.delete": def("restaurant", "loyalty", "write", "Treuekarten sperren", DEVICE),
   "loyalty.export": def("restaurant", "loyalty", "read", "Kartenliste mit Kontaktdaten exportieren"),
   "loyalty.manage": def("restaurant", "loyalty", "write", "Treueprogramm und Prämien einrichten"),
 

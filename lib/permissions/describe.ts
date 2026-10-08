@@ -230,7 +230,7 @@ const PHRASES: Record<RestaurantPermission, string> = {
   "loyalty.adjust": "Guthaben korrigieren",
   "loyalty.cards.issue": "Karten ausstellen",
   "loyalty.cards.update": "Karten sperren und ändern",
-  "loyalty.cards.delete": "Karten löschen",
+  "loyalty.cards.delete": "Karten sperren",
   "loyalty.export": "Kartenliste exportieren",
   "loyalty.manage": "Programm einrichten",
   "analytics.read": "ansehen",
