@@ -8,6 +8,7 @@ import { Input, Select } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { FileUpload } from "@/components/ui/file-upload";
 import { api, ApiError } from "@/lib/api";
+import type { AdminRestaurant } from "@/lib/api-types";
 import { cn } from "@/lib/utils";
 import { isValidHex } from "@/lib/booking-styling";
 import {
@@ -104,10 +105,9 @@ const PREVIEW_DONE_VARIANTS: { id: BookingPreviewDoneVariant; label: string }[] 
   { id: "verify",    label: "E-Mail-Bestätigung" },
 ];
 
-// The admin restaurant payload is the loosely-typed API response; this page
-// reads dozens of optional fields from it, so it stays untyped here.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type RestaurantDraft = Record<string, any>;
+// The restaurant as the server sent it, or the edits on top of it that are
+// not saved yet: any field may be missing.
+type RestaurantDraft = Partial<AdminRestaurant>;
 
 // Clamp the Eckenradius input: "" keeps the previous value, anything else is
 // parsed and clamped to 0…24 so NaN can never reach the save payload.
@@ -263,7 +263,7 @@ export default function BookingPagePage() {
         setRestaurant(updated);
         setEdits((e) => {
           const next = { ...e };
-          for (const k of keys) delete next[k];
+          for (const k of keys) delete next[k as keyof RestaurantDraft];
           return next;
         });
       } catch (err) {
@@ -326,13 +326,14 @@ export default function BookingPagePage() {
   }
 
   const r: RestaurantDraft = eff ?? {};
+  const slug = r.slug ?? "";
   const isActive = r.bookingPageActive ?? true;
   // Public URLs live on the restaurant subdomain (see lib/restaurant-url.ts /
   // proxy.ts), not on whatever origin the admin happens to be served from.
-  const bookingUrl = restaurantOrigin(r.slug);
+  const bookingUrl = restaurantOrigin(slug);
   const widgetScriptTag = `<script async src="${rootOrigin()}/widget.js"></script>`;
-  const embedCode = `<iframe data-platzeo-embed src="${restaurantOrigin(r.slug)}/embed?id=platzeo-1" width="100%" height="720" style="border:none;width:100%;display:block;" title="Reservierung"></iframe>\n${widgetScriptTag}`;
-  const jsEmbedCode = `<div data-platzeo-booking="${r.slug}"></div>\n${widgetScriptTag}`;
+  const embedCode = `<iframe data-platzeo-embed src="${restaurantOrigin(slug)}/embed?id=platzeo-1" width="100%" height="720" style="border:none;width:100%;display:block;" title="Reservierung"></iframe>\n${widgetScriptTag}`;
+  const jsEmbedCode = `<div data-platzeo-booking="${slug}"></div>\n${widgetScriptTag}`;
   const primaryInvalid = typeof r.primaryColor === "string" && r.primaryColor !== "" && !isValidHex(r.primaryColor);
   const sidebysideWithoutImage = r.heroStyle === "sidebyside" && !ownImagePath(r.heroImageUrl);
   const customFields: IdentifiedCustomField[] = withCustomFieldIds(r.customFields);
@@ -427,13 +428,13 @@ export default function BookingPagePage() {
     <PreviewFrame width={previewWidth}>
       <BookingPageShell
         restaurant={r}
-        slug={r.slug}
+        slug={slug}
         scope={PREVIEW_SCOPE}
         mode="preview"
         formProps={{ previewMode: true, previewStep, previewDoneVariant }}
       >
-        <ActivitiesSection slug={r.slug} />
-        <EventsList slug={r.slug} />
+        <ActivitiesSection slug={slug} />
+        <EventsList slug={slug} />
       </BookingPageShell>
     </PreviewFrame>
   );

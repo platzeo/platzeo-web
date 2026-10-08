@@ -1,0 +1,367 @@
+/**
+ * The answers of the JSON routes as the pages read them through `lib/api.ts`.
+ *
+ * Each type follows what the route handler sends. Where that is a database
+ * row it is derived from the Drizzle schema, so a new column shows up here
+ * by itself. Types only: nothing in this file reaches the browser bundle.
+ */
+import type {
+  areas,
+  eventSignups,
+  events,
+  guests,
+  loyaltyCards,
+  loyaltyPrograms,
+  organisations,
+  reservations,
+  resourceBookings,
+  resourceCategories,
+  resourceOpeningHours,
+  resources,
+  restaurants,
+  shifts,
+  tables,
+  tags,
+  users,
+  webhookDeliveries,
+  webhooks,
+} from "@/lib/db/schema";
+
+/** A value after `Response.json()` and `res.json()`: a `Date` arrives as an ISO string. */
+export type Json<T> = T extends Date
+  ? string
+  : T extends readonly (infer U)[]
+    ? Json<U>[]
+    : T extends object
+      ? { [K in keyof T]: Json<T[K]> }
+      : T;
+
+type Row<T extends { $inferSelect: unknown }> = Json<T["$inferSelect"]>;
+
+/** `{ success: true }`: the route did it and has nothing more to say. */
+export type Done = { success: true };
+
+// ── Restaurant ──────────────────────────────────────────────────────
+
+type RestaurantRow = Row<typeof restaurants>;
+
+/** The restaurant row of an admin route. The Stripe ids are sent with `billing.read` only. */
+export type RestaurantForCaller = Omit<RestaurantRow, "stripeCustomerId" | "stripeSubscriptionId"> &
+  Partial<Pick<RestaurantRow, "stripeCustomerId" | "stripeSubscriptionId">>;
+
+/** Answer of GET and PUT /api/admin/restaurant. */
+export type AdminRestaurant = RestaurantForCaller & {
+  /** Old addresses that still lead to the booking page. */
+  slugRedirects: { oldSlug: string; expiresAt: string }[];
+};
+
+// ── Tables, areas, tags, opening hours ──────────────────────────────
+
+export type AreaRow = Row<typeof areas>;
+export type TagRow = Row<typeof tags>;
+export type TableRow = Row<typeof tables>;
+/** A table of GET /api/admin/tables: the row and its area. */
+export type TableWithArea = TableRow & { area: AreaRow | null };
+/** A shift of /api/admin/shifts; both times as "HH:MM". */
+export type ShiftRow = Row<typeof shifts>;
+
+// ── Guests ──────────────────────────────────────────────────────────
+
+export type GuestRow = Row<typeof guests>;
+
+type LoyaltyCardRow = Row<typeof loyaltyCards>;
+type LoyaltyProgramRow = Row<typeof loyaltyPrograms>;
+
+/** A guest of GET /api/admin/guests, with the figures of the list. */
+export type GuestListItem = Pick<
+  GuestRow,
+  "id" | "restaurantId" | "firstName" | "lastName" | "email" | "phone" | "notes" | "noShowCount" | "createdAt" | "updatedAt"
+> & {
+  reservationCount: number;
+  completedCount: number;
+  totalGuests: number;
+  lastVisitAt: string | null;
+  loyaltyCard:
+    | (Pick<LoyaltyCardRow, "status" | "stampCount" | "pointsBalance" | "redeemedCount"> &
+        Pick<LoyaltyProgramRow, "mode" | "stampsRequired" | "rewardPointsCost">)
+    | null;
+};
+
+/** A guest of GET /api/admin/guests?email=: who an address belongs to. */
+export type GuestLookup = Pick<GuestRow, "id" | "firstName" | "lastName" | "email" | "phone" | "noShowCount"> & {
+  reservationCount: number;
+};
+
+/** Answer of GET /api/admin/guests/[id]: the guest, every reservation, the loyalty card. */
+export type GuestDetail = GuestRow & {
+  reservations: (ReservationRow & { table: TableRow | null })[];
+  loyaltyCard:
+    | (Pick<
+        LoyaltyCardRow,
+        "id" | "cardNumber" | "status" | "stampCount" | "pointsBalance" | "redeemedCount" | "issuedAt" | "lastUsedAt" | "expiresAt"
+      > & {
+        program: Pick<
+          LoyaltyProgramRow,
+          "id" | "mode" | "stampsRequired" | "rewardPointsCost" | "rewardTitle" | "unitNameSingular" | "unitNamePlural"
+        >;
+      })
+    | null;
+};
+
+// ── Reservations ────────────────────────────────────────────────────
+
+export type ReservationRow = Row<typeof reservations>;
+
+/** The guest on a reservation: the whole row with `guests.read`, the name without. */
+export type ReservationGuest = Pick<GuestRow, "id" | "firstName" | "lastName"> &
+  Partial<Omit<GuestRow, "id" | "firstName" | "lastName">>;
+
+/** A reservation with its guest and its (first) table, as the lists send it. */
+export type ReservationWithGuest = ReservationRow & {
+  guest: ReservationGuest | null;
+  table: TableRow | null;
+};
+
+/** A reservation of the day list, of the search and of GET /api/admin/reservations/[id]. */
+export type AdminReservation = ReservationWithGuest & {
+  /** With `cancelled`: a request the restaurant declined. */
+  declined: boolean;
+};
+
+/** A reservation of /api/admin/reservations/week, with every table of a combination. */
+export type CalendarReservationRow = ReservationWithGuest & {
+  tableIds: string[];
+  tableNames: string[];
+};
+
+/** Answer of POST /api/admin/reservations. `duplicate`: the same entry was sent twice. */
+export type CreatedReservation = ReservationRow & {
+  guest: ReservationGuest | null;
+  duplicate?: true;
+};
+
+/** Answer of PATCH /api/admin/reservations/[id]. */
+export type UpdatedReservation = ReservationRow & {
+  declined: boolean;
+  /** Which mail the guest got about the change, if any. */
+  guestNotified: "confirmed" | "declined" | "cancelled" | "changed" | "reopened" | null;
+};
+
+// ── Webhooks ────────────────────────────────────────────────────────
+
+/** A webhook. `secret` is a masked hint, except in the answer to creating one. */
+export type WebhookRow = Omit<Row<typeof webhooks>, "payloadTemplate"> & {
+  // A text column; the routes store nothing else.
+  payloadTemplate: "standard" | "raw";
+};
+export type WebhookDeliveryRow = Row<typeof webhookDeliveries>;
+
+// ── Activities ──────────────────────────────────────────────────────
+
+export type ResourceCategoryRow = Row<typeof resourceCategories>;
+export type ResourceRow = Row<typeof resources>;
+export type ResourceHoursRow = Row<typeof resourceOpeningHours>;
+
+/** An activity of GET /api/admin/resources, with what the floor plan and the delete dialog need. */
+export type ResourceListItem = ResourceRow & {
+  floorStatus: "free" | "reserved" | "occupied" | "maintenance";
+  /** Open and confirmed bookings that are not over yet. */
+  comingBookings: number;
+};
+
+type ResourceBookingRow = Row<typeof resourceBookings>;
+
+/** The guest on an activity booking: the name, with `guests.read` also address and phone. */
+export type BookingGuest = { id: string; firstName: string; lastName: string; email?: string; phone?: string };
+
+/** A booking of GET /api/admin/resource-bookings. */
+export type ResourceBookingListItem = ResourceBookingRow & {
+  resource: Pick<ResourceRow, "id" | "name" | "maxPartySize" | "isActive"> | null;
+  guest: BookingGuest | null;
+  /** Whether a mail can reach the guest. */
+  guestHasEmail: boolean;
+};
+
+/** Answer of POST /api/admin/resource-bookings. */
+export type CreatedResourceBooking = ResourceBookingListItem & {
+  /** The time is outside the opening hours or off the booking grid. */
+  warnings: { code: string; message: string }[];
+  guestNotified: boolean;
+};
+
+/** Answer of PATCH /api/admin/resource-bookings/[id]. */
+export type UpdatedResourceBooking = ResourceBookingRow & { guestNotified: boolean };
+
+// ── Events ──────────────────────────────────────────────────────────
+
+export type EventRow = Row<typeof events>;
+/** An event of GET /api/admin/events: sign-ups and the seats they take. */
+export type EventListItem = EventRow & { signupCount: number; signupPersons: number };
+export type EventSignupRow = Row<typeof eventSignups>;
+
+// ── Analytics ───────────────────────────────────────────────────────
+
+/** Answer of GET /api/admin/analytics. */
+export interface AnalyticsResponse {
+  range: { from: string; to: string };
+  totals: {
+    reservations: number;
+    covers: number;
+    cancelled: number;
+    noShow: number;
+    avgPartySize: number;
+    noShowRate: number;
+    cancellationRate: number;
+    avgLeadTimeHours: number;
+  };
+  daily: { date: string; reservations: number; covers: number; cancelled: number; noShow: number }[];
+  sources: { source: string; count: number; covers: number }[];
+  statuses: { status: string; count: number }[];
+  hours: { hour: number; count: number; covers: number }[];
+  dayOfWeek: { dow: number; count: number; covers: number }[];
+  occasions: { occasion: string; count: number }[];
+  partySizes: { size: number; count: number }[];
+  topGuests: {
+    guestId: string;
+    firstName: string;
+    lastName: string;
+    visits: number;
+    covers: number;
+  }[];
+  /** The role may not see guests: `topGuests` is empty on purpose. */
+  guestsHidden?: boolean;
+}
+
+/** Answer of GET /api/admin/analytics/funnel. */
+export interface FunnelResponse {
+  range: { from: string; to: string };
+  funnel: {
+    view: number;
+    date_selected: number;
+    time_selected: number;
+    submit_started: number;
+    submit_succeeded: number;
+    submit_failed: number;
+  };
+  totals: {
+    sessions: number;
+    conversions: number;
+    failures: number;
+    conversionRate: number;
+    avgSessionSeconds: number;
+  };
+  daily: { date: string; sessions: number; conversions: number }[];
+  requestedTimes: { time: string; count: number }[];
+  requestedDates: { date: string; count: number }[];
+  partySizes: { size: number; count: number }[];
+  referrers: { referrer: string; sessions: number }[];
+  devices: { bucket: string; sessions: number }[];
+}
+
+/** Answer of GET /api/admin/analytics/loyalty. Without a programme only `hasProgram` and `range`. */
+export interface LoyaltyResponse {
+  hasProgram: boolean;
+  range: { from: string; to: string };
+  program?: {
+    id: string;
+    slug: string;
+    active: boolean;
+    mode: "stamp" | "points";
+    stampsRequired: number;
+    pointsPerVisit: number;
+    rewardTitle: string;
+    unitNameSingular: string | null;
+    unitNamePlural: string | null;
+  };
+  cards?: {
+    total: number;
+    active: number;
+    blocked: number;
+    expired: number;
+    newInRange: number;
+    totalPoints: number;
+    totalStamps: number;
+    totalRedeemed: number;
+  };
+  transactions?: {
+    earn: { count: number; delta: number };
+    redeem: { count: number; delta: number };
+    adjust: { count: number; delta: number };
+    expire: { count: number; delta: number };
+  };
+  daily?: {
+    date: string;
+    earn: number;
+    redeem: number;
+    earnDelta: number;
+    redeemDelta: number;
+  }[];
+  topGuests?: {
+    cardId: string;
+    cardNumber: string;
+    name: string;
+    email: string | null;
+    points: number;
+    stamps: number;
+    redeemed: number;
+    lastUsedAt: string | null;
+  }[];
+  /** The role may not see guests: `topGuests` is empty on purpose. */
+  guestsHidden?: boolean;
+  rewards?: {
+    id: string;
+    title: string;
+    kind: string;
+    cost: number;
+    active: boolean;
+    maxRedemptions: number | null;
+  }[];
+  rewardRedemptions?: { title: string; count: number }[];
+}
+
+// ── Booking page ────────────────────────────────────────────────────
+
+/** Answer of POST /api/booking/[slug]/reserve: what the guest may know about the new reservation. */
+export type PublicReservation = Pick<ReservationRow, "id" | "status" | "date" | "partySize" | "durationMinutes"> & {
+  time: string;
+  guest: { firstName: string; lastName: string; email: string };
+  /** The guest has to open the link in the mail first. */
+  verificationRequired?: true;
+};
+
+// ── Account and platform ────────────────────────────────────────────
+
+/** Answer of GET /api/platform/settings: the caller's own account. */
+export type OwnAccount = Pick<
+  Row<typeof users>,
+  "id" | "firstName" | "lastName" | "email" | "role" | "orgId" | "createdAt" | "lastLoginAt"
+> & {
+  /** The new login address that still waits for its confirmation. */
+  pendingEmail: { newEmail: string; requestedAt: string; expiresAt: string } | null;
+};
+
+/** Answer of PUT /api/platform/settings. */
+export type UpdatedAccount = OwnAccount & {
+  /** A link went to the new address; the login changes when it is opened. */
+  emailChangeRequested?: true;
+  mailed?: boolean;
+};
+
+/** Answer of POST /api/platform/restaurants. */
+export type CreatedRestaurant = RestaurantRow & {
+  /** The owner account, when the restaurant was created with one. */
+  owner: { userId: string; created: boolean; emailSent: boolean } | null;
+};
+
+/** An organisation of GET /api/platform/organisations. */
+export type OrganisationListItem = Pick<
+  Row<typeof organisations>,
+  "id" | "name" | "plan" | "billingEmail" | "createdAt"
+> & {
+  countedThisMonth: number;
+  restaurantCount: number;
+  archivedCount: number;
+  ownerCount: number;
+  periodLabel: string;
+  hasLiveSubscription: boolean;
+};

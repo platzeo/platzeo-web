@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { api, ApiError } from "@/lib/api";
+import type { AdminRestaurant } from "@/lib/api-types";
 import { restaurantUpdateSchema, zodFieldErrors } from "@/lib/validations";
 import { restaurantOrigin } from "@/lib/restaurant-url";
 import { useAsyncAction } from "@/components/admin/use-async-action";
@@ -46,8 +47,7 @@ export function ProfileForm({
   onSaved,
 }: {
   restaurant: ProfileRestaurant;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  onSaved: (updated: any) => void;
+  onSaved: (updated: AdminRestaurant) => void;
 }) {
   const { can } = useAccess();
   const canEdit = can("settings.profile");

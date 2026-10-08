@@ -6,6 +6,7 @@ import { AdminHeader } from "@/components/admin/header";
 import { AccountSettings } from "@/components/account/account-settings";
 import { OpeningHoursEditor } from "@/components/admin/opening-hours-editor";
 import { api } from "@/lib/api";
+import type { AdminRestaurant } from "@/lib/api-types";
 import { ProfileForm } from "./profile-form";
 import { BookingRulesForm } from "./booking-rules-form";
 import { NotificationsForm } from "./notifications-form";
@@ -66,7 +67,7 @@ export default function SettingsPage() {
     if (plan === null && query.get("tab") !== "subscription") return;
     window.location.replace(`/admin/billing${plan ? `?plan=${encodeURIComponent(plan)}` : ""}`);
   }, []);
-  const [restaurant, setRestaurant] = useState<any>(null);
+  const [restaurant, setRestaurant] = useState<AdminRestaurant | null>(null);
   const [shifts, setShifts] = useState<ShiftRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -82,8 +83,8 @@ export default function SettingsPage() {
         if (cancelled) return;
         setRestaurant(r);
         setShifts(s || []);
-      } catch (err: any) {
-        if (!cancelled) setError(err.message || "Fehler beim Laden");
+      } catch (err: unknown) {
+        if (!cancelled) setError((err instanceof Error && err.message) || "Fehler beim Laden");
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -114,7 +115,8 @@ export default function SettingsPage() {
     );
   }
 
-  const r = restaurant;
+  // Loaded: the two returns above cover loading and a failed load.
+  const r = restaurant as AdminRestaurant;
 
   return (
     <div className="flex-1 flex flex-col">

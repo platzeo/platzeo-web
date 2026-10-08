@@ -6,6 +6,7 @@ import { Loader2 } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { useAccess } from "@/components/access-provider";
 import { api } from "@/lib/api";
+import type { AnalyticsResponse, FunnelResponse, LoyaltyResponse } from "@/lib/api-types";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { cn } from "@/lib/utils";
 import { todayStr } from "@/lib/dates";
@@ -38,121 +39,6 @@ interface DailyPoint {
   covers: number;
   cancelled: number;
   noShow: number;
-}
-
-interface AnalyticsResponse {
-  range: { from: string; to: string };
-  totals: {
-    reservations: number;
-    covers: number;
-    cancelled: number;
-    noShow: number;
-    avgPartySize: number;
-    noShowRate: number;
-    cancellationRate: number;
-    avgLeadTimeHours: number;
-  };
-  daily: DailyPoint[];
-  sources: { source: string; count: number; covers: number }[];
-  statuses: { status: string; count: number }[];
-  hours: { hour: number; count: number; covers: number }[];
-  dayOfWeek: { dow: number; count: number; covers: number }[];
-  occasions: { occasion: string; count: number }[];
-  partySizes: { size: number; count: number }[];
-  topGuests: {
-    guestId: string;
-    firstName: string;
-    lastName: string;
-    visits: number;
-    covers: number;
-  }[];
-  /** The role may not see guests: `topGuests` is empty on purpose. */
-  guestsHidden?: boolean;
-}
-
-interface FunnelResponse {
-  range: { from: string; to: string };
-  funnel: {
-    view: number;
-    date_selected: number;
-    time_selected: number;
-    submit_started: number;
-    submit_succeeded: number;
-    submit_failed: number;
-  };
-  totals: {
-    sessions: number;
-    conversions: number;
-    failures: number;
-    conversionRate: number;
-    avgSessionSeconds: number;
-  };
-  daily: { date: string; sessions: number; conversions: number }[];
-  requestedTimes: { time: string; count: number }[];
-  requestedDates: { date: string; count: number }[];
-  partySizes: { size: number; count: number }[];
-  referrers: { referrer: string; sessions: number }[];
-  devices: { bucket: string; sessions: number }[];
-}
-
-interface LoyaltyResponse {
-  hasProgram: boolean;
-  range: { from: string; to: string };
-  program?: {
-    id: string;
-    slug: string;
-    active: boolean;
-    mode: "stamp" | "points";
-    stampsRequired: number;
-    pointsPerVisit: number;
-    rewardTitle: string;
-    unitNameSingular: string | null;
-    unitNamePlural: string | null;
-  };
-  cards?: {
-    total: number;
-    active: number;
-    blocked: number;
-    expired: number;
-    newInRange: number;
-    totalPoints: number;
-    totalStamps: number;
-    totalRedeemed: number;
-  };
-  transactions?: {
-    earn: { count: number; delta: number };
-    redeem: { count: number; delta: number };
-    adjust: { count: number; delta: number };
-    expire: { count: number; delta: number };
-  };
-  daily?: {
-    date: string;
-    earn: number;
-    redeem: number;
-    earnDelta: number;
-    redeemDelta: number;
-  }[];
-  topGuests?: {
-    cardId: string;
-    cardNumber: string;
-    name: string;
-    email: string | null;
-    points: number;
-    stamps: number;
-    redeemed: number;
-    lastUsedAt: string | null;
-  }[];
-  /** The role may not see guests: `topGuests` is empty on purpose. */
-  guestsHidden?: boolean;
-  rewards?: {
-    id: string;
-    title: string;
-    kind: string;
-    cost: number;
-    active: boolean;
-    maxRedemptions: number | null;
-  }[];
-  rewardRedemptions?: { title: string; count: number }[];
 }
 
 const SOURCE_LABEL: Record<string, string> = {

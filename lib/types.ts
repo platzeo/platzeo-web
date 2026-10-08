@@ -234,11 +234,13 @@ export interface Guest {
   id: string;
   firstName: string;
   lastName: string;
-  email: string;
-  phone: string;
-  notes?: string;
+  // Contact data, notes and counters are sent to roles with `guests.read`
+  // only; the others get the name.
+  email?: string;
+  phone?: string | null;
+  notes?: string | null;
   marketingConsent?: boolean;
-  noShowCount: number;
+  noShowCount?: number;
 }
 
 export interface Reservation {

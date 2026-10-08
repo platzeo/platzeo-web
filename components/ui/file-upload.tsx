@@ -50,8 +50,8 @@ export function FileUpload({
       try {
         const url = await onUpload(file);
         setPreview(url);
-      } catch (err: any) {
-        setError(err.message || "Upload fehlgeschlagen");
+      } catch (err: unknown) {
+        setError((err instanceof Error && err.message) || "Upload fehlgeschlagen");
       } finally {
         setUploading(false);
       }
@@ -84,8 +84,8 @@ export function FileUpload({
     try {
       await onRemove();
       setPreview(null);
-    } catch (err: any) {
-      setError(err.message || "Entfernen fehlgeschlagen");
+    } catch (err: unknown) {
+      setError((err instanceof Error && err.message) || "Entfernen fehlgeschlagen");
     } finally {
       setUploading(false);
     }

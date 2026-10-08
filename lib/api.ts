@@ -1,4 +1,43 @@
 import type { NotificationSettings } from "@/lib/events/mail/kinds";
+import type {
+  AdminReservation,
+  AdminRestaurant,
+  AnalyticsResponse,
+  AreaRow,
+  CalendarReservationRow,
+  CreatedReservation,
+  CreatedResourceBooking,
+  CreatedRestaurant,
+  Done,
+  EventListItem,
+  EventRow,
+  EventSignupRow,
+  FunnelResponse,
+  GuestDetail,
+  GuestListItem,
+  GuestLookup,
+  GuestRow,
+  LoyaltyResponse,
+  OrganisationListItem,
+  OwnAccount,
+  PublicReservation,
+  ReservationWithGuest,
+  ResourceBookingListItem,
+  ResourceCategoryRow,
+  ResourceHoursRow,
+  ResourceListItem,
+  ResourceRow,
+  RestaurantForCaller,
+  ShiftRow,
+  TableRow,
+  TableWithArea,
+  TagRow,
+  UpdatedAccount,
+  UpdatedReservation,
+  UpdatedResourceBooking,
+  WebhookDeliveryRow,
+  WebhookRow,
+} from "@/lib/api-types";
 
 /** Answer of /api/admin/settings/notifications. */
 export type NotificationSettingsAnswer = {
@@ -17,23 +56,23 @@ export class ApiError extends Error {
   /** Message params that belong to `code` (e.g. `{ max: 8 }`), if any. */
   params?: Record<string, string | number>;
   /** Parsed JSON error body (e.g. `code`, `existingUserId`), if any. */
-  body: Record<string, any>;
+  body: Record<string, unknown>;
   /**
    * `message` is always the server's `error` string (or the HTTP status
    * text) so existing `err.message` consumers keep working; `code` /
    * `params` let the booking UI re-translate via booking-i18n.
    */
-  constructor(status: number, message: string, body: Record<string, any> = {}) {
+  constructor(status: number, message: string, body: Record<string, unknown> = {}) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.body = body;
     if (typeof body.code === "string") this.code = body.code;
     if (body.errors && typeof body.errors === "object" && !Array.isArray(body.errors)) {
-      this.fieldErrors = body.errors;
+      this.fieldErrors = body.errors as Record<string, string>;
     }
     if (body.params && typeof body.params === "object" && !Array.isArray(body.params)) {
-      this.params = body.params;
+      this.params = body.params as Record<string, string | number>;
     }
   }
 }
@@ -55,10 +94,11 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
 }
 
 /** Parse a JSON error body; non-JSON bodies fall back to the status text. */
-async function parseErrorBody(res: Response): Promise<Record<string, any>> {
-  const body = await res.json().catch(() => null);
+async function parseErrorBody(res: Response): Promise<Record<string, unknown> & { error: string }> {
+  const body: unknown = await res.json().catch(() => null);
   if (body && typeof body === "object" && !Array.isArray(body)) {
-    return typeof body.error === "string" ? body : { ...body, error: res.statusText };
+    const fields = body as Record<string, unknown>;
+    return { ...fields, error: typeof fields.error === "string" ? fields.error : res.statusText };
   }
   return { error: res.statusText };
 }
@@ -96,9 +136,9 @@ async function download(url: string): Promise<DownloadedFile> {
 
 export const api = {
   admin: {
-    getRestaurant: () => request<any>("/api/admin/restaurant"),
+    getRestaurant: () => request<AdminRestaurant>("/api/admin/restaurant"),
     updateRestaurant: (data: Record<string, unknown>) =>
-      request<any>("/api/admin/restaurant", {
+      request<AdminRestaurant>("/api/admin/restaurant", {
         method: "PUT",
         body: JSON.stringify(data),
       }),
@@ -109,18 +149,18 @@ export const api = {
         body: JSON.stringify(data),
       }),
     getReservations: (date: string) =>
-      request<any[]>(`/api/admin/reservations?date=${date}`),
+      request<AdminReservation[]>(`/api/admin/reservations?date=${date}`),
     /** Reservations of any day whose guest matches `query`. */
     searchReservations: (query: string) =>
-      request<any[]>(`/api/admin/reservations?q=${encodeURIComponent(query)}`),
-    getReservation: (id: string) => request<any>(`/api/admin/reservations/${id}`),
+      request<AdminReservation[]>(`/api/admin/reservations?q=${encodeURIComponent(query)}`),
+    getReservation: (id: string) => request<AdminReservation>(`/api/admin/reservations/${id}`),
     /** The guest with exactly this e-mail address, if there is one. */
     lookupGuest: (email: string) =>
-      request<any[]>(`/api/admin/guests?email=${encodeURIComponent(email)}`),
+      request<GuestLookup[]>(`/api/admin/guests?email=${encodeURIComponent(email)}`),
     getUpcomingReservations: (limit = 10) =>
-      request<any[]>(`/api/admin/reservations/upcoming?limit=${limit}`),
+      request<ReservationWithGuest[]>(`/api/admin/reservations/upcoming?limit=${limit}`),
     getWeekReservations: (from: string, to: string) =>
-      request<{ reservations: any[]; shifts: any[] }>(
+      request<{ reservations: CalendarReservationRow[]; shifts: ShiftRow[] }>(
         `/api/admin/reservations/week?from=${from}&to=${to}`
       ),
     getReservationSummary: (year: number, month: number) =>
@@ -128,59 +168,59 @@ export const api = {
         `/api/admin/reservations/summary?year=${year}&month=${month}`
       ),
     createReservation: (data: Record<string, unknown>) =>
-      request<any>("/api/admin/reservations", {
+      request<CreatedReservation>("/api/admin/reservations", {
         method: "POST",
         body: JSON.stringify(data),
       }),
     updateReservation: (id: string, data: Record<string, unknown>) =>
-      request<any>(`/api/admin/reservations/${id}`, {
+      request<UpdatedReservation>(`/api/admin/reservations/${id}`, {
         method: "PATCH",
         body: JSON.stringify(data),
       }),
-    getTables: () => request<any[]>("/api/admin/tables"),
+    getTables: () => request<TableWithArea[]>("/api/admin/tables"),
     createTable: (data: Record<string, unknown>) =>
-      request<any>("/api/admin/tables", {
+      request<TableRow>("/api/admin/tables", {
         method: "POST",
         body: JSON.stringify(data),
       }),
     updateTable: (id: string, data: Record<string, unknown>) =>
-      request<any>(`/api/admin/tables/${id}`, {
+      request<TableRow>(`/api/admin/tables/${id}`, {
         method: "PUT",
         body: JSON.stringify(data),
       }),
     /** `force`: delete although reservations still use the table. */
     deleteTable: (id: string, force = false) =>
-      request<any>(`/api/admin/tables/${id}${force ? "?force=1" : ""}`, { method: "DELETE" }),
-    getAreas: () => request<any[]>("/api/admin/areas"),
+      request<Done>(`/api/admin/tables/${id}${force ? "?force=1" : ""}`, { method: "DELETE" }),
+    getAreas: () => request<AreaRow[]>("/api/admin/areas"),
     createArea: (data: Record<string, unknown>) =>
-      request<any>("/api/admin/areas", {
+      request<AreaRow>("/api/admin/areas", {
         method: "POST",
         body: JSON.stringify(data),
       }),
     updateArea: (id: string, data: Record<string, unknown>) =>
-      request<any>(`/api/admin/areas/${id}`, {
+      request<AreaRow>(`/api/admin/areas/${id}`, {
         method: "PUT",
         body: JSON.stringify(data),
       }),
     deleteArea: (id: string) =>
-      request<any>(`/api/admin/areas/${id}`, { method: "DELETE" }),
-    getTags: () => request<any[]>("/api/admin/tags"),
+      request<Done>(`/api/admin/areas/${id}`, { method: "DELETE" }),
+    getTags: () => request<TagRow[]>("/api/admin/tags"),
     createTag: (data: Record<string, unknown>) =>
-      request<any>("/api/admin/tags", {
+      request<TagRow>("/api/admin/tags", {
         method: "POST",
         body: JSON.stringify(data),
       }),
     updateTag: (id: string, data: Record<string, unknown>) =>
-      request<any>(`/api/admin/tags/${id}`, {
+      request<TagRow>(`/api/admin/tags/${id}`, {
         method: "PUT",
         body: JSON.stringify(data),
       }),
     deleteTag: (id: string) =>
-      request<any>(`/api/admin/tags/${id}`, { method: "DELETE" }),
-    getGuests: () => request<any[]>("/api/admin/guests"),
-    getGuest: (id: string) => request<any>(`/api/admin/guests/${id}`),
+      request<Done>(`/api/admin/tags/${id}`, { method: "DELETE" }),
+    getGuests: () => request<GuestListItem[]>("/api/admin/guests"),
+    getGuest: (id: string) => request<GuestDetail>(`/api/admin/guests/${id}`),
     updateGuest: (id: string, data: Record<string, unknown>) =>
-      request<any>(`/api/admin/guests/${id}`, {
+      request<GuestRow>(`/api/admin/guests/${id}`, {
         method: "PUT",
         body: JSON.stringify(data),
       }),
@@ -192,19 +232,19 @@ export const api = {
       request<{ ok: true; anonymised: Record<string, number> }>(`/api/admin/guests/${id}`, {
         method: "DELETE",
       }),
-    getShifts: () => request<any[]>("/api/admin/shifts"),
+    getShifts: () => request<ShiftRow[]>("/api/admin/shifts"),
     updateShifts: (shifts: Record<string, unknown>[]) =>
-      request<any>("/api/admin/shifts", {
+      request<ShiftRow[]>("/api/admin/shifts", {
         method: "PUT",
         body: JSON.stringify({ shifts }),
       }),
-    getDashboard: () => request<any>("/api/admin/dashboard"),
+    getDashboard: () => request<unknown>("/api/admin/dashboard"),
     getAnalytics: (from: string, to: string) =>
-      request<any>(`/api/admin/analytics?from=${from}&to=${to}`),
+      request<AnalyticsResponse>(`/api/admin/analytics?from=${from}&to=${to}`),
     getAnalyticsFunnel: (from: string, to: string) =>
-      request<any>(`/api/admin/analytics/funnel?from=${from}&to=${to}`),
+      request<FunnelResponse>(`/api/admin/analytics/funnel?from=${from}&to=${to}`),
     getAnalyticsLoyalty: (from: string, to: string) =>
-      request<any>(`/api/admin/analytics/loyalty?from=${from}&to=${to}`),
+      request<LoyaltyResponse>(`/api/admin/analytics/loyalty?from=${from}&to=${to}`),
     uploadImage: async (file: File, type: "logo" | "hero" | "og") => {
       const formData = new FormData();
       formData.append("file", file);
@@ -218,28 +258,28 @@ export const api = {
         const body = await parseErrorBody(res);
         throw new ApiError(res.status, body.error || res.statusText, body);
       }
-      return res.json() as Promise<{ url: string; restaurant: any }>;
+      return res.json() as Promise<{ url: string; restaurant: RestaurantForCaller }>;
     },
     removeImage: (type: "logo" | "hero" | "og") =>
-      request<{ restaurant: any }>("/api/admin/upload", {
+      request<{ restaurant: RestaurantForCaller }>("/api/admin/upload", {
         method: "DELETE",
         body: JSON.stringify({ type }),
       }),
-    listWebhooks: () => request<any[]>("/api/admin/webhooks"),
+    listWebhooks: () => request<WebhookRow[]>("/api/admin/webhooks"),
     getWebhookEvents: () =>
       request<{ key: string; label: string }[]>("/api/admin/webhooks/events"),
     createWebhook: (data: Record<string, unknown>) =>
-      request<any>("/api/admin/webhooks", {
+      request<WebhookRow>("/api/admin/webhooks", {
         method: "POST",
         body: JSON.stringify(data),
       }),
     updateWebhook: (id: string, data: Record<string, unknown>) =>
-      request<any>(`/api/admin/webhooks/${id}`, {
+      request<WebhookRow>(`/api/admin/webhooks/${id}`, {
         method: "PATCH",
         body: JSON.stringify(data),
       }),
     deleteWebhook: (id: string) =>
-      request<any>(`/api/admin/webhooks/${id}`, { method: "DELETE" }),
+      request<Done & { id: string }>(`/api/admin/webhooks/${id}`, { method: "DELETE" }),
     testWebhook: (id: string, event?: string) =>
       request<{
         success: boolean;
@@ -258,40 +298,40 @@ export const api = {
         { method: "POST" },
       ),
     getWebhookDeliveries: (id: string, limit = 50) =>
-      request<any[]>(`/api/admin/webhooks/${id}/deliveries?limit=${limit}`),
+      request<WebhookDeliveryRow[]>(`/api/admin/webhooks/${id}/deliveries?limit=${limit}`),
     listResourceCategories: () =>
-      request<any[]>("/api/admin/resource-categories"),
+      request<ResourceCategoryRow[]>("/api/admin/resource-categories"),
     createResourceCategory: (data: Record<string, unknown>) =>
-      request<any>("/api/admin/resource-categories", {
+      request<ResourceCategoryRow>("/api/admin/resource-categories", {
         method: "POST",
         body: JSON.stringify(data),
       }),
     updateResourceCategory: (id: string, data: Record<string, unknown>) =>
-      request<any>(`/api/admin/resource-categories/${id}`, {
+      request<ResourceCategoryRow>(`/api/admin/resource-categories/${id}`, {
         method: "PUT",
         body: JSON.stringify(data),
       }),
     deleteResourceCategory: (id: string) =>
-      request<any>(`/api/admin/resource-categories/${id}`, { method: "DELETE" }),
-    listResources: () => request<any[]>("/api/admin/resources"),
-    getResource: (id: string) => request<any>(`/api/admin/resources/${id}`),
+      request<Done>(`/api/admin/resource-categories/${id}`, { method: "DELETE" }),
+    listResources: () => request<ResourceListItem[]>("/api/admin/resources"),
+    getResource: (id: string) => request<ResourceRow & { openingHours: ResourceHoursRow[] }>(`/api/admin/resources/${id}`),
     createResource: (data: Record<string, unknown>) =>
-      request<any>("/api/admin/resources", {
+      request<ResourceRow>("/api/admin/resources", {
         method: "POST",
         body: JSON.stringify(data),
       }),
     updateResource: (id: string, data: Record<string, unknown>) =>
-      request<any>(`/api/admin/resources/${id}`, {
+      request<ResourceRow>(`/api/admin/resources/${id}`, {
         method: "PUT",
         body: JSON.stringify(data),
       }),
     /** `force`: also cancel the bookings that are still to come (their guests are mailed). */
     deleteResource: (id: string, force = false) =>
-      request<any>(`/api/admin/resources/${id}${force ? "?force=1" : ""}`, { method: "DELETE" }),
+      request<Done & { cancelledBookings: number; guestsNotified: number }>(`/api/admin/resources/${id}${force ? "?force=1" : ""}`, { method: "DELETE" }),
     getResourceHours: (id: string) =>
-      request<any[]>(`/api/admin/resources/${id}/hours`),
+      request<ResourceHoursRow[]>(`/api/admin/resources/${id}/hours`),
     updateResourceHours: (id: string, hours: Record<string, unknown>[]) =>
-      request<any>(`/api/admin/resources/${id}/hours`, {
+      request<ResourceHoursRow[]>(`/api/admin/resources/${id}/hours`, {
         method: "PUT",
         body: JSON.stringify({ hours }),
       }),
@@ -301,62 +341,62 @@ export const api = {
       for (const [key, value] of Object.entries(filters)) {
         if (value !== undefined && value !== "") qs.set(key, String(value));
       }
-      return request<{ bookings: any[]; total: number; limit: number; offset: number; openRequests: number }>(
+      return request<{ bookings: ResourceBookingListItem[]; total: number; limit: number; offset: number; openRequests: number }>(
         `/api/admin/resource-bookings?${qs.toString()}`,
       );
     },
     createResourceBooking: (data: Record<string, unknown>) =>
-      request<{ id: string; guestNotified?: boolean; warnings?: { code: string; message: string }[] }>("/api/admin/resource-bookings", {
+      request<CreatedResourceBooking>("/api/admin/resource-bookings", {
         method: "POST",
         body: JSON.stringify(data),
       }),
     updateResourceBooking: (id: string, data: Record<string, unknown>) =>
-      request<any>(`/api/admin/resource-bookings/${id}`, {
+      request<UpdatedResourceBooking>(`/api/admin/resource-bookings/${id}`, {
         method: "PATCH",
         body: JSON.stringify(data),
       }),
     /** `notifyGuest: false`: no cancellation mail for a booking that is still to come. */
     deleteResourceBooking: (id: string, notifyGuest = true) =>
-      request<any>(`/api/admin/resource-bookings/${id}${notifyGuest ? "" : "?notifyGuest=0"}`, {
+      request<Done & { guestNotified: boolean }>(`/api/admin/resource-bookings/${id}${notifyGuest ? "" : "?notifyGuest=0"}`, {
         method: "DELETE",
       }),
-    listEvents: () => request<any[]>("/api/admin/events"),
-    getEvent: (id: string) => request<any>(`/api/admin/events/${id}`),
+    listEvents: () => request<EventListItem[]>("/api/admin/events"),
+    getEvent: (id: string) => request<EventRow>(`/api/admin/events/${id}`),
     createEvent: (data: Record<string, unknown>) =>
-      request<any>("/api/admin/events", {
+      request<EventRow>("/api/admin/events", {
         method: "POST",
         body: JSON.stringify(data),
       }),
     updateEvent: (id: string, data: Record<string, unknown>) =>
-      request<any>(`/api/admin/events/${id}`, {
+      request<EventRow>(`/api/admin/events/${id}`, {
         method: "PUT",
         body: JSON.stringify(data),
       }),
     deleteEvent: (id: string, options?: { force?: boolean }) =>
-      request<any>(`/api/admin/events/${id}${options?.force ? "?force=1" : ""}`, { method: "DELETE" }),
+      request<Done & { signupsCancelled: number; personsCancelled: number; guestsNotified: number }>(`/api/admin/events/${id}${options?.force ? "?force=1" : ""}`, { method: "DELETE" }),
     listEventSignups: (id: string) =>
-      request<any[]>(`/api/admin/events/${id}/signups`),
+      request<EventSignupRow[]>(`/api/admin/events/${id}/signups`),
     updateEventSignup: (
       eventId: string,
       signupId: string,
       data: Record<string, unknown>,
     ) =>
-      request<any>(`/api/admin/events/${eventId}/signups/${signupId}`, {
+      request<EventSignupRow & { guestNotified: boolean }>(`/api/admin/events/${eventId}/signups/${signupId}`, {
         method: "PUT",
         body: JSON.stringify(data),
       }),
     createEventSignup: (eventId: string, data: Record<string, unknown>) =>
-      request<{ id: string; firstName: string; lastName: string; guestNotified?: boolean }>(`/api/admin/events/${eventId}/signups`, {
+      request<EventSignupRow & { guestNotified: boolean }>(`/api/admin/events/${eventId}/signups`, {
         method: "POST",
         body: JSON.stringify(data),
       }),
     deleteEventSignup: (eventId: string, signupId: string) =>
-      request<any>(`/api/admin/events/${eventId}/signups/${signupId}`, {
+      request<Done>(`/api/admin/events/${eventId}/signups/${signupId}`, {
         method: "DELETE",
       }),
   },
   booking: {
-    getRestaurant: (slug: string) => request<any>(`/api/booking/${slug}`),
+    getRestaurant: (slug: string) => request<unknown>(`/api/booking/${slug}`),
     getSlots: (slug: string, date: string, partySize: number) =>
       request<{ slots: { time: string; available: boolean; requestMode: boolean }[]; durationMinutes: number }>(
         `/api/booking/${slug}/slots?date=${date}&partySize=${partySize}`
@@ -366,16 +406,16 @@ export const api = {
         `/api/booking/${slug}/availability?year=${year}&month=${month}&partySize=${partySize}`
       ),
     reserve: (slug: string, data: Record<string, unknown>) =>
-      request<any>(`/api/booking/${slug}/reserve`, {
+      request<PublicReservation>(`/api/booking/${slug}/reserve`, {
         method: "POST",
         body: JSON.stringify(data),
       }),
   },
   account: {
-    get: () => request<any>("/api/platform/settings"),
+    get: () => request<OwnAccount>("/api/platform/settings"),
     // Changing the login e-mail needs `currentPassword`.
     update: (data: { firstName?: string; lastName?: string; email?: string; currentPassword?: string }) =>
-      request<any>("/api/platform/settings", {
+      request<UpdatedAccount>("/api/platform/settings", {
         method: "PUT",
         body: JSON.stringify(data),
       }),
@@ -386,41 +426,41 @@ export const api = {
       }),
   },
   platform: {
-    getRestaurants: () => request<any[]>("/api/platform/restaurants"),
-    getRestaurant: (id: string) => request<any>(`/api/platform/restaurants/${id}`),
+    getRestaurants: () => request<unknown[]>("/api/platform/restaurants"),
+    getRestaurant: (id: string) => request<unknown>(`/api/platform/restaurants/${id}`),
     createRestaurant: (data: Record<string, unknown>) =>
-      request<any>("/api/platform/restaurants", {
+      request<CreatedRestaurant>("/api/platform/restaurants", {
         method: "POST",
         body: JSON.stringify(data),
       }),
     updateRestaurant: (id: string, data: Record<string, unknown>) =>
-      request<any>(`/api/platform/restaurants/${id}`, {
+      request<unknown>(`/api/platform/restaurants/${id}`, {
         method: "PUT",
         body: JSON.stringify(data),
       }),
     updateRestaurantStatus: (id: string, status: string) =>
-      request<any>(`/api/platform/restaurants/${id}/status`, {
+      request<unknown>(`/api/platform/restaurants/${id}/status`, {
         method: "PATCH",
         body: JSON.stringify({ status }),
       }),
     getRestaurantUsers: (id: string) =>
-      request<any[]>(`/api/platform/restaurants/${id}/users`),
-    getOrganisations: () => request<any[]>("/api/platform/organisations"),
+      request<unknown[]>(`/api/platform/restaurants/${id}/users`),
+    getOrganisations: () => request<OrganisationListItem[]>("/api/platform/organisations"),
     createOrganisation: (data: Record<string, unknown>) =>
-      request<any>("/api/platform/organisations", {
+      request<unknown>("/api/platform/organisations", {
         method: "POST",
         body: JSON.stringify(data),
       }),
     updateOrganisation: (id: string, data: Record<string, unknown>) =>
-      request<any>(`/api/platform/organisations/${id}`, {
+      request<unknown>(`/api/platform/organisations/${id}`, {
         method: "PUT",
         body: JSON.stringify(data),
       }),
     deleteOrganisation: (id: string) =>
-      request<any>(`/api/platform/organisations/${id}`, { method: "DELETE" }),
-    getUsers: () => request<any[]>("/api/platform/users"),
+      request<unknown>(`/api/platform/organisations/${id}`, { method: "DELETE" }),
+    getUsers: () => request<unknown[]>("/api/platform/users"),
     inviteUser: (data: Record<string, unknown>) =>
-      request<any & { emailSent: boolean }>("/api/platform/users/invite", {
+      request<{ emailSent: boolean }>("/api/platform/users/invite", {
         method: "POST",
         body: JSON.stringify(data),
       }),
@@ -429,7 +469,7 @@ export const api = {
         method: "POST",
       }),
     updateUser: (id: string, data: Record<string, unknown>) =>
-      request<any>(`/api/platform/users/${id}`, {
+      request<unknown>(`/api/platform/users/${id}`, {
         method: "PUT",
         body: JSON.stringify(data),
       }),
@@ -447,22 +487,22 @@ export const api = {
         method: "POST",
       }),
     getUserRestaurants: (id: string) =>
-      request<any[]>(`/api/platform/users/${id}/restaurants`),
+      request<unknown[]>(`/api/platform/users/${id}/restaurants`),
     assignUserRestaurant: (userId: string, restaurantId: string, role?: string) =>
-      request<any>(`/api/platform/users/${userId}/restaurants`, {
+      request<unknown>(`/api/platform/users/${userId}/restaurants`, {
         method: "POST",
         body: JSON.stringify({ restaurantId, role }),
       }),
     removeUserRestaurant: (userId: string, restaurantId: string) =>
-      request<any>(`/api/platform/users/${userId}/restaurants/${restaurantId}`, {
+      request<unknown>(`/api/platform/users/${userId}/restaurants/${restaurantId}`, {
         method: "DELETE",
       }),
     updateUserRestaurantRole: (userId: string, restaurantId: string, role: string) =>
-      request<any>(`/api/platform/users/${userId}/restaurants/${restaurantId}`, {
+      request<unknown>(`/api/platform/users/${userId}/restaurants/${restaurantId}`, {
         method: "PATCH",
         body: JSON.stringify({ role }),
       }),
-    getBilling: () => request<any>("/api/platform/billing"),
+    getBilling: () => request<unknown>("/api/platform/billing"),
   },
   billing: {
     createCheckout: (plan: string) =>

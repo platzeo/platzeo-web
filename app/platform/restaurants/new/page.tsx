@@ -7,6 +7,7 @@ import { ChevronLeft, Check, Building2, Settings, Armchair } from "lucide-react"
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { api } from "@/lib/api";
+import type { OrganisationListItem } from "@/lib/api-types";
 import { PLAN_LIST, formatEur } from "@/lib/billing/plans";
 import { cn } from "@/lib/utils";
 import { restaurantCreateSchema, zodFieldErrors } from "@/lib/validations";
@@ -67,7 +68,7 @@ export default function NewRestaurantPage() {
   const router = useRouter();
   const [step, setStep] = useState<Step>("profile");
   const [submitted, setSubmitted] = useState(false);
-  const [orgs, setOrgs] = useState<any[]>([]);
+  const [orgs, setOrgs] = useState<OrganisationListItem[]>([]);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const [createdId, setCreatedId] = useState<string | null>(null);
@@ -162,8 +163,8 @@ export default function NewRestaurantPage() {
       setSubmitted(true);
       setCreatedId(created.id);
       setOwnerResult(created.owner ?? null);
-    } catch (err: any) {
-      setSubmitError(err.message || "Fehler beim Erstellen");
+    } catch (err: unknown) {
+      setSubmitError((err instanceof Error && err.message) || "Fehler beim Erstellen");
     }
   }
 
@@ -239,7 +240,7 @@ export default function NewRestaurantPage() {
       <div className="flex flex-col md:flex-row flex-1 min-h-0">
         <div className="md:w-56 flex-shrink-0 bg-[var(--color-surface-container-low)] border-b md:border-b-0 md:border-r border-[var(--color-surface-container)] py-3 md:py-8 px-4">
           <div className="flex md:flex-col gap-1 overflow-x-auto md:overflow-x-visible">
-            {STEPS.map(({ id, label, icon: Icon }, i) => {
+            {STEPS.map(({ id, label }, i) => {
               const isActive  = step === id;
               const isDone    = STEPS.findIndex((s) => s.id === step) > i;
               return (

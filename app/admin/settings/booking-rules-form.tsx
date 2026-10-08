@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { api, ApiError } from "@/lib/api";
+import type { AdminRestaurant } from "@/lib/api-types";
 import { cn } from "@/lib/utils";
 import { BOOKING_RULE_BOUNDS, type BookingRuleKey } from "@/lib/booking-fields";
 import { restaurantUpdateSchema, zodFieldErrors } from "@/lib/validations";
@@ -138,8 +139,7 @@ export function BookingRulesForm({
   onSaved,
 }: {
   restaurant: RulesRestaurant;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  onSaved: (updated: any) => void;
+  onSaved: (updated: AdminRestaurant) => void;
 }) {
   const { can } = useAccess();
   const canEdit = can("settings.booking_rules");

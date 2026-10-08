@@ -20,6 +20,13 @@ import type {
   Resource,
 } from "./types";
 import { api } from "./api";
+import type {
+  AdminRestaurant,
+  AreaRow,
+  ReservationWithGuest,
+  ResourceListItem,
+  TableRow,
+} from "./api-types";
 import { adminErrorMessage } from "./admin-errors";
 import { useAccess } from "@/components/access-provider";
 import { todayStr } from "./dates";
@@ -71,7 +78,7 @@ export interface ReservationChanges {
 
 /** What the server says about a change: which mail the guest got, if any. */
 export type ReservationUpdateResult = {
-  guestNotified?: "confirmed" | "declined" | "cancelled" | "changed" | null;
+  guestNotified?: "confirmed" | "declined" | "cancelled" | "changed" | "reopened" | null;
 };
 
 /** A short message at the bottom of the screen, optionally with one action. */
@@ -88,7 +95,7 @@ interface AdminStore {
   tables: Table[];
   areas: Area[];
   tags: Tag[];
-  restaurant: any | null;
+  restaurant: AdminRestaurant | null;
   loading: boolean;
   error: string | null;
   /** The reservations of the selected day could not be loaded. */
@@ -164,13 +171,13 @@ function fmtTime(t: string) {
   return (t || "").slice(0, 5);
 }
 
-function mapTable(apiTable: any, areaMap: Map<string, string>): Table {
+function mapTable(apiTable: TableRow & { area?: AreaRow | null }, areaMap: Map<string, string>): Table {
   return {
     id: apiTable.id,
     restaurantId: apiTable.restaurantId,
     name: apiTable.name,
     areaId: apiTable.areaId || null,
-    area: apiTable.area?.name || areaMap.get(apiTable.areaId) || "",
+    area: apiTable.area?.name || (apiTable.areaId ? areaMap.get(apiTable.areaId) : undefined) || "",
     minCapacity: apiTable.minCapacity,
     maxCapacity: apiTable.maxCapacity,
     isOnlineBookable: apiTable.isOnlineBookable,
@@ -190,7 +197,7 @@ function mapTable(apiTable: any, areaMap: Map<string, string>): Table {
   };
 }
 
-function mapResource(apiResource: any): Resource {
+function mapResource(apiResource: ResourceListItem): Resource {
   return {
     id: apiResource.id,
     restaurantId: apiResource.restaurantId,
@@ -210,7 +217,7 @@ function mapResource(apiResource: any): Resource {
 }
 
 function mapReservation(
-  apiRes: any,
+  apiRes: ReservationWithGuest & { declined?: boolean },
   areaMap: Map<string, string>,
 ): Reservation {
   return {
@@ -258,7 +265,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [resources, setResources] = useState<Resource[]>([]);
   const [areas, setAreas] = useState<Area[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
-  const [restaurant, setRestaurant] = useState<any>(null);
+  const [restaurant, setRestaurant] = useState<AdminRestaurant | null>(null);
   const [floorPlanElements, setFloorPlanElements] = useState<FloorPlanElement[]>([]);
   const [tablePresets, setTablePresets] = useState<TablePreset[]>([]);
   const [loading, setLoading] = useState(true);
@@ -294,7 +301,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
           can("tables.read") ? api.admin.getAreas() : [],
           can("tables.read") ? api.admin.getTags() : [],
           can("tables.read") ? api.admin.getTables() : [],
-          can("resources.read") ? api.admin.listResources().catch(() => [] as any[]) : [],
+          can("resources.read") ? api.admin.listResources().catch(() => [] as ResourceListItem[]) : [],
         ]);
         if (cancelled) return;
 
@@ -305,10 +312,10 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         setTablePresets(restaurantData?.tablePresets ?? []);
 
         const areaMap = new Map<string, string>();
-        (areasData || []).forEach((a: any) => areaMap.set(a.id, a.name));
+        (areasData || []).forEach((a) => areaMap.set(a.id, a.name));
         areaMapRef.current = areaMap;
         setAreas(
-          (areasData || []).map((a: any) => ({
+          (areasData || []).map((a) => ({
             id: a.id,
             restaurantId: a.restaurantId,
             name: a.name,
@@ -319,7 +326,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         );
 
         setTags(
-          (tagsData || []).map((t: any) => ({
+          (tagsData || []).map((t) => ({
             id: t.id,
             restaurantId: t.restaurantId,
             name: t.name,
@@ -327,8 +334,8 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
           })),
         );
 
-        setTables((tablesData || []).map((t: any) => mapTable(t, areaMap)));
-        setResources((resourcesData || []).map((r: any) => mapResource(r)));
+        setTables((tablesData || []).map((t) => mapTable(t, areaMap)));
+        setResources((resourcesData || []).map((r) => mapResource(r)));
       } catch (err: unknown) {
         if (!cancelled) setError(adminErrorMessage(err, "Die Daten konnten nicht geladen werden."));
       }
@@ -357,7 +364,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         const data = await api.admin.getReservations(selectedDate);
         if (!cancelled) {
           setReservations(
-            (data || []).map((r: any) => mapReservation(r, areaMapRef.current)),
+            (data || []).map((r) => mapReservation(r, areaMapRef.current)),
           );
           setReservationsLoaded(true);
         }
@@ -385,7 +392,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     try {
       const data = await api.admin.getReservations(selectedDate);
       setReservations(
-        (data || []).map((r: any) => mapReservation(r, areaMapRef.current)),
+        (data || []).map((r) => mapReservation(r, areaMapRef.current)),
       );
       setReservationsError(null);
       setReservationsLoaded(true);
@@ -408,7 +415,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const refetchTables = useCallback(async () => {
     try {
       const data = await api.admin.getTables();
-      setTables((data || []).map((t: any) => mapTable(t, areaMapRef.current)));
+      setTables((data || []).map((t) => mapTable(t, areaMapRef.current)));
     } catch {
       /* silent */
     }
@@ -417,7 +424,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const refetchResources = useCallback(async () => {
     try {
       const data = await api.admin.listResources();
-      setResources((data || []).map((r: any) => mapResource(r)));
+      setResources((data || []).map((r) => mapResource(r)));
     } catch {
       /* silent */
     }
@@ -459,7 +466,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     try {
       const data = await api.admin.getTags();
       setTags(
-        (data || []).map((t: any) => ({
+        (data || []).map((t) => ({
           id: t.id,
           restaurantId: t.restaurantId,
           name: t.name,
@@ -499,8 +506,8 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         await api.admin.deleteTag(id);
         await Promise.all([refetchTags(), refetchTables()]);
         return null;
-      } catch (err: any) {
-        return err.message || "Fehler beim Löschen";
+      } catch (err: unknown) {
+        return (err instanceof Error && err.message) || "Fehler beim Löschen";
       }
     },
     [refetchTags, refetchTables],
@@ -510,10 +517,10 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     try {
       const areasData = await api.admin.getAreas();
       const areaMap = new Map<string, string>();
-      (areasData || []).forEach((a: any) => areaMap.set(a.id, a.name));
+      (areasData || []).forEach((a) => areaMap.set(a.id, a.name));
       areaMapRef.current = areaMap;
       setAreas(
-        (areasData || []).map((a: any) => ({
+        (areasData || []).map((a) => ({
           id: a.id,
           restaurantId: a.restaurantId,
           name: a.name,
@@ -795,8 +802,8 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         await api.admin.deleteArea(id);
         await Promise.all([refetchAreas(), refetchTables()]);
         return null;
-      } catch (err: any) {
-        return err.message || "Fehler beim Löschen";
+      } catch (err: unknown) {
+        return (err instanceof Error && err.message) || "Fehler beim Löschen";
       }
     },
     [refetchAreas, refetchTables],

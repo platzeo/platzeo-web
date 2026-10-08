@@ -20,6 +20,7 @@ import { Drawer } from "@/components/ui/drawer";
 import { useAccess } from "@/components/access-provider";
 import { STATUS_LABELS, germanDate, personsLabel } from "@/components/admin/reservation-format";
 import { api, ApiError } from "@/lib/api";
+import type { GuestDetail, GuestListItem } from "@/lib/api-types";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { displayEmail } from "@/lib/guest-placeholder";
 import { matchesSearch, parseSearch } from "@/lib/search";
@@ -27,64 +28,10 @@ import { useAdminStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import type { ReservationStatus } from "@/lib/types";
 
-interface LoyaltyCardSummary {
-  status: "active" | "blocked" | "expired";
-  mode: "stamp" | "points";
-  stampCount: number;
-  pointsBalance: number;
-  redeemedCount: number;
-  stampsRequired: number;
-  rewardPointsCost: number;
-}
-
-interface GuestRow {
-  id: string;
-  firstName: string;
-  lastName: string;
-  email: string;
-  phone: string;
-  noShowCount: number;
-  reservationCount: number;
-  completedCount: number;
-  totalGuests: number;
-  lastVisitAt: string | null;
-  loyaltyCard: LoyaltyCardSummary | null;
-}
-
-interface LoyaltyCardDetail {
-  id: string;
-  cardNumber: string;
-  status: "active" | "blocked" | "expired";
-  stampCount: number;
-  pointsBalance: number;
-  redeemedCount: number;
-  issuedAt: string;
-  lastUsedAt: string | null;
-  expiresAt: string | null;
-  program: {
-    id: string;
-    mode: "stamp" | "points";
-    stampsRequired: number;
-    rewardPointsCost: number;
-    rewardTitle: string;
-    unitNameSingular: string | null;
-    unitNamePlural: string | null;
-  };
-}
-
-interface GuestDetail extends Omit<GuestRow, "loyaltyCard"> {
-  notes: string | null;
-  marketingConsent?: boolean;
-  reservations: {
-    id: string;
-    date: string;
-    time: string;
-    partySize: number;
-    status: string;
-    table?: { name: string } | null;
-  }[];
-  loyaltyCard: LoyaltyCardDetail | null;
-}
+// A guest of the list and the profile that opens next to it, as the server sends them.
+type GuestRow = GuestListItem;
+type LoyaltyCardSummary = NonNullable<GuestListItem["loyaltyCard"]>;
+type LoyaltyCardDetail = NonNullable<GuestDetail["loyaltyCard"]>;
 
 type SortKey =
   | "name"
