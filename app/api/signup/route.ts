@@ -10,26 +10,49 @@ import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { z } from "zod";
-import { sendUserInviteEmail } from "@/lib/email";
-import { appBaseUrl, generateSecureToken, hashToken } from "@/lib/security";
+import { sendSignupExistingAccountEmail, sendUserInviteEmail } from "@/lib/email";
+import {
+  appBaseUrl,
+  clientIp,
+  generateSecureToken,
+  hashToken,
+  rateLimit,
+} from "@/lib/security";
+import { createTrialOrganisation } from "@/lib/billing/organisation";
+import { isReservedSlug, SLUG_MAX_LENGTH, SLUG_MIN_LENGTH } from "./reserved-slugs";
 
+// Length limits follow the column sizes, so nothing reaches the database
+// that it would refuse.
 const signupSchema = z.object({
-  firstName: z.string().min(1, "Vorname ist erforderlich"),
-  lastName: z.string().min(1, "Nachname ist erforderlich"),
-  email: z.string().email("Ungültige E-Mail-Adresse"),
-  restaurantName: z.string().min(1, "Restaurantname ist erforderlich"),
+  firstName: z.string().trim().min(1, "Vorname ist erforderlich").max(100, "Vorname ist zu lang"),
+  lastName: z.string().trim().min(1, "Nachname ist erforderlich").max(100, "Nachname ist zu lang"),
+  // Stored lower-cased: login and password reset look addresses up that way.
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(255, "E-Mail-Adresse ist zu lang")
+    .email("Ungültige E-Mail-Adresse"),
+  restaurantName: z
+    .string()
+    .trim()
+    .min(1, "Restaurantname ist erforderlich")
+    .max(255, "Restaurantname ist zu lang"),
   slug: z
     .string()
-    .min(1, "URL-Slug ist erforderlich")
-    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Ungültiger Slug"),
-  city: z.string().optional(),
-  phone: z.string().optional(),
+    .min(SLUG_MIN_LENGTH, `Mindestens ${SLUG_MIN_LENGTH} Zeichen`)
+    // The slug becomes a host name; a DNS label has at most 63 characters.
+    .max(SLUG_MAX_LENGTH, `Höchstens ${SLUG_MAX_LENGTH} Zeichen`)
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Ungültiger Slug")
+    .refine((slug) => !isReservedSlug(slug), "Diese Adresse ist reserviert"),
+  city: z.string().trim().max(255).optional(),
+  phone: z.string().trim().max(50).optional(),
   confirmationMode: z
     .enum(["instant", "request"])
     .optional()
     .default("instant"),
-  slotIntervalMinutes: z.number().int().min(5).optional().default(30),
-  maxPartySize: z.number().int().min(1).optional().default(8),
+  slotIntervalMinutes: z.number().int().min(5).max(240).optional().default(30),
+  maxPartySize: z.number().int().min(1).max(100).optional().default(8),
 });
 
 function fieldErrors(error: z.ZodError): Record<string, string> {
@@ -41,7 +64,29 @@ function fieldErrors(error: z.ZodError): Record<string, string> {
   return out;
 }
 
+function isUniqueViolation(err: unknown, constraint: string): boolean {
+  const e = err as { code?: string; constraint_name?: string; cause?: { code?: string; constraint_name?: string } };
+  const code = e?.code ?? e?.cause?.code;
+  const name = e?.constraint_name ?? e?.cause?.constraint_name;
+  return code === "23505" && name === constraint;
+}
+
+const SIGNUPS_PER_HOUR = 5;
+const HOUR_MS = 60 * 60 * 1000;
+
 export async function POST(request: NextRequest) {
+  // Signup is open to the internet, creates a tenant and sends mail.
+  const limit = rateLimit(`signup:ip:${clientIp(request)}`, SIGNUPS_PER_HOUR, HOUR_MS);
+  if (!limit.ok) {
+    return Response.json(
+      {
+        error: "rate_limited",
+        message: "Zu viele Registrierungen. Bitte versuchen Sie es später erneut.",
+      },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfter) } },
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -51,31 +96,22 @@ export async function POST(request: NextRequest) {
 
   const parsed = signupSchema.safeParse(body);
   if (!parsed.success) {
+    const errors = fieldErrors(parsed.error);
     return Response.json(
-      { error: "Validation failed", errors: fieldErrors(parsed.error) },
+      {
+        error: "Validation failed",
+        message: Object.values(errors)[0] ?? "Bitte überprüfen Sie Ihre Eingaben.",
+        errors,
+      },
       { status: 400 },
     );
   }
 
   const data = parsed.data;
 
-  // Check email uniqueness
-  const [existingUser] = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(eq(users.email, data.email))
-    .limit(1);
-  if (existingUser) {
-    return Response.json(
-      {
-        error: "email_taken",
-        message: "Diese E-Mail-Adresse wird bereits verwendet.",
-      },
-      { status: 409 },
-    );
-  }
-
-  // Check slug uniqueness
+  // Slug first: whether a slug is taken is public anyway (every booking page
+  // answers on it), and checking it before the address keeps the answer for
+  // a known address the same as for a new one.
   const [existingRestaurant] = await db
     .select({ id: restaurants.id })
     .from(restaurants)
@@ -90,63 +126,102 @@ export async function POST(request: NextRequest) {
 
   // Seed the account with an unreachable random password.  The user sets a real
   // password via the invite email link; there is no auto-login path.
+  // Hashed before the address is looked up, so both outcomes take equally long.
   const passwordHash = await bcrypt.hash(crypto.randomUUID(), 12);
 
-  const trialEndsAt = new Date();
-  trialEndsAt.setDate(trialEndsAt.getDate() + 14);
+  const [existingUser] = await db
+    .select({ id: users.id, firstName: users.firstName })
+    .from(users)
+    .where(eq(users.email, data.email))
+    .limit(1);
+  if (existingUser) {
+    return alreadyRegistered(data.email, existingUser.firstName, data.slug);
+  }
 
-  const [restaurant] = await db
-    .insert(restaurants)
-    .values({
-      name: data.restaurantName,
-      slug: data.slug,
-      city: data.city ?? "",
-      country: "DE",
-      phone: data.phone ?? "",
-      email: data.email,
-      ownerEmail: data.email,
-      plan: "starter",
-      status: "trial",
-      trialEndsAt,
-      confirmationMode: data.confirmationMode,
-      slotIntervalMinutes: data.slotIntervalMinutes,
-      maxPartySize: data.maxPartySize,
-    })
-    .returning();
-
-  const [user] = await db
-    .insert(users)
-    .values({
-      firstName: data.firstName,
-      lastName: data.lastName,
-      email: data.email,
-      passwordHash,
-      role: "restaurant_owner",
-    })
-    .returning();
-
-  await db.insert(userRestaurants).values({
-    userId: user.id,
-    restaurantId: restaurant.id,
-    role: "restaurant_owner",
-  });
-
-  // Create invite token (72 h) - used to set the real password via email link.
-  // Stored hashed at rest so a DB read cannot be replayed as a valid link.
   const inviteToken = generateSecureToken(32);
-  const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
+  let created: { restaurantId: string; userId: string; firstName: string };
+  try {
+    // Organisation, restaurant, owner, membership and invite token are
+    // created together or not at all.
+    created = await db.transaction(async (tx) => {
+      // The organisation is the billing entity. It starts on the 14-day
+      // trial, which ends at 23:59 Europe/Berlin on day 14 (decision B7).
+      const org = await createTrialOrganisation(tx, {
+        name: data.restaurantName,
+        billingEmail: data.email,
+      });
 
-  await db.insert(passwordResetTokens).values({
-    userId: user.id,
-    token: hashToken(inviteToken),
-    purpose: "invite",
-    expiresAt,
-  });
+      const [restaurant] = await tx
+        .insert(restaurants)
+        .values({
+          orgId: org.id,
+          name: data.restaurantName,
+          slug: data.slug,
+          city: data.city ?? "",
+          country: "DE",
+          phone: data.phone ?? "",
+          email: data.email,
+          ownerEmail: data.email,
+          plan: "starter",
+          // Operational status only; the trial lives on the organisation.
+          status: "active",
+          confirmationMode: data.confirmationMode,
+          slotIntervalMinutes: data.slotIntervalMinutes,
+          maxPartySize: data.maxPartySize,
+        })
+        .returning({ id: restaurants.id });
+
+      const [user] = await tx
+        .insert(users)
+        .values({
+          orgId: org.id,
+          firstName: data.firstName,
+          lastName: data.lastName,
+          email: data.email,
+          passwordHash,
+          role: "restaurant_owner",
+        })
+        .returning({ id: users.id, firstName: users.firstName });
+
+      await tx.insert(userRestaurants).values({
+        userId: user.id,
+        restaurantId: restaurant.id,
+        role: "restaurant_owner",
+      });
+
+      // Invite token (72 h) - used to set the real password via email link.
+      // Stored hashed at rest so a DB read cannot be replayed as a valid link.
+      await tx.insert(passwordResetTokens).values({
+        userId: user.id,
+        token: hashToken(inviteToken),
+        purpose: "invite",
+        expiresAt: new Date(Date.now() + 72 * HOUR_MS),
+      });
+
+      return { restaurantId: restaurant.id, userId: user.id, firstName: user.firstName };
+    });
+  } catch (err) {
+    // Two requests raced for the same slug or address.
+    if (isUniqueViolation(err, "restaurants_slug_idx")) {
+      return Response.json(
+        { error: "slug_taken", message: "Dieser URL-Slug ist bereits vergeben." },
+        { status: 409 },
+      );
+    }
+    if (isUniqueViolation(err, "users_email_idx")) {
+      return alreadyRegistered(data.email, data.firstName, data.slug);
+    }
+    console.error("[signup] failed:", err);
+    return Response.json(
+      { error: "signup_failed", message: "Die Registrierung ist fehlgeschlagen. Bitte versuchen Sie es erneut." },
+      { status: 500 },
+    );
+  }
 
   const inviteUrl = `${appBaseUrl()}/invite?token=${encodeURIComponent(inviteToken)}`;
   sendUserInviteEmail({
-    email: user.email,
-    firstName: user.firstName,
+    email: data.email,
+    firstName: created.firstName,
     inviteUrl,
   }).catch((err) =>
     console.error("[signup] Failed to send invite email:", err),
@@ -154,10 +229,34 @@ export async function POST(request: NextRequest) {
 
   return Response.json(
     {
-      restaurantId: restaurant.id,
-      userId: user.id,
-      slug: restaurant.slug,
+      restaurantId: created.restaurantId,
+      userId: created.userId,
+      slug: data.slug,
     },
+    { status: 201 },
+  );
+}
+
+/**
+ * The address already has an account. The answer looks like a successful
+ * signup, so the form cannot be used to find out who is a customer; nothing
+ * is created, and the owner of the address gets a mail that says so. The ids
+ * in the answer are random: a signup client has no use for them, they only
+ * keep the two answers the same shape.
+ */
+function alreadyRegistered(email: string, firstName: string, slug: string): Response {
+  // At most one such mail per address and hour, so the form cannot be used
+  // to flood someone's inbox.
+  if (rateLimit(`signup:known:${email}`, 1, HOUR_MS).ok) {
+    sendSignupExistingAccountEmail({
+      email,
+      firstName,
+      loginUrl: `${appBaseUrl()}/login`,
+      resetUrl: `${appBaseUrl()}/forgot-password`,
+    }).catch((err) => console.error("[signup] Failed to send existing-account email:", err));
+  }
+  return Response.json(
+    { restaurantId: crypto.randomUUID(), userId: crypto.randomUUID(), slug },
     { status: 201 },
   );
 }

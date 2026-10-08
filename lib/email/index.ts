@@ -8,6 +8,7 @@ import {
   bookingVerificationHtml,
   passwordResetHtml,
   userInviteHtml,
+  signupExistingAccountHtml,
   guestMagicLinkHtml,
   guestLoyaltyCardIssuedHtml,
   eventSignupConfirmedHtml,
@@ -125,6 +126,21 @@ export async function sendBookingReminderEmail(params: SendReservationEmailParam
     subject: SUBJECTS[data.lang].reminder(params.restaurantName),
     html: bookingReminderHtml(data),
     fromName: params.restaurantName,
+  });
+}
+
+/** Sent instead of an invite when the signup form is used with a known address. */
+export async function sendSignupExistingAccountEmail(params: {
+  email: string;
+  firstName: string;
+  loginUrl: string;
+  resetUrl: string;
+}): Promise<boolean> {
+  return sendMail({
+    to: params.email,
+    subject: "Sie haben bereits ein platzeo-Konto",
+    html: signupExistingAccountHtml(params),
+    fromName: "platzeo",
   });
 }
 
