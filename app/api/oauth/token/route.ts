@@ -116,6 +116,7 @@ export async function POST(request: Request) {
       accessToken: hashToken(accessToken),
       refreshToken: hashToken(refreshToken),
       scope: storedCode.scope || null,
+      restaurantId: storedCode.restaurantId,
       expiresAt,
     });
 
@@ -172,6 +173,7 @@ export async function POST(request: Request) {
       accessToken: hashToken(newAccessToken),
       refreshToken: hashToken(newRefreshToken),
       scope: tokenRecord.scope,
+      restaurantId: tokenRecord.restaurantId,
       expiresAt,
     });
 

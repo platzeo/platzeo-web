@@ -1,16 +1,13 @@
 import { type NextRequest } from "next/server";
-import { auth } from "@/lib/auth";
+import { authorize } from "@/lib/permissions/authorize";
+import { OAUTH_SCOPES, parseRequestedScopes } from "@/lib/permissions/oauth-scopes";
 
-const SCOPE_LABELS: Record<string, { label: string; description: string }> = {
-  reservations: {
-    label: "Reservierungen",
-    description: "Reservierungen lesen und erstellen",
-  },
-  restaurants: {
-    label: "Restaurant-Daten",
-    description: "Name, Adresse, Öffnungszeiten und Verfügbarkeit lesen",
-  },
-};
+function errorPage(message: string, status: number): Response {
+  return new Response(`<html><body><p>${message}</p></body></html>`, {
+    status,
+    headers: { "Content-Type": "text/html; charset=utf-8" },
+  });
+}
 
 function escapeHtml(str: string): string {
   return str
@@ -22,9 +19,9 @@ function escapeHtml(str: string): string {
 }
 
 export async function GET(request: NextRequest) {
-  const session = await auth();
+  const ctx = await authorize("integrations.oauth.authorize");
 
-  if (!session?.user?.id) {
+  if (ctx instanceof Response && ctx.status === 401) {
     const proto = request.headers.get("x-forwarded-proto") || "https";
     const host = request.headers.get("host") || "oauth.platzeo.de";
     const originalUri =
@@ -34,6 +31,12 @@ export async function GET(request: NextRequest) {
     const loginUrl = new URL("/login", `${proto}://www.platzeo.de`);
     loginUrl.searchParams.set("callbackUrl", currentUrl);
     return Response.redirect(loginUrl.toString());
+  }
+  if (ctx instanceof Response) {
+    return errorPage(
+      "Sie d&uuml;rfen f&uuml;r dieses Restaurant keine externen Anwendungen verbinden. Bitte wenden Sie sich an die Inhaberin oder den Inhaber.",
+      403,
+    );
   }
 
   const searchParams = request.nextUrl.searchParams;
@@ -52,14 +55,20 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const scopes = scope.split(/[\s+]+/).filter(Boolean);
-  const userName = `${session.user.firstName} ${session.user.lastName}`;
-  const userEmail = session.user.email;
-  const initials = `${session.user.firstName?.[0] || ""}${session.user.lastName?.[0] || ""}`;
+  // Only scopes we know are ever shown or granted.
+  const requested = parseRequestedScopes(scope);
+  if (!requested.ok || requested.scopes.length === 0) {
+    return errorPage("Ung&uuml;ltige Autorisierungsanfrage: unbekannter Zugriffsumfang.", 400);
+  }
+  const scopes = requested.scopes;
+  const userName = `${ctx.user.firstName} ${ctx.user.lastName}`;
+  const userEmail = ctx.user.email;
+  const initials = `${ctx.user.firstName?.[0] || ""}${ctx.user.lastName?.[0] || ""}`;
+  const restaurantName = ctx.restaurant.name;
 
   const scopeListHtml = scopes
     .map((s) => {
-      const info = SCOPE_LABELS[s];
+      const info = OAUTH_SCOPES[s];
       return `
         <li style="display:flex;align-items:flex-start;gap:12px;font-size:14px">
           <svg style="width:20px;height:20px;color:#14422b;margin-top:2px;flex-shrink:0" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
@@ -204,7 +213,7 @@ export async function GET(request: NextRequest) {
           </svg>
         </div>
         <h1>${escapeHtml(clientName)}</h1>
-        <p class="subtitle">möchte auf dein platzeo-Konto zugreifen</p>
+        <p class="subtitle">möchte auf ${escapeHtml(restaurantName)} bei Platzeo zugreifen</p>
       </div>
 
       <div class="user-info">
@@ -224,7 +233,7 @@ export async function GET(request: NextRequest) {
         <input type="hidden" name="client_id" value="${escapeHtml(clientId)}"/>
         <input type="hidden" name="redirect_uri" value="${escapeHtml(redirectUri)}"/>
         <input type="hidden" name="code_challenge" value="${escapeHtml(codeChallenge)}"/>
-        <input type="hidden" name="scope" value="${escapeHtml(scope)}"/>
+        <input type="hidden" name="scope" value="${escapeHtml(scopes.join(" "))}"/>
         <input type="hidden" name="state" value="${escapeHtml(state)}"/>
         <input type="hidden" name="csrf" value="${escapeHtml(csrf)}"/>
         <div class="actions">
@@ -234,8 +243,9 @@ export async function GET(request: NextRequest) {
       </form>
 
       <p class="fine-print">
-        Durch Klick auf &quot;Erlauben&quot; gestattest du <strong>${escapeHtml(clientName)}</strong> den
-        oben beschriebenen Zugriff. Du kannst dies jederzeit in deinen platzeo-Einstellungen widerrufen.
+        Mit &quot;Erlauben&quot; gestatten Sie <strong>${escapeHtml(clientName)}</strong> den oben
+        beschriebenen Zugriff auf ${escapeHtml(restaurantName)}. Der Zugriff endet, wenn Sie das Team
+        dieses Restaurants verlassen.
       </p>
     </div>
   </div>

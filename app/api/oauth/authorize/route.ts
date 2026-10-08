@@ -2,7 +2,8 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { oauthClients, oauthAuthorizationCodes } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
-import { auth } from "@/lib/auth";
+import { authorize } from "@/lib/permissions/authorize";
+import { parseRequestedScopes } from "@/lib/permissions/oauth-scopes";
 import {
   generateSecureToken,
   hashToken,
@@ -34,9 +35,28 @@ function isRedirectUriAllowed(redirectUri: string, allowedUris: string[]): boole
   return allowedUris.some((allowed) => allowed === redirectUri);
 }
 
+/** 400 for a scope string that is empty or names a scope we do not know. */
+function invalidScope(unknown: readonly string[]): Response {
+  return Response.json(
+    {
+      error: "invalid_scope",
+      error_description:
+        unknown.length > 0
+          ? `Unknown scope: ${unknown.join(", ")}`
+          : "At least one scope is required",
+    },
+    { status: 400 },
+  );
+}
+
 /**
  * GET /api/oauth/authorize
  * Validates parameters, checks session, then redirects to the consent page.
+ *
+ * A grant is for the restaurant that is active for the signed-in person, and
+ * only somebody who may connect external apps there
+ * (`integrations.oauth.authorize`) can give it. Scopes must be known names
+ * (lib/permissions/oauth-scopes.ts); anything else is refused.
  */
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
@@ -90,9 +110,13 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const session = await auth();
+  const requested = parseRequestedScopes(scope);
+  if (!requested.ok) return invalidScope(requested.unknown);
+  if (requested.scopes.length === 0) return invalidScope([]);
 
-  if (!session?.user?.id) {
+  const ctx = await authorize("integrations.oauth.authorize");
+
+  if (ctx instanceof Response && ctx.status === 401) {
     // Build callback URL from the canonical app base - never trust Host.
     const origin = appBaseUrl();
     const callbackBase = new URL(
@@ -111,6 +135,8 @@ export async function GET(request: NextRequest) {
     loginUrl.searchParams.set("callbackUrl", callbackBase.toString());
     return Response.redirect(loginUrl.toString());
   }
+  // Signed in, but not allowed to connect apps here (or no restaurant).
+  if (ctx instanceof Response) return ctx;
 
   const consentBase =
     process.env.NODE_ENV === "production"
@@ -121,7 +147,7 @@ export async function GET(request: NextRequest) {
   consentUrl.searchParams.set("client_name", client.name);
   consentUrl.searchParams.set("redirect_uri", redirectUri);
   consentUrl.searchParams.set("code_challenge", codeChallenge);
-  consentUrl.searchParams.set("scope", scope);
+  consentUrl.searchParams.set("scope", requested.scopes.join(" "));
   if (state) consentUrl.searchParams.set("state", state);
 
   // Seed a CSRF token in a cookie; the consent form echoes it back.
@@ -145,10 +171,8 @@ export async function GET(request: NextRequest) {
  * Generates the auth code and redirects back to the client.
  */
 export async function POST(request: NextRequest) {
-  const session = await auth();
-  if (!session?.user?.id) {
-    return Response.json({ error: "unauthorized" }, { status: 401 });
-  }
+  const ctx = await authorize("integrations.oauth.authorize");
+  if (ctx instanceof Response) return ctx;
 
   const body = await request.formData();
   const clientId = body.get("client_id") as string;
@@ -191,6 +215,12 @@ export async function POST(request: NextRequest) {
     return Response.redirect(callbackUrl.toString(), 303);
   }
 
+  // The scope the person saw on the consent page, checked again: the form
+  // field could have been changed on the way.
+  const requested = parseRequestedScopes(scope);
+  if (!requested.ok) return invalidScope(requested.unknown);
+  if (requested.scopes.length === 0) return invalidScope([]);
+
   // Generate authorization code; persist only SHA-256(code) in DB.
   const code = generateSecureToken(32);
   const codeHash = hashToken(code);
@@ -198,10 +228,12 @@ export async function POST(request: NextRequest) {
   await db.insert(oauthAuthorizationCodes).values({
     codeHash,
     clientId,
-    userId: session.user.id,
+    userId: ctx.user.id,
     codeChallenge,
     redirectUri,
-    scope: scope || null,
+    scope: requested.scopes.join(" "),
+    // The grant is for the restaurant that is active right now.
+    restaurantId: ctx.restaurantId,
     expiresAt: new Date(Date.now() + 5 * 60 * 1000),
   });
 

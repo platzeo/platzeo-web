@@ -1,8 +1,8 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { restaurants, shifts, userRestaurants } from "@/lib/db/schema";
+import { restaurants, shifts } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
-import { authenticateV1 } from "../../../_auth";
+import { authorize } from "@/lib/permissions/authorize";
 
 const DAY_NAMES = [
   "monday",
@@ -15,43 +15,24 @@ const DAY_NAMES = [
 ] as const;
 
 export async function GET(
-  request: NextRequest,
+  _request: NextRequest,
   { params }: { params: Promise<{ slug: string }> }
 ) {
-  const authResult = await authenticateV1(request);
-  if (authResult instanceof Response) return authResult;
+  const ctx = await authorize("api.restaurants.read", { api: true });
+  if (ctx instanceof Response) return ctx;
 
-  const { userId } = authResult;
   const { slug } = await params;
 
-  // Fetch restaurant
+  // The credential is for one restaurant. Any other slug, existing or not,
+  // gets the same 404.
   const [restaurant] = await db
     .select()
     .from(restaurants)
-    .where(eq(restaurants.slug, slug))
+    .where(and(eq(restaurants.id, ctx.restaurantId), eq(restaurants.slug, slug)))
     .limit(1);
 
   if (!restaurant) {
     return Response.json({ error: "Restaurant not found" }, { status: 404 });
-  }
-
-  // Verify user has access to this restaurant
-  const [access] = await db
-    .select()
-    .from(userRestaurants)
-    .where(
-      and(
-        eq(userRestaurants.userId, userId),
-        eq(userRestaurants.restaurantId, restaurant.id)
-      )
-    )
-    .limit(1);
-
-  if (!access) {
-    return Response.json(
-      { error: "You do not have access to this restaurant" },
-      { status: 403 }
-    );
   }
 
   // Fetch active shifts for opening hours

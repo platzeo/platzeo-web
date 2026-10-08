@@ -1,16 +1,14 @@
-import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { restaurants, userRestaurants } from "@/lib/db/schema";
+import { restaurants } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
-import { authenticateV1 } from "../_auth";
+import { authorize } from "@/lib/permissions/authorize";
 
-export async function GET(request: NextRequest) {
-  const authResult = await authenticateV1(request);
-  if (authResult instanceof Response) return authResult;
+export async function GET() {
+  const ctx = await authorize("api.restaurants.read", { api: true });
+  if (ctx instanceof Response) return ctx;
 
-  const { userId } = authResult;
-
-  // Fetch all restaurants the user has access to
+  // An API key or an OAuth grant is for exactly one restaurant. The list
+  // shape stays, so existing clients keep working.
   const rows = await db
     .select({
       slug: restaurants.slug,
@@ -19,9 +17,8 @@ export async function GET(request: NextRequest) {
       primaryColor: restaurants.primaryColor,
       themeMode: restaurants.themeMode,
     })
-    .from(userRestaurants)
-    .innerJoin(restaurants, eq(userRestaurants.restaurantId, restaurants.id))
-    .where(eq(userRestaurants.userId, userId));
+    .from(restaurants)
+    .where(eq(restaurants.id, ctx.restaurantId));
 
   return Response.json(rows);
 }
