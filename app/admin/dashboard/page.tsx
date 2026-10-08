@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { ExternalLink, Copy, Check, Loader2 } from "lucide-react";
 import { AdminHeader, QuickAddButton, QuickWalkInButton } from "@/components/admin/header";
 import { StatusRibbon, StatusDot } from "@/components/ui/status-ribbon";
@@ -170,9 +171,21 @@ interface StatItemProps {
   label: string;
   sub: string;
   accentColor: string;
+  /** Where the figure leads: the list it counts. */
+  href?: string;
 }
 
-function StatItem({ value, label, sub, accentColor }: StatItemProps) {
+function StatItem({ value, label, sub, accentColor, href }: StatItemProps) {
+  if (href) {
+    return (
+      <Link
+        href={href}
+        className="block rounded-md -m-2 p-2 hover:bg-[var(--color-surface-container)] transition-colors"
+      >
+        <StatItem value={value} label={label} sub={sub} accentColor={accentColor} />
+      </Link>
+    );
+  }
   return (
     <div className="flex items-start gap-3">
       <div
@@ -205,6 +218,8 @@ export default function DashboardPage() {
     reservationsError,
     reservationsLoaded,
     refetchReservations,
+    openRequests,
+    openRequestsError,
     setSelectedDate,
     restaurant,
   } = useAdminStore();
@@ -212,6 +227,8 @@ export default function DashboardPage() {
   // null: not answered yet (an empty list would read as "nothing coming up").
   const [upcomingReservations, setUpcomingReservations] = useState<Reservation[] | null>(null);
   const [upcomingError, setUpcomingError] = useState<string | null>(null);
+  const [upcomingRun, setUpcomingRun] = useState(0);
+  const [upcomingRetrying, setUpcomingRetrying] = useState(false);
 
   // "Verspätet" and the overtime hint follow the clock: look again every minute.
   const [nowMinutes, setNowMinutes] = useState(() => minuteOfDayInTz(new Date()));
@@ -235,11 +252,13 @@ export default function DashboardPage() {
       setUpcomingError(null);
     }).catch((err) => {
       if (cancelled) return;
-      setUpcomingReservations((current) => current ?? []);
+      // No list stays "not answered": an empty one would read as "0 Einträge".
       setUpcomingError(adminErrorMessage(err, "Die kommenden Reservierungen konnten nicht geladen werden."));
+    }).finally(() => {
+      if (!cancelled) setUpcomingRetrying(false);
     });
     return () => { cancelled = true; };
-  }, [realtimeTick]);
+  }, [realtimeTick, upcomingRun]);
 
   const active = reservations.filter(
     (r) => r.status !== "cancelled" && r.status !== "no_show",
@@ -249,8 +268,19 @@ export default function DashboardPage() {
     totalReservations: active.length,
     totalCovers: active.reduce((s, r) => s + r.partySize, 0),
     freeTables: tables.filter((t) => t.status === "free").length,
-    pending: reservations.filter((r) => r.status === "pending").length,
   };
+  // Every open request from today on: the number the bell shows.
+  const openToday = openRequests?.filter((r) => r.date === todayStr()).length ?? 0;
+  const openLater = (openRequests?.length ?? 0) - openToday;
+  const openSub = !openRequests
+    ? openRequestsError
+      ? "nicht geladen"
+      : "wird geladen…"
+    : openRequests.length === 0
+      ? "keine wartet auf Bestätigung"
+      : openLater === 0
+        ? "für heute, warten auf Bestätigung"
+        : `${openToday} für heute, ${openLater} für später`;
 
   const sorted = [...reservations].sort((a, b) => a.time.localeCompare(b.time));
 
@@ -310,10 +340,11 @@ export default function DashboardPage() {
             accentColor="var(--color-status-confirmed)"
           />
           <StatItem
-            value={dayKnown ? stats.pending : null}
+            value={openRequests ? openRequests.length : null}
             label="Offene Anfragen"
-            sub={dayKnown ? "warten auf Bestätigung" : dayUnknown}
+            sub={openSub}
             accentColor="var(--color-status-pending)"
+            href="/admin/reservations?filter=requests"
           />
         </div>
 
@@ -381,10 +412,23 @@ export default function DashboardPage() {
               )}
             </div>
 
-            {upcomingError ? (
-              <p role="alert" className="text-sm text-[var(--color-on-surface)] py-8 text-center">
-                {upcomingError}
-              </p>
+            {upcomingReservations === null && upcomingError ? (
+              // Only while there is no list at all: a failed refresh keeps
+              // the list that is on screen.
+              <div role="alert" className="flex flex-col items-center justify-center py-8 px-4 gap-4 text-center bg-[var(--color-surface-container-lowest)] rounded-lg">
+                <p className="text-sm text-[var(--color-on-surface)] max-w-sm">{upcomingError}</p>
+                <Button
+                  variant="secondary"
+                  className="h-11"
+                  disabled={upcomingRetrying}
+                  onClick={() => {
+                    setUpcomingRetrying(true);
+                    setUpcomingRun((n) => n + 1);
+                  }}
+                >
+                  {upcomingRetrying ? "Lädt…" : "Erneut versuchen"}
+                </Button>
+              </div>
             ) : upcomingReservations === null ? (
               <div className="flex items-center justify-center py-10 gap-3 text-sm text-[var(--color-on-surface-variant)]">
                 <Loader2 className="w-4 h-4 animate-spin" />

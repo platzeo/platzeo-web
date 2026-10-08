@@ -20,8 +20,11 @@ export function AdminHeader({ title, subtitle, action }: AdminHeaderProps) {
   // renders this first) is in.
   const today = todayAsLocalDate();
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const { reservations, setSidebarOpen } = useAdminStore();
-  const pendingCount = reservations.filter((r) => r.status === "pending").length;
+  // Every open request from today on, whatever day a page is looking at.
+  const { openRequests, openRequestsError, setSidebarOpen } = useAdminStore();
+  const pendingCount = openRequests?.length ?? 0;
+  // The count did not arrive: that is not "no requests".
+  const pendingUnknown = openRequests === null && openRequestsError !== null;
 
   return (
     <>
@@ -57,17 +60,28 @@ export function AdminHeader({ title, subtitle, action }: AdminHeaderProps) {
             type="button"
             onClick={() => setNotificationsOpen(true)}
             aria-label={
-              pendingCount > 0
-                ? `Benachrichtigungen, ${pendingCount} offene ${pendingCount === 1 ? "Anfrage" : "Anfragen"}`
-                : "Benachrichtigungen"
+              pendingUnknown
+                ? "Benachrichtigungen, offene Anfragen nicht geladen"
+                : pendingCount > 0
+                  ? `Benachrichtigungen, ${pendingCount} offene ${pendingCount === 1 ? "Anfrage" : "Anfragen"}`
+                  : "Benachrichtigungen"
             }
             className="relative w-11 h-11 md:pointer-fine:w-9 md:pointer-fine:h-9 flex-shrink-0 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] transition-colors cursor-pointer"
           >
             <Bell className="w-4 h-4" />
-            {pendingCount > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--color-error)] text-white text-[10px] font-bold flex items-center justify-center">
-                {pendingCount}
+            {pendingUnknown ? (
+              <span
+                aria-hidden
+                className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--color-surface-container-lowest)] border border-[var(--color-error)] text-[var(--color-error)] text-[11px] font-bold flex items-center justify-center"
+              >
+                ?
               </span>
+            ) : (
+              pendingCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--color-error)] text-white text-[10px] font-bold flex items-center justify-center">
+                  {pendingCount}
+                </span>
+              )
             )}
           </button>
         </div>

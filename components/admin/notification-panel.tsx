@@ -1,9 +1,14 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { CalendarDays, Clock, UserCheck, XCircle, AlertTriangle } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
 import { statusColor } from "@/components/ui/status-ribbon";
-import { useAdminStore } from "@/lib/store";
+import { useAdminStore, mapApiReservation } from "@/lib/store";
+import { api } from "@/lib/api";
+import { adminErrorMessage } from "@/lib/admin-errors";
+import { todayStr } from "@/lib/dates";
 import type { Reservation } from "@/lib/types";
 import { germanDayMonth, guestName } from "@/components/admin/reservation-format";
 
@@ -48,10 +53,59 @@ function activityTime(r: Reservation): string {
 }
 
 export function NotificationPanel({ open, onClose }: NotificationPanelProps) {
-  const { reservations, reservationsError, reservationsLoaded, openReservationDetail } = useAdminStore();
+  const {
+    reservations,
+    reservationsError,
+    reservationsLoaded,
+    selectedDate,
+    openRequests,
+    openRequestsError,
+    refetchOpenRequests,
+    openReservationDetail,
+  } = useAdminStore();
 
-  const pending = reservations.filter((r) => r.status === "pending");
-  const recent = [...reservations]
+  // "Letzte Aktivität heute" is about today. The store holds the day the
+  // reservation list is looking at; when that is another day, the panel
+  // asks for today itself instead of calling tomorrow's bookings today's.
+  const today = todayStr();
+  const storeIsToday = selectedDate === today;
+  const [own, setOwn] = useState<{ day: string; rows: Reservation[] | null; error: string | null }>({
+    day: "",
+    rows: null,
+    error: null,
+  });
+  useEffect(() => {
+    if (!open || storeIsToday) return;
+    let cancelled = false;
+    api.admin
+      .getReservations(today)
+      .then((rows) => {
+        if (!cancelled) setOwn({ day: today, rows: (rows || []).map((r) => mapApiReservation(r)), error: null });
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setOwn({
+            day: today,
+            rows: null,
+            error: adminErrorMessage(err, "Die Reservierungen von heute konnten nicht geladen werden."),
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+    // `reservations`: look again when something changed while the panel is open.
+  }, [open, storeIsToday, today, reservations]);
+  const ownAnswer = own.day === today ? own : null;
+  const todays = storeIsToday ? reservations : ownAnswer?.rows ?? [];
+  const todaysError = storeIsToday ? reservationsError : ownAnswer?.error ?? null;
+  const todaysLoaded = storeIsToday ? reservationsLoaded : !!ownAnswer?.rows;
+
+  // Every open request from today on, the earliest visit first: the same
+  // list the bell counts.
+  const pending = openRequests ?? [];
+  const pendingFailed = openRequests === null && openRequestsError !== null;
+  const recent = [...todays]
     .sort((a, b) => new Date(activityTime(b)).getTime() - new Date(activityTime(a)).getTime())
     .slice(0, 15);
 
@@ -63,6 +117,15 @@ export function NotificationPanel({ open, onClose }: NotificationPanelProps) {
   return (
     <Drawer open={open} onClose={onClose} title="Benachrichtigungen" width="max-w-md">
       {/* Pending requests */}
+      {pendingFailed && (
+        <div className="mb-6">
+          <h3 className="text-sm font-semibold text-[var(--color-on-surface)] mb-3">Offene Anfragen</h3>
+          <p className="text-sm text-[var(--color-on-surface)]">{openRequestsError}</p>
+          <Button variant="secondary" className="h-11 mt-3" onClick={() => void refetchOpenRequests()}>
+            Erneut versuchen
+          </Button>
+        </div>
+      )}
       {pending.length > 0 && (
         <div className="mb-6">
           <h3 className="text-sm font-semibold text-[var(--color-on-surface)] mb-3">
@@ -100,14 +163,14 @@ export function NotificationPanel({ open, onClose }: NotificationPanelProps) {
         <h3 className="text-sm font-semibold text-[var(--color-on-surface)] mb-3">
           Letzte Aktivität heute
         </h3>
-        {reservationsError ? (
+        {todaysError ? (
           // A list that did not arrive is not a day without activity. (No
           // alert role: the panel is in the page while it is closed, and the
           // screen behind it announces the failure already.)
           <p className="text-sm text-[var(--color-on-surface)] py-8 text-center">
-            {reservationsError}
+            {todaysError}
           </p>
-        ) : !reservationsLoaded ? (
+        ) : !todaysLoaded ? (
           <p className="text-sm text-[var(--color-on-surface-variant)] py-8 text-center">
             Wird geladen…
           </p>

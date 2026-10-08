@@ -150,6 +150,8 @@ export const api = {
       }),
     getReservations: (date: string) =>
       request<AdminReservation[]>(`/api/admin/reservations?date=${date}`),
+    /** Every open request for today or later, the earliest visit first. */
+    getOpenRequests: () => request<AdminReservation[]>("/api/admin/reservations?requests=open"),
     /** Reservations of any day whose guest matches `query`. */
     searchReservations: (query: string) =>
       request<AdminReservation[]>(`/api/admin/reservations?q=${encodeURIComponent(query)}`),

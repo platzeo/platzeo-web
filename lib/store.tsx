@@ -103,6 +103,15 @@ interface AdminStore {
   /** The reservations of the selected day have been loaded at least once. */
   reservationsLoaded: boolean;
   refetchReservations: () => Promise<void>;
+  /**
+   * Every request that waits for an answer, for today and every later day,
+   * the earliest visit first: what the bell, the dashboard figure and the
+   * request filter of the list count. Independent of the selected day.
+   * null: not answered yet, or the request failed (`openRequestsError`).
+   */
+  openRequests: Reservation[] | null;
+  openRequestsError: string | null;
+  refetchOpenRequests: () => Promise<void>;
   selectedDate: string;
   setSelectedDate: (date: string) => void;
   modal: ModalState;
@@ -272,6 +281,8 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [reservationsError, setReservationsError] = useState<string | null>(null);
   const [reservationsLoaded, setReservationsLoaded] = useState(false);
+  const [openRequests, setOpenRequests] = useState<Reservation[] | null>(null);
+  const [openRequestsError, setOpenRequestsError] = useState<string | null>(null);
   const [notice, setNotice] = useState<AdminNotice | null>(null);
   // The restaurant's today, not the day of the browser or of the server that
   // renders the page.
@@ -387,8 +398,32 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedDate]);
 
+  // ── Open requests, whatever day they are for ─────────────────────
+  // A failed first load is an error, not "no requests": the bell and the
+  // dashboard say so. A failed refresh keeps the list that is on screen.
+  const openRequestsRef = useRef<Reservation[] | null>(null);
+  const canReadReservations = can("reservations.read");
+  const refetchOpenRequests = useCallback(async () => {
+    if (!canReadReservations) return;
+    try {
+      const data = await api.admin.getOpenRequests();
+      const list = (data || []).map((r) => mapReservation(r, areaMapRef.current));
+      openRequestsRef.current = list;
+      setOpenRequests(list);
+      setOpenRequestsError(null);
+    } catch (err: unknown) {
+      if (openRequestsRef.current === null) {
+        setOpenRequestsError(adminErrorMessage(err, "Die offenen Anfragen konnten nicht geladen werden."));
+      }
+    }
+  }, [canReadReservations]);
+  useEffect(() => {
+    void refetchOpenRequests();
+  }, [refetchOpenRequests]);
+
   // ── Helpers to refetch after mutations ────────────────────────────
   const refetchReservations = useCallback(async () => {
+    void refetchOpenRequests();
     try {
       const data = await api.admin.getReservations(selectedDate);
       setReservations(
@@ -399,7 +434,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     } catch {
       /* silent - stale data is acceptable briefly */
     }
-  }, [selectedDate]);
+  }, [selectedDate, refetchOpenRequests]);
 
   // ── Notice (confirmation line with an optional undo) ──────────────
   const noticeSeq = useRef(0);
@@ -822,6 +857,9 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         reservationsError,
         reservationsLoaded,
         refetchReservations,
+        openRequests,
+        openRequestsError,
+        refetchOpenRequests,
         selectedDate,
         setSelectedDate,
         modal,

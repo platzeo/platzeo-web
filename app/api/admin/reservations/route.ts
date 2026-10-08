@@ -130,6 +130,45 @@ async function searchReservations(ctx: RestaurantContext, rawQuery: string) {
   );
 }
 
+/** Most open requests one answer lists; a restaurant with more has another problem. */
+const OPEN_REQUESTS_LIMIT = 500;
+
+/**
+ * `?requests=open`: every request that still waits for an answer, for today
+ * and every later day, the earliest visit first. The bell, the dashboard
+ * figure and the request filter of the list all read this one answer, so
+ * they cannot disagree, and a request for next week is not overlooked
+ * because nobody happened to open that day. Without `reservations.read_all`
+ * the answer stays inside the day plan.
+ */
+async function openRequests(ctx: RestaurantContext) {
+  const window = reservationWindow(ctx);
+  const today = todayStr();
+  const rows = await db
+    .select({ reservation: reservations, guest: guests, table: tablesSchema })
+    .from(reservations)
+    .leftJoin(guests, eq(reservations.guestId, guests.id))
+    .leftJoin(tablesSchema, eq(reservations.tableId, tablesSchema.id))
+    .where(
+      and(
+        eq(reservations.restaurantId, ctx.restaurantId),
+        eq(reservations.status, "pending"),
+        gte(reservations.date, today),
+        ...(window ? [gte(reservations.date, window.from), lte(reservations.date, window.to)] : []),
+      ),
+    )
+    .orderBy(reservations.date, reservations.time, reservations.createdAt)
+    .limit(OPEN_REQUESTS_LIMIT);
+  return Response.json(
+    rows.map((r) => ({
+      ...r.reservation,
+      declined: false,
+      guest: guestOnReservation(ctx, r.guest),
+      table: r.table,
+    })),
+  );
+}
+
 /** Of these reservations, the cancelled ones that are requests the restaurant declined. */
 function declinedAmong(restaurantId: string, rows: { id: string; status: string }[]) {
   return declinedReservationIds(
@@ -145,6 +184,17 @@ export async function GET(request: NextRequest) {
 
   const q = request.nextUrl.searchParams.get("q");
   if (q !== null) return searchReservations(ctx, q);
+
+  const requests = request.nextUrl.searchParams.get("requests");
+  if (requests !== null) {
+    if (requests !== "open") {
+      return apiError("INVALID_PARAMETER", {
+        error: "Für requests ist nur der Wert „open“ möglich.",
+        parameter: "requests",
+      });
+    }
+    return openRequests(ctx);
+  }
 
   const date = request.nextUrl.searchParams.get("date");
   if (!date) {

@@ -52,6 +52,9 @@ export default function ReservationsPage() {
     reservationsError,
     reservationsLoaded,
     refetchReservations,
+    openRequests,
+    openRequestsError,
+    refetchOpenRequests,
   } = useAdminStore();
   const { can } = useAccess();
   const canCreate = can("reservations.create");
@@ -74,6 +77,8 @@ export default function ReservationsPage() {
     const params = new URLSearchParams(window.location.search);
     const date = params.get("date");
     const reservationId = params.get("reservation");
+    // The dashboard figure "Offene Anfragen" leads here with the filter set.
+    if (params.get("filter") === "requests") setFilterStatus("pending");
     if (!date && !reservationId) return;
     linked.current = { date: date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null, reservationId };
     if (linked.current.date) setSelectedDate(linked.current.date);
@@ -127,7 +132,12 @@ export default function ReservationsPage() {
     // `reservations` and `searchRun`: run again after a change and on retry.
   }, [searchingAllDays, search, areaNames, reservations, searchRun]);
 
-  const source = searchingAllDays ? found ?? [] : reservations;
+  // "Anfragen" lists every open request from today on, not only those of
+  // the selected day: the same list the bell and the dashboard count, so a
+  // request for next week is found here without knowing its day.
+  const allRequests = filterStatus === "pending" && !searchingAllDays;
+  const acrossDays = searchingAllDays || allRequests;
+  const source = searchingAllDays ? found ?? [] : allRequests ? openRequests ?? [] : reservations;
   const filtered = source
     .filter((r) => {
       const statusMatch = filterStatus === "all" || r.status === filterStatus;
@@ -137,25 +147,37 @@ export default function ReservationsPage() {
       return statusMatch && searchMatch;
     })
     .sort((a, b) =>
-      searchingAllDays ? 0 : a.time.localeCompare(b.time),
+      // Both lists over several days arrive in their order from the server.
+      acrossDays ? 0 : a.time.localeCompare(b.time),
     );
 
-  const busy = searchingAllDays ? searching : loading;
-  const error = searchingAllDays ? searchError : reservationsError;
+  const busy = searchingAllDays ? searching : allRequests ? openRequests === null && !openRequestsError : loading;
+  const error = searchingAllDays
+    ? searchError
+    : allRequests
+      ? openRequests === null
+        ? openRequestsError
+        : null
+      : reservationsError;
   // "Nothing found" is only true once an answer has arrived.
-  const answered = searchingAllDays ? found !== null && !searching : reservationsLoaded;
+  const answered = searchingAllDays
+    ? found !== null && !searching
+    : allRequests
+      ? openRequests !== null
+      : reservationsLoaded;
 
   async function retry() {
     setRetrying(true);
     try {
       if (searchingAllDays) setSearchRun((n) => n + 1);
-      await refetchReservations();
+      if (allRequests) await refetchOpenRequests();
+      else await refetchReservations();
     } finally {
       setRetrying(false);
     }
   }
 
-  const GRID = searchingAllDays ? GRID_ALL : GRID_DAY;
+  const GRID = acrossDays ? GRID_ALL : GRID_DAY;
 
   const filterButton = (active: boolean) =>
     cn(
@@ -196,7 +218,11 @@ export default function ReservationsPage() {
           {/* Date label + loading */}
           <div className="flex items-center gap-2 flex-shrink-0">
             <h2 className="font-display text-sm font-semibold text-[var(--color-on-surface)]">
-              {searchingAllDays ? "Suche in allen Tagen" : germanDate(selectedDate)}
+              {searchingAllDays
+                ? "Suche in allen Tagen"
+                : allRequests
+                  ? "Offene Anfragen ab heute"
+                  : germanDate(selectedDate)}
             </h2>
             {busy && (
               <Loader2 className="w-4 h-4 animate-spin text-[var(--color-outline)]" aria-label="Lädt" />
@@ -273,6 +299,7 @@ export default function ReservationsPage() {
                   className={filterButton(filterStatus === s)}
                 >
                   {statusFilterLabel[s]}
+                  {s === "pending" && openRequests && openRequests.length > 0 ? ` (${openRequests.length})` : ""}
                 </button>
               ))}
             </div>
@@ -290,7 +317,7 @@ export default function ReservationsPage() {
           >
             {/* Header of the wide layout */}
             <div className={cn("hidden px-6 py-3 border-b border-[var(--color-surface-container)]", GRID)}>
-              {[searchingAllDays ? "Termin" : "Zeit", "Gast", "Größe", "Tisch", "Status", "Kanal"].map((h) => (
+              {[acrossDays ? "Termin" : "Zeit", "Gast", "Größe", "Tisch", "Status", "Kanal"].map((h) => (
                 <span
                   key={h}
                   className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]"
@@ -310,16 +337,18 @@ export default function ReservationsPage() {
             ) : !answered ? (
               <div className="flex items-center justify-center py-20 gap-3 text-sm text-[var(--color-on-surface-variant)]">
                 <Loader2 className="w-4 h-4 animate-spin" />
-                {searchingAllDays ? "Suche läuft…" : "Reservierungen werden geladen…"}
+                {searchingAllDays ? "Suche läuft…" : allRequests ? "Anfragen werden geladen…" : "Reservierungen werden geladen…"}
               </div>
             ) : filtered.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-20 px-6 gap-2 text-center">
                 <p className="text-sm text-[var(--color-on-surface-variant)]">
                   {searchingAllDays
                     ? "Keine Reservierung zu dieser Suche gefunden."
-                    : source.length === 0
-                      ? "Für diesen Tag gibt es keine Reservierungen."
-                      : "Keine Reservierung passt zu Suche und Filter."}
+                    : allRequests && source.length === 0
+                      ? "Es gibt keine offenen Anfragen, weder für heute noch für einen späteren Tag."
+                      : source.length === 0
+                        ? "Für diesen Tag gibt es keine Reservierungen."
+                        : "Keine Reservierung passt zu Suche und Filter."}
                 </p>
                 {!searchingAllDays && !query.empty && canSeeOtherDays && (
                   <button
@@ -337,7 +366,7 @@ export default function ReservationsPage() {
                   const name = guestName(r);
                   const email = guestEmail(r);
                   const table = tableNames(r, tables);
-                  const when = searchingAllDays ? `${germanDate(r.date)}, ${r.time}` : r.time;
+                  const when = acrossDays ? `${germanDate(r.date)}, ${r.time}` : r.time;
                   return (
                     <li key={r.id} className="border-b border-[var(--color-surface-container-low)] last:border-0">
                       <button
@@ -359,7 +388,7 @@ export default function ReservationsPage() {
                                 {name}
                               </p>
                               <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5 break-words">
-                                {searchingAllDays && `${germanDate(r.date)} · `}
+                                {acrossDays && `${germanDate(r.date)} · `}
                                 {r.partySize} Pers. · {table || "kein Tisch"}
                                 {r.occasion ? ` · ${r.occasion}` : ""}
                                 {` · ${SOURCE_LABELS[r.source] ?? r.source}`}
@@ -408,7 +437,9 @@ export default function ReservationsPage() {
 
           {answered && !error && (
             <p className="text-xs text-[var(--color-on-surface-variant)] flex-shrink-0 pb-2">
-              {filtered.length} Reservierung{filtered.length !== 1 ? "en" : ""}
+              {allRequests
+                ? `${filtered.length} offene ${filtered.length === 1 ? "Anfrage" : "Anfragen"}`
+                : `${filtered.length} Reservierung${filtered.length !== 1 ? "en" : ""}`}
               {searchingAllDays && found && found.length >= 60 ? " (die ersten 60 Treffer)" : ""}
             </p>
           )}
