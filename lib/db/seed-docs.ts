@@ -120,9 +120,9 @@ Nach der ersten Anmeldung landen Sie im Dashboard des Admins. Die Grunddaten pfl
 
 Unter **Einstellungen → Tische & Raumplan** legen Sie Bereiche (z. B. *Innen*, *Terrasse*) und Tische mit ihrer Personenzahl an und stellen die Tische auf den Raumplan. Dieselbe Seite erreichen Sie über **Tische → Verwalten**.
 
-## 5. Buchungsseite prüfen
+## 5. Buchungsseite einschalten
 
-Ihre öffentliche Buchungsseite liegt unter \`ihr-slug.platzeo.de\` und ist von Anfang an online. Buchbare Uhrzeiten zeigt sie, sobald Öffnungszeiten und Tische eingetragen sind.
+Ihre öffentliche Buchungsseite liegt unter \`ihr-slug.platzeo.de\`. Am Anfang ist sie ausgeschaltet und nimmt keine Reservierungen an. Einschalten können Sie sie, sobald Öffnungszeiten und mindestens ein Tisch eingetragen sind. Bis dahin zeigt der Admin oben die Schritte, die noch fehlen; der letzte ist *Buchungsseite einschalten*. Denselben Schalter finden Sie oben auf der Seite **Buchungsseite**.
 
 ## Nächste Schritte
 
@@ -225,7 +225,7 @@ Der Slug ist der Teil vor \`.platzeo.de\`. Sie ändern ihn unter **Einstellungen
 
 Auf der Seite **Buchungsseite** steht oben der Schalter *Online buchbar*. Ausgeschaltet nimmt die Seite keine Reservierungen an, auch nicht im eingebetteten Formular auf Ihrer Website. Gäste sehen stattdessen einen Hinweis mit Ihrer Telefonnummer. Den Text dazu schreiben Sie auf derselben Seite unter *Nachricht bei Deaktivierung*. Bestehende Reservierungen bleiben erhalten.
 
-Ein Restaurant, das Sie später zu Ihrer Organisation hinzufügen, startet mit ausgeschalteter Buchungsseite. Sie schalten sie ein, sobald Öffnungszeiten und mindestens ein Tisch eingetragen sind.`,
+Jedes neue Restaurant startet mit ausgeschalteter Buchungsseite: nach der Registrierung genauso wie ein Restaurant, das Sie später zu Ihrer Organisation hinzufügen. Einschalten lässt sie sich erst, wenn Öffnungszeiten und mindestens ein Tisch eingetragen sind. Fehlt etwas davon, nennt platzeo es und lässt die Seite ausgeschaltet. Das gilt bei jedem Einschalten, auch nach einer Pause.`,
       },
     ],
   },
