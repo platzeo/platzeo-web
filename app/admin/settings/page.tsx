@@ -1,8 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import Link from "next/link";
-import { Check, Loader2, ChevronRight } from "lucide-react";
+import { Check, Loader2 } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { AccountSettings } from "@/components/account/account-settings";
 import { OpeningHoursEditor } from "@/components/admin/opening-hours-editor";
@@ -14,16 +13,16 @@ import { restaurantUpdateSchema, zodFieldErrors } from "@/lib/validations";
 import { useAsyncAction } from "@/components/admin/use-async-action";
 import { useAccess } from "@/components/access-provider";
 import { ADMIN_SETTINGS_TABS } from "@/lib/permissions/navigation";
+import {
+  SETTINGS_SECTIONS,
+  SettingsNav,
+  isSettingsTab,
+  type SettingsTabId,
+} from "@/components/admin/settings-nav";
 
-const TABS = [
-  { id: "profile",      label: "Profil" },
-  { id: "hours",        label: "Öffnungszeiten" },
-  { id: "booking",      label: "Buchungseinstellungen" },
-  { id: "tables",       label: "Tische & Raumplan" },
-  { id: "account",      label: "Mein Konto" },
-] as const;
-
-type Tab = (typeof TABS)[number]["id"];
+// The sections, their labels and their order live in settings-nav.tsx, which
+// the pages below this one (team, roles, API keys) share.
+type Tab = SettingsTabId;
 
 interface ShiftRow {
   id: string;
@@ -39,11 +38,28 @@ export default function SettingsPage() {
   // Tabs this person may use in the active restaurant. "Mein Konto" is
   // always there, so the list is never empty.
   const { canAny } = useAccess();
-  const visibleTabs = TABS.filter(({ id }) => {
+  const mayOpenTab = (id: string) => {
     const needed = ADMIN_SETTINGS_TABS[id] ?? [];
     return needed.length === 0 || canAny(needed);
-  });
-  const [activeTab, setActiveTab] = useState<Tab>(visibleTabs[0]?.id ?? "account");
+  };
+  const firstTab = SETTINGS_SECTIONS.map((s) => s.id).find(
+    (id): id is Tab => isSettingsTab(id) && mayOpenTab(id),
+  );
+  const [activeTab, setActiveTab] = useState<Tab>(firstTab ?? "account");
+
+  // The pages below this one link back to a tab with ?tab=<id>.
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("tab");
+    if (isSettingsTab(wanted) && mayOpenTab(wanted)) setActiveTab(wanted);
+    // Only on arrival: afterwards the tab list decides.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function selectTab(id: Tab) {
+    setActiveTab(id);
+    save.clearError();
+    window.history.replaceState(null, "", `/admin/settings?tab=${id}`);
+  }
 
   // The subscription tab moved to its own page. Old links (the pricing page
   // used to send people here with ?upgrade=<plan>) are passed on.
@@ -149,39 +165,7 @@ export default function SettingsPage() {
       <AdminHeader title="Einstellungen" subtitle="Restaurantprofil & Buchungskonfiguration" />
 
       <div className="flex flex-col md:flex-row flex-1 min-h-0">
-        {/* Tab navigation - horizontal scroll on mobile, vertical sidebar on desktop */}
-        <aside className="md:w-48 bg-[var(--color-surface-container-low)] md:py-6 px-3 flex-shrink-0 border-b md:border-b-0 md:border-r border-[var(--color-surface-container)]">
-          <nav className="flex md:flex-col gap-0.5 overflow-x-auto py-2 md:py-0 md:space-y-0.5">
-            {visibleTabs.map(({ id, label }) => {
-              if (id === "tables") {
-                return (
-                  <Link
-                    key={id}
-                    href="/admin/settings/tables"
-                    className="whitespace-nowrap flex items-center justify-between px-3 py-2 rounded-md text-sm text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
-                  >
-                    <span>{label}</span>
-                    <ChevronRight className="w-3 h-3 opacity-40" />
-                  </Link>
-                );
-              }
-              return (
-                <button
-                  key={id}
-                  onClick={() => { setActiveTab(id as Tab); save.clearError(); }}
-                  className={cn(
-                    "whitespace-nowrap text-left px-3 py-2 rounded-md text-sm transition-colors",
-                    activeTab === id
-                      ? "bg-[var(--color-surface-container-lowest)] font-medium text-[var(--color-primary)]"
-                      : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
-                  )}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </nav>
-        </aside>
+        <SettingsNav active={activeTab} onSelect={selectTab} />
 
         {/* Content */}
         <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 overflow-y-auto">
