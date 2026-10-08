@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect } from "react";
+import { useId } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useDialog } from "./use-dialog";
+import { DiscardBar } from "./discard-bar";
 
 interface ModalProps {
   open: boolean;
@@ -10,49 +12,69 @@ interface ModalProps {
   title?: string;
   children: React.ReactNode;
   className?: string;
+  /**
+   * The dialog holds input that is not saved yet: Escape, the backdrop and
+   * the close button then ask before they close it.
+   */
+  dirty?: boolean;
+  /** Actions that stay visible at the bottom while the content scrolls. */
+  footer?: React.ReactNode;
 }
 
-export function Modal({ open, onClose, title, children, className }: ModalProps) {
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
-  }, [open, onClose]);
+export function Modal({ open, onClose, title, children, className, dirty, footer }: ModalProps) {
+  const titleId = useId();
+  const { panelRef, confirming, requestClose, discard, keepEditing } = useDialog(open, onClose, dirty);
 
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4">
       {/* Backdrop */}
       <div
         className="absolute inset-0 bg-black/40 backdrop-blur-[2px]"
-        onClick={onClose}
+        onClick={requestClose}
       />
-      {/* Panel */}
+      {/* Panel: the header and the footer stay, the content between them scrolls */}
       <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={title ? titleId : undefined}
+        tabIndex={-1}
         className={cn(
-          "relative bg-[var(--color-surface-container-lowest)] rounded-xl w-full max-h-[90vh] overflow-y-auto",
+          "relative bg-[var(--color-surface-container-lowest)] w-full flex flex-col outline-none",
+          "max-h-[94dvh] sm:max-h-[90vh] rounded-xl",
           "shadow-[0px_24px_64px_rgba(25,28,30,0.18)]",
           className ?? "max-w-lg"
         )}
       >
         {title && (
-          <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--color-surface-container)] sticky top-0 bg-[var(--color-surface-container-lowest)] z-10">
-            <h2 className="font-display text-base font-semibold text-[var(--color-on-surface)]">
+          <div className="flex-shrink-0 flex items-center justify-between pl-6 pr-3 py-2 border-b border-[var(--color-surface-container)]">
+            <h2
+              id={titleId}
+              className="font-display text-base font-semibold text-[var(--color-on-surface)]"
+            >
               {title}
             </h2>
             <button
-              onClick={onClose}
-              className="w-7 h-7 flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
+              type="button"
+              onClick={requestClose}
+              aria-label="Schließen"
+              className="w-11 h-11 flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         )}
-        <div className="px-6 py-5">{children}</div>
+        {confirming && <DiscardBar onKeep={keepEditing} onDiscard={discard} />}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-5">
+          {children}
+        </div>
+        {footer && (
+          <div className="flex-shrink-0 px-4 sm:px-6 py-3 border-t border-[var(--color-surface-container)] bg-[var(--color-surface-container-lowest)] rounded-b-xl">
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );

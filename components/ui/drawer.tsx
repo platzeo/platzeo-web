@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect } from "react";
+import { useId } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useDialog } from "./use-dialog";
+import { DiscardBar } from "./discard-bar";
 
 interface DrawerProps {
   open: boolean;
@@ -10,17 +12,16 @@ interface DrawerProps {
   title?: string;
   children: React.ReactNode;
   width?: string;
+  /**
+   * The drawer holds input that is not saved yet: Escape, the backdrop and
+   * the close button then ask before they close it.
+   */
+  dirty?: boolean;
 }
 
-export function Drawer({ open, onClose, title, children, width = "max-w-sm" }: DrawerProps) {
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
-  }, [open, onClose]);
+export function Drawer({ open, onClose, title, children, width = "max-w-sm", dirty }: DrawerProps) {
+  const titleId = useId();
+  const { panelRef, confirming, requestClose, discard, keepEditing } = useDialog(open, onClose, dirty);
 
   return (
     <div
@@ -28,6 +29,9 @@ export function Drawer({ open, onClose, title, children, width = "max-w-sm" }: D
         "fixed inset-0 z-50 flex justify-end",
         !open && "pointer-events-none"
       )}
+      // A closed drawer stays in the page for its slide animation; it must
+      // not be reachable by Tab or read out.
+      inert={!open}
     >
       {/* Backdrop */}
       <div
@@ -35,12 +39,19 @@ export function Drawer({ open, onClose, title, children, width = "max-w-sm" }: D
           "absolute inset-0 bg-black/30 transition-opacity duration-200",
           open ? "opacity-100" : "opacity-0 pointer-events-none"
         )}
-        onClick={onClose}
+        onClick={requestClose}
       />
       {/* Panel */}
       <div
+        ref={panelRef}
+        // Only an open drawer is a dialog; a closed one is just markup
+        // waiting off-screen.
+        role={open ? "dialog" : undefined}
+        aria-modal={open ? true : undefined}
+        aria-labelledby={open && title ? titleId : undefined}
+        tabIndex={-1}
         className={cn(
-          "relative bg-[var(--color-surface-container-lowest)] h-full w-full overflow-y-auto",
+          "relative bg-[var(--color-surface-container-lowest)] h-full w-full overflow-y-auto overscroll-contain outline-none",
           "transition-transform duration-250 ease-out",
           "shadow-[-8px_0_32px_rgba(25,28,30,0.08)]",
           width,
@@ -48,18 +59,24 @@ export function Drawer({ open, onClose, title, children, width = "max-w-sm" }: D
         )}
       >
         {title && (
-          <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--color-surface-container)] sticky top-0 bg-[var(--color-surface-container-lowest)] z-10">
-            <h2 className="font-display text-base font-semibold text-[var(--color-on-surface)]">
+          <div className="flex items-center justify-between gap-3 pl-6 pr-3 py-2 border-b border-[var(--color-surface-container)] sticky top-0 bg-[var(--color-surface-container-lowest)] z-10">
+            <h2
+              id={titleId}
+              className="font-display text-base font-semibold text-[var(--color-on-surface)] min-w-0 break-words"
+            >
               {title}
             </h2>
             <button
-              onClick={onClose}
-              className="w-7 h-7 flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
+              type="button"
+              onClick={requestClose}
+              aria-label="Schließen"
+              className="w-11 h-11 flex-shrink-0 flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         )}
+        {confirming && <DiscardBar onKeep={keepEditing} onDiscard={discard} />}
         <div className="px-6 py-5">{children}</div>
       </div>
     </div>
