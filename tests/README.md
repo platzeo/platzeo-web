@@ -321,6 +321,34 @@ that one route with `page.route` and says so in its title.
 `BILLING_SHOTS=<folder> npx playwright test billing` also saves a full-page
 screenshot of every state per width into that folder.
 
+## Event pipeline tests
+
+`tests/api/events-*.api.test.ts` and `tests/unit/events.test.ts` cover the
+audit log, the event stream and push (`lib/events`).
+
+- `events-audit`: one entry per action with the right actor (person, device,
+  guest, cron, platform staff, API key) and without secrets; who may read
+  the log; filters; paging over 12,000 entries; retention.
+- `events-stream`: `GET /api/admin/stream` as a session and as a device,
+  permissions, the day plan, another restaurant, `Last-Event-ID`, the
+  connection cap, the heartbeat (this one waits 25 seconds).
+- `events-multiprocess`: starts a second server process of the same build on
+  port 3217, checks that a change taken by one process reaches the stream of
+  the other, then kills and restarts it and lets a client recover. The test
+  server itself is never restarted.
+- `events-push`: the test server runs with `PUSH_TRANSPORT=fake`, which sends
+  nothing; the tests read `push_deliveries` to see what would have gone to
+  which device. Nothing talks to Google.
+
+`tests/helpers/events.ts`
+- `openStream({ jar | bearer, lastEventId?, port?, accept?, query? })`: opens
+  the stream; `waitFor(match)`, `expectNone(match)`, `waitClosed()`,
+  `lastEventId()`, `close()`. `change(topic, id?)` builds a matcher.
+- `auditMark()`, `auditSince(mark)`, `auditOf(restaurantId, action?)`,
+  `secretsIn(rows, extra?)`.
+- `deliveriesFor(reservationId, kind?)`, `outboxFor(reservationId)`,
+  `drainPush()`, `registerToken(bearer, token)`, `sent(rows)`.
+
 ## Files that must not be deployed
 
 `tests/` (including `tests/.output` and `tests/.cache`), `vitest.config.ts`,

@@ -5,23 +5,14 @@ import { Modal } from "@/components/ui/modal";
 import { Input, Select } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useAdminStore } from "@/lib/store";
-import { useAccess } from "@/components/access-provider";
-import { api } from "@/lib/api";
-import { adminErrorMessage } from "@/lib/admin-errors";
+import { generateTimeSlots } from "@/lib/utils";
 import { todayStr } from "@/lib/dates";
-import {
-  allDayTimes,
-  defaultEntryTime,
-  entryWarnings,
-  type ShiftTimes,
-} from "@/lib/staff-entry-warnings";
 import type { ReservationStatus } from "@/lib/types";
 import { adminReservationSchema, zodFieldErrors } from "@/lib/validations";
 import {
   Search, AlertTriangle, X, Clock, Link2, Star, Check, Info,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { OCCASIONS, germanDate } from "@/components/admin/reservation-format";
 
 import type { TableAvailability, CombinationGroup } from "./table-picker";
 import { TagFilter } from "./tag-filter";
@@ -32,28 +23,34 @@ const SOURCE_OPTIONS = [
   { value: "online", label: "Online" },
 ];
 
+const OCCASIONS = [
+  { value: "",           label: "Kein besonderer Anlass" },
+  { value: "Geburtstag", label: "Geburtstag" },
+  { value: "Jubiläum",   label: "Jubiläum" },
+  { value: "Business",   label: "Geschäftsessen" },
+  { value: "Hochzeit",   label: "Hochzeit" },
+  { value: "Sonstiges",  label: "Sonstiges" },
+];
+
 const STATUS_OPTIONS = [
   { value: "confirmed", label: "Bestätigt" },
   { value: "pending",   label: "Anfrage (unbestätigt)" },
   { value: "seated",    label: "Sofort platziert" },
 ];
 
-/** Staff can enter parties far above the online limit (a wedding, a bus). */
-const MAX_STAFF_PARTY = 200;
-
-function emptyForm(today: string, time: string, tableId = "") {
+function emptyForm(today: string) {
   return {
     date: today,
-    time,
+    time: "18:00",
     partySize: 2,
     firstName: "",
     lastName: "",
     email: "",
     phone: "",
-    tableId,
-    combinedTableIds: tableId ? [tableId] : ([] as string[]),
+    tableId: "",
+    combinedTableIds: [] as string[],
     requiredTagIds: [] as string[],
-    source: "phone" as "phone" | "walkin" | "online",
+    source: "phone" as const,
     occasion: "",
     notes: "",
     status: "confirmed" as ReservationStatus,
@@ -65,46 +62,19 @@ function isOversized(maxCapacity: number, partySize: number): boolean {
   return maxCapacity > partySize + 1;
 }
 
-type KnownGuest = {
-  id: string;
-  firstName: string;
-  lastName: string;
-  phone: string | null;
-  noShowCount: number;
-  reservationCount: number;
-};
-
-const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-
 export function NewReservationModal() {
-  const {
-    modal,
-    closeModal,
-    addReservation,
-    restaurant,
-    selectedDate,
-    setSelectedDate,
-    showNotice,
-  } = useAdminStore();
-  const { can } = useAccess();
+  const { modal, closeModal, addReservation, restaurant } = useAdminStore();
   const open = modal.type === "new-reservation" && !modal.walkIn;
-  const presetTableId = open && modal.type === "new-reservation" ? modal.tableId ?? "" : "";
 
   // The restaurant's today, not the browser's.
   const today = todayStr();
   const slotInterval = restaurant?.slotIntervalMinutes ?? 30;
-  // Every time of the day: staff also enter the breakfast group at 08:00
-  // and the late table at 23:45, whatever the online booking offers.
-  const timeSlots = useMemo(() => allDayTimes(slotInterval), [slotInterval]);
+  const maxPartySize = restaurant?.maxPartySize ?? 8;
+  const timeSlots = generateTimeSlots("10:00", "23:30", slotInterval);
 
-  const [form, setForm] = useState(() => emptyForm(today, "18:00"));
+  const [form, setForm] = useState(() => emptyForm(today));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [shifts, setShifts] = useState<ShiftTimes[] | null>(null);
-  const [knownGuest, setKnownGuest] = useState<KnownGuest | null>(null);
-  const [updateGuest, setUpdateGuest] = useState(false);
-  const [notifyGuest, setNotifyGuest] = useState(true);
 
   // Table availability state
   const [tables, setTables] = useState<TableAvailability[]>([]);
@@ -118,33 +88,12 @@ export function NewReservationModal() {
   // Reset form each time the modal opens
   useEffect(() => {
     if (open) {
-      setForm(emptyForm(today, defaultEntryTime(timeSlots, today, "18:00"), presetTableId));
+      setForm(emptyForm(today));
       setErrors({});
       setSubmitError(null);
-      setSubmitting(false);
       setTableSearch("");
-      setKnownGuest(null);
-      setUpdateGuest(false);
-      setNotifyGuest(true);
     }
-  }, [open, today, timeSlots, presetTableId]);
-
-  // Opening hours, for the warnings. Without the permission to read them
-  // the form simply says nothing about them.
-  const canReadHours = can("settings.read");
-  useEffect(() => {
-    if (!open || !canReadHours) return;
-    let cancelled = false;
-    api.admin
-      .getShifts()
-      .then((rows) => {
-        if (!cancelled) setShifts(rows as ShiftTimes[]);
-      })
-      .catch(() => {
-        if (!cancelled) setShifts(null);
-      });
-    return () => { cancelled = true; };
-  }, [open, canReadHours]);
+  }, [open, today]);
 
   // Fetch table availability when date/time/partySize change
   useEffect(() => {
@@ -177,8 +126,7 @@ export function NewReservationModal() {
 
   function set<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
     setForm((f) => ({ ...f, [key]: value }));
-    // E-mail and phone answer for each other ("one of the two").
-    setErrors((e) => ({ ...e, [key]: "", ...(key === "email" || key === "phone" ? { email: "", phone: "" } : {}) }));
+    setErrors((e) => ({ ...e, [key]: "" }));
   }
 
   function selectTable(tableId: string, combined: string[]) {
@@ -191,10 +139,7 @@ export function NewReservationModal() {
       setErrors((e) => { const n = { ...e }; delete n[field]; return n; });
     } else {
       const fieldError = result.error.issues.find((i) => i.path[0] === field);
-      // "E-mail or phone" is only said on submit: while the first of the two
-      // is being left, the other one has not had its turn yet.
-      const contactPair = (field === "email" || field === "phone") && !form.email.trim() && !form.phone.trim();
-      if (fieldError && !contactPair) {
+      if (fieldError) {
         setErrors((e) => ({ ...e, [field]: fieldError.message }));
       } else {
         setErrors((e) => { const n = { ...e }; delete n[field]; return n; });
@@ -212,77 +157,22 @@ export function NewReservationModal() {
     return false;
   }
 
-  // Whom the address belongs to, so staff see it before a known guest gets
-  // a second name (or a typo ends up in somebody's profile).
-  const canLookUp = can("guests.read");
-  async function lookUpGuest() {
-    const email = form.email.trim().toLowerCase();
-    if (!canLookUp || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-      setKnownGuest(null);
-      return;
-    }
-    try {
-      const rows = await api.admin.lookupGuest(email);
-      setKnownGuest((rows?.[0] as KnownGuest | undefined) ?? null);
-    } catch {
-      setKnownGuest(null);
-    }
-  }
-
-  const nameDiffers =
-    !!knownGuest &&
-    (form.firstName.trim() !== "" || form.lastName.trim() !== "") &&
-    !(sameText(form.firstName, knownGuest.firstName) && sameText(form.lastName, knownGuest.lastName));
-
-  const hasEmail = form.email.trim() !== "";
-  const sendsMail = hasEmail && form.source !== "walkin" && form.status !== "seated";
-
   async function handleSubmit() {
-    if (submitting) return;
     if (!validate()) return;
     setSubmitError(null);
-    setSubmitting(true);
-    const { date, time } = form;
     try {
       await addReservation({
         ...form,
-        firstName: form.firstName.trim(),
-        lastName: form.lastName.trim(),
-        email: form.email.trim(),
-        phone: form.phone.trim(),
         tableId:  form.tableId  || undefined,
         combinedTableIds: form.combinedTableIds.length > 1 ? form.combinedTableIds : undefined,
         requiredTagIds: form.requiredTagIds.length > 0 ? form.requiredTagIds : undefined,
         occasion: form.occasion || undefined,
         notes:    form.notes    || undefined,
-        updateGuest: nameDiffers && updateGuest ? true : undefined,
-        notifyGuest: sendsMail ? notifyGuest : undefined,
       });
-      showNotice({
-        text: `Reservierung für ${germanDate(date)} um ${time} Uhr angelegt.${
-          sendsMail && notifyGuest ? " Der Gast erhält eine Bestätigung per E-Mail." : ""
-        }`,
-        action:
-          date !== selectedDate
-            ? { label: "Anzeigen", run: () => setSelectedDate(date) }
-            : undefined,
-      });
-    } catch (err) {
-      setSubmitError(adminErrorMessage(err, "Die Reservierung konnte nicht angelegt werden."));
-    } finally {
-      setSubmitting(false);
+    } catch (err: any) {
+      setSubmitError(err.message || "Fehler beim Anlegen der Reservierung");
     }
   }
-
-  const warnings = useMemo(
-    () => (open ? entryWarnings({ date: form.date, time: form.time, shifts }) : []),
-    [open, form.date, form.time, shifts],
-  );
-
-  const dirty =
-    form.firstName !== "" || form.lastName !== "" || form.email !== "" || form.phone !== "" || form.notes !== "";
-
-  const timeOptions = timeSlots.includes(form.time) ? timeSlots : [...timeSlots, form.time].sort();
 
   // ── Table categorization ──────────────────────────────────────────
   const isComboSelected = form.combinedTableIds.length > 1;
@@ -391,89 +281,47 @@ export function NewReservationModal() {
   const selectionWarning = isComboSelected ? selectedCombo?.hasWarning : selectedTable?.hasWarning;
   const selectionWarningTime = isComboSelected ? selectedCombo?.warningTime : selectedTable?.warningTime;
 
-  const selectionGone =
-    !!form.tableId && !tableLoading && tables.length > 0 &&
-    (isComboSelected
-      ? !selectedCombo || selectedCombo.isBooked
-      : !selectedTable || selectedTable.isBooked || selectedTable.status === "maintenance");
-
   return (
-    <Modal
-      open={open}
-      onClose={closeModal}
-      title="Neue Reservierung anlegen"
-      className="max-w-3xl"
-      dirty={dirty}
-      footer={
-        <div className="flex gap-3">
-          <Button variant="secondary" onClick={closeModal} className="flex-1 h-11" disabled={submitting}>
-            Abbrechen
-          </Button>
-          <Button onClick={handleSubmit} className="flex-1 h-11" disabled={submitting}>
-            {submitting ? "Wird angelegt…" : "Reservierung anlegen"}
-          </Button>
-        </div>
-      }
-    >
-      {/* One scrolling sheet on a phone (form, then tables, the buttons stay
-          in the footer); two columns from md up. */}
-      <div className="flex flex-col md:flex-row gap-6">
+    <Modal open={open} onClose={closeModal} title="Neue Reservierung anlegen" className="max-w-3xl">
+      <div className="flex flex-col md:flex-row gap-6 max-h-[80vh] md:h-[520px]">
         {/* ── Left: Form fields ───────────────────────────────────── */}
-        <div className="flex-1 min-w-0 flex flex-col gap-4">
+        <div className="flex-1 min-w-0 flex flex-col gap-4 overflow-y-auto">
           {/* Date, Time, Party size - compact row */}
           <div className="grid grid-cols-2 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end">
             <Input
               label="Datum *"
-              id="new-reservation-date"
               type="date"
               value={form.date}
+              min={today}
               onChange={(e) => set("date", e.target.value)}
               error={errors.date}
-              className="min-h-11 text-base sm:text-sm"
             />
             <Select
               label="Uhrzeit *"
-              id="new-reservation-time"
               value={form.time}
               onChange={(e) => set("time", e.target.value)}
-              options={timeOptions.map((s) => ({ value: s, label: s }))}
+              options={timeSlots.map((s) => ({ value: s, label: s }))}
               error={errors.time}
-              className="min-h-11 text-base sm:text-sm"
             />
-            <div className="flex flex-col gap-1 col-span-2 sm:col-span-1">
-              <label
-                htmlFor="new-reservation-party"
-                className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]"
-              >
+            <div className="flex flex-col gap-1">
+              <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
                 Personen
               </label>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  aria-label="Eine Person weniger"
                   onClick={() => set("partySize", Math.max(1, form.partySize - 1))}
-                  className="w-11 h-11 rounded-md bg-[var(--color-surface-container)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-high)] transition-colors text-lg font-medium leading-none flex items-center justify-center"
+                  className="w-8 h-8 rounded-md bg-[var(--color-surface-container)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-high)] transition-colors text-base font-medium leading-none flex items-center justify-center"
                 >
                   −
                 </button>
-                <input
-                  id="new-reservation-party"
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  max={MAX_STAFF_PARTY}
-                  value={form.partySize}
-                  onChange={(e) => {
-                    const n = parseInt(e.target.value, 10);
-                    set("partySize", Number.isFinite(n) ? Math.min(MAX_STAFF_PARTY, Math.max(1, n)) : 1);
-                  }}
-                  className="input-underline w-14 h-11 text-center font-display font-semibold text-base text-[var(--color-on-surface)] bg-transparent"
-                />
+                <span className="w-6 text-center font-display font-semibold text-base text-[var(--color-on-surface)]">
+                  {form.partySize}
+                </span>
                 <button
                   type="button"
-                  aria-label="Eine Person mehr"
-                  onClick={() => set("partySize", Math.min(MAX_STAFF_PARTY, form.partySize + 1))}
-                  className="w-11 h-11 rounded-md bg-[var(--color-surface-container)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-high)] transition-colors text-lg font-medium leading-none flex items-center justify-center"
+                  onClick={() => set("partySize", Math.min(maxPartySize, form.partySize + 1))}
+                  className="w-8 h-8 rounded-md bg-[var(--color-surface-container)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-high)] transition-colors text-base font-medium leading-none flex items-center justify-center"
                 >
                   +
                 </button>
@@ -481,212 +329,102 @@ export function NewReservationModal() {
             </div>
           </div>
 
-          {/* Closed day, outside the opening hours, in the past: said, not refused */}
-          {warnings.length > 0 && (
-            <div
-              role="status"
-              className="flex items-start gap-2 text-sm text-[var(--color-warning,#7a5d00)] bg-[var(--color-warning-container,#fff3cd)] rounded-md px-3 py-2"
-            >
-              <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-              <div>
-                {warnings.map((w) => (
-                  <p key={w}>{w}</p>
-                ))}
-                <p className="text-xs mt-0.5">Sie können die Reservierung trotzdem anlegen.</p>
-              </div>
-            </div>
-          )}
-
           {/* Guest info */}
           <div className="grid grid-cols-2 gap-3">
             <Input
               label="Vorname *"
-              id="new-reservation-first-name"
-              autoComplete="off"
               value={form.firstName}
               onChange={(e) => set("firstName", e.target.value)}
               onBlur={() => validateField("firstName")}
               placeholder="Maria"
               error={errors.firstName}
-              className="min-h-11 text-base sm:text-sm"
             />
             <Input
               label="Nachname *"
-              id="new-reservation-last-name"
-              autoComplete="off"
               value={form.lastName}
               onChange={(e) => set("lastName", e.target.value)}
               onBlur={() => validateField("lastName")}
               placeholder="Müller"
               error={errors.lastName}
-              className="min-h-11 text-base sm:text-sm"
             />
           </div>
-          <div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Input
-                label="E-Mail"
-                id="new-reservation-email"
-                type="email"
-                autoComplete="off"
-                value={form.email}
-                onChange={(e) => {
-                  set("email", e.target.value);
-                  setKnownGuest(null);
-                }}
-                onBlur={() => {
-                  validateField("email");
-                  void lookUpGuest();
-                }}
-                placeholder="maria@example.de"
-                error={errors.email}
-                className="min-h-11 text-base sm:text-sm"
-              />
-              <Input
-                label="Telefon"
-                id="new-reservation-phone"
-                type="tel"
-                autoComplete="off"
-                value={form.phone}
-                onChange={(e) => set("phone", e.target.value)}
-                onBlur={() => validateField("phone")}
-                placeholder="+49 151 …"
-                error={errors.phone}
-                className="min-h-11 text-base sm:text-sm"
-              />
-            </div>
-            <p className="text-xs text-[var(--color-on-surface-variant)] mt-1.5">
-              E-Mail oder Telefon genügt.
-            </p>
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              label="E-Mail *"
+              type="email"
+              value={form.email}
+              onChange={(e) => set("email", e.target.value)}
+              onBlur={() => validateField("email")}
+              placeholder="maria@example.de"
+              error={errors.email}
+            />
+            <Input
+              label="Telefon *"
+              type="tel"
+              value={form.phone}
+              onChange={(e) => set("phone", e.target.value)}
+              onBlur={() => validateField("phone")}
+              placeholder="+49 151 …"
+              error={errors.phone}
+            />
           </div>
-
-          {/* The address belongs to a known guest */}
-          {knownGuest && (
-            <div className="flex items-start gap-2 text-sm text-[var(--color-on-surface)] bg-[var(--color-surface-container-low)] rounded-md px-3 py-2.5">
-              <Info className="w-4 h-4 flex-shrink-0 mt-0.5 text-[var(--color-primary)]" />
-              <div className="min-w-0">
-                {nameDiffers ? (
-                  <>
-                    <p>
-                      Diese E-Mail-Adresse gehört zu{" "}
-                      <strong className="font-semibold break-words">
-                        {knownGuest.firstName} {knownGuest.lastName}
-                      </strong>{" "}
-                      ({knownGuest.reservationCount}{" "}
-                      {knownGuest.reservationCount === 1 ? "Reservierung" : "Reservierungen"}). Die
-                      Reservierung wird diesem Gast zugeordnet, sein Name bleibt.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setForm((f) => ({ ...f, firstName: knownGuest.firstName, lastName: knownGuest.lastName }));
-                        setUpdateGuest(false);
-                      }}
-                      className="min-h-11 text-sm font-medium text-[var(--color-primary)] underline underline-offset-2"
-                    >
-                      Namen des Gastes übernehmen
-                    </button>
-                    <label className="flex items-start gap-2 min-h-11 py-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={updateGuest}
-                        onChange={(e) => setUpdateGuest(e.target.checked)}
-                        className="mt-0.5 w-5 h-5 accent-[var(--color-primary)]"
-                      />
-                      <span>
-                        Gästeprofil auf „{form.firstName.trim()} {form.lastName.trim()}“ ändern
-                      </span>
-                    </label>
-                  </>
-                ) : (
-                  <p>
-                    Bekannter Gast: {knownGuest.reservationCount}{" "}
-                    {knownGuest.reservationCount === 1 ? "Reservierung" : "Reservierungen"} bisher
-                    {knownGuest.noShowCount > 0
-                      ? `, ${knownGuest.noShowCount} ${knownGuest.noShowCount === 1 ? "No-Show" : "No-Shows"}`
-                      : ""}
-                    .
-                  </p>
-                )}
-              </div>
-            </div>
-          )}
 
           {/* Source, Status, Occasion - compact */}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <Select
               label="Kanal"
-              id="new-reservation-source"
               value={form.source}
               onChange={(e) => set("source", e.target.value as typeof form.source)}
               options={SOURCE_OPTIONS}
-              className="min-h-11 text-base sm:text-sm"
             />
             <Select
               label="Status"
-              id="new-reservation-status"
               value={form.status}
               onChange={(e) => set("status", e.target.value as ReservationStatus)}
               options={STATUS_OPTIONS}
-              className="min-h-11 text-base sm:text-sm"
             />
-            <div className="col-span-2 sm:col-span-1">
-              <Select
-                label="Anlass"
-                id="new-reservation-occasion"
-                value={form.occasion}
-                onChange={(e) => set("occasion", e.target.value)}
-                options={OCCASIONS}
-                className="min-h-11 text-base sm:text-sm"
-              />
-            </div>
+            <Select
+              label="Anlass"
+              value={form.occasion}
+              onChange={(e) => set("occasion", e.target.value)}
+              options={OCCASIONS}
+            />
           </div>
 
           {/* Notes */}
           <div className="flex flex-col gap-1">
-            <label
-              htmlFor="new-reservation-notes"
-              className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]"
-            >
+            <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
               Notizen
             </label>
             <textarea
-              id="new-reservation-notes"
               value={form.notes}
               onChange={(e) => set("notes", e.target.value)}
               placeholder="Allergien, besondere Wünsche…"
               rows={2}
-              className="input-underline w-full py-2 text-base sm:text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] resize-none"
+              className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] resize-none"
             />
           </div>
 
-          {/* Confirmation mail */}
-          {sendsMail && (
-            <label className="flex items-start gap-3 text-sm text-[var(--color-on-surface)] min-h-11 py-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={notifyGuest}
-                onChange={(e) => setNotifyGuest(e.target.checked)}
-                className="mt-0.5 w-5 h-5 accent-[var(--color-primary)]"
-              />
-              <span>
-                {form.status === "pending"
-                  ? "Eingang der Anfrage per E-Mail bestätigen"
-                  : "Bestätigung per E-Mail an den Gast senden"}
-              </span>
-            </label>
-          )}
-
           {/* Submit error */}
           {submitError && (
-            <p role="alert" className="text-sm text-[var(--color-error)] bg-[var(--color-error-container)] rounded-md px-3 py-2">
+            <p className="text-xs text-[var(--color-error)] bg-[var(--color-error-container)] rounded-md px-3 py-2">
               {submitError}
             </p>
           )}
+
+          {/* Actions */}
+          <div className="flex gap-3 pt-2 border-t border-[var(--color-surface-container)] mt-auto">
+            <Button variant="secondary" onClick={closeModal} className="flex-1">
+              Abbrechen
+            </Button>
+            <Button onClick={handleSubmit} className="flex-1">
+              Reservierung anlegen
+            </Button>
+          </div>
         </div>
 
         {/* ── Right: Table selection panel ─────────────────────────── */}
-        <div className="md:w-64 flex-shrink-0 flex flex-col border-t md:border-t-0 md:border-l border-[var(--color-surface-container)] pt-4 md:pt-0 md:pl-6 md:max-h-[62vh] md:overflow-hidden">
+        <div className="md:w-64 flex-shrink-0 flex flex-col overflow-hidden border-t md:border-t-0 md:border-l border-[var(--color-surface-container)] pt-4 md:pt-0 md:pl-6 max-h-[300px] md:max-h-none">
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
               Tischauswahl
@@ -695,9 +433,9 @@ export function NewReservationModal() {
               <button
                 type="button"
                 onClick={() => selectTable("", [])}
-                className="min-h-9 text-xs font-medium text-[var(--color-primary)] underline underline-offset-2"
+                className="text-[10px] font-bold uppercase tracking-[0.05em] text-[var(--color-primary)] hover:underline"
               >
-                Automatisch wählen
+                Auto
               </button>
             )}
           </div>
@@ -746,18 +484,8 @@ export function NewReservationModal() {
             </div>
           )}
 
-          {/* The chosen table is not free at this time (any more) */}
-          {selectionGone && (
-            <div role="alert" className="text-xs text-[var(--color-error)] bg-[var(--color-error-container)] rounded px-2 py-1.5 mb-3">
-              Der gewählte Tisch ist zu dieser Zeit nicht frei.{" "}
-              <button type="button" onClick={() => selectTable("", [])} className="underline underline-offset-2 font-medium">
-                Auswahl aufheben
-              </button>
-            </div>
-          )}
-
-          {/* Table list: its own scroll area from md up, part of the sheet on a phone */}
-          <div className={cn("md:flex-1 md:overflow-y-auto -mr-2 pr-2 space-y-0.5", tableLoading && "opacity-50 pointer-events-none transition-opacity")}>
+          {/* Table list */}
+          <div className={cn("flex-1 overflow-y-auto -mr-2 pr-2 space-y-0.5", tableLoading && "opacity-50 pointer-events-none transition-opacity")}>
             {/* Auto option – hidden when no tables fit */}
             {totalAvailable > 0 && !noneFitPartySize && (
               <TableOption
@@ -772,7 +500,7 @@ export function NewReservationModal() {
             {totalAvailable === 0 && !tableSearch && (
               <div className="py-5 px-2 text-center">
                 <p className="text-xs text-[var(--color-on-surface-variant)]">
-                  Um {form.time} Uhr ist kein Tisch frei
+                  Keine verfügbaren Tische um {form.time} Uhr
                 </p>
                 {nextAvailableTime && (
                   <button
@@ -785,8 +513,8 @@ export function NewReservationModal() {
                   </button>
                 )}
                 {!nextAvailableTime && (
-                  <p className="text-xs text-[var(--color-outline)] mt-1">
-                    An diesem Tag wird später auch keiner mehr frei.
+                  <p className="text-[10px] text-[var(--color-outline)] mt-1">
+                    Heute keine weiteren Tische frei
                   </p>
                 )}
               </div>
@@ -795,14 +523,6 @@ export function NewReservationModal() {
               <div className="py-6 text-xs text-[var(--color-outline)] text-center">
                 Kein Tisch gefunden
               </div>
-            )}
-
-            {/* No single table is made for this many guests */}
-            {noneFitPartySize && !form.tableId && !tableSearch && (
-              <p className="py-2 px-2 text-xs text-[var(--color-on-surface-variant)]">
-                Kein einzelner Tisch ist für {form.partySize} Personen vorgesehen. Ohne Auswahl wird die
-                Reservierung ohne Tisch angelegt; Tische lassen sich danach zuweisen.
-              </p>
             )}
 
             {/* Tables exist but none fit the party size */}
@@ -1003,7 +723,7 @@ function TableOption({
       type="button"
       onClick={onClick}
       className={cn(
-        "w-full text-left px-2.5 py-2.5 min-h-11 rounded-md text-xs transition-colors flex items-start gap-2 group",
+        "w-full text-left px-2.5 py-2 rounded-md text-xs transition-colors flex items-start gap-2 group",
         selected
           ? "bg-[var(--color-primary)]/8"
           : "hover:bg-[var(--color-surface-container)]",
@@ -1048,14 +768,14 @@ function TableOption({
           )}
           {capacity && (
             <span className={cn(
-              "font-medium whitespace-nowrap",
+              "text-[10px] px-1.5 py-0 rounded-full font-medium whitespace-nowrap",
               indicator === "red"
-                ? "text-[var(--color-error)]"
+                ? "bg-[var(--color-error-container)] text-[var(--color-error)]"
                 : indicator === "yellow" || indicator === "warning"
-                  ? "text-[var(--color-warning,#7a5d00)]"
-                  : "text-[var(--color-on-surface-variant)]",
+                  ? "bg-[var(--color-warning-container,#fff3cd)] text-[var(--color-warning,#7a5d00)]"
+                  : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)]",
             )}>
-              · {capacity}
+              {capacity}
             </span>
           )}
           {indicator === "green" && (
