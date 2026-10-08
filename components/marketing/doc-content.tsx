@@ -183,9 +183,20 @@ function renderInline(text: string): React.ReactNode[] {
   return out;
 }
 
+const HEADING_CLASS = {
+  1: "pt-6 text-[1.75rem] font-extrabold leading-[1.15] tracking-[-0.022em] text-[var(--color-on-surface)] first:pt-0 lg:text-[2rem]",
+  2: "pt-5 text-xl font-bold leading-tight tracking-[-0.01em] text-[var(--color-primary)] first:pt-0 lg:text-[1.375rem]",
+  3: "pt-3 text-lg font-bold leading-snug text-[var(--color-on-surface)] first:pt-0",
+} as const;
+const HEADING_TAG = ["h2", "h3", "h4"] as const;
+
 /**
- * The article page shows the article's title as the page's h1, so headings
- * inside the text start one level lower: `#` becomes h2, `##` h3, `###` h4.
+ * The article page shows the article's title as the page's h1, so the
+ * headings of the text start at h2. Which written level that is depends on
+ * the text: an article that opens with its own title as `#` loses that line
+ * and has `##` as its highest level left, another one starts its sections
+ * with `#`. The highest level that is left becomes h2 and the others follow,
+ * so no level is skipped under the h1. The look stays with the written level.
  */
 export function DocContent({ source, title }: { source: string; title?: string }) {
   const blocks = parseBlocks(source);
@@ -193,37 +204,19 @@ export function DocContent({ source, title }: { source: string; title?: string }
   // shown it, so it is not repeated.
   const plain = (text: string) => text.toLowerCase().replace(/[^a-z0-9äöüß]+/g, "");
   if (title && blocks[0]?.kind === "h" && plain(blocks[0].text) === plain(title)) blocks.shift();
+  const top = blocks.reduce((min, b) => (b.kind === "h" && b.level < min ? b.level : min), 3);
   return (
     <div className="space-y-5 [overflow-wrap:anywhere]">
       {blocks.map((b, i) => {
         switch (b.kind) {
-          case "h":
-            if (b.level === 1)
-              return (
-                <h2
-                  key={i}
-                  className="pt-6 text-[1.75rem] font-extrabold leading-[1.15] tracking-[-0.022em] text-[var(--color-on-surface)] first:pt-0 lg:text-[2rem]"
-                >
-                  {renderInline(b.text)}
-                </h2>
-              );
-            if (b.level === 2)
-              return (
-                <h3
-                  key={i}
-                  className="pt-5 text-xl font-bold leading-tight tracking-[-0.01em] text-[var(--color-primary)] first:pt-0 lg:text-[1.375rem]"
-                >
-                  {renderInline(b.text)}
-                </h3>
-              );
+          case "h": {
+            const Tag = HEADING_TAG[b.level - top];
             return (
-              <h4
-                key={i}
-                className="pt-3 text-lg font-bold leading-snug text-[var(--color-on-surface)] first:pt-0"
-              >
+              <Tag key={i} className={HEADING_CLASS[b.level]}>
                 {renderInline(b.text)}
-              </h4>
+              </Tag>
             );
+          }
           case "p":
             return <p key={i}>{renderInline(b.text)}</p>;
           case "ul":
