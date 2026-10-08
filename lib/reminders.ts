@@ -62,6 +62,7 @@ import {
 } from "@/lib/email";
 import { recordEvent, recordReservationChanged } from "@/lib/events";
 import { isPlaceholderEmail } from "@/lib/guest-placeholder";
+import { guestLangOf, withGuestLang } from "@/lib/guest-language";
 import { restaurantOrigin } from "@/lib/restaurant-url";
 import { appBaseUrl, generateSecureToken, hashToken } from "@/lib/security";
 import { dispatchWebhook } from "@/lib/webhooks";
@@ -101,8 +102,9 @@ function mailParams(row: Row, manageUrl?: string): SendReservationEmailParams {
     date: reservation.date,
     time: reservation.time,
     partySize: reservation.partySize,
-    manageUrl,
-    lang: restaurant.bookingLanguage,
+    // In the language the guest booked in; the restaurant's without one.
+    manageUrl: withGuestLang(manageUrl, reservation),
+    lang: guestLangOf(reservation, restaurant.bookingLanguage),
     occasion: reservation.occasion,
     notes: reservation.notes,
     customFields: reservation.customFields,

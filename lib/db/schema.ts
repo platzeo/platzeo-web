@@ -559,6 +559,9 @@ export const reservations = pgTable(
     // `id` of the answered field; absent on reservations made before fields had ids.
     customFields: jsonb("custom_fields").$type<{ id?: string; label: string; value: string }[]>(),
     source: bookingSourceEnum("source").notNull().default("online"),
+    // The language the guest booked in ("de" | "en"), sent by the form. NULL
+    // (staff entered it, or an older row): the restaurant's booking language.
+    lang: varchar("lang", { length: 5 }),
     reminderSentAt: timestamp("reminder_sent_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -1921,6 +1924,9 @@ export const eventSignups = pgTable(
     partySize: smallint("party_size").notNull().default(1),
     notes: text("notes"),
     status: eventSignupStatusEnum("status").notNull().default("confirmed"),
+    // The language the guest signed up in ("de" | "en"), sent by the form. NULL
+    // (staff entered it, or an older row): the restaurant's booking language.
+    lang: varchar("lang", { length: 5 }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -2090,6 +2096,9 @@ export const resourceBookings = pgTable(
     priceCents: integer("price_cents").notNull().default(0),
     notes: text("notes"),
     source: bookingSourceEnum("source").notNull().default("online"),
+    // The language the guest booked in ("de" | "en"), sent by the form. NULL
+    // (staff entered it, or an older row): the restaurant's booking language.
+    lang: varchar("lang", { length: 5 }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

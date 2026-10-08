@@ -9,6 +9,7 @@ import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import { bookingLock } from "@/lib/availability";
 import { dateStrInTz } from "@/lib/dates";
 import { sendEventSignupCancelledByRestaurantEmail } from "@/lib/email/event-notices";
+import { guestLangOf } from "@/lib/guest-language";
 import { recordEvent, diff, touched, shortGuestName } from "@/lib/events";
 import {
   eventNotFound,
@@ -143,7 +144,7 @@ export async function PUT(
           eventTitle: event.title,
           eventStartsAt: event.startsAt,
           partySize: updated.partySize,
-          lang: restaurant?.bookingLanguage,
+          lang: guestLangOf(updated, restaurant?.bookingLanguage),
         }).catch((err) => {
           // The change stands; the answer says that no mail went out.
           console.error("event signup status mail failed", err);

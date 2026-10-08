@@ -9,6 +9,7 @@ import type { Tx } from "@/lib/events";
 import { sendEventSignupConfirmedEmail } from "@/lib/email";
 import { eventSignupManageUrl } from "@/lib/manage-links";
 import { formatRestaurantAddress } from "@/lib/restaurant-address";
+import { guestLangOf, withGuestLang } from "@/lib/guest-language";
 
 type Queryable = Database | Tx;
 
@@ -74,11 +75,15 @@ export function mailableAddress(email: string | null | undefined): string | null
  * sends: event, date with start and end, persons, price, the restaurant's address and the link
  * to look at the sign-up and cancel it. Resolves to whether a mail went out
  * (none without an address; a failure is logged and does not undo the change).
+ * In the language the guest signed up in; the restaurant's for a sign-up
+ * staff entered.
  */
 export async function sendSignupConfirmation(
   restaurantId: string,
   event: Pick<typeof events.$inferSelect, "title" | "startsAt" | "endsAt" | "signupPriceCents">,
-  signup: Pick<typeof eventSignups.$inferSelect, "id" | "email" | "firstName" | "lastName" | "partySize">,
+  signup: Pick<typeof eventSignups.$inferSelect, "id" | "email" | "firstName" | "lastName" | "partySize"> & {
+    lang?: string | null;
+  },
 ): Promise<boolean> {
   const to = mailableAddress(signup.email);
   if (!to) return false;
@@ -97,8 +102,8 @@ export async function sendSignupConfirmation(
       eventEndsAt: event.endsAt,
       partySize: signup.partySize,
       priceCents: event.signupPriceCents,
-      manageUrl: restaurant ? eventSignupManageUrl(restaurant.slug, signup.id) : null,
-      lang: restaurant?.bookingLanguage,
+      manageUrl: restaurant ? withGuestLang(eventSignupManageUrl(restaurant.slug, signup.id), signup) : null,
+      lang: guestLangOf(signup, restaurant?.bookingLanguage),
     });
     return true;
   } catch (err) {

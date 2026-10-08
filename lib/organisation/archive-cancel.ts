@@ -12,9 +12,10 @@
  * unit of the plan goes back (decision B4), the activity log gets one entry
  * per booking under the person who archived, and after the commit the
  * webhooks fire and every guest with an address gets the usual mail in the
- * restaurant's booking language: "Reservierung storniert" for a confirmed
- * reservation, the declined wording for a request that was never confirmed,
- * and the cancellation mails of sign-ups and activity bookings.
+ * language of the booking (the one the guest booked in, else the
+ * restaurant's): "Reservierung storniert" for a confirmed reservation, the
+ * declined wording for a request that was never confirmed, and the
+ * cancellation mails of sign-ups and activity bookings.
  *
  * Two steps on purpose: `cancelBookingsAhead` inside the transaction,
  * `announceCancelledAhead` after it committed, so no guest hears about a
@@ -36,6 +37,7 @@ import { sendBookingCancelledEmail, sendBookingDeclinedEmail } from "@/lib/email
 import { sendEventSignupCancelledByRestaurantEmail } from "@/lib/email/event-notices";
 import { change, recordEvent, recordReservationChanged, shortGuestName, type EventBy, type Tx } from "@/lib/events";
 import { isPlaceholderEmail } from "@/lib/guest-placeholder";
+import { guestLangOf } from "@/lib/guest-language";
 import { bookingAuditLabel, sendBookingCancelledMail } from "@/lib/resource-admin";
 import { dispatchWebhook } from "@/lib/webhooks";
 
@@ -271,7 +273,7 @@ export async function announceCancelledAhead(restaurant: Restaurant, cancelled: 
       date: after.date,
       time: after.time,
       partySize: after.partySize,
-      lang: restaurant.bookingLanguage,
+      lang: guestLangOf(after, restaurant.bookingLanguage),
       occasion: after.occasion,
       notes: after.notes,
       customFields: after.customFields,
@@ -305,7 +307,7 @@ export async function announceCancelledAhead(restaurant: Restaurant, cancelled: 
         eventTitle: event.title,
         eventStartsAt: event.startsAt,
         partySize: signup.partySize,
-        lang: restaurant.bookingLanguage,
+        lang: guestLangOf(signup, restaurant.bookingLanguage),
       }).catch((err) => {
         console.error("[archive] sign-up cancellation mail failed", { signupId: signup.id, err });
         return false;

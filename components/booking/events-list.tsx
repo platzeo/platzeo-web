@@ -243,7 +243,8 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, restaurantN
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(form),
+          // With the language of this form: the mails follow it.
+          body: JSON.stringify({ ...form, lang: resolvedLang }),
         },
       );
       const data = await res.json().catch(() => ({}));

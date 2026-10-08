@@ -20,6 +20,7 @@ import {
   sendBookingVerificationEmail,
 } from "@/lib/email";
 import { bookingReserveApiSchema } from "@/lib/validations";
+import { withGuestLang } from "@/lib/guest-language";
 import { matchCustomFieldAnswers } from "@/lib/booking-fields";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { recordEvent, recordReservationCreated, shortGuestName } from "@/lib/events";
@@ -127,7 +128,9 @@ export async function POST(
   // can show its form in English with `?lang=en` or the plugin's language
   // setting). Everything this request tells the guest from here on is in it:
   // the errors and the mail. Without it the restaurant's language applies.
-  const lang = parsed.data.lang ?? restaurantLang;
+  // The reservation keeps it, so every later mail for it is in it too.
+  const formLang = parsed.data.lang ?? null;
+  const lang = formLang ?? restaurantLang;
 
   const { date, time, partySize, firstName, lastName } = parsed.data;
   const email = parsed.data.email.trim().toLowerCase();
@@ -397,6 +400,7 @@ export async function POST(
           notes: parsed.data.notes || null,
           customFields: customFieldAnswers.length > 0 ? customFieldAnswers : null,
           source: "online",
+          lang: formLang,
         })
         .returning();
 
@@ -482,11 +486,12 @@ export async function POST(
   // Always derive guest-facing URLs from the trusted app base URL so a forged
   // Host header cannot rewrite where manage/verify links point.
   const base = appBaseUrl();
-  const manageUrl = `${base}/${slug}/manage?token=${encodeURIComponent(manageToken)}`;
+  // With the form's language, so the page opens in the language of the mail.
+  const manageUrl = withGuestLang(`${base}/${slug}/manage?token=${encodeURIComponent(manageToken)}`, reservation);
 
   // If email verification required, send verification email instead of confirmation
   if (verifyToken) {
-    const verifyUrl = `${base}/${slug}/verify?token=${encodeURIComponent(verifyToken)}`;
+    const verifyUrl = withGuestLang(`${base}/${slug}/verify?token=${encodeURIComponent(verifyToken)}`, reservation);
 
     sendBookingVerificationEmail({
       guestEmail: guest.email,

@@ -731,6 +731,8 @@ export const eventSignupSchema = z.object({
   phone: publicPhoneField,
   partySize: z.number().int().min(1).max(50).optional().default(1),
   notes: z.string().max(1000).optional(),
+  // The language of the form, as in bookingReserveApiSchema: never fails a sign-up.
+  lang: z.enum(["de", "en"]).optional().catch(undefined),
 });
 
 // ── Resource (Activity) schemas ─────────────────────────────────────
@@ -864,6 +866,8 @@ export const resourceBookingPublicSchema = z.object({
   phone: publicPhoneField,
   notes: z.string().max(1000).optional(),
   linkedReservationId: z.string().uuid().nullable().optional(),
+  // The language of the form, as in bookingReserveApiSchema: never fails a booking.
+  lang: z.enum(["de", "en"]).optional().catch(undefined),
 }).refine((d) => new Date(d.endsAt) > new Date(d.startsAt), {
   message: "Endzeit muss nach Startzeit liegen",
   path: ["endsAt"],

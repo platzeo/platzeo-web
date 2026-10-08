@@ -17,6 +17,7 @@ import { formatEmailDate, resourceBookingConfirmedHtml } from "@/lib/email/templ
 import { sendResourceBookingCancelledByRestaurantEmail } from "@/lib/email/resource-booking-cancelled";
 import { displayEmail, isPlaceholderEmail } from "@/lib/guest-placeholder";
 import { newResourceBookingManageUrl } from "@/lib/manage-links";
+import { guestLangOf, withGuestLang } from "@/lib/guest-language";
 import type { Permission } from "@/lib/permissions/catalogue";
 import { loadResourceDay } from "@/lib/resource-hours";
 import { bookingDays, bookingInstantProblem, type BookingTimeProblem } from "@/lib/resource-slots";
@@ -182,7 +183,7 @@ export async function loadRestaurantForMail(restaurantId: string): Promise<Resta
 }
 
 type BookingForMail = Pick<Booking, "id" | "startsAt" | "endsAt" | "partySize" | "priceCents"> &
-  Partial<Pick<Booking, "status">>;
+  Partial<Pick<Booking, "status" | "lang">>;
 type GuestForMail = Pick<Guest, "firstName" | "lastName" | "email">;
 
 /** Can this guest be written to at all? */
@@ -203,8 +204,9 @@ export async function sendBookingConfirmedMail(
 ): Promise<boolean> {
   if (!hasMailAddress(guest)) return false;
   try {
-    const manageUrl = await newResourceBookingManageUrl(restaurant.slug, booking.id);
-    const lang = restaurant.bookingLanguage === "en" ? "en" : "de";
+    // In the language the guest booked in; the restaurant's for a booking staff entered.
+    const manageUrl = withGuestLang(await newResourceBookingManageUrl(restaurant.slug, booking.id), booking);
+    const lang = guestLangOf(booking, restaurant.bookingLanguage);
     return await sendMail({
       to: guest.email,
       subject: lang === "en" ? `Booking confirmed – ${resourceName}` : `Buchung bestätigt – ${resourceName}`,
@@ -257,7 +259,7 @@ export async function sendBookingCancelledMail(
     startsAt: booking.startsAt,
     endsAt: booking.endsAt,
     partySize: booking.partySize,
-    lang: restaurant.bookingLanguage,
+    lang: guestLangOf(booking, restaurant.bookingLanguage),
     declined: options.declined ?? booking.status === "pending",
   });
 }

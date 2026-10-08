@@ -42,6 +42,7 @@ import {
   type ManageKind,
 } from "@/lib/manage-links";
 import { formatRestaurantAddress } from "@/lib/restaurant-address";
+import { guestLangOf } from "@/lib/guest-language";
 
 /**
  * The manage page is reached via an e-mailed link, so the restaurant (and
@@ -228,7 +229,7 @@ export async function GET(
     const { booking, resource } = found;
     const restaurant = await loadRestaurant(booking.restaurantId, slug);
     if (!restaurant) return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug));
-    const lang = resolveBookingLang(restaurant.bookingLanguage);
+    const lang = guestLangOf(booking, restaurant.bookingLanguage);
     if (manageLinkExpired(booking.startsAt, now)) {
       return bookingErrorResponse("TOKEN_EXPIRED", 410, lang);
     }
@@ -273,7 +274,7 @@ export async function GET(
     const { signup, event } = found;
     const restaurant = await loadRestaurant(event.restaurantId, slug);
     if (!restaurant) return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug));
-    const lang = resolveBookingLang(restaurant.bookingLanguage);
+    const lang = guestLangOf(signup, restaurant.bookingLanguage);
     if (manageLinkExpired(event.startsAt, now)) {
       return bookingErrorResponse("TOKEN_EXPIRED", 410, lang);
     }
@@ -311,7 +312,7 @@ export async function GET(
   if (!restaurant) {
     return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug));
   }
-  const lang = resolveBookingLang(restaurant.bookingLanguage);
+  const lang = guestLangOf(reservation, restaurant.bookingLanguage);
   const startsAt = reservationStart(reservation);
   if (manageLinkExpired(startsAt, now)) {
     return bookingErrorResponse("TOKEN_EXPIRED", 410, lang);
@@ -401,7 +402,8 @@ export async function POST(
   if (!restaurant) {
     return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug));
   }
-  const lang = resolveBookingLang(restaurant.bookingLanguage);
+  // Errors and the cancellation mail in the language the guest booked in.
+  const lang = guestLangOf(reservation, restaurant.bookingLanguage);
 
   const now = new Date();
   const startsAt = reservationStart(reservation);
@@ -486,7 +488,7 @@ async function cancelResourceBooking(slug: string, token: string): Promise<Respo
   const { booking, resource } = found;
   const restaurant = await loadRestaurant(booking.restaurantId, slug);
   if (!restaurant) return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug));
-  const lang = resolveBookingLang(restaurant.bookingLanguage);
+  const lang = guestLangOf(booking, restaurant.bookingLanguage);
 
   const now = new Date();
   if (manageLinkExpired(booking.startsAt, now)) {
@@ -558,7 +560,7 @@ async function cancelEventSignup(slug: string, token: string): Promise<Response>
   const { signup, event } = found;
   const restaurant = await loadRestaurant(event.restaurantId, slug);
   if (!restaurant) return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug));
-  const lang = resolveBookingLang(restaurant.bookingLanguage);
+  const lang = guestLangOf(signup, restaurant.bookingLanguage);
 
   const now = new Date();
   if (manageLinkExpired(event.startsAt, now)) {

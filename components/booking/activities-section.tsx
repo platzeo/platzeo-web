@@ -350,6 +350,8 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
           email: form.email,
           phone: form.phone,
           notes: form.notes,
+          // The language of this form: the mails follow it.
+          lang: resolvedLang,
         }),
       });
       const data = await res.json().catch(() => ({}));

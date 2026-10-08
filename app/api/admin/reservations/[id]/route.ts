@@ -39,6 +39,7 @@ import {
 } from "@/lib/table-state";
 import { syncTablesForReservation } from "@/lib/table-sync";
 import { isPlaceholderEmail } from "@/lib/guest-placeholder";
+import { guestLangOf, withGuestLang } from "@/lib/guest-language";
 import { isDateStr } from "@/lib/dates";
 import { appBaseUrl, generateSecureToken, hashToken } from "@/lib/security";
 import {
@@ -476,7 +477,10 @@ export async function PATCH(
           reservationId: updated.id,
           token: hashToken(manageToken),
         });
-        manageUrl = `${appBaseUrl()}/${restaurant.slug}/manage?token=${encodeURIComponent(manageToken)}`;
+        manageUrl = withGuestLang(
+          `${appBaseUrl()}/${restaurant.slug}/manage?token=${encodeURIComponent(manageToken)}`,
+          updated,
+        );
       }
       const emailParams = {
         guestEmail: guest.email,
@@ -491,7 +495,8 @@ export async function PATCH(
         time: updated.time,
         partySize: updated.partySize,
         manageUrl,
-        lang: restaurant.bookingLanguage,
+        // The language the guest booked in; the restaurant's when staff entered it.
+        lang: guestLangOf(updated, restaurant.bookingLanguage),
         occasion: updated.occasion,
         notes: updated.notes,
         customFields: updated.customFields,
@@ -549,7 +554,7 @@ export async function PATCH(
         date: updated.date,
         time: updated.time,
         partySize: updated.partySize,
-        lang: restaurant.bookingLanguage,
+        lang: guestLangOf(updated, restaurant.bookingLanguage),
       }).catch((err) => console.error("reservation reopened mail failed", err));
     }
   }

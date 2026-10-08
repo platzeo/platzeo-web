@@ -12,6 +12,7 @@ import {
 } from "@/lib/db/schema";
 import { and, eq, gt, lt, sql } from "drizzle-orm";
 import { resourceBookingPublicSchema } from "@/lib/validations";
+import { withGuestLang } from "@/lib/guest-language";
 import { clientIp, generateSecureToken, hashToken } from "@/lib/security";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { computeResourcePriceCents } from "@/lib/resource-pricing";
@@ -81,7 +82,8 @@ export async function POST(
   if (!restaurant) {
     return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, "de", undefined, CORS);
   }
-  const lang = resolveBookingLang(restaurant.bookingLanguage);
+  // The restaurant's language until the form has said its own (below).
+  let lang = resolveBookingLang(restaurant.bookingLanguage);
   // Resource bookings are not counted against the quota, but they follow
   // every pause state.
   if (!restaurantIsLive(restaurant) || !(await loadBookingGate(restaurant)).extras.open) {
@@ -108,6 +110,11 @@ export async function POST(
     );
   }
   const data = parsed.data;
+  // The language the guest saw the form in (`/embed?lang=en` on a German
+  // restaurant): the errors from here on and the mail are in it, and the
+  // booking keeps it for every later mail. Not sent: the restaurant's.
+  const formLang = data.lang ?? null;
+  lang = formLang ?? lang;
   const startsAt = new Date(data.startsAt);
   const endsAt = new Date(data.endsAt);
   if (isNaN(startsAt.getTime()) || isNaN(endsAt.getTime())) {
@@ -326,6 +333,7 @@ export async function POST(
           priceCents,
           notes: data.notes ?? null,
           source: "online",
+          lang: formLang,
         })
         .returning();
 
@@ -362,7 +370,7 @@ export async function POST(
 
   const { booking, guest } = created;
 
-  const manageUrl = manageLink(slug, "resource", manageToken);
+  const manageUrl = withGuestLang(manageLink(slug, "resource", manageToken), booking);
 
   void sendResourceBookingConfirmedEmail({
     to: guest.email,

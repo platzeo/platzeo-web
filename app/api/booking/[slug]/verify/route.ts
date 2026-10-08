@@ -25,6 +25,7 @@ import {
 import { releaseReservationQuota } from "@/lib/billing/quota";
 import { newReservationManageUrl } from "@/lib/manage-links";
 import { formatRestaurantAddress } from "@/lib/restaurant-address";
+import { guestLangOf, withGuestLang } from "@/lib/guest-language";
 
 type VerifyFailure = "invalid" | "expired" | "already_verified" | "cancelled";
 
@@ -151,7 +152,8 @@ async function verify(request: NextRequest, slug: string, token: string | null, 
   if (!restaurant) {
     return verifyFailure("invalid", await langForSlug(slug), 400);
   }
-  const lang = resolveBookingLang(restaurant.bookingLanguage);
+  // The language the guest booked in, where the reservation has one.
+  const lang = guestLangOf(reservation, restaurant.bookingLanguage);
 
   const [guest] = await db
     .select()
@@ -288,7 +290,7 @@ async function verify(request: NextRequest, slug: string, token: string | null, 
       date: reservation.date,
       time: reservation.time,
       partySize: reservation.partySize,
-      manageUrl: await newReservationManageUrl(slug, reservation.id),
+      manageUrl: withGuestLang(await newReservationManageUrl(slug, reservation.id), reservation),
       lang,
       occasion: reservation.occasion,
       notes: reservation.notes,

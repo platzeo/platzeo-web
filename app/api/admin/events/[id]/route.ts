@@ -8,6 +8,7 @@ import { eventUpdateSchema } from "@/lib/validations";
 import { apiError, isUniqueViolation, readJson, validationError } from "@/lib/api-errors";
 import { eventDateErrors, parseEventInstant } from "@/lib/event-rules";
 import { sendEventCancelledEmail } from "@/lib/email/event-notices";
+import { guestLangOf } from "@/lib/guest-language";
 import { recordEvent, diff, touched } from "@/lib/events";
 import {
   eventNotFound,
@@ -170,6 +171,7 @@ export async function DELETE(
             lastName: eventSignups.lastName,
             email: eventSignups.email,
             partySize: eventSignups.partySize,
+            lang: eventSignups.lang,
           })
           .from(eventSignups)
           .where(and(eq(eventSignups.eventId, event.id), sql`${eventSignups.status} != 'cancelled'`))
@@ -201,7 +203,7 @@ export async function DELETE(
             eventTitle: deleted.title,
             eventStartsAt: deleted.startsAt,
             partySize: g.partySize,
-            lang: restaurant?.bookingLanguage,
+            lang: guestLangOf(g, restaurant?.bookingLanguage),
           }).catch((err) => {
             console.error("event cancellation mail failed", err);
             return false;

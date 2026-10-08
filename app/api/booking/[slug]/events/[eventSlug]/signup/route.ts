@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { events, eventSignups, restaurants } from "@/lib/db/schema";
 import { and, eq, sql } from "drizzle-orm";
 import { eventSignupSchema } from "@/lib/validations";
+import { guestLangOf, withGuestLang } from "@/lib/guest-language";
 import { clientIp } from "@/lib/security";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { sendEventSignupConfirmedEmail } from "@/lib/email";
@@ -49,7 +50,8 @@ export async function POST(
   if (!restaurant) {
     return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, "de", undefined, CORS);
   }
-  const lang = resolveBookingLang(restaurant.bookingLanguage);
+  // The restaurant's language until the form has said its own (below).
+  let lang = resolveBookingLang(restaurant.bookingLanguage);
 
   // Event signups are not counted against the quota, but they follow every
   // pause state (platform lock, paused or ended subscription, restaurant limit).
@@ -104,6 +106,11 @@ export async function POST(
     );
   }
   const data = parsed.data;
+  // The language the guest saw the form in (`/embed?lang=en` on a German
+  // restaurant): the errors from here on and the mail are in it, and the
+  // sign-up keeps it for every later mail. Not sent: the restaurant's.
+  const formLang = data.lang ?? null;
+  lang = formLang ?? lang;
   const partySize = data.partySize ?? 1;
   const email = data.email.trim().toLowerCase();
 
@@ -180,6 +187,7 @@ export async function POST(
           partySize,
           notes: data.notes ?? null,
           status: "confirmed",
+          lang: formLang,
         })
         .returning();
       await recordEvent(
@@ -220,8 +228,10 @@ export async function POST(
     eventEndsAt: event.endsAt,
     partySize: signup.partySize,
     priceCents: event.signupPriceCents,
-    manageUrl: eventSignupManageUrl(slug, signup.id),
-    lang,
+    // A repeated sign-up is answered in the language of this request, else
+    // in the one the sign-up was made in.
+    manageUrl: withGuestLang(eventSignupManageUrl(slug, signup.id), { lang: formLang ?? signup.lang }),
+    lang: formLang ?? guestLangOf(signup, restaurant.bookingLanguage),
   }).catch((err) => {
     console.error("event signup mail failed", err);
   });
