@@ -156,6 +156,8 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
     let cancelled = false;
     if (shownRange.current !== `${fromStr}|${toStr}`) {
       shownRange.current = `${fromStr}|${toStr}`;
+      // The loading state of the request this effect starts.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setLoading(true);
     }
     Promise.all([

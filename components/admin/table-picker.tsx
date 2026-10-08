@@ -81,6 +81,8 @@ export function TablePicker({
     if (!date || !time) return;
 
     let cancelled = false;
+    // The loading state of the request this effect starts.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true);
 
     fetch(
@@ -137,6 +139,22 @@ export function TablePicker({
 
   // Categorize available tables + combos into: recommended, other, combos
   const { recommended, other, availableCombos } = useMemo(() => {
+    function singleScore(t: TableAvailability): number {
+      const fit = tableFit(t.minCapacity, t.maxCapacity, partySize);
+      if (fit === "too_small") return 3;
+      if (fit === "too_large") return 2;
+      if (t.hasWarning) return 1;
+      return 0;
+    }
+
+    function comboScore(c: CombinationGroup): number {
+      const fit = tableFit(c.combinedMinCapacity, c.combinedMaxCapacity, partySize);
+      if (fit === "too_small") return 3;
+      if (fit === "too_large") return 2;
+      if (c.hasWarning) return 1;
+      return 0;
+    }
+
     const q = search.toLowerCase().trim();
 
     // Filter available single tables (hide booked + maintenance)
@@ -188,22 +206,6 @@ export function TablePicker({
 
     return { recommended: rec, other: oth, availableCombos: combos };
   }, [tables, combinations, search, partySize]);
-
-  function singleScore(t: TableAvailability): number {
-    const fit = tableFit(t.minCapacity, t.maxCapacity, partySize);
-    if (fit === "too_small") return 3;
-    if (fit === "too_large") return 2;
-    if (t.hasWarning) return 1;
-    return 0;
-  }
-
-  function comboScore(c: CombinationGroup): number {
-    const fit = tableFit(c.combinedMinCapacity, c.combinedMaxCapacity, partySize);
-    if (fit === "too_small") return 3;
-    if (fit === "too_large") return 2;
-    if (c.hasWarning) return 1;
-    return 0;
-  }
 
   function handleSelectSingle(tableId: string) {
     onChange(tableId, tableId ? [tableId] : []);

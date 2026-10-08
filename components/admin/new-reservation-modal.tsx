@@ -313,6 +313,28 @@ export function NewReservationModal() {
     : null;
 
   const { recommended, other, recommendedCombos, otherCombos } = useMemo(() => {
+    function scoreTableWithTags(t: TableAvailability, required: string[]): number {
+      // Penalize missing required tags heaviest so tag-matching fallbacks still
+      // win over tag-missing ones.
+      const tagMiss = required.length > 0 && !required.every((id) => (t.tags || []).includes(id));
+      let s = tagMiss ? 4 : 0;
+      const fit = tableFit(t.minCapacity, t.maxCapacity, form.partySize);
+      if (fit === "too_small") s += 3;
+      else if (fit === "too_large") s += 2;
+      else if (t.hasWarning) s += 1;
+      return s;
+    }
+
+    function scoreComboWithTags(c: CombinationGroup, required: string[]): number {
+      const tagMiss = required.length > 0 && !required.every((id) => (c.tags || []).includes(id));
+      let s = tagMiss ? 4 : 0;
+      const fit = tableFit(c.combinedMinCapacity, c.combinedMaxCapacity, form.partySize);
+      if (fit === "too_small") s += 3;
+      else if (fit === "too_large") s += 2;
+      else if (c.hasWarning) s += 1;
+      return s;
+    }
+
     const q = tableSearch.toLowerCase().trim();
     const required = form.requiredTagIds;
     const hasRequired = required.length > 0;
@@ -375,28 +397,6 @@ export function NewReservationModal() {
 
     return { recommended: rec, other: oth, recommendedCombos: recC, otherCombos: othC };
   }, [tables, combinations, tableSearch, form.partySize, form.requiredTagIds]);
-
-  function scoreTableWithTags(t: TableAvailability, required: string[]): number {
-    // Penalize missing required tags heaviest so tag-matching fallbacks still
-    // win over tag-missing ones.
-    const tagMiss = required.length > 0 && !required.every((id) => (t.tags || []).includes(id));
-    let s = tagMiss ? 4 : 0;
-    const fit = tableFit(t.minCapacity, t.maxCapacity, form.partySize);
-    if (fit === "too_small") s += 3;
-    else if (fit === "too_large") s += 2;
-    else if (t.hasWarning) s += 1;
-    return s;
-  }
-
-  function scoreComboWithTags(c: CombinationGroup, required: string[]): number {
-    const tagMiss = required.length > 0 && !required.every((id) => (c.tags || []).includes(id));
-    let s = tagMiss ? 4 : 0;
-    const fit = tableFit(c.combinedMinCapacity, c.combinedMaxCapacity, form.partySize);
-    if (fit === "too_small") s += 3;
-    else if (fit === "too_large") s += 2;
-    else if (c.hasWarning) s += 1;
-    return s;
-  }
 
   const totalAvailable = recommended.length + other.length + recommendedCombos.length + otherCombos.length;
   const hasRecommended = recommended.length + recommendedCombos.length > 0;

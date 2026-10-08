@@ -78,6 +78,8 @@ export function DayCalendar({ date, onDateChange }: DayCalendarProps) {
     let cancelled = false;
     if (shownRange.current !== `${dateStr}|${dateStr}`) {
       shownRange.current = `${dateStr}|${dateStr}`;
+      // The loading state of the request this effect starts.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setLoading(true);
     }
     api.admin

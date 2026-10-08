@@ -60,20 +60,13 @@ export function MonthCalendar({
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const firstDow = (firstOfMonth.getDay() + 6) % 7; // Mon=0
 
-  // Compute visible range (includes padding days from prev/next month)
-  const firstVisibleDate = useMemo(() => {
-    const d = new Date(year, month, 1);
-    d.setDate(d.getDate() - firstDow);
-    return d;
-  }, [year, month, firstDow]);
+  // Compute visible range (includes padding days from prev/next month).
+  // A day below 1 or past the end of the month rolls over into the next one.
+  const firstVisibleDate = new Date(year, month, 1 - firstDow);
 
   const totalCells = Math.ceil((firstDow + daysInMonth) / 7) * 7;
 
-  const lastVisibleDate = useMemo(() => {
-    const d = new Date(firstVisibleDate);
-    d.setDate(d.getDate() + totalCells - 1);
-    return d;
-  }, [firstVisibleDate, totalCells]);
+  const lastVisibleDate = new Date(year, month, totalCells - firstDow);
 
   const from = localDateStr(firstVisibleDate);
   const to = localDateStr(lastVisibleDate);
@@ -86,6 +79,8 @@ export function MonthCalendar({
     let cancelled = false;
     if (shownRange.current !== `${from}|${to}`) {
       shownRange.current = `${from}|${to}`;
+      // The loading state of the request this effect starts.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setLoading(true);
     }
     api.admin
@@ -161,8 +156,7 @@ export function MonthCalendar({
   // Build grid cells
   const cells: { date: Date; dateStr: string; isCurrentMonth: boolean }[] = [];
   for (let i = 0; i < totalCells; i++) {
-    const d = new Date(firstVisibleDate);
-    d.setDate(d.getDate() + i);
+    const d = new Date(year, month, 1 - firstDow + i);
     cells.push({
       date: d,
       dateStr: localDateStr(d),

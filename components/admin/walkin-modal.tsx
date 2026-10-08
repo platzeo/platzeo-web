@@ -41,6 +41,8 @@ export function WalkInModal() {
 
   useEffect(() => {
     if (open) {
+      // A fresh form every time the dialog opens.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setPartySize(2);
       setDisplayedPartySize(2);
       setTables([]);
@@ -56,6 +58,8 @@ export function WalkInModal() {
     if (!open) return;
 
     let cancelled = false;
+    // The loading state of the request this effect starts.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true);
 
     fetch(
@@ -115,7 +119,7 @@ export function WalkInModal() {
       });
 
     return { recommended: rec, recommendedCombos: recC, fallback: fb };
-  }, [tables, combinations, displayedPartySize, requiredTagIds]);
+  }, [tables, combinations, requiredTagIds]);
 
   const hasTagRequirement = requiredTagIds.length > 0;
   const noTagMatch = hasTagRequirement && recommended.length + recommendedCombos.length === 0 && fallback.length > 0;

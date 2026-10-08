@@ -92,6 +92,8 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
     let cancelled = false;
     if (shownRange.current !== `${from}|${to}`) {
       shownRange.current = `${from}|${to}`;
+      // The loading state of the request this effect starts.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setLoading(true);
     }
     api.admin
