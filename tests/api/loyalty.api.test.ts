@@ -161,7 +161,7 @@ describe("how much one call may move (AC-119, AC-120)", () => {
     // The price itself, with too few stamps: refused for that reason.
     const short = await post(host, `/api/admin/loyalty/cards/${card.cardId}/adjust`, { delta: -10, type: "redeem" });
     expect(short.status).toBe(409);
-    expect(short.json<Json>().error).toMatch(/Es fehlen noch 1 Stempel/);
+    expect(short.json<Json>().error).toMatch(/Es fehlt noch 1 Stempel/);
   });
 
   it("redeems a full card through the adjust route like the staff app does", async () => {
@@ -717,7 +717,7 @@ describe("the public sign-up (AC-114, AC-123, G-34)", () => {
   it("refuses a NUL character with a sentence and does not count it against the limit (AC-114)", async () => {
     const ip = "203.0.113.78";
     for (let i = 0; i < 6; i++) {
-      const res = await signup({ firstName: "A B", lastName: "Gast", email: uniqueEmail("nul"), consent: true }, ip);
+      const res = await signup({ firstName: "A0000B", lastName: "Gast", email: uniqueEmail("nul"), consent: true }, ip);
       expect(res.status, res.body).toBe(400);
       expect(res.json<Json>()).toMatchObject({ code: "INVALID_JSON", error: expect.stringMatching(/nicht gelesen/) });
     }
@@ -726,7 +726,7 @@ describe("the public sign-up (AC-114, AC-123, G-34)", () => {
 
     const staff = await post(owner, "/api/admin/loyalty/cards", {
       firstName: "Karla",
-      lastName: "Kar te",
+      lastName: "Kar0000te",
       email: uniqueEmail("nul"),
       sendEmail: false,
     });
