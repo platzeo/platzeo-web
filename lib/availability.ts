@@ -831,19 +831,28 @@ export function mergeResourceWindows(input: ResourceWindow[]): ResourceWindow[] 
 
 /**
  * Start minutes a resource offers on a day for a booking of
- * `durationMinutes`: on the slot grid of each window, ending inside it, and
- * never at 24:00 or later (same rule as `generateSlotMinutes`). The slots
- * route lists exactly these, the book route accepts exactly these.
+ * `durationMinutes`: on the slot grid of each window, ending inside it. The
+ * slots route lists exactly these, the book route accepts exactly these.
+ *
+ * Without `pastMidnight` no start lies at 24:00 or later (same rule as
+ * `generateSlotMinutes`). With it, a window that runs into the next day
+ * ("17:00" to "25:00") also offers the starts after midnight, as minutes
+ * above 1440: they belong to the evening the window opened on. An activity
+ * booking is stored by its instant, so unlike a table reservation it cannot
+ * land on the wrong calendar day.
  */
 export function resourceStartMinutes(
   windows: ResourceWindow[],
   durationMinutes: number,
   slotIntervalMinutes: number,
+  pastMidnight = false,
 ): number[] {
   const interval = Math.max(5, slotIntervalMinutes || 30);
   const seen = new Set<number>();
   for (const w of mergeResourceWindows(windows)) {
-    const lastStart = Math.min(w.endMin - durationMinutes, MINUTES_PER_DAY - 1);
+    const lastStart = pastMidnight
+      ? w.endMin - durationMinutes
+      : Math.min(w.endMin - durationMinutes, MINUTES_PER_DAY - 1);
     for (let m = w.startMin; m <= lastStart; m += interval) seen.add(m);
   }
   return [...seen].sort((a, b) => a - b);

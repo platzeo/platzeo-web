@@ -645,4 +645,39 @@ describe("the public booking routes", () => {
     expect(times[0]).toBe("17:00");
     expect(times).toContain("23:30");
   });
+
+  // AR-09: until 25:00 means a booking can start at midnight. The booking
+  // page asks for those starts; a caller that builds the start from the date
+  // and "HH:MM" does not get them, because "00:00" on that list is the next day.
+  it("offer the starts after midnight to the booking page, and take one", async () => {
+    const url = `/api/booking/${slug}/resources/${res.id}/slots?date=${dayIn(4)}&partySize=2&durationMinutes=60`;
+    const plain = json(await tenantRequest(slug, url)).slots as Json[];
+    expect(plain.some((s) => s.nextDay)).toBe(false);
+    expect(plain.at(-1)?.time).toBe("23:30");
+    expect(plain[0].startsAt).toBe(at(4, "17:00").toISOString());
+
+    const asked = json(await tenantRequest(slug, `${url}&pastMidnight=1`)).slots as Json[];
+    const late = asked.filter((s) => s.nextDay);
+    // One hour until 01:00: 00:00 fits, 00:30 would end at 01:30.
+    expect(late.map((s) => s.time)).toEqual(["00:00"]);
+    expect(late[0].startsAt).toBe(at(5, "00:00").toISOString());
+    expect(asked.filter((s) => !s.nextDay).map((s) => s.time)).toEqual(plain.map((s) => s.time));
+
+    const taken = await book(at(5, "00:00"), 60);
+    expect(taken.status, taken.body).toBe(201);
+    for (const [time, label] of [["00:30", "would end after closing"], ["03:00", "long after closing"]]) {
+      const refused = await book(at(5, time), 60);
+      expect([refused.status, json(refused).code], label).toEqual([400, "RESOURCE_OUTSIDE_HOURS"]);
+    }
+  });
+
+  // AR-06: the page offers 60, 90 and 120 minutes for this activity.
+  it("refuse a duration between two that the booking page offers", async () => {
+    const refused = await book(at(4, "18:00"), 75);
+    expect([refused.status, json(refused).code]).toEqual([400, "RESOURCE_DURATION_NOT_OFFERED"]);
+    expect(json(refused).error).toContain("30 Minuten");
+    const slots = await tenantRequest(slug, `/api/booking/${slug}/resources/${res.id}/slots?date=${dayIn(4)}&partySize=2&durationMinutes=75`);
+    expect([slots.status, json(slots).code]).toEqual([400, "RESOURCE_DURATION_NOT_OFFERED"]);
+    expect((await book(at(4, "18:00"), 90)).status).toBe(201);
+  });
 });

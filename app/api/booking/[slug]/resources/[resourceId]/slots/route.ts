@@ -9,7 +9,9 @@ import {
 import { and, eq, gt, lt, sql } from "drizzle-orm";
 import { addDaysStr, isDateStr, todayStr, zonedMidnight } from "@/lib/dates";
 import {
+  MINUTES_PER_DAY,
   bufferedOverlap,
+  checkResourceAdvance,
   instantToMinutes,
   minutesToTime,
   resourceStartMinutes,
@@ -17,6 +19,7 @@ import {
   slotInstant,
 } from "@/lib/availability";
 import { loadResourceDay } from "@/lib/resource-hours";
+import { isOfferedDuration } from "@/lib/resource-slots";
 import {
   bookingError,
   bookingErrorResponse,
@@ -49,6 +52,12 @@ export async function GET(
   const date = sp.get("date");
   const partySizeStr = sp.get("partySize");
   const durationStr = sp.get("durationMinutes");
+  // Asked for by the booking page: also the starts after midnight of a
+  // window that runs into the next day. They come with `nextDay: true` and
+  // every slot carries its instant in `startsAt`. Callers that build the
+  // start from the date and "HH:MM" themselves do not get them, because
+  // "00:30" on Friday's list means Saturday 00:30.
+  const pastMidnight = sp.get("pastMidnight") === "1";
 
   if (!date || !partySizeStr || !durationStr) {
     // date, partySize and durationMinutes are required
@@ -126,6 +135,16 @@ export async function GET(
       CORS,
     );
   }
+  // The same durations the book route accepts.
+  if (!isOfferedDuration(resource, duration)) {
+    return bookingErrorResponse(
+      "RESOURCE_DURATION_NOT_OFFERED",
+      400,
+      lang,
+      { min: resource.minDurationMinutes, step: Math.max(5, resource.slotIntervalMinutes || 30) },
+      CORS,
+    );
+  }
 
   const now = new Date();
   const today = todayStr();
@@ -191,12 +210,17 @@ export async function GET(
   const quantity = Math.max(1, resource.quantity);
   const buffer = resource.bufferMinutes;
 
-  const slots: { time: string; available: boolean }[] = [];
+  const slots: { time: string; available: boolean; startsAt: string; nextDay?: true }[] = [];
 
-  // A booking must end within a window and start on the grid, before 24:00.
-  for (const m of resourceStartMinutes(windows, duration, resource.slotIntervalMinutes)) {
+  // A booking must end within a window and start on the grid; after 24:00
+  // only for the booking page (see `pastMidnight` above).
+  for (const m of resourceStartMinutes(windows, duration, resource.slotIntervalMinutes, pastMidnight)) {
+    const instant = slotInstant(date, m);
     // Skip slots inside the minimum advance window
-    if (slotInstant(date, m).getTime() < earliestStartMs) continue;
+    if (instant.getTime() < earliestStartMs) continue;
+    // A start after midnight lies on the next calendar day, which may be
+    // beyond the booking window: the book route would refuse it.
+    if (m >= MINUTES_PER_DAY && checkResourceAdvance(resource, instant, now)) continue;
 
     const start = m;
     const end = m + duration;
@@ -210,8 +234,10 @@ export async function GET(
       0,
     );
     slots.push({
-      time: minutesToTime(m),
+      time: minutesToTime(m % MINUTES_PER_DAY),
       available: !blocked && overlapping < quantity,
+      startsAt: instant.toISOString(),
+      ...(m >= MINUTES_PER_DAY ? { nextDay: true as const } : {}),
     });
   }
 

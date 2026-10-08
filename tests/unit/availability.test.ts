@@ -939,6 +939,16 @@ describe("resource opening windows", () => {
     expect(resourceStartMinutes(late, 60, 60)).toEqual([1320, 1380]);
     expect(resourceStartMinutes([{ startMin: 660, endMin: 840 }], 60, 30)).not.toContain(667);
   });
+
+  // AR-09: the booking page asks for the starts after midnight as well.
+  it("offers the starts after midnight of a window that runs into the next day, when asked", () => {
+    const late = [{ startMin: 1320, endMin: 1560 }]; // 22:00 to 02:00
+    expect(resourceStartMinutes(late, 60, 60, true)).toEqual([1320, 1380, 1440, 1500]);
+    expect(resourceStartMinutes(late, 60, 30, true)).toContain(1470);
+    // Still ending inside the window, and nothing new for a window that ends before midnight.
+    expect(resourceStartMinutes(late, 120, 60, true)).toEqual([1320, 1380, 1440]);
+    expect(resourceStartMinutes([{ startMin: 660, endMin: 840 }], 60, 30, true)).toEqual([660, 690, 720, 750, 780]);
+  });
 });
 
 // G-10: a party above the request threshold can be larger than every table.

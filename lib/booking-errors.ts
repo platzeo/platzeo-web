@@ -50,6 +50,7 @@ export const BOOKING_ERROR_CODES = [
   "RESOURCE_OUTSIDE_HOURS",
   "RESOURCE_INVALID_RANGE",
   "RESOURCE_DURATION_OUT_OF_RANGE",
+  "RESOURCE_DURATION_NOT_OFFERED",
   "RESOURCE_PARTY_SIZE_TOO_LARGE",
   "RESOURCE_SLOT_TAKEN",
   "RESOURCE_BLOCKED",
@@ -129,6 +130,10 @@ const DE: BookingErrorMessages = {
   RESOURCE_INVALID_RANGE: "Ungültiger Zeitraum",
   RESOURCE_DURATION_OUT_OF_RANGE: (p) =>
     `Die Dauer muss zwischen ${num(p.min)} und ${num(p.max)} Minuten liegen`,
+  RESOURCE_DURATION_NOT_OFFERED: (p) =>
+    p.step != null && num(p.step) > 0
+      ? `Diese Dauer wird nicht angeboten – buchbar sind ${num(p.min)} Minuten und länger in Schritten von ${num(p.step)} Minuten`
+      : "Diese Dauer wird nicht angeboten",
   RESOURCE_PARTY_SIZE_TOO_LARGE: (p) =>
     `Maximal ${num(p.max)} ${num(p.max) === 1 ? "Person" : "Personen"}`,
   RESOURCE_SLOT_TAKEN: "Dieser Zeitraum ist bereits belegt",
@@ -196,6 +201,10 @@ const EN: BookingErrorMessages = {
   RESOURCE_INVALID_RANGE: "Invalid time range",
   RESOURCE_DURATION_OUT_OF_RANGE: (p) =>
     `The duration must be between ${num(p.min)} and ${num(p.max)} minutes`,
+  RESOURCE_DURATION_NOT_OFFERED: (p) =>
+    p.step != null && num(p.step) > 0
+      ? `This duration is not offered – you can book ${num(p.min)} minutes or longer in steps of ${num(p.step)} minutes`
+      : "This duration is not offered",
   RESOURCE_PARTY_SIZE_TOO_LARGE: (p) =>
     `Maximum ${num(p.max)} ${num(p.max) === 1 ? "guest" : "guests"}`,
   RESOURCE_SLOT_TAKEN: "This time slot is already booked",

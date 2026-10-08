@@ -11,6 +11,7 @@ import { isRestaurantClosedOn } from "@/lib/closures";
 import { db } from "@/lib/db";
 import { resourceOpeningHours, shifts, type resources } from "@/lib/db/schema";
 import {
+  MINUTES_PER_DAY,
   getShiftsForDate,
   mergeResourceWindows,
   resourceStartMinutes,
@@ -18,7 +19,7 @@ import {
   timeToMinutes,
   type ResourceWindow,
 } from "@/lib/availability";
-import { dateStrInTz, minuteOfDayInTz } from "@/lib/dates";
+import { addDaysStr, dateStrInTz, minuteOfDayInTz } from "@/lib/dates";
 
 type ResourceHoursConfig = Pick<
   typeof resources.$inferSelect,
@@ -92,8 +93,26 @@ export async function resourceTimeProblem(
 ): Promise<ResourceTimeProblem | null> {
   // To the minute: a start with seconds is on no grid.
   if (startsAt.getTime() % 60_000 !== 0) return "outside_hours";
-  const day = await loadResourceDay(resource, dateStrInTz(startsAt));
-  if (day.closedDay || day.windows.length === 0) return "closed";
-  const starts = resourceStartMinutes(day.windows, durationMinutes, resource.slotIntervalMinutes);
-  return starts.includes(minuteOfDayInTz(startsAt)) ? null : "outside_hours";
+  const date = dateStrInTz(startsAt);
+  const minute = minuteOfDayInTz(startsAt);
+  const [day, dayBefore] = await Promise.all([
+    loadResourceDay(resource, date),
+    loadResourceDay(resource, addDaysStr(date, -1)),
+  ]);
+  const open = !day.closedDay && day.windows.length > 0;
+  if (open && resourceStartMinutes(day.windows, durationMinutes, resource.slotIntervalMinutes).includes(minute)) {
+    return null;
+  }
+  // A start after midnight may belong to the window that opened the evening
+  // before (00:30 inside Friday's 17:00 to 25:00): the slots route offers it
+  // on Friday's list.
+  if (
+    !dayBefore.closedDay &&
+    resourceStartMinutes(dayBefore.windows, durationMinutes, resource.slotIntervalMinutes, true).includes(
+      minute + MINUTES_PER_DAY,
+    )
+  ) {
+    return null;
+  }
+  return open ? "outside_hours" : "closed";
 }

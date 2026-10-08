@@ -7,7 +7,9 @@ import {
   displayClock,
   endForStorage,
   endsNextDay,
+  isOfferedDuration,
   normaliseOpeningHours,
+  offeredDurations,
   openingHoursProblems,
   openingWindows,
   storedClock,
@@ -26,6 +28,26 @@ const row = (dayOfWeek: number, startTime: string, endTime: string, isActive = t
 const TEN_TO_TEN: OpeningWindow[] = [{ startMin: 600, endMin: 1320 }];
 const at = (date: string, time: string) => zonedDateTime(date, time, "Europe/Berlin");
 const plusMinutes = (d: Date, minutes: number) => new Date(d.getTime() + minutes * 60_000);
+
+// AR-06: 75 minutes were accepted where the page offers 60 and 90.
+describe("the durations the booking page offers", () => {
+  it("run from the minimum in steps of the slot grid up to the maximum", () => {
+    expect(offeredDurations(RULES)).toEqual([60, 90, 120]);
+    expect(offeredDurations({ slotIntervalMinutes: 30, minDurationMinutes: 45, maxDurationMinutes: 120 })).toEqual([45, 75, 105]);
+    expect(offeredDurations({ slotIntervalMinutes: 60, minDurationMinutes: 240, maxDurationMinutes: 480 })).toEqual([240, 300, 360, 420, 480]);
+    expect(offeredDurations({ slotIntervalMinutes: 30, minDurationMinutes: 60, maxDurationMinutes: 60 })).toEqual([60]);
+  });
+
+  it("are the only ones accepted", () => {
+    for (const d of [60, 90, 120]) expect(isOfferedDuration(RULES, d), String(d)).toBe(true);
+    for (const d of [30, 59, 75, 100, 121, 150]) expect(isOfferedDuration(RULES, d), String(d)).toBe(false);
+    // The steps start at the minimum, not at zero.
+    const odd = { slotIntervalMinutes: 30, minDurationMinutes: 45, maxDurationMinutes: 120 };
+    expect(isOfferedDuration(odd, 75)).toBe(true);
+    expect(isOfferedDuration(odd, 60)).toBe(false);
+    expect(isOfferedDuration(odd, 120)).toBe(false);
+  });
+});
 
 describe("clock strings", () => {
   it("reads times with and without seconds and past midnight", () => {

@@ -33,6 +33,7 @@ import {
 } from "@/lib/booking-errors";
 import { manageUrl as manageLink } from "@/lib/manage-links";
 import { resourceTimeProblem } from "@/lib/resource-hours";
+import { isOfferedDuration } from "@/lib/resource-slots";
 import { loadBookingGate } from "@/lib/billing/gate";
 import { inInactiveCategory } from "@/lib/resource-category";
 import { recordEvent, initial, shortGuestName } from "@/lib/events";
@@ -136,6 +137,17 @@ export async function POST(
       400,
       lang,
       { min: resource.minDurationMinutes, max: resource.maxDurationMinutes },
+      CORS,
+    );
+  }
+  // Only the durations the page offers: from the minimum in steps of the
+  // slot grid. 75 minutes used to be accepted where the page has 60 and 90.
+  if (!isOfferedDuration(resource, durationMinutes)) {
+    return bookingErrorResponse(
+      "RESOURCE_DURATION_NOT_OFFERED",
+      400,
+      lang,
+      { min: resource.minDurationMinutes, step: Math.max(5, resource.slotIntervalMinutes || 30) },
       CORS,
     );
   }

@@ -164,6 +164,25 @@ export function openingWindows(rows: readonly Pick<OpeningHoursRow, "startTime" 
   return out;
 }
 
+/**
+ * The durations the booking page offers: from the minimum in steps of the
+ * slot grid up to the maximum. The public routes accept exactly these, so a
+ * booking of 75 minutes cannot slip in where the page offers 60 and 90.
+ */
+export function offeredDurations(rules: BookingTimeRules): number[] {
+  const interval = Math.max(5, rules.slotIntervalMinutes || 30);
+  const out: number[] = [];
+  for (let d = rules.minDurationMinutes; d <= rules.maxDurationMinutes; d += interval) out.push(d);
+  return out;
+}
+
+/** Is this one of the durations the booking page offers? */
+export function isOfferedDuration(rules: BookingTimeRules, durationMinutes: number): boolean {
+  if (durationMinutes < rules.minDurationMinutes || durationMinutes > rules.maxDurationMinutes) return false;
+  const interval = Math.max(5, rules.slotIntervalMinutes || 30);
+  return (durationMinutes - rules.minDurationMinutes) % interval === 0;
+}
+
 export type BookingTimeProblem =
   /** Nothing is open on that day. */
   | "closed"
