@@ -48,6 +48,12 @@ export const TABLES = {
   stripeEvents: s.stripeEvents,
   // Filled by lib/db/seed-docs.ts, which seed.ts runs after the world.
   docCategories: s.docCategories,
+  // Billing (filled by seed/billing.ts).
+  stripeObjects: s.stripeObjects,
+  billingPeriods: s.billingPeriods,
+  reservationUsage: s.reservationUsage,
+  creditLedger: s.creditLedger,
+  billingNotifications: s.billingNotifications,
   docArticles: s.docArticles,
 } as const;
 
