@@ -297,6 +297,7 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p("POST", `${B}/addon`, "billing.manage"),
   ...p("POST", `${B}/cancel`, "billing.manage"),
   ...p("POST", `${B}/checkout`, "billing.manage"),
+  ...p("GET", `${B}/invoices`, "billing.read"),
   ...p("POST", `${B}/pack`, "billing.manage"),
   ...p(["POST", "PUT"], `${B}/plan`, "billing.manage"),
   ...p("POST", `${B}/plan/preview`, "billing.manage"),
