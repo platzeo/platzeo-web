@@ -212,22 +212,23 @@ export default function TableEditorPage() {
                               {table.name}
                             </p>
                             <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5 truncate">
-                              {table.area} · {table.minCapacity}–{table.maxCapacity}P
+                              {table.area}
                             </p>
                           </div>
                         </div>
 
-                        {/* Plain text, as on the "Tische" page: no pills. */}
-                        {(table.isOnlineBookable || table.isCombinable || hasCombinable) && (
-                          <p className="text-xs text-[var(--color-on-surface-variant)] mt-3">
-                            {[
-                              table.isOnlineBookable ? "Online buchbar" : null,
-                              table.isCombinable || hasCombinable ? "Kombinierbar" : null,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </p>
-                        )}
+                        {/* Plain text, as on the "Tische" page: no pills. The
+                            capacity stands here, where the buttons of a touch
+                            screen do not cut it off. */}
+                        <p className="text-xs text-[var(--color-on-surface-variant)] mt-3">
+                          {[
+                            `${table.minCapacity}–${table.maxCapacity} Personen`,
+                            table.isOnlineBookable ? "Online buchbar" : null,
+                            table.isCombinable || hasCombinable ? "Kombinierbar" : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
                         {table.tags.some((id) => tagNameById[id]) && (
                           <p className="text-xs text-[var(--color-on-surface-variant)] mt-1 break-words">
                             {table.tags.map((id) => tagNameById[id]).filter(Boolean).join(", ")}
