@@ -106,12 +106,15 @@ export function Sidebar() {
         className={cn(
           "w-60 flex flex-col bg-[var(--color-inverse-surface)] select-none",
           // Mobile: fixed overlay (full viewport height)
-          "fixed inset-y-0 left-0 z-50 transition-[translate,visibility] duration-200 ease-out",
+          "fixed inset-y-0 left-0 z-50 transition-[translate] duration-200 ease-out",
           // Desktop: fill parent flex container (respects impersonation bar)
           "md:relative md:translate-x-0 md:inset-auto md:h-auto md:self-stretch",
           // Closed below md it is off screen and hidden: its links must not
-          // be reached by Tab or read out. (Hidden only after it slid out.)
-          sidebarOpen ? "translate-x-0" : "-translate-x-full max-md:invisible"
+          // be reached by Tab or read out. Hiding waits until it has slid
+          // out; showing is immediate, so focus can move into it at once.
+          sidebarOpen
+            ? "translate-x-0"
+            : "-translate-x-full max-md:invisible max-md:transition-[translate,visibility]"
         )}
       >
         {/* Mobile close button */}
@@ -158,7 +161,7 @@ export function Sidebar() {
                 href={href}
                 onClick={() => setSidebarOpen(false)}
                 className={cn(
-                  "flex items-center gap-3 px-3 py-2.5 rounded-md text-sm transition-all duration-150 group",
+                  "flex items-center gap-3 px-3 py-2.5 pointer-coarse:min-h-11 rounded-md text-sm transition-all duration-150 group",
                   active
                     ? "bg-white/10 text-[var(--color-inverse-on-surface)]"
                     : "text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)]"
