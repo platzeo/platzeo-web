@@ -446,6 +446,13 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     [],
   );
   const dismissNotice = useCallback(() => setNotice(null), []);
+  // A notice that is still showing would lie over the buttons of a dialog
+  // that opens now (components/ui/modal.tsx sends the event).
+  useEffect(() => {
+    const clear = () => setNotice(null);
+    window.addEventListener("platzeo:dialog-opened", clear);
+    return () => window.removeEventListener("platzeo:dialog-opened", clear);
+  }, []);
 
   const refetchTables = useCallback(async () => {
     try {

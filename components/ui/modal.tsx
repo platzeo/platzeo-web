@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useEffect, useId } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useDialog } from "./use-dialog";
@@ -28,9 +28,19 @@ interface ModalProps {
   error?: React.ReactNode;
 }
 
+/** Sent on `window` whenever a `Modal` opens. */
+export const DIALOG_OPENED_EVENT = "platzeo:dialog-opened";
+
 export function Modal({ open, onClose, title, children, className, dirty, footer, error }: ModalProps) {
   const titleId = useId();
   const { panelRef, confirming, requestClose, discard, keepEditing } = useDialog(open, onClose, dirty);
+
+  // A confirmation line of the action before lies at the bottom of the
+  // screen, on a phone right over this dialog's buttons. Whoever shows such
+  // lines (lib/store.tsx in the admin) takes them away when a dialog opens.
+  useEffect(() => {
+    if (open) window.dispatchEvent(new Event(DIALOG_OPENED_EVENT));
+  }, [open]);
 
   if (!open) return null;
 
