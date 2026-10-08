@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
@@ -53,6 +54,16 @@ export function SettingsNav({
     return needed.length === 0 || canAny(needed);
   });
 
+  // On a phone the list scrolls sideways: bring the current section into view.
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const list = nav.current;
+    const current = list?.querySelector<HTMLElement>("[aria-current='page']");
+    if (!list || !current || list.scrollWidth <= list.clientWidth) return;
+    const left = current.getBoundingClientRect().left - list.getBoundingClientRect().left + list.scrollLeft;
+    list.scrollLeft = left - (list.clientWidth - current.offsetWidth) / 2;
+  }, [active]);
+
   const base = "whitespace-nowrap text-left px-3 py-2 rounded-md text-sm transition-colors";
   const on = "bg-[var(--color-surface-container-lowest)] font-medium text-[var(--color-primary)]";
   const off = "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]";
@@ -60,6 +71,7 @@ export function SettingsNav({
   return (
     <aside className="md:w-52 bg-[var(--color-surface-container-low)] md:py-6 px-3 flex-shrink-0 border-b md:border-b-0 md:border-r border-[var(--color-surface-container)]">
       <nav
+        ref={nav}
         aria-label="Bereiche der Einstellungen"
         className="flex md:flex-col gap-0.5 overflow-x-auto py-2 md:py-0 md:space-y-0.5"
       >
@@ -121,7 +133,9 @@ export function SettingsShell({
       <AdminHeader title="Einstellungen" subtitle={subtitle} />
       <div className="flex flex-col md:flex-row flex-1 min-h-0">
         <SettingsNav active={active} />
-        <main className="flex-1 min-w-0 px-4 sm:px-8 py-6 sm:py-8 overflow-y-auto">{children}</main>
+        {/* No scroll box of its own: the page column scrolls, so a save bar
+            can stick to the bottom of the window. */}
+        <main className="flex-1 min-w-0 px-4 sm:px-8 py-6 sm:py-8">{children}</main>
       </div>
     </div>
   );

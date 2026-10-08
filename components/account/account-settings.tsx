@@ -179,6 +179,8 @@ export function AccountSettings() {
           {profile.email.trim().toLowerCase() !== savedEmail.trim().toLowerCase() && savedEmail !== "" && (
             <div className="space-y-1.5">
               <Input
+                // Its own id: the password form below has a field with the same label.
+                id="email-change-password"
                 label="Aktuelles Passwort"
                 type="password"
                 value={emailPassword}
