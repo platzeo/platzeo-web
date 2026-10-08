@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { localDateStr, cn } from "@/lib/utils";
+import { daysBetweenStr, todayAsLocalDate, todayStr as restaurantToday } from "@/lib/dates";
 import { useAdminStore } from "@/lib/store";
 import type { ReservationStatus } from "@/lib/types";
 
@@ -123,7 +124,8 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
 
   const fromStr = localDateStr(rangeStart);
   const toStr = localDateStr(rangeEnd);
-  const todayStr = localDateStr();
+  // The restaurant's today, not the browser's.
+  const todayStr = restaurantToday();
 
   useEffect(() => {
     let cancelled = false;
@@ -218,12 +220,10 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
         widthPct: ((end - start) / totalMinutes) * 100,
       };
     }
-    // day-unit mode: each day = 24*60 minutes
-    const dayIndex = Math.floor(
-      (new Date(r.date).setHours(0, 0, 0, 0) -
-        rangeStart.setHours(0, 0, 0, 0)) /
-        86400000,
-    );
+    // day-unit mode: each day = 24*60 minutes. Counted in calendar days:
+    // dividing local midnights by 24 hours is one day short after the
+    // clocks go forward, and off by one west of UTC.
+    const dayIndex = daysBetweenStr(fromStr, r.date);
     if (dayIndex < 0 || dayIndex >= rangeDays) return null;
     const startMin = dayIndex * 24 * 60 + timeToMinutes(r.time);
     const endMin = startMin + (r.durationMinutes || 90);
@@ -236,7 +236,6 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
   const utilization = useMemo(() => {
     if (sortedTables.length === 0 || totalUnits === 0) return 0;
     let occupied = 0;
-    const startDayMs = new Date(rangeStart).setHours(0, 0, 0, 0);
     for (const t of sortedTables) {
       const list = resByTable.get(t.id) || [];
       for (const r of list) {
@@ -248,9 +247,7 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
           );
           if (end > start) occupied += end - start;
         } else {
-          const dayIndex = Math.floor(
-            (new Date(r.date).setHours(0, 0, 0, 0) - startDayMs) / 86400000,
-          );
+          const dayIndex = daysBetweenStr(fromStr, r.date);
           if (dayIndex < 0 || dayIndex >= rangeDays) continue;
           occupied += r.durationMinutes || 90;
         }
@@ -263,7 +260,7 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
     resByTable,
     range,
     rangeDays,
-    rangeStart,
+    fromStr,
     startHour,
     endHour,
     totalUnits,
@@ -403,7 +400,7 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
             ))}
           </div>
           <button
-            onClick={() => onDateChange(new Date())}
+            onClick={() => onDateChange(todayAsLocalDate())}
             className="px-3 h-7 rounded-full text-xs font-bold uppercase tracking-[0.04em] bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)] transition-colors"
           >
             Heute

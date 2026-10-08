@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { api } from "@/lib/api";
-import { localDateStr } from "@/lib/utils";
+import { todayStr } from "@/lib/dates";
 
 const DAY_LABELS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 
@@ -13,7 +13,8 @@ interface CalendarPickerProps {
 }
 
 export function CalendarPicker({ selectedDate, onSelect }: CalendarPickerProps) {
-  const today = localDateStr();
+  // The restaurant's today, not the browser's.
+  const today = todayStr();
 
   const [viewYear, setViewYear] = useState(() =>
     parseInt(selectedDate.slice(0, 4), 10)

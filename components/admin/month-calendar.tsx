@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { localDateStr, cn } from "@/lib/utils";
+import { todayAsLocalDate, todayStr as restaurantToday } from "@/lib/dates";
 import { useAdminStore } from "@/lib/store";
 import type { ReservationStatus } from "@/lib/types";
 
@@ -116,10 +117,11 @@ export function MonthCalendar({
     onDateChange(new Date(year, month + 1, 1));
   }
   function goToday() {
-    onDateChange(new Date());
+    onDateChange(todayAsLocalDate());
   }
 
-  const todayStr = localDateStr();
+  // The restaurant's today, not the browser's.
+  const todayStr = restaurantToday();
 
   const monthLabel = new Intl.DateTimeFormat("de-DE", {
     month: "long",

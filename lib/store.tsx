@@ -21,7 +21,7 @@ import type {
 } from "./types";
 import { api } from "./api";
 import { useAccess } from "@/components/access-provider";
-import { localDateStr } from "./utils";
+import { todayStr } from "./dates";
 import { migrateFloorPlanElements } from "./floor-plan-migrate";
 
 /* ── Modal state ─────────────────────────────────────────────────── */
@@ -110,10 +110,6 @@ interface AdminStore {
 
 /* ── Context ─────────────────────────────────────────────────────── */
 const AdminContext = createContext<AdminStore | null>(null);
-
-function toDateStr(d: Date = new Date()) {
-  return localDateStr(d);
-}
 
 /** Truncate "HH:MM:SS" → "HH:MM" */
 function fmtTime(t: string) {
@@ -208,7 +204,9 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [tablePresets, setTablePresets] = useState<TablePreset[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedDate, setSelectedDateRaw] = useState(toDateStr());
+  // The restaurant's today, not the day of the browser or of the server that
+  // renders the page.
+  const [selectedDate, setSelectedDateRaw] = useState(() => todayStr());
   const [modal, setModal] = useState<ModalState>({ type: "none" });
   const [sidebarOpen, setSidebarOpen] = useState(false);
 

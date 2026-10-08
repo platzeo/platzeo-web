@@ -154,3 +154,46 @@ export function zonedDayRange(
 ): { start: Date; end: Date } {
   return { start: zonedMidnight(from, tz), end: zonedMidnight(addDaysStr(to, 1), tz) };
 }
+
+/** The last millisecond of the calendar day `dateStr` in `tz`. */
+export function zonedEndOfDay(dateStr: string, tz: string = DEFAULT_TIMEZONE): Date {
+  return new Date(zonedMidnight(addDaysStr(dateStr, 1), tz).getTime() - 1);
+}
+
+/**
+ * The restaurant's current calendar day as a `Date` at midnight in the zone
+ * of the runtime. For calendar widgets that calculate with the local fields
+ * of a `Date` (`getDate`, `setDate`, `localDateStr`): seed them with this
+ * instead of `new Date()`, whose local fields are the day of the browser or
+ * of the server that renders the page.
+ */
+export function todayAsLocalDate(now: Date = new Date(), tz: string = DEFAULT_TIMEZONE): Date {
+  const p = zonedParts(now, tz);
+  return new Date(p.year, p.month - 1, p.day);
+}
+
+/**
+ * The value for an `<input type="datetime-local">` ("YYYY-MM-DDTHH:MM") that
+ * shows `instant` as wall-clock time in `tz`. Empty for a missing or invalid
+ * instant.
+ */
+export function toDateTimeLocalValue(
+  instant: Date | string | null | undefined,
+  tz: string = DEFAULT_TIMEZONE,
+): string {
+  if (!instant) return "";
+  const d = typeof instant === "string" ? new Date(instant) : instant;
+  if (Number.isNaN(d.getTime())) return "";
+  return `${dateStrInTz(d, tz)}T${timeStrInTz(d, tz)}`;
+}
+
+/**
+ * The instant for the value of an `<input type="datetime-local">`, read as
+ * wall-clock time in `tz` (not in the zone of the browser). null when the
+ * value is empty or not a real date and time.
+ */
+export function fromDateTimeLocalValue(value: string, tz: string = DEFAULT_TIMEZONE): Date | null {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/.exec(value ?? "");
+  if (!m || !isDateStr(m[1]) || Number(m[2]) > 23 || Number(m[3]) > 59) return null;
+  return zonedDateTime(m[1], `${m[2]}:${m[3]}`, tz);
+}

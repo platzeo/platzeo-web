@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { localDateStr, cn } from "@/lib/utils";
+import { minuteOfDayInTz, todayAsLocalDate, todayStr as restaurantToday } from "@/lib/dates";
 import { useAdminStore } from "@/lib/store";
 import type { ReservationStatus } from "@/lib/types";
 
@@ -168,7 +169,8 @@ export function DayCalendar({ date, onDateChange }: DayCalendarProps) {
   const [loading, setLoading] = useState(true);
 
   const dateStr = localDateStr(date);
-  const todayStr = localDateStr();
+  // Today and the time line follow the restaurant's clock, not the browser's.
+  const todayStr = restaurantToday();
 
   useEffect(() => {
     let cancelled = false;
@@ -196,7 +198,7 @@ export function DayCalendar({ date, onDateChange }: DayCalendarProps) {
     onDateChange(addDays(date, 1));
   }
   function goToday() {
-    onDateChange(new Date());
+    onDateChange(todayAsLocalDate());
   }
 
   const dayOfWeek = (date.getDay() + 6) % 7; // Mon=0
@@ -376,8 +378,7 @@ export function DayCalendar({ date, onDateChange }: DayCalendarProps) {
                 {/* Current time indicator */}
                 {isToday &&
                   (() => {
-                    const now = new Date();
-                    const nowMin = now.getHours() * 60 + now.getMinutes();
+                    const nowMin = minuteOfDayInTz(new Date());
                     if (nowMin < startHour * 60 || nowMin > endHour * 60)
                       return null;
                     const top = (nowMin - startHour * 60) * 0.8;

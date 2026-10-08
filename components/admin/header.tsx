@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { NotificationPanel } from "@/components/admin/notification-panel";
 import { useAdminStore } from "@/lib/store";
 import { formatDate } from "@/lib/utils";
+import { todayAsLocalDate } from "@/lib/dates";
 
 interface AdminHeaderProps {
   title: string;
@@ -14,7 +15,9 @@ interface AdminHeaderProps {
 }
 
 export function AdminHeader({ title, subtitle, action }: AdminHeaderProps) {
-  const today = new Date();
+  // The restaurant's day, whatever zone the browser (or the server that
+  // renders this first) is in.
+  const today = todayAsLocalDate();
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const { reservations, setSidebarOpen } = useAdminStore();
   const pendingCount = reservations.filter((r) => r.status === "pending").length;

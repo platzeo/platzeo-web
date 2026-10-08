@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { useAdminStore } from "@/lib/store";
 import type { Table, TableStatus, Reservation } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { timeStrInTz } from "@/lib/dates";
 
 const STATUS_COLOR_VARS: Record<TableStatus, string> = {
   free: "var(--color-status-confirmed)",
@@ -39,9 +40,9 @@ function tint(status: TableStatus, pct = 18) {
   return `color-mix(in oklab, ${STATUS_COLOR_VARS[status]} ${pct}%, var(--color-surface-container-lowest))`;
 }
 
+/** The time on the restaurant's clock, not on the browser's. */
 function currentHHMM() {
-  const d = new Date();
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  return timeStrInTz(new Date());
 }
 
 interface Props {

@@ -2,15 +2,25 @@
  * The day helpers at the end of lib/dates.ts: checking, counting and listing
  * calendar days, and the instants that bound them in the restaurant's zone.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   addDaysStr,
   dateStrInTz,
   daysBetweenStr,
   eachDayStr,
+  fromDateTimeLocalValue,
   isDateStr,
+  timeStrInTz,
+  toDateTimeLocalValue,
+  todayAsLocalDate,
   zonedDayRange,
+  zonedEndOfDay,
 } from "@/lib/dates";
+import { localDateStr } from "@/lib/utils";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 function inProcessTz<T>(tz: string, fn: () => T): T {
   const before = process.env.TZ;
@@ -149,5 +159,123 @@ describe("zonedDayRange", () => {
         "2026-10-25T23:00:00.000Z",
       );
     }
+  });
+});
+
+describe("zonedEndOfDay", () => {
+  it("is the last millisecond of the Berlin day", () => {
+    expect(zonedEndOfDay("2026-10-31").toISOString()).toBe("2026-10-31T22:59:59.999Z");
+    expect(zonedEndOfDay("2026-07-31").toISOString()).toBe("2026-07-31T21:59:59.999Z");
+  });
+
+  it("is still that day in Berlin, where 23:59:59 UTC is already the next one", () => {
+    // What the loyalty page used to store for "expires on 31 October".
+    expect(dateStrInTz(new Date("2026-10-31T23:59:59Z"))).toBe("2026-11-01");
+    expect(dateStrInTz(zonedEndOfDay("2026-10-31"))).toBe("2026-10-31");
+    expect(dateStrInTz(zonedEndOfDay("2026-12-31"))).toBe("2026-12-31");
+  });
+
+  it("ends the clock-change days at the right instant", () => {
+    expect(zonedEndOfDay("2026-03-29").toISOString()).toBe("2026-03-29T21:59:59.999Z");
+    expect(zonedEndOfDay("2026-10-25").toISOString()).toBe("2026-10-25T22:59:59.999Z");
+  });
+});
+
+describe("todayAsLocalDate", () => {
+  it("carries the restaurant's day in its local fields, whatever zone the runtime is in", () => {
+    // 00:30 on 8 October in Berlin: 15:30 on the 7th in Los Angeles, 11:30
+    // on the 8th in Auckland, 22:30 on the 7th in UTC.
+    const now = new Date("2026-10-07T22:30:00Z");
+    for (const tz of PROCESS_ZONES) {
+      inProcessTz(tz, () => {
+        const today = todayAsLocalDate(now);
+        expect([today.getFullYear(), today.getMonth() + 1, today.getDate()], tz).toEqual([2026, 10, 8]);
+        expect([today.getHours(), today.getMinutes()], tz).toEqual([0, 0]);
+        // What the admin calendars derive their day string from.
+        expect(localDateStr(today), tz).toBe("2026-10-08");
+      });
+    }
+    // A plain `new Date()` would be the 7th for the browser in Los Angeles.
+    expect(inProcessTz("America/Los_Angeles", () => localDateStr(now))).toBe("2026-10-07");
+  });
+
+  it("is the old day until Berlin midnight, in winter and in summer", () => {
+    for (const tz of PROCESS_ZONES) {
+      inProcessTz(tz, () => {
+        expect(localDateStr(todayAsLocalDate(new Date("2026-01-15T22:59:59Z"))), tz).toBe("2026-01-15");
+        expect(localDateStr(todayAsLocalDate(new Date("2026-01-15T23:00:00Z"))), tz).toBe("2026-01-16");
+        expect(localDateStr(todayAsLocalDate(new Date("2026-07-14T21:59:59Z"))), tz).toBe("2026-07-14");
+        expect(localDateStr(todayAsLocalDate(new Date("2026-07-14T22:00:00Z"))), tz).toBe("2026-07-15");
+      });
+    }
+  });
+
+  it("is right on both clock-change days", () => {
+    for (const tz of PROCESS_ZONES) {
+      inProcessTz(tz, () => {
+        expect(localDateStr(todayAsLocalDate(new Date("2026-03-28T23:30:00Z"))), tz).toBe("2026-03-29");
+        expect(localDateStr(todayAsLocalDate(new Date("2026-03-29T21:59:59Z"))), tz).toBe("2026-03-29");
+        expect(localDateStr(todayAsLocalDate(new Date("2026-10-24T22:30:00Z"))), tz).toBe("2026-10-25");
+        expect(localDateStr(todayAsLocalDate(new Date("2026-10-25T22:59:59Z"))), tz).toBe("2026-10-25");
+      });
+    }
+  });
+
+  it("reads the clock when no instant is given", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-07T22:30:00Z"));
+    expect(inProcessTz("America/Los_Angeles", () => localDateStr(todayAsLocalDate()))).toBe("2026-10-08");
+  });
+});
+
+describe("datetime-local values", () => {
+  it("shows an instant on the restaurant's clock", () => {
+    expect(toDateTimeLocalValue("2026-10-08T16:00:00.000Z")).toBe("2026-10-08T18:00");
+    expect(toDateTimeLocalValue("2026-01-16T17:00:00.000Z")).toBe("2026-01-16T18:00");
+    expect(toDateTimeLocalValue(new Date("2026-10-07T22:30:00Z"))).toBe("2026-10-08T00:30");
+  });
+
+  it("is empty for a missing or broken instant", () => {
+    expect(toDateTimeLocalValue(null)).toBe("");
+    expect(toDateTimeLocalValue(undefined)).toBe("");
+    expect(toDateTimeLocalValue("")).toBe("");
+    expect(toDateTimeLocalValue("kein Datum")).toBe("");
+  });
+
+  it("reads a value as restaurant time", () => {
+    expect(fromDateTimeLocalValue("2026-10-08T18:00")?.toISOString()).toBe("2026-10-08T16:00:00.000Z");
+    expect(fromDateTimeLocalValue("2026-01-16T18:00")?.toISOString()).toBe("2026-01-16T17:00:00.000Z");
+    expect(fromDateTimeLocalValue("2026-10-08T00:30")?.toISOString()).toBe("2026-10-07T22:30:00.000Z");
+    // Some browsers add seconds.
+    expect(fromDateTimeLocalValue("2026-10-08T18:00:00")?.toISOString()).toBe("2026-10-08T16:00:00.000Z");
+  });
+
+  it("returns null for values that are not a date and time", () => {
+    for (const bad of ["", "2026-10-08", "18:00", "2026-02-30T18:00", "2026-10-08T24:00", "2026-10-08T18:60", "morgen"]) {
+      expect(fromDateTimeLocalValue(bad), bad).toBeNull();
+    }
+  });
+
+  it("gives back what was entered, in every browser zone", () => {
+    // The loyalty page showed the UTC time of what it had read as browser
+    // time, so 18:00 came back as 16:00 while it was being typed.
+    const values = ["2026-10-08T18:00", "2026-10-08T00:30", "2026-01-16T23:45", "2026-03-29T03:00", "2026-10-25T03:30"];
+    for (const tz of PROCESS_ZONES) {
+      inProcessTz(tz, () => {
+        for (const value of values) {
+          const instant = fromDateTimeLocalValue(value);
+          expect(toDateTimeLocalValue(instant), `${value} in ${tz}`).toBe(value);
+          expect(toDateTimeLocalValue(instant?.toISOString()), `${value} in ${tz}`).toBe(value);
+        }
+        expect(fromDateTimeLocalValue("2026-10-08T18:00")?.toISOString(), tz).toBe("2026-10-08T16:00:00.000Z");
+      });
+    }
+  });
+
+  it("moves a time in the spring gap to the hour that exists", () => {
+    const instant = fromDateTimeLocalValue("2026-03-29T02:30");
+    expect(instant?.toISOString()).toBe("2026-03-29T01:30:00.000Z");
+    expect(toDateTimeLocalValue(instant)).toBe("2026-03-29T03:30");
+    expect(timeStrInTz(instant!)).toBe("03:30");
   });
 });

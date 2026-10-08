@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { localDateStr, cn } from "@/lib/utils";
+import { minuteOfDayInTz, todayAsLocalDate, todayStr as restaurantToday } from "@/lib/dates";
 import { useAdminStore } from "@/lib/store";
 import type { ReservationStatus } from "@/lib/types";
 
@@ -184,7 +185,7 @@ interface WeekCalendarProps {
 
 export function WeekCalendar({ date, onDateChange }: WeekCalendarProps = {}) {
   const { openReservationDetail } = useAdminStore();
-  const [internalWeekStart, setInternalWeekStart] = useState(() => getMonday(new Date()));
+  const [internalWeekStart, setInternalWeekStart] = useState(() => getMonday(todayAsLocalDate()));
 
   const weekStart = date ? getMonday(date) : internalWeekStart;
   const setWeekStart = onDateChange
@@ -229,9 +230,9 @@ export function WeekCalendar({ date, onDateChange }: WeekCalendarProps = {}) {
   }
   function goToday() {
     if (onDateChange) {
-      onDateChange(new Date());
+      onDateChange(todayAsLocalDate());
     } else {
-      setInternalWeekStart(getMonday(new Date()));
+      setInternalWeekStart(getMonday(todayAsLocalDate()));
     }
   }
 
@@ -282,7 +283,8 @@ export function WeekCalendar({ date, onDateChange }: WeekCalendarProps = {}) {
     return map;
   }, [shifts]);
 
-  const todayStr = localDateStr();
+  // Today and the time line follow the restaurant's clock, not the browser's.
+  const todayStr = restaurantToday();
 
   // Week/month label
   const weekLabel = useMemo(() => {
@@ -452,8 +454,7 @@ export function WeekCalendar({ date, onDateChange }: WeekCalendarProps = {}) {
 
                     {/* Current time indicator */}
                     {isToday && (() => {
-                      const now = new Date();
-                      const nowMin = now.getHours() * 60 + now.getMinutes();
+                      const nowMin = minuteOfDayInTz(new Date());
                       if (nowMin < startHour * 60 || nowMin > endHour * 60) return null;
                       const top = (nowMin - startHour * 60) * 0.8;
                       return (

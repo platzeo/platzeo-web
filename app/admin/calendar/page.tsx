@@ -7,6 +7,7 @@ import { DayCalendar } from "@/components/admin/day-calendar";
 import { MonthCalendar } from "@/components/admin/month-calendar";
 import { OccupancyCalendar } from "@/components/admin/occupancy-calendar";
 import { cn } from "@/lib/utils";
+import { todayAsLocalDate } from "@/lib/dates";
 
 type CalendarView = "day" | "week" | "month" | "occupancy";
 
@@ -19,7 +20,8 @@ const VIEW_LABELS: Record<CalendarView, string> = {
 
 export default function CalendarPage() {
   const [view, setView] = useState<CalendarView>("week");
-  const [date, setDate] = useState(() => new Date());
+  // The calendars calculate with local Date fields; start on the restaurant's day.
+  const [date, setDate] = useState(() => todayAsLocalDate());
 
   function handleDayClick(d: Date) {
     setDate(d);

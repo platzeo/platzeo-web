@@ -4,16 +4,16 @@ import { useState, useEffect, useMemo } from "react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { useAdminStore } from "@/lib/store";
-import { localDateStr } from "@/lib/utils";
+import { timeStrInTz, todayStr } from "@/lib/dates";
 import { Link2, Users, Clock, AlertTriangle, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 import type { TableAvailability, CombinationGroup } from "./table-picker";
 import { TagFilter } from "./tag-filter";
 
+/** The time on the restaurant's clock, not on the browser's. */
 function currentTimeHHMM(): string {
-  const d = new Date();
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  return timeStrInTz(new Date());
 }
 
 function isOversized(maxCapacity: number, partySize: number): boolean {
@@ -25,7 +25,7 @@ export function WalkInModal() {
   const { modal, closeModal, addReservation, restaurant } = useAdminStore();
   const open = modal.type === "new-reservation" && !!modal.walkIn;
 
-  const today = localDateStr();
+  const today = todayStr();
   const maxPartySize = restaurant?.maxPartySize ?? 10;
 
   const [partySize, setPartySize] = useState(2);

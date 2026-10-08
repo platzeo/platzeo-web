@@ -1,4 +1,5 @@
 import type { Reservation, Table } from "@/lib/types";
+import { minuteOfDayInTz } from "@/lib/dates";
 
 // ── Live floor-plan countdown ─────────────────────────────────────────
 // Turns the abstract "reserved"/"occupied" status into a concrete, ticking
@@ -49,7 +50,8 @@ export function getTableTimer(
   reservations: Reservation[],
   now: Date,
 ): TableTimer | null {
-  const nowMin = now.getHours() * 60 + now.getMinutes();
+  // Reservation times are restaurant wall-clock time; so is "now".
+  const nowMin = minuteOfDayInTz(now);
   const forTable = reservations.filter((r) => r.tableId === table.id);
 
   if (table.status === "occupied") {

@@ -9,7 +9,7 @@ import { useAdminStore } from "@/lib/store";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { restaurantOrigin } from "@/lib/restaurant-url";
-import { todayStr } from "@/lib/dates";
+import { todayStr, zonedDateTime } from "@/lib/dates";
 
 function isLate(date: string, time: string, status: string): boolean {
   if (
@@ -22,9 +22,10 @@ function isLate(date: string, time: string, status: string): boolean {
   // Restaurant-local "today" (Europe/Berlin), not the UTC date.
   const today = todayStr();
   if (date !== today) return false;
-  const dt = new Date(`${date}T${(time || "00:00").substring(0, 5)}:00`);
-  if (Number.isNaN(dt.getTime())) return false;
-  return dt.getTime() < Date.now();
+  // The reservation time is restaurant wall-clock time as well.
+  const hhmm = (time || "00:00").substring(0, 5);
+  if (!/^\d{2}:\d{2}$/.test(hhmm)) return false;
+  return zonedDateTime(date, hhmm).getTime() < Date.now();
 }
 
 function LatePill() {
