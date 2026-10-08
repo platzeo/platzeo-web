@@ -61,7 +61,7 @@ describe("without a session", () => {
   });
 
   it("redirects the admin, platform and guest areas to their login pages", async () => {
-    for (const path of ["/admin", "/admin/dashboard", "/platform/restaurants"]) {
+    for (const path of ["/admin", "/admin/dashboard", "/platform"]) {
       const res = await request(path);
       expect(res.status, path).toBe(307);
       expect(res.location, path).toMatch(/\/login$/);
@@ -71,6 +71,9 @@ describe("without a session", () => {
       ["/admin/reservations", "%2Fadmin%2Freservations"],
       ["/admin/reservations?date=2026-10-13", "%2Fadmin%2Freservations%3Fdate%3D2026-10-13"],
       ["/admin/settings/tables", "%2Fadmin%2Fsettings%2Ftables"],
+      // V2A-205: a link into the platform area is kept as well.
+      ["/platform/restaurants", "%2Fplatform%2Frestaurants"],
+      ["/platform/billing?org=abc", "%2Fplatform%2Fbilling%3Forg%3Dabc"],
     ]) {
       const res = await request(path);
       expect(res.status, path).toBe(307);
@@ -124,10 +127,30 @@ describe("with a restaurant account", () => {
     expect(account).not.toHaveProperty("passwordHash");
   });
 
+  // The proxy no longer decides this by the role in the session token, which
+  // is up to five minutes old (ORG-016); the layout asks the database.
   it("the platform area sends a restaurant owner back to the admin", async () => {
     const res = await request("/platform/restaurants", { jar: ownerJar });
     expect(res.status).toBe(307);
     expect(res.location).toMatch(/\/admin\/dashboard$/);
+  });
+
+  // V2A-205: a login link with a target, opened while signed in.
+  it("a login link opened while signed in leads to its target, if that is the admin or the platform area", async () => {
+    for (const [target, location] of [
+      ["/admin/reservations?date=2031-05-06", /\/admin\/reservations\?date=2031-05-06$/],
+      ["/platform/restaurants", /\/platform\/restaurants$/],
+    ] as const) {
+      const res = await request(`/login?callbackUrl=${encodeURIComponent(target)}`, { jar: ownerJar });
+      expect(res.status, target).toBe(307);
+      expect(res.location, target).toMatch(location);
+    }
+    // Anything else gets the start page, as before.
+    for (const target of ["https://evil.example/admin", "//evil.example/admin", "/\tevil.example", "/login", "/my", ""]) {
+      const res = await request(`/login?callbackUrl=${encodeURIComponent(target)}`, { jar: ownerJar });
+      expect(res.status, target).toBe(307);
+      expect(res.location, target).toMatch(/\/admin\/dashboard$/);
+    }
   });
 
   it("an account without a restaurant gets 403 from the admin API", async () => {

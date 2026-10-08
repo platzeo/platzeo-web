@@ -105,10 +105,22 @@ const mainDomainMiddleware = auth((req) => {
   const worksAbovePlatform = !!role && PLATFORM_AREA_ROLES.has(role);
 
   if (pathname.startsWith("/platform")) {
-    if (!isLoggedIn) return NextResponse.redirect(new URL("/login", req.url));
-    if (!worksAbovePlatform) {
-      return NextResponse.redirect(new URL("/admin/dashboard", req.url));
+    if (!isLoggedIn) {
+      // As for /admin below: a link into the platform area leads there
+      // after the sign-in instead of ending on the start page (V2A-205).
+      const login = new URL("/login", req.url);
+      if (pathname !== "/platform") {
+        const target = safeRedirectTarget(`${pathname}${req.nextUrl.search}`, req.nextUrl.origin, {
+          pathPrefix: "/platform",
+        });
+        if (target) login.searchParams.set("callbackUrl", target);
+      }
+      return NextResponse.redirect(login);
     }
+    // Who may be here is decided by app/platform/layout.tsx, against the
+    // database. The role in the session token is up to five minutes old: a
+    // person who had just become an owner was sent to the admin by it, and
+    // one who no longer was got as far as the layout anyway (ORG-016).
     return NextResponse.next();
   }
 
@@ -147,6 +159,14 @@ const mainDomainMiddleware = auth((req) => {
   }
 
   if (pathname === "/login" && isLoggedIn) {
+    // A login link with a target, opened by somebody who is signed in
+    // already, leads to the target (V2A-205). Only into the two areas a
+    // staff account has; everything else gets the start page as before.
+    const wanted = req.nextUrl.searchParams.get("callbackUrl");
+    for (const pathPrefix of ["/admin", "/platform"]) {
+      const target = safeRedirectTarget(wanted, req.nextUrl.origin, { pathPrefix });
+      if (target) return NextResponse.redirect(new URL(target, req.url));
+    }
     if (worksAbovePlatform) {
       // app/platform/page.tsx picks the start page for the account.
       return NextResponse.redirect(new URL("/platform", req.url));
