@@ -6,7 +6,8 @@
  * `params`. Routes log what they catch, so a guest's name, address or phone
  * number stood in the log twice whenever an insert failed. In a production
  * build the error keeps the statement and the database's own answer (code,
- * constraint) and says only how many values there were.
+ * table, constraint; not its sentence that quotes the row) and says only how
+ * many values there were.
  *
  * This file must not import the database: tests load it on its own.
  */
@@ -35,6 +36,13 @@ export function withoutValues<T>(error: T): T {
   // The stack starts with the message as it was when the error was made.
   if (typeof error.stack === "string" && error.stack.includes(before)) {
     error.stack = error.stack.replace(before, after);
+  }
+  // The database's own answer quotes values as well: "Failing row contains
+  // (…)" for a check or not-null violation, "Key (email)=(…) already exists"
+  // for a unique one. Code, table and constraint say which rule it was.
+  const cause = (error as { cause?: unknown }).cause;
+  if (cause && typeof cause === "object" && typeof (cause as { detail?: unknown }).detail === "string") {
+    (cause as { detail: string }).detail = "not logged";
   }
   return error;
 }

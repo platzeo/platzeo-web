@@ -15,7 +15,11 @@ const SECRET = "nina.null@platzeo-test.example";
 
 describe("withoutValues", () => {
   it("takes the values out of message, params and stack and keeps the cause", () => {
-    const cause = Object.assign(new Error("invalid byte sequence"), { code: "22021" });
+    const cause = Object.assign(new Error("duplicate key value violates unique constraint"), {
+      code: "22021",
+      constraint_name: "guests_email_idx",
+      detail: `Key (email)=(${SECRET}) already exists.`,
+    });
     const error = new DrizzleQueryError('insert into "guests" ("email", "phone") values ($1, $2)', [SECRET, "+49 30 5550000"], cause);
     expect(inspect(error)).toContain(SECRET);
 
@@ -27,6 +31,9 @@ describe("withoutValues", () => {
     expect(inspect(quiet)).not.toContain(SECRET);
     expect(inspect(quiet)).not.toContain("5550000");
     expect(inspect(quiet)).toContain("22021");
+    // The database's sentence about the row is gone, the rule it names stays.
+    expect((quiet.cause as unknown as { detail: string }).detail).toBe("not logged");
+    expect(inspect(quiet)).toContain("guests_email_idx");
   });
 
   it("leaves every other error alone", () => {
