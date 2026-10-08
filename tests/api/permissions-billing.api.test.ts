@@ -65,14 +65,25 @@ describe("a paused organisation", () => {
       expect((await request("/api/admin/guests", credentials)).status).toBe(200);
       expect((await request("/api/billing/status", credentials)).status).toBe(200);
     }
+    // What is booked can still be cancelled, confirmed and seated (B8). In
+    // this order, because a party that sits at its table is not cancelled
+    // any more: the reservation route only lets a seated reservation be
+    // completed or put back to confirmed.
+    const byDevice = (status: string) =>
+      request(`/api/admin/reservations/${rows.reservation.id}`, {
+        method: "PATCH",
+        bearer: device.token,
+        json: { status },
+      });
+    expect((await byDevice("cancelled")).status).toBe(200);
+    const restore = await send("PATCH", `/api/admin/reservations/${rows.reservation.id}`, jar, { status: "confirmed" });
+    expect(restore.status).toBe(200);
     const seat = await send("PATCH", `/api/admin/reservations/${rows.reservation.id}`, jar, { status: "seated" });
     expect(seat.status).toBe(200);
-    const cancel = await request(`/api/admin/reservations/${rows.reservation.id}`, {
-      method: "PATCH",
-      bearer: device.token,
-      json: { status: "cancelled" },
-    });
-    expect(cancel.status).toBe(200);
+    const tooLate = await byDevice("cancelled");
+    expect(tooLate.status).toBe(409);
+    expect(json<{ code: string }>(tooLate).code).toBe("INVALID_STATUS_CHANGE");
+    expect((await byDevice("completed")).status).toBe(200);
     // Settings stay editable, and billing can be opened (it then stops at
     // the missing Stripe key or customer, not at access control).
     expect((await send("PUT", "/api/admin/restaurant", jar, { description: "Pausiert" })).status).toBe(200);
