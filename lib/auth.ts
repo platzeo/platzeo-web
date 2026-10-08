@@ -6,6 +6,7 @@ import { users, userRestaurants } from "@/lib/db/schema";
 import { createHmac, timingSafeEqual } from "crypto";
 import { asc, eq } from "drizzle-orm";
 import { rateLimit } from "@/lib/security";
+import { COOKIE_DOMAIN, COOKIE_SECURE } from "@/lib/cookie-scope";
 // Type-only import so "next-auth/jwt" is part of the program and the JWT
 // augmentation below is applied (augmentations alone do not load a module).
 import type {} from "next-auth/jwt";
@@ -94,7 +95,6 @@ async function defaultRestaurantId(userId: string): Promise<string | null> {
   return assignment?.restaurantId ?? null;
 }
 
-const isProduction = process.env.NODE_ENV === "production";
 
 export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
   pages: {
@@ -102,13 +102,13 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
   },
   cookies: {
     sessionToken: {
-      name: isProduction ? "__Secure-authjs.session-token" : "authjs.session-token",
+      name: COOKIE_SECURE ? "__Secure-authjs.session-token" : "authjs.session-token",
       options: {
         httpOnly: true,
         sameSite: "lax",
         path: "/",
-        secure: isProduction,
-        domain: isProduction ? ".platzeo.de" : undefined,
+        secure: COOKIE_SECURE,
+        domain: COOKIE_DOMAIN,
       },
     },
   },
@@ -235,7 +235,7 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
           cookieStore.delete({
             name,
             path: "/",
-            domain: isProduction ? ".platzeo.de" : undefined,
+            domain: COOKIE_DOMAIN,
           });
         }
       } catch {

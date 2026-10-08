@@ -14,6 +14,7 @@ import { createHmac, timingSafeEqual } from "crypto";
 import { cookies } from "next/headers";
 import type { ActiveSelection, PlatformEntry } from "./access";
 import { isUuid } from "./access";
+import { COOKIE_DOMAIN, COOKIE_SECURE } from "@/lib/cookie-scope";
 
 export const ACTIVE_RESTAURANT_COOKIE = "platzeo_restaurant";
 export const PLATFORM_ENTRY_COOKIE = "platzeo_entry";
@@ -24,16 +25,15 @@ export const LEGACY_OVERRIDE_COOKIE = "platform_restaurant_override";
 export const PLATFORM_ENTRY_TTL_MS = 4 * 60 * 60 * 1000;
 const ACTIVE_RESTAURANT_MAX_AGE_S = 180 * 24 * 60 * 60;
 
-const isProduction = process.env.NODE_ENV === "production";
 
 function cookieBase() {
   return {
     httpOnly: true,
     sameSite: "lax" as const,
-    secure: isProduction,
+    secure: COOKIE_SECURE,
     path: "/",
     // Same reach as the session cookie.
-    domain: isProduction ? ".platzeo.de" : undefined,
+    domain: COOKIE_DOMAIN,
   };
 }
 

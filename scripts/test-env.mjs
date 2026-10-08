@@ -67,6 +67,9 @@ const FIXED_ENV = {
   AUTH_SECRET: "test-only-auth-secret-0123456789abcdef0123456789abcdef",
   AUTH_URL: TEST_ORIGIN,
   AUTH_TRUST_HOST: "true",
+  // Host-only, non-Secure login cookies: this production build runs on
+  // http://localhost, where a browser drops cookies set for .platzeo.de.
+  AUTH_COOKIE_DOMAIN: "host",
   NEXT_PUBLIC_APP_URL: TEST_ORIGIN,
   SMTP_HOST: MAILPIT_SMTP_HOST,
   SMTP_PORT: String(MAILPIT_SMTP_PORT),

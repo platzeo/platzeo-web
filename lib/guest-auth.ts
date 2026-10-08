@@ -1,16 +1,22 @@
 import crypto from "crypto";
 import { cookies } from "next/headers";
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { guestAccounts, guestSessions, guestAuthTokens } from "@/lib/db/schema";
-import { hashToken } from "@/lib/security";
+import {
+  guestAccounts,
+  guestSessions,
+  guestAuthTokens,
+  guests,
+  loyaltyCards,
+} from "@/lib/db/schema";
+import { hashToken, safeEqual } from "@/lib/security";
+import { COOKIE_DOMAIN, COOKIE_SECURE } from "@/lib/cookie-scope";
 
 export const GUEST_SESSION_COOKIE = "platzeo_guest_session";
 
 const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const AUTH_TOKEN_LIFETIME_MS = 15 * 60 * 1000; // 15 minutes
 
-const isProduction = process.env.NODE_ENV === "production";
 
 export interface GuestSessionUser {
   id: string;
@@ -24,8 +30,8 @@ export function guestCookieOptions(maxAgeSeconds?: number) {
     httpOnly: true,
     sameSite: "lax" as const,
     path: "/",
-    secure: isProduction,
-    domain: isProduction ? ".platzeo.de" : undefined,
+    secure: COOKIE_SECURE,
+    domain: COOKIE_DOMAIN,
     ...(maxAgeSeconds !== undefined ? { maxAge: maxAgeSeconds } : {}),
   };
 }
@@ -167,16 +173,16 @@ export async function issueMagicLinkToken(
 export async function consumeAuthToken(
   token: string,
   purpose: "magic" | "verify" | "reset",
+  options: { signupProof?: string | null } = {},
 ): Promise<string | null> {
   if (!token) return null;
   const now = new Date();
 
+  // One statement claims the token: of two requests with the same link only
+  // one gets a row back, so a link can never start two sessions.
   const [row] = await db
-    .select({
-      id: guestAuthTokens.id,
-      accountId: guestAuthTokens.accountId,
-    })
-    .from(guestAuthTokens)
+    .update(guestAuthTokens)
+    .set({ usedAt: now })
     .where(
       and(
         eq(guestAuthTokens.token, hashToken(token)),
@@ -185,25 +191,121 @@ export async function consumeAuthToken(
         gt(guestAuthTokens.expiresAt, now),
       ),
     )
-    .limit(1);
+    .returning({ accountId: guestAuthTokens.accountId });
 
   if (!row) return null;
 
-  // Mark as used.  If another concurrent request raced us, usedAt is already
-  // set and they lose - but we tolerate that by not checking affected rows
-  // here; the only side-effect is a second magic-link click that no-ops.
-  await db
-    .update(guestAuthTokens)
-    .set({ usedAt: now })
-    .where(eq(guestAuthTokens.id, row.id));
+  await markEmailProven(row.accountId, purpose, now, options.signupProof ?? null);
+  return row.accountId;
+}
 
-  // For "verify" purpose, also stamp email_verified_at on the account.
-  if (purpose === "verify") {
+/**
+ * Whoever opened a link that was mailed to the account's address controls
+ * that address. Called for every consumed link.
+ *
+ * - The address counts as verified from now on.
+ * - A password that was set before the address was ever proven is only kept
+ *   when the link is the one from the sign-up ("verify") and it is opened in
+ *   the browser that chose the password (`signupProof`, see
+ *   `guestSignupProof`). Otherwise somebody else may have registered the
+ *   address with a password of their own and waited for the owner to open a
+ *   link; that password is dropped and the owner sets one through the reset.
+ * - Guest rows and loyalty cards issued to the same address are attached to
+ *   the account. This is the only place, besides card issuance for an
+ *   already verified account, where that link is made.
+ */
+async function markEmailProven(
+  accountId: string,
+  purpose: "magic" | "verify" | "reset",
+  now: Date,
+  signupProof: string | null,
+): Promise<void> {
+  const [account] = await db
+    .select({
+      email: guestAccounts.email,
+      emailVerifiedAt: guestAccounts.emailVerifiedAt,
+      passwordHash: guestAccounts.passwordHash,
+    })
+    .from(guestAccounts)
+    .where(eq(guestAccounts.id, accountId))
+    .limit(1);
+  if (!account) return;
+
+  if (!account.emailVerifiedAt) {
+    const provenHere =
+      purpose === "verify" &&
+      account.passwordHash !== null &&
+      signupProof !== null &&
+      safeEqual(signupProof, guestSignupProof(accountId, account.passwordHash));
+    const dropPassword = account.passwordHash !== null && !provenHere;
     await db
       .update(guestAccounts)
-      .set({ emailVerifiedAt: now })
-      .where(eq(guestAccounts.id, row.accountId));
+      .set({
+        emailVerifiedAt: now,
+        updatedAt: now,
+        ...(dropPassword ? { passwordHash: null } : {}),
+      })
+      .where(eq(guestAccounts.id, accountId));
   }
 
-  return row.accountId;
+  await linkGuestRecordsToAccount(accountId, account.email);
+}
+
+/**
+ * Attach the per-restaurant guest rows and loyalty cards of `email` to the
+ * guest account. Only call this for an account whose address is verified.
+ */
+export async function linkGuestRecordsToAccount(
+  accountId: string,
+  email: string,
+): Promise<void> {
+  const address = email.trim().toLowerCase();
+  await db
+    .update(guests)
+    .set({ accountId, updatedAt: new Date() })
+    .where(and(eq(guests.email, address), isNull(guests.accountId)));
+  await db
+    .update(loyaltyCards)
+    .set({ accountId, updatedAt: new Date() })
+    .where(
+      and(
+        isNull(loyaltyCards.accountId),
+        inArray(
+          loyaltyCards.guestId,
+          db
+            .select({ id: guests.id })
+            .from(guests)
+            .where(and(eq(guests.accountId, accountId), eq(guests.email, address))),
+        ),
+      ),
+    );
+}
+
+/**
+ * Cookie that marks the browser in which a password was chosen for an
+ * account whose address is not verified yet (sign-up, or a correct password
+ * at login). Its value is a MAC over the account and the password hash, so
+ * it needs no storage and stops matching when either changes.
+ */
+export const GUEST_SIGNUP_COOKIE = "platzeo_guest_signup";
+export const GUEST_SIGNUP_COOKIE_MAX_AGE = 24 * 60 * 60;
+
+export function guestSignupProof(accountId: string, passwordHash: string): string {
+  const secret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
+  // Without a secret nothing can be proven: return a value nobody can send.
+  if (!secret) return crypto.randomBytes(32).toString("base64url");
+  return crypto
+    .createHmac("sha256", secret)
+    .update(`guest-signup:${accountId}:${passwordHash}`)
+    .digest("base64url");
+}
+
+/**
+ * True when the account may be used with a password: the address has been
+ * proven at least once. See `markEmailProven`.
+ */
+export function guestAccountIsVerified(account: {
+  emailVerifiedAt: Date | null;
+}): boolean {
+  return account.emailVerifiedAt !== null;
 }
