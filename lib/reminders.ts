@@ -23,14 +23,26 @@
  * reminder would be. A request has to be at least six hours old before
  * anybody is nudged about it.
  *
- * No restaurant is skipped: a guest with a booking turns up whether the
- * restaurant's subscription is paused or the tenant is locked (decision B8).
- * The mail to the restaurant follows its own rules (a locked restaurant gets
- * none).
+ * Which restaurants: every one whose team can see its bookings.
+ *  - Paused (subscription): reminded as usual. The admin and the staff app
+ *    keep working, and the guest turns up either way (decision B8).
+ *  - Archived by its organisation: reminded as usual. The bookings it kept
+ *    are still looked after by its team, who can confirm and cancel them
+ *    (lib/permissions/tenant.ts). Whoever archives a restaurant that will
+ *    not open again cancels them in the same step, and a cancelled booking
+ *    is never reminded.
+ *  - Locked by the platform: jobs 2 and 3 skip it. Nobody of the team can
+ *    open the admin or the staff app, so "Das Team freut sich auf Ihren
+ *    Besuch" and "the restaurant was reminded" would both be untrue. The
+ *    same for a restaurant that was locked when it was archived. Nothing is
+ *    marked as sent, so a restaurant that is unlocked in time is reminded
+ *    with the next run.
+ *  - Job 1 runs for all of them: an unconfirmed booking holds a table and a
+ *    unit of the plan, whatever state the restaurant is in.
  *
  * Every function takes `now`, for the tests.
  */
-import { and, eq, inArray, isNull, lt, lte, ne } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, lte, ne, notInArray, or } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   bookingVerifications,
@@ -39,6 +51,7 @@ import {
   reservations,
   restaurants,
 } from "@/lib/db/schema";
+import { ARCHIVED_STATUS } from "@/lib/billing/gate";
 import { releaseReservationQuota } from "@/lib/billing/quota";
 import { addDaysStr, dateStrInTz, timeStrInTz, zonedDateTime } from "@/lib/dates";
 import {
@@ -134,8 +147,25 @@ async function freshManageUrls(rows: Row[]): Promise<Map<string, string>> {
 }
 
 /**
+ * Restaurants the platform has locked, also one that was locked when its
+ * organisation's place was freed by archiving it: nobody of the team can see
+ * a booking there, so no guest is told that the team expects them.
+ */
+const platformLocked = () =>
+  db
+    .select({ id: restaurants.id })
+    .from(restaurants)
+    .where(
+      or(
+        eq(restaurants.status, "suspended"),
+        and(eq(restaurants.status, ARCHIVED_STATUS), eq(restaurants.statusBeforeArchive, "suspended")),
+      ),
+    );
+
+/**
  * Reservations of tomorrow in `status` whose time of day has come (so the
- * visit is at most 24 hours away) and that nobody was written to yet.
+ * visit is at most 24 hours away) and that nobody was written to yet, in
+ * restaurants that are not locked by the platform.
  * Claimed with `reminder_sent_at`, so an overlapping run cannot send twice.
  */
 async function claimDue(status: "confirmed" | "pending", now: Date, keep: (row: typeof reservations.$inferSelect) => boolean) {
@@ -151,6 +181,7 @@ async function claimDue(status: "confirmed" | "pending", now: Date, keep: (row: 
         ne(reservations.source, "walkin"),
         isNull(reservations.reminderSentAt),
         lte(reservations.time, clock),
+        notInArray(reservations.restaurantId, platformLocked()),
       ),
     );
   const due = candidates.filter(keep).map((r) => r.id);
