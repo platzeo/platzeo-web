@@ -1,11 +1,33 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
+import { useAccess } from "@/components/access-provider";
 import { api } from "@/lib/api";
+import { adminErrorMessage } from "@/lib/admin-errors";
 import { cn } from "@/lib/utils";
-import { todayStr, addDaysStr } from "@/lib/dates";
+import { todayStr } from "@/lib/dates";
+import {
+  MAX_ANALYTICS_DAYS,
+  axisTickIndexes,
+  boundedRange,
+  pickerLimits,
+  presetRange,
+  rangeLength,
+  valueTicks,
+} from "@/lib/analytics/days";
+import {
+  formatAverage,
+  formatDayLong,
+  formatDayShort,
+  formatDuration,
+  formatHours,
+  formatNumber,
+  formatPercent,
+  formatSigned,
+} from "@/lib/analytics/format";
 
 type Preset = "7" | "30" | "90" | "custom";
 type Tab = "reservations" | "funnel" | "loyalty";
@@ -44,6 +66,8 @@ interface AnalyticsResponse {
     visits: number;
     covers: number;
   }[];
+  /** The role may not see guests: `topGuests` is empty on purpose. */
+  guestsHidden?: boolean;
 }
 
 interface FunnelResponse {
@@ -118,6 +142,8 @@ interface LoyaltyResponse {
     redeemed: number;
     lastUsedAt: string | null;
   }[];
+  /** The role may not see guests: `topGuests` is empty on purpose. */
+  guestsHidden?: boolean;
   rewards?: {
     id: string;
     title: string;
@@ -165,28 +191,7 @@ const FUNNEL_LABEL: Record<string, string> = {
 
 const DOW_LABEL = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 
-function rangeFromPreset(preset: Preset): { from: string; to: string } | null {
-  if (preset === "custom") return null;
-  const days = parseInt(preset, 10);
-  // Restaurant-local "today" (Europe/Berlin), not the UTC date.
-  const to = todayStr();
-  return { from: addDaysStr(to, -(days - 1)), to };
-}
-
-function formatDateShort(date: string) {
-  return new Date(date + "T00:00:00").toLocaleDateString("de-DE", {
-    day: "2-digit",
-    month: "2-digit",
-  });
-}
-
-function formatDuration(seconds: number) {
-  if (seconds <= 0) return "0s";
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  if (m === 0) return `${s}s`;
-  return `${m}m ${s}s`;
-}
+const HIDDEN_GUESTS = "Gästenamen sehen nur Rollen mit Zugriff auf die Gästeliste.";
 
 function Kpi({
   label,
@@ -200,16 +205,16 @@ function Kpi({
   accent: string;
 }) {
   return (
-    <div className="flex items-start gap-3">
+    <div className="flex items-start gap-3 min-w-0">
       <div
         className="w-[3px] self-stretch rounded-full flex-shrink-0"
         style={{ backgroundColor: accent }}
       />
-      <div>
-        <p className="font-display text-[1.75rem] font-semibold leading-none text-[var(--color-on-surface)]">
-          {value}
+      <div className="min-w-0">
+        <p className="font-display text-2xl sm:text-[1.75rem] font-semibold leading-none text-[var(--color-on-surface)] break-words">
+          {typeof value === "number" ? formatNumber(value) : value}
         </p>
-        <p className="text-[10px] font-bold uppercase tracking-[0.07em] text-[var(--color-on-surface-variant)] mt-2">
+        <p className="text-xs font-medium text-[var(--color-on-surface-variant)] mt-2">
           {label}
         </p>
         {sub && (
@@ -228,128 +233,225 @@ function SectionTitle({
   hint?: string;
 }) {
   return (
-    <div className="flex items-baseline justify-between mb-3">
-      <h2 className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--color-on-surface-variant)]">
+    <div className="flex items-baseline justify-between gap-3 mb-3">
+      <h2 className="text-sm font-semibold text-[var(--color-on-surface)]">
         {title}
       </h2>
       {hint && (
-        <span className="text-xs text-[var(--color-outline)]">{hint}</span>
+        <span className="text-xs text-[var(--color-outline)] flex-shrink-0">{hint}</span>
       )}
     </div>
   );
 }
 
-function formatDateLong(date: string) {
-  return new Date(date + "T00:00:00").toLocaleDateString("de-DE", {
-    weekday: "short",
-    day: "2-digit",
-    month: "long",
-    year: "numeric",
-  });
-}
+// ── Daily charts ────────────────────────────────────────────────────
+//
+// The drawing is as wide as its container in real pixels (it used to be a
+// fixed 720 units scaled to fit, which made the labels 16 px tall on a wide
+// screen and 7 px on a phone, behind a sideways scroll). The number of day
+// labels follows the width, so they never touch.
 
-function DailyChart({ data }: { data: DailyPoint[] }) {
-  const W = 720;
-  const H = 200;
-  const PAD_L = 32;
-  const PAD_R = 12;
-  const PAD_T = 12;
-  const PAD_B = 24;
-  const innerW = W - PAD_L - PAD_R;
-  const innerH = H - PAD_T - PAD_B;
+const CHART_PAD = { left: 40, right: 22, top: 12, bottom: 26 };
+/** Room one day label ("08.10.") needs, with air around it. */
+const DAY_LABEL_WIDTH = 62;
+/** More labels than this only make a wide chart busy. */
+const MAX_DAY_LABELS = 8;
 
-  const max = Math.max(1, ...data.map((d) => d.covers));
-  const stepX = data.length > 1 ? innerW / (data.length - 1) : 0;
-
-  const coords = data.map((d, i) => ({
-    x: PAD_L + i * stepX,
-    y: PAD_T + innerH - (d.covers / max) * innerH,
-  }));
-
-  const points = coords.map((c) => `${c.x},${c.y}`).join(" ");
-
-  const areaPath =
-    data.length > 1
-      ? `M ${PAD_L},${PAD_T + innerH} L ${points} L ${PAD_L + innerW},${PAD_T + innerH} Z`
-      : "";
-
-  const tickCount = 4;
-  const yTicks = Array.from({ length: tickCount + 1 }, (_, i) => {
-    const value = Math.round((max * i) / tickCount);
-    const y = PAD_T + innerH - (i / tickCount) * innerH;
-    return { value, y };
-  });
-
-  const labelStride = Math.max(1, Math.ceil(data.length / 8));
-
+function useChartFrame(count: number, maxValue: number) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const [width, setWidth] = useState(0);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver((entries) => {
+      setWidth(Math.round(entries[0].contentRect.width));
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const W = width;
+  const H = Math.round(Math.min(300, Math.max(180, (width || 720) / 3.6)));
+  const innerW = Math.max(0, W - CHART_PAD.left - CHART_PAD.right);
+  const innerH = H - CHART_PAD.top - CHART_PAD.bottom;
+  const yTicks = valueTicks(maxValue);
+  const top = yTicks[yTicks.length - 1] || 1;
+  const stepX = count > 1 ? innerW / (count - 1) : 0;
+  // A single day sits in the middle instead of on the left edge.
+  const xAt = (i: number) => (count > 1 ? CHART_PAD.left + i * stepX : CHART_PAD.left + innerW / 2);
+  const yAt = (value: number) => CHART_PAD.top + innerH - (value / top) * innerH;
+  const xTicks = axisTickIndexes(count, Math.min(MAX_DAY_LABELS, Math.floor(innerW / DAY_LABEL_WIDTH)));
+  const baseline = CHART_PAD.top + innerH;
+
   const handleMove = (clientX: number) => {
-    if (!containerRef.current || data.length === 0) return;
-    const rect = containerRef.current.getBoundingClientRect();
-    const xRatio = (clientX - rect.left) / rect.width;
-    const xInVB = xRatio * W;
-    if (xInVB < PAD_L - stepX / 2 || xInVB > PAD_L + innerW + stepX / 2) {
+    const el = containerRef.current;
+    if (!el || count === 0 || W === 0) return;
+    const x = clientX - el.getBoundingClientRect().left;
+    if (count === 1) {
+      setHoverIdx(x >= CHART_PAD.left && x <= CHART_PAD.left + innerW ? 0 : null);
+      return;
+    }
+    if (x < CHART_PAD.left - stepX / 2 || x > CHART_PAD.left + innerW + stepX / 2) {
       setHoverIdx(null);
       return;
     }
-    const idx = Math.round((xInVB - PAD_L) / Math.max(stepX, 1));
-    const clamped = Math.max(0, Math.min(data.length - 1, idx));
-    setHoverIdx(clamped);
+    const idx = Math.round((x - CHART_PAD.left) / Math.max(stepX, 1));
+    setHoverIdx(Math.max(0, Math.min(count - 1, idx)));
   };
 
-  const hover = hoverIdx !== null ? data[hoverIdx] : null;
-  const hoverPoint = hoverIdx !== null ? coords[hoverIdx] : null;
-  const hoverLeftPct = hoverPoint ? (hoverPoint.x / W) * 100 : 0;
-  const hoverTopPct = hoverPoint ? (hoverPoint.y / H) * 100 : 0;
-  const tooltipOnLeft = hoverLeftPct > 65;
+  const hover = hoverIdx !== null && hoverIdx < count ? hoverIdx : null;
+  const containerProps = {
+    ref: containerRef,
+    className: "relative w-full",
+    style: { height: H },
+    onMouseMove: (e: React.MouseEvent) => handleMove(e.clientX),
+    onMouseLeave: () => setHoverIdx(null),
+    onTouchStart: (e: React.TouchEvent) => handleMove(e.touches[0].clientX),
+    onTouchMove: (e: React.TouchEvent) => handleMove(e.touches[0].clientX),
+    onTouchEnd: () => setHoverIdx(null),
+  };
+
+  return { ready: W > 0, W, H, innerW, innerH, yTicks, xTicks, xAt, yAt, baseline, hover, containerProps };
+}
+
+type ChartFrame = ReturnType<typeof useChartFrame>;
+
+/** Grid lines with their values and the day labels under the drawing. */
+function ChartAxes({ frame, dates }: { frame: ChartFrame; dates: string[] }) {
+  return (
+    <>
+      {frame.yTicks.map((value) => {
+        const y = frame.yAt(value);
+        return (
+          <g key={value}>
+            <line
+              x1={CHART_PAD.left}
+              x2={CHART_PAD.left + frame.innerW}
+              y1={y}
+              y2={y}
+              stroke="var(--color-surface-container)"
+              strokeWidth={1}
+            />
+            <text
+              x={CHART_PAD.left - 8}
+              y={y + 4}
+              textAnchor="end"
+              fontSize={11}
+              fill="var(--color-outline)"
+            >
+              {formatNumber(value)}
+            </text>
+          </g>
+        );
+      })}
+      {frame.xTicks.map((i) => (
+        <text
+          key={dates[i]}
+          data-axis-x=""
+          x={frame.xAt(i)}
+          y={frame.H - 6}
+          textAnchor="middle"
+          fontSize={11}
+          fill="var(--color-outline)"
+        >
+          {formatDayShort(dates[i])}
+        </text>
+      ))}
+    </>
+  );
+}
+
+function ChartHoverLine({ frame }: { frame: ChartFrame }) {
+  if (frame.hover === null) return null;
+  const x = frame.xAt(frame.hover);
+  return (
+    <line
+      x1={x}
+      x2={x}
+      y1={CHART_PAD.top}
+      y2={frame.baseline}
+      stroke="var(--color-primary)"
+      strokeWidth={1}
+      strokeDasharray="3 3"
+      opacity={0.5}
+    />
+  );
+}
+
+function ChartTooltip({
+  frame,
+  top,
+  date,
+  children,
+}: {
+  frame: ChartFrame;
+  /** Vertical position in pixels; the middle of the drawing when left out. */
+  top?: number;
+  date: string;
+  children: React.ReactNode;
+}) {
+  if (frame.hover === null) return null;
+  const x = frame.xAt(frame.hover);
+  const onLeft = x > frame.W * 0.6;
+  return (
+    <div
+      className={cn(
+        "absolute z-10 pointer-events-none bg-[var(--color-inverse-surface)] text-[var(--color-inverse-on-surface)] rounded-md shadow-lg px-3 py-2 text-xs whitespace-nowrap",
+        "transform -translate-y-1/2",
+        onLeft ? "-translate-x-full" : ""
+      )}
+      style={{
+        left: x + (onLeft ? -10 : 10),
+        top: top ?? CHART_PAD.top + frame.innerH / 2,
+      }}
+    >
+      <p className="font-semibold mb-1 opacity-80">{formatDayLong(date)}</p>
+      {children}
+    </div>
+  );
+}
+
+function TooltipRow({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <span className="opacity-80">{label}</span>
+      <span className="font-semibold tabular-nums">{formatNumber(value)}</span>
+    </div>
+  );
+}
+
+function DailyChart({ data }: { data: DailyPoint[] }) {
+  const max = Math.max(0, ...data.map((d) => d.covers));
+  const frame = useChartFrame(data.length, max);
+  const coords = data.map((d, i) => ({ x: frame.xAt(i), y: frame.yAt(d.covers) }));
+  const points = coords.map((c) => `${c.x},${c.y}`).join(" ");
+  const areaPath =
+    data.length > 1
+      ? `M ${coords[0].x},${frame.baseline} L ${points} L ${coords[coords.length - 1].x},${frame.baseline} Z`
+      : "";
+  const hover = frame.hover !== null ? data[frame.hover] : null;
+  const hoverPoint = frame.hover !== null ? coords[frame.hover] : null;
 
   return (
     <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
-      <SectionTitle title="Gäste pro Tag" hint={`max ${max}`} />
-      <div className="w-full overflow-x-auto">
-        <div
-          ref={containerRef}
-          className="relative w-full min-w-[480px]"
-          style={{ aspectRatio: `${W} / ${H}` }}
-          onMouseMove={(e) => handleMove(e.clientX)}
-          onMouseLeave={() => setHoverIdx(null)}
-          onTouchStart={(e) => handleMove(e.touches[0].clientX)}
-          onTouchMove={(e) => handleMove(e.touches[0].clientX)}
-          onTouchEnd={() => setHoverIdx(null)}
-        >
+      <SectionTitle title="Gäste pro Tag" hint={`Höchstwert ${formatNumber(max)}`} />
+      <div {...frame.containerProps} data-chart="daily">
+        {frame.ready && (
           <svg
-            viewBox={`0 0 ${W} ${H}`}
-            className="absolute inset-0 w-full h-full"
-            preserveAspectRatio="none"
+            width={frame.W}
+            height={frame.H}
+            viewBox={`0 0 ${frame.W} ${frame.H}`}
+            className="absolute inset-0"
+            role="img"
+            aria-label={`Gäste pro Tag, ${data.length} Tage, höchstens ${formatNumber(max)} an einem Tag`}
           >
-            {yTicks.map((t, i) => (
-              <g key={i}>
-                <line
-                  x1={PAD_L}
-                  x2={PAD_L + innerW}
-                  y1={t.y}
-                  y2={t.y}
-                  stroke="var(--color-surface-container)"
-                  strokeWidth={1}
-                  vectorEffect="non-scaling-stroke"
-                />
-                <text
-                  x={PAD_L - 6}
-                  y={t.y + 3}
-                  textAnchor="end"
-                  fontSize={9}
-                  fill="var(--color-outline)"
-                >
-                  {t.value}
-                </text>
-              </g>
-            ))}
+            <ChartAxes frame={frame} dates={data.map((d) => d.date)} />
             {areaPath && (
               <path d={areaPath} fill="var(--color-primary)" opacity={0.12} />
             )}
-            {data.length > 1 && (
+            {data.length > 1 ? (
               <polyline
                 points={points}
                 fill="none"
@@ -357,101 +459,40 @@ function DailyChart({ data }: { data: DailyPoint[] }) {
                 strokeWidth={1.75}
                 strokeLinejoin="round"
                 strokeLinecap="round"
-                vectorEffect="non-scaling-stroke"
               />
+            ) : (
+              coords.map((c) => (
+                <circle key={c.x} cx={c.x} cy={c.y} r={3.5} fill="var(--color-primary)" />
+              ))
             )}
-            {hoverPoint && (
-              <line
-                x1={hoverPoint.x}
-                x2={hoverPoint.x}
-                y1={PAD_T}
-                y2={PAD_T + innerH}
-                stroke="var(--color-primary)"
-                strokeWidth={1}
-                strokeDasharray="3 3"
-                opacity={0.5}
-                vectorEffect="non-scaling-stroke"
-              />
-            )}
-            {data.map((d, i) => {
-              if (i % labelStride !== 0 && i !== data.length - 1) return null;
-              const x = PAD_L + i * stepX;
-              return (
-                <text
-                  key={d.date}
-                  x={x}
-                  y={H - 6}
-                  textAnchor="middle"
-                  fontSize={9}
-                  fill="var(--color-outline)"
-                >
-                  {formatDateShort(d.date)}
-                </text>
-              );
-            })}
+            <ChartHoverLine frame={frame} />
           </svg>
+        )}
 
-          {hoverPoint && (
-            <div
-              className="absolute w-2.5 h-2.5 rounded-full bg-[var(--color-primary)] ring-2 ring-[var(--color-surface-container-lowest)] pointer-events-none -translate-x-1/2 -translate-y-1/2"
-              style={{
-                left: `${hoverLeftPct}%`,
-                top: `${hoverTopPct}%`,
-              }}
-            />
-          )}
+        {hoverPoint && (
+          <div
+            className="absolute w-2.5 h-2.5 rounded-full bg-[var(--color-primary)] ring-2 ring-[var(--color-surface-container-lowest)] pointer-events-none -translate-x-1/2 -translate-y-1/2"
+            style={{ left: hoverPoint.x, top: hoverPoint.y }}
+          />
+        )}
 
-          {hover && hoverPoint && (
-            <div
-              className={cn(
-                "absolute z-10 pointer-events-none bg-[var(--color-inverse-surface)] text-[var(--color-inverse-on-surface)] rounded-md shadow-lg px-3 py-2 text-xs whitespace-nowrap",
-                "transform -translate-y-1/2",
-                tooltipOnLeft ? "-translate-x-full" : ""
-              )}
-              style={{
-                left: `calc(${hoverLeftPct}% + ${tooltipOnLeft ? -10 : 10}px)`,
-                top: `${hoverTopPct}%`,
-              }}
-            >
-              <p className="font-semibold mb-1 text-[10px] uppercase tracking-wider opacity-70">
-                {formatDateLong(hover.date)}
-              </p>
-              <div className="flex items-center justify-between gap-4">
-                <span className="opacity-80">Gäste</span>
-                <span className="font-semibold tabular-nums">
-                  {hover.covers}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-4">
-                <span className="opacity-80">Reservierungen</span>
-                <span className="font-semibold tabular-nums">
-                  {hover.reservations}
-                </span>
-              </div>
-              {(hover.cancelled > 0 || hover.noShow > 0) && (
-                <>
-                  <div className="border-t border-white/10 my-1" />
-                  {hover.cancelled > 0 && (
-                    <div className="flex items-center justify-between gap-4">
-                      <span className="opacity-80">Storniert</span>
-                      <span className="font-semibold tabular-nums">
-                        {hover.cancelled}
-                      </span>
-                    </div>
-                  )}
-                  {hover.noShow > 0 && (
-                    <div className="flex items-center justify-between gap-4">
-                      <span className="opacity-80">No-Shows</span>
-                      <span className="font-semibold tabular-nums">
-                        {hover.noShow}
-                      </span>
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-          )}
-        </div>
+        {hover && hoverPoint && (
+          <ChartTooltip frame={frame} date={hover.date} top={hoverPoint.y}>
+            <TooltipRow label="Gäste" value={hover.covers} />
+            <TooltipRow label="Reservierungen" value={hover.reservations} />
+            {(hover.cancelled > 0 || hover.noShow > 0) && (
+              <>
+                <div className="border-t border-white/10 my-1" />
+                {hover.cancelled > 0 && (
+                  <TooltipRow label="Storniert" value={hover.cancelled} />
+                )}
+                {hover.noShow > 0 && (
+                  <TooltipRow label="No-Shows" value={hover.noShow} />
+                )}
+              </>
+            )}
+          </ChartTooltip>
+        )}
       </div>
     </div>
   );
@@ -472,121 +513,51 @@ function DualLineChart({
   secondaryLabel: string;
   title: string;
 }) {
-  const W = 720;
-  const H = 200;
-  const PAD_L = 32;
-  const PAD_R = 12;
-  const PAD_T = 12;
-  const PAD_B = 24;
-  const innerW = W - PAD_L - PAD_R;
-  const innerH = H - PAD_T - PAD_B;
-
   const max = Math.max(
-    1,
+    0,
     ...data.map((d) =>
       Math.max(Number(d[primaryKey]) || 0, Number(d[secondaryKey]) || 0),
     ),
   );
-  const stepX = data.length > 1 ? innerW / (data.length - 1) : 0;
-
+  const frame = useChartFrame(data.length, max);
   const coordsFor = (key: string) =>
-    data.map((d, i) => ({
-      x: PAD_L + i * stepX,
-      y: PAD_T + innerH - ((Number(d[key]) || 0) / max) * innerH,
-    }));
-
+    data.map((d, i) => ({ x: frame.xAt(i), y: frame.yAt(Number(d[key]) || 0) }));
   const primaryCoords = coordsFor(primaryKey);
   const secondaryCoords = coordsFor(secondaryKey);
   const primaryPts = primaryCoords.map((c) => `${c.x},${c.y}`).join(" ");
   const secondaryPts = secondaryCoords.map((c) => `${c.x},${c.y}`).join(" ");
-
-  const tickCount = 4;
-  const yTicks = Array.from({ length: tickCount + 1 }, (_, i) => {
-    const value = Math.round((max * i) / tickCount);
-    const y = PAD_T + innerH - (i / tickCount) * innerH;
-    return { value, y };
-  });
-
-  const labelStride = Math.max(1, Math.ceil(data.length / 8));
-
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
-
-  const handleMove = (clientX: number) => {
-    if (!containerRef.current || data.length === 0) return;
-    const rect = containerRef.current.getBoundingClientRect();
-    const xRatio = (clientX - rect.left) / rect.width;
-    const xInVB = xRatio * W;
-    if (xInVB < PAD_L - stepX / 2 || xInVB > PAD_L + innerW + stepX / 2) {
-      setHoverIdx(null);
-      return;
-    }
-    const idx = Math.round((xInVB - PAD_L) / Math.max(stepX, 1));
-    const clamped = Math.max(0, Math.min(data.length - 1, idx));
-    setHoverIdx(clamped);
-  };
-
-  const hover = hoverIdx !== null ? data[hoverIdx] : null;
-  const hoverPoint = hoverIdx !== null ? primaryCoords[hoverIdx] : null;
-  const hoverLeftPct = hoverPoint ? (hoverPoint.x / W) * 100 : 0;
-  const tooltipOnLeft = hoverLeftPct > 65;
+  const hover = frame.hover !== null ? data[frame.hover] : null;
 
   return (
     <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
-      <div className="flex items-baseline justify-between mb-3">
-        <h2 className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--color-on-surface-variant)]">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 mb-3">
+        <h2 className="text-sm font-semibold text-[var(--color-on-surface)]">
           {title}
         </h2>
-        <div className="flex items-center gap-3 text-[10px]">
+        <div className="flex items-center gap-3 text-xs">
+          {/* The key shows the lines as they are drawn: solid and dashed. */}
           <span className="flex items-center gap-1.5 text-[var(--color-on-surface-variant)]">
-            <span className="w-2 h-2 rounded-full bg-[var(--color-primary)]" />
+            <span aria-hidden="true" className="w-4 border-t-2 border-[var(--color-primary)]" />
             {primaryLabel}
           </span>
           <span className="flex items-center gap-1.5 text-[var(--color-on-surface-variant)]">
-            <span className="w-2 h-2 rounded-full bg-[var(--color-status-confirmed)]" />
+            <span aria-hidden="true" className="w-4 border-t-2 border-dashed border-[var(--color-status-confirmed)]" />
             {secondaryLabel}
           </span>
         </div>
       </div>
-      <div className="w-full overflow-x-auto">
-        <div
-          ref={containerRef}
-          className="relative w-full min-w-[480px]"
-          style={{ aspectRatio: `${W} / ${H}` }}
-          onMouseMove={(e) => handleMove(e.clientX)}
-          onMouseLeave={() => setHoverIdx(null)}
-          onTouchStart={(e) => handleMove(e.touches[0].clientX)}
-          onTouchMove={(e) => handleMove(e.touches[0].clientX)}
-          onTouchEnd={() => setHoverIdx(null)}
-        >
+      <div {...frame.containerProps} data-chart="daily">
+        {frame.ready && (
           <svg
-            viewBox={`0 0 ${W} ${H}`}
-            className="absolute inset-0 w-full h-full"
-            preserveAspectRatio="none"
+            width={frame.W}
+            height={frame.H}
+            viewBox={`0 0 ${frame.W} ${frame.H}`}
+            className="absolute inset-0"
+            role="img"
+            aria-label={`${title}, ${data.length} Tage`}
           >
-            {yTicks.map((t, i) => (
-              <g key={i}>
-                <line
-                  x1={PAD_L}
-                  x2={PAD_L + innerW}
-                  y1={t.y}
-                  y2={t.y}
-                  stroke="var(--color-surface-container)"
-                  strokeWidth={1}
-                  vectorEffect="non-scaling-stroke"
-                />
-                <text
-                  x={PAD_L - 6}
-                  y={t.y + 3}
-                  textAnchor="end"
-                  fontSize={9}
-                  fill="var(--color-outline)"
-                >
-                  {t.value}
-                </text>
-              </g>
-            ))}
-            {data.length > 1 && (
+            <ChartAxes frame={frame} dates={data.map((d) => d.date)} />
+            {data.length > 1 ? (
               <>
                 <polyline
                   points={primaryPts}
@@ -595,7 +566,6 @@ function DualLineChart({
                   strokeWidth={1.75}
                   strokeLinejoin="round"
                   strokeLinecap="round"
-                  vectorEffect="non-scaling-stroke"
                 />
                 <polyline
                   points={secondaryPts}
@@ -605,71 +575,28 @@ function DualLineChart({
                   strokeLinejoin="round"
                   strokeLinecap="round"
                   strokeDasharray="4 3"
-                  vectorEffect="non-scaling-stroke"
                 />
               </>
+            ) : (
+              <>
+                {primaryCoords.map((c) => (
+                  <circle key={`p${c.x}`} cx={c.x} cy={c.y} r={3.5} fill="var(--color-primary)" />
+                ))}
+                {secondaryCoords.map((c) => (
+                  <circle key={`s${c.x}`} cx={c.x} cy={c.y} r={3.5} fill="var(--color-status-confirmed)" />
+                ))}
+              </>
             )}
-            {hoverPoint && (
-              <line
-                x1={hoverPoint.x}
-                x2={hoverPoint.x}
-                y1={PAD_T}
-                y2={PAD_T + innerH}
-                stroke="var(--color-primary)"
-                strokeWidth={1}
-                strokeDasharray="3 3"
-                opacity={0.5}
-                vectorEffect="non-scaling-stroke"
-              />
-            )}
-            {data.map((d, i) => {
-              if (i % labelStride !== 0 && i !== data.length - 1) return null;
-              const x = PAD_L + i * stepX;
-              return (
-                <text
-                  key={d.date as string}
-                  x={x}
-                  y={H - 6}
-                  textAnchor="middle"
-                  fontSize={9}
-                  fill="var(--color-outline)"
-                >
-                  {formatDateShort(d.date as string)}
-                </text>
-              );
-            })}
+            <ChartHoverLine frame={frame} />
           </svg>
+        )}
 
-          {hover && hoverPoint && (
-            <div
-              className={cn(
-                "absolute z-10 pointer-events-none bg-[var(--color-inverse-surface)] text-[var(--color-inverse-on-surface)] rounded-md shadow-lg px-3 py-2 text-xs whitespace-nowrap",
-                "transform -translate-y-1/2",
-                tooltipOnLeft ? "-translate-x-full" : ""
-              )}
-              style={{
-                left: `calc(${hoverLeftPct}% + ${tooltipOnLeft ? -10 : 10}px)`,
-                top: `50%`,
-              }}
-            >
-              <p className="font-semibold mb-1 text-[10px] uppercase tracking-wider opacity-70">
-                {formatDateLong(hover.date as string)}
-              </p>
-              <div className="flex items-center justify-between gap-4">
-                <span className="opacity-80">{primaryLabel}</span>
-                <span className="font-semibold tabular-nums">
-                  {Number(hover[primaryKey]) || 0}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-4">
-                <span className="opacity-80">{secondaryLabel}</span>
-                <span className="font-semibold tabular-nums">
-                  {Number(hover[secondaryKey]) || 0}
-                </span>
-              </div>
-            </div>
-          )}
-        </div>
+        {hover && (
+          <ChartTooltip frame={frame} date={hover.date}>
+            <TooltipRow label={primaryLabel} value={Number(hover[primaryKey]) || 0} />
+            <TooltipRow label={secondaryLabel} value={Number(hover[secondaryKey]) || 0} />
+          </ChartTooltip>
+        )}
       </div>
     </div>
   );
@@ -711,14 +638,14 @@ function HBarList({
               <span className="text-[var(--color-on-surface-variant)] tabular-nums">
                 {isHover ? (
                   <>
-                    {r.value}
+                    {formatNumber(r.value)}
                     <span className="text-[var(--color-outline)] ml-1.5">
-                      · {pct.toFixed(0)}%
+                      · {formatPercent(pct, 0)}
                     </span>
                   </>
                 ) : (
                   <>
-                    {r.value}
+                    {formatNumber(r.value)}
                     {r.sub && (
                       <span className="text-[var(--color-outline)] ml-1.5">
                         · {r.sub}
@@ -781,13 +708,13 @@ function VBarChart({
             >
               <span
                 className={cn(
-                  "text-[9px] font-medium tabular-nums transition-opacity",
+                  "text-[10px] font-medium tabular-nums transition-opacity",
                   isHover
                     ? "text-[var(--color-on-surface)] opacity-100"
                     : "text-[var(--color-on-surface-variant)] opacity-70"
                 )}
               >
-                {r.value || ""}
+                {r.value ? formatNumber(r.value) : ""}
               </span>
               <div className="w-full flex-1 flex items-end">
                 <div
@@ -826,7 +753,7 @@ function VBarChart({
             {unit}
           </span>
           <span className="font-semibold ml-2 tabular-nums">
-            {hover.value}
+            {formatNumber(hover.value)}
           </span>
         </div>
       )}
@@ -859,13 +786,13 @@ function FunnelStages({ funnel }: { funnel: FunnelResponse["funnel"] }) {
                 {s.label}
               </span>
               <span className="text-[var(--color-on-surface-variant)] tabular-nums">
-                {value}
+                {formatNumber(value)}
                 <span className="text-[var(--color-outline)] ml-1.5">
-                  · {totalPct}%
+                  · {formatPercent(totalPct, 0)}
                 </span>
                 {stepDrop !== null && stepDrop > 0 && (
                   <span className="text-[var(--color-error)] ml-1.5">
-                    −{stepDrop}%
+                    {formatPercent(-stepDrop, 0)}
                   </span>
                 )}
               </span>
@@ -890,7 +817,7 @@ function FunnelStages({ funnel }: { funnel: FunnelResponse["funnel"] }) {
               Fehlgeschlagene Buchungen
             </span>
             <span className="tabular-nums text-[var(--color-error)]">
-              {funnel.submit_failed}
+              {formatNumber(funnel.submit_failed)}
             </span>
           </div>
         </div>
@@ -907,7 +834,7 @@ function ReservationsView({ data }: { data: AnalyticsResponse }) {
         .map((s) => ({
           label: SOURCE_LABEL[s.source] ?? s.source,
           value: s.count,
-          sub: `${s.covers} Gäste`,
+          sub: `${formatNumber(s.covers)} Gäste`,
         })),
     [data],
   );
@@ -971,7 +898,7 @@ function ReservationsView({ data }: { data: AnalyticsResponse }) {
         <Kpi
           label="Gäste"
           value={data.totals.covers}
-          sub={`Ø ${data.totals.avgPartySize} pro Buchung`}
+          sub={`${formatAverage(data.totals.avgPartySize)} pro Buchung`}
           accent="var(--color-primary)"
         />
         <Kpi
@@ -981,19 +908,19 @@ function ReservationsView({ data }: { data: AnalyticsResponse }) {
         />
         <Kpi
           label="Stornoquote"
-          value={`${data.totals.cancellationRate}%`}
-          sub={`${data.totals.cancelled} storniert`}
+          value={formatPercent(data.totals.cancellationRate)}
+          sub={`${formatNumber(data.totals.cancelled)} storniert`}
           accent="var(--color-status-cancelled)"
         />
         <Kpi
           label="No-Show-Quote"
-          value={`${data.totals.noShowRate}%`}
-          sub={`${data.totals.noShow} No-Shows`}
+          value={formatPercent(data.totals.noShowRate)}
+          sub={`${formatNumber(data.totals.noShow)} No-Shows`}
           accent="var(--color-error)"
         />
         <Kpi
           label="Vorlauf"
-          value={`${data.totals.avgLeadTimeHours}h`}
+          value={formatHours(data.totals.avgLeadTimeHours)}
           sub="Ø Buchung vor Termin"
           accent="var(--color-status-confirmed)"
         />
@@ -1013,7 +940,7 @@ function ReservationsView({ data }: { data: AnalyticsResponse }) {
           <HBarList rows={sourceRows} color="var(--color-primary)" />
         </div>
         <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
-          <SectionTitle title="Status-Verteilung" />
+          <SectionTitle title="Statusverteilung" />
           {statusRows.length === 0 ? (
             <p className="text-xs text-[var(--color-outline)] py-4">
               Keine Daten
@@ -1030,9 +957,9 @@ function ReservationsView({ data }: { data: AnalyticsResponse }) {
                         {r.label}
                       </span>
                       <span className="text-[var(--color-on-surface-variant)] tabular-nums">
-                        {r.value}
+                        {formatNumber(r.value)}
                         <span className="text-[var(--color-outline)] ml-1.5">
-                          · {pct.toFixed(0)}%
+                          · {formatPercent(pct, 0)}
                         </span>
                       </span>
                     </div>
@@ -1056,7 +983,7 @@ function ReservationsView({ data }: { data: AnalyticsResponse }) {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
           <SectionTitle title="Tageszeit (Stunde)" />
-          <VBarChart rows={hourRows} color="var(--color-primary)" unit=":00" />
+          <VBarChart rows={hourRows} color="var(--color-primary)" unit=" Uhr" />
         </div>
         <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
           <SectionTitle title="Wochentag" />
@@ -1088,9 +1015,13 @@ function ReservationsView({ data }: { data: AnalyticsResponse }) {
       <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
         <SectionTitle
           title="Top-Gäste"
-          hint={`${data.topGuests.length} im Zeitraum`}
+          hint={data.guestsHidden ? undefined : `${data.topGuests.length} im Zeitraum`}
         />
-        {data.topGuests.length === 0 ? (
+        {data.guestsHidden ? (
+          <p className="text-sm text-[var(--color-on-surface-variant)] py-2">
+            {HIDDEN_GUESTS}
+          </p>
+        ) : data.topGuests.length === 0 ? (
           <p className="text-xs text-[var(--color-outline)] py-4">
             Keine Daten
           </p>
@@ -1108,10 +1039,10 @@ function ReservationsView({ data }: { data: AnalyticsResponse }) {
                   {g.firstName} {g.lastName}
                 </span>
                 <span className="text-xs text-[var(--color-on-surface-variant)] tabular-nums">
-                  {g.visits} Besuche
+                  {formatNumber(g.visits)} Besuche
                 </span>
-                <span className="text-xs text-[var(--color-outline)] tabular-nums w-16 text-right">
-                  {g.covers} Gäste
+                <span className="text-xs text-[var(--color-outline)] tabular-nums w-20 text-right">
+                  {formatNumber(g.covers)} Gäste
                 </span>
               </div>
             ))}
@@ -1146,20 +1077,21 @@ function FunnelView({ data }: { data: FunnelResponse }) {
         <Kpi
           label="Buchungen"
           value={data.totals.conversions}
-          sub={`${data.funnel.submit_failed} Fehler`}
+          sub={`${formatNumber(data.funnel.submit_failed)} Fehler`}
           accent="var(--color-status-confirmed)"
         />
         <Kpi
           label="Conversion"
-          value={`${data.totals.conversionRate}%`}
+          value={formatPercent(data.totals.conversionRate)}
           sub="Sitzung → Buchung"
           accent="var(--color-tertiary)"
         />
         <Kpi
           label="Abbruch"
-          value={`${
-            100 - Math.round((data.totals.conversions / Math.max(1, data.totals.sessions)) * 100)
-          }%`}
+          value={formatPercent(
+            100 - Math.round((data.totals.conversions / Math.max(1, data.totals.sessions)) * 100),
+            0,
+          )}
           sub="Ohne Abschluss"
           accent="var(--color-error)"
         />
@@ -1175,7 +1107,7 @@ function FunnelView({ data }: { data: FunnelResponse }) {
         <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
           <SectionTitle
             title="Buchungs-Funnel"
-            hint={`${data.funnel.view} Sitzungen`}
+            hint={`${formatNumber(data.funnel.view)} Sitzungen`}
           />
           <FunnelStages funnel={data.funnel} />
         </div>
@@ -1192,7 +1124,7 @@ function FunnelView({ data }: { data: FunnelResponse }) {
       </div>
 
       <DualLineChart
-        title="Sitzungen & Buchungen pro Tag"
+        title="Sitzungen und Buchungen pro Tag"
         data={data.daily}
         primaryKey="sessions"
         secondaryKey="conversions"
@@ -1218,7 +1150,7 @@ function FunnelView({ data }: { data: FunnelResponse }) {
           <SectionTitle title="Gewünschte Daten" hint="Top 15" />
           <HBarList
             rows={data.requestedDates.map((r) => ({
-              label: formatDateLong(r.date),
+              label: formatDayLong(r.date),
               value: r.count,
             }))}
             color="var(--color-tertiary)"
@@ -1251,18 +1183,22 @@ function FunnelView({ data }: { data: FunnelResponse }) {
 }
 
 function LoyaltyView({ data }: { data: LoyaltyResponse }) {
+  const { can } = useAccess();
   if (!data.hasProgram) {
     return (
       <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-8 text-center">
         <p className="text-sm text-[var(--color-on-surface-variant)]">
           Es ist noch kein Treueprogramm eingerichtet.
         </p>
-        <a
-          href="/admin/loyalty"
-          className="inline-block mt-3 text-xs font-medium text-[var(--color-primary)] hover:underline"
-        >
-          Treueprogramm einrichten →
-        </a>
+        {/* Setting one up needs its own permission; the others only read here. */}
+        {can("loyalty.manage") && (
+          <Link
+            href="/admin/loyalty"
+            className="inline-flex items-center min-h-11 mt-1 text-sm font-medium text-[var(--color-primary)] hover:underline"
+          >
+            Treueprogramm einrichten
+          </Link>
+        )}
       </div>
     );
   }
@@ -1285,7 +1221,7 @@ function LoyaltyView({ data }: { data: LoyaltyResponse }) {
         <Kpi
           label="Karten gesamt"
           value={cards.total}
-          sub={`${cards.active} aktiv`}
+          sub={`${formatNumber(cards.active)} aktiv`}
           accent="var(--color-primary)"
         />
         <Kpi
@@ -1297,21 +1233,20 @@ function LoyaltyView({ data }: { data: LoyaltyResponse }) {
         <Kpi
           label={`Gesammelte ${unitPlural}`}
           value={tx.earn.delta}
-          sub={`${tx.earn.count} Vorgänge`}
+          sub={`${formatNumber(tx.earn.count)} Vorgänge`}
           accent="var(--color-tertiary)"
         />
         <Kpi
           label="Einlösungen"
           value={tx.redeem.count}
-          sub={`Ø ${
-            tx.redeem.count > 0
-              ? Math.round(Math.abs(tx.redeem.delta) / tx.redeem.count)
-              : 0
-          } ${unitPlural}/Einl.`}
+          sub={`${formatAverage(
+            tx.redeem.count > 0 ? Math.abs(tx.redeem.delta) / tx.redeem.count : 0,
+            0,
+          )} ${unitPlural} je Einlösung`}
           accent="var(--color-status-cancelled)"
         />
         <Kpi
-          label={isPoints ? "Punkte-Stand" : "Stempel-Stand"}
+          label={isPoints ? "Punktestand" : "Stempelstand"}
           value={isPoints ? cards.totalPoints : cards.totalStamps}
           sub="Saldo aller Karten"
           accent="var(--color-status-confirmed)"
@@ -1321,8 +1256,8 @@ function LoyaltyView({ data }: { data: LoyaltyResponse }) {
           value={program.active ? "Aktiv" : "Pause"}
           sub={
             isPoints
-              ? `${program.pointsPerVisit} ${unitPlural}/Besuch`
-              : `${program.stampsRequired} ${unitPlural} → Belohnung`
+              ? `${formatNumber(program.pointsPerVisit)} ${unitPlural} je Besuch`
+              : `${formatNumber(program.stampsRequired)} ${unitPlural} bis zur Belohnung`
           }
           accent={
             program.active
@@ -1343,7 +1278,7 @@ function LoyaltyView({ data }: { data: LoyaltyResponse }) {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
-          <SectionTitle title="Karten-Status" />
+          <SectionTitle title="Kartenstatus" />
           <HBarList
             rows={[
               { label: "Aktiv", value: cards.active },
@@ -1357,10 +1292,10 @@ function LoyaltyView({ data }: { data: LoyaltyResponse }) {
           <SectionTitle title="Transaktionen im Zeitraum" />
           <HBarList
             rows={[
-              { label: "Sammeln", value: tx.earn.count, sub: `+${tx.earn.delta}` },
-              { label: "Einlösen", value: tx.redeem.count, sub: `${tx.redeem.delta}` },
-              { label: "Anpassung", value: tx.adjust.count, sub: `${tx.adjust.delta >= 0 ? "+" : ""}${tx.adjust.delta}` },
-              { label: "Verfall", value: tx.expire.count, sub: `${tx.expire.delta}` },
+              { label: "Sammeln", value: tx.earn.count, sub: formatSigned(tx.earn.delta) },
+              { label: "Einlösen", value: tx.redeem.count, sub: formatSigned(tx.redeem.delta) },
+              { label: "Anpassung", value: tx.adjust.count, sub: formatSigned(tx.adjust.delta) },
+              { label: "Verfall", value: tx.expire.count, sub: formatSigned(tx.expire.delta) },
             ].filter((r) => r.value > 0)}
             color="var(--color-tertiary)"
           />
@@ -1371,9 +1306,13 @@ function LoyaltyView({ data }: { data: LoyaltyResponse }) {
         <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
           <SectionTitle
             title={`Top-Karten nach ${unitPlural}`}
-            hint="Top 10"
+            hint={data.guestsHidden ? undefined : "Top 10"}
           />
-          {topGuests.length === 0 ? (
+          {data.guestsHidden ? (
+            <p className="text-sm text-[var(--color-on-surface-variant)] py-2">
+              {HIDDEN_GUESTS}
+            </p>
+          ) : topGuests.length === 0 ? (
             <p className="text-xs text-[var(--color-outline)] py-4">
               Keine Daten
             </p>
@@ -1391,18 +1330,18 @@ function LoyaltyView({ data }: { data: LoyaltyResponse }) {
                     <p className="text-sm font-medium text-[var(--color-on-surface)] truncate">
                       {g.name}
                     </p>
-                    <p className="text-[10px] text-[var(--color-outline)] tabular-nums">
-                      #{g.cardNumber}
+                    <p className="text-xs text-[var(--color-outline)] tabular-nums truncate">
+                      {g.cardNumber}
                     </p>
                   </div>
                   <span className="text-xs font-semibold tabular-nums text-[var(--color-on-surface)]">
-                    {isPoints ? g.points : g.stamps}{" "}
+                    {formatNumber(isPoints ? g.points : g.stamps)}{" "}
                     <span className="text-[var(--color-outline)] font-normal">
                       {unitPlural}
                     </span>
                   </span>
-                  <span className="text-[10px] text-[var(--color-outline)] tabular-nums w-16 text-right">
-                    {g.redeemed} eingelöst
+                  <span className="text-xs text-[var(--color-outline)] tabular-nums w-20 text-right flex-shrink-0">
+                    {formatNumber(g.redeemed)} eingelöst
                   </span>
                 </div>
               ))}
@@ -1446,9 +1385,9 @@ function LoyaltyView({ data }: { data: LoyaltyResponse }) {
                   {r.title}
                 </span>
                 <span className="text-xs text-[var(--color-on-surface-variant)] tabular-nums">
-                  {r.cost} {unitPlural}
+                  {formatNumber(r.cost)} {unitPlural}
                 </span>
-                <span className="text-[10px] text-[var(--color-outline)] uppercase tracking-wider w-20 text-right">
+                <span className="text-xs text-[var(--color-outline)] w-20 text-right">
                   {r.kind === "coupon"
                     ? "Coupon"
                     : r.kind === "threshold"
@@ -1464,24 +1403,42 @@ function LoyaltyView({ data }: { data: LoyaltyResponse }) {
   );
 }
 
+const TABS: [Tab, string][] = [
+  ["reservations", "Reservierungen"],
+  ["funnel", "Buchungs-Funnel"],
+  ["loyalty", "Treueprogramm"],
+];
+
+const PRESETS: [Preset, string][] = [
+  ["7", "7 Tage"],
+  ["30", "30 Tage"],
+  ["90", "90 Tage"],
+  ["custom", "Eigener Zeitraum"],
+];
+
 export default function AnalyticsPage() {
   const [tab, setTab] = useState<Tab>("reservations");
   const [preset, setPreset] = useState<Preset>("30");
-  const initial = rangeFromPreset("30")!;
-  const [from, setFrom] = useState<string>(initial.from);
-  const [to, setTo] = useState<string>(initial.to);
+  // The restaurant's today (Europe/Berlin), never the day of the browser.
+  const [range, setRangeState] = useState(() => presetRange(30, todayStr()));
+  const { from, to } = range;
+  /** Which field the page moved to keep a custom range inside the limit. */
+  const [moved, setMoved] = useState<"from" | "to" | null>(null);
 
   const [reservations, setReservations] = useState<AnalyticsResponse | null>(null);
   const [funnel, setFunnel] = useState<FunnelResponse | null>(null);
   const [loyalty, setLoyalty] = useState<LoyaltyResponse | null>(null);
 
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // The request the page is showing or waiting for, and how the last one
+  // ended. "Loading" is every moment in which the two differ.
+  const requestKey = `${tab}|${from}|${to}`;
+  const [settled, setSettled] = useState<{ key: string; error: string | null } | null>(null);
+  const loading = settled?.key !== requestKey;
+  const error = settled?.key === requestKey ? settled.error : null;
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setError(null);
+    const key = `${tab}|${from}|${to}`;
 
     const fetcher =
       tab === "reservations"
@@ -1497,11 +1454,16 @@ export default function AnalyticsPage() {
             });
 
     fetcher
-      .catch((e: Error) => {
-        if (!cancelled) setError(e.message || "Fehler beim Laden");
+      .then(() => {
+        if (!cancelled) setSettled({ key, error: null });
       })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+      .catch((e: unknown) => {
+        if (!cancelled) {
+          setSettled({
+            key,
+            error: adminErrorMessage(e, "Die Auswertung konnte nicht geladen werden. Bitte versuchen Sie es erneut."),
+          });
+        }
       });
 
     return () => {
@@ -1509,14 +1471,24 @@ export default function AnalyticsPage() {
     };
   }, [tab, from, to]);
 
-  const setRange = (p: Preset) => {
+  const choosePreset = (p: Preset) => {
     setPreset(p);
-    if (p !== "custom") {
-      const r = rangeFromPreset(p)!;
-      setFrom(r.from);
-      setTo(r.to);
-    }
+    setMoved(null);
+    if (p !== "custom") setRangeState(presetRange(parseInt(p, 10), todayStr()));
   };
+
+  const changeDay = (field: "from" | "to", value: string) => {
+    const next = boundedRange(range, field, value, todayStr());
+    // An emptied field: keep the range until a whole day is entered.
+    if (!next) return;
+    const other = field === "from" ? "to" : "from";
+    setMoved(next[other] !== range[other] ? other : null);
+    setRangeState(next);
+  };
+
+  const limits = pickerLimits(range, todayStr());
+  const dateInput =
+    "min-h-11 px-2 rounded border border-[var(--color-surface-container)] bg-[var(--color-surface-container-lowest)] text-sm text-[var(--color-on-surface)]";
 
   const currentData =
     tab === "reservations"
@@ -1531,20 +1503,17 @@ export default function AnalyticsPage() {
 
       <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 flex flex-col gap-6">
         {/* Tab bar */}
-        <div className="border-b border-[var(--color-surface-container)] -mx-4 sm:-mx-8 px-4 sm:px-8">
-          <div className="flex gap-1">
-            {(
-              [
-                ["reservations", "Reservierungen"],
-                ["funnel", "Buchungs-Funnel"],
-                ["loyalty", "Treueprogramm"],
-              ] as [Tab, string][]
-            ).map(([t, label]) => (
+        <div className="border-b border-[var(--color-surface-container)] -mx-4 sm:-mx-8 px-2 sm:px-8 overflow-x-auto">
+          <div className="flex gap-0 sm:gap-1" role="tablist" aria-label="Auswertung">
+            {TABS.map(([t, label]) => (
               <button
                 key={t}
+                type="button"
+                role="tab"
+                aria-selected={tab === t}
                 onClick={() => setTab(t)}
                 className={cn(
-                  "px-4 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px",
+                  "min-h-11 px-2.5 sm:px-4 py-2.5 text-[13px] sm:text-sm font-medium whitespace-nowrap border-b-2 transition-colors -mb-px",
                   tab === t
                     ? "border-[var(--color-primary)] text-[var(--color-on-surface)]"
                     : "border-transparent text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]",
@@ -1557,21 +1526,20 @@ export default function AnalyticsPage() {
         </div>
 
         {/* Range selector */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="inline-flex bg-[var(--color-surface-container-low)] rounded-md p-1">
-            {(
-              [
-                ["7", "7 Tage"],
-                ["30", "30 Tage"],
-                ["90", "90 Tage"],
-                ["custom", "Eigener Zeitraum"],
-              ] as [Preset, string][]
-            ).map(([p, label]) => (
+        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
+          <div
+            className="inline-flex self-start max-w-full bg-[var(--color-surface-container-low)] rounded-md p-1"
+            role="group"
+            aria-label="Zeitraum"
+          >
+            {PRESETS.map(([p, label]) => (
               <button
                 key={p}
-                onClick={() => setRange(p)}
+                type="button"
+                aria-pressed={preset === p}
+                onClick={() => choosePreset(p)}
                 className={cn(
-                  "px-3 py-1.5 rounded text-xs font-medium transition-colors",
+                  "min-h-11 px-2.5 sm:px-3 rounded text-xs font-medium whitespace-nowrap transition-colors",
                   preset === p
                     ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
                     : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
@@ -1582,23 +1550,38 @@ export default function AnalyticsPage() {
             ))}
           </div>
           {preset === "custom" && (
-            <div className="flex items-center gap-2 text-xs">
-              <input
-                type="date"
-                value={from}
-                max={to}
-                onChange={(e) => setFrom(e.target.value)}
-                className="px-2 py-1.5 rounded border border-[var(--color-surface-container)] bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)]"
-              />
-              <span className="text-[var(--color-outline)]">–</span>
-              <input
-                type="date"
-                value={to}
-                min={from}
-                max={todayStr()}
-                onChange={(e) => setTo(e.target.value)}
-                className="px-2 py-1.5 rounded border border-[var(--color-surface-container)] bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)]"
-              />
+            <div className="flex flex-col gap-1 lg:items-end">
+              <div className="flex items-center gap-2">
+                <input
+                  type="date"
+                  aria-label="Beginn des Zeitraums"
+                  value={from}
+                  min={limits.from.min}
+                  max={limits.from.max}
+                  onChange={(e) => changeDay("from", e.target.value)}
+                  className={dateInput}
+                />
+                <span className="text-[var(--color-outline)]">–</span>
+                <input
+                  type="date"
+                  aria-label="Ende des Zeitraums"
+                  value={to}
+                  min={limits.to.min}
+                  max={limits.to.max}
+                  onChange={(e) => changeDay("to", e.target.value)}
+                  className={dateInput}
+                />
+              </div>
+              <p className="text-xs text-[var(--color-on-surface-variant)]" aria-live="polite">
+                {formatNumber(rangeLength(range))} {rangeLength(range) === 1 ? "Tag" : "Tage"} gewählt, möglich sind
+                höchstens {MAX_ANALYTICS_DAYS}.
+                {moved && (
+                  <>
+                    {" "}
+                    {moved === "to" ? "Das Ende" : "Der Beginn"} wurde angepasst.
+                  </>
+                )}
+              </p>
             </div>
           )}
         </div>
@@ -1609,7 +1592,7 @@ export default function AnalyticsPage() {
           </div>
         ) : error ? (
           <div className="flex-1 flex items-center justify-center">
-            <p className="text-sm text-[var(--color-error)]">{error}</p>
+            <p role="alert" className="text-sm text-[var(--color-error)] text-center max-w-md">{error}</p>
           </div>
         ) : tab === "reservations" && reservations ? (
           <ReservationsView data={reservations} />

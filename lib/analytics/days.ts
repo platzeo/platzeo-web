@@ -102,11 +102,11 @@ export function axisTickIndexes(count: number, maxLabels: number): number[] {
  * to the first step at or above `max`, at most `maxSteps` steps. A small
  * maximum no longer shows the same rounded value twice ("0 1 2 2 3").
  */
-export function valueTicks(max: number, maxSteps = 4): number[] {
+export function valueTicks(max: number, maxSteps = 5): number[] {
   const top = Number.isFinite(max) && max > 0 ? Math.ceil(max) : 1;
   let step = 1;
   for (let magnitude = 1; ; magnitude *= 10) {
-    const found = [1, 2, 5].map((m) => m * magnitude).find((s) => top / s <= maxSteps);
+    const found = [1, 2, 5].map((m) => m * magnitude).find((s) => Math.ceil(top / s) <= maxSteps);
     if (found) {
       step = found;
       break;

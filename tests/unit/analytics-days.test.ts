@@ -146,10 +146,11 @@ describe("axisTickIndexes", () => {
 describe("valueTicks", () => {
   it("counts in whole steps and shows no value twice", () => {
     expect(valueTicks(3)).toEqual([0, 1, 2, 3]);
-    expect(valueTicks(4)).toEqual([0, 1, 2, 3, 4]);
-    expect(valueTicks(5)).toEqual([0, 2, 4, 6]);
+    expect(valueTicks(5)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(valueTicks(6)).toEqual([0, 2, 4, 6]);
     expect(valueTicks(33)).toEqual([0, 10, 20, 30, 40]);
-    expect(valueTicks(100)).toEqual([0, 50, 100]);
+    expect(valueTicks(88)).toEqual([0, 20, 40, 60, 80, 100]);
+    expect(valueTicks(100)).toEqual([0, 20, 40, 60, 80, 100]);
     expect(valueTicks(1234)).toEqual([0, 500, 1000, 1500]);
   });
 
@@ -159,12 +160,12 @@ describe("valueTicks", () => {
     expect(valueTicks(NaN)).toEqual([0, 1]);
   });
 
-  it("always reaches the largest value with at most four steps", () => {
+  it("always reaches the largest value with at most five steps", () => {
     for (const max of [1, 2, 3, 7, 9, 10, 11, 49, 50, 51, 99, 250, 999, 1000, 4321, 1000603]) {
       const ticks = valueTicks(max);
       expect(ticks[0]).toBe(0);
       expect(ticks.at(-1)!, String(max)).toBeGreaterThanOrEqual(max);
-      expect(ticks.length - 1, String(max)).toBeLessThanOrEqual(4);
+      expect(ticks.length - 1, String(max)).toBeLessThanOrEqual(5);
       expect(new Set(ticks).size, String(max)).toBe(ticks.length);
       expect(ticks.every(Number.isInteger), String(max)).toBe(true);
     }
