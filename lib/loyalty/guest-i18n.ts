@@ -202,6 +202,24 @@ export interface LoyaltyGuestStrings {
     saved: string;
     saveFailed: string;
     nameRequired: string;
+    // ── own data: export and deleting the account ──
+    dataTitle: string;
+    exportBody: string;
+    exportButton: string;
+    deleteTitle: string;
+    deleteBody: string;
+    deleteCardsLabel: string;
+    deleteCardsHint: string;
+    deletePasswordLabel: string;
+    deleteFreshLoginBody: string;
+    deleteSendLink: string;
+    deleteLinkSent: (email: string) => string;
+    deleteOpen: string;
+    deleteConfirm: string;
+    deleting: string;
+    deleteWrongPassword: string;
+    deleteFailed: string;
+    deletedNotice: string;
   };
 }
 
@@ -385,6 +403,26 @@ const DE: LoyaltyGuestStrings = {
     saved: "Gespeichert",
     saveFailed: "Das Speichern hat nicht geklappt. Bitte versuchen Sie es erneut.",
     nameRequired: "Bitte geben Sie Vor- und Nachnamen ein.",
+    dataTitle: "Ihre Daten",
+    exportBody:
+      "Laden Sie herunter, was zu Ihrem Konto gespeichert ist: Ihre Kontodaten und, je Restaurant, Reservierungen, Treuekarten mit ihren Buchungen, Anmeldungen zu Veranstaltungen und gebuchte Aktivitäten.",
+    exportButton: "Daten herunterladen",
+    deleteTitle: "Konto löschen",
+    deleteBody:
+      "Ihr Konto wird sofort gelöscht und Sie werden auf allen Geräten abgemeldet. Ihre Treuekarten bleiben gültig: Sie erreichen sie weiter über den Link aus der E-Mail zur Karte. Reservierungen bleiben bei den Restaurants gespeichert und werden dort nach den üblichen Fristen gelöscht; auf Wunsch löscht jedes Restaurant Ihre Daten früher.",
+    deleteCardsLabel: "Auch meine Treuekarten löschen",
+    deleteCardsHint: "Das Guthaben auf den Karten geht dabei verloren. Das lässt sich nicht rückgängig machen.",
+    deletePasswordLabel: "Ihr Passwort zur Bestätigung",
+    deleteFreshLoginBody:
+      "Zur Sicherheit bestätigen Sie das Löschen mit einer neuen Anmeldung: Wir senden Ihnen einen Anmeldelink. Danach können Sie das Konto hier 15 Minuten lang löschen.",
+    deleteSendLink: "Anmeldelink senden",
+    deleteLinkSent: (email) => `Wir haben einen Anmeldelink an ${email} geschickt. Öffnen Sie ihn und kommen Sie hierher zurück.`,
+    deleteOpen: "Konto löschen …",
+    deleteConfirm: "Konto endgültig löschen",
+    deleting: "Wird gelöscht…",
+    deleteWrongPassword: "Das Passwort stimmt nicht.",
+    deleteFailed: "Das Konto konnte nicht gelöscht werden. Bitte versuchen Sie es erneut.",
+    deletedNotice: "Ihr Konto wurde gelöscht.",
   },
 };
 
@@ -558,6 +596,26 @@ const EN: LoyaltyGuestStrings = {
     saved: "Saved",
     saveFailed: "Saving did not work. Please try again.",
     nameRequired: "Please enter your first and last name.",
+    dataTitle: "Your data",
+    exportBody:
+      "Download what is stored for your account: your account details and, per restaurant, reservations, loyalty cards with their history, event sign-ups and activity bookings.",
+    exportButton: "Download my data",
+    deleteTitle: "Delete account",
+    deleteBody:
+      "Your account is deleted at once and you are signed out on every device. Your loyalty cards stay valid: you can still open them with the link from the card e-mail. Reservations stay with the restaurants and are deleted there after the usual periods; every restaurant deletes your data earlier if you ask.",
+    deleteCardsLabel: "Delete my loyalty cards as well",
+    deleteCardsHint: "The balance on the cards is lost. This cannot be undone.",
+    deletePasswordLabel: "Your password to confirm",
+    deleteFreshLoginBody:
+      "For your safety you confirm the deletion by signing in again: we send you a sign-in link. After that you can delete the account here for 15 minutes.",
+    deleteSendLink: "Send sign-in link",
+    deleteLinkSent: (email) => `We have sent a sign-in link to ${email}. Open it and come back here.`,
+    deleteOpen: "Delete account …",
+    deleteConfirm: "Delete account for good",
+    deleting: "Deleting…",
+    deleteWrongPassword: "The password is not correct.",
+    deleteFailed: "The account could not be deleted. Please try again.",
+    deletedNotice: "Your account has been deleted.",
   },
 };
 

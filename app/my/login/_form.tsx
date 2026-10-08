@@ -99,6 +99,11 @@ export function LoginForm({ lang }: { lang: GuestLang }) {
 
   return (
     <div className="max-w-sm mx-auto px-4 py-12">
+      {searchParams.get("deleted") === "1" && (
+        <p role="status" className="text-sm font-medium mb-6" data-testid="my-account-deleted">
+          {t.deletedNotice}
+        </p>
+      )}
       <h1 className="text-2xl font-display font-semibold">{t.loginTitle}</h1>
       <p className="text-sm text-[var(--color-on-surface-variant)] mt-1 mb-8">{t.loginSubtitle}</p>
 

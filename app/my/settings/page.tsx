@@ -1,9 +1,10 @@
 import { redirect } from "next/navigation";
 import { getGuestSession } from "@/lib/guest-auth";
 import { db } from "@/lib/db";
-import { guestAccounts } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { guestAccounts, loyaltyCards } from "@/lib/db/schema";
+import { count, eq } from "drizzle-orm";
 import { getLoyaltyStrings, resolveGuestLang } from "@/lib/loyalty/guest-i18n";
+import { DataSection } from "./_data";
 import { SettingsForm } from "./_form";
 
 export default async function SettingsPage() {
@@ -17,10 +18,15 @@ export default async function SettingsPage() {
       email: guestAccounts.email,
       phone: guestAccounts.phone,
       locale: guestAccounts.locale,
+      passwordHash: guestAccounts.passwordHash,
     })
     .from(guestAccounts)
     .where(eq(guestAccounts.id, user.id))
     .limit(1);
+
+  const [cards] = await db.select({ n: count() }).from(loyaltyCards).where(eq(loyaltyCards.accountId, user.id));
+  // The hash stays on the server; the form only learns whether there is one.
+  const { passwordHash, ...profile } = account;
 
   const lang = resolveGuestLang(account.locale);
   const t = getLoyaltyStrings(lang).my;
@@ -30,7 +36,8 @@ export default async function SettingsPage() {
       <h1 className="text-2xl font-display font-semibold mb-1">{t.settingsTitle}</h1>
       <p className="text-sm text-[var(--color-on-surface-variant)] mb-8">{t.settingsSubtitle}</p>
       {/* Keyed by language: after a change the form starts again in the new one. */}
-      <SettingsForm key={lang} account={{ ...account, locale: lang }} />
+      <SettingsForm key={lang} account={{ ...profile, locale: lang }} />
+      <DataSection lang={lang} email={account.email} hasPassword={passwordHash !== null} hasCards={(cards?.n ?? 0) > 0} />
     </div>
   );
 }
