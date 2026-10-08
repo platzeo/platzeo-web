@@ -185,6 +185,26 @@ describe("the UTC day is not used where the restaurant's day is meant", () => {
   });
 });
 
+describe("the day of the browser or the server is not used as today", () => {
+  it("has no localDateStr() without a date", () => {
+    // Without an argument `localDateStr` formats `new Date()` in the zone of
+    // whatever runs the code: UTC on the server, anything in a browser.
+    const offending: string[] = [];
+    for (const dir of SCANNED) {
+      for (const path of sourceFiles(join(ROOT, dir))) {
+        const raw = readFileSync(path, "utf8");
+        if (!raw.includes("localDateStr")) continue;
+        const source = withoutComments(raw);
+        for (const match of source.matchAll(/\blocalDateStr\(\s*\)/g)) {
+          const line = source.slice(0, match.index).split("\n").length;
+          offending.push(`${relative(ROOT, path).replace(/\\/g, "/")}:${line}  ${raw.split("\n")[line - 1].trim()}`);
+        }
+      }
+    }
+    expect(offending, "Use todayStr() from lib/dates.ts for the restaurant's today.").toEqual([]);
+  });
+});
+
 describe("the scan recognises the pattern", () => {
   const hits = (code: string) =>
     [...withoutComments(code).matchAll(UTC_DAY)].map((m) => expressionBefore(withoutComments(code), m.index));
