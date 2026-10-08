@@ -2,7 +2,7 @@
 
 import { CalendarDays, Clock, UserCheck, XCircle, AlertTriangle } from "lucide-react";
 import { Drawer } from "@/components/ui/drawer";
-import { StatusRibbon } from "@/components/ui/status-ribbon";
+import { statusColor } from "@/components/ui/status-ribbon";
 import { useAdminStore } from "@/lib/store";
 import type { Reservation } from "@/lib/types";
 import { germanDayMonth, guestName } from "@/components/admin/reservation-format";
@@ -117,10 +117,14 @@ export function NotificationPanel({ open, onClose }: NotificationPanelProps) {
             {recent.map((r) => {
               const Icon = statusIcon[r.status] || CalendarDays;
               return (
+                // The status is in the sentence; its colour is the line on
+                // the left edge of the row (the status ribbon of DESIGN.md).
                 <button
                   key={r.id}
+                  type="button"
                   onClick={() => handleClick(r.id)}
-                  className="w-full flex items-start gap-3 p-3 rounded-lg hover:bg-[var(--color-surface-container-low)] transition-colors text-left cursor-pointer"
+                  className="w-full flex items-start gap-3 p-3 rounded-r-lg hover:bg-[var(--color-surface-container-low)] transition-colors text-left cursor-pointer"
+                  style={{ borderLeft: `4px solid ${statusColor(r.status)}` }}
                 >
                   <div className="w-7 h-7 rounded-full bg-[var(--color-surface-container)] flex items-center justify-center flex-shrink-0 mt-0.5">
                     <Icon className="w-3.5 h-3.5 text-[var(--color-on-surface-variant)]" />
@@ -129,12 +133,9 @@ export function NotificationPanel({ open, onClose }: NotificationPanelProps) {
                     <p className="text-sm text-[var(--color-on-surface)] line-clamp-2">
                       {statusMessage[r.status]?.(r) ?? "Reservierung"}
                     </p>
-                    <div className="flex items-center gap-2 mt-0.5">
-                      <p className="text-xs text-[var(--color-on-surface-variant)]">
-                        {timeAgo(activityTime(r))}
-                      </p>
-                      <StatusRibbon status={r.status} />
-                    </div>
+                    <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
+                      {timeAgo(activityTime(r))}
+                    </p>
                   </div>
                 </button>
               );

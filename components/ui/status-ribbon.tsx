@@ -35,6 +35,14 @@ export function StatusRibbon({ status, className }: StatusRibbonProps) {
   );
 }
 
+/**
+ * The status colour, for a row that carries the ribbon itself: a 4px accent
+ * line on its left edge (DESIGN.md, "Status Ribbon") instead of a label.
+ */
+export function statusColor(status: ReservationStatus): string {
+  return statusConfig[status].color;
+}
+
 /** Small dot badge for compact contexts */
 export function StatusDot({ status }: { status: ReservationStatus }) {
   const cfg = statusConfig[status];

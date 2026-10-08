@@ -5,7 +5,6 @@ import Link from "next/link";
 import { Plus, Pencil, Armchair, Trash2, ChevronLeft, LayoutGrid, Map } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Modal } from "@/components/ui/modal";
 import { TableModal } from "@/components/admin/table-modal";
 import { AreaManagement } from "@/components/admin/area-management";
@@ -67,7 +66,7 @@ export default function TableEditorPage() {
                 aria-label="Raumplan"
                 aria-pressed={viewMode === "floorplan"}
                 className={cn(
-                  "flex items-center gap-1.5 px-3 h-9 sm:h-7 rounded-md text-xs font-medium transition-colors",
+                  "flex items-center gap-1.5 px-3 h-9 sm:pointer-fine:h-7 pointer-coarse:h-11 rounded-md text-xs font-medium transition-colors",
                   viewMode === "floorplan"
                     ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
                     : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
@@ -81,7 +80,7 @@ export default function TableEditorPage() {
                 aria-label="Liste"
                 aria-pressed={viewMode === "list"}
                 className={cn(
-                  "flex items-center gap-1.5 px-3 h-9 sm:h-7 rounded-md text-xs font-medium transition-colors",
+                  "flex items-center gap-1.5 px-3 h-9 sm:pointer-fine:h-7 pointer-coarse:h-11 rounded-md text-xs font-medium transition-colors",
                   viewMode === "list"
                     ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
                     : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
@@ -92,7 +91,7 @@ export default function TableEditorPage() {
               </button>
             </div>
             {canManage && (
-              <Button size="sm" variant="primary" className="h-9 sm:h-8 whitespace-nowrap" onClick={() => openTableForm()}>
+              <Button size="sm" variant="primary" className="h-9 sm:pointer-fine:h-8 pointer-coarse:h-11 whitespace-nowrap" onClick={() => openTableForm()}>
                 <Plus className="w-3.5 h-3.5" />
                 Tisch
               </Button>
@@ -146,8 +145,11 @@ export default function TableEditorPage() {
                     <button
                       key={area}
                       onClick={() => setSelectedArea(area)}
+                      type="button"
+                      aria-pressed={selectedArea === area}
+                      // The same plain buttons as the area filter on "Tische".
                       className={cn(
-                        "relative px-3 h-7 pointer-coarse:h-9 pointer-coarse:px-4 pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1 rounded-full text-xs font-bold uppercase tracking-[0.04em] transition-colors",
+                        "px-3 min-h-9 pointer-coarse:min-h-11 rounded-md text-sm font-medium transition-colors",
                         selectedArea === area
                           ? "bg-[var(--color-primary)] text-white"
                           : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]"
@@ -215,24 +217,21 @@ export default function TableEditorPage() {
                           </div>
                         </div>
 
-                        {(table.tags.length > 0 || table.isOnlineBookable || hasCombinable) && (
-                          <div className="flex flex-wrap gap-1 mt-3">
-                            {table.isOnlineBookable && (
-                              <Badge variant="primary">Online</Badge>
-                            )}
-                            {(table.isCombinable || hasCombinable) && (
-                              <Badge variant="primary">Kombi</Badge>
-                            )}
-                            {table.tags.map((id) => {
-                              const name = tagNameById[id];
-                              if (!name) return null;
-                              return (
-                                <Badge key={id} variant="muted">
-                                  {name}
-                                </Badge>
-                              );
-                            })}
-                          </div>
+                        {/* Plain text, as on the "Tische" page: no pills. */}
+                        {(table.isOnlineBookable || table.isCombinable || hasCombinable) && (
+                          <p className="text-xs text-[var(--color-on-surface-variant)] mt-3">
+                            {[
+                              table.isOnlineBookable ? "Online buchbar" : null,
+                              table.isCombinable || hasCombinable ? "Kombinierbar" : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
+                        )}
+                        {table.tags.some((id) => tagNameById[id]) && (
+                          <p className="text-xs text-[var(--color-on-surface-variant)] mt-1 break-words">
+                            {table.tags.map((id) => tagNameById[id]).filter(Boolean).join(", ")}
+                          </p>
                         )}
                       </div>
                     );
@@ -244,7 +243,7 @@ export default function TableEditorPage() {
                       className="rounded-lg p-4 border-2 border-dashed border-[var(--color-outline-variant)] flex flex-col items-center justify-center gap-1.5 text-[var(--color-on-surface-variant)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition-colors min-h-[104px]"
                     >
                       <Plus className="w-5 h-5" />
-                      <span className="text-xs font-bold uppercase tracking-[0.05em]">Neuer Tisch</span>
+                      <span className="text-sm font-medium">Neuer Tisch</span>
                     </button>
                   )}
                 </div>
