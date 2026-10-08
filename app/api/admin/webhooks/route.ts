@@ -1,7 +1,7 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { webhooks } from "@/lib/db/schema";
-import { desc, eq } from "drizzle-orm";
+import { webhooks, webhookDeliveries } from "@/lib/db/schema";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { generateWebhookSecret, type WebhookEvent } from "@/lib/webhooks";
 import { recordEvent, initial } from "@/lib/events";
@@ -18,8 +18,37 @@ export async function GET() {
     .where(eq(webhooks.restaurantId, ctx.restaurantId))
     .orderBy(desc(webhooks.createdAt));
 
+  // Whether the send that set `lastTriggeredAt`, `lastStatusCode` and
+  // `lastError` was the test button. A test sets those three but is not
+  // counted, so a card would otherwise read "Zuletzt fehlgeschlagen" next to
+  // "0 fehlgeschlagen" (V2A-604). It is the newest entry of the log, leaving
+  // out deliveries that were ended without a request: those do not touch the
+  // webhook's status.
+  const newest =
+    rows.length === 0
+      ? []
+      : await db
+          .selectDistinctOn([webhookDeliveries.webhookId], {
+            webhookId: webhookDeliveries.webhookId,
+            test: webhookDeliveries.test,
+          })
+          .from(webhookDeliveries)
+          .where(
+            and(
+              inArray(webhookDeliveries.webhookId, rows.map((r) => r.id)),
+              sql`coalesce(${webhookDeliveries.error}, '') not like 'not sent:%'`,
+            ),
+          )
+          .orderBy(webhookDeliveries.webhookId, desc(webhookDeliveries.createdAt), desc(webhookDeliveries.id));
+  const lastWasTest = new Map(newest.map((d) => [d.webhookId, d.test]));
+
   // Never the secret itself: a read shows a masked hint.
-  return Response.json(rows.map(withMaskedSecret));
+  return Response.json(
+    rows.map((row) => ({
+      ...withMaskedSecret(row),
+      lastDeliveryTest: row.lastTriggeredAt !== null && lastWasTest.get(row.id) === true,
+    })),
+  );
 }
 
 export async function POST(request: NextRequest) {

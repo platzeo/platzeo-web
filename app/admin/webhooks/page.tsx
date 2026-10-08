@@ -69,6 +69,8 @@ interface Webhook {
   successCount: number;
   failureCount: number;
   createdAt: string;
+  /** The last send was the test button: it set the status but is not counted. */
+  lastDeliveryTest?: boolean;
 }
 
 interface EventOption {
@@ -104,7 +106,7 @@ interface TestResult {
   requestError?: string;
 }
 
-/** How many entries of the delivery log the page loads. */
+/** How many entries of the delivery log the page loads at a time. */
 const LOG_ENTRIES = 50;
 
 /**
@@ -649,25 +651,75 @@ function WebhookCard({
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
   const [deliveries, setDeliveries] = useState<Delivery[] | null>(null);
+  // Every entry the filter matches, and where the next page starts.
+  const [deliveryTotal, setDeliveryTotal] = useState(0);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [failedOnly, setFailedOnly] = useState(false);
   const [loadingDeliveries, setLoadingDeliveries] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [deliveriesError, setDeliveriesError] = useState<string | null>(null);
+  // Only the answer to the newest request is shown: a slow first page must
+  // not replace the list of a filter chosen after it.
+  const logRequest = useRef(0);
 
   const eventLabel = useMemo(() => {
     const map = new Map(events.map((e) => [e.key, e.label]));
     return (key: string) => map.get(key) ?? key;
   }, [events]);
 
-  const loadDeliveries = useCallback(async () => {
-    setLoadingDeliveries(true);
+  /** The newest entries, with the filter given (or the one that is set). */
+  const loadDeliveries = useCallback(
+    async (onlyFailed: boolean = failedOnly) => {
+      const mine = ++logRequest.current;
+      setLoadingDeliveries(true);
+      setLoadingMore(false);
+      setDeliveriesError(null);
+      try {
+        const page = await api.admin.getWebhookDeliveries(hook.id, { limit: LOG_ENTRIES, failedOnly: onlyFailed });
+        if (mine !== logRequest.current) return;
+        setDeliveries(page.deliveries);
+        setDeliveryTotal(page.total);
+        setNextCursor(page.nextCursor);
+      } catch (err) {
+        if (mine !== logRequest.current) return;
+        setDeliveriesError(adminErrorMessage(err, "Das Zustellprotokoll konnte nicht geladen werden."));
+      } finally {
+        if (mine === logRequest.current) setLoadingDeliveries(false);
+      }
+    },
+    [hook.id, failedOnly],
+  );
+
+  /** The next older entries, added below the ones that are shown. */
+  async function loadMoreDeliveries() {
+    if (!nextCursor || deliveries === null) return;
+    const mine = ++logRequest.current;
+    setLoadingMore(true);
+    setLoadingDeliveries(false);
     setDeliveriesError(null);
     try {
-      setDeliveries(await api.admin.getWebhookDeliveries(hook.id, LOG_ENTRIES));
+      const page = await api.admin.getWebhookDeliveries(hook.id, { limit: LOG_ENTRIES, cursor: nextCursor, failedOnly });
+      if (mine !== logRequest.current) return;
+      setDeliveries((shown) => {
+        const known = new Set((shown ?? []).map((d) => d.id));
+        return [...(shown ?? []), ...page.deliveries.filter((d) => !known.has(d.id))];
+      });
+      setDeliveryTotal(page.total);
+      setNextCursor(page.nextCursor);
     } catch (err) {
-      setDeliveriesError(adminErrorMessage(err, "Das Zustellprotokoll konnte nicht geladen werden."));
+      if (mine !== logRequest.current) return;
+      setDeliveriesError(adminErrorMessage(err, "Die älteren Zustellungen konnten nicht geladen werden."));
     } finally {
-      setLoadingDeliveries(false);
+      if (mine === logRequest.current) setLoadingMore(false);
     }
-  }, [hook.id]);
+  }
+
+  function toggleFailedOnly() {
+    const next = !failedOnly;
+    setFailedOnly(next);
+    setDeliveries(null);
+    void loadDeliveries(next);
+  }
 
   async function handleTest() {
     setTesting(true);
@@ -723,7 +775,14 @@ function WebhookCard({
               </span>
               {hook.lastTriggeredAt && (
                 <span className={lastFailed ? "text-[var(--color-error)]" : undefined}>
-                  {lastFailed ? "Zuletzt fehlgeschlagen" : "Zuletzt zugestellt"}
+                  {/* A test sets this line but is not counted below: say that it was one. */}
+                  {hook.lastDeliveryTest
+                    ? lastFailed
+                      ? "Letzter Test fehlgeschlagen"
+                      : "Letzter Test zugestellt"
+                    : lastFailed
+                      ? "Zuletzt fehlgeschlagen"
+                      : "Zuletzt zugestellt"}
                   {lastResponse && ` (${lastResponse})`}
                 </span>
               )}
@@ -847,7 +906,13 @@ function WebhookCard({
               {hook.successCount.toLocaleString("de-DE")} {hook.successCount === 1 ? "Ereignis" : "Ereignisse"} zugestellt,{" "}
               {hook.failureCount.toLocaleString("de-DE")} fehlgeschlagen
             </span>
-            {hook.lastTriggeredAt && <> · zuletzt gesendet {deliveryTime(hook.lastTriggeredAt)}</>}
+            {hook.lastTriggeredAt && (
+              <>
+                {" "}
+                · zuletzt gesendet {deliveryTime(hook.lastTriggeredAt)}
+                {hook.lastDeliveryTest && " (Test)"}
+              </>
+            )}
           </p>
           <button
             type="button"
@@ -866,7 +931,7 @@ function WebhookCard({
       </div>
 
       {expanded && (
-        <div className="border-t border-[var(--color-surface-container)] bg-[var(--color-surface-container-low)]/50 p-4 sm:p-5 space-y-5">
+        <div className="border-t border-[var(--color-surface-container)] p-4 sm:p-5 space-y-5">
           <dl className="grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-3 text-xs">
             <MetaField label="Methode" value={hook.method} />
             <MetaField label="Content-Type" value={hook.contentType} />
@@ -913,12 +978,23 @@ function WebhookCard({
           )}
 
           <div>
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-4">
               <h4 className={groupLabel}>Letzte Zustellungen</h4>
-              <button type="button" onClick={loadDeliveries} disabled={loadingDeliveries} className={textButton}>
-                <RefreshCw className={cn("w-3.5 h-3.5", loadingDeliveries && "animate-spin")} />
-                Aktualisieren
-              </button>
+              <div className="flex flex-wrap items-center gap-x-4">
+                <button
+                  type="button"
+                  onClick={toggleFailedOnly}
+                  aria-pressed={failedOnly}
+                  data-testid="deliveries-failed-only"
+                  className={textButton}
+                >
+                  {failedOnly ? "Alle anzeigen" : "Nur fehlgeschlagene"}
+                </button>
+                <button type="button" onClick={() => loadDeliveries()} disabled={loadingDeliveries} className={textButton}>
+                  <RefreshCw className={cn("w-3.5 h-3.5", loadingDeliveries && "animate-spin")} />
+                  Aktualisieren
+                </button>
+              </div>
             </div>
             {deliveriesError && (
               <div role="alert" data-testid="deliveries-error" className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
@@ -926,7 +1002,12 @@ function WebhookCard({
                   {deliveriesError}
                   {deliveries !== null && " Sie sehen den Stand von vorhin."}
                 </p>
-                <button type="button" onClick={loadDeliveries} disabled={loadingDeliveries} className={textButton}>
+                <button
+                  type="button"
+                  onClick={() => loadDeliveries()}
+                  disabled={loadingDeliveries || loadingMore}
+                  className={textButton}
+                >
                   Erneut versuchen
                 </button>
               </div>
@@ -939,17 +1020,50 @@ function WebhookCard({
               )
             ) : deliveries.length === 0 ? (
               <p className="text-xs text-[var(--color-on-surface-variant)] py-2">
-                Noch keine Zustellungen.
+                {failedOnly ? "Keine fehlgeschlagenen Zustellungen." : "Noch keine Zustellungen."}
               </p>
             ) : (
-              <ul className="space-y-1">
-                {deliveries.map((d) => (
-                  <DeliveryRow key={d.id} delivery={d} label={eventLabel(d.event)} />
-                ))}
-              </ul>
+              <>
+                {/* Lines between the entries, no frame around each: the card
+                    is the one frame (V2A-602). */}
+                <ul data-testid="deliveries" className="divide-y divide-[var(--color-surface-container)]">
+                  {deliveries.map((d) => (
+                    <DeliveryRow key={d.id} delivery={d} label={eventLabel(d.event)} />
+                  ))}
+                </ul>
+                <div className="flex flex-wrap items-center gap-x-4 mt-1">
+                  <p data-testid="deliveries-count" className="text-xs text-[var(--color-on-surface-variant)] py-2">
+                    {deliveries.length >= deliveryTotal
+                      ? `${deliveryTotal.toLocaleString("de-DE")} ${
+                          failedOnly
+                            ? deliveryTotal === 1
+                              ? "fehlgeschlagene Zustellung"
+                              : "fehlgeschlagene Zustellungen"
+                            : deliveryTotal === 1
+                              ? "Zustellung"
+                              : "Zustellungen"
+                        }`
+                      : `${deliveries.length.toLocaleString("de-DE")} von ${deliveryTotal.toLocaleString("de-DE")} ${
+                          failedOnly ? "fehlgeschlagenen Zustellungen" : "Zustellungen"
+                        }, die neuesten zuerst`}
+                  </p>
+                  {nextCursor && (
+                    <button
+                      type="button"
+                      onClick={loadMoreDeliveries}
+                      disabled={loadingMore || loadingDeliveries}
+                      data-testid="deliveries-more"
+                      className={textButton}
+                    >
+                      {loadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      Ältere laden
+                    </button>
+                  )}
+                </div>
+              </>
             )}
             <p className="text-xs text-[var(--color-on-surface-variant)] mt-3 leading-relaxed">
-              Angezeigt werden die letzten {LOG_ENTRIES} Zustellungen, jede mit ihrer Anfrage (bis{" "}
+              Jede Zustellung steht hier mit ihrer Anfrage (bis{" "}
               {DELIVERY_LOG_REQUEST_CHARS.toLocaleString("de-DE")} Zeichen) und der Antwort des Empfängers (bis{" "}
               {DELIVERY_LOG_RESPONSE_CHARS.toLocaleString("de-DE")} Zeichen). Zeiten sind die Ortszeit des
               Restaurants.
@@ -977,12 +1091,12 @@ function DeliveryRow({ delivery, label }: { delivery: Delivery; label: string })
   const text = describeDelivery(delivery);
   const waiting = !delivery.success && !!delivery.nextAttemptAt;
   return (
-    <li className="rounded bg-[var(--color-surface-container-lowest)] border border-[var(--color-surface-container)]">
+    <li>
       <button
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        className="w-full min-h-11 px-3 py-2 text-left text-xs grid grid-cols-[auto_minmax(0,1fr)] xl:grid-cols-[auto_minmax(0,1fr)_minmax(0,1.3fr)_auto] gap-x-2.5 gap-y-0.5 items-center"
+        className="w-full min-h-11 py-2 text-left text-xs grid grid-cols-[auto_minmax(0,1fr)] xl:grid-cols-[auto_minmax(0,1fr)_minmax(0,1.3fr)_auto] gap-x-2.5 gap-y-0.5 items-center"
       >
         <span
           aria-hidden="true"
@@ -1011,7 +1125,7 @@ function DeliveryRow({ delivery, label }: { delivery: Delivery; label: string })
         </span>
       </button>
       {open && (
-        <div className="px-3 pt-2 pb-3 border-t border-[var(--color-surface-container)] space-y-2.5 text-xs">
+        <div className="pl-[18px] pb-3 space-y-2.5 text-xs">
           {text.reason && <p className="text-[var(--color-on-surface)]">{text.reason}</p>}
           {text.raw && (
             <p className="text-[var(--color-on-surface-variant)]">
@@ -1342,19 +1456,30 @@ function WebhookModal({
                   aria-checked={active}
                   onClick={() => toggleEvent(ev.key)}
                   className={cn(
-                    "min-h-11 flex items-center justify-between gap-2 px-3 py-2 rounded-md text-xs text-left transition-colors border",
+                    "min-h-11 flex items-center gap-2.5 px-2 py-2 rounded-md text-xs text-left transition-colors",
                     active
-                      ? "bg-[var(--color-primary)]/10 border-[var(--color-primary)] text-[var(--color-primary)]"
-                      : "border-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)]",
+                      ? "bg-[var(--color-primary)]/10 text-[var(--color-primary)]"
+                      : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)]",
                   )}
                 >
+                  {/* The check box is the mark of a choice; the row has no frame (V2A-602). */}
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "w-4 h-4 flex-shrink-0 rounded-sm border flex items-center justify-center",
+                      active
+                        ? "bg-[var(--color-primary)] border-[var(--color-primary)] text-[var(--color-on-primary)]"
+                        : "border-[var(--color-outline)]",
+                    )}
+                  >
+                    {active && <Check className="w-3 h-3" />}
+                  </span>
                   <div className="min-w-0">
                     <div className="font-medium truncate">{ev.label}</div>
                     <div className="font-mono text-[11px] opacity-70 truncate">
                       {ev.key}
                     </div>
                   </div>
-                  {active && <Check className="w-3.5 h-3.5 flex-shrink-0" />}
                 </button>
               );
             })}

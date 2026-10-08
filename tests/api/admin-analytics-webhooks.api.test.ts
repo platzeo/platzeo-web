@@ -11,6 +11,7 @@
  *  - The signing secret leaves the server on create and on rotate only.
  */
 import { beforeAll, describe, expect, it } from "vitest";
+import { eq, sql } from "drizzle-orm";
 import { addDaysStr, todayStr } from "@/lib/dates";
 import { db, resetDb, schema } from "../helpers/db";
 import { request, type CookieJar } from "../helpers/http";
@@ -290,6 +291,70 @@ describe("webhooks: ids", () => {
     expect(res.json<ErrorBody>().code).toBe("INVALID_PARAMETER");
     expect((await request(`/api/admin/webhooks/${world.a1.webhook.id}/deliveries?limit=5`, { jar: owner })).status).toBe(200);
   });
+
+  it("the delivery log is read page by page, down to the oldest entry, and can show the failed ones only (V2A-601)", async () => {
+    const [hook] = await db
+      .insert(schema.webhooks)
+      .values({
+        restaurantId: world.a1.restaurant.id,
+        name: "Viele Zustellungen",
+        url: "https://hooks.example.invalid/viele",
+        events: ["guest.created"],
+        secret: "whsec_" + "a".repeat(48),
+      })
+      .returning();
+    // 23 entries. Postgres keeps microseconds: seven entries share one
+    // millisecond and differ only below it, four share the very same instant.
+    const base = Date.UTC(2026, 8, 1, 12, 0, 0);
+    const stamps: string[] = [];
+    for (let i = 0; i < 12; i++) stamps.push(new Date(base + i * 60_000).toISOString());
+    for (let i = 0; i < 7; i++) stamps.push(`2026-09-02T08:00:00.123${String(i).padStart(3, "0")}Z`);
+    for (let i = 0; i < 4; i++) stamps.push("2026-09-03T08:00:00.500000Z");
+    for (const [i, at] of stamps.entries()) {
+      await db.execute(sql`
+        insert into webhook_deliveries (webhook_id, event, status_code, success, attempt, created_at)
+        values (${hook.id}, 'guest.created', ${i % 3 === 0 ? 500 : 200}, ${i % 3 !== 0}, 1, ${at}::timestamptz)
+      `);
+    }
+    type Page = { deliveries: { id: string; success: boolean; createdAt: string }[]; total: number; nextCursor: string | null };
+    const walk = async (filter = "") => {
+      const ids: string[] = [];
+      const pages: Page[] = [];
+      let cursor: string | null = null;
+      do {
+        const res = await request(
+          `/api/admin/webhooks/${hook.id}/deliveries?limit=5${filter}${cursor ? `&cursor=${cursor}` : ""}`,
+          { jar: owner },
+        );
+        expect(res.status, res.body).toBe(200);
+        const page = res.json<Page>();
+        pages.push(page);
+        ids.push(...page.deliveries.map((d) => d.id));
+        cursor = page.nextCursor;
+      } while (cursor && pages.length < 20);
+      return { ids, pages };
+    };
+
+    const all = await walk();
+    expect(all.pages.map((p) => p.deliveries.length)).toEqual([5, 5, 5, 5, 3]);
+    expect(all.pages.every((p) => p.total === 23)).toBe(true);
+    // Every entry once, none skipped, none twice.
+    expect(new Set(all.ids).size).toBe(23);
+    const times = all.pages.flatMap((p) => p.deliveries.map((d) => Date.parse(d.createdAt)));
+    expect(times).toEqual([...times].sort((a, b) => b - a));
+
+    const failed = await walk("&status=failed");
+    expect(failed.ids).toHaveLength(8);
+    expect(failed.pages[0].total).toBe(8);
+    expect(failed.pages.flatMap((p) => p.deliveries).every((d) => d.success === false)).toBe(true);
+
+    for (const bad of ["cursor=abc", "cursor=bm9wZXxub3Bl", "status=alle"]) {
+      const res = await request(`/api/admin/webhooks/${hook.id}/deliveries?${bad}`, { jar: owner });
+      expect(res.status, bad).toBe(400);
+      expect(res.json<ErrorBody>().code).toBe("INVALID_PARAMETER");
+    }
+    await db.delete(schema.webhooks).where(eq(schema.webhooks.id, hook.id));
+  });
 });
 
 describe("webhooks: the secret", () => {
@@ -337,12 +402,31 @@ describe("webhooks: the secret", () => {
 
     const log = await request(`/api/admin/webhooks/${id}/deliveries`, { jar: owner });
     expect(log.status, log.body).toBe(200);
-    const rows = log.json<{ event: string; error: string; success: boolean; attempt: number; test: boolean }[]>();
+    const logged = log.json<{
+      deliveries: { event: string; error: string; success: boolean; attempt: number; test: boolean }[];
+      total: number;
+      nextCursor: string | null;
+    }>();
+    expect(logged).toMatchObject({ total: 1, nextCursor: null });
+    const rows = logged.deliveries;
     expect(rows).toHaveLength(1);
     // Marked as a test by its own column, not by text in the reason (MA-15).
     // The sample is of the event this webhook listens to, not of another one.
     expect(rows[0]).toMatchObject({ event: "guest.created", error: "dns_lookup_failed", test: true, success: false, attempt: 1 });
     expect(log.body).not.toContain(secret);
+
+    // The card can say that the last send was a test: it set "zuletzt
+    // fehlgeschlagen" but is not counted (V2A-604).
+    const listed = (await request("/api/admin/webhooks", { jar: owner })).json<
+      { id: string; lastDeliveryTest: boolean; lastError: string | null; failureCount: number }[]
+    >();
+    expect(listed.find((h) => h.id === id)).toMatchObject({
+      lastDeliveryTest: true,
+      lastError: "dns_lookup_failed",
+      failureCount: 0,
+    });
+
+    expect(typeof listed.find((h) => h.id === world.a1.webhook.id)?.lastDeliveryTest).toBe("boolean");
   });
 
   it("a test refuses an event that does not exist and a body that is no JSON", async () => {

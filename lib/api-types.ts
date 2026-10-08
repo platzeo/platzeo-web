@@ -157,7 +157,17 @@ export type WebhookRow = Omit<Row<typeof webhooks>, "payloadTemplate"> & {
   // A text column; the routes store nothing else.
   payloadTemplate: "standard" | "raw";
 };
+/** A webhook of the list: also whether its last send was the test button. */
+export type ListedWebhook = WebhookRow & { lastDeliveryTest: boolean };
 export type WebhookDeliveryRow = Row<typeof webhookDeliveries>;
+/** One page of GET /api/admin/webhooks/[id]/deliveries, newest first. */
+export type WebhookDeliveryPage = {
+  deliveries: WebhookDeliveryRow[];
+  /** Every entry the filter matches, not only this page. */
+  total: number;
+  /** Pass as `cursor` for the next page; null on the last one. */
+  nextCursor: string | null;
+};
 
 // ── Activities ──────────────────────────────────────────────────────
 

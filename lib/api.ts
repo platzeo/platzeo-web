@@ -35,7 +35,8 @@ import type {
   UpdatedAccount,
   UpdatedReservation,
   UpdatedResourceBooking,
-  WebhookDeliveryRow,
+  ListedWebhook,
+  WebhookDeliveryPage,
   WebhookRow,
 } from "@/lib/api-types";
 
@@ -267,7 +268,7 @@ export const api = {
         method: "DELETE",
         body: JSON.stringify({ type }),
       }),
-    listWebhooks: () => request<WebhookRow[]>("/api/admin/webhooks"),
+    listWebhooks: () => request<ListedWebhook[]>("/api/admin/webhooks"),
     getWebhookEvents: () =>
       request<{ key: string; label: string }[]>("/api/admin/webhooks/events"),
     createWebhook: (data: Record<string, unknown>) =>
@@ -299,8 +300,15 @@ export const api = {
         `/api/admin/webhooks/${id}/rotate-secret`,
         { method: "POST" },
       ),
-    getWebhookDeliveries: (id: string, limit = 50) =>
-      request<WebhookDeliveryRow[]>(`/api/admin/webhooks/${id}/deliveries?limit=${limit}`),
+    getWebhookDeliveries: (
+      id: string,
+      options: { limit?: number; cursor?: string | null; failedOnly?: boolean } = {},
+    ) => {
+      const query = new URLSearchParams({ limit: String(options.limit ?? 50) });
+      if (options.cursor) query.set("cursor", options.cursor);
+      if (options.failedOnly) query.set("status", "failed");
+      return request<WebhookDeliveryPage>(`/api/admin/webhooks/${id}/deliveries?${query}`);
+    },
     listResourceCategories: () =>
       request<ResourceCategoryRow[]>("/api/admin/resource-categories"),
     createResourceCategory: (data: Record<string, unknown>) =>
