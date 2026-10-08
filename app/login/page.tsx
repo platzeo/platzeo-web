@@ -23,6 +23,7 @@ function LoginForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [confirmByMail, setConfirmByMail] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
 
@@ -63,6 +64,7 @@ function LoginForm() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    setConfirmByMail(false);
 
     const validation = loginSchema.safeParse({ email, password });
     if (!validation.success) {
@@ -77,6 +79,16 @@ function LoginForm() {
       password,
       redirect: false,
     });
+
+    if (result?.code === "confirm_by_mail") {
+      // The account's login ceiling is reached and this network is new for
+      // the account (lib/api-rate-limit.ts, loginAttemptLimit). The server
+      // answers like this for a right and a wrong password alike, so the
+      // sentence has to hold for both.
+      setConfirmByMail(true);
+      setLoading(false);
+      return;
+    }
 
     if (result?.error) {
       // Refused by the rate limit (lib/auth.ts), whatever the password was:
@@ -138,6 +150,13 @@ function LoginForm() {
         />
 
         {error && <AuthMessage>{error}</AuthMessage>}
+        {confirmByMail && (
+          <AuthMessage tone="info">
+            Für dieses Konto gab es sehr viele Anmeldeversuche. Wenn Ihr Passwort stimmt, haben wir Ihnen
+            eine E-Mail mit einem Bestätigungs-Link gesendet. Öffnen Sie ihn und melden Sie sich danach hier
+            noch einmal an. Der Link ist 30 Minuten gültig.
+          </AuthMessage>
+        )}
 
         <AuthButton type="submit" disabled={loading}>
           {loading ? "Anmelden..." : "Anmelden"}

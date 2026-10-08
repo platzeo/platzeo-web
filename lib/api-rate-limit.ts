@@ -149,6 +149,10 @@ export type AccountAttemptLimits = {
  * Without a usable client address (no proxy in front: development, the test
  * server) only the ceiling applies; counting everybody under one address
  * would let one person's typos lock out the rest.
+ *
+ * Used for mails ("send me a link", "forgot password"), where the ceiling
+ * refuses. A password login uses `loginAttemptLimit` below, where it asks
+ * for a confirmation by mail instead.
  */
 export async function accountAttemptLimit(
   scope: string,
@@ -169,6 +173,115 @@ export async function accountAttemptLimit(
     }
   }
   return rateLimitDb(ceilingKey, limits.ceiling[0], limits.ceiling[1]);
+}
+
+// ── Login: the ceiling asks for a confirmation instead of refusing ──────
+
+/** How long a client address stays known for an account after a login. */
+const KNOWN_ADDRESS_MS = 90 * 24 * 60 * 60 * 1000;
+
+function knownAddressKey(scope: string, account: string, address: string): string {
+  // Hashed: the row lives for months and need not spell out who signed in
+  // from where.
+  return `${scope}:known:${createHash("sha256").update(`${account}
+${address}`).digest("hex")}`;
+}
+
+/** Has `account` signed in from `address` (or confirmed it by mail) lately? */
+export async function isLoginAddressKnown(scope: string, account: string, address: string): Promise<boolean> {
+  if (!isClientAddressKnown(address)) return false;
+  try {
+    const rows = await db.execute(sql`
+      SELECT 1 FROM rate_limits
+      WHERE "key" = ${knownAddressKey(scope, account, address)} AND "reset_at" > now()
+    `);
+    return rows.length > 0;
+  } catch (err) {
+    console.error("[rate-limit] database read failed:", err);
+    return false;
+  }
+}
+
+/**
+ * Remembers that `account` signed in from `address`, for 90 days from now.
+ * A row in `rate_limits` whose window ends then; `pruneRateLimits` removes it
+ * an hour after. Resolves to whether it was stored.
+ */
+export async function rememberLoginAddress(scope: string, account: string, address: string): Promise<boolean> {
+  if (!isClientAddressKnown(address)) return false;
+  const seconds = KNOWN_ADDRESS_MS / 1000;
+  try {
+    await db.execute(sql`
+      INSERT INTO rate_limits AS r ("key", "count", "reset_at")
+      VALUES (${knownAddressKey(scope, account, address)}, 1, now() + make_interval(secs => ${seconds}))
+      ON CONFLICT ("key") DO UPDATE SET
+        "count" = r."count" + 1,
+        "reset_at" = now() + make_interval(secs => ${seconds})
+    `);
+    return true;
+  } catch (err) {
+    console.error("[rate-limit] could not remember a login address:", err);
+    return false;
+  }
+}
+
+export type LoginAttemptLimit =
+  /** Check the password and answer truthfully. */
+  | { state: "go" }
+  /** Refused: this address has tried too often. Nothing else is looked at. */
+  | { state: "wait"; retryAfter: number }
+  /**
+   * The account's ceiling is reached and this address is not known for it:
+   * check the password, but give the same answer whether it is right or
+   * wrong, and mail a confirmation link to the account when it is right.
+   */
+  | { state: "confirm" };
+
+/**
+ * The limit for a password login (staff: lib/auth.ts, guests:
+ * /api/my/auth/login). The counters are those of `accountAttemptLimit`; what
+ * differs is what happens at the ceiling.
+ *
+ * The ceiling per account (so many attempts an hour, from all addresses
+ * together) used to refuse everybody once it was reached. Ten addresses with
+ * ten wrong passwords each were enough to keep the owner of the account out
+ * for the rest of the hour, with the right password, and again the hour
+ * after; one IPv6 line has that many addresses (V2M-D2). Now:
+ *
+ *  - an address the account signed in from during the last 90 days is known
+ *    (`rememberLoginAddress`). It is held by the limit per address and
+ *    account only: it neither feeds the ceiling nor is stopped by it;
+ *  - an unknown address that arrives while the ceiling is reached is not
+ *    told whether its password is right. The caller answers "confirm by
+ *    mail" in both cases and, only when the password was right, sends the
+ *    account a link that makes this address known. A stranger learns
+ *    nothing and causes no mail; the owner needs one extra step while the
+ *    account is under attack;
+ *  - without a usable client address (no proxy in front) nobody can be
+ *    known, and the ceiling refuses as before.
+ */
+export async function loginAttemptLimit(
+  scope: string,
+  account: string,
+  address: string,
+  limits: AccountAttemptLimits,
+): Promise<LoginAttemptLimit> {
+  const ceilingKey = `${scope}:account:${account}`;
+  if (!isClientAddressKnown(address)) {
+    const ceiling = await rateLimitDb(ceilingKey, limits.ceiling[0], limits.ceiling[1]);
+    return ceiling.ok ? { state: "go" } : { state: "wait", retryAfter: ceiling.retryAfter };
+  }
+  const pair = await rateLimitDb(`${scope}:pair:${address}:${account}`, limits.perAddress[0], limits.perAddress[1]);
+  if (!pair.ok) return { state: "wait", retryAfter: pair.retryAfter };
+  if (await isLoginAddressKnown(scope, account, address)) return { state: "go" };
+
+  const share = await rateLimitDb(`${scope}:share:${address}:${account}`, limits.share, limits.ceiling[1]);
+  // An address that has put its part into the ceiling already no longer
+  // adds to it; it is held up only when others have filled the rest.
+  const open = share.ok
+    ? (await rateLimitDb(ceilingKey, limits.ceiling[0], limits.ceiling[1])).ok
+    : !(await rateLimitExceeded(ceilingKey, limits.ceiling[0])).exceeded;
+  return open ? { state: "go" } : { state: "confirm" };
 }
 
 /** Deletes windows that ended more than an hour ago. Returns the row count. */

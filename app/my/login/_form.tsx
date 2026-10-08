@@ -10,6 +10,17 @@ import { guestResetStrings } from "@/lib/guest-account-texts";
 import { safeRedirectTarget } from "@/lib/safe-redirect";
 import { MyField, looksLikeEmail } from "../_components/field";
 
+/**
+ * Shown when the login was held up because the account had a great many
+ * attempts and this network is new for it (/api/my/auth/login answers
+ * `confirm_by_mail` for a right and a wrong password alike, so the sentence
+ * has to hold for both).
+ */
+const CONFIRM_BY_MAIL: Record<GuestLang, string> = {
+  de: "Für dieses Konto gab es sehr viele Anmeldeversuche. Wenn Ihr Passwort stimmt, haben wir Ihnen einen Anmeldelink per E-Mail gesendet.",
+  en: "There have been a great many login attempts for this account. If your password is correct, we have sent you a login link by e-mail.",
+};
+
 export function LoginForm({ lang }: { lang: GuestLang }) {
   const s = getLoyaltyStrings(lang);
   const t = s.my;
@@ -26,6 +37,7 @@ export function LoginForm({ lang }: { lang: GuestLang }) {
   const [loading, setLoading] = useState<"link" | "password" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [magicSent, setMagicSent] = useState(false);
+  const [confirmByMail, setConfirmByMail] = useState(false);
 
   function handleEmailSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -41,6 +53,7 @@ export function LoginForm({ lang }: { lang: GuestLang }) {
     e.preventDefault();
     if (!password) return;
     setError(null);
+    setConfirmByMail(false);
     setLoading("password");
     try {
       const res = await fetch("/api/my/auth/login", {
@@ -50,6 +63,11 @@ export function LoginForm({ lang }: { lang: GuestLang }) {
       });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
+        if (data?.error === "confirm_by_mail") {
+          setConfirmByMail(true);
+          setLoading(null);
+          return;
+        }
         setError(
           res.status === 429
             ? t.tooManyAttempts
@@ -176,6 +194,11 @@ export function LoginForm({ lang }: { lang: GuestLang }) {
               autoComplete="current-password"
               error={error}
             />
+            {confirmByMail && (
+              <p role="status" className="text-sm leading-relaxed" data-testid="my-login-confirm-by-mail">
+                {CONFIRM_BY_MAIL[lang]} {t.mailSentValidity}
+              </p>
+            )}
             <Button
               type="submit"
               variant="secondary"

@@ -6,7 +6,8 @@ import { revokedSessions, users, userRestaurants } from "@/lib/db/schema";
 import { createHmac, randomUUID, timingSafeEqual } from "crypto";
 import { asc, eq, lt, sql } from "drizzle-orm";
 import { clientIp, isClientAddressKnown } from "@/lib/security";
-import { accountAttemptLimit, rateLimitDb } from "@/lib/api-rate-limit";
+import { loginAttemptLimit, rateLimitDb, rememberLoginAddress } from "@/lib/api-rate-limit";
+import { STAFF_LOGIN_SCOPE, requestLoginAddressConfirmation } from "@/lib/login-address";
 import { COOKIE_DOMAIN, COOKIE_SECURE } from "@/lib/cookie-scope";
 import { personName } from "@/lib/events/actor";
 import { recordEvent } from "@/lib/events/record";
@@ -205,6 +206,30 @@ class TooManyLoginAttempts extends CredentialsSignin {
   }
 }
 
+/**
+ * Thrown by `authorize` when the account's login ceiling is reached and the
+ * request comes from a client address the account has not signed in from:
+ * the same answer for a right and a wrong password, and for an address
+ * without an account. With the right password a confirmation link went to
+ * the account (lib/login-address.ts); the login page says so conditionally.
+ */
+class ConfirmLoginByMail extends CredentialsSignin {
+  constructor() {
+    super();
+    this.code = "confirm_by_mail";
+  }
+}
+
+/**
+ * A password hash nobody knows the password of, made once per process. A
+ * held-up login for an address without an account is compared against it, so
+ * it takes as long as one for an account.
+ */
+let decoyHash: Promise<string> | null = null;
+function decoyPasswordHash(): Promise<string> {
+  decoyHash ??= bcrypt.hash(randomUUID(), 12);
+  return decoyHash;
+}
 
 export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
   // A wrong password or a limit that was reached is an everyday answer, not
@@ -262,10 +287,13 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
         //    (one address trying many accounts);
         //  - this account from this address (guessing one password), tight;
         //  - this account from anywhere, loose, and fed by each address only
-        //    up to a tenth of it (`accountAttemptLimit`). Before, every
+        //    up to a tenth of it (`loginAttemptLimit`). Before, every
         //    refused attempt of one address still counted against the
         //    account, so a hundred wrong passwords from anywhere locked the
         //    owner out for an hour, and could be repeated every hour (VG-02).
+        //    When this ceiling is reached, an address the account signed in
+        //    from before still gets in, and any other address is asked to
+        //    confirm by mail, whatever its password (V2M-D2).
         //
         // The two limits per address only apply when the address names one
         // client. Without a proxy in front (development, the test server)
@@ -276,12 +304,15 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
           ? await rateLimitDb(`login:ip:${ip}`, 30, 15 * 60_000)
           : { ok: true, retryAfter: 0 };
         if (!rlIp.ok) throw new TooManyLoginAttempts(rlIp.retryAfter);
-        const rlAccount = await accountAttemptLimit("login", email, ip, {
+        const attempt = await loginAttemptLimit(STAFF_LOGIN_SCOPE, email, ip, {
           perAddress: [10, 15 * 60_000],
           ceiling: [100, 60 * 60_000],
           share: 10,
         });
-        if (!rlAccount.ok) throw new TooManyLoginAttempts(rlAccount.retryAfter);
+        if (attempt.state === "wait") throw new TooManyLoginAttempts(attempt.retryAfter);
+        // Held up: the password is still checked, but the answer is the same
+        // whatever comes out.
+        const heldUp = attempt.state === "confirm";
 
         const [user] = await db
           .select()
@@ -289,7 +320,11 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
           .where(eq(users.email, email))
           .limit(1);
 
-        if (!user) return null;
+        if (!user) {
+          if (!heldUp) return null;
+          await bcrypt.compare(password, await decoyPasswordHash());
+          throw new ConfirmLoginByMail();
+        }
 
         const passwordMatch = await bcrypt.compare(password, user.passwordHash);
         if (!passwordMatch) {
@@ -314,8 +349,22 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
               );
             })
             .catch((err) => console.error("[auth] could not record a failed sign-in:", err));
+          if (heldUp) throw new ConfirmLoginByMail();
           return null;
         }
+
+        if (heldUp) {
+          // The right password from an address the account does not know,
+          // while the account is under a flood of attempts: the link in the
+          // mail makes this address known, then the login goes through. Not
+          // awaited, so the answer is as fast as for a wrong password.
+          void requestLoginAddressConfirmation(user, ip).catch((err) =>
+            console.error("[auth] could not send a login confirmation:", err),
+          );
+          throw new ConfirmLoginByMail();
+        }
+        // From here on this address is known for the account for 90 days.
+        await rememberLoginAddress(STAFF_LOGIN_SCOPE, email, ip);
 
         // Best-effort: record the login so admins can see account activity.
         db.update(users)

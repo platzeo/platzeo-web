@@ -1,6 +1,7 @@
 import { type NextRequest } from "next/server";
 import { cookies } from "next/headers";
 import bcrypt from "bcryptjs";
+import { randomUUID } from "crypto";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
@@ -17,13 +18,50 @@ import {
 } from "@/lib/guest-auth";
 import { sendGuestMagicLinkEmail } from "@/lib/email";
 import { appBaseUrl, clientIp } from "@/lib/security";
-import { accountAttemptLimit, rateLimitDb } from "@/lib/api-rate-limit";
+import { loginAttemptLimit, rateLimitDb, rememberLoginAddress } from "@/lib/api-rate-limit";
 import { claimGuestRecords } from "../../_lib/link-records";
 
 const loginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(1),
 });
+
+/** The limiter's scope of the guest login (keys `my:login:…` in rate_limits). */
+const LOGIN_SCOPE = "my:login";
+
+/** A hash nobody knows the password of, made once per process. */
+let decoyHash: Promise<string> | null = null;
+function decoyPasswordHash(): Promise<string> {
+  decoyHash ??= bcrypt.hash(randomUUID(), 12);
+  return decoyHash;
+}
+
+/**
+ * The login link for a guest whose right password was held up at the
+ * account's ceiling: the ordinary link (15 minutes), or the confirmation
+ * link while the address was never proven. At most three an hour for one
+ * client address of one account and ten an hour for the account.
+ */
+async function mailLoginLink(
+  account: { id: string; firstName: string; locale: string | null; emailVerifiedAt: Date | null; passwordHash: string | null },
+  email: string,
+  ip: string,
+): Promise<void> {
+  try {
+    if (!(await rateLimitDb(`my:login:proof-mail:${account.id}:${ip}`, 3, 60 * 60_000)).ok) return;
+    if (!(await rateLimitDb(`my:login:proof-mail:${account.id}`, 10, 60 * 60_000)).ok) return;
+    const verified = guestAccountIsVerified(account);
+    const token = await issueMagicLinkToken(account.id, verified ? "magic" : "verify");
+    await sendGuestMagicLinkEmail({
+      email,
+      firstName: account.firstName,
+      loginUrl: `${appBaseUrl()}/my/magic/${token}${verified ? "" : "?purpose=verify"}`,
+      lang: account.locale,
+    });
+  } catch (err) {
+    console.error("[guest login] login link for a held-up login failed:", err);
+  }
+}
 
 export async function POST(request: NextRequest) {
   const ip = clientIp(request);
@@ -50,16 +88,18 @@ export async function POST(request: NextRequest) {
   const email = parsed.data.email.trim().toLowerCase();
   // Per address and account; the ceiling per account takes several addresses
   // to reach, so nobody keeps a guest out by typing wrong passwords for
-  // their address (VG-08).
-  const rlEmail = await accountAttemptLimit("my:login", email, ip, {
+  // their address (VG-08). When it is reached, an address the guest signed
+  // in from before still gets in; any other is not told whether its password
+  // is right and, when it is, gets a login link by mail (V2M-D2).
+  const attempt = await loginAttemptLimit(LOGIN_SCOPE, email, ip, {
     perAddress: [10, 15 * 60_000],
     ceiling: [50, 60 * 60_000],
     share: 5,
   });
-  if (!rlEmail.ok) {
+  if (attempt.state === "wait") {
     return Response.json(
       { error: "too_many_requests" },
-      { status: 429, headers: { "Retry-After": String(rlEmail.retryAfter) } }
+      { status: 429, headers: { "Retry-After": String(attempt.retryAfter) } }
     );
   }
 
@@ -74,6 +114,15 @@ export async function POST(request: NextRequest) {
     .from(guestAccounts)
     .where(eq(guestAccounts.email, email))
     .limit(1);
+
+  if (attempt.state === "confirm") {
+    // The same answer, taking the same time, with no cookie, whatever the
+    // password and whether or not there is an account. The mail is the
+    // proof: its link signs the guest in.
+    const right = await bcrypt.compare(parsed.data.password, account?.passwordHash ?? (await decoyPasswordHash()));
+    if (right && account?.passwordHash) void mailLoginLink(account, email, ip);
+    return Response.json({ error: "confirm_by_mail" }, { status: 403 });
+  }
 
   if (!account || !account.passwordHash) {
     return Response.json({ error: "invalid_credentials" }, { status: 401 });
@@ -118,6 +167,9 @@ export async function POST(request: NextRequest) {
   // The address is proven: what restaurants hold under it belongs to the
   // account, as after a sign-in by mail link.
   await claimGuestRecords(account.id);
+
+  // From here on this address is known for the account for 90 days.
+  await rememberLoginAddress(LOGIN_SCOPE, email, ip);
 
   const userAgent = request.headers.get("user-agent") ?? undefined;
   const sessionToken = await createGuestSession(account.id, userAgent);

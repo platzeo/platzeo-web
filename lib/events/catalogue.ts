@@ -226,6 +226,7 @@ export const ACTIONS = {
   // Sign-in and access
   "auth.login": a("access", "Angemeldet"),
   "auth.login_failed": a("access", "Anmeldung fehlgeschlagen"),
+  "auth.login_address_confirmed": a("access", "Anmeldung aus einem neuen Netz per E-Mail bestätigt"),
   "auth.password_changed": a("access", "Passwort geändert"),
   "auth.password_reset": a("access", "Passwort zurückgesetzt"),
   "auth.invite_accepted": a("access", "Einladung angenommen"),
