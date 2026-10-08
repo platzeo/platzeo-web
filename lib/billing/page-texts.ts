@@ -9,6 +9,7 @@ import {
   LOYALTY_ADDON,
   LOYALTY_REDEEM_GRACE_DAYS,
   PAST_DUE_GRACE_DAYS,
+  PLANS,
   QUOTA_WARNING_SHARE,
   TRIAL_REMINDER_DAYS,
   formatEur,
@@ -266,6 +267,18 @@ export function stateText(o: BillingOverviewPayload): StateText {
           detail:
             "Bis dahin läuft alles wie gewohnt. Danach wird die Online-Reservierung pausiert; Ihre Daten und Ihr Paket-Guthaben bleiben erhalten. Sie können die Kündigung bis dahin zurücknehmen.",
           tone: "warning",
+        };
+      }
+      if (o.pendingPlan) {
+        // Stripe already carries the lower price for a downgrade that waits
+        // for the end of the paid period, so its customer portal names the
+        // new plan while this page names the one in force (S2SP-008).
+        const next = PLANS[o.pendingPlan.id];
+        const from = o.pendingPlan.from ?? sub.currentPeriodEnd;
+        return {
+          headline: `Aktiv: ${o.plan.name} bis ${formatDate(from)}, danach ${next.name}`,
+          detail: `Bis zum ${formatDate(from)} gilt ${o.plan.name}; diesen Zeitraum haben Sie bereits bezahlt. Die nächste Abbuchung am ${formatDate(from)} ist die für ${next.name} (${perMonth(next.priceCents)}). Im Kundenportal und auf der nächsten Rechnung steht deshalb schon ${next.name}.`,
+          tone: "neutral",
         };
       }
       return {

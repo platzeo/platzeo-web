@@ -233,7 +233,7 @@ export function PlansSection({
       {sameAsPreselect && (
         <Muted className="mb-3">Sie nutzen den Tarif {o.plan.name} bereits.</Muted>
       )}
-      {o.pendingPlan && (
+      {o.pendingPlan && !o.subscription.cancelAtPeriodEnd && (
         <p className="mb-3 text-sm leading-relaxed text-[var(--color-on-surface)]">
           Der Wechsel zu {PLANS[o.pendingPlan.id].name} ist für den {formatDate(o.pendingPlan.from)}{" "}
           vorgemerkt. Bis dahin bleibt {o.plan.name} aktiv.
@@ -241,7 +241,10 @@ export function PlansSection({
       )}
       {o.subscription.cancelAtPeriodEnd && (
         <Muted className="mb-3">
-          Das Abonnement ist gekündigt. Um den Tarif zu wechseln, nehmen Sie zuerst die Kündigung zurück.
+          {/* A downgrade and a cancellation for the same day: only the cancellation happens. */}
+          {o.pendingPlan
+            ? `Das Abonnement ist gekündigt. Der vorgemerkte Wechsel zu ${PLANS[o.pendingPlan.id].name} findet deshalb nicht statt; er gilt wieder, wenn Sie die Kündigung zurücknehmen. Im Kundenportal steht bis dahin schon ${PLANS[o.pendingPlan.id].name}.`
+            : "Das Abonnement ist gekündigt. Um den Tarif zu wechseln, nehmen Sie zuerst die Kündigung zurück."}
         </Muted>
       )}
       <ul className="space-y-1">

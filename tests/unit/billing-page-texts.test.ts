@@ -143,6 +143,15 @@ describe("the state in plain words", () => {
     expect(text.detail).toBe("Die nächste Abbuchung ist am 22.10.2026.");
   });
 
+  it("names both plans while a downgrade waits for the end of the paid period (S2SP-008)", () => {
+    const text = stateText(overview({ pendingPlan: { id: "starter", from: "2026-10-22T08:00:00.000Z" } }));
+    const current = overview().plan.name;
+    expect(text.headline).toBe(`Aktiv: ${current} bis 22.10.2026, danach Starter`);
+    expect(text.detail).toContain(`Bis zum 22.10.2026 gilt ${current}`);
+    expect(text.detail).toContain("Die nächste Abbuchung am 22.10.2026 ist die für Starter (");
+    expect(text.detail).toContain("Im Kundenportal und auf der nächsten Rechnung steht deshalb schon Starter.");
+  });
+
   it("names the end date of a cancelled subscription that still runs", () => {
     const text = stateText(overview({ subscription: { cancelAtPeriodEnd: true } as BillingOverviewPayload["subscription"] }));
     expect(text.headline).toBe("Gekündigt zum 22.10.2026");
