@@ -141,6 +141,7 @@ type Listing = {
     id: string;
     name: string;
     host: string | null;
+    site: string | null;
     scopes: string[];
     connectedAt: string;
     connectedBy: string;
@@ -312,6 +313,8 @@ describe("connecting", () => {
 
     const rows = (await listed(again.jar)).filter((a) => a.host === "zweimal.example");
     expect(rows.map((a) => a.id).sort()).toEqual([again.grantId, other.grantId].sort());
+    // The two rows can be told apart: the folder of the install is shown (S2CF-02).
+    expect(rows.map((a) => a.site).sort()).toEqual(["zweimal.example", "zweimal.example/blog"]);
 
     // One "getrennt" for the earlier connection, then one "verbunden", both by the person who reconnected.
     const entries = (await auditSince(mark)).filter((e) => e.action.startsWith("oauth."));

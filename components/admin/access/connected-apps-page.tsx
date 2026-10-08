@@ -15,6 +15,8 @@ type ConnectedApplication = {
   clientId: string;
   name: string;
   host: string | null;
+  /** Host and folder of the install: two installs of one host differ here. */
+  site?: string | null;
   scopes: string[];
   connectedAt: string;
   connectedBy: string;
@@ -26,7 +28,8 @@ type Listing = { applications: ConnectedApplication[]; idleDays: number };
 
 /** "platzeo WordPress Plugin auf www.example.de" */
 function title(app: ConnectedApplication): string {
-  return app.host ? `${app.name} auf ${app.host}` : app.name;
+  const site = app.site ?? app.host;
+  return site ? `${app.name} auf ${site}` : app.name;
 }
 
 /**
@@ -150,7 +153,7 @@ function ApplicationRow({
     <li className="border-t border-[var(--color-surface-container)] py-4 first:border-t-0">
       <p className="break-words text-sm font-semibold text-[var(--color-on-surface)]">{app.name}</p>
       <p className="mt-0.5 break-words text-sm text-[var(--color-on-surface)]">
-        {app.host ?? "Website nicht bekannt (vor Oktober 2026 verbunden)"}
+        {app.site ?? app.host ?? "Website nicht bekannt (vor Oktober 2026 verbunden)"}
       </p>
       <p className="mt-0.5 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">{facts.join(" · ")}</p>
       <p className="mt-1 break-words text-sm leading-relaxed text-[var(--color-on-surface)]">

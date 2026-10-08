@@ -81,6 +81,28 @@ export function siteHostOf(siteOrigin: string | null): string | null {
   }
 }
 
+/**
+ * The site a connection was made for, as a person recognises it: the host
+ * and the folder of the install. Two WordPress installs in folders of one
+ * host keep a connection each, and the host alone made their rows look the
+ * same (S2CF-02). The folder is the path of the redirect URI up to
+ * `/wp-admin`; for another application it is the whole path. Never the
+ * query, which may carry a state.
+ */
+export function siteLabelOf(siteOrigin: string | null, redirectUri: string | null): string | null {
+  const host = siteHostOf(siteOrigin);
+  if (!host || !redirectUri) return host;
+  try {
+    const url = new URL(redirectUri);
+    if (url.host !== host) return host;
+    const admin = url.pathname.indexOf("/wp-admin");
+    const path = (admin >= 0 ? url.pathname.slice(0, admin) : url.pathname).replace(/\/+$/, "");
+    return path ? `${host}${decodeURI(path)}` : host;
+  } catch {
+    return host;
+  }
+}
+
 /** What a stored scope string lets the application do, in words. */
 export function scopeLabels(scope: string | null): string[] {
   return splitScopeString(scope)
@@ -239,6 +261,8 @@ export type ConnectedApplication = {
   name: string;
   /** Host of the site it was connected for; null for old connections. */
   host: string | null;
+  /** Host and folder of the install, to tell two installs of one host apart. */
+  site: string | null;
   /** What it may do, in words. */
   scopes: string[];
   connectedAt: string;
@@ -283,6 +307,7 @@ export async function listConnectedApplications(
     clientId: grant.clientId,
     name: clientName ?? grant.clientId,
     host: siteHostOf(grant.siteOrigin),
+    site: siteLabelOf(grant.siteOrigin, grant.redirectUri),
     scopes: scopeLabels(grant.scope),
     connectedAt: grant.createdAt.toISOString(),
     connectedBy: personName({ id: grant.userId, firstName, lastName, email }),
