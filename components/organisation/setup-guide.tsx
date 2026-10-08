@@ -189,6 +189,15 @@ export function SetupGuide() {
           );
         })}
       </ul>
+      {!state.hasContact && (
+        <p className="mt-2 text-sm leading-snug text-[var(--color-on-surface-variant)]">
+          Gäste können Sie noch nicht erreichen: Im{" "}
+          <Link href="/admin/settings?tab=profile" className="font-medium text-[var(--color-primary)] hover:underline">
+            Profil
+          </Link>{" "}
+          fehlen Telefonnummer und E-Mail-Adresse Ihres Restaurants.
+        </p>
+      )}
       {error && (
         <p role="alert" className="mt-2 text-sm text-[var(--color-error)]">
           {error}

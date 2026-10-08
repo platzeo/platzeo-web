@@ -17,6 +17,13 @@ export type SetupState = {
   hasHours: boolean;
   /** At least one table. */
   hasTables: boolean;
+  /**
+   * A phone number or an e-mail address of the restaurant is entered in the
+   * profile. Not a step and never a condition for going live: the guide only
+   * mentions it, because a new restaurant starts without either (the address
+   * typed at sign-up is a login, not the restaurant's contact address).
+   */
+  hasContact: boolean;
   bookingPageActive: boolean;
   /** Nothing left to do: the guide is not shown. */
   complete: boolean;
@@ -144,6 +151,7 @@ export async function loadSetupState(restaurantId: string): Promise<SetupState |
       hasTables: sql<boolean>`exists (
         select 1 from ${tables} where ${tables.restaurantId} = "restaurants"."id"
       )`,
+      hasContact: sql<boolean>`(btrim(coalesce(${restaurants.phone}, '')) <> '' or btrim(coalesce(${restaurants.email}, '')) <> '')`,
     })
     .from(restaurants)
     .where(and(eq(restaurants.id, restaurantId)))

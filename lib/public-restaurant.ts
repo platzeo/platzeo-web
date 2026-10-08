@@ -166,7 +166,10 @@ export const getPublicRestaurant = cache(loadPublicRestaurant);
 /**
  * The e-mail address for the "not bookable online" panel, and only for it:
  * a closed restaurant without a phone number shows its address there so the
- * panel is never empty (VB-005). The public payload above stays without the
+ * panel is never empty (VB-005). This is the contact address the restaurant
+ * entered in its profile; sign-up leaves it empty, so the login address of
+ * whoever signed up is never shown (V2G-601). There is no fallback to an
+ * owner's address. The public payload above stays without the
  * address (`/api/booking/<slug>` must not hand it out), so the booking page
  * and the embed ask here, on the server, in exactly that case.
  */

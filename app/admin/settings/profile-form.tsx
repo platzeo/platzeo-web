@@ -185,6 +185,11 @@ export function ProfileForm({
               error={errors.email}
             />
           </div>
+          <p className="text-xs text-[var(--color-on-surface-variant)] -mt-3">
+            Das sind die Kontaktdaten Ihres Restaurants für Gäste, nicht Ihre Anmeldedaten. Antworten auf die
+            E-Mails an Ihre Gäste gehen an diese E-Mail-Adresse. Wenn online gerade nicht gebucht werden kann,
+            nennt die Buchungsseite die Telefonnummer, ohne Telefonnummer die E-Mail-Adresse.
+          </p>
 
           <div>
             <Input

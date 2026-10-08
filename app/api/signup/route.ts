@@ -156,7 +156,13 @@ export async function POST(request: NextRequest) {
           city: data.city ?? "",
           country: "DE",
           phone: data.phone ?? "",
-          email: data.email,
+          // The restaurant's contact address starts empty. The address typed
+          // here is the login of the person who signs up, and nobody has
+          // confirmed it yet: as the restaurant's address it appeared on the
+          // public page of a restaurant without a phone number, and guests
+          // answered to it. The owner enters the restaurant's own address in
+          // the profile; `ownerEmail` is internal (platform, billing).
+          email: "",
           ownerEmail: data.email,
           // Same value as the organisation, which is the one billing reads.
           plan: org.plan,
