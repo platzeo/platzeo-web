@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Plus, Search, Loader2, UserPlus, X } from "lucide-react";
-import { AdminHeader } from "@/components/admin/header";
+import { Search, Loader2, X } from "lucide-react";
+import { AdminHeader, QuickAddButton, QuickWalkInButton } from "@/components/admin/header";
 import { CalendarPicker } from "@/components/admin/calendar-picker";
 import { Button } from "@/components/ui/button";
 import { StatusRibbon } from "@/components/ui/status-ribbon";
@@ -46,8 +46,6 @@ export default function ReservationsPage() {
     areas,
     selectedDate,
     setSelectedDate,
-    openNewReservation,
-    openNewWalkin,
     openReservationDetail,
     loading,
     reservationsError,
@@ -173,15 +171,10 @@ export default function ReservationsPage() {
         subtitle={formatShortDate(selectedDateObj)}
         action={
           canCreate ? (
+            // The shared header buttons: finger-sized on touch screens.
             <div className="flex items-center gap-2">
-              <Button size="sm" variant="secondary" onClick={openNewWalkin} aria-label="Walk-in platzieren">
-                <UserPlus className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Walk-in</span>
-              </Button>
-              <Button size="sm" variant="primary" onClick={openNewReservation} aria-label="Neue Reservierung">
-                <Plus className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Neue Reservierung</span>
-              </Button>
+              <QuickWalkInButton />
+              <QuickAddButton label="Neue Reservierung" />
             </div>
           ) : undefined
         }
@@ -236,14 +229,14 @@ export default function ReservationsPage() {
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Name, E-Mail oder Telefon…"
                   aria-label="Reservierungen durchsuchen"
-                  className="flex-1 min-w-0 text-base sm:text-sm bg-transparent outline-none text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)]"
+                  className="flex-1 min-w-0 text-base pointer-fine:text-sm bg-transparent outline-none text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)]"
                 />
                 {search && (
                   <button
                     type="button"
                     onClick={() => setSearch("")}
                     aria-label="Suche leeren"
-                    className="w-9 h-9 -mr-2 flex items-center justify-center text-[var(--color-outline)]"
+                    className="w-9 h-9 pointer-coarse:w-11 pointer-coarse:h-11 -mr-2 flex items-center justify-center text-[var(--color-outline)]"
                   >
                     <X className="w-4 h-4" />
                   </button>

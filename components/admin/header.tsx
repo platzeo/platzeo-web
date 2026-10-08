@@ -61,7 +61,7 @@ export function AdminHeader({ title, subtitle, action }: AdminHeaderProps) {
                 ? `Benachrichtigungen, ${pendingCount} offene ${pendingCount === 1 ? "Anfrage" : "Anfragen"}`
                 : "Benachrichtigungen"
             }
-            className="relative w-11 h-11 md:w-9 md:h-9 flex-shrink-0 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] transition-colors cursor-pointer"
+            className="relative w-11 h-11 md:pointer-fine:w-9 md:pointer-fine:h-9 flex-shrink-0 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] transition-colors cursor-pointer"
           >
             <Bell className="w-4 h-4" />
             {pendingCount > 0 && (
@@ -87,7 +87,7 @@ export function QuickAddButton({ label = "Reservierung" }: { label?: string }) {
   const { can } = useAccess();
   if (!can("reservations.create")) return null;
   return (
-    <Button size="sm" variant="primary" onClick={openNewReservation} aria-label="Neue Reservierung" className="max-md:h-11 max-md:min-w-11">
+    <Button size="sm" variant="primary" onClick={openNewReservation} aria-label="Neue Reservierung" className="max-md:h-11 max-md:min-w-11 pointer-coarse:h-11 pointer-coarse:min-w-11">
       <Plus className="w-3.5 h-3.5" />
       <span className="hidden sm:inline">{label}</span>
     </Button>
@@ -100,7 +100,7 @@ export function QuickWalkInButton({ label = "Walk-in" }: { label?: string }) {
   const { can } = useAccess();
   if (!can("reservations.create")) return null;
   return (
-    <Button size="sm" variant="secondary" onClick={openNewWalkin} aria-label="Walk-in platzieren" className="max-md:h-11 max-md:min-w-11">
+    <Button size="sm" variant="secondary" onClick={openNewWalkin} aria-label="Walk-in platzieren" className="max-md:h-11 max-md:min-w-11 pointer-coarse:h-11 pointer-coarse:min-w-11">
       <UserPlus className="w-3.5 h-3.5" />
       <span className="hidden sm:inline">{label}</span>
     </Button>

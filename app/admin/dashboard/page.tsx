@@ -129,7 +129,7 @@ function BookingLinkStrip({ slug }: { slug: string }) {
       <div className="flex items-center gap-2 w-full sm:w-auto">
         <button
           onClick={handleCopy}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)] text-xs font-medium transition-colors cursor-pointer flex-shrink-0"
+          className="flex items-center gap-1.5 px-3 py-1.5 pointer-coarse:min-h-11 rounded-md bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)] text-xs font-medium transition-colors cursor-pointer flex-shrink-0"
         >
           {copied ? (
             <Check className="w-3.5 h-3.5" />
@@ -142,7 +142,7 @@ function BookingLinkStrip({ slug }: { slug: string }) {
           href={url}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)] text-xs font-medium transition-colors flex-shrink-0"
+          className="flex items-center gap-1.5 px-3 py-1.5 pointer-coarse:min-h-11 rounded-md bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)] text-xs font-medium transition-colors flex-shrink-0"
         >
           <ExternalLink className="w-3.5 h-3.5" />
           Öffnen

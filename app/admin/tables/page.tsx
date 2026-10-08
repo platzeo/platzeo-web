@@ -184,7 +184,7 @@ export default function TablesPage() {
                 aria-pressed={viewMode === "list"}
                 onClick={() => setViewMode("list")}
                 className={cn(
-                  "flex items-center gap-1.5 px-3 h-8 max-md:h-10 rounded-md text-sm font-medium transition-colors",
+                  "flex items-center gap-1.5 px-3 h-8 max-md:h-10 pointer-coarse:h-11 rounded-md text-sm font-medium transition-colors",
                   viewMode === "list"
                     ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
                     : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
@@ -198,7 +198,7 @@ export default function TablesPage() {
                 aria-pressed={viewMode === "floorplan"}
                 onClick={() => setViewMode("floorplan")}
                 className={cn(
-                  "flex items-center gap-1.5 px-3 h-8 max-md:h-10 rounded-md text-sm font-medium transition-colors",
+                  "flex items-center gap-1.5 px-3 h-8 max-md:h-10 pointer-coarse:h-11 rounded-md text-sm font-medium transition-colors",
                   viewMode === "floorplan"
                     ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
                     : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
@@ -211,7 +211,7 @@ export default function TablesPage() {
             {canManage && (
               <Link
                 href="/admin/settings/tables"
-                className="flex items-center gap-1.5 px-3 h-9 max-md:h-11 rounded-md text-sm text-[var(--color-on-surface-variant)] bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)]"
+                className="flex items-center gap-1.5 px-3 h-9 max-md:h-11 pointer-coarse:h-11 rounded-md text-sm text-[var(--color-on-surface-variant)] bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)]"
                 title="Tische und Raumplan bearbeiten"
               >
                 <Settings className="w-3.5 h-3.5" />

@@ -111,7 +111,7 @@ export function TagFilter({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={selected.length === 0 ? placeholder : ""}
-              className="flex-1 min-w-[60px] text-xs bg-transparent outline-none text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)]"
+              className="flex-1 min-w-[60px] text-base pointer-fine:text-xs bg-transparent outline-none text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)]"
               onKeyDown={(e) => {
                 if (e.key === "Enter" && suggestions[0]) {
                   e.preventDefault();

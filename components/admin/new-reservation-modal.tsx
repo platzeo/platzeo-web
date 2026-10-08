@@ -441,7 +441,7 @@ export function NewReservationModal() {
               onChange={(e) => set("date", e.target.value)}
               error={errors.date}
               aria-invalid={errors.date ? true : undefined}
-              className="min-h-11 text-base sm:text-sm"
+              className="min-h-11 text-base pointer-fine:text-sm"
             />
             <Select
               label="Uhrzeit *"
@@ -451,7 +451,7 @@ export function NewReservationModal() {
               options={timeOptions.map((s) => ({ value: s, label: s }))}
               error={errors.time}
               aria-invalid={errors.time ? true : undefined}
-              className="min-h-11 text-base sm:text-sm"
+              className="min-h-11 text-base pointer-fine:text-sm"
             />
             <div className="flex flex-col gap-1 col-span-2 sm:col-span-1">
               <label
@@ -522,7 +522,7 @@ export function NewReservationModal() {
               placeholder="Maria"
               error={errors.firstName}
               aria-invalid={errors.firstName ? true : undefined}
-              className="min-h-11 text-base sm:text-sm"
+              className="min-h-11 text-base pointer-fine:text-sm"
             />
             <Input
               label="Nachname *"
@@ -534,7 +534,7 @@ export function NewReservationModal() {
               placeholder="Müller"
               error={errors.lastName}
               aria-invalid={errors.lastName ? true : undefined}
-              className="min-h-11 text-base sm:text-sm"
+              className="min-h-11 text-base pointer-fine:text-sm"
             />
           </div>
           <div>
@@ -556,7 +556,7 @@ export function NewReservationModal() {
                 placeholder="maria@example.de"
                 error={errors.email}
                 aria-invalid={errors.email ? true : undefined}
-                className="min-h-11 text-base sm:text-sm"
+                className="min-h-11 text-base pointer-fine:text-sm"
               />
               <Input
                 label="Telefon"
@@ -569,7 +569,7 @@ export function NewReservationModal() {
                 placeholder="+49 151 …"
                 error={errors.phone}
                 aria-invalid={errors.phone ? true : undefined}
-                className="min-h-11 text-base sm:text-sm"
+                className="min-h-11 text-base pointer-fine:text-sm"
               />
             </div>
             <p className="text-xs text-[var(--color-on-surface-variant)] mt-1.5">
@@ -637,7 +637,7 @@ export function NewReservationModal() {
               value={form.source}
               onChange={(e) => set("source", e.target.value as typeof form.source)}
               options={SOURCE_OPTIONS}
-              className="min-h-11 text-base sm:text-sm"
+              className="min-h-11 text-base pointer-fine:text-sm"
             />
             <Select
               label="Status"
@@ -645,7 +645,7 @@ export function NewReservationModal() {
               value={form.status}
               onChange={(e) => set("status", e.target.value as ReservationStatus)}
               options={STATUS_OPTIONS}
-              className="min-h-11 text-base sm:text-sm"
+              className="min-h-11 text-base pointer-fine:text-sm"
             />
             <div className="col-span-2 sm:col-span-1">
               <Select
@@ -654,7 +654,7 @@ export function NewReservationModal() {
                 value={form.occasion}
                 onChange={(e) => set("occasion", e.target.value)}
                 options={OCCASIONS}
-                className="min-h-11 text-base sm:text-sm"
+                className="min-h-11 text-base pointer-fine:text-sm"
               />
             </div>
           </div>
@@ -673,7 +673,7 @@ export function NewReservationModal() {
               onChange={(e) => set("notes", e.target.value)}
               placeholder="Allergien, besondere Wünsche…"
               rows={2}
-              className="input-underline w-full py-2 text-base sm:text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] resize-none"
+              className="input-underline w-full py-2 text-base pointer-fine:text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] resize-none"
             />
           </div>
 
@@ -724,7 +724,7 @@ export function NewReservationModal() {
           </div>
 
           {/* Search */}
-          <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-md bg-[var(--color-surface-container)] mb-3">
+          <div className="flex items-center gap-2 px-2.5 py-1.5 pointer-coarse:min-h-11 rounded-md bg-[var(--color-surface-container)] mb-3">
             <Search className="w-3.5 h-3.5 text-[var(--color-outline)] flex-shrink-0" />
             <input
               ref={searchRef}
@@ -732,10 +732,11 @@ export function NewReservationModal() {
               value={tableSearch}
               onChange={(e) => setTableSearch(e.target.value)}
               placeholder="Suchen…"
-              className="flex-1 text-xs bg-transparent outline-none text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)]"
+              aria-label="Tisch suchen"
+              className="flex-1 min-w-0 text-base pointer-fine:text-xs bg-transparent outline-none text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)]"
             />
             {tableSearch && (
-              <button type="button" onClick={() => setTableSearch("")} className="p-0.5">
+              <button type="button" onClick={() => setTableSearch("")} aria-label="Suche leeren" className="p-0.5 pointer-coarse:w-11 pointer-coarse:h-11 pointer-coarse:-my-2 pointer-coarse:-mr-2 flex items-center justify-center">
                 <X className="w-3 h-3 text-[var(--color-outline)]" />
               </button>
             )}

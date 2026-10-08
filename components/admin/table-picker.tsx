@@ -339,7 +339,8 @@ export function TablePicker({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Tisch suchen…"
-                className="flex-1 text-sm bg-transparent outline-none text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)]"
+                aria-label="Tisch suchen"
+                className="flex-1 min-w-0 text-base pointer-fine:text-sm bg-transparent outline-none text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)]"
               />
               {search && (
                 <button
