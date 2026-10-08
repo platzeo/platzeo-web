@@ -228,7 +228,21 @@ export async function readJson(request: Request): Promise<Record<string, unknown
     return apiError("INVALID_JSON");
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) return apiError("INVALID_JSON");
+  if (hasNulByte(body)) return apiError("INVALID_JSON");
   return body as Record<string, unknown>;
+}
+
+/**
+ * Does any string in `value` (keys included, to any depth) hold a NUL byte?
+ * Postgres stores no NUL in text and answers one with an error, which used
+ * to reach the caller as a 500 (finding VG-06). No name, note or address has
+ * one; a body that does is refused as invalid before anything is asked.
+ */
+export function hasNulByte(value: unknown, depth = 0): boolean {
+  if (typeof value === "string") return value.includes(" ");
+  if (!value || typeof value !== "object" || depth > 20) return false;
+  if (Array.isArray(value)) return value.some((item) => hasNulByte(item, depth + 1));
+  return Object.entries(value).some(([key, item]) => key.includes(" ") || hasNulByte(item, depth + 1));
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

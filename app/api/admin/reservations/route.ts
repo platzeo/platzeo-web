@@ -38,7 +38,7 @@ import {
   phoneOnlyGuestEmail,
 } from "@/lib/guest-placeholder";
 import { matchesSearch, parseSearch } from "@/lib/search";
-import { todayStr } from "@/lib/dates";
+import { isDateStr, todayStr } from "@/lib/dates";
 import { appBaseUrl, generateSecureToken, hashToken } from "@/lib/security";
 import { sendBookingConfirmedEmail, sendBookingPendingEmail } from "@/lib/email";
 
@@ -149,6 +149,14 @@ export async function GET(request: NextRequest) {
   const date = request.nextUrl.searchParams.get("date");
   if (!date) {
     return apiError("MISSING_PARAMETER", { error: "Bitte geben Sie ein Datum an (date)." });
+  }
+  // A real calendar day. Anything else used to reach the database, which
+  // answered with an error (500) or read the start of the string as a day.
+  if (!isDateStr(date)) {
+    return apiError("INVALID_PARAMETER", {
+      error: "Das Datum muss ein Kalendertag im Format JJJJ-MM-TT sein (date).",
+      parameter: "date",
+    });
   }
   // Day plan: without reservations.read_all only today is visible.
   if (!canSeeReservationDate(ctx, date)) {

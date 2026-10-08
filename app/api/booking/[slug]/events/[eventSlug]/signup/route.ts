@@ -1,3 +1,4 @@
+import { hasNulByte } from "@/lib/api-errors";
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { events, eventSignups, restaurants } from "@/lib/db/schema";
@@ -89,6 +90,8 @@ export async function POST(
   } catch {
     return bookingErrorResponse("INVALID_JSON", 400, lang, undefined, CORS);
   }
+  // A NUL byte in a name or a note: the database would answer with an error.
+  if (hasNulByte(body)) return bookingErrorResponse("INVALID_JSON", 400, lang, undefined, CORS);
   const parsed = eventSignupSchema.safeParse(body);
   if (!parsed.success) {
     return bookingErrorResponse(

@@ -17,6 +17,7 @@ import {
   timeToMinutes,
 } from "@/lib/availability";
 import { HOLDING_STATUSES, reservationTableIds, rightNow, tableBlock } from "@/lib/table-state";
+import { isDateStr } from "@/lib/dates";
 
 /**
  * GET /api/admin/tables/availability?date=YYYY-MM-DD&time=HH:MM&partySize=N
@@ -41,6 +42,31 @@ export async function GET(request: NextRequest) {
 
   if (!date || !time) {
     return apiError("MISSING_PARAMETER", { error: "Bitte geben Sie Datum und Uhrzeit an (date, time)." });
+  }
+  // Real values only: anything else reached the database and came back as a 500.
+  if (!isDateStr(date)) {
+    return apiError("INVALID_PARAMETER", {
+      error: "Das Datum muss ein Kalendertag im Format JJJJ-MM-TT sein (date).",
+      parameter: "date",
+    });
+  }
+  if (!/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(time)) {
+    return apiError("INVALID_PARAMETER", {
+      error: "Die Uhrzeit muss im Format HH:MM angegeben werden (time).",
+      parameter: "time",
+    });
+  }
+  if (partySizeStr !== null && !/^\d{1,3}$/.test(partySizeStr)) {
+    return apiError("INVALID_PARAMETER", {
+      error: "Die Personenzahl muss eine ganze Zahl sein (partySize).",
+      parameter: "partySize",
+    });
+  }
+  if (excludeId !== null && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(excludeId)) {
+    return apiError("INVALID_PARAMETER", {
+      error: "Die Kennung der Reservierung ist ungültig (exclude).",
+      parameter: "exclude",
+    });
   }
 
   const partySize = partySizeStr ? parseInt(partySizeStr, 10) : 0;
