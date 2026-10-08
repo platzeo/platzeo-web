@@ -58,6 +58,9 @@ interface Props {
 export function TableInfoPanel({ table, onClose }: Props) {
   const {
     reservations,
+    reservationsError,
+    reservationsLoaded,
+    refetchReservations,
     tables,
     tags,
     updateTableStatus,
@@ -71,6 +74,18 @@ export function TableInfoPanel({ table, onClose }: Props) {
   const canCreate = can("reservations.create");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Without the day's reservations this panel cannot know who sits here.
+  const unknown = reservationsError !== null;
+  const [retrying, setRetrying] = useState(false);
+  async function retry() {
+    if (retrying) return;
+    setRetrying(true);
+    try {
+      await refetchReservations();
+    } finally {
+      setRetrying(false);
+    }
+  }
 
   const tagNameById = useMemo(
     () => new Map(tags.map((t) => [t.id, t.name] as const)),
@@ -179,10 +194,31 @@ export function TableInfoPanel({ table, onClose }: Props) {
               )}
             </div>
           )}
-          {table.status === "occupied" && partition.seated.length === 0 && (
-            <p className="text-sm text-[var(--color-on-surface-variant)]">
-              Von Hand als besetzt markiert, ohne Reservierung.
-            </p>
+          {unknown ? (
+            <div role="alert" data-testid="table-panel-reservations-error" className="flex flex-col items-start gap-2">
+              <p className="text-sm text-[var(--color-on-surface)]">
+                <span className="font-semibold text-[var(--color-error)]">
+                  Die Reservierungen von heute sind nicht geladen.
+                </span>{" "}
+                Ob an diesem Tisch Gäste sitzen und was als Nächstes reserviert ist, ist deshalb nicht zu sehen.
+              </p>
+              <button
+                type="button"
+                disabled={retrying}
+                onClick={() => void retry()}
+                className="min-h-11 px-4 rounded-md text-sm font-medium bg-[var(--color-surface-container-high)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-highest)] transition-colors disabled:opacity-60"
+              >
+                Erneut versuchen
+              </button>
+            </div>
+          ) : (
+            reservationsLoaded &&
+            table.status === "occupied" &&
+            partition.seated.length === 0 && (
+              <p className="text-sm text-[var(--color-on-surface-variant)]">
+                Von Hand als besetzt markiert, ohne Reservierung.
+              </p>
+            )
           )}
 
           {/* Details */}
@@ -274,11 +310,16 @@ export function TableInfoPanel({ table, onClose }: Props) {
                 „Frei“ schließt den Besuch ab, der gerade am Tisch sitzt.
               </p>
             )}
+            {unknown && table.status !== "free" && (
+              <p className="text-xs text-[var(--color-on-surface-variant)] mt-2">
+                „Frei“ schließt auch einen Besuch ab, der hier gerade sitzt. Bitte sehen Sie erst am Tisch nach.
+              </p>
+            )}
           </div>
           )}
 
           {/* Quick actions */}
-          {(canCreate || (canSetStatus && table.status !== "free")) && (
+          {(canCreate || (canSetStatus && table.status !== "free" && !unknown)) && (
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
               Schnellaktionen
@@ -306,7 +347,9 @@ export function TableInfoPanel({ table, onClose }: Props) {
                   }}
                 />
               )}
-              {canSetStatus && table.status !== "free" && (
+              {/* Not offered while nobody can say whether guests sit here;
+                  "Frei" under "Status ändern" stays, with its warning. */}
+              {canSetStatus && table.status !== "free" && !unknown && (
                 <QuickAction
                   icon={<CircleSlash className="w-4 h-4" />}
                   label={partition.seated.length > 0 ? "Tisch freigeben und Besuch abschließen" : "Tisch freigeben"}

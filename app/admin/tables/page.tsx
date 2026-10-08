@@ -133,6 +133,8 @@ export default function TablesPage() {
     tags,
     resources,
     reservations,
+    reservationsError,
+    refetchReservations,
     refetchTables,
     refetchResources,
     setSelectedDate,
@@ -165,6 +167,16 @@ export default function TablesPage() {
   }, []);
   const today = todayStr();
   const seatedToday = reservations.filter((r) => r.status === "seated" && r.date === today);
+  const [retrying, setRetrying] = useState(false);
+  async function retryReservations() {
+    if (retrying) return;
+    setRetrying(true);
+    try {
+      await refetchReservations();
+    } finally {
+      setRetrying(false);
+    }
+  }
 
   const [viewMode, setViewMode] = useState<ViewMode>("floorplan");
   const [selectedArea, setSelectedArea] = useState<string>("all");
@@ -284,6 +296,25 @@ export default function TablesPage() {
             );
           })}
         </div>
+
+        {/* Without the day's reservations nobody is named at a table and no
+            next reservation is known: an occupied table then looks as if it
+            had been marked by hand. */}
+        {reservationsError && (
+          <div
+            role="alert"
+            data-testid="tables-reservations-error"
+            className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-[var(--color-on-surface)]"
+          >
+            <p className="min-w-0 flex-1 basis-64">
+              <span className="font-semibold text-[var(--color-error)]">{reservationsError}</span>{" "}
+              Wer an welchem Tisch sitzt und was als Nächstes reserviert ist, sehen Sie deshalb gerade nicht.
+            </p>
+            <Button variant="secondary" className="h-11" disabled={retrying} onClick={() => void retryReservations()}>
+              Erneut versuchen
+            </Button>
+          </div>
+        )}
 
         {tables.length === 0 && (
           <div className="flex flex-col items-start gap-3 py-2">
