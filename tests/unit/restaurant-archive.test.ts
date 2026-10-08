@@ -240,6 +240,20 @@ describe("tenantGate for an archived restaurant", () => {
     expect((await body(refused))?.code).toBe("TENANT_LOCKED");
   });
 
+  it("a lock set before the platform archived the restaurant still holds for the team", async () => {
+    const lockedThenArchived = { ...restaurant(ARCHIVED_STATUS), statusBeforeArchive: "suspended" };
+    for (const permission of ["reservations.read", "reservations.cancel"] as const) {
+      const refused = await tenantGate(lockedThenArchived, "membership", permission, owner);
+      expect(refused?.status, permission).toBe(403);
+      expect((await refused!.json()).code).toBe("TENANT_LOCKED");
+    }
+    // Platform staff who entered it still read, as in any locked restaurant.
+    expect(await tenantGate(lockedThenArchived, "impersonation", "guests.read", owner)).toBeNull();
+    // Archived out of any other state: open to the team as before.
+    const wasActive = { ...restaurant(ARCHIVED_STATUS), statusBeforeArchive: "active" };
+    expect(await tenantGate(wasActive, "membership", "reservations.read", owner)).toBeNull();
+  });
+
   it("the sentences are German and address staff formally", () => {
     for (const text of [ARCHIVED_CLOSED_MESSAGE, ARCHIVED_READ_ONLY_MESSAGE, ARCHIVED_NO_NEW_BOOKING_MESSAGE]) {
       expect(text).toMatch(/archiviert/);

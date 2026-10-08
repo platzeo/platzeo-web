@@ -39,6 +39,11 @@ export type RestaurantSummary = {
   slug: string;
   orgId: string | null;
   status: string;
+  /**
+   * The status an archived restaurant had before. "suspended" means the
+   * platform had locked it, and that lock still holds (tenant.ts).
+   */
+  statusBeforeArchive?: string | null;
 };
 
 /** How the caller got into the restaurant. */
@@ -158,6 +163,7 @@ const restaurantColumns = {
   slug: restaurants.slug,
   orgId: restaurants.orgId,
   status: restaurants.status,
+  statusBeforeArchive: restaurants.statusBeforeArchive,
 };
 
 export async function loadRestaurantSummary(id: string): Promise<RestaurantSummary | null> {

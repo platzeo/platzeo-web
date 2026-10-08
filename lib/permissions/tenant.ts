@@ -41,7 +41,13 @@ const LOYALTY_ACTIONS: Partial<Record<Permission, LoyaltyAction>> = {
   "loyalty.redeem": "redeem",
 };
 
-export function tenantLocked(restaurant: Pick<RestaurantSummary, "status">): boolean {
+/**
+ * Locked by the platform. Archiving does not lift a lock: a restaurant the
+ * platform locked and then archived stays closed to its team, and restoring
+ * it brings the lock back as the status (finding S2AR-2).
+ */
+export function tenantLocked(restaurant: Pick<RestaurantSummary, "status" | "statusBeforeArchive">): boolean {
+  if (restaurant.status === ARCHIVED_STATUS && restaurant.statusBeforeArchive === "suspended") return true;
   return tenantLockout(restaurant) !== null;
 }
 
