@@ -1,103 +1,183 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { ChevronRight, FileDown, Search } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ChevronRight, FileDown, Loader2, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAccess } from "@/components/access-provider";
+import { useAdminStore } from "@/lib/store";
 import { todayStr } from "@/lib/dates";
 import { cardProgress } from "@/lib/loyalty/card-state";
-import { matchesCard } from "@/lib/loyalty/card-search";
 import { buildCardsCsv } from "@/lib/loyalty/csv";
 import { unitPlural } from "@/lib/loyalty/units";
 import { CardDialog } from "./card-dialog";
 import { StatusText, controlCls, dayLabel, num, units } from "./shared";
-import type { CardRow, CardStatus, Program } from "./types";
+import { cardListUrl, loyaltyError, loyaltyRequest } from "./request";
+import type { CardCounts, CardList, CardRow, CardStatus, Program } from "./types";
 
 type StatusFilter = "all" | CardStatus;
 type SortKey = "newest" | "oldest" | "progress" | "name" | "lastUsed";
 
-const PAGE = 100;
+/** Rows per "Weitere laden". */
+const PAGE = 50;
+/** The most the API hands out in one answer. */
+const MAX_PER_REQUEST = 200;
 
+/**
+ * The card list. The server searches, filters, sorts and pages it
+ * (GET /api/admin/loyalty/cards), so the search also finds cards that are
+ * not on screen yet.
+ */
 export function CardsTab({
-  cards,
   program,
-  onReload,
+  counts,
+  onCounts,
   onIssue,
 }: {
-  cards: CardRow[];
   program: Program;
-  onReload: () => void;
+  /** Numbers about the whole programme, as far as the page knows them. */
+  counts: CardCounts;
+  /** Fresh numbers came back with a page of the list. */
+  onCounts: (counts: CardCounts) => void;
   /** Open the "Ausgeben" tab. */
   onIssue: () => void;
 }) {
   const { can } = useAccess();
+  const { showNotice } = useAdminStore();
   const [search, setSearch] = useState("");
+  const [q, setQ] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [sortKey, setSortKey] = useState<SortKey>("newest");
-  const [shown, setShown] = useState(PAGE);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [cards, setCards] = useState<CardRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  /** The card in the dialog. Kept apart from the list: a change can filter its row out. */
+  const [open, setOpen] = useState<{ id: string; title: string } | null>(null);
+  const requestSeq = useRef(0);
 
-  const balance = (c: CardRow) => (program.mode === "stamp" ? c.stampCount : c.pointsBalance);
+  // The search waits until typing pauses.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setQ(search.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
-  const filtered = useMemo(() => {
-    const list = cards.filter(
-      (c) => (statusFilter === "all" || c.effectiveStatus === statusFilter) && matchesCard(c, search),
-    );
-    const time = (iso: string | null) => (iso ? new Date(iso).getTime() : 0);
-    const byMode = (c: CardRow) => (program.mode === "stamp" ? c.stampCount : c.pointsBalance);
-    list.sort((a, b) => {
-      switch (sortKey) {
-        case "newest":
-          return time(b.issuedAt) - time(a.issuedAt);
-        case "oldest":
-          return time(a.issuedAt) - time(b.issuedAt);
-        case "progress":
-          return byMode(b) - byMode(a);
-        case "name":
-          return `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, "de");
-        case "lastUsed":
-          return time(b.lastUsedAt) - time(a.lastUsedAt);
+  /**
+   * The first `count` cards that match the filters, fetched in as many
+   * requests as that takes. `stale()` ends it early when the filters have
+   * changed in the meantime.
+   */
+  const fetchRange = useCallback(
+    async (count: number, stale: () => boolean = () => false): Promise<CardList | null> => {
+      let rows: CardRow[] = [];
+      let last: CardList | null = null;
+      for (;;) {
+        const limit = Math.min(MAX_PER_REQUEST, count - rows.length);
+        const page = await loyaltyRequest<CardList>(
+          cardListUrl({ limit, offset: rows.length, q, status: statusFilter, sort: sortKey }),
+        );
+        if (stale()) return null;
+        const seen = new Set(rows.map((r) => r.id));
+        rows = [...rows, ...page.cards.filter((c) => !seen.has(c.id))];
+        last = page;
+        if (page.cards.length < limit || rows.length >= count || rows.length >= page.total) break;
       }
-    });
-    return list;
-  }, [cards, search, statusFilter, sortKey, program.mode]);
+      return last ? { ...last, cards: rows } : null;
+    },
+    [q, statusFilter, sortKey],
+  );
 
-  const counts = useMemo(() => {
-    const c = { all: cards.length, active: 0, blocked: 0, expired: 0 };
-    for (const card of cards) c[card.effectiveStatus] += 1;
-    return c;
-  }, [cards]);
+  const load = useCallback(
+    async (keep = 0) => {
+      const seq = ++requestSeq.current;
+      setError(null);
+      try {
+        // After a change the rows already on screen are fetched again, so
+        // "Weitere laden" does not jump back to the first page.
+        const res = await fetchRange(Math.max(PAGE, keep), () => seq !== requestSeq.current);
+        if (!res) return;
+        setCards(res.cards);
+        setTotal(res.total);
+        onCounts(res.counts);
+      } catch (err) {
+        if (seq !== requestSeq.current) return;
+        setError(loyaltyError(err));
+      } finally {
+        if (seq === requestSeq.current) setLoading(false);
+      }
+    },
+    [fetchRange, onCounts],
+  );
 
-  function exportCsv() {
-    const csv = buildCardsCsv(
-      filtered.map((c) => ({
-        cardNumber: c.cardNumber,
-        firstName: c.firstName,
-        lastName: c.lastName,
-        email: c.email,
-        phone: c.phone,
-        status: c.effectiveStatus,
-        balance: balance(c),
-        redeemedCount: c.redeemedCount,
-        issuedAt: c.issuedAt,
-        lastUsedAt: c.lastUsedAt,
-        expiresAt: c.expiresAt,
-        adminNotes: c.adminNotes,
-      })),
-      { unit: unitPlural(program), formatDay: dayLabel },
-    );
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `treuekarten-${todayStr()}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+  useEffect(() => {
+    setLoading(true);
+    void load();
+  }, [load]);
+
+  async function loadMore() {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    const seq = requestSeq.current;
+    try {
+      const page = await loyaltyRequest<CardList>(
+        cardListUrl({ limit: PAGE, offset: cards.length, q, status: statusFilter, sort: sortKey }),
+      );
+      if (seq !== requestSeq.current) return;
+      setCards((rows) => {
+        const seen = new Set(rows.map((r) => r.id));
+        return [...rows, ...page.cards.filter((c) => !seen.has(c.id))];
+      });
+      setTotal(page.total);
+      onCounts(page.counts);
+    } catch (err) {
+      showNotice({ tone: "error", text: loyaltyError(err) });
+    } finally {
+      setLoadingMore(false);
+    }
   }
 
-  if (cards.length === 0) {
+  /** Every card that matches search and status, not only the rows on screen. */
+  async function exportCsv() {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const all = await fetchRange(Number.MAX_SAFE_INTEGER);
+      if (!all) return;
+      const csv = buildCardsCsv(
+        all.cards.map((c) => ({
+          cardNumber: c.cardNumber,
+          firstName: c.firstName,
+          lastName: c.lastName,
+          email: c.email,
+          phone: c.phone,
+          status: c.effectiveStatus,
+          balance: program.mode === "stamp" ? c.stampCount : c.pointsBalance,
+          redeemedCount: c.redeemedCount,
+          issuedAt: c.issuedAt,
+          lastUsedAt: c.lastUsedAt,
+          expiresAt: c.expiresAt,
+          adminNotes: c.adminNotes,
+        })),
+        { unit: unitPlural(program), formatDay: dayLabel },
+      );
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `treuekarten-${todayStr()}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      showNotice({ tone: "error", text: loyaltyError(err) });
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  if (counts.all === 0 && !error && cards.length === 0 && !q && statusFilter === "all") {
     return (
       <div className="text-sm text-[var(--color-on-surface-variant)] space-y-3">
         <p>Es wurden noch keine Karten ausgegeben.</p>
@@ -110,8 +190,6 @@ export function CardsTab({
     );
   }
 
-  const open = openId ? cards.find((c) => c.id === openId) : undefined;
-
   return (
     <div className="space-y-4">
       <div className="grid gap-3 grid-cols-2 lg:grid-cols-[1fr_auto_auto_auto] lg:items-end">
@@ -122,10 +200,8 @@ export function CardsTab({
             <input
               type="search"
               value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setShown(PAGE);
-              }}
+              onChange={(e) => setSearch(e.target.value)}
+              maxLength={200}
               placeholder="Name, Kartennummer, Notiz"
               className={`${controlCls} pl-9 h-11`}
             />
@@ -135,10 +211,7 @@ export function CardsTab({
           <span className="block text-sm font-medium mb-1">Status</span>
           <select
             value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value as StatusFilter);
-              setShown(PAGE);
-            }}
+            onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
             className={`${controlCls} h-11`}
           >
             <option value="all">Alle ({num(counts.all)})</option>
@@ -158,23 +231,52 @@ export function CardsTab({
           </select>
         </label>
         {can("loyalty.export") && (
-          <Button variant="secondary" onClick={exportCsv} disabled={filtered.length === 0} className="h-11 col-span-2 lg:col-span-1">
-            <FileDown className="w-4 h-4" /> Als CSV exportieren
+          <Button
+            variant="secondary"
+            onClick={() => void exportCsv()}
+            disabled={exporting || loading || total === 0}
+            className="h-11 col-span-2 lg:col-span-1"
+          >
+            {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />} Als CSV
+            exportieren
           </Button>
         )}
       </div>
 
-      {filtered.length === 0 ? (
+      {error ? (
+        <div className="space-y-3 py-2">
+          <p role="alert" className="text-sm text-[var(--color-error)]">
+            {error}
+          </p>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setLoading(true);
+              void load(cards.length);
+            }}
+          >
+            Erneut versuchen
+          </Button>
+        </div>
+      ) : loading && cards.length === 0 ? (
+        <div className="flex justify-center py-10">
+          <Loader2 className="w-6 h-6 animate-spin text-[var(--color-on-surface-variant)]" />
+        </div>
+      ) : cards.length === 0 ? (
         <p className="text-sm text-[var(--color-on-surface-variant)] py-4">Keine Karte passt zu Suche und Status.</p>
       ) : (
-        <ul className="bg-[var(--color-surface-container-lowest)] rounded-xl overflow-hidden" data-testid="loyalty-card-list">
-          {filtered.slice(0, shown).map((c, i) => {
+        <ul
+          className="bg-[var(--color-surface-container-lowest)] rounded-xl overflow-hidden"
+          data-testid="loyalty-card-list"
+          aria-busy={loading || undefined}
+        >
+          {cards.map((c, i) => {
             const progress = cardProgress(c, program);
             return (
               <li key={c.id} className={i % 2 === 1 ? "bg-[var(--color-surface-container-low)]/60" : undefined}>
                 <button
                   type="button"
-                  onClick={() => setOpenId(c.id)}
+                  onClick={() => setOpen({ id: c.id, title: `${c.firstName} ${c.lastName}` })}
                   className="w-full text-left px-4 py-3 min-h-14 grid gap-x-4 gap-y-1 items-center grid-cols-[1fr_auto] lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1.6fr)_minmax(0,1.1fr)_6.5rem_1.25rem] hover:bg-[var(--color-surface-container-low)]"
                 >
                   <span className="min-w-0">
@@ -214,13 +316,16 @@ export function CardsTab({
         </ul>
       )}
 
-      {filtered.length > shown && (
-        <div className="flex items-center gap-3">
-          <Button variant="secondary" onClick={() => setShown((n) => n + PAGE)}>
-            Weitere {num(Math.min(PAGE, filtered.length - shown))} anzeigen
-          </Button>
-          <span className="text-sm text-[var(--color-on-surface-variant)]">
-            {num(shown)} von {num(filtered.length)} Karten
+      {!error && cards.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3" data-testid="loyalty-card-paging">
+          {cards.length < total && (
+            <Button variant="secondary" onClick={() => void loadMore()} disabled={loadingMore} className="h-11">
+              {loadingMore && <Loader2 className="w-4 h-4 animate-spin" />}
+              Weitere laden
+            </Button>
+          )}
+          <span className="text-sm text-[var(--color-on-surface-variant)]" aria-live="polite">
+            {num(cards.length)} von {num(total)} {total === 1 ? "Karte" : "Karten"} angezeigt
           </span>
         </div>
       )}
@@ -229,10 +334,10 @@ export function CardsTab({
         <CardDialog
           key={open.id}
           cardId={open.id}
-          title={`${open.firstName} ${open.lastName}`}
+          title={open.title}
           access={program.meta.access}
-          onClose={() => setOpenId(null)}
-          onChanged={onReload}
+          onClose={() => setOpen(null)}
+          onChanged={() => void load(cards.length)}
         />
       )}
     </div>

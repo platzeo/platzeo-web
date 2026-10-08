@@ -40,3 +40,22 @@ export function idempotencyKey(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 }
+
+/** Address of one page of the card list; empty filters are left out. */
+export function cardListUrl(params: {
+  limit: number;
+  offset?: number;
+  q?: string;
+  status?: string;
+  sort?: string;
+  fields?: "all" | "name";
+}): string {
+  const query = new URLSearchParams();
+  query.set("limit", String(params.limit));
+  if (params.offset) query.set("offset", String(params.offset));
+  if (params.q) query.set("q", params.q);
+  if (params.status && params.status !== "all") query.set("status", params.status);
+  if (params.sort) query.set("sort", params.sort);
+  if (params.fields && params.fields !== "all") query.set("fields", params.fields);
+  return `/api/admin/loyalty/cards?${query.toString()}`;
+}

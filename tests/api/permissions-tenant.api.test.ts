@@ -1002,7 +1002,8 @@ describe("data a role may not see", () => {
     expect((await request(`/api/admin/webhooks/${world.a1.webhook.id}/deliveries`, { jar: host })).status).toBe(403);
     expect((await request("/api/admin/api-keys", { jar: host })).status).toBe(403);
 
-    const cards = json<Array<{ qrToken: unknown; email?: unknown; phone?: unknown }>>(
+    // The list answers one page at a time: { cards, total, limit, offset, counts }.
+    const { cards } = json<{ cards: Array<{ qrToken: unknown; email?: unknown; phone?: unknown }> }>(
       await request("/api/admin/loyalty/cards", { jar: host }),
     );
     expect(cards.length).toBeGreaterThan(0);
@@ -1011,7 +1012,9 @@ describe("data a role may not see", () => {
       expect(c.email ?? null).toBeNull();
       expect(c.phone ?? null).toBeNull();
     }
-    const full = json<Array<{ qrToken: unknown }>>(await request("/api/admin/loyalty/cards", { jar: owner }));
-    expect(full[0].qrToken).toBe(world.a1.card.qrToken);
+    const full = json<{ cards: Array<{ qrToken: unknown }> }>(
+      await request(`/api/admin/loyalty/cards?q=${world.a1.card.cardNumber}`, { jar: owner }),
+    );
+    expect(full.cards[0].qrToken).toBe(world.a1.card.qrToken);
   });
 });

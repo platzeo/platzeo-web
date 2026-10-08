@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { RewardsSection } from "./rewards-section";
 import { Field, Note, NumberInput, Section, Toggle, controlCls, num } from "./shared";
 import { fieldErrorsOf, loyaltyError, loyaltyRequest } from "./request";
-import type { CardRow, Program } from "./types";
+import type { Program } from "./types";
 
 /**
  * Settings the programme stores but nothing reads yet (finding LF-09). They
@@ -61,13 +61,17 @@ const SECTION_OF: Record<string, string> = {
 
 export function ProgramTab({
   program,
-  cards,
+  cardCount,
+  cardsWithBalance,
   readOnly,
   onSaved,
   onDirty,
 }: {
   program: Program;
-  cards: CardRow[];
+  /** How many cards the programme has. */
+  cardCount: number;
+  /** How many of them have a balance in the programme's current mode. */
+  cardsWithBalance: number;
   /** The role may not change the programme, or the add-on is not booked. */
   readOnly: boolean;
   onSaved: (program: Program) => void;
@@ -112,7 +116,7 @@ export function ProgramTab({
 
   const unit = p.unitNamePlural?.trim() || (p.mode === "stamp" ? "Stempel" : "Punkte");
   const modeChanged = p.mode !== program.mode;
-  const balanceInSavedMode = cards.filter((c) => (program.mode === "stamp" ? c.stampCount : c.pointsBalance) > 0).length;
+  const balanceInSavedMode = cardsWithBalance;
 
   function localErrors(): Record<string, string> {
     const e: Record<string, string> = {};
@@ -138,7 +142,7 @@ export function ProgramTab({
       setError(Object.values(local)[0]);
       return;
     }
-    if (modeChanged && cards.length > 0 && !confirmedMode) {
+    if (modeChanged && cardCount > 0 && !confirmedMode) {
       setAskMode(true);
       return;
     }
@@ -209,7 +213,7 @@ export function ProgramTab({
               </label>
             ))}
           </div>
-          {modeChanged && cards.length > 0 && (
+          {modeChanged && cardCount > 0 && (
             <Note tone="warning">
               {balanceInSavedMode > 0
                 ? `${num(balanceInSavedMode)} ${balanceInSavedMode === 1 ? "Karte hat" : "Karten haben"} Guthaben in ${program.mode === "stamp" ? "Stempeln" : "Punkten"}. `
@@ -348,7 +352,7 @@ export function ProgramTab({
           {askMode ? (
             <div role="alertdialog" aria-label="Belohnungsart wechseln" className="flex flex-wrap items-center gap-3 justify-end">
               <p className="text-sm flex-1 min-w-[14rem]">
-                Belohnungsart wechseln? Alle {num(cards.length)} Karten zeigen danach ihr Guthaben in{" "}
+                Belohnungsart wechseln? Alle {num(cardCount)} Karten zeigen danach ihr Guthaben in{" "}
                 {p.mode === "stamp" ? "Stempeln" : "Punkten"}.
               </p>
               <Button variant="secondary" onClick={() => setAskMode(false)}>

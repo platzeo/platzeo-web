@@ -14,8 +14,8 @@ import { IssueTab } from "./_components/issue-tab";
 import { ProgramTab } from "./_components/program-tab";
 import { RedeemTab } from "./_components/redeem-tab";
 import { Note } from "./_components/shared";
-import { loyaltyError, loyaltyRequest } from "./_components/request";
-import type { CardRow, Program } from "./_components/types";
+import { cardListUrl, loyaltyError, loyaltyRequest } from "./_components/request";
+import type { CardCounts, CardList, Program } from "./_components/types";
 
 const TABS = [
   { id: "redeem", label: "Einlösen" },
@@ -31,7 +31,9 @@ export default function LoyaltyPage() {
   const { showNotice } = useAdminStore();
   const [activeTab, setActiveTab] = useState<Tab | null>(null);
   const [program, setProgram] = useState<Program | null>(null);
-  const [cards, setCards] = useState<CardRow[]>([]);
+  // The page only knows how many cards there are. The list itself is loaded
+  // page by page by the tab that shows it (finding LF-08).
+  const [counts, setCounts] = useState<CardCounts>({ all: 0, active: 0, blocked: 0, expired: 0, withBalance: 0 });
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toggling, setToggling] = useState(false);
   const [askOff, setAskOff] = useState(false);
@@ -42,9 +44,9 @@ export default function LoyaltyPage() {
 
   const guard = useUnsavedChanges(programDirty && activeTab === "program");
 
-  const loadCards = useCallback(async () => {
+  const loadCounts = useCallback(async () => {
     try {
-      setCards(await loyaltyRequest<CardRow[]>("/api/admin/loyalty/cards"));
+      setCounts((await loyaltyRequest<CardList>(cardListUrl({ limit: 0 }))).counts);
     } catch (err) {
       showNotice({ tone: "error", text: loyaltyError(err) });
     }
@@ -56,11 +58,11 @@ export default function LoyaltyPage() {
       try {
         const [p, c] = await Promise.all([
           loyaltyRequest<Program>("/api/admin/loyalty/program"),
-          loyaltyRequest<CardRow[]>("/api/admin/loyalty/cards"),
+          loyaltyRequest<CardList>(cardListUrl({ limit: 0 })),
         ]);
         if (cancelled) return;
         setProgram(p);
-        setCards(c);
+        setCounts(c.counts);
         // The till first; a programme that is not running yet starts with its settings.
         setActiveTab(p.active ? "redeem" : "program");
       } catch (err) {
@@ -248,14 +250,13 @@ export default function LoyaltyPage() {
           {activeTab === "redeem" && (
             <RedeemTab
               key={openCode ?? "till"}
-              cards={cards}
               program={program}
               initialCode={openCode}
-              onChanged={loadCards}
+              onChanged={loadCounts}
             />
           )}
           {activeTab === "cards" && (
-            <CardsTab cards={cards} program={program} onReload={loadCards} onIssue={() => switchTab("issue")} />
+            <CardsTab program={program} counts={counts} onCounts={setCounts} onIssue={() => switchTab("issue")} />
           )}
           {activeTab === "issue" &&
             (!can("loyalty.cards.issue") ? (
@@ -273,7 +274,7 @@ export default function LoyaltyPage() {
             ) : (
               <IssueTab
                 program={program}
-                onIssued={loadCards}
+                onIssued={loadCounts}
                 onOpenCard={(cardNumber) => {
                   setOpenCode(cardNumber);
                   setActiveTab("redeem");
@@ -290,7 +291,8 @@ export default function LoyaltyPage() {
               <ProgramTab
                 key={program.id}
                 program={program}
-                cards={cards}
+                cardCount={counts.all}
+                cardsWithBalance={counts.withBalance}
                 readOnly={!canManage}
                 onSaved={setProgram}
                 onDirty={setProgramDirty}

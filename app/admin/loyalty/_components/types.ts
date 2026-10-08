@@ -123,3 +123,23 @@ export const STATUS_LABEL: Record<CardStatus, string> = {
   blocked: "Gesperrt",
   expired: "Abgelaufen",
 };
+
+/** Numbers about the whole programme, whatever the list is filtered by. */
+export interface CardCounts {
+  all: number;
+  active: number;
+  blocked: number;
+  expired: number;
+  /** Cards with a balance above 0 in the programme's current mode. */
+  withBalance: number;
+}
+
+/** One page of the card list (GET /api/admin/loyalty/cards). */
+export interface CardList {
+  cards: CardRow[];
+  /** Cards that match search and status. */
+  total: number;
+  limit: number;
+  offset: number;
+  counts: CardCounts;
+}

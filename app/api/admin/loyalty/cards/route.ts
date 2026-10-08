@@ -1,59 +1,44 @@
-import { db } from "@/lib/db";
-import { loyaltyCards, guests } from "@/lib/db/schema";
-import { desc, eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { ensureLoyaltyProgram, issueCard } from "@/lib/loyalty/issuance";
 import { sendCardMail } from "@/lib/loyalty/card-mail";
-import { effectiveCardStatus } from "@/lib/loyalty/card-state";
+import {
+  CARD_LIST_LABELS,
+  CARD_LIST_MAX_LIMIT,
+  cardListParams,
+  cardListQuerySchema,
+  listCards,
+} from "@/lib/loyalty/card-list";
 import { unreadableBodyResponse, validationResponse } from "@/lib/loyalty/messages";
 import { loyaltyWriteErrorResponse } from "@/lib/loyalty/write-guards";
 import { z } from "zod";
 
-export async function GET() {
+const LIST_OVERRIDES = {
+  limit: `Anzahl pro Seite: Bitte eine ganze Zahl von 0 bis ${CARD_LIST_MAX_LIMIT} angeben.`,
+  offset: "Beginn der Seite: Bitte eine ganze Zahl ab 0 angeben.",
+  q: "Suche: höchstens 200 Zeichen.",
+};
+
+/**
+ * The card list, one page at a time: `{ cards, total, limit, offset,
+ * counts }`. Search, status filter and sorting are done by the database
+ * (lib/loyalty/card-list.ts has the parameters). Until finding LF-08 this
+ * answered with every card of the programme as a bare array.
+ */
+export async function GET(req: Request) {
   const ctx = await authorize("loyalty.read");
   if (ctx instanceof Response) return ctx;
   const { restaurantId } = ctx;
 
+  const parsed = cardListQuerySchema.safeParse(cardListParams(new URL(req.url)));
+  if (!parsed.success) return validationResponse(parsed.error.issues, CARD_LIST_LABELS, LIST_OVERRIDES);
+
   const program = await ensureLoyaltyProgram(restaurantId);
   // The QR token works like the card itself and the contact data makes the
-  // list an export, so both need loyalty.export. The keys stay in the rows.
+  // list an export, so both need loyalty.export. The keys stay in the rows,
+  // and the search does not look at contact data the role is not shown.
   const full = ctx.can("loyalty.export");
 
-  const rows = await db
-    .select({
-      id: loyaltyCards.id,
-      cardNumber: loyaltyCards.cardNumber,
-      qrToken: loyaltyCards.qrToken,
-      stampCount: loyaltyCards.stampCount,
-      pointsBalance: loyaltyCards.pointsBalance,
-      redeemedCount: loyaltyCards.redeemedCount,
-      status: loyaltyCards.status,
-      issuedAt: loyaltyCards.issuedAt,
-      lastUsedAt: loyaltyCards.lastUsedAt,
-      expiresAt: loyaltyCards.expiresAt,
-      adminNotes: loyaltyCards.adminNotes,
-      guestId: guests.id,
-      firstName: guests.firstName,
-      lastName: guests.lastName,
-      email: guests.email,
-      phone: guests.phone,
-      hasAccount: guests.accountId,
-    })
-    .from(loyaltyCards)
-    .innerJoin(guests, eq(loyaltyCards.guestId, guests.id))
-    .where(eq(loyaltyCards.programId, program.id))
-    .orderBy(desc(loyaltyCards.issuedAt));
-
-  const now = new Date();
-  return Response.json(
-    rows.map((r) => ({
-      ...r,
-      ...(full ? {} : { qrToken: null, email: null, phone: null }),
-      // What the list shows: a card past its date is expired whatever the row says.
-      effectiveStatus: effectiveCardStatus(r, now),
-      hasAccount: !!r.hasAccount,
-    }))
-  );
+  return Response.json(await listCards(program, parsed.data, { full }));
 }
 
 const issueSchema = z.object({

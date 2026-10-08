@@ -1,17 +1,32 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 import { cardProgress } from "@/lib/loyalty/card-state";
-import { matchesCard } from "@/lib/loyalty/card-search";
 import { CardPanel } from "./card-panel";
 import { StatusText, controlCls, num, units } from "./shared";
-import { loyaltyError, loyaltyRequest } from "./request";
-import type { CardRow, CardView, Program } from "./types";
+import { cardListUrl, loyaltyError, loyaltyRequest } from "./request";
+import type { CardList, CardRow, CardView, Program } from "./types";
 
 const MAX_SUGGESTIONS = 8;
+
+/** The cards whose number or holder matches what is typed, and how many there are. */
+interface Suggestions {
+  /** The text they were looked up for. */
+  q: string;
+  cards: CardRow[];
+  total: number;
+}
+
+/** Number and name only, like the list under the field shows them. */
+async function findByNumberOrName(q: string): Promise<Suggestions> {
+  const page = await loyaltyRequest<CardList>(
+    cardListUrl({ limit: MAX_SUGGESTIONS, q, fields: "name", sort: "name" }),
+  );
+  return { q, cards: page.cards, total: page.total };
+}
 
 /**
  * The till: find a card by its number, by the content of its QR code or by
@@ -20,14 +35,16 @@ const MAX_SUGGESTIONS = 8;
  * A QR code is read with the staff app or a hand scanner (which types the
  * code into the field and sends Enter). The browser itself gets no camera:
  * the site's Permissions-Policy switches it off for every page.
+ *
+ * The names under the field come from the server (the card list with
+ * `fields=name`), a moment after typing pauses: the page does not hold the
+ * cards of the programme.
  */
 export function RedeemTab({
-  cards,
   program,
   initialCode,
   onChanged,
 }: {
-  cards: CardRow[];
   program: Program;
   /** A card to open right away (the card that was just issued). */
   initialCode?: string | null;
@@ -40,27 +57,45 @@ export function RedeemTab({
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const suggestions = useMemo(() => {
-    const q = query.trim();
-    if (q.length < 2) return [];
-    return cards.filter((c) =>
-      matchesCard({ cardNumber: c.cardNumber, firstName: c.firstName, lastName: c.lastName }, q),
-    );
-  }, [cards, query]);
+  const [suggestions, setSuggestions] = useState<Suggestions | null>(null);
+  const suggestSeq = useRef(0);
 
-  async function lookup(code: string) {
+  const typed = query.trim();
+  useEffect(() => {
+    const seq = ++suggestSeq.current;
+    if (typed.length < 2) {
+      setSuggestions(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      findByNumberOrName(typed)
+        .then((found) => {
+          if (seq === suggestSeq.current) setSuggestions(found);
+        })
+        // Without the list the field still finds a card by its number.
+        .catch(() => {});
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [typed]);
+
+  const notFound = (code: string) => `Keine Karte gefunden für „${code}“. Bitte Kartennummer oder Namen prüfen.`;
+
+  /** Opens the card with this number or QR content. Answers whether there is one. */
+  async function lookup(code: string, quietWhenMissing = false): Promise<"found" | "missing" | "failed"> {
     setLoading(true);
     setError(null);
     try {
       const found = await loyaltyRequest<CardView>("/api/admin/loyalty/scan", { method: "POST", body: { code } });
+      // Whatever was typed belongs to the card that is open now.
+      suggestSeq.current += 1;
+      setSuggestions(null);
       setView(found);
       setQuery("");
+      return "found";
     } catch (err) {
-      setError(
-        err instanceof ApiError && err.status === 404
-          ? `Keine Karte gefunden für „${code}“. Bitte Kartennummer oder Namen prüfen.`
-          : loyaltyError(err),
-      );
+      const missing = err instanceof ApiError && err.status === 404;
+      if (!(missing && quietWhenMissing)) setError(missing ? notFound(code) : loyaltyError(err));
+      return missing ? "missing" : "failed";
     } finally {
       setLoading(false);
     }
@@ -74,18 +109,40 @@ export function RedeemTab({
     // Only once, for the code the tab was opened with.
   }, [initialCode]);
 
-  function submit(e: React.FormEvent) {
+  const SEVERAL = "Mehrere Karten passen. Bitte eine aus der Liste wählen.";
+
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
-    const q = query.trim();
+    const q = typed;
     if (!q) {
       setError("Bitte Kartennummer, QR-Code oder Namen eingeben.");
       return;
     }
-    // One name or number that fits exactly one card opens it; everything
-    // else is looked up as a card number or the content of a QR code.
-    if (suggestions.length === 1) void lookup(suggestions[0].cardNumber);
-    else if (suggestions.length > 1) setError("Mehrere Karten passen. Bitte eine aus der Liste wählen.");
-    else void lookup(q);
+    // One name or number that fits exactly one card opens it.
+    const known = suggestions?.q === q ? suggestions : null;
+    if (known?.total === 1) {
+      void lookup(known.cards[0].cardNumber);
+      return;
+    }
+    if (known && known.total > 1) {
+      setError(SEVERAL);
+      return;
+    }
+    // Everything else is a card number or the content of a QR code. A hand
+    // scanner sends Enter before the list for its text can be there, so the
+    // exact match comes first and the names only when there is none.
+    const outcome = await lookup(q, !known);
+    if (outcome !== "missing" || known) return;
+    try {
+      const seq = ++suggestSeq.current;
+      const found = await findByNumberOrName(q);
+      if (seq !== suggestSeq.current) return;
+      setSuggestions(found);
+      if (found.total === 1) void lookup(found.cards[0].cardNumber);
+      else setError(found.total > 1 ? SEVERAL : notFound(q));
+    } catch (err) {
+      setError(loyaltyError(err));
+    }
   }
 
   function another() {
@@ -154,12 +211,12 @@ export function RedeemTab({
         </p>
       </form>
 
-      {suggestions.length > 0 && (
+      {suggestions && suggestions.cards.length > 0 && (
         <ul
           className="bg-[var(--color-surface-container-lowest)] rounded-xl overflow-hidden"
           data-testid="loyalty-suggestions"
         >
-          {suggestions.slice(0, MAX_SUGGESTIONS).map((c) => {
+          {suggestions.cards.map((c) => {
             const progress = cardProgress(c, program);
             return (
               <li key={c.id}>
@@ -187,9 +244,9 @@ export function RedeemTab({
               </li>
             );
           })}
-          {suggestions.length > MAX_SUGGESTIONS && (
+          {suggestions.total > suggestions.cards.length && (
             <li className="px-4 py-3 text-sm text-[var(--color-on-surface-variant)]">
-              {num(suggestions.length - MAX_SUGGESTIONS)} weitere Karten passen. Bitte genauer eingeben.
+              {num(suggestions.total - suggestions.cards.length)} weitere Karten passen. Bitte genauer eingeben.
             </li>
           )}
         </ul>

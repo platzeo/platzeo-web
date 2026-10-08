@@ -348,8 +348,9 @@ describe("refusals say why (AC-106, AC-111, AC-116, AC-123)", () => {
       .update(schema.loyaltyCards)
       .set({ expiresAt: new Date(Date.now() - 2 * 24 * 3600 * 1000) })
       .where(eq(schema.loyaltyCards.id, card.cardId));
-    const list = (await request("/api/admin/loyalty/cards", { jar: owner })).json<Json[]>();
-    expect(list.find((c) => c.id === card.cardId)).toMatchObject({ status: "active", effectiveStatus: "expired" });
+    const list = (await request(`/api/admin/loyalty/cards?q=${card.cardNumber}`, { jar: owner })).json<Json>();
+    expect(list.cards).toHaveLength(1);
+    expect(list.cards[0]).toMatchObject({ id: card.cardId, status: "active", effectiveStatus: "expired" });
 
     const stamp = await post(host, `/api/admin/loyalty/cards/${card.cardId}/adjust`, { delta: 1 });
     expect(stamp.status).toBe(409);
@@ -443,6 +444,173 @@ describe("wallet links without wallet credentials (AC-103)", () => {
     // A card number in the address is no card id (G-24).
     expect((await tenantRequest(slug, "/loyalty/abc")).status).toBe(404);
     expect((await tenantRequest(slug, `/loyalty/${card.cardNumber}`)).status).toBe(404);
+  });
+});
+
+describe("the card list, one page at a time (LF-08)", () => {
+  const N = 130;
+  const list = (query: string, jar: CookieJar = owner) => request(`/api/admin/loyalty/cards${query}`, { jar });
+  const pad = (i: number) => String(i).padStart(3, "0");
+
+  beforeAll(async () => {
+    const day = 24 * 3600 * 1000;
+    const guests = await db
+      .insert(schema.guests)
+      .values(
+        Array.from({ length: N }, (_, i) => ({
+          restaurantId: world.a1.restaurant.id,
+          firstName: "Paula",
+          lastName: `Seite${pad(i + 1)}`,
+          email: `paula.seite${pad(i + 1)}@platzeo-test.example`,
+          phone: `+49 69 7770${pad(i + 1)}`,
+        })),
+      )
+      .returning({ id: schema.guests.id });
+    await db.insert(schema.loyaltyCards).values(
+      guests.map((g, i) => ({
+        programId: world.a1.program.id,
+        guestId: g.id,
+        cardNumber: `PGTEST-${String(i + 1).padStart(4, "0")}-QQ${pad(i + 1)}`.slice(0, 24),
+        qrToken: `lf08-token-${pad(i + 1)}`,
+        // 1..5 blocked, 6..12 past their date, the rest active.
+        status: i < 5 ? ("blocked" as const) : ("active" as const),
+        expiresAt: i >= 5 && i < 12 ? new Date(Date.now() - 2 * day) : null,
+        stampCount: i % 10,
+        issuedAt: new Date(Date.now() - (N - i) * 60_000),
+        adminNotes: i === 116 ? "Stammtisch Kegelclub" : null,
+      })),
+    );
+  });
+
+  it("answers the first 50 with the totals, and the rest page by page without repeating a card", async () => {
+    const first = await list("");
+    expect(first.status).toBe(200);
+    const body = first.json<Json>();
+    expect(Object.keys(body).sort()).toEqual(["cards", "counts", "limit", "offset", "total"]);
+    expect(body).toMatchObject({ limit: 50, offset: 0 });
+    expect(body.cards).toHaveLength(50);
+    const inDb = await db.select({ id: schema.loyaltyCards.id }).from(schema.loyaltyCards).where(eq(schema.loyaltyCards.programId, world.a1.program.id));
+    expect(body.total).toBe(inDb.length);
+    expect(body.counts.all).toBe(inDb.length);
+    expect(body.counts.active + body.counts.blocked + body.counts.expired).toBe(inDb.length);
+    // Newest first: the card issued last leads.
+    const times = body.cards.map((c: Json) => new Date(c.issuedAt).getTime());
+    expect([...times].sort((a, b) => b - a)).toEqual(times);
+
+    const seen = new Set<string>();
+    const sizes: number[] = [];
+    for (let offset = 0; offset < N + 50; offset += 50) {
+      const page = (await list(`?q=Seite&limit=50&offset=${offset}`)).json<Json>();
+      expect(page.total).toBe(N);
+      sizes.push(page.cards.length);
+      for (const c of page.cards) seen.add(c.id);
+    }
+    expect(sizes).toEqual([50, 50, 30, 0]);
+    expect(seen.size).toBe(N);
+  });
+
+  it("finds a card that is not on the first page, by name, number and several words", async () => {
+    const byName = (await list("?q=seite117")).json<Json>();
+    expect(byName.total).toBe(1);
+    expect(byName.cards[0]).toMatchObject({ lastName: "Seite117", cardNumber: "PGTEST-0117-QQ117" });
+    // Oldest first, card 3 is on no first page of the default order.
+    expect((await list("?q=PGTEST-0003")).json<Json>().cards.map((c: Json) => c.lastName)).toEqual(["Seite003"]);
+    expect((await list("?q=pgtest0003qq003")).json<Json>().total).toBe(1);
+    expect((await list(`?q=${encodeURIComponent("  PAULA   seite042 ")}`)).json<Json>().total).toBe(1);
+    expect((await list(`?q=${encodeURIComponent("paula seite042 gibtsnicht")}`)).json<Json>().total).toBe(0);
+    // The internal note is searched, but not when the till asks for names only.
+    expect((await list("?q=kegelclub")).json<Json>().cards.map((c: Json) => c.lastName)).toEqual(["Seite117"]);
+    expect((await list("?q=kegelclub&fields=name")).json<Json>().total).toBe(0);
+    expect((await list("?q=seite117&fields=name")).json<Json>().total).toBe(1);
+  });
+
+  it("treats % and _ as text", async () => {
+    expect((await list(`?q=${encodeURIComponent("Seite0")}`)).json<Json>().total).toBeGreaterThan(0);
+    expect((await list(`?q=${encodeURIComponent("Seite_")}`)).json<Json>().total).toBe(0);
+    expect((await list(`?q=${encodeURIComponent("Seite%")}`)).json<Json>().total).toBe(0);
+    expect((await list(`?q=${encodeURIComponent("Sei%117")}`)).json<Json>().total).toBe(0);
+    expect((await list(`?q=${encodeURIComponent("\\")}`)).status).toBe(200);
+  });
+
+  it("filters by the status as shown and counts the whole programme next to it", async () => {
+    const blocked = (await list("?q=Seite&status=blocked&limit=200")).json<Json>();
+    expect(blocked.total).toBe(5);
+    expect(new Set(blocked.cards.map((c: Json) => c.effectiveStatus))).toEqual(new Set(["blocked"]));
+    const expired = (await list("?q=Seite&status=expired&limit=200")).json<Json>();
+    expect(expired.total).toBe(7);
+    // Past their date with the stored status still "active".
+    expect(new Set(expired.cards.map((c: Json) => `${c.status}/${c.effectiveStatus}`))).toEqual(new Set(["active/expired"]));
+    const active = (await list("?q=Seite&status=active&limit=200")).json<Json>();
+    expect(active.total).toBe(N - 12);
+    expect(active.cards).toHaveLength(N - 12);
+    // The counts do not follow the filters.
+    expect(blocked.counts).toEqual(active.counts);
+    expect(blocked.counts.blocked).toBeGreaterThanOrEqual(5);
+    expect(blocked.counts.expired).toBeGreaterThanOrEqual(7);
+    const withStamps = await db.select({ n: schema.loyaltyCards.stampCount }).from(schema.loyaltyCards).where(eq(schema.loyaltyCards.programId, world.a1.program.id));
+    expect(blocked.counts.withBalance).toBe(withStamps.filter((c) => c.n > 0).length);
+  });
+
+  it("sorts in the database", async () => {
+    const names = (await list("?q=Seite&sort=name&limit=5")).json<Json>().cards.map((c: Json) => c.lastName);
+    expect(names).toEqual(["Seite001", "Seite002", "Seite003", "Seite004", "Seite005"]);
+    const oldest = (await list("?q=Seite&sort=oldest&limit=3")).json<Json>().cards.map((c: Json) => c.lastName);
+    expect(oldest).toEqual(["Seite001", "Seite002", "Seite003"]);
+    const newest = (await list("?q=Seite&limit=2")).json<Json>().cards.map((c: Json) => c.lastName);
+    expect(newest).toEqual(["Seite130", "Seite129"]);
+    const balances = (await list("?q=Seite&sort=progress&limit=30")).json<Json>().cards.map((c: Json) => c.stampCount);
+    expect(balances.slice(0, 13)).toEqual(Array(13).fill(9));
+    expect([...balances].sort((a, b) => b - a)).toEqual(balances);
+    const lastUsed = await list("?q=Seite&sort=lastUsed&limit=3");
+    expect(lastUsed.status).toBe(200);
+  });
+
+  it("keeps contact data and QR tokens from a role without the export permission, in the rows and in the search", async () => {
+    const mail = encodeURIComponent("paula.seite077@platzeo-test.example");
+    const asOwner = (await list(`?q=${mail}`)).json<Json>();
+    expect(asOwner.total).toBe(1);
+    expect(asOwner.cards[0]).toMatchObject({ email: "paula.seite077@platzeo-test.example", qrToken: "lf08-token-077" });
+    expect((await list("?q=7770077")).json<Json>().total).toBe(1);
+
+    // The host is not told whether there is a card for an address or a phone number.
+    expect((await list(`?q=${mail}`, host)).json<Json>().total).toBe(0);
+    expect((await list("?q=7770077", host)).json<Json>().total).toBe(0);
+    expect((await list("?q=lf08-token-077", host)).json<Json>().total).toBe(0);
+    expect((await list("?q=lf08-token-077")).json<Json>().total).toBe(0);
+    const asHost = await list("?q=seite077", host);
+    expect(asHost.body).not.toContain("platzeo-test.example");
+    expect(asHost.body).not.toContain("lf08-token");
+    expect(asHost.json<Json>().cards[0]).toMatchObject({ lastName: "Seite077", email: null, phone: null, qrToken: null });
+  });
+
+  it("answers only the numbers for limit=0 and refuses parameters it does not know how to read", async () => {
+    const none = (await list("?limit=0")).json<Json>();
+    expect(none.cards).toEqual([]);
+    expect(none.counts.all).toBeGreaterThanOrEqual(N);
+    expect(none.total).toBe(none.counts.all);
+    expect((await list("?limit=200&q=Seite")).json<Json>().cards).toHaveLength(N);
+
+    for (const [query, sentence] of [
+      ["?limit=201", /Anzahl pro Seite: Bitte eine ganze Zahl von 0 bis 200/],
+      ["?limit=abc", /Anzahl pro Seite/],
+      ["?limit=-1", /Anzahl pro Seite/],
+      ["?offset=1.5", /Beginn der Seite/],
+      ["?status=deleted", /Status/],
+      ["?sort=random", /Sortierung/],
+      [`?q=${"x".repeat(201)}`, /Suche: höchstens 200 Zeichen/],
+    ] as const) {
+      const res = await list(query);
+      expect(res.status, query).toBe(400);
+      expect(res.json<Json>().error, query).toMatch(sentence);
+      expect(res.json<Json>().code).toBe("VALIDATION_FAILED");
+    }
+  });
+
+  it("is the caller's restaurant only", async () => {
+    const other = (await list("?q=Seite", foreign)).json<Json>();
+    expect(other.total).toBe(0);
+    expect(other.cards).toEqual([]);
+    expect((await request("/api/admin/loyalty/cards")).status).toBe(401);
   });
 });
 
