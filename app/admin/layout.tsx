@@ -5,6 +5,7 @@ import { NewReservationModal } from "@/components/admin/new-reservation-modal";
 import { WalkInModal } from "@/components/admin/walkin-modal";
 import { ReservationDetail } from "@/components/admin/reservation-detail";
 import { VerifyEmailBanner } from "@/components/admin/verify-email-banner";
+import { BillingNotice } from "@/components/admin/billing-notice";
 import { ImpersonationBar } from "@/components/admin/impersonation-bar";
 import { NoRestaurant } from "@/components/admin/no-restaurant";
 import { AccessProvider } from "@/components/access-provider";
@@ -65,6 +66,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
               <Sidebar />
               <div className="flex-1 flex flex-col min-w-0 w-full overflow-y-auto">
                 {needsEmailVerification && <VerifyEmailBanner email={overview.user.email} />}
+                <BillingNotice />
                 <PageGate area="admin">{children}</PageGate>
               </div>
             </div>
