@@ -22,6 +22,7 @@ import { dispatchWebhook } from "@/lib/webhooks";
 import { change, recordEvent, recordReservationChanged, shortGuestName } from "@/lib/events";
 import { shortDate } from "@/lib/events/diff";
 import { clientIp, hashToken } from "@/lib/security";
+import { isDeclinedReservation } from "@/lib/reservation-declined";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import {
   bookingErrorResponse,
@@ -337,6 +338,12 @@ export async function GET(
         .limit(1)
     : [null];
 
+  // A request the restaurant turned down is stored as cancelled. The guest
+  // did not cancel anything, so the page must not say so (V2A-401).
+  const declined =
+    reservation.status === "cancelled" &&
+    (await isDeclinedReservation(reservation.restaurantId, reservation.id));
+
   return Response.json({
     kind: "reservation",
     reservation: {
@@ -347,6 +354,7 @@ export async function GET(
       partySize: reservation.partySize,
       durationMinutes: reservation.durationMinutes,
       status: reservation.status,
+      declined,
       occasion: reservation.occasion,
       notes: reservation.notes,
       customFields: reservation.customFields ?? [],

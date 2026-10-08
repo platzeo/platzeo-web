@@ -434,7 +434,7 @@ describe("every later mail of a reservation is in the language it was booked in 
     const id2 = res2.json<Json>().id as string;
     const no = await patchReservation(id2, { status: "cancelled" });
     expect(no.json<Json>(), no.body).toMatchObject({ guestNotified: "declined" });
-    const declined = await waitForMail({ to: second.email, subject: "Your reservation request" });
+    const declined = await waitForMail({ to: second.email, subject: "Your request could not be confirmed" });
     expect(declined.html).not.toContain("Guten Tag");
     const again = await patchReservation(id2, { status: "pending" });
     expect(again.json<Json>(), again.body).toMatchObject({ guestNotified: "reopened" });
@@ -825,7 +825,7 @@ describe("the cron and archiving write in the language of the booking", () => {
 
     const only = async (to: string) => (await mailsTo(to)).map((m) => m.subject);
     expect(await only(tableEn)).toEqual(["Reservation cancelled – Letzte Runde"]);
-    expect(await only(requestEn)).toEqual(["Your reservation request – Letzte Runde"]);
+    expect(await only(requestEn)).toEqual(["Your request could not be confirmed – Letzte Runde"]);
     expect(await only(tableDe)).toEqual(["Reservierung storniert – Letzte Runde"]);
     expect(await only(signupEn)).toEqual(["Your sign-up was cancelled – Last Supper"]);
     expect(await only(bookingEn)).toEqual(["Your booking has been cancelled – Skittle alley"]);

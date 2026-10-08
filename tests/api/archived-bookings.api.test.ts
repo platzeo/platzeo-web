@@ -429,7 +429,7 @@ describe("archiving with the bookings that lie ahead cancelled", () => {
 
     // One mail per booking, in the wording staff cause one by one.
     expect(await subjects(confirmed.email)).toEqual([`Reservierung storniert – ${w.first.name}`]);
-    expect(await subjects(pending.email)).toEqual([`Ihre Reservierungsanfrage – ${w.first.name}`]);
+    expect(await subjects(pending.email)).toEqual([`Ihre Anfrage konnte nicht bestätigt werden – ${w.first.name}`]);
     expect((await subjects(onlineEmail)).filter((s) => s.startsWith("Reservierung storniert"))).toHaveLength(1);
     expect(await subjects(signup.email)).toEqual(["Ihre Anmeldung wurde storniert – Weinabend"]);
     expect(await subjects(booking.email)).toEqual(["Ihre Buchung wurde storniert – Bahn 1"]);
@@ -544,7 +544,7 @@ describe("the reminder cron and the state of the restaurant", () => {
 
     // Cancelled with the archive: the cancellation, and never a reminder.
     expect(await subjects(gone.confirmed.email)).toEqual([`Reservierung storniert – ${goneWorld.first.name}`]);
-    expect(await subjects(gone.open.email)).toEqual([`Ihre Reservierungsanfrage – ${goneWorld.first.name}`]);
+    expect(await subjects(gone.open.email)).toEqual([`Ihre Anfrage konnte nicht bestätigt werden – ${goneWorld.first.name}`]);
     expect((await reservationRow(gone.confirmed.row.id)).reminderSentAt).toBeNull();
 
     // Locked: nothing, and nothing marked as sent.

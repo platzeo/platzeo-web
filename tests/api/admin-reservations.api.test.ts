@@ -314,7 +314,7 @@ describe("changing a reservation (AO-02, AO-20)", () => {
     expect((await patch(made.json<{ id: string }>().id, { status: "cancelled" })).json()).toMatchObject({
       guestNotified: "declined",
     });
-    const mail = await waitForMail({ to, subject: "Ihre Reservierungsanfrage" });
+    const mail = await waitForMail({ to, subject: "Ihre Anfrage konnte nicht bestätigt werden" });
     expect(mail.html).not.toContain("storniert");
     expect(mail.html).toContain("nicht annehmen");
   });
@@ -328,7 +328,7 @@ describe("changing a reservation (AO-02, AO-20)", () => {
     expect(one.declined).toBe(false);
 
     expect((await patch(id, { status: "cancelled" })).json()).toMatchObject({ declined: true, guestNotified: "declined" });
-    await waitForMail({ to, subject: "Ihre Reservierungsanfrage" });
+    await waitForMail({ to, subject: "Ihre Anfrage konnte nicht bestätigt werden" });
 
     // The admin shows it as declined, in the day's list and on its own.
     const list = (await request(`/api/admin/reservations?date=${date}`, { jar: owner })).json<
@@ -426,7 +426,7 @@ describe("changing a reservation (AO-02, AO-20)", () => {
     const made = await create({ guestEmail: to, status: "pending", date: addDaysStr(today, 33) });
     const id = made.json<{ id: string }>().id;
     await patch(id, { status: "cancelled" });
-    await waitForMail({ to, subject: "Ihre Reservierungsanfrage" });
+    await waitForMail({ to, subject: "Ihre Anfrage konnte nicht bestätigt werden" });
     expect((await patch(id, { status: "pending", notifyGuest: false })).json()).toMatchObject({
       status: "pending",
       guestNotified: null,

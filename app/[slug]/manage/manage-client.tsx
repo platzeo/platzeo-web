@@ -66,6 +66,8 @@ interface ManageData {
     partySize: number;
     durationMinutes: number;
     status: string;
+    /** Cancelled because the restaurant turned the request down. */
+    declined?: boolean;
     occasion: string | null;
     notes: string | null;
     customFields?: { label: string; value: string }[] | null;
@@ -111,6 +113,8 @@ interface ManageData {
 /** What the page shows, whatever kind of booking it is. */
 interface ManageView {
   status: string;
+  /** A request the restaurant turned down; only a table reservation can be one. */
+  declined?: boolean;
   /** Activity or event name; a table reservation has none. */
   subject: { label: string; value: string } | null;
   date: string;
@@ -162,6 +166,7 @@ function viewOf(data: ManageData, s: { activity: string; event: string }, lang: 
     const r = data.reservation;
     return {
       status: r.status,
+      declined: r.status === "cancelled" && r.declined === true,
       subject: null,
       date: r.date,
       // The database returns "17:00:00"; a guest reads "17:00".
@@ -223,6 +228,9 @@ const STRINGS = {
       cancelled: "Storniert",
       no_show: "Nicht erschienen",
     } satisfies Record<StatusKey, string>,
+    declined: "Anfrage abgelehnt",
+    declinedBody:
+      "Das Restaurant konnte Ihre Anfrage für diesen Termin leider nicht annehmen. Es wurde keine Reservierung für Sie eingetragen.",
     cancel: {
       reservation: "Reservierung stornieren",
       resource: "Buchung stornieren",
@@ -276,6 +284,9 @@ const STRINGS = {
       cancelled: "Cancelled",
       no_show: "No-show",
     } satisfies Record<StatusKey, string>,
+    declined: "Request declined",
+    declinedBody:
+      "Unfortunately the restaurant could not accept your request for this date. No reservation has been made for you.",
     cancel: {
       reservation: "Cancel reservation",
       resource: "Cancel booking",
@@ -503,16 +514,19 @@ export function ManageClient({ slug, kind, token, lang, linkLang, restaurant }: 
           <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
             {s.details[kind]}
           </h2>
-          <span
-            className="text-xs font-semibold px-3 py-1.5 rounded-full whitespace-nowrap"
-            style={{
-              color: `color-mix(in srgb, ${statusColor} 70%, var(--color-on-surface))`,
-              backgroundColor: `color-mix(in srgb, ${statusColor} 14%, transparent)`,
-            }}
-          >
-            {s.status[statusKey]}
+          {/* Plain text with a dot in the status colour, no pill (G-33). */}
+          <span className="inline-flex items-center gap-2 text-sm font-medium whitespace-nowrap text-[var(--color-on-surface)]">
+            <span
+              aria-hidden="true"
+              className="w-2 h-2 rounded-full flex-shrink-0"
+              style={{ backgroundColor: statusColor }}
+            />
+            {view.declined ? s.declined : s.status[statusKey]}
           </span>
         </div>
+        {view.declined && (
+          <p className="text-sm text-[var(--color-on-surface-variant)] -mt-2 mb-6">{s.declinedBody}</p>
+        )}
 
         <div className="space-y-4">
           {view.subject && (
