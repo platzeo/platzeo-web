@@ -184,7 +184,7 @@ function Location({
           className="mt-4"
           disabled={busy !== null}
           onClick={onOpen}
-          aria-label={`${location.name} öffnen`}
+          aria-label={`Restaurant öffnen: ${location.name}`}
         >
           {busy === location.id ? "Wird geöffnet …" : "Restaurant öffnen"}
         </Button>
