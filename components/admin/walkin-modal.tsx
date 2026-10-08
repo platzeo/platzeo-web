@@ -175,7 +175,21 @@ export function WalkInModal() {
   const showInitialLoading = loading && !hasPriorData;
 
   return (
-    <Modal open={open} onClose={closeModal} title="Walk-in platzieren" className="max-w-2xl">
+    <Modal
+      open={open}
+      onClose={closeModal}
+      title="Walk-in platzieren"
+      className="max-w-2xl"
+      // Above the button, on screen wherever the list of tables is scrolled to.
+      error={submitError}
+      footer={
+        <div className="flex justify-end">
+          <Button variant="secondary" onClick={closeModal} className="pointer-coarse:h-11">
+            Abbrechen
+          </Button>
+        </div>
+      }
+    >
       <div className="flex flex-col gap-6">
         {/* Party size – big touch buttons */}
         <div>
@@ -366,17 +380,6 @@ export function WalkInModal() {
           )}
         </div>
 
-        {submitError && (
-          <p className="text-xs text-[var(--color-error)] bg-[var(--color-error-container)] rounded-md px-3 py-2">
-            {submitError}
-          </p>
-        )}
-
-        <div className="flex justify-end">
-          <Button variant="secondary" onClick={closeModal}>
-            Abbrechen
-          </Button>
-        </div>
       </div>
     </Modal>
   );

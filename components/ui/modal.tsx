@@ -19,9 +19,16 @@ interface ModalProps {
   dirty?: boolean;
   /** Actions that stay visible at the bottom while the content scrolls. */
   footer?: React.ReactNode;
+  /**
+   * Why the last action failed. Shown between the content and the footer,
+   * where it is on screen whatever part of a long form is scrolled into
+   * view: at the end of the content it lies below the fold on a phone, and
+   * the tap seems to do nothing.
+   */
+  error?: React.ReactNode;
 }
 
-export function Modal({ open, onClose, title, children, className, dirty, footer }: ModalProps) {
+export function Modal({ open, onClose, title, children, className, dirty, footer, error }: ModalProps) {
   const titleId = useId();
   const { panelRef, confirming, requestClose, discard, keepEditing } = useDialog(open, onClose, dirty);
 
@@ -70,6 +77,17 @@ export function Modal({ open, onClose, title, children, className, dirty, footer
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-5">
           {children}
         </div>
+        {error && (
+          <p
+            role="alert"
+            className={cn(
+              "flex-shrink-0 mx-4 sm:mx-6 mt-2 px-3 py-2 rounded-md text-sm text-[var(--color-error)] bg-[var(--color-error-container)]",
+              footer ? "mb-2" : "mb-4",
+            )}
+          >
+            {error}
+          </p>
+        )}
         {footer && (
           <div className="flex-shrink-0 px-4 sm:px-6 py-3 border-t border-[var(--color-surface-container)] bg-[var(--color-surface-container-lowest)] rounded-b-xl">
             {footer}

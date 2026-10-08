@@ -9,6 +9,7 @@ import { useAdminStore } from "@/lib/store";
 import { useAccess } from "@/components/access-provider";
 import { ApiError } from "@/lib/api";
 import { adminErrorMessage } from "@/lib/admin-errors";
+import { revealFirstInvalid } from "@/components/admin/error-line";
 import type { Table, SeatLayout, TablePreset } from "@/lib/types";
 import { tableSchema, zodFieldErrors } from "@/lib/validations";
 import { cn } from "@/lib/utils";
@@ -406,9 +407,17 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
     return false;
   }
 
+  /** The field with the message may be a screen above the buttons. */
+  function revealInvalid() {
+    revealFirstInvalid(document.getElementById(formId));
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!validate()) return;
+    if (!validate()) {
+      revealInvalid();
+      return;
+    }
 
     const data: Record<string, unknown> = {
       name: name.trim(),
@@ -446,8 +455,10 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
             Object.entries(fields).filter(([key]) => key === "name" || key === "minCapacity" || key === "maxCapacity"),
           )
         : {};
-      if (Object.keys(known).length > 0) setErrors(known);
-      else setFormError(adminErrorMessage(err, "Der Tisch konnte nicht gespeichert werden. Bitte versuchen Sie es erneut."));
+      if (Object.keys(known).length > 0) {
+        setErrors(known);
+        revealInvalid();
+      } else setFormError(adminErrorMessage(err, "Der Tisch konnte nicht gespeichert werden. Bitte versuchen Sie es erneut."));
     } finally {
       setSaving(false);
     }

@@ -342,6 +342,8 @@ function DeleteTableDialog({
       open
       onClose={onClose}
       title="Tisch löschen"
+      // Above the buttons: the list of reservations can be longer than a phone screen.
+      error={error}
       footer={
         <div className="flex flex-wrap items-center justify-end gap-2">
           <Button size="sm" variant="ghost" onClick={onClose} className="pointer-coarse:h-11">
@@ -393,9 +395,6 @@ function DeleteTableDialog({
           nicht rückgängig gemacht werden.
         </p>
       )}
-      <p role={error ? "alert" : undefined} className="min-h-4 mt-3 text-xs leading-4 text-[var(--color-error)]">
-        {error}
-      </p>
     </Modal>
   );
 }

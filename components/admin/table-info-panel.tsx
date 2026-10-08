@@ -18,6 +18,7 @@ import { Drawer } from "@/components/ui/drawer";
 import { useAdminStore } from "@/lib/store";
 import { useAccess } from "@/components/access-provider";
 import { adminErrorMessage } from "@/lib/admin-errors";
+import { ErrorLine } from "@/components/admin/error-line";
 import type { Table, TableStatus, Reservation } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { minuteOfDayInTz, timeStrInTz, todayStr } from "@/lib/dates";
@@ -225,11 +226,7 @@ export function TableInfoPanel({ table, onClose }: Props) {
             </dl>
           </div>
 
-          {error && (
-            <p role="alert" className="text-sm text-[var(--color-error)] bg-[var(--color-error-container)] rounded-md px-3 py-2">
-              {error}
-            </p>
-          )}
+          <ErrorLine>{error}</ErrorLine>
 
           {/* Status actions */}
           {canSetStatus && (

@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { OCCASIONS, germanDate } from "@/components/admin/reservation-format";
+import { revealFirstInvalid } from "@/components/admin/error-line";
 
 import type { TableAvailability, CombinationGroup } from "./table-picker";
 import { TagFilter } from "./tag-filter";
@@ -114,6 +115,7 @@ export function NewReservationModal() {
   const [tableLoading, setTableLoading] = useState(false);
   const [tableSearch, setTableSearch] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLDivElement>(null);
 
   // Reset form each time the modal opens
   useEffect(() => {
@@ -209,6 +211,8 @@ export function NewReservationModal() {
       return true;
     }
     setErrors(zodFieldErrors(result.error));
+    // The field with the message may be a screen above the button.
+    revealFirstInvalid(formRef.current);
     return false;
   }
 
@@ -278,6 +282,12 @@ export function NewReservationModal() {
     () => (open ? entryWarnings({ date: form.date, time: form.time, shifts }) : []),
     [open, form.date, form.time, shifts],
   );
+
+  // What stands above the buttons, on screen wherever the form is scrolled
+  // to: why the server refused, or that fields still need a look.
+  const footerError =
+    submitError ??
+    (Object.values(errors).some(Boolean) ? "Bitte prüfen Sie die markierten Felder." : null);
 
   const dirty =
     form.firstName !== "" || form.lastName !== "" || form.email !== "" || form.phone !== "" || form.notes !== "";
@@ -404,6 +414,7 @@ export function NewReservationModal() {
       title="Neue Reservierung anlegen"
       className="max-w-3xl"
       dirty={dirty}
+      error={footerError}
       footer={
         <div className="flex gap-3">
           <Button variant="secondary" onClick={closeModal} className="flex-1 h-11" disabled={submitting}>
@@ -419,7 +430,7 @@ export function NewReservationModal() {
           in the footer); two columns from md up. */}
       <div className="flex flex-col md:flex-row gap-6">
         {/* ── Left: Form fields ───────────────────────────────────── */}
-        <div className="flex-1 min-w-0 flex flex-col gap-4">
+        <div ref={formRef} className="flex-1 min-w-0 flex flex-col gap-4">
           {/* Date, Time, Party size - compact row */}
           <div className="grid grid-cols-2 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end">
             <Input
@@ -429,6 +440,7 @@ export function NewReservationModal() {
               value={form.date}
               onChange={(e) => set("date", e.target.value)}
               error={errors.date}
+              aria-invalid={errors.date ? true : undefined}
               className="min-h-11 text-base sm:text-sm"
             />
             <Select
@@ -438,6 +450,7 @@ export function NewReservationModal() {
               onChange={(e) => set("time", e.target.value)}
               options={timeOptions.map((s) => ({ value: s, label: s }))}
               error={errors.time}
+              aria-invalid={errors.time ? true : undefined}
               className="min-h-11 text-base sm:text-sm"
             />
             <div className="flex flex-col gap-1 col-span-2 sm:col-span-1">
@@ -508,6 +521,7 @@ export function NewReservationModal() {
               onBlur={() => validateField("firstName")}
               placeholder="Maria"
               error={errors.firstName}
+              aria-invalid={errors.firstName ? true : undefined}
               className="min-h-11 text-base sm:text-sm"
             />
             <Input
@@ -519,6 +533,7 @@ export function NewReservationModal() {
               onBlur={() => validateField("lastName")}
               placeholder="Müller"
               error={errors.lastName}
+              aria-invalid={errors.lastName ? true : undefined}
               className="min-h-11 text-base sm:text-sm"
             />
           </div>
@@ -540,6 +555,7 @@ export function NewReservationModal() {
                 }}
                 placeholder="maria@example.de"
                 error={errors.email}
+                aria-invalid={errors.email ? true : undefined}
                 className="min-h-11 text-base sm:text-sm"
               />
               <Input
@@ -552,6 +568,7 @@ export function NewReservationModal() {
                 onBlur={() => validateField("phone")}
                 placeholder="+49 151 …"
                 error={errors.phone}
+                aria-invalid={errors.phone ? true : undefined}
                 className="min-h-11 text-base sm:text-sm"
               />
             </div>
@@ -677,12 +694,6 @@ export function NewReservationModal() {
             </label>
           )}
 
-          {/* Submit error */}
-          {submitError && (
-            <p role="alert" className="text-sm text-[var(--color-error)] bg-[var(--color-error-container)] rounded-md px-3 py-2">
-              {submitError}
-            </p>
-          )}
         </div>
 
         {/* ── Right: Table selection panel ─────────────────────────── */}

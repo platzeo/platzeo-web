@@ -11,6 +11,7 @@ import { TablePicker } from "@/components/admin/table-picker";
 import { useAccess } from "@/components/access-provider";
 import { api } from "@/lib/api";
 import { adminErrorMessage } from "@/lib/admin-errors";
+import { ErrorLine } from "@/components/admin/error-line";
 import { todayStr } from "@/lib/dates";
 import type { Reservation, ReservationStatus } from "@/lib/types";
 import {
@@ -422,11 +423,7 @@ export function ReservationDetail() {
                 </div>
               )}
 
-              {error && (
-                <p role="alert" className="text-sm text-[var(--color-error)] bg-[var(--color-error-container)] rounded-md px-3 py-2">
-                  {error}
-                </p>
-              )}
+              <ErrorLine>{error}</ErrorLine>
 
               {editable && (
                 <Button variant="secondary" className="w-full h-11" onClick={startEdit} disabled={busy}>
@@ -627,11 +624,7 @@ export function ReservationDetail() {
                   </label>
                 )}
 
-                {error && (
-                  <p role="alert" className="text-sm text-[var(--color-error)] bg-[var(--color-error-container)] rounded-md px-3 py-2">
-                    {error}
-                  </p>
-                )}
+                <ErrorLine>{error}</ErrorLine>
 
                 <div className="flex gap-3 pt-2">
                   <Button
