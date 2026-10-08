@@ -5,6 +5,7 @@ import { and, eq, gt, inArray } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { belongsToRestaurant } from "@/lib/permissions/ownership";
 import { resourceSchema, zodFieldErrors } from "@/lib/validations";
+import { dateStrInTz, zonedDayRange } from "@/lib/dates";
 
 type FloorStatus = "free" | "reserved" | "occupied" | "maintenance";
 
@@ -21,9 +22,10 @@ export async function GET() {
 
   // Derive a live floor-plan status (free/reserved/occupied) from active and
   // upcoming bookings, so web + staff render the same dot without client drift.
+  // "Later today" ends at the restaurant's midnight, not at the midnight of
+  // the zone the server runs in.
   const now = new Date();
-  const endOfToday = new Date(now);
-  endOfToday.setHours(23, 59, 59, 999);
+  const { end: endOfToday } = zonedDayRange(dateStrInTz(now));
 
   const liveBookings = await db
     .select({
@@ -47,7 +49,7 @@ export async function GET() {
     const ends = new Date(b.endsAt);
     if (starts <= now && now < ends) {
       activeNow.set(b.resourceId, (activeNow.get(b.resourceId) ?? 0) + 1);
-    } else if (starts > now && starts <= endOfToday) {
+    } else if (starts > now && starts < endOfToday) {
       laterToday.set(b.resourceId, (laterToday.get(b.resourceId) ?? 0) + 1);
     }
   }

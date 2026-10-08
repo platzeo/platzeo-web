@@ -3,6 +3,7 @@ import { loyaltyCards, loyaltyPrograms, guests } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { markCardUpdatedAndNotify } from "@/lib/loyalty/apns";
+import { todayStr } from "@/lib/dates";
 import { z } from "zod";
 
 async function loadCard(id: string, restaurantId: string) {
@@ -88,7 +89,8 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   const existing = await loadCard(id, ctx.restaurantId);
   if (!existing) return notFound("Not found");
 
-  const stamp = new Date().toISOString().slice(0, 10);
+  // The note is read by the restaurant: its day, not the UTC day.
+  const stamp = todayStr();
   const marker = `[${stamp}] Karte gelöscht (gesperrt)`;
   const adminNotes = existing.card.adminNotes
     ? `${existing.card.adminNotes}\n${marker}`

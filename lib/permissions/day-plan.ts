@@ -7,7 +7,7 @@
  * see who is coming (the name), not the guest's contact data; that needs
  * `guests.read`.
  */
-import { addDaysStr, todayStr, zonedParts } from "@/lib/dates";
+import { addDaysStr, dateStrInTz, zonedParts } from "@/lib/dates";
 import type { Permission } from "./catalogue";
 
 type Can = { can(permission: Permission): boolean };
@@ -19,7 +19,7 @@ export type DateWindow = { from: string; to: string };
 
 /** Pure: the day-plan dates at `now`. */
 export function dayPlanWindowAt(now: Date = new Date()): DateWindow {
-  const today = todayStr();
+  const today = dateStrInTz(now);
   const lateNight = zonedParts(now).hour < DAY_PLAN_ROLLOVER_HOUR;
   return { from: lateNight ? addDaysStr(today, -1) : today, to: today };
 }
