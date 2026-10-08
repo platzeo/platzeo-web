@@ -40,7 +40,6 @@ export const ADMIN_SETTINGS_TABS: Readonly<Record<string, readonly Permission[]>
   hours: ["settings.hours"],
   booking: ["settings.booking_rules"],
   tables: ["tables.manage", "floorplan.edit"],
-  subscription: ["billing.read"],
   account: [],
 };
 

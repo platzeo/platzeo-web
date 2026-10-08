@@ -45,6 +45,10 @@ export interface FakeStripe {
   openSessions: { id: string; mode: string }[];
   /** Amount `invoices.createPreview` reports as due now. */
   previewAmountDue: number;
+  /** What `invoices.list` reports for any customer, newest first. */
+  invoices: Partial<Stripe.Invoice>[];
+  /** Whether `invoices.list` says there are more. */
+  invoicesHaveMore: boolean;
 }
 
 export function createFakeStripe(): FakeStripe {
@@ -85,6 +89,8 @@ export function createFakeStripe(): FakeStripe {
     failNext: (method, error) => void failures.set(method, error),
     openSessions: [],
     previewAmountDue: 1290,
+    invoices: [],
+    invoicesHaveMore: false,
     client: {
       customers: {
         create: async (...args: unknown[]) => {
@@ -170,6 +176,10 @@ export function createFakeStripe(): FakeStripe {
         createPreview: async (...args: unknown[]) => {
           record("invoices.createPreview", args);
           return response({ object: "invoice", amount_due: fake.previewAmountDue, currency: "eur" });
+        },
+        list: async (...args: unknown[]) => {
+          record("invoices.list", args);
+          return response({ object: "list", data: fake.invoices, has_more: fake.invoicesHaveMore });
         },
       },
       billingPortal: {

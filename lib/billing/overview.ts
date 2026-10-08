@@ -27,6 +27,7 @@ export async function billingSummary(orgId: string, now: Date = new Date()) {
   return {
     state,
     period,
+    usage,
     quota,
     summary: {
       /** trialing | active | past_due | paused | cancelled; `exempt` wins over it. */
@@ -60,7 +61,7 @@ export async function billingSummary(orgId: string, now: Date = new Date()) {
 export async function billingOverview(orgId: string, now: Date = new Date()) {
   const base = await billingSummary(orgId, now);
   if (!base) return null;
-  const { state, period, quota, summary } = base;
+  const { state, period, usage, quota, summary } = base;
 
   const [org] = await db
     .select({
@@ -112,6 +113,8 @@ export async function billingOverview(orgId: string, now: Date = new Date()) {
       period,
       planLeft: quota.planLeft,
       packCredits: quota.packCredits,
+      /** Pack credits used this month. */
+      packUsed: usage.packUsed,
       grace: quota.grace,
       graceUsed: quota.graceUsed,
       graceLeft: quota.graceLeft,

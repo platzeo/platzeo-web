@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { Check, Loader2, CreditCard, ExternalLink, ChevronRight } from "lucide-react";
+import { Check, Loader2, ChevronRight } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { AccountSettings } from "@/components/account/account-settings";
 import { OpeningHoursEditor } from "@/components/admin/opening-hours-editor";
@@ -20,7 +20,6 @@ const TABS = [
   { id: "hours",        label: "Öffnungszeiten" },
   { id: "booking",      label: "Buchungseinstellungen" },
   { id: "tables",       label: "Tische & Raumplan" },
-  { id: "subscription", label: "Abonnement" },
   { id: "account",      label: "Mein Konto" },
 ] as const;
 
@@ -45,6 +44,15 @@ export default function SettingsPage() {
     return needed.length === 0 || canAny(needed);
   });
   const [activeTab, setActiveTab] = useState<Tab>(visibleTabs[0]?.id ?? "account");
+
+  // The subscription tab moved to its own page. Old links (the pricing page
+  // used to send people here with ?upgrade=<plan>) are passed on.
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    const plan = query.get("upgrade");
+    if (plan === null && query.get("tab") !== "subscription") return;
+    window.location.replace(`/admin/billing${plan ? `?plan=${encodeURIComponent(plan)}` : ""}`);
+  }, []);
   const [restaurant, setRestaurant] = useState<any>(null);
   const [shifts, setShifts] = useState<ShiftRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -331,11 +339,6 @@ export default function SettingsPage() {
             </section>
           )}
 
-          {/* ── Subscription ── */}
-          {activeTab === "subscription" && (
-            <SubscriptionTab restaurant={r} />
-          )}
-
           {/* ── Own account (name, login e-mail, password) ── */}
           {activeTab === "account" && <AccountSettings />}
 
@@ -381,88 +384,5 @@ function SaveButton({
         )}
       </Button>
     </div>
-  );
-}
-
-// ── Subscription Tab ──────────────────────────────────────────────
-
-const PLAN_LABELS: Record<string, string> = { starter: "Starter", pro: "Pro", kette: "Max" };
-const PLAN_PRICES: Record<string, number> = { starter: 8, pro: 28, kette: 58 };
-
-function SubscriptionTab({ restaurant }: { restaurant: any }) {
-  const [portalLoading, setPortalLoading] = useState(false);
-
-  const plan = restaurant.plan as string;
-  const hasSubscription = !!restaurant.stripeCustomerId;
-
-  async function openPortal() {
-    setPortalLoading(true);
-    try {
-      const res = await fetch("/api/billing/portal", {
-        method: "POST",
-        credentials: "include",
-      });
-      const data = await res.json();
-      if (data.url) {
-        window.location.href = data.url;
-      } else {
-        alert(data.error || "Fehler beim Öffnen des Kundenportals");
-      }
-    } catch {
-      alert("Ein Fehler ist aufgetreten.");
-    } finally {
-      setPortalLoading(false);
-    }
-  }
-
-  return (
-    <section className="max-w-lg space-y-6">
-      <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] mb-4">
-        Abonnement
-      </h3>
-
-      <div className="bg-[var(--color-surface-container-low)] rounded-lg p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
-              Aktueller Plan
-            </p>
-            <p className="font-display text-xl font-semibold text-[var(--color-on-surface)] mt-1">
-              {PLAN_LABELS[plan] || plan}
-            </p>
-          </div>
-          <div className="text-right">
-            <p className="font-display text-2xl font-bold text-[var(--color-primary)]">
-              {PLAN_PRICES[plan] ? `€${PLAN_PRICES[plan]}` : "Auf Anfrage"}
-            </p>
-            {PLAN_PRICES[plan] && (
-              <p className="text-xs text-[var(--color-on-surface-variant)]">/ Monat</p>
-            )}
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 text-sm text-[var(--color-on-surface-variant)]">
-          <CreditCard className="w-4 h-4" />
-          <span>
-            {hasSubscription
-              ? "Abonnement aktiv"
-              : "Kein Zahlungsmittel hinterlegt"}
-          </span>
-        </div>
-      </div>
-
-      {hasSubscription ? (
-        <Button onClick={openPortal} disabled={portalLoading}>
-          <span className="flex items-center gap-2">
-            <ExternalLink className="w-4 h-4" />
-            {portalLoading ? "Wird geladen..." : "Abonnement verwalten"}
-          </span>
-        </Button>
-      ) : (
-        <p className="text-sm text-[var(--color-on-surface-variant)]">
-          Starte ein Abonnement über die Preisseite, um dein Konto zu aktivieren.
-        </p>
-      )}
-    </section>
   );
 }
