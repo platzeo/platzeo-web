@@ -498,7 +498,9 @@ describe("staff accounts", () => {
     expect(rejected(changePasswordApiSchema, { currentPassword: "", newPassword: "12345678" })).toEqual(["currentPassword"]);
   });
 
-  it("an invite trims names, lower-cases the address and defaults to host", () => {
+  // No default role in the schema any more: the route gives an invitation
+  // into a restaurant the role "Empfang" and never copies an account role.
+  it("an invite trims names, lower-cases the address and names no role by itself", () => {
     const parsed = userInviteApiSchema.parse({
       firstName: "  Anna ",
       lastName: " Schmidt",
@@ -510,7 +512,6 @@ describe("staff accounts", () => {
       firstName: "Anna",
       lastName: "Schmidt",
       email: "anna.schmidt@example.com",
-      role: "host",
       orgId: null,
       restaurantId: UUID,
     });
