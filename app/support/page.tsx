@@ -4,6 +4,7 @@ import {
   MarketingPageShell,
   PageHeader,
 } from "@/components/marketing/page-shell";
+import { PLANS } from "@/lib/billing/plans";
 
 export const metadata = {
   title: "Support - platzeo.de",
@@ -139,12 +140,19 @@ export default function SupportPage() {
       <section className="bg-[var(--color-surface-container-lowest)] py-16">
         <div className="max-w-3xl mx-auto px-6 text-center space-y-3">
           <h2 className="font-display text-xl font-bold text-[var(--color-on-surface)]">
-            Sind Sie Enterprise-Kunde?
+            Priorisierter Support im {PLANS.kette.name}-Tarif
           </h2>
           <p className="text-sm text-[var(--color-on-surface-variant)]">
-            Kunden im Kette-Tarif erreichen ihren dedizierten Account Manager
-            direkt oder telefonisch. Die Kontaktdaten finden Sie in Ihrem
-            Dashboard.
+            Anfragen von Kunden im {PLANS.kette.name}-Tarif beantworten wir
+            bevorzugt. Schreiben Sie uns von der E-Mail-Adresse Ihres Kontos
+            an{" "}
+            <a
+              href="mailto:support@platzeo.de"
+              className="text-[var(--color-primary)] underline underline-offset-2"
+            >
+              support@platzeo.de
+            </a>
+            .
           </p>
         </div>
       </section>

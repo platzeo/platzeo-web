@@ -16,6 +16,8 @@ import {
   MarketingPageShell,
   PageHeader,
 } from "@/components/marketing/page-shell";
+import { TRIAL_DAYS } from "@/lib/billing/plans";
+import { LOYALTY_PRICE, MAX_RESTAURANTS } from "@/lib/billing/plan-texts";
 
 export const metadata = {
   title: "Features - platzeo.de",
@@ -77,7 +79,7 @@ const groups = [
         icon: Gift,
         title: "Stempelkarten oder Punkte",
         description:
-          "Pro Restaurant konfigurierbar. Belohnungen beim Erreichen von Meilensteinen.",
+          `Pro Restaurant konfigurierbar. Belohnungen beim Erreichen von Meilensteinen. In der Testphase enthalten, danach als Add-on für ${LOYALTY_PRICE} im Monat.`,
       },
       {
         icon: Wallet,
@@ -94,13 +96,13 @@ const groups = [
         icon: Users,
         title: "Rollen & Organisationen",
         description:
-          "Vom Einzelrestaurant bis zur Kette. Mehrere Standorte mit Rollen verwalten.",
+          `Vom Einzelrestaurant bis zu ${MAX_RESTAURANTS} Standorten, je nach Tarif. Mehrere Standorte mit Rollen verwalten.`,
       },
       {
         icon: Zap,
         title: "Webhooks & REST API",
         description:
-          "Echtzeit-Events und vollständige API für eigene Integrationen.",
+          "Echtzeit-Events per Webhook und eine REST API, über die eigene Integrationen Restaurantdaten und freie Zeiten abrufen.",
       },
       {
         icon: ShieldCheck,
@@ -149,7 +151,7 @@ export default function FeaturesPage() {
       <section className="bg-[var(--color-surface-container-low)] py-20">
         <div className="max-w-3xl mx-auto px-6 text-center space-y-6">
           <h2 className="font-display text-3xl font-bold text-[var(--color-on-surface)]">
-            Jetzt 14 Tage kostenlos testen
+            Jetzt {TRIAL_DAYS} Tage kostenlos testen
           </h2>
           <Link
             href="/signup"

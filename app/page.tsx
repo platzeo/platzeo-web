@@ -3,6 +3,15 @@ import { ArrowRight } from "lucide-react";
 import { MarketingNav } from "@/components/marketing/nav";
 import { MarketingFooter } from "@/components/marketing/footer";
 import { restaurantOrigin } from "@/lib/restaurant-url";
+import { PLAN_LIST, RESERVATION_PACK, TRIAL_DAYS } from "@/lib/billing/plans";
+import {
+  LOYALTY_PRICE,
+  MAX_RESTAURANTS,
+  PACK_PRICE,
+  euroAmount,
+  quotaText,
+  restaurantsText,
+} from "@/lib/billing/plan-texts";
 
 /*
  * Layout: every section uses `marketing-gutter` (one 1200px content width)
@@ -79,7 +88,7 @@ function Hero() {
               href="/signup"
               className="flex min-h-14 items-center justify-center rounded-md bg-white px-6 text-lg font-bold text-[var(--color-primary)] transition-colors hover:bg-white/90"
             >
-              14 Tage kostenlos testen
+              {TRIAL_DAYS} Tage kostenlos testen
             </Link>
             <Link
               href={`/${DEMO_SLUG}`}
@@ -188,7 +197,7 @@ const features = [
   {
     title: "Rollen und Organisationen",
     description:
-      "Vom Einzelrestaurant bis zur Kette: Nutzer mit unterschiedlichen Rollen einladen und über mehrere Standorte hinweg verwalten.",
+      `Vom Einzelrestaurant bis zu ${MAX_RESTAURANTS} Standorten: Nutzer mit unterschiedlichen Rollen einladen und über mehrere Standorte hinweg verwalten.`,
   },
 ];
 
@@ -293,7 +302,7 @@ const integrations = [
   },
   {
     name: "REST API",
-    description: "Vollständige API für eigene Integrationen und Kassen",
+    description: "Restaurantdaten und freie Zeiten für eigene Integrationen",
   },
   {
     name: "Webhooks",
@@ -343,26 +352,17 @@ function Integrations() {
 }
 
 /* ─── Pricing ───────────────────────────────────────────────────── */
-const plans = [
-  {
-    name: "Starter",
-    price: "8",
-    restaurants: "1 Restaurant",
-    reservations: "bis zu 50 Reservierungen im Monat",
-  },
-  {
-    name: "Pro",
-    price: "28",
-    restaurants: "2 Restaurants",
-    reservations: "bis zu 200 Reservierungen im Monat",
-  },
-  {
-    name: "Max",
-    price: "58",
-    restaurants: "3 Restaurants",
-    reservations: "unbegrenzte Reservierungen, priorisierter Support",
-  },
-];
+// Names, prices, quotas and limits come from lib/billing/plans.ts.
+const plans = PLAN_LIST.map((plan) => ({
+  name: plan.name,
+  price: euroAmount(plan.priceCents),
+  restaurants: restaurantsText(plan),
+  // Prioritised support is what the plan without a quota adds.
+  reservations:
+    plan.reservationQuota == null
+      ? `${quotaText(plan)}, priorisierter Support`
+      : quotaText(plan),
+}));
 
 function Pricing() {
   return (
@@ -398,13 +398,13 @@ function Pricing() {
         <div className="flex flex-col gap-3 lg:col-span-2">
           <p className="max-w-[640px]">
             Immer dabei: eigene Buchungsseite mit visuellem Editor,
-            E-Mail-Bestätigungen, SMS-Benachrichtigungen, WordPress Plugin,
-            Grundriss-Editor und Webhook API.
+            E-Mail-Bestätigungen, WordPress Plugin, Grundriss-Editor und
+            Webhook API.
           </p>
           <p className="max-w-[640px]">
-            Dazu buchbar: das Treueprogramm für 5&nbsp;€ im Monat und
-            zusätzliche Reservierungen für 10&nbsp;€ pro 50, einmalig und ohne
-            Ablauf.
+            Dazu buchbar: das Treueprogramm für {LOYALTY_PRICE} im Monat und
+            zusätzliche Reservierungen für {PACK_PRICE} pro{" "}
+            {RESERVATION_PACK.size}, einmalig und ohne Ablauf.
           </p>
         </div>
         <div className="flex flex-col gap-3 lg:items-start">
@@ -412,7 +412,7 @@ function Pricing() {
             href="/signup"
             className="flex min-h-14 items-center justify-center rounded-md bg-[var(--color-primary)] px-6 text-lg font-bold text-white transition-colors hover:bg-[var(--color-primary-hover)]"
           >
-            14 Tage kostenlos testen
+            {TRIAL_DAYS} Tage kostenlos testen
           </Link>
           <p className="text-center text-[0.9375rem] lg:text-left">
             Die Testphase hat kein Reservierungslimit.
