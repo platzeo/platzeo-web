@@ -27,7 +27,11 @@ export function EmbedBridge({ widgetId }: EmbedBridgeProps) {
   // Observe document height changes and send resize events
   useEffect(() => {
     function reportHeight() {
-      const height = document.documentElement.scrollHeight;
+      // The height of the content, not of the document: the document is
+      // never shorter than the frame, so a frame that had grown for a long
+      // step kept that height (and its empty space) for good.
+      const content = document.querySelector<HTMLElement>(".platzeo-booking-embed");
+      const height = Math.ceil(content?.getBoundingClientRect().height ?? document.documentElement.scrollHeight);
       if (height !== lastHeightRef.current) {
         lastHeightRef.current = height;
         sendMessage("platzeo:resize", { height });
@@ -73,6 +77,8 @@ export function EmbedBridge({ widgetId }: EmbedBridgeProps) {
 
     window.addEventListener("platzeo:booking-confirmed", handleBookingConfirmed);
     window.addEventListener("platzeo:step-changed", handleStepChanged);
+    // The form announces its first step before this listener exists.
+    sendMessage("platzeo:step-changed", { step: "datetime" });
 
     return () => {
       window.removeEventListener("platzeo:booking-confirmed", handleBookingConfirmed);

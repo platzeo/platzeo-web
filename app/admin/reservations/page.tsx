@@ -1,15 +1,25 @@
 "use client";
 
-import { useState } from "react";
-import { Plus, Search, Loader2, UserPlus } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Plus, Search, Loader2, UserPlus, X } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { CalendarPicker } from "@/components/admin/calendar-picker";
 import { Button } from "@/components/ui/button";
 import { StatusRibbon } from "@/components/ui/status-ribbon";
-import { Badge } from "@/components/ui/badge";
-import { useAdminStore } from "@/lib/store";
-import { formatShortDate } from "@/lib/utils";
-import type { ReservationStatus } from "@/lib/types";
+import { useAdminStore, mapApiReservation } from "@/lib/store";
+import { useAccess } from "@/components/access-provider";
+import { api } from "@/lib/api";
+import { adminErrorMessage } from "@/lib/admin-errors";
+import { matchesSearch, parseSearch } from "@/lib/search";
+import { formatShortDate, cn } from "@/lib/utils";
+import type { Reservation, ReservationStatus } from "@/lib/types";
+import {
+  SOURCE_LABELS,
+  germanDate,
+  guestEmail,
+  guestName,
+  tableNames,
+} from "@/components/admin/reservation-format";
 
 const ALL_STATUSES: ReservationStatus[] = [
   "pending", "confirmed", "seated", "completed", "cancelled", "no_show",
@@ -19,44 +29,116 @@ const statusFilterLabel: Record<ReservationStatus, string> = {
   pending:   "Anfragen",
   confirmed: "Bestätigt",
   seated:    "Am Tisch",
-  completed: "Abgeschl.",
+  completed: "Abgeschlossen",
   cancelled: "Storniert",
-  no_show:   "No Show",
+  no_show:   "No-Show",
 };
 
-const sourceLabel: Record<string, string> = {
-  online: "Online", phone: "Telefon", walkin: "Walk-in", google: "Google", api: "API",
-};
+/** Columns of the wide layout; the guest column takes what is left. */
+const GRID_DAY = "@3xl:grid @3xl:grid-cols-[4.5rem_minmax(0,1fr)_5rem_minmax(4rem,8rem)_8.5rem_5rem] @3xl:gap-x-4";
+/** The same with room for the date in the first column (search over all days). */
+const GRID_ALL = "@3xl:grid @3xl:grid-cols-[11rem_minmax(0,1fr)_5rem_minmax(4rem,8rem)_8.5rem_5rem] @3xl:gap-x-4";
 
 export default function ReservationsPage() {
   const {
     reservations,
+    tables,
+    areas,
     selectedDate,
     setSelectedDate,
     openNewReservation,
     openNewWalkin,
     openReservationDetail,
     loading,
+    reservationsError,
+    reservationsLoaded,
+    refetchReservations,
   } = useAdminStore();
+  const { can } = useAccess();
+  const canCreate = can("reservations.create");
+  const canSeeOtherDays = can("reservations.read_all");
 
   const [filterStatus, setFilterStatus] = useState<ReservationStatus | "all">("all");
   const [search, setSearch] = useState("");
+  // "day": the selected day. "all": every day, answered by the server.
+  const [scope, setScope] = useState<"day" | "all">("day");
+  const [found, setFound] = useState<Reservation[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const [searchRun, setSearchRun] = useState(0);
 
   const selectedDateObj = new Date(selectedDate + "T00:00:00");
+  const query = useMemo(() => parseSearch(search), [search]);
+  const searchingAllDays = scope === "all" && !query.empty;
+  const areaNames = useMemo(() => new Map(areas.map((a) => [a.id, a.name])), [areas]);
 
-  const filtered = reservations
+  // Search over all days: ask the server, a moment after the last keystroke.
+  useEffect(() => {
+    if (!searchingAllDays) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setSearching(true);
+      setSearchError(null);
+      api.admin
+        .searchReservations(search)
+        .then((rows) => {
+          if (!cancelled) setFound((rows || []).map((r) => mapApiReservation(r, areaNames)));
+        })
+        .catch((err) => {
+          if (!cancelled) {
+            setFound(null);
+            setSearchError(adminErrorMessage(err, "Die Suche hat nicht geklappt."));
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setSearching(false);
+        });
+    }, 300);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // `reservations` and `searchRun`: run again after a change and on retry.
+  }, [searchingAllDays, search, areaNames, reservations, searchRun]);
+
+  const source = searchingAllDays ? found ?? [] : reservations;
+  const filtered = source
     .filter((r) => {
       const statusMatch = filterStatus === "all" || r.status === filterStatus;
       const searchMatch =
-        search === "" ||
-        `${r.guest.firstName} ${r.guest.lastName}`
-          .toLowerCase()
-          .includes(search.toLowerCase()) ||
-        r.guest.email.toLowerCase().includes(search.toLowerCase()) ||
-        r.guest.phone.includes(search);
+        searchingAllDays ||
+        matchesSearch(query, [r.guest.firstName, r.guest.lastName, guestEmail(r)], r.guest.phone);
       return statusMatch && searchMatch;
     })
-    .sort((a, b) => a.time.localeCompare(b.time));
+    .sort((a, b) =>
+      searchingAllDays ? 0 : a.time.localeCompare(b.time),
+    );
+
+  const busy = searchingAllDays ? searching : loading;
+  const error = searchingAllDays ? searchError : reservationsError;
+  // "Nothing found" is only true once an answer has arrived.
+  const answered = searchingAllDays ? found !== null && !searching : reservationsLoaded;
+
+  async function retry() {
+    setRetrying(true);
+    try {
+      if (searchingAllDays) setSearchRun((n) => n + 1);
+      await refetchReservations();
+    } finally {
+      setRetrying(false);
+    }
+  }
+
+  const GRID = searchingAllDays ? GRID_ALL : GRID_DAY;
+
+  const filterButton = (active: boolean) =>
+    cn(
+      "px-3 min-h-9 [@media(pointer:coarse)]:min-h-11 rounded-md text-sm font-medium transition-colors",
+      active
+        ? "bg-[var(--color-primary)] text-white"
+        : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]",
+    );
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
@@ -64,20 +146,22 @@ export default function ReservationsPage() {
         title="Reservierungen"
         subtitle={formatShortDate(selectedDateObj)}
         action={
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="secondary" onClick={openNewWalkin}>
-              <UserPlus className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Walk-in</span>
-            </Button>
-            <Button size="sm" variant="primary" onClick={openNewReservation}>
-              <Plus className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Neue Reservierung</span>
-            </Button>
-          </div>
+          canCreate ? (
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="secondary" onClick={openNewWalkin} aria-label="Walk-in platzieren">
+                <UserPlus className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Walk-in</span>
+              </Button>
+              <Button size="sm" variant="primary" onClick={openNewReservation} aria-label="Neue Reservierung">
+                <Plus className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Neue Reservierung</span>
+              </Button>
+            </div>
+          ) : undefined
         }
       />
 
-      <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
         {/* ── Left: Calendar sidebar (hidden on mobile, shown on lg+) ───────────────────────── */}
         <aside className="hidden lg:block w-64 flex-shrink-0 p-5 border-r border-[var(--color-surface-container)] overflow-y-auto">
           <CalendarPicker
@@ -86,78 +170,106 @@ export default function ReservationsPage() {
           />
         </aside>
 
-        {/* ── Right: Filters + Reservation list ───────────── */}
-        <main className="flex-1 px-4 sm:px-8 py-4 sm:py-6 flex flex-col gap-4 sm:gap-5 overflow-y-auto">
+        {/* ── Right: Filters + Reservation list. This column scrolls. ───────────── */}
+        <main className="flex-1 min-h-0 min-w-0 px-4 sm:px-8 py-4 sm:py-6 flex flex-col gap-4 sm:gap-5 overflow-y-auto overscroll-contain @container">
           {/* Date label + loading */}
-          <div className="flex items-center gap-2">
-            <span className="font-display text-sm font-semibold text-[var(--color-on-surface)]">
-              {formatShortDate(selectedDateObj)}
-            </span>
-            {loading && (
-              <Loader2 className="w-4 h-4 animate-spin text-[var(--color-outline)]" />
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <h2 className="font-display text-sm font-semibold text-[var(--color-on-surface)]">
+              {searchingAllDays ? "Suche in allen Tagen" : germanDate(selectedDate)}
+            </h2>
+            {busy && (
+              <Loader2 className="w-4 h-4 animate-spin text-[var(--color-outline)]" aria-label="Lädt" />
             )}
           </div>
 
           {/* Mobile date picker */}
-          <div className="lg:hidden">
+          <div className="lg:hidden flex-shrink-0">
+            <label htmlFor="reservations-date" className="sr-only">
+              Datum
+            </label>
             <input
+              id="reservations-date"
               type="date"
               value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              className="w-full rounded-md border border-[var(--color-surface-container-high)] bg-[var(--color-surface-container-lowest)] px-3 py-2 text-sm text-[var(--color-on-surface)]"
+              onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
+              className="w-full min-h-11 rounded-md border border-[var(--color-surface-container-high)] bg-[var(--color-surface-container-lowest)] px-3 py-2 text-base text-[var(--color-on-surface)]"
             />
           </div>
 
           {/* Filters */}
-          <div className="flex items-center gap-3 flex-wrap">
-            <div
-              className="flex items-center gap-2 bg-[var(--color-surface-container-lowest)] rounded-md px-3 h-9 border border-[var(--color-surface-container-high)] flex-1 max-w-xs"
-              style={{ boxShadow: "var(--shadow-ambient)" }}
-            >
-              <Search className="w-3.5 h-3.5 text-[var(--color-outline)] flex-shrink-0" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Name, E-Mail oder Telefon…"
-                className="flex-1 text-sm bg-transparent outline-none text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)]"
-              />
+          <div className="flex flex-col gap-3 flex-shrink-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <div
+                className="flex items-center gap-2 bg-[var(--color-surface-container-lowest)] rounded-md px-3 min-h-11 border border-[var(--color-surface-container-high)] flex-1 min-w-[14rem] max-w-md"
+                style={{ boxShadow: "var(--shadow-ambient)" }}
+              >
+                <Search className="w-4 h-4 text-[var(--color-outline)] flex-shrink-0" />
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Name, E-Mail oder Telefon…"
+                  aria-label="Reservierungen durchsuchen"
+                  className="flex-1 min-w-0 text-base sm:text-sm bg-transparent outline-none text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)]"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch("")}
+                    aria-label="Suche leeren"
+                    className="w-9 h-9 -mr-2 flex items-center justify-center text-[var(--color-outline)]"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+              {canSeeOtherDays && (
+                <div className="flex items-center gap-1" role="group" aria-label="Suchbereich">
+                  <button type="button" aria-pressed={scope === "day"} onClick={() => setScope("day")} className={filterButton(scope === "day")}>
+                    Dieser Tag
+                  </button>
+                  <button type="button" aria-pressed={scope === "all"} onClick={() => setScope("all")} className={filterButton(scope === "all")}>
+                    Alle Tage
+                  </button>
+                </div>
+              )}
             </div>
 
-            <div className="flex items-center gap-1.5 flex-wrap">
+            <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Nach Status filtern">
               <button
+                type="button"
+                aria-pressed={filterStatus === "all"}
                 onClick={() => setFilterStatus("all")}
-                className={`px-3 h-7 rounded-full text-xs font-bold uppercase tracking-[0.04em] transition-colors ${
-                  filterStatus === "all"
-                    ? "bg-[var(--color-primary)] text-white"
-                    : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]"
-                }`}
+                className={filterButton(filterStatus === "all")}
               >
                 Alle
               </button>
               {ALL_STATUSES.map((s) => (
                 <button
                   key={s}
+                  type="button"
+                  aria-pressed={filterStatus === s}
                   onClick={() => setFilterStatus(s)}
-                  className={`px-3 h-7 rounded-full text-xs font-bold uppercase tracking-[0.04em] transition-colors ${
-                    filterStatus === s
-                      ? "bg-[var(--color-primary)] text-white"
-                      : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]"
-                  }`}
+                  className={filterButton(filterStatus === s)}
                 >
                   {statusFilterLabel[s]}
                 </button>
               ))}
             </div>
+            {scope === "all" && query.empty && (
+              <p className="text-xs text-[var(--color-on-surface-variant)]">
+                Geben Sie einen Namen, eine E-Mail-Adresse oder eine Telefonnummer ein, um in allen Tagen zu suchen.
+              </p>
+            )}
           </div>
 
-          {/* Table - desktop grid, mobile card list */}
+          {/* The list: rows as cards in a narrow column, as a table in a wide one */}
           <div
-            className="bg-[var(--color-surface-container-lowest)] rounded-lg flex-1 overflow-hidden"
+            className="bg-[var(--color-surface-container-lowest)] rounded-lg flex-shrink-0"
             style={{ boxShadow: "var(--shadow-ambient)" }}
           >
-            {/* Desktop header */}
-            <div className="hidden md:grid grid-cols-[80px_1fr_100px_120px_140px_120px] px-6 py-3 border-b border-[var(--color-surface-container)]">
-              {["Zeit", "Gast", "Größe", "Tisch", "Status", "Kanal"].map((h) => (
+            {/* Header of the wide layout */}
+            <div className={cn("hidden px-6 py-3 border-b border-[var(--color-surface-container)]", GRID)}>
+              {[searchingAllDays ? "Termin" : "Zeit", "Gast", "Größe", "Tisch", "Status", "Kanal"].map((h) => (
                 <span
                   key={h}
                   className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]"
@@ -167,87 +279,118 @@ export default function ReservationsPage() {
               ))}
             </div>
 
-            {filtered.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-20 gap-3">
-                <span className="font-display text-3xl text-[var(--color-surface-container-highest)]">
-                  -
-                </span>
+            {error ? (
+              <div role="alert" className="flex flex-col items-center justify-center py-16 px-6 gap-4 text-center">
+                <p className="text-sm text-[var(--color-on-surface)] max-w-sm">{error}</p>
+                <Button variant="secondary" onClick={retry} disabled={retrying} className="h-11">
+                  {retrying ? "Lädt…" : "Erneut versuchen"}
+                </Button>
+              </div>
+            ) : !answered ? (
+              <div className="flex items-center justify-center py-20 gap-3 text-sm text-[var(--color-on-surface-variant)]">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                {searchingAllDays ? "Suche läuft…" : "Reservierungen werden geladen…"}
+              </div>
+            ) : filtered.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-20 px-6 gap-2 text-center">
                 <p className="text-sm text-[var(--color-on-surface-variant)]">
-                  Keine Reservierungen gefunden
+                  {searchingAllDays
+                    ? "Keine Reservierung zu dieser Suche gefunden."
+                    : source.length === 0
+                      ? "Für diesen Tag gibt es keine Reservierungen."
+                      : "Keine Reservierung passt zu Suche und Filter."}
                 </p>
+                {!searchingAllDays && !query.empty && canSeeOtherDays && (
+                  <button
+                    type="button"
+                    onClick={() => setScope("all")}
+                    className="min-h-11 px-3 text-sm font-medium text-[var(--color-primary)] underline underline-offset-2"
+                  >
+                    In allen Tagen suchen
+                  </button>
+                )}
               </div>
             ) : (
-              <div>
-                {filtered.map((r) => (
-                  <button
-                    key={r.id}
-                    onClick={() => openReservationDetail(r.id)}
-                    className="w-full md:grid md:grid-cols-[80px_1fr_100px_120px_140px_120px] px-4 sm:px-6 py-4 hover:bg-[var(--color-surface-container-low)] transition-colors text-left border-b border-[var(--color-surface-container-low)] last:border-0"
-                  >
-                    {/* Mobile layout */}
-                    <div className="md:hidden flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span className="font-display text-sm font-semibold text-[var(--color-on-surface)] flex-shrink-0">
-                          {r.time}
-                        </span>
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-[var(--color-on-surface)] truncate">
-                            {r.guest.firstName} {r.guest.lastName}
-                          </p>
-                          <div className="flex items-center gap-2 mt-0.5">
-                            <span className="text-xs text-[var(--color-on-surface-variant)]">
-                              {r.partySize} Pers.
+              <ul>
+                {filtered.map((r) => {
+                  const name = guestName(r);
+                  const email = guestEmail(r);
+                  const table = tableNames(r, tables);
+                  const when = searchingAllDays ? `${germanDate(r.date)}, ${r.time}` : r.time;
+                  return (
+                    <li key={r.id} className="border-b border-[var(--color-surface-container-low)] last:border-0">
+                      <button
+                        type="button"
+                        onClick={() => openReservationDetail(r.id)}
+                        className={cn(
+                          "w-full px-4 sm:px-6 py-4 hover:bg-[var(--color-surface-container-low)] transition-colors text-left",
+                          GRID,
+                        )}
+                      >
+                        {/* Narrow layout */}
+                        <div className="@3xl:hidden flex items-start justify-between gap-3">
+                          <div className="flex items-start gap-3 min-w-0">
+                            <span className="font-display text-sm font-semibold text-[var(--color-on-surface)] flex-shrink-0 w-11 pt-px">
+                              {r.time}
                             </span>
-                            {r.table && (
-                              <span className="text-xs text-[var(--color-on-surface-variant)]">
-                                · {r.table.name}
-                              </span>
-                            )}
+                            <div className="min-w-0">
+                              <p className="text-sm font-medium text-[var(--color-on-surface)] truncate">
+                                {name}
+                              </p>
+                              <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5 break-words">
+                                {searchingAllDays && `${germanDate(r.date)} · `}
+                                {r.partySize} Pers. · {table || "kein Tisch"}
+                                {r.occasion ? ` · ${r.occasion}` : ""}
+                                {` · ${SOURCE_LABELS[r.source] ?? r.source}`}
+                              </p>
+                            </div>
                           </div>
+                          <StatusRibbon status={r.status} className="flex-shrink-0" />
                         </div>
-                      </div>
-                      <StatusRibbon status={r.status} />
-                    </div>
 
-                    {/* Desktop layout */}
-                    <span className="hidden md:block font-display text-sm font-semibold text-[var(--color-on-surface)] self-center">
-                      {r.time}
-                    </span>
-                    <div className="hidden md:block self-center min-w-0">
-                      <div className="flex items-center gap-2">
-                        <p className="text-sm font-medium text-[var(--color-on-surface)] truncate">
-                          {r.guest.firstName} {r.guest.lastName}
-                        </p>
-                        {r.occasion && <Badge variant="tertiary">{r.occasion}</Badge>}
-                      </div>
-                      <p className="text-xs text-[var(--color-on-surface-variant)] truncate">
-                        {r.guest.email}
-                      </p>
-                    </div>
-                    <div className="hidden md:flex self-center items-center gap-1 text-sm text-[var(--color-on-surface)]">
-                      <span>{r.partySize}</span>
-                      <span className="text-xs text-[var(--color-on-surface-variant)]">Pers.</span>
-                    </div>
-                    <span className="hidden md:block self-center text-sm text-[var(--color-on-surface-variant)]">
-                      {r.table?.name ?? (
-                        <span className="text-[var(--color-outline)] italic text-xs">Kein Tisch</span>
-                      )}
-                    </span>
-                    <div className="hidden md:block self-center">
-                      <StatusRibbon status={r.status} />
-                    </div>
-                    <div className="hidden md:block self-center">
-                      <Badge variant="muted">{sourceLabel[r.source]}</Badge>
-                    </div>
-                  </button>
-                ))}
-              </div>
+                        {/* Wide layout */}
+                        <span className="hidden @3xl:block font-display text-sm font-semibold text-[var(--color-on-surface)] self-center">
+                          {when}
+                        </span>
+                        <div className="hidden @3xl:block self-center min-w-0">
+                          <p className="text-sm font-medium text-[var(--color-on-surface)] truncate">
+                            {name}
+                            {r.occasion && (
+                              <span className="font-normal text-[var(--color-on-surface-variant)]"> · {r.occasion}</span>
+                            )}
+                          </p>
+                          {email && (
+                            <p className="text-xs text-[var(--color-on-surface-variant)] truncate">
+                              {email}
+                            </p>
+                          )}
+                        </div>
+                        <span className="hidden @3xl:block self-center text-sm text-[var(--color-on-surface)] whitespace-nowrap">
+                          {r.partySize} <span className="text-xs text-[var(--color-on-surface-variant)]">Pers.</span>
+                        </span>
+                        <span className="hidden @3xl:block self-center text-sm text-[var(--color-on-surface-variant)] truncate">
+                          {table || <span className="text-[var(--color-outline)] italic text-xs">Kein Tisch</span>}
+                        </span>
+                        <div className="hidden @3xl:block self-center">
+                          <StatusRibbon status={r.status} />
+                        </div>
+                        <span className="hidden @3xl:block self-center text-sm text-[var(--color-on-surface-variant)]">
+                          {SOURCE_LABELS[r.source] ?? r.source}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
           </div>
 
-          <p className="text-xs text-[var(--color-on-surface-variant)]">
-            {filtered.length} Reservierung{filtered.length !== 1 ? "en" : ""}
-          </p>
+          {answered && !error && (
+            <p className="text-xs text-[var(--color-on-surface-variant)] flex-shrink-0 pb-2">
+              {filtered.length} Reservierung{filtered.length !== 1 ? "en" : ""}
+              {searchingAllDays && found && found.length >= 60 ? " (die ersten 60 Treffer)" : ""}
+            </p>
+          )}
         </main>
       </div>
     </div>

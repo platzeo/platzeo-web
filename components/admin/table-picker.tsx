@@ -47,6 +47,11 @@ interface TablePickerProps {
   date: string;
   time: string;
   partySize: number;
+  /** The reservation being edited: its own slot does not count as taken. */
+  excludeReservationId?: string;
+  label?: string;
+  /** What "no table chosen" is called: "Automatisch" in a new entry, "Kein Tisch" in an edit. */
+  emptyLabel?: string;
 }
 
 /** A table is "oversized" when it can seat the party but wastes capacity */
@@ -62,6 +67,9 @@ export function TablePicker({
   date,
   time,
   partySize,
+  excludeReservationId,
+  label = "Tisch (optional)",
+  emptyLabel = "Automatisch",
 }: TablePickerProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -80,7 +88,9 @@ export function TablePicker({
     setLoading(true);
 
     fetch(
-      `/api/admin/tables/availability?date=${date}&time=${time}&partySize=${partySize}`,
+      `/api/admin/tables/availability?date=${date}&time=${time}&partySize=${partySize}${
+        excludeReservationId ? `&exclude=${excludeReservationId}` : ""
+      }`,
       { credentials: "include" },
     )
       .then((r) => r.json())
@@ -103,7 +113,7 @@ export function TablePicker({
     return () => {
       cancelled = true;
     };
-  }, [date, time, partySize]);
+  }, [date, time, partySize, excludeReservationId]);
 
   // Close on outside click
   useEffect(() => {
@@ -210,12 +220,19 @@ export function TablePicker({
   }
 
   function getDisplayLabel(): string {
-    if (!value) return "Automatisch";
+    if (!value) return emptyLabel;
     if (isComboSelected && selectedCombo) {
       return selectedCombo.names.join(" + ");
     }
-    if (selectedTable) return `${selectedTable.name} · ${selectedTable.area}`;
-    return "Automatisch";
+    if (isComboSelected) {
+      // A combination that is not offered (any more): name its tables.
+      const names = combinedTableIds
+        .map((id) => tables.find((t) => t.id === id)?.name)
+        .filter(Boolean);
+      if (names.length > 0) return names.join(" + ");
+    }
+    if (selectedTable) return selectedTable.area ? `${selectedTable.name} · ${selectedTable.area}` : selectedTable.name;
+    return emptyLabel;
   }
 
   // Determine current selection status for the banner
@@ -240,7 +257,7 @@ export function TablePicker({
   return (
     <div className="flex flex-col gap-1" ref={containerRef}>
       <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
-        Tisch (optional)
+        {label}
       </label>
 
       {/* Trigger button */}
@@ -251,7 +268,7 @@ export function TablePicker({
           if (!open) setTimeout(() => inputRef.current?.focus(), 50);
         }}
         className={cn(
-          "input-underline w-full py-2 text-sm text-left flex items-center gap-2 bg-transparent",
+          "input-underline w-full min-h-11 py-2 text-sm text-left flex items-center gap-2 bg-transparent",
           !value && "text-[var(--color-on-surface-variant)]",
           value && "text-[var(--color-on-surface)]",
         )}
@@ -293,7 +310,9 @@ export function TablePicker({
           <span>
             {selectionBookedTime
               ? `Tisch ist um ${selectionBookedTime} Uhr belegt (${selectionBookedPartySize}P)`
-              : "Ein oder mehrere Tische der Kombination sind bereits belegt"}
+              : isComboSelected
+                ? "Ein oder mehrere Tische der Kombination sind bereits belegt"
+                : "Der Tisch ist gerade nicht frei"}
           </span>
         </div>
       )}
@@ -340,12 +359,12 @@ export function TablePicker({
                 type="button"
                 onClick={() => handleSelectSingle("")}
                 className={cn(
-                  "w-full text-left px-3 py-2 text-sm hover:bg-[var(--color-surface-container)] transition-colors flex items-center gap-2",
+                  "w-full text-left px-3 py-3 text-sm hover:bg-[var(--color-surface-container)] transition-colors flex items-center gap-2",
                   !value && "bg-[var(--color-surface-container)] font-medium",
                 )}
               >
                 <span className="text-[var(--color-on-surface-variant)]">
-                  Automatisch
+                  {emptyLabel}
                 </span>
               </button>
 
@@ -429,7 +448,7 @@ export function TablePicker({
                         type="button"
                         onClick={() => handleSelectCombo(c)}
                         className={cn(
-                          "w-full text-left px-3 py-2 text-sm hover:bg-[var(--color-surface-container)] transition-colors",
+                          "w-full text-left px-3 py-3 text-sm hover:bg-[var(--color-surface-container)] transition-colors",
                           isSelected && "bg-[var(--color-surface-container)] font-medium",
                         )}
                       >
@@ -513,7 +532,7 @@ function TableRow({
       type="button"
       onClick={onSelect}
       className={cn(
-        "w-full text-left px-3 py-2 text-sm hover:bg-[var(--color-surface-container)] transition-colors",
+        "w-full text-left px-3 py-3 text-sm hover:bg-[var(--color-surface-container)] transition-colors",
         isSelected && "bg-[var(--color-surface-container)] font-medium",
       )}
     >

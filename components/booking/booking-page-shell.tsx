@@ -51,6 +51,7 @@ export interface BookingRestaurantData {
   bookingOpen?: boolean | null;
   deactivationMessage?: string | null;
   maxPartySize?: number | null;
+  maxAdvanceDays?: number | null;
   phoneVisible?: boolean | null;
   notesVisible?: boolean | null;
   occasionVisible?: boolean | null;
@@ -94,6 +95,7 @@ export function bookingFormPropsFor(
   return {
     slug,
     maxPartySize: r.maxPartySize ?? 8,
+    maxAdvanceDays: r.maxAdvanceDays ?? null,
     phoneVisible: r.phoneVisible ?? true,
     notesVisible: r.notesVisible ?? true,
     occasionVisible: r.occasionVisible ?? false,
@@ -263,10 +265,17 @@ export function BookingPageShell({
                 </p>
               )}
               {r.phone && (
-                <div className="flex items-center gap-2 text-sm text-[var(--color-on-surface-variant)]">
-                  <Phone className="w-4 h-4 flex-shrink-0" />
-                  <span>{t.phoneAvailable} {r.phone}</span>
-                </div>
+                // The number is a link: on a phone one tap calls the restaurant.
+                <p className="text-sm text-[var(--color-on-surface-variant)]">
+                  <Phone className="inline w-4 h-4 mr-1.5 align-[-3px]" aria-hidden="true" />
+                  {t.phoneAvailable}{" "}
+                  <a
+                    href={`tel:${r.phone.replace(/[^+\d]/g, "")}`}
+                    className="font-medium text-[var(--color-on-surface)] underline whitespace-nowrap"
+                  >
+                    {r.phone}
+                  </a>
+                </p>
               )}
             </div>
           ) : (

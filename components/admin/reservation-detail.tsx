@@ -1,169 +1,667 @@
 "use client";
 
+import { useEffect, useMemo, useState } from "react";
+import { Pencil } from "lucide-react";
 import { Drawer } from "@/components/ui/drawer";
-import { useAdminStore, type ModalState } from "@/lib/store";
+import { useAdminStore, mapApiReservation, type ModalState, type ReservationChanges } from "@/lib/store";
 import { StatusRibbon } from "@/components/ui/status-ribbon";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import type { ReservationStatus } from "@/lib/types";
+import { Input, Select } from "@/components/ui/input";
+import { TablePicker } from "@/components/admin/table-picker";
+import { useAccess } from "@/components/access-provider";
+import { api } from "@/lib/api";
+import { adminErrorMessage } from "@/lib/admin-errors";
+import { todayStr } from "@/lib/dates";
+import type { Reservation, ReservationStatus } from "@/lib/types";
+import {
+  OCCASIONS,
+  SOURCE_LABELS,
+  germanDate,
+  guestEmail,
+  guestName,
+  personsLabel,
+  tableNames,
+} from "@/components/admin/reservation-format";
 
 /* ── Status action config ─────────────────────────────────────────── */
 type ActionDef = {
   label: string;
   target: ReservationStatus;
   variant: "primary" | "secondary" | "destructive" | "tertiary";
+  /** Asked before the action runs; the guest may get a mail, or it counts against them. */
+  confirm?: { question: string; yes: string };
+  /** What the confirmation line says afterwards. */
+  done: string;
+  /** Taking a status back, offered below the forward steps. */
+  back?: boolean;
 };
 
-const STATUS_ACTIONS: Record<ReservationStatus, ActionDef[]> = {
-  pending: [
-    { label: "Bestätigen",         target: "confirmed", variant: "primary" },
-    { label: "Ablehnen",           target: "cancelled", variant: "destructive" },
-  ],
-  confirmed: [
-    { label: "Gast erschienen",    target: "seated",    variant: "primary" },
-    { label: "No-Show markieren",  target: "no_show",   variant: "destructive" },
-    { label: "Stornieren",         target: "cancelled", variant: "secondary" },
-  ],
-  seated: [
-    { label: "Abschließen",        target: "completed", variant: "primary" },
-  ],
-  completed: [],
-  cancelled: [],
-  no_show:   [],
+const MAIL_NOTE = "Der Gast erhält eine E-Mail.";
+
+function actionsFor(reservation: Reservation, hasMail: boolean): ActionDef[] {
+  const mail = hasMail && reservation.source !== "walkin" ? ` ${MAIL_NOTE}` : "";
+  switch (reservation.status) {
+    case "pending":
+      return [
+        { label: "Bestätigen", target: "confirmed", variant: "primary", done: "Reservierung bestätigt." },
+        {
+          label: "Ablehnen",
+          target: "cancelled",
+          variant: "destructive",
+          confirm: { question: `Anfrage ablehnen?${mail}`, yes: "Ja, ablehnen" },
+          done: "Anfrage abgelehnt.",
+        },
+      ];
+    case "confirmed":
+      return [
+        { label: "Gast erschienen", target: "seated", variant: "primary", done: "Gast ist am Tisch." },
+        {
+          label: "No-Show markieren",
+          target: "no_show",
+          variant: "destructive",
+          confirm: {
+            question: "Als No-Show markieren? Das wird beim Gast gezählt.",
+            yes: "Ja, No-Show",
+          },
+          done: "Als No-Show markiert.",
+        },
+        {
+          label: "Stornieren",
+          target: "cancelled",
+          variant: "secondary",
+          confirm: { question: `Reservierung stornieren?${mail}`, yes: "Ja, stornieren" },
+          done: "Reservierung storniert.",
+        },
+      ];
+    case "seated":
+      return [
+        { label: "Abschließen", target: "completed", variant: "primary", done: "Besuch abgeschlossen. Der Tisch ist frei." },
+        { label: "Platzierung zurücknehmen", target: "confirmed", variant: "tertiary", done: "Platzierung zurückgenommen.", back: true },
+      ];
+    case "completed":
+      return [
+        { label: "Abschluss zurücknehmen", target: "seated", variant: "tertiary", done: "Der Gast sitzt wieder am Tisch.", back: true },
+      ];
+    case "cancelled":
+      return [
+        {
+          label: "Stornierung zurücknehmen",
+          target: "confirmed",
+          variant: "tertiary",
+          confirm: { question: `Reservierung wieder aktivieren?${mail}`, yes: "Ja, aktivieren" },
+          done: "Reservierung ist wieder bestätigt.",
+          back: true,
+        },
+      ];
+    case "no_show":
+      return [
+        { label: "No-Show zurücknehmen", target: "confirmed", variant: "tertiary", done: "No-Show zurückgenommen.", back: true },
+      ];
+  }
+}
+
+/** The status a mis-tap is taken back to, if the server allows the way back. */
+const UNDO_TARGET: Partial<Record<`${ReservationStatus}>${ReservationStatus}`, ReservationStatus>> = {
+  "pending>confirmed": "pending",
+  "pending>cancelled": "pending",
+  "confirmed>seated": "confirmed",
+  "confirmed>cancelled": "confirmed",
+  "confirmed>no_show": "confirmed",
+  "seated>completed": "seated",
 };
 
-const SOURCE_LABELS: Record<string, string> = {
-  online: "Online",
-  phone:  "Telefon",
-  walkin: "Walk-in",
-  google: "Google",
-  api:    "API",
+type EditForm = {
+  date: string;
+  time: string;
+  partySize: number;
+  tableId: string;
+  combinedTableIds: string[];
+  occasion: string;
+  notes: string;
 };
+
+function formOf(r: Reservation): EditForm {
+  return {
+    date: r.date,
+    time: r.time,
+    partySize: r.partySize,
+    tableId: r.tableId ?? "",
+    combinedTableIds: r.combinedTableIds.length > 1 ? r.combinedTableIds : r.tableId ? [r.tableId] : [],
+    occasion: r.occasion ?? "",
+    notes: r.notes ?? "",
+  };
+}
+
+function sameIds(a: string[], b: string[]) {
+  return a.length === b.length && a.every((id) => b.includes(id));
+}
 
 export function ReservationDetail() {
-  const { modal, closeModal, reservations, updateReservationStatus } = useAdminStore();
+  const {
+    modal,
+    closeModal,
+    reservations,
+    tables,
+    areas,
+    updateReservationStatus,
+    updateReservation,
+    showNotice,
+  } = useAdminStore();
+  const { can } = useAccess();
 
   const open = modal.type === "reservation-detail";
   const reservationId = open
     ? (modal as Extract<ModalState, { type: "reservation-detail" }>).reservationId
     : null;
-  const reservation = reservationId
+  const inStore = reservationId
     ? reservations.find((r) => r.id === reservationId) ?? null
     : null;
 
-  const actions = reservation ? STATUS_ACTIONS[reservation.status] : [];
+  // A reservation of another day (opened from the search, the calendar or
+  // the dashboard) is not in the store, which holds the selected day.
+  const [fetched, setFetched] = useState<Reservation | null>(null);
+  const [fetchState, setFetchState] = useState<"idle" | "loading" | "missing" | "error">("idle");
+  const [version, setVersion] = useState(0);
+  const areaNames = useMemo(() => new Map(areas.map((a) => [a.id, a.name])), [areas]);
+
+  useEffect(() => {
+    if (!reservationId || inStore) return;
+    let cancelled = false;
+    api.admin
+      .getReservation(reservationId)
+      .then((row) => {
+        if (cancelled) return;
+        setFetched(mapApiReservation(row, areaNames));
+        setFetchState("idle");
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setFetched(null);
+        setFetchState(err?.status === 404 ? "missing" : "error");
+      });
+    return () => {
+      cancelled = true;
+    };
+    // `version` reloads after a change.
+  }, [reservationId, inStore, areaNames, version]);
+
+  const reservation = inStore ?? (fetched && fetched.id === reservationId ? fetched : null);
+
+  const [mode, setMode] = useState<"view" | "edit">("view");
+  const [form, setForm] = useState<EditForm | null>(null);
+  const [notifyGuest, setNotifyGuest] = useState(true);
+  const [confirming, setConfirming] = useState<ActionDef | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [shownFor, setShownFor] = useState<string | null>(null);
+
+  // A different reservation (or a closed drawer) starts in the view again.
+  if (shownFor !== reservationId) {
+    setShownFor(reservationId);
+    setMode("view");
+    setForm(null);
+    setConfirming(null);
+    setError(null);
+    setBusy(false);
+    setNotifyGuest(true);
+    if (!inStore) {
+      setFetched(null);
+      setFetchState(reservationId ? "loading" : "idle");
+    }
+  }
+
+  const canStatus = can("reservations.status");
+  const canCancel = can("reservations.cancel");
+  const canEdit = can("reservations.update");
+  // Seating a guest at another table is part of the status flow.
+  const canMoveTable = canEdit || canStatus;
+
+  const email = reservation ? guestEmail(reservation) : "";
+  const hasMail = email !== "";
+  const actions = reservation
+    ? actionsFor(reservation, hasMail).filter((a) => {
+        if (a.target === "cancelled") return canCancel;
+        if (reservation.status === "cancelled") return canCancel && canStatus;
+        return canStatus;
+      })
+    : [];
+  const forward = actions.filter((a) => !a.back);
+  const backward = actions.filter((a) => a.back);
+  const editable =
+    !!reservation &&
+    canMoveTable &&
+    (reservation.status === "pending" || reservation.status === "confirmed" || reservation.status === "seated");
+
+  function reloadIfDetached() {
+    if (!inStore) setVersion((v) => v + 1);
+  }
+
+  async function changeStatus(action: ActionDef) {
+    if (!reservation || busy) return;
+    const previous = reservation.status;
+    const id = reservation.id;
+    setBusy(true);
+    setError(null);
+    try {
+      await updateReservationStatus(id, action.target);
+      const undoTo = action.back ? undefined : UNDO_TARGET[`${previous}>${action.target}`];
+      const mailed =
+        hasMail &&
+        reservation.source !== "walkin" &&
+        (action.target === "cancelled" || (action.target === "confirmed" && (previous === "pending" || previous === "cancelled")));
+      showNotice({
+        text: `${action.done}${mailed ? " Der Gast wurde per E-Mail informiert." : ""}`,
+        action:
+          undoTo
+            ? {
+                label: "Rückgängig",
+                run: async () => {
+                  await updateReservationStatus(id, undoTo);
+                  showNotice({ text: "Zurückgenommen." });
+                },
+              }
+            : undefined,
+      });
+      setConfirming(null);
+      closeModal();
+    } catch (err) {
+      setError(adminErrorMessage(err));
+      setConfirming(null);
+      reloadIfDetached();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function startEdit() {
+    if (!reservation) return;
+    setForm(formOf(reservation));
+    setNotifyGuest(true);
+    setError(null);
+    setConfirming(null);
+    setMode("edit");
+  }
+
+  const changes: ReservationChanges = {};
+  if (reservation && form) {
+    const original = formOf(reservation);
+    if (form.date !== original.date) changes.date = form.date;
+    if (form.time !== original.time) changes.time = form.time;
+    if (form.partySize !== original.partySize) changes.partySize = form.partySize;
+    if (form.tableId !== original.tableId || !sameIds(form.combinedTableIds, original.combinedTableIds)) {
+      changes.tableId = form.tableId || null;
+      if (form.tableId && form.combinedTableIds.length > 1) changes.combinedTableIds = form.combinedTableIds;
+    }
+    if (form.occasion !== original.occasion) changes.occasion = form.occasion || null;
+    if (form.notes !== original.notes) changes.notes = form.notes.trim() ? form.notes : null;
+  }
+  const dirty = mode === "edit" && Object.keys(changes).length > 0;
+  const whenChanged = changes.date !== undefined || changes.time !== undefined;
+  const offersMail =
+    whenChanged &&
+    hasMail &&
+    !!reservation &&
+    reservation.source !== "walkin" &&
+    (reservation.status === "pending" || reservation.status === "confirmed");
+
+  async function save() {
+    if (!reservation || !form || busy) return;
+    if (!dirty) {
+      setMode("view");
+      return;
+    }
+    if (!form.date || !/^\d{2}:\d{2}$/.test(form.time)) {
+      setError("Bitte Datum und Uhrzeit angeben.");
+      return;
+    }
+    if (!Number.isInteger(form.partySize) || form.partySize < 1) {
+      setError("Bitte die Personenzahl angeben.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await updateReservation(reservation.id, {
+        ...changes,
+        ...(offersMail ? { notifyGuest } : {}),
+      });
+      showNotice({
+        text:
+          result?.guestNotified === "changed"
+            ? "Änderungen gespeichert. Der Gast wurde per E-Mail über den neuen Termin informiert."
+            : "Änderungen gespeichert.",
+      });
+      setMode("view");
+      setForm(null);
+      reloadIfDetached();
+    } catch (err) {
+      setError(adminErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const tableLabel = reservation ? tableNames(reservation, tables) : "";
+  const today = todayStr();
 
   return (
     <Drawer
       open={open}
       onClose={closeModal}
-      title={
-        reservation
-          ? `${reservation.guest.firstName} ${reservation.guest.lastName}`
-          : "Reservierung"
-      }
+      title={reservation ? guestName(reservation) : "Reservierung"}
       width="max-w-sm"
+      dirty={dirty}
     >
       {reservation ? (
         <div className="space-y-6">
           {/* Status + source */}
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-3 flex-wrap">
             <StatusRibbon status={reservation.status} />
-            <Badge variant="muted">{SOURCE_LABELS[reservation.source]}</Badge>
+            <span className="text-sm text-[var(--color-on-surface-variant)]">
+              über {SOURCE_LABELS[reservation.source] ?? reservation.source}
+            </span>
           </div>
 
-          {/* Detail rows */}
-          <div className="space-y-0">
-            {[
-              { label: "Datum",    value: reservation.date },
-              { label: "Zeit",     value: `${reservation.time} Uhr` },
-              { label: "Personen", value: `${reservation.partySize} Person${reservation.partySize !== 1 ? "en" : ""}` },
-              { label: "Tisch",    value: reservation.table?.name ?? "-" },
-              { label: "Bereich",  value: reservation.table?.area ?? "-" },
-              { label: "E-Mail",   value: reservation.guest.email },
-              { label: "Telefon",  value: reservation.guest.phone },
-              ...(reservation.occasion
-                ? [{ label: "Anlass", value: reservation.occasion }]
-                : []),
-            ].map(({ label, value }) => (
-              <div
-                key={label}
-                className="flex justify-between gap-4 py-3 border-b border-[var(--color-surface-container-low)] last:border-0"
-              >
-                <span className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] flex-shrink-0 pt-0.5">
-                  {label}
-                </span>
-                <span className="text-sm text-[var(--color-on-surface)] font-medium text-right">
-                  {value}
-                </span>
-              </div>
-            ))}
-          </div>
+          {mode === "view" ? (
+            <>
+              {/* Detail rows */}
+              <dl className="space-y-0">
+                {[
+                  { label: "Datum", value: germanDate(reservation.date) },
+                  { label: "Zeit", value: `${reservation.time} Uhr` },
+                  { label: "Personen", value: personsLabel(reservation.partySize) },
+                  { label: "Tisch", value: tableLabel || "Noch kein Tisch" },
+                  ...(reservation.table?.area ? [{ label: "Bereich", value: reservation.table.area }] : []),
+                  ...(email ? [{ label: "E-Mail", value: email }] : []),
+                  ...(reservation.guest.phone ? [{ label: "Telefon", value: reservation.guest.phone }] : []),
+                  ...(reservation.occasion ? [{ label: "Anlass", value: reservation.occasion }] : []),
+                ].map(({ label, value }) => (
+                  <div
+                    key={label}
+                    className="flex justify-between gap-4 py-3 border-b border-[var(--color-surface-container-low)] last:border-0"
+                  >
+                    <dt className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] flex-shrink-0 pt-0.5">
+                      {label}
+                    </dt>
+                    <dd className="text-sm text-[var(--color-on-surface)] font-medium text-right break-words min-w-0">
+                      {value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
 
-          {/* Custom fields */}
-          {reservation.customFields && reservation.customFields.length > 0 && (
-            <div className="space-y-0">
-              {reservation.customFields.map(({ label, value }, index) => (
-                <div
-                  // Two fields may carry the same label; the position is the key.
-                  key={index}
-                  className="flex justify-between gap-4 py-3 border-b border-[var(--color-surface-container-low)] last:border-0"
-                >
-                  <span className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] flex-shrink-0 pt-0.5">
-                    {label}
-                  </span>
-                  <span className="text-sm text-[var(--color-on-surface)] font-medium text-right">
-                    {value}
-                  </span>
+              {/* Custom fields */}
+              {reservation.customFields && reservation.customFields.length > 0 && (
+                <div className="space-y-0">
+                  {reservation.customFields.map(({ label, value }, index) => (
+                    <div
+                      // Two fields may carry the same label; the position is the key.
+                      key={index}
+                      className="flex justify-between gap-4 py-3 border-b border-[var(--color-surface-container-low)] last:border-0"
+                    >
+                      <span className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] flex-shrink-0 pt-0.5">
+                        {label}
+                      </span>
+                      <span className="text-sm text-[var(--color-on-surface)] font-medium text-right">
+                        {value}
+                      </span>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-          )}
+              )}
 
-          {/* Notes */}
-          {reservation.notes && (
-            <div className="bg-[var(--color-surface-container-low)] rounded-lg p-4">
-              <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
-                Notizen
-              </p>
-              <p className="text-sm text-[var(--color-on-surface)] leading-relaxed">
-                {reservation.notes}
-              </p>
-            </div>
-          )}
+              {/* Notes */}
+              {reservation.notes && (
+                <div className="bg-[var(--color-surface-container-low)] rounded-lg p-4">
+                  <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
+                    Notizen
+                  </p>
+                  <p className="text-sm text-[var(--color-on-surface)] leading-relaxed whitespace-pre-line break-words">
+                    {reservation.notes}
+                  </p>
+                </div>
+              )}
 
-          {/* Actions */}
-          {actions.length > 0 && (
-            <div className="space-y-2 pt-2 border-t border-[var(--color-surface-container)]">
-              <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">
-                Status ändern
-              </p>
-              {actions.map(({ label, target, variant }) => (
-                <Button
-                  key={target}
-                  variant={variant}
-                  className="w-full"
-                  onClick={() => {
-                    updateReservationStatus(reservation.id, target);
-                    closeModal();
-                  }}
-                >
-                  {label}
+              {error && (
+                <p role="alert" className="text-sm text-[var(--color-error)] bg-[var(--color-error-container)] rounded-md px-3 py-2">
+                  {error}
+                </p>
+              )}
+
+              {editable && (
+                <Button variant="secondary" className="w-full h-11" onClick={startEdit} disabled={busy}>
+                  <Pencil className="w-4 h-4" />
+                  {canEdit ? "Bearbeiten" : "Tisch ändern"}
                 </Button>
-              ))}
-            </div>
-          )}
+              )}
 
-          {/* No-action note */}
-          {actions.length === 0 && (
-            <p className="text-xs text-[var(--color-outline)] text-center py-4">
-              Keine weiteren Aktionen für diesen Status.
-            </p>
+              {/* Status actions */}
+              {(forward.length > 0 || backward.length > 0) && (
+                <div className="space-y-2 pt-4 border-t border-[var(--color-surface-container)]">
+                  {confirming ? (
+                    <div role="alertdialog" aria-label={confirming.label} className="space-y-3">
+                      <p className="text-sm font-medium text-[var(--color-on-surface)]">
+                        {confirming.confirm?.question}
+                      </p>
+                      <Button
+                        variant="destructive"
+                        className="w-full h-11"
+                        disabled={busy}
+                        onClick={() => changeStatus(confirming)}
+                      >
+                        {busy ? "Einen Moment…" : confirming.confirm?.yes}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        className="w-full h-11"
+                        disabled={busy}
+                        onClick={() => setConfirming(null)}
+                      >
+                        Abbrechen
+                      </Button>
+                    </div>
+                  ) : (
+                    <>
+                      {forward.map((action) => (
+                        <Button
+                          key={action.target}
+                          variant={action.variant}
+                          className="w-full h-11"
+                          disabled={busy}
+                          onClick={() => (action.confirm ? setConfirming(action) : changeStatus(action))}
+                        >
+                          {action.label}
+                        </Button>
+                      ))}
+                      {backward.map((action) => (
+                        <Button
+                          key={action.target}
+                          variant={action.variant}
+                          className="w-full h-11"
+                          disabled={busy}
+                          onClick={() => (action.confirm ? setConfirming(action) : changeStatus(action))}
+                        >
+                          {action.label}
+                        </Button>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
+            </>
+          ) : (
+            form && (
+              <form
+                className="space-y-5"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void save();
+                }}
+              >
+                <div className="grid grid-cols-2 gap-4">
+                  <Input
+                    label="Datum"
+                    id="edit-reservation-date"
+                    type="date"
+                    value={form.date}
+                    disabled={!canEdit}
+                    onChange={(e) => setForm({ ...form, date: e.target.value })}
+                    className="min-h-11 text-base"
+                  />
+                  <Input
+                    label="Uhrzeit"
+                    id="edit-reservation-time"
+                    type="time"
+                    value={form.time}
+                    disabled={!canEdit}
+                    onChange={(e) => setForm({ ...form, time: e.target.value.slice(0, 5) })}
+                    className="min-h-11 text-base"
+                  />
+                </div>
+                {form.date < today && (
+                  <p className="text-xs text-[var(--color-status-pending)]">
+                    Dieses Datum liegt in der Vergangenheit.
+                  </p>
+                )}
+
+                <div className="flex flex-col gap-1">
+                  <label
+                    htmlFor="edit-reservation-party"
+                    className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]"
+                  >
+                    Personen
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      aria-label="Eine Person weniger"
+                      disabled={!canEdit || form.partySize <= 1}
+                      onClick={() => setForm({ ...form, partySize: Math.max(1, form.partySize - 1) })}
+                      className="w-11 h-11 rounded-md bg-[var(--color-surface-container)] text-[var(--color-on-surface)] text-lg font-medium disabled:opacity-40"
+                    >
+                      −
+                    </button>
+                    <input
+                      id="edit-reservation-party"
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      max={200}
+                      value={form.partySize}
+                      disabled={!canEdit}
+                      onChange={(e) => {
+                        const n = parseInt(e.target.value, 10);
+                        setForm({ ...form, partySize: Number.isFinite(n) ? Math.min(200, Math.max(1, n)) : 1 });
+                      }}
+                      className="input-underline w-16 h-11 text-center text-base font-display font-semibold text-[var(--color-on-surface)] bg-transparent"
+                    />
+                    <button
+                      type="button"
+                      aria-label="Eine Person mehr"
+                      disabled={!canEdit || form.partySize >= 200}
+                      onClick={() => setForm({ ...form, partySize: Math.min(200, form.partySize + 1) })}
+                      className="w-11 h-11 rounded-md bg-[var(--color-surface-container)] text-[var(--color-on-surface)] text-lg font-medium disabled:opacity-40"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+
+                <TablePicker
+                  label="Tisch"
+                  emptyLabel="Kein Tisch"
+                  value={form.tableId}
+                  combinedTableIds={form.combinedTableIds}
+                  onChange={(tableId, combined) =>
+                    setForm({ ...form, tableId, combinedTableIds: tableId ? combined : [] })
+                  }
+                  date={form.date}
+                  time={form.time}
+                  partySize={form.partySize}
+                  excludeReservationId={reservation.id}
+                />
+
+                {canEdit && (
+                  <>
+                    <Select
+                      label="Anlass"
+                      id="edit-reservation-occasion"
+                      value={form.occasion}
+                      onChange={(e) => setForm({ ...form, occasion: e.target.value })}
+                      options={
+                        OCCASIONS.some((o) => o.value === form.occasion)
+                          ? OCCASIONS
+                          : [...OCCASIONS, { value: form.occasion, label: form.occasion }]
+                      }
+                      className="min-h-11 text-base"
+                    />
+                    <div className="flex flex-col gap-1">
+                      <label
+                        htmlFor="edit-reservation-notes"
+                        className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]"
+                      >
+                        Notizen
+                      </label>
+                      <textarea
+                        id="edit-reservation-notes"
+                        value={form.notes}
+                        maxLength={2000}
+                        onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                        placeholder="Allergien, besondere Wünsche…"
+                        rows={3}
+                        className="input-underline w-full py-2 text-base text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] resize-none"
+                      />
+                    </div>
+                  </>
+                )}
+
+                {offersMail && (
+                  <label className="flex items-start gap-3 text-sm text-[var(--color-on-surface)] min-h-11 py-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={notifyGuest}
+                      onChange={(e) => setNotifyGuest(e.target.checked)}
+                      className="mt-0.5 w-5 h-5 accent-[var(--color-primary)]"
+                    />
+                    <span>Gast per E-Mail über den neuen Termin informieren</span>
+                  </label>
+                )}
+
+                {error && (
+                  <p role="alert" className="text-sm text-[var(--color-error)] bg-[var(--color-error-container)] rounded-md px-3 py-2">
+                    {error}
+                  </p>
+                )}
+
+                <div className="flex gap-3 pt-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="flex-1 h-11"
+                    disabled={busy}
+                    onClick={() => {
+                      setMode("view");
+                      setForm(null);
+                      setError(null);
+                    }}
+                  >
+                    Abbrechen
+                  </Button>
+                  <Button type="submit" className="flex-1 h-11" disabled={busy || !dirty}>
+                    {busy ? "Speichert…" : "Speichern"}
+                  </Button>
+                </div>
+              </form>
+            )
           )}
         </div>
       ) : (
         <p className="text-sm text-[var(--color-on-surface-variant)]">
-          Reservierung nicht gefunden.
+          {fetchState === "loading"
+            ? "Reservierung wird geladen…"
+            : fetchState === "error"
+              ? "Die Reservierung konnte nicht geladen werden. Bitte versuchen Sie es erneut."
+              : "Reservierung nicht gefunden."}
         </p>
       )}
     </Drawer>

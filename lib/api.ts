@@ -63,6 +63,13 @@ export const api = {
       }),
     getReservations: (date: string) =>
       request<any[]>(`/api/admin/reservations?date=${date}`),
+    /** Reservations of any day whose guest matches `query`. */
+    searchReservations: (query: string) =>
+      request<any[]>(`/api/admin/reservations?q=${encodeURIComponent(query)}`),
+    getReservation: (id: string) => request<any>(`/api/admin/reservations/${id}`),
+    /** The guest with exactly this e-mail address, if there is one. */
+    lookupGuest: (email: string) =>
+      request<any[]>(`/api/admin/guests?email=${encodeURIComponent(email)}`),
     getUpcomingReservations: (limit = 10) =>
       request<any[]>(`/api/admin/reservations/upcoming?limit=${limit}`),
     getWeekReservations: (from: string, to: string) =>
@@ -94,8 +101,9 @@ export const api = {
         method: "PUT",
         body: JSON.stringify(data),
       }),
-    deleteTable: (id: string) =>
-      request<any>(`/api/admin/tables/${id}`, { method: "DELETE" }),
+    /** `force`: delete although reservations still use the table. */
+    deleteTable: (id: string, force = false) =>
+      request<any>(`/api/admin/tables/${id}${force ? "?force=1" : ""}`, { method: "DELETE" }),
     getAreas: () => request<any[]>("/api/admin/areas"),
     createArea: (data: Record<string, unknown>) =>
       request<any>("/api/admin/areas", {

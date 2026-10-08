@@ -20,6 +20,7 @@ import type {
   Resource,
 } from "./types";
 import { api } from "./api";
+import { adminErrorMessage } from "./admin-errors";
 import { useAccess } from "@/components/access-provider";
 import { todayStr } from "./dates";
 import { migrateFloorPlanElements } from "./floor-plan-migrate";
@@ -28,7 +29,7 @@ import { useRealtime } from "./realtime-client";
 /* ── Modal state ─────────────────────────────────────────────────── */
 export type ModalState =
   | { type: "none" }
-  | { type: "new-reservation"; walkIn?: boolean }
+  | { type: "new-reservation"; walkIn?: boolean; tableId?: string }
   | { type: "reservation-detail"; reservationId: string }
   | { type: "table-form"; table?: Table }
   | { type: "delete-table"; tableId: string; tableName: string };
@@ -49,6 +50,36 @@ export interface NewReservationData {
   occasion?: string;
   notes?: string;
   status: ReservationStatus;
+  /** Change the stored profile of a known guest to the name and phone entered. */
+  updateGuest?: boolean;
+  /** false: no confirmation mail. */
+  notifyGuest?: boolean;
+}
+
+/** What staff can change on a reservation (PATCH /api/admin/reservations/[id]). */
+export interface ReservationChanges {
+  date?: string;
+  time?: string;
+  partySize?: number;
+  tableId?: string | null;
+  combinedTableIds?: string[];
+  notes?: string | null;
+  occasion?: string | null;
+  status?: ReservationStatus;
+  notifyGuest?: boolean;
+}
+
+/** What the server says about a change: which mail the guest got, if any. */
+export type ReservationUpdateResult = {
+  guestNotified?: "confirmed" | "declined" | "cancelled" | "changed" | null;
+};
+
+/** A short message at the bottom of the screen, optionally with one action. */
+export interface AdminNotice {
+  id: number;
+  text: string;
+  tone: "success" | "error";
+  action?: { label: string; run: () => void | Promise<void> };
 }
 
 /* ── Store shape ─────────────────────────────────────────────────── */
@@ -60,11 +91,17 @@ interface AdminStore {
   restaurant: any | null;
   loading: boolean;
   error: string | null;
+  /** The reservations of the selected day could not be loaded. */
+  reservationsError: string | null;
+  /** The reservations of the selected day have been loaded at least once. */
+  reservationsLoaded: boolean;
+  refetchReservations: () => Promise<void>;
   selectedDate: string;
   setSelectedDate: (date: string) => void;
   modal: ModalState;
-  openNewReservation: () => void;
-  openNewWalkin: () => void;
+  /** `tableId`: start with this table selected. */
+  openNewReservation: (options?: { tableId?: string } | unknown) => void;
+  openNewWalkin: (options?: { tableId?: string } | unknown) => void;
   openReservationDetail: (id: string) => void;
   openTableForm: (table?: Table) => void;
   openDeleteTable: (id: string, name: string) => void;
@@ -74,6 +111,11 @@ interface AdminStore {
     id: string,
     status: ReservationStatus,
   ) => Promise<void>;
+  /** Change date, time, party size, table, notes or occasion. Resolves with the answer of the server. */
+  updateReservation: (id: string, changes: ReservationChanges) => Promise<ReservationUpdateResult>;
+  notice: AdminNotice | null;
+  showNotice: (notice: Omit<AdminNotice, "id" | "tone"> & { tone?: AdminNotice["tone"] }) => void;
+  dismissNotice: () => void;
   updateTableStatus: (id: string, status: TableStatus) => Promise<void>;
   createTable: (data: Record<string, unknown>) => Promise<void>;
   updateTable: (id: string, data: Record<string, unknown>) => Promise<void>;
@@ -82,7 +124,7 @@ interface AdminStore {
     posX: number,
     posY: number,
   ) => Promise<void>;
-  deleteTable: (id: string) => Promise<void>;
+  deleteTable: (id: string, options?: { force?: boolean }) => Promise<void>;
   createArea: (data: Record<string, unknown>) => Promise<void>;
   updateArea: (id: string, data: Record<string, unknown>) => Promise<void>;
   deleteArea: (id: string) => Promise<string | null>;
@@ -111,6 +153,11 @@ interface AdminStore {
 
 /* ── Context ─────────────────────────────────────────────────────── */
 const AdminContext = createContext<AdminStore | null>(null);
+
+function tableIdOf(options: unknown): string | undefined {
+  const id = (options as { tableId?: unknown } | null | undefined)?.tableId;
+  return typeof id === "string" ? id : undefined;
+}
 
 /** Truncate "HH:MM:SS" → "HH:MM" */
 function fmtTime(t: string) {
@@ -184,13 +231,23 @@ function mapReservation(
     durationMinutes: apiRes.durationMinutes,
     tableId: apiRes.tableId || undefined,
     table: apiRes.table ? mapTable(apiRes.table, areaMap) : undefined,
+    combinedTableIds: Array.isArray(apiRes.combinedTableIds) ? apiRes.combinedTableIds : [],
     status: apiRes.status,
     occasion: apiRes.occasion || undefined,
     notes: apiRes.notes || undefined,
     customFields: apiRes.customFields || undefined,
     source: apiRes.source,
     createdAt: apiRes.createdAt,
+    updatedAt: apiRes.updatedAt ?? apiRes.createdAt,
   };
+}
+
+/** Maps a reservation row of the admin API to the shape the pages use. */
+export function mapApiReservation(
+  apiRes: Parameters<typeof mapReservation>[0],
+  areaNames: Map<string, string> = new Map(),
+): Reservation {
+  return mapReservation(apiRes, areaNames);
 }
 
 export function AdminProvider({ children }: { children: React.ReactNode }) {
@@ -205,6 +262,9 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [tablePresets, setTablePresets] = useState<TablePreset[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [reservationsError, setReservationsError] = useState<string | null>(null);
+  const [reservationsLoaded, setReservationsLoaded] = useState(false);
+  const [notice, setNotice] = useState<AdminNotice | null>(null);
   // The restaurant's today, not the day of the browser or of the server that
   // renders the page.
   const [selectedDate, setSelectedDateRaw] = useState(() => todayStr());
@@ -268,8 +328,8 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
 
         setTables((tablesData || []).map((t: any) => mapTable(t, areaMap)));
         setResources((resourcesData || []).map((r: any) => mapResource(r)));
-      } catch (err: any) {
-        if (!cancelled) setError(err.message || "Failed to load data");
+      } catch (err: unknown) {
+        if (!cancelled) setError(adminErrorMessage(err, "Die Daten konnten nicht geladen werden."));
       }
     }
     init();
@@ -290,16 +350,24 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       setLoading(true);
-      setError(null);
+      setReservationsError(null);
+      setReservationsLoaded(false);
       try {
         const data = await api.admin.getReservations(selectedDate);
         if (!cancelled) {
           setReservations(
             (data || []).map((r: any) => mapReservation(r, areaMapRef.current)),
           );
+          setReservationsLoaded(true);
         }
-      } catch (err: any) {
-        if (!cancelled) setError(err.message || "Failed to load reservations");
+      } catch (err: unknown) {
+        // An empty list would look like a day without reservations.
+        if (!cancelled) {
+          setReservations([]);
+          setReservationsError(
+            adminErrorMessage(err, "Die Reservierungen konnten nicht geladen werden."),
+          );
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -318,10 +386,23 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       setReservations(
         (data || []).map((r: any) => mapReservation(r, areaMapRef.current)),
       );
+      setReservationsError(null);
+      setReservationsLoaded(true);
     } catch {
       /* silent - stale data is acceptable briefly */
     }
   }, [selectedDate]);
+
+  // ── Notice (confirmation line with an optional undo) ──────────────
+  const noticeSeq = useRef(0);
+  const showNotice = useCallback(
+    (input: Omit<AdminNotice, "id" | "tone"> & { tone?: AdminNotice["tone"] }) => {
+      noticeSeq.current += 1;
+      setNotice({ id: noticeSeq.current, tone: input.tone ?? "success", text: input.text, action: input.action });
+    },
+    [],
+  );
+  const dismissNotice = useCallback(() => setNotice(null), []);
 
   const refetchTables = useCallback(async () => {
     try {
@@ -466,14 +547,17 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   });
 
   // ── Modal actions ────────────────────────────────────────────────
-  const openNewReservation = useCallback(
-    () => setModal({ type: "new-reservation" }),
-    [],
-  );
-  const openNewWalkin = useCallback(
-    () => setModal({ type: "new-reservation", walkIn: true }),
-    [],
-  );
+  // Both are also used directly as click handlers, so the argument may be
+  // an event; only an object with a string `tableId` counts.
+  // A notice that is still showing would lie over the buttons of the dialog.
+  const openNewReservation = useCallback((options?: unknown) => {
+    setNotice(null);
+    setModal({ type: "new-reservation", tableId: tableIdOf(options) });
+  }, []);
+  const openNewWalkin = useCallback((options?: unknown) => {
+    setNotice(null);
+    setModal({ type: "new-reservation", walkIn: true, tableId: tableIdOf(options) });
+  }, []);
   const openReservationDetail = useCallback(
     (id: string) => setModal({ type: "reservation-detail", reservationId: id }),
     [],
@@ -507,6 +591,8 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         occasion: data.occasion || undefined,
         notes: data.notes || undefined,
         status: data.status,
+        updateGuest: data.updateGuest || undefined,
+        notifyGuest: data.notifyGuest,
       });
       await Promise.all([refetchReservations(), refetchTables()]);
       closeModal();
@@ -523,13 +609,24 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     [refetchReservations, refetchTables],
   );
 
+  // ── Mutation: change a reservation (date, time, table, notes, …) ──
+  const updateReservation = useCallback(
+    async (id: string, changes: ReservationChanges) => {
+      const result: ReservationUpdateResult = await api.admin.updateReservation(id, { ...changes });
+      await Promise.all([refetchReservations(), refetchTables()]);
+      return result;
+    },
+    [refetchReservations, refetchTables],
+  );
+
   // ── Mutation: update table status ────────────────────────────────
   const updateTableStatus = useCallback(
     async (id: string, status: TableStatus) => {
       await api.admin.updateTable(id, { status });
-      await refetchTables();
+      // Freeing a table completes the party seated at it.
+      await Promise.all([refetchTables(), refetchReservations()]);
     },
-    [refetchTables],
+    [refetchTables, refetchReservations],
   );
 
   // ── Mutation: create table ──────────────────────────────────────
@@ -571,12 +668,12 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
 
   // ── Mutation: delete table ──────────────────────────────────────
   const deleteTable = useCallback(
-    async (id: string) => {
-      await api.admin.deleteTable(id);
-      await refetchTables();
+    async (id: string, options?: { force?: boolean }) => {
+      await api.admin.deleteTable(id, options?.force === true);
+      await Promise.all([refetchTables(), refetchReservations()]);
       closeModal();
     },
-    [refetchTables, closeModal],
+    [refetchTables, refetchReservations, closeModal],
   );
 
   // ── Mutation: create area ───────────────────────────────────────
@@ -708,6 +805,9 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         restaurant,
         loading,
         error,
+        reservationsError,
+        reservationsLoaded,
+        refetchReservations,
         selectedDate,
         setSelectedDate,
         modal,
@@ -719,6 +819,10 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         closeModal,
         addReservation,
         updateReservationStatus,
+        updateReservation,
+        notice,
+        showNotice,
+        dismissNotice,
         updateTableStatus,
         createTable,
         updateTable,

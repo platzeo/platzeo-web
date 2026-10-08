@@ -87,6 +87,12 @@ export default async function ManageReservationPage({ params, searchParams }: Pr
       lang={t.htmlLang}
     >
       {scopedCss && <style dangerouslySetInnerHTML={{ __html: scopedCss }} />}
+      {/* The root layout says lang="de"; an English page corrects the document. */}
+      {t.htmlLang !== "de" && (
+        <script
+          dangerouslySetInnerHTML={{ __html: `document.documentElement.lang=${JSON.stringify(t.htmlLang)}` }}
+        />
+      )}
 
       {/* Hero — same look as the booking page's `gradient` hero */}
       <div className="gradient-primary relative overflow-hidden">

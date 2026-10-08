@@ -363,7 +363,7 @@ export function ActivitiesSection({ slug, heading, lang = "de" }: Props) {
           return (
             <div key={catId ?? "_none"}>
               {cat && (
-                <h3 className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
+                <h3 className="text-sm font-semibold text-[var(--color-on-surface)] mb-2">
                   {cat.name}
                 </h3>
               )}

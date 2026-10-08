@@ -66,6 +66,16 @@ export interface BookingStrings {
   daysShort: readonly string[];
   prevMonth: string;
   nextMonth: string;
+  /** Shown under a month without a free day (the calendar stays). */
+  noAvailabilityMonth: (n: number) => string;
+  fewerPersons: string;
+  morePersons: string;
+  requiredFirstName: string;
+  requiredLastName: string;
+  requiredEmail: string;
+  invalidEmail: string;
+  /** Line under a restaurant's own confirmation text: where the mail went. */
+  mailSentTo: (email: string) => string;
   stepDateTime: string;
   stepContact: string;
   stepConfirm: string;
@@ -157,6 +167,15 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     daysShort: ["Mo","Di","Mi","Do","Fr","Sa","So"],
     prevMonth: "Vorheriger Monat",
     nextMonth: "Nächster Monat",
+    noAvailabilityMonth: (n: number) =>
+      `In diesem Monat ist für ${n} ${n === 1 ? "Person" : "Personen"} kein Termin frei. Bitte blättern Sie weiter oder ändern Sie die Personenzahl.`,
+    fewerPersons: "Eine Person weniger",
+    morePersons: "Eine Person mehr",
+    requiredFirstName: "Vorname ist erforderlich",
+    requiredLastName: "Nachname ist erforderlich",
+    requiredEmail: "E-Mail ist erforderlich",
+    invalidEmail: "E-Mail-Adresse ist ungültig",
+    mailSentTo: (email: string) => `Eine E-Mail dazu geht an ${email}.`,
     stepDateTime: "Datum & Zeit",
     stepContact: "Kontakt",
     stepConfirm: "Bestätigung",
@@ -239,6 +258,15 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     daysShort: ["Mo","Tu","We","Th","Fr","Sa","Su"],
     prevMonth: "Previous month",
     nextMonth: "Next month",
+    noAvailabilityMonth: (n: number) =>
+      `No date is free for ${n} ${n === 1 ? "person" : "people"} this month. Please go to another month or change the party size.`,
+    fewerPersons: "One person fewer",
+    morePersons: "One person more",
+    requiredFirstName: "First name is required",
+    requiredLastName: "Last name is required",
+    requiredEmail: "E-mail is required",
+    invalidEmail: "This e-mail address is not valid",
+    mailSentTo: (email: string) => `An e-mail about it goes to ${email}.`,
     stepDateTime: "Date & Time",
     stepContact: "Contact",
     stepConfirm: "Confirmation",

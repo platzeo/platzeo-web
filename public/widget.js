@@ -159,6 +159,14 @@
     iframe.setAttribute("loading", "eager");
     styleFrame(iframe, o.minHeight);
 
+    // "Lädt…" goes once the frame has loaded, whatever it shows. It used to
+    // wait for the first resize message and stayed for good over an error
+    // page (unknown restaurant) that never sends one.
+    iframe.addEventListener("load", function () {
+      if (ph.parentNode) ph.parentNode.removeChild(ph);
+      if (frames[o.id]) frames[o.id].placeholder = null;
+    });
+
     el.appendChild(ph);
     el.appendChild(iframe);
     register(o.id, iframe, slug, ph);

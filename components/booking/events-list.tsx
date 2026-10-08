@@ -232,7 +232,7 @@ export function EventsList({ slug, heading, lang = "de" }: Props) {
                       type="button"
                       disabled={!ev.signupOpen}
                       onClick={() => openEvent(ev)}
-                      className="text-xs font-bold uppercase tracking-[0.05em] px-3 py-1.5 rounded-md bg-[var(--color-primary)] text-[var(--color-on-primary)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                      className="text-sm font-medium px-3 min-h-10 rounded-md bg-[var(--color-primary)] text-[var(--color-on-primary)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                     >
                       {ev.signupOpen ? t.signUp : t.closed}
                     </button>

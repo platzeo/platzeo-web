@@ -6,14 +6,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { api, ApiError } from "@/lib/api";
-import { bookingReservationSchema, zodFieldErrors } from "@/lib/validations";
+import { bookingReservationSchema } from "@/lib/validations";
 import {
   getBookingStrings,
   formatBookingDate,
   translateBookingError,
   type BookingLang,
 } from "@/lib/booking-i18n";
-import { todayStr, zonedParts } from "@/lib/dates";
+import { addDaysStr, todayStr, zonedParts } from "@/lib/dates";
 import {
   BOOKING_FIELD_LIMITS,
   answerableCustomFields,
@@ -184,6 +184,8 @@ export interface BookingFormProps {
   newsletterLabel?: string | null;
   guestCountStyle?: "buttons" | "dropdown" | "stepper" | null;
   timeSlotStyle?: "buttons" | "dropdown" | "list" | null;
+  /** How far ahead a guest may book; the calendar stops paging there. */
+  maxAdvanceDays?: number | null;
   /** Admin preview: no network, no tracking, no submit. Availability and
    *  slots are mocked and the step is driven by `previewStep`. */
   previewMode?: boolean;
@@ -230,6 +232,7 @@ export function BookingForm({
   newsletterLabel,
   guestCountStyle = "buttons",
   timeSlotStyle = "buttons",
+  maxAdvanceDays,
   previewMode = false,
   previewStep,
   previewDoneVariant = "confirmed",
@@ -279,6 +282,8 @@ export function BookingForm({
   const [availableDays, setAvailableDays] = useState<Set<string>>(new Set());
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const [availabilityError, setAvailabilityError] = useState<string | null>(null);
+  // True once a month's availability has arrived (not just "not loading yet").
+  const availabilityLoadedRef = useRef(false);
   const [acceptedTerms, setAcceptedTerms] = useState(() => previewSeed?.acceptedTerms ?? false);
   const [newsletterOptIn, setNewsletterOptIn] = useState(false);
   // Keyed by the field's id (labels may repeat).
@@ -319,35 +324,34 @@ export function BookingForm({
     [slug, previewMode],
   );
 
-  function validateField(field: string, value: string) {
-    const guestFields = { firstName: booking.firstName, lastName: booking.lastName, email: booking.email };
-    const testData = { ...guestFields, [field]: value, date: booking.date || "2000-01-01", time: booking.time || "12:00", partySize: booking.partySize };
-    const result = bookingReservationSchema.safeParse(testData);
-    if (result.success) {
-      setErrors((e) => { const n = { ...e }; delete n[field]; return n; });
-    } else {
-      const fieldError = result.error.issues.find((i) => i.path[0] === field);
-      if (fieldError) {
-        setErrors((e) => ({ ...e, [field]: fieldError.message }));
-      } else {
-        setErrors((e) => { const n = { ...e }; delete n[field]; return n; });
-      }
+  // What is wrong with a name or the address, in the page language. The
+  // schema's own messages are German only; an English page showed them.
+  function guestFieldError(field: string, value: string): string | null {
+    const v = value.trim();
+    if (field === "firstName") return v ? null : t.requiredFirstName;
+    if (field === "lastName") return v ? null : t.requiredLastName;
+    if (field === "email") {
+      if (!v) return t.requiredEmail;
+      return bookingReservationSchema.shape.email.safeParse(v).success ? null : t.invalidEmail;
     }
+    return null;
+  }
+
+  function validateField(field: string, value: string) {
+    const message = guestFieldError(field, value);
+    setErrors((e) => {
+      const n = { ...e };
+      if (message) n[field] = message;
+      else delete n[field];
+      return n;
+    });
   }
 
   function validateGuestStep(): boolean {
-    const result = bookingReservationSchema.safeParse({
-      ...booking,
-      date: booking.date || "2000-01-01",
-      time: booking.time || "12:00",
-    });
-    const guestFieldKeys = ["firstName", "lastName", "email"];
     const filtered: Record<string, string> = {};
-    if (!result.success) {
-      const guestErrors = zodFieldErrors(result.error);
-      for (const f of guestFieldKeys) {
-        if (guestErrors[f]) filtered[f] = guestErrors[f];
-      }
+    for (const f of ["firstName", "lastName", "email"] as const) {
+      const message = guestFieldError(f, booking[f]);
+      if (message) filtered[f] = message;
     }
     if (termsEnabled && !acceptedTerms) {
       filtered.terms = t.requiredAccept;
@@ -406,6 +410,7 @@ export function BookingForm({
           const closed = (data as { bookingOpen?: boolean }).bookingOpen === false;
           if (closed && reloadIntoClosedPanel()) return;
           setAvailableDays(new Set(data.availableDays));
+          availabilityLoadedRef.current = true;
           // Never an empty calendar for a closed restaurant: say so.
           if (closed) setAvailabilityError(translateBookingError({ code: "BOOKING_DISABLED" }, lang));
         }
@@ -472,6 +477,34 @@ export function BookingForm({
 
   const daysInMonth = getDaysInMonth(calMonth.year, calMonth.month);
   const firstDay = getFirstDayOfMonth(calMonth.year, calMonth.month);
+
+  // Paging stops at the restaurant's current month and at the end of its
+  // booking window: beyond those there is nothing to pick.
+  const monthIndex = calMonth.year * 12 + calMonth.month;
+  const nowParts = zonedParts();
+  const firstMonthIndex = nowParts.year * 12 + (nowParts.month - 1);
+  const lastBookable = typeof maxAdvanceDays === "number" && maxAdvanceDays > 0 ? addDaysStr(today, maxAdvanceDays) : null;
+  const lastMonthIndex = lastBookable
+    ? Number(lastBookable.slice(0, 4)) * 12 + (Number(lastBookable.slice(5, 7)) - 1)
+    : firstMonthIndex + 24;
+  const canPageBack = monthIndex > firstMonthIndex;
+  const canPageForward = monthIndex < lastMonthIndex;
+
+  // The first month a guest sees should have a free day. On the last evening
+  // of a month (or with the first days fully booked) the current month has
+  // none; the calendar then opens on the next one, once.
+  const autoAdvancedRef = useRef(false);
+  useEffect(() => {
+    if (previewMode || autoAdvancedRef.current) return;
+    if (availabilityLoading || availabilityError) return;
+    if (monthIndex !== firstMonthIndex) return;
+    if (!availabilityLoadedRef.current) return;
+    autoAdvancedRef.current = true;
+    if (availableDays.size === 0 && canPageForward) {
+      setCalMonth((c) => (c.month === 11 ? { year: c.year + 1, month: 0 } : { year: c.year, month: c.month + 1 }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [availabilityLoading, availabilityError, availableDays, monthIndex, firstMonthIndex]);
 
   function shiftMonth(delta: number) {
     setCalMonth((c) => {
@@ -545,7 +578,8 @@ export function BookingForm({
         const mapped: Record<string, string> = {};
         for (const key of GUEST_FIELD_KEYS) {
           const msg = err.fieldErrors[key];
-          if (typeof msg === "string" && msg.trim()) mapped[key] = msg;
+          // The server's per-field texts are not translated; ours are.
+          if (typeof msg === "string" && msg.trim()) mapped[key] = guestFieldError(key, booking[key]) ?? msg;
         }
         if (Object.keys(mapped).length > 0) {
           setErrors((e) => ({ ...e, ...mapped }));
@@ -616,6 +650,13 @@ export function BookingForm({
                 ? t.pendingBodyEmail(booking.email)
                 : t.confirmBodyEmail(booking.email)}
         </p>
+        {/* A restaurant's own text replaces ours; the guest should still
+            learn that a mail is on its way, and to which address. */}
+        {customBody && booking.email && (
+          <p className="text-[var(--color-on-surface-variant)] text-xs max-w-xs [overflow-wrap:anywhere]">
+            {t.mailSentTo(booking.email)}
+          </p>
+        )}
         <div className="mt-4 bg-[var(--color-surface-container-low)] rounded-lg px-6 py-4 text-sm space-y-2 w-full max-w-xs">
           <div className="flex justify-between">
             <span className="text-[var(--color-on-surface-variant)]">{t.summaryDate}</span>
@@ -648,8 +689,8 @@ export function BookingForm({
             (s === "guest" && (step === "guest" || step === "confirm")) ||
             (s === "confirm" && step === "confirm");
           return (
-            <div key={s} className="flex items-center flex-1">
-              <div className="flex flex-col items-center gap-1">
+            <div key={s} className="flex items-start flex-1 min-w-0">
+              <div className="flex flex-col items-center gap-1 min-w-0">
                 <div className={cn(
                   "w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-colors",
                   isActive
@@ -660,12 +701,12 @@ export function BookingForm({
                 )}>
                   {i + 1}
                 </div>
-                <span className={cn("text-xs whitespace-nowrap", isActive ? "text-[var(--color-primary-text)] font-medium" : "text-[var(--color-on-surface-variant)]")}>
+                <span className={cn("text-xs text-center leading-tight [overflow-wrap:anywhere]", isActive ? "text-[var(--color-primary-text)] font-medium" : "text-[var(--color-on-surface-variant)]")}>
                   {stepLabelList[i]}
                 </span>
               </div>
               {i < 2 && (
-                <div className="flex-1 h-px bg-[var(--color-surface-container-high)] mx-2 mt-[-14px]" />
+                <div className="flex-1 min-w-3 h-px bg-[var(--color-surface-container-high)] mx-2 mt-3.5" />
               )}
             </div>
           );
@@ -697,29 +738,23 @@ export function BookingForm({
             </div>
           ) : availabilityError ? (
             <p className="text-sm text-[var(--color-error)] py-2" role="alert">{availabilityError}</p>
-          ) : availableDays.size === 0 ? (
-            <div className="bg-[var(--color-surface-container-low)] rounded-lg p-6 text-center">
-              <p className="text-sm text-[var(--color-on-surface-variant)]">
-                {t.noAvailability(booking.partySize)}
-              </p>
-              <p className="text-xs text-[var(--color-outline)] mt-1">
-                {t.tryAnotherSize}
-              </p>
-            </div>
           ) : (
+          // The calendar stays when a month has no free day. It used to be
+          // replaced by a notice without arrows: one click on "previous
+          // month" and only a reload brought the calendar back.
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">
               {t.date}
             </p>
             <div className="bg-[var(--color-surface-container-low)] rounded-lg p-4">
               <div className="flex items-center justify-between mb-4">
-                <button type="button" aria-label={t.prevMonth} onClick={() => shiftMonth(-1)} className="w-9 h-9 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors">
+                <button type="button" aria-label={t.prevMonth} disabled={!canPageBack} onClick={() => shiftMonth(-1)} className="w-10 h-10 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors disabled:opacity-30 disabled:pointer-events-none">
                   <ChevronLeft className="w-4 h-4" />
                 </button>
                 <span className="font-display text-sm font-semibold text-[var(--color-on-surface)]">
                   {t.months[calMonth.month]} {calMonth.year}
                 </span>
-                <button type="button" aria-label={t.nextMonth} onClick={() => shiftMonth(1)} className="w-9 h-9 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors">
+                <button type="button" aria-label={t.nextMonth} disabled={!canPageForward} onClick={() => shiftMonth(1)} className="w-10 h-10 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors disabled:opacity-30 disabled:pointer-events-none">
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
@@ -744,6 +779,9 @@ export function BookingForm({
                   return (
                     <button
                       key={d}
+                      type="button"
+                      aria-label={formatBookingDate(dateStr, lang)}
+                      aria-pressed={isSelected}
                       disabled={isPast || isUnavailable}
                       onClick={() => selectDate(dateStr)}
                       className={cn(
@@ -759,6 +797,11 @@ export function BookingForm({
                   );
                 })}
               </div>
+              {availableDays.size === 0 && (
+                <p className="text-sm text-[var(--color-on-surface-variant)] text-center mt-4" role="status">
+                  {t.noAvailabilityMonth(booking.partySize)}
+                </p>
+              )}
             </div>
           </div>
           )}
@@ -1007,7 +1050,7 @@ export function BookingForm({
                         setErrors((er) => { const n = { ...er }; delete n.terms; return n; });
                       }
                     }}
-                    className="mt-0.5 accent-[var(--color-primary-text)]"
+                    className="mt-px w-[18px] h-[18px] flex-shrink-0 accent-[var(--color-primary-text)]"
                   />
                   <span>
                     {t.acceptTermsPrefix}
@@ -1035,7 +1078,7 @@ export function BookingForm({
                     type="checkbox"
                     checked={newsletterOptIn}
                     onChange={(e) => setNewsletterOptIn(e.target.checked)}
-                    className="mt-0.5 accent-[var(--color-primary-text)]"
+                    className="mt-px w-[18px] h-[18px] flex-shrink-0 accent-[var(--color-primary-text)]"
                   />
                   <span>{newsletterLabel?.trim() ? newsletterLabel : t.newsletterDefault}</span>
                 </label>
@@ -1044,13 +1087,13 @@ export function BookingForm({
           )}
 
           <div className="flex gap-3 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setStep("datetime")} className="flex-1">
+            <Button type="button" variant="secondary" size="lg" onClick={() => setStep("datetime")} className="px-4">
               {t.back}
             </Button>
             <Button
               type="submit"
               disabled={!booking.firstName || !booking.lastName || !booking.email}
-              className="flex-1"
+              className="flex-1 px-4 whitespace-nowrap"
               size="lg"
             >
               {t.next}
@@ -1076,9 +1119,11 @@ export function BookingForm({
                 .filter((row) => row.value),
               ...(booking.notes ? [{ label: t.summaryNotes, value: booking.notes }] : []),
             ].map(({ label, value }, i) => (
+              // Both sides may wrap, also inside a word: a long field label or
+              // an address without spaces used to push the row out of the box.
               <div key={`${i}-${label}`} className="flex justify-between gap-4 text-sm">
-                <span className="text-[var(--color-on-surface-variant)] flex-shrink-0">{label}</span>
-                <span className="text-[var(--color-on-surface)] font-medium text-right">{value}</span>
+                <span className="text-[var(--color-on-surface-variant)] max-w-[45%] [overflow-wrap:anywhere]">{label}</span>
+                <span className="text-[var(--color-on-surface)] font-medium text-right min-w-0 [overflow-wrap:anywhere]">{value}</span>
               </div>
             ))}
           </div>
@@ -1088,10 +1133,10 @@ export function BookingForm({
           )}
 
           <div className="flex gap-3">
-            <Button variant="secondary" onClick={() => setStep("guest")} className="flex-1">
+            <Button variant="secondary" size="lg" onClick={() => setStep("guest")} className="px-4">
               {t.back}
             </Button>
-            <Button onClick={handleReserve} disabled={submitting} className="flex-1" size="lg">
+            <Button onClick={handleReserve} disabled={submitting} className="flex-1 px-4 whitespace-nowrap" size="lg">
               {submitting ? (
                 <span className="flex items-center gap-2">
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -1210,9 +1255,10 @@ function PartySizePicker({
       <div className="inline-flex items-center gap-3 bg-[var(--color-surface-container)] rounded-md px-3 py-1.5">
         <button
           type="button"
+          aria-label={t.fewerPersons}
           onClick={() => onChange(value - 1)}
           disabled={value <= 1}
-          className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-primary-text)] disabled:opacity-30 hover:bg-[var(--color-surface-container-high)] transition-colors"
+          className="w-10 h-10 rounded-md flex items-center justify-center text-[var(--color-primary-text)] disabled:opacity-30 hover:bg-[var(--color-surface-container-high)] transition-colors"
         >
           <Minus className="w-4 h-4" />
         </button>
@@ -1221,9 +1267,10 @@ function PartySizePicker({
         </span>
         <button
           type="button"
+          aria-label={t.morePersons}
           onClick={() => onChange(value + 1)}
           disabled={value >= max}
-          className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-primary-text)] disabled:opacity-30 hover:bg-[var(--color-surface-container-high)] transition-colors"
+          className="w-10 h-10 rounded-md flex items-center justify-center text-[var(--color-primary-text)] disabled:opacity-30 hover:bg-[var(--color-surface-container-high)] transition-colors"
         >
           <Plus className="w-4 h-4" />
         </button>
@@ -1315,7 +1362,7 @@ function TimeSlotPicker({
           key={time}
           onClick={() => onChange(time)}
           className={cn(
-            "px-3 h-9 rounded-md text-sm font-medium transition-colors",
+            "px-3 h-10 rounded-md text-sm font-medium transition-colors",
             value === time
               ? "gradient-primary text-[var(--color-on-primary)]"
               : "bg-[var(--color-surface-container)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-high)]"

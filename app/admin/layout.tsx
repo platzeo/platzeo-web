@@ -4,6 +4,7 @@ import { Sidebar } from "@/components/admin/sidebar";
 import { NewReservationModal } from "@/components/admin/new-reservation-modal";
 import { WalkInModal } from "@/components/admin/walkin-modal";
 import { ReservationDetail } from "@/components/admin/reservation-detail";
+import { AdminNotice } from "@/components/admin/notice";
 import { VerifyEmailBanner } from "@/components/admin/verify-email-banner";
 import { BillingNotice } from "@/components/admin/billing-notice";
 import { ImpersonationBar } from "@/components/admin/impersonation-bar";
@@ -75,6 +76,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <NewReservationModal />
           <WalkInModal />
           <ReservationDetail />
+          <AdminNotice />
         </AdminProvider>
       </AccessProvider>
     </SessionProvider>
