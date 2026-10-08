@@ -39,6 +39,11 @@ function row(page: Page, name: string) {
   return page.getByRole("list", { name: "Teammitglieder" }).getByRole("listitem").filter({ hasText: name });
 }
 
+/** A row of the list of invitations that were not accepted (yet). */
+function invitationRow(page: Page, name: string) {
+  return page.getByRole("list", { name: "Einladungen" }).getByRole("listitem").filter({ hasText: name });
+}
+
 async function openTeam(page: Page) {
   await page.goto("/admin/settings/team");
   await expect(page.getByRole("list", { name: "Teammitglieder" })).toBeVisible();
@@ -46,7 +51,7 @@ async function openTeam(page: Page) {
 
 // ── Team ─────────────────────────────────────────────────────────────
 
-test("the owner invites a person, who sets a password and sees what the role allows", async ({
+test("the owner invites a person, who accepts with a password and sees what the role allows", async ({
   page,
   context,
   browser,
@@ -68,22 +73,29 @@ test("the owner invites a person, who sets a password and sees what the role all
   await form.getByRole("button", { name: "Einladung senden" }).click();
 
   await expect(page.getByRole("status").filter({ hasText: "Die Einladung wurde an" })).toContainText(email);
-  const invited = row(page, "Annegret Schmidt-Hohenlohe");
+  // Invited is not a member: the person is listed under "Einladungen" until
+  // they have accepted.
+  await expect(row(page, "Annegret Schmidt-Hohenlohe")).toHaveCount(0);
+  const invited = invitationRow(page, "Annegret Schmidt-Hohenlohe");
   await expect(invited).toContainText("Service");
-  await expect(invited).toContainText("Einladung offen");
+  await expect(invited).toContainText("Einladung offen, gültig bis");
   await expectNoHorizontalOverflow(page);
   await snap(page, "team-invited", { full: true });
 
-  // The mail carries the link with which the person sets a password.
-  const mail = await waitForMail({ to: email });
+  // The mail carries the link to the page where the person accepts.
+  const mail = await waitForMail({ to: email, subject: "Einladung ins Team" });
   const guest = await browser.newContext({ baseURL: test.info().project.use.baseURL, locale: "de-DE" });
   const theirs = await guest.newPage();
-  await theirs.goto(toTestUrl(mailLink(mail, "/invite")));
+  await theirs.goto(toTestUrl(mailLink(mail, "/invite/team")));
+  await expect(theirs.getByRole("heading", { name: /Einladung ins Team von/ })).toBeVisible();
+  await expectNoHorizontalOverflow(theirs);
+  await snap(theirs, "team-invitation-page", { full: true });
   await theirs.getByLabel("Passwort", { exact: true }).fill(NEW_PASSWORD);
-  await theirs.getByLabel("Passwort bestätigen").fill(NEW_PASSWORD);
-  await theirs.getByRole("button", { name: /aktivieren|speichern|festlegen|weiter/i }).click();
-  await theirs.waitForURL(/\/(login|admin)/);
-  if (/\/login/.test(theirs.url())) await loginThroughForm(theirs, email, NEW_PASSWORD);
+  await theirs.getByLabel("Passwort wiederholen").fill(NEW_PASSWORD);
+  await theirs.getByRole("button", { name: "Einladung annehmen" }).click();
+  await expect(theirs.getByRole("heading", { name: /Willkommen im Team von/ })).toBeVisible();
+  await theirs.getByRole("link", { name: "Zur Anmeldung" }).click();
+  await loginThroughForm(theirs, email, NEW_PASSWORD);
   await theirs.waitForURL("**/admin/dashboard");
 
   // Service: the day plan and the tables, nothing else.
@@ -99,9 +111,10 @@ test("the owner invites a person, who sets a password and sees what the role all
   await expect(theirs.getByRole("heading", { name: "Kein Zugriff auf Team" })).toBeVisible();
   await guest.close();
 
-  // The invitation is no longer open.
+  // Accepted: a member now, and no invitation any more.
   await page.reload();
-  await expect(row(page, "Annegret Schmidt-Hohenlohe")).not.toContainText("Einladung offen");
+  await expect(row(page, "Annegret Schmidt-Hohenlohe")).toContainText("Service");
+  await expect(page.getByRole("list", { name: "Einladungen" })).toHaveCount(0);
   expect(issues.all()).toEqual([]);
 });
 
@@ -220,10 +233,12 @@ test("the only owner cannot be removed or demoted, and the page says why", async
   expect((await res.json()).code).toBe("LAST_OWNER");
 });
 
-test("an existing account is added without a mail, and a second invitation is refused in German", async ({
+test("an existing account is invited like anybody else, accepts after signing in, and a second invitation is refused in German", async ({
   page,
   context,
+  browser,
 }) => {
+  test.slow();
   const home = await ownedHome();
   const other = await createUser({ role: "host", firstName: "Bestehend", lastName: "Konto" });
   await loginAs(context, home.owner.email, home.owner.password);
@@ -237,12 +252,76 @@ test("an existing account is added without a mail, and a second invitation is re
     await form.getByLabel("E-Mail-Adresse").fill(other.email);
     await form.getByRole("button", { name: "Einladung senden" }).click();
     if (attempt === 1) {
-      await expect(page.getByRole("status").filter({ hasText: "hat bereits ein Platzeo-Konto" })).toBeVisible();
-      await expect(row(page, "Bestehend Konto")).toContainText("Empfang");
+      // The page says nothing about the address having an account, and the
+      // account is not a member yet.
+      const status = page.getByRole("status").filter({ hasText: "Die Einladung wurde an" });
+      await expect(status).toContainText("sobald sie die Einladung über den Link in der E-Mail angenommen hat");
+      await expect(page.getByText(/hat bereits ein Platzeo-Konto/i)).toHaveCount(0);
+      await expect(row(page, "Bestehend Konto")).toHaveCount(0);
+      await expect(invitationRow(page, "Bestehend Konto")).toContainText("Empfang");
     } else {
-      await expect(form.getByRole("alert")).toHaveText(/gehört bereits zum Team/);
+      await expect(form.getByRole("alert")).toHaveText(/gibt es bereits eine Einladung/);
+      await form.getByRole("button", { name: "Abbrechen" }).click();
     }
   }
+
+  // The person opens the link: no password form, they sign in and accept.
+  const mail = await waitForMail({ to: other.email, subject: "Einladung ins Team" });
+  const guest = await browser.newContext({ baseURL: test.info().project.use.baseURL, locale: "de-DE" });
+  const theirs = await guest.newPage();
+  await theirs.goto(toTestUrl(mailLink(mail, "/invite/team")));
+  await expect(theirs.getByText(/gibt es bereits ein platzeo-Konto/)).toBeVisible();
+  await expect(theirs.getByLabel("Passwort", { exact: true })).toHaveCount(0);
+  await snap(theirs, "team-invitation-known-account", { full: true });
+  await theirs.getByRole("link", { name: "Anmelden und fortfahren" }).click();
+  // On the login page the link led to (it carries the way back), not through
+  // the helper, which would open /login afresh and lose it.
+  await theirs.waitForURL(/\/login\?callbackUrl=/);
+  await theirs.getByLabel("E-Mail").fill(other.email);
+  await theirs.getByLabel("Passwort").fill(other.password);
+  await theirs.getByRole("button", { name: /anmelden/i }).click();
+  await theirs.waitForURL(/\/invite\/team/);
+  await theirs.getByRole("button", { name: "Einladung annehmen" }).click();
+  await expect(theirs.getByRole("heading", { name: /Sie gehören jetzt zum Team von/ })).toBeVisible();
+  await theirs.getByRole("button", { name: /öffnen$/ }).click();
+  await theirs.waitForURL("**/admin/dashboard");
+  await guest.close();
+
+  await page.reload();
+  await expect(row(page, "Bestehend Konto")).toContainText("Empfang");
+});
+
+test("an invitation can be withdrawn; an expired one says so and can be sent again", async ({ page, context }) => {
+  const home = await ownedHome();
+  await loginAs(context, home.owner.email, home.owner.password);
+  const email = uniqueEmail("zurueck");
+  const late = uniqueEmail("zu-spaet");
+  for (const [address, lastName] of [[email, "Zurück"], [late, "Zuspät"]] as const) {
+    const res = await page.request.post("/api/admin/team", {
+      data: { firstName: "Wanda", lastName, email: address, role: "host" },
+    });
+    expect(res.status()).toBe(201);
+  }
+  await db
+    .update(schema.teamInvitations)
+    .set({ expiresAt: new Date(Date.now() - 3600_000) })
+    .where(eq(schema.teamInvitations.email, late));
+  await openTeam(page);
+
+  const expired = invitationRow(page, "Wanda Zuspät");
+  await expect(expired).toContainText("Einladung abgelaufen am");
+  await snap(page, "team-invitations-open-and-expired", { full: true });
+  await expired.getByRole("button", { name: /erneut senden/ }).click();
+  await expect(page.getByRole("status").filter({ hasText: "erneut an" })).toContainText(late);
+  await expect(invitationRow(page, "Wanda Zuspät")).toContainText("Einladung offen, gültig bis");
+
+  const open = invitationRow(page, "Wanda Zurück");
+  await open.getByRole("button", { name: /zurückziehen/ }).click();
+  await expect(open.getByRole("group", { name: /zurückziehen\?/ })).toContainText("Der Link aus der E-Mail funktioniert danach nicht mehr");
+  await open.getByRole("button", { name: "Einladung zurückziehen" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "wurde zurückgezogen" })).toContainText(email);
+  await expect(invitationRow(page, "Wanda Zurück")).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
 });
 
 test("the invitation form checks its fields before sending", async ({ page, context }) => {

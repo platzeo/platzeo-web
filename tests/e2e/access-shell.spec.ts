@@ -8,6 +8,7 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "../helpers/db";
 import { uniqueEmail } from "../helpers/env";
 import { DEFAULT_PASSWORD, createRestaurant, createUser } from "../helpers/fixtures";
+import { mailLink, toTestUrl, waitForMail } from "../helpers/mailpit";
 import { addMember, createOrganisation } from "../helpers/roles";
 import { expect, expectNoHorizontalOverflow, loginAs, test, type Page } from "./fixtures";
 import { snap } from "./access-snap";
@@ -430,24 +431,76 @@ test("changing the login e-mail asks for the password, changing the name does no
   const [before] = await db.select().from(schema.users).where(eq(schema.users.id, person.user.id));
   expect(before.email).toBe(person.email);
 
-  // With the right one it is saved and the field goes away again.
+  // With the right one the change is asked for, not made: the login stays
+  // the old address until the link sent to the new one is confirmed.
   await profile.getByLabel("Aktuelles Passwort").fill(DEFAULT_PASSWORD);
   await profile.getByRole("button", { name: "Speichern" }).click();
-  await expect(profile.getByText("Gespeichert")).toBeVisible();
+  const waiting = profile.getByTestId("pending-email");
+  await expect(waiting).toContainText("Neue Adresse wartet auf Bestätigung");
+  await expect(waiting).toContainText(next);
   await expect(profile.getByLabel("Aktuelles Passwort")).toHaveCount(0);
+  await expect(profile.getByLabel("E-Mail (Login)")).toHaveValue(person.email);
   const [after] = await db.select().from(schema.users).where(eq(schema.users.id, person.user.id));
-  expect(after.email).toBe(next);
-  // The form keeps the new address; it does not fall back to the old one.
-  await expect(profile.getByLabel("E-Mail (Login)")).toHaveValue(next);
-  await page.waitForTimeout(1500);
-  await expect(profile.getByLabel("E-Mail (Login)")).toHaveValue(next);
-  await expect(profile.getByLabel("Aktuelles Passwort")).toHaveCount(0);
+  expect(after.email).toBe(person.email);
+  await expectNoHorizontalOverflow(page);
+  await snap(page, "account-email-waiting");
+  // The notice survives a reload: it comes from the server.
+  await page.reload();
+  await expect(profile.getByTestId("pending-email")).toContainText(next);
+  await expect(profile.getByLabel("E-Mail (Login)")).toHaveValue(person.email);
 
-  // Typing the old address back hides the field without saving.
+  // Typing another address brings the password field up, the old one hides it.
   await profile.getByLabel("E-Mail (Login)").fill("noch-eine@platzeo-test.example");
   await expect(profile.getByLabel("Aktuelles Passwort")).toBeVisible();
-  await profile.getByLabel("E-Mail (Login)").fill(next);
+  await profile.getByLabel("E-Mail (Login)").fill(person.email);
   await expect(profile.getByLabel("Aktuelles Passwort")).toHaveCount(0);
+
+  // The person can drop the change.
+  await profile.getByRole("button", { name: "Änderung abbrechen" }).click();
+  await expect(profile.getByTestId("pending-email")).toHaveCount(0);
+});
+
+test("a new login e-mail takes effect through the link sent to it", async ({ page, context, browser }) => {
+  const { org, restaurant } = await world();
+  const person = await createUser({ role: "viewer", orgId: org.id, firstName: "Karl", lastName: "Wechsel" });
+  await addMember(person.user.id, restaurant.id, "host");
+  await loginAs(context, person.email, person.password);
+  await page.goto("/admin/settings?tab=account");
+
+  const profile = page.locator("section").filter({ has: page.getByRole("heading", { name: "Mein Profil" }) });
+  const next = uniqueEmail("bestaetigt");
+  await expect(profile.getByLabel("E-Mail (Login)")).toHaveValue(person.email);
+  await profile.getByLabel("E-Mail (Login)").fill(next);
+  await profile.getByLabel("Aktuelles Passwort").fill(DEFAULT_PASSWORD);
+  await profile.getByRole("button", { name: "Speichern" }).click();
+  await expect(profile.getByTestId("pending-email")).toContainText(next);
+
+  // The old address is told, with a way to object.
+  const notice = await waitForMail({ to: person.email, subject: "soll geändert werden" });
+  expect(mailLink(notice, "/invite/email")).toContain("token=");
+
+  // The new address confirms on a page of its own, signed in or not.
+  const mail = await waitForMail({ to: next, subject: "neue Anmelde-Adresse" });
+  const other = await browser.newContext({ baseURL: test.info().project.use.baseURL, locale: "de-DE" });
+  const theirs = await other.newPage();
+  await theirs.goto(toTestUrl(mailLink(mail, "/invite/email")));
+  await expect(theirs.getByRole("heading", { name: "Neue Anmelde-Adresse bestätigen" })).toBeVisible();
+  await expect(theirs.getByText(next)).toBeVisible();
+  await expectNoHorizontalOverflow(theirs);
+  await snap(theirs, "account-email-confirm-page");
+  // Opening the page changed nothing.
+  const [before] = await db.select().from(schema.users).where(eq(schema.users.id, person.user.id));
+  expect(before.email).toBe(person.email);
+  await theirs.getByRole("button", { name: "Adresse bestätigen" }).click();
+  await expect(theirs.getByRole("heading", { name: "Ihre neue Anmelde-Adresse gilt" })).toBeVisible();
+  const [after] = await db.select().from(schema.users).where(eq(schema.users.id, person.user.id));
+  expect(after.email).toBe(next);
+  await other.close();
+
+  // The form shows the new address and nothing waits any more.
+  await page.reload();
+  await expect(profile.getByLabel("E-Mail (Login)")).toHaveValue(next);
+  await expect(profile.getByTestId("pending-email")).toHaveCount(0);
 });
 
 test("the password form refuses the current password as the new one", async ({ page, context }) => {
