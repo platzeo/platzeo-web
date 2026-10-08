@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  FlipHorizontal,
   MousePointer2,
   Hand,
   Minus,
@@ -32,7 +33,8 @@ const TOOL_BUTTONS: { tool: Tool; label: string; shortcut: string; icon: React.C
   { tool: "pan", label: "Verschieben", shortcut: "H", icon: Hand },
   { tool: "wall", label: "Wand", shortcut: "W", icon: Minus },
   { tool: "divider", label: "Trennlinie", shortcut: "D", icon: Minus },
-  { tool: "door", label: "Tür", shortcut: "R", icon: DoorOpen },
+  // "O" as in opening: R turns the selection (see the selection bar).
+  { tool: "door", label: "Tür", shortcut: "O", icon: DoorOpen },
   { tool: "area", label: "Bereich", shortcut: "A", icon: Square },
   { tool: "label", label: "Beschriftung", shortcut: "T", icon: Type },
   { tool: "eraser", label: "Radiergummi", shortcut: "E", icon: Eraser },
@@ -48,7 +50,7 @@ export function ToolRail({
   disabled?: boolean;
 }) {
   return (
-    <div className="flex flex-col gap-0.5 rounded-md bg-[var(--color-surface-container)] p-0.5 self-start">
+    <div className="flex flex-row sm:flex-col gap-0.5 rounded-md bg-[var(--color-surface-container)] p-0.5 self-start max-w-full overflow-x-auto">
       {TOOL_BUTTONS.map(({ tool: t, label, shortcut, icon: Icon }) => {
         const active = tool === t;
         return (
@@ -57,21 +59,27 @@ export function ToolRail({
             onClick={() => onToolChange(t)}
             disabled={disabled && t !== "select" && t !== "pan"}
             title={`${label} (${shortcut})`}
+            aria-label={label}
+            aria-pressed={active}
             className={cn(
-              "w-8 h-8 rounded flex items-center justify-center transition-colors",
+              "w-8 h-8 pointer-coarse:w-11 pointer-coarse:h-11 flex-shrink-0 rounded flex items-center justify-center transition-colors",
               active
                 ? "bg-[var(--color-primary)] text-white"
                 : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]",
               "disabled:opacity-30 disabled:cursor-not-allowed",
             )}
           >
-            <Icon className="w-4 h-4" />
+            <Icon className="w-4 h-4 pointer-coarse:w-5 pointer-coarse:h-5" />
           </button>
         );
       })}
     </div>
   );
 }
+
+// Buttons of the view bar and the selection bar: 28 px for a mouse, 44 px
+// for a finger.
+const BAR_BUTTON = "h-7 pointer-coarse:h-11 pointer-coarse:min-w-11 flex items-center justify-center";
 
 export function ViewBar({
   snapEnabled,
@@ -117,26 +125,26 @@ export function ViewBar({
       <Toggle active={showSeats} onClick={onToggleSeats} icon={<Armchair className="w-3.5 h-3.5" />} label="Stühle" />
 
       <div className="flex items-center rounded-md bg-[var(--color-surface-container)] overflow-hidden">
-        <button onClick={onZoomOut} title="Herauszoomen" className="px-2 h-7 text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]">
+        <button onClick={onZoomOut} title="Herauszoomen" aria-label="Herauszoomen" className={cn(BAR_BUTTON, "px-2 text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]")}>
           <ZoomOut className="w-3.5 h-3.5" />
         </button>
-        <button onClick={onResetView} title="100% Ansicht" className="px-2 h-7 text-xs text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)] border-x border-[var(--color-outline-variant)]/20 min-w-[3.4rem] tabular-nums">
+        <button onClick={onResetView} title="100% Ansicht" className={cn(BAR_BUTTON, "px-2 text-xs text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)] border-x border-[var(--color-outline-variant)]/20 min-w-[3.4rem] tabular-nums")}>
           {zoomToDisplayPercent(zoom)}%
         </button>
-        <button onClick={onZoomIn} title="Hineinzoomen" className="px-2 h-7 text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]">
+        <button onClick={onZoomIn} title="Hineinzoomen" aria-label="Hineinzoomen" className={cn(BAR_BUTTON, "px-2 text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]")}>
           <ZoomIn className="w-3.5 h-3.5" />
         </button>
       </div>
-      <button onClick={onFitToContent} title="An Inhalt anpassen" className="flex items-center gap-1 px-2 h-7 rounded-md text-xs text-[var(--color-on-surface-variant)] bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)]">
+      <button onClick={onFitToContent} title="An Inhalt anpassen" aria-label="An Inhalt anpassen" className={cn(BAR_BUTTON, "gap-1 px-2 rounded-md text-xs text-[var(--color-on-surface-variant)] bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)]")}>
         <Maximize className="w-3.5 h-3.5" />
       </button>
 
       {!readOnly && (
         <div className="flex items-center rounded-md bg-[var(--color-surface-container)] overflow-hidden">
-          <button onClick={onUndo} disabled={!canUndo} title="Rückgängig (Strg+Z)" className="px-2 h-7 text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)] disabled:opacity-30">
+          <button onClick={onUndo} disabled={!canUndo} title="Rückgängig (Strg+Z)" aria-label="Rückgängig" className={cn(BAR_BUTTON, "px-2 text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)] disabled:opacity-30")}>
             <Undo2 className="w-3.5 h-3.5" />
           </button>
-          <button onClick={onRedo} disabled={!canRedo} title="Wiederholen (Strg+Shift+Z)" className="px-2 h-7 text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)] disabled:opacity-30 border-l border-[var(--color-outline-variant)]/20">
+          <button onClick={onRedo} disabled={!canRedo} title="Wiederholen (Strg+Shift+Z)" aria-label="Wiederholen" className={cn(BAR_BUTTON, "px-2 text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)] disabled:opacity-30 border-l border-[var(--color-outline-variant)]/20")}>
             <Redo2 className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -150,8 +158,11 @@ function Toggle({ active, onClick, icon, label }: { active: boolean; onClick: ()
     <button
       onClick={onClick}
       title={label}
+      aria-label={label}
+      aria-pressed={active}
       className={cn(
-        "flex items-center gap-1.5 px-2.5 h-7 rounded-md text-xs",
+        BAR_BUTTON,
+        "gap-1.5 px-2.5 rounded-md text-xs",
         active
           ? "bg-[var(--color-primary)]/10 text-[var(--color-primary)]"
           : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]",
@@ -172,10 +183,18 @@ export function SelectionBar({
   onEdit,
   onDelete,
   onUnplace,
+  onFlip,
+  onMore,
+  label,
 }: {
   kind: "table" | "resource" | "element" | "vertex";
   size?: TableSize;
+  /** What is selected, when "Element" is not enough ("Tür", "Wand"). */
+  label?: string;
   onRotate?: () => void;
+  onFlip?: () => void;
+  /** Opens the context menu of the selection (what a right click shows). */
+  onMore?: (anchor: HTMLElement) => void;
   onCycleSize?: () => void;
   onDuplicate?: () => void;
   onEdit?: () => void;
@@ -189,8 +208,15 @@ export function SelectionBar({
           <RotateCw className="w-3.5 h-3.5" /> Drehen
         </SelButton>
       )}
+      {onFlip && (
+        <SelButton onClick={onFlip} title="Spiegeln">
+          <FlipHorizontal className="w-3.5 h-3.5" /> Spiegeln
+        </SelButton>
+      )}
+      {/* With a finger the bar keeps to what is used most; size and
+          "remove from plan" are in "Mehr" there. */}
       {onCycleSize && (
-        <SelButton onClick={onCycleSize} title="Größe S→M→L">
+        <SelButton onClick={onCycleSize} title="Größe S→M→L" className={onMore ? "pointer-coarse:hidden" : undefined}>
           {size ? SIZE_LABELS[size] : "M"} →
         </SelButton>
       )}
@@ -205,7 +231,7 @@ export function SelectionBar({
         </SelButton>
       )}
       {onUnplace && (
-        <SelButton onClick={onUnplace} title="Vom Plan entfernen">
+        <SelButton onClick={onUnplace} title="Vom Plan entfernen" className={onMore ? "pointer-coarse:hidden" : undefined}>
           Vom Plan entfernen
         </SelButton>
       )}
@@ -214,8 +240,21 @@ export function SelectionBar({
           <Trash2 className="w-3.5 h-3.5" /> Löschen
         </SelButton>
       )}
-      <span className="text-[10px] uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]/60 ml-1">
-        {kind === "table" ? "Tisch" : kind === "resource" ? "Aktivität" : kind === "vertex" ? "Eckpunkt" : "Element"}
+      {onMore && (
+        <button
+          type="button"
+          onClick={(e) => onMore(e.currentTarget)}
+          title="Weitere Aktionen"
+          className={cn(
+            BAR_BUTTON,
+            "gap-1 px-2.5 rounded-md text-xs text-[var(--color-on-surface-variant)] bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)]",
+          )}
+        >
+          Mehr
+        </button>
+      )}
+      <span className="text-[11px] text-[var(--color-on-surface-variant)] ml-1">
+        {label ?? (kind === "table" ? "Tisch" : kind === "resource" ? "Aktivität" : kind === "vertex" ? "Eckpunkt" : "Element")}
       </span>
     </div>
   );
@@ -225,19 +264,24 @@ function SelButton({
   onClick,
   title,
   danger,
+  className,
   children,
 }: {
   onClick: () => void;
   title?: string;
   danger?: boolean;
+  className?: string;
   children: React.ReactNode;
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       title={title}
       className={cn(
-        "flex items-center gap-1 px-2.5 h-7 rounded-md text-xs",
+        BAR_BUTTON,
+        className,
+        "gap-1 px-2.5 rounded-md text-xs",
         danger
           ? "text-[var(--color-error)] bg-[var(--color-surface-container)] hover:bg-[var(--color-error-container)]"
           : "text-[var(--color-on-surface-variant)] bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)]",

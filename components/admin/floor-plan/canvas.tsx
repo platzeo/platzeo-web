@@ -27,11 +27,14 @@ import {
   constrainAngle,
   projectOnPolyline,
   splitPolylineAtSegment,
+  nearestRect,
+  pinchViewport,
 } from "./geometry";
 import { getTableDims, getResourceDims } from "./table-dims";
 import type { Selection, Tool, Viewport } from "./types";
 import { MIN_ZOOM, MAX_ZOOM, ZOOM_RATIO, formatCoord, zoomToDisplayPercent } from "./types";
 import type { TableTimer } from "./table-timer";
+import { toolHint } from "./hints";
 
 export type CanvasProps = {
   tables: Table[];
@@ -76,7 +79,23 @@ export type CanvasProps = {
   spacebarPan: boolean;
   // Live per-table countdowns (occupied slot remaining / reservation arrival).
   tableTimers?: Map<string, TableTimer>;
+  /** Finger-first device: hints are worded for touch, drafts get buttons. */
+  coarse?: boolean;
+  /** The live plan (see TableLayer). */
+  live?: boolean;
+  /** The label tool was used at this point: the host asks for the text. */
+  onLabelRequest?: (at: FloorPoint) => void;
+  /** Something the user has to be told (shown by the host). */
+  onNotice?: (text: string) => void;
 };
+
+// A finger is less exact than a mouse: it may wander this far before a press
+// counts as a drag, and it reaches things this far from where it landed.
+const MOUSE_MOVE_SLOP_PX = 3;
+const TOUCH_MOVE_SLOP_PX = 10;
+const TOUCH_TARGET_PX = 44;
+const TOUCH_TOLERANCE_PX = 12;
+const LONG_PRESS_MS = 500;
 
 type DragKind =
   | { kind: "none" }
@@ -105,6 +124,8 @@ type DragKind =
       kind: "vertex";
       elementId: string;
       index: number;
+      sx: number;
+      sy: number;
       /** Elements as they were at drag start — the draft is derived from these. */
       base: FloorPlanElement[];
       /** Latest in-flight draft; committed once on pointer-up. */
@@ -133,7 +154,7 @@ export function Canvas(props: CanvasProps) {
     onTableMove, onResourceMove, onTableAreaChange, onSnapshot,
     onContextRequest, onTableActivate, onLabelEdit,
     onHintChange, onViewportSize, spacebarPan,
-    tableTimers,
+    tableTimers, coarse = false, live = false, onLabelRequest, onNotice,
   } = props;
 
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -203,6 +224,16 @@ export function Canvas(props: CanvasProps) {
   );
   const draftType: "wall" | "divider" | "area" | null =
     tool === "wall" || tool === "divider" || tool === "area" ? tool : null;
+  // A draft belongs to the tool it was drawn with: another tool starts
+  // empty. (State adjusted while rendering; the ref follows after the commit.)
+  const [draftTool, setDraftTool] = useState(tool);
+  if (draftTool !== tool) {
+    setDraftTool(tool);
+    if (draft.length > 0) setDraftState([]);
+  }
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
 
   // Click-time tracking for reliable double-click detection (more robust
   // than e.detail on pointerdown — that's 0/undefined for some pointer
@@ -213,6 +244,38 @@ export function Canvas(props: CanvasProps) {
   // Drag state lives in a ref so we don't re-render per pointer move.
   const dragRef = useRef<DragKind>({ kind: "none" });
   const didMoveRef = useRef(false);
+
+  // ── Touch bookkeeping ─────────────────────────────────────────────
+  // Fingers on the canvas (pointer id → position). Two of them pinch.
+  const pointersRef = useRef(new Map<number, { x: number; y: number }>());
+  const pinchRef = useRef<{
+    startDist: number;
+    startMid: FloorPoint;
+    base: Viewport;
+    last?: Viewport;
+  } | null>(null);
+  const pinchRafRef = useRef<number | null>(null);
+  // Set by a pinch or a long press: the fingers still on the glass neither
+  // pan nor drag nor tap until all of them are lifted.
+  const gestureDoneRef = useRef(false);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressFiredRef = useRef(false);
+  const downAtRef = useRef<{ x: number; y: number } | null>(null);
+  const moveSlopRef = useRef(MOUSE_MOVE_SLOP_PX);
+  // What a press without movement does when it is released: pick what is
+  // under it (live plan) or use the current tool there (finger).
+  const tapRef = useRef<{ kind: "pick" | "tool"; x: number; y: number; shiftKey: boolean; touch: boolean } | null>(null);
+
+  const clearLongPress = useCallback(() => {
+    if (longPressTimerRef.current != null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  }, []);
+  useEffect(() => () => {
+    if (longPressTimerRef.current != null) window.clearTimeout(longPressTimerRef.current);
+    if (pinchRafRef.current != null) cancelAnimationFrame(pinchRafRef.current);
+  }, []);
 
   // In-flight element draft for vertex / door / label drags. While non-null
   // the element layers render from it instead of `elements`, so the store
@@ -355,7 +418,7 @@ export function Canvas(props: CanvasProps) {
         if (points.length < 3) { setDraft([]); return; }
         const areaId = areas[0]?.id;
         if (!areaId) {
-          window.alert("Bitte zuerst einen Bereich anlegen, bevor du seine Form zeichnest.");
+          onNotice?.("Bitte legen Sie zuerst einen Bereich an. Danach können Sie seine Form zeichnen.");
           setDraft([]);
           return;
         }
@@ -368,114 +431,43 @@ export function Canvas(props: CanvasProps) {
       onSelectionChange({ kind: "element", id });
       setDraft([]);
     },
-    [draftType, areas, elements, onElementsCommit, onSelectionChange, onSnapshot, setDraft],
+    [draftType, areas, elements, onElementsCommit, onSelectionChange, onSnapshot, setDraft, onNotice],
   );
 
-  // ── Pointer down on viewport ──────────────────────────────────────
-  const handlePointerDown = useCallback(
-    (e: React.PointerEvent) => {
-      if (e.button === 2) return; // right-click handled in onContextMenu
-      const isPanTool = tool === "pan" || spacebarPan || e.button === 1;
-      const world = screenToWorld(e.clientX, e.clientY);
-      didMoveRef.current = false;
-
-      // Middle-click or Pan tool → pan
-      if (isPanTool && e.button !== 2) {
-        if (e.button === 1) e.preventDefault();
-        (e.currentTarget as Element).setPointerCapture(e.pointerId);
-        dragRef.current = {
-          kind: "pan",
-          sx: e.clientX,
-          sy: e.clientY,
-          sPanX: viewport.panX,
-          sPanY: viewport.panY,
-        };
-        return;
-      }
-
-      // Hit test elements / tables / resources under cursor.
-      // Resources render above tables, so test them first.
+  // ── What is under a point ─────────────────────────────────────────
+  // Resources render above tables, so they win. For a finger the reach is
+  // wider: elements get a larger tolerance, and a tap next to a small table
+  // still means that table (unless it landed on a wall, door or label).
+  const hitAt = useCallback(
+    (world: FloorPoint, touch: boolean) => {
       const resourceHit = hitResource(world, resources);
-      const tablesHit = hitTable(world, tables);
-      const elementHit = hitTestElement(world, elements, 1.0 / viewport.zoom + 0.6);
-
-      // Tool-specific behavior
-      if (tool === "select") {
-        if (resourceHit && !readOnly) {
-          (e.currentTarget as Element).setPointerCapture(e.pointerId);
-          onSelectionChange({ kind: "resource", id: resourceHit.id });
-          dragRef.current = {
-            kind: "resource",
-            resourceId: resourceHit.id,
-            sx: e.clientX,
-            sy: e.clientY,
-            sPosX: resourceHit.posX!,
-            sPosY: resourceHit.posY!,
-          };
-          return;
+      let tableHit = hitTable(world, tables);
+      const tolerance = (touch ? TOUCH_TOLERANCE_PX : 1) / viewport.zoom + 0.6;
+      const elementHit = readOnly ? null : hitTestElement(world, elements, tolerance);
+      if (touch && !resourceHit && !tableHit) {
+        const onAreaFill =
+          elementHit?.kind === "element" &&
+          elements.find((el) => el.id === elementHit.id)?.type === "areaShape";
+        if (!elementHit || onAreaFill) {
+          const placed = tables
+            .filter((t) => t.posX != null && t.posY != null)
+            .map((t) => ({ table: t, x: t.posX!, y: t.posY!, ...getTableDims(t) }));
+          tableHit = nearestRect(world, placed, TOUCH_TARGET_PX / viewport.zoom)?.table ?? null;
         }
-        if (tablesHit && !readOnly) {
-          (e.currentTarget as Element).setPointerCapture(e.pointerId);
-          onSelectionChange({ kind: "table", id: tablesHit.id });
-          dragRef.current = {
-            kind: "table",
-            tableId: tablesHit.id,
-            sx: e.clientX,
-            sy: e.clientY,
-            sPosX: tablesHit.posX!,
-            sPosY: tablesHit.posY!,
-          };
-          return;
-        }
-        if (elementHit) {
-          if (elementHit.kind === "vertex" && !readOnly) {
-            (e.currentTarget as Element).setPointerCapture(e.pointerId);
-            onSelectionChange({ kind: "element", id: elementHit.elementId });
-            dragRef.current = {
-              kind: "vertex",
-              elementId: elementHit.elementId,
-              index: elementHit.index,
-              base: elements,
-            };
-            return;
-          }
-          if (elementHit.kind === "element") {
-            onSelectionChange({ kind: "element", id: elementHit.id });
-            // Point-based elements (doors, labels) drag to reposition, like
-            // tables. Walls/dividers/areas are repositioned via their vertices.
-            const target = elements.find((el) => el.id === elementHit.id);
-            if (!readOnly && target && (target.type === "door" || target.type === "label")) {
-              (e.currentTarget as Element).setPointerCapture(e.pointerId);
-              dragRef.current = {
-                kind: "elementMove",
-                elementId: target.id,
-                sx: e.clientX,
-                sy: e.clientY,
-                sX: target.x,
-                sY: target.y,
-                base: elements,
-              };
-            }
-            return;
-          }
-        }
-        // Empty space → start pan (matches Figma muscle memory)
-        (e.currentTarget as Element).setPointerCapture(e.pointerId);
-        onSelectionChange(null);
-        dragRef.current = {
-          kind: "pan",
-          sx: e.clientX,
-          sy: e.clientY,
-          sPanX: viewport.panX,
-          sPanY: viewport.panY,
-        };
-        return;
       }
+      return { resourceHit, tableHit, elementHit };
+    },
+    [resources, tables, elements, viewport.zoom, readOnly],
+  );
 
+  // ── A tool used at a point (click, or tap with a finger) ──────────
+  const runTool = useCallback(
+    (world: FloorPoint, shiftKey: boolean, touch: boolean) => {
       if (readOnly) return;
+      const { elementHit } = hitAt(world, touch);
 
       if (tool === "eraser") {
-        if (tablesHit) {
+        if (hitTable(world, tables)) {
           // Tables aren't deleted via eraser — only floor-plan elements are.
           return;
         }
@@ -513,7 +505,7 @@ export function Canvas(props: CanvasProps) {
 
       if (tool === "wall" || tool === "divider" || tool === "area") {
         const current = draftRef.current;
-        const constrainShift = e.shiftKey && current.length > 0;
+        const constrainShift = shiftKey && current.length > 0;
         const lastPt = constrainShift ? current[current.length - 1] : null;
         let p = snapPoint(world, gridStep, snapEnabled);
         if (lastPt) p = snapPoint(constrainAngle(lastPt, p), gridStep, snapEnabled);
@@ -521,13 +513,15 @@ export function Canvas(props: CanvasProps) {
         // Detect double-click via timing: two clicks within 350ms at nearly
         // the same world position. The first one already added a point, so
         // we finish using the *current* draft (don't add a duplicate).
+        // A finger gets more time and room for its second tap.
+        const closePx = touch ? TOUCH_TOLERANCE_PX : 1.5;
         const now = Date.now();
         const lastAt = lastClickAtRef.current;
         const lastPos = lastClickPosRef.current;
         const isDouble =
           lastPos != null &&
-          now - lastAt < 350 &&
-          Math.hypot(p.x - lastPos.x, p.y - lastPos.y) < Math.max(1.5 / viewport.zoom, 1);
+          now - lastAt < (touch ? 450 : 350) &&
+          Math.hypot(p.x - lastPos.x, p.y - lastPos.y) < Math.max(closePx / viewport.zoom, 1);
         lastClickAtRef.current = now;
         lastClickPosRef.current = p;
 
@@ -536,12 +530,14 @@ export function Canvas(props: CanvasProps) {
           finishDraft(current);
           return;
         }
+        // The second tap of a double tap that cannot finish yet adds nothing.
+        if (isDouble) return;
 
         // Click on first vertex of an in-progress area → close.
         if (
           tool === "area" &&
           current.length >= 2 &&
-          Math.hypot(p.x - current[0].x, p.y - current[0].y) < Math.max(1.5 / viewport.zoom, 1)
+          Math.hypot(p.x - current[0].x, p.y - current[0].y) < Math.max(closePx / viewport.zoom, 1)
         ) {
           finishDraft(current);
           return;
@@ -568,26 +564,265 @@ export function Canvas(props: CanvasProps) {
       }
 
       if (tool === "label") {
-        const p = snapPoint(world, gridStep, snapEnabled);
-        const text = window.prompt("Beschriftung:", "");
-        if (text === null || text.trim() === "") return;
-        const newLabel: FloorPlanElement = {
-          id: cryptoRandom(),
-          type: "label",
-          x: p.x,
-          y: p.y,
-          text: text.trim(),
-        };
-        onSnapshot(elements);
-        onElementsCommit([...elements, newLabel]);
-        onSelectionChange({ kind: "element", id: newLabel.id });
+        // The host shows a small text field at this point and adds the label.
+        onLabelRequest?.(snapPoint(world, gridStep, snapEnabled));
         return;
       }
     },
     [
-      tool, spacebarPan, readOnly, screenToWorld, tables, resources, elements, viewport,
-      gridStep, snapEnabled, finishDraft, setDraft,
-      onSelectionChange, onSnapshot, onElementsCommit,
+      tool, readOnly, hitAt, tables, elements, viewport.zoom, gridStep, snapEnabled,
+      finishDraft, setDraft, onSelectionChange, onSnapshot, onElementsCommit, onLabelRequest,
+    ],
+  );
+
+  // ── Context menu at a point (right click, long press) ─────────────
+  const openContextAt = useCallback(
+    (clientX: number, clientY: number, touch: boolean) => {
+      // Right-click while drawing = finish the polyline (more discoverable
+      // than double-click, and matches Inkscape / many CAD tools).
+      if (draftType && draftRef.current.length >= (draftType === "area" ? 3 : 2)) {
+        finishDraft(draftRef.current);
+        return;
+      }
+      // Right-click while drawing with too few points = cancel the draft.
+      if (draftType && draftRef.current.length > 0) {
+        setDraft([]);
+        return;
+      }
+      const world = screenToWorld(clientX, clientY);
+      const { resourceHit, tableHit, elementHit: elHit } = hitAt(world, touch);
+      if (resourceHit) {
+        onSelectionChange({ kind: "resource", id: resourceHit.id });
+        onContextRequest(clientX, clientY, { kind: "resource", id: resourceHit.id });
+        return;
+      }
+      if (tableHit) {
+        onSelectionChange({ kind: "table", id: tableHit.id });
+        onContextRequest(clientX, clientY, { kind: "table", id: tableHit.id });
+        return;
+      }
+      if (elHit) {
+        if (elHit.kind === "vertex") {
+          onContextRequest(clientX, clientY, { kind: "vertex", elementId: elHit.elementId, index: elHit.index });
+        } else {
+          onSelectionChange({ kind: "element", id: elHit.id });
+          // For polylines, also resolve which segment was clicked so the menu
+          // can offer "delete this segment" as a separate action.
+          let segmentIndex: number | undefined;
+          const target = elements.find((el) => el.id === elHit.id);
+          if (target && (target.type === "wall" || target.type === "divider")) {
+            const proj = projectOnPolyline(world, target.points);
+            if (proj) segmentIndex = proj.segment;
+          }
+          onContextRequest(clientX, clientY, { kind: "element", id: elHit.id, segmentIndex });
+        }
+        return;
+      }
+      onContextRequest(clientX, clientY, { kind: "empty", worldX: world.x, worldY: world.y });
+    },
+    [draftType, finishDraft, setDraft, screenToWorld, hitAt, elements, onContextRequest, onSelectionChange],
+  );
+  // The long-press timer outlives a render; it calls the latest version.
+  const openContextRef = useRef(openContextAt);
+  useEffect(() => { openContextRef.current = openContextAt; }, [openContextAt]);
+
+  /** Put a token that was nudged in the DOM back where React drew it. */
+  const resetNode = useCallback(
+    (selector: string, x: number, y: number) => {
+      const node = viewportRef.current?.querySelector<HTMLElement>(selector);
+      if (!node) return;
+      node.style.left = `${x * viewport.zoom}px`;
+      node.style.top = `${y * viewport.zoom}px`;
+    },
+    [viewport.zoom],
+  );
+
+  // ── Second finger down: whatever the first one started is dropped ──
+  const beginPinch = useCallback(() => {
+    clearLongPress();
+    const el = viewportRef.current;
+    const pts = [...pointersRef.current.values()];
+    if (!el || pts.length < 2) return;
+    const drag = dragRef.current;
+    let base: Viewport = viewport;
+    if (drag.kind === "pan" && drag.lastPanX != null && drag.lastPanY != null) {
+      base = { zoom: viewport.zoom, panX: drag.lastPanX, panY: drag.lastPanY };
+    }
+    if (drag.kind === "table") resetNode(`[data-table-id="${drag.tableId}"]`, drag.sPosX, drag.sPosY);
+    if (drag.kind === "resource") resetNode(`[data-resource-id="${drag.resourceId}"]`, drag.sPosX, drag.sPosY);
+    if (drag.kind === "elementMove" || drag.kind === "vertex") setDragElements(null);
+    dragRef.current = { kind: "none" };
+    tapRef.current = null;
+    didMoveRef.current = false;
+    gestureDoneRef.current = true;
+    const rect = el.getBoundingClientRect();
+    const [a, b] = pts;
+    pinchRef.current = {
+      startDist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+      startMid: { x: (a.x + b.x) / 2 - rect.left, y: (a.y + b.y) / 2 - rect.top },
+      base,
+    };
+  }, [viewport, clearLongPress, resetNode]);
+
+  // ── Pointer down on viewport ──────────────────────────────────────
+  const handlePointerDown = useCallback(
+    (e: React.PointerEvent) => {
+      longPressFiredRef.current = false;
+      if (e.button === 2) return; // right-click handled in onContextMenu
+      const touch = e.pointerType !== "mouse";
+      const target = e.currentTarget as Element;
+
+      if (touch) {
+        // The first finger of a gesture starts from a clean slate.
+        if (e.isPrimary) pointersRef.current.clear();
+        pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (pointersRef.current.size >= 2) {
+          target.setPointerCapture(e.pointerId);
+          if (pointersRef.current.size === 2) beginPinch();
+          return;
+        }
+      }
+
+      gestureDoneRef.current = false;
+      didMoveRef.current = false;
+      tapRef.current = null;
+      downAtRef.current = { x: e.clientX, y: e.clientY };
+      moveSlopRef.current = touch ? TOUCH_MOVE_SLOP_PX : MOUSE_MOVE_SLOP_PX;
+
+      if (touch) {
+        // Long press = right click: the context menu, or the end of a draft.
+        clearLongPress();
+        const x = e.clientX;
+        const y = e.clientY;
+        longPressTimerRef.current = window.setTimeout(() => {
+          longPressTimerRef.current = null;
+          if (didMoveRef.current || pinchRef.current) return;
+          longPressFiredRef.current = true;
+          gestureDoneRef.current = true;
+          dragRef.current = { kind: "none" };
+          tapRef.current = null;
+          openContextRef.current(x, y, true);
+        }, LONG_PRESS_MS);
+      }
+
+      const isPanTool = tool === "pan" || spacebarPan || e.button === 1;
+      const world = screenToWorld(e.clientX, e.clientY);
+      const startPan = () => {
+        target.setPointerCapture(e.pointerId);
+        dragRef.current = {
+          kind: "pan",
+          sx: e.clientX,
+          sy: e.clientY,
+          sPanX: viewport.panX,
+          sPanY: viewport.panY,
+        };
+      };
+
+      // Middle-click or Pan tool → pan
+      if (isPanTool) {
+        if (e.button === 1) e.preventDefault();
+        startPan();
+        return;
+      }
+
+      // Nothing can be moved here (the live plan, or a role that may not
+      // edit the plan): a press pans, and a press that did not move picks
+      // the table under it when it is released. A tap is not a drag.
+      if (readOnly) {
+        tapRef.current = { kind: "pick", x: e.clientX, y: e.clientY, shiftKey: e.shiftKey, touch };
+        startPan();
+        return;
+      }
+
+      // A finger on a drawing tool: dragging pans, a tap does what a click does.
+      // The label tool waits for the release with a mouse as well: its text
+      // field takes the focus, and a mouse button that is still on its way
+      // down would hand the focus to the canvas and close the field again.
+      if (tool !== "select" && (touch || tool === "label")) {
+        tapRef.current = { kind: "tool", x: e.clientX, y: e.clientY, shiftKey: e.shiftKey, touch };
+        startPan();
+        return;
+      }
+
+      // Tool-specific behavior
+      if (tool === "select") {
+        const { resourceHit, tableHit: tablesHit, elementHit } = hitAt(world, touch);
+        if (resourceHit) {
+          target.setPointerCapture(e.pointerId);
+          onSelectionChange({ kind: "resource", id: resourceHit.id });
+          dragRef.current = {
+            kind: "resource",
+            resourceId: resourceHit.id,
+            sx: e.clientX,
+            sy: e.clientY,
+            sPosX: resourceHit.posX!,
+            sPosY: resourceHit.posY!,
+          };
+          return;
+        }
+        if (tablesHit) {
+          target.setPointerCapture(e.pointerId);
+          onSelectionChange({ kind: "table", id: tablesHit.id });
+          dragRef.current = {
+            kind: "table",
+            tableId: tablesHit.id,
+            sx: e.clientX,
+            sy: e.clientY,
+            sPosX: tablesHit.posX!,
+            sPosY: tablesHit.posY!,
+          };
+          return;
+        }
+        if (elementHit) {
+          if (elementHit.kind === "vertex") {
+            target.setPointerCapture(e.pointerId);
+            onSelectionChange({ kind: "element", id: elementHit.elementId });
+            dragRef.current = {
+              kind: "vertex",
+              elementId: elementHit.elementId,
+              index: elementHit.index,
+              sx: e.clientX,
+              sy: e.clientY,
+              base: elements,
+            };
+            return;
+          }
+          if (elementHit.kind === "element") {
+            onSelectionChange({ kind: "element", id: elementHit.id });
+            // Point-based elements (doors, labels) drag to reposition, like
+            // tables. Walls/dividers/areas are repositioned via their vertices.
+            const hit = elements.find((el) => el.id === elementHit.id);
+            if (hit && (hit.type === "door" || hit.type === "label")) {
+              target.setPointerCapture(e.pointerId);
+              dragRef.current = {
+                kind: "elementMove",
+                elementId: hit.id,
+                sx: e.clientX,
+                sy: e.clientY,
+                sX: hit.x,
+                sY: hit.y,
+                base: elements,
+              };
+            } else {
+              // Walls and areas are moved by their corners, and most of a
+              // plan lies inside an area: a drag that starts there moves the
+              // view.
+              startPan();
+            }
+            return;
+          }
+        }
+        // Empty space → start pan (matches Figma muscle memory)
+        onSelectionChange(null);
+        startPan();
+        return;
+      }
+
+      runTool(world, e.shiftKey, false);
+    },
+    [
+      tool, spacebarPan, readOnly, screenToWorld, elements, viewport,
+      hitAt, runTool, beginPinch, clearLongPress, onSelectionChange,
     ],
   );
 
@@ -597,14 +832,56 @@ export function Canvas(props: CanvasProps) {
       const world = screenToWorld(e.clientX, e.clientY);
       setCursorWorld(world);
 
+      if (pointersRef.current.has(e.pointerId)) {
+        pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+
+      // Two fingers: zoom around their midpoint and follow it.
+      const pinch = pinchRef.current;
+      if (pinch) {
+        const pts = [...pointersRef.current.values()];
+        const el = viewportRef.current;
+        if (pts.length < 2 || !el) return;
+        const rect = el.getBoundingClientRect();
+        const [a, b] = pts;
+        pinch.last = pinchViewport(
+          pinch.base,
+          pinch.startMid,
+          pinch.startDist,
+          { x: (a.x + b.x) / 2 - rect.left, y: (a.y + b.y) / 2 - rect.top },
+          Math.hypot(a.x - b.x, a.y - b.y),
+          MIN_ZOOM,
+          MAX_ZOOM,
+        );
+        if (pinchRafRef.current == null) {
+          pinchRafRef.current = requestAnimationFrame(() => {
+            pinchRafRef.current = null;
+            const current = pinchRef.current;
+            if (current?.last) onViewportChange(current.last);
+          });
+        }
+        return;
+      }
+      if (gestureDoneRef.current) return;
+
       const drag = dragRef.current;
       if (drag.kind === "none") return;
+
+      // The press turned into a drag: no long press, no tap.
+      const down = downAtRef.current;
+      if (
+        !didMoveRef.current &&
+        down &&
+        Math.abs(e.clientX - down.x) + Math.abs(e.clientY - down.y) > moveSlopRef.current
+      ) {
+        didMoveRef.current = true;
+        clearLongPress();
+      }
+      if (!didMoveRef.current) return;
 
       if (drag.kind === "pan") {
         const dx = e.clientX - drag.sx;
         const dy = e.clientY - drag.sy;
-        if (!didMoveRef.current && Math.abs(dx) + Math.abs(dy) > 3) didMoveRef.current = true;
-        if (!didMoveRef.current) return;
         const newPanX = drag.sPanX + dx;
         const newPanY = drag.sPanY + dy;
         drag.lastPanX = newPanX;
@@ -618,8 +895,6 @@ export function Canvas(props: CanvasProps) {
       if (drag.kind === "table") {
         const dx = e.clientX - drag.sx;
         const dy = e.clientY - drag.sy;
-        if (!didMoveRef.current && Math.abs(dx) + Math.abs(dy) > 3) didMoveRef.current = true;
-        if (!didMoveRef.current) return;
         const table = tables.find((t) => t.id === drag.tableId);
         if (!table) return;
         const dxW = dx / viewport.zoom;
@@ -642,8 +917,6 @@ export function Canvas(props: CanvasProps) {
       if (drag.kind === "resource") {
         const dx = e.clientX - drag.sx;
         const dy = e.clientY - drag.sy;
-        if (!didMoveRef.current && Math.abs(dx) + Math.abs(dy) > 3) didMoveRef.current = true;
-        if (!didMoveRef.current) return;
         const dxW = dx / viewport.zoom;
         const dyW = dy / viewport.zoom;
         const nx = clampCoord(snapValue(drag.sPosX + dxW, gridStep, snapEnabled));
@@ -661,8 +934,6 @@ export function Canvas(props: CanvasProps) {
       if (drag.kind === "elementMove") {
         const dx = e.clientX - drag.sx;
         const dy = e.clientY - drag.sy;
-        if (!didMoveRef.current && Math.abs(dx) + Math.abs(dy) > 3) didMoveRef.current = true;
-        if (!didMoveRef.current) return;
         if (!drag.movedSnapshot) {
           onSnapshot(drag.base);
           drag.movedSnapshot = true;
@@ -685,7 +956,6 @@ export function Canvas(props: CanvasProps) {
       }
 
       if (drag.kind === "vertex") {
-        didMoveRef.current = true;
         if (!drag.movedSnapshot) {
           onSnapshot(drag.base);
           drag.movedSnapshot = true;
@@ -706,103 +976,138 @@ export function Canvas(props: CanvasProps) {
         return;
       }
     },
-    [screenToWorld, tables, viewport, gridStep, snapEnabled, setCursorWorld, onSnapshot, applyLiveTransforms],
+    [
+      screenToWorld, tables, viewport, gridStep, snapEnabled, setCursorWorld, onSnapshot,
+      applyLiveTransforms, onViewportChange, clearLongPress,
+    ],
   );
 
   // ── Pointer up on viewport ────────────────────────────────────────
-  const handlePointerUp = useCallback(async () => {
-    const drag = dragRef.current;
-    dragRef.current = { kind: "none" };
-    if (drag.kind === "pan" && drag.lastPanX != null && drag.lastPanY != null) {
-      onViewportChange({
-        zoom: viewport.zoom,
-        panX: drag.lastPanX,
-        panY: drag.lastPanY,
-      });
-    }
-    if (drag.kind === "table" && didMoveRef.current && drag.lastX != null && drag.lastY != null) {
-      const nx = Math.round(drag.lastX);
-      const ny = Math.round(drag.lastY);
-      onTableMove(drag.tableId, nx, ny);
-      // Re-assign area if the table now sits inside a different area shape.
-      if (onTableAreaChange) {
-        const target = elements.find((el) => {
-          if (el.type !== "areaShape") return false;
-          return pointInPolygon({ x: nx + 1, y: ny + 1 }, el.points);
-        }) as Extract<FloorPlanElement, { type: "areaShape" }> | undefined;
-        if (target) {
-          const t = tables.find((t) => t.id === drag.tableId);
-          if (t && t.areaId !== target.areaId) {
-            onTableAreaChange(drag.tableId, target.areaId);
+  const handlePointerUp = useCallback(
+    (e: React.PointerEvent) => {
+      pointersRef.current.delete(e.pointerId);
+      clearLongPress();
+
+      // End of a pinch: commit where the fingers left the plan.
+      const pinch = pinchRef.current;
+      if (pinch) {
+        if (pointersRef.current.size < 2) {
+          pinchRef.current = null;
+          if (pinchRafRef.current != null) {
+            cancelAnimationFrame(pinchRafRef.current);
+            pinchRafRef.current = null;
+          }
+          if (pinch.last) onViewportChange(pinch.last);
+          if (pointersRef.current.size === 0) gestureDoneRef.current = false;
+        }
+        return;
+      }
+      // After a pinch or a long press the last finger just leaves.
+      if (gestureDoneRef.current) {
+        if (pointersRef.current.size === 0) gestureDoneRef.current = false;
+        dragRef.current = { kind: "none" };
+        tapRef.current = null;
+        didMoveRef.current = false;
+        return;
+      }
+
+      const drag = dragRef.current;
+      dragRef.current = { kind: "none" };
+      const tap = tapRef.current;
+      tapRef.current = null;
+      const moved = didMoveRef.current;
+      didMoveRef.current = false;
+
+      if (drag.kind === "pan" && drag.lastPanX != null && drag.lastPanY != null) {
+        onViewportChange({
+          zoom: viewport.zoom,
+          panX: drag.lastPanX,
+          panY: drag.lastPanY,
+        });
+      }
+      if (drag.kind === "table" && moved && drag.lastX != null && drag.lastY != null) {
+        const nx = Math.round(drag.lastX);
+        const ny = Math.round(drag.lastY);
+        onTableMove(drag.tableId, nx, ny);
+        // Re-assign area if the table now sits inside a different area shape.
+        if (onTableAreaChange) {
+          const shape = elements.find((el) => {
+            if (el.type !== "areaShape") return false;
+            return pointInPolygon({ x: nx + 1, y: ny + 1 }, el.points);
+          }) as Extract<FloorPlanElement, { type: "areaShape" }> | undefined;
+          if (shape) {
+            const t = tables.find((t) => t.id === drag.tableId);
+            if (t && t.areaId !== shape.areaId) {
+              onTableAreaChange(drag.tableId, shape.areaId);
+            }
           }
         }
       }
-    }
-    if (drag.kind === "resource" && didMoveRef.current && drag.lastX != null && drag.lastY != null) {
-      onResourceMove(drag.resourceId, Math.round(drag.lastX), Math.round(drag.lastY));
-    }
-    if (drag.kind === "elementMove" || drag.kind === "vertex") {
-      // Single commit for the whole drag (one store update → one PUT).
-      if (didMoveRef.current && drag.lastElements) onElementsCommit(drag.lastElements);
-      setDragElements(null);
-    }
-    didMoveRef.current = false;
-  }, [tables, elements, viewport.zoom, onTableMove, onResourceMove, onTableAreaChange, onViewportChange, onElementsCommit]);
+      if (drag.kind === "resource" && moved && drag.lastX != null && drag.lastY != null) {
+        onResourceMove(drag.resourceId, Math.round(drag.lastX), Math.round(drag.lastY));
+      }
+      if (drag.kind === "elementMove" || drag.kind === "vertex") {
+        // Single commit for the whole drag (one store update → one PUT).
+        if (moved && drag.lastElements) onElementsCommit(drag.lastElements);
+        setDragElements(null);
+      }
+
+      // A press that never moved.
+      if (tap && !moved && e.type !== "pointercancel") {
+        const world = screenToWorld(tap.x, tap.y);
+        if (tap.kind === "pick") {
+          const { resourceHit, tableHit } = hitAt(world, tap.touch);
+          if (resourceHit) onSelectionChange({ kind: "resource", id: resourceHit.id });
+          else if (tableHit) onSelectionChange({ kind: "table", id: tableHit.id });
+          else onSelectionChange(null);
+        } else {
+          runTool(world, tap.shiftKey, tap.touch);
+        }
+      }
+    },
+    [
+      tables, elements, viewport.zoom, screenToWorld, hitAt, runTool, clearLongPress,
+      onTableMove, onResourceMove, onTableAreaChange, onViewportChange, onElementsCommit, onSelectionChange,
+    ],
+  );
+
+  // After a tap the browser sends a late mouse click to whatever is under
+  // the finger by then. A tap that opened something (the details of a table,
+  // the field for a label, a menu) would hit that new thing and close or
+  // trigger it at once. Everything here works on pointer events, so the
+  // click is not needed: cancel it, except on the canvas's own buttons.
+  const suppressGhostClick = useCallback((e: React.TouchEvent) => {
+    if ((e.target as Element).closest("button, input, a")) return;
+    if (e.cancelable) e.preventDefault();
+  }, []);
 
   // ── Right-click ────────────────────────────────────────────────────
   const handleContextMenu = useCallback(
     (e: React.MouseEvent) => {
       e.preventDefault();
-      // Right-click while drawing = finish the polyline (more discoverable
-      // than double-click, and matches Inkscape / many CAD tools).
-      if (draftType && draftRef.current.length >= (draftType === "area" ? 3 : 2)) {
-        finishDraft(draftRef.current);
+      // Our own long press was first; the browser's follows (Android).
+      if (longPressFiredRef.current) return;
+      if (pointersRef.current.size > 0) {
+        // The browser's long press was first: same thing, once.
+        clearLongPress();
+        longPressFiredRef.current = true;
+        gestureDoneRef.current = true;
+        dragRef.current = { kind: "none" };
+        tapRef.current = null;
+        openContextAt(e.clientX, e.clientY, true);
         return;
       }
-      // Right-click while drawing with too few points = cancel the draft.
-      if (draftType && draftRef.current.length > 0) {
-        setDraft([]);
-        return;
-      }
-      const world = screenToWorld(e.clientX, e.clientY);
-      const resourceHit = hitResource(world, resources);
-      if (resourceHit) {
-        onSelectionChange({ kind: "resource", id: resourceHit.id });
-        onContextRequest(e.clientX, e.clientY, { kind: "resource", id: resourceHit.id });
-        return;
-      }
-      const tableHit = hitTable(world, tables);
-      if (tableHit) {
-        onSelectionChange({ kind: "table", id: tableHit.id });
-        onContextRequest(e.clientX, e.clientY, { kind: "table", id: tableHit.id });
-        return;
-      }
-      const elHit = hitTestElement(world, elements, 1.0 / viewport.zoom + 0.6);
-      if (elHit) {
-        if (elHit.kind === "vertex") {
-          onContextRequest(e.clientX, e.clientY, { kind: "vertex", elementId: elHit.elementId, index: elHit.index });
-        } else {
-          onSelectionChange({ kind: "element", id: elHit.id });
-          // For polylines, also resolve which segment was clicked so the menu
-          // can offer "delete this segment" as a separate action.
-          let segmentIndex: number | undefined;
-          const target = elements.find((el) => el.id === elHit.id);
-          if (target && (target.type === "wall" || target.type === "divider")) {
-            const proj = projectOnPolyline(world, target.points);
-            if (proj) segmentIndex = proj.segment;
-          }
-          onContextRequest(e.clientX, e.clientY, { kind: "element", id: elHit.id, segmentIndex });
-        }
-        return;
-      }
-      onContextRequest(e.clientX, e.clientY, { kind: "empty", worldX: world.x, worldY: world.y });
+      openContextAt(e.clientX, e.clientY, false);
     },
-    [draftType, finishDraft, setDraft, screenToWorld, tables, resources, elements, viewport, onContextRequest, onSelectionChange],
+    [openContextAt, clearLongPress],
   );
 
   // ── Double-click on table ──────────────────────────────────────────
   const handleDoubleClick = useCallback(
     (e: React.MouseEvent) => {
+      // Only the selection tool opens things; while drawing, a double click
+      // ends the line, also when it lands on a table.
+      if (tool !== "select") return;
       const world = screenToWorld(e.clientX, e.clientY);
       const t = hitTable(world, tables);
       if (t && onTableActivate) onTableActivate(t);
@@ -814,13 +1119,16 @@ export function Canvas(props: CanvasProps) {
         }
       }
     },
-    [screenToWorld, tables, elements, viewport, onTableActivate, onLabelEdit],
+    [tool, screenToWorld, tables, elements, viewport, onTableActivate, onLabelEdit],
   );
 
   // ── Esc cancels draft, Enter finishes ──────────────────────────────
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const cur = draftRef.current;
+      // Enter in a text field (area name, label text) is not for the draft.
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
       if (e.key === "Escape") {
         if (cur.length > 0) setDraft([]);
       } else if (e.key === "Enter" && cur.length >= 2) {
@@ -834,23 +1142,10 @@ export function Canvas(props: CanvasProps) {
   // Hint update
   useEffect(() => {
     if (!onHintChange) return;
-    if (draftType && draft.length === 0) {
-      onHintChange(`${labelFor(draftType)}: Klicke, um zu starten · Esc bricht ab.`);
-    } else if (draftType && draft.length > 0) {
-      const finishText = draftType === "area"
-        ? "Doppelklick / Enter / Klick auf Startpunkt beendet"
-        : "Doppelklick / Enter / Rechtsklick beendet";
-      onHintChange(`${labelFor(draftType)}: weiter klicken · ${finishText} · Shift = 0/45/90° · Esc bricht ab`);
-    } else if (tool === "door") {
-      onHintChange("Tür platzieren: klicke an die gewünschte Stelle.");
-    } else if (tool === "label") {
-      onHintChange("Beschriftung platzieren: klicke an die gewünschte Stelle.");
-    } else if (tool === "eraser") {
-      onHintChange("Radieren: klicke ein Element an, um es zu löschen.");
-    } else {
-      onHintChange(null);
-    }
-  }, [tool, draftType, draft.length, onHintChange]);
+    onHintChange(toolHint(tool, draftType, draft.length, coarse));
+  }, [tool, draftType, draft.length, coarse, onHintChange]);
+
+  const draftMinPoints = draftType === "area" ? 3 : 2;
 
   // Cursor preview while drawing — apply Shift constraint
   const previewCursor = useMemo(() => {
@@ -871,11 +1166,12 @@ export function Canvas(props: CanvasProps) {
     <div
       ref={viewportRef}
       className="relative flex-1 rounded-xl overflow-hidden border border-[var(--color-outline-variant)] bg-[var(--color-surface-dim)]"
-      style={{ cursor, minHeight: 480, touchAction: "none" }}
+      style={{ cursor, touchAction: "none" }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
+      onTouchEnd={suppressGhostClick}
       onContextMenu={handleContextMenu}
       onDoubleClick={handleDoubleClick}
     >
@@ -943,6 +1239,7 @@ export function Canvas(props: CanvasProps) {
         showSeats={showSeats}
         activeAreaId={activeAreaId}
         tableTimers={tableTimers}
+        live={live}
       />
 
       {/* Activities (resources) render above tables. */}
@@ -964,6 +1261,34 @@ export function Canvas(props: CanvasProps) {
           </span>
         )}
       </div>
+
+      {/* A finger has no Enter and no Esc: the two ways out of a draft. */}
+      {coarse && draftType && draft.length > 0 && (
+        <div
+          className="absolute bottom-2 right-2 z-20 flex items-center gap-2"
+          onPointerDown={(e) => e.stopPropagation()}
+          onPointerUp={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={() => setDraft([])}
+            className="h-11 px-4 rounded-md text-sm text-[var(--color-on-surface)] bg-[var(--color-surface-container-highest)] border border-[var(--color-outline-variant)]/40"
+          >
+            Abbrechen
+          </button>
+          {draft.length >= draftMinPoints && (
+            <button
+              type="button"
+              onClick={() => finishDraft(draftRef.current)}
+              className="h-11 px-4 rounded-md text-sm font-medium text-white bg-[var(--color-primary)]"
+            >
+              Fertig
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Pan hint (subtle) */}
       {(tool === "pan" || spacebarPan) && (
@@ -1014,10 +1339,3 @@ function cryptoRandom() {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
   return `id-${Math.random().toString(36).slice(2)}`;
 }
-
-function labelFor(t: "wall" | "divider" | "area") {
-  if (t === "wall") return "Wand";
-  if (t === "divider") return "Trennlinie";
-  return "Bereich";
-}
-

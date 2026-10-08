@@ -13,7 +13,9 @@ import {
   Gamepad2,
 } from "lucide-react";
 import { useAdminStore } from "@/lib/store";
-import type { Resource, Table, TableSize, FloorPlanElement } from "@/lib/types";
+import { useAccess } from "@/components/access-provider";
+import { adminErrorMessage } from "@/lib/admin-errors";
+import type { Resource, Table, TableSize, FloorPlanElement, FloorPoint } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import { Canvas } from "./canvas";
@@ -25,21 +27,78 @@ import { AREA_COLOR_PALETTE, formatCoord, BASELINE_ZOOM } from "./types";
 import { contentBounds, splitPolylineAtSegment } from "./geometry";
 import { getTableDims, getResourceDims, SIZE_LABELS, STATUS_COLORS, STATUS_LABELS } from "./table-dims";
 import { getTableTimer, type TableTimer } from "./table-timer";
+import { useCoarsePointer } from "./use-coarse-pointer";
+import { LabelEditor } from "./label-editor";
+
+// Height of the canvas: what is left of the window below it, within limits.
+const MIN_CANVAS_HEIGHT = 480;
+const MAX_CANVAS_HEIGHT = 1000;
+// Kept free below the canvas: the legend (live plan), and in the editor also
+// the row of tables that are not placed yet.
+const LIVE_RESERVE = 52;
+const EDITOR_RESERVE = 132;
+
+const AREA_COLOR_NAMES: Record<string, string> = {
+  "#ef4444": "Rot",
+  "#f97316": "Orange",
+  "#eab308": "Gelb",
+  "#22c55e": "Grün",
+  "#06b6d4": "Türkis",
+  "#3b82f6": "Blau",
+  "#8b5cf6": "Violett",
+  "#ec4899": "Pink",
+};
+
+const ELEMENT_LABELS: Record<FloorPlanElement["type"], string> = {
+  wall: "Wand",
+  divider: "Trennlinie",
+  door: "Tür",
+  label: "Beschriftung",
+  areaShape: "Bereich",
+};
+
+function isTypingTarget(t: EventTarget | null) {
+  const el = t as HTMLElement | null;
+  if (!el) return false;
+  return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable;
+}
+
+/** The nearest ancestor that scrolls (the admin shell's page area). */
+function scrollParent(el: HTMLElement): HTMLElement | null {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const overflow = getComputedStyle(p).overflowY;
+    if (overflow === "auto" || overflow === "scroll") return p;
+  }
+  return null;
+}
 
 interface FloorPlanViewProps {
   onEditTable?: (table: Table) => void;
   onAddTable?: () => void;
+  /** Asks to delete a table (the host confirms). Offered in the table menu. */
+  onDeleteTable?: (table: Table) => void;
   onSelectTable?: (table: Table | null) => void;
   onSelectResource?: (resource: Resource | null) => void;
+  /**
+   * The live plan: nothing can be moved, tables show their timers, and a
+   * click or tap on a table reports it through `onSelectTable`.
+   */
   readOnly?: boolean;
+  /**
+   * Optional: the table the host shows details for. When it goes back to
+   * `null` (the panel was closed) the highlight on the plan goes with it.
+   */
+  selectedTableId?: string | null;
 }
 
 export function FloorPlanView({
   onEditTable,
   onAddTable,
+  onDeleteTable,
   onSelectTable,
   onSelectResource,
   readOnly = false,
+  selectedTableId,
 }: FloorPlanViewProps) {
   const {
     tables,
@@ -54,10 +113,41 @@ export function FloorPlanView({
     updateFloorPlanElements,
     updateArea,
     modal,
+    showNotice,
   } = useAdminStore();
   // Global keyboard shortcuts (tools, delete, undo, space-pan) must not fire
   // while an admin modal is open on top of the plan.
   const modalOpen = modal.type !== "none";
+
+  // What this person may change. The live plan changes nothing. In the
+  // editor the plan itself (positions, sizes, walls, labels) needs
+  // `floorplan.edit`, the tables (name, seats, area) `tables.manage`, and
+  // the state of a table `tables.set_status`. The server checks the same.
+  const { can } = useAccess();
+  const canEditPlan = !readOnly && can("floorplan.edit");
+  const canManage = !readOnly && can("tables.manage");
+  const canSetStatus = !readOnly && can("tables.set_status");
+  const coarse = useCoarsePointer();
+
+  // A request the server refuses anyway answers in German; say so.
+  const attempt = useCallback(
+    (work: Promise<unknown>) => {
+      work.catch((err: unknown) => showNotice({ text: adminErrorMessage(err), tone: "error" }));
+    },
+    [showNotice],
+  );
+  const saveTable = useCallback(
+    (id: string, data: Record<string, unknown>) => attempt(updateTable(id, data)),
+    [attempt, updateTable],
+  );
+  const saveResource = useCallback(
+    (id: string, data: Record<string, unknown>) => attempt(updateResource(id, data)),
+    [attempt, updateResource],
+  );
+  const saveArea = useCallback(
+    (id: string, data: Record<string, unknown>) => attempt(updateArea(id, data)),
+    [attempt, updateArea],
+  );
 
   const { state, dispatch, snapshot } = useEditorState();
   const [selectedAreaId, setSelectedAreaId] = useState<string>("all");
@@ -69,6 +159,7 @@ export function FloorPlanView({
   const [hint, setHint] = useState<string | null>(null);
   const [spacebarPan, setSpacebarPan] = useState(false);
   const [vpSize, setVpSize] = useState({ w: 0, h: 0 });
+  const [menuAnchorKey, setMenuAnchorKey] = useState(0);
 
   // Stable callback so the canvas's resize observer effect doesn't re-attach
   // on every parent render (which used to feed back into setVpSize and cause
@@ -82,7 +173,9 @@ export function FloorPlanView({
   // element, etc). Without this, adding the first wall on an empty restaurant
   // would cause the view to snap to that wall.
   const userInteractedRef = useRef(false);
-  const initFitDoneRef = useRef(false);
+  // What the last automatic fit was made for (canvas size, and on the live
+  // plan also the extent of the plan), so the same input fits only once.
+  const fittedForRef = useRef<string | null>(null);
 
   // Space = pan is only hijacked while the canvas wrapper has focus or the
   // pointer is over it; elsewhere on the page Space keeps its default
@@ -152,7 +245,7 @@ export function FloorPlanView({
 
   // ── Spacebar = temporary Pan ───────────────────────────────────────
   useEffect(() => {
-    if (readOnly) return;
+    if (!canEditPlan) return;
     function isTextInput(t: EventTarget | null) {
       const el = t as HTMLElement | null;
       if (!el) return false;
@@ -177,13 +270,14 @@ export function FloorPlanView({
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
     };
-  }, [spacebarPan, readOnly, modalOpen]);
+  }, [spacebarPan, canEditPlan, modalOpen]);
   // If a modal opens mid-press, don't leave the canvas stuck in pan mode.
   const effectiveSpacebarPan = spacebarPan && !modalOpen;
 
-  // ── Tool keybindings (V/H/W/D/R/A/T/E) ─────────────────────────────
+  // ── Tool keybindings (V/H/W/D/O/A/T/E) ─────────────────────────────
+  // R is not a tool: it turns what is selected (further down).
   useEffect(() => {
-    if (readOnly) return;
+    if (!canEditPlan) return;
     function isTextInput(t: EventTarget | null) {
       const el = t as HTMLElement | null;
       if (!el) return false;
@@ -199,7 +293,7 @@ export function FloorPlanView({
         h: "pan",
         w: "wall",
         d: "divider",
-        r: "door",
+        o: "door",
         a: "area",
         t: "label",
         e: "eraser",
@@ -212,11 +306,11 @@ export function FloorPlanView({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [dispatch, readOnly, modalOpen]);
+  }, [dispatch, canEditPlan, modalOpen]);
 
   // ── Undo/redo (Ctrl+Z / Ctrl+Shift+Z) ──────────────────────────────
   useEffect(() => {
-    if (readOnly) return;
+    if (!canEditPlan) return;
     function isTextInput(t: EventTarget | null) {
       const el = t as HTMLElement | null;
       if (!el) return false;
@@ -246,11 +340,11 @@ export function FloorPlanView({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [state.undoStack, state.redoStack, floorPlanElements, dispatch, commitElements, readOnly, modalOpen]);
+  }, [state.undoStack, state.redoStack, floorPlanElements, dispatch, commitElements, canEditPlan, modalOpen]);
 
   // ── Delete / Backspace ─────────────────────────────────────────────
   useEffect(() => {
-    if (readOnly) return;
+    if (!canEditPlan) return;
     function isTextInput(t: EventTarget | null) {
       const el = t as HTMLElement | null;
       if (!el) return false;
@@ -302,39 +396,51 @@ export function FloorPlanView({
         dispatch({ type: "set-selection", selection: null });
       } else if (sel.kind === "table") {
         // Don't delete the table; just unplace it.
-        updateTable(sel.id, { posX: null, posY: null });
+        saveTable(sel.id, { posX: null, posY: null });
       } else if (sel.kind === "resource") {
         // Don't delete the activity; just unplace it.
-        updateResource(sel.id, { posX: null, posY: null });
+        saveResource(sel.id, { posX: null, posY: null });
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [state.selection, floorPlanElements, snapshot, commitElements, dispatch, updateTable, updateResource, readOnly, modalOpen]);
+  }, [state.selection, floorPlanElements, snapshot, commitElements, dispatch, saveTable, saveResource, canEditPlan, modalOpen]);
 
-  // ── Initial auto-fit ───────────────────────────────────────────────
-  // Once the viewport is sized: if there's content, fit to it; otherwise
-  // set a sensible default zoom (initial state is zoom=1 which makes a
-  // 100-unit world a tiny patch in the corner). Re-evaluates while
-  // userInteractedRef is false, so late-arriving data still triggers a fit.
+  // ── Fit to what is placed ──────────────────────────────────────────
+  // Until somebody pans, zooms or edits, the view shows everything that is
+  // placed as large as the canvas allows. It follows when the canvas changes
+  // size (a tablet turned on its side, the window resized) and, on the live
+  // plan, when the plan itself changes. In the editor a change of the plan
+  // never moves the view: adding a wall must not make the room jump.
+  const planBounds = useMemo(
+    () =>
+      contentBounds(
+        placedTables,
+        floorPlanElements,
+        getTableDims,
+        placedResources.map((r) => ({ x: r.posX!, y: r.posY!, ...getResourceDims(r) })),
+      ),
+    [placedTables, floorPlanElements, placedResources],
+  );
   useEffect(() => {
-    if (initFitDoneRef.current) return;
     if (vpSize.w === 0 || vpSize.h === 0) return;
-    if (userInteractedRef.current) {
-      initFitDoneRef.current = true;
-      return;
-    }
+    if (userInteractedRef.current) return;
 
-    const bounds = contentBounds(placedTables, floorPlanElements, getTableDims);
+    const bounds = planBounds;
     const hasContent = bounds && (bounds.maxX - bounds.minX >= 1 || bounds.maxY - bounds.minY >= 1);
 
     if (hasContent) {
-      initFitDoneRef.current = true;
+      const size = `${vpSize.w}x${vpSize.h}`;
+      const key = readOnly
+        ? `${size}|${bounds.minX},${bounds.minY},${bounds.maxX},${bounds.maxY}`
+        : size;
+      if (fittedForRef.current === key) return;
+      fittedForRef.current = key;
       dispatch({ type: "fit-to", bounds, viewportW: vpSize.w, viewportH: vpSize.h });
-    } else {
-      // Tentative default while we wait for content. Don't set initFitDoneRef
-      // so the effect re-runs and fits when content arrives. Only override
-      // if the viewport is still at its initial state (BASELINE_ZOOM, no pan).
+    } else if (fittedForRef.current == null) {
+      // Tentative default while we wait for content (initial state is the
+      // 100 % zoom with the origin in the corner). Only override if the
+      // viewport is still at its initial state (BASELINE_ZOOM, no pan).
       const v = state.viewport;
       if (v.zoom === BASELINE_ZOOM && v.panX === 0 && v.panY === 0) {
         dispatch({
@@ -343,7 +449,37 @@ export function FloorPlanView({
         });
       }
     }
-  }, [vpSize, placedTables, floorPlanElements, state.viewport, dispatch]);
+  }, [vpSize, planBounds, readOnly, state.viewport, dispatch]);
+
+  // ── Canvas height: use what the window has left ────────────────────
+  const canvasWrapRef = useRef<HTMLDivElement>(null);
+  const [canvasHeight, setCanvasHeight] = useState<number | null>(null);
+  const toolRailShown = canEditPlan;
+  useEffect(() => {
+    const el = canvasWrapRef.current;
+    const scroller = el ? scrollParent(el) : null;
+    if (!el || !scroller) return;
+    const measure = () => {
+      const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+      const free = scroller.clientHeight - top - (readOnly ? LIVE_RESERVE : EDITOR_RESERVE);
+      const next = Math.round(Math.max(MIN_CANVAS_HEIGHT, Math.min(MAX_CANVAS_HEIGHT, free)));
+      setCanvasHeight((prev) => (prev === next ? prev : next));
+    };
+    const ro = new ResizeObserver(measure);
+    ro.observe(scroller);
+    return () => ro.disconnect();
+    // What stands above the canvas (the row of areas, the tools) moves it.
+  }, [readOnly, areas.length, toolRailShown]);
+
+  // The host closed its details: drop the highlight of that table.
+  const lastSelectedTableIdRef = useRef(selectedTableId);
+  useEffect(() => {
+    const before = lastSelectedTableIdRef.current;
+    lastSelectedTableIdRef.current = selectedTableId;
+    if (before != null && selectedTableId === null) {
+      dispatch({ type: "set-selection", selection: null });
+    }
+  }, [selectedTableId, dispatch]);
 
   // ── Selected table convenience ─────────────────────────────────────
   const selectedTable = useMemo(() => {
@@ -363,6 +499,25 @@ export function FloorPlanView({
     if (sel?.kind !== "resource") return null;
     return resources.find((r) => r.id === sel.id) ?? null;
   }, [state.selection, resources]);
+
+  // The selection bar floats over the canvas. It stands at the top while
+  // the selection is in the lower half of the canvas and at the bottom
+  // otherwise, so it never lies on the table it belongs to.
+  const selectionBarAtBottom = useMemo(() => {
+    let y: number | null = null;
+    if (selectedTable && selectedTable.posY != null) {
+      y = selectedTable.posY + getTableDims(selectedTable).h / 2;
+    } else if (selectedResource && selectedResource.posY != null) {
+      y = selectedResource.posY + getResourceDims(selectedResource).h / 2;
+    } else if (selectedElement) {
+      y =
+        selectedElement.type === "door" || selectedElement.type === "label"
+          ? selectedElement.y
+          : selectedElement.points.reduce((sum, p) => sum + p.y, 0) / Math.max(1, selectedElement.points.length);
+    }
+    if (y == null || vpSize.h === 0) return false;
+    return y * state.viewport.zoom + state.viewport.panY < vpSize.h / 2;
+  }, [selectedTable, selectedResource, selectedElement, state.viewport, vpSize.h]);
 
   // ── Place an unplaced table into the next free spot ────────────────
   const placeTable = useCallback(
@@ -400,20 +555,17 @@ export function FloorPlanView({
     [tables, placedTables, updateTablePosition],
   );
 
-  const rotateSelectedTable = useCallback(async () => {
+  const rotateSelectedTable = useCallback(() => {
     if (!selectedTable) return;
-    await updateTable(selectedTable.id, {
+    saveTable(selectedTable.id, {
       rotation: ((selectedTable.rotation ?? 0) + 90) % 360,
     });
-  }, [selectedTable, updateTable]);
+  }, [selectedTable, saveTable]);
 
-  const cycleSizeSelectedTable = useCallback(async () => {
+  const cycleSizeSelectedTable = useCallback(() => {
     if (!selectedTable) return;
-    const sizes: TableSize[] = ["sm", "md", "lg"];
-    const idx = sizes.indexOf(selectedTable.size ?? "md");
-    const next = sizes[(idx + 1) % sizes.length];
-    await updateTable(selectedTable.id, { size: next });
-  }, [selectedTable, updateTable]);
+    saveTable(selectedTable.id, { size: nextSize(selectedTable.size) });
+  }, [selectedTable, saveTable]);
 
   // ── Place an unplaced activity into the next free spot ─────────────
   const placeResource = useCallback(
@@ -451,14 +603,86 @@ export function FloorPlanView({
     [resources, placedTables, placedResources, updateResourcePosition],
   );
 
-  const rotateSelectedResource = useCallback(async () => {
+  const rotateSelectedResource = useCallback(() => {
     if (!selectedResource) return;
-    await updateResource(selectedResource.id, {
+    saveResource(selectedResource.id, {
       rotation: ((selectedResource.rotation ?? 0) + 90) % 360,
     });
-  }, [selectedResource, updateResource]);
+  }, [selectedResource, saveResource]);
+
+  const rotateDoor = useCallback(
+    (id: string) => {
+      snapshot(floorPlanElements);
+      commitElements(floorPlanElements.map((e) => (e.id === id && e.type === "door" ? { ...e, angle: (e.angle + 90) % 360 } : e)));
+    },
+    [floorPlanElements, snapshot, commitElements],
+  );
+  const flipDoor = useCallback(
+    (id: string) => {
+      snapshot(floorPlanElements);
+      commitElements(floorPlanElements.map((e) => (e.id === id && e.type === "door" ? { ...e, flipped: !e.flipped } : e)));
+    },
+    [floorPlanElements, snapshot, commitElements],
+  );
+
+  // ── R turns the selection by 90° ───────────────────────────────────
+  // The selection bar says "Drehen (R)"; the door tool is on O.
+  useEffect(() => {
+    if (!canEditPlan) return;
+    function onKey(e: KeyboardEvent) {
+      if (isTypingTarget(e.target) || modalOpen) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key.toLowerCase() !== "r") return;
+      if (selectedTable) rotateSelectedTable();
+      else if (selectedResource) rotateSelectedResource();
+      else if (selectedElement?.type === "door") rotateDoor(selectedElement.id);
+      else return;
+      e.preventDefault();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [canEditPlan, modalOpen, selectedTable, selectedResource, selectedElement, rotateSelectedTable, rotateSelectedResource, rotateDoor]);
+
+  // ── Label text: a small field on the plan, not a browser prompt ────
+  const [labelEditor, setLabelEditor] = useState<{
+    /** The label being renamed, or null for a new one. */
+    id: string | null;
+    x: number;
+    y: number;
+    text: string;
+  } | null>(null);
+  const requestLabel = useCallback((at: FloorPoint) => {
+    setLabelEditor({ id: null, x: at.x, y: at.y, text: "" });
+  }, []);
+  const editLabel = useCallback(
+    (id: string) => {
+      const el = floorPlanElements.find((e) => e.id === id);
+      if (!el || el.type !== "label") return;
+      setLabelEditor({ id, x: el.x, y: el.y, text: el.text });
+    },
+    [floorPlanElements],
+  );
+  const saveLabel = useCallback(() => {
+    const editor = labelEditor;
+    if (!editor) return;
+    setLabelEditor(null);
+    const text = editor.text.trim();
+    if (text === "") return;
+    if (editor.id) {
+      const current = floorPlanElements.find((e) => e.id === editor.id);
+      if (!current || current.type !== "label" || current.text === text) return;
+      snapshot(floorPlanElements);
+      commitElements(floorPlanElements.map((e) => (e.id === editor.id && e.type === "label" ? { ...e, text } : e)));
+      return;
+    }
+    const id = crypto.randomUUID();
+    snapshot(floorPlanElements);
+    commitElements([...floorPlanElements, { id, type: "label", x: editor.x, y: editor.y, text }]);
+    dispatch({ type: "set-selection", selection: { kind: "element", id } });
+  }, [labelEditor, floorPlanElements, snapshot, commitElements, dispatch]);
 
   // ── Context menu builders ──────────────────────────────────────────
+  // Every entry needs the permission its request needs.
   const buildTableMenu = useCallback(
     (id: string): MenuItem[] => {
       const t = tables.find((x) => x.id === id);
@@ -466,7 +690,7 @@ export function FloorPlanView({
       const items: MenuItem[] = [
         { kind: "header", label: t.name },
       ];
-      if (onEditTable) {
+      if (onEditTable && canManage) {
         items.push({
           kind: "item",
           label: "Bearbeiten",
@@ -474,43 +698,63 @@ export function FloorPlanView({
           onClick: () => onEditTable(t),
         });
       }
-      items.push(
-        { kind: "item", label: "Drehen 90°", icon: <RotateCw className="w-3.5 h-3.5" />, onClick: () => updateTable(id, { rotation: ((t.rotation ?? 0) + 90) % 360 }) },
-        { kind: "item", label: `Größe → ${SIZE_LABELS[(["sm","md","lg"] as TableSize[])[((["sm","md","lg"] as TableSize[]).indexOf(t.size ?? "md") + 1) % 3]]}`, onClick: () => cycleSizeSelectedTable() },
-        {
+      if (canEditPlan) {
+        items.push(
+          { kind: "item", label: "Drehen 90°", icon: <RotateCw className="w-3.5 h-3.5" />, onClick: () => saveTable(id, { rotation: ((t.rotation ?? 0) + 90) % 360 }) },
+          { kind: "item", label: `Größe → ${SIZE_LABELS[nextSize(t.size)]}`, onClick: () => saveTable(id, { size: nextSize(t.size) }) },
+        );
+      }
+      if (canSetStatus) {
+        items.push({
           kind: "submenu",
           label: "Status ändern",
           items: (Object.entries(STATUS_LABELS) as [keyof typeof STATUS_LABELS, string][]).map(([s, label]) => ({
             kind: "item",
             label,
             icon: <span className={cn("w-2 h-2 rounded-full", STATUS_COLORS[s].dot)} />,
-            onClick: () => updateTable(id, { status: s }),
+            onClick: () => saveTable(id, { status: s }),
           })),
-        },
-        {
+        });
+      }
+      if (canManage) {
+        items.push({
           kind: "submenu",
           label: "Bereich",
           items: [
-            { kind: "item", label: "Kein Bereich", onClick: () => updateTable(id, { areaId: null }) },
+            { kind: "item", label: "Kein Bereich", onClick: () => saveTable(id, { areaId: null }) },
             ...areas.map<MenuItem>((a) => ({
               kind: "item",
               label: a.name,
               icon: a.color ? <span className="w-2 h-2 rounded-full" style={{ background: a.color }} /> : undefined,
-              onClick: () => updateTable(id, { areaId: a.id }),
+              onClick: () => saveTable(id, { areaId: a.id }),
             })),
           ],
-        },
-        { kind: "separator" },
-        {
+        });
+      }
+      if (canEditPlan) {
+        items.push(
+          { kind: "separator" },
+          {
+            kind: "item",
+            label: "Vom Plan entfernen",
+            icon: <Move className="w-3.5 h-3.5" />,
+            onClick: () => saveTable(id, { posX: null, posY: null }),
+          },
+        );
+      }
+      if (onDeleteTable && canManage) {
+        if (!canEditPlan) items.push({ kind: "separator" });
+        items.push({
           kind: "item",
-          label: "Vom Plan entfernen",
-          icon: <Move className="w-3.5 h-3.5" />,
-          onClick: () => updateTable(id, { posX: null, posY: null }),
-        },
-      );
+          label: "Tisch löschen …",
+          icon: <Trash2 className="w-3.5 h-3.5" />,
+          danger: true,
+          onClick: () => onDeleteTable(t),
+        });
+      }
       return items;
     },
-    [tables, areas, onEditTable, updateTable, cycleSizeSelectedTable],
+    [tables, areas, onEditTable, onDeleteTable, saveTable, canManage, canEditPlan, canSetStatus],
   );
 
   const buildResourceMenu = useCallback(
@@ -531,18 +775,18 @@ export function FloorPlanView({
           kind: "item",
           label: "Drehen 90°",
           icon: <RotateCw className="w-3.5 h-3.5" />,
-          onClick: () => updateResource(id, { rotation: ((r.rotation ?? 0) + 90) % 360 }),
+          onClick: () => saveResource(id, { rotation: ((r.rotation ?? 0) + 90) % 360 }),
         },
         { kind: "separator" },
         {
           kind: "item",
           label: "Vom Plan entfernen",
           icon: <Move className="w-3.5 h-3.5" />,
-          onClick: () => updateResource(id, { posX: null, posY: null }),
+          onClick: () => saveResource(id, { posX: null, posY: null }),
         },
       ];
     },
-    [resources, updateResource],
+    [resources, saveResource],
   );
 
   const buildElementMenu = useCallback(
@@ -553,18 +797,18 @@ export function FloorPlanView({
       if (el.type === "wall") {
         items.push(
           { kind: "header", label: "Wand" },
-          { kind: "item", label: "→ Trennlinie", icon: <ArrowRightLeft className="w-3.5 h-3.5" />, onClick: () => commitElements(floorPlanElements.map((e) => e.id === id && e.type === "wall" ? { id: e.id, type: "divider" as const, points: e.points } : e)) },
+          { kind: "item", label: "In Trennlinie umwandeln", icon: <ArrowRightLeft className="w-3.5 h-3.5" />, onClick: () => commitElements(floorPlanElements.map((e) => e.id === id && e.type === "wall" ? { id: e.id, type: "divider" as const, points: e.points } : e)) },
         );
       } else if (el.type === "divider") {
         items.push(
           { kind: "header", label: "Trennlinie" },
-          { kind: "item", label: "→ Wand", icon: <ArrowRightLeft className="w-3.5 h-3.5" />, onClick: () => commitElements(floorPlanElements.map((e) => e.id === id && e.type === "divider" ? { id: e.id, type: "wall" as const, points: e.points } : e)) },
+          { kind: "item", label: "In Wand umwandeln", icon: <ArrowRightLeft className="w-3.5 h-3.5" />, onClick: () => commitElements(floorPlanElements.map((e) => e.id === id && e.type === "divider" ? { id: e.id, type: "wall" as const, points: e.points } : e)) },
         );
       } else if (el.type === "door") {
         items.push(
           { kind: "header", label: "Tür" },
-          { kind: "item", label: "Drehen 90°", icon: <RotateCw className="w-3.5 h-3.5" />, onClick: () => commitElements(floorPlanElements.map((e) => e.id === id && e.type === "door" ? { ...e, angle: (e.angle + 90) % 360 } : e)) },
-          { kind: "item", label: "Spiegeln", icon: <FlipHorizontal className="w-3.5 h-3.5" />, onClick: () => commitElements(floorPlanElements.map((e) => e.id === id && e.type === "door" ? { ...e, flipped: !e.flipped } : e)) },
+          { kind: "item", label: "Drehen 90°", icon: <RotateCw className="w-3.5 h-3.5" />, onClick: () => rotateDoor(id) },
+          { kind: "item", label: "Spiegeln", icon: <FlipHorizontal className="w-3.5 h-3.5" />, onClick: () => flipDoor(id) },
         );
       } else if (el.type === "label") {
         items.push(
@@ -573,32 +817,27 @@ export function FloorPlanView({
             kind: "item",
             label: "Text bearbeiten",
             icon: <Pencil className="w-3.5 h-3.5" />,
-            onClick: () => {
-              const labelEl = floorPlanElements.find((e) => e.id === id);
-              if (!labelEl || labelEl.type !== "label") return;
-              const next = window.prompt("Text:", labelEl.text);
-              if (next == null) return;
-              commitElements(floorPlanElements.map((e) => e.id === id && e.type === "label" ? { ...e, text: next } : e));
-            },
+            onClick: () => editLabel(id),
           },
         );
       } else if (el.type === "areaShape") {
         const area = areas.find((a) => a.id === el.areaId);
         items.push(
           { kind: "header", label: `Bereich: ${area?.name ?? "?"}` },
-          {
-            kind: "submenu",
-            label: "Farbe",
-            icon: <Palette className="w-3.5 h-3.5" />,
-            items: AREA_COLOR_PALETTE.map((c) => ({
-              kind: "item",
-              label: c,
-              icon: <span className="w-3 h-3 rounded-sm" style={{ background: c }} />,
-              onClick: () => {
-                if (area) updateArea(area.id, { color: c });
-              },
-            })),
-          },
+          // The colour belongs to the area, which is table management.
+          ...(canManage && area
+            ? [{
+                kind: "submenu" as const,
+                label: "Farbe",
+                icon: <Palette className="w-3.5 h-3.5" />,
+                items: AREA_COLOR_PALETTE.map<MenuItem>((c) => ({
+                  kind: "item",
+                  label: AREA_COLOR_NAMES[c] ?? c,
+                  icon: <span className="w-3 h-3 rounded-sm" style={{ background: c }} />,
+                  onClick: () => saveArea(area.id, { color: c }),
+                })),
+              }]
+            : []),
           {
             kind: "submenu",
             label: "Bereich zuweisen",
@@ -651,7 +890,7 @@ export function FloorPlanView({
       });
       return items;
     },
-    [floorPlanElements, areas, commitElements, snapshot, dispatch, updateArea],
+    [floorPlanElements, areas, commitElements, snapshot, dispatch, saveArea, canManage, rotateDoor, flipDoor, editLabel],
   );
 
   const buildVertexMenu = useCallback(
@@ -684,18 +923,23 @@ export function FloorPlanView({
 
   const buildEmptyMenu = useCallback(
     (worldX: number, worldY: number): MenuItem[] => {
-      return [
+      const items: MenuItem[] = [
         { kind: "header", label: `Hier (${formatCoord(worldX)}, ${formatCoord(worldY)})` },
-        { kind: "item", label: "Wand starten", onClick: () => dispatch({ type: "set-tool", tool: "wall" }) },
-        { kind: "item", label: "Bereich starten", onClick: () => dispatch({ type: "set-tool", tool: "area" }) },
-        { kind: "item", label: "Beschriftung hinzufügen", onClick: () => dispatch({ type: "set-tool", tool: "label" }) },
-        { kind: "separator" },
-        ...(onAddTable
-          ? [{ kind: "item" as const, label: "Neuer Tisch", icon: <Plus className="w-3.5 h-3.5" />, onClick: onAddTable }]
-          : []),
       ];
+      if (canEditPlan) {
+        items.push(
+          { kind: "item", label: "Wand zeichnen", onClick: () => dispatch({ type: "set-tool", tool: "wall" }) },
+          { kind: "item", label: "Bereich zeichnen", onClick: () => dispatch({ type: "set-tool", tool: "area" }) },
+          { kind: "item", label: "Beschriftung hinzufügen", onClick: () => requestLabel({ x: Math.round(worldX), y: Math.round(worldY) }) },
+        );
+      }
+      if (onAddTable && canManage) {
+        if (canEditPlan) items.push({ kind: "separator" });
+        items.push({ kind: "item", label: "Neuer Tisch", icon: <Plus className="w-3.5 h-3.5" />, onClick: onAddTable });
+      }
+      return items;
     },
-    [dispatch, onAddTable],
+    [dispatch, onAddTable, canEditPlan, canManage, requestLabel],
   );
 
   // ── Canvas callbacks ───────────────────────────────────────────────
@@ -739,43 +983,42 @@ export function FloorPlanView({
         | { kind: "vertex"; elementId: string; index: number }
         | { kind: "empty"; worldX: number; worldY: number },
     ) => {
-      if (readOnly) {
-        if (target.kind === "table") {
-          // read-only: only show "details"
-          setContextMenu({
-            x: clientX,
-            y: clientY,
-            items: [
-              { kind: "header", label: tables.find((t) => t.id === target.id)?.name ?? "" },
-            ],
-          });
-        } else if (target.kind === "resource") {
-          setContextMenu({
-            x: clientX,
-            y: clientY,
-            items: [
-              { kind: "header", label: resources.find((r) => r.id === target.id)?.name ?? "" },
-            ],
-          });
-        }
-        return;
-      }
+      // The live plan has no menu: a right click or a long press on a table
+      // selects it like a click, and the host shows its details.
+      if (readOnly) return;
       let items: MenuItem[] = [];
       if (target.kind === "table") items = buildTableMenu(target.id);
-      else if (target.kind === "resource") items = buildResourceMenu(target.id);
+      else if (target.kind === "resource") items = canEditPlan ? buildResourceMenu(target.id) : [];
       else if (target.kind === "element") items = buildElementMenu(target.id, target.segmentIndex);
       else if (target.kind === "vertex") items = buildVertexMenu(target.elementId, target.index);
       else items = buildEmptyMenu(target.worldX, target.worldY);
-      if (items.length > 0) setContextMenu({ x: clientX, y: clientY, items });
+      // A menu with nothing but its heading is no menu.
+      if (items.some((it) => it.kind === "item" || it.kind === "submenu")) {
+        setMenuAnchorKey((k) => k + 1);
+        setContextMenu({ x: clientX, y: clientY, items });
+      }
     },
-    [readOnly, tables, resources, buildTableMenu, buildResourceMenu, buildElementMenu, buildVertexMenu, buildEmptyMenu],
+    [readOnly, canEditPlan, buildTableMenu, buildResourceMenu, buildElementMenu, buildVertexMenu, buildEmptyMenu],
+  );
+
+  /** "Mehr" in the selection bar: the same menu, below the button. */
+  const openSelectionMenu = useCallback(
+    (anchor: HTMLElement) => {
+      const sel = state.selection;
+      if (!sel) return;
+      const rect = anchor.getBoundingClientRect();
+      if (sel.kind === "table") onCanvasContextRequest(rect.left, rect.bottom + 4, { kind: "table", id: sel.id });
+      else if (sel.kind === "resource") onCanvasContextRequest(rect.left, rect.bottom + 4, { kind: "resource", id: sel.id });
+      else if (sel.kind === "element") onCanvasContextRequest(rect.left, rect.bottom + 4, { kind: "element", id: sel.id });
+    },
+    [state.selection, onCanvasContextRequest],
   );
 
   const onCanvasTableActivate = useCallback(
     (t: Table) => {
-      if (onEditTable) onEditTable(t);
+      if (onEditTable && canManage) onEditTable(t);
     },
-    [onEditTable],
+    [onEditTable, canManage],
   );
 
   // ── Toolbar handlers ───────────────────────────────────────────────
@@ -817,13 +1060,16 @@ export function FloorPlanView({
   return (
     <div className="flex flex-col gap-3">
       {/* Area tabs (also acts as a 'focus' filter — non-active tables dim) */}
-      <div className="flex items-center gap-1.5 flex-wrap">
+      {/* One row that scrolls sideways on a phone, so the areas do not push
+          the plan off the screen. */}
+      <div className="flex items-center gap-1.5 flex-wrap max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:-mx-4 max-sm:px-4 pointer-coarse:gap-y-2.5">
         {areaOptions.map((a) => (
           <button
             key={a.id}
             onClick={() => { setSelectedAreaId(a.id); setSelection(null); }}
             className={cn(
-              "flex items-center gap-1.5 px-3 h-7 rounded-full text-xs font-bold uppercase tracking-[0.04em] transition-colors",
+              // For a finger: 36 px to look at, 44 px to hit.
+              "relative flex flex-shrink-0 items-center gap-1.5 px-3 h-7 pointer-coarse:h-9 pointer-coarse:px-4 pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1 rounded-full text-xs font-bold uppercase tracking-[0.04em] whitespace-nowrap transition-colors",
               selectedAreaId === a.id
                 ? "bg-[var(--color-primary)] text-white"
                 : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]",
@@ -837,9 +1083,11 @@ export function FloorPlanView({
         ))}
       </div>
 
-      <div className="flex gap-3 items-stretch">
+      {/* On a phone the tools lie in a row above the canvas, which then has
+          the whole width. */}
+      <div className="flex flex-col sm:flex-row gap-3 items-stretch">
         {/* Tool rail */}
-        {!readOnly && (
+        {toolRailShown && (
           <ToolRail
             tool={state.tool}
             onToolChange={(tool) => dispatch({ type: "set-tool", tool })}
@@ -860,20 +1108,22 @@ export function FloorPlanView({
             onToggleSeats={() => dispatch({ type: "toggle-seats" })}
             onZoomIn={() => zoomBy(1)}
             onZoomOut={() => zoomBy(-1)}
-            onResetView={() => dispatch({ type: "reset-view" })}
+            onResetView={() => { userInteractedRef.current = true; dispatch({ type: "reset-view" }); }}
             onFitToContent={fitToContent}
             onUndo={undoOne}
             onRedo={redoOne}
-            readOnly={readOnly}
+            readOnly={!canEditPlan}
           />
 
           {/* Canvas + floating overlays. SelectionBar and Hint are absolutely
               positioned over the canvas so toggling them never reflows the
               canvas (which would shift the world view on every click). */}
           <div
+            ref={canvasWrapRef}
             data-fp-viewport
             tabIndex={0}
-            className="relative flex flex-1 min-h-[480px] outline-none"
+            className="relative flex flex-none min-h-[480px] outline-none"
+            style={{ height: canvasHeight ?? MIN_CANVAS_HEIGHT }}
             onFocus={() => { canvasFocusedRef.current = true; }}
             onBlur={() => { canvasFocusedRef.current = false; }}
             onPointerEnter={() => { pointerOverCanvasRef.current = true; }}
@@ -892,16 +1142,23 @@ export function FloorPlanView({
               gridVisible={state.gridVisible}
               gridStep={state.gridStep}
               showSeats={state.showSeats}
-              readOnly={readOnly}
+              readOnly={!canEditPlan}
+              coarse={coarse}
+              live={readOnly}
               onSelectionChange={setSelection}
               onViewportChange={setViewport}
               onElementsCommit={commitElements}
               onTableMove={(id, x, y) => { userInteractedRef.current = true; updateTablePosition(id, x, y); }}
               onResourceMove={(id, x, y) => { userInteractedRef.current = true; updateResourcePosition(id, x, y); }}
-              onTableAreaChange={(tableId, areaId) => updateTable(tableId, { areaId })}
+              // A table dragged into another area changes its area, which
+              // is table management.
+              onTableAreaChange={canManage ? (tableId, areaId) => saveTable(tableId, { areaId }) : undefined}
               onSnapshot={snapshot}
               onContextRequest={onCanvasContextRequest}
               onTableActivate={onCanvasTableActivate}
+              onLabelRequest={requestLabel}
+              onLabelEdit={editLabel}
+              onNotice={(text) => showNotice({ text, tone: "error" })}
               onHintChange={setHint}
               onViewportSize={onViewportSize}
               spacebarPan={effectiveSpacebarPan}
@@ -909,28 +1166,47 @@ export function FloorPlanView({
             />
 
             {/* Floating selection bar */}
-            {!readOnly && (selectedTable || selectedResource || selectedElement) && (
-              <div className="absolute top-2 left-2 z-30 rounded-md bg-[var(--color-surface-container-highest)]/95 backdrop-blur px-1.5 py-1 shadow border border-[var(--color-outline-variant)]/40">
+            {(canEditPlan || canManage) && (selectedTable || selectedResource || selectedElement) && (
+              <div
+                data-fp-selection-bar
+                className={cn(
+                  "absolute left-2 z-30 max-w-[calc(100%-1rem)] rounded-md bg-[var(--color-surface-container-highest)]/95 backdrop-blur px-1.5 py-1 shadow border border-[var(--color-outline-variant)]/40",
+                  selectionBarAtBottom ? "bottom-8" : "top-2",
+                )}
+              >
                 {selectedTable && (
                   <SelectionBar
                     kind="table"
+                    label={selectedTable.name}
                     size={selectedTable.size}
-                    onRotate={rotateSelectedTable}
-                    onCycleSize={cycleSizeSelectedTable}
-                    onEdit={onEditTable ? () => onEditTable(selectedTable) : undefined}
-                    onUnplace={() => updateTable(selectedTable.id, { posX: null, posY: null })}
+                    onRotate={canEditPlan ? rotateSelectedTable : undefined}
+                    onCycleSize={canEditPlan ? cycleSizeSelectedTable : undefined}
+                    onEdit={onEditTable && canManage ? () => onEditTable(selectedTable) : undefined}
+                    onUnplace={canEditPlan ? () => saveTable(selectedTable.id, { posX: null, posY: null }) : undefined}
+                    // Status, area and the rest: what a right click offers.
+                    onMore={openSelectionMenu}
                   />
                 )}
-                {selectedResource && (
+                {selectedResource && canEditPlan && (
                   <SelectionBar
                     kind="resource"
+                    label={selectedResource.name}
                     onRotate={rotateSelectedResource}
-                    onUnplace={() => updateResource(selectedResource.id, { posX: null, posY: null })}
+                    onUnplace={() => saveResource(selectedResource.id, { posX: null, posY: null })}
                   />
                 )}
-                {selectedElement && (
+                {selectedElement && canEditPlan && (
                   <SelectionBar
                     kind="element"
+                    label={ELEMENT_LABELS[selectedElement.type]}
+                    onRotate={selectedElement.type === "door" ? () => rotateDoor(selectedElement.id) : undefined}
+                    onFlip={selectedElement.type === "door" ? () => flipDoor(selectedElement.id) : undefined}
+                    onEdit={selectedElement.type === "label" ? () => editLabel(selectedElement.id) : undefined}
+                    onMore={
+                      selectedElement.type === "wall" || selectedElement.type === "divider" || selectedElement.type === "areaShape"
+                        ? openSelectionMenu
+                        : undefined
+                    }
                     onDelete={() => {
                       snapshot(floorPlanElements);
                       commitElements(floorPlanElements.filter((e) => e.id !== selectedElement.id));
@@ -941,9 +1217,23 @@ export function FloorPlanView({
               </div>
             )}
 
+            {labelEditor && (
+              <LabelEditor
+                key={`${labelEditor.id ?? "new"}:${labelEditor.x}:${labelEditor.y}`}
+                left={labelEditor.x * state.viewport.zoom + state.viewport.panX}
+                top={labelEditor.y * state.viewport.zoom + state.viewport.panY}
+                boundsW={vpSize.w}
+                boundsH={vpSize.h}
+                value={labelEditor.text}
+                onChange={(text) => setLabelEditor((cur) => (cur ? { ...cur, text } : cur))}
+                onSave={saveLabel}
+                onCancel={() => setLabelEditor(null)}
+              />
+            )}
+
             {/* Floating hint (top-right, doesn't compete with selection bar) */}
             {hint && (
-              <p className="absolute top-2 right-2 z-30 max-w-[60%] text-right text-[11px] leading-snug text-[var(--color-on-surface-variant)] bg-[var(--color-surface-container-highest)]/95 backdrop-blur px-2 py-1 rounded-md border border-[var(--color-outline-variant)]/40">
+              <p className="absolute top-2 right-2 z-20 max-w-[60%] text-right text-[11px] pointer-coarse:text-xs leading-snug text-[var(--color-on-surface-variant)] bg-[var(--color-surface-container-highest)]/95 backdrop-blur px-2 py-1 rounded-md border border-[var(--color-outline-variant)]/40 pointer-events-none">
                 {hint}
               </p>
             )}
@@ -959,12 +1249,24 @@ export function FloorPlanView({
                 </span>
               ),
             )}
+            {readOnly && (
+              <>
+                <span className="flex items-center gap-1">
+                  <span className="font-bold tabular-nums text-[var(--color-status-seated)]">25′</span>
+                  Restzeit am Tisch
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="font-bold tabular-nums text-[var(--color-error)]">+10′</span>
+                  Zeit überzogen
+                </span>
+              </>
+            )}
           </div>
         </div>
       </div>
 
       {/* Unplaced tables */}
-      {!readOnly && unplacedTables.length > 0 && (
+      {canEditPlan && unplacedTables.length > 0 && (
         <div>
           <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
             Nicht platziert ({unplacedTables.length})
@@ -975,7 +1277,7 @@ export function FloorPlanView({
                 key={t.id}
                 onClick={() => placeTable(t.id)}
                 title="Auf Plan platzieren"
-                className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)]"
+                className="flex items-center gap-2 px-3 py-2 pointer-coarse:min-h-11 rounded-lg bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)]"
               >
                 {t.shape === "round" ? (
                   <div className="w-5 h-5 rounded-full border-2 border-[var(--color-on-surface-variant)] opacity-50 flex-shrink-0" />
@@ -992,10 +1294,10 @@ export function FloorPlanView({
                 <span className={cn("w-1.5 h-1.5 rounded-full flex-shrink-0", STATUS_COLORS[t.status].dot)} />
               </button>
             ))}
-            {onAddTable && (
+            {onAddTable && canManage && (
               <button
                 onClick={onAddTable}
-                className="flex items-center gap-2 px-3 py-2 rounded-lg border-2 border-dashed border-[var(--color-outline-variant)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] text-[var(--color-on-surface-variant)] transition-colors"
+                className="flex items-center gap-2 px-3 py-2 pointer-coarse:min-h-11 rounded-lg border-2 border-dashed border-[var(--color-outline-variant)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] text-[var(--color-on-surface-variant)] transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span className="text-xs font-bold uppercase tracking-[0.05em]">Neuer Tisch</span>
@@ -1005,10 +1307,10 @@ export function FloorPlanView({
         </div>
       )}
 
-      {!readOnly && unplacedTables.length === 0 && onAddTable && (
+      {canManage && (!canEditPlan || unplacedTables.length === 0) && onAddTable && (
         <button
           onClick={onAddTable}
-          className="self-start flex items-center gap-2 px-3 py-2 rounded-lg border-2 border-dashed border-[var(--color-outline-variant)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] text-[var(--color-on-surface-variant)] transition-colors"
+          className="self-start flex items-center gap-2 px-3 py-2 pointer-coarse:min-h-11 rounded-lg border-2 border-dashed border-[var(--color-outline-variant)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] text-[var(--color-on-surface-variant)] transition-colors"
         >
           <Plus className="w-3.5 h-3.5" />
           <span className="text-xs font-bold uppercase tracking-[0.05em]">Neuer Tisch</span>
@@ -1016,7 +1318,7 @@ export function FloorPlanView({
       )}
 
       {/* Unplaced activities */}
-      {!readOnly && unplacedResources.length > 0 && (
+      {canEditPlan && unplacedResources.length > 0 && (
         <div>
           <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
             Aktivitäten · nicht platziert ({unplacedResources.length})
@@ -1027,7 +1329,7 @@ export function FloorPlanView({
                 key={r.id}
                 onClick={() => placeResource(r.id)}
                 title="Auf Plan platzieren"
-                className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)]"
+                className="flex items-center gap-2 px-3 py-2 pointer-coarse:min-h-11 rounded-lg bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)]"
               >
                 <Gamepad2 className="w-4 h-4 text-[var(--color-on-surface-variant)] flex-shrink-0" />
                 <span className="text-xs font-medium text-[var(--color-on-surface)]">{r.name}</span>
@@ -1043,6 +1345,7 @@ export function FloorPlanView({
 
       {contextMenu && (
         <ContextMenu
+          key={menuAnchorKey}
           x={contextMenu.x}
           y={contextMenu.y}
           items={contextMenu.items}
@@ -1053,3 +1356,7 @@ export function FloorPlanView({
   );
 }
 
+function nextSize(size: TableSize | undefined): TableSize {
+  const sizes: TableSize[] = ["sm", "md", "lg"];
+  return sizes[(sizes.indexOf(size ?? "md") + 1) % sizes.length];
+}

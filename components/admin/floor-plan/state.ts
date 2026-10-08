@@ -4,6 +4,7 @@ import { useCallback, useReducer, useRef } from "react";
 import type { FloorPlanElement } from "@/lib/types";
 import type { Selection, Tool, Viewport } from "./types";
 import { MIN_ZOOM, MAX_ZOOM, ZOOM_RATIO, BASELINE_ZOOM } from "./types";
+import { fitViewport } from "./geometry";
 
 type EditorState = {
   tool: Tool;
@@ -37,6 +38,9 @@ type EditorAction =
   | { type: "clear-history" };
 
 const UNDO_LIMIT = 50;
+// Free pixels around the fitted plan: the chairs stand 10 px outside a table.
+// (A share of the canvas, as before, wasted a third of a phone's width.)
+const FIT_MARGIN_PX = 18;
 
 function reducer(state: EditorState, action: EditorAction): EditorState {
   switch (action.type) {
@@ -89,21 +93,9 @@ function reducer(state: EditorState, action: EditorAction): EditorState {
       return { ...state, viewport: { zoom: BASELINE_ZOOM, panX: 0, panY: 0 } };
     case "fit-to": {
       const { bounds, viewportW, viewportH } = action;
-      const w = Math.max(1, bounds.maxX - bounds.minX);
-      const h = Math.max(1, bounds.maxY - bounds.minY);
-      const padding = 0.08;
-      const zoomX = (viewportW * (1 - padding * 2)) / w;
-      const zoomY = (viewportH * (1 - padding * 2)) / h;
-      const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min(zoomX, zoomY)));
-      const cx = (bounds.minX + bounds.maxX) / 2;
-      const cy = (bounds.minY + bounds.maxY) / 2;
       return {
         ...state,
-        viewport: {
-          zoom,
-          panX: viewportW / 2 - cx * zoom,
-          panY: viewportH / 2 - cy * zoom,
-        },
+        viewport: fitViewport(bounds, viewportW, viewportH, FIT_MARGIN_PX, MIN_ZOOM, MAX_ZOOM),
       };
     }
     case "toggle-snap":

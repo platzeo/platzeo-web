@@ -1,5 +1,6 @@
 import type { Reservation, Table } from "@/lib/types";
-import { minuteOfDayInTz } from "@/lib/dates";
+import { dateStrInTz, minuteOfDayInTz } from "@/lib/dates";
+import { reservationTableIds } from "@/lib/table-state";
 
 // ── Live floor-plan countdown ─────────────────────────────────────────
 // Turns the abstract "reserved"/"occupied" status into a concrete, ticking
@@ -52,7 +53,12 @@ export function getTableTimer(
 ): TableTimer | null {
   // Reservation times are restaurant wall-clock time; so is "now".
   const nowMin = minuteOfDayInTz(now);
-  const forTable = reservations.filter((r) => r.tableId === table.id);
+  // The list may hold another day (the store keeps the day somebody last
+  // looked at), and a party on combined tables sits at every one of them.
+  const today = dateStrInTz(now);
+  const forTable = reservations.filter(
+    (r) => (r.date == null || r.date === today) && reservationTableIds(r).includes(table.id),
+  );
 
   if (table.status === "occupied") {
     // Prefer the seated party whose window contains "now"; otherwise the
@@ -101,8 +107,18 @@ export function getTableTimer(
   return null;
 }
 
-/** Compact label shown inside the ring, e.g. "25′". Overdue clamps to "0′". */
+/** True when a seated party has stayed past its planned time. */
+export function isOvertime(timer: TableTimer | null | undefined): boolean {
+  return !!timer && timer.kind === "occupied" && timer.remainingMinutes < 0;
+}
+
+/**
+ * Compact label on the table, e.g. "25′". A seated party that has overstayed
+ * shows the minutes over with a plus sign ("+35′"); a reservation that is
+ * due shows "0′".
+ */
 export function timerBadgeText(timer: TableTimer): string {
+  if (isOvertime(timer)) return `+${-timer.remainingMinutes}′`;
   return `${Math.max(0, timer.remainingMinutes)}′`;
 }
 
@@ -110,9 +126,8 @@ export function timerBadgeText(timer: TableTimer): string {
 export function timerTitle(timer: TableTimer): string {
   const m = timer.remainingMinutes;
   if (timer.kind === "occupied") {
-    return m > 0
-      ? `Noch ${m} Min besetzt`
-      : `Zeitfenster überzogen (${-m} Min)`;
+    if (m > 0) return `Noch ${m} Min besetzt`;
+    return m === 0 ? "Zeitfenster läuft ab" : `Zeitfenster überzogen (${-m} Min)`;
   }
   return m > 0 ? `Nächste Reservierung in ${m} Min` : "Reservierung fällig";
 }

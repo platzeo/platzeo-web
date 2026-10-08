@@ -11,11 +11,11 @@ import {
   getTableDims,
   getResourceDims,
 } from "./table-dims";
-import { polygonCentroid, pointsBounds } from "./geometry";
+import { polygonCentroid, pointsBounds, DEFAULT_LABEL_FONT_SIZE } from "./geometry";
 import type { Selection } from "./types";
 import { pickAreaColor, formatMeters } from "./types";
 import type { TableTimer } from "./table-timer";
-import { timerBadgeText, timerTitle } from "./table-timer";
+import { isOvertime, timerBadgeText, timerTitle } from "./table-timer";
 
 // ── Grid (SVG <pattern>, scales with zoom, tiles infinitely) ──────────
 // The viewBox is updated imperatively by the canvas during pan/zoom (via
@@ -346,7 +346,7 @@ export function LabelLayer({
     >
       {labels.map((l) => {
         const isSelected = selection?.kind === "element" && selection.id === l.id;
-        const fs = l.fontSize ?? 2.6;
+        const fs = l.fontSize ?? DEFAULT_LABEL_FONT_SIZE;
         return (
           <g
             key={l.id}
@@ -418,10 +418,13 @@ type TableLayerProps = {
   showSeats: boolean;
   activeAreaId: string | "all";
   tableTimers?: Map<string, TableTimer>;
+  /** The live plan: what only matters while editing (size class, the mark
+      for combinable tables) is left off the small tables. */
+  live?: boolean;
 };
 
 export const TableLayer = forwardRef<HTMLDivElement, TableLayerProps>(
-  function TableLayer({ tables, zoom, panX, panY, selection, showSeats, activeAreaId, tableTimers }, ref) {
+  function TableLayer({ tables, zoom, panX, panY, selection, showSeats, activeAreaId, tableTimers, live = false }, ref) {
     return (
       <div
         ref={ref}
@@ -450,6 +453,7 @@ export const TableLayer = forwardRef<HTMLDivElement, TableLayerProps>(
               showSeats={showSeats}
               dim={dim}
               timer={tableTimers?.get(table.id) ?? null}
+              live={live}
             />
           );
         })}
@@ -467,6 +471,7 @@ function TableToken({
   showSeats,
   dim,
   timer,
+  live,
 }: {
   table: Table;
   zoom: number;
@@ -476,6 +481,7 @@ function TableToken({
   showSeats: boolean;
   dim: boolean;
   timer: TableTimer | null;
+  live: boolean;
 }) {
   const colors = STATUS_COLORS[table.status];
   const isRound = table.shape === "round";
@@ -504,7 +510,14 @@ function TableToken({
   const cx = wPx / 2;
   const cy = hPx / 2;
   const ringR = Math.min(wPx, hPx) / 2 - ringInset;
-  const showTimerBadge = Math.min(wPx, hPx) >= 26;
+  // The minutes take the place of the seat count under the name, so they
+  // are there at every zoom. A party that has overstayed gets them larger
+  // and in the error colour, on a table whose border says the same.
+  const overtime = isOvertime(timer);
+  const timerSize = overtime ? Math.max(10, fontSize) : Math.max(9, subSize);
+  // A table under 22 px (a two-seater on a phone at fit zoom) has room for
+  // its name only: the seat count is left out, the minutes stand below it.
+  const tiny = Math.min(wPx, hPx) < 22;
 
   const seats = useMemo(
     () => (showSeats ? getSeatPositions(table, wPx, hPx) : []),
@@ -542,7 +555,11 @@ function TableToken({
         )}
         style={{
           backgroundColor: colors.bg,
-          borderColor: isSelected ? "var(--color-primary)" : colors.border,
+          borderColor: isSelected
+            ? "var(--color-primary)"
+            : overtime
+              ? "var(--color-error)"
+              : colors.border,
           boxShadow: isSelected
             ? "0 0 0 2px var(--color-primary)"
             : "var(--shadow-ambient)",
@@ -596,41 +613,47 @@ function TableToken({
         >
           {table.name}
         </p>
-        <p
-          className="text-[var(--color-on-surface-variant)] text-center leading-none mt-0.5"
-          style={{ fontSize: subSize }}
-        >
-          {table.minCapacity}–{table.maxCapacity}P
-        </p>
-        <span
-          className={cn("absolute top-1 right-1 rounded-full", colors.dot)}
-          style={{ width: dotSize, height: dotSize }}
-        />
-        {table.combinableWith.length > 0 && (
+        {timer ? (
+          <p
+            className={cn(
+              "text-center leading-none font-bold tabular-nums whitespace-nowrap",
+              tiny ? "absolute left-1/2 top-full -translate-x-1/2 mt-1" : "mt-0.5",
+            )}
+            style={{ fontSize: timerSize, color: timerAccent }}
+            title={timerTitle(timer)}
+            data-timer={overtime ? "overtime" : timer.kind}
+          >
+            {timerBadgeText(timer)}
+          </p>
+        ) : tiny ? null : (
+          <p
+            className="text-[var(--color-on-surface-variant)] text-center leading-none mt-0.5"
+            style={{ fontSize: subSize }}
+          >
+            {table.minCapacity}–{table.maxCapacity}P
+          </p>
+        )}
+        {/* The border and the fill carry the status too; on a table under
+            26 px the dot would only sit on the name. */}
+        {Math.min(wPx, hPx) >= 26 && (
+          <span
+            className={cn("absolute top-1 right-1 rounded-full", colors.dot)}
+            style={{ width: dotSize, height: dotSize }}
+          />
+        )}
+        {!live && table.combinableWith.length > 0 && (
           <span
             className="absolute bottom-1 left-1 rounded-sm bg-[var(--color-primary)] opacity-70"
             style={{ width: dotSize, height: dotSize }}
             title="Kombinierbar"
           />
         )}
-        <span
-          className="absolute bottom-0.5 right-0.5 text-[var(--color-on-surface-variant)] opacity-50 font-bold"
-          style={{ fontSize: Math.max(7, wPx * 0.07) }}
-        >
-          {SIZE_LABELS[table.size ?? "md"]}
-        </span>
-        {timer && showTimerBadge && (
+        {!live && !tiny && (
           <span
-            className="absolute top-0.5 left-0.5 rounded-full font-bold leading-none tabular-nums"
-            title={timerTitle(timer)}
-            style={{
-              fontSize: Math.max(7, fontSize * 0.62),
-              padding: "1px 4px",
-              backgroundColor: `color-mix(in oklab, ${timerAccent} 22%, var(--color-surface-container-lowest))`,
-              color: timerAccent,
-            }}
+            className="absolute bottom-0.5 right-0.5 text-[var(--color-on-surface-variant)] opacity-50 font-bold"
+            style={{ fontSize: Math.max(7, wPx * 0.07) }}
           >
-            {timerBadgeText(timer)}
+            {SIZE_LABELS[table.size ?? "md"]}
           </span>
         )}
       </div>

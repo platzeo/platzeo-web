@@ -119,8 +119,13 @@ export function contentBounds(
   tables: Table[],
   elements: FloorPlanElement[],
   tableDims: (t: Table) => { w: number; h: number },
+  /** Further rectangles on the plan (placed activities). */
+  extra: WorldRect[] = [],
 ): Bounds | null {
   let bounds: Bounds | null = null;
+  for (const r of extra) {
+    bounds = unionBounds(bounds, { minX: r.x, minY: r.y, maxX: r.x + r.w, maxY: r.y + r.h });
+  }
   for (const t of tables) {
     if (t.posX == null || t.posY == null) continue;
     const { w, h } = tableDims(t);
@@ -143,15 +148,25 @@ export function contentBounds(
         maxY: el.y + r,
       });
     } else if (el.type === "label") {
+      const half = labelHalfSize(el);
       bounds = unionBounds(bounds, {
-        minX: el.x - 4,
-        minY: el.y - 4,
-        maxX: el.x + 4,
-        maxY: el.y + 4,
+        minX: el.x - half.w,
+        minY: el.y - half.h,
+        maxX: el.x + half.w,
+        maxY: el.y + half.h,
       });
     }
   }
   return bounds;
+}
+
+/** Font size of a label without one of its own (world units). */
+export const DEFAULT_LABEL_FONT_SIZE = 2.6;
+
+/** Half the drawn width and height of a label, estimated from its text. */
+export function labelHalfSize(label: { text: string; fontSize?: number }): { w: number; h: number } {
+  const fs = label.fontSize ?? DEFAULT_LABEL_FONT_SIZE;
+  return { w: Math.max(fs, label.text.length * fs * 0.3), h: fs * 0.6 };
 }
 
 /** Constrain an angle to 0/45/90° increments relative to anchor. */
@@ -214,7 +229,9 @@ export function hitTestElement(
         return { kind: "element", id: el.id };
       }
     } else if (el.type === "label") {
-      if (Math.abs(p.x - el.x) <= tolerance * 2 && Math.abs(p.y - el.y) <= tolerance) {
+      // The text itself is the target, however long or large it is.
+      const half = labelHalfSize(el);
+      if (Math.abs(p.x - el.x) <= half.w + tolerance && Math.abs(p.y - el.y) <= half.h + tolerance) {
         return { kind: "element", id: el.id };
       }
     }
@@ -232,4 +249,81 @@ export function hitTestElement(
     }
   }
   return null;
+}
+
+// ── Touch ─────────────────────────────────────────────────────────────
+
+export type WorldRect = { x: number; y: number; w: number; h: number };
+
+/**
+ * The rectangle a finger was aimed at. Tables can be 20 px small at fit
+ * zoom, so a tap next to one still counts: every rectangle is treated as at
+ * least `minSize` wide and high (world units, around its centre), and of
+ * those that contain the point the one with the nearest centre wins. A point
+ * inside a rectangle itself is not this function's business (the caller
+ * tests direct hits first).
+ */
+export function nearestRect<T extends WorldRect>(p: FloorPoint, rects: T[], minSize: number): T | null {
+  let best: T | null = null;
+  let bestDist = Infinity;
+  for (const r of rects) {
+    const halfW = Math.max(r.w, minSize) / 2;
+    const halfH = Math.max(r.h, minSize) / 2;
+    const cx = r.x + r.w / 2;
+    const cy = r.y + r.h / 2;
+    if (Math.abs(p.x - cx) > halfW || Math.abs(p.y - cy) > halfH) continue;
+    const dist = Math.hypot(p.x - cx, p.y - cy);
+    if (dist < bestDist) {
+      best = r;
+      bestDist = dist;
+    }
+  }
+  return best;
+}
+
+export type View = { zoom: number; panX: number; panY: number };
+
+/**
+ * Viewport during a two-finger pinch. `base` is the viewport when the second
+ * finger came down, `startMid` / `startDist` the midpoint (in canvas pixels)
+ * and distance of the fingers at that moment. The world point that was under
+ * the midpoint stays under it while the fingers move, so the plan zooms
+ * around the fingers and follows them when both move the same way.
+ */
+export function pinchViewport(
+  base: View,
+  startMid: FloorPoint,
+  startDist: number,
+  mid: FloorPoint,
+  dist: number,
+  minZoom: number,
+  maxZoom: number,
+): View {
+  const ratio = startDist > 0 ? dist / startDist : 1;
+  const zoom = Math.min(maxZoom, Math.max(minZoom, base.zoom * ratio));
+  const worldX = (startMid.x - base.panX) / base.zoom;
+  const worldY = (startMid.y - base.panY) / base.zoom;
+  return { zoom, panX: mid.x - worldX * zoom, panY: mid.y - worldY * zoom };
+}
+
+/**
+ * Viewport that shows `bounds` as large as the canvas allows, centred, with
+ * `margin` pixels free on every side (room for the chairs around a table).
+ */
+export function fitViewport(
+  bounds: Bounds,
+  viewportW: number,
+  viewportH: number,
+  margin: number,
+  minZoom: number,
+  maxZoom: number,
+): View {
+  const w = Math.max(1, bounds.maxX - bounds.minX);
+  const h = Math.max(1, bounds.maxY - bounds.minY);
+  const availW = Math.max(1, viewportW - 2 * margin);
+  const availH = Math.max(1, viewportH - 2 * margin);
+  const zoom = Math.min(maxZoom, Math.max(minZoom, Math.min(availW / w, availH / h)));
+  const cx = (bounds.minX + bounds.maxX) / 2;
+  const cy = (bounds.minY + bounds.maxY) / 2;
+  return { zoom, panX: viewportW / 2 - cx * zoom, panY: viewportH / 2 - cy * zoom };
 }
