@@ -2,13 +2,16 @@ import { db } from "@/lib/db";
 import { reservations, tables } from "@/lib/db/schema";
 import { eq, and, sql } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
+import { todayStr } from "@/lib/dates";
 
 export async function GET() {
   const ctx = await authorize("reservations.read");
   if (ctx instanceof Response) return ctx;
   const restaurantId = ctx.restaurantId;
 
-  const today = new Date().toISOString().split("T")[0];
+  // The restaurant's day, not the UTC day: after midnight in Berlin the UTC
+  // date is still yesterday for one or two hours.
+  const today = todayStr();
 
   // Run queries in parallel
   const [reservationStats, tableStats] = await Promise.all([

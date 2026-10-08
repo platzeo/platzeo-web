@@ -8,6 +8,7 @@ import {
 import { eq, and, gte, lte, sql } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { guestOnReservation, reservationWindow } from "@/lib/permissions/day-plan";
+import { todayStr } from "@/lib/dates";
 
 export async function GET(request: NextRequest) {
   const ctx = await authorize("reservations.read");
@@ -19,7 +20,8 @@ export async function GET(request: NextRequest) {
   const includeToday =
     request.nextUrl.searchParams.get("includeToday") === "true";
 
-  const today = new Date().toISOString().split("T")[0];
+  // The restaurant's day, not the UTC day (which lags behind after midnight).
+  const today = todayStr();
   const dateClause = includeToday
     ? sql`${reservations.date} >= ${today}::date`
     : sql`${reservations.date} > ${today}::date`;
