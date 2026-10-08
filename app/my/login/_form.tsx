@@ -18,7 +18,7 @@ import { MyField, looksLikeEmail } from "../_components/field";
  */
 const CONFIRM_BY_MAIL: Record<GuestLang, string> = {
   de: "Für dieses Konto gab es sehr viele Anmeldeversuche. Wenn Ihr Passwort stimmt, haben wir Ihnen einen Anmeldelink per E-Mail gesendet.",
-  en: "There have been a great many login attempts for this account. If your password is correct, we have sent you a login link by e-mail.",
+  en: "There have been a great many sign-in attempts for this account. If your password is correct, we have sent you a sign-in link by e-mail.",
 };
 
 /**
@@ -29,7 +29,7 @@ function linkRefused(lang: GuestLang, retryAfterSeconds: number | null): string 
   const minutes = retryAfterSeconds && retryAfterSeconds > 0 ? Math.ceil(retryAfterSeconds / 60) : null;
   if (lang === "en") {
     const wait = minutes === null ? "later" : minutes === 1 ? "in 1 minute" : `in ${minutes} minutes`;
-    return `Too many login links have been requested. Please try again ${wait}, or log in with your password.`;
+    return `Too many sign-in links have been requested. Please try again ${wait}, or sign in with your password.`;
   }
   const wait = minutes === null ? "später" : minutes === 1 ? "in 1 Minute" : `in ${minutes} Minuten`;
   return `Es wurden zu viele Anmeldelinks angefordert. Bitte versuchen Sie es ${wait} erneut oder melden Sie sich mit Ihrem Passwort an.`;
