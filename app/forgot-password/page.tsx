@@ -1,9 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
 import Link from "next/link";
+import { AuthButton, AuthField, AuthMessage, AuthShell, authLinkClass } from "@/components/marketing/auth";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
@@ -38,75 +37,51 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[var(--color-surface)]">
-      <div className="w-full max-w-sm mx-4">
-        {/* Logo */}
-        <div className="flex flex-col items-center mb-10">
-          <img
-            src="/logos/platzeo-header.svg"
-            alt="platzeo"
-            className="h-12 w-auto mb-4"
-          />
-          <p className="text-sm text-[var(--color-on-surface-variant)] mt-1">
-            Passwort zurücksetzen
-          </p>
+    <AuthShell
+      title="Passwort zurücksetzen"
+      intro={
+        submitted
+          ? undefined
+          : "Geben Sie Ihre E-Mail-Adresse ein. Wir senden Ihnen einen Link zum Zurücksetzen Ihres Passworts."
+      }
+    >
+      {submitted ? (
+        <div className="space-y-4">
+          <AuthMessage tone="info">
+            Falls ein Konto mit dieser E-Mail existiert, haben wir Ihnen einen Link
+            zum Zurücksetzen gesendet. Bitte prüfen Sie Ihren Posteingang.
+          </AuthMessage>
+          <Link href="/login" className={authLinkClass}>
+            Zurück zur Anmeldung
+          </Link>
         </div>
+      ) : (
+        <>
+          <form onSubmit={handleSubmit} className="space-y-6">
+            <AuthField
+              label="E-Mail"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="name@ihr-restaurant.de"
+              autoComplete="email"
+              required
+            />
 
-        {submitted ? (
-          <div className="space-y-6">
-            <div className="rounded-md bg-[var(--color-surface-container)] px-4 py-4">
-              <p className="text-sm text-[var(--color-on-surface)] leading-relaxed">
-                Falls ein Konto mit dieser E-Mail existiert, haben wir Ihnen einen Link
-                zum Zurücksetzen gesendet. Bitte prüfen Sie Ihren Posteingang.
-              </p>
-            </div>
-            <Link
-              href="/login"
-              className="block text-center text-sm text-[var(--color-primary)] hover:underline"
-            >
+            {error && <AuthMessage>{error}</AuthMessage>}
+
+            <AuthButton type="submit" disabled={loading || !email.trim()}>
+              {loading ? "Senden..." : "Link senden"}
+            </AuthButton>
+          </form>
+
+          <p className="mt-6">
+            <Link href="/login" className={authLinkClass}>
               Zurück zur Anmeldung
             </Link>
-          </div>
-        ) : (
-          <>
-            <form onSubmit={handleSubmit} className="space-y-6">
-              <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">
-                Geben Sie Ihre E-Mail-Adresse ein. Wir senden Ihnen einen Link zum
-                Zurücksetzen Ihres Passworts.
-              </p>
-
-              <Input
-                label="E-Mail"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@platzeo.de"
-                autoComplete="email"
-                required
-              />
-
-              {error && (
-                <div className="rounded-md bg-[var(--color-error-container)] px-3 py-2">
-                  <p className="text-sm text-[var(--color-on-error-container)]">{error}</p>
-                </div>
-              )}
-
-              <Button type="submit" className="w-full" disabled={loading || !email.trim()}>
-                {loading ? "Senden..." : "Link senden"}
-              </Button>
-            </form>
-
-            <p className="text-center mt-6">
-              <Link
-                href="/login"
-                className="text-xs text-[var(--color-on-surface-variant)] hover:text-[var(--color-primary)] transition-colors"
-              >
-                Zurück zur Anmeldung
-              </Link>
-            </p>
-          </>
-        )}
-      </div>
-    </div>
+          </p>
+        </>
+      )}
+    </AuthShell>
   );
 }

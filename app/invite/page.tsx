@@ -2,22 +2,36 @@
 
 import { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
 import Link from "next/link";
+import {
+  AuthButton,
+  AuthField,
+  AuthMessage,
+  AuthShell,
+  authLinkClass,
+} from "@/components/marketing/auth";
+import { primaryButtonClass } from "@/components/marketing/page-shell";
 
 export default function InvitePage() {
   return (
     <Suspense
-      fallback={
-        <div className="min-h-screen flex items-center justify-center bg-[var(--color-surface)]">
-          <Loader2 className="w-6 h-6 animate-spin text-[var(--color-outline)]" />
-        </div>
-      }
+      fallback={<Loading />}
     >
       <InvitePageInner />
     </Suspense>
+  );
+}
+
+function Loading() {
+  return (
+    <main
+      aria-busy="true"
+      className="min-h-screen flex items-center justify-center bg-[var(--color-surface-container-lowest)]"
+    >
+      <Loader2 className="w-6 h-6 animate-spin text-[var(--color-outline)]" aria-hidden="true" />
+      <span className="sr-only">Wird geladen</span>
+    </main>
   );
 }
 
@@ -152,114 +166,76 @@ function InvitePageInner() {
     }
   }
 
-  // Loading state
-  if (validating) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[var(--color-surface)]">
-        <Loader2 className="w-6 h-6 animate-spin text-[var(--color-outline)]" />
-      </div>
-    );
-  }
+  if (validating) return <Loading />;
 
   // No form for this link: say why, and where to go from here.
   if (!valid) {
     const screen = LINK_SCREENS[linkState];
-    const primary =
-      "inline-flex items-center justify-center w-full h-10 px-5 rounded-[6px] text-sm font-medium gradient-primary text-[var(--color-on-primary)] hover:opacity-90";
-    const secondary = "text-sm text-[var(--color-primary)] hover:underline";
     return (
-      <main className="min-h-screen flex items-center justify-center bg-[var(--color-surface)]">
-        <div className="w-full max-w-sm mx-4 text-center">
-          <img src="/logos/platzeo-header.svg" alt="platzeo" className="h-12 w-auto mb-8 mx-auto" />
-          <h1 className="text-lg font-semibold text-[var(--color-on-surface)] mb-3">{screen.title}</h1>
-          <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed mb-8">
-            {screen.body}
-          </p>
-          {screen.first === "reload" ? (
-            <button type="button" className={`${primary} cursor-pointer`} onClick={() => window.location.reload()}>
-              Seite neu laden
-            </button>
-          ) : (
-            <div className="flex flex-col items-center gap-4">
-              <Link href={screen.first === "login" ? "/login" : "/forgot-password"} className={primary}>
-                {screen.first === "login" ? "Zur Anmeldung" : "Neuen Link anfordern"}
-              </Link>
-              <Link href={screen.first === "login" ? "/forgot-password" : "/login"} className={secondary}>
-                {screen.first === "login" ? "Passwort vergessen?" : "Zur Anmeldung"}
-              </Link>
-            </div>
-          )}
-        </div>
-      </main>
+      <AuthShell title={screen.title} intro={screen.body}>
+        {screen.first === "reload" ? (
+          <AuthButton type="button" onClick={() => window.location.reload()}>
+            Seite neu laden
+          </AuthButton>
+        ) : (
+          <div className="flex flex-col items-start gap-2">
+            <Link
+              href={screen.first === "login" ? "/login" : "/forgot-password"}
+              className={`${primaryButtonClass} !min-h-12 w-full !text-base`}
+            >
+              {screen.first === "login" ? "Zur Anmeldung" : "Neuen Link anfordern"}
+            </Link>
+            <Link href={screen.first === "login" ? "/forgot-password" : "/login"} className={authLinkClass}>
+              {screen.first === "login" ? "Passwort vergessen?" : "Zur Anmeldung"}
+            </Link>
+          </div>
+        )}
+      </AuthShell>
     );
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[var(--color-surface)]">
-      <div className="w-full max-w-sm mx-4">
-        {/* Logo */}
-        <div className="flex flex-col items-center mb-10">
-          <img
-            src="/logos/platzeo-header.svg"
-            alt="platzeo"
-            className="h-12 w-auto mb-4"
-          />
-          <p className="text-sm text-[var(--color-on-surface-variant)] mt-1">
-            Willkommen{firstName ? `, ${firstName}` : ""}!
-          </p>
-          <p className="text-xs text-[var(--color-outline)] mt-1">
-            Legen Sie Ihr Passwort fest, um Ihr Konto zu aktivieren.
-          </p>
+    <AuthShell
+      title={`Willkommen${firstName ? `, ${firstName}` : ""}!`}
+      intro={success ? undefined : "Legen Sie Ihr Passwort fest, um Ihr Konto zu aktivieren."}
+    >
+      {success ? (
+        <div className="space-y-4">
+          <AuthMessage tone="info">
+            Ihr Konto wurde erfolgreich aktiviert! Sie werden in Kürze zur
+            Anmeldung weitergeleitet…
+          </AuthMessage>
+          <Link href="/login" className={authLinkClass}>
+            Jetzt anmelden
+          </Link>
         </div>
+      ) : (
+        <form onSubmit={handleSubmit} noValidate className="space-y-6">
+          <AuthField
+            label="Passwort"
+            type="password"
+            value={password}
+            onChange={(e) => { setPassword(e.target.value); setFieldErrors({}); }}
+            hint="Mindestens 8 Zeichen"
+            autoComplete="new-password"
+            error={fieldErrors.password}
+          />
+          <AuthField
+            label="Passwort bestätigen"
+            type="password"
+            value={confirmPassword}
+            onChange={(e) => { setConfirmPassword(e.target.value); setFieldErrors({}); }}
+            autoComplete="new-password"
+            error={fieldErrors.confirmPassword}
+          />
 
-        {success ? (
-          <div className="space-y-6">
-            <div className="rounded-md bg-[var(--color-surface-container)] px-4 py-4">
-              <p className="text-sm text-[var(--color-on-surface)] leading-relaxed">
-                Ihr Konto wurde erfolgreich aktiviert! Sie werden in Kürze zur
-                Anmeldung weitergeleitet…
-              </p>
-            </div>
-            <Link
-              href="/login"
-              className="block text-center text-sm text-[var(--color-primary)] hover:underline"
-            >
-              Jetzt anmelden
-            </Link>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit} className="space-y-6">
-            <Input
-              label="Passwort"
-              type="password"
-              value={password}
-              onChange={(e) => { setPassword(e.target.value); setFieldErrors({}); }}
-              placeholder="Mindestens 8 Zeichen"
-              autoComplete="new-password"
-              error={fieldErrors.password}
-            />
-            <Input
-              label="Passwort bestätigen"
-              type="password"
-              value={confirmPassword}
-              onChange={(e) => { setConfirmPassword(e.target.value); setFieldErrors({}); }}
-              placeholder="Passwort wiederholen"
-              autoComplete="new-password"
-              error={fieldErrors.confirmPassword}
-            />
+          {error && <AuthMessage>{error}</AuthMessage>}
 
-            {error && (
-              <div className="rounded-md bg-[var(--color-error-container)] px-3 py-2">
-                <p className="text-sm text-[var(--color-on-error-container)]">{error}</p>
-              </div>
-            )}
-
-            <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? "Konto wird aktiviert..." : "Konto aktivieren"}
-            </Button>
-          </form>
-        )}
-      </div>
-    </div>
+          <AuthButton type="submit" disabled={loading}>
+            {loading ? "Konto wird aktiviert..." : "Konto aktivieren"}
+          </AuthButton>
+        </form>
+      )}
+    </AuthShell>
   );
 }

@@ -1,10 +1,11 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
+import Link from "next/link";
 import { signIn, useSession } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
+import { AuthButton, AuthField, AuthMessage, AuthShell, authLinkClass } from "@/components/marketing/auth";
+import { TRIAL_DAYS } from "@/lib/billing/plans";
 import { loginSchema, zodFieldErrors } from "@/lib/validations";
 import { isAboveRestaurantRole } from "@/lib/permissions/roles";
 import { safeRedirectTarget } from "@/lib/safe-redirect";
@@ -114,65 +115,44 @@ function LoginForm() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[var(--color-surface)]">
-      <div className="w-full max-w-sm mx-4">
-        {/* Logo */}
-        <div className="flex flex-col items-center mb-10">
-          <img
-            src="/logos/platzeo-header.svg"
-            alt="platzeo"
-            className="h-12 w-auto mb-4"
-          />
-          <p className="text-sm text-[var(--color-on-surface-variant)] mt-1">
-            Melden Sie sich an
-          </p>
-        </div>
+    <AuthShell title="Anmelden">
+      <form onSubmit={handleSubmit} noValidate className="space-y-6">
+        <AuthField
+          label="E-Mail"
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          onBlur={(e) => validateField("email", e.target.value)}
+          placeholder="name@ihr-restaurant.de"
+          autoComplete="email"
+          error={fieldErrors.email}
+        />
+        <AuthField
+          label="Passwort"
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          onBlur={(e) => validateField("password", e.target.value)}
+          autoComplete="current-password"
+          error={fieldErrors.password}
+        />
 
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <Input
-            label="E-Mail"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            onBlur={(e) => validateField("email", e.target.value)}
-            placeholder="admin@platzeo.de"
-            autoComplete="email"
-            error={fieldErrors.email}
-          />
-          <Input
-            label="Passwort"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            onBlur={(e) => validateField("password", e.target.value)}
-            placeholder="••••••••"
-            autoComplete="current-password"
-            error={fieldErrors.password}
-          />
+        {error && <AuthMessage>{error}</AuthMessage>}
 
-          {error && (
-            <div className="rounded-md bg-[var(--color-error-container)] px-3 py-2">
-              <p className="text-sm text-[var(--color-on-error-container)]">{error}</p>
-            </div>
-          )}
+        <AuthButton type="submit" disabled={loading}>
+          {loading ? "Anmelden..." : "Anmelden"}
+        </AuthButton>
+      </form>
 
-          <Button type="submit" className="w-full" disabled={loading}>
-            {loading ? "Anmelden..." : "Anmelden"}
-          </Button>
-        </form>
-
-        {/* Forgot password stub */}
-        <p className="text-center mt-6">
-          <a
-            href="/forgot-password"
-            className="text-xs text-[var(--color-on-surface-variant)] hover:text-[var(--color-primary)] transition-colors"
-          >
-            Passwort vergessen?
-          </a>
-        </p>
+      <div className="mt-6 flex flex-col items-start">
+        <Link href="/forgot-password" className={authLinkClass}>
+          Passwort vergessen?
+        </Link>
+        <Link href="/signup" className={authLinkClass}>
+          Noch kein Konto? {TRIAL_DAYS} Tage kostenlos testen
+        </Link>
       </div>
-    </div>
+    </AuthShell>
   );
 }
 
