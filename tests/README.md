@@ -285,6 +285,26 @@ cannot do the job. It also has the fixtures for billing states:
 `grantCredits`, `deliver(event)` and `mailText(mail)` (the app sends HTML
 only, so `mail.text` is empty).
 
+### The billing page
+
+- `tests/unit/billing-page-texts.test.ts`: the sentence for every billing
+  state, the order of the admin notice, the German message for every answer
+  of the billing routes.
+- `tests/api/billing-page.api.test.ts`: the status and invoices routes per
+  role, the downgrade choice, and the invoice list against the fake client.
+- `tests/e2e/billing.spec.ts` and `pricing-button.spec.ts`: the page in
+  every state and the paths of the pricing button, at the three widths.
+  `tests/e2e/billing-world.ts` builds an organisation in a given state for
+  them (`billingWorld`, `member`, `ledger`).
+
+The test server has no Stripe key, so in the browser every route that needs
+Stripe answers 503 and the tests check the German message. Where a test
+needs what Stripe would answer (invoice preview, invoice list), it fulfils
+that one route with `page.route` and says so in its title.
+
+`BILLING_SHOTS=<folder> npx playwright test billing` also saves a full-page
+screenshot of every state per width into that folder.
+
 ## Files that must not be deployed
 
 `tests/` (including `tests/.output` and `tests/.cache`), `vitest.config.ts`,
