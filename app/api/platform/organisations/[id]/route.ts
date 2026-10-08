@@ -1,25 +1,58 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { organisations, restaurants } from "@/lib/db/schema";
+import { organisations, platformPlanEnum, restaurants } from "@/lib/db/schema";
 import { eq, sql } from "drizzle-orm";
-import { requirePlatformAuth } from "@/lib/api-auth";
+import { authorize, notFound } from "@/lib/permissions/authorize";
+import { zodFieldErrors } from "@/lib/validations";
+import { z } from "zod";
+
+// Only the fields this route writes. Billing columns of the organisation are
+// changed by the billing code, never from here.
+const organisationUpdateSchema = z.object({
+  name: z
+    .string("Bitte geben Sie einen Namen an.")
+    .trim()
+    .min(1, "Bitte geben Sie einen Namen an.")
+    .max(255, "Der Name darf höchstens 255 Zeichen lang sein.")
+    .optional(),
+  plan: z.enum(platformPlanEnum.enumValues, "Bitte wählen Sie einen gültigen Tarif.").optional(),
+  billingEmail: z
+    .string("Bitte geben Sie eine Rechnungs-E-Mail-Adresse an.")
+    .trim()
+    .max(255, "Die E-Mail-Adresse darf höchstens 255 Zeichen lang sein.")
+    .email("Bitte geben Sie eine gültige Rechnungs-E-Mail-Adresse an.")
+    .optional(),
+});
 
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [, errorRes] = await requirePlatformAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("platform.organisations.manage");
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
-  const body = await request.json();
 
-  const updates: Record<string, unknown> = { updatedAt: new Date() };
-  for (const field of ["name", "plan", "billingEmail"] as const) {
-    if (body[field] !== undefined) {
-      updates[field] = body[field];
-    }
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ error: "Ungültige Anfrage" }, { status: 400 });
   }
+
+  const parsed = organisationUpdateSchema.safeParse(body);
+  if (!parsed.success) {
+    const errors = zodFieldErrors(parsed.error);
+    return Response.json(
+      { error: Object.values(errors)[0] ?? "Ungültige Eingabe", errors },
+      { status: 400 },
+    );
+  }
+
+  const updates: Partial<typeof organisations.$inferInsert> = { updatedAt: new Date() };
+  if (parsed.data.name !== undefined) updates.name = parsed.data.name;
+  if (parsed.data.plan !== undefined) updates.plan = parsed.data.plan;
+  if (parsed.data.billingEmail !== undefined) updates.billingEmail = parsed.data.billingEmail;
 
   const [updated] = await db
     .update(organisations)
@@ -28,7 +61,7 @@ export async function PUT(
     .returning();
 
   if (!updated) {
-    return Response.json({ error: "Organisation not found" }, { status: 404 });
+    return notFound("Organisation not found");
   }
 
   return Response.json(updated);
@@ -38,8 +71,8 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [, errorRes] = await requirePlatformAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("platform.organisations.manage");
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
 
@@ -62,7 +95,7 @@ export async function DELETE(
     .returning();
 
   if (!deleted) {
-    return Response.json({ error: "Organisation not found" }, { status: 404 });
+    return notFound("Organisation not found");
   }
 
   return Response.json({ success: true });

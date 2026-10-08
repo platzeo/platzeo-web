@@ -1,13 +1,39 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { organisations, restaurants } from "@/lib/db/schema";
+import { organisations, platformPlanEnum, restaurants } from "@/lib/db/schema";
 import { eq, sql } from "drizzle-orm";
-import { requirePlatformAuth, requirePlatformScope } from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
+import { zodFieldErrors } from "@/lib/validations";
+import { z } from "zod";
 
-// Org owners may read (only) their own organisation; writes stay admin-only.
+// Only the fields this route writes. Billing columns of the organisation are
+// changed by the billing code, never from here.
+const organisationCreateSchema = z.object({
+  name: z
+    .string("Bitte geben Sie einen Namen an.")
+    .trim()
+    .min(1, "Bitte geben Sie einen Namen an.")
+    .max(255, "Der Name darf höchstens 255 Zeichen lang sein."),
+  plan: z.enum(platformPlanEnum.enumValues, "Bitte wählen Sie einen gültigen Tarif.").optional(),
+  billingEmail: z
+    .string("Bitte geben Sie eine Rechnungs-E-Mail-Adresse an.")
+    .trim()
+    .max(255, "Die E-Mail-Adresse darf höchstens 255 Zeichen lang sein.")
+    .email("Bitte geben Sie eine gültige Rechnungs-E-Mail-Adresse an."),
+});
+
+function invalid(error: z.ZodError): Response {
+  const errors = zodFieldErrors(error);
+  return Response.json(
+    { error: Object.values(errors)[0] ?? "Ungültige Eingabe", errors },
+    { status: 400 },
+  );
+}
+
+// With org.read the caller sees only their own organisation.
 export async function GET() {
-  const [scope, errorRes] = await requirePlatformScope();
-  if (errorRes) return errorRes;
+  const ctx = await authorize(["platform.organisations.read", "org.read"]);
+  if (ctx instanceof Response) return ctx;
 
   const result = await db
     .select({
@@ -19,31 +45,32 @@ export async function GET() {
       restaurantCount: sql<number>`(select count(*)::int from ${restaurants} where ${restaurants.orgId} = ${organisations.id})`,
     })
     .from(organisations)
-    .where(scope.orgId ? eq(organisations.id, scope.orgId) : undefined)
+    .where(ctx.orgId !== null ? eq(organisations.id, ctx.orgId) : undefined)
     .orderBy(organisations.name);
 
   return Response.json(result);
 }
 
 export async function POST(request: NextRequest) {
-  const [, errorRes] = await requirePlatformAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("platform.organisations.manage");
+  if (ctx instanceof Response) return ctx;
 
-  const body = await request.json();
-
-  if (!body.name || !body.billingEmail) {
-    return Response.json(
-      { error: "name and billingEmail are required" },
-      { status: 400 }
-    );
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ error: "Ungültige Anfrage" }, { status: 400 });
   }
+
+  const parsed = organisationCreateSchema.safeParse(body);
+  if (!parsed.success) return invalid(parsed.error);
 
   const [org] = await db
     .insert(organisations)
     .values({
-      name: body.name,
-      billingEmail: body.billingEmail,
-      plan: body.plan || "starter",
+      name: parsed.data.name,
+      billingEmail: parsed.data.billingEmail,
+      plan: parsed.data.plan ?? "starter",
     })
     .returning();
 

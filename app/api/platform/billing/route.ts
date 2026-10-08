@@ -1,12 +1,12 @@
 import { db } from "@/lib/db";
 import { restaurants } from "@/lib/db/schema";
 import { sql } from "drizzle-orm";
-import { requirePlatformAuth } from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
 import { stripe, PLAN_PRICES } from "@/lib/stripe";
 
 export async function GET() {
-  const [, errorRes] = await requirePlatformAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("platform.billing.read");
+  if (ctx instanceof Response) return ctx;
 
   // Get plan breakdown from the database
   const planBreakdown = await db

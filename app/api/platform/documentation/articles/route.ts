@@ -2,11 +2,11 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { docArticles, docCategories } from "@/lib/db/schema";
 import { asc, eq } from "drizzle-orm";
-import { requireSuperAdmin } from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
 
 export async function GET() {
-  const [, errorRes] = await requireSuperAdmin();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("platform.docs.read");
+  if (ctx instanceof Response) return ctx;
 
   const rows = await db
     .select({
@@ -30,8 +30,8 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const [user, errorRes] = await requireSuperAdmin();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("platform.docs.manage");
+  if (ctx instanceof Response) return ctx;
 
   const body = await request.json();
   const categoryId = String(body.categoryId ?? "");
@@ -61,7 +61,7 @@ export async function POST(request: NextRequest) {
         body: String(body.body ?? ""),
         sortOrder: Number.isFinite(body.sortOrder) ? Number(body.sortOrder) : 0,
         published: body.published !== false,
-        updatedBy: user.id,
+        updatedBy: ctx.user.id,
       })
       .returning();
     return Response.json(row, { status: 201 });

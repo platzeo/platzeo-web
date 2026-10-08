@@ -4,17 +4,34 @@ import {
   restaurants,
   organisations,
   reservations,
+  restaurantStatusEnum,
   tables,
+  userRestaurants,
+  users,
 } from "@/lib/db/schema";
 import { eq, sql } from "drizzle-orm";
-import { requirePlatformAuth, requirePlatformScope } from "@/lib/api-auth";
+import bcrypt from "bcryptjs";
+import crypto from "crypto";
+import { z } from "zod";
+import { authorize } from "@/lib/permissions/authorize";
+import { isUuid } from "@/lib/permissions/access";
+import { OWNER_ROLE } from "@/lib/permissions/team";
 import { restaurantCreateApiSchema, zodFieldErrors } from "@/lib/validations";
+import {
+  isUniqueViolation,
+  normalizeEmail,
+  organisationInScope,
+  sendInviteToUser,
+} from "@/lib/account";
+import { RestaurantLimitError, assertRestaurantLimit } from "@/lib/billing/gate";
+import { createTrialOrganisation } from "@/lib/billing/organisation";
+import { isReservedSlug } from "@/app/api/signup/reserved-slugs";
 
-// Org owners may list (only) the restaurants of their organisation;
-// creating restaurants stays admin-only.
+// With org.restaurants.read the caller sees only the restaurants of their
+// own organisation.
 export async function GET() {
-  const [scope, errorRes] = await requirePlatformScope();
-  if (errorRes) return errorRes;
+  const ctx = await authorize(["platform.restaurants.read", "org.restaurants.read"]);
+  if (ctx instanceof Response) return ctx;
 
   const result = await db
     .select({
@@ -34,17 +51,30 @@ export async function GET() {
     })
     .from(restaurants)
     .leftJoin(organisations, eq(restaurants.orgId, organisations.id))
-    .where(scope.orgId ? eq(restaurants.orgId, scope.orgId) : undefined)
+    .where(ctx.orgId !== null ? eq(restaurants.orgId, ctx.orgId) : undefined)
     .orderBy(restaurants.createdAt);
 
   return Response.json(result);
 }
 
-export async function POST(request: NextRequest) {
-  const [, errorRes] = await requirePlatformAuth();
-  if (errorRes) return errorRes;
+const ownerNameSchema = z.string().trim().max(100).optional();
 
-  const body = await request.json();
+/**
+ * POST /api/platform/restaurants
+ * Create a restaurant for a customer. When `ownerEmail` is given, the owner
+ * gets an account with the owner role in the new restaurant and an
+ * invitation mail (the wizard promises exactly that). An address that
+ * already has an account is attached as owner instead; no mail is sent then.
+ *
+ * Without `orgId` the restaurant gets its own organisation on the 14-day
+ * trial, like a self-signup (decision B1), provided there is an address to
+ * bill.
+ */
+export async function POST(request: NextRequest) {
+  const ctx = await authorize("platform.restaurants.create");
+  if (ctx instanceof Response) return ctx;
+
+  const body: unknown = await request.json().catch(() => null);
 
   const parsed = restaurantCreateApiSchema.safeParse(body);
   if (!parsed.success) {
@@ -55,6 +85,32 @@ export async function POST(request: NextRequest) {
   }
 
   const data = parsed.data;
+  const raw = body as Record<string, unknown>;
+  const ownerFirstName = ownerNameSchema.safeParse(raw.ownerFirstName);
+  const ownerLastName = ownerNameSchema.safeParse(raw.ownerLastName);
+  if (!ownerFirstName.success || !ownerLastName.success) {
+    return Response.json(
+      { error: "Validation failed", errors: { ownerFirstName: "Der Name ist zu lang" } },
+      { status: 400 }
+    );
+  }
+  if (data.slug.length > 63 || isReservedSlug(data.slug)) {
+    return Response.json(
+      {
+        error: "Diese Web-Adresse kann nicht verwendet werden.",
+        errors: { slug: "Diese Web-Adresse kann nicht verwendet werden." },
+      },
+      { status: 400 }
+    );
+  }
+  const status = data.status ?? "setup";
+  if (!(restaurantStatusEnum.enumValues as readonly string[]).includes(status)) {
+    return Response.json(
+      { error: "Validation failed", errors: { status: "Unbekannter Status" } },
+      { status: 400 }
+    );
+  }
+  const ownerEmail = normalizeEmail(data.ownerEmail);
 
   // Check slug uniqueness
   const [existing] = await db
@@ -70,27 +126,115 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const [restaurant] = await db
-    .insert(restaurants)
-    .values({
-      name: data.name,
-      slug: data.slug,
-      orgId: data.orgId || null,
-      description: data.description || "",
-      address: data.address || "",
-      city: data.city || "",
-      country: data.country || "DE",
-      phone: data.phone || "",
-      email: data.email || "",
-      ownerEmail: data.ownerEmail || "",
-      plan: data.plan || "starter",
-      status: (data.status as "active" | "trial" | "suspended" | "setup") || "setup",
-      ...(data.slotIntervalMinutes !== undefined && { slotIntervalMinutes: data.slotIntervalMinutes }),
-      ...(data.defaultTurnoverMinutes !== undefined && { defaultTurnoverMinutes: data.defaultTurnoverMinutes }),
-      ...(data.maxPartySize !== undefined && { maxPartySize: data.maxPartySize }),
-      ...(data.confirmationMode !== undefined && { confirmationMode: data.confirmationMode }),
-    })
-    .returning();
+  if (data.orgId) {
+    if (!isUuid(data.orgId) || !(await organisationInScope(ctx, data.orgId))) {
+      return Response.json(
+        { error: "Validation failed", errors: { orgId: "Diese Organisation gibt es nicht." } },
+        { status: 400 }
+      );
+    }
+  }
 
-  return Response.json(restaurant, { status: 201 });
+  // The real password is set through the invitation link.
+  const placeholderHash = ownerEmail ? await bcrypt.hash(crypto.randomUUID(), 12) : "";
+
+  type Owner = { userId: string; email: string; firstName: string; created: boolean };
+  let result: { restaurant: typeof restaurants.$inferSelect; owner: Owner | null };
+  try {
+    result = await db.transaction(async (tx) => {
+      let orgId: string | null = data.orgId || null;
+      if (orgId) {
+        await assertRestaurantLimit(tx, orgId);
+      } else {
+        const billingEmail = ownerEmail || normalizeEmail(data.email);
+        if (billingEmail) {
+          const org = await createTrialOrganisation(tx, {
+            name: data.name,
+            billingEmail,
+            plan: data.plan,
+          });
+          orgId = org.id;
+        }
+      }
+
+      const [restaurant] = await tx
+        .insert(restaurants)
+        .values({
+          name: data.name,
+          slug: data.slug,
+          orgId,
+          description: data.description || "",
+          address: data.address || "",
+          city: data.city || "",
+          country: data.country || "DE",
+          phone: data.phone || "",
+          email: data.email || "",
+          ownerEmail,
+          plan: data.plan || "starter",
+          status: status as (typeof restaurantStatusEnum.enumValues)[number],
+          ...(data.slotIntervalMinutes !== undefined && { slotIntervalMinutes: data.slotIntervalMinutes }),
+          ...(data.defaultTurnoverMinutes !== undefined && { defaultTurnoverMinutes: data.defaultTurnoverMinutes }),
+          ...(data.maxPartySize !== undefined && { maxPartySize: data.maxPartySize }),
+          ...(data.confirmationMode !== undefined && { confirmationMode: data.confirmationMode }),
+        })
+        .returning();
+
+      let owner: Owner | null = null;
+      if (ownerEmail) {
+        const [account] = await tx
+          .select({ id: users.id, email: users.email, firstName: users.firstName })
+          .from(users)
+          .where(eq(users.email, ownerEmail))
+          .limit(1);
+        if (account) {
+          owner = { userId: account.id, email: account.email, firstName: account.firstName, created: false };
+        } else {
+          const [created] = await tx
+            .insert(users)
+            .values({
+              firstName: ownerFirstName.data || "",
+              lastName: ownerLastName.data || "",
+              email: ownerEmail,
+              passwordHash: placeholderHash,
+              role: OWNER_ROLE,
+              orgId,
+            })
+            .returning({ id: users.id, email: users.email, firstName: users.firstName });
+          owner = { userId: created.id, email: created.email, firstName: created.firstName, created: true };
+        }
+        await tx
+          .insert(userRestaurants)
+          .values({ userId: owner.userId, restaurantId: restaurant.id, role: OWNER_ROLE })
+          .onConflictDoNothing();
+      }
+      return { restaurant, owner };
+    });
+  } catch (err) {
+    if (err instanceof RestaurantLimitError) {
+      return Response.json({ error: err.message, code: err.code }, { status: 409 });
+    }
+    if (isUniqueViolation(err)) {
+      return Response.json({ error: "slug is already taken" }, { status: 409 });
+    }
+    throw err;
+  }
+
+  let emailSent = false;
+  if (result.owner?.created) {
+    emailSent = await sendInviteToUser({
+      id: result.owner.userId,
+      email: result.owner.email,
+      firstName: result.owner.firstName,
+    });
+  }
+
+  return Response.json(
+    {
+      ...result.restaurant,
+      owner: result.owner
+        ? { userId: result.owner.userId, created: result.owner.created, emailSent }
+        : null,
+    },
+    { status: 201 }
+  );
 }

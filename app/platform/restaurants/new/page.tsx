@@ -74,6 +74,7 @@ export default function NewRestaurantPage() {
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const [createdId, setCreatedId] = useState<string | null>(null);
+  const [ownerResult, setOwnerResult] = useState<{ created: boolean; emailSent: boolean } | null>(null);
 
   const [form, setForm] = useState<NewRestaurantForm>({
     name: "", slug: "", city: "", country: "DE", address: "",
@@ -152,6 +153,8 @@ export default function NewRestaurantPage() {
         phone: form.phone,
         email: form.email,
         ownerEmail: form.ownerEmail,
+        ownerFirstName: form.ownerFirstName,
+        ownerLastName: form.ownerLastName,
         plan: form.plan,
         orgId: form.orgId || null,
         slotIntervalMinutes: parseInt(form.slotInterval),
@@ -161,6 +164,7 @@ export default function NewRestaurantPage() {
       });
       setSubmitted(true);
       setCreatedId(created.id);
+      setOwnerResult(created.owner ?? null);
     } catch (err: any) {
       setSubmitError(err.message || "Fehler beim Erstellen");
     }
@@ -177,8 +181,22 @@ export default function NewRestaurantPage() {
             Restaurant erstellt!
           </h2>
           <p className="text-[var(--color-on-surface-variant)] text-sm max-w-xs">
-            <strong>{form.name}</strong> wurde erfolgreich angelegt. Eine Einladungs-E-Mail wurde an{" "}
-            <strong>{form.ownerEmail}</strong> gesendet.
+            <strong>{form.name}</strong> wurde erfolgreich angelegt.{" "}
+            {ownerResult?.emailSent ? (
+              <>
+                Eine Einladungs-E-Mail wurde an <strong>{form.ownerEmail}</strong> gesendet.
+              </>
+            ) : ownerResult?.created ? (
+              <>
+                Das Konto für <strong>{form.ownerEmail}</strong> ist angelegt, die Einladungs-E-Mail konnte
+                aber nicht gesendet werden. Senden Sie die Einladung unter „Nutzer“ erneut.
+              </>
+            ) : ownerResult ? (
+              <>
+                <strong>{form.ownerEmail}</strong> hat bereits ein Konto und ist jetzt als Inhaberin bzw.
+                Inhaber zugeordnet. Es wurde keine E-Mail gesendet.
+              </>
+            ) : null}
           </p>
           <p className="text-xs text-[var(--color-outline)] mt-1">
             {form.slug}.platzeo.de

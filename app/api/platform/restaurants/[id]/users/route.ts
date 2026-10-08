@@ -2,7 +2,7 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { userRestaurants, users } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
-import { requirePlatformScope } from "@/lib/api-auth";
+import { authorize, notFound } from "@/lib/permissions/authorize";
 import { restaurantInScope } from "@/lib/account";
 
 /** GET /api/platform/restaurants/[id]/users - staff attached to a restaurant. */
@@ -10,13 +10,13 @@ export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [scope, errorRes] = await requirePlatformScope();
-  if (errorRes) return errorRes;
+  const ctx = await authorize(["platform.users.read", "org.users.read"]);
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
 
-  if (!(await restaurantInScope(scope, id))) {
-    return Response.json({ error: "Restaurant nicht gefunden" }, { status: 404 });
+  if (!(await restaurantInScope(ctx, id))) {
+    return notFound("Restaurant nicht gefunden");
   }
 
   const result = await db

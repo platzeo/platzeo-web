@@ -2,14 +2,14 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { restaurants } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
-import { requirePlatformAuth } from "@/lib/api-auth";
+import { authorize, notFound } from "@/lib/permissions/authorize";
 
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [, errorRes] = await requirePlatformAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("platform.restaurants.suspend");
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
   const body = await request.json();
@@ -29,7 +29,7 @@ export async function PATCH(
     .returning();
 
   if (!updated) {
-    return Response.json({ error: "Restaurant not found" }, { status: 404 });
+    return notFound("Restaurant not found");
   }
 
   return Response.json(updated);

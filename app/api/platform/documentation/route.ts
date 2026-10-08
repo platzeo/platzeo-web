@@ -1,15 +1,15 @@
 import { db } from "@/lib/db";
 import { docArticles, docCategories } from "@/lib/db/schema";
 import { asc } from "drizzle-orm";
-import { requireSuperAdmin } from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
 
 /**
  * Returns the full documentation tree (all categories with their articles),
  * including drafts. Used by the platform admin editor.
  */
 export async function GET() {
-  const [, errorRes] = await requireSuperAdmin();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("platform.docs.read");
+  if (ctx instanceof Response) return ctx;
 
   const [categories, articles] = await Promise.all([
     db

@@ -2,14 +2,14 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { docArticles } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
-import { requireSuperAdmin } from "@/lib/api-auth";
+import { authorize, notFound } from "@/lib/permissions/authorize";
 
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const [, errorRes] = await requireSuperAdmin();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("platform.docs.read");
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
   const [row] = await db
@@ -17,7 +17,7 @@ export async function GET(
     .from(docArticles)
     .where(eq(docArticles.id, id))
     .limit(1);
-  if (!row) return Response.json({ error: "Nicht gefunden" }, { status: 404 });
+  if (!row) return notFound();
   return Response.json(row);
 }
 
@@ -25,15 +25,15 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const [user, errorRes] = await requireSuperAdmin();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("platform.docs.manage");
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
   const body = await request.json();
 
   const updates: Record<string, unknown> = {
     updatedAt: new Date(),
-    updatedBy: user.id,
+    updatedBy: ctx.user.id,
   };
   if (typeof body.categoryId === "string" && body.categoryId) {
     updates.categoryId = body.categoryId;
@@ -60,7 +60,7 @@ export async function PUT(
       .set(updates)
       .where(eq(docArticles.id, id))
       .returning();
-    if (!row) return Response.json({ error: "Nicht gefunden" }, { status: 404 });
+    if (!row) return notFound();
     return Response.json(row);
   } catch (e) {
     const msg = (e as Error).message ?? "";
@@ -75,14 +75,14 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const [, errorRes] = await requireSuperAdmin();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("platform.docs.manage");
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
   const [row] = await db
     .delete(docArticles)
     .where(eq(docArticles.id, id))
     .returning({ id: docArticles.id });
-  if (!row) return Response.json({ error: "Nicht gefunden" }, { status: 404 });
+  if (!row) return notFound();
   return Response.json({ ok: true });
 }

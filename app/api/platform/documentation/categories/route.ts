@@ -2,11 +2,11 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { docCategories } from "@/lib/db/schema";
 import { asc } from "drizzle-orm";
-import { requireSuperAdmin } from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
 
 export async function GET() {
-  const [, errorRes] = await requireSuperAdmin();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("platform.docs.read");
+  if (ctx instanceof Response) return ctx;
 
   const rows = await db
     .select()
@@ -17,8 +17,8 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const [, errorRes] = await requireSuperAdmin();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("platform.docs.manage");
+  if (ctx instanceof Response) return ctx;
 
   const body = await request.json();
   const slug = String(body.slug ?? "").trim().toLowerCase();

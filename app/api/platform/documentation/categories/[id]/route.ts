@@ -2,14 +2,14 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { docCategories } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
-import { requireSuperAdmin } from "@/lib/api-auth";
+import { authorize, notFound } from "@/lib/permissions/authorize";
 
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const [, errorRes] = await requireSuperAdmin();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("platform.docs.manage");
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
   const body = await request.json();
@@ -37,7 +37,7 @@ export async function PUT(
       .set(updates)
       .where(eq(docCategories.id, id))
       .returning();
-    if (!row) return Response.json({ error: "Nicht gefunden" }, { status: 404 });
+    if (!row) return notFound();
     return Response.json(row);
   } catch (e) {
     const msg = (e as Error).message ?? "";
@@ -52,14 +52,14 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const [, errorRes] = await requireSuperAdmin();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("platform.docs.manage");
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
   const [row] = await db
     .delete(docCategories)
     .where(eq(docCategories.id, id))
     .returning({ id: docCategories.id });
-  if (!row) return Response.json({ error: "Nicht gefunden" }, { status: 404 });
+  if (!row) return notFound();
   return Response.json({ ok: true });
 }
