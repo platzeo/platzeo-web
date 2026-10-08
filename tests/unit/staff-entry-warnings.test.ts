@@ -12,6 +12,38 @@ const shifts: ShiftTimes[] = [1, 2, 3, 4, 5, 6].flatMap((dayOfWeek) => [
 // 03:00 in Berlin on Thursday 8 October 2026.
 const now = new Date("2026-10-08T01:00:00Z");
 
+describe("closed days in entryWarnings", () => {
+  const closures = [
+    { startDate: "2026-12-24", endDate: "2026-12-26", note: "Weihnachten" },
+    { startDate: "2026-11-02", endDate: "2026-11-02", note: null },
+  ];
+  const later = new Date("2026-10-08T10:00:00+02:00");
+
+  it("says that the restaurant is closed, with the reason if there is one", () => {
+    expect(entryWarnings({ date: "2026-12-25", time: "19:00", shifts: null, closures, now: later })).toEqual([
+      "An diesem Tag ist das Restaurant geschlossen (Weihnachten).",
+    ]);
+    expect(entryWarnings({ date: "2026-11-02", time: "19:00", shifts: null, closures, now: later })).toEqual([
+      "An diesem Tag ist das Restaurant geschlossen.",
+    ]);
+  });
+
+  it("covers the first and the last day of a range and no day outside it", () => {
+    for (const date of ["2026-12-24", "2026-12-26"]) {
+      expect(entryWarnings({ date, time: "19:00", shifts: null, closures, now: later })).toHaveLength(1);
+    }
+    for (const date of ["2026-12-23", "2026-12-27"]) {
+      expect(entryWarnings({ date, time: "19:00", shifts: null, closures, now: later })).toEqual([]);
+    }
+  });
+
+  it("is the only thing said about the opening on such a day", () => {
+    // No shift on any weekday: without the closure this would name the weekday.
+    const out = entryWarnings({ date: "2026-12-25", time: "19:00", shifts: [], closures, now: later });
+    expect(out).toEqual(["An diesem Tag ist das Restaurant geschlossen (Weihnachten)."]);
+  });
+});
+
 describe("entryWarnings", () => {
   it("says nothing for a time inside the opening hours", () => {
     expect(entryWarnings({ date: "2026-10-15", time: "19:00", shifts, now })).toEqual([]);

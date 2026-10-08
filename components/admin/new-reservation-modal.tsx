@@ -13,6 +13,7 @@ import {
   allDayTimes,
   defaultEntryTime,
   entryWarnings,
+  type EntryClosure,
   type ShiftTimes,
 } from "@/lib/staff-entry-warnings";
 import type { ReservationStatus } from "@/lib/types";
@@ -99,6 +100,7 @@ export function NewReservationModal() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [shifts, setShifts] = useState<ShiftTimes[] | null>(null);
+  const [closures, setClosures] = useState<EntryClosure[]>([]);
   const [knownGuest, setKnownGuest] = useState<KnownGuest | null>(null);
   const [updateGuest, setUpdateGuest] = useState(false);
   const [notifyGuest, setNotifyGuest] = useState(true);
@@ -140,6 +142,15 @@ export function NewReservationModal() {
       })
       .catch(() => {
         if (!cancelled) setShifts(null);
+      });
+    // Closed days (public holiday, company holiday) from the same settings.
+    fetch("/api/admin/shifts/closures", { credentials: "include" })
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows) => {
+        if (!cancelled) setClosures(Array.isArray(rows) ? (rows as EntryClosure[]) : []);
+      })
+      .catch(() => {
+        if (!cancelled) setClosures([]);
       });
     return () => { cancelled = true; };
   }, [open, canReadHours]);
@@ -275,8 +286,8 @@ export function NewReservationModal() {
   }
 
   const warnings = useMemo(
-    () => (open ? entryWarnings({ date: form.date, time: form.time, shifts }) : []),
-    [open, form.date, form.time, shifts],
+    () => (open ? entryWarnings({ date: form.date, time: form.time, shifts, closures }) : []),
+    [open, form.date, form.time, shifts, closures],
   );
 
   // What stands above the buttons, on screen wherever the form is scrolled

@@ -18,6 +18,16 @@ export type ShiftTimes = {
   isActive: boolean;
 };
 
+/** A closed day or range from the opening-hours settings (`restaurant_closures`). */
+export type EntryClosure = {
+  /** YYYY-MM-DD, first closed day. */
+  startDate: string;
+  /** YYYY-MM-DD, last closed day (included). */
+  endDate: string;
+  /** Why, as the restaurant entered it ("Betriebsferien"). */
+  note?: string | null;
+};
+
 const WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 
 function minutes(t: string): number {
@@ -41,6 +51,8 @@ export function entryWarnings(input: {
   time: string;
   /** null while the opening hours are not known: no statement about them. */
   shifts: ShiftTimes[] | null;
+  /** Closed days of the restaurant; left out when they are not known. */
+  closures?: readonly EntryClosure[] | null;
   now?: Date;
 }): string[] {
   const { date, time, shifts } = input;
@@ -53,6 +65,19 @@ export function entryWarnings(input: {
   // A quarter of an hour of grace: the guest who is just being entered.
   if (date < today || (date === today && at < minuteOfDayInTz(now) - 15)) {
     out.push("Dieser Termin liegt in der Vergangenheit.");
+  }
+
+  // A closed day says more than the weekly hours of its weekday: it is the
+  // only thing said about the opening.
+  const closure = (input.closures ?? []).find((c) => c.startDate <= date && date <= c.endDate);
+  if (closure) {
+    const reason = (closure.note ?? "").trim();
+    out.push(
+      reason
+        ? `An diesem Tag ist das Restaurant geschlossen (${reason}).`
+        : "An diesem Tag ist das Restaurant geschlossen.",
+    );
+    return out;
   }
 
   if (shifts) {
