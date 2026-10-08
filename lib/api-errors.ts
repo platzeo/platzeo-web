@@ -1,0 +1,187 @@
+/**
+ * Error answers of the admin and platform API.
+ *
+ * Every refusal carries a stable `code` next to a German `error` sentence:
+ *
+ *   return apiError("SLUG_TAKEN");
+ *   return apiError("NOT_FOUND", { error: "Veranstaltung nicht gefunden" });
+ *   return validationError(parsed.error);
+ *
+ * Clients (the admin pages, the staff app) decide by `code` and may show
+ * `error` as it is. A code never changes its meaning; a new case gets a new
+ * line in `API_ERRORS`. Fields a route already sent next to `error`
+ * (`errors`, `details`, `permission`, …) are passed as extras and stay where
+ * they were.
+ *
+ * The permission layer (`lib/permissions/authorize.ts`) and the billing gate
+ * send their own answers with the codes listed at the top of the table; they
+ * are part of the same list so one document names all of them.
+ */
+import type { ZodError } from "zod";
+
+type ErrorDef = { status: number; error: string };
+
+export const API_ERRORS = {
+  // ── Sent by the permission layer and the tenant gate ──────────────
+  UNAUTHENTICATED: { status: 401, error: "Nicht angemeldet" },
+  FORBIDDEN: { status: 403, error: "Dafür fehlt Ihnen die Berechtigung." },
+  NO_RESTAURANT: { status: 403, error: "Kein Restaurant ausgewählt" },
+  NOT_FOUND: { status: 404, error: "Nicht gefunden" },
+
+  // ── Any route ─────────────────────────────────────────────────────
+  INVALID_JSON: { status: 400, error: "Die Anfrage konnte nicht gelesen werden." },
+  VALIDATION_FAILED: { status: 400, error: "Bitte prüfen Sie Ihre Eingaben." },
+  MISSING_PARAMETER: { status: 400, error: "Der Anfrage fehlt eine Angabe." },
+  INVALID_PARAMETER: { status: 400, error: "Eine Angabe der Anfrage ist ungültig." },
+  NO_CHANGES: { status: 400, error: "Es wurde nichts geändert." },
+  RATE_LIMITED: { status: 429, error: "Zu viele Anfragen. Bitte versuchen Sie es in einem Moment erneut." },
+  MAIL_FAILED: { status: 502, error: "Die E-Mail konnte nicht gesendet werden. Bitte versuchen Sie es später erneut." },
+  INTERNAL_ERROR: { status: 500, error: "Der Server hat einen Fehler gemeldet. Bitte versuchen Sie es in einem Moment erneut." },
+} as const satisfies Record<string, ErrorDef>;
+
+export type ApiErrorCode = keyof typeof API_ERRORS;
+
+type Extras = { error?: string; status?: number } & Record<string, unknown>;
+
+/**
+ * The answer for `code`. `error` and `status` replace the catalogue's
+ * defaults for this one answer (a more exact sentence, never another
+ * language); every other key is added to the body.
+ */
+export function apiError(code: ApiErrorCode, extras: Extras = {}): Response {
+  const def: ErrorDef = API_ERRORS[code];
+  const { error, status, ...rest } = extras;
+  return Response.json(
+    { error: error ?? def.error, code, ...rest },
+    { status: status ?? def.status },
+  );
+}
+
+// ── Validation ──────────────────────────────────────────────────────
+
+/** Messages zod writes itself (English) when a schema names none. */
+const ZOD_DEFAULT = /^(Too small|Too big|Invalid|Unrecognized|Expected)\b/;
+
+type Issue = ZodError["issues"][number];
+
+/** A plain German sentence for an issue whose schema did not write one. */
+function germanIssue(issue: Issue): string {
+  const i = issue as Issue & {
+    origin?: string;
+    minimum?: number | bigint;
+    maximum?: number | bigint;
+    format?: string;
+    input?: unknown;
+    expected?: string;
+  };
+  switch (i.code) {
+    case "too_small":
+      if (i.origin === "string") {
+        return Number(i.minimum) <= 1 ? "Bitte ausfüllen." : `Bitte mindestens ${i.minimum} Zeichen eingeben.`;
+      }
+      if (i.origin === "array" || i.origin === "set") {
+        return Number(i.minimum) <= 1 ? "Bitte mindestens einen Eintrag wählen." : `Bitte mindestens ${i.minimum} Einträge wählen.`;
+      }
+      return `Der Wert muss mindestens ${i.minimum} sein.`;
+    case "too_big":
+      if (i.origin === "string") return `Bitte höchstens ${i.maximum} Zeichen eingeben.`;
+      if (i.origin === "array" || i.origin === "set") return `Höchstens ${i.maximum} Einträge sind möglich.`;
+      return `Der Wert darf höchstens ${i.maximum} sein.`;
+    case "invalid_type":
+      // A required key that is missing arrives as "received undefined".
+      if (/received undefined|received null/.test(i.message)) return "Bitte ausfüllen.";
+      if (i.expected === "number" || i.expected === "int") return "Bitte eine Zahl eingeben.";
+      return "Dieser Wert ist ungültig.";
+    case "invalid_format":
+      if (i.format === "email") return "Bitte eine gültige E-Mail-Adresse eingeben.";
+      if (i.format === "url") return "Bitte eine vollständige Adresse eingeben.";
+      if (i.format === "datetime" || i.format === "date" || i.format === "time") return "Bitte ein gültiges Datum mit Uhrzeit eingeben.";
+      if (i.format === "uuid" || i.format === "guid") return "Dieser Eintrag ist nicht bekannt.";
+      return "Dieses Format ist ungültig.";
+    case "invalid_value":
+      return "Diese Auswahl gibt es nicht.";
+    case "not_multiple_of":
+      return "Dieser Wert ist nicht möglich.";
+    case "unrecognized_keys":
+      return "Die Anfrage enthält unbekannte Felder.";
+    default:
+      return "Dieser Wert ist ungültig.";
+  }
+}
+
+function issueMessage(issue: Issue): string {
+  return ZOD_DEFAULT.test(issue.message) ? germanIssue(issue) : issue.message;
+}
+
+/**
+ * One German message per top-level field of a failed parse. Issues without a
+ * path (a refinement on the whole object) are keyed `_`.
+ */
+export function fieldErrors(error: ZodError): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const issue of error.issues) {
+    const key = issue.path.length > 0 ? String(issue.path[0]) : "_";
+    if (!out[key]) out[key] = issueMessage(issue);
+  }
+  return out;
+}
+
+/**
+ * 400 for input that failed a schema or a hand-written check. `errors` holds
+ * one message per field. `error` is the message itself when exactly one field
+ * is wrong, so a client that only shows `error` still says what to fix.
+ */
+export function validationError(
+  source: ZodError | Record<string, string>,
+  extras: Extras = {},
+): Response {
+  const errors = "issues" in source && Array.isArray(source.issues)
+    ? fieldErrors(source as ZodError)
+    : (source as Record<string, string>);
+  const messages = Object.values(errors);
+  return apiError("VALIDATION_FAILED", {
+    ...(messages.length === 1 ? { error: messages[0] } : {}),
+    errors,
+    ...extras,
+  });
+}
+
+// ── Reading a request ───────────────────────────────────────────────
+
+/**
+ * The JSON body of a request, or the 400 to send when it is not JSON or not
+ * an object:
+ *
+ *   const body = await readJson(request);
+ *   if (body instanceof Response) return body;
+ */
+export async function readJson(request: Request): Promise<Record<string, unknown> | Response> {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return apiError("INVALID_JSON");
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return apiError("INVALID_JSON");
+  return body as Record<string, unknown>;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Whether a path or query value can be a row id at all. Postgres answers a
+ * malformed uuid with an error, which used to surface as a 500; routes check
+ * the format first and answer 404, exactly as for an id that does not exist.
+ */
+export function isUuid(value: unknown): value is string {
+  return typeof value === "string" && UUID_RE.test(value);
+}
+
+/** Postgres unique violation, also when drizzle wraps it. */
+export function isUniqueViolation(err: unknown): boolean {
+  for (let e: unknown = err, depth = 0; e && depth < 4; depth++) {
+    if ((e as { code?: unknown }).code === "23505") return true;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return false;
+}
