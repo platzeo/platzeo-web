@@ -96,19 +96,32 @@ export function BillingPage() {
 
     (async () => {
       const first = await load();
+      if (checkout || pack || plan) {
+        // Keep the address clean, so a reload does not repeat the message.
+        router.replace(pathname);
+      }
       if (!first) return;
 
       if (checkout === "success") {
         // The webhook may not have arrived yet: ask the server to read the
         // subscription itself. Only people who manage billing can.
         let after: BillingOverviewPayload | null = first;
-        if (first.canManage) {
+        const sync = async () => {
           try {
             await billingRequest("/api/billing/sync", { json: {} });
           } catch (err) {
             if (!(err instanceof BillingRequestError)) throw err;
           }
-          after = await load();
+          return load();
+        };
+        if (first.canManage) after = await sync();
+        if (first.canManage && after && !after.subscription.exists) {
+          // Not known yet: say so, and look again a few times on our own.
+          setFlash({ tone: "info", text: "Vielen Dank. Die Zahlung wird noch verarbeitet, einen Moment bitte …" });
+          for (let attempt = 0; attempt < 4 && after && !after.subscription.exists; attempt++) {
+            await new Promise((resolve) => window.setTimeout(resolve, 3000));
+            after = await sync();
+          }
         }
         setFlash(
           after?.subscription.exists
@@ -131,10 +144,6 @@ export function BillingPage() {
         setFlash({ tone: "info", text: "Der Kauf wurde abgebrochen. Es wurde nichts berechnet." });
       }
 
-      if (checkout || pack || plan) {
-        // Keep the address clean, so a reload does not repeat the message.
-        router.replace(pathname);
-      }
     })();
   }, [load, params, pathname, router]);
 

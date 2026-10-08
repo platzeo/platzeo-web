@@ -463,7 +463,7 @@ test("invoices: a clear message without Stripe, the list with it (Stripe answer 
 });
 
 test("the return from checkout is answered, and the address is cleaned up", async ({ page, context, issues }) => {
-  const { owner } = await billingWorld({ billingStatus: "trialing", trialEndsAt: inDays(8) });
+  const { owner, org } = await billingWorld({ billingStatus: "trialing", trialEndsAt: inDays(8) });
   await loginAs(context, owner.email, owner.password);
 
   await openBilling(page, "?checkout=cancelled");
@@ -472,8 +472,22 @@ test("the return from checkout is answered, and the address is cleaned up", asyn
 
   // Paid, but the subscription is not known here yet (no webhook, no key).
   await openBilling(page, "?checkout=success");
-  await expect(page.getByRole("status")).toContainText("Die Zahlung wird noch verarbeitet.");
+  await expect(page.getByRole("status")).toContainText("Die Zahlung wird noch verarbeitet");
   await expect(page).toHaveURL(/\/admin\/billing$/);
+  // It becomes known a moment later (the webhook): the page looks again on
+  // its own and says so.
+  await db
+    .update(schema.organisations)
+    .set({
+      billingStatus: "active",
+      stripeCustomerId: `cus_fixture_return_${org.id.slice(0, 8)}`,
+      stripeSubscriptionId: `sub_fixture_return_${org.id.slice(0, 8)}`,
+      stripeSubscriptionStatus: "active",
+      currentPeriodEnd: inDays(30),
+    })
+    .where(eq(schema.organisations.id, org.id));
+  await expect(page.getByRole("status")).toHaveText("Vielen Dank. Ihr Tarif Starter ist aktiv.", { timeout: 20_000 });
+  await expect(section(page, "plan")).toContainText("Die nächste Abbuchung ist am");
 
   await openBilling(page, "?pack=cancelled");
   await expect(page.getByRole("status")).toHaveText("Der Kauf wurde abgebrochen. Es wurde nichts berechnet.");
