@@ -32,6 +32,7 @@ import { databaseUserRoles } from "./seed/db-facts";
 import { requireLocalDatabase } from "./seed/guard";
 import { seedNotifications } from "./seed/notifications";
 import { seedOrganisationOwners } from "./seed/organisation";
+import { seedPlatform } from "./seed/platform";
 import { seedRoles } from "./seed/roles";
 import { renderLogins } from "./seed/logins-doc";
 import { createClock, uid } from "./seed/util";
@@ -160,6 +161,7 @@ async function main() {
   seedBilling(ctx);
   seedOrganisationOwners(ctx);
   seedRoles(ctx);
+  seedPlatform(ctx);
   seedAudit(ctx);
   seedNotifications(ctx);
   const uncovered = coverageGaps(ctx.rows, ctx.availableRoles);

@@ -13,6 +13,7 @@ export const TABLES = {
   // Before userRestaurants: a membership may point at a custom role (seed/roles.ts).
   customRoles: s.customRoles,
   userRestaurants: s.userRestaurants,
+  teamInvitations: s.teamInvitations, // open, expired and declined invitations (seed/platform.ts)
   passwordResetTokens: s.passwordResetTokens,
   guestAccounts: s.guestAccounts,
   guestSessions: s.guestSessions,
@@ -76,7 +77,7 @@ export function emptyRows(): Rows {
 }
 
 export type Plan = "starter" | "pro" | "kette";
-export type RestaurantStatus = "active" | "trial" | "suspended" | "setup";
+export type RestaurantStatus = "active" | "trial" | "suspended" | "setup" | "archived";
 export type Role = (typeof s.userRoleEnum.enumValues)[number];
 export type ReservationStatus = (typeof s.reservationStatusEnum.enumValues)[number];
 export type BookingSource = (typeof s.bookingSourceEnum.enumValues)[number];

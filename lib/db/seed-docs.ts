@@ -148,7 +148,7 @@ Eine *Schicht* ist ein durchgehender Servicezeitraum. Typische Konfigurationen:
 
 Jede Schicht hat eine Bezeichnung und eine Zeit von/bis. Endet sie nach Mitternacht, setzen Sie den Haken *Endet am Folgetag*. Innerhalb einer Schicht werden Uhrzeiten im Abstand des Feldes **Zeitslot-Intervall (Min.)** angeboten (Standard: alle 30 Minuten). Das Intervall stellen Sie unter **Einstellungen → Buchungseinstellungen** ein.
 
-Das Feld *Plätze* (oder *Tische*) einer Schicht wird gespeichert, begrenzt die Online-Buchung derzeit aber nicht: Ob eine Uhrzeit buchbar ist, hängt von den freien Tischen ab.
+Ob eine Uhrzeit buchbar ist, hängt von den freien Tischen ab; eine eigene Obergrenze je Schicht gibt es nicht.
 
 ## Pro Wochentag
 
