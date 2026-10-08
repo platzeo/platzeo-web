@@ -5,11 +5,32 @@ import {
   MarketingPageShell,
   PageHeader,
 } from "@/components/marketing/page-shell";
+import {
+  LOYALTY_ADDON,
+  LOYALTY_REDEEM_GRACE_DAYS,
+  PAST_DUE_GRACE_DAYS,
+  PLAN_LIST,
+  RESERVATION_PACK,
+  STAFF_ENTRY_GRACE_DAYS,
+  TRIAL_DAYS,
+  type PlanId,
+} from "@/lib/billing/plans";
+import {
+  GRACE_BY_PLAN,
+  LOYALTY_PRICE,
+  PACK_PRICE,
+  QUOTAS,
+  RESTAURANT_LIMITS,
+  UNLIMITED_PLAN,
+  capitalise,
+  euroAmount,
+  quotaText,
+  restaurantsText,
+} from "@/lib/billing/plan-texts";
 
 export const metadata = {
   title: "Preise - platzeo.de",
-  description:
-    "Transparente Preise für jede Restaurantgröße. 14 Tage kostenlos testen.",
+  description: `Transparente Preise für jede Restaurantgröße. ${TRIAL_DAYS} Tage kostenlos testen.`,
 };
 
 const sharedFeatures = [
@@ -17,90 +38,94 @@ const sharedFeatures = [
   "E-Mail Bestätigungen",
   "WordPress Plugin",
   "Reserve with Google (Coming Soon)",
-  "SMS Benachrichtigungen",
   "Grundriss-Editor",
   "Webhook API",
   "iFrame Embed",
 ];
 
-const plans: {
-  id: string;
-  name: string;
-  price: string;
-  restaurants: string;
-  reservations: string;
-  description: string;
-  prioritySupport: boolean;
-  cta: string;
-  highlighted: boolean;
-}[] = [
-  {
-    id: "starter",
-    name: "Starter",
-    price: "8",
-    restaurants: "1 Restaurant",
-    reservations: "Bis zu 50 Reservierungen / Monat",
+// Names, prices, quotas and restaurant limits come from lib/billing/plans.ts.
+// Only what is marketing and nothing else lives here.
+const planCopy: Record<
+  PlanId,
+  { description: string; prioritySupport: boolean; highlighted: boolean }
+> = {
+  starter: {
     description: "Für kleine Restaurants mit überschaubarem Aufkommen.",
     prioritySupport: false,
-    cta: "Kostenlos testen",
     highlighted: false,
   },
-  {
-    id: "pro",
-    name: "Pro",
-    price: "28",
-    restaurants: "2 Restaurants",
-    reservations: "Bis zu 200 Reservierungen / Monat",
+  pro: {
     description: "Für wachsende Gastronomen.",
     prioritySupport: false,
-    cta: "Kostenlos testen",
     highlighted: true,
   },
-  {
-    id: "kette",
-    name: "Max",
-    price: "58",
-    restaurants: "3 Restaurants",
-    reservations: "Unbegrenzte Reservierungen",
+  kette: {
     description: "Für stark frequentierte Betriebe.",
     prioritySupport: true,
-    cta: "Kostenlos testen",
     highlighted: false,
   },
-];
+};
+
+const plans = PLAN_LIST.map((plan) => ({
+  id: plan.id,
+  name: plan.name,
+  price: euroAmount(plan.priceCents),
+  restaurants: restaurantsText(plan),
+  reservations: capitalise(quotaText(plan, "/ Monat")),
+  cta: "Kostenlos testen",
+  ...planCopy[plan.id],
+}));
+
+const unlimitedName = UNLIMITED_PLAN?.name ?? "";
 
 const faqs = [
   {
     q: "Was sind die Unterschiede zwischen den Paketen?",
-    a: "Alle Pakete enthalten jede Funktion. Sie unterscheiden sich in der Anzahl der Restaurants (1 / 2 / 3) und im monatlichen Reservierungskontingent - der Max-Tarif enthält zusätzlich priorisierten Support.",
+    a: `Alle Pakete enthalten jede Funktion. Sie unterscheiden sich in der Anzahl der Restaurants (${RESTAURANT_LIMITS}) und im monatlichen Kontingent an Online-Reservierungen (${QUOTAS}). Der ${unlimitedName}-Tarif enthält zusätzlich priorisierten Support.`,
   },
   {
     q: "Wie finde ich den passenden Tarif?",
-    a: "In der 14-tägigen Testphase gibt es keine Reservierungsgrenze - Sie können die Plattform uneingeschränkt ausprobieren und sehen am Ende, welches Kontingent zu Ihrem tatsächlichen Aufkommen passt.",
+    a: `In der ${TRIAL_DAYS}-tägigen Testphase gibt es keine Reservierungsgrenze - Sie können die Plattform uneingeschränkt ausprobieren und sehen am Ende, welches Kontingent zu Ihrem tatsächlichen Aufkommen passt.`,
+  },
+  {
+    q: "Welche Reservierungen zählen zum Kontingent?",
+    a: "Gezählt werden Reservierungen, die Ihre Gäste selbst online vornehmen: über Ihre Buchungsseite, das eingebettete Widget oder das WordPress Plugin. Reservierungen, die Ihr Team einträgt (Telefon, Walk-in), zählen nie, ebenso wenig Anmeldungen zu Veranstaltungen und Buchungen von Aktivitäten. Das Kontingent gilt je Kalendermonat nach deutscher Zeit und für alle Restaurants Ihres Kontos zusammen. Maßgeblich ist der Tag, an dem die Reservierung eingeht, nicht der Tag des Besuchs. Wird eine Reservierung vor ihrem Beginn storniert, wird sie wieder gutgeschrieben. Nicht erschienene Gäste (No-Shows) zählen.",
   },
   {
     q: "Was passiert, wenn mein monatliches Kontingent erschöpft ist?",
-    a: "Sie können jederzeit zusätzliche Reservierungen nachkaufen: 10€ für 50 Reservierungen, ohne Ablauf. Das monatliche Kontingent wird dabei immer zuerst verbraucht - nachgekaufte Reservierungen bleiben erhalten, bis Sie sie nutzen.",
+    a: `Zuerst werden nachgekaufte Reservierungen verbraucht, falls Sie welche haben. Danach nimmt Ihre Buchungsseite weitere Online-Reservierungen aus Kulanz kostenlos an (pro Monat: ${GRACE_BY_PLAN}). Wir informieren Sie per E-Mail, wenn das Kontingent fast und wenn es ganz aufgebraucht ist. Ist auch die Kulanz verbraucht, sehen Gäste bis zum Monatsende statt des Buchungsformulars den Hinweis, dass online derzeit nicht gebucht werden kann, zusammen mit Ihrer Telefonnummer. Ihr Team kann weiterhin Reservierungen eintragen. Mit einem Reservierungspaket oder einem höheren Tarif ist die Online-Reservierung sofort wieder offen.`,
+  },
+  {
+    q: "Wie funktionieren zusätzliche Reservierungen?",
+    a: `Ein Reservierungspaket enthält ${RESERVATION_PACK.size} Online-Reservierungen und kostet einmalig ${PACK_PRICE}. Sie können bis zu ${RESERVATION_PACK.maxQuantity} Pakete auf einmal kaufen; Voraussetzung ist ein aktives Abonnement. Das monatliche Kontingent wird immer zuerst verbraucht. Nachgekaufte Reservierungen verfallen nicht und bleiben auch bei Tarifwechsel, Pause und Kündigung erhalten. Im ${unlimitedName}-Tarif und in der Testphase werden sie nicht verbraucht.`,
   },
   {
     q: "Wie funktioniert das Treueprogramm-Add-on?",
-    a: "Für 5€ pro Monat zusätzlich zu Ihrem Tarif aktivieren Sie Stempelkarten oder Punktesysteme inkl. Apple & Google Wallet. Verfügbar für alle Tarife.",
+    a: `In der Testphase ist das Treueprogramm enthalten. Danach buchen Sie es für ${LOYALTY_PRICE} pro Monat zusätzlich zu Ihrem Tarif: Stempelkarten oder Punktesysteme inkl. Apple & Google Wallet, verfügbar für alle Tarife. Wenn Sie das Add-on kündigen, läuft es bis zum Ende des Abrechnungszeitraums. Danach werden keine neuen Karten, Stempel oder Punkte mehr vergeben. Bestehende Karten bleiben sichtbar, und bereits verdiente Prämien können noch ${LOYALTY_REDEEM_GRACE_DAYS} Tage eingelöst werden. Es wird nichts gelöscht: Wenn Sie das Add-on wieder buchen, ist alles wie zuvor.`,
+  },
+  {
+    q: "Wie wird abgerechnet?",
+    a: "Monatlich im Voraus über den Zahlungsdienstleister Stripe. Eine jährliche Abrechnung gibt es nicht. Tarif, Treueprogramm und Reservierungspakete buchen Sie nach der Anmeldung auf der Seite „Abrechnung“. Zahlungsmittel, Rechnungen und Rechnungsadresse verwalten Sie von dort aus im Kundenportal von Stripe.",
   },
   {
     q: "Kann ich jederzeit kündigen?",
-    a: "Ja. Alle Pakete sind monatlich kündbar, keine Mindestlaufzeit.",
+    a: "Ja. Alle Pakete sind monatlich kündbar, keine Mindestlaufzeit. Die Kündigung wirkt zum Ende des laufenden Abrechnungszeitraums. Bis dahin nutzen Sie alles wie gewohnt, und eine E-Mail bestätigt Ihnen das Enddatum. Danach wird die Online-Reservierung pausiert. Ihre Daten und nachgekaufte Reservierungen bleiben erhalten, und Sie können auf der Seite „Abrechnung“ jederzeit wieder einen Tarif buchen, der sofort gilt.",
   },
   {
     q: "Gibt es eine Einrichtungsgebühr?",
-    a: "Nein. Sie zahlen ausschließlich die monatliche Gebühr nach der 14-tägigen Testphase.",
+    a: `Nein. Sie zahlen ausschließlich die monatliche Gebühr nach der ${TRIAL_DAYS}-tägigen Testphase.`,
   },
   {
     q: "Was passiert nach der Testphase?",
-    a: "Ohne aktives Abonnement wird Ihre Buchungsseite pausiert. Ihre Daten bleiben erhalten und Sie können jederzeit aktivieren.",
+    a: `Die Testphase endet am ${TRIAL_DAYS}. Tag um 23:59 Uhr. Es wird nichts automatisch abgebucht, und wir erinnern Sie vorher per E-Mail. Ohne aktives Abonnement wird Ihre Online-Reservierung dann pausiert: Gäste sehen statt des Buchungsformulars den Hinweis, dass online derzeit nicht gebucht werden kann, zusammen mit Ihrer Telefonnummer. Bestehende Reservierungen bleiben gültig. Sie können sich weiter anmelden, alles einsehen und bestehende Reservierungen bearbeiten; neue Reservierungen kann Ihr Team noch ${STAFF_ENTRY_GRACE_DAYS} Tage lang von Hand eintragen. Ihre Daten bleiben erhalten und Sie können jederzeit aktivieren.`,
+  },
+  {
+    q: "Was passiert, wenn eine Zahlung fehlschlägt?",
+    a: `Sie behalten ${PAST_DUE_GRACE_DAYS} Tage lang den vollen Umfang. In dieser Zeit erinnern wir Sie mehrmals per E-Mail und nennen den Tag, an dem die Online-Reservierung pausiert wird. Bleibt die Zahlung bis dahin offen, wird die Online-Reservierung pausiert, wie nach einer abgelaufenen Testphase. Ihre Daten bleiben erhalten, und auf der Seite „Abrechnung“ können Sie jederzeit wieder aktivieren.`,
   },
   {
     q: "Kann ich zwischen Paketen wechseln?",
-    a: "Ja, jederzeit. Upgrades werden anteilig abgerechnet, Downgrades greifen zum nächsten Abrechnungszeitraum.",
+    a: "Ja, jederzeit auf der Seite „Abrechnung“. Upgrades gelten sofort und werden anteilig abgerechnet; den Betrag sehen Sie, bevor Sie bestätigen. Downgrades greifen zum nächsten Abrechnungszeitraum. Haben Sie dann mehr Restaurants, als der neue Tarif umfasst, wählen Sie, welche online bleiben; ohne Auswahl bleiben die ältesten online. Die übrigen werden pausiert, nicht gelöscht, und sind mit einem Upgrade wieder online.",
   },
 ];
 
@@ -118,7 +143,7 @@ export default function PreisePage() {
           <div className="mb-10 rounded-md border border-[var(--color-primary)]/20 bg-[var(--color-primary)]/5 px-5 py-4 text-center">
             <p className="text-sm text-[var(--color-on-surface)]">
               <span className="font-semibold">
-                14 Tage kostenlos testen - ohne Reservierungslimit.
+                {TRIAL_DAYS} Tage kostenlos testen - ohne Reservierungslimit.
               </span>{" "}
               <span className="text-[var(--color-on-surface-variant)]">
                 Probieren Sie die Plattform uneingeschränkt aus und finden Sie
@@ -140,7 +165,7 @@ export default function PreisePage() {
                 highlighted,
               }) => (
                 <div
-                  key={name}
+                  key={id}
                   className={`rounded-md p-8 space-y-6 relative ${
                     highlighted
                       ? "gradient-primary text-white"
@@ -283,17 +308,17 @@ export default function PreisePage() {
                 <Gift className="w-5 h-5 text-[var(--color-primary)] mt-1" />
                 <div>
                   <h3 className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
-                    Treueprogramm
+                    {LOYALTY_ADDON.name}
                   </h3>
                   <p className="text-sm text-[var(--color-on-surface-variant)] mt-1">
                     Stempelkarten oder Punktesystem mit Apple & Google Wallet.
-                    Verfügbar für alle Tarife.
+                    Verfügbar für alle Tarife, in der Testphase enthalten.
                   </p>
                 </div>
               </div>
               <div className="flex items-baseline gap-1 pl-8">
                 <span className="font-display text-3xl font-bold text-[var(--color-on-surface)]">
-                  +€5
+                  +€{euroAmount(LOYALTY_ADDON.priceCents)}
                 </span>
                 <span className="text-sm text-[var(--color-on-surface-variant)]">
                   / Monat
@@ -309,18 +334,19 @@ export default function PreisePage() {
                     Zusätzliche Reservierungen
                   </h3>
                   <p className="text-sm text-[var(--color-on-surface-variant)] mt-1">
-                    Einmalkauf, ohne Ablauf. Ihr monatliches Kontingent wird
-                    immer zuerst verbraucht - nachgekaufte Reservierungen
-                    bleiben erhalten.
+                    Einmalkauf, ohne Ablauf, bis zu{" "}
+                    {RESERVATION_PACK.maxQuantity} Pakete pro Kauf. Ihr
+                    monatliches Kontingent wird immer zuerst verbraucht -
+                    nachgekaufte Reservierungen bleiben erhalten.
                   </p>
                 </div>
               </div>
               <div className="flex items-baseline gap-1 pl-8">
                 <span className="font-display text-3xl font-bold text-[var(--color-on-surface)]">
-                  €10
+                  €{euroAmount(RESERVATION_PACK.priceCents)}
                 </span>
                 <span className="text-sm text-[var(--color-on-surface-variant)]">
-                  / 50 Reservierungen
+                  / {RESERVATION_PACK.size} Reservierungen
                 </span>
               </div>
             </div>

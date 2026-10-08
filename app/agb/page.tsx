@@ -2,6 +2,16 @@ import {
   MarketingPageShell,
   PageHeader,
 } from "@/components/marketing/page-shell";
+import {
+  LOYALTY_REDEEM_GRACE_DAYS,
+  PAST_DUE_GRACE_DAYS,
+  PLANS,
+  RESERVATION_PACK,
+} from "@/lib/billing/plans";
+import { GRACE_BY_PLAN, PLAN_NAMES } from "@/lib/billing/plan-texts";
+
+// Plan names and every number about quota, packs and deadlines come from
+// lib/billing/plans.ts, so the terms cannot drift from what the product does.
 
 export const metadata = {
   title: "AGB - platzeo.de",
@@ -58,7 +68,7 @@ const sections = [
             platzeo.de/preise
           </a>
           {" "}und der jeweiligen Produktseite sowie dem vom Kunden gewählten
-          Tarif (Starter, Pro, Kette).
+          Tarif ({PLAN_NAMES}).
         </p>
         <p className="mt-3">
           Der Anbieter schuldet keinen bestimmten wirtschaftlichen Erfolg,
@@ -99,7 +109,10 @@ const sections = [
           Nutzung während dieser Phase unentgeltlich. Die Testphase endet
           automatisch mit Ablauf des angegebenen Zeitraums und erfordert
           keine Kündigung. Wird nach Ablauf der Testphase kein kostenpflichtiger
-          Tarif gewählt, wird der Account deaktiviert.
+          Tarif gewählt, wird die Online-Reservierung des Kunden pausiert
+          (Ziffer&nbsp;10). Der Zugang des Kunden und seine Daten bleiben
+          erhalten; der Kunde kann jederzeit einen kostenpflichtigen Tarif
+          buchen.
         </p>
       </>
     ),
@@ -174,7 +187,7 @@ const sections = [
           </li>
         </ul>
         <p className="mt-3">
-          Für Kunden im Tarif „Kette" können abweichende Service-Level in
+          Für Kunden im Tarif „{PLANS.kette.name}" können abweichende Service-Level in
           einer gesonderten Vereinbarung geregelt werden.
         </p>
       </>
@@ -260,18 +273,76 @@ const sections = [
           Umsatzsteuer.
         </p>
         <p className="mt-3">
-          Die Abrechnung erfolgt, je nach gewähltem Abrechnungszyklus,
-          monatlich oder jährlich im Voraus. Der Rechnungsbetrag ist mit
+          Die Abrechnung erfolgt monatlich im Voraus. Der Rechnungsbetrag ist mit
           Zugang der Rechnung ohne Abzug zur Zahlung fällig. Die Zahlung
           erfolgt über den Zahlungsdienstleister Stripe per SEPA-Lastschrift,
           Kreditkarte oder über andere vom Anbieter freigegebene
           Zahlungsmittel.
         </p>
         <p className="mt-3">
-          Gerät der Kunde mit einer Zahlung in Verzug, ist der Anbieter
-          berechtigt, nach vorheriger Ankündigung und erfolgloser
-          Nachfristsetzung den Zugang zur Plattform vorübergehend zu
-          sperren. Die Zahlungspflicht für den laufenden Abrechnungszeitraum
+          Die Tarife unterscheiden sich in der Zahl der Restaurants und im
+          monatlichen Kontingent an Online-Reservierungen. Auf das Kontingent
+          werden Reservierungen angerechnet, die Gäste selbst online
+          vornehmen (Buchungsseite, eingebettetes Widget, WordPress-Plugin).
+          Reservierungen, die der Kunde oder seine Mitarbeiter eintragen,
+          werden nicht angerechnet. Das Kontingent gilt je Kalendermonat
+          (Zeitzone Europe/Berlin) für alle Restaurants des Kunden gemeinsam;
+          maßgeblich ist der Zeitpunkt, zu dem die Reservierung eingeht. Wird
+          eine Reservierung vor ihrem Beginn storniert, wird sie dem
+          Kontingent wieder gutgeschrieben. Reservierungen, zu denen der Gast
+          nicht erscheint, bleiben angerechnet.
+        </p>
+        <p className="mt-3">
+          Ist das Kontingent eines Monats ausgeschöpft, werden zunächst vom
+          Kunden erworbene Zusatzreservierungen verbraucht. Danach nimmt die
+          Plattform bis zum Monatsende weitere Online-Reservierungen ohne
+          Berechnung an (je Monat: {GRACE_BY_PLAN}). Ist auch diese Menge
+          ausgeschöpft, wird die Online-Reservierung bis zum Monatsende
+          pausiert: Gäste sehen anstelle des Buchungsformulars den Hinweis,
+          dass derzeit nicht online gebucht werden kann, sowie die
+          Telefonnummer des Restaurants. Der Kunde kann weiterhin selbst
+          Reservierungen eintragen.
+        </p>
+        <p className="mt-3">
+          Zusatzreservierungen können Kunden mit laufendem Abonnement in
+          Paketen zu je {RESERVATION_PACK.size} Reservierungen gegen eine
+          einmalige Zahlung erwerben, höchstens{" "}
+          {RESERVATION_PACK.maxQuantity} Pakete je Kauf. Sie verfallen nicht
+          und bleiben bei Tarifwechsel, Pausierung und Kündigung erhalten.
+          Wird die Zahlung für ein Paket erstattet oder zurückgebucht,
+          entfallen die damit erworbenen, noch nicht verbrauchten
+          Zusatzreservierungen.
+        </p>
+        <p className="mt-3">
+          Das Treueprogramm ist ein kostenpflichtiges Zusatzmodul, das zu
+          jedem Tarif hinzugebucht und zum Ende des laufenden
+          Abrechnungszeitraums abbestellt werden kann. Nach dem Ende werden
+          keine neuen Karten, Stempel oder Punkte vergeben; bestehende Karten
+          bleiben einsehbar, und bereits erworbene Prämien können noch{" "}
+          {LOYALTY_REDEEM_GRACE_DAYS} Tage eingelöst werden. Die Daten des
+          Treueprogramms werden dabei nicht gelöscht.
+        </p>
+        <p className="mt-3">
+          Der Kunde kann den Tarif jederzeit wechseln. Der Wechsel in einen
+          höheren Tarif wird sofort wirksam; das Entgelt für den laufenden
+          Abrechnungszeitraum wird anteilig berechnet und dem Kunden vor dem
+          Wechsel angezeigt. Der Wechsel in einen niedrigeren Tarif wird zum
+          Beginn des nächsten Abrechnungszeitraums wirksam. Umfasst der neue
+          Tarif weniger Restaurants, als der Kunde betreibt, bestimmt der
+          Kunde, für welche Restaurants die Online-Reservierung bestehen
+          bleibt; trifft er keine Auswahl, bleiben die am längsten
+          bestehenden Restaurants online. Für die übrigen Restaurants wird
+          die Online-Reservierung pausiert; ihre Daten bleiben erhalten.
+        </p>
+        <p className="mt-3">
+          Schlägt der Einzug einer Zahlung fehl, bleibt der volle
+          Leistungsumfang für {PAST_DUE_GRACE_DAYS} Tage erhalten. Der
+          Anbieter weist den Kunden in dieser Zeit per E-Mail auf die offene
+          Zahlung und auf den Tag hin, an dem die Online-Reservierung
+          pausiert wird. Ist die Zahlung bis dahin nicht ausgeglichen, ist
+          der Anbieter berechtigt, die Online-Reservierung des Kunden zu
+          pausieren; der Zugang des Kunden und seine Daten bleiben
+          erhalten. Die Zahlungspflicht für den laufenden Abrechnungszeitraum
           bleibt hiervon unberührt. Verzugszinsen in gesetzlicher Höhe
           (§ 288 Abs. 2 BGB) und eine Verzugspauschale nach § 288 Abs. 5 BGB
           können geltend gemacht werden.
@@ -425,12 +496,21 @@ const sections = [
       <>
         <p>
           Der Vertrag beginnt mit Vertragsschluss und läuft – sofern nichts
-          anderes vereinbart ist – auf unbestimmte Zeit. Er kann von beiden
-          Parteien im Monatstarif mit einer Frist von einem Monat zum Ende
-          des laufenden Abrechnungszeitraums, im Jahrestarif mit einer
-          Frist von einem Monat zum Ende der Jahreslaufzeit in Textform
-          (z.&nbsp;B. per E-Mail an hallo@platzeo.de oder über die
-          Kündigungsfunktion im Dashboard) gekündigt werden.
+          anderes vereinbart ist – auf unbestimmte Zeit. Der Kunde kann ihn
+          jederzeit zum Ende des laufenden Abrechnungszeitraums kündigen, in
+          Textform (z.&nbsp;B. per E-Mail an hallo@platzeo.de) oder über die
+          Kündigungsfunktion auf der Abrechnungsseite. Der Anbieter kann ihn
+          mit einer Frist von einem Monat zum Ende des laufenden
+          Abrechnungszeitraums in Textform kündigen.
+        </p>
+        <p className="mt-3">
+          Bis zum Wirksamwerden der Kündigung steht dem Kunden der volle
+          Leistungsumfang zur Verfügung; der Anbieter bestätigt das
+          Vertragsende per E-Mail. Danach wird die Online-Reservierung
+          pausiert. Solange die Kundendaten nach Ziffer&nbsp;18 nicht
+          gelöscht sind, kann der Kunde jederzeit erneut einen Tarif buchen;
+          dieser gilt sofort, und nicht verbrauchte Zusatzreservierungen
+          bleiben erhalten.
         </p>
         <p className="mt-3">
           Das Recht zur außerordentlichen Kündigung aus wichtigem Grund
@@ -537,7 +617,9 @@ export default function AgbPage() {
     <MarketingPageShell>
       <PageHeader
         eyebrow="AGB"
-        title="Allgemeine Geschäftsbedingungen"
+        // Soft hyphen: the long word may break on a phone instead of
+        // pushing the page wider than the screen (finding TT-018).
+        title={"Allgemeine Geschäfts­bedingungen"}
         subtitle="Die Spielregeln für die Nutzung der platzeo.de Plattform."
       />
 
