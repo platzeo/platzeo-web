@@ -1,5 +1,6 @@
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
+import { quietQueryErrors } from "./quiet-errors";
 import * as schema from "./schema";
 
 const connectionString = process.env.DATABASE_URL!;
@@ -20,5 +21,12 @@ if (process.env.NODE_ENV !== "production") {
 }
 
 export const db = drizzle(client, { schema });
+
+// A failed query must not write the guest data it carried into the server
+// log (lib/db/quiet-errors.ts). Development keeps the values: they are what
+// one looks for there.
+if (process.env.NODE_ENV === "production") {
+  quietQueryErrors(db);
+}
 
 export type Database = typeof db;
