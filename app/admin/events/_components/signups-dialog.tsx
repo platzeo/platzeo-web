@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Loader2, Plus, Trash2 } from "lucide-react";
+import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Input, Select } from "@/components/ui/input";
@@ -84,6 +84,11 @@ export function SignupsDialog({
   /** The server said the party does not fit: ask whether to enter it anyway. */
   const [entryFull, setEntryFull] = useState<string | null>(null);
   const entryFormId = useId();
+
+  /** The sign-up whose number of persons is being changed, with the text of the field. */
+  const [party, setParty] = useState<{ signup: SignupRow; text: string; full: string | null } | null>(null);
+  const [partyError, setPartyError] = useState<string | null>(null);
+  const partyFormId = useId();
 
   const load = useCallback(async () => {
     try {
@@ -172,6 +177,40 @@ export function SignupsDialog({
       await refresh();
     } catch (err) {
       setQuestionError(adminErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /**
+   * Another number of persons for a sign-up (the guest called). More persons
+   * than seats are refused by the server with the numbers; `force` is the
+   * answer to "Trotzdem speichern?".
+   */
+  async function saveParty(force: boolean) {
+    if (!party || busy) return;
+    const parsed = parseNumberInput(party.text, PARTY_RULE);
+    if (!parsed.ok || parsed.value == null) return; // the sentence stands at the field
+    const partySize = parsed.value;
+    if (partySize === party.signup.partySize) {
+      setParty(null);
+      return;
+    }
+    setBusy(true);
+    setPartyError(null);
+    try {
+      await api.admin.updateEventSignup(event.id, party.signup.id, { partySize, ...(force ? { force: true } : {}) });
+      setParty(null);
+      showNotice({ text: `Anmeldung von ${fullName(party.signup)} auf ${persons(partySize)} geändert.` });
+      await refresh();
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "EVENT_FULL" && !force) {
+        setParty({ ...party, full: err.message });
+      } else if (err instanceof ApiError && err.fieldErrors?.partySize) {
+        setPartyError(err.fieldErrors.partySize);
+      } else {
+        setPartyError(adminErrorMessage(err));
+      }
     } finally {
       setBusy(false);
     }
@@ -370,6 +409,20 @@ export function SignupsDialog({
                     <Button
                       size="sm"
                       variant="ghost"
+                      aria-label={`Personenzahl der Anmeldung von ${fullName(s)} ändern`}
+                      title="Personenzahl ändern"
+                      className="w-11 h-11 px-0 pointer-fine:w-9 pointer-fine:h-8"
+                      disabled={busy}
+                      onClick={() => {
+                        setPartyError(null);
+                        setParty({ signup: s, text: String(s.partySize), full: null });
+                      }}
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
                       aria-label={`Anmeldung von ${fullName(s)} löschen`}
                       title="Anmeldung löschen"
                       className="w-11 h-11 px-0 pointer-fine:w-9 pointer-fine:h-8"
@@ -530,6 +583,79 @@ export function SignupsDialog({
             </p>
           )}
         </form>
+      </Modal>
+
+      {/* Another number of persons for one sign-up. */}
+      <Modal
+        open={!!party}
+        onClose={() => setParty(null)}
+        title="Personenzahl ändern"
+        className="max-w-md"
+        dirty={!!party && party.text.trim() !== String(party.signup.partySize)}
+        error={party?.full ? `${party.full} Trotzdem speichern?` : partyError}
+        footer={
+          party && (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="pointer-coarse:h-11"
+                disabled={busy}
+                onClick={() => setParty(null)}
+              >
+                Abbrechen
+              </Button>
+              {party.full ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="pointer-coarse:h-11"
+                  disabled={busy}
+                  onClick={() => void saveParty(true)}
+                >
+                  {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+                  Trotzdem speichern
+                </Button>
+              ) : (
+                <Button type="submit" form={partyFormId} size="sm" className="pointer-coarse:h-11" disabled={busy}>
+                  {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+                  Speichern
+                </Button>
+              )}
+            </div>
+          )
+        }
+      >
+        {party && (
+          <form
+            id={partyFormId}
+            noValidate
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void saveParty(false);
+            }}
+          >
+            <p className="text-sm text-[var(--color-on-surface)] [overflow-wrap:anywhere]">
+              Anmeldung von <strong>{fullName(party.signup)}</strong>, bisher {persons(party.signup.partySize)}.
+              {capacity != null && party.signup.status !== "cancelled" ? ` ${seatsLine(taken, capacity)}.` : ""}
+            </p>
+            <NumberInput
+              id="su-party-change"
+              label="Personen"
+              {...PARTY_RULE}
+              text={party.text}
+              onText={(text) => {
+                setPartyError(null);
+                setParty({ ...party, text, full: null });
+              }}
+            />
+            <p className="text-xs text-[var(--color-on-surface-variant)]">
+              Der Gast erhält dabei keine Nachricht.
+            </p>
+          </form>
+        )}
       </Modal>
 
       {/* Questions before a change the guest or the capacity is affected by. */}

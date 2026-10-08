@@ -1,4 +1,5 @@
 import { type NextRequest } from "next/server";
+import { z } from "zod";
 import { db } from "@/lib/db";
 import { eventSignups } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
@@ -27,25 +28,42 @@ import {
 /** Thrown inside the transaction: the sign-up would go over the capacity. */
 class EventFull extends Error {
   constructor(
+    /** Persons of the other sign-ups that count. */
     readonly persons: number,
     readonly capacity: number,
+    /** Persons this sign-up would bring. */
     readonly partySize: number,
   ) {
     super("event full");
   }
 }
 
+// What staff change on a sign-up, plus the number of persons: a guest calls
+// and brings two more, or comes alone after all. The bounds are those of a
+// sign-up staff enter themselves (eventStaffSignupSchema).
+const updateSchema = eventSignupUpdateSchema.extend({
+  partySize: z
+    .number("Bitte eine Zahl eingeben.")
+    .int("Bitte eine ganze Zahl eingeben.")
+    .min(1, "Mindestens 1 Person.")
+    .max(500, "Höchstens 500 Personen in einer Anmeldung.")
+    .optional(),
+});
+
 /**
- * Change the status or the note of a sign-up.
+ * Change the status, the number of persons or the note of a sign-up.
  *
  * The guest is told by mail when staff confirm a sign-up that was not
  * confirmed before, and when staff cancel it; `notifyGuest: false` leaves
  * the mail out, and a sign-up without an address gets none. The answer says
  * so in `guestNotified`.
  *
- * Taking a cancelled sign-up back in counts against the capacity again: when
- * the seats do not suffice the request is refused (409 `EVENT_FULL` with the
- * numbers) until it says `force: true`.
+ * Taking a cancelled sign-up back in counts against the capacity again, and
+ * so do more persons on a sign-up that counts: when the seats do not suffice
+ * the request is refused (409 `EVENT_FULL` with the numbers) until it says
+ * `force: true`. Fewer persons and a cancellation always go through. A
+ * changed number of persons sends no mail: staff change it because the
+ * guest told them.
  */
 export async function PUT(
   request: NextRequest,
@@ -61,13 +79,14 @@ export async function PUT(
 
   const body = await readJson(request);
   if (body instanceof Response) return body;
-  const parsed = eventSignupUpdateSchema.safeParse(body);
+  const parsed = updateSchema.safeParse(body);
   if (!parsed.success) return validationError(parsed.error);
   const data = parsed.data;
 
   const updates: Partial<typeof eventSignups.$inferInsert> = { updatedAt: new Date() };
   if (data.status !== undefined) updates.status = data.status;
   if (data.notes !== undefined) updates.notes = data.notes;
+  if (data.partySize !== undefined) updates.partySize = data.partySize;
 
   const mine = and(eq(eventSignups.id, signupId), eq(eventSignups.eventId, event.id));
 
@@ -80,12 +99,16 @@ export async function PUT(
       const [before] = await tx.select().from(eventSignups).where(mine).limit(1);
       if (!before) return null;
 
-      const comesBack =
-        before.status === "cancelled" && data.status !== undefined && data.status !== "cancelled";
-      if (comesBack && event.signupCapacity != null && !data.force) {
+      // Persons this sign-up takes of the capacity, before and after. A
+      // cancelled one takes none.
+      const countedBefore = before.status === "cancelled" ? 0 : before.partySize;
+      const countedAfter =
+        (data.status ?? before.status) === "cancelled" ? 0 : (data.partySize ?? before.partySize);
+      if (countedAfter > countedBefore && event.signupCapacity != null && !data.force) {
         const { persons } = await seatUsage(event.id, tx);
-        if (persons + before.partySize > event.signupCapacity) {
-          throw new EventFull(persons, event.signupCapacity, before.partySize);
+        const others = persons - countedBefore;
+        if (others + countedAfter > event.signupCapacity) {
+          throw new EventFull(others, event.signupCapacity, countedAfter);
         }
       }
 
@@ -102,7 +125,7 @@ export async function PUT(
             label: `${shortGuestName(updated)}, ${event.title}`,
           },
           // Notes can hold personal data: that they changed is recorded, not what they say.
-          changes: [...diff(before, updated, ["status"]), ...touched(before, updated, ["notes"])],
+          changes: [...diff(before, updated, ["status", "partySize"]), ...touched(before, updated, ["notes"])],
         },
         tx,
       );

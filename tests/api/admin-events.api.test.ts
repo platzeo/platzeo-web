@@ -466,6 +466,56 @@ describe("changing a sign-up", () => {
     expect(forced.status, forced.body).toBe(200);
     expect(forced.json<SignupBody>().status).toBe("confirmed");
   });
+
+  it("changes the number of persons: fewer always, more only while seats are left, unless forced (V2A-505)", async () => {
+    const ev = await createEvent({ signupCapacity: 6 });
+    const signup = await addSignup(ev.id, { partySize: 2 });
+    await addSignup(ev.id, { partySize: 3 });
+    const url = `/api/admin/events/${ev.id}/signups/${signup.id}`;
+    const sizeOf = async () => (await signupsOf(ev.id)).find((s) => s.id === signup.id)!.partySize;
+
+    // 2 → 3 fits (3 + 3 of 6).
+    const more = await request(url, { method: "PUT", jar: owner, json: { partySize: 3 } });
+    expect(more.status, more.body).toBe(200);
+    expect(more.json<SignupBody>()).toMatchObject({ partySize: 3, guestNotified: false });
+
+    // 3 → 5 does not (3 + 5 of 6): refused with the numbers, nothing stored.
+    const refused = await request(url, { method: "PUT", jar: owner, json: { partySize: 5 } });
+    expect(refused.status, refused.body).toBe(409);
+    const body = refused.json<Refusal>();
+    expect(body.code).toBe("EVENT_FULL");
+    expect(body.error).toBe("Mit dieser Anmeldung sind es 8 von 6 Plätzen.");
+    expect(body).toMatchObject({ persons: 3, capacity: 6, partySize: 5, seats: 3 });
+    expect(await sizeOf()).toBe(3);
+
+    const forced = await request(url, { method: "PUT", jar: owner, json: { partySize: 5, force: true } });
+    expect(forced.status, forced.body).toBe(200);
+    expect(await sizeOf()).toBe(5);
+
+    // Fewer persons need no question, even on an overbooked event.
+    const fewer = await request(url, { method: "PUT", jar: owner, json: { partySize: 4 } });
+    expect(fewer.status, fewer.body).toBe(200);
+    expect(await sizeOf()).toBe(4);
+
+    // A cancelled sign-up takes no seats, whatever its number says.
+    await request(url, { method: "PUT", jar: owner, json: { status: "cancelled", notifyGuest: false } });
+    const whileCancelled = await request(url, { method: "PUT", jar: owner, json: { partySize: 40 } });
+    expect(whileCancelled.status, whileCancelled.body).toBe(200);
+
+    for (const bad of [0, 1.5, 501, "3"]) {
+      const res = await request(url, { method: "PUT", jar: owner, json: { partySize: bad } });
+      expect(res.status, `${bad}: ${res.body}`).toBe(400);
+      expect(res.json<Refusal>().errors?.partySize, String(bad)).toBeTruthy();
+    }
+
+    // The activity log says from how many to how many.
+    const entries = await db
+      .select({ changes: schema.auditLog.changes })
+      .from(schema.auditLog)
+      .where(and(eq(schema.auditLog.action, "event.signup.updated"), eq(schema.auditLog.entityId, signup.id)));
+    const sizes = entries.flatMap((e) => (e.changes ?? []).filter((c) => c.field === "partySize").map((c) => `${c.from}>${c.to}`));
+    expect(sizes.sort()).toEqual(["2>3", "3>5", "4>40", "5>4"]);
+  });
 });
 
 describe("staff enter a sign-up", () => {
