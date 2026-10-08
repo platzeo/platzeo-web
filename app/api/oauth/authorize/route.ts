@@ -1,39 +1,24 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { oauthClients, oauthAuthorizationCodes } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { oauthAuthorizationCodes } from "@/lib/db/schema";
 import { authorize } from "@/lib/permissions/authorize";
 import { parseRequestedScopes } from "@/lib/permissions/oauth-scopes";
 import {
   generateSecureToken,
   hashToken,
-  safeCallbackUrl,
+  safeEqual,
   appBaseUrl,
 } from "@/lib/security";
+import {
+  checkRedirectUri,
+  getOAuthClient,
+  isValidCodeChallenge,
+  oauthBaseUrl,
+} from "@/lib/oauth-clients";
 import { cookies } from "next/headers";
 
-/**
- * Validates that a redirect URI is allowed for the given client.
- * Strict match: the URI must appear literally in the client's
- * redirectUris list AND use https (http only in development).
- * The legacy "*" wildcard is no longer honoured.
- */
-function isRedirectUriAllowed(redirectUri: string, allowedUris: string[]): boolean {
-  let parsed: URL;
-  try {
-    parsed = new URL(redirectUri);
-  } catch {
-    return false;
-  }
-  if (
-    parsed.protocol !== "https:" &&
-    !(process.env.NODE_ENV !== "production" && parsed.protocol === "http:")
-  ) {
-    return false;
-  }
-  // Literal match on the exact registered URI.
-  return allowedUris.some((allowed) => allowed === redirectUri);
-}
+// Where an authorization may be sent is decided in lib/oauth-clients.ts
+// (`checkRedirectUri`); the rules are written down there.
 
 /** 400 for a scope string that is empty or names a scope we do not know. */
 function invalidScope(unknown: readonly string[]): Response {
@@ -90,11 +75,14 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const [client] = await db
-    .select()
-    .from(oauthClients)
-    .where(eq(oauthClients.clientId, clientId))
-    .limit(1);
+  if (!isValidCodeChallenge(codeChallenge)) {
+    return Response.json(
+      { error: "invalid_request", error_description: "code_challenge must be the base64url SHA-256 of the verifier (43 characters)" },
+      { status: 400 }
+    );
+  }
+
+  const client = await getOAuthClient(clientId);
 
   if (!client) {
     return Response.json(
@@ -103,7 +91,9 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  if (!isRedirectUriAllowed(redirectUri, client.redirectUris)) {
+  // Never redirect to a URI that did not pass this check, not even with an
+  // error: the answer to a bad redirect_uri is a plain 400.
+  if (!checkRedirectUri(client, redirectUri).ok) {
     return Response.json(
       { error: "invalid_request", error_description: "redirect_uri is not allowed for this client" },
       { status: 400 }
@@ -117,18 +107,9 @@ export async function GET(request: NextRequest) {
   const ctx = await authorize("integrations.oauth.authorize");
 
   if (ctx instanceof Response && ctx.status === 401) {
-    // Build callback URL from the canonical app base - never trust Host.
+    // Build the callback URL from the configured bases - never trust Host.
     const origin = appBaseUrl();
-    const callbackBase = new URL(
-      "/api/oauth/authorize",
-      origin.replace(/^https?:\/\/[^/]+/, (m) => {
-        // Swap the scheme+host with oauth.<host> if we're in prod
-        if (process.env.NODE_ENV === "production") {
-          return "https://oauth.platzeo.de";
-        }
-        return m;
-      })
-    );
+    const callbackBase = new URL("/api/oauth/authorize", oauthBaseUrl());
     for (const [k, v] of searchParams.entries()) callbackBase.searchParams.set(k, v);
 
     const loginUrl = new URL("/login", origin);
@@ -138,13 +119,10 @@ export async function GET(request: NextRequest) {
   // Signed in, but not allowed to connect apps here (or no restaurant).
   if (ctx instanceof Response) return ctx;
 
-  const consentBase =
-    process.env.NODE_ENV === "production"
-      ? "https://oauth.platzeo.de"
-      : appBaseUrl();
-  const consentUrl = new URL("/api/oauth/consent", consentBase);
+  // The consent page looks the client up itself; its name is never taken
+  // from the query string.
+  const consentUrl = new URL("/api/oauth/consent", oauthBaseUrl());
   consentUrl.searchParams.set("client_id", clientId);
-  consentUrl.searchParams.set("client_name", client.name);
   consentUrl.searchParams.set("redirect_uri", redirectUri);
   consentUrl.searchParams.set("code_challenge", codeChallenge);
   consentUrl.searchParams.set("scope", requested.scopes.join(" "));
@@ -190,25 +168,25 @@ export async function POST(request: NextRequest) {
   // CSRF: require a matching token from the cookie set during GET above.
   const cookieStore = await cookies();
   const csrfCookie = cookieStore.get("oauth_csrf")?.value;
-  if (!csrfCookie || !submittedCsrf || csrfCookie !== submittedCsrf) {
+  if (!csrfCookie || !submittedCsrf || !safeEqual(csrfCookie, submittedCsrf)) {
     return Response.json({ error: "invalid_request", error_description: "CSRF check failed" }, { status: 400 });
   }
   cookieStore.delete("oauth_csrf");
 
-  // Re-validate client
-  const [client] = await db
-    .select()
-    .from(oauthClients)
-    .where(eq(oauthClients.clientId, clientId))
-    .limit(1);
-
-  if (!client || !isRedirectUriAllowed(redirectUri, client.redirectUris)) {
+  // Re-validate client, redirect target and challenge: the hidden form
+  // fields could have been changed on the way.
+  const client = await getOAuthClient(clientId);
+  const redirect = client ? checkRedirectUri(client, redirectUri) : null;
+  if (!client || !redirect?.ok) {
     return Response.json({ error: "invalid_client" }, { status: 400 });
+  }
+  if (!isValidCodeChallenge(codeChallenge)) {
+    return Response.json({ error: "invalid_request" }, { status: 400 });
   }
 
   // Only redirect with the error back to a *validated* redirect_uri.
   if (action === "deny") {
-    const callbackUrl = safeExternalUrl(redirectUri);
+    const callbackUrl = new URL(redirect.url);
     callbackUrl.searchParams.set("error", "access_denied");
     callbackUrl.searchParams.set("error_description", "User denied the authorization request");
     if (state) callbackUrl.searchParams.set("state", state);
@@ -237,17 +215,9 @@ export async function POST(request: NextRequest) {
     expiresAt: new Date(Date.now() + 5 * 60 * 1000),
   });
 
-  const callbackUrl = safeExternalUrl(redirectUri);
+  const callbackUrl = new URL(redirect.url);
   callbackUrl.searchParams.set("code", code);
   if (state) callbackUrl.searchParams.set("state", state);
 
   return Response.redirect(callbackUrl.toString(), 303);
 }
-
-function safeExternalUrl(raw: string): URL {
-  // Already validated by isRedirectUriAllowed above.
-  return new URL(raw);
-}
-
-// safeCallbackUrl is imported above so same-origin redirects stay same-origin.
-void safeCallbackUrl;

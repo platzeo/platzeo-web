@@ -1,6 +1,13 @@
 import { type NextRequest } from "next/server";
 import { authorize } from "@/lib/permissions/authorize";
 import { OAUTH_SCOPES, parseRequestedScopes } from "@/lib/permissions/oauth-scopes";
+import {
+  checkRedirectUri,
+  getOAuthClient,
+  isValidCodeChallenge,
+  oauthBaseUrl,
+} from "@/lib/oauth-clients";
+import { appBaseUrl } from "@/lib/security";
 
 function errorPage(message: string, status: number): Response {
   return new Response(`<html><body><p>${message}</p></body></html>`, {
@@ -22,14 +29,12 @@ export async function GET(request: NextRequest) {
   const ctx = await authorize("integrations.oauth.authorize");
 
   if (ctx instanceof Response && ctx.status === 401) {
-    const proto = request.headers.get("x-forwarded-proto") || "https";
-    const host = request.headers.get("host") || "oauth.platzeo.de";
-    const originalUri =
-      request.headers.get("x-original-uri") ||
-      `${request.nextUrl.pathname}${request.nextUrl.search}`;
-    const currentUrl = `${proto}://${host}${originalUri}`;
-    const loginUrl = new URL("/login", `${proto}://www.platzeo.de`);
-    loginUrl.searchParams.set("callbackUrl", currentUrl);
+    // Both URLs come from configuration, never from the Host or
+    // X-Original-URI headers of the request.
+    const currentUrl = new URL("/api/oauth/consent", oauthBaseUrl());
+    currentUrl.search = request.nextUrl.search;
+    const loginUrl = new URL("/login", appBaseUrl());
+    loginUrl.searchParams.set("callbackUrl", currentUrl.toString());
     return Response.redirect(loginUrl.toString());
   }
   if (ctx instanceof Response) {
@@ -41,19 +46,28 @@ export async function GET(request: NextRequest) {
 
   const searchParams = request.nextUrl.searchParams;
   const clientId = searchParams.get("client_id") || "";
-  const clientName = searchParams.get("client_name") || clientId || "Unbekannte App";
   const redirectUri = searchParams.get("redirect_uri") || "";
   const codeChallenge = searchParams.get("code_challenge") || "";
   const scope = searchParams.get("scope") || "";
   const state = searchParams.get("state") || "";
   const csrf = searchParams.get("csrf") || "";
 
-  if (!clientId || !redirectUri || !codeChallenge) {
-    return new Response(
-      "<html><body><p>Ungültige Autorisierungsanfrage.</p></body></html>",
-      { status: 400, headers: { "Content-Type": "text/html; charset=utf-8" } },
+  if (!clientId || !redirectUri || !isValidCodeChallenge(codeChallenge)) {
+    return errorPage("Ung&uuml;ltige Autorisierungsanfrage.", 400);
+  }
+
+  // The page shows what is registered for the client and where the access
+  // really goes; nothing of that is taken from the query string as given.
+  const client = await getOAuthClient(clientId);
+  const redirect = client ? checkRedirectUri(client, redirectUri) : null;
+  if (!client || !redirect?.ok) {
+    return errorPage(
+      "Ung&uuml;ltige Autorisierungsanfrage: Die Anwendung oder ihre R&uuml;cksprungadresse ist nicht zugelassen.",
+      400,
     );
   }
+  const clientName = client.name;
+  const siteHost = redirect.displayHost;
 
   // Only scopes we know are ever shown or granted.
   const requested = parseRequestedScopes(scope);
@@ -134,6 +148,14 @@ export async function GET(request: NextRequest) {
       color: #191c1e;
     }
     .subtitle { font-size: 14px; color: #3f484f; margin-top: 6px; }
+    .site {
+      font-family: 'Manrope', sans-serif;
+      font-size: 18px;
+      font-weight: 700;
+      color: #191c1e;
+      margin-top: 6px;
+      overflow-wrap: anywhere;
+    }
     .user-info {
       display: flex;
       align-items: center;
@@ -213,6 +235,8 @@ export async function GET(request: NextRequest) {
           </svg>
         </div>
         <h1>${escapeHtml(clientName)}</h1>
+        <p class="subtitle">${redirect.anySite ? "auf der Website" : "mit der R&uuml;cksprungadresse"}</p>
+        <p class="site" data-testid="oauth-site-host">${escapeHtml(siteHost)}</p>
         <p class="subtitle">möchte auf ${escapeHtml(restaurantName)} bei Platzeo zugreifen</p>
       </div>
 
@@ -243,9 +267,10 @@ export async function GET(request: NextRequest) {
       </form>
 
       <p class="fine-print">
-        Mit &quot;Erlauben&quot; gestatten Sie <strong>${escapeHtml(clientName)}</strong> den oben
-        beschriebenen Zugriff auf ${escapeHtml(restaurantName)}. Der Zugriff endet, wenn Sie das Team
-        dieses Restaurants verlassen.
+        Mit &quot;Erlauben&quot; gestatten Sie <strong>${escapeHtml(siteHost)}</strong> den oben
+        beschriebenen Zugriff auf ${escapeHtml(restaurantName)} und werden dorthin weitergeleitet.
+        Erlauben Sie den Zugriff nur, wenn Sie die Verbindung gerade selbst auf dieser Website
+        gestartet haben. Der Zugriff endet, wenn Sie das Team dieses Restaurants verlassen.
       </p>
     </div>
   </div>

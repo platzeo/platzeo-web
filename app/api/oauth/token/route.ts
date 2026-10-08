@@ -5,7 +5,9 @@ import { eq, and, isNull } from "drizzle-orm";
 import {
   generateSecureToken,
   hashToken,
+  safeEqual,
 } from "@/lib/security";
+import { isValidCodeVerifier } from "@/lib/oauth-clients";
 
 /**
  * Computes the PKCE code challenge from a code verifier.
@@ -33,11 +35,22 @@ export async function POST(request: Request) {
 
   let params: Record<string, string>;
 
-  if (contentType.includes("application/json")) {
-    params = await request.json();
-  } else {
-    const formData = await request.formData();
-    params = Object.fromEntries(formData.entries()) as Record<string, string>;
+  try {
+    const raw: unknown = contentType.includes("application/json")
+      ? await request.json()
+      : Object.fromEntries((await request.formData()).entries());
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("not an object");
+    // Only string values count; anything else is treated as missing.
+    params = Object.fromEntries(
+      Object.entries(raw as Record<string, unknown>).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string",
+      ),
+    );
+  } catch {
+    return Response.json(
+      { error: "invalid_request", error_description: "Body must be form-encoded or a JSON object" },
+      { status: 400 }
+    );
   }
 
   const grantType = params.grant_type;
@@ -52,14 +65,23 @@ export async function POST(request: Request) {
       );
     }
 
+    if (!isValidCodeVerifier(code_verifier)) {
+      return Response.json(
+        { error: "invalid_request", error_description: "code_verifier must be 43 to 128 unreserved characters" },
+        { status: 400 }
+      );
+    }
+
     const codeHash = hashToken(code);
 
-    // Look up the authorization code by its hash.
+    // A code is used up by the first request that presents it, whatever else
+    // that request gets wrong: one DELETE claims the row, so of two requests
+    // with the same code only one can go on, and a wrong verifier, client or
+    // redirect URI cannot be tried a second time.
     const [storedCode] = await db
-      .select()
-      .from(oauthAuthorizationCodes)
+      .delete(oauthAuthorizationCodes)
       .where(eq(oauthAuthorizationCodes.codeHash, codeHash))
-      .limit(1);
+      .returning();
 
     if (!storedCode) {
       return Response.json(
@@ -68,11 +90,7 @@ export async function POST(request: Request) {
       );
     }
 
-    // Already consumed OR expired → reject and proactively delete.
     if (storedCode.consumedAt || storedCode.expiresAt < new Date()) {
-      await db
-        .delete(oauthAuthorizationCodes)
-        .where(eq(oauthAuthorizationCodes.id, storedCode.id));
       return Response.json(
         { error: "invalid_grant", error_description: "Authorization code is no longer valid" },
         { status: 400 }
@@ -86,6 +104,7 @@ export async function POST(request: Request) {
       );
     }
 
+    // The code only works for the exact URI it was issued to.
     if (storedCode.redirectUri !== redirect_uri) {
       return Response.json(
         { error: "invalid_grant", error_description: "redirect_uri mismatch" },
@@ -94,17 +113,12 @@ export async function POST(request: Request) {
     }
 
     const computedChallenge = computeCodeChallenge(code_verifier);
-    if (computedChallenge !== storedCode.codeChallenge) {
+    if (!safeEqual(computedChallenge, storedCode.codeChallenge)) {
       return Response.json(
         { error: "invalid_grant", error_description: "PKCE verification failed" },
         { status: 400 }
       );
     }
-
-    // Single-use: delete the code row.
-    await db
-      .delete(oauthAuthorizationCodes)
-      .where(eq(oauthAuthorizationCodes.id, storedCode.id));
 
     const accessToken = generateAccessToken();
     const refreshToken = generateRefreshToken();
@@ -129,27 +143,31 @@ export async function POST(request: Request) {
   }
 
   if (grantType === "refresh_token") {
-    const { refresh_token } = params;
+    const { refresh_token, client_id } = params;
 
-    if (!refresh_token) {
+    if (!refresh_token || !client_id) {
       return Response.json(
-        { error: "invalid_request", error_description: "Missing refresh_token" },
+        { error: "invalid_request", error_description: "Missing refresh_token or client_id" },
         { status: 400 }
       );
     }
 
     const refreshHash = hashToken(refresh_token);
 
+    // A refresh token belongs to the client it was issued to and is good
+    // for one exchange: the UPDATE claims it, so two requests with the same
+    // token cannot both get a new pair.
     const [tokenRecord] = await db
-      .select()
-      .from(oauthTokens)
+      .update(oauthTokens)
+      .set({ revokedAt: new Date() })
       .where(
         and(
           eq(oauthTokens.refreshToken, refreshHash),
+          eq(oauthTokens.clientId, client_id),
           isNull(oauthTokens.revokedAt)
         )
       )
-      .limit(1);
+      .returning();
 
     if (!tokenRecord) {
       return Response.json(
@@ -157,11 +175,6 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
-
-    await db
-      .update(oauthTokens)
-      .set({ revokedAt: new Date() })
-      .where(eq(oauthTokens.id, tokenRecord.id));
 
     const newAccessToken = generateAccessToken();
     const newRefreshToken = generateRefreshToken();
