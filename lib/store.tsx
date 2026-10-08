@@ -235,7 +235,7 @@ function mapResource(apiResource: ResourceListItem): Resource {
 }
 
 function mapReservation(
-  apiRes: ReservationWithGuest & { declined?: boolean },
+  apiRes: ReservationWithGuest & { declined?: boolean; withdrawn?: boolean },
   areaMap: Map<string, string>,
 ): Reservation {
   return {
@@ -259,6 +259,7 @@ function mapReservation(
     combinedTableIds: Array.isArray(apiRes.combinedTableIds) ? apiRes.combinedTableIds : [],
     status: apiRes.status,
     declined: apiRes.status === "cancelled" && apiRes.declined === true,
+    withdrawn: apiRes.status === "cancelled" && apiRes.withdrawn === true,
     occasion: apiRes.occasion || undefined,
     notes: apiRes.notes || undefined,
     customFields: apiRes.customFields || undefined,

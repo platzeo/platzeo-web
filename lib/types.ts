@@ -259,6 +259,11 @@ export interface Reservation {
   status: ReservationStatus;
   /** With `cancelled`: a request the restaurant declined, shown as "Abgelehnt". */
   declined?: boolean;
+  /**
+   * With `cancelled`: a request the guest cancelled or that ran out before
+   * anybody confirmed it. Shown as "Storniert"; reopened, it is a request again.
+   */
+  withdrawn?: boolean;
   occasion?: string;
   notes?: string;
   customFields?: { id?: string; label: string; value: string }[];

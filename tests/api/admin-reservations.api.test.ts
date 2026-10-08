@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { addDaysStr, timeStrInTz, todayStr } from "@/lib/dates";
+import { generateSecureToken, hashToken } from "@/lib/security";
 import { login } from "../helpers/auth";
 import { db, resetDb, schema } from "../helpers/db";
 import { uniqueEmail } from "../helpers/env";
@@ -365,6 +366,59 @@ describe("changing a reservation (AO-02, AO-20)", () => {
     expect((await request(`/api/admin/reservations/${id}`, { jar: owner })).json()).toMatchObject({ declined: false });
     expect((await patch(id, { status: "confirmed" })).json()).toMatchObject({ status: "confirmed", guestNotified: "confirmed" });
     await patch(id, { status: "cancelled" });
+  });
+
+  it("a request the guest cancelled comes back as an open request, not as a reservation (V2A-404)", async () => {
+    const to = uniqueEmail("zurueckgezogen");
+    const date = addDaysStr(today, 31);
+    const made = await create({ guestEmail: to, status: "pending", date });
+    const id = made.json<{ id: string }>().id;
+
+    // The guest cancels through the link of the mail.
+    const token = generateSecureToken(32);
+    await db.insert(schema.reservationManageTokens).values({ reservationId: id, token: hashToken(token) });
+    const cancelled = await request(`/api/booking/${home.restaurant.slug}/manage`, {
+      json: { token, action: "cancel" },
+    });
+    expect(cancelled.status, cancelled.body).toBe(200);
+    expect(await reservationStatus(id)).toBe("cancelled");
+
+    // "Storniert", not "Abgelehnt", but marked as a request that was never confirmed.
+    const list = (await request(`/api/admin/reservations?date=${date}`, { jar: owner })).json<
+      { id: string; declined: boolean; withdrawn: boolean }[]
+    >();
+    expect(list.find((r) => r.id === id)).toMatchObject({ declined: false, withdrawn: true });
+    expect((await request(`/api/admin/reservations/${id}`, { jar: owner })).json()).toMatchObject({
+      declined: false,
+      withdrawn: true,
+    });
+
+    // Nobody said yes to it: no way straight to a confirmed reservation.
+    const straight = await patch(id, { status: "confirmed" });
+    expect(straight.status).toBe(409);
+    expect(straight.json()).toMatchObject({ code: "INVALID_STATUS_CHANGE" });
+    expect(straight.json<{ error: string }>().error).toContain("bevor sie bestätigt war");
+    // Another change leaves the mark.
+    expect((await patch(id, { notes: "ruft noch einmal an" })).json()).toMatchObject({ withdrawn: true });
+
+    const back = await patch(id, { status: "pending" });
+    expect(back.status, back.body).toBe(200);
+    expect(back.json()).toMatchObject({ status: "pending", withdrawn: false, guestNotified: "reopened" });
+    await waitForMail({ to, subject: "Ihre Anfrage ist wieder offen" });
+    expect((await patch(id, { status: "confirmed" })).json()).toMatchObject({ status: "confirmed" });
+
+    // A confirmed reservation the guest cancels is a cancelled reservation.
+    const second = generateSecureToken(32);
+    await db.insert(schema.reservationManageTokens).values({ reservationId: id, token: hashToken(second) });
+    expect(
+      (await request(`/api/booking/${home.restaurant.slug}/manage`, { json: { token: second, action: "cancel" } })).status,
+    ).toBe(200);
+    expect((await request(`/api/admin/reservations/${id}`, { jar: owner })).json()).toMatchObject({
+      status: "cancelled",
+      withdrawn: false,
+    });
+    expect((await patch(id, { status: "confirmed", notifyGuest: false })).status).toBe(200);
+    await patch(id, { status: "cancelled", notifyGuest: false });
   });
 
   it("a caller that asks for no mail gets none when a decline is taken back (VO-03)", async () => {

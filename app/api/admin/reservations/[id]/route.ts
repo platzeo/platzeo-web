@@ -48,7 +48,7 @@ import {
   canChangeStatus,
   reservationStatusLabel,
 } from "@/lib/reservation-status";
-import { isDeclinedReservation } from "@/lib/reservation-declined";
+import { cancelledRequestKind } from "@/lib/reservation-declined";
 import { sendReservationReopenedEmail } from "@/lib/email/reservation-reopened";
 
 const RESERVATION_NOT_FOUND = "Reservierung nicht gefunden";
@@ -86,11 +86,14 @@ export async function GET(
     return notFound(RESERVATION_NOT_FOUND);
   }
 
+  // A cancelled reservation that never was more than a request: declined by
+  // the restaurant, or withdrawn by the guest or by expiry.
+  const requestKind =
+    row.reservation.status === "cancelled" ? await cancelledRequestKind(restaurantId, row.reservation.id) : null;
   return Response.json({
     ...row.reservation,
-    // A cancelled reservation that is a request the restaurant declined.
-    declined:
-      row.reservation.status === "cancelled" && (await isDeclinedReservation(restaurantId, row.reservation.id)),
+    declined: requestKind === "declined",
+    withdrawn: requestKind === "withdrawn",
     guest: guestOnReservation(ctx, row.guest),
     table: row.table,
   });
@@ -195,17 +198,20 @@ export async function PATCH(
   // A status may only follow one it can follow (lib/reservation-status.ts).
   // A request the restaurant declined has one way back only: to an open
   // request again, about which the guest is told. It is not turned straight
-  // into a confirmed reservation.
-  const wasDeclined =
-    existing.status === "cancelled" && data.status !== undefined && data.status !== "cancelled"
-      ? await isDeclinedReservation(restaurantId, id)
-      : false;
-  if (data.status !== undefined && !canChangeStatus(existing.status, data.status, wasDeclined)) {
+  // into a confirmed reservation. The same holds for a request the guest
+  // cancelled or that ran out unconfirmed (V2A-404): nobody said yes to it,
+  // and it has no table.
+  const requestKind = existing.status === "cancelled" ? await cancelledRequestKind(restaurantId, id) : null;
+  const wasDeclined = requestKind === "declined";
+  const wasWithdrawn = requestKind === "withdrawn";
+  if (data.status !== undefined && !canChangeStatus(existing.status, data.status, requestKind !== null)) {
     return Response.json(
       {
         error: wasDeclined
           ? `Diese Anfrage wurde abgelehnt und kann nicht direkt auf „${RESERVATION_STATUS_LABEL[data.status]}“ gesetzt werden. Bitte nehmen Sie zuerst die Ablehnung zurück; die Anfrage ist dann wieder offen und kann bestätigt werden.`
-          : `Der Status kann nicht von „${reservationStatusLabel(existing.status)}“ auf „${RESERVATION_STATUS_LABEL[data.status]}“ geändert werden`,
+          : wasWithdrawn
+            ? `Diese Anfrage wurde storniert, bevor sie bestätigt war, und kann nicht direkt auf „${RESERVATION_STATUS_LABEL[data.status]}“ gesetzt werden. Bitte nehmen Sie zuerst die Stornierung zurück; die Anfrage ist dann wieder offen und kann bestätigt werden.`
+            : `Der Status kann nicht von „${reservationStatusLabel(existing.status)}“ auf „${RESERVATION_STATUS_LABEL[data.status]}“ geändert werden`,
         code: "INVALID_STATUS_CHANGE",
       },
       { status: 409 },
@@ -592,6 +598,7 @@ export async function PATCH(
     ...updated,
     // Cancelled out of a request by the restaurant: a declined request.
     declined: updated.status === "cancelled" && (statusChanged ? existing.status === "pending" : wasDeclined),
+    withdrawn: updated.status === "cancelled" && !statusChanged && wasWithdrawn,
     guestNotified: reopened ? "reopened" : guestNotified,
   });
 }

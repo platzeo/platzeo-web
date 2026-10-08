@@ -133,6 +133,23 @@ function actionsFor(reservation: Reservation, hasMail: boolean): ActionDef[] {
           },
         ];
       }
+      // The same for a request the guest cancelled, or that ran out,
+      // before anybody confirmed it: it has no table and no "yes".
+      if (reservation.withdrawn) {
+        return [
+          {
+            label: "Stornierung zurücknehmen",
+            target: "pending",
+            variant: "tertiary",
+            confirm: {
+              question: `Stornierung zurücknehmen? Die Anfrage ist dann wieder offen.${mail}`,
+              yes: "Ja, zurücknehmen",
+            },
+            done: "Die Anfrage ist wieder offen.",
+            back: true,
+          },
+        ];
+      }
       return [
         {
           label: "Stornierung zurücknehmen",
@@ -296,7 +313,7 @@ export function ReservationDetail() {
   const actions = reservation
     ? actionsFor(reservation, hasMail).filter((a) => {
         // Only steps the server takes (lib/reservation-status.ts).
-        if (!allowedNextStatuses(reservation.status, reservation.declined).includes(a.target)) return false;
+        if (!allowedNextStatuses(reservation.status, reservation.declined || reservation.withdrawn).includes(a.target)) return false;
         if (a.target === "cancelled") return canCancel;
         if (reservation.status === "cancelled") return canCancel && canStatus;
         return canStatus;

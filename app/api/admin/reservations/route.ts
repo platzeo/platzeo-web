@@ -28,7 +28,7 @@ import {
 } from "@/lib/availability";
 import { HOLDING_STATUSES, rightNow, tableBlock, tableBlockMessage } from "@/lib/table-state";
 import { syncTablesForReservation } from "@/lib/table-sync";
-import { declinedReservationIds } from "@/lib/reservation-declined";
+import { cancelledRequestKinds } from "@/lib/reservation-declined";
 import {
   WALKIN_GUEST_EMAIL,
   WALKIN_GUEST_FIRST_NAME,
@@ -119,11 +119,12 @@ async function searchReservations(ctx: RestaurantContext, rawQuery: string) {
       : [];
 
   const found = [...upcoming, ...past];
-  const declined = await declinedAmong(restaurantId, found.map((r) => r.reservation));
+  const requestKinds = await cancelledRequestsAmong(restaurantId, found.map((r) => r.reservation));
   return Response.json(
     found.map((r) => ({
       ...r.reservation,
-      declined: declined.has(r.reservation.id),
+      declined: requestKinds.get(r.reservation.id) === "declined",
+      withdrawn: requestKinds.get(r.reservation.id) === "withdrawn",
       guest: guestOnReservation(ctx, r.guest),
       table: r.table,
     })),
@@ -163,15 +164,19 @@ async function openRequests(ctx: RestaurantContext) {
     rows.map((r) => ({
       ...r.reservation,
       declined: false,
+      withdrawn: false,
       guest: guestOnReservation(ctx, r.guest),
       table: r.table,
     })),
   );
 }
 
-/** Of these reservations, the cancelled ones that are requests the restaurant declined. */
-function declinedAmong(restaurantId: string, rows: { id: string; status: string }[]) {
-  return declinedReservationIds(
+/**
+ * Of these reservations, the cancelled ones that never were more than a
+ * request: declined by the restaurant, or withdrawn by the guest or by expiry.
+ */
+function cancelledRequestsAmong(restaurantId: string, rows: { id: string; status: string }[]) {
+  return cancelledRequestKinds(
     restaurantId,
     rows.filter((r) => r.status === "cancelled").map((r) => r.id),
   );
@@ -230,11 +235,14 @@ export async function GET(request: NextRequest) {
     )
     .orderBy(reservations.time);
 
-  const declined = await declinedAmong(restaurantId, rows.map((r) => r.reservation));
+  const requestKinds = await cancelledRequestsAmong(restaurantId, rows.map((r) => r.reservation));
   const result = rows.map((r) => ({
     ...r.reservation,
     // "Abgelehnt" instead of "Storniert" in the admin (lib/reservation-declined.ts).
-    declined: declined.has(r.reservation.id),
+    declined: requestKinds.get(r.reservation.id) === "declined",
+    // A request the guest cancelled or that ran out: it goes back to an
+    // open request, not to a confirmed reservation.
+    withdrawn: requestKinds.get(r.reservation.id) === "withdrawn",
     guest: guestOnReservation(ctx, r.guest),
     table: r.table,
   }));

@@ -1,12 +1,16 @@
 /**
- * Which cancelled reservations are requests the restaurant declined.
+ * Which cancelled reservations are requests that never became a
+ * reservation: declined by the restaurant, or withdrawn (the guest cancelled
+ * the request, or it ran out unconfirmed).
  *
  * The status column has no value of its own for that: a declined request is
  * stored as `cancelled`. The activity log knows the difference. The entry
  * that last changed a reservation's status says from which status it was
  * cancelled and by whom. Declined means: cancelled out of `pending`, and not
- * by the guest (who withdraws a request, which is a cancellation) or by the
- * expiry of an unconfirmed booking.
+ * by the guest or by the expiry of an unconfirmed booking. Those two are
+ * "withdrawn": the admin calls them "Storniert" like any cancellation, but
+ * nobody ever said yes to them either, so their way back leads to an open
+ * request and not to a confirmed reservation (finding V2A-404).
  *
  * Entries about reservations are kept for twelve months (lib/events/
  * retention.ts), and a reservation cancelled before the log existed has no
@@ -21,14 +25,21 @@ type Conn = Pick<typeof db, "select">;
 
 const STATUS_ACTIONS = ["reservation.cancelled", "reservation.expired", "reservation.status"];
 
-/** Of `reservationIds` (cancelled reservations of the restaurant): the declined ones. */
-export async function declinedReservationIds(
+/** How a request ended that was cancelled before anybody confirmed it. */
+export type CancelledRequestKind = "declined" | "withdrawn";
+
+/**
+ * Of `reservationIds` (cancelled reservations of the restaurant): those that
+ * were cancelled out of `pending`, and how. A reservation that is not in the
+ * map was a reservation when it was cancelled, or has no entry any more.
+ */
+export async function cancelledRequestKinds(
   restaurantId: string,
   reservationIds: string[],
   conn: Conn = db,
-): Promise<Set<string>> {
-  const declined = new Set<string>();
-  if (reservationIds.length === 0) return declined;
+): Promise<Map<string, CancelledRequestKind>> {
+  const kinds = new Map<string, CancelledRequestKind>();
+  if (reservationIds.length === 0) return kinds;
 
   // Newest first; the first entry seen per reservation is the one that set
   // its current status.
@@ -58,16 +69,33 @@ export async function declinedReservationIds(
     // action) says nothing about the status: look at the next older one.
     if (!statusChange) continue;
     seen.add(row.entityId);
-    if (
-      row.action === "reservation.cancelled" &&
-      row.actorKind !== "guest" &&
-      statusChange.from === "pending" &&
-      statusChange.to === "cancelled"
-    ) {
-      declined.add(row.entityId);
+    if (statusChange.from !== "pending" || statusChange.to !== "cancelled") continue;
+    if (row.action === "reservation.expired" || row.actorKind === "guest") {
+      kinds.set(row.entityId, "withdrawn");
+    } else if (row.action === "reservation.cancelled") {
+      kinds.set(row.entityId, "declined");
     }
   }
-  return declined;
+  return kinds;
+}
+
+/** Of `reservationIds` (cancelled reservations of the restaurant): the declined ones. */
+export async function declinedReservationIds(
+  restaurantId: string,
+  reservationIds: string[],
+  conn: Conn = db,
+): Promise<Set<string>> {
+  const kinds = await cancelledRequestKinds(restaurantId, reservationIds, conn);
+  return new Set([...kinds].filter(([, kind]) => kind === "declined").map(([id]) => id));
+}
+
+/** How this one cancelled reservation ended as a request, or null if it was a reservation. */
+export async function cancelledRequestKind(
+  restaurantId: string,
+  reservationId: string,
+  conn: Conn = db,
+): Promise<CancelledRequestKind | null> {
+  return (await cancelledRequestKinds(restaurantId, [reservationId], conn)).get(reservationId) ?? null;
 }
 
 /** Whether this one cancelled reservation is a declined request. */

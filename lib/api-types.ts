@@ -126,6 +126,8 @@ export type ReservationWithGuest = ReservationRow & {
 export type AdminReservation = ReservationWithGuest & {
   /** With `cancelled`: a request the restaurant declined. */
   declined: boolean;
+  /** With `cancelled`: a request the guest cancelled, or that ran out unconfirmed. */
+  withdrawn: boolean;
 };
 
 /** A reservation of /api/admin/reservations/week, with every table of a combination. */
@@ -143,6 +145,7 @@ export type CreatedReservation = ReservationRow & {
 /** Answer of PATCH /api/admin/reservations/[id]. */
 export type UpdatedReservation = ReservationRow & {
   declined: boolean;
+  withdrawn: boolean;
   /** Which mail the guest got about the change, if any. */
   guestNotified: "confirmed" | "declined" | "cancelled" | "changed" | "reopened" | null;
 };
