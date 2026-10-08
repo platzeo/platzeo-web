@@ -71,14 +71,14 @@ const sections: LegalSection[] = [
           Treueprogramms unter
           <em> *.platzeo.de</em>), das in der Website eingebettete
           Reservierungs-Widget, das Gäste-Konto unter platzeo.de/my sowie die
-          Administrationsoberfläche für Betreiber („Platzeo Dashboard"). Für
-          unsere Mobile-App „platzeo Staff" gilt ergänzend eine gesonderte
+          Administrationsoberfläche für Betreiber („Platzeo Dashboard“). Für
+          unsere Mobile-App „platzeo Staff“ gilt ergänzend eine gesonderte
           Datenschutzerklärung, die innerhalb der App unter „Mehr →
-          Datenschutz" abrufbar ist.
+          Datenschutz“ abrufbar ist.
         </p>
         <p className="mt-3">
-          Begriffe wie „personenbezogene Daten", „Verarbeitung",
-          „Verantwortlicher", „Auftragsverarbeiter" und „Betroffener"
+          Begriffe wie „personenbezogene Daten“, „Verarbeitung“,
+          „Verantwortlicher“, „Auftragsverarbeiter“ und „Betroffener“
           verwenden wir im Sinne der Legaldefinitionen nach Art. 4 DSGVO.
         </p>
       </>
@@ -715,7 +715,7 @@ const sections: LegalSection[] = [
         <ul className="list-disc pl-6 mt-3 space-y-1">
           <li>Auskunft über die von uns verarbeiteten Daten (Art. 15 DSGVO)</li>
           <li>Berichtigung unrichtiger Daten (Art. 16 DSGVO)</li>
-          <li>Löschung / „Recht auf Vergessenwerden" (Art. 17 DSGVO)</li>
+          <li>Löschung / „Recht auf Vergessenwerden“ (Art. 17 DSGVO)</li>
           <li>Einschränkung der Verarbeitung (Art. 18 DSGVO)</li>
           <li>Datenübertragbarkeit (Art. 20 DSGVO)</li>
           <li>

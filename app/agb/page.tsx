@@ -28,11 +28,11 @@ const sections = [
     body: (
       <>
         <p>
-          Diese Allgemeinen Geschäftsbedingungen (nachfolgend „AGB") gelten
+          Diese Allgemeinen Geschäftsbedingungen (nachfolgend „AGB“) gelten
           für alle Verträge zwischen der Rath &amp; Blume GbR, Weingärten 22,
-          31134 Hildesheim (nachfolgend „Anbieter" oder „platzeo") als
+          31134 Hildesheim (nachfolgend „Anbieter“ oder „platzeo“) als
           Betreiberin des Dienstes platzeo.de und ihren gewerblichen Kunden
-          (nachfolgend „Kunde") über die Nutzung der platzeo.de
+          (nachfolgend „Kunde“) über die Nutzung der platzeo.de
           Reservierungsplattform einschließlich aller zugehörigen Dienste
           (Webanwendung, Reservierungs-Widget, WordPress-Plugin, Staff-App
           sowie alle APIs).
@@ -58,7 +58,7 @@ const sections = [
       <>
         <p>
           Gegenstand des Vertrages ist die entgeltliche Bereitstellung der
-          Software-as-a-Service-Lösung „platzeo" zur Onlineannahme,
+          Software-as-a-Service-Lösung „platzeo“ zur Onlineannahme,
           Verwaltung und Abwicklung von Tischreservierungen,
           Gästekommunikation und damit verbundenen Funktionen. Der konkrete
           Funktionsumfang ergibt sich aus der zum Zeitpunkt des
@@ -147,7 +147,7 @@ const sections = [
     body: (
       <>
         <p>
-          Der Anbieter stellt die Plattform nach dem Grundsatz „as a service"
+          Der Anbieter stellt die Plattform nach dem Grundsatz „as a service“
           über das Internet bereit. Der Kunde ist für eine geeignete
           Internetverbindung, einen aktuellen Browser sowie kompatible
           Endgeräte eigenverantwortlich zuständig.
@@ -190,7 +190,7 @@ const sections = [
           </li>
         </ul>
         <p className="mt-3">
-          Für Kunden im Tarif „{PLANS.kette.name}" können abweichende Service-Level in
+          Für Kunden im Tarif „{PLANS.kette.name}“ können abweichende Service-Level in
           einer gesonderten Vereinbarung geregelt werden.
         </p>
       </>
@@ -209,7 +209,7 @@ const sections = [
         </p>
         <p className="mt-3">
           Inhalte, Texte, Bilder, Reservierungs- und Gästedaten, die der
-          Kunde in die Plattform einstellt (nachfolgend „Kundendaten"),
+          Kunde in die Plattform einstellt (nachfolgend „Kundendaten“),
           verbleiben im Eigentum bzw. in der Verantwortung des Kunden. Der
           Kunde räumt dem Anbieter an den Kundendaten ein zeitlich auf die
           Vertragslaufzeit beschränktes, räumlich auf die Bereitstellung der
