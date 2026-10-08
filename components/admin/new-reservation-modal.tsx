@@ -82,6 +82,7 @@ export function NewReservationModal() {
     restaurant,
     selectedDate,
     setSelectedDate,
+    viewedDate,
     showNotice,
   } = useAdminStore();
   const { can } = useAccess();
@@ -118,7 +119,10 @@ export function NewReservationModal() {
   // Reset form each time the modal opens
   useEffect(() => {
     if (open) {
-      setForm(emptyForm(today, defaultEntryTime(timeSlots, today, "18:00"), presetTableId));
+      // The day the page behind the dialog shows, unless that day is over:
+      // somebody looking at tomorrow's list takes a booking for tomorrow.
+      const startDate = viewedDate && viewedDate > today ? viewedDate : today;
+      setForm(emptyForm(startDate, defaultEntryTime(timeSlots, startDate, "18:00"), presetTableId));
       setErrors({});
       setSubmitError(null);
       setSubmitting(false);
@@ -127,6 +131,8 @@ export function NewReservationModal() {
       setUpdateGuest(false);
       setNotifyGuest(true);
     }
+    // `viewedDate` is read when the dialog opens; the page behind it cannot change meanwhile.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, today, timeSlots, presetTableId]);
 
   // Opening hours, for the warnings. Without the permission to read them

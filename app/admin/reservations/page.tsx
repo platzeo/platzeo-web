@@ -11,6 +11,7 @@ import { useAccess } from "@/components/access-provider";
 import { api } from "@/lib/api";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { matchesSearch, parseSearch } from "@/lib/search";
+import { todayStr } from "@/lib/dates";
 import { formatShortDate, cn } from "@/lib/utils";
 import type { Reservation, ReservationStatus } from "@/lib/types";
 import { DECLINED_LABEL } from "@/lib/reservation-status";
@@ -55,6 +56,7 @@ export default function ReservationsPage() {
     openRequests,
     openRequestsError,
     refetchOpenRequests,
+    setViewedDate,
   } = useAdminStore();
   const { can } = useAccess();
   const canCreate = can("reservations.create");
@@ -82,11 +84,34 @@ export default function ReservationsPage() {
     if (!date && !reservationId) return;
     linked.current = { date: date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null, reservationId };
     if (linked.current.date) setSelectedDate(linked.current.date);
-    // The address has done its job; a reload should not open the dialog again.
-    window.history.replaceState(null, "", "/admin/reservations");
     // Only on arrival.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // The address names the day on screen, so a reload or a bookmark shows the
+  // same day instead of today. It does not keep the reservation of a mail
+  // link: a reload should not open the dialog again.
+  const arrived = useRef(false);
+  useEffect(() => {
+    // The first run still sees the day from before the link was read.
+    if (!arrived.current) {
+      arrived.current = true;
+      if (linked.current?.date && linked.current.date !== selectedDate) return;
+    }
+    const params = new URLSearchParams(window.location.search);
+    params.delete("reservation");
+    if (selectedDate === todayStr()) params.delete("date");
+    else params.set("date", selectedDate);
+    const query = params.toString();
+    const address = query ? `/admin/reservations?${query}` : "/admin/reservations";
+    if (window.location.pathname + window.location.search !== address) {
+      window.history.replaceState(window.history.state, "", address);
+    }
+  }, [selectedDate]);
+  // "Neue Reservierung" starts on the day of the list.
+  useEffect(() => {
+    setViewedDate(selectedDate);
+    return () => setViewedDate(null);
+  }, [selectedDate, setViewedDate]);
   useEffect(() => {
     const wanted = linked.current;
     if (!wanted?.reservationId || !reservationsLoaded) return;

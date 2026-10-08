@@ -114,6 +114,12 @@ interface AdminStore {
   refetchOpenRequests: () => Promise<void>;
   selectedDate: string;
   setSelectedDate: (date: string) => void;
+  /**
+   * The day the page on screen shows, set by a page that shows one day (the
+   * reservation list). "Neue Reservierung" starts on it. null: no such page.
+   */
+  viewedDate: string | null;
+  setViewedDate: (date: string | null) => void;
   modal: ModalState;
   /** `tableId`: start with this table selected. */
   openNewReservation: (options?: { tableId?: string } | unknown) => void;
@@ -290,6 +296,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [selectedDate, setSelectedDateRaw] = useState(() => todayStr());
   const [modal, setModal] = useState<ModalState>({ type: "none" });
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [viewedDate, setViewedDate] = useState<string | null>(null);
 
   const areaMapRef = useRef(new Map<string, string>());
 
@@ -872,6 +879,8 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         refetchOpenRequests,
         selectedDate,
         setSelectedDate,
+        viewedDate,
+        setViewedDate,
         modal,
         openNewReservation,
         openNewWalkin,
