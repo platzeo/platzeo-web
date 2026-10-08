@@ -1083,7 +1083,12 @@ function checkForm(form: FormState): FieldErrors {
   else {
     try {
       const u = new URL(form.url.trim());
-      if (u.protocol !== "https:") errors.url = "Die Adresse muss mit https:// beginnen.";
+      // The whole rule at once, as the server words it: an address in the own
+      // network typed with http:// was refused twice, each time for one reason.
+      if (u.protocol !== "https:") {
+        errors.url =
+          "Die Adresse muss öffentlich erreichbar sein und mit https:// beginnen. Adressen im eigenen Netz, localhost und IP-Adressen privater Bereiche sind nicht möglich.";
+      }
     } catch {
       errors.url = "Bitte geben Sie eine vollständige Adresse ein, zum Beispiel https://example.com/webhooks/platzeo.";
     }
