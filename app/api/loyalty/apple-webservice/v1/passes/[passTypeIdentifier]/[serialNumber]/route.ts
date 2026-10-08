@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { effectiveCardStatus } from "@/lib/loyalty/card-state";
 import { loyaltyCards, loyaltyPrograms, restaurants, guests } from "@/lib/db/schema";
 import { eq, or } from "drizzle-orm";
 import { generateApplePass } from "@/lib/loyalty/apple-pass";
@@ -61,7 +62,8 @@ export async function GET(
   if (!row || !safeEqual(row.card.qrToken, token)) {
     return new Response("Unauthorized", { status: 401 });
   }
-  if (row.card.status !== "active") {
+  // Blocked, or past its date whatever the status says: the pass is gone.
+  if (effectiveCardStatus(row.card) !== "active") {
     return new Response("Gone", { status: 410 });
   }
 

@@ -4,6 +4,7 @@ import {
   loyaltyCards,
 } from "@/lib/db/schema";
 import { and, eq, gt, sql } from "drizzle-orm";
+import { isOurPassType } from "@/lib/loyalty/apple-webservice-auth";
 
 /**
  * Apple PassKit Web Service - list passes updated for a device.
@@ -30,6 +31,11 @@ export async function GET(
   },
 ) {
   const { deviceLibraryIdentifier, passTypeIdentifier } = await params;
+  // Apple defines no authentication for this call. A pass type that is not
+  // ours has no passes here: answer like "nothing changed" without a query.
+  if (!isOurPassType(passTypeIdentifier) || deviceLibraryIdentifier.length > 128) {
+    return new Response(null, { status: 204 });
+  }
   const url = new URL(req.url);
   const tag = url.searchParams.get("passesUpdatedSince");
   // The tag is whatever we returned as `lastUpdated` last time: epoch ms.

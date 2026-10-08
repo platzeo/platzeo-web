@@ -1,103 +1,81 @@
-import { db } from "@/lib/db";
-import { loyaltyCards, loyaltyPrograms, restaurants, guests } from "@/lib/db/schema";
-import { and, eq } from "drizzle-orm";
 import { generateApplePass } from "@/lib/loyalty/apple-pass";
-import { errorHtmlResponse } from "@/lib/error-page";
+import { isAppleWalletConfigured } from "@/lib/loyalty/wallet-config";
+import { loadWalletCard, walletFailedPage, walletRefusal } from "@/lib/loyalty/wallet-page";
 import { restaurantOrigin } from "@/lib/restaurant-url";
 
+/**
+ * GET /api/[slug]/loyalty/cards/[id]/apple.pkpass
+ *
+ * The card as a pass for Apple Wallet. Without Apple credentials on this
+ * server, for a card that does not exist and for one that is blocked or past
+ * its date, the answer is a page that says so (lib/loyalty/wallet-page.ts)
+ * instead of an error or a broken download.
+ */
 export async function GET(
   _req: Request,
-  { params }: { params: Promise<{ slug: string; id: string }> }
+  { params }: { params: Promise<{ slug: string; id: string }> },
 ) {
+  const { slug, id } = await params;
+  let lang = "de";
+  let cardId: string | undefined;
   try {
-    return await handle(params);
+    const loaded = await loadWalletCard(slug, id);
+    lang = loaded.lang;
+    const refusal = walletRefusal({
+      wallet: "Apple Wallet",
+      configured: isAppleWalletConfigured(),
+      slug,
+      lang,
+      row: loaded.row,
+    });
+    if (refusal || !loaded.row) return refusal as Response;
+
+    const { card, program, restaurant, guest } = loaded.row;
+    cardId = card.id;
+
+    const buffer = await generateApplePass({
+      card: {
+        id: card.id,
+        cardNumber: card.cardNumber,
+        qrToken: card.qrToken,
+        stampCount: card.stampCount,
+        pointsBalance: card.pointsBalance,
+        redeemedCount: card.redeemedCount,
+        appleSerialNumber: card.appleSerialNumber ?? card.id,
+        expiresAt: card.expiresAt,
+      },
+      program: {
+        mode: program.mode,
+        stampsRequired: program.stampsRequired,
+        rewardTitle: program.rewardTitle,
+        rewardDescription: program.rewardDescription,
+        terms: program.terms,
+        primaryColor: program.primaryColor,
+        slug: program.slug,
+        unitNameSingular: program.unitNameSingular,
+        unitNamePlural: program.unitNamePlural,
+      },
+      restaurant: {
+        name: restaurant.name,
+        phone: restaurant.phone ?? "",
+        address: restaurant.address ?? "",
+        primaryColor: restaurant.primaryColor ?? "#14422b",
+      },
+      guest: { firstName: guest.firstName, lastName: guest.lastName },
+      webServiceBaseUrl: restaurantOrigin(slug),
+      authenticationToken: card.qrToken, // reuse for phase 2; can be rotated later
+    });
+
+    return new Response(new Uint8Array(buffer), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/vnd.apple.pkpass",
+        "Content-Disposition": `attachment; filename="${card.cardNumber}.pkpass"`,
+        "Cache-Control": "no-store",
+      },
+    });
   } catch (err) {
     console.error("[apple.pkpass] failed:", err);
-    return errorHtmlResponse({
-      title: "Apple Wallet Pass konnte nicht erstellt werden",
-      message:
-        "Der Pass f\u00fcr Apple Wallet konnte gerade nicht generiert werden. Bitte versuchen Sie es sp\u00e4ter erneut.",
-      detail:
-        process.env.NODE_ENV !== "production" && err instanceof Error ? err.message : undefined,
-    });
+    return walletFailedPage("Apple Wallet", lang, slug, cardId);
   }
-}
-
-async function handle(
-  params: Promise<{ slug: string; id: string }>,
-): Promise<Response> {
-  const { slug, id } = await params;
-
-  const [row] = await db
-    .select({
-      card: loyaltyCards,
-      program: loyaltyPrograms,
-      restaurant: restaurants,
-      guest: guests,
-    })
-    .from(loyaltyCards)
-    .innerJoin(loyaltyPrograms, eq(loyaltyCards.programId, loyaltyPrograms.id))
-    .innerJoin(restaurants, eq(loyaltyPrograms.restaurantId, restaurants.id))
-    .innerJoin(guests, eq(loyaltyCards.guestId, guests.id))
-    .where(and(eq(loyaltyCards.id, id), eq(restaurants.slug, slug)))
-    .limit(1);
-
-  if (!row) {
-    return errorHtmlResponse({
-      status: 404,
-      title: "Karte nicht gefunden",
-      message: "Diese Treuekarte existiert nicht oder geh\u00f6rt nicht zu diesem Restaurant.",
-    });
-  }
-  const { card, program, restaurant, guest } = row;
-  if (card.status !== "active") {
-    return errorHtmlResponse({
-      status: 403,
-      title: "Karte inaktiv",
-      message: "Diese Treuekarte ist nicht mehr aktiv und kann nicht mehr zu Apple Wallet hinzugef\u00fcgt werden.",
-    });
-  }
-
-  const base = restaurantOrigin(slug);
-
-  const buffer = await generateApplePass({
-    card: {
-      id: card.id,
-      cardNumber: card.cardNumber,
-      qrToken: card.qrToken,
-      stampCount: card.stampCount,
-      pointsBalance: card.pointsBalance,
-      redeemedCount: card.redeemedCount,
-      appleSerialNumber: card.appleSerialNumber ?? card.id,
-      expiresAt: card.expiresAt,
-    },
-    program: {
-      mode: program.mode,
-      stampsRequired: program.stampsRequired,
-      rewardTitle: program.rewardTitle,
-      rewardDescription: program.rewardDescription,
-      terms: program.terms,
-      primaryColor: program.primaryColor,
-      slug: program.slug,
-      unitNameSingular: program.unitNameSingular,
-      unitNamePlural: program.unitNamePlural,
-    },
-    restaurant: {
-      name: restaurant.name,
-      phone: restaurant.phone ?? "",
-      address: restaurant.address ?? "",
-      primaryColor: restaurant.primaryColor ?? "#14422b",
-    },
-    guest: { firstName: guest.firstName, lastName: guest.lastName },
-    webServiceBaseUrl: base,
-    authenticationToken: card.qrToken, // reuse for phase 2; can be rotated later
-  });
-
-  return new Response(new Uint8Array(buffer), {
-    status: 200,
-    headers: {
-      "Content-Type": "application/vnd.apple.pkpass",
-      "Content-Disposition": `attachment; filename="${card.cardNumber}.pkpass"`,
-    },
-  });
 }
