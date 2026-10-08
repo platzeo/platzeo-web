@@ -1,5 +1,5 @@
 import { authorize } from "@/lib/permissions/authorize";
-import { ensureLoyaltyProgram, issueCard } from "@/lib/loyalty/issuance";
+import { ensureLoyaltyProgram, issueCard, readLoyaltyProgram } from "@/lib/loyalty/issuance";
 import { sendCardMail } from "@/lib/loyalty/card-mail";
 import {
   CARD_LIST_LABELS,
@@ -32,7 +32,7 @@ export async function GET(req: Request) {
   const parsed = cardListQuerySchema.safeParse(cardListParams(new URL(req.url)));
   if (!parsed.success) return validationResponse(parsed.error.issues, CARD_LIST_LABELS, LIST_OVERRIDES);
 
-  const program = await ensureLoyaltyProgram(restaurantId);
+  const program = await readLoyaltyProgram(restaurantId); // a read never creates the programme row
   // The QR token works like the card itself and the contact data makes the
   // list an export, so both need loyalty.export. The keys stay in the rows,
   // and the search does not look at contact data the role is not shown.

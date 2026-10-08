@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { loyaltyRewards } from "@/lib/db/schema";
 import { asc, eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
-import { ensureLoyaltyProgram } from "@/lib/loyalty/issuance";
+import { ensureLoyaltyProgram, readLoyaltyProgram } from "@/lib/loyalty/issuance";
 import { recordEvent, initial } from "@/lib/events";
 import { isUniqueViolation, unreadableBodyResponse, validationResponse } from "@/lib/loyalty/messages";
 import {
@@ -35,7 +35,7 @@ export async function GET() {
   const ctx = await authorize("loyalty.read");
   if (ctx instanceof Response) return ctx;
 
-  const program = await ensureLoyaltyProgram(ctx.restaurantId);
+  const program = await readLoyaltyProgram(ctx.restaurantId); // a read never creates the programme row
   const rows = await db
     .select()
     .from(loyaltyRewards)

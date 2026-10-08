@@ -22,18 +22,19 @@ function shortHashSecret(): string {
   return secret;
 }
 
-/**
- * Ensure the restaurant has a program row. Creates one in inactive state
- * with a deterministic 6-char slug the first time it's asked for.
- */
-export async function ensureLoyaltyProgram(restaurantId: string) {
+type ProgramRow = typeof loyaltyPrograms.$inferSelect;
+
+async function findLoyaltyProgram(restaurantId: string): Promise<ProgramRow | null> {
   const [existing] = await db
     .select()
     .from(loyaltyPrograms)
     .where(eq(loyaltyPrograms.restaurantId, restaurantId))
     .limit(1);
-  if (existing) return existing;
+  return existing ?? null;
+}
 
+/** The values a first programme row is created with. */
+async function newProgramValues(restaurantId: string) {
   const [restaurant] = await db
     .select({ id: restaurants.id, name: restaurants.name })
     .from(restaurants)
@@ -54,12 +55,70 @@ export async function ensureLoyaltyProgram(restaurantId: string) {
       return !clash;
     }
   );
+  return { restaurantId, slug, active: false };
+}
 
+/**
+ * Ensure the restaurant has a program row. Creates one in inactive state
+ * with a deterministic 6-char slug the first time it's asked for. For writes
+ * only: a page that just shows the programme uses `readLoyaltyProgram`.
+ */
+export async function ensureLoyaltyProgram(restaurantId: string): Promise<ProgramRow> {
+  const existing = await findLoyaltyProgram(restaurantId);
+  if (existing) return existing;
+
+  // Two requests can get here together (the page loads programme, cards and
+  // rewards at once). The unique index on the restaurant decides; the loser
+  // reads the winner's row instead of failing with a 500.
   const [created] = await db
     .insert(loyaltyPrograms)
-    .values({ restaurantId, slug, active: false })
+    .values(await newProgramValues(restaurantId))
+    .onConflictDoNothing({ target: loyaltyPrograms.restaurantId })
     .returning();
-  return created;
+  if (created) return created;
+  const raced = await findLoyaltyProgram(restaurantId);
+  if (!raced) throw new Error("Loyalty programme lookup failed after insert");
+  return raced;
+}
+
+class ProgramPreview extends Error {
+  constructor(readonly row: ProgramRow) {
+    super("preview");
+  }
+}
+
+/**
+ * The programme as a page shows it, without creating anything: opening
+ * "Treueprogramm" is a read, also for platform support looking at a
+ * restaurant read-only. A restaurant that has no programme yet gets the row
+ * it would start with (inactive, the column defaults): it is inserted in a
+ * transaction that is rolled back, so the database fills in the defaults and
+ * nothing stays behind. The first save creates the real row
+ * (`ensureLoyaltyProgram`).
+ */
+export async function readLoyaltyProgram(restaurantId: string): Promise<ProgramRow> {
+  const existing = await findLoyaltyProgram(restaurantId);
+  if (existing) return existing;
+
+  const values = await newProgramValues(restaurantId);
+  try {
+    await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(loyaltyPrograms)
+        .values(values)
+        .onConflictDoNothing({ target: loyaltyPrograms.restaurantId })
+        .returning();
+      // Throwing rolls the insert back; the row travels out with the error.
+      if (row) throw new ProgramPreview(row);
+    });
+  } catch (err) {
+    if (err instanceof ProgramPreview) return err.row;
+    throw err;
+  }
+  // Somebody created the programme in the same moment.
+  const raced = await findLoyaltyProgram(restaurantId);
+  if (!raced) throw new Error("Loyalty programme lookup failed");
+  return raced;
 }
 
 export interface IssueCardInput {

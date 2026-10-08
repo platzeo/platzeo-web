@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { loyaltyPrograms } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
-import { ensureLoyaltyProgram } from "@/lib/loyalty/issuance";
+import { ensureLoyaltyProgram, readLoyaltyProgram } from "@/lib/loyalty/issuance";
 import { recordEvent, diff, touched } from "@/lib/events";
 import { loyaltyAccessFor } from "@/lib/loyalty/access";
 import { unreadableBodyResponse, validationResponse } from "@/lib/loyalty/messages";
@@ -56,7 +56,9 @@ export async function GET() {
   const ctx = await authorize("loyalty.read");
   if (ctx instanceof Response) return ctx;
 
-  const program = await ensureLoyaltyProgram(ctx.restaurantId);
+  // A read never creates the programme row (it used to, also for read-only
+  // platform support, and two parallel reads answered 500).
+  const program = await readLoyaltyProgram(ctx.restaurantId);
   return Response.json(await withMeta(program, ctx.restaurantId));
 }
 
