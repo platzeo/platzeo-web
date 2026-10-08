@@ -3,6 +3,9 @@ import { db } from "@/lib/db";
 import { userRestaurants, restaurants } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
+import { roleLabel } from "@/lib/permissions/roles";
+import { change, recordEvent } from "@/lib/events";
+import { personName } from "@/lib/events/actor";
 import { membershipCreateApiSchema, zodFieldErrors } from "@/lib/validations";
 import {
   assignableMembershipRoles,
@@ -107,6 +110,15 @@ export async function POST(
       { status: 409 }
     );
   }
+
+  await recordEvent(scope, {
+    action: "platform.membership.added",
+    restaurantId: restaurant.id,
+    organisationId: restaurant.orgId,
+    entity: { type: "user", id: target.id, label: personName(target) },
+    changes: change("role", null, roleLabel(role)),
+    reauthorize: { userId: target.id },
+  });
 
   return Response.json(
     { ...assignment, restaurantName: restaurant.name },

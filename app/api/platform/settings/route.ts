@@ -7,6 +7,8 @@ import { authorize } from "@/lib/permissions/authorize";
 import { rateLimit } from "@/lib/security";
 import { accountUpdateApiSchema, zodFieldErrors } from "@/lib/validations";
 import { isUniqueViolation } from "@/lib/account";
+import { recordEvent, touched } from "@/lib/events";
+import { personName } from "@/lib/events/actor";
 
 const ownColumns = {
   id: users.id,
@@ -130,6 +132,13 @@ export async function PUT(request: NextRequest) {
     if (!updated) {
       return Response.json({ error: "Nutzer nicht gefunden" }, { status: 404 });
     }
+    await recordEvent(ctx, {
+      action: "account.updated",
+      restaurantId: null,
+      organisationId: updated.orgId,
+      entity: { type: "user", id: updated.id, label: personName(updated) },
+      changes: touched(user, updated, ["firstName", "lastName", "email"]),
+    });
     return Response.json(updated);
   } catch (err) {
     if (isUniqueViolation(err)) {

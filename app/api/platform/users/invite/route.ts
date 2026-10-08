@@ -4,6 +4,10 @@ import { users, userRestaurants } from "@/lib/db/schema";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { authorize } from "@/lib/permissions/authorize";
+import { roleLabel } from "@/lib/permissions/roles";
+import { change, recordEvent, touched } from "@/lib/events";
+import { personName } from "@/lib/events/actor";
+import { organisationName } from "@/lib/events/billing";
 import { userInviteApiSchema, zodFieldErrors } from "@/lib/validations";
 import {
   assignableMembershipRoles,
@@ -136,6 +140,22 @@ export async function POST(request: NextRequest) {
           role: restaurantRole as typeof created.role,
         });
       }
+      await recordEvent(
+        scope,
+        {
+          action: "platform.user.invited",
+          restaurantId: restaurant?.id ?? null,
+          organisationId: orgId,
+          entity: { type: "user", id: created.id, label: personName(created) },
+          changes: [
+            ...change("role", null, roleLabel(created.role)),
+            ...change("organisation", null, await organisationName(orgId, tx)),
+            ...(restaurant ? change("restaurantRole", null, roleLabel(restaurantRole)) : []),
+            ...touched({}, created, ["email"]),
+          ],
+        },
+        tx,
+      );
       return created;
     });
   } catch (err) {

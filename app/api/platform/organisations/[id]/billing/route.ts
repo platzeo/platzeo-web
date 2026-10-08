@@ -1,8 +1,11 @@
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { organisations } from "@/lib/db/schema";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { isUuid } from "@/lib/permissions/access";
-import { recordAccessEvent } from "@/lib/permissions/audit";
+import { change, recordEvent } from "@/lib/events";
+import { billingChanges, restaurantsOverLimit } from "@/lib/events/billing";
 import { adjustCredits, listCreditLedger } from "@/lib/billing/credits";
 import { setBillingExempt, setTrialEnd } from "@/lib/billing/organisation";
 import { billingSummary } from "@/lib/billing/overview";
@@ -92,6 +95,9 @@ export async function PATCH(request: Request, { params }: Params) {
   }
 
   const found = await db.transaction(async (tx) => {
+    // The state before, for the audit entry.
+    const [before] = await tx.select().from(organisations).where(eq(organisations.id, id)).limit(1);
+    const overBefore = before ? await restaurantsOverLimit(tx, id) : [];
     // setBillingExempt with the current value is a no-op that tells us
     // whether the organisation exists, and takes the row lock for the rest.
     if (data.exempt !== undefined) {
@@ -112,21 +118,34 @@ export async function PATCH(request: Request, { params }: Params) {
         throw err;
       }
     }
+    const [after] = before
+      ? await tx.select().from(organisations).where(eq(organisations.id, id)).limit(1)
+      : [];
+    if (before && after) {
+      // One entry for the whole request; nothing when nothing changed.
+      await recordEvent(
+        ctx,
+        {
+          action: "platform.billing.updated",
+          restaurantId: null,
+          organisationId: id,
+          entity: { type: "organisation", id, label: after.name },
+          changes: [
+            ...billingChanges(before, after, {
+              before: overBefore,
+              after: await restaurantsOverLimit(tx, id),
+            }),
+            ...change("packCredits", before.packCredits, after.packCredits),
+          ],
+        },
+        tx,
+      );
+    }
     return true;
   });
 
   const view = found ? await describe(id) : null;
   if (!view) return notFound(ORG_NOT_FOUND);
 
-  recordAccessEvent({
-    action: "platform.billing.change",
-    actorUserId: ctx.user.id,
-    detail: {
-      orgId: id,
-      ...(data.exempt !== undefined ? { exempt: data.exempt } : {}),
-      ...(data.trialEndsAt ? { trialEndsAt: data.trialEndsAt } : {}),
-      ...(data.credits ? { credits: data.credits } : {}),
-    },
-  });
   return Response.json(view);
 }

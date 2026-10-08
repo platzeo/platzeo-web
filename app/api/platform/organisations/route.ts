@@ -5,6 +5,8 @@ import { eq, sql } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { zodFieldErrors } from "@/lib/validations";
 import { z } from "zod";
+import { change, recordEvent, touched } from "@/lib/events";
+import { planLabel } from "@/lib/events/billing";
 
 // Only the fields this route writes. Billing columns of the organisation are
 // changed by the billing code, never from here.
@@ -73,6 +75,14 @@ export async function POST(request: NextRequest) {
       plan: parsed.data.plan ?? "starter",
     })
     .returning();
+
+  await recordEvent(ctx, {
+    action: "platform.organisation.created",
+    restaurantId: null,
+    organisationId: org.id,
+    entity: { type: "organisation", id: org.id, label: org.name },
+    changes: [...change("plan", null, planLabel(org.plan)), ...touched({}, org, ["billingEmail"])],
+  });
 
   return Response.json(org, { status: 201 });
 }

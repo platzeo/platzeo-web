@@ -5,6 +5,8 @@ import { eq, sql } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { zodFieldErrors } from "@/lib/validations";
 import { z } from "zod";
+import { change, diff, recordEvent, touched } from "@/lib/events";
+import { planLabel } from "@/lib/events/billing";
 
 // Only the fields this route writes. Billing columns of the organisation are
 // changed by the billing code, never from here.
@@ -54,6 +56,8 @@ export async function PUT(
   if (parsed.data.plan !== undefined) updates.plan = parsed.data.plan;
   if (parsed.data.billingEmail !== undefined) updates.billingEmail = parsed.data.billingEmail;
 
+  const [before] = await db.select().from(organisations).where(eq(organisations.id, id)).limit(1);
+
   const [updated] = await db
     .update(organisations)
     .set(updates)
@@ -63,6 +67,18 @@ export async function PUT(
   if (!updated) {
     return notFound("Organisation not found");
   }
+
+  await recordEvent(ctx, {
+    action: "platform.organisation.updated",
+    restaurantId: null,
+    organisationId: updated.id,
+    entity: { type: "organisation", id: updated.id, label: updated.name },
+    changes: [
+      ...diff(before, updated, ["name"]),
+      ...change("plan", planLabel(before?.plan), planLabel(updated.plan)),
+      ...touched(before, updated, ["billingEmail"]),
+    ],
+  });
 
   return Response.json(updated);
 }
@@ -97,6 +113,13 @@ export async function DELETE(
   if (!deleted) {
     return notFound("Organisation not found");
   }
+
+  await recordEvent(ctx, {
+    action: "platform.organisation.deleted",
+    restaurantId: null,
+    organisationId: deleted.id,
+    entity: { type: "organisation", id: deleted.id, label: deleted.name },
+  });
 
   return Response.json({ success: true });
 }

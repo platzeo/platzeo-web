@@ -1,6 +1,8 @@
 import { type NextRequest } from "next/server";
 import { authorize } from "@/lib/permissions/authorize";
 import { loadManagedUser, sendResetToUser } from "@/lib/account";
+import { recordEvent } from "@/lib/events";
+import { personName } from "@/lib/events/actor";
 
 /**
  * POST /api/platform/users/[id]/reset-password
@@ -28,6 +30,13 @@ export async function POST(
       { status: 502 }
     );
   }
+
+  await recordEvent(scope, {
+    action: "platform.user.reset_sent",
+    restaurantId: null,
+    organisationId: target.orgId,
+    entity: { type: "user", id: target.id, label: personName(target) },
+  });
 
   return Response.json({ success: true, email: target.email });
 }

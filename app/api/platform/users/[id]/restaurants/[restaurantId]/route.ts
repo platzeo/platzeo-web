@@ -1,12 +1,15 @@
 import { type NextRequest } from "next/server";
 import { authorize } from "@/lib/permissions/authorize";
-import { recordAccessEvent } from "@/lib/permissions/audit";
+import { roleLabel } from "@/lib/permissions/roles";
 import {
   changeMemberRole,
   lastOwner,
+  loadMember,
   removeMember,
   resolveRoleChoice,
 } from "@/lib/permissions/team";
+import { change, recordEvent } from "@/lib/events";
+import { personName } from "@/lib/events/actor";
 import { loadManagedUser, restaurantInScope } from "@/lib/account";
 
 type Ctx = { params: Promise<{ id: string; restaurantId: string }> };
@@ -35,7 +38,8 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
   const [target, targetErr] = await loadManagedUser(scope, id);
   if (targetErr) return targetErr;
 
-  if (!(await restaurantInScope(scope, restaurantId))) {
+  const restaurant = await restaurantInScope(scope, restaurantId);
+  if (!restaurant) {
     return Response.json({ error: "Restaurant nicht gefunden" }, { status: 404 });
   }
 
@@ -44,18 +48,26 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
   const choice = await resolveRoleChoice(restaurantId, body as Record<string, unknown>);
   if (choice instanceof Response) return choice;
 
+  // The role before, for the audit entry.
+  const member = await loadMember(restaurantId, target.id).catch(() => null);
+
   const result = await changeMemberRole(restaurantId, target.id, choice);
   if (result === "not_found") {
     return Response.json({ error: "Zuweisung nicht gefunden" }, { status: 404 });
   }
   if (result === "last_owner") return lastOwner();
 
-  recordAccessEvent({
-    action: "membership.role",
-    actorUserId: scope.user.id,
-    restaurantId,
-    targetUserId: target.id,
-    detail: choice.kind === "builtin" ? { role: choice.role } : { customRoleId: choice.customRoleId },
+  await recordEvent(scope, {
+    action: "platform.membership.changed",
+    restaurantId: restaurant.id,
+    organisationId: restaurant.orgId,
+    entity: { type: "user", id: target.id, label: personName(target) },
+    changes: change(
+      "role",
+      member ? (member.customRoleId ? (member.customRoleName ?? "") : roleLabel(member.role)) : null,
+      choice.kind === "custom" ? choice.name : roleLabel(choice.role),
+    ),
+    reauthorize: { userId: target.id },
   });
 
   return Response.json({
@@ -80,7 +92,8 @@ export async function DELETE(_request: NextRequest, { params }: Ctx) {
   const [target, targetErr] = await loadManagedUser(scope, id);
   if (targetErr) return targetErr;
 
-  if (!(await restaurantInScope(scope, restaurantId))) {
+  const restaurant = await restaurantInScope(scope, restaurantId);
+  if (!restaurant) {
     return Response.json({ error: "Restaurant nicht gefunden" }, { status: 404 });
   }
 
@@ -90,11 +103,12 @@ export async function DELETE(_request: NextRequest, { params }: Ctx) {
   }
   if (result === "last_owner") return lastOwner();
 
-  recordAccessEvent({
-    action: "membership.remove",
-    actorUserId: scope.user.id,
-    restaurantId,
-    targetUserId: target.id,
+  await recordEvent(scope, {
+    action: "platform.membership.removed",
+    restaurantId: restaurant.id,
+    organisationId: restaurant.orgId,
+    entity: { type: "user", id: target.id, label: personName(target) },
+    reauthorize: { userId: target.id },
   });
 
   return Response.json({ success: true });

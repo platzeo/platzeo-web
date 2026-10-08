@@ -4,6 +4,10 @@ import { users, organisations } from "@/lib/db/schema";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { restaurants } from "@/lib/db/schema";
 import { authorize } from "@/lib/permissions/authorize";
+import { roleLabel } from "@/lib/permissions/roles";
+import { change, recordEvent, touched } from "@/lib/events";
+import { personName } from "@/lib/events/actor";
+import { organisationName } from "@/lib/events/billing";
 import { restaurantsWhereLastOwner } from "@/lib/permissions/team";
 import { userUpdateApiSchema, zodFieldErrors } from "@/lib/validations";
 import {
@@ -132,6 +136,25 @@ export async function PUT(
       .set(updates)
       .where(eq(users.id, id))
       .returning(userColumns);
+    if (updated) {
+      await recordEvent(scope, {
+        action: "platform.user.updated",
+        restaurantId: null,
+        organisationId: updated.orgId,
+        entity: { type: "user", id: updated.id, label: personName(updated) },
+        changes: [
+          ...change("role", roleLabel(target.role), roleLabel(updated.role)),
+          ...(target.orgId !== updated.orgId
+            ? change(
+                "organisation",
+                await organisationName(target.orgId),
+                await organisationName(updated.orgId),
+              )
+            : []),
+          ...touched(target, updated, ["firstName", "lastName", "email"]),
+        ],
+      });
+    }
     return Response.json(updated);
   } catch (err) {
     if (isUniqueViolation(err)) {
@@ -192,6 +215,13 @@ export async function DELETE(
   // Memberships, devices and tokens cascade via FK. API keys the account
   // created stay with their restaurant.
   await db.delete(users).where(eq(users.id, id));
+
+  await recordEvent(scope, {
+    action: "platform.user.deleted",
+    restaurantId: null,
+    organisationId: target.orgId,
+    entity: { type: "user", id: target.id, label: personName(target) },
+  });
 
   return Response.json({ success: true });
 }

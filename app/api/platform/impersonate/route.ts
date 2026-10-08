@@ -1,6 +1,6 @@
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { isUuid, loadRestaurantSummary } from "@/lib/permissions/access";
-import { recordAccessEvent } from "@/lib/permissions/audit";
+import { recordEvent } from "@/lib/events";
 import { writePlatformEntry, writeSelection } from "@/lib/permissions/selection";
 
 /**
@@ -44,6 +44,14 @@ export async function POST(request: Request) {
     // Organisation owner: only inside the own organisation.
     if (!ctx.orgId || restaurant.orgId !== ctx.orgId) return notFound("Restaurant nicht gefunden");
     await writeSelection(ctx.user.id, restaurant.id);
+    await recordEvent(ctx, {
+      action: "access.entered",
+      restaurantId: restaurant.id,
+      organisationId: restaurant.orgId,
+      entity: { type: "restaurant", id: restaurant.id, label: restaurant.name },
+      summary: `Restaurant geöffnet als Organisationsinhaber: ${restaurant.name}`,
+      meta: { mode: "organisation" },
+    });
     return Response.json({
       ok: true,
       mode: "organisation",
@@ -60,11 +68,16 @@ export async function POST(request: Request) {
       { status: 500 },
     );
   }
-  recordAccessEvent({
-    action: "platform.enter",
-    actorUserId: ctx.user.id,
+  await recordEvent(ctx, {
+    action: "access.entered",
     restaurantId: restaurant.id,
-    detail: { mode: platformMode, expiresAt: entry.expiresAt.toISOString() },
+    organisationId: restaurant.orgId,
+    entity: { type: "restaurant", id: restaurant.id, label: restaurant.name },
+    summary:
+      platformMode === "admin"
+        ? `Restaurant geöffnet als Plattform-Admin: ${restaurant.name}`
+        : `Restaurant geöffnet als Plattform-Support (nur lesend): ${restaurant.name}`,
+    meta: { mode: platformMode, expiresAt: entry.expiresAt.toISOString() },
   });
 
   return Response.json({

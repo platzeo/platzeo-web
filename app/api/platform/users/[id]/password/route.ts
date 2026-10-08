@@ -3,6 +3,8 @@ import bcrypt from "bcryptjs";
 import { authorize } from "@/lib/permissions/authorize";
 import { setPasswordApiSchema, zodFieldErrors } from "@/lib/validations";
 import { loadManagedUser, setAccountPassword } from "@/lib/account";
+import { recordEvent } from "@/lib/events";
+import { personName } from "@/lib/events/actor";
 
 /**
  * PUT /api/platform/users/[id]/password
@@ -42,6 +44,13 @@ export async function PUT(
   const passwordHash = await bcrypt.hash(parsed.data.newPassword, 12);
 
   await setAccountPassword(target.id, passwordHash);
+
+  await recordEvent(scope, {
+    action: "platform.user.password_set",
+    restaurantId: null,
+    organisationId: target.orgId,
+    entity: { type: "user", id: target.id, label: personName(target) },
+  });
 
   return Response.json({ success: true });
 }

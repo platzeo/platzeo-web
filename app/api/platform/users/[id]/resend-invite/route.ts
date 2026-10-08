@@ -1,6 +1,8 @@
 import { type NextRequest } from "next/server";
 import { authorize } from "@/lib/permissions/authorize";
 import { loadManagedUser, sendInviteToUser } from "@/lib/account";
+import { recordEvent } from "@/lib/events";
+import { personName } from "@/lib/events/actor";
 
 /**
  * POST /api/platform/users/[id]/resend-invite
@@ -27,6 +29,13 @@ export async function POST(
       { status: 502 }
     );
   }
+
+  await recordEvent(scope, {
+    action: "platform.user.invite_resent",
+    restaurantId: null,
+    organisationId: target.orgId,
+    entity: { type: "user", id: target.id, label: personName(target) },
+  });
 
   return Response.json({ success: true, email: target.email });
 }

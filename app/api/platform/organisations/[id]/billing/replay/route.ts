@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { organisations } from "@/lib/db/schema";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { isUuid } from "@/lib/permissions/access";
-import { recordAccessEvent } from "@/lib/permissions/audit";
+import { recordStripeReplay } from "@/lib/events/billing";
 import { replayStripeEvent } from "@/lib/billing/webhook";
 
 /**
@@ -32,10 +32,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
 
   const result = await replayStripeEvent(eventId);
-  recordAccessEvent({
-    action: "platform.billing.replay",
-    actorUserId: ctx.user.id,
-    detail: { orgId: id, eventId, status: result.status },
-  });
+  // 404 and 409: nothing was processed.
+  if (result.status !== 404 && result.status !== 409) {
+    await recordStripeReplay(ctx, {
+      eventId,
+      organisationId: id,
+      failedAgain: result.status !== 200 || result.body.failed === true,
+    });
+  }
   return Response.json(result.body, { status: result.status });
 }

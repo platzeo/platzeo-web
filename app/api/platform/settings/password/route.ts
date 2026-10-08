@@ -8,6 +8,8 @@ import { authorize } from "@/lib/permissions/authorize";
 import { changePasswordApiSchema, zodFieldErrors } from "@/lib/validations";
 import { setAccountPassword } from "@/lib/account";
 import { rateLimit } from "@/lib/security";
+import { recordEvent } from "@/lib/events";
+import { personName } from "@/lib/events/actor";
 
 /**
  * POST /api/platform/settings/password - change own password.
@@ -79,6 +81,13 @@ export async function POST(request: NextRequest) {
   const newHash = await bcrypt.hash(newPassword, 12);
   const sessionVersion = await setAccountPassword(user.id, newHash);
   await keepCurrentSession(user.id, sessionVersion);
+
+  await recordEvent(ctx, {
+    action: "auth.password_changed",
+    restaurantId: null,
+    organisationId: user.orgId,
+    entity: { type: "user", id: user.id, label: personName(user) },
+  });
 
   return Response.json({ success: true });
 }
