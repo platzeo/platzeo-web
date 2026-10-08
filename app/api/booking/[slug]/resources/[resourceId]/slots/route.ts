@@ -20,6 +20,7 @@ import {
 } from "@/lib/availability";
 import { loadResourceDay } from "@/lib/resource-hours";
 import { isOfferedDuration } from "@/lib/resource-slots";
+import { inHouseBlock, loadHouseBlocks } from "@/lib/resource-event-blocks";
 import {
   bookingError,
   bookingErrorResponse,
@@ -210,6 +211,11 @@ export async function GET(
   const quantity = Math.max(1, resource.quantity);
   const buffer = resource.bufferMinutes;
 
+  // An event that closes the whole house closes the activities with it
+  // (VG-05); `eventBlocked` lets the page say why times are missing.
+  const houseBlocks = await loadHouseBlocks(restaurant.id, dayStart, dayEnd);
+  let eventBlocked = false;
+
   const slots: { time: string; available: boolean; startsAt: string; nextDay?: true }[] = [];
 
   // A booking must end within a window and start on the grid; after 24:00
@@ -233,9 +239,11 @@ export async function GET(
       (n, b) => (bufferedOverlap(start, end, b.start, b.end, buffer, buffer) ? n + 1 : n),
       0,
     );
+    const closedForEvent = inHouseBlock(houseBlocks, instant, new Date(instant.getTime() + duration * 60_000));
+    if (closedForEvent) eventBlocked = true;
     slots.push({
       time: minutesToTime(m % MINUTES_PER_DAY),
-      available: !blocked && overlapping < quantity,
+      available: !closedForEvent && !blocked && overlapping < quantity,
       startsAt: instant.toISOString(),
       ...(m >= MINUTES_PER_DAY ? { nextDay: true as const } : {}),
     });
@@ -245,6 +253,7 @@ export async function GET(
     {
       slots,
       durationMinutes: duration,
+      ...(eventBlocked ? { eventBlocked: true } : {}),
     },
     { headers: CORS },
   );

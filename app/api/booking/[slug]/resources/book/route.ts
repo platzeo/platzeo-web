@@ -34,6 +34,7 @@ import {
 import { manageUrl as manageLink } from "@/lib/manage-links";
 import { resourceTimeProblem } from "@/lib/resource-hours";
 import { isOfferedDuration } from "@/lib/resource-slots";
+import { inHouseBlock, loadHouseBlocks } from "@/lib/resource-event-blocks";
 import { loadBookingGate } from "@/lib/billing/gate";
 import { inInactiveCategory } from "@/lib/resource-category";
 import { recordEvent, initial, shortGuestName } from "@/lib/events";
@@ -184,6 +185,12 @@ export async function POST(
       undefined,
       CORS,
     );
+  }
+
+  // No activity while an event closes the whole house (VG-05): the slots
+  // route shows these times as taken.
+  if (inHouseBlock(await loadHouseBlocks(restaurant.id, startsAt, endsAt), startsAt, endsAt)) {
+    return bookingErrorResponse("EVENT_BLOCKED", 409, lang, undefined, CORS);
   }
 
   // A linked table reservation must belong to this restaurant.

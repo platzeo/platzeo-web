@@ -71,6 +71,7 @@ const STRINGS = {
     estimatedPrice: "Voraussichtlicher Preis:",
     time: "Uhrzeit",
     afterMidnight: (day: string) => `Nach Mitternacht (${day})`,
+    eventBlocked: "An diesem Tag findet eine Veranstaltung statt. Währenddessen sind keine Buchungen möglich.",
     loadingSlots: "Freie Zeiten werden geladen…",
     noSlotsAvailable: "Für diesen Tag konnten keine Zeiten geladen werden.",
     connectionError: "Keine Verbindung. Bitte versuchen Sie es erneut.",
@@ -112,6 +113,7 @@ const STRINGS = {
     estimatedPrice: "Estimated price:",
     time: "Time",
     afterMidnight: (day: string) => `After midnight (${day})`,
+    eventBlocked: "An event takes place on this day. No bookings are possible while it lasts.",
     loadingSlots: "Loading free times…",
     noSlotsAvailable: "The times for this day could not be loaded.",
     connectionError: "No connection. Please try again.",
@@ -221,6 +223,8 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, embe
   const [slotsLoading, setSlotsLoading] = useState(false);
   const [slots, setSlots] = useState<Slot[]>([]);
   const [slotsError, setSlotsError] = useState<string | null>(null);
+  // Times of the day are closed by an event that takes the whole house.
+  const [eventBlocked, setEventBlocked] = useState(false);
 
   const [form, setForm] = useState(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
@@ -273,9 +277,11 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, embe
         setSlotsError(data && (data.code || data.error) ? translateBookingError(data, resolvedLang) : t.noSlotsAvailable);
       } else {
         setSlots(data.slots ?? []);
+        setEventBlocked(data.eventBlocked === true);
       }
     } catch {
       setSlots([]);
+      setEventBlocked(false);
       setSlotsError(t.connectionError);
     } finally {
       setSlotsLoading(false);
@@ -584,6 +590,11 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, embe
                 <p id={`${uid}-time`} className={`${DIALOG_LABEL_CLASS} mb-2`}>
                   {t.time}
                 </p>
+                {eventBlocked && !slotsLoading && (
+                  <p className="text-sm text-[var(--color-on-surface-variant)] mb-3" role="status">
+                    {t.eventBlocked}
+                  </p>
+                )}
                 {slotsLoading ? (
                   <div className="text-sm text-[var(--color-on-surface-variant)] flex items-center gap-2" role="status">
                     <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
