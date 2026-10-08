@@ -122,6 +122,23 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // Everything in the uploads folder is a file somebody else wrote.
+        // Opened as a page it gets a policy that lets nothing run, whatever
+        // its name says. This is the rule that holds when the name is
+        // written with percent-escapes (`logo%2Esvg`, `logo.sv%67`): the
+        // pattern for SVG files below is matched against the address as it
+        // was sent and misses those, while the file is served all the same
+        // (finding VG-04). An <img> or a CSS background is not affected.
+        source: "/uploads/:path*",
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value: "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+          },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+        ],
+      },
+      {
         // SVG files in the uploads folder. Nothing can upload one any more
         // (app/api/admin/upload converts to WebP), but old ones may still be
         // there, and an SVG opened as a page runs its scripts in our origin.
