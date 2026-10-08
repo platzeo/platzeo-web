@@ -257,7 +257,8 @@ export async function PUT(
       } else if (!shouldLink && isLinked) {
         // Remove this table from sibling's combinableWith and clean up combiSeatsLost
         const siblingSeatsLost = (sibling.combiSeatsLost as Record<string, number>) ?? {};
-        const { [id]: _, ...cleanedSeatsLost } = siblingSeatsLost;
+        const cleanedSeatsLost = { ...siblingSeatsLost };
+        delete cleanedSeatsLost[id];
         await db
           .update(tables)
           .set({
@@ -376,7 +377,8 @@ export async function DELETE(
     const siblingCombines = (sibling.combinableWith as string[]) ?? [];
     if (siblingCombines.includes(id)) {
       const siblingSeatsLost = (sibling.combiSeatsLost as Record<string, number>) ?? {};
-      const { [id]: _, ...cleanedSeatsLost } = siblingSeatsLost;
+      const cleanedSeatsLost = { ...siblingSeatsLost };
+      delete cleanedSeatsLost[id];
       await db
         .update(tables)
         .set({

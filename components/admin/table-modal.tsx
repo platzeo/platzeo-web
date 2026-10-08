@@ -515,7 +515,11 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
   function toggleCombinableWith(id: string) {
     setCombinableWith((prev) => {
       if (prev.includes(id)) {
-        setCombiSeatsLost((sl) => { const { [id]: _, ...rest } = sl; return rest; });
+        setCombiSeatsLost((sl) => {
+          const rest = { ...sl };
+          delete rest[id];
+          return rest;
+        });
         return prev.filter((x) => x !== id);
       }
       return [...prev, id];

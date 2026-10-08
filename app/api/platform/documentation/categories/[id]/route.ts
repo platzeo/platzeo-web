@@ -2,7 +2,7 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { docArticles, docCategories } from "@/lib/db/schema";
 import { eq, sql } from "drizzle-orm";
-import { change, diff, recordEvent, touched } from "@/lib/events";
+import { diff, recordEvent, touched } from "@/lib/events";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { apiError, isUniqueViolation, isUuid, readJson, validationError } from "@/lib/api-errors";
 

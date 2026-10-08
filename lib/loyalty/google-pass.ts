@@ -353,7 +353,8 @@ export async function upsertLoyaltyClass(input: GoogleClassInput): Promise<strin
     });
   } else {
     // Don't re-send reviewStatus on update - it would re-trigger review churn.
-    const { reviewStatus: _rs, ...patch } = payload;
+    const patch = { ...payload };
+    delete patch.reviewStatus;
     await walletFetch({
       method: "PATCH",
       path: `/loyaltyClass/${encodeURIComponent(classId)}`,
