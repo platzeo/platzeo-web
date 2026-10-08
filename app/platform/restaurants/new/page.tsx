@@ -7,6 +7,7 @@ import { ChevronLeft, Check, Building2, Settings, Armchair } from "lucide-react"
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { api } from "@/lib/api";
+import { PLAN_LIST, formatEur } from "@/lib/billing/plans";
 import { cn } from "@/lib/utils";
 import { restaurantCreateSchema, zodFieldErrors } from "@/lib/validations";
 
@@ -43,11 +44,7 @@ const COUNTRIES = [
   { value: "CH", label: "Schweiz" },
 ];
 
-const PLANS = [
-  { value: "starter", label: "Starter - €29/Monat" },
-  { value: "pro",     label: "Pro - €79/Monat" },
-  { value: "kette",   label: "Kette - Auf Anfrage" },
-];
+const PLANS = PLAN_LIST.map((p) => ({ value: p.id, label: `${p.name} · ${formatEur(p.priceCents)}/Monat` }));
 
 function slugify(name: string) {
   return name

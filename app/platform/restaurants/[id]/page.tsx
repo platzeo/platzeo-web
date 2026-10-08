@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { api, ApiError } from "@/lib/api";
+import { PLAN_LIST, PLANS as PLAN_DEFS, formatEur, planOf } from "@/lib/billing/plans";
 import { ROLE_LABELS } from "@/components/account/account-settings";
 import { cn } from "@/lib/utils";
 
@@ -31,9 +32,9 @@ type PlatformPlan = "starter" | "pro" | "kette";
 type RestaurantStatus = "active" | "trial" | "suspended" | "setup";
 
 const planConfig: Record<PlatformPlan, { label: string; class: string }> = {
-  starter: { label: "Starter",  class: "bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)]" },
-  pro:     { label: "Pro",      class: "bg-[var(--color-tertiary-container)] text-[var(--color-tertiary)]" },
-  kette:   { label: "Kette",    class: "bg-[var(--color-primary)]/10 text-[var(--color-primary)]" },
+  starter: { label: PLAN_DEFS.starter.name, class: "bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)]" },
+  pro:     { label: PLAN_DEFS.pro.name, class: "bg-[var(--color-tertiary-container)] text-[var(--color-tertiary)]" },
+  kette:   { label: PLAN_DEFS.kette.name, class: "bg-[var(--color-primary)]/10 text-[var(--color-primary)]" },
 };
 
 const statusConfig: Record<RestaurantStatus, { label: string; dot: string; bg: string }> = {
@@ -51,11 +52,7 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
-const PLANS = [
-  { value: "starter", label: "Starter - €29/Monat" },
-  { value: "pro",     label: "Pro - €79/Monat" },
-  { value: "kette",   label: "Kette - Auf Anfrage" },
-];
+const PLANS = PLAN_LIST.map((p) => ({ value: p.id, label: `${p.name} · ${formatEur(p.priceCents)}/Monat` }));
 
 const STATUSES = [
   { value: "active",    label: "Aktiv" },
@@ -250,7 +247,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
   const statusCfg = statusConfig[status];
   const planCfg   = planConfig[plan];
 
-  const planPrice = plan === "starter" ? "€29" : plan === "pro" ? "€79" : "Auf Anfrage";
+  const planPrice = formatEur(planOf(plan).priceCents);
 
   return (
     <div className="flex-1 flex flex-col">
@@ -598,11 +595,11 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
                 <div className="space-y-3">
                   <div className="flex justify-between text-sm">
                     <span className="text-[var(--color-on-surface-variant)]">Gesamt-MRR</span>
-                    <span className="font-medium text-[var(--color-on-surface)]">€{billing.mrr}</span>
+                    <span className="font-medium text-[var(--color-on-surface)]">{formatEur(billing.mrr?.cents ?? 0)}</span>
                   </div>
                   <div className="flex justify-between text-sm">
-                    <span className="text-[var(--color-on-surface-variant)]">Aktive Restaurants</span>
-                    <span className="font-medium text-[var(--color-on-surface)]">{billing.totalActiveRestaurants}</span>
+                    <span className="text-[var(--color-on-surface-variant)]">Zahlende Abonnements</span>
+                    <span className="font-medium text-[var(--color-on-surface)]">{billing.mrr?.subscriptions ?? 0}</span>
                   </div>
                 </div>
               </div>

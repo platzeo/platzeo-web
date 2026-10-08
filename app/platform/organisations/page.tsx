@@ -6,20 +6,17 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { api } from "@/lib/api";
+import { PLAN_LIST, PLANS as PLAN_DEFS } from "@/lib/billing/plans";
 
 type PlatformPlan = "starter" | "pro" | "kette";
 
 const planConfig: Record<PlatformPlan, { label: string; class: string }> = {
-  starter: { label: "Starter", class: "bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)]" },
-  pro:     { label: "Pro",     class: "bg-[var(--color-tertiary-container)] text-[var(--color-tertiary)]" },
-  kette:   { label: "Kette",   class: "bg-[var(--color-primary)]/10 text-[var(--color-primary)]" },
+  starter: { label: PLAN_DEFS.starter.name, class: "bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)]" },
+  pro:     { label: PLAN_DEFS.pro.name, class: "bg-[var(--color-tertiary-container)] text-[var(--color-tertiary)]" },
+  kette:   { label: PLAN_DEFS.kette.name, class: "bg-[var(--color-primary)]/10 text-[var(--color-primary)]" },
 };
 
-const PLANS = [
-  { value: "starter", label: "Starter" },
-  { value: "pro",     label: "Pro" },
-  { value: "kette",   label: "Kette" },
-];
+const PLANS = PLAN_LIST.map((p) => ({ value: p.id, label: p.name }));
 
 export default function OrganisationsPage() {
   const [orgs, setOrgs] = useState<any[]>([]);

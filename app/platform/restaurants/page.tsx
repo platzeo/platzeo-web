@@ -16,14 +16,15 @@ import { StatCard } from "@/components/admin/stat-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
+import { PLANS as PLAN_DEFS } from "@/lib/billing/plans";
 
 type PlatformPlan = "starter" | "pro" | "kette";
 type RestaurantStatus = "active" | "trial" | "suspended" | "setup";
 
 const planConfig: Record<PlatformPlan, { label: string; class: string }> = {
-  starter: { label: "Starter", class: "bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)]" },
-  pro:     { label: "Pro",     class: "bg-[var(--color-tertiary-container)] text-[var(--color-tertiary)]" },
-  kette:   { label: "Kette",   class: "bg-[var(--color-primary)]/10 text-[var(--color-primary)]" },
+  starter: { label: PLAN_DEFS.starter.name, class: "bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)]" },
+  pro:     { label: PLAN_DEFS.pro.name, class: "bg-[var(--color-tertiary-container)] text-[var(--color-tertiary)]" },
+  kette:   { label: PLAN_DEFS.kette.name, class: "bg-[var(--color-primary)]/10 text-[var(--color-primary)]" },
 };
 
 const statusConfig: Record<RestaurantStatus, { label: string; dot: string }> = {
