@@ -5,6 +5,7 @@ import { and, eq, gte, sql } from "drizzle-orm";
 import { restaurantIsLive } from "@/lib/availability";
 import { bookingErrorResponse } from "@/lib/booking-errors";
 import { loadBookingGate } from "@/lib/billing/gate";
+import { shownSignupDeadline, signupClosesAtOf } from "@/lib/event-signup-deadline";
 
 const CORS = { "Access-Control-Allow-Origin": "*" };
 
@@ -74,7 +75,8 @@ export async function GET(
     .orderBy(events.startsAt);
 
   const result = rows.map(({ event, signupCount }) => {
-    const closesAt = event.signupClosesAt ?? event.startsAt;
+    // The deadline, and the start at the latest (V2G-502).
+    const closesAt = signupClosesAtOf(event);
     // Why nobody can sign up, so the page can say it instead of showing
     // free seats next to a closed button. Same order as the sign-up route.
     const signupClosedReason: "paused" | "started" | "deadline" | "full" | null = !event.signupEnabled
@@ -99,7 +101,7 @@ export async function GET(
       endsAt: event.endsAt,
       signupEnabled: event.signupEnabled,
       signupCapacity: event.signupCapacity,
-      signupClosesAt: event.signupClosesAt,
+      signupClosesAt: shownSignupDeadline(event),
       signupPriceCents: event.signupPriceCents,
       signupCount,
       signupOpen,

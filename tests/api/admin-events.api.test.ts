@@ -203,6 +203,77 @@ describe("creating and changing an event", () => {
     expect(own.imageUrl).toBe("/uploads/hero.webp");
   });
 
+  // V2G-502: a deadline after the start was saved, and the booking page then
+  // promised "Anmeldung bis 20:00 Uhr" for an event that starts at 19:00.
+  it("refuses a sign-up deadline after the start, and guests sign up until the start at the latest", async () => {
+    const late = await request("/api/admin/events", {
+      method: "POST",
+      jar: owner,
+      json: eventInput({ signupClosesAt: inDays(10, 18) }),
+    });
+    expect(late.status, late.body).toBe(400);
+    expect(late.json<Refusal>().errors).toEqual({
+      signupClosesAt: "Der Anmeldeschluss darf nicht nach dem Beginn der Veranstaltung liegen.",
+    });
+    // At the start itself is "until the start".
+    const ev = await createEvent({ signupClosesAt: inDays(10, 17) });
+    const moved = await request(`/api/admin/events/${ev.id}`, {
+      method: "PUT",
+      jar: owner,
+      json: { signupClosesAt: inDays(10, 20) },
+    });
+    expect(moved.status, moved.body).toBe(400);
+    expect(Object.keys(moved.json<Refusal>().errors ?? {})).toEqual(["signupClosesAt"]);
+    // Moving the start before the stored deadline is the same mistake.
+    const earlier = await request(`/api/admin/events/${ev.id}`, {
+      method: "PUT",
+      jar: owner,
+      json: { startsAt: inDays(10, 15) },
+    });
+    expect(earlier.status, earlier.body).toBe(400);
+    expect(Object.keys(earlier.json<Refusal>().errors ?? {})).toEqual(["signupClosesAt"]);
+
+    // Events saved before the rule: one that starts in ten days with a
+    // deadline an hour into it, and one that runs right now.
+    const slug = home.restaurant.slug;
+    const [stored, running] = await db
+      .insert(schema.events)
+      .values([
+        {
+          restaurantId: home.restaurant.id,
+          title: "Altbestand",
+          slug: "altbestand",
+          startsAt: new Date(inDays(10, 17)),
+          endsAt: new Date(inDays(10, 21)),
+          published: true,
+          signupEnabled: true,
+          signupClosesAt: new Date(inDays(10, 18)),
+        },
+        {
+          restaurantId: home.restaurant.id,
+          title: "Läuft gerade",
+          slug: "laeuft-gerade",
+          startsAt: new Date(Date.now() - 3_600_000),
+          endsAt: new Date(Date.now() + 2 * 3_600_000),
+          published: true,
+          signupEnabled: true,
+          signupClosesAt: new Date(Date.now() + 3_600_000),
+        },
+      ])
+      .returning();
+    type PublicEvent = { id: string; signupOpen: boolean; signupClosesAt: string | null; signupClosedReason: string | null };
+    const list = (await request(`/api/booking/${slug}/events`)).json<{ events: PublicEvent[] }>().events;
+    const shown = (id: string) => list.find((e) => e.id === id)!;
+    // No "sign up by" after the start; open until the start.
+    expect(shown(stored.id)).toMatchObject({ signupOpen: true, signupClosesAt: null });
+    expect(shown(running.id)).toMatchObject({ signupOpen: false, signupClosedReason: "started", signupClosesAt: null });
+    const signup = await request(`/api/booking/${slug}/events/${running.slug}/signup`, {
+      json: { firstName: "Greta", lastName: "Gast", email: uniqueEmail("zu-spaet"), partySize: 1 },
+    });
+    expect([signup.status, signup.json<Refusal>().code]).toEqual([400, "EVENT_SIGNUP_CLOSED"]);
+    for (const row of [stored, running]) await db.delete(schema.events).where(eq(schema.events.id, row.id));
+  });
+
   it("answers 400 for a body that is not JSON", async () => {
     const res = await request("/api/admin/events", {
       method: "POST",

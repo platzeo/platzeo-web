@@ -18,6 +18,7 @@ import {
   isEventImageUrl,
 } from "@/lib/event-rules";
 import { type EventRow, parsePrice, persons, priceText, slugify } from "../_lib/events";
+import { signupDeadlineError } from "@/lib/event-signup-deadline";
 
 interface TableRow {
   id: string;
@@ -153,6 +154,8 @@ export function EventForm({
         found,
         eventDateErrors({ startsAt, endsAt, signupClosesAt: form.signupEnabled ? closesAt : null }),
       );
+      const lateDeadline = form.signupEnabled ? signupDeadlineError(startsAt, closesAt) : null;
+      if (lateDeadline && !found.signupClosesAt) found.signupClosesAt = lateDeadline;
     }
     if (form.blockEnabled && !form.blockWholeHouse && form.blockedTableIds.length === 0) {
       found.blockedTableIds = "Bitte wählen Sie mindestens einen Tisch aus.";

@@ -7,6 +7,7 @@ import { belongsToRestaurant } from "@/lib/permissions/ownership";
 import { eventUpdateSchema } from "@/lib/validations";
 import { apiError, isUniqueViolation, readJson, validationError } from "@/lib/api-errors";
 import { eventDateErrors, parseEventInstant } from "@/lib/event-rules";
+import { signupDeadlineError } from "@/lib/event-signup-deadline";
 import { sendEventCancelledEmail } from "@/lib/email/event-notices";
 import { guestLangOf } from "@/lib/guest-language";
 import { recordEvent, diff, touched } from "@/lib/events";
@@ -77,12 +78,17 @@ export async function PUT(
     data.endsAt !== undefined ||
     data.signupClosesAt !== undefined
   ) {
+    const startsAt = updates.startsAt ?? before.startsAt;
+    const signupClosesAt =
+      updates.signupClosesAt !== undefined ? updates.signupClosesAt : before.signupClosesAt;
     const errors = eventDateErrors({
-      startsAt: updates.startsAt ?? before.startsAt,
+      startsAt,
       endsAt: updates.endsAt ?? before.endsAt,
-      signupClosesAt:
-        updates.signupClosesAt !== undefined ? updates.signupClosesAt : before.signupClosesAt,
+      signupClosesAt,
     });
+    // Signing up ends when the event starts, at the latest (V2G-502).
+    const lateDeadline = signupDeadlineError(startsAt, signupClosesAt);
+    if (lateDeadline && !errors.signupClosesAt) errors.signupClosesAt = lateDeadline;
     if (Object.keys(errors).length > 0) return validationError(errors);
   }
 

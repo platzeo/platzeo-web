@@ -15,6 +15,7 @@ import { eventSignupManageUrl } from "@/lib/manage-links";
 import { formatRestaurantAddress } from "@/lib/restaurant-address";
 import { loadBookingGate } from "@/lib/billing/gate";
 import { recordEvent, initial, shortGuestName } from "@/lib/events";
+import { signupClosesAtOf } from "@/lib/event-signup-deadline";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -81,7 +82,8 @@ export async function POST(
   }
 
   const now = new Date();
-  const closesAt = event.signupClosesAt ?? event.startsAt;
+  // The deadline, and the start at the latest (V2G-502).
+  const closesAt = signupClosesAtOf(event);
   if (closesAt <= now) {
     return bookingErrorResponse("EVENT_SIGNUP_CLOSED", 400, lang, undefined, CORS);
   }

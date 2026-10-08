@@ -12,6 +12,7 @@ import { isDateStr } from "@/lib/dates";
 import { z } from "zod";
 import { customCssProblem, isBookingFont } from "@/lib/booking-styling";
 import { FOREIGN_IMAGE_MESSAGE, isOwnImagePath } from "@/lib/own-image";
+import { signupDeadlineError } from "@/lib/event-signup-deadline";
 import {
   EVENT_CAPACITY_MESSAGE,
   EVENT_DATE_MESSAGE,
@@ -661,11 +662,11 @@ export const eventCreateSchema = z.object({
   const startsAt = parseEventInstant(d.startsAt);
   const endsAt = parseEventInstant(d.endsAt);
   if (!startsAt || !endsAt) return;
-  const errors = eventDateErrors({
-    startsAt,
-    endsAt,
-    signupClosesAt: d.signupClosesAt ? parseEventInstant(d.signupClosesAt) : null,
-  });
+  const signupClosesAt = d.signupClosesAt ? parseEventInstant(d.signupClosesAt) : null;
+  const errors = eventDateErrors({ startsAt, endsAt, signupClosesAt });
+  // Signing up ends when the event starts, at the latest (V2G-502).
+  const lateDeadline = signupDeadlineError(startsAt, signupClosesAt);
+  if (lateDeadline && !errors.signupClosesAt) errors.signupClosesAt = lateDeadline;
   for (const [field, message] of Object.entries(errors)) {
     ctx.addIssue({ code: "custom", message, path: [field] });
   }
