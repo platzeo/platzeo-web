@@ -433,8 +433,10 @@ export async function PATCH(
   //  - a request declined: its own wording, it was never a reservation
   //  - cancelled: cancellation
   //  - date or time changed by staff on a reservation that is still ahead:
-  //    the guest is told the new time (decision: they should know), unless
-  //    the caller sends `notifyGuest: false`
+  //    the guest is told the new time (decision: they should know)
+  // `notifyGuest: false` switches every one of them off: the caller (the
+  // staff app, an integration) tells the guest itself or has a reason not
+  // to. The web admin never sends the flag for a status change.
   const statusMail =
     statusChanged && updated.status === "confirmed" &&
     (existing.status === "pending" || existing.status === "cancelled")
@@ -451,7 +453,7 @@ export async function PATCH(
     (updated.status === "pending" || updated.status === "confirmed");
 
   let guestNotified: "confirmed" | "declined" | "cancelled" | "changed" | null = null;
-  if ((statusMail || changeMail) && updated.source !== "walkin") {
+  if ((statusMail || changeMail) && data.notifyGuest !== false && updated.source !== "walkin") {
     const [guest] = await db
       .select()
       .from(guests)
