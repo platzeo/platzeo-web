@@ -1,0 +1,96 @@
+/**
+ * How long the event pipeline keeps what it writes, and the job that
+ * deletes the rest (GET /api/cron/events?job=prune, nightly).
+ *
+ * The rule used for the decision: least harmful to a restaurant and its
+ * guests. An owner needs enough history to settle a dispute ("who cancelled
+ * that table", "who changed the opening hours", "who removed me from the
+ * team"); personal data should not be kept for ever.
+ *
+ *  - Entries that name a guest (reservations, guests, event signups,
+ *    activity bookings, loyalty): 12 months. Long enough for a no-show or
+ *    chargeback dispute and for one full season to look back on; after that
+ *    the entry has no use that would justify keeping a guest's name.
+ *  - Sign-ins and failed sign-ins: 90 days. They are only useful while an
+ *    incident is fresh, and they say when a person was at work.
+ *  - Everything else (settings, tables, team, roles, devices, keys, billing,
+ *    platform actions): 24 months. No guest data, and disputes about access
+ *    and subscriptions surface late.
+ *  - Realtime events: 1 day. They only bridge a reconnect.
+ *  - Push outbox and deliveries: 7 days. They carry a guest name and are
+ *    only read when somebody asks why a notification did not arrive.
+ */
+import { and, inArray, like, lt, notLike, sql } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { auditLog, realtimeEvents } from "@/lib/db/schema";
+import { AREA_RETENTION, type AuditArea, type RetentionClass } from "./catalogue";
+import { prunePush, PUSH_RETENTION_DAYS } from "./push/drain";
+
+export const RETENTION_DAYS: Record<RetentionClass, number> = {
+  guest: 365,
+  signin: 90,
+  business: 730,
+};
+export const REALTIME_RETENTION_HOURS = 24;
+export { PUSH_RETENTION_DAYS };
+
+function areasOf(kind: RetentionClass): AuditArea[] {
+  return (Object.keys(AREA_RETENTION) as AuditArea[]).filter((a) => AREA_RETENTION[a] === kind);
+}
+
+function daysAgo(now: Date, days: number): Date {
+  return new Date(now.getTime() - days * 86_400_000);
+}
+
+export type PruneReport = {
+  auditGuest: number;
+  auditSignin: number;
+  auditBusiness: number;
+  realtime: number;
+  push: number;
+};
+
+async function deleteCount(query: Promise<unknown>): Promise<number> {
+  const result = (await query) as { count?: number };
+  return Number(result.count ?? 0);
+}
+
+/** Delete what is past its retention. Safe to run as often as you like. */
+export async function pruneEvents(now: Date = new Date()): Promise<PruneReport> {
+  const auditGuest = await deleteCount(
+    db
+      .delete(auditLog)
+      .where(
+        and(inArray(auditLog.area, areasOf("guest")), lt(auditLog.createdAt, daysAgo(now, RETENTION_DAYS.guest))),
+      ),
+  );
+  // Sign-ins live in the "access" area next to longer-lived entries.
+  const auditSignin = await deleteCount(
+    db
+      .delete(auditLog)
+      .where(and(like(auditLog.action, "auth.login%"), lt(auditLog.createdAt, daysAgo(now, RETENTION_DAYS.signin)))),
+  );
+  const auditBusiness = await deleteCount(
+    db
+      .delete(auditLog)
+      .where(
+        and(
+          inArray(auditLog.area, areasOf("business")),
+          notLike(auditLog.action, "auth.login%"),
+          lt(auditLog.createdAt, daysAgo(now, RETENTION_DAYS.business)),
+        ),
+      ),
+  );
+  const realtime = await deleteCount(
+    db
+      .delete(realtimeEvents)
+      .where(
+        lt(
+          realtimeEvents.createdAt,
+          sql`${now.toISOString()}::timestamptz - make_interval(hours => ${REALTIME_RETENTION_HOURS})`,
+        ),
+      ),
+  );
+  const push = await prunePush(now);
+  return { auditGuest, auditSignin, auditBusiness, realtime, push };
+}

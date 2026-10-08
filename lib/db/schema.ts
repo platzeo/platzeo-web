@@ -7,6 +7,8 @@ import {
   boolean,
   integer,
   smallint,
+  bigint,
+  bigserial,
   timestamp,
   date,
   time,
@@ -1960,3 +1962,162 @@ export const resourceBookingsRelations = relations(resourceBookings, ({ one }) =
     references: [reservations.id],
   }),
 }));
+
+// ─── Audit log, realtime events (lib/events, migration 0046) ────────
+// Written by recordEvent() for every change staff, a guest or the system
+// makes. Append-only; no foreign keys, so an entry outlives what it names.
+
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    restaurantId: uuid("restaurant_id"),
+    organisationId: uuid("organisation_id"),
+    /** Filter group, see lib/events/catalogue.ts. */
+    area: varchar("area", { length: 32 }).notNull(),
+    action: varchar("action", { length: 64 }).notNull(),
+    /** user | device | api_key | oauth | guest | system | unknown */
+    actorKind: varchar("actor_kind", { length: 16 }).notNull(),
+    actorId: varchar("actor_id", { length: 64 }),
+    /** The person behind the actor, when there is one. */
+    actorUserId: uuid("actor_user_id"),
+    /** Display name, frozen at write time. */
+    actorName: varchar("actor_name", { length: 200 }).notNull(),
+    /** membership | organisation | impersonation | support | platform | api_key */
+    actorVia: varchar("actor_via", { length: 16 }),
+    entityType: varchar("entity_type", { length: 32 }),
+    entityId: varchar("entity_id", { length: 64 }),
+    entityLabel: varchar("entity_label", { length: 200 }),
+    summary: text("summary").notNull(),
+    changes: jsonb("changes").$type<{ field: string; from: unknown; to: unknown }[]>(),
+    meta: jsonb("meta").$type<Record<string, unknown>>(),
+  },
+  (t) => [
+    index("audit_log_restaurant_time_idx").on(t.restaurantId, t.createdAt.desc(), t.id.desc()),
+    index("audit_log_restaurant_area_time_idx").on(
+      t.restaurantId,
+      t.area,
+      t.createdAt.desc(),
+      t.id.desc(),
+    ),
+    index("audit_log_organisation_time_idx").on(t.organisationId, t.createdAt.desc(), t.id.desc()),
+    index("audit_log_time_idx").on(t.createdAt.desc(), t.id.desc()),
+    index("audit_log_actor_user_time_idx").on(t.actorUserId, t.createdAt.desc(), t.id.desc()),
+    index("audit_log_entity_idx").on(t.entityType, t.entityId),
+    index("audit_log_area_time_idx").on(t.area, t.createdAt),
+  ],
+);
+
+export const realtimeEvents = pgTable(
+  "realtime_events",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    topic: varchar("topic", { length: 32 }).notNull(),
+    action: varchar("action", { length: 64 }).notNull(),
+    entityId: varchar("entity_id", { length: 64 }),
+    /** Date of the reservation an event is about, for the day-plan filter. */
+    entityDate: varchar("entity_date", { length: 10 }),
+    /** Permission a subscriber needs to receive the event. */
+    permission: varchar("permission", { length: 64 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("realtime_events_restaurant_idx").on(t.restaurantId, t.id),
+    index("realtime_events_created_idx").on(t.createdAt),
+  ],
+);
+
+// ─── Push notifications for the staff app (migration 0047) ──────────
+
+export const staffPushTokens = pgTable(
+  "staff_push_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    deviceId: uuid("device_id")
+      .notNull()
+      .references(() => staffDevices.id, { onDelete: "cascade" }),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    token: text("token").notNull(),
+    platform: varchar("platform", { length: 16 }).notNull().default("android"),
+    appVersion: varchar("app_version", { length: 20 }).notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    lastSentAt: timestamp("last_sent_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("staff_push_tokens_device_idx").on(t.deviceId),
+    uniqueIndex("staff_push_tokens_token_idx").on(t.token),
+    index("staff_push_tokens_restaurant_idx").on(t.restaurantId),
+  ],
+);
+
+export const staffPushPreferences = pgTable("staff_push_preferences", {
+  deviceId: uuid("device_id")
+    .primaryKey()
+    .references(() => staffDevices.id, { onDelete: "cascade" }),
+  newReservation: boolean("new_reservation").notNull().default(true),
+  cancellation: boolean("cancellation").notNull().default(true),
+  guestArrival: boolean("guest_arrival").notNull().default(true),
+  quietOutsideHours: boolean("quiet_outside_hours").notNull().default(false),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const pushOutbox = pgTable(
+  "push_outbox",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    /** reservation.created | reservation.cancelled | reservation.arrived */
+    kind: varchar("kind", { length: 32 }).notNull(),
+    reservationId: uuid("reservation_id"),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
+    /** The device that caused the event; it is not notified. */
+    originDeviceId: uuid("origin_device_id"),
+    /** pending | done | failed | expired */
+    status: varchar("status", { length: 16 }).notNull().default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    processedAt: timestamp("processed_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("push_outbox_pending_idx").on(t.nextAttemptAt).where(sql`${t.status} = 'pending'`),
+    index("push_outbox_restaurant_idx").on(t.restaurantId),
+    index("push_outbox_created_idx").on(t.createdAt),
+  ],
+);
+
+export const pushDeliveries = pgTable(
+  "push_deliveries",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    outboxId: bigint("outbox_id", { mode: "number" })
+      .notNull()
+      .references(() => pushOutbox.id, { onDelete: "cascade" }),
+    deviceId: uuid("device_id").notNull(),
+    /** fcm | fake */
+    transport: varchar("transport", { length: 16 }).notNull(),
+    /** pending | sent | failed | invalid_token | skipped */
+    status: varchar("status", { length: 24 }).notNull(),
+    reason: varchar("reason", { length: 64 }),
+    title: varchar("title", { length: 200 }),
+    body: text("body"),
+    data: jsonb("data").$type<Record<string, string>>(),
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("push_deliveries_outbox_device_idx").on(t.outboxId, t.deviceId),
+    index("push_deliveries_device_idx").on(t.deviceId),
+  ],
+);
