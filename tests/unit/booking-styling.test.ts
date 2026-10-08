@@ -87,6 +87,46 @@ describe("booking fonts", () => {
   });
 });
 
+// Every way custom CSS could make a guest's browser fetch from another
+// server. All of them are refused on save and emptied when stored CSS is
+// rendered.
+const FOREIGN_CSS = [
+  "background-image: url(https://evil.example/track.png);",
+  "p{background:url('http://evil.example/a.png')}",
+  "p{background:url(//evil.example/a.png)}",
+  'p{background:URL(  "HTTPS://evil.example/a.png"  )}',
+  "p{background:url( https://evil.example/a.png )}",
+  // one slash, no slash, a tab inside the scheme, a space in front
+  "p{background:url(https:/evil.example/a.png)}",
+  "p{background:url(https:evil.example/a.png)}",
+  "p{background:url('ht\ttps://evil.example/a.png')}",
+  "p{background:url(' //evil.example/a.png')}",
+  "p{background:url(/\t/evil.example/a.png)}",
+  // a comment is not a comment inside url(…)
+  "p{background:url(https:/**/evil.example/a.png)}",
+  // plain strings: no url() needed
+  "background-image: image-set('https://evil.example/a.png' 1x);",
+  'p{background-image: image-set("//evil.example/a.png" 1x, "/uploads/b.png" 2x)}',
+  'p{background-image: -webkit-image-set("https://evil.example/a.png" 1x)}',
+  'p{background-image: IMAGE-SET("https://evil.example/a.png" 1x)}',
+  'p{background-image: image-set/**/("https://evil.example/a.png" 1x)}',
+  'p{background-image: image("https://evil.example/a.png", red)}',
+  'p{background-image: cross-fade(image-set("https://evil.example/a.png" 1x), url(/uploads/b.png), 50%)}',
+  "p{background-image: cross-fade(url(https://evil.example/a.png), url(/uploads/b.png), 50%)}",
+  "p{background-image: -webkit-cross-fade(url(/uploads/b.png), url(https://evil.example/a.png), 50%)}",
+  'p{background-image: src("https://evil.example/a.png")}',
+  // through a custom property
+  'p{--pic: "https://evil.example/a.png"; background-image: image-set(var(--pic) 1x)}',
+  // fonts and other properties that load a file
+  '@font-face { font-family: "X"; src: url(https://evil.example/x.woff2) format("woff2"); }',
+  '@font-face { font-family: "X"; src: url("//evil.example/x.woff2"); }',
+  'p{cursor: url("https://evil.example/c.cur"), auto}',
+  "li{list-style-image: url(https://evil.example/l.png)}",
+  'p{mask-image: url("https://evil.example/m.svg")}',
+  'p{content: url("https://evil.example/c.png")}',
+  'p{filter: url("https://evil.example/f.svg#f")}',
+];
+
 describe("sanitizeCustomCss", () => {
   it("returns acceptable CSS unchanged", () => {
     const css = [
@@ -153,18 +193,15 @@ describe("sanitizeCustomCss", () => {
     expect(sanitizeCustomCss("p{width:expr/* */ession(alert(1))}")).toBe("");
   });
 
-  // Rendering: what is already stored keeps working, including images from
-  // other servers. Saving refuses those, see customCssProblem below.
-  it("allows http(s), relative and data:image urls only", () => {
+  it("allows paths of the app and data:image, and no other scheme", () => {
     const allowed = [
-      "p{background:url(https://cdn.example/a.png)}",
-      "p{background:url('http://cdn.example/a.png')}",
       'p{background:url("/uploads/a.png")}',
       "p{background:url(a.png)}",
       "p{background:url(data:image/png;base64,AAAA)}",
+      "p{background:image-set('/uploads/a.png' 1x, '/uploads/b.png' 2x)}",
+      '@font-face { font-family: "Haus"; src: url("/uploads/haus.woff2") format("woff2"); }',
     ];
     for (const css of allowed) expect(sanitizeCustomCss(css), css).toBe(css);
-    expect(sanitizeCustomCss("p{background:url(https://cdn.example/a.png)}", { allowExternalUrls: false })).toBe("");
 
     const rejected = [
       "p{background:url(data:text/html;base64,AAAA)}",
@@ -173,6 +210,22 @@ describe("sanitizeCustomCss", () => {
       "p{background:url(  'data:application/javascript,alert(1)'  )}",
     ];
     for (const css of rejected) expect(sanitizeCustomCss(css), css).toBe("");
+  });
+
+  // AC-020: stored CSS used to keep rendering an address of another server
+  // "until the next edit". Nothing a guest's browser would fetch elsewhere
+  // is rendered now; the address is emptied and the rest keeps working.
+  it("empties addresses of other servers and keeps the rest of the CSS", () => {
+    expect(sanitizeCustomCss("p{background:url(https://cdn.example/a.png)}")).toBe('p{background:url("")}');
+    expect(sanitizeCustomCss("p{background:URL(  'http://cdn.example/a.png' )}")).toBe("p{background:URL(  '' )}");
+    expect(sanitizeCustomCss('h1 { color: red } p { background-image: image-set("https://cdn.example/a.png" 1x); } h2 { margin: 0 }')).toBe(
+      'h1 { color: red } p { background-image: image-set("" 1x); } h2 { margin: 0 }',
+    );
+    for (const css of FOREIGN_CSS) {
+      const out = sanitizeCustomCss(css);
+      expect(out, css).not.toMatch(/evil\.example/i);
+      expect(out, css).not.toMatch(/https?:/i);
+    }
   });
 
   it("rejects unbalanced braces that would close or leave open the scope wrapper", () => {
@@ -212,16 +265,29 @@ describe("customCssProblem (what the admin is told on save)", () => {
   });
 
   // AC-020: a background image from another server hands every visitor's
-  // IP address to that server.
-  it("refuses addresses of other servers", () => {
-    for (const css of [
-      "background-image: url(https://example.com/track.png);",
-      "p{background:url('http://cdn.example/a.png')}",
-      "p{background:url(//cdn.example/a.png)}",
-    ]) {
+  // IP address to that server. `url()` was refused, but `image-set()` takes
+  // a plain string and got an address past the check.
+  it("refuses addresses of other servers, however they are written", () => {
+    for (const css of FOREIGN_CSS) {
       expect(customCssProblem(css), css).toMatch(/keine Adressen anderer Server/);
-      expect(customCssProblem(css, { allowExternalUrls: true }), css).toBeNull();
     }
+  });
+
+  it("does not take ordinary text or an attribute selector for an address", () => {
+    for (const css of [
+      'a::after { content: "Hinweis: nur mit Reservierung"; }',
+      'a::after { content: " (siehe www.beispiel.example)"; }',
+      'a[href^="https://"] { text-decoration: underline; }',
+      "a[href^='http://www.beispiel.example'] { color: inherit; }",
+      'p { grid-template-columns: [full-start] 1fr [full-end]; }',
+    ]) {
+      expect(customCssProblem(css), css).toBeNull();
+      expect(sanitizeCustomCss(css), css).toBe(css);
+    }
+    // A bracket does not hide an address that is loaded.
+    expect(customCssProblem('p { background: image-set(["https://evil.example/a.png"] 1x) } q[x] { background: image-set("https://evil.example/a.png" 1x) }')).toMatch(/keine Adressen/);
+    expect(customCssProblem("a[x] { background: url(https://evil.example/a.png) }")).toMatch(/keine Adressen/);
+    expect(customCssProblem("[ p { background: url(https://evil.example/a.png) }")).toMatch(/keine Adressen/);
   });
 
   // AC-012: the admin only saw "Validation failed".
@@ -233,12 +299,13 @@ describe("customCssProblem (what the admin is told on save)", () => {
     expect(customCssProblem("p{content:'\\3c'}")).toMatch(/Schrägstrich/);
     expect(customCssProblem("p{background:url(javascript:alert(1))}")).toMatch(/nicht erlaubte Anweisung/);
     expect(customCssProblem('p{content:"open}')).toMatch(/nicht geschlossen/);
+    expect(customCssProblem("p{background:url(/uploads/a.png}")).toMatch(/nicht geschlossen/);
     expect(customCssProblem("a".repeat(CUSTOM_CSS_MAX_LENGTH + 1))).toMatch(/zu lang/);
   });
 
   it("agrees with sanitizeCustomCss", () => {
     for (const css of ["h1 { color: red }", "} x {", "p{background:url(https://a.example/b.png)}", "@import 'x';"]) {
-      expect(sanitizeCustomCss(css, { allowExternalUrls: false }) === css, css).toBe(customCssProblem(css) === null);
+      expect(sanitizeCustomCss(css) === css, css).toBe(customCssProblem(css) === null);
     }
   });
 });
@@ -449,6 +516,10 @@ describe("buildScopedBookingCss", () => {
     expect(withoutFocusRule(buildScopedBookingCss({ scope: "s", customCss: "h1 { color: red }" }))).toBe(".s { h1 { color: red } }");
     expect(buildScopedBookingCss({ scope: "s", customCss: "} body { display:none } .x {" })).toBe(FOCUS_RULE);
     expect(buildScopedBookingCss({ scope: "s", customCss: "</style><script>alert(1)</script>" })).toBe(FOCUS_RULE);
+    // Stored CSS with an address of another server: the address never reaches the page.
+    expect(withoutFocusRule(buildScopedBookingCss({ scope: "s", customCss: "h1 { color: red } p { background: image-set('https://evil.example/a.png' 1x) }" }))).toBe(
+      ".s { h1 { color: red } p { background: image-set('' 1x) } }",
+    );
   });
 
   it("keeps balanced braces overall", () => {

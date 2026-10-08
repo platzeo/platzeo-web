@@ -45,16 +45,30 @@ const BANNED_CSS_PATTERNS: RegExp[] = [
 const CSS_URL_RE = /url\(\s*(['"]?)([\s\S]*?)\1\s*\)/gi;
 const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
 
-export interface CustomCssOptions {
-  /**
-   * Whether `url(https://…)` may point at another server. False when the
-   * admin saves: a background image from a foreign host would hand every
-   * visitor's IP address to that host, the same problem as a remote font.
-   * True when a page renders what is already stored, so a restaurant that
-   * saved such a rule before the check does not silently lose all its CSS.
-   */
-  allowExternalUrls?: boolean;
+/**
+ * Where an address in the CSS would be loaded from: "own" for a path of this
+ * app or an inline `data:image`, "foreign" for another server (`http:`,
+ * `https:` or `//host`), "scheme" for any other scheme.
+ */
+type CssAddress = "own" | "foreign" | "scheme";
+
+function classifyCssAddress(raw: string): CssAddress {
+  // A browser drops tabs and line breaks anywhere in a URL, and spaces and
+  // control characters around it, before it looks for the scheme. So
+  // `java<tab>script:` is a scheme and ` //host` is another server.
+  let target = raw.replace(/[\t\n\r\f]/g, "");
+  let from = 0;
+  let to = target.length;
+  while (from < to && target.charCodeAt(from) <= 0x20) from++;
+  while (to > from && target.charCodeAt(to - 1) <= 0x20) to--;
+  target = target.slice(from, to);
+  if (/^data:image\//i.test(target)) return "own";
+  if (/^https?:/i.test(target) || target.startsWith("//")) return "foreign";
+  return URL_SCHEME_RE.test(target) ? "scheme" : "own";
 }
+
+const FOREIGN_ADDRESS =
+  "Im CSS sind nur eigene Bilder und Schriften erlaubt (ein Pfad wie /uploads/… oder data:image), keine Adressen anderer Server. Das gilt auch für image-set(), image() und @font-face.";
 
 /**
  * What is wrong with restaurant-supplied custom CSS, as a German sentence for
@@ -62,14 +76,14 @@ export interface CustomCssOptions {
  * Refuses:
  *   - `<` / `>` (and therefore `</style>`), backslash escapes
  *   - `@import`, `expression(`, `javascript:` and similar legacy vectors
- *   - `url(...)` with a scheme other than http(s) or `data:image/…`, and
- *     http(s) and `//host` addresses unless `allowExternalUrls`
+ *   - every address of another server, however it is written: in `url(…)`
+ *     and as a plain string, which `image-set()`, `image()` and `src()` take
+ *     without `url()`. A guest's browser would fetch it and hand the guest's
+ *     IP address to that server, the same problem as a remote font.
+ *   - `url(...)` with a scheme other than `data:image/…`
  *   - unbalanced braces or a `}` that would escape the scoping wrapper
  */
-export function customCssProblem(
-  css: string | null | undefined,
-  { allowExternalUrls = false }: CustomCssOptions = {},
-): string | null {
+export function customCssProblem(css: string | null | undefined): string | null {
   if (typeof css !== "string" || !css.trim()) return null;
   if (css.length > CUSTOM_CSS_MAX_LENGTH) {
     return `Das CSS ist zu lang (höchstens ${CUSTOM_CSS_MAX_LENGTH.toLocaleString("de-DE")} Zeichen).`;
@@ -82,7 +96,7 @@ export function customCssProblem(
   // the closing brace.
   const scanned = scanCss(css);
   if (!scanned) {
-    return "Im CSS ist ein Kommentar oder ein Text in Anführungszeichen nicht geschlossen.";
+    return "Im CSS ist ein Kommentar, ein Text in Anführungszeichen oder ein url(…) nicht geschlossen.";
   }
   const { stripped, structure } = scanned;
 
@@ -97,17 +111,16 @@ export function customCssProblem(
     }
   }
 
+  if (scanned.foreign > 0) return FOREIGN_ADDRESS;
+  if (scanned.otherScheme) {
+    return "In url(…) sind nur eigene Bilder erlaubt (ein Pfad wie /uploads/… oder data:image).";
+  }
+  // Second net, on the text without comments: `url/**/(https://…)` is not a
+  // URL for a browser, but nothing is lost by refusing what reads like one.
   for (const match of stripped.matchAll(CSS_URL_RE)) {
-    // Browsers drop tabs and line breaks inside a URL, so `java<tab>script:`
-    // is a scheme too.
-    const target = match[2].replace(/[\t\n\r\f]/g, "").trim();
-    if (/^data:image\//i.test(target)) continue;
-    const external = /^https?:\/\//i.test(target) || target.startsWith("//");
-    if (external) {
-      if (allowExternalUrls) continue;
-      return "In url(…) sind nur eigene Bilder erlaubt (ein Pfad wie /uploads/… oder data:image), keine Adressen anderer Server.";
-    }
-    if (URL_SCHEME_RE.test(target)) {
+    const kind = classifyCssAddress(match[2]);
+    if (kind === "foreign") return FOREIGN_ADDRESS;
+    if (kind === "scheme") {
       return "In url(…) sind nur eigene Bilder erlaubt (ein Pfad wie /uploads/… oder data:image).";
     }
   }
@@ -131,32 +144,62 @@ export function customCssProblem(
 }
 
 /**
- * The custom CSS as it may be written into a page: the input unchanged when
- * it is acceptable, otherwise "" (the caller treats that as "no custom CSS").
- * Rendering is lenient about addresses of other servers, see CustomCssOptions.
+ * The custom CSS as it may be written into a page. Acceptable CSS comes back
+ * unchanged. Addresses of other servers are emptied (`url("")`, `""`), so the
+ * rule that carried one paints nothing and the rest of the restaurant's CSS
+ * keeps working: nothing a guest's browser would fetch from another server
+ * is ever rendered, also not from CSS that was stored before saving refused
+ * it. Anything else that is wrong gives "" (the caller treats that as "no
+ * custom CSS").
  */
-export function sanitizeCustomCss(
-  css: string | null | undefined,
-  { allowExternalUrls = true }: CustomCssOptions = {},
-): string {
+export function sanitizeCustomCss(css: string | null | undefined): string {
   if (typeof css !== "string" || !css.trim()) return "";
-  return customCssProblem(css, { allowExternalUrls }) === null ? css : "";
+  if (css.length > CUSTOM_CSS_MAX_LENGTH) return "";
+  const scanned = scanCss(css);
+  if (!scanned) return "";
+  return customCssProblem(scanned.cleaned) === null ? scanned.cleaned : "";
+}
+
+interface ScannedCss {
+  /** The text without comments. */
+  stripped: string;
+  /** The text without comments and string contents. */
+  structure: string;
+  /** How many addresses of other servers the CSS names. */
+  foreign: number;
+  /** An unquoted `url(…)` with a scheme that is neither http(s) nor data:image. */
+  otherScheme: boolean;
+  /** The input with every address of another server emptied. */
+  cleaned: string;
 }
 
 /**
- * Splits CSS into comments, strings and the rest. Returns the text without
- * comments (`stripped`) and the text without comments and string contents
- * (`structure`), or null when a string or comment is not closed.
+ * Walks the CSS the way a browser's tokenizer does, as far as it matters
+ * here: comments, strings and unquoted `url(…)` are units, everything else
+ * is structure. Returns null when a string, a comment or a `url(` is not
+ * closed.
+ *
+ * Every string is looked at as an address, not only those inside `url()`:
+ * `image-set("https://…" 1x)`, `image("…")` and `src("…")` load a plain
+ * string, and a custom property can carry one to any of them. Strings inside
+ * square brackets are left alone: there they are the value of an attribute
+ * selector (`a[href^="https://"]`), which loads nothing, and no function
+ * that loads something accepts a bracket block.
  */
-function scanCss(css: string): { stripped: string; structure: string } | null {
+function scanCss(css: string): ScannedCss | null {
   let stripped = "";
   let structure = "";
+  let cleaned = "";
+  let foreign = 0;
+  let otherScheme = false;
+  let brackets = 0;
   let i = 0;
   while (i < css.length) {
     const ch = css[i];
     if (ch === "/" && css[i + 1] === "*") {
       const end = css.indexOf("*/", i + 2);
       if (end === -1) return null;
+      cleaned += css.slice(i, end + 2);
       i = end + 2;
       continue;
     }
@@ -169,16 +212,43 @@ function scanCss(css: string): { stripped: string; structure: string } | null {
         j++;
       }
       if (j >= css.length) return null;
-      stripped += css.slice(i, j + 1);
+      const text = css.slice(i, j + 1);
+      const isForeign = brackets === 0 && classifyCssAddress(css.slice(i + 1, j)) === "foreign";
+      if (isForeign) foreign++;
+      stripped += text;
       structure += ch + ch;
+      cleaned += isForeign ? ch + ch : text;
       i = j + 1;
       continue;
     }
+    // `url(` followed by anything but a quote is one token up to the next
+    // `)`: no comments and no strings inside. (With a quote it is a function
+    // around a string, which the branch above reads.)
+    if ((ch === "u" || ch === "U") && css.slice(i, i + 4).toLowerCase() === "url(") {
+      let k = i + 4;
+      while (k < css.length && /\s/.test(css[k])) k++;
+      if (css[k] !== '"' && css[k] !== "'") {
+        const end = css.indexOf(")", k);
+        if (end === -1) return null;
+        const kind = classifyCssAddress(css.slice(k, end));
+        if (kind === "foreign") foreign++;
+        if (kind === "scheme") otherScheme = true;
+        const text = css.slice(i, end + 1);
+        stripped += text;
+        structure += text;
+        cleaned += kind === "foreign" ? `${css.slice(i, i + 4)}"")` : text;
+        i = end + 1;
+        continue;
+      }
+    }
+    if (ch === "[") brackets++;
+    else if (ch === "]") brackets = Math.max(0, brackets - 1);
     stripped += ch;
     structure += ch;
+    cleaned += ch;
     i++;
   }
-  return { stripped, structure };
+  return { stripped, structure, foreign, otherScheme, cleaned };
 }
 
 // Light-mode surface vars. These mirror the `@theme` defaults in
