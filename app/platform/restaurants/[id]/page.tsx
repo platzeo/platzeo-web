@@ -605,7 +605,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
                     disabled={!mayManage}
                     error={formErrors.slug}
                   />
-                  <p className="mt-1.5 text-xs text-[var(--color-on-surface-variant)] break-all">
+                  <p className="mt-1.5 text-xs text-[var(--color-on-surface-variant)] [overflow-wrap:anywhere]">
                     {form.slug || "…"}.platzeo.de. Die bisherige Adresse leitet nach einer Änderung weiter.
                   </p>
                 </div>

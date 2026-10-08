@@ -515,7 +515,7 @@ export default function UsersPage() {
                 </span>
               </h2>
               <div className="flex flex-wrap items-end gap-x-6 gap-y-3 w-full sm:w-auto">
-                <div className="relative w-full sm:w-72">
+                <div className="relative w-full sm:w-80">
                   <label htmlFor={`${ids}-search`} className="sr-only">
                     Nutzer suchen
                   </label>
