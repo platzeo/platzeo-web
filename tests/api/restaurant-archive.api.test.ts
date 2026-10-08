@@ -8,8 +8,9 @@
  *    was over the limit comes back;
  *  - no online booking of any kind, while a guest's existing booking can
  *    still be looked at and cancelled and its reminder still goes out;
- *  - the admin is read-only for owners and closed, with a plain sentence,
- *    for staff and for staff-app devices;
+ *  - the admin can only be looked at, by owners, staff and staff-app
+ *    devices alike, except for the bookings that exist
+ *    (archived-bookings.api.test.ts has that part);
  *  - restoring needs a free place in the plan and puts the old status back.
  */
 import { and, eq } from "drizzle-orm";
@@ -150,7 +151,7 @@ describe("an archived restaurant", () => {
         upcomingReservations: 2,
         upcomingEventSignups: 0,
         upcomingActivityBookings: 0,
-        // Manager and host; the owner by membership can still look.
+        // Manager and host: everybody who is not an owner.
         staffClosedOut: 2,
         devices: 1,
       },
@@ -288,7 +289,7 @@ describe("an archived restaurant", () => {
     expect(gone.status).toBe("cancelled");
   });
 
-  it("is read-only for its owners and closed, with a plain sentence, for staff and devices", async () => {
+  it("can only be looked at, by its owners, its staff and their devices", async () => {
     const w = await world();
     const device = await pairDevice(w.host.user.id, w.first.id);
     const ownerDevice = await pairDevice(w.owner.user.id, w.first.id);
@@ -297,27 +298,35 @@ describe("an archived restaurant", () => {
 
     expect((await archive(w.orgOwnerJar, w.first.id)).status).toBe(200);
 
-    // Staff: every call is refused, reading included, with the reason.
+    // Staff keep what their role reads; a write is refused with the reason.
     for (const person of [w.manager, w.host]) {
       const jar = await login(person.email, person.password);
-      for (const [method, path] of [["GET", "/api/admin/reservations"], ["GET", "/api/admin/tables"], ["PUT", `/api/admin/tables/${table.id}`]] as const) {
-        const res = await request(path, { method, jar, ...(method === "GET" ? {} : { json: { status: "free" } }) });
-        expect(res.status, `${person.user.lastName} ${method} ${path}`).toBe(403);
-        expect(json(res)).toMatchObject({ code: "RESTAURANT_ARCHIVED", readOnly: false });
-        expect(json<{ error: string }>(res).error).toContain("archiviert");
+      for (const path of [`/api/admin/reservations?date=${todayStr()}`, "/api/admin/tables"]) {
+        expect((await request(path, { jar })).status, `${person.user.lastName} GET ${path}`).toBe(200);
       }
+      const res = await request(`/api/admin/tables/${table.id}`, { method: "PUT", jar, json: { status: "free" } });
+      expect(res.status, `${person.user.lastName} PUT table`).toBe(403);
+      expect(json(res)).toMatchObject({ code: "RESTAURANT_ARCHIVED", readOnly: true });
+      expect(json<{ error: string }>(res).error).toContain("archiviert");
       const me = json<{ restaurant: { archived: string }; permissions: string[] }>(await request("/api/admin/me", { jar }));
-      expect(me.restaurant.archived).toBe("closed");
-      expect(me.permissions).toEqual([]);
+      expect(me.restaurant.archived).toBe("read_only");
+      expect(me.permissions).toContain("reservations.read");
+      expect(me.permissions).not.toContain("reservations.create");
+      expect(me.permissions).not.toContain("billing.manage");
     }
-    // Devices, also the owner's: closed, with the sentence the app shows.
+    // Devices, also the owner's: the same, and the session says so.
     for (const token of [device.token, ownerDevice.token]) {
-      const res = await request("/api/admin/tables", { bearer: token });
+      expect((await request("/api/admin/tables", { bearer: token })).status).toBe(200);
+      const res = await request(`/api/admin/tables/${table.id}`, { method: "PUT", bearer: token, json: { status: "free" } });
       expect(res.status).toBe(403);
       expect(json(res)).toMatchObject({ code: "RESTAURANT_ARCHIVED" });
       const session = await request("/api/admin/staff-app/session", { bearer: token });
       expect(session.status).toBe(200);
-      expect(json<{ permissions: string[] }>(session).permissions).toEqual([]);
+      const body = json<{ restaurant: { archived: boolean }; permissions: string[] }>(session);
+      expect(body.restaurant.archived).toBe(true);
+      expect(body.permissions).toContain("reservations.read");
+      expect(body.permissions).not.toContain("reservations.create");
+      expect(body.permissions).not.toContain("billing.manage");
     }
 
     // Owners (by membership, and the organisation's) read everything and change nothing.
