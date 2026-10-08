@@ -11,6 +11,17 @@ import {
 import { isDateStr } from "@/lib/dates";
 import { z } from "zod";
 import { customCssProblem, isBookingFont } from "@/lib/booking-styling";
+import {
+  EVENT_CAPACITY_MESSAGE,
+  EVENT_DATE_MESSAGE,
+  EVENT_IMAGE_MESSAGE,
+  EVENT_MAX_CAPACITY,
+  EVENT_MAX_PRICE_CENTS,
+  EVENT_PRICE_MESSAGE,
+  eventDateErrors,
+  isEventImageUrl,
+  parseEventInstant,
+} from "@/lib/event-rules";
 
 // ── Reusable field schemas ──────────────────────────────────────────
 
@@ -557,45 +568,133 @@ export const shiftsUpdateSchema = z.object({
 
 // ── Event schemas ───────────────────────────────────────────────────
 
+// A date with a zone, or the value of a date-time field (restaurant time).
+const eventInstantField = z
+  .string()
+  .refine((v) => parseEventInstant(v) !== null, EVENT_DATE_MESSAGE);
+
+const eventTitleField = z
+  .string()
+  .trim()
+  .min(1, "Bitte geben Sie einen Titel ein.")
+  .max(200, "Der Titel darf höchstens 200 Zeichen lang sein.");
+
+const eventSlugField = z
+  .string()
+  .min(1, "Bitte geben Sie eine Adresse ein.")
+  .max(120, "Die Adresse darf höchstens 120 Zeichen lang sein.")
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Bitte nur Kleinbuchstaben, Zahlen und Bindestriche verwenden.");
+
+const eventDescriptionField = z
+  .string()
+  .max(5000, "Die Beschreibung darf höchstens 5000 Zeichen lang sein.");
+
+// Empty means "no image". Otherwise https:// or a path of this app.
+const eventImageField = z
+  .string()
+  .max(2000, "Die Bildadresse ist zu lang.")
+  .refine((v) => v.trim() === "" || isEventImageUrl(v), EVENT_IMAGE_MESSAGE)
+  .nullable()
+  .optional();
+
+// smallint in the database.
+const eventCapacityField = z
+  .number("Bitte eine Zahl eingeben.")
+  .int("Bitte eine ganze Zahl eingeben.")
+  .min(1, "Mindestens 1 Platz.")
+  .max(EVENT_MAX_CAPACITY, EVENT_CAPACITY_MESSAGE)
+  .nullable()
+  .optional();
+
+// Cents in an integer column: bounded so a typo cannot overflow it.
+const eventPriceField = z
+  .number("Bitte eine Zahl eingeben.")
+  .int("Bitte einen Betrag mit höchstens zwei Nachkommastellen eingeben.")
+  .min(0, "Der Preis darf nicht negativ sein.")
+  .max(EVENT_MAX_PRICE_CENTS, EVENT_PRICE_MESSAGE)
+  .nullable()
+  .optional();
+
 export const eventCreateSchema = z.object({
-  title: z.string().min(1, "Titel ist erforderlich").max(200),
-  slug: z
-    .string()
-    .min(1, "URL-Slug ist erforderlich")
-    .max(120)
-    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Slug darf nur Kleinbuchstaben, Zahlen und Bindestriche enthalten"),
-  description: z.string().max(5000).optional().default(""),
-  imageUrl: z.string().nullable().optional(),
-  startsAt: z.string().datetime({ offset: true }).or(z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/)),
-  endsAt: z.string().datetime({ offset: true }).or(z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/)),
+  title: eventTitleField,
+  slug: eventSlugField,
+  description: eventDescriptionField.optional().default(""),
+  imageUrl: eventImageField,
+  startsAt: eventInstantField,
+  endsAt: eventInstantField,
   published: z.boolean().optional().default(false),
   signupEnabled: z.boolean().optional().default(false),
-  signupCapacity: z.number().int().min(1).max(10000).nullable().optional(),
-  signupClosesAt: z.string().datetime({ offset: true }).nullable().optional(),
-  signupPriceCents: z.number().int().min(0).nullable().optional(),
+  signupCapacity: eventCapacityField,
+  signupClosesAt: eventInstantField.nullable().optional(),
+  signupPriceCents: eventPriceField,
   blockEnabled: z.boolean().optional().default(false),
   blockWholeHouse: z.boolean().optional().default(false),
   blockedTableIds: z.array(z.string().uuid()).optional().default([]),
-}).refine((d) => new Date(d.endsAt) > new Date(d.startsAt), {
-  message: "Endzeit muss nach Startzeit liegen",
-  path: ["endsAt"],
+}).superRefine((d, ctx) => {
+  const startsAt = parseEventInstant(d.startsAt);
+  const endsAt = parseEventInstant(d.endsAt);
+  if (!startsAt || !endsAt) return;
+  const errors = eventDateErrors({
+    startsAt,
+    endsAt,
+    signupClosesAt: d.signupClosesAt ? parseEventInstant(d.signupClosesAt) : null,
+  });
+  for (const [field, message] of Object.entries(errors)) {
+    ctx.addIssue({ code: "custom", message, path: [field] });
+  }
 });
 
+// Every key is optional: a key that is missing leaves the value as it is.
+// How the dates fit together is checked by the route against the stored row.
 export const eventUpdateSchema = z.object({
-  title: z.string().min(1).max(200).optional(),
-  slug: z.string().min(1).max(120).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).optional(),
-  description: z.string().max(5000).optional(),
-  imageUrl: z.string().nullable().optional(),
-  startsAt: z.string().optional(),
-  endsAt: z.string().optional(),
+  title: eventTitleField.optional(),
+  slug: eventSlugField.optional(),
+  description: eventDescriptionField.optional(),
+  imageUrl: eventImageField,
+  startsAt: eventInstantField.optional(),
+  endsAt: eventInstantField.optional(),
   published: z.boolean().optional(),
   signupEnabled: z.boolean().optional(),
-  signupCapacity: z.number().int().min(1).max(10000).nullable().optional(),
-  signupClosesAt: z.string().nullable().optional(),
-  signupPriceCents: z.number().int().min(0).nullable().optional(),
+  signupCapacity: eventCapacityField,
+  signupClosesAt: eventInstantField.nullable().optional(),
+  signupPriceCents: eventPriceField,
   blockEnabled: z.boolean().optional(),
   blockWholeHouse: z.boolean().optional(),
   blockedTableIds: z.array(z.string().uuid()).optional(),
+});
+
+export const eventSignupStatusSchema = z.enum(["pending", "confirmed", "cancelled"], "Diesen Status gibt es nicht.");
+
+// What staff change on a sign-up. `force` confirms going over the capacity,
+// `notifyGuest: false` leaves out the mail to the guest.
+export const eventSignupUpdateSchema = z.object({
+  status: eventSignupStatusSchema.optional(),
+  notes: z.string().max(1000, "Die Notiz darf höchstens 1000 Zeichen lang sein.").nullable().optional(),
+  notifyGuest: z.boolean().optional(),
+  force: z.boolean().optional(),
+});
+
+// A sign-up staff enter themselves (taken by phone or at the counter): the
+// name and the number of persons are needed, a way to reach the guest is not.
+export const eventStaffSignupSchema = z.object({
+  firstName: z.string().trim().min(1, "Bitte geben Sie den Vornamen ein.").max(100, "Der Vorname darf höchstens 100 Zeichen lang sein."),
+  lastName: z.string().trim().min(1, "Bitte geben Sie den Nachnamen ein.").max(100, "Der Nachname darf höchstens 100 Zeichen lang sein."),
+  email: z
+    .string()
+    .trim()
+    .max(255, "Die E-Mail-Adresse ist zu lang.")
+    .refine((v) => v === "" || z.string().email().safeParse(v).success, "Bitte eine gültige E-Mail-Adresse eingeben.")
+    .nullable()
+    .optional(),
+  phone: z.string().trim().max(50, "Die Telefonnummer darf höchstens 50 Zeichen lang sein.").nullable().optional(),
+  partySize: z
+    .number("Bitte eine Zahl eingeben.")
+    .int("Bitte eine ganze Zahl eingeben.")
+    .min(1, "Mindestens 1 Person.")
+    .max(500, "Höchstens 500 Personen in einer Anmeldung."),
+  notes: z.string().max(1000, "Die Notiz darf höchstens 1000 Zeichen lang sein.").nullable().optional(),
+  notifyGuest: z.boolean().optional(),
+  force: z.boolean().optional(),
 });
 
 export const eventSignupSchema = z.object({

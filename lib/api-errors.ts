@@ -43,6 +43,8 @@ export const API_ERRORS = {
   // adding lines at the same time never touch the same place.
 
   // ── Events (app/api/admin/events) ─────────────────────────────────
+  EVENT_HAS_SIGNUPS: { status: 409, error: "Für diese Veranstaltung gibt es noch Anmeldungen. Beim Löschen werden sie storniert." },
+  EVENT_FULL: { status: 409, error: "So viele Plätze sind bei dieser Veranstaltung nicht mehr frei." },
 
   // ── Activities (app/api/admin/resources, resource-categories, resource-bookings) ──
 
