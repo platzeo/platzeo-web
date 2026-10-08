@@ -67,7 +67,7 @@ export function AuthField({
   const inputId = id ?? generated;
   const errorId = `${inputId}-error`;
   const hintId = `${inputId}-hint`;
-  const describedBy = [error ? errorId : null, hint ? hintId : null].filter(Boolean).join(" ");
+  const describedBy = [error ? errorId : null, hint && !error ? hintId : null].filter(Boolean).join(" ");
 
   return (
     <div className="flex flex-col gap-1">
