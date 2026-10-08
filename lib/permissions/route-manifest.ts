@@ -263,6 +263,9 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p("POST", `${A}/webhooks/[id]/rotate-secret`, "webhooks.manage"),
   ...p("POST", `${A}/webhooks/[id]/test`, "webhooks.manage"),
   ...p("GET", `${A}/webhooks/events`, "webhooks.read"),
+  // OAuth grants of the restaurant ("Verbundene Anwendungen").
+  ...p("GET", `${A}/connected-apps`, "integrations.oauth.authorize"),
+  ...p("DELETE", `${A}/connected-apps/[id]`, "integrations.oauth.authorize"),
 
   // ── /api/platform ───────────────────────────────────────────────
   ...p("GET", `${P}/billing`, "platform.billing.read"),

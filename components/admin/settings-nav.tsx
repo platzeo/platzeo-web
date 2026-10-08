@@ -22,13 +22,15 @@ export const SETTINGS_SECTIONS = [
   { id: "team", label: "Team", href: "/admin/settings/team" },
   { id: "roles", label: "Rollen", href: "/admin/settings/roles" },
   { id: "apikeys", label: "API-Schlüssel", href: "/admin/settings/api-keys" },
+  // The page is "Verbundene Anwendungen"; the column is too narrow for that.
+  { id: "connectedapps", label: "Anwendungen", href: "/admin/settings/connected-apps" },
   { id: "account", label: "Mein Konto" },
 ] as const;
 
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]["id"];
 
 /** Ids of the sections that are tabs of the settings page itself. */
-export type SettingsTabId = Exclude<SettingsSectionId, "tables" | "team" | "roles" | "apikeys">;
+export type SettingsTabId = Exclude<SettingsSectionId, "tables" | "team" | "roles" | "apikeys" | "connectedapps">;
 
 export function isSettingsTab(value: unknown): value is SettingsTabId {
   return SETTINGS_SECTIONS.some((s) => s.id === value && !("href" in s));

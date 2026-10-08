@@ -6,10 +6,10 @@
  * access.ts; routes call authorize() (authorize.ts) and never this directly.
  */
 import { headers } from "next/headers";
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { apiKeys, oauthTokens, staffDevices, users } from "@/lib/db/schema";
+import { apiKeys, oauthGrants, oauthTokens, staffDevices, users } from "@/lib/db/schema";
 import { hashToken } from "@/lib/security";
 import { sanitizePermissions, type Permission } from "./catalogue";
 
@@ -192,6 +192,7 @@ export async function oauthIdentity(token: string): Promise<Identity | null> {
       clientId: oauthTokens.clientId,
       scope: oauthTokens.scope,
       restaurantId: oauthTokens.restaurantId,
+      grantId: oauthTokens.grantId,
     })
     .from(oauthTokens)
     .where(
@@ -205,6 +206,21 @@ export async function oauthIdentity(token: string): Promise<Identity | null> {
   if (!row || row.clientId === STAFF_APP_CLIENT_ID) return null;
   const account = await loadAccount(row.userId);
   if (!account) return null;
+
+  // "Zuletzt verwendet" of the connection (lib/oauth/grants.ts), written at
+  // most every ten minutes. Fire and forget, like the API key above.
+  if (row.grantId) {
+    db.update(oauthGrants)
+      .set({ lastUsedAt: new Date() })
+      .where(
+        and(
+          eq(oauthGrants.id, row.grantId),
+          sql`(${oauthGrants.lastUsedAt} IS NULL OR ${oauthGrants.lastUsedAt} < now() - interval '10 minutes')`,
+        ),
+      )
+      .then(() => {})
+      .catch(() => {});
+  }
   return {
     kind: "oauth",
     user: toAccountUser(account),

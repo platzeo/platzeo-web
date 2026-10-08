@@ -1,7 +1,8 @@
 /**
  * Connecting a website through OAuth in a real browser, at desktop, tablet
  * and phone width: the consent page, "Erlauben" and "Ablehnen", who is
- * refused, and the choice of the restaurant.
+ * refused, the choice of the restaurant, and the list of connected
+ * applications in the admin.
  *
  * The customer's site is a local page of the test (`partnerSite`), on another
  * origin than the app. That is the point of these tests: the site-wide
@@ -67,7 +68,7 @@ async function grantedEntries(restaurantId: string) {
     .where(and(eq(schema.auditLog.restaurantId, restaurantId), eq(schema.auditLog.action, "oauth.granted")));
 }
 
-test("the owner logs in, allows the website and arrives there with a code that works", async ({
+test("the owner logs in, allows the website and arrives there with a code that works; the connection can be ended in the admin", async ({
   page,
   partnerSite,
   issues,
@@ -136,8 +137,28 @@ test("the owner logs in, allows the website and arrives there with a code that w
     },
   });
   expect(exchanged.status).toBe(200);
-  const tokens = exchanged.json<{ access_token: string }>();
+  expect(exchanged.headers["cache-control"]).toContain("no-store");
+  const tokens = exchanged.json<{ access_token: string; scope: string }>();
+  expect(tokens.scope).toBe("restaurants");
   expect((await request("/api/v1/restaurants", { bearer: tokens.access_token })).status).toBe(200);
+
+  // The connection is listed in the admin and can be ended there.
+  await page.goto("/admin/settings/connected-apps");
+  const list = page.getByRole("list", { name: "Verbundene Anwendungen" });
+  const row = list.getByRole("listitem").filter({ hasText: f.siteHost });
+  await expect(row).toContainText("WordPress Plugin");
+  await expect(row).toContainText("Name, Adresse, Öffnungszeiten und freie Zeiten lesen");
+  await expect(row).toContainText("Verbunden am");
+  await expectNoHorizontalOverflow(page);
+  await snap(page, "connected-apps");
+
+  await row.getByRole("button", { name: /trennen$/i }).click();
+  await snap(page, "connected-apps-confirm");
+  await page.getByRole("button", { name: "Verbindung trennen" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "wurde getrennt" })).toBeVisible();
+  await expect(page.locator("main")).toContainText("ist zurzeit keine Anwendung verbunden");
+  expect((await request("/api/v1/restaurants", { bearer: tokens.access_token })).status).toBe(401);
+  expect(issues.all()).toEqual([]);
 });
 
 test("\"Ablehnen\" takes the browser to the website with access_denied and writes no code", async ({

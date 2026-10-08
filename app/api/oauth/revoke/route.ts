@@ -1,9 +1,10 @@
 import { db } from "@/lib/db";
-import { oauthClients, oauthTokens, restaurants, users } from "@/lib/db/schema";
+import { oauthTokens } from "@/lib/db/schema";
 import { eq, and, isNull, or } from "drizzle-orm";
 import { hashToken } from "@/lib/security";
-import { recordEvent } from "@/lib/events";
-import { personName } from "@/lib/events/actor";
+import { endGrant, recordGrantEnded } from "@/lib/oauth/grants";
+
+const NO_STORE = { "Cache-Control": "no-store" };
 
 /**
  * POST /api/oauth/revoke
@@ -16,7 +17,8 @@ import { personName } from "@/lib/events/actor";
  * The token comes as `Authorization: Bearer <token>` (what the plugin sends)
  * or as the form field `token` (RFC 7009); an access or a refresh token is
  * accepted. An expired access token still ends its grant, because the
- * refresh token of that grant is still alive.
+ * refresh token of that grant is still alive. A token that was already
+ * replaced by a refresh ends nothing: its grant lives on in the newer pair.
  *
  * Audit: a grant that ends here gets one entry, `oauth.revoked`, in the log
  * of its restaurant. Its actor is "System" and the summary says that the
@@ -51,9 +53,11 @@ export async function POST(request: Request) {
   if (!token) {
     return Response.json(
       { error: "invalid_request", error_description: "Send the token as a Bearer header or as the form field token" },
-      { status: 401 }
+      { status: 401, headers: NO_STORE }
     );
   }
+  // No token holds a NUL byte, and the database refuses one with an error.
+  if (token.includes("\u0000")) return Response.json({ success: true }, { headers: NO_STORE });
 
   const hash = hashToken(token);
 
@@ -72,50 +76,23 @@ export async function POST(request: Request) {
       userId: oauthTokens.userId,
       restaurantId: oauthTokens.restaurantId,
       deviceId: oauthTokens.deviceId,
+      grantId: oauthTokens.grantId,
     });
 
-  for (const grant of revoked) {
+  for (const token of revoked) {
     // Staff-app sessions live in the same table; they belong to a device.
-    if (!grant.restaurantId || grant.deviceId) continue;
-    await recordRevoked({ ...grant, restaurantId: grant.restaurantId });
+    if (!token.restaurantId || token.deviceId) continue;
+    if (token.grantId) {
+      const grant = await endGrant(token.grantId, "application");
+      if (grant) await recordGrantEnded(grant, "application");
+    } else {
+      // A token from before grants existed (migration 0060).
+      await recordGrantEnded(
+        { clientId: token.clientId, userId: token.userId, restaurantId: token.restaurantId, siteOrigin: null },
+        "application",
+      );
+    }
   }
 
-  return Response.json({ success: true });
-}
-
-/** Never throws: the grant is already ended, the answer stays 200. */
-async function recordRevoked(grant: { clientId: string; userId: string; restaurantId: string }) {
-  try {
-    const [client] = await db
-      .select({ name: oauthClients.name })
-      .from(oauthClients)
-      .where(eq(oauthClients.clientId, grant.clientId))
-      .limit(1);
-    const [person] = await db
-      .select({ id: users.id, firstName: users.firstName, lastName: users.lastName, email: users.email })
-      .from(users)
-      .where(eq(users.id, grant.userId))
-      .limit(1);
-    const [restaurant] = await db
-      .select({ orgId: restaurants.orgId })
-      .from(restaurants)
-      .where(eq(restaurants.id, grant.restaurantId))
-      .limit(1);
-    const label = client?.name ?? grant.clientId;
-
-    // Never the token or its hash.
-    await recordEvent(
-      { system: "system" },
-      {
-        action: "oauth.revoked",
-        restaurantId: grant.restaurantId,
-        organisationId: restaurant?.orgId ?? null,
-        entity: { type: "oauth_client", id: grant.clientId, label },
-        summary: `Anwendung hat ihre Verbindung selbst getrennt: ${label}`,
-        meta: { grantedBy: personName(person) },
-      },
-    );
-  } catch (err) {
-    console.error("[oauth/revoke] could not record the audit entry:", err);
-  }
+  return Response.json({ success: true }, { headers: NO_STORE });
 }

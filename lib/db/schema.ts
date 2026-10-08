@@ -1227,6 +1227,39 @@ export const billingNotifications = pgTable(
   (t) => [primaryKey({ columns: [t.orgId, t.kind, t.dedupeKey] })],
 );
 
+// ─── OAuth Grants (migration 0060) ────────────────────────────────
+// One row per connected application: the site it was connected for, when,
+// and when it was last used. Its tokens are the rows of `oauth_tokens` that
+// point at it; a refresh replaces the token row and keeps the grant.
+// See lib/oauth/grants.ts.
+
+export const oauthGrants = pgTable(
+  "oauth_grants",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clientId: varchar("client_id", { length: 50 }).notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    scope: varchar("scope", { length: 255 }),
+    // Origin of the site (https://www.example.de). Empty for grants made
+    // before the table existed.
+    siteOrigin: text("site_origin"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    /** disconnected | application | idle | replayed */
+    revokedReason: varchar("revoked_reason", { length: 30 }),
+  },
+  (t) => [
+    index("oauth_grants_restaurant_idx").on(t.restaurantId),
+    index("oauth_grants_user_idx").on(t.userId),
+  ]
+);
+
 // ─── OAuth Tokens ─────────────────────────────────────────────────
 
 export const oauthTokens = pgTable(
@@ -1246,6 +1279,8 @@ export const oauthTokens = pgTable(
       onDelete: "cascade",
     }),
     deviceId: uuid("device_id").references(() => staffDevices.id, { onDelete: "cascade" }),
+    // OAuth grants: the connection this token belongs to (oauth_grants).
+    grantId: uuid("grant_id").references(() => oauthGrants.id, { onDelete: "cascade" }),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
@@ -1258,6 +1293,7 @@ export const oauthTokens = pgTable(
     index("oauth_tokens_client_idx").on(t.clientId),
     index("oauth_tokens_device_idx").on(t.deviceId),
     index("oauth_tokens_restaurant_idx").on(t.restaurantId),
+    index("oauth_tokens_grant_idx").on(t.grantId),
   ]
 );
 
