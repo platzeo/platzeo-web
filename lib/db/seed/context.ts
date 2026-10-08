@@ -57,6 +57,10 @@ export const TABLES = {
   creditLedger: s.creditLedger,
   billingNotifications: s.billingNotifications,
   docArticles: s.docArticles,
+  // Audit history and push registrations (filled by seed/audit.ts).
+  auditLog: s.auditLog,
+  staffPushTokens: s.staffPushTokens,
+  staffPushPreferences: s.staffPushPreferences,
 } as const;
 
 export type TableKey = keyof typeof TABLES;

@@ -24,6 +24,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import type { PgTable } from "drizzle-orm/pg-core";
 import postgres from "postgres";
 import * as schema from "./schema";
+import { seedAudit } from "./seed/audit";
 import { seedBilling } from "./seed/billing";
 import { buildWorld } from "./seed/build";
 import { emptyManifest, emptyRows, TABLES, type Ctx, type Rows, type TableKey } from "./seed/context";
@@ -156,6 +157,7 @@ async function main() {
   buildWorld(ctx);
   seedBilling(ctx);
   seedRoles(ctx);
+  seedAudit(ctx);
   const uncovered = coverageGaps(ctx.rows, ctx.availableRoles);
 
   const existing = await client<{ name: string }[]>`
@@ -194,6 +196,8 @@ async function main() {
       );
       await tx.delete(schema.docArticles).where(inArray(schema.docArticles.id, [DRAFT_DOC_ARTICLE_ID]));
       await tx.delete(schema.docCategories).where(inArray(schema.docCategories.id, [DRAFT_DOC_CATEGORY_ID]));
+      // The audit log has no foreign keys; seeded entries carry a mark (seed/audit.ts).
+      await tx.execute(sql`DELETE FROM audit_log WHERE meta->>'seed' = 'true'`);
     } else {
       // CASCADE also empties tables the seed does not know yet but that hang
       // off these by foreign key. Tables without such a link (reference data
