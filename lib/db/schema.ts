@@ -63,6 +63,8 @@ export const restaurantStatusEnum = pgEnum("restaurant_status", [
   "trial",
   "suspended",
   "setup",
+  // Taken out of service by the organisation's owner (lib/organisation/archive.ts).
+  "archived",
 ]);
 
 export const capacityUnitEnum = pgEnum("capacity_unit", ["covers", "tables"]);
@@ -232,6 +234,9 @@ export const restaurants = pgTable(
     deactivationMessage: text("deactivation_message"),
     /** Kept offline because the organisation's plan allows fewer restaurants. */
     overPlanLimit: boolean("over_plan_limit").notNull().default(false),
+    /** Set while `status` is "archived"; the status it had before is kept for the restore. */
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    statusBeforeArchive: varchar("status_before_archive", { length: 20 }),
     // Design & Layout
     themeMode: varchar("theme_mode", { length: 10 }).default("light"),
     fontFamily: varchar("font_family", { length: 50 }).default("Inter"),
@@ -712,6 +717,95 @@ export const passwordResetTokensRelations = relations(passwordResetTokens, ({ on
     references: [users.id],
   }),
 }));
+
+// ─── Team invitations (migration 0059) ────────────────────────────
+// Adding somebody to a restaurant's team is an invitation the person accepts
+// or declines (lib/team-invitations.ts). The membership, and for an address
+// without an account the account itself, exist only after acceptance.
+
+export type TeamInvitationStatus = "pending" | "accepted" | "declined" | "withdrawn";
+
+export const teamInvitations = pgTable(
+  "team_invitations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    /** Lower case. Compared with users.email when the invitation is accepted. */
+    email: varchar("email", { length: 255 }).notNull(),
+    firstName: varchar("first_name", { length: 100 }).notNull(),
+    lastName: varchar("last_name", { length: 100 }).notNull(),
+    // Like user_restaurants: a built-in role, or the fallback next to a custom role.
+    role: userRoleEnum("role").notNull().default("host"),
+    customRoleId: uuid("custom_role_id").references(() => customRoles.id, {
+      onDelete: "set null",
+    }),
+    /** SHA-256 of the token in the mail. */
+    token: varchar("token", { length: 255 }).notNull(),
+    /** "Expired" is pending past `expiresAt`. */
+    status: varchar("status", { length: 16 }).$type<TeamInvitationStatus>().notNull().default("pending"),
+    invitedBy: uuid("invited_by").references(() => users.id, { onDelete: "set null" }),
+    acceptedUserId: uuid("accepted_user_id").references(() => users.id, { onDelete: "set null" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+    respondedAt: timestamp("responded_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("team_invitations_token_idx").on(t.token),
+    uniqueIndex("team_invitations_open_idx")
+      .on(t.restaurantId, t.email)
+      .where(sql`${t.status} = 'pending'`),
+    index("team_invitations_restaurant_idx").on(t.restaurantId),
+    index("team_invitations_custom_role_idx").on(t.customRoleId),
+    index("team_invitations_invited_by_idx").on(t.invitedBy),
+    index("team_invitations_accepted_user_idx").on(t.acceptedUserId),
+    check(
+      "team_invitations_status_check",
+      sql`${t.status} IN ('pending', 'accepted', 'declined', 'withdrawn')`,
+    ),
+  ],
+);
+
+// ─── Changing the login address (migration 0059) ──────────────────
+// A new login address takes effect when the link sent to it is opened
+// (lib/email-change.ts). The old address gets a notice with a link to object.
+
+export type EmailChangeStatus = "pending" | "confirmed" | "cancelled" | "reverted";
+
+export const emailChangeRequests = pgTable(
+  "email_change_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    oldEmail: varchar("old_email", { length: 255 }).notNull(),
+    newEmail: varchar("new_email", { length: 255 }).notNull(),
+    /** SHA-256 of the link sent to the new address. */
+    confirmToken: varchar("confirm_token", { length: 255 }).notNull(),
+    /** SHA-256 of the link sent to the old address. */
+    objectionToken: varchar("objection_token", { length: 255 }).notNull(),
+    status: varchar("status", { length: 16 }).$type<EmailChangeStatus>().notNull().default("pending"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    objectionExpiresAt: timestamp("objection_expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("email_change_requests_confirm_idx").on(t.confirmToken),
+    uniqueIndex("email_change_requests_objection_idx").on(t.objectionToken),
+    uniqueIndex("email_change_requests_open_idx")
+      .on(t.userId)
+      .where(sql`${t.status} = 'pending'`),
+    index("email_change_requests_user_idx").on(t.userId),
+    check(
+      "email_change_requests_status_check",
+      sql`${t.status} IN ('pending', 'confirmed', 'cancelled', 'reverted')`,
+    ),
+  ],
+);
 
 // ─── Revoked Sessions (migration 0053) ────────────────────────────
 // A browser session is a JWT; logging out writes its id (`sid`) here and
