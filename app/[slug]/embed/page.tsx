@@ -3,21 +3,26 @@ import { BookingPageShell, resolveBookingLang } from "@/components/booking/booki
 import { ActivitiesSection } from "@/components/booking/activities-section";
 import { EventsList } from "@/components/booking/events-list";
 import { EmbedBridge } from "./embed-bridge";
-import { normalizeHexInput, type BookingThemeMode } from "@/lib/booking-styling";
-import { getBookingStrings, type BookingLang } from "@/lib/booking-i18n";
+import { parseEmbedOptions, resolveEmbedTheme, usablePrimary, type EmbedSearchParams } from "./options";
+import { normalizeThemeMode } from "@/lib/booking-styling";
+import { getBookingStrings } from "@/lib/booking-i18n";
 import { getPublicRestaurant } from "@/lib/public-restaurant";
 import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
 
 /*
  * iFrame embed. URL: https://<slug>.platzeo.de/embed (root hosts: /<slug>/embed)
  *
- * Query params (all optional):
- *   id=<string>            widget instance id echoed in every postMessage (default "default")
+ * Query params (all optional, values in any case; parsed in ./options.ts):
+ *   id=<string>            widget instance id echoed in every postMessage,
+ *                          trimmed and cut at 64 characters (default "default")
  *   theme=light|dark|auto  overrides the restaurant's themeMode (auto = prefers-color-scheme)
- *   primary=<hex>          overrides primaryColor, with or without leading "#"
+ *   primary=<hex>          overrides primaryColor: six hex digits, with or without leading "#";
+ *                          ignored when it cannot be told from the form's background
  *   lang=de|en             overrides bookingLanguage for every string on the page
  *   compact=1|true         hides the hero (logo/title/welcome/address): card + form only
- *   seamless=1|true        transparent page background, no outer card/shadow
+ *   seamless=1|true        transparent page background, no outer card/shadow.
+ *                          The theme then never follows the device: "auto"
+ *                          means light (see resolveEmbedTheme).
  *   sections=<list>        what follows the table form: "activities", "events",
  *                          both separated by a comma, or "all". Default: none.
  *                          The embed shows the table form only unless the
@@ -25,67 +30,23 @@ import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
  *                          restaurant's website that it did not put there.
  *
  * Defaults: hero shown, light card on the surface background — the iframe
- * matches the admin preview. postMessage (iframe → parent, targetOrigin "*"):
+ * matches the admin preview. postMessage (iframe → parent, targetOrigin "*",
+ * sent by ./embed-bridge.tsx):
+ *   {type:"platzeo:ready", id, lang, title}   once, before the others
  *   {type:"platzeo:resize", id, height}
  *   {type:"platzeo:booking-confirmed", id}
- *   {type:"platzeo:step-changed", id, step}   step ∈ datetime|guest|confirm|done
+ *   {type:"platzeo:step-changed", id, step}   step ∈ datetime|guest|confirm|done;
+ *                                             none while booking is closed
  * The loader https://platzeo.de/widget.js auto-resizes any
  * <iframe data-platzeo-embed …> based on the resize messages.
+ *
+ * An address that matches no restaurant shows ./not-found.tsx, a short notice
+ * that fits into a restaurant's website, not the main site's 404 page.
  */
-
-type SearchParams = { [key: string]: string | string[] | undefined };
 
 interface Props {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<SearchParams>;
-}
-
-interface EmbedOptions {
-  widgetId: string;
-  theme: BookingThemeMode | null;
-  primary: string | null;
-  lang: BookingLang | null;
-  compact: boolean;
-  seamless: boolean;
-  activities: boolean;
-  events: boolean;
-}
-
-/** `sections=activities,events` (or `all`); unknown names are ignored. */
-function parseSections(value: string | undefined): { activities: boolean; events: boolean } {
-  const names = (value ?? "")
-    .toLowerCase()
-    .split(/[\s,;+]+/)
-    .filter(Boolean);
-  const all = names.includes("all");
-  return {
-    activities: all || names.includes("activities"),
-    events: all || names.includes("events"),
-  };
-}
-
-function first(v: string | string[] | undefined): string | undefined {
-  return Array.isArray(v) ? v[0] : v;
-}
-
-function flag(v: string | string[] | undefined): boolean {
-  const s = first(v);
-  return s === "1" || s === "true";
-}
-
-function parseEmbedOptions(sp: SearchParams): EmbedOptions {
-  const theme = first(sp.theme);
-  const lang = first(sp.lang);
-  const id = first(sp.id)?.trim();
-  return {
-    widgetId: id ? id.slice(0, 64) : "default",
-    theme: theme === "light" || theme === "dark" || theme === "auto" ? theme : null,
-    primary: normalizeHexInput(first(sp.primary)),
-    lang: lang === "de" || lang === "en" ? lang : null,
-    compact: flag(sp.compact),
-    seamless: flag(sp.seamless),
-    ...parseSections(first(sp.sections)),
-  };
+  searchParams: Promise<EmbedSearchParams>;
 }
 
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
@@ -110,6 +71,11 @@ export default async function EmbedPage({ params, searchParams }: Props) {
   // No restaurant under this address: it may be an old one that still redirects.
   if (!r) return redirectOldSlugOrNotFound(slug, "/embed", query);
   const lang = opts.lang ?? resolveBookingLang(r.bookingLanguage);
+  // For the frame's `title` on the website: what it is and whose.
+  const title = getBookingStrings(lang).bookingTitle;
+  const theme = resolveEmbedTheme(opts, r.themeMode);
+  // The same condition as the shell's closed state: no form, no steps.
+  const closed = r.bookingPageActive === false || r.bookingOpen === false;
 
   return (
     <BookingPageShell
@@ -119,8 +85,8 @@ export default async function EmbedPage({ params, searchParams }: Props) {
       mode="embed"
       showHero={!opts.compact}
       seamless={opts.seamless}
-      themeOverride={opts.theme}
-      primaryOverride={opts.primary}
+      themeOverride={theme}
+      primaryOverride={usablePrimary(opts.primary, theme ?? normalizeThemeMode(r.themeMode))}
       langOverride={opts.lang}
     >
       {opts.activities && (
@@ -129,7 +95,12 @@ export default async function EmbedPage({ params, searchParams }: Props) {
       {opts.events && (
         <EventsList slug={slug} lang={lang} privacyUrl={r.privacyUrl} embedded seamless={opts.seamless} />
       )}
-      <EmbedBridge widgetId={opts.widgetId} />
+      <EmbedBridge
+        widgetId={opts.widgetId}
+        hasForm={!closed}
+        lang={lang}
+        title={r.name ? `${title} – ${r.name}` : title}
+      />
     </BookingPageShell>
   );
 }
