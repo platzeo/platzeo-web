@@ -6,9 +6,19 @@ import { resetPageLang } from "./_lang";
 
 type Search = Promise<{ token?: string | string[] }>;
 
-export async function generateMetadata(): Promise<Metadata> {
+function tokenOf(params: { token?: string | string[] }): string | null {
+  const raw = Array.isArray(params.token) ? params.token[0] : params.token;
+  return typeof raw === "string" && raw.length >= 16 && raw.length <= 256 ? raw : null;
+}
+
+export async function generateMetadata({ searchParams }: { searchParams: Search }): Promise<Metadata> {
+  const t = guestResetStrings(await resetPageLang());
+  const token = tokenOf(await searchParams);
+  const state = token ? await resetLinkState(token) : "dead";
+  // The tab says what the page says.
+  const title = state === "dead" ? t.linkInvalidTitle : state === "first" ? t.setTitle : t.resetTitle;
   return {
-    title: `${guestResetStrings(await resetPageLang()).resetTitle} – platzeo`,
+    title: `${title} – platzeo`,
     robots: { index: false, follow: false },
     // The address carries the token: do not hand it to other sites.
     referrer: "no-referrer",
@@ -25,9 +35,7 @@ export async function generateMetadata(): Promise<Metadata> {
  * that a password is being set.
  */
 export default async function GuestResetPasswordPage({ searchParams }: { searchParams: Search }) {
-  const params = await searchParams;
-  const raw = Array.isArray(params.token) ? params.token[0] : params.token;
-  const wellFormed = typeof raw === "string" && raw.length >= 16 && raw.length <= 256 ? raw : null;
+  const wellFormed = tokenOf(await searchParams);
   const state = wellFormed ? await resetLinkState(wellFormed) : "dead";
   return (
     <ResetPasswordForm

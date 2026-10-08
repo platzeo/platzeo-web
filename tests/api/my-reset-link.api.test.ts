@@ -14,6 +14,11 @@ import { mailLink, waitForMail } from "../helpers/mailpit";
 const FORM = "Neues Passwort festlegen";
 const DEAD = "Dieser Link gilt nicht mehr";
 
+// The words of the page itself: heading and tab title. The texts of the
+// other states travel along in the page's script and prove nothing.
+const shown = (body: string) =>
+  `${/<title>([^<]*)<\/title>/.exec(body)?.[1] ?? ""} | ${/<h1[^>]*>([^<]*)<\/h1>/.exec(body)?.[1] ?? ""}`;
+
 const page = (token: string, lang = "de") =>
   request(`/my/reset-password?token=${encodeURIComponent(token)}`, { headers: { "accept-language": lang } });
 
@@ -45,8 +50,7 @@ describe("page behind a guest's reset link", () => {
     for (let i = 0; i < 2; i++) {
       const res = await page(token);
       expect(res.status).toBe(200);
-      expect(res.body).toContain(FORM);
-      expect(res.body).not.toContain(DEAD);
+      expect(shown(res.body)).toBe(`${FORM} – platzeo | ${FORM}`);
     }
     const set = await request("/api/my/auth/reset-password", { json: { token, password: "neues-passwort-2" } });
     expect(set.status, set.body).toBe(200);
@@ -57,8 +61,8 @@ describe("page behind a guest's reset link", () => {
     expect((await request("/api/my/auth/reset-password", { json: { token, password: "neues-passwort-2" } })).status).toBe(200);
     const res = await page(token);
     expect(res.status).toBe(200);
-    expect(res.body).toContain(DEAD);
-    expect(res.body).not.toContain(FORM);
+    expect(shown(res.body)).toBe(`${DEAD} – platzeo | ${DEAD}`);
+    expect(res.body).not.toContain('type="password"');
     expect(res.body).toContain("/my/forgot-password");
   });
 
@@ -69,15 +73,15 @@ describe("page behind a guest's reset link", () => {
       .set({ expiresAt: new Date(Date.now() - 60_000) })
       .where(eq(schema.guestAuthTokens.accountId, accountId));
     const res = await page(token);
-    expect(res.body).toContain(DEAD);
-    expect(res.body).not.toContain(FORM);
+    expect(shown(res.body)).toBe(`${DEAD} – platzeo | ${DEAD}`);
+    expect(res.body).not.toContain('type="password"');
   });
 
   it("says the same for a link nobody issued, a login link and no token at all, in English too", async () => {
-    expect((await page("a".repeat(43))).body).toContain(DEAD);
+    expect(shown((await page("a".repeat(43))).body)).toBe(`${DEAD} – platzeo | ${DEAD}`);
     const english = await page("a".repeat(43), "en");
-    expect(english.body).toContain("This link no longer works");
-    expect(english.body).not.toContain("Set a new password");
-    expect((await request("/my/reset-password", { headers: { "accept-language": "de" } })).body).toContain(DEAD);
+    expect(shown(english.body)).toBe("This link no longer works – platzeo | This link no longer works");
+    const none = await request("/my/reset-password", { headers: { "accept-language": "de" } });
+    expect(shown(none.body)).toBe(`${DEAD} – platzeo | ${DEAD}`);
   });
 });
