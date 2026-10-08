@@ -301,7 +301,7 @@ export function exportAsCsv(data: GuestExport, tz: string = DEFAULT_TIMEZONE): s
     ),
     ...section(
       "Treuekarten",
-      ["Kartennummer", "Status", "Prämie", "Stempel", "Punkte", "Eingelöst", "Ausgestellt am", "Zuletzt genutzt am", "Gültig bis", "Interne Notiz"],
+      ["Kartennummer", "Status", "Belohnung", "Stempel", "Punkte", "Eingelöst", "Ausgestellt am", "Zuletzt genutzt am", "Gültig bis", "Interne Notiz"],
       data.loyaltyCards.map((c) => [
         c.cardNumber,
         word(CARD_STATUS, c.status),

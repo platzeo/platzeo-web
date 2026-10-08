@@ -94,6 +94,8 @@ function seedProgram(ctx: Ctx, def: ProgramDef): string {
     const seenDates = new Set<string>();
     const distinctVisits = visits.filter((r) => (seenDates.has(r.date) ? false : (seenDates.add(r.date), true)));
 
+    // A redemption's note is the title of the reward, as the product writes it.
+    const mainReward = def.settings.rewardTitle?.trim() || "Belohnung";
     const steps: { type: "earn" | "redeem" | "adjust" | "expire"; delta: number | "all"; note: string | null }[] = [];
     for (const token of card.history) {
       if (token.startsWith("e*")) {
@@ -101,9 +103,9 @@ function seedProgram(ctx: Ctx, def: ProgramDef): string {
           steps.push({ type: "earn", delta: def.mode === "stamp" ? 1 : def.pointsPerVisit, note: null });
         }
       } else if (token === "r") {
-        steps.push({ type: "redeem", delta: -def.stampsRequired, note: "Prämie eingelöst" });
+        steps.push({ type: "redeem", delta: -def.stampsRequired, note: mainReward });
       } else if (token.startsWith("r:")) {
-        steps.push({ type: "redeem", delta: -Number(token.slice(2)), note: "Prämie eingelöst" });
+        steps.push({ type: "redeem", delta: -Number(token.slice(2)), note: mainReward });
       } else if (token.startsWith("a:")) {
         steps.push({ type: "adjust", delta: Number(token.slice(2)), note: "Kulanz: Besuch ohne Karte nachgetragen" });
       } else if (token === "x") {
