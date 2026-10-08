@@ -39,9 +39,11 @@ export default async function MyLayout({
       <DocumentLang lang={lang} />
       <ShellSync signedIn={session !== null} />
       <header className="sticky top-0 z-10 bg-[var(--color-surface-container-lowest)]">
-        <div className="max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-4">
+        {/* Tighter below 640 px: logo, "Anmelden" and "Registrieren" have to
+            fit a 320 px screen side by side. */}
+        <div className="max-w-3xl mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2 sm:gap-4">
           <Link href="/my" className="shrink-0">
-            <PlatzeoLogo className="h-7 w-auto" />
+            <PlatzeoLogo className="h-6 sm:h-7 w-auto" />
           </Link>
 
           {session ? (
@@ -70,16 +72,16 @@ export default async function MyLayout({
               </div>
             </nav>
           ) : (
-            <nav className="flex items-center gap-2 text-sm">
+            <nav className="flex items-center gap-1 sm:gap-2 text-sm whitespace-nowrap">
               <Link
                 href="/my/login"
-                className="px-3 h-10 inline-flex items-center rounded-md text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)] transition-colors"
+                className="px-2 sm:px-3 h-10 inline-flex items-center rounded-md text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)] transition-colors"
               >
                 {t.login}
               </Link>
               <Link
                 href="/my/signup"
-                className="gradient-primary text-[var(--color-on-primary)] px-4 h-10 inline-flex items-center rounded-md font-medium"
+                className="gradient-primary text-[var(--color-on-primary)] px-3 sm:px-4 h-10 inline-flex items-center rounded-md font-medium"
               >
                 {t.register}
               </Link>
