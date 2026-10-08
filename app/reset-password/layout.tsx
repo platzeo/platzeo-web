@@ -1,6 +1,6 @@
 import { marketingMetadata } from "@/components/marketing/site";
 
-// The page is a client component, so its title and the "noindex" live here.
+// Title and "noindex" of the page.
 // The address carries a one-time token and must not end up in a search index.
 export const metadata = marketingMetadata({
   title: "Neues Passwort festlegen | platzeo.de",

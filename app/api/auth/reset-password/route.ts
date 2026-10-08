@@ -22,21 +22,25 @@ export async function POST(request: Request) {
     return Response.json({ error: "Ungültige Eingabe" }, { status: 400 });
   }
 
-  const parsed = resetSchema.safeParse(body);
-  if (!parsed.success) {
-    return Response.json(
-      { error: "Ungültige Eingabe", details: parsed.error.flatten().fieldErrors },
-      { status: 400 }
-    );
-  }
-
-  const { token, password } = parsed.data;
-
   const invalid = () =>
     Response.json(
       { error: "Dieser Link ist ungültig oder abgelaufen. Bitte fordern Sie einen neuen an." },
       { status: 400 }
     );
+
+  const parsed = resetSchema.safeParse(body);
+  if (!parsed.success) {
+    const fieldErrors = parsed.error.flatten().fieldErrors;
+    // A token of the wrong shape is a broken link, not a wrong entry: say
+    // what the person can do about it (V2A-207).
+    if (fieldErrors.token) return invalid();
+    return Response.json(
+      { error: fieldErrors.password?.[0] ?? "Ungültige Eingabe", details: fieldErrors },
+      { status: 400 }
+    );
+  }
+
+  const { token, password } = parsed.data;
 
   // Find valid token. Only links issued for a reset count: an invitation
   // link belongs to /invite and is refused here like an unknown one.
