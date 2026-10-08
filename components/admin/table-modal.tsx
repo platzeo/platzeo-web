@@ -559,7 +559,7 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
         {/* ── Saved table presets ─────────────────────────────────── */}
         <div className="rounded-lg bg-[var(--color-surface-container)] px-3 py-2.5">
           <div className="flex items-center justify-between gap-2 mb-2">
-            <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+            <p className="text-sm font-semibold text-[var(--color-on-surface)]">
               Vorlagen
             </p>
             {canEditPresets && presetName === null && (
@@ -881,7 +881,7 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
           <div className="flex flex-col gap-4">
             {/* Preview */}
             <div>
-              <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
+              <p className="text-sm font-semibold text-[var(--color-on-surface)] mb-2">
                 Vorschau
               </p>
               <div className="rounded-lg bg-[var(--color-surface-container)] p-3 flex items-center justify-center">

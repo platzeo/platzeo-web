@@ -709,7 +709,7 @@ export function NewReservationModal() {
         {/* ── Right: Table selection panel ─────────────────────────── */}
         <div className="md:w-64 flex-shrink-0 flex flex-col border-t md:border-t-0 md:border-l border-[var(--color-surface-container)] pt-4 md:pt-0 md:pl-6 md:max-h-[62vh] md:overflow-hidden">
           <div className="flex items-center justify-between mb-3">
-            <h3 className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+            <h3 className="text-sm font-semibold text-[var(--color-on-surface)]">
               Tischauswahl
             </h3>
             {form.tableId && (
@@ -986,8 +986,8 @@ function SectionLabel({
         </span>
       )}
       <span className={cn(
-        "text-[10px] font-bold uppercase tracking-[0.08em]",
-        color === "primary" ? "text-[var(--color-primary)]" : "text-[var(--color-outline)]",
+        "text-xs font-semibold",
+        color === "primary" ? "text-[var(--color-primary)]" : "text-[var(--color-on-surface-variant)]",
       )}>
         {children}
       </span>
