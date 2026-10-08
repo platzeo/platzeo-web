@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Copy, Loader2, Printer, Send, ShieldCheck, ShieldOff, Trash2 } from "lucide-react";
+import { Copy, Loader2, Printer, Send, ShieldCheck, ShieldOff } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { useAccess } from "@/components/access-provider";
@@ -17,6 +17,9 @@ import type { CardView, LoyaltyAccess } from "./types";
  * Everything about one card of the list: the till actions (CardPanel) and,
  * below them, validity, the internal note, blocking, the card mail and the
  * print view.
+ *
+ * There is no "Karte löschen": the API never deleted a card, it blocked it
+ * (finding LF-10). "Sperren" is the one action, and it can be undone.
  */
 export function CardDialog({
   cardId,
@@ -69,7 +72,7 @@ export function CardDialog({
       ) : (
         <div className="space-y-8">
           <CardPanel view={view} access={access} onChanged={changed} showName={false} />
-          <CardManage view={view} onChanged={changed} onDirty={setDirty} onClose={onClose} />
+          <CardManage view={view} onChanged={changed} onDirty={setDirty} />
         </div>
       )}
     </Modal>
@@ -80,12 +83,10 @@ function CardManage({
   view,
   onChanged,
   onDirty,
-  onClose,
 }: {
   view: CardView;
   onChanged: (next: CardView) => void;
   onDirty: (dirty: boolean) => void;
-  onClose: () => void;
 }) {
   const { can } = useAccess();
   const { showNotice } = useAdminStore();
@@ -95,7 +96,6 @@ function CardManage({
   const [expiresOn, setExpiresOn] = useState(savedDay);
   const [notes, setNotes] = useState(savedNote);
   const [busy, setBusy] = useState<string | null>(null);
-  const [askRemove, setAskRemove] = useState(false);
 
   const canUpdate = can("loyalty.cards.update");
   const canPrint = can("loyalty.cards.issue") || can("loyalty.export");
@@ -152,13 +152,6 @@ function CardManage({
     } catch {
       showNotice({ tone: "error", text: `Kopieren nicht möglich. Der Link lautet: ${card.cardUrl}` });
     }
-  }
-
-  async function remove() {
-    const ok = await run("remove", "Karte gesperrt und als gelöscht vermerkt.", () =>
-      loyaltyRequest(`/api/admin/loyalty/cards/${card.id}`, { method: "DELETE" }),
-    );
-    if (ok) onClose();
   }
 
   return (
@@ -256,33 +249,15 @@ function CardManage({
             freigeben.
           </p>
         )}
+        {canUpdate && (
+          <p className="text-sm text-[var(--color-on-surface-variant)]" data-testid="loyalty-block-hint">
+            Eine gesperrte Karte kann nichts mehr sammeln oder einlösen. Guthaben und Verlauf bleiben gespeichert, und
+            Sie können die Karte jederzeit wieder freigeben. Einzeln gelöscht wird eine Karte nicht: Um alle Daten eines
+            Gastes zu entfernen, löschen Sie den Gast unter „Gäste“.
+          </p>
+        )}
       </div>
 
-      {can("loyalty.cards.delete") && (
-        <div className="space-y-2">
-          {askRemove ? (
-            <div className="space-y-2">
-              <p className="text-sm">
-                Die Karte {card.cardNumber} wird gesperrt und in der Notiz als gelöscht vermerkt. Guthaben und Verlauf
-                bleiben gespeichert. Um alle Daten eines Gastes zu entfernen, löschen Sie den Gast unter „Gäste“.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Button variant="destructive" onClick={remove} disabled={busy !== null}>
-                  {busy === "remove" && <Loader2 className="w-4 h-4 animate-spin" />}
-                  Ja, Karte löschen
-                </Button>
-                <Button variant="ghost" onClick={() => setAskRemove(false)} disabled={busy !== null}>
-                  Abbrechen
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <Button variant="destructive" onClick={() => setAskRemove(true)} disabled={busy !== null}>
-              <Trash2 className="w-4 h-4" /> Karte löschen
-            </Button>
-          )}
-        </div>
-      )}
     </div>
   );
 }

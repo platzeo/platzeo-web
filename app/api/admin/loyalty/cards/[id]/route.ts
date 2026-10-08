@@ -8,7 +8,7 @@ import { cardFields } from "@/lib/loyalty/card-fields";
 import { isUuid } from "@/lib/loyalty/card-state";
 import { CARD_NOT_FOUND, unreadableBodyResponse, validationResponse } from "@/lib/loyalty/messages";
 import { findCardById, staffCardView } from "@/lib/loyalty/staff-view";
-import { recordEvent, diff, touched, shortGuestName } from "@/lib/events";
+import { recordEvent, change, diff, touched, shortGuestName } from "@/lib/events";
 import { z } from "zod";
 
 /** The card holder as audit entries name them: "A. Müller". Never fails the request. */
@@ -146,11 +146,16 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 }
 
 /**
- * Soft delete. The status enum has no "deleted" value, so the card is
- * blocked instead of removed: the ledger and wallet registrations stay
- * intact, Apple gets a 410 on next fetch and the Google object goes
- * INACTIVE. A hard delete would leave passes in the wild whose serials
- * we can no longer answer for.
+ * Blocks the card. Nothing is deleted, whatever the method says: the ledger
+ * and the wallet registrations stay, Apple gets a 410 on its next fetch and
+ * the Google object goes INACTIVE. A real delete would leave passes in the
+ * wild whose serials we can no longer answer for; a guest's data is removed
+ * by deleting the guest (app/api/admin/guests/_lib/erase.ts).
+ *
+ * The admin page no longer calls this: "Sperren" there is the PATCH above
+ * and does the same. The route stays for clients that still send DELETE,
+ * and it says what it did: the note and the audit entry read "gesperrt",
+ * not "gelöscht".
  */
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await authorize("loyalty.cards.delete");
@@ -162,7 +167,7 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
 
   // The note is read by the restaurant: its day, not the UTC day.
   const stamp = todayStr();
-  const marker = `[${stamp}] Karte gelöscht (gesperrt)`;
+  const marker = `[${stamp}] Karte gesperrt`;
   const adminNotes = existing.card.adminNotes
     ? `${existing.card.adminNotes}\n${marker}`
     : marker;
@@ -172,13 +177,18 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
     .set({ status: "blocked", adminNotes, updatedAt: new Date() })
     .where(and(eq(loyaltyCards.id, id), eq(loyaltyCards.programId, existing.program.id)));
 
+  // The same entry "Sperren" writes: the status changed, the note was touched.
   await recordEvent(ctx, {
-    action: "loyalty.card.deleted",
+    action: "loyalty.card.updated",
     entity: {
       type: "loyalty_card",
       id,
       label: await holderLabel(existing.card.guestId, ctx.restaurantId),
     },
+    changes: [
+      ...change("status", existing.card.status, "blocked"),
+      ...touched(existing.card, { adminNotes }, ["adminNotes"]),
+    ],
   });
 
   void markCardUpdatedAndNotify(id);

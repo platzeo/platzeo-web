@@ -611,6 +611,12 @@ Ob ein Gerät gutschreiben und einlösen darf, hängt von der Rolle der Person u
 
 Unter **Treueprogramm → Einlösen** suchen Sie nach Kartennummer oder Name und schreiben gut oder lösen ein. Das hilft, wenn der Gast sein Handy nicht dabei hat. Alle Karten finden Sie im Reiter *Karten*. Inhaber und Manager können dort außerdem unter *Guthaben korrigieren* Stempel oder Punkte hinzufügen oder abziehen.
 
+## Karte sperren
+
+Soll eine Karte nicht mehr gelten, etwa weil der Gast sie verloren hat, öffnen Sie sie im Reiter *Karten* und wählen *Sperren*. Eine gesperrte Karte kann nichts mehr sammeln oder einlösen. Guthaben und Verlauf bleiben gespeichert, und mit *Freigeben* gilt die Karte wieder.
+
+Einzeln gelöscht wird eine Karte nicht. Alle Daten eines Gastes samt Karte entfernen Sie mit *Gast löschen* unter **Gäste** (siehe [DSGVO: Export und Löschung](/dokumentation/dsgvo-export-loeschung)).
+
 ## Protokoll
 
 Jede Gutschrift, Einlösung und Korrektur wird gespeichert. Die Summen je Zeitraum sehen Sie unter **Analytics → Treueprogramm**. Den Verlauf einer einzelnen Karte enthält der Datenexport des Gastes unter **Gäste**.`,

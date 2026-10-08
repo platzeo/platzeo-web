@@ -119,24 +119,24 @@ describe("DELETE /api/admin/loyalty/cards/[id]: the note", () => {
   }
 
   it("is dated with the restaurant's day shortly after midnight", async () => {
-    expect(await noteAt("2026-10-07T22:30:00")).toBe("[2026-10-08] Karte gelöscht (gesperrt)");
-    expect(await noteAt("2026-01-15T23:30:00")).toBe("[2026-01-16] Karte gelöscht (gesperrt)");
-    expect(await noteAt("2025-12-31T23:30:00")).toBe("[2026-01-01] Karte gelöscht (gesperrt)");
+    expect(await noteAt("2026-10-07T22:30:00")).toBe("[2026-10-08] Karte gesperrt");
+    expect(await noteAt("2026-01-15T23:30:00")).toBe("[2026-01-16] Karte gesperrt");
+    expect(await noteAt("2025-12-31T23:30:00")).toBe("[2026-01-01] Karte gesperrt");
   });
 
   it("is still dated with the old day just before midnight", async () => {
-    expect(await noteAt("2026-10-07T21:59:59")).toBe("[2026-10-07] Karte gelöscht (gesperrt)");
+    expect(await noteAt("2026-10-07T21:59:59")).toBe("[2026-10-07] Karte gesperrt");
   });
 
   it("is right at both clock changes", async () => {
-    expect(await noteAt("2026-03-28T23:30:00")).toBe("[2026-03-29] Karte gelöscht (gesperrt)");
-    expect(await noteAt("2026-03-29T22:00:00")).toBe("[2026-03-30] Karte gelöscht (gesperrt)");
-    expect(await noteAt("2026-10-24T22:00:00")).toBe("[2026-10-25] Karte gelöscht (gesperrt)");
-    expect(await noteAt("2026-10-25T22:30:00")).toBe("[2026-10-25] Karte gelöscht (gesperrt)");
+    expect(await noteAt("2026-03-28T23:30:00")).toBe("[2026-03-29] Karte gesperrt");
+    expect(await noteAt("2026-03-29T22:00:00")).toBe("[2026-03-30] Karte gesperrt");
+    expect(await noteAt("2026-10-24T22:00:00")).toBe("[2026-10-25] Karte gesperrt");
+    expect(await noteAt("2026-10-25T22:30:00")).toBe("[2026-10-25] Karte gesperrt");
   });
 
   it("is appended to the notes that are already there", async () => {
-    expect(await noteAt("2026-10-07T22:30:00", "Stammgast")).toBe("Stammgast\n[2026-10-08] Karte gelöscht (gesperrt)");
+    expect(await noteAt("2026-10-07T22:30:00", "Stammgast")).toBe("Stammgast\n[2026-10-08] Karte gesperrt");
   });
 });
 
