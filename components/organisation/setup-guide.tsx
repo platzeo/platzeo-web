@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Check, Circle } from "lucide-react";
 import { useAccess } from "@/components/access-provider";
+import { missingLegalLinks } from "@/lib/organisation/legal-links";
 import type { SetupState, SetupStep } from "@/lib/organisation/setup";
 
 const HIDDEN_KEY = "platzeo_setup_guide_hidden";
@@ -52,6 +53,10 @@ export function SetupGuide() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [wentLive, setWentLive] = useState<string | null>(null);
+  // Asked once more in the line that confirms going live: after that the
+  // guide is gone.
+  const legalMissing = state ? missingLegalLinks(state) : null;
+  const legalPlural = !!state && !state.hasImprintLink && !state.hasPrivacyLink;
 
   useEffect(() => {
     if (!maySetUp || !restaurantId) return;
@@ -91,6 +96,16 @@ export function SetupGuide() {
         style={{ borderLeft: "4px solid var(--color-primary)" }}
       >
         Die Buchungsseite ist eingeschaltet. Gäste können jetzt unter {wentLive}.platzeo.de reservieren.
+        {legalMissing && (
+          <>
+            {" "}
+            Auf der Seite {legalPlural ? "fehlen" : "fehlt"} noch {legalMissing}:{" "}
+            <Link href="/admin/booking-page" className="font-medium text-[var(--color-primary)] hover:underline">
+              unter Buchungsseite, „Inhalte &amp; Texte“ eintragen
+            </Link>
+            .
+          </>
+        )}
       </div>
     );
   }
@@ -196,6 +211,16 @@ export function SetupGuide() {
             Profil
           </Link>{" "}
           fehlen Telefonnummer und E-Mail-Adresse Ihres Restaurants.
+        </p>
+      )}
+      {legalMissing && (
+        <p className="mt-2 text-sm leading-snug text-[var(--color-on-surface-variant)]" data-testid="setup-guide-legal">
+          Auf Ihrer Buchungsseite {legalPlural ? "fehlen" : "fehlt"} noch {legalMissing}. Tragen Sie{" "}
+          {legalPlural ? "sie" : "ihn"} unter{" "}
+          <Link href="/admin/booking-page" className="font-medium text-[var(--color-primary)] hover:underline">
+            Buchungsseite, „Inhalte &amp; Texte“
+          </Link>{" "}
+          ein. Einschalten können Sie die Seite auch ohne.
         </p>
       )}
       {error && (

@@ -24,6 +24,14 @@ export type SetupState = {
    * typed at sign-up is a login, not the restaurant's contact address).
    */
   hasContact: boolean;
+  /**
+   * The links to the restaurant's own Impressum and Datenschutzerklärung,
+   * shown on its booking page. Like `hasContact` not a step and never a
+   * condition for going live (decision of 2026-10-08: no booking is blocked
+   * over a missing link); the guide asks for them once.
+   */
+  hasImprintLink: boolean;
+  hasPrivacyLink: boolean;
   bookingPageActive: boolean;
   /** Nothing left to do: the guide is not shown. */
   complete: boolean;
@@ -152,6 +160,8 @@ export async function loadSetupState(restaurantId: string): Promise<SetupState |
         select 1 from ${tables} where ${tables.restaurantId} = "restaurants"."id"
       )`,
       hasContact: sql<boolean>`(btrim(coalesce(${restaurants.phone}, '')) <> '' or btrim(coalesce(${restaurants.email}, '')) <> '')`,
+      hasImprintLink: sql<boolean>`(btrim(coalesce(${restaurants.impressumUrl}, '')) <> '')`,
+      hasPrivacyLink: sql<boolean>`(btrim(coalesce(${restaurants.privacyUrl}, '')) <> '')`,
     })
     .from(restaurants)
     .where(and(eq(restaurants.id, restaurantId)))
