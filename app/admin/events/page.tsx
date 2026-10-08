@@ -21,7 +21,7 @@ import { useAccess } from "@/components/access-provider";
 import { api, ApiError } from "@/lib/api";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { useAdminStore } from "@/lib/store";
-import { isEventImageUrl } from "@/lib/event-rules";
+import { ownImagePath } from "@/lib/own-image";
 import { EventForm } from "./_components/event-form";
 import { SignupsDialog } from "./_components/signups-dialog";
 import {
@@ -47,11 +47,12 @@ const ICON_BUTTON = "w-11 h-11 px-0 pointer-fine:w-9 pointer-fine:h-8";
 
 /**
  * The picture of an event, or a neutral placeholder when the address is not
- * one the page may load (anything but https or a path of this app) or the
- * picture does not arrive.
+ * a picture of this app or the picture does not arrive. An address on
+ * another server (stored before the API refused those) is never fetched:
+ * the staff member's browser would call that server (S2BK-2).
  */
 function EventImage({ url }: { url: string | null }) {
-  const usable = !!url && isEventImageUrl(url);
+  const usable = ownImagePath(url) !== null;
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
 
   useEffect(() => {
@@ -75,7 +76,11 @@ function EventImage({ url }: { url: string | null }) {
     return (
       <div className="h-32 bg-[var(--color-surface-container-high)] flex flex-col items-center justify-center gap-1 text-[var(--color-on-surface-variant)]">
         <ImageOff className="w-7 h-7" />
-        <p className="text-xs">Das Bild kann nicht geladen werden</p>
+        <p className="px-3 text-center text-xs">
+          {usable
+            ? "Das Bild kann nicht geladen werden"
+            : "Das Bild liegt auf einem anderen Server und wird nicht angezeigt. Bitte laden Sie es in der Veranstaltung neu hoch."}
+        </p>
       </div>
     );
   }
