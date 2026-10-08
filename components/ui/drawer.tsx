@@ -53,7 +53,9 @@ export function Drawer({ open, onClose, title, children, width = "max-w-sm", dir
         className={cn(
           "relative bg-[var(--color-surface-container-lowest)] h-full w-full overflow-y-auto overscroll-contain outline-none",
           "transition-transform duration-250 ease-out",
-          "shadow-[-8px_0_32px_rgba(25,28,30,0.08)]",
+          // Only while open: the shadow of a panel parked off-screen would
+          // reach back into the page as a pale strip at the right edge.
+          open && "shadow-[-8px_0_32px_rgba(25,28,30,0.08)]",
           width,
           open ? "translate-x-0" : "translate-x-full"
         )}
