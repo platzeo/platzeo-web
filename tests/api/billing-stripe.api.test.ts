@@ -334,6 +334,30 @@ describe("loyalty add-on", () => {
     expect(row.addonLoyaltyEndedAt!.getTime()).toBeGreaterThan(Date.now());
     expect(billing.gate.hasAddon(billing.state.resolveBillingState(row), "loyalty")).toBe(true);
   });
+
+  it("continues a cancelled add-on without billing the running period a second time", async () => {
+    // Found in the Stripe test pass: book, cancel and book again put the
+    // prorated amount for the same period on the next invoice twice.
+    const fake = createFakeStripe();
+    const org = await subscribedOrg(fake, "starter");
+    await billing.checkout.setLoyaltyAddon(fake.client, { orgId: org.id, enabled: true });
+    await billing.checkout.setLoyaltyAddon(fake.client, { orgId: org.id, enabled: false });
+
+    const again = await billing.checkout.setLoyaltyAddon(fake.client, { orgId: org.id, enabled: true });
+    expect(again).toEqual({ enabled: true, endsAt: null });
+    const creates = fake.callsTo("subscriptionItems.create").map((call) => paramsOf(call).proration_behavior);
+    expect(creates).toEqual(["create_prorations", "none"]);
+    expect(await orgRow(org.id)).toMatchObject({ addonLoyalty: true, addonLoyaltyEndedAt: null });
+
+    // Once the paid time is over, booking it is a new purchase and prorated.
+    await billing.checkout.setLoyaltyAddon(fake.client, { orgId: org.id, enabled: false });
+    await db
+      .update(schema.organisations)
+      .set({ addonLoyaltyEndedAt: new Date(Date.now() - DAY_MS) })
+      .where(eq(schema.organisations.id, org.id));
+    await billing.checkout.setLoyaltyAddon(fake.client, { orgId: org.id, enabled: true });
+    expect(paramsOf(fake.callsTo("subscriptionItems.create")[2]).proration_behavior).toBe("create_prorations");
+  });
 });
 
 describe("cancel, reactivate, portal", () => {

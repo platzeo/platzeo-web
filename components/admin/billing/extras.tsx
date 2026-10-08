@@ -215,15 +215,35 @@ export function LoyaltySection({
             <ConfirmAction
               label={o.loyalty.booked ? "Treueprogramm weiterführen" : "Treueprogramm buchen"}
               pending={toggle.pending}
-              confirmLabel={`Für ${perMonth(LOYALTY_ADDON.priceCents)} buchen`}
-              question={
-                <>
-                  Das Treueprogramm kostet {perMonth(LOYALTY_ADDON.priceCents)} zusätzlich zum Tarif
-                  und ist sofort nutzbar. Der anteilige Betrag für den laufenden Zeitraum steht auf
-                  Ihrer nächsten Rechnung.
-                </>
+              confirmLabel={
+                o.loyalty.booked
+                  ? "Treueprogramm weiterführen"
+                  : `Für ${perMonth(LOYALTY_ADDON.priceCents)} buchen`
               }
-              onConfirm={() => set(true, "Das Treueprogramm ist gebucht.")}
+              question={
+                o.loyalty.booked ? (
+                  <>
+                    Das Treueprogramm läuft ohne Unterbrechung weiter. Der laufende Zeitraum ist
+                    bereits berechnet, dafür fällt nichts zusätzlich an.
+                    {periodEnd ? ` Ab ${periodEnd}` : " Danach"} kostet es wieder{" "}
+                    {perMonth(LOYALTY_ADDON.priceCents)} zusätzlich zum Tarif.
+                  </>
+                ) : (
+                  <>
+                    Das Treueprogramm kostet {perMonth(LOYALTY_ADDON.priceCents)} zusätzlich zum
+                    Tarif und ist sofort nutzbar. Der anteilige Betrag für den laufenden Zeitraum
+                    steht auf Ihrer nächsten Rechnung.
+                  </>
+                )
+              }
+              onConfirm={() =>
+                set(
+                  true,
+                  o.loyalty.booked
+                    ? "Das Treueprogramm läuft weiter."
+                    : "Das Treueprogramm ist gebucht.",
+                )
+              }
             />
           )}
         </div>

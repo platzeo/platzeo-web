@@ -484,7 +484,9 @@ async function keepChoiceFor(orgId: string, ids: unknown, plan: PlanId | null): 
 /**
  * Book or cancel the loyalty add-on. Booking adds the item now, prorated on
  * the next invoice. Cancelling removes the item without a credit; the add-on
- * stays usable until the end of the paid period and is then frozen.
+ * stays usable until the end of the paid period and is then frozen. Booking
+ * it again before that date continues it without a second charge for the
+ * running period.
  */
 export async function setLoyaltyAddon(
   stripe: Stripe,
@@ -496,11 +498,16 @@ export async function setLoyaltyAddon(
 
   if (args.enabled) {
     if (!snap.hasLoyalty) {
+      // Cancelled but still running: the time up to the period end is paid
+      // (or already on the next invoice), and nothing was credited when the
+      // item was removed. Taking the cancellation back must not bill that
+      // time a second time.
+      const paidThrough = state.addonLoyalty && state.addonLoyaltyEndsAt != null;
       await stripe.subscriptionItems.create({
         subscription: snap.id,
         price: await priceIdFor(stripe, LOYALTY_ADDON.lookupKey),
         quantity: 1,
-        proration_behavior: "create_prorations",
+        proration_behavior: paidThrough ? "none" : "create_prorations",
       });
     }
   } else if (snap.loyaltyItemId) {
