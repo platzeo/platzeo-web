@@ -141,7 +141,7 @@ const COPY = {
       kicker: "Veranstaltung",
       title: "Anmeldung best&auml;tigt",
       intro: (title: string, r: string) =>
-        `Ihre Anmeldung f&uuml;r <strong style="color:${TEXT_PRIMARY};">${h(title)}</strong> bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> ist eingegangen.`,
+        `Ihre Anmeldung f&uuml;r <strong style="color:${TEXT_PRIMARY};">${h(title)}</strong> bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> ist best&auml;tigt.`,
       contact: "Bei Fragen erreichen Sie",
       button: "Anmeldung verwalten",
       manageHint: "Hier k&ouml;nnen Sie Ihre Anmeldung einsehen oder stornieren.",
@@ -276,7 +276,7 @@ const COPY = {
       kicker: "Event",
       title: "Sign-up confirmed",
       intro: (title: string, r: string) =>
-        `your sign-up for <strong style="color:${TEXT_PRIMARY};">${h(title)}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> has been received.`,
+        `your sign-up for <strong style="color:${TEXT_PRIMARY};">${h(title)}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> is confirmed.`,
       contact: "For questions, please contact",
       button: "Manage sign-up",
       manageHint: "View or cancel your sign-up here.",

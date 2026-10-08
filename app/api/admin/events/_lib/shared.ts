@@ -71,13 +71,13 @@ export function mailableAddress(email: string | null | undefined): string | null
 
 /**
  * The confirmation a guest gets for a sign-up, the same one the booking page
- * sends: event, date, persons, price, the restaurant's address and the link
+ * sends: event, date with start and end, persons, price, the restaurant's address and the link
  * to look at the sign-up and cancel it. Resolves to whether a mail went out
  * (none without an address; a failure is logged and does not undo the change).
  */
 export async function sendSignupConfirmation(
   restaurantId: string,
-  event: Pick<typeof events.$inferSelect, "title" | "startsAt" | "signupPriceCents">,
+  event: Pick<typeof events.$inferSelect, "title" | "startsAt" | "endsAt" | "signupPriceCents">,
   signup: Pick<typeof eventSignups.$inferSelect, "id" | "email" | "firstName" | "lastName" | "partySize">,
 ): Promise<boolean> {
   const to = mailableAddress(signup.email);
@@ -94,6 +94,7 @@ export async function sendSignupConfirmation(
       restaurantAddress: formatRestaurantAddress(restaurant?.address, restaurant?.city),
       eventTitle: event.title,
       eventStartsAt: event.startsAt,
+      eventEndsAt: event.endsAt,
       partySize: signup.partySize,
       priceCents: event.signupPriceCents,
       manageUrl: restaurant ? eventSignupManageUrl(restaurant.slug, signup.id) : null,
