@@ -18,6 +18,12 @@ type Params = { params: Promise<{ id: string }> };
 
 const ROLE_NOT_FOUND = "Rolle nicht gefunden";
 
+/** Why a role name is refused, in German: zod's own sentence for a missing name is English (W-119). */
+function roleNameMessage(value: unknown): string {
+  if (typeof value !== "string" || value.trim() === "") return "Bitte geben Sie einen Namen ein.";
+  return "Der Name darf höchstens 100 Zeichen lang sein.";
+}
+
 /**
  * PATCH /api/admin/roles/[id]   { name?, description?, permissions? }
  * Edit a custom role. The change applies to every member who has the role,
@@ -40,7 +46,7 @@ export async function PATCH(request: Request, { params }: Params) {
   if (body.name !== undefined) {
     const name = customRoleNameSchema.safeParse(body.name);
     if (!name.success) {
-      return validationError({ name: name.error.issues[0]?.message ?? "Bitte geben Sie einen Namen ein." });
+      return validationError({ name: roleNameMessage(body.name) });
     }
     updates.name = name.data;
   }

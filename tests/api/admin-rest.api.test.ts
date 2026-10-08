@@ -255,6 +255,24 @@ describe("POST /api/admin/reservations", () => {
     expect(Object.keys(guest).sort()).toEqual(["firstName", "id", "lastName"]);
   });
 
+  // W-119: zod's own sentence for a missing name is English.
+  it("refuses a role without a name in German", async () => {
+    for (const json of [{}, { permissions: ["reservations.read"] }, { name: 5 }, { name: "   " }, { name: "x".repeat(101) }]) {
+      const res = await request("/api/admin/roles", { method: "POST", jar: owner, json });
+      expect(res.status, res.body).toBe(400);
+      const refusal = res.json<Refusal>();
+      expect(refusal.code).toBe("VALIDATION_FAILED");
+      expect(refusal.errors?.name).toMatch(/^(Bitte geben Sie einen Namen ein\.|Der Name darf höchstens 100 Zeichen lang sein\.)$/);
+      expect(res.body).not.toMatch(ENGLISH);
+      expect(res.body).not.toMatch(/expected|received|Too big/);
+    }
+    const made = await request("/api/admin/roles", { method: "POST", jar: owner, json: { name: "Empfang W-119", permissions: ["reservations.read"] } });
+    expect(made.status, made.body).toBe(201);
+    const renamed = await request(`/api/admin/roles/${made.json<{ id: string }>().id}`, { method: "PATCH", jar: owner, json: { name: 7 } });
+    expect(renamed.status, renamed.body).toBe(400);
+    expect(renamed.json<Refusal>().errors?.name).toBe("Bitte geben Sie einen Namen ein.");
+  });
+
   it("answers an unknown table and a missing date with codes", async () => {
     const table = await request("/api/admin/reservations", {
       method: "POST",

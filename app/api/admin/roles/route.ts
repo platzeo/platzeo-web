@@ -62,6 +62,12 @@ export async function GET() {
   });
 }
 
+/** Why a role name is refused, in German: zod's own sentence for a missing name is English (W-119). */
+function roleNameMessage(value: unknown): string {
+  if (typeof value !== "string" || value.trim() === "") return "Bitte geben Sie einen Namen ein.";
+  return "Der Name darf höchstens 100 Zeichen lang sein.";
+}
+
 /**
  * POST /api/admin/roles   { name, description?, permissions: string[] }
  * Create a custom role for the active restaurant.
@@ -76,7 +82,7 @@ export async function POST(request: Request) {
   }
   const name = customRoleNameSchema.safeParse(body.name);
   if (!name.success) {
-    return validationError({ name: name.error.issues[0]?.message ?? "Bitte geben Sie einen Namen ein." });
+    return validationError({ name: roleNameMessage(body.name) });
   }
   const description = customRoleDescriptionSchema.safeParse(body.description ?? "");
   if (!description.success) {
