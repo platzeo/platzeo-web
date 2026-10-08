@@ -10,7 +10,7 @@ import { useAccess } from "@/components/access-provider";
 import { PLANS as PLAN_DEFS, formatEur, isPlanId } from "@/lib/billing/plans";
 import type { GateClosedReason } from "@/lib/billing/gate";
 import type { PlatformInvitation } from "@/lib/platform/invitations";
-import { ArchiveAction } from "@/components/platform/overview/archive-restaurant";
+import { ArchiveAction, ArchiveNotice, type ArchiveOutcome } from "@/components/platform/overview/archive-restaurant";
 import {
   fmtDate,
   fmtDateTime,
@@ -116,6 +116,8 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // What archiving did; stays until it is closed (ArchiveNotice).
+  const [archiveOutcome, setArchiveOutcome] = useState<ArchiveOutcome | null>(null);
   const [tab, setTab] = useState<Tab>("overview");
 
   // Settings form
@@ -490,6 +492,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
               </button>
             </p>
           )}
+          {archiveOutcome && <ArchiveNotice outcome={archiveOutcome} onDismiss={() => setArchiveOutcome(null)} />}
           {notice && (
             <p role="status" className="flex items-start justify-between gap-3 text-sm text-[var(--color-primary)]">
               <span className="min-w-0 break-words">{notice}</span>
@@ -667,8 +670,9 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
                   <div className="mt-2">
                     <ArchiveAction
                       restaurant={{ id, name: restaurant.name }}
-                      onDone={(text) => {
-                        setNotice(text);
+                      onDone={(outcome) => {
+                        setNotice(null);
+                        setArchiveOutcome(outcome);
                         void load();
                       }}
                     />

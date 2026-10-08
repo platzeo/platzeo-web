@@ -372,10 +372,19 @@ describe("archiving with the bookings that lie ahead cancelled", () => {
     const alreadyCancelled = await reservationOf(w.first.id, "schon-storniert", { status: "cancelled" });
     const past = await reservationOf(w.first.id, "vorbei", { date: addDaysStr(todayStr(), -2), status: "completed" });
     const yesterday = await reservationOf(w.first.id, "gestern", { date: addDaysStr(todayStr(), -1) });
+    // Today, and its time has passed: a party at its table, not "ahead".
+    const begun = await reservationOf(w.first.id, "heute-begonnen", { date: todayStr(), time: "00:00" });
     const elsewhere = await reservationOf(w.second.id, "anderes-haus");
     const signup = await x.signup("anmeldung");
     const signupNoAddress = await x.signup("anmeldung-ohne", "");
     const booking = await x.booking("bahn");
+
+    // The question names the numbers the cancel option then cancels (S2AR-3).
+    const asked = await request(`/api/platform/restaurants/${w.first.id}/archive`, { jar: w.orgOwnerJar });
+    expect(asked.status, asked.body).toBe(200);
+    expect(json(asked)).toMatchObject({
+      impact: { upcomingReservations: 4, upcomingEventSignups: 2, upcomingActivityBookings: 1 },
+    });
 
     // It has to be a yes or a no.
     const unclear = await archive(w.orgOwnerJar, w.first.id, { confirm: true, cancelAhead: "ja" });
@@ -389,6 +398,23 @@ describe("archiving with the bookings that lie ahead cancelled", () => {
       status: "archived",
       cancelled: { reservations: 4, eventSignups: 2, activityBookings: 1, guestsMailed: 5, withoutAddress: 2 },
     });
+    expect((await reservationRow(begun.row.id)).status).toBe("confirmed");
+
+    // Whoever got no mail is named, so that somebody can call them (S2CA-1).
+    const report = json<{
+      cancelled: {
+        unreachedTotal: number;
+        unreached: Array<{ kind: string; id: string; name: string; reason: string; partySize: number; startsAt: string }>;
+      };
+    }>(done).cancelled;
+    expect(report.unreachedTotal).toBe(2);
+    expect(report.unreached.map((u) => `${u.kind} ${u.reason}`)).toEqual([
+      "reservation no_address",
+      "event_signup no_address",
+    ]);
+    expect(report.unreached[0]).toMatchObject({ id: noAddress.row.id, partySize: 2 });
+    expect(report.unreached[0].name).toBe(`${placeholder.firstName} ${placeholder.lastName}`);
+    expect(report.unreached[1].name).not.toBe("");
 
     // Cancelled: everything that lay ahead in this restaurant, and nothing else.
     for (const r of [confirmed, pending, noAddress]) expect((await reservationRow(r.row.id)).status).toBe("cancelled");

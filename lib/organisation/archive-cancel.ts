@@ -63,7 +63,30 @@ export type CancelAheadReport = {
   guestsMailed: number;
   /** Cancelled bookings whose guest has no address to write to. */
   withoutAddress: number;
+  /**
+   * The bookings whose guest heard nothing: no address, or the mail failed.
+   * Somebody has to call them, so they are named (the first
+   * `UNREACHED_LISTED`; `unreachedTotal` counts all of them).
+   */
+  unreached: UnreachedBooking[];
+  unreachedTotal: number;
 };
+
+export type UnreachedBooking = {
+  kind: "reservation" | "event_signup" | "activity_booking";
+  id: string;
+  /** The guest's name; empty when the booking has none. */
+  name: string;
+  phone: string;
+  /** When the visit would have begun. */
+  startsAt: string;
+  /** Title of the event or name of the activity; null for a table. */
+  what: string | null;
+  partySize: number | null;
+  reason: "no_address" | "mail_failed";
+};
+
+export const UNREACHED_LISTED = 100;
 
 const OPEN = ["pending", "confirmed"] as const;
 
@@ -254,13 +277,29 @@ export async function announceCancelledAhead(restaurant: Restaurant, cancelled: 
   }
 
   const jobs: Array<() => Promise<boolean>> = [];
+  // What each job is about, by position, for the mails that fail.
+  const about: Array<Omit<UnreachedBooking, "reason">> = [];
+  const unreached: UnreachedBooking[] = [];
   let withoutAddress = 0;
+  const fullName = (person: { firstName?: string | null; lastName?: string | null } | null) =>
+    `${person?.firstName ?? ""} ${person?.lastName ?? ""}`.trim();
 
   for (const { before, after, guest } of cancelled.reservations) {
+    const who = {
+      kind: "reservation" as const,
+      id: after.id,
+      name: fullName(guest),
+      phone: (guest?.phone ?? "").trim(),
+      startsAt: zonedDateTime(after.date, after.time.slice(0, 5)).toISOString(),
+      what: null,
+      partySize: after.partySize,
+    };
     if (after.source === "walkin" || !guest || !canMail(guest.email)) {
       withoutAddress++;
+      unreached.push({ ...who, reason: "no_address" });
       continue;
     }
+    about.push(who);
     const params = {
       guestEmail: guest.email,
       guestFirstName: guest.firstName,
@@ -292,10 +331,21 @@ export async function announceCancelledAhead(restaurant: Restaurant, cancelled: 
   }
 
   for (const { signup, event } of cancelled.signups) {
+    const who = {
+      kind: "event_signup" as const,
+      id: signup.id,
+      name: fullName(signup),
+      phone: (signup.phone ?? "").trim(),
+      startsAt: event.startsAt.toISOString(),
+      what: event.title,
+      partySize: signup.partySize,
+    };
     if (!canMail(signup.email)) {
       withoutAddress++;
+      unreached.push({ ...who, reason: "no_address" });
       continue;
     }
+    about.push(who);
     jobs.push(() =>
       sendEventSignupCancelledByRestaurantEmail({
         to: signup.email.trim(),
@@ -316,10 +366,21 @@ export async function announceCancelledAhead(restaurant: Restaurant, cancelled: 
   }
 
   for (const { booking, guest, resourceName, wasRequest } of cancelled.bookings) {
+    const who = {
+      kind: "activity_booking" as const,
+      id: booking.id,
+      name: fullName(guest),
+      phone: (guest?.phone ?? "").trim(),
+      startsAt: booking.startsAt.toISOString(),
+      what: resourceName,
+      partySize: booking.partySize ?? null,
+    };
     if (!guest || !canMail(guest.email)) {
       withoutAddress++;
+      unreached.push({ ...who, reason: "no_address" });
       continue;
     }
+    about.push(who);
     jobs.push(() =>
       // `booking` is the row after the update, so its status no longer tells
       // a request from a booking: a request gets the declined wording.
@@ -331,11 +392,17 @@ export async function announceCancelledAhead(restaurant: Restaurant, cancelled: 
   }
 
   const sent = await inTurn(jobs);
+  sent.forEach((ok, i) => {
+    if (!ok) unreached.push({ ...about[i], reason: "mail_failed" });
+  });
+  unreached.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   return {
     reservations: cancelled.reservations.length,
     eventSignups: cancelled.signups.length,
     activityBookings: cancelled.bookings.length,
     guestsMailed: sent.filter(Boolean).length,
     withoutAddress,
+    unreached: unreached.slice(0, UNREACHED_LISTED),
+    unreachedTotal: unreached.length,
   };
 }

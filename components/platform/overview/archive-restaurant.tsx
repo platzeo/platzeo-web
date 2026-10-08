@@ -1,8 +1,9 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { ArchiveImpact } from "@/lib/organisation/archive";
+import type { CancelAheadReport, UnreachedBooking } from "@/lib/organisation/archive-cancel";
 import type { ArchivedLocation } from "@/lib/organisation/overview";
 
 /*
@@ -56,12 +57,18 @@ function aheadSentence(impact: ArchiveImpact): string | null {
   return `${list} ${total === 1 ? "liegt" : "liegen"} noch vor. Was soll damit geschehen?`;
 }
 
-type Cancelled = {
-  reservations: number;
-  eventSignups: number;
-  activityBookings: number;
-  guestsMailed: number;
-  withoutAddress: number;
+type Cancelled = Pick<
+  CancelAheadReport,
+  "reservations" | "eventSignups" | "activityBookings" | "guestsMailed" | "withoutAddress"
+> &
+  Partial<Pick<CancelAheadReport, "unreached" | "unreachedTotal">>;
+
+/** What archiving did, for the notice the page shows until it is closed. */
+export type ArchiveOutcome = {
+  text: string;
+  /** Cancelled bookings whose guest heard nothing; somebody has to call. */
+  unreached: UnreachedBooking[];
+  unreachedTotal: number;
 };
 
 /** What the cancel option did, as a sentence for the notice after archiving. */
@@ -73,16 +80,101 @@ function cancelledSentence(done: Cancelled): string {
     done.guestsMailed === 0
       ? "es ging keine E-Mail hinaus"
       : `${count(done.guestsMailed, "E-Mail ging", "E-Mails gingen")} an die Gäste`;
-  const missing =
-    done.withoutAddress > 0
-      ? ` ${count(done.withoutAddress, "Buchung hat", "Buchungen haben")} keine E-Mail-Adresse: Bitte sagen Sie dort telefonisch ab.`
-      : "";
-  const unsent = total - done.withoutAddress - done.guestsMailed;
-  const failed =
-    unsent > 0
-      ? ` ${count(unsent, "E-Mail konnte", "E-Mails konnten")} nicht gesendet werden; die Buchungen finden Sie unter den stornierten.`
-      : "";
-  return `${bookings}, ${mails}.${missing}${failed}`;
+  return `${bookings}, ${mails}.`;
+}
+
+const WHEN = new Intl.DateTimeFormat("de-DE", {
+  weekday: "short",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Europe/Berlin",
+});
+
+/** "Tisch für 4 Personen", "Weinabend, 2 Personen". */
+function bookingLabel(booking: UnreachedBooking): string {
+  const people = booking.partySize ? count(booking.partySize, "Person", "Personen") : null;
+  if (booking.kind === "reservation") return people ? `Tisch für ${people}` : "Tisch";
+  const what = booking.what || (booking.kind === "event_signup" ? "Veranstaltung" : "Aktivität");
+  return people ? `${what}, ${people}` : what;
+}
+
+/**
+ * The result of archiving. It stays until the person closes it, and it comes
+ * into view by itself: the button that caused it sits further down the page.
+ * Guests who got no mail are named with their phone number, because calling
+ * them is the one thing left to do.
+ */
+export function ArchiveNotice({ outcome, onDismiss }: { outcome: ArchiveOutcome; onDismiss: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.scrollIntoView({ block: "start" });
+    el.focus({ preventScroll: true });
+  }, [outcome]);
+
+  const { unreached, unreachedTotal } = outcome;
+  const more = unreachedTotal - unreached.length;
+  return (
+    <div
+      ref={ref}
+      role="status"
+      tabIndex={-1}
+      data-testid="archive-notice"
+      className="mb-8 max-w-prose scroll-mt-24 pl-4 text-sm leading-relaxed text-[var(--color-on-surface)] outline-none"
+      style={{ borderLeft: `4px solid var(${unreachedTotal > 0 ? "--color-status-pending" : "--color-primary"})` }}
+    >
+      <p>{outcome.text}</p>
+      {unreachedTotal > 0 && (
+        <>
+          <p className="mt-3 font-semibold">
+            {unreachedTotal === 1
+              ? "Ein Gast hat keine Nachricht bekommen. Bitte sagen Sie telefonisch ab:"
+              : `${nf.format(unreachedTotal)} Gäste haben keine Nachricht bekommen. Bitte sagen Sie telefonisch ab:`}
+          </p>
+          <ul className="mt-2 space-y-2" data-testid="archive-unreached">
+            {unreached.map((booking) => (
+              <li key={`${booking.kind}-${booking.id}`} className="break-words">
+                <span className="font-medium">{booking.name || "Ohne Namen"}</span>
+                {`, ${bookingLabel(booking)}, ${WHEN.format(new Date(booking.startsAt))} Uhr`}
+                <span className="block text-[var(--color-on-surface-variant)]">
+                  {booking.phone ? (
+                    <>
+                      Telefon{" "}
+                      <a
+                        href={`tel:${booking.phone.replace(/[^\d+]/g, "")}`}
+                        className="font-medium text-[var(--color-primary)] underline underline-offset-2"
+                      >
+                        {booking.phone}
+                      </a>
+                    </>
+                  ) : (
+                    "Keine Telefonnummer hinterlegt"
+                  )}
+                  {booking.reason === "mail_failed"
+                    ? " · die E-Mail konnte nicht gesendet werden"
+                    : " · keine E-Mail-Adresse"}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {more > 0 && (
+            <p className="mt-2 text-[var(--color-on-surface-variant)]">
+              {`Und ${count(more, "weitere Buchung", "weitere Buchungen")}: Sie finden sie im Restaurant unter den stornierten Buchungen.`}
+            </p>
+          )}
+        </>
+      )}
+      <div className="mt-3">
+        <Button variant="secondary" size="sm" onClick={onDismiss}>
+          {unreachedTotal > 0 ? "Erledigt, Hinweis schließen" : "Hinweis schließen"}
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 /** Who can still do what in the archived restaurant. */
@@ -107,7 +199,7 @@ export function ArchiveAction({
 }: {
   restaurant: { id: string; name: string };
   disabled?: boolean;
-  onDone: (message: string) => void;
+  onDone: (outcome: ArchiveOutcome) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [impact, setImpact] = useState<ArchiveImpact | null>(null);
@@ -147,7 +239,19 @@ export function ArchiveAction({
         done.backOnline.length > 0
           ? `${restaurant.name} ist archiviert. Der Platz im Tarif ist frei; ${done.backOnline.length === 1 ? "ein Restaurant, das" : `${nf.format(done.backOnline.length)} Restaurants, die`} wegen des Tariflimits offline ${done.backOnline.length === 1 ? "war, ist" : "waren, sind"} wieder online.`
           : `${restaurant.name} ist archiviert. Der Platz im Tarif ist frei.`;
-      onDone(done.cancelled ? `${archived} ${cancelledSentence(done.cancelled)}` : archived);
+      const cancelled = done.cancelled;
+      const unreached = cancelled?.unreached ?? [];
+      // An answer without the list (a server one version behind) still says
+      // that somebody has to be called.
+      const unnamed =
+        cancelled && unreached.length === 0 && cancelled.withoutAddress > 0
+          ? ` ${count(cancelled.withoutAddress, "Buchung hat", "Buchungen haben")} keine E-Mail-Adresse: Bitte sagen Sie dort telefonisch ab.`
+          : "";
+      onDone({
+        text: cancelled ? `${archived} ${cancelledSentence(cancelled)}${unnamed}` : archived,
+        unreached,
+        unreachedTotal: cancelled?.unreachedTotal ?? unreached.length,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Das Restaurant konnte nicht archiviert werden.");
     } finally {

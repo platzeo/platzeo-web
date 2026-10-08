@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useAccess } from "@/components/access-provider";
 import { QUOTA_WARNING_SHARE } from "@/lib/billing/plans";
 import { ADD_RESTAURANT_PATH } from "@/lib/organisation/landing";
-import { ArchiveAction, ArchivedRestaurants } from "./archive-restaurant";
+import { ArchiveAction, ArchiveNotice, ArchivedRestaurants, type ArchiveOutcome } from "./archive-restaurant";
 import type {
   OrganisationBilling,
   OrganisationLocation,
@@ -151,7 +151,7 @@ function Location({
   busy: string | null;
   onOpen: () => void;
   /** Set for people who may archive the restaurant. */
-  onArchived?: (message: string) => void;
+  onArchived?: (outcome: ArchiveOutcome) => void;
 }) {
   return (
     <article
@@ -588,8 +588,9 @@ export function OrganisationOverview() {
   // Whoever may add a restaurant may also archive and restore one: all three
   // change how many places of the plan are taken.
   const mayAdd = useAccess().canAccount("org.restaurants.create");
-  // What archiving or restoring just did, said once above the locations.
-  const [done, setDone] = useState<string | null>(null);
+  // What archiving or restoring just did, above the locations until it is
+  // closed. It brings itself into view (ArchiveNotice).
+  const [done, setDone] = useState<ArchiveOutcome | null>(null);
 
   const load = useCallback(async (isCancelled: () => boolean = () => false) => {
     try {
@@ -626,8 +627,8 @@ export function OrganisationOverview() {
   }, [load]);
 
   /** After archiving or restoring: say it and read the overview again. */
-  async function changed(message: string) {
-    setDone(message);
+  async function changed(outcome: ArchiveOutcome | string) {
+    setDone(typeof outcome === "string" ? { text: outcome, unreached: [], unreachedTotal: 0 } : outcome);
     await load();
   }
 
@@ -695,15 +696,7 @@ export function OrganisationOverview() {
     <Shell subtitle={`${data.organisation.name} · ${longDate(data.today)}`}>
       <main className="flex-1 px-4 sm:px-8 py-8 sm:py-10 flex flex-col gap-12 sm:gap-16">
         <section aria-labelledby="org-locations-heading" data-testid="org-locations">
-          {done && (
-            <p
-              role="status"
-              className="mb-8 max-w-prose pl-4 text-sm leading-relaxed text-[var(--color-on-surface)]"
-              style={{ borderLeft: "4px solid var(--color-primary)" }}
-            >
-              {done}
-            </p>
-          )}
+          {done && <ArchiveNotice outcome={done} onDismiss={() => setDone(null)} />}
           {locations.length === 0 && archived.length > 0 ? (
             <div className="max-w-lg">
               <h2
