@@ -187,6 +187,7 @@ export default async function ManageReservationPage({ params, searchParams }: Pr
         token={token}
         lang={lang}
         restaurant={{
+          name: r.name ?? null,
           address: r.address ?? null,
           city: r.city ?? null,
           phone: r.phone ?? null,

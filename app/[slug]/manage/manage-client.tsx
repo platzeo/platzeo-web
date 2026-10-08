@@ -10,6 +10,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   AlertTriangle,
+  Banknote,
   CalendarDays,
   Check,
   ClipboardList,
@@ -27,8 +28,11 @@ import {
   type BookingLang,
 } from "@/lib/booking-i18n";
 import { formatRestaurantAddress } from "@/lib/restaurant-address";
+import { eventPriceLine, formatEventTimes } from "@/components/booking/event-format";
 
 export interface ManageRestaurantInfo {
+  /** The restaurant's name (the page's headline may be its own text). */
+  name: string | null;
   address: string | null;
   city: string | null;
   phone: string | null;
@@ -83,6 +87,9 @@ interface ManageData {
     eventTitle: string;
     date: string;
     time: string;
+    /** Start and end as instants; absent in answers of an older server. */
+    startsAt?: string;
+    endsAt?: string;
     partySize: number;
     status: string;
     notes: string | null;
@@ -106,6 +113,10 @@ interface ManageView {
   subject: { label: string; value: string } | null;
   date: string;
   time: string;
+  /** The time as it is shown, where `time` plus "Uhr" would not do (an event with its end). */
+  timeText?: string;
+  /** "49,90 € pro Person, zahlbar vor Ort" for an event with a price. */
+  price?: string | null;
   partySize: number;
   occasion: string | null;
   notes: string | null;
@@ -113,7 +124,7 @@ interface ManageView {
   cancellationHours: number | null;
 }
 
-function viewOf(data: ManageData, s: { activity: string; event: string }): ManageView | null {
+function viewOf(data: ManageData, s: { activity: string; event: string }, lang: BookingLang): ManageView | null {
   if (data.booking) {
     const b = data.booking;
     return {
@@ -135,6 +146,9 @@ function viewOf(data: ManageData, s: { activity: string; event: string }): Manag
       subject: { label: s.event, value: e.eventTitle },
       date: e.date,
       time: e.time,
+      // With the end, as on the card and in the mail (V2G-501).
+      timeText: e.startsAt && e.endsAt ? formatEventTimes(e.startsAt, e.endsAt, lang) : undefined,
+      price: eventPriceLine(e.priceCents, lang, "commitment"),
       partySize: e.partySize,
       occasion: null,
       notes: e.notes,
@@ -190,6 +204,7 @@ const STRINGS = {
     } satisfies Record<ManageKind, string>,
     activity: "Aktivität",
     event: "Veranstaltung",
+    price: "Preis",
     backToBooking: "Zur Buchungsseite",
     tooLate: (hours: number | null) =>
       hours && hours > 0
@@ -242,6 +257,7 @@ const STRINGS = {
     } satisfies Record<ManageKind, string>,
     activity: "Activity",
     event: "Event",
+    price: "Price",
     backToBooking: "To the booking page",
     tooLate: (hours: number | null) =>
       hours && hours > 0
@@ -446,7 +462,7 @@ export function ManageClient({ slug, kind, token, lang, restaurant }: ManageClie
     );
   }
 
-  const view = data ? viewOf(data, s) : null;
+  const view = data ? viewOf(data, s, lang) : null;
   if (!data || !view) return null;
 
   const { guest } = data;
@@ -460,7 +476,7 @@ export function ManageClient({ slug, kind, token, lang, restaurant }: ManageClie
   const tooLate = stillOpen && data.canCancel === false;
   const customFields = view.customFields;
   const restaurantAddress = formatRestaurantAddress(restaurant.address, restaurant.city);
-  const time = `${view.time} ${t.timesUhr}`.trim();
+  const time = view.timeText ?? `${view.time} ${t.timesUhr}`.trim();
 
   return (
     <div className="max-w-xl mx-auto px-6 py-8">
@@ -512,6 +528,9 @@ export function ManageClient({ slug, kind, token, lang, restaurant }: ManageClie
             label={t.summaryPersons}
             value={`${reservation.partySize} ${reservation.partySize === 1 ? t.person : t.persons}`}
           />
+          {view.price && (
+            <DetailRow icon={<Banknote className="w-5 h-5" />} label={s.price} value={view.price} />
+          )}
           {reservation.occasion && (
             <DetailRow
               icon={<PartyPopper className="w-5 h-5" />}
@@ -585,10 +604,18 @@ export function ManageClient({ slug, kind, token, lang, restaurant }: ManageClie
       )}
 
       {/* Restaurant */}
-      {(restaurantAddress || restaurant.phone) && (
+      {(restaurant.name || restaurantAddress || restaurant.phone) && (
         <div className={`${cardClass} mb-6`} style={cardStyle}>
           <h3 className="text-sm font-semibold text-[var(--color-on-surface)] mb-4">{s.restaurant}</h3>
           <div className="space-y-3">
+            {/* By its name: the headline above may be the restaurant's own
+                greeting, and a guest with several bookings must know whose
+                page this is. */}
+            {restaurant.name && (
+              <p className="text-sm font-semibold text-[var(--color-on-surface)] [overflow-wrap:anywhere]">
+                {restaurant.name}
+              </p>
+            )}
             {restaurantAddress && (
               <div className="flex items-start gap-3">
                 <MapPin className="w-4 h-4 text-[var(--color-outline)] mt-0.5 flex-shrink-0" />
