@@ -2,7 +2,9 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { and, eq, ne } from "drizzle-orm";
-import { requireAuth } from "@/lib/api-auth";
+import bcrypt from "bcryptjs";
+import { authorize } from "@/lib/permissions/authorize";
+import { rateLimit } from "@/lib/security";
 import { accountUpdateApiSchema, zodFieldErrors } from "@/lib/validations";
 import { isUniqueViolation } from "@/lib/account";
 
@@ -19,8 +21,9 @@ const ownColumns = {
 
 /** GET /api/platform/settings - the caller's own account. */
 export async function GET() {
-  const [user, errorRes] = await requireAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("self");
+  if (ctx instanceof Response) return ctx;
+  const user = ctx.user;
 
   const [dbUser] = await db
     .select(ownColumns)
@@ -35,10 +38,17 @@ export async function GET() {
   return Response.json(dbUser);
 }
 
-/** PUT /api/platform/settings - update own name / login e-mail. */
+/**
+ * PUT /api/platform/settings - update own name / login e-mail.
+ *
+ * The login e-mail is the key to the account (password resets go there), so
+ * changing it needs the current password. A paired staff-app device cannot
+ * call this at all: `authorize("self")` refuses device tokens.
+ */
 export async function PUT(request: NextRequest) {
-  const [user, errorRes] = await requireAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("self");
+  if (ctx instanceof Response) return ctx;
+  const user = ctx.user;
 
   let body: unknown;
   try {
@@ -60,7 +70,42 @@ export async function PUT(request: NextRequest) {
   if (data.firstName !== undefined) updates.firstName = data.firstName;
   if (data.lastName !== undefined) updates.lastName = data.lastName;
 
-  if (data.email !== undefined) {
+  if (data.email !== undefined && data.email !== user.email) {
+    const attempts = rateLimit(`account-email:${user.id}`, 10, 15 * 60 * 1000);
+    if (!attempts.ok) {
+      return Response.json(
+        { error: "Zu viele Versuche. Bitte versuchen Sie es später erneut." },
+        { status: 429 },
+      );
+    }
+    const currentPassword =
+      body && typeof body === "object" ? (body as { currentPassword?: unknown }).currentPassword : null;
+    if (typeof currentPassword !== "string" || currentPassword.length === 0) {
+      return Response.json(
+        {
+          error: "Bitte geben Sie Ihr aktuelles Passwort ein, um die E-Mail-Adresse zu ändern.",
+          code: "PASSWORD_REQUIRED",
+          errors: { currentPassword: "Aktuelles Passwort ist erforderlich" },
+        },
+        { status: 400 },
+      );
+    }
+    const [account] = await db
+      .select({ passwordHash: users.passwordHash })
+      .from(users)
+      .where(eq(users.id, user.id))
+      .limit(1);
+    if (!account || !(await bcrypt.compare(currentPassword, account.passwordHash))) {
+      return Response.json(
+        {
+          error: "Aktuelles Passwort ist falsch",
+          code: "PASSWORD_WRONG",
+          errors: { currentPassword: "Aktuelles Passwort ist falsch" },
+        },
+        { status: 400 },
+      );
+    }
+
     const [clash] = await db
       .select({ id: users.id })
       .from(users)

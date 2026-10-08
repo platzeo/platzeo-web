@@ -3,14 +3,20 @@ import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
-import { requireAuth } from "@/lib/api-auth";
+import { keepCurrentSession } from "@/lib/auth";
+import { authorize } from "@/lib/permissions/authorize";
 import { changePasswordApiSchema, zodFieldErrors } from "@/lib/validations";
-import { burnUserTokens } from "@/lib/account";
+import { setAccountPassword } from "@/lib/account";
 
-/** POST /api/platform/settings/password - change own password. */
+/**
+ * POST /api/platform/settings/password - change own password.
+ * Every other session of the account ends: other browsers, paired staff-app
+ * devices and connected apps. The session that made the change stays.
+ */
 export async function POST(request: NextRequest) {
-  const [user, errorRes] = await requireAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("self");
+  if (ctx instanceof Response) return ctx;
+  const user = ctx.user;
 
   let body: unknown;
   try {
@@ -44,13 +50,8 @@ export async function POST(request: NextRequest) {
   }
 
   const newHash = await bcrypt.hash(newPassword, 12);
-  await db
-    .update(users)
-    .set({ passwordHash: newHash, updatedAt: new Date() })
-    .where(eq(users.id, user.id));
-
-  // A pending reset/invite link must not be able to undo this change.
-  await burnUserTokens(user.id);
+  const sessionVersion = await setAccountPassword(user.id, newHash);
+  await keepCurrentSession(user.id, sessionVersion);
 
   return Response.json({ success: true });
 }

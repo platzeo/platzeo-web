@@ -1,10 +1,10 @@
 import { db } from "@/lib/db";
-import { users, passwordResetTokens } from "@/lib/db/schema";
+import { passwordResetTokens } from "@/lib/db/schema";
 import { eq, and, gt, isNull } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { hashToken } from "@/lib/security";
-import { burnUserTokens } from "@/lib/account";
+import { setAccountPassword } from "@/lib/account";
 
 const resetSchema = z.object({
   token: z.string().min(16).max(256),
@@ -47,14 +47,9 @@ export async function POST(request: Request) {
   // Hash new password and update user
   const passwordHash = await bcrypt.hash(password, 12);
 
-  await db
-    .update(users)
-    .set({ passwordHash, updatedAt: new Date() })
-    .where(eq(users.id, resetToken.userId));
-
-  // Burn this and every other outstanding invite/reset link for the user -
-  // once a password is set, no older link may override it.
-  await burnUserTokens(resetToken.userId);
+  // Stores the hash, burns this and every other outstanding invite/reset
+  // link, and ends every session that was signed in with the old password.
+  await setAccountPassword(resetToken.userId, passwordHash);
 
   return Response.json({ message: "Passwort erfolgreich geändert." });
 }

@@ -1,25 +1,23 @@
 import { type NextRequest } from "next/server";
-import { db } from "@/lib/db";
-import { users } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
-import { requirePlatformScope } from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
 import { setPasswordApiSchema, zodFieldErrors } from "@/lib/validations";
-import { burnUserTokens, loadManagedUser } from "@/lib/account";
+import { loadManagedUser, setAccountPassword } from "@/lib/account";
 
 /**
  * PUT /api/platform/users/[id]/password
  *
  * Admin sets a user's password directly (no current-password check, no
  * email round-trip). Any outstanding reset/invite tokens are burned so a
- * stale link cannot override the freshly set password.
+ * stale link cannot override the freshly set password, and every session of
+ * that user ends (browsers, staff-app devices, connected apps).
  */
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [scope, errorRes] = await requirePlatformScope();
-  if (errorRes) return errorRes;
+  const scope = await authorize(["platform.users.set_password", "org.users.set_password"]);
+  if (scope instanceof Response) return scope;
 
   const { id } = await params;
 
@@ -43,12 +41,7 @@ export async function PUT(
 
   const passwordHash = await bcrypt.hash(parsed.data.newPassword, 12);
 
-  await db
-    .update(users)
-    .set({ passwordHash, updatedAt: new Date() })
-    .where(eq(users.id, target.id));
-
-  await burnUserTokens(target.id);
+  await setAccountPassword(target.id, passwordHash);
 
   return Response.json({ success: true });
 }

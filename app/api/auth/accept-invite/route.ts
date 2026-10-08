@@ -4,7 +4,7 @@ import { eq, and, gt, isNull } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { hashToken } from "@/lib/security";
-import { burnUserTokens } from "@/lib/account";
+import { setAccountPassword } from "@/lib/account";
 
 const acceptSchema = z.object({
   token: z.string().min(16).max(256),
@@ -58,14 +58,10 @@ export async function POST(request: Request) {
   // Hash new password and update user
   const passwordHash = await bcrypt.hash(password, 12);
 
-  await db
-    .update(users)
-    .set({ passwordHash, updatedAt: new Date() })
-    .where(eq(users.id, inviteToken.userId));
-
-  // Burn this and every other outstanding invite/reset link for the user -
-  // once a password is set, no older link may override it.
-  await burnUserTokens(inviteToken.userId);
+  // Stores the hash, burns this and every other outstanding invite/reset
+  // link, and ends every session that was signed in with the old password
+  // (this route accepts reset links too).
+  await setAccountPassword(inviteToken.userId, passwordHash);
 
   return Response.json({ message: "Konto erfolgreich aktiviert." });
 }
