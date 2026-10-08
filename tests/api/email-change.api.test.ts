@@ -432,9 +432,49 @@ describe("changing the login address", () => {
     const detail = await request(`/api/platform/users/${user.user.id}`, { jar: owner });
     expect(json(detail)).toMatchObject({ email: user.email, pendingEmail: { newEmail: next } });
 
+    // FA-1 / S2PA-4: whoever manages the account withdraws the waiting
+    // change (a mistyped address would otherwise block a correction for a
+    // day). Nobody outside the organisation can.
+    const withdraw = (jar?: CookieJar) =>
+      request(`/api/platform/users/${user.user.id}/email`, { method: "DELETE", jar });
+    expect((await withdraw()).status).toBe(401);
+    const otherOwner = await createUser({ role: "org_owner", orgId: world.orgB.id });
+    forgetLogins();
+    const stranger = await login(otherOwner.email, otherOwner.password);
+    expect((await withdraw(stranger)).status).toBe(404);
+    expect((await withdraw(own)).status).toBe(403);
+    expect(json(await request(`/api/platform/users/${user.user.id}`, { jar: owner }))).toMatchObject({
+      pendingEmail: { newEmail: next },
+    });
+    const cancelMark = await auditMark();
+    const withdrawn = await withdraw(owner);
+    expect(withdrawn.status, withdrawn.body).toBe(200);
+    expect(json(withdrawn)).toMatchObject({ success: true, pendingEmail: null });
+    const cancelEntries = await auditSince(cancelMark);
+    expect(cancelEntries.map((e) => e.action)).toEqual(["account.email_change.cancelled"]);
+    expect(secretsIn(cancelEntries, [next])).toEqual([]);
+    expect(json(await request(`/api/platform/users/${user.user.id}`, { jar: owner })).pendingEmail).toBeNull();
+    // The link that went to the withdrawn address is dead; nothing waits.
+    const oldToken = tokenOf(mailLink(confirmMail, "/invite/email"));
+    expect(json(await linkState(oldToken))).toMatchObject({ kind: "confirm", state: "cancelled" });
+    expect((await useLink(oldToken)).status).not.toBe(200);
+    expect(await userByEmail(next)).toBeNull();
+    const again = await withdraw(owner);
+    expect(again.status).toBe(404);
+    expect(json(again).error).toMatch(/wartet keine/);
+    expect((await request(`/api/platform/users/not-an-id/email`, { method: "DELETE", jar: owner })).status).toBe(404);
+
+    // Now the corrected address goes through.
+    const corrected = uniqueEmail("korrigiert");
+    const second = await change(corrected);
+    expect(second.status, second.body).toBe(200);
+    expect(json(second)).toMatchObject({ email: user.email, pendingEmail: { newEmail: corrected } });
+    const correctedMail = await waitForMail({ to: corrected, subject: "neue Anmelde-Adresse" });
+
     // Only the confirmation of the person makes it the login.
-    expect((await useLink(tokenOf(mailLink(confirmMail, "/invite/email")))).status).toBe(200);
-    expect((await userByEmail(next))?.id).toBe(user.user.id);
+    expect((await useLink(tokenOf(mailLink(correctedMail, "/invite/email")))).status).toBe(200);
+    expect((await userByEmail(corrected))?.id).toBe(user.user.id);
+    expect(await userByEmail(next)).toBeNull();
 
     // The own address cannot be changed on this route (no password is asked
     // here): an organisation owner does not manage their own account there.

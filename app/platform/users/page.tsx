@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { KeyRound, Loader2, Mail, Plus, Search, Send, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,7 @@ import {
   fmtDate,
   fmtDateTime,
   fmtRelativeDay,
+  PlatformRequestError,
   platformRequest,
   plural,
 } from "@/components/platform/format";
@@ -62,6 +63,14 @@ type UserRestaurant = Membership & {
 type Restaurant = { id: string; name: string; city: string | null; status: string; orgId: string | null; orgName: string | null };
 type Organisation = { id: string; name: string };
 type Invitation = PlatformInvitation & { manageable: boolean };
+/** A new login address that waits for the person's confirmation. */
+type PendingEmail = { newEmail: string; expiresAt: string };
+type AccountAnswer = {
+  email: string;
+  pendingEmail: PendingEmail | null;
+  emailChangeRequested?: boolean;
+  mailed?: boolean;
+};
 
 const PAGE_SIZE = 25;
 
@@ -143,6 +152,9 @@ export default function UsersPage() {
   const [pwMode, setPwMode] = useState(false);
   const [pw, setPw] = useState({ newPassword: "", confirm: "" });
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [pendingEmail, setPendingEmail] = useState<PendingEmail | null>(null);
+  // The account the dialog shows: an answer for another one is dropped.
+  const openId = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -176,6 +188,14 @@ export default function UsersPage() {
       setMemberships([]);
       setDetailError(message(err, "Die Restaurants der Person konnten nicht geladen werden."));
     }
+  }, []);
+
+  /** The waiting address is not part of the list; the account's own read has it. */
+  const loadPendingEmail = useCallback(async (userId: string) => {
+    const account = await platformRequest<AccountAnswer>(`/api/platform/users/${userId}`).catch(() => null);
+    if (openId.current !== userId || !account) return null;
+    setPendingEmail(account.pendingEmail ?? null);
+    return account;
   }, []);
 
   const filtered = useMemo(() => {
@@ -214,11 +234,15 @@ export default function UsersPage() {
     setPwMode(false);
     setPw({ newPassword: "", confirm: "" });
     setConfirmDelete(false);
+    setPendingEmail(null);
+    openId.current = user.id;
     void loadMemberships(user.id);
+    void loadPendingEmail(user.id);
   }
 
   function close() {
     if (busy) return;
+    openId.current = null;
     setSelectedId(null);
   }
 
@@ -317,7 +341,7 @@ export default function UsersPage() {
     await act(
       "account",
       async () => {
-        await platformRequest(`/api/platform/users/${selected.id}`, {
+        const saved = await platformRequest<AccountAnswer | null>(`/api/platform/users/${selected.id}`, {
           method: "PUT",
           json: {
             firstName: edit.firstName.trim(),
@@ -328,9 +352,39 @@ export default function UsersPage() {
             ...(platformWide ? { orgId: edit.orgId || null, accountRole: edit.accountRole } : {}),
           },
         });
-        return "Änderungen gespeichert.";
+        setPendingEmail(saved?.pendingEmail ?? null);
+        if (!saved?.emailChangeRequested || !saved.pendingEmail) return "Änderungen gespeichert.";
+        // The login stays the old address until the person confirms the
+        // link, so the field goes back to what is on file.
+        setEdit((f) => ({ ...f, email: saved.email }));
+        return saved.mailed === false
+          ? `Die neue Adresse ${saved.pendingEmail.newEmail} ist vorgemerkt, die E-Mail mit dem Bestätigungs-Link konnte aber nicht gesendet werden. Ziehen Sie die Änderung zurück und tragen Sie die Adresse erneut ein.`
+          : `Ein Bestätigungs-Link ist an ${saved.pendingEmail.newEmail} unterwegs. Die Adresse gilt, sobald die Person ihn bestätigt hat.`;
       },
       "Die Änderungen konnten nicht gespeichert werden.",
+    );
+  }
+
+  async function withdrawEmailChange() {
+    if (!selected || !pendingEmail) return;
+    const waiting = pendingEmail.newEmail;
+    await act(
+      "email-cancel",
+      async () => {
+        try {
+          await platformRequest(`/api/platform/users/${selected.id}/email`, { method: "DELETE" });
+        } catch (err) {
+          if (!(err instanceof PlatformRequestError) || err.status !== 404) throw err;
+          // Nothing waits any more: confirmed, cancelled by the person or
+          // run out in the meantime. Show the account as it is now.
+          const account = await loadPendingEmail(selected.id);
+          if (account) setEdit((f) => ({ ...f, email: account.email }));
+          return "Für dieses Konto wartet keine neue Adresse mehr: Die Änderung wurde inzwischen bestätigt, abgebrochen oder ist abgelaufen.";
+        }
+        setPendingEmail(null);
+        return `Die Änderung ist zurückgezogen. Der Link an ${waiting} gilt nicht mehr.`;
+      },
+      "Die Änderung konnte nicht zurückgezogen werden.",
     );
   }
 
@@ -820,6 +874,35 @@ export default function UsersPage() {
                 onChange={(e) => setEdit((f) => ({ ...f, email: e.target.value }))}
                 disabled={!canManageSelected}
               />
+              {pendingEmail && (
+                <div
+                  className="pl-4 leading-relaxed text-[var(--color-on-surface-variant)]"
+                  style={{ borderLeft: "4px solid var(--color-status-pending)" }}
+                  data-testid="pending-email"
+                >
+                  <p className="font-semibold text-[var(--color-on-surface)]">Neue Adresse wartet auf Bestätigung</p>
+                  <p className="mt-1">
+                    <span className="font-semibold text-[var(--color-on-surface)] [overflow-wrap:anywhere]">
+                      {pendingEmail.newEmail}
+                    </span>{" "}
+                    gilt, sobald die Person den Link bestätigt, der dorthin gesendet wurde (gültig bis{" "}
+                    {fmtDateTime(pendingEmail.expiresAt)}). Bis dahin meldet sie sich weiter mit{" "}
+                    <span className="[overflow-wrap:anywhere]">{selected.email}</span> an.
+                    {canManageSelected ? " Für eine andere Adresse ziehen Sie diese Änderung zuerst zurück." : ""}
+                  </p>
+                  {canManageSelected && (
+                    <button
+                      type="button"
+                      onClick={() => void withdrawEmailChange()}
+                      disabled={busy !== null}
+                      className="-mx-1.5 mt-1 min-h-11 sm:min-h-0 cursor-pointer rounded-[4px] px-1.5 py-1 font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)] disabled:cursor-default disabled:opacity-50"
+                    >
+                      {busy === "email-cancel" && <Loader2 className="mr-1.5 inline w-3.5 h-3.5 animate-spin" />}
+                      Änderung zurückziehen
+                    </button>
+                  )}
+                </div>
+              )}
               {platformWide && canManageSelected ? (
                 <>
                   <div className="flex flex-col gap-1">

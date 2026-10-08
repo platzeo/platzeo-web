@@ -330,6 +330,7 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p("POST", `${P}/users/invite`, PLATFORM_OR_ORG.usersManage),
   ...p("GET", `${P}/users/[id]`, PLATFORM_OR_ORG.usersRead),
   ...p(["PUT", "DELETE"], `${P}/users/[id]`, PLATFORM_OR_ORG.usersManage),
+  ...p("DELETE", `${P}/users/[id]/email`, PLATFORM_OR_ORG.usersManage),
   ...p("PUT", `${P}/users/[id]/password`, PLATFORM_OR_ORG.setPassword),
   ...p("POST", `${P}/users/[id]/resend-invite`, PLATFORM_OR_ORG.usersManage),
   ...p("POST", `${P}/users/[id]/reset-password`, PLATFORM_OR_ORG.usersManage),
