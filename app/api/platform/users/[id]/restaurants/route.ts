@@ -1,21 +1,22 @@
 import { type NextRequest } from "next/server";
 import { fieldErrors } from "@/lib/api-errors";
+import { apiError } from "@/lib/api-errors";
 import { db } from "@/lib/db";
-import { userRestaurants, restaurants } from "@/lib/db/schema";
+import { customRoles, organisations, userRestaurants, restaurants } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { roleLabel } from "@/lib/permissions/roles";
+import { DEFAULT_MEMBER_ROLE, membershipColumns, resolveRoleChoice } from "@/lib/permissions/team";
 import { change, recordEvent } from "@/lib/events";
 import { personName } from "@/lib/events/actor";
 import { membershipCreateApiSchema } from "@/lib/validations";
-import {
-  assignableMembershipRoles,
-  defaultMembershipRole,
-  loadManagedUser,
-  restaurantInScope,
-} from "@/lib/account";
+import { loadManagedUser, restaurantInScope } from "@/lib/account";
 
-/** GET /api/platform/users/[id]/restaurants - memberships of a user. */
+/**
+ * GET /api/platform/users/[id]/restaurants - memberships of a user, each
+ * with the role the person has in that restaurant (a built-in role, or
+ * "custom" with the custom role's id and name).
+ */
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -27,16 +28,29 @@ export async function GET(
   const [target, targetErr] = await loadManagedUser(scope, id, "read");
   if (targetErr) return targetErr;
 
-  const result = await db
+  const rows = await db
     .select({
       restaurantId: userRestaurants.restaurantId,
       role: userRestaurants.role,
+      customRoleId: customRoles.id,
+      customRoleName: customRoles.name,
       restaurantName: restaurants.name,
       restaurantSlug: restaurants.slug,
       restaurantCity: restaurants.city,
+      restaurantStatus: restaurants.status,
+      orgId: restaurants.orgId,
+      orgName: organisations.name,
     })
     .from(userRestaurants)
     .innerJoin(restaurants, eq(userRestaurants.restaurantId, restaurants.id))
+    .leftJoin(organisations, eq(organisations.id, restaurants.orgId))
+    .leftJoin(
+      customRoles,
+      and(
+        eq(customRoles.id, userRestaurants.customRoleId),
+        eq(customRoles.restaurantId, userRestaurants.restaurantId),
+      ),
+    )
     .where(
       and(
         eq(userRestaurants.userId, target.id),
@@ -46,10 +60,22 @@ export async function GET(
     )
     .orderBy(restaurants.name);
 
-  return Response.json(result);
+  return Response.json(
+    rows.map((r) => ({
+      ...r,
+      role: r.customRoleId ? "custom" : r.role,
+      roleLabel: r.customRoleId ? (r.customRoleName ?? "") : roleLabel(r.role),
+    })),
+  );
 }
 
-/** POST /api/platform/users/[id]/restaurants - attach a user to a restaurant. */
+/**
+ * POST /api/platform/users/[id]/restaurants - attach a user to a restaurant.
+ * Body `{ restaurantId, role }` or `{ restaurantId, customRoleId }`. The role
+ * is the one the caller names; without one it is the weakest everyday role
+ * ("Empfang"). The account role is never taken over: it says nothing about
+ * what the person should do in this restaurant.
+ */
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -82,26 +108,24 @@ export async function POST(
     return Response.json({ error: "Restaurant nicht gefunden", code: "NOT_FOUND" }, { status: 404 });
   }
 
-  // A membership never carries a role above the restaurant, whoever asks.
-  const role = parsed.data.role ?? defaultMembershipRole(target.role);
-  if (!assignableMembershipRoles().includes(role)) {
-    return Response.json(
-      {
-        error: "Diese Rolle kann in einem Restaurant nicht vergeben werden.",
-        code: "INVALID_ROLE",
-        allowed: assignableMembershipRoles(),
-      },
-      { status: 400 }
-    );
+  // An account of another organisation is not put into a team over the
+  // person's head: the invitation (POST /api/platform/users/invite) asks them.
+  if (target.orgId && restaurant.orgId && target.orgId !== restaurant.orgId) {
+    return apiError("OTHER_ORGANISATION");
   }
+
+  // A membership never carries a role above the restaurant, whoever asks;
+  // a custom role must be one of this restaurant.
+  const choice = await resolveRoleChoice(restaurant.id, {
+    role: parsed.data.role ?? (parsed.data.customRoleId ? undefined : DEFAULT_MEMBER_ROLE),
+    customRoleId: parsed.data.customRoleId,
+  });
+  if (choice instanceof Response) return choice;
+  const roleName = choice.kind === "custom" ? choice.name : roleLabel(choice.role);
 
   const [assignment] = await db
     .insert(userRestaurants)
-    .values({
-      userId: target.id,
-      restaurantId: restaurant.id,
-      role: role as (typeof userRestaurants.$inferInsert)["role"],
-    })
+    .values({ userId: target.id, restaurantId: restaurant.id, ...membershipColumns(choice) })
     .onConflictDoNothing()
     .returning();
 
@@ -117,12 +141,17 @@ export async function POST(
     restaurantId: restaurant.id,
     organisationId: restaurant.orgId,
     entity: { type: "user", id: target.id, label: personName(target) },
-    changes: change("role", null, roleLabel(role)),
+    changes: change("role", null, roleName),
     reauthorize: { userId: target.id },
   });
 
   return Response.json(
-    { ...assignment, restaurantName: restaurant.name },
+    {
+      ...assignment,
+      role: choice.kind === "custom" ? "custom" : choice.role,
+      roleLabel: roleName,
+      restaurantName: restaurant.name,
+    },
     { status: 201 }
   );
 }

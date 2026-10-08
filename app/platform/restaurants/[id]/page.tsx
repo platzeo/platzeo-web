@@ -1,303 +1,407 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { use, useCallback, useEffect, useId, useState } from "react";
 import Link from "next/link";
-import { use } from "react";
-import {
-  ChevronLeft,
-  ExternalLink,
-  Pencil,
-  Ban,
-  Check,
-  Globe,
-  Mail,
-  MapPin,
-  CalendarDays,
-  Users,
-  TrendingUp,
-  Loader2,
-  Plus,
-  X,
-  Store,
-} from "lucide-react";
+import { Ban, Check, ChevronLeft, ExternalLink, Loader2, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
-import { api, ApiError } from "@/lib/api";
+import { useAccess } from "@/components/access-provider";
 import { PLANS as PLAN_DEFS, formatEur, isPlanId } from "@/lib/billing/plans";
+import type { GateClosedReason } from "@/lib/billing/gate";
+import type { PlatformInvitation } from "@/lib/platform/invitations";
 import { ArchiveAction } from "@/components/platform/overview/archive-restaurant";
-import { ROLE_LABELS } from "@/components/account/account-settings";
+import {
+  fmtDate,
+  fmtDateTime,
+  gateReasonText,
+  platformRequest,
+  plural,
+  restaurantStatusText,
+} from "@/components/platform/format";
+import {
+  MembershipRoleSelect,
+  roleBody,
+  roleValue,
+} from "@/components/platform/membership-roles";
+import { Cell, Row, Rows } from "@/components/platform/rows";
 import { cn } from "@/lib/utils";
 
-type RestaurantStatus = "active" | "trial" | "suspended" | "setup" | "archived";
-
-const statusConfig: Record<RestaurantStatus, { label: string; dot: string }> = {
-  active:    { label: "Aktiv",       dot: "bg-[var(--color-status-confirmed)]" },
-  trial:     { label: "Trial",       dot: "bg-[var(--color-status-pending)]" },
-  setup:     { label: "Einrichtung", dot: "bg-[var(--color-status-seated)]" },
-  suspended: { label: "Gesperrt",    dot: "bg-[var(--color-status-no-show)]" },
-  archived:  { label: "Archiviert",  dot: "bg-[var(--color-outline)]" },
+type Restaurant = {
+  id: string;
+  name: string;
+  slug: string;
+  status: string;
+  address: string | null;
+  city: string | null;
+  ownerEmail: string | null;
+  orgId: string | null;
+  orgName: string | null;
+  orgPlan: string | null;
+  createdAt: string;
+  archivedAt: string | null;
+  tableCount: number;
+  reservationCount: number;
+  countedThisMonth: number;
+  booking: { open: boolean; reasons: GateClosedReason[]; pausedReason: string | null };
+  setup: { hasHours: boolean; hasTables: boolean } | null;
+  lock: { reason: string | null; lockedAt: string; statusBefore: string | null } | null;
 };
 
-const linkClass = "text-[var(--color-primary)] underline underline-offset-2 hover:opacity-80";
+type Member = {
+  userId: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  role: string;
+  roleLabel: string;
+  customRoleId: string | null;
+  lastLoginAt: string | null;
+  invitePending: boolean;
+};
+
+type Organisation = { id: string; name: string; plan: string };
+
+const STATUS_DOT: Record<string, string> = {
+  active: "bg-[var(--color-status-confirmed)]",
+  trial: "bg-[var(--color-status-confirmed)]",
+  setup: "bg-[var(--color-status-seated)]",
+  suspended: "bg-[var(--color-status-no-show)]",
+  archived: "bg-[var(--color-outline)]",
+};
+
+const linkClass =
+  "text-[var(--color-primary)] underline decoration-[var(--color-outline-variant)] underline-offset-2 hover:decoration-[var(--color-primary)]";
 
 const TABS = [
-  { id: "overview",    label: "Übersicht" },
-  { id: "settings",   label: "Einstellungen" },
-  { id: "users",      label: "Nutzer" },
-  { id: "billing",    label: "Billing" },
+  { id: "overview", label: "Übersicht" },
+  { id: "settings", label: "Einstellungen" },
+  { id: "users", label: "Nutzer" },
+  { id: "billing", label: "Abrechnung" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
-// "Archiviert" is not a choice here: archiving and restoring have their own
-// actions, because they free and take a place in the organisation's plan.
-const STATUSES = [
-  { value: "active",    label: "Aktiv" },
-  { value: "trial",     label: "Trial" },
-  { value: "setup",     label: "Einrichtung" },
-  { value: "suspended", label: "Gesperrt" },
-];
+const INVITATION_STATE: Record<string, string> = {
+  pending: "Einladung offen",
+  expired: "Einladung abgelaufen",
+  declined: "Einladung abgelehnt",
+};
 
-const ROLES = [
-  { value: "restaurant_owner", label: "Restaurant Owner" },
-  { value: "manager",          label: "Manager" },
-  { value: "host",             label: "Host" },
-];
+function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-[var(--color-on-surface-variant)]">{label}</dt>
+      <dd className="text-sm text-[var(--color-on-surface)] break-words">{children}</dd>
+    </div>
+  );
+}
+
+function message(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
 
 export default function RestaurantDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const [restaurant, setRestaurant] = useState<any>(null);
-  const [orgs, setOrgs] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const ids = useId();
+  const { canAccount } = useAccess();
+  const mayManage = canAccount("platform.restaurants.manage");
+  const mayLock = canAccount("platform.restaurants.suspend");
+  const mayManageUsers = canAccount("platform.users.manage") || canAccount("org.users.manage");
+  const mayEnter =
+    canAccount("platform.impersonate") || canAccount("platform.support.enter") || canAccount("org.restaurants.enter");
+  const mayReadUsers = canAccount("platform.users.read") || canAccount("org.users.read");
+
+  const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
+  const [orgs, setOrgs] = useState<Organisation[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [enterError, setEnterError] = useState<string | null>(null);
-
+  const [notice, setNotice] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("overview");
-  const [editMode, setEditMode] = useState(false);
 
-  // Settings form state
-  const [settingsForm, setSettingsForm] = useState({
-    name: "", slug: "", status: "active", orgId: "",
-  });
+  // Settings form
+  const [form, setForm] = useState({ name: "", slug: "", orgId: "" });
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const [entering, setEntering] = useState(false);
+
+  // Lock and unlock
+  const [lockDialog, setLockDialog] = useState<"lock" | "unlock" | null>(null);
+  const [lockReason, setLockReason] = useState("");
+  const [lockBusy, setLockBusy] = useState(false);
+  const [lockError, setLockError] = useState<string | null>(null);
 
   // Users tab
-  const [restaurantUsers, setRestaurantUsers] = useState<any[]>([]);
-  const [usersLoading, setUsersLoading] = useState(false);
+  const [members, setMembers] = useState<Member[] | null>(null);
+  const [invitations, setInvitations] = useState<(PlatformInvitation & { manageable: boolean })[]>([]);
+  const [busyUser, setBusyUser] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<Member | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
   const [showInvite, setShowInvite] = useState(false);
-  const [inviteForm, setInviteForm] = useState({ firstName: "", lastName: "", email: "", role: "host" });
-  const [inviteLoading, setInviteLoading] = useState(false);
+  const [invite, setInvite] = useState({ firstName: "", lastName: "", email: "", role: "role:host" });
+  const [inviteBusy, setInviteBusy] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
-  // Billing tab
-  const [billing, setBilling] = useState<any>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      try {
-        const [r, orgList] = await Promise.all([
-          api.platform.getRestaurant(id),
-          api.platform.getOrganisations(),
-        ]);
-        if (cancelled) return;
-        setRestaurant(r);
-        setOrgs(orgList || []);
-        setSettingsForm({
-          name: r.name || "",
-          slug: r.slug || "",
-          status: r.status || "active",
-          orgId: r.orgId || "",
-        });
-      } catch (err: any) {
-        if (!cancelled) setError(err.message);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+  const load = useCallback(async () => {
+    try {
+      const r = await platformRequest<Restaurant>(`/api/platform/restaurants/${id}`);
+      setRestaurant(r);
+      setForm({ name: r.name ?? "", slug: r.slug ?? "", orgId: r.orgId ?? "" });
+      setLoadError(null);
+      return r;
+    } catch (err) {
+      setLoadError(message(err, "Das Restaurant konnte nicht geladen werden."));
+      return null;
     }
-    load();
-    return () => { cancelled = true; };
   }, [id]);
 
-  // Load users when switching to users tab
   useEffect(() => {
-    if (tab === "users") loadRestaurantUsers();
-    if (tab === "billing") loadBilling();
-  }, [tab]);
+    void load();
+    platformRequest<Organisation[]>("/api/platform/organisations")
+      .then((list) => setOrgs(list ?? []))
+      .catch(() => setOrgs([]));
+  }, [load]);
 
-  async function loadRestaurantUsers() {
-    setUsersLoading(true);
+  const loadUsers = useCallback(async () => {
     try {
-      const data = await api.platform.getRestaurantUsers(id);
-      setRestaurantUsers(data || []);
-    } catch {
-      setRestaurantUsers([]);
-    } finally {
-      setUsersLoading(false);
+      const [list, open] = await Promise.all([
+        platformRequest<Member[]>(`/api/platform/restaurants/${id}/users`),
+        platformRequest<(PlatformInvitation & { manageable: boolean })[]>(
+          `/api/platform/invitations?restaurantId=${id}`,
+        ),
+      ]);
+      setMembers(list ?? []);
+      setInvitations(open ?? []);
+    } catch (err) {
+      setMembers([]);
+      setError(message(err, "Die Nutzer konnten nicht geladen werden."));
     }
-  }
+  }, [id]);
 
-  async function loadBilling() {
-    try {
-      const data = await api.platform.getBilling();
-      setBilling(data);
-    } catch {}
-  }
+  useEffect(() => {
+    if (tab === "users" && mayReadUsers) void loadUsers();
+  }, [tab, mayReadUsers, loadUsers]);
 
-  async function handleSave() {
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!restaurant) return;
     setSaving(true);
+    setError(null);
+    setFormErrors({});
     try {
-      // No plan and no custom domain: the plan belongs to the organisation,
-      // and custom domains are not routed yet (the field is hidden).
-      const updated = await api.platform.updateRestaurant(id, {
-        name: settingsForm.name,
-        slug: settingsForm.slug,
-        // An archived restaurant leaves the archive through "Wiederherstellen".
-        ...(restaurant.status === "archived" ? {} : { status: settingsForm.status }),
-        orgId: settingsForm.orgId || null,
+      // No plan, no status and no custom domain: the plan belongs to the
+      // organisation, the status has its own actions, and custom domains are
+      // not routed yet.
+      const res = await fetch(`/api/platform/restaurants/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: form.name,
+          slug: form.slug,
+          ...(form.orgId && form.orgId !== restaurant.orgId ? { orgId: form.orgId } : {}),
+        }),
       });
-      const org = orgs.find((o) => o.id === updated.orgId);
-      setRestaurant({
-        ...restaurant,
-        ...updated,
-        orgName: org?.name ?? null,
-        orgPlan: org?.plan ?? null,
-      });
-      setEditMode(false);
-    } catch (err: any) {
-      setError(err.message);
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setFormErrors((body?.errors as Record<string, string>) ?? {});
+        setError(body?.error ?? "Die Änderungen konnten nicht gespeichert werden.");
+        return;
+      }
+      await load();
+      setNotice("Änderungen gespeichert.");
+    } catch {
+      setError("Der Server ist nicht erreichbar. Bitte versuchen Sie es erneut.");
     } finally {
       setSaving(false);
     }
   }
 
-  async function handleStatusChange(newStatus: RestaurantStatus) {
+  async function sendLock() {
+    if (!restaurant || !lockDialog) return;
+    const reason = lockReason.trim();
+    if (lockDialog === "lock" && reason.length < 5) {
+      setLockError("Bitte geben Sie einen Grund an. Die Inhaberin oder der Inhaber liest ihn auf der Sperrseite.");
+      return;
+    }
+    setLockBusy(true);
+    setLockError(null);
     try {
-      const updated = await api.platform.updateRestaurantStatus(id, newStatus);
-      setRestaurant({ ...restaurant, ...updated });
-      setSettingsForm((f) => ({ ...f, status: newStatus }));
-    } catch (err: any) {
-      setError(err.message);
+      await platformRequest(`/api/platform/restaurants/${id}/status`, {
+        method: "PATCH",
+        json: { status: lockDialog === "lock" ? "suspended" : "active", reason },
+      });
+      const fresh = await load();
+      setNotice(
+        lockDialog === "lock"
+          ? `${restaurant.name} ist gesperrt.`
+          : fresh?.status === "setup"
+            ? `${restaurant.name} ist wieder freigegeben und zurück in der Einrichtung. Online geht es über die ersten Schritte im Restaurant.`
+            : `${restaurant.name} ist wieder freigegeben.`,
+      );
+      setLockDialog(null);
+      setLockReason("");
+    } catch (err) {
+      setLockError(message(err, "Das hat nicht geklappt. Bitte versuchen Sie es erneut."));
+    } finally {
+      setLockBusy(false);
     }
   }
 
   /** Bring an archived restaurant back; the plan needs a free place. */
-  async function handleRestore() {
+  async function restore() {
+    if (!restaurant) return;
     setRestoring(true);
     setError(null);
     try {
-      const res = await fetch(`/api/platform/restaurants/${id}/restore`, { method: "POST" });
-      const body = await res.json().catch(() => null);
-      if (!res.ok) {
-        setError(body?.error ?? "Das Restaurant konnte nicht wiederhergestellt werden.");
-        return;
-      }
-      setRestaurant({ ...restaurant, status: body.status, archivedAt: null });
-      setSettingsForm((f) => ({ ...f, status: body.status }));
+      await platformRequest(`/api/platform/restaurants/${id}/restore`, { method: "POST" });
+      await load();
       setNotice(`${restaurant.name} ist wiederhergestellt.`);
-    } catch {
-      setError("Das Restaurant konnte nicht wiederhergestellt werden.");
+    } catch (err) {
+      setError(message(err, "Das Restaurant konnte nicht wiederhergestellt werden."));
     } finally {
       setRestoring(false);
     }
   }
 
-  async function handleInviteUser() {
-    if (!inviteForm.email || !inviteForm.firstName || !inviteForm.lastName) return;
-    setInviteLoading(true);
+  async function enter() {
+    setEntering(true);
+    setError(null);
+    try {
+      await platformRequest("/api/platform/impersonate", { json: { restaurantId: id } });
+      window.location.href = "/admin/dashboard";
+    } catch (err) {
+      setError(message(err, "Der Restaurant-Admin konnte nicht geöffnet werden."));
+      setEntering(false);
+    }
+  }
+
+  async function changeRole(member: Member, value: string) {
+    setBusyUser(member.userId);
+    setError(null);
+    try {
+      await platformRequest(`/api/platform/users/${member.userId}/restaurants/${id}`, {
+        method: "PATCH",
+        json: roleBody(value),
+      });
+      await loadUsers();
+    } catch (err) {
+      setError(message(err, "Die Rolle konnte nicht geändert werden."));
+    } finally {
+      setBusyUser(null);
+    }
+  }
+
+  async function removeMember() {
+    if (!removing) return;
+    setBusyUser(removing.userId);
+    setRemoveError(null);
+    try {
+      await platformRequest(`/api/platform/users/${removing.userId}/restaurants/${id}`, { method: "DELETE" });
+      setRemoving(null);
+      await loadUsers();
+    } catch (err) {
+      setRemoveError(message(err, "Die Zuordnung konnte nicht entfernt werden."));
+    } finally {
+      setBusyUser(null);
+    }
+  }
+
+  async function sendInvite(e: React.FormEvent) {
+    e.preventDefault();
+    setInviteBusy(true);
     setInviteError(null);
     try {
-      let message: string;
-      try {
-        // Account + restaurant membership are created atomically server-side.
-        const user = await api.platform.inviteUser({
-          ...inviteForm,
+      const body = roleBody(invite.role);
+      const sent = await platformRequest<{ email: string; emailSent: boolean }>("/api/platform/users/invite", {
+        json: {
+          firstName: invite.firstName.trim(),
+          lastName: invite.lastName.trim(),
+          email: invite.email.trim(),
           restaurantId: id,
-          restaurantRole: inviteForm.role,
-        });
-        message = user.emailSent
-          ? `Einladung an ${user.email} gesendet.`
-          : `Nutzer angelegt, aber die Einladungs-E-Mail konnte nicht gesendet werden. Unter „Nutzer“ kann die Einladung erneut gesendet werden.`;
-      } catch (err) {
-        // The e-mail already has an account: attach it to this restaurant
-        // instead of failing - that is what the admin wanted anyway.
-        if (err instanceof ApiError && err.status === 409 && err.body.existingUserId) {
-          await api.platform.assignUserRestaurant(err.body.existingUserId, id, inviteForm.role);
-          message = `${inviteForm.email.trim()} hat bereits ein Konto und wurde diesem Restaurant zugewiesen.`;
-        } else {
-          throw err;
-        }
-      }
+          ...("customRoleId" in body ? body : { restaurantRole: body.role }),
+        },
+      });
       setShowInvite(false);
-      setInviteForm({ firstName: "", lastName: "", email: "", role: "host" });
-      setNotice(message);
-      await loadRestaurantUsers();
-    } catch (err: any) {
-      setInviteError(err.message);
+      setInvite({ firstName: "", lastName: "", email: "", role: "role:host" });
+      setNotice(
+        sent.emailSent
+          ? `Einladung an ${sent.email} gesendet. Die Person gehört zum Team, sobald sie die Einladung angenommen hat.`
+          : `Die Einladung für ${sent.email} ist angelegt, die E-Mail konnte aber nicht gesendet werden. Senden Sie sie in der Liste erneut.`,
+      );
+      await loadUsers();
+    } catch (err) {
+      setInviteError(message(err, "Die Einladung konnte nicht gesendet werden."));
     } finally {
-      setInviteLoading(false);
+      setInviteBusy(false);
     }
   }
 
-  async function handleRemoveUser(userId: string) {
+  async function invitationAction(invitation: PlatformInvitation, action: "resend" | "withdraw") {
+    setBusyUser(invitation.id);
+    setError(null);
     try {
-      await api.platform.removeUserRestaurant(userId, id);
-      await loadRestaurantUsers();
-    } catch (err: any) {
-      setError(err.message);
+      if (action === "resend") {
+        await platformRequest(`/api/platform/invitations/${invitation.id}/resend`, { method: "POST" });
+        setNotice(`Einladung an ${invitation.email} erneut gesendet.`);
+      } else {
+        await platformRequest(`/api/platform/invitations/${invitation.id}`, { method: "DELETE" });
+        setNotice(`Die Einladung für ${invitation.email} ist zurückgezogen.`);
+      }
+      await loadUsers();
+    } catch (err) {
+      setError(message(err, "Das hat nicht geklappt. Bitte versuchen Sie es erneut."));
+    } finally {
+      setBusyUser(null);
     }
   }
 
-  if (loading) {
+  if (!restaurant) {
     return (
-      <div className="flex-1 flex items-center justify-center">
-        <Loader2 className="w-6 h-6 animate-spin text-[var(--color-outline)]" />
-      </div>
-    );
-  }
-
-  if (error && !restaurant) {
-    return (
-      <div className="flex-1 flex items-center justify-center">
-        <p className="text-sm text-[var(--color-error)]">{error}</p>
+      <div className="flex-1 flex items-center justify-center px-4">
+        {loadError ? (
+          <p role="alert" className="text-sm text-[var(--color-error)]">{loadError}</p>
+        ) : (
+          <Loader2 className="w-6 h-6 animate-spin text-[var(--color-outline)]" />
+        )}
       </div>
     );
   }
 
   const archived = restaurant.status === "archived";
-  const status = (archived ? "archived" : settingsForm.status || restaurant.status) as RestaurantStatus;
-  const statusCfg = statusConfig[status] ?? { label: status, dot: "bg-[var(--color-outline)]" };
+  const locked = restaurant.status === "suspended";
+  const inSetup = restaurant.status === "setup";
   // A restaurant has no plan of its own: the one that applies is its
   // organisation's, and it is changed there.
-  const orgPlanId: unknown = restaurant.orgPlan;
-  const orgPlan = isPlanId(orgPlanId) ? PLAN_DEFS[orgPlanId] : null;
+  const orgPlan = isPlanId(restaurant.orgPlan) ? PLAN_DEFS[restaurant.orgPlan] : null;
   const planLabel = orgPlan ? orgPlan.name : "Kein Tarif";
   const billingHref = restaurant.orgId ? `/platform/billing?org=${restaurant.orgId}` : null;
+  const missing = restaurant.setup
+    ? [!restaurant.setup.hasHours ? "Öffnungszeiten" : null, !restaurant.setup.hasTables ? "ein Tisch" : null].filter(Boolean)
+    : [];
+  const address = [restaurant.address, restaurant.city].filter(Boolean).join(", ");
 
   return (
-    <div className="flex-1 flex flex-col">
-      {/* Header */}
-      <header className="pl-14 pr-4 md:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
+    <div className="flex-1 flex flex-col min-w-0">
+      <header className="pl-14 pr-4 md:px-8 pt-4 sm:pt-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-          <div className="flex min-w-0 items-center gap-3">
+          <div className="flex min-w-0 items-start gap-2">
             <Link
               href="/platform/restaurants"
-              className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors flex-shrink-0"
+              aria-label="Zurück zur Restaurantliste"
+              className="-ml-2 w-11 h-11 sm:w-8 sm:h-8 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors flex-shrink-0"
             >
               <ChevronLeft className="w-4 h-4" />
             </Link>
             <div className="min-w-0">
-              <h1 className="font-display text-xl font-semibold text-[var(--color-on-surface)] break-words">
+              <h1 className="font-display text-lg sm:text-xl font-semibold text-[var(--color-on-surface)] break-words">
                 {restaurant.name}
               </h1>
               <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-[var(--color-on-surface-variant)]">
-                <span>{restaurant.slug}.platzeo.de</span>
+                <span className="break-all">{restaurant.slug}.platzeo.de</span>
                 <span aria-hidden>·</span>
                 <span className="inline-flex items-center gap-1.5" data-testid="restaurant-status">
-                  <span className={`w-1.5 h-1.5 rounded-full ${statusCfg.dot}`} aria-hidden />
-                  {statusCfg.label}
+                  <span className={`w-1.5 h-1.5 rounded-full ${STATUS_DOT[restaurant.status] ?? "bg-[var(--color-outline)]"}`} aria-hidden />
+                  {restaurantStatusText(restaurant.status)}
                 </span>
                 <span aria-hidden>·</span>
                 <span data-testid="restaurant-plan">
@@ -308,52 +412,64 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <a
-              href={`/${restaurant.slug}`}
-              target="_blank"
-              className="flex items-center gap-1.5 text-xs text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] transition-colors px-3 h-8 rounded-md hover:bg-[var(--color-surface-container)] border border-[var(--color-surface-container-high)]"
-            >
-              <ExternalLink className="w-3 h-3" />
-              Buchungsseite
-            </a>
-            <Button
-              size="sm"
-              variant={editMode ? "primary" : "secondary"}
-              onClick={() => editMode ? handleSave() : setEditMode(true)}
-              disabled={saving}
-            >
-              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : editMode ? <><Check className="w-3.5 h-3.5" /> Speichern</> : <><Pencil className="w-3.5 h-3.5" /> Bearbeiten</>}
-            </Button>
-            {archived ? (
-              <Button size="sm" variant="tertiary" onClick={handleRestore} disabled={restoring}>
-                {restoring ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                Wiederherstellen
-              </Button>
-            ) : status !== "suspended" ? (
-              <Button size="sm" variant="destructive" onClick={() => handleStatusChange("suspended")}>
-                <Ban className="w-3.5 h-3.5" />
-                Sperren
-              </Button>
-            ) : (
-              <Button size="sm" variant="tertiary" onClick={() => handleStatusChange("active")}>
-                <Check className="w-3.5 h-3.5" />
-                Reaktivieren
+            {mayEnter && (
+              <Button size="sm" variant="secondary" onClick={enter} disabled={entering} className="max-sm:h-11">
+                {entering ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ExternalLink className="w-3.5 h-3.5" />}
+                Restaurant-Admin öffnen
               </Button>
             )}
+            {archived
+              ? mayManage && (
+                  <Button size="sm" variant="secondary" onClick={restore} disabled={restoring} className="max-sm:h-11">
+                    {restoring ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                    Wiederherstellen
+                  </Button>
+                )
+              : mayLock &&
+                (locked ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="max-sm:h-11"
+                    onClick={() => {
+                      setLockReason("");
+                      setLockError(null);
+                      setLockDialog("unlock");
+                    }}
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    Reaktivieren
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    className="max-sm:h-11"
+                    onClick={() => {
+                      setLockReason("");
+                      setLockError(null);
+                      setLockDialog("lock");
+                    }}
+                  >
+                    <Ban className="w-3.5 h-3.5" />
+                    Sperren
+                  </Button>
+                ))}
           </div>
         </div>
 
-        {/* Tabs */}
-        <div className="flex gap-0 mt-4 -mb-5 overflow-x-auto border-b border-[var(--color-surface-container)]">
+        <div role="tablist" aria-label="Bereiche" className="flex gap-0 mt-3 -mb-px -ml-12 md:ml-0 overflow-x-auto">
           {TABS.map(({ id: tid, label }) => (
             <button
               key={tid}
+              role="tab"
+              aria-selected={tab === tid}
               onClick={() => setTab(tid)}
               className={cn(
-                "px-4 py-2 text-sm font-medium border-b-2 transition-colors",
+                "px-2 sm:px-4 min-h-11 text-sm font-medium border-b-2 transition-colors whitespace-nowrap cursor-pointer",
                 tab === tid
                   ? "border-[var(--color-primary)] text-[var(--color-primary)]"
-                  : "border-transparent text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
+                  : "border-transparent text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]",
               )}
             >
               {label}
@@ -362,390 +478,509 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
         </div>
       </header>
 
-      {error && (
-        <div className="mx-8 mt-4 p-3 rounded-lg bg-[var(--color-error-container)] text-sm text-[var(--color-error)] flex items-center justify-between">
-          {error}
-          <button onClick={() => setError(null)}><X className="w-4 h-4" /></button>
-        </div>
-      )}
+      <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 min-w-0">
+        <div className="max-w-[1040px] space-y-6">
+          {error && (
+            <p role="alert" className="flex items-start justify-between gap-3 text-sm text-[var(--color-error)]">
+              <span className="min-w-0 break-words">{error}</span>
+              <button type="button" aria-label="Meldung schließen" onClick={() => setError(null)} className="flex-shrink-0 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </p>
+          )}
+          {notice && (
+            <p role="status" className="flex items-start justify-between gap-3 text-sm text-[var(--color-primary)]">
+              <span className="min-w-0 break-words">{notice}</span>
+              <button type="button" aria-label="Meldung schließen" onClick={() => setNotice(null)} className="flex-shrink-0 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </p>
+          )}
 
-      {notice && (
-        <div className="mx-8 mt-4 p-3 rounded-lg bg-[var(--color-tertiary-container)] text-sm text-[var(--color-tertiary)] flex items-center justify-between">
-          {notice}
-          <button onClick={() => setNotice(null)}><X className="w-4 h-4" /></button>
-        </div>
-      )}
-
-      <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 overflow-y-auto">
-
-        {/* ── Overview tab ── */}
-        {tab === "overview" && (
-          <div className="space-y-6">
-            <div className="grid grid-cols-3 gap-4">
-              <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-5 flex items-start gap-4" style={{ boxShadow: "var(--shadow-ambient)" }}>
-                <div className="w-10 h-10 rounded-md bg-[var(--color-primary)]/8 flex items-center justify-center flex-shrink-0">
-                  <CalendarDays className="w-5 h-5 text-[var(--color-primary)]" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">Reservierungen</p>
-                  <p className="font-display text-2xl font-semibold text-[var(--color-on-surface)] mt-1">{restaurant.reservationCount || 0}</p>
-                </div>
-              </div>
-              <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-5 flex items-start gap-4" style={{ boxShadow: "var(--shadow-ambient)" }}>
-                <div className="w-10 h-10 rounded-md bg-[var(--color-tertiary-container)] flex items-center justify-center flex-shrink-0">
-                  <TrendingUp className="w-5 h-5 text-[var(--color-tertiary)]" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">Tische</p>
-                  <p className="font-display text-2xl font-semibold text-[var(--color-on-surface)] mt-1">{restaurant.tableCount || 0}</p>
-                </div>
-              </div>
-              <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-5 flex items-start gap-4" style={{ boxShadow: "var(--shadow-ambient)" }}>
-                <div className="w-10 h-10 rounded-md bg-[var(--color-primary)]/8 flex items-center justify-center flex-shrink-0">
-                  <Users className="w-5 h-5 text-[var(--color-primary)]" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">Tarif der Organisation</p>
-                  <p className="font-display text-2xl font-semibold text-[var(--color-on-surface)] mt-1">{planLabel}</p>
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-6">
-              <div className="col-span-2 bg-[var(--color-surface-container-lowest)] rounded-lg" style={{ boxShadow: "var(--shadow-ambient)" }}>
-                <div className="px-6 py-4 border-b border-[var(--color-surface-container)]">
-                  <h3 className="font-display text-sm font-semibold text-[var(--color-on-surface)]">Kontaktinformationen</h3>
-                </div>
-                <div className="px-6 py-5 space-y-4">
-                  {[
-                    { icon: MapPin,      label: "Adresse",       value: `${restaurant.address || restaurant.city || ""}, Deutschland` },
-                    { icon: Mail,        label: "Inhaber E-Mail", value: restaurant.ownerEmail || "-" },
-                    { icon: Globe,       label: "Buchungsseite",  value: `${restaurant.slug}.platzeo.de` },
-                  ].map(({ icon: Icon, label, value }) => (
-                    <div key={label} className="flex items-center gap-4">
-                      <div className="w-8 h-8 rounded-md bg-[var(--color-surface-container-low)] flex items-center justify-center flex-shrink-0">
-                        <Icon className="w-3.5 h-3.5 text-[var(--color-on-surface-variant)]" />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">{label}</p>
-                        <p className="text-sm text-[var(--color-on-surface)] truncate">{value}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-4">
-                <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-5 space-y-3" style={{ boxShadow: "var(--shadow-ambient)" }}>
-                  <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">Account-Details</p>
-                  {[
-                    { label: "Erstellt",     value: restaurant.createdAt ? new Date(restaurant.createdAt).toLocaleDateString("de") : "-" },
-                    { label: "Organisation", value: restaurant.orgName ?? "Einzelbetrieb" },
-                    { label: "Trial endet",  value: restaurant.trialEndsAt ? new Date(restaurant.trialEndsAt).toLocaleDateString("de") : "-" },
-                  ].map(({ label, value }) => (
-                    <div key={label} className="flex justify-between text-sm">
-                      <span className="text-[var(--color-on-surface-variant)]">{label}</span>
-                      <span className="font-medium text-[var(--color-on-surface)]">{value}</span>
-                    </div>
-                  ))}
-                </div>
-                <button
-                  onClick={async () => {
-                    setEnterError(null);
-                    try {
-                      const res = await fetch("/api/platform/impersonate", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ restaurantId: id }),
-                      });
-                      if (!res.ok) {
-                        const body = await res.json().catch(() => null);
-                        setEnterError(body?.error ?? "Der Restaurant-Admin konnte nicht geöffnet werden.");
-                        return;
-                      }
-                      window.location.href = "/admin/dashboard";
-                    } catch {
-                      setEnterError("Der Restaurant-Admin konnte nicht geöffnet werden.");
-                    }
-                  }}
-                  className="flex items-center justify-center gap-2 w-full h-9 rounded-lg border-2 border-dashed border-[var(--color-outline-variant)] text-sm text-[var(--color-on-surface-variant)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition-colors"
+          {/* ── Overview ── */}
+          {tab === "overview" && (
+            <div className="space-y-6">
+              {locked && (
+                <div
+                  data-testid="lock-notice"
+                  className="pl-4 text-sm leading-relaxed text-[var(--color-on-surface)]"
+                  style={{ borderLeft: "4px solid var(--color-error)" }}
                 >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  Restaurant-Admin öffnen
-                </button>
-                {enterError && (
-                  <p role="alert" className="text-sm text-[var(--color-error)]">
-                    {enterError}
+                  <p className="font-medium">
+                    Gesperrt{restaurant.lock ? ` seit ${fmtDateTime(restaurant.lock.lockedAt)}` : ""}
                   </p>
+                  <p className="mt-0.5 text-[var(--color-on-surface-variant)] break-words">
+                    {restaurant.lock?.reason
+                      ? `Grund, wie ihn die Inhaberin oder der Inhaber liest: ${restaurant.lock.reason}`
+                      : "Zu dieser Sperre ist kein Grund hinterlegt."}
+                  </p>
+                </div>
+              )}
+              {inSetup && (
+                <div
+                  data-testid="setup-notice"
+                  className="pl-4 text-sm leading-relaxed text-[var(--color-on-surface)]"
+                  style={{ borderLeft: "4px solid var(--color-outline-variant)" }}
+                >
+                  <p className="font-medium">In Einrichtung: Gäste können noch nicht online buchen</p>
+                  <p className="mt-0.5 text-[var(--color-on-surface-variant)]">
+                    {missing.length > 0
+                      ? `Es ${missing.length === 1 ? "fehlt" : "fehlen"} noch: ${missing.join(" und ")}. Danach schaltet die Inhaberin oder der Inhaber die Buchungsseite über die ersten Schritte im Restaurant ein.`
+                      : "Öffnungszeiten und Tische sind angelegt. Es fehlt nur noch der letzte Schritt im Restaurant: die Buchungsseite einschalten."}
+                  </p>
+                </div>
+              )}
+
+              <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-4">
+                <Fact label="Online-Buchung">
+                  <span data-testid="restaurant-booking">
+                    {restaurant.booking.open ? (
+                      "offen"
+                    ) : (
+                      <>
+                        geschlossen
+                        {restaurant.booking.reasons.length > 0 &&
+                          `: ${restaurant.booking.reasons
+                            .map((reason) => gateReasonText(reason, restaurant.booking.pausedReason))
+                            .join(", ")}`}
+                      </>
+                    )}
+                  </span>
+                </Fact>
+                <Fact label="Reservierungen">
+                  <span data-testid="restaurant-reservations">{restaurant.reservationCount.toLocaleString("de-DE")}</span>{" "}
+                  insgesamt, {plural(restaurant.countedThisMonth, "Online-Reservierung", "Online-Reservierungen")} in
+                  diesem Monat
+                </Fact>
+                <Fact label="Tische">
+                  <span data-testid="restaurant-tables">{restaurant.tableCount.toLocaleString("de-DE")}</span>
+                </Fact>
+                <Fact label="Organisation">
+                  {restaurant.orgName ? (
+                    billingHref && canAccount("platform.billing.read") ? (
+                      <Link href={billingHref} className={linkClass}>
+                        {restaurant.orgName}
+                      </Link>
+                    ) : (
+                      restaurant.orgName
+                    )
+                  ) : (
+                    "keine"
+                  )}
+                </Fact>
+                <Fact label="Tarif der Organisation">{planLabel}</Fact>
+                <Fact label="Angelegt am">{fmtDate(restaurant.createdAt)}</Fact>
+                <Fact label="E-Mail der Inhaberin oder des Inhabers">{restaurant.ownerEmail || "–"}</Fact>
+                <Fact label="Adresse">{address || "–"}</Fact>
+                <Fact label="Buchungsseite">
+                  <a href={`/${restaurant.slug}`} target="_blank" rel="noreferrer" className={`${linkClass} break-all`}>
+                    {restaurant.slug}.platzeo.de
+                  </a>
+                </Fact>
+              </dl>
+            </div>
+          )}
+
+          {/* ── Settings ── */}
+          {tab === "settings" && (
+            <div className="max-w-lg space-y-6">
+              <form onSubmit={save} className="space-y-5">
+                <Input
+                  label="Name"
+                  value={form.name}
+                  onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                  disabled={!mayManage}
+                  error={formErrors.name}
+                />
+                <div>
+                  <Input
+                    label="Web-Adresse"
+                    value={form.slug}
+                    onChange={(e) => setForm((f) => ({ ...f, slug: e.target.value }))}
+                    disabled={!mayManage}
+                    error={formErrors.slug}
+                  />
+                  <p className="mt-1.5 text-xs text-[var(--color-on-surface-variant)] break-all">
+                    {form.slug || "…"}.platzeo.de. Die bisherige Adresse leitet nach einer Änderung weiter.
+                  </p>
+                </div>
+                <Select
+                  label="Organisation"
+                  value={form.orgId}
+                  onChange={(e) => setForm((f) => ({ ...f, orgId: e.target.value }))}
+                  disabled={!mayManage}
+                  error={formErrors.orgId}
+                  options={[
+                    ...(restaurant.orgId ? [] : [{ value: "", label: "Keine Organisation" }]),
+                    ...orgs.map((o) => ({ value: o.id, label: o.name })),
+                  ]}
+                />
+                {mayManage && (
+                  <Button type="submit" disabled={saving || !form.name.trim() || !form.slug.trim()}>
+                    {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : "Änderungen speichern"}
+                  </Button>
+                )}
+              </form>
+
+              <div className="space-y-3 border-t border-[var(--color-surface-container)] pt-6 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+                <p>
+                  <span className="text-[var(--color-on-surface)]">
+                    Status: {restaurantStatusText(restaurant.status)}.
+                  </span>{" "}
+                  {archived
+                    ? "Das Restaurant verlässt das Archiv über „Wiederherstellen“; dabei wird geprüft, ob der Tarif der Organisation einen freien Platz hat."
+                    : locked
+                      ? "Die Sperre heben Sie oben mit „Reaktivieren“ auf. Das Restaurant erhält dann den Stand zurück, den es vor der Sperre hatte."
+                      : inSetup
+                        ? "In Betrieb geht das Restaurant, wenn Öffnungszeiten und ein Tisch angelegt sind und die Buchungsseite im Restaurant eingeschaltet wird. Von hier aus lässt sich das nicht überspringen."
+                        : "Der Status wird nicht von Hand gesetzt: gesperrt wird oben mit „Sperren“, außer Betrieb genommen unten mit „Archivieren“."}
+                </p>
+                <p data-testid="plan-of-organisation">
+                  <span className="text-[var(--color-on-surface)]">Tarif: {planLabel}.</span>{" "}
+                  {restaurant.orgId ? (
+                    <>
+                      Der Tarif gehört zur Organisation {restaurant.orgName ?? ""} und gilt für alle ihre
+                      Restaurants. Geändert wird er{" "}
+                      <Link href={billingHref ?? "/platform/billing"} className={linkClass}>
+                        in der Abrechnung der Organisation
+                      </Link>
+                      .
+                    </>
+                  ) : (
+                    "Dieses Restaurant gehört zu keiner Organisation und hat deshalb keinen Tarif. Ordnen Sie es oben einer Organisation zu."
+                  )}
+                </p>
+                <p>
+                  Eine eigene Domain lässt sich hier nicht eintragen: Anfragen an eine eigene Domain werden
+                  noch nicht auf die Buchungsseite geleitet. Das Feld kommt zurück, wenn das gebaut ist.
+                </p>
+              </div>
+
+              {mayManage && !archived && !locked && (
+                <div className="border-t border-[var(--color-surface-container)] pt-6">
+                  <p className="text-sm font-semibold text-[var(--color-on-surface)]">Restaurant archivieren</p>
+                  <p className="mt-1 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+                    Nimmt das Restaurant außer Betrieb, ohne etwas zu löschen, und gibt seinen Platz im Tarif frei.
+                  </p>
+                  <div className="mt-2">
+                    <ArchiveAction
+                      restaurant={{ id, name: restaurant.name }}
+                      onDone={(text) => {
+                        setNotice(text);
+                        void load();
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ── Users ── */}
+          {tab === "users" && (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+                <p className="text-sm text-[var(--color-on-surface-variant)] max-w-[62ch]">
+                  Wer in diesem Restaurant arbeitet, mit der Rolle dort. Die Rolle im Restaurant bestimmt, was
+                  die Person hier darf.
+                </p>
+                {mayManageUsers && !archived && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="max-sm:h-11"
+                    onClick={() => {
+                      setInviteError(null);
+                      setShowInvite(true);
+                    }}
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Ins Team einladen
+                  </Button>
                 )}
               </div>
-            </div>
-          </div>
-        )}
 
-        {/* ── Settings tab ── */}
-        {tab === "settings" && (
-          <div className="max-w-lg space-y-6">
-            <div className="space-y-5">
-              <Input
-                label="Name"
-                value={settingsForm.name}
-                onChange={(e) => setSettingsForm((f) => ({ ...f, name: e.target.value }))}
-                disabled={!editMode}
-              />
-              <Input
-                label="Slug"
-                value={settingsForm.slug}
-                onChange={(e) => setSettingsForm((f) => ({ ...f, slug: e.target.value }))}
-                disabled={!editMode}
-              />
-              {archived ? (
-                <p className="text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
-                  Status: <span className="text-[var(--color-on-surface)]">Archiviert</span>. Das Restaurant
-                  verlässt das Archiv über „Wiederherstellen“; dabei wird geprüft, ob der Tarif der
-                  Organisation einen freien Platz hat.
+              {!mayReadUsers ? (
+                <p className="text-sm text-[var(--color-on-surface-variant)]">Sie können die Nutzer dieses Restaurants nicht einsehen.</p>
+              ) : members === null ? (
+                <Loader2 className="w-5 h-5 animate-spin text-[var(--color-outline)]" />
+              ) : members.length === 0 ? (
+                <p className="text-sm text-[var(--color-on-surface-variant)]">
+                  Diesem Restaurant ist noch niemand zugeordnet.
                 </p>
               ) : (
-                <Select
-                  label="Status"
-                  value={settingsForm.status}
-                  onChange={(e) => editMode && setSettingsForm((f) => ({ ...f, status: e.target.value }))}
-                  options={STATUSES}
-                />
+                <Rows
+                  label="Team des Restaurants"
+                  columns="minmax(0,1.6fr) minmax(0,1.1fr) minmax(0,0.9fr) 6rem"
+                  head={["Person", "Rolle im Restaurant", "Letzte Anmeldung", ""]}
+                >
+                  {members.map((m) => (
+                    <Row key={m.userId} className="items-center">
+                      <Cell className="break-words">
+                        <span className="font-medium">{`${m.firstName} ${m.lastName}`.trim() || m.email}</span>
+                        <span className="block text-xs text-[var(--color-on-surface-variant)] break-all">{m.email}</span>
+                      </Cell>
+                      <Cell label="Rolle im Restaurant">
+                        {mayManageUsers ? (
+                          <MembershipRoleSelect
+                            restaurantId={id}
+                            value={roleValue(m)}
+                            disabled={busyUser === m.userId}
+                            label={`Rolle von ${m.firstName} ${m.lastName} in diesem Restaurant`}
+                            onChange={(value) => void changeRole(m, value)}
+                          />
+                        ) : (
+                          m.roleLabel
+                        )}
+                      </Cell>
+                      <Cell label="Letzte Anmeldung">
+                        {m.lastLoginAt ? fmtDate(m.lastLoginAt) : m.invitePending ? "Konto noch nicht aktiviert" : "noch nie"}
+                      </Cell>
+                      <Cell>
+                        {mayManageUsers && (
+                          <button
+                            type="button"
+                            disabled={busyUser === m.userId}
+                            onClick={() => {
+                              setRemoveError(null);
+                              setRemoving(m);
+                            }}
+                            className="min-h-11 sm:min-h-0 text-sm text-[var(--color-error)] hover:underline underline-offset-2 cursor-pointer disabled:opacity-50"
+                          >
+                            Entfernen
+                          </button>
+                        )}
+                      </Cell>
+                    </Row>
+                  ))}
+                </Rows>
               )}
-              <Select
-                label="Organisation"
-                value={settingsForm.orgId}
-                onChange={(e) => editMode && setSettingsForm((f) => ({ ...f, orgId: e.target.value }))}
-                options={[
-                  { value: "", label: "Kein Org-Account (Einzelbetrieb)" },
-                  ...orgs.map((o) => ({ value: o.id, label: o.name })),
-                ]}
-              />
-            </div>
-            {editMode && (
-              <Button onClick={handleSave} disabled={saving}>
-                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : "Änderungen speichern"}
-              </Button>
-            )}
 
-            <div className="space-y-3 border-t border-[var(--color-surface-container)] pt-6 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
-              <p data-testid="plan-of-organisation">
-                <span className="text-[var(--color-on-surface)]">Tarif: {planLabel}.</span>{" "}
-                {restaurant.orgId ? (
+              {invitations.length > 0 && (
+                <section aria-labelledby={`${ids}-inv`} className="space-y-3">
+                  <h2 id={`${ids}-inv`} className="font-display text-base font-semibold text-[var(--color-on-surface)]">
+                    Einladungen
+                  </h2>
+                  <Rows
+                    label="Einladungen in dieses Restaurant"
+                    columns="minmax(0,1.6fr) minmax(0,0.9fr) minmax(0,1.3fr) 13rem"
+                    head={["Person", "Rolle", "Stand", ""]}
+                  >
+                    {invitations.map((i) => (
+                      <Row key={i.id} className="items-center">
+                        <Cell className="break-words">
+                          <span className="font-medium">{`${i.firstName} ${i.lastName}`.trim()}</span>
+                          <span className="block text-xs text-[var(--color-on-surface-variant)] break-all">{i.email}</span>
+                        </Cell>
+                        <Cell label="Rolle">{i.roleLabel}</Cell>
+                        <Cell label="Stand">
+                          {INVITATION_STATE[i.state] ?? i.state}
+                          {i.state === "pending" && `, gültig bis ${fmtDateTime(i.expiresAt)}`}
+                        </Cell>
+                        <Cell className="flex flex-wrap gap-x-4">
+                          {i.manageable && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busyUser === i.id}
+                                onClick={() => void invitationAction(i, "resend")}
+                                className="min-h-11 sm:min-h-0 text-sm text-[var(--color-primary)] hover:underline underline-offset-2 cursor-pointer disabled:opacity-50"
+                              >
+                                Erneut senden
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyUser === i.id}
+                                onClick={() => void invitationAction(i, "withdraw")}
+                                className="min-h-11 sm:min-h-0 text-sm text-[var(--color-error)] hover:underline underline-offset-2 cursor-pointer disabled:opacity-50"
+                              >
+                                {i.state === "declined" ? "Entfernen" : "Zurückziehen"}
+                              </button>
+                            </>
+                          )}
+                        </Cell>
+                      </Row>
+                    ))}
+                  </Rows>
+                </section>
+              )}
+            </div>
+          )}
+
+          {/* ── Billing ── */}
+          {tab === "billing" && (
+            <div className="max-w-[62ch] space-y-3 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+              <p>
+                <span className="font-display text-xl font-semibold text-[var(--color-on-surface)]">{planLabel}</span>
+                {orgPlan && (
                   <>
-                    Der Tarif gehört zur Organisation {restaurant.orgName ?? ""} und gilt für alle ihre
-                    Restaurants. Geändert wird er{" "}
-                    <Link href={billingHref ?? "/platform/billing"} className={linkClass}>
-                      in der Abrechnung der Organisation
-                    </Link>
-                    .
+                    {" "}
+                    · {formatEur(orgPlan.priceCents)} pro Monat für {restaurant.orgName ?? "die Organisation"},
+                    nicht je Restaurant
                   </>
-                ) : (
-                  "Dieses Restaurant gehört zu keiner Organisation und hat deshalb keinen Tarif. Ordnen Sie es oben einer Organisation zu."
                 )}
               </p>
               <p>
-                Eine eigene Domain lässt sich hier nicht eintragen: Anfragen an eine eigene Domain werden
-                noch nicht auf die Buchungsseite geleitet. Das Feld kommt zurück, wenn das gebaut ist.
+                Abgerechnet wird die Organisation, nicht das einzelne Restaurant: Tarif, Testphase, Abonnement
+                und Paketguthaben stehen dort.
               </p>
-            </div>
-
-            {!archived && status !== "suspended" && (
-              <div className="border-t border-[var(--color-surface-container)] pt-6">
-                <p className="text-sm font-semibold text-[var(--color-on-surface)]">Restaurant archivieren</p>
-                <p className="mt-1 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
-                  Nimmt das Restaurant außer Betrieb, ohne etwas zu löschen, und gibt seinen Platz im Tarif frei.
-                </p>
-                <div className="mt-2">
-                  <ArchiveAction
-                    restaurant={{ id, name: restaurant.name }}
-                    onDone={(message) => {
-                      setRestaurant({ ...restaurant, status: "archived" });
-                      setEditMode(false);
-                      setNotice(message);
-                    }}
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ── Users tab ── */}
-        {tab === "users" && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <p className="text-sm text-[var(--color-on-surface-variant)]">Nutzer mit Zugriff auf dieses Restaurant</p>
-              <Button size="sm" variant="secondary" onClick={() => setShowInvite(true)}>
-                <Plus className="w-3.5 h-3.5" /> Nutzer einladen
-              </Button>
-            </div>
-            <div className="bg-[var(--color-surface-container-lowest)] rounded-lg overflow-hidden" style={{ boxShadow: "var(--shadow-ambient)" }}>
-              {usersLoading ? (
-                <div className="flex items-center justify-center py-8">
-                  <Loader2 className="w-5 h-5 animate-spin text-[var(--color-outline)]" />
-                </div>
-              ) : (
-                <>
-                  {restaurantUsers.map((u) => (
-                    <div key={u.userId} className="flex items-center gap-4 px-6 py-4 border-b border-[var(--color-surface-container-low)] last:border-0 hover:bg-[var(--color-surface-container-low)] transition-colors">
-                      <div className="w-8 h-8 rounded-full bg-[var(--color-primary)]/10 flex items-center justify-center flex-shrink-0">
-                        <span className="text-xs font-bold text-[var(--color-primary)] uppercase">
-                          {(u.firstName || "?")[0]}{(u.lastName || "?")[0]}
-                        </span>
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-[var(--color-on-surface)] truncate">
-                          {u.firstName} {u.lastName}
-                        </p>
-                        <p className="text-xs text-[var(--color-on-surface-variant)]">{u.email} · {ROLE_LABELS[u.role] ?? u.role}</p>
-                      </div>
-                      <button
-                        onClick={() => handleRemoveUser(u.userId)}
-                        className="text-xs text-[var(--color-error)] hover:underline"
-                      >
-                        Entfernen
-                      </button>
-                    </div>
-                  ))}
-                  {/* Also show owner if no users assigned */}
-                  {restaurantUsers.length === 0 && restaurant.ownerEmail && (
-                    <div className="flex items-center gap-4 px-6 py-4 border-b border-[var(--color-surface-container-low)] last:border-0">
-                      <div className="w-8 h-8 rounded-full bg-[var(--color-primary)]/10 flex items-center justify-center flex-shrink-0">
-                        <span className="text-xs font-bold text-[var(--color-primary)] uppercase">
-                          {(restaurant.ownerEmail || "?")[0]}
-                        </span>
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-[var(--color-on-surface)] truncate">{restaurant.ownerEmail}</p>
-                        <p className="text-xs text-[var(--color-on-surface-variant)]">Restaurant Owner (Inhaber)</p>
-                      </div>
-                    </div>
-                  )}
-                  {restaurantUsers.length === 0 && !restaurant.ownerEmail && (
-                    <p className="px-6 py-8 text-sm text-[var(--color-on-surface-variant)] text-center">Keine Nutzer zugewiesen</p>
-                  )}
-                </>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ── Billing tab ── */}
-        {tab === "billing" && (
-          <div className="max-w-lg space-y-6">
-            <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-6" style={{ boxShadow: "var(--shadow-ambient)" }}>
-              <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-4">Tarif der Organisation</p>
-              <p className="font-display text-xl font-bold text-[var(--color-on-surface)]">{planLabel}</p>
-              {orgPlan && (
-                <p className="text-sm text-[var(--color-on-surface-variant)] mt-1">
-                  {formatEur(orgPlan.priceCents)} / Monat für {restaurant.orgName ?? "die Organisation"}, nicht je Restaurant
-                </p>
-              )}
-              {billingHref && (
-                <p className="mt-3 text-sm">
+              {billingHref && canAccount("platform.billing.read") ? (
+                <p>
                   <Link href={billingHref} className={linkClass}>
-                    Abrechnung der Organisation öffnen
+                    Abrechnung der Organisation {restaurant.orgName ?? ""} öffnen
                   </Link>
                 </p>
+              ) : (
+                !restaurant.orgId && <p>Dieses Restaurant gehört zu keiner Organisation und wird nicht abgerechnet.</p>
               )}
             </div>
-
-            {billing && (
-              <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-6" style={{ boxShadow: "var(--shadow-ambient)" }}>
-                <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-4">Plattform-Übersicht</p>
-                <div className="space-y-3">
-                  <div className="flex justify-between text-sm">
-                    <span className="text-[var(--color-on-surface-variant)]">Gesamt-MRR</span>
-                    <span className="font-medium text-[var(--color-on-surface)]">{formatEur(billing.mrr?.cents ?? 0)}</span>
-                  </div>
-                  <div className="flex justify-between text-sm">
-                    <span className="text-[var(--color-on-surface-variant)]">Zahlende Abonnements</span>
-                    <span className="font-medium text-[var(--color-on-surface)]">{billing.mrr?.subscriptions ?? 0}</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-6" style={{ boxShadow: "var(--shadow-ambient)" }}>
-              <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-4">Account-Status</p>
-              <div className="space-y-3">
-                <div className="flex justify-between text-sm">
-                  <span className="text-[var(--color-on-surface-variant)]">Status</span>
-                  <span className="inline-flex items-center gap-1.5 font-medium text-[var(--color-on-surface)]">
-                    <span className={`w-1.5 h-1.5 rounded-full ${statusCfg.dot}`} aria-hidden />
-                    {statusCfg.label}
-                  </span>
-                </div>
-                {restaurant.trialEndsAt && (
-                  <div className="flex justify-between text-sm">
-                    <span className="text-[var(--color-on-surface-variant)]">Trial endet</span>
-                    <span className="font-medium text-[var(--color-on-surface)]">
-                      {new Date(restaurant.trialEndsAt).toLocaleDateString("de")}
-                    </span>
-                  </div>
-                )}
-                <div className="flex justify-between text-sm">
-                  <span className="text-[var(--color-on-surface-variant)]">Erstellt</span>
-                  <span className="font-medium text-[var(--color-on-surface)]">
-                    {restaurant.createdAt ? new Date(restaurant.createdAt).toLocaleDateString("de") : "-"}
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
+          )}
+        </div>
       </main>
 
-      {/* ── Invite User Modal ── */}
-      <Modal open={showInvite} onClose={() => { setShowInvite(false); setInviteError(null); }} title="Nutzer einladen">
-        <div className="space-y-5">
-          <div className="grid grid-cols-2 gap-4">
-            <Input
-              label="Vorname *"
-              value={inviteForm.firstName}
-              onChange={(e) => setInviteForm((f) => ({ ...f, firstName: e.target.value }))}
-              placeholder="Maria"
-            />
-            <Input
-              label="Nachname *"
-              value={inviteForm.lastName}
-              onChange={(e) => setInviteForm((f) => ({ ...f, lastName: e.target.value }))}
-              placeholder="Müller"
-            />
-          </div>
-          <Input
-            label="E-Mail *"
-            type="email"
-            value={inviteForm.email}
-            onChange={(e) => setInviteForm((f) => ({ ...f, email: e.target.value }))}
-            placeholder="maria@example.de"
-          />
-          <Select
-            label="Rolle"
-            value={inviteForm.role}
-            onChange={(e) => setInviteForm((f) => ({ ...f, role: e.target.value }))}
-            options={ROLES}
-          />
-          {inviteError && (
-            <div className="p-3 rounded-lg bg-[var(--color-error-container)] text-sm text-[var(--color-error)]">
-              {inviteError}
-            </div>
-          )}
-          <div className="flex gap-3 pt-2">
-            <Button variant="secondary" onClick={() => { setShowInvite(false); setInviteError(null); }} className="flex-1">
+      {/* ── Lock / unlock ── */}
+      <Modal
+        open={lockDialog !== null}
+        onClose={() => !lockBusy && setLockDialog(null)}
+        title={lockDialog === "lock" ? "Restaurant sperren" : "Restaurant reaktivieren"}
+        dirty={lockReason.trim().length > 0}
+        error={lockError}
+        footer={
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button size="sm" variant="ghost" onClick={() => setLockDialog(null)} disabled={lockBusy} className="max-sm:h-11">
               Abbrechen
             </Button>
             <Button
-              onClick={handleInviteUser}
-              disabled={!inviteForm.email || !inviteForm.firstName || !inviteForm.lastName || inviteLoading}
-              className="flex-1"
+              size="sm"
+              variant={lockDialog === "lock" ? "destructive" : "primary"}
+              onClick={sendLock}
+              disabled={lockBusy}
+              className="max-sm:h-11"
             >
-              {inviteLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Einladen"}
+              {lockBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {lockDialog === "lock" ? `${restaurant.name} sperren` : `${restaurant.name} reaktivieren`}
             </Button>
           </div>
+        }
+      >
+        <div className="space-y-4 text-sm leading-relaxed text-[var(--color-on-surface)]">
+          {lockDialog === "lock" ? (
+            <p>
+              {restaurant.name} wird sofort gesperrt. Inhaber und Team sehen statt des Verwaltungsbereichs eine
+              Sperrseite, die Staff App, API-Schlüssel und verbundene Anwendungen werden abgewiesen, und Gäste
+              können nicht mehr online buchen. Bestehende Reservierungen und alle Daten bleiben erhalten.
+            </p>
+          ) : (
+            <p>
+              {restaurant.name} wird wieder freigegeben: Team, Geräte und API-Schlüssel haben sofort wieder
+              Zugriff.{" "}
+              {restaurant.lock?.statusBefore === "setup" || (!restaurant.lock?.statusBefore && missing.length > 0)
+                ? "Das Restaurant war noch in der Einrichtung und kehrt dorthin zurück. Gäste können erst buchen, wenn es über die ersten Schritte online geht."
+                : "Die Buchungsseite ist wieder so erreichbar wie vor der Sperre."}
+            </p>
+          )}
+          <div className="flex flex-col gap-1">
+            <label htmlFor={`${ids}-reason`} className="text-xs text-[var(--color-on-surface-variant)]">
+              {lockDialog === "lock"
+                ? "Grund (die Inhaberin oder der Inhaber liest ihn auf der Sperrseite)"
+                : "Anmerkung für das Aktivitätsprotokoll (freiwillig)"}
+            </label>
+            <textarea
+              id={`${ids}-reason`}
+              value={lockReason}
+              onChange={(e) => setLockReason(e.target.value)}
+              rows={3}
+              maxLength={500}
+              className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent resize-y"
+            />
+          </div>
         </div>
+      </Modal>
+
+      {/* ── Remove a member ── */}
+      <Modal
+        open={removing !== null}
+        onClose={() => busyUser === null && setRemoving(null)}
+        title="Aus dem Restaurant entfernen"
+        error={removeError}
+        footer={
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button size="sm" variant="ghost" onClick={() => setRemoving(null)} disabled={busyUser !== null} className="max-sm:h-11">
+              Abbrechen
+            </Button>
+            <Button size="sm" variant="destructive" onClick={removeMember} disabled={busyUser !== null} className="max-sm:h-11">
+              {busyUser !== null && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              Entfernen
+            </Button>
+          </div>
+        }
+      >
+        {removing && (
+          <p className="text-sm leading-relaxed text-[var(--color-on-surface)]">
+            {`${removing.firstName} ${removing.lastName}`.trim() || removing.email} verliert den Zugang zu{" "}
+            {restaurant.name}. Angemeldete Geräte der Staff App und verbundene Anwendungen dieser Person werden
+            für dieses Restaurant sofort abgemeldet. Das Konto selbst bleibt bestehen.
+          </p>
+        )}
+      </Modal>
+
+      {/* ── Invite ── */}
+      <Modal
+        open={showInvite}
+        onClose={() => !inviteBusy && setShowInvite(false)}
+        title="Ins Team einladen"
+        dirty={!!(invite.firstName || invite.lastName || invite.email)}
+        error={inviteError}
+      >
+        <form onSubmit={sendInvite} className="space-y-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Input
+              label="Vorname"
+              value={invite.firstName}
+              onChange={(e) => setInvite((f) => ({ ...f, firstName: e.target.value }))}
+              autoComplete="off"
+              required
+            />
+            <Input
+              label="Nachname"
+              value={invite.lastName}
+              onChange={(e) => setInvite((f) => ({ ...f, lastName: e.target.value }))}
+              autoComplete="off"
+              required
+            />
+          </div>
+          <Input
+            label="E-Mail"
+            type="email"
+            value={invite.email}
+            onChange={(e) => setInvite((f) => ({ ...f, email: e.target.value }))}
+            autoComplete="off"
+            required
+          />
+          <div className="flex flex-col gap-1">
+            <label htmlFor={`${ids}-invite-role`} className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+              Rolle im Restaurant
+            </label>
+            <MembershipRoleSelect
+              id={`${ids}-invite-role`}
+              restaurantId={id}
+              value={invite.role}
+              onChange={(value) => setInvite((f) => ({ ...f, role: value }))}
+            />
+          </div>
+          <p className="text-xs leading-relaxed text-[var(--color-on-surface-variant)]">
+            Die Person erhält eine E-Mail mit einem Link, der 72 Stunden gilt. Zum Team gehört sie erst, wenn
+            sie die Einladung angenommen hat.
+          </p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" size="sm" variant="ghost" onClick={() => setShowInvite(false)} disabled={inviteBusy} className="max-sm:h-11">
+              Abbrechen
+            </Button>
+            <Button type="submit" size="sm" disabled={inviteBusy} className="max-sm:h-11">
+              {inviteBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              Einladung senden
+            </Button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

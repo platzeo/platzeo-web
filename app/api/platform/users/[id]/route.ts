@@ -1,18 +1,23 @@
 import { type NextRequest } from "next/server";
-import { fieldErrors } from "@/lib/api-errors";
+import { API_ERRORS, apiError, fieldErrors, validationError } from "@/lib/api-errors";
 import { db } from "@/lib/db";
 import { users, organisations } from "@/lib/db/schema";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { restaurants } from "@/lib/db/schema";
 import { authorize } from "@/lib/permissions/authorize";
-import { roleLabel } from "@/lib/permissions/roles";
+import { isAboveRestaurantRole } from "@/lib/permissions/roles";
+import {
+  accountLevelLabel,
+  accountLevelOf,
+  storedRoleFor,
+  type AccountLevel,
+} from "@/lib/platform/account-roles";
 import { change, recordEvent, touched } from "@/lib/events";
 import { personName } from "@/lib/events/actor";
 import { organisationName } from "@/lib/events/billing";
 import { restaurantsWhereLastOwner } from "@/lib/permissions/team";
 import { userUpdateApiSchema } from "@/lib/validations";
 import {
-  assignableRoles,
   isLastPlatformAdmin,
   isUniqueViolation,
   loadManagedUser,
@@ -48,7 +53,8 @@ export async function GET(
     .where(eq(users.id, target.id))
     .limit(1);
 
-  return Response.json(row);
+  const accountLevel = accountLevelOf(row.role);
+  return Response.json({ ...row, accountLevel, accountLevelLabel: accountLevelLabel(accountLevel) });
 }
 
 export async function PUT(
@@ -114,8 +120,27 @@ export async function PUT(
     updates.orgId = data.orgId;
   }
 
-  if (data.role !== undefined && data.role !== target.role) {
-    if (!assignableRoles(scope).includes(data.role)) {
+  // The role on this route is the one above the restaurants. A role inside
+  // a restaurant belongs to the membership and is changed there
+  // (PATCH /api/platform/users/[id]/restaurants/[restaurantId]): writing it
+  // here would change the label of the account and nothing the person can do.
+  if (
+    data.role !== undefined &&
+    data.accountRole === undefined &&
+    !isAboveRestaurantRole(data.role) &&
+    data.role !== target.role
+  ) {
+    return apiError("ROLE_IS_PER_RESTAURANT", {
+      errors: { role: API_ERRORS.ROLE_IS_PER_RESTAURANT.error },
+    });
+  }
+  const wanted: AccountLevel | undefined =
+    data.accountRole ??
+    (data.role !== undefined && isAboveRestaurantRole(data.role) ? accountLevelOf(data.role) : undefined);
+  const levelBefore = accountLevelOf(target.role);
+  if (wanted !== undefined && wanted !== levelBefore) {
+    // Only the platform hands out or takes away a role above the restaurants.
+    if (scope.orgId !== null) {
       return Response.json(
         { error: "Diese Rolle dürfen Sie nicht vergeben", code: "FORBIDDEN" },
         { status: 403 }
@@ -128,7 +153,22 @@ export async function PUT(
         { status: 409 }
       );
     }
-    updates.role = data.role;
+    // An organisation owner owns an organisation: the one of the account.
+    const orgAfter = data.orgId !== undefined ? data.orgId : target.orgId;
+    if (wanted === "org_owner" && !orgAfter) {
+      return validationError({
+        accountRole:
+          "Ein Organisationsinhaber braucht eine Organisation. Bitte wählen Sie zuerst die Organisation des Kontos.",
+      });
+    }
+    updates.role = storedRoleFor(wanted, target.role) as (typeof users.$inferInsert)["role"];
+  }
+  // Without an organisation there is nothing to own.
+  if (data.orgId === null && accountLevelOf(updates.role ?? target.role) === "org_owner") {
+    return validationError({
+      orgId:
+        "Ein Organisationsinhaber braucht eine Organisation. Bitte ändern Sie zuerst die Rolle auf Konto-Ebene.",
+    });
   }
 
   try {
@@ -143,8 +183,16 @@ export async function PUT(
         restaurantId: null,
         organisationId: updated.orgId,
         entity: { type: "user", id: updated.id, label: personName(updated) },
+        // A role above the restaurants decides what the person may open.
+        ...(accountLevelOf(target.role) !== accountLevelOf(updated.role) || target.orgId !== updated.orgId
+          ? { reauthorize: { userId: updated.id } }
+          : {}),
         changes: [
-          ...change("role", roleLabel(target.role), roleLabel(updated.role)),
+          ...change(
+            "accountRole",
+            accountLevelLabel(accountLevelOf(target.role)),
+            accountLevelLabel(accountLevelOf(updated.role)),
+          ),
           ...(target.orgId !== updated.orgId
             ? change(
                 "organisation",
@@ -156,7 +204,9 @@ export async function PUT(
         ],
       });
     }
-    return Response.json(updated);
+    if (!updated) return Response.json(updated);
+    const accountLevel = accountLevelOf(updated.role);
+    return Response.json({ ...updated, accountLevel, accountLevelLabel: accountLevelLabel(accountLevel) });
   } catch (err) {
     if (isUniqueViolation(err)) {
       return Response.json(

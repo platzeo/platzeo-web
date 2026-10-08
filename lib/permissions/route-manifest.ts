@@ -291,6 +291,10 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
     "org.restaurants.enter",
   ]),
 
+  ...p("GET", `${P}/invitations`, PLATFORM_OR_ORG.usersRead),
+  ...p("DELETE", `${P}/invitations/[id]`, PLATFORM_OR_ORG.usersManage),
+  ...p("POST", `${P}/invitations/[id]/resend`, PLATFORM_OR_ORG.usersManage),
+
   ...p("GET", `${P}/my-organisation`, "org.read"),
   ...p("POST", `${P}/my-organisation/restaurants`, "org.restaurants.create"),
   ...p("GET", `${P}/organisations`, ["platform.organisations.read", "org.read"]),
@@ -309,6 +313,7 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p("PATCH", `${P}/restaurants/[id]/status`, "platform.restaurants.suspend"),
   ...p(["GET", "POST"], `${P}/restaurants/[id]/archive`, ["org.restaurants.create", "platform.restaurants.manage"]),
   ...p("POST", `${P}/restaurants/[id]/restore`, ["org.restaurants.create", "platform.restaurants.manage"]),
+  ...p("GET", `${P}/restaurants/[id]/roles`, PLATFORM_OR_ORG.usersRead),
   ...p("GET", `${P}/restaurants/[id]/users`, PLATFORM_OR_ORG.usersRead),
 
   ...other("GET", `${P}/settings`, "self"),

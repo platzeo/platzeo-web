@@ -186,15 +186,15 @@ export const restaurantCreateSchema = z.object({
 });
 
 export const restaurantCreateApiSchema = z.object({
-  name: z.string().min(1, "name is required"),
-  slug: z.string().min(1, "slug is required")
-    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "slug must be lowercase alphanumeric with hyphens"),
+  name: z.string("Bitte geben Sie einen Namen an.").min(1, "Bitte geben Sie einen Namen an."),
+  slug: z.string("Bitte geben Sie eine Web-Adresse an.").min(1, "Bitte geben Sie eine Web-Adresse an.")
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Die Web-Adresse darf nur Kleinbuchstaben, Zahlen und Bindestriche enthalten."),
   city: z.string().optional(),
   country: z.string().optional(),
   address: z.string().optional(),
   phone: z.string().optional(),
-  email: z.string().email().or(z.literal("")).optional(),
-  ownerEmail: z.string().email().or(z.literal("")).optional(),
+  email: z.string().email("Bitte geben Sie eine gültige E-Mail-Adresse an.").or(z.literal("")).optional(),
+  ownerEmail: z.string().email("Bitte geben Sie eine gültige E-Mail-Adresse an.").or(z.literal("")).optional(),
   plan: z.enum(["starter", "pro", "kette"]).optional(),
   orgId: z.string().nullable().optional(),
   description: z.string().optional(),
@@ -446,6 +446,12 @@ export const USER_ROLE_VALUES = [
 
 const userRoleField = z.enum(USER_ROLE_VALUES, { message: "Unbekannte Rolle" });
 
+// The role of an account above the restaurants, as the platform's user page
+// names it. "none": the account acts through its restaurant memberships only.
+const accountLevelField = z.enum(["platform_admin", "platform_support", "org_owner", "none"], {
+  message: "Unbekannte Rolle auf Konto-Ebene",
+});
+
 const normalizedEmailField = z
   .string()
   .trim()
@@ -472,10 +478,15 @@ export const userInviteApiSchema = z.object({
   firstName: personNameField("Vorname"),
   lastName: personNameField("Nachname"),
   email: normalizedEmailField,
-  role: userRoleField.optional().default("host"),
+  // Older callers name one role for both; the route sorts it out and never
+  // copies one kind of role into the other.
+  role: userRoleField.optional(),
+  accountRole: accountLevelField.optional(),
   orgId: optionalUuidField.optional(),
   restaurantId: optionalUuidField.optional(),
   restaurantRole: userRoleField.optional(),
+  /** A custom role of the named restaurant, instead of `restaurantRole`. */
+  customRoleId: optionalUuidField.optional(),
 });
 
 export const userUpdateApiSchema = z
@@ -484,6 +495,7 @@ export const userUpdateApiSchema = z
     lastName: personNameField("Nachname").optional(),
     email: normalizedEmailField.optional(),
     role: userRoleField.optional(),
+    accountRole: accountLevelField.optional(),
     orgId: optionalUuidField.optional(),
   })
   .refine((d) => Object.keys(d).length > 0, { message: "Keine Änderungen" });
@@ -508,6 +520,8 @@ export const accountUpdateApiSchema = z
 export const membershipCreateApiSchema = z.object({
   restaurantId: z.string().uuid("Ungültige Restaurant-ID"),
   role: userRoleField.optional(),
+  /** A custom role of that restaurant, instead of `role`. */
+  customRoleId: optionalUuidField.optional(),
 });
 
 export const membershipRoleApiSchema = z.object({

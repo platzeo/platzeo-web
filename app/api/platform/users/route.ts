@@ -1,19 +1,28 @@
 import { db } from "@/lib/db";
 import {
+  customRoles,
   users,
   organisations,
+  restaurants,
   userRestaurants,
   passwordResetTokens,
 } from "@/lib/db/schema";
-import { and, eq, notInArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
+import { roleLabel } from "@/lib/permissions/roles";
 import { PLATFORM_LEVEL_ROLES, canManageUser } from "@/lib/account";
+import { accountLevelLabel, accountLevelOf } from "@/lib/platform/account-roles";
 
 /**
  * GET /api/platform/users
  * Platform admins see everyone; org owners see their organisation's
  * members. Each row carries `manageable` so the UI can hide actions the
  * API would reject anyway.
+ *
+ * Two kinds of role, kept apart: `accountLevel` is the role above the
+ * restaurants (platform admin, platform support, organisation owner or
+ * "none"), `memberships` holds the role in each restaurant. `role` is the
+ * stored account role and says nothing about a restaurant.
  */
 export async function GET() {
   const scope = await authorize(["platform.users.read", "org.users.read"]);
@@ -48,11 +57,67 @@ export async function GET() {
     )
     .orderBy(users.createdAt);
 
+  // The role per restaurant. An organisation owner sees the memberships in
+  // the own organisation's restaurants only.
+  const ids = rows.map((r) => r.id);
+  const membershipRows = ids.length
+    ? await db
+        .select({
+          userId: userRestaurants.userId,
+          restaurantId: restaurants.id,
+          restaurantName: restaurants.name,
+          role: userRestaurants.role,
+          customRoleId: customRoles.id,
+          customRoleName: customRoles.name,
+        })
+        .from(userRestaurants)
+        .innerJoin(restaurants, eq(restaurants.id, userRestaurants.restaurantId))
+        .leftJoin(
+          customRoles,
+          and(
+            eq(customRoles.id, userRestaurants.customRoleId),
+            eq(customRoles.restaurantId, userRestaurants.restaurantId),
+          ),
+        )
+        .where(
+          and(
+            inArray(userRestaurants.userId, ids),
+            scope.orgId !== null ? eq(restaurants.orgId, scope.orgId) : undefined,
+          ),
+        )
+        .orderBy(asc(restaurants.name), asc(restaurants.id))
+    : [];
+  type Membership = {
+    restaurantId: string;
+    restaurantName: string;
+    role: string;
+    roleLabel: string;
+    customRoleId: string | null;
+  };
+  const membershipsOf = new Map<string, Membership[]>();
+  for (const m of membershipRows) {
+    const list = membershipsOf.get(m.userId) ?? [];
+    list.push({
+      restaurantId: m.restaurantId,
+      restaurantName: m.restaurantName,
+      role: m.customRoleId ? "custom" : m.role,
+      roleLabel: m.customRoleId ? (m.customRoleName ?? "") : roleLabel(m.role),
+      customRoleId: m.customRoleId,
+    });
+    membershipsOf.set(m.userId, list);
+  }
+
   const mayManage = scope.can("platform.users.manage") || scope.can("org.users.manage");
-  const result = rows.map((row) => ({
-    ...row,
-    manageable: mayManage && canManageUser(scope, row),
-  }));
+  const result = rows.map((row) => {
+    const accountLevel = accountLevelOf(row.role);
+    return {
+      ...row,
+      accountLevel,
+      accountLevelLabel: accountLevelLabel(accountLevel),
+      memberships: membershipsOf.get(row.id) ?? [],
+      manageable: mayManage && canManageUser(scope, row),
+    };
+  });
 
   return Response.json(result);
 }

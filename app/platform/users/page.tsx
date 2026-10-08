@@ -1,862 +1,1171 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
-import {
-  Plus,
-  Loader2,
-  X,
-  Check,
-  Pencil,
-  Trash2,
-  Store,
-  KeyRound,
-  Mail,
-  Send,
-  AlertTriangle,
-  Lock,
-} from "lucide-react";
+import { KeyRound, Loader2, Mail, Plus, Search, Send, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
-import { api, ApiError } from "@/lib/api";
-import { ROLE_LABELS } from "@/components/account/account-settings";
+import { useAccess } from "@/components/access-provider";
+import {
+  ACCOUNT_LEVELS,
+  accountLevelDescription,
+  accountLevelLabel,
+  type AccountLevel,
+} from "@/lib/platform/account-roles";
+import type { PlatformInvitation } from "@/lib/platform/invitations";
+import { matchesSearch } from "@/lib/search";
+import {
+  fmtDate,
+  fmtDateTime,
+  fmtRelativeDay,
+  platformRequest,
+  plural,
+} from "@/components/platform/format";
+import {
+  MembershipRoleSelect,
+  roleBody,
+  roleValue,
+} from "@/components/platform/membership-roles";
+import { Cell, Row, Rows } from "@/components/platform/rows";
 
-// ── Roles ───────────────────────────────────────────────────────────
-
-const roleBadgeClass: Record<string, string> = {
-  platform_admin:   "bg-[var(--color-primary)]/10 text-[var(--color-primary)]",
-  org_owner:        "bg-[var(--color-tertiary-container)] text-[var(--color-tertiary)]",
-  restaurant_owner: "bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)]",
-  manager:          "bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)]",
-  host:             "bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)]",
+type Membership = {
+  restaurantId: string;
+  restaurantName: string;
+  role: string;
+  roleLabel: string;
+  customRoleId: string | null;
 };
 
-const PLATFORM_ROLE_OPTIONS = [
-  { value: "platform_admin", label: ROLE_LABELS.platform_admin },
-  { value: "org_owner",      label: ROLE_LABELS.org_owner },
-];
-const RESTAURANT_ROLE_OPTIONS = [
-  { value: "restaurant_owner", label: ROLE_LABELS.restaurant_owner },
-  { value: "manager",          label: ROLE_LABELS.manager },
-  { value: "host",             label: ROLE_LABELS.host },
-];
+type User = {
+  id: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  orgId: string | null;
+  orgName: string | null;
+  accountLevel: AccountLevel;
+  accountLevelLabel: string;
+  memberships: Membership[];
+  lastLoginAt: string | null;
+  createdAt: string;
+  invitePending: boolean;
+  manageable: boolean;
+};
 
-function RoleBadge({ role }: { role: string }) {
-  return (
-    <span className={`text-xs font-bold uppercase tracking-[0.05em] px-2 py-0.5 rounded-sm whitespace-nowrap ${roleBadgeClass[role] ?? roleBadgeClass.host}`}>
-      {ROLE_LABELS[role] ?? role}
-    </span>
-  );
+type UserRestaurant = Membership & {
+  restaurantCity: string | null;
+  restaurantStatus: string;
+  orgName: string | null;
+};
+
+type Restaurant = { id: string; name: string; city: string | null; status: string; orgId: string | null; orgName: string | null };
+type Organisation = { id: string; name: string };
+type Invitation = PlatformInvitation & { manageable: boolean };
+
+const PAGE_SIZE = 25;
+
+const INVITATION_STATE: Record<string, string> = {
+  pending: "offen",
+  expired: "abgelaufen",
+  declined: "abgelehnt",
+};
+
+const labelClass = "text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]";
+const selectClass =
+  "input-underline w-full min-h-11 sm:min-h-0 py-2 pr-6 text-sm text-[var(--color-on-surface)] bg-transparent cursor-pointer disabled:opacity-60";
+const quietButton =
+  "min-h-11 sm:min-h-0 text-sm hover:underline underline-offset-2 cursor-pointer disabled:opacity-50";
+
+const personLabel = (p: { firstName: string; lastName: string; email: string }) =>
+  `${p.firstName} ${p.lastName}`.trim() || p.email;
+
+function message(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
 }
 
-// ── Helpers ─────────────────────────────────────────────────────────
-
-function timeAgo(isoDate: string | null) {
-  if (!isoDate) return "Nie";
-  const diff = Date.now() - new Date(isoDate).getTime();
-  const minutes = Math.floor(diff / 60_000);
-  if (minutes < 1) return "Gerade eben";
-  if (minutes < 60) return `vor ${minutes} Min.`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `vor ${hours} Std.`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `vor ${days} Tg.`;
-  return new Date(isoDate).toLocaleDateString("de");
+function loginText(user: Pick<User, "lastLoginAt" | "invitePending">, now: Date): string {
+  if (user.lastLoginAt) return `zuletzt ${fmtRelativeDay(user.lastLoginAt, now)}`;
+  return user.invitePending ? "Konto noch nicht aktiviert" : "noch nie angemeldet";
 }
 
-function StatusCell({ user }: { user: any }) {
-  if (user.invitePending) {
-    return (
-      <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-status-pending)]">
-        <Mail className="w-3 h-3" /> Eingeladen
-      </span>
-    );
-  }
-  if (!user.lastLoginAt) {
-    return <span className="text-xs text-[var(--color-outline)]">Nie angemeldet</span>;
-  }
-  return <span className="text-xs text-[var(--color-on-surface-variant)]">{timeAgo(user.lastLoginAt)}</span>;
+function restaurantLabel(r: Restaurant): string {
+  return [r.name, r.city].filter(Boolean).join(", ") + (r.orgName ? ` · ${r.orgName}` : "");
 }
-
-type Banner = { kind: "error" | "success" | "warning"; text: string } | null;
-
-function BannerBox({ banner, onClose, className = "" }: { banner: Banner; onClose: () => void; className?: string }) {
-  if (!banner) return null;
-  const styles = {
-    error:   "bg-[var(--color-error-container)] text-[var(--color-error)]",
-    success: "bg-[var(--color-tertiary-container)] text-[var(--color-tertiary)]",
-    warning: "bg-[var(--color-surface-container-high)] text-[var(--color-on-surface)]",
-  }[banner.kind];
-  return (
-    <div className={`p-3 rounded-lg text-sm flex items-start justify-between gap-3 ${styles} ${className}`}>
-      <span className="flex items-start gap-2">
-        {banner.kind === "warning" && <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />}
-        {banner.text}
-      </span>
-      <button onClick={onClose} className="flex-shrink-0"><X className="w-4 h-4" /></button>
-    </div>
-  );
-}
-
-const EMPTY_INVITE = { firstName: "", lastName: "", email: "", role: "host", orgId: "", restaurantId: "" };
-
-// ── Page ────────────────────────────────────────────────────────────
 
 export default function UsersPage() {
+  const ids = useId();
   const { data: session } = useSession();
   const myId = session?.user?.id;
-  const isPlatformAdmin = session?.user?.role === "platform_admin";
+  const { canAccount } = useAccess();
+  // Roles above the restaurants are the platform's to give and to take.
+  const platformWide = canAccount("platform.users.manage");
+  const mayManage = platformWide || canAccount("org.users.manage");
+  const maySetPassword = canAccount("platform.users.set_password") || canAccount("org.users.set_password");
+  const mayAttach = canAccount("platform.memberships.manage") || canAccount("org.memberships.manage");
 
-  const roleOptions = isPlatformAdmin
-    ? [...PLATFORM_ROLE_OPTIONS, ...RESTAURANT_ROLE_OPTIONS]
-    : RESTAURANT_ROLE_OPTIONS;
-
-  const [users, setUsers] = useState<any[]>([]);
-  const [restaurants, setRestaurants] = useState<any[]>([]);
-  const [organisations, setOrganisations] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [pageBanner, setPageBanner] = useState<Banner>(null);
+  const [users, setUsers] = useState<User[] | null>(null);
+  const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
+  const [organisations, setOrganisations] = useState<Organisation[]>([]);
+  const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [roleFilter, setRoleFilter] = useState("");
+  const [levelFilter, setLevelFilter] = useState<"" | AccountLevel>("");
+  const [page, setPage] = useState(1);
+  const [now] = useState(() => new Date());
 
-  // Invite modal
+  // Invite
   const [showInvite, setShowInvite] = useState(false);
-  const [inviteForm, setInviteForm] = useState(EMPTY_INVITE);
-  const [inviteBanner, setInviteBanner] = useState<Banner>(null);
-  const [inviteLoading, setInviteLoading] = useState(false);
+  const [inviteKind, setInviteKind] = useState<"team" | "account">("team");
+  const [invite, setInvite] = useState({
+    firstName: "",
+    lastName: "",
+    email: "",
+    restaurantId: "",
+    role: "role:host",
+    accountRole: "org_owner" as Exclude<AccountLevel, "none">,
+    orgId: "",
+  });
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
 
-  // Detail modal
-  const [selectedUser, setSelectedUser] = useState<any>(null);
-  const [modalBanner, setModalBanner] = useState<Banner>(null);
-  const [editMode, setEditMode] = useState(false);
-  const [editForm, setEditForm] = useState({ firstName: "", lastName: "", email: "", role: "host", orgId: "" });
-  const [editLoading, setEditLoading] = useState(false);
-  const [userRestaurants, setUserRestaurants] = useState<any[]>([]);
-  const [restaurantsLoading, setRestaurantsLoading] = useState(false);
-  const [busyRestaurantId, setBusyRestaurantId] = useState<string | null>(null);
-
-  // Password / access
+  // Detail
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [edit, setEdit] = useState({ firstName: "", lastName: "", email: "", orgId: "", accountRole: "none" as AccountLevel });
+  const [memberships, setMemberships] = useState<UserRestaurant[] | null>(null);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [detailNotice, setDetailNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [attach, setAttach] = useState({ restaurantId: "", role: "role:host" });
+  const [removing, setRemoving] = useState<string | null>(null);
   const [pwMode, setPwMode] = useState(false);
-  const [pwForm, setPwForm] = useState({ newPassword: "", confirm: "" });
-  const [pwLoading, setPwLoading] = useState(false);
-  const [resetLoading, setResetLoading] = useState(false);
-  const [inviteResendLoading, setInviteResendLoading] = useState(false);
-
-  // Delete
+  const [pw, setPw] = useState({ newPassword: "", confirm: "" });
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [deleteLoading, setDeleteLoading] = useState(false);
 
-  const load = useCallback(async (): Promise<any[]> => {
-    // Load independently: a failing side list (e.g. organisations for an
-    // org owner) must not blank the whole page.
-    const [u, r, o] = await Promise.allSettled([
-      api.platform.getUsers(),
-      api.platform.getRestaurants(),
-      api.platform.getOrganisations(),
-    ]);
-    const list = u.status === "fulfilled" ? u.value || [] : [];
-    if (u.status === "fulfilled") setUsers(list);
-    else setPageBanner({ kind: "error", text: u.reason?.message || "Nutzer konnten nicht geladen werden" });
-    setRestaurants(r.status === "fulfilled" ? r.value || [] : []);
-    setOrganisations(o.status === "fulfilled" ? o.value || [] : []);
-    setLoading(false);
-    return list;
+  const load = useCallback(async () => {
+    try {
+      // The side lists are extras; without them the page still works.
+      const [u, r, o, i] = await Promise.all([
+        platformRequest<User[]>("/api/platform/users"),
+        platformRequest<Restaurant[]>("/api/platform/restaurants").catch(() => [] as Restaurant[]),
+        platformRequest<Organisation[]>("/api/platform/organisations").catch(() => [] as Organisation[]),
+        platformRequest<Invitation[]>("/api/platform/invitations").catch(() => [] as Invitation[]),
+      ]);
+      setUsers(u ?? []);
+      setRestaurants(r ?? []);
+      setOrganisations(o ?? []);
+      setInvitations(i ?? []);
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(message(err, "Die Nutzer konnten nicht geladen werden."));
+    }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-  async function loadUserRestaurants(userId: string) {
-    setRestaurantsLoading(true);
+  const selected = users?.find((u) => u.id === selectedId) ?? null;
+
+  const loadMemberships = useCallback(async (userId: string) => {
     try {
-      const data = await api.platform.getUserRestaurants(userId);
-      setUserRestaurants(data || []);
-    } catch (err: any) {
-      setUserRestaurants([]);
-      setModalBanner({ kind: "error", text: err.message });
+      setMemberships(await platformRequest<UserRestaurant[]>(`/api/platform/users/${userId}/restaurants`));
+    } catch (err) {
+      setMemberships([]);
+      setDetailError(message(err, "Die Restaurants der Person konnten nicht geladen werden."));
+    }
+  }, []);
+
+  const filtered = useMemo(() => {
+    if (!users) return [];
+    return users.filter(
+      (u) =>
+        (!levelFilter || u.accountLevel === levelFilter) &&
+        matchesSearch(search, [
+          u.firstName,
+          u.lastName,
+          u.email,
+          u.orgName ?? "",
+          ...u.memberships.map((m) => m.restaurantName),
+        ]),
+    );
+  }, [users, search, levelFilter]);
+
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const current = Math.min(page, pages);
+  const shown = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+
+  function open(user: User) {
+    setSelectedId(user.id);
+    setEdit({
+      firstName: user.firstName ?? "",
+      lastName: user.lastName ?? "",
+      email: user.email ?? "",
+      orgId: user.orgId ?? "",
+      accountRole: user.accountLevel,
+    });
+    setMemberships(null);
+    setDetailError(null);
+    setDetailNotice(null);
+    setAttach({ restaurantId: "", role: "role:host" });
+    setRemoving(null);
+    setPwMode(false);
+    setPw({ newPassword: "", confirm: "" });
+    setConfirmDelete(false);
+    void loadMemberships(user.id);
+  }
+
+  function close() {
+    if (busy) return;
+    setSelectedId(null);
+  }
+
+  /** Run one change of the open account, then refresh list and dialog. */
+  async function act(key: string, run: () => Promise<string | null>, fallback: string) {
+    if (!selected) return;
+    setBusy(key);
+    setDetailError(null);
+    setDetailNotice(null);
+    try {
+      const done = await run();
+      await Promise.all([load(), loadMemberships(selected.id)]);
+      if (done) setDetailNotice(done);
+    } catch (err) {
+      setDetailError(message(err, fallback));
     } finally {
-      setRestaurantsLoading(false);
+      setBusy(null);
     }
   }
 
-  /** Re-fetch the list and keep the open detail modal in sync with it. */
-  async function refresh(selectedId?: string) {
-    const fresh = await load();
-    if (selectedId) {
-      const row = fresh.find((u: any) => u.id === selectedId);
-      if (row) setSelectedUser(row);
-    }
-  }
-
-  // ── Invite ──
-
-  async function handleInvite() {
-    setInviteBanner(null);
-    if (!inviteForm.firstName.trim() || !inviteForm.lastName.trim() || !inviteForm.email.trim()) {
-      setInviteBanner({ kind: "error", text: "Vorname, Nachname und E-Mail sind erforderlich" });
-      return;
-    }
-    setInviteLoading(true);
+  async function sendInvite(e: React.FormEvent) {
+    e.preventDefault();
+    setInviteBusy(true);
+    setInviteError(null);
     try {
-      const created = await api.platform.inviteUser({
-        firstName: inviteForm.firstName.trim(),
-        lastName: inviteForm.lastName.trim(),
-        email: inviteForm.email.trim(),
-        role: inviteForm.role,
-        orgId: inviteForm.orgId || null,
-        restaurantId: inviteForm.restaurantId || null,
-      });
-      setShowInvite(false);
-      setInviteForm(EMPTY_INVITE);
-      setPageBanner(
-        created.emailSent
-          ? { kind: "success", text: `Einladung an ${created.email} gesendet.` }
-          : { kind: "warning", text: `Konto für ${created.email} angelegt, aber die Einladungs-E-Mail konnte nicht gesendet werden. Bitte über „Einladung erneut senden“ erneut versuchen.` }
-      );
-      await load();
-    } catch (err: any) {
-      if (err instanceof ApiError && err.status === 409) {
-        setInviteBanner({ kind: "error", text: `${err.message}. Bestehende Nutzer können über die Nutzerliste Restaurants zugewiesen werden.` });
-      } else {
-        setInviteBanner({ kind: "error", text: err.message });
-      }
-    } finally {
-      setInviteLoading(false);
-    }
-  }
-
-  // ── Detail: edit ──
-
-  async function handleSaveEdit() {
-    if (!selectedUser) return;
-    setModalBanner(null);
-    if (!editForm.firstName.trim() || !editForm.lastName.trim() || !editForm.email.trim()) {
-      setModalBanner({ kind: "error", text: "Vorname, Nachname und E-Mail sind erforderlich" });
-      return;
-    }
-    setEditLoading(true);
-    try {
-      const payload: Record<string, unknown> = {
-        firstName: editForm.firstName.trim(),
-        lastName: editForm.lastName.trim(),
-        email: editForm.email.trim(),
-        role: editForm.role,
+      const person = {
+        firstName: invite.firstName.trim(),
+        lastName: invite.lastName.trim(),
+        email: invite.email.trim(),
       };
-      if (isPlatformAdmin) payload.orgId = editForm.orgId || null;
-      await api.platform.updateUser(selectedUser.id, payload);
-      setEditMode(false);
-      setModalBanner({ kind: "success", text: "Änderungen gespeichert." });
-      await refresh(selectedUser.id);
-    } catch (err: any) {
-      setModalBanner({ kind: "error", text: err.message });
-    } finally {
-      setEditLoading(false);
-    }
-  }
-
-  // ── Detail: password & access ──
-
-  async function handleSetPassword() {
-    if (!selectedUser) return;
-    setModalBanner(null);
-    if (pwForm.newPassword.length < 8) {
-      setModalBanner({ kind: "error", text: "Das Passwort muss mindestens 8 Zeichen lang sein" });
-      return;
-    }
-    if (pwForm.newPassword !== pwForm.confirm) {
-      setModalBanner({ kind: "error", text: "Die Passwörter stimmen nicht überein" });
-      return;
-    }
-    setPwLoading(true);
-    try {
-      await api.platform.setUserPassword(selectedUser.id, pwForm.newPassword);
-      setPwMode(false);
-      setPwForm({ newPassword: "", confirm: "" });
-      setModalBanner({ kind: "success", text: "Passwort wurde gesetzt. Offene Reset-/Einladungslinks sind damit ungültig." });
-      await refresh(selectedUser.id);
-    } catch (err: any) {
-      setModalBanner({ kind: "error", text: err.message });
-    } finally {
-      setPwLoading(false);
-    }
-  }
-
-  async function handleSendReset() {
-    if (!selectedUser) return;
-    setModalBanner(null);
-    setResetLoading(true);
-    try {
-      await api.platform.sendUserPasswordReset(selectedUser.id);
-      setModalBanner({ kind: "success", text: `Reset-Link an ${selectedUser.email} gesendet (1 Stunde gültig).` });
-    } catch (err: any) {
-      setModalBanner({ kind: "error", text: err.message });
-    } finally {
-      setResetLoading(false);
-    }
-  }
-
-  async function handleResendInvite() {
-    if (!selectedUser) return;
-    setModalBanner(null);
-    setInviteResendLoading(true);
-    try {
-      await api.platform.resendUserInvite(selectedUser.id);
-      setModalBanner({ kind: "success", text: `Einladung an ${selectedUser.email} gesendet (72 Stunden gültig).` });
-      await refresh(selectedUser.id);
-    } catch (err: any) {
-      setModalBanner({ kind: "error", text: err.message });
-    } finally {
-      setInviteResendLoading(false);
-    }
-  }
-
-  // ── Detail: delete ──
-
-  async function handleDelete() {
-    if (!selectedUser) return;
-    setDeleteLoading(true);
-    setModalBanner(null);
-    try {
-      await api.platform.deleteUser(selectedUser.id);
-      const name = `${selectedUser.firstName} ${selectedUser.lastName}`;
-      closeDetail();
-      setPageBanner({ kind: "success", text: `${name} wurde gelöscht.` });
+      if (inviteKind === "team") {
+        if (!invite.restaurantId) {
+          setInviteError("Bitte wählen Sie ein Restaurant.");
+          return;
+        }
+        const body = roleBody(invite.role);
+        const sent = await platformRequest<{ email: string; emailSent: boolean }>("/api/platform/users/invite", {
+          json: {
+            ...person,
+            restaurantId: invite.restaurantId,
+            ...("customRoleId" in body ? body : { restaurantRole: body.role }),
+          },
+        });
+        const where = restaurants.find((r) => r.id === invite.restaurantId)?.name ?? "das Restaurant";
+        setNotice(
+          sent.emailSent
+            ? `Einladung an ${sent.email} gesendet. Die Person gehört zum Team von ${where}, sobald sie die Einladung angenommen hat.`
+            : `Die Einladung für ${sent.email} ist angelegt, die E-Mail konnte aber nicht gesendet werden. Senden Sie sie unter „Einladungen“ erneut.`,
+        );
+      } else {
+        const sent = await platformRequest<{ email: string; emailSent: boolean }>("/api/platform/users/invite", {
+          json: {
+            ...person,
+            accountRole: invite.accountRole,
+            ...(invite.accountRole === "org_owner" ? { orgId: invite.orgId || null } : {}),
+          },
+        });
+        setNotice(
+          sent.emailSent
+            ? `Konto für ${sent.email} angelegt und Einladung gesendet (72 Stunden gültig).`
+            : `Konto für ${sent.email} angelegt, die Einladung konnte aber nicht gesendet werden. Senden Sie sie im Konto erneut.`,
+        );
+      }
+      setShowInvite(false);
+      setInvite((f) => ({ ...f, firstName: "", lastName: "", email: "" }));
       await load();
-    } catch (err: any) {
-      setModalBanner({ kind: "error", text: err.message });
+    } catch (err) {
+      setInviteError(message(err, "Die Einladung konnte nicht gesendet werden."));
+    } finally {
+      setInviteBusy(false);
+    }
+  }
+
+  async function invitationAction(invitation: Invitation, action: "resend" | "withdraw") {
+    setBusy(invitation.id);
+    setPageError(null);
+    try {
+      if (action === "resend") {
+        await platformRequest(`/api/platform/invitations/${invitation.id}/resend`, { method: "POST" });
+        setNotice(`Einladung an ${invitation.email} erneut gesendet.`);
+      } else {
+        await platformRequest(`/api/platform/invitations/${invitation.id}`, { method: "DELETE" });
+        setNotice(`Die Einladung für ${invitation.email} ist zurückgezogen.`);
+      }
+      await load();
+    } catch (err) {
+      setPageError(message(err, "Das hat nicht geklappt. Bitte versuchen Sie es erneut."));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function saveAccount(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selected) return;
+    await act(
+      "account",
+      async () => {
+        await platformRequest(`/api/platform/users/${selected.id}`, {
+          method: "PUT",
+          json: {
+            firstName: edit.firstName.trim(),
+            lastName: edit.lastName.trim(),
+            email: edit.email.trim(),
+            // Only platform staff move an account or change its role above
+            // the restaurants; everybody else sends neither.
+            ...(platformWide ? { orgId: edit.orgId || null, accountRole: edit.accountRole } : {}),
+          },
+        });
+        return "Änderungen gespeichert.";
+      },
+      "Die Änderungen konnten nicht gespeichert werden.",
+    );
+  }
+
+  async function setPassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selected) return;
+    if (pw.newPassword.length < 8) {
+      setDetailError("Das Passwort muss mindestens 8 Zeichen lang sein.");
+      return;
+    }
+    if (pw.newPassword !== pw.confirm) {
+      setDetailError("Die Passwörter stimmen nicht überein.");
+      return;
+    }
+    await act(
+      "password",
+      async () => {
+        await platformRequest(`/api/platform/users/${selected.id}/password`, {
+          method: "PUT",
+          json: { newPassword: pw.newPassword },
+        });
+        setPwMode(false);
+        setPw({ newPassword: "", confirm: "" });
+        return "Das Passwort ist gesetzt. Die Person wurde überall abgemeldet; offene Links zum Zurücksetzen und Aktivieren gelten nicht mehr.";
+      },
+      "Das Passwort konnte nicht gesetzt werden.",
+    );
+  }
+
+  async function removeUser() {
+    if (!selected) return;
+    setBusy("delete");
+    setDetailError(null);
+    try {
+      await platformRequest(`/api/platform/users/${selected.id}`, { method: "DELETE" });
+      const name = personLabel(selected);
+      setSelectedId(null);
+      setNotice(`${name} wurde gelöscht.`);
+      await load();
+    } catch (err) {
+      setDetailError(message(err, "Das Konto konnte nicht gelöscht werden."));
       setConfirmDelete(false);
     } finally {
-      setDeleteLoading(false);
+      setBusy(null);
     }
   }
 
-  // ── Detail: restaurant memberships ──
-
-  async function handleAssignRestaurant(restaurantId: string) {
-    if (!selectedUser || !restaurantId) return;
-    setModalBanner(null);
-    setBusyRestaurantId(restaurantId);
-    try {
-      await api.platform.assignUserRestaurant(selectedUser.id, restaurantId);
-      await loadUserRestaurants(selectedUser.id);
-      await refresh(selectedUser.id);
-    } catch (err: any) {
-      setModalBanner({ kind: "error", text: err.message });
-    } finally {
-      setBusyRestaurantId(null);
-    }
-  }
-
-  async function handleChangeMembershipRole(restaurantId: string, role: string) {
-    if (!selectedUser) return;
-    setModalBanner(null);
-    setBusyRestaurantId(restaurantId);
-    try {
-      await api.platform.updateUserRestaurantRole(selectedUser.id, restaurantId, role);
-      setUserRestaurants((list) => list.map((ur) => (ur.restaurantId === restaurantId ? { ...ur, role } : ur)));
-    } catch (err: any) {
-      setModalBanner({ kind: "error", text: err.message });
-    } finally {
-      setBusyRestaurantId(null);
-    }
-  }
-
-  async function handleRemoveRestaurant(restaurantId: string) {
-    if (!selectedUser) return;
-    setModalBanner(null);
-    setBusyRestaurantId(restaurantId);
-    try {
-      await api.platform.removeUserRestaurant(selectedUser.id, restaurantId);
-      await loadUserRestaurants(selectedUser.id);
-      await refresh(selectedUser.id);
-    } catch (err: any) {
-      setModalBanner({ kind: "error", text: err.message });
-    } finally {
-      setBusyRestaurantId(null);
-    }
-  }
-
-  // ── Modal open / close ──
-
-  function openDetail(user: any) {
-    setSelectedUser(user);
-    setEditForm({
-      firstName: user.firstName || "",
-      lastName: user.lastName || "",
-      email: user.email || "",
-      role: user.role,
-      orgId: user.orgId || "",
-    });
-    setEditMode(false);
-    setPwMode(false);
-    setPwForm({ newPassword: "", confirm: "" });
-    setConfirmDelete(false);
-    setModalBanner(null);
-    loadUserRestaurants(user.id);
-  }
-
-  function closeDetail() {
-    setSelectedUser(null);
-    setEditMode(false);
-    setPwMode(false);
-    setConfirmDelete(false);
-    setModalBanner(null);
-  }
-
-  function openInvite() {
-    setInviteForm(EMPTY_INVITE);
-    setInviteBanner(null);
-    setShowInvite(true);
-  }
-
-  // ── Derived ──
-
-  if (loading) {
+  if (!users) {
     return (
-      <div className="flex-1 flex items-center justify-center">
-        <Loader2 className="w-6 h-6 animate-spin text-[var(--color-outline)]" />
+      <div className="flex-1 flex items-center justify-center px-4">
+        {loadError ? (
+          <p role="alert" className="text-sm text-[var(--color-error)]">{loadError}</p>
+        ) : (
+          <Loader2 className="w-6 h-6 animate-spin text-[var(--color-outline)]" />
+        )}
       </div>
     );
   }
 
-  const needle = search.trim().toLowerCase();
-  const filteredUsers = users.filter((u) => {
-    if (roleFilter && u.role !== roleFilter) return false;
-    if (!needle) return true;
-    return `${u.firstName} ${u.lastName} ${u.email} ${u.orgName ?? ""}`.toLowerCase().includes(needle);
-  });
-
-  const assignedRestaurantIds = new Set(userRestaurants.map((ur) => ur.restaurantId));
-  const availableRestaurants = restaurants.filter((r) => !assignedRestaurantIds.has(r.id));
-  const orgOptions = [
-    { value: "", label: "Keine Organisation" },
-    ...organisations.map((o) => ({ value: o.id, label: o.name })),
-  ];
-  const inviteRestaurantOptions = [
-    { value: "", label: "Kein Restaurant (später zuweisen)" },
-    ...restaurants
-      .filter((r) => !inviteForm.orgId || r.orgId === inviteForm.orgId)
-      .map((r) => ({ value: r.id, label: `${r.name}${r.city ? ` (${r.city})` : ""}` })),
-  ];
-  const pendingInvites = users.filter((u) => u.invitePending).length;
-  const canManageSelected = !!selectedUser?.manageable;
-  const isSelf = !!selectedUser && selectedUser.id === myId;
+  const openInvitations = invitations.filter((i) => i.state === "pending").length;
+  const isSelf = !!selected && selected.id === myId;
+  const canManageSelected = !!selected?.manageable && mayManage;
+  const memberOf = new Set((memberships ?? []).map((m) => m.restaurantId));
+  // An account of an organisation is attached inside it; other teams ask the
+  // person through an invitation.
+  const attachable = restaurants.filter(
+    (r) => !memberOf.has(r.id) && r.status !== "archived" && (!selected?.orgId || !r.orgId || r.orgId === selected.orgId),
+  );
+  const invitable = restaurants.filter((r) => r.status !== "archived");
+  const levelOptions = (platformWide ? ACCOUNT_LEVELS : (["org_owner", "none"] as const)).map((level) => ({
+    value: level,
+    label: level === "none" ? "Ohne Rolle auf Konto-Ebene" : accountLevelLabel(level),
+  }));
 
   return (
-    <div className="flex-1 flex flex-col">
-      <header className="flex items-center justify-between pl-14 pr-4 md:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
-        <div>
-          <h1 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">Nutzer</h1>
+    <div className="flex-1 flex flex-col min-w-0">
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 pl-14 pr-4 md:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
+        <div className="min-w-0">
+          <h1 className="font-display text-lg sm:text-xl font-semibold text-[var(--color-on-surface)]">Nutzer</h1>
           <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
-            {users.length} Nutzer{pendingInvites > 0 ? ` · ${pendingInvites} offene Einladung${pendingInvites === 1 ? "" : "en"}` : ""}
+            {plural(users.length, "Konto", "Konten")}
+            {openInvitations > 0 ? ` · ${plural(openInvitations, "offene Einladung", "offene Einladungen")}` : ""}
           </p>
         </div>
-        <Button size="sm" variant="primary" onClick={openInvite}>
-          <Plus className="w-3.5 h-3.5" />
-          Nutzer einladen
-        </Button>
+        {mayManage && (
+          <Button
+            size="sm"
+            variant="primary"
+            className="max-sm:h-11"
+            onClick={() => {
+              setInviteError(null);
+              setInviteKind("team");
+              setShowInvite(true);
+            }}
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Nutzer einladen
+          </Button>
+        )}
       </header>
 
-      <BannerBox banner={pageBanner} onClose={() => setPageBanner(null)} className="mx-4 sm:mx-8 mt-4" />
+      <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 min-w-0">
+        <div className="max-w-[1240px] space-y-6 sm:space-y-8">
+          {notice && (
+            <p role="status" className="flex items-start justify-between gap-3 text-sm text-[var(--color-primary)]">
+              <span className="min-w-0 break-words">{notice}</span>
+              <button type="button" aria-label="Meldung schließen" onClick={() => setNotice(null)} className="flex-shrink-0 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </p>
+          )}
+          {(pageError || loadError) && (
+            <p role="alert" className="text-sm text-[var(--color-error)]">{pageError ?? loadError}</p>
+          )}
 
-      <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8">
-        {/* Search & filter */}
-        <div className="mb-4 flex flex-wrap items-end gap-4">
-          <input
-            type="text"
-            placeholder="Name, E-Mail oder Organisation suchen..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="input-underline w-full max-w-sm py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent"
-          />
-          <select
-            value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
-            className="input-underline py-2 text-sm text-[var(--color-on-surface)] bg-transparent cursor-pointer"
-          >
-            <option value="">Alle Rollen</option>
-            {roleOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
-        </div>
+          <p className="text-sm leading-relaxed text-[var(--color-on-surface-variant)] max-w-[80ch]">
+            Ein Konto hat zwei Arten von Rollen. Die Rolle auf Konto-Ebene gilt oberhalb der Restaurants
+            (Plattform oder Organisation). Was jemand in einem Restaurant darf, bestimmt allein die Rolle dort;
+            sie wird je Restaurant vergeben.
+          </p>
 
-        <div className="bg-[var(--color-surface-container-lowest)] rounded-lg overflow-hidden" style={{ boxShadow: "var(--shadow-ambient)" }}>
-          <div className="overflow-x-auto">
-            <div className="grid grid-cols-[1fr_200px_150px_90px_120px] px-6 py-3 border-b border-[var(--color-surface-container)] min-w-[720px]">
-              {["Nutzer", "E-Mail", "Rolle", "Restaurants", "Letzter Login"].map((h) => (
-                <span key={h} className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">{h}</span>
-              ))}
+          <section aria-labelledby={`${ids}-accounts`} className="space-y-4">
+            <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+              <h2 id={`${ids}-accounts`} className="font-display text-base font-semibold text-[var(--color-on-surface)]">
+                Konten{" "}
+                <span className="font-sans text-sm font-normal text-[var(--color-on-surface-variant)]" data-testid="users-count">
+                  {filtered.length === users.length ? users.length : `${filtered.length} von ${users.length}`}
+                </span>
+              </h2>
+              <div className="flex flex-wrap items-end gap-x-6 gap-y-3 w-full sm:w-auto">
+                <div className="relative w-full sm:w-72">
+                  <label htmlFor={`${ids}-search`} className="sr-only">
+                    Nutzer suchen
+                  </label>
+                  <Search className="pointer-events-none absolute left-0 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--color-outline)]" aria-hidden />
+                  <input
+                    id={`${ids}-search`}
+                    type="search"
+                    value={search}
+                    onChange={(e) => {
+                      setSearch(e.target.value);
+                      setPage(1);
+                    }}
+                    placeholder="Name, E-Mail, Organisation, Restaurant"
+                    autoComplete="off"
+                    className="input-underline w-full min-h-11 sm:min-h-0 py-2 pl-6 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent"
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-sm text-[var(--color-on-surface-variant)]">
+                  Konto-Ebene
+                  <select
+                    value={levelFilter}
+                    onChange={(e) => {
+                      setLevelFilter(e.target.value as "" | AccountLevel);
+                      setPage(1);
+                    }}
+                    className="input-underline min-h-11 sm:min-h-0 py-1.5 pr-6 text-sm text-[var(--color-on-surface)] bg-transparent cursor-pointer"
+                  >
+                    <option value="">Alle</option>
+                    {levelOptions.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
             </div>
 
-            {filteredUsers.map((user) => (
-              <div
-                key={user.id}
-                onClick={() => openDetail(user)}
-                className="grid grid-cols-[1fr_200px_150px_90px_120px] px-6 py-4 border-b border-[var(--color-surface-container-low)] last:border-0 hover:bg-[var(--color-surface-container-low)] transition-colors cursor-pointer min-w-[720px]"
+            {filtered.length === 0 ? (
+              <p role="status" className="text-sm text-[var(--color-on-surface-variant)]">
+                {users.length === 0 ? "Noch kein Konto." : "Kein Konto passt zu dieser Auswahl."}
+              </p>
+            ) : (
+              <Rows
+                wide="xl"
+                label="Konten"
+                columns="minmax(0,1.5fr) minmax(0,1fr) minmax(0,0.9fr) minmax(0,1.7fr) minmax(0,0.9fr) 4.5rem"
+                head={["Person", "Organisation", "Rolle auf Konto-Ebene", "Restaurants und Rolle dort", "Anmeldung", ""]}
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-8 h-8 rounded-full bg-[var(--color-primary)]/10 flex items-center justify-center flex-shrink-0">
-                    <span className="text-xs font-bold text-[var(--color-primary)] uppercase">
-                      {(user.firstName || "?")[0]}{(user.lastName || "?")[0]}
-                    </span>
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-[var(--color-on-surface)] truncate">
-                      {user.firstName} {user.lastName}
-                      {user.id === myId && <span className="ml-2 text-xs font-normal text-[var(--color-outline)]">(Sie)</span>}
-                    </p>
-                    <p className="text-xs text-[var(--color-on-surface-variant)] truncate">
-                      {user.orgName ? `${user.orgName} · ` : ""}Seit {new Date(user.createdAt).toLocaleDateString("de")}
-                    </p>
-                  </div>
-                </div>
-                <p className="self-center text-sm text-[var(--color-on-surface-variant)] truncate pr-3">{user.email}</p>
-                <div className="self-center"><RoleBadge role={user.role} /></div>
-                <p className="self-center text-sm text-[var(--color-on-surface-variant)]">
-                  {user.restaurantCount ?? 0}
-                </p>
-                <div className="self-center"><StatusCell user={user} /></div>
-              </div>
-            ))}
-
-            {filteredUsers.length === 0 && (
-              <p className="px-6 py-8 text-sm text-[var(--color-on-surface-variant)] text-center">Keine Nutzer gefunden</p>
+                {shown.map((user) => (
+                  <Row key={user.id} className="items-start">
+                    <Cell className="break-words">
+                      <span className="font-medium">{personLabel(user)}</span>
+                      {user.id === myId && <span className="text-[var(--color-on-surface-variant)]"> (Sie)</span>}
+                      <span className="block text-xs text-[var(--color-on-surface-variant)] break-all">{user.email}</span>
+                    </Cell>
+                    <Cell label="Organisation" className="break-words">{user.orgName ?? "keine"}</Cell>
+                    <Cell label="Rolle auf Konto-Ebene" className="break-words">
+                      <span data-testid="account-level">{user.accountLevel === "none" ? "keine" : user.accountLevelLabel}</span>
+                    </Cell>
+                    <Cell label="Restaurants und Rolle dort" className="break-words">
+                      {user.memberships.length === 0 ? (
+                        <span className="text-[var(--color-on-surface-variant)]">
+                          {user.accountLevel === "org_owner" ? "alle der Organisation, als Inhaber" : "keines"}
+                        </span>
+                      ) : (
+                        <span data-testid="membership-roles">
+                          {user.memberships
+                            .slice(0, 3)
+                            .map((m) => `${m.restaurantName}: ${m.roleLabel}`)
+                            .join("; ")}
+                          {user.memberships.length > 3 && `; und ${user.memberships.length - 3} weitere`}
+                        </span>
+                      )}
+                    </Cell>
+                    <Cell label="Anmeldung">{loginText(user, now)}</Cell>
+                    <Cell>
+                      <button
+                        type="button"
+                        onClick={() => open(user)}
+                        aria-label={`${personLabel(user)} öffnen`}
+                        className={`${quietButton} text-[var(--color-primary)]`}
+                      >
+                        Öffnen
+                      </button>
+                    </Cell>
+                  </Row>
+                ))}
+              </Rows>
             )}
-          </div>
+
+            {pages > 1 && (
+              <nav aria-label="Seiten" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+                <Button size="sm" variant="secondary" className="max-sm:h-11" disabled={current <= 1} onClick={() => setPage(current - 1)}>
+                  Zurück
+                </Button>
+                <span className="text-[var(--color-on-surface-variant)]">
+                  Seite {current} von {pages}
+                </span>
+                <Button size="sm" variant="secondary" className="max-sm:h-11" disabled={current >= pages} onClick={() => setPage(current + 1)}>
+                  Weiter
+                </Button>
+              </nav>
+            )}
+          </section>
+
+          {invitations.length > 0 && (
+            <section aria-labelledby={`${ids}-invitations`} className="space-y-4">
+              <h2 id={`${ids}-invitations`} className="font-display text-base font-semibold text-[var(--color-on-surface)]">
+                Einladungen{" "}
+                <span className="font-sans text-sm font-normal text-[var(--color-on-surface-variant)]">{invitations.length}</span>
+              </h2>
+              <p className="text-sm leading-relaxed text-[var(--color-on-surface-variant)] max-w-[80ch]">
+                Wer in das Team eines Restaurants eingeladen ist, steht hier, bis die Einladung angenommen ist.
+                Ein Konto und die Zuordnung zum Restaurant entstehen erst mit der Annahme.
+              </p>
+              <Rows
+                wide="xl"
+                label="Einladungen"
+                columns="minmax(0,1.5fr) minmax(0,1.2fr) minmax(0,0.9fr) minmax(0,1.3fr) 13rem"
+                head={["Person", "Restaurant", "Rolle dort", "Stand", ""]}
+              >
+                {invitations.map((i) => (
+                  <Row key={i.id} className="items-start">
+                    <Cell className="break-words">
+                      <span className="font-medium">{`${i.firstName} ${i.lastName}`.trim()}</span>
+                      <span className="block text-xs text-[var(--color-on-surface-variant)] break-all">{i.email}</span>
+                    </Cell>
+                    <Cell label="Restaurant" className="break-words">{i.restaurantName}</Cell>
+                    <Cell label="Rolle dort">{i.roleLabel}</Cell>
+                    <Cell label="Stand" className="break-words">
+                      <span data-testid="invitation-state">{INVITATION_STATE[i.state] ?? i.state}</span>
+                      {i.state === "pending" && `, gültig bis ${fmtDateTime(i.expiresAt)}`}
+                      {i.state === "expired" && ` seit ${fmtDateTime(i.expiresAt)}`}
+                      {i.state === "declined" && i.respondedAt && ` am ${fmtDate(i.respondedAt)}`}
+                    </Cell>
+                    <Cell className="flex flex-wrap gap-x-4">
+                      {i.manageable && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={busy === i.id}
+                            onClick={() => void invitationAction(i, "resend")}
+                            className={`${quietButton} text-[var(--color-primary)]`}
+                          >
+                            Erneut senden
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy === i.id}
+                            onClick={() => void invitationAction(i, "withdraw")}
+                            className={`${quietButton} text-[var(--color-error)]`}
+                          >
+                            {i.state === "declined" ? "Entfernen" : "Zurückziehen"}
+                          </button>
+                        </>
+                      )}
+                    </Cell>
+                  </Row>
+                ))}
+              </Rows>
+            </section>
+          )}
         </div>
       </main>
 
-      {/* ── Invite User Modal ── */}
-      <Modal open={showInvite} onClose={() => setShowInvite(false)} title="Nutzer einladen">
-        <form
-          className="space-y-5"
-          onSubmit={(e) => { e.preventDefault(); handleInvite(); }}
-        >
-          <BannerBox banner={inviteBanner} onClose={() => setInviteBanner(null)} />
-          <div className="grid grid-cols-2 gap-4">
+      {/* ── Invite ── */}
+      <Modal
+        open={showInvite}
+        onClose={() => !inviteBusy && setShowInvite(false)}
+        title="Nutzer einladen"
+        dirty={!!(invite.firstName || invite.lastName || invite.email)}
+        error={inviteError}
+      >
+        <form onSubmit={sendInvite} className="space-y-5">
+          {platformWide && (
+            <fieldset className="space-y-2">
+              <legend className={labelClass}>Wofür</legend>
+              {(
+                [
+                  ["team", "In das Team eines Restaurants", "Die Person erhält eine Rolle in diesem Restaurant."],
+                  ["account", "Als Konto mit einer Rolle auf Konto-Ebene", "Plattform-Admin, Plattform-Support oder Inhaber einer Organisation."],
+                ] as const
+              ).map(([kind, title, text]) => (
+                <label key={kind} className="flex items-start gap-3 min-h-11 cursor-pointer text-sm">
+                  <input
+                    type="radio"
+                    name={`${ids}-kind`}
+                    checked={inviteKind === kind}
+                    onChange={() => setInviteKind(kind)}
+                    className="mt-1 accent-[var(--color-primary)]"
+                  />
+                  <span>
+                    <span className="block text-[var(--color-on-surface)]">{title}</span>
+                    <span className="block text-xs text-[var(--color-on-surface-variant)]">{text}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
-              label="Vorname *"
-              value={inviteForm.firstName}
-              onChange={(e) => setInviteForm((f) => ({ ...f, firstName: e.target.value }))}
-              placeholder="Maria"
+              label="Vorname"
+              value={invite.firstName}
+              onChange={(e) => setInvite((f) => ({ ...f, firstName: e.target.value }))}
               autoComplete="off"
+              required
             />
             <Input
-              label="Nachname *"
-              value={inviteForm.lastName}
-              onChange={(e) => setInviteForm((f) => ({ ...f, lastName: e.target.value }))}
-              placeholder="Müller"
+              label="Nachname"
+              value={invite.lastName}
+              onChange={(e) => setInvite((f) => ({ ...f, lastName: e.target.value }))}
               autoComplete="off"
+              required
             />
           </div>
           <Input
-            label="E-Mail *"
+            label="E-Mail"
             type="email"
-            value={inviteForm.email}
-            onChange={(e) => setInviteForm((f) => ({ ...f, email: e.target.value }))}
-            placeholder="maria@example.de"
+            value={invite.email}
+            onChange={(e) => setInvite((f) => ({ ...f, email: e.target.value }))}
             autoComplete="off"
+            required
           />
-          <div className="grid grid-cols-2 gap-4">
-            <Select
-              label="Rolle"
-              value={inviteForm.role}
-              onChange={(e) => setInviteForm((f) => ({ ...f, role: e.target.value }))}
-              options={roleOptions}
-            />
-            {isPlatformAdmin && (
-              <Select
-                label="Organisation"
-                value={inviteForm.orgId}
-                onChange={(e) => setInviteForm((f) => ({ ...f, orgId: e.target.value, restaurantId: "" }))}
-                options={orgOptions}
-              />
-            )}
-          </div>
-          <Select
-            label="Restaurant"
-            value={inviteForm.restaurantId}
-            onChange={(e) => setInviteForm((f) => ({ ...f, restaurantId: e.target.value }))}
-            options={inviteRestaurantOptions}
-          />
-          <p className="text-xs text-[var(--color-on-surface-variant)]">
-            Der Nutzer erhält eine E-Mail mit einem 72 Stunden gültigen Link, um sein Passwort festzulegen.
-          </p>
-          <div className="flex gap-3 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setShowInvite(false)} className="flex-1">
+          {inviteKind === "team" ? (
+            <>
+              <div className="flex flex-col gap-1">
+                <label htmlFor={`${ids}-invite-restaurant`} className={labelClass}>
+                  Restaurant
+                </label>
+                <select
+                  id={`${ids}-invite-restaurant`}
+                  value={invite.restaurantId}
+                  onChange={(e) => setInvite((f) => ({ ...f, restaurantId: e.target.value, role: "role:host" }))}
+                  className={selectClass}
+                  required
+                >
+                  <option value="">Restaurant auswählen …</option>
+                  {invitable.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {restaurantLabel(r)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex flex-col gap-1">
+                <label htmlFor={`${ids}-invite-role`} className={labelClass}>
+                  Rolle im Restaurant
+                </label>
+                <MembershipRoleSelect
+                  id={`${ids}-invite-role`}
+                  restaurantId={invite.restaurantId || null}
+                  value={invite.role}
+                  onChange={(value) => setInvite((f) => ({ ...f, role: value }))}
+                  className={selectClass}
+                />
+              </div>
+              <p className="text-xs leading-relaxed text-[var(--color-on-surface-variant)]">
+                Die Person erhält eine E-Mail mit einem Link, der 72 Stunden gilt. Zum Team gehört sie erst,
+                wenn sie die Einladung angenommen hat.
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="flex flex-col gap-1">
+                <label htmlFor={`${ids}-invite-level`} className={labelClass}>
+                  Rolle auf Konto-Ebene
+                </label>
+                <select
+                  id={`${ids}-invite-level`}
+                  value={invite.accountRole}
+                  onChange={(e) => setInvite((f) => ({ ...f, accountRole: e.target.value as Exclude<AccountLevel, "none"> }))}
+                  className={selectClass}
+                >
+                  {ACCOUNT_LEVELS.filter((l) => l !== "none").map((level) => (
+                    <option key={level} value={level}>
+                      {accountLevelLabel(level)}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-xs leading-relaxed text-[var(--color-on-surface-variant)]">
+                  {accountLevelDescription(invite.accountRole)}
+                </p>
+              </div>
+              {invite.accountRole === "org_owner" && (
+                <Select
+                  label="Organisation"
+                  value={invite.orgId}
+                  onChange={(e) => setInvite((f) => ({ ...f, orgId: e.target.value }))}
+                  options={[
+                    { value: "", label: "Organisation auswählen …" },
+                    ...organisations.map((o) => ({ value: o.id, label: o.name })),
+                  ]}
+                />
+              )}
+              <p className="text-xs leading-relaxed text-[var(--color-on-surface-variant)]">
+                Das Konto wird sofort angelegt. Die Person erhält eine E-Mail mit einem Link, der 72 Stunden
+                gilt, und legt damit ihr Passwort fest.
+              </p>
+            </>
+          )}
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" size="sm" variant="ghost" onClick={() => setShowInvite(false)} disabled={inviteBusy} className="max-sm:h-11">
               Abbrechen
             </Button>
-            <Button
-              type="submit"
-              disabled={!inviteForm.email || !inviteForm.firstName || !inviteForm.lastName || inviteLoading}
-              className="flex-1"
-            >
-              {inviteLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <><Send className="w-3.5 h-3.5" /> Einladen</>}
+            <Button type="submit" size="sm" disabled={inviteBusy} className="max-sm:h-11">
+              {inviteBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+              Einladung senden
             </Button>
           </div>
         </form>
       </Modal>
 
-      {/* ── User Detail Modal ── */}
+      {/* ── Detail ── */}
       <Modal
-        open={!!selectedUser}
-        onClose={closeDetail}
-        title={selectedUser ? `${selectedUser.firstName} ${selectedUser.lastName}` : "Nutzer"}
+        open={!!selected}
+        onClose={close}
+        title={selected ? personLabel(selected) : "Nutzer"}
         className="max-w-2xl"
+        error={detailError}
       >
-        {selectedUser && (
-          <div className="space-y-6">
-            <BannerBox banner={modalBanner} onClose={() => setModalBanner(null)} />
-
+        {selected && (
+          <div className="space-y-7 text-sm">
+            {detailNotice && (
+              <p role="status" className="text-[var(--color-primary)]">
+                {detailNotice}
+              </p>
+            )}
             {!canManageSelected && (
-              <div className="flex items-center gap-2 text-xs text-[var(--color-on-surface-variant)] bg-[var(--color-surface-container-low)] rounded-lg px-3 py-2">
-                <Lock className="w-3.5 h-3.5" />
+              <p className="leading-relaxed text-[var(--color-on-surface-variant)]">
                 Dieses Konto liegt außerhalb Ihres Verwaltungsbereichs und kann nur angesehen werden.
-              </div>
+              </p>
             )}
 
-            {/* Actions */}
-            {canManageSelected && (
-              <div className="flex items-center justify-end gap-2">
-                {editMode ? (
-                  <>
-                    <Button size="sm" variant="secondary" onClick={() => { setEditMode(false); setModalBanner(null); }}>Abbrechen</Button>
-                    <Button size="sm" onClick={handleSaveEdit} disabled={editLoading}>
-                      {editLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <><Check className="w-3.5 h-3.5" /> Speichern</>}
-                    </Button>
-                  </>
-                ) : (
-                  <Button size="sm" variant="secondary" onClick={() => { setEditMode(true); setPwMode(false); setConfirmDelete(false); setModalBanner(null); }}>
-                    <Pencil className="w-3.5 h-3.5" /> Bearbeiten
+            {/* Account */}
+            <form onSubmit={saveAccount} className="space-y-5" data-testid="account-section">
+              <h3 className="font-medium text-[var(--color-on-surface)]">Konto</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Input
+                  label="Vorname"
+                  value={edit.firstName}
+                  onChange={(e) => setEdit((f) => ({ ...f, firstName: e.target.value }))}
+                  disabled={!canManageSelected}
+                />
+                <Input
+                  label="Nachname"
+                  value={edit.lastName}
+                  onChange={(e) => setEdit((f) => ({ ...f, lastName: e.target.value }))}
+                  disabled={!canManageSelected}
+                />
+              </div>
+              <Input
+                label="E-Mail (Anmeldung)"
+                type="email"
+                value={edit.email}
+                onChange={(e) => setEdit((f) => ({ ...f, email: e.target.value }))}
+                disabled={!canManageSelected}
+              />
+              {platformWide && canManageSelected ? (
+                <>
+                  <div className="flex flex-col gap-1">
+                    <label htmlFor={`${ids}-level`} className={labelClass}>
+                      Rolle auf Konto-Ebene
+                    </label>
+                    <select
+                      id={`${ids}-level`}
+                      value={edit.accountRole}
+                      onChange={(e) => setEdit((f) => ({ ...f, accountRole: e.target.value as AccountLevel }))}
+                      className={selectClass}
+                    >
+                      {ACCOUNT_LEVELS.map((level) => (
+                        <option key={level} value={level}>
+                          {accountLevelLabel(level)}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-xs leading-relaxed text-[var(--color-on-surface-variant)]">
+                      {accountLevelDescription(edit.accountRole)}
+                    </p>
+                    {isSelf && edit.accountRole !== selected.accountLevel && (
+                      <p className="text-xs leading-relaxed text-[var(--color-error)]">
+                        Sie ändern Ihre eigene Rolle. Der Zugriff auf diesen Bereich kann dadurch verloren gehen.
+                      </p>
+                    )}
+                  </div>
+                  <Select
+                    label="Organisation"
+                    value={edit.orgId}
+                    onChange={(e) => setEdit((f) => ({ ...f, orgId: e.target.value }))}
+                    options={[{ value: "", label: "Keine Organisation" }, ...organisations.map((o) => ({ value: o.id, label: o.name }))]}
+                  />
+                </>
+              ) : (
+                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3">
+                  <div>
+                    <dt className="text-xs text-[var(--color-on-surface-variant)]">Rolle auf Konto-Ebene</dt>
+                    <dd>{selected.accountLevel === "none" ? "keine" : selected.accountLevelLabel}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-[var(--color-on-surface-variant)]">Organisation</dt>
+                    <dd className="break-words">{selected.orgName ?? "keine"}</dd>
+                  </div>
+                </dl>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-[var(--color-on-surface-variant)]">
+                  Registriert am {fmtDate(selected.createdAt)} · {loginText(selected, now)}
+                </p>
+                {canManageSelected && (
+                  <Button type="submit" size="sm" disabled={busy !== null} className="max-sm:h-11">
+                    {busy === "account" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    Speichern
                   </Button>
                 )}
               </div>
-            )}
+            </form>
 
-            {/* User info / edit form */}
-            {editMode ? (
-              <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <Input
-                    label="Vorname *"
-                    value={editForm.firstName}
-                    onChange={(e) => setEditForm((f) => ({ ...f, firstName: e.target.value }))}
-                  />
-                  <Input
-                    label="Nachname *"
-                    value={editForm.lastName}
-                    onChange={(e) => setEditForm((f) => ({ ...f, lastName: e.target.value }))}
-                  />
-                </div>
-                <Input
-                  label="E-Mail (Login) *"
-                  type="email"
-                  value={editForm.email}
-                  onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))}
-                />
-                <div className="grid grid-cols-2 gap-4">
-                  <Select
-                    label="Rolle"
-                    value={editForm.role}
-                    onChange={(e) => setEditForm((f) => ({ ...f, role: e.target.value }))}
-                    options={roleOptions.some((o) => o.value === editForm.role)
-                      ? roleOptions
-                      : [{ value: editForm.role, label: ROLE_LABELS[editForm.role] ?? editForm.role }, ...roleOptions]}
-                  />
-                  {isPlatformAdmin && (
-                    <Select
-                      label="Organisation"
-                      value={editForm.orgId}
-                      onChange={(e) => setEditForm((f) => ({ ...f, orgId: e.target.value }))}
-                      options={orgOptions}
-                    />
-                  )}
-                </div>
-                {isSelf && editForm.role !== selectedUser.role && (
-                  <p className="text-xs text-[var(--color-error)]">
-                    Achtung: Sie ändern Ihre eigene Rolle. Der Zugriff auf diesen Bereich kann dadurch verloren gehen.
-                  </p>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {[
-                  ["E-Mail", selectedUser.email],
-                  ["Organisation", selectedUser.orgName || "-"],
-                  ["Letzter Login", selectedUser.lastLoginAt ? timeAgo(selectedUser.lastLoginAt) : "Nie"],
-                  ["Registriert", new Date(selectedUser.createdAt).toLocaleDateString("de")],
-                ].map(([label, value]) => (
-                  <div key={label} className="flex justify-between gap-4 text-sm py-2 border-b border-[var(--color-surface-container-low)]">
-                    <span className="text-[var(--color-on-surface-variant)]">{label}</span>
-                    <span className="font-medium text-[var(--color-on-surface)] text-right break-all">{value}</span>
-                  </div>
-                ))}
-                <div className="flex justify-between items-center text-sm py-2 border-b border-[var(--color-surface-container-low)]">
-                  <span className="text-[var(--color-on-surface-variant)]">Rolle</span>
-                  <RoleBadge role={selectedUser.role} />
-                </div>
-                <div className="flex justify-between items-center text-sm py-2">
-                  <span className="text-[var(--color-on-surface-variant)]">Status</span>
-                  <StatusCell user={selectedUser} />
-                </div>
-              </div>
-            )}
-
-            {/* Password & access */}
-            {!editMode && canManageSelected && (
-              <div>
-                <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">
-                  Passwort & Zugang
+            {/* Restaurants */}
+            <section aria-labelledby={`${ids}-memberships`} className="space-y-3" data-testid="membership-section">
+              <h3 id={`${ids}-memberships`} className="font-medium text-[var(--color-on-surface)]">
+                Restaurants und Rolle dort
+              </h3>
+              {memberships === null ? (
+                <Loader2 className="w-4 h-4 animate-spin text-[var(--color-outline)]" />
+              ) : memberships.length === 0 ? (
+                <p className="leading-relaxed text-[var(--color-on-surface-variant)]">
+                  {selected.accountLevel === "org_owner"
+                    ? "Keinem Restaurant einzeln zugeordnet. Als Organisationsinhaber erreicht die Person alle Restaurants der Organisation mit Inhaberrechten."
+                    : selected.accountLevel === "none"
+                      ? "Keinem Restaurant zugeordnet. Nach der Anmeldung sieht die Person kein Restaurant."
+                      : "Keinem Restaurant zugeordnet. Plattform-Konten öffnen Restaurants über die Restaurantliste."}
                 </p>
-                {pwMode ? (
-                  <form
-                    className="space-y-4 bg-[var(--color-surface-container-low)] rounded-lg p-4"
-                    onSubmit={(e) => { e.preventDefault(); handleSetPassword(); }}
+              ) : (
+                <ul className="space-y-3">
+                  {memberships.map((m) => (
+                    <li key={m.restaurantId} className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_12rem_auto] gap-x-4 gap-y-1 sm:items-center">
+                      <span className="min-w-0 break-words">
+                        <span className="text-[var(--color-on-surface)]">{m.restaurantName}</span>
+                        <span className="block text-xs text-[var(--color-on-surface-variant)]">
+                          {[m.restaurantCity, m.orgName, m.restaurantStatus === "archived" ? "archiviert" : null].filter(Boolean).join(" · ")}
+                        </span>
+                      </span>
+                      {canManageSelected && mayAttach ? (
+                        <MembershipRoleSelect
+                          restaurantId={m.restaurantId}
+                          value={roleValue(m)}
+                          disabled={busy !== null}
+                          label={`Rolle in ${m.restaurantName}`}
+                          className={selectClass}
+                          onChange={(value) =>
+                            void act(
+                              `role-${m.restaurantId}`,
+                              async () => {
+                                await platformRequest(`/api/platform/users/${selected.id}/restaurants/${m.restaurantId}`, {
+                                  method: "PATCH",
+                                  json: roleBody(value),
+                                });
+                                return `Die Rolle in ${m.restaurantName} ist geändert.`;
+                              },
+                              "Die Rolle konnte nicht geändert werden.",
+                            )
+                          }
+                        />
+                      ) : (
+                        <span>{m.roleLabel}</span>
+                      )}
+                      {canManageSelected && mayAttach && (
+                        <button
+                          type="button"
+                          disabled={busy !== null}
+                          onClick={() => setRemoving(removing === m.restaurantId ? null : m.restaurantId)}
+                          className={`${quietButton} text-[var(--color-error)] text-left`}
+                        >
+                          Entfernen
+                        </button>
+                      )}
+                      {removing === m.restaurantId && (
+                        <div className="sm:col-span-3 space-y-2 pl-4" style={{ borderLeft: "4px solid var(--color-error)" }}>
+                          <p className="leading-relaxed text-[var(--color-on-surface)]">
+                            {personLabel(selected)} verliert den Zugang zu {m.restaurantName}. Angemeldete Geräte
+                            der Staff App und verbundene Anwendungen dieser Person werden für dieses Restaurant
+                            sofort abgemeldet.
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            <Button size="sm" variant="ghost" onClick={() => setRemoving(null)} disabled={busy !== null} className="max-sm:h-11">
+                              Abbrechen
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              className="max-sm:h-11"
+                              disabled={busy !== null}
+                              onClick={() =>
+                                void act(
+                                  `remove-${m.restaurantId}`,
+                                  async () => {
+                                    await platformRequest(`/api/platform/users/${selected.id}/restaurants/${m.restaurantId}`, {
+                                      method: "DELETE",
+                                    });
+                                    setRemoving(null);
+                                    return `${personLabel(selected)} ist aus ${m.restaurantName} entfernt.`;
+                                  },
+                                  "Die Zuordnung konnte nicht entfernt werden.",
+                                )
+                              }
+                            >
+                              Aus {m.restaurantName} entfernen
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {canManageSelected && mayAttach && attachable.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_12rem_auto] gap-x-4 gap-y-2 sm:items-end pt-2">
+                  <div className="flex flex-col gap-1 min-w-0">
+                    <label htmlFor={`${ids}-attach`} className={labelClass}>
+                      Restaurant zuordnen
+                    </label>
+                    <select
+                      id={`${ids}-attach`}
+                      value={attach.restaurantId}
+                      disabled={busy !== null}
+                      onChange={(e) => setAttach({ restaurantId: e.target.value, role: "role:host" })}
+                      className={selectClass}
+                    >
+                      <option value="">Restaurant auswählen …</option>
+                      {attachable.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {restaurantLabel(r)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <label htmlFor={`${ids}-attach-role`} className={labelClass}>
+                      Rolle dort
+                    </label>
+                    <MembershipRoleSelect
+                      id={`${ids}-attach-role`}
+                      restaurantId={attach.restaurantId || null}
+                      value={attach.role}
+                      disabled={busy !== null || !attach.restaurantId}
+                      className={selectClass}
+                      onChange={(value) => setAttach((f) => ({ ...f, role: value }))}
+                    />
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="max-sm:h-11"
+                    disabled={!attach.restaurantId || busy !== null}
+                    onClick={() =>
+                      void act(
+                        "attach",
+                        async () => {
+                          const where = restaurants.find((r) => r.id === attach.restaurantId)?.name ?? "dem Restaurant";
+                          await platformRequest(`/api/platform/users/${selected.id}/restaurants`, {
+                            json: { restaurantId: attach.restaurantId, ...roleBody(attach.role) },
+                          });
+                          setAttach({ restaurantId: "", role: "role:host" });
+                          return `${personLabel(selected)} ist ${where} zugeordnet.`;
+                        },
+                        "Die Zuordnung hat nicht geklappt.",
+                      )
+                    }
                   >
+                    {busy === "attach" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    Zuordnen
+                  </Button>
+                </div>
+              )}
+            </section>
+
+            {/* Password and access */}
+            {canManageSelected && (
+              <section aria-labelledby={`${ids}-access`} className="space-y-3">
+                <h3 id={`${ids}-access`} className="font-medium text-[var(--color-on-surface)]">
+                  Passwort und Zugang
+                </h3>
+                {pwMode ? (
+                  <form onSubmit={setPassword} className="space-y-4">
                     <Input
-                      label="Neues Passwort *"
+                      label="Neues Passwort"
                       type="password"
-                      value={pwForm.newPassword}
-                      onChange={(e) => setPwForm((f) => ({ ...f, newPassword: e.target.value }))}
-                      placeholder="Mind. 8 Zeichen"
+                      value={pw.newPassword}
+                      onChange={(e) => setPw((f) => ({ ...f, newPassword: e.target.value }))}
+                      placeholder="Mindestens 8 Zeichen"
                       autoComplete="new-password"
                     />
                     <Input
-                      label="Bestätigen *"
+                      label="Wiederholen"
                       type="password"
-                      value={pwForm.confirm}
-                      onChange={(e) => setPwForm((f) => ({ ...f, confirm: e.target.value }))}
+                      value={pw.confirm}
+                      onChange={(e) => setPw((f) => ({ ...f, confirm: e.target.value }))}
                       autoComplete="new-password"
                     />
-                    <p className="text-xs text-[var(--color-on-surface-variant)]">
-                      Das Passwort gilt sofort. Teilen Sie es dem Nutzer auf sicherem Weg mit - oder senden Sie stattdessen einen Reset-Link.
+                    <p className="text-xs leading-relaxed text-[var(--color-on-surface-variant)]">
+                      Das Passwort gilt sofort. Teilen Sie es der Person auf sicherem Weg mit, oder senden Sie
+                      stattdessen einen Link zum Zurücksetzen.
                     </p>
-                    <div className="flex gap-2 justify-end">
-                      <Button type="button" size="sm" variant="secondary" onClick={() => { setPwMode(false); setPwForm({ newPassword: "", confirm: "" }); setModalBanner(null); }}>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="max-sm:h-11"
+                        onClick={() => {
+                          setPwMode(false);
+                          setPw({ newPassword: "", confirm: "" });
+                          setDetailError(null);
+                        }}
+                      >
                         Abbrechen
                       </Button>
-                      <Button type="submit" size="sm" disabled={pwLoading || !pwForm.newPassword || !pwForm.confirm}>
-                        {pwLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <><Check className="w-3.5 h-3.5" /> Passwort setzen</>}
+                      <Button type="submit" size="sm" disabled={busy !== null || !pw.newPassword || !pw.confirm} className="max-sm:h-11">
+                        {busy === "password" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        Passwort setzen
                       </Button>
                     </div>
                   </form>
                 ) : (
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" variant="secondary" onClick={() => { setPwMode(true); setConfirmDelete(false); setModalBanner(null); }}>
-                      <KeyRound className="w-3.5 h-3.5" /> Passwort setzen
+                    {maySetPassword && (
+                      <Button size="sm" variant="secondary" className="max-sm:h-11" onClick={() => setPwMode(true)} disabled={busy !== null}>
+                        <KeyRound className="w-3.5 h-3.5" /> Passwort setzen
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      className="max-sm:h-11"
+                      disabled={busy !== null}
+                      onClick={() =>
+                        void act(
+                          "reset",
+                          async () => {
+                            await platformRequest(`/api/platform/users/${selected.id}/reset-password`, { method: "POST" });
+                            return `Link zum Zurücksetzen an ${selected.email} gesendet (1 Stunde gültig).`;
+                          },
+                          "Der Link konnte nicht gesendet werden.",
+                        )
+                      }
+                    >
+                      {busy === "reset" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
+                      Link zum Zurücksetzen senden
                     </Button>
-                    <Button size="sm" variant="secondary" onClick={handleSendReset} disabled={resetLoading}>
-                      {resetLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <><Mail className="w-3.5 h-3.5" /> Reset-Link senden</>}
-                    </Button>
-                    {(selectedUser.invitePending || !selectedUser.lastLoginAt) && (
-                      <Button size="sm" variant="secondary" onClick={handleResendInvite} disabled={inviteResendLoading}>
-                        {inviteResendLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <><Send className="w-3.5 h-3.5" /> Einladung erneut senden</>}
+                    {(selected.invitePending || !selected.lastLoginAt) && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        className="max-sm:h-11"
+                        disabled={busy !== null}
+                        onClick={() =>
+                          void act(
+                            "reinvite",
+                            async () => {
+                              await platformRequest(`/api/platform/users/${selected.id}/resend-invite`, { method: "POST" });
+                              return `Link zum Aktivieren an ${selected.email} gesendet (72 Stunden gültig).`;
+                            },
+                            "Der Link konnte nicht gesendet werden.",
+                          )
+                        }
+                      >
+                        {busy === "reinvite" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                        Link zum Aktivieren erneut senden
                       </Button>
                     )}
                   </div>
                 )}
-              </div>
-            )}
-
-            {/* Restaurant memberships */}
-            {!editMode && (
-              <div>
-                <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">
-                  Restaurant-Zuweisungen
-                </p>
-                <div className="bg-[var(--color-surface-container-low)] rounded-lg overflow-hidden">
-                  {restaurantsLoading ? (
-                    <div className="flex items-center justify-center py-4">
-                      <Loader2 className="w-4 h-4 animate-spin text-[var(--color-outline)]" />
-                    </div>
-                  ) : (
-                    <>
-                      {userRestaurants.map((ur) => {
-                        const busy = busyRestaurantId === ur.restaurantId;
-                        return (
-                          <div key={ur.restaurantId} className="flex items-center gap-3 px-4 py-3 border-b border-[var(--color-surface-container)] last:border-0">
-                            <Store className="w-4 h-4 text-[var(--color-outline)] flex-shrink-0" />
-                            <div className="flex-1 min-w-0">
-                              <p className="text-sm font-medium text-[var(--color-on-surface)] truncate">{ur.restaurantName}</p>
-                              {ur.restaurantCity && <p className="text-xs text-[var(--color-on-surface-variant)]">{ur.restaurantCity}</p>}
-                            </div>
-                            {canManageSelected ? (
-                              <>
-                                <select
-                                  value={ur.role}
-                                  disabled={busy}
-                                  onChange={(e) => handleChangeMembershipRole(ur.restaurantId, e.target.value)}
-                                  className="input-underline py-1 text-xs text-[var(--color-on-surface)] bg-transparent cursor-pointer"
-                                  title="Rolle in diesem Restaurant"
-                                >
-                                  {(RESTAURANT_ROLE_OPTIONS.some((o) => o.value === ur.role)
-                                    ? RESTAURANT_ROLE_OPTIONS
-                                    : [{ value: ur.role, label: ROLE_LABELS[ur.role] ?? ur.role }, ...RESTAURANT_ROLE_OPTIONS]
-                                  ).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                                </select>
-                                <button
-                                  onClick={() => handleRemoveRestaurant(ur.restaurantId)}
-                                  disabled={busy}
-                                  className="text-xs text-[var(--color-error)] hover:underline disabled:opacity-50"
-                                >
-                                  {busy ? <Loader2 className="w-3 h-3 animate-spin" /> : "Entfernen"}
-                                </button>
-                              </>
-                            ) : (
-                              <span className="text-xs text-[var(--color-on-surface-variant)]">{ROLE_LABELS[ur.role] ?? ur.role}</span>
-                            )}
-                          </div>
-                        );
-                      })}
-                      {userRestaurants.length === 0 && (
-                        <p className="px-4 py-3 text-sm text-[var(--color-on-surface-variant)]">
-                          Keine Restaurants zugewiesen{canManageSelected && selectedUser.role !== "platform_admin" ? " - der Nutzer sieht nach dem Login kein Restaurant." : ""}
-                        </p>
-                      )}
-                    </>
-                  )}
-                </div>
-
-                {canManageSelected && availableRestaurants.length > 0 && (
-                  <div className="mt-3">
-                    <Select
-                      label="Restaurant zuweisen"
-                      value=""
-                      disabled={busyRestaurantId !== null}
-                      onChange={(e) => {
-                        if (e.target.value) handleAssignRestaurant(e.target.value);
-                      }}
-                      options={[
-                        { value: "", label: "Restaurant auswählen..." },
-                        ...availableRestaurants.map((r) => ({ value: r.id, label: `${r.name}${r.city ? ` (${r.city})` : ""}` })),
-                      ]}
-                    />
-                  </div>
-                )}
-              </div>
+              </section>
             )}
 
             {/* Delete */}
-            {!editMode && canManageSelected && !isSelf && (
-              <div className="pt-2 border-t border-[var(--color-surface-container)]">
+            {canManageSelected && !isSelf && (
+              <section aria-labelledby={`${ids}-delete`} className="space-y-2 border-t border-[var(--color-surface-container)] pt-5">
+                <h3 id={`${ids}-delete`} className="font-medium text-[var(--color-on-surface)]">
+                  Konto löschen
+                </h3>
                 {confirmDelete ? (
-                  <div className="flex items-center gap-3 flex-wrap">
-                    <span className="text-sm text-[var(--color-on-surface)]">Diesen Nutzer endgültig löschen?</span>
-                    <Button size="sm" variant="secondary" onClick={() => setConfirmDelete(false)}>Abbrechen</Button>
-                    <Button size="sm" variant="destructive" onClick={handleDelete} disabled={deleteLoading}>
-                      {deleteLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <><Trash2 className="w-3.5 h-3.5" /> Ja, löschen</>}
-                    </Button>
+                  <div className="space-y-3">
+                    <p className="leading-relaxed text-[var(--color-on-surface)]">
+                      Das Konto von {personLabel(selected)} wird endgültig gelöscht, mit allen Zuordnungen zu
+                      Restaurants und allen angemeldeten Geräten. Das lässt sich nicht rückgängig machen.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(false)} disabled={busy !== null} className="max-sm:h-11">
+                        Abbrechen
+                      </Button>
+                      <Button size="sm" variant="destructive" onClick={removeUser} disabled={busy !== null} className="max-sm:h-11">
+                        {busy === "delete" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                        Endgültig löschen
+                      </Button>
+                    </div>
                   </div>
                 ) : (
-                  <>
-                    <Button size="sm" variant="destructive" onClick={() => { setConfirmDelete(true); setPwMode(false); }}>
-                      <Trash2 className="w-3.5 h-3.5" /> Nutzer löschen
-                    </Button>
-                    <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">
-                      Entfernt das Konto und alle Restaurant-Zuweisungen dauerhaft.
-                    </p>
-                  </>
+                  <Button size="sm" variant="destructive" onClick={() => setConfirmDelete(true)} disabled={busy !== null} className="max-sm:h-11">
+                    <Trash2 className="w-3.5 h-3.5" /> Konto löschen
+                  </Button>
                 )}
-              </div>
+              </section>
             )}
           </div>
         )}
