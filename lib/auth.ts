@@ -143,6 +143,20 @@ async function sessionState(userId: string, sid: string): Promise<SessionState |
  */
 async function endSession(token: { id?: string; sid?: string } | null | undefined): Promise<void> {
   if (!token?.id) return;
+  // Event streams that are open for this person end now. They carry no
+  // session id, so all of the person's streams are closed; those of another
+  // browser reconnect at once and are authorised again (finding MA-18: a
+  // stream kept delivering events for up to 15 minutes after the logout).
+  await recordEvent(
+    { user: { id: token.id } },
+    {
+      action: "auth.login",
+      audit: false,
+      realtime: false,
+      restaurantId: null,
+      reauthorize: { userId: token.id },
+    },
+  );
   try {
     if (typeof token.sid === "string" && token.sid.length > 0 && token.sid.length <= 64) {
       await db

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { authorize, forbidden } from "@/lib/permissions/authorize";
+import { callingDevice } from "@/lib/permissions/device-caller";
 import { validationError } from "@/lib/api-errors";
 import { getPushPreferences, setPushPreferences } from "@/lib/events/push/tokens";
 
@@ -14,12 +14,8 @@ import { getPushPreferences, setPushPreferences } from "@/lib/events/push/tokens
  * They belong to the device, not to the person: the tablet at the door and
  * the phone in a pocket want different things. They survive a token refresh.
  */
-async function device() {
-  const ctx = await authorize("settings.read");
-  if (ctx instanceof Response) return ctx;
-  if (!ctx.device) return forbidden();
-  return { ctx, deviceId: ctx.device.id };
-}
+// Any paired device, whatever its permission set (lib/permissions/device-caller.ts).
+const device = callingDevice;
 
 const patchSchema = z
   .object({

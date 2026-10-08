@@ -285,6 +285,28 @@ export function canManageMember(held: ReadonlySet<Permission>, member: MemberRow
   return missingFrom(membershipPermissions(member), held).length === 0;
 }
 
+/**
+ * May the caller manage a staff-app device of `ownerUserId` (lock, unlock,
+ * rename, limit, sign out, remove)? The rule of the team routes: nobody
+ * manages the access of a person who holds more than they do. A device is
+ * that person's access, so a manager must not lock or cut down the owner's
+ * tablet (finding VA-04). Everybody may manage their own devices, and a
+ * device whose person has left the team can be cleaned up by anyone who may
+ * manage devices.
+ *
+ * Returns the 403 to send, or null.
+ */
+export async function deviceManagementRefusal(
+  caller: { userId: string; permissions: ReadonlySet<Permission> },
+  restaurantId: string,
+  ownerUserId: string,
+): Promise<Response | null> {
+  if (ownerUserId === caller.userId) return null;
+  const member = await loadMember(restaurantId, ownerUserId);
+  if (!member) return null;
+  return canManageMember(caller.permissions, member) ? null : cannotManageMember();
+}
+
 function isOwnerMembership(m: { role: string; customRoleId: string | null }): boolean {
   return m.role === OWNER_ROLE && !m.customRoleId;
 }

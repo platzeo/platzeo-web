@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { authorize, forbidden } from "@/lib/permissions/authorize";
+import { callingDevice } from "@/lib/permissions/device-caller";
 import { validationError } from "@/lib/api-errors";
 import {
   PUSH_PLATFORMS,
@@ -17,18 +17,14 @@ import { chooseTransport } from "@/lib/events/push/transport";
  *   PUT     { token, platform?, appVersion? }  register or refresh
  *   DELETE  forget the token (sign-out, notifications switched off)
  *
- * Only a paired device may call this; a browser session gets 403. The token
- * belongs to the device: registering again replaces it, and it is removed
- * when the device is locked or removed or its person leaves the team.
+ * Only a paired device may call this; a browser session gets 403. Every
+ * device may, whatever it is allowed to see: whether it is ever notified is
+ * `canReceive` (it needs `reservations.read`). The token belongs to the
+ * device: registering again replaces it, and it is removed when the device
+ * is locked or removed or its person leaves the team.
  */
-async function device() {
-  // Every member of a restaurant holds settings.read, on a device too; what
-  // matters here is that the caller IS a device.
-  const ctx = await authorize("settings.read");
-  if (ctx instanceof Response) return ctx;
-  if (!ctx.device) return forbidden();
-  return { ctx, deviceId: ctx.device.id };
-}
+// Any paired device, whatever its permission set (lib/permissions/device-caller.ts).
+const device = callingDevice;
 
 const putSchema = z.object({
   token: z

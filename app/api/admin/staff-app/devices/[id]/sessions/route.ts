@@ -3,6 +3,7 @@ import { staffDevices, oauthTokens } from "@/lib/db/schema";
 import { eq, and, desc } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { isUuid } from "@/lib/permissions/access";
+import { deviceManagementRefusal } from "@/lib/permissions/team";
 import { recordEvent } from "@/lib/events";
 
 /**
@@ -77,6 +78,14 @@ export async function DELETE(
   if (!device) {
     return notFound("Gerät nicht gefunden");
   }
+
+  // Not the device of somebody who holds more than the caller (VA-04).
+  const refused = await deviceManagementRefusal(
+    { userId: ctx.user.id, permissions: ctx.permissions },
+    ctx.restaurantId,
+    device.userId,
+  );
+  if (refused) return refused;
 
   await db
     .update(oauthTokens)

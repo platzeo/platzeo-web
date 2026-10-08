@@ -2,10 +2,10 @@ import { db } from "@/lib/db";
 import { staffDevices, oauthTokens } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
-import { apiError } from "@/lib/api-errors";
+import { apiError, validationError } from "@/lib/api-errors";
 import { devicePermissions, isUuid, membershipPermissions } from "@/lib/permissions/access";
 import { DEVICE_PERMISSIONS, isPermission, type Permission } from "@/lib/permissions/catalogue";
-import { grantCheck, loadMember } from "@/lib/permissions/team";
+import { deviceManagementRefusal, grantCheck, loadMember } from "@/lib/permissions/team";
 import { recordEvent, change, diff, type Change } from "@/lib/events";
 import { removePushTokensOfDevices } from "@/lib/events/push/tokens";
 
@@ -32,6 +32,8 @@ function permissionSetChanges(
  * PATCH /api/admin/staff-app/devices/[id]
  * Body: { locked?: boolean, reason?: string, name?: string, permissions?: string[] | null }
  * - Toggling locked revokes all active sessions for the device when locking.
+ * - Nobody changes the device of a person who holds more than they do
+ *   (403 CANNOT_MANAGE_MEMBER), as in the team routes.
  * - `permissions` is the set the device is limited to (decision R8): a list
  *   of permission keys a device may hold, or null for "everything the paired
  *   person's role allows on a device". It applies from the device's next
@@ -59,6 +61,14 @@ export async function PATCH(
   if (!device) {
     return notFound("Gerät nicht gefunden");
   }
+
+  // Not the device of somebody who holds more than the caller (VA-04).
+  const refused = await deviceManagementRefusal(
+    { userId: ctx.user.id, permissions: ctx.permissions },
+    ctx.restaurantId,
+    device.userId,
+  );
+  if (refused) return refused;
 
   const update: Record<string, unknown> = {};
 
@@ -95,8 +105,13 @@ export async function PATCH(
     update.permissions = next;
   }
 
-  if (typeof body.name === "string") {
-    update.name = body.name.slice(0, 100);
+  if (body.name !== undefined) {
+    // A device without a name cannot be told from the others in the list.
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    if (name === "" || name.length > 100) {
+      return validationError({ name: "Bitte geben Sie dem Gerät einen Namen mit höchstens 100 Zeichen." });
+    }
+    update.name = name;
   }
 
   if (typeof body.locked === "boolean") {
@@ -183,6 +198,14 @@ export async function DELETE(
   if (!device) {
     return notFound("Gerät nicht gefunden");
   }
+
+  // Not the device of somebody who holds more than the caller (VA-04).
+  const refused = await deviceManagementRefusal(
+    { userId: ctx.user.id, permissions: ctx.permissions },
+    ctx.restaurantId,
+    device.userId,
+  );
+  if (refused) return refused;
 
   await db
     .update(oauthTokens)

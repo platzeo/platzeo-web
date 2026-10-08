@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { oauthTokens, restaurants, staffDevices } from "@/lib/db/schema";
+import { oauthTokens, restaurants, staffDevices, userRestaurants } from "@/lib/db/schema";
 import { eq, and, isNull } from "drizzle-orm";
 import { hashToken } from "@/lib/security";
 import { recordEvent } from "@/lib/events";
@@ -10,6 +10,7 @@ import {
   deviceIdentity,
 } from "@/lib/permissions/identity";
 import { overviewFor } from "@/lib/permissions/overview";
+import { ANY_DEVICE_PERMISSION } from "@/lib/permissions/device-caller";
 
 /**
  * GET /api/admin/staff-app/session
@@ -20,63 +21,85 @@ import { overviewFor } from "@/lib/permissions/overview";
  * what the device may do there (`permissions`), so the app can hide the rest.
  * Updates last-seen on the session and the device.
  *
- * 401: the session is gone (expired, revoked, device removed, or the person
- *      is no longer in the restaurant's team). The app has to pair again.
- * 403 with `locked: true`: the device was locked in the admin.
+ * 401: the session is gone. The app has to pair again. `reason` says why,
+ *      so the app can tell the person something true:
+ *        signed_out         the session was ended (in the app, or by the
+ *                           restaurant under "Staff App")
+ *        expired            the session ran out of time
+ *        removed_from_team  the person is no longer in the restaurant's team
+ *        unknown            the server does not know this session (the
+ *                           device was removed, or the token is not ours)
+ *      `code` stays UNAUTHENTICATED for all of them.
+ * 403 with `locked: true` and code DEVICE_LOCKED: the device was locked in
+ *      the admin. Also when its sessions were ended with the lock.
  */
+const ENDED = {
+  signed_out: "Dieses Gerät wurde abgemeldet. Bitte koppeln Sie es neu.",
+  expired: "Die Sitzung dieses Geräts ist abgelaufen. Bitte koppeln Sie es neu.",
+  removed_from_team: "Dieses Gerät ist keinem Teammitglied des Restaurants mehr zugeordnet.",
+  unknown: "Dieses Gerät ist nicht mehr gekoppelt.",
+} as const;
+
+function ended(reason: keyof typeof ENDED): Response {
+  return Response.json(
+    { error: ENDED[reason], code: "UNAUTHENTICATED", reason },
+    { status: 401, headers: { "Cache-Control": "no-store" } },
+  );
+}
+
 export async function GET(request: Request) {
   const authHeader = request.headers.get("authorization");
   const token = authHeader?.replace(/^Bearer\s+/i, "").trim();
 
-  if (!token?.startsWith(STAFF_TOKEN_PREFIX)) {
-    return Response.json({ error: "Die Sitzung dieses Geräts ist nicht mehr gültig.", code: "UNAUTHENTICATED" }, { status: 401 });
-  }
+  if (!token?.startsWith(STAFF_TOKEN_PREFIX) || token.length > 256) return ended("unknown");
 
   const identity = await deviceIdentity(token);
   if (!identity || identity.kind !== "device") {
-    // Tell a locked device apart from a dead session: the app shows a
-    // different screen for it.
+    // Why the session does not work any more. The token row stays when a
+    // session is ended, so the reason can still be read from it; a locked
+    // device is told that it is locked, whether or not the lock also ended
+    // its sessions (it used to hear "abgelaufen").
     const [row] = await db
-      .select({ tokenId: oauthTokens.id, lockedAt: staffDevices.lockedAt })
+      .select({
+        tokenId: oauthTokens.id,
+        revokedAt: oauthTokens.revokedAt,
+        expiresAt: oauthTokens.expiresAt,
+        lockedAt: staffDevices.lockedAt,
+        userId: staffDevices.userId,
+        restaurantId: staffDevices.restaurantId,
+      })
       .from(oauthTokens)
       .innerJoin(staffDevices, eq(staffDevices.id, oauthTokens.deviceId))
-      .where(
-        and(
-          eq(oauthTokens.accessToken, hashToken(token)),
-          eq(oauthTokens.clientId, STAFF_APP_CLIENT_ID),
-          isNull(oauthTokens.revokedAt),
-        ),
-      )
+      .where(and(eq(oauthTokens.accessToken, hashToken(token)), eq(oauthTokens.clientId, STAFF_APP_CLIENT_ID)))
       .limit(1);
-    if (row?.lockedAt) {
-      await db
-        .update(oauthTokens)
-        .set({ revokedAt: new Date() })
-        .where(eq(oauthTokens.id, row.tokenId));
+    if (!row) return ended("unknown");
+    if (row.lockedAt) {
+      if (!row.revokedAt) {
+        await db.update(oauthTokens).set({ revokedAt: new Date() }).where(eq(oauthTokens.id, row.tokenId));
+      }
       return Response.json(
         {
           error: "Dieses Gerät wurde gesperrt. Bitte wenden Sie sich an Ihre Restaurantleitung.",
           code: "DEVICE_LOCKED",
           locked: true,
         },
-        { status: 403 },
+        { status: 403, headers: { "Cache-Control": "no-store" } },
       );
     }
-    return Response.json({ error: "Die Sitzung dieses Geräts ist abgelaufen.", code: "UNAUTHENTICATED" }, { status: 401 });
+    const [member] = await db
+      .select({ userId: userRestaurants.userId })
+      .from(userRestaurants)
+      .where(and(eq(userRestaurants.userId, row.userId), eq(userRestaurants.restaurantId, row.restaurantId)))
+      .limit(1);
+    if (!member) return ended("removed_from_team");
+    if (row.revokedAt) return ended("signed_out");
+    return ended(row.expiresAt.getTime() <= Date.now() ? "expired" : "unknown");
   }
 
   // Resolves the restaurant, the person's membership there and the device's
   // permission set: the same resolution every other route uses.
   const overview = await overviewFor(identity);
-  if (!overview || !overview.restaurant) {
-    return Response.json(
-      {
-        error: "Dieses Gerät ist keinem Teammitglied des Restaurants mehr zugeordnet.",
-        code: "UNAUTHENTICATED",
-      },
-      { status: 401 },
-    );
-  }
+  if (!overview || !overview.restaurant) return ended("removed_from_team");
 
   const now = new Date();
   await Promise.all([
@@ -162,8 +185,9 @@ export async function DELETE(request: Request) {
   }
 
   // Who is signing out, for the audit entry: the device, while its session
-  // still resolves. Read before the session ends.
-  const ctx = row.revokedAt ? null : await authorize("settings.read");
+  // still resolves. Read before the session ends. Any permission will do: a
+  // device that was cut down to the day plan signs out like any other.
+  const ctx = row.revokedAt ? null : await authorize(ANY_DEVICE_PERMISSION);
 
   const [ended] = await db
     .update(oauthTokens)

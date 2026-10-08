@@ -138,15 +138,23 @@ export async function GET(request: Request) {
   // What the client saw last: the header EventSource sends when it reconnects
   // by itself, or the query parameter for clients that open a new connection.
   const lastRaw = request.headers.get("last-event-id") ?? url.searchParams.get("lastEventId");
-  const last = lastRaw && /^\d{1,15}$/.test(lastRaw) ? Number(lastRaw) : null;
+  let last = lastRaw && /^\d{1,15}$/.test(lastRaw) ? Number(lastRaw) : null;
+  // An id was sent that cannot be one of ours: nothing can be ruled out.
+  const unusableId = !!lastRaw && last === null;
 
   let head = 0;
-  let resync = false;
+  let resync = unusableId;
   try {
     const [row] = await db
       .select({ max: sql<number>`coalesce(max(${realtimeEvents.id}), 0)::bigint` })
       .from(realtimeEvents);
     head = Number(row?.max ?? 0);
+    if (last !== null && last > head) {
+      // An id from the future: another database, or the table was emptied.
+      // The client knows nothing about this one and must not keep the id.
+      last = null;
+      resync = true;
+    }
     if (last !== null) {
       // Newer rows for this restaurant: the client missed them. Rows of the
       // last seconds count too: a change whose transaction was still open
