@@ -15,8 +15,8 @@
  *   loaded: web/.env holds the live key.
  * - It refuses to run unless the key starts with sk_test_ (or rk_test_).
  *   A live key needs --live, spelled out.
- * - Safe to run again: products are looked up by a fixed id and prices by
- *   their lookup key. An existing price with the right amount is reused; a
+ * - Safe to run again: products are looked up by a fixed id, prices by
+ *   their lookup key and the portal configuration by its metadata. An existing price with the right amount is reused; a
  *   price whose amount differs is NOT changed (Stripe prices are immutable):
  *   the script stops and says what to do.
  *
@@ -170,6 +170,16 @@ async function ensurePrice(stripe, entry, productId) {
   return created.id;
 }
 
+const PORTAL_MARK = "platzeo stripe-setup";
+
+/** The portal configuration an earlier run created, if it is still active. */
+async function findPortalConfiguration(stripe) {
+  for await (const configuration of stripe.billingPortal.configurations.list({ active: true, limit: 100 })) {
+    if (configuration.metadata?.created_by === PORTAL_MARK) return configuration.id;
+  }
+  return null;
+}
+
 async function createPortalConfiguration(stripe) {
   // Payment method, invoices, billing data and cancelling. No plan changes:
   // those happen on Platzeo's own billing page.
@@ -182,7 +192,7 @@ async function createPortalConfiguration(stripe) {
       subscription_cancel: { enabled: true, mode: "at_period_end" },
       subscription_update: { enabled: false },
     },
-    metadata: { created_by: "platzeo stripe-setup" },
+    metadata: { created_by: PORTAL_MARK },
   });
   return configuration.id;
 }
@@ -198,7 +208,7 @@ if (dryRun) {
     envLines.push(`${entry.price.env}=<price id>`);
   }
   if (withPortal) {
-    console.log("  would create a customer portal configuration (payment method, invoices, billing data, cancel at period end)");
+    console.log("  would create a customer portal configuration of its own, unless an earlier run made one (payment method, invoices, billing data, cancel at period end)");
     envLines.push("STRIPE_PORTAL_CONFIGURATION=<bpc id>");
   }
 } else {
@@ -209,8 +219,11 @@ if (dryRun) {
     envLines.push(`${entry.price.env}=${priceId}`);
   }
   if (withPortal) {
-    const id = await createPortalConfiguration(stripe);
-    console.log(`  portal configuration: created (${id})`);
+    // Our own configuration, never the account's default one: the account
+    // may serve other products.
+    const existing = await findPortalConfiguration(stripe);
+    const id = existing ?? (await createPortalConfiguration(stripe));
+    console.log(`  portal configuration: ${existing ? "exists" : "created"} (${id})`);
     envLines.push(`STRIPE_PORTAL_CONFIGURATION=${id}`);
   }
 }
