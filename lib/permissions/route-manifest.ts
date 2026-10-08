@@ -96,6 +96,8 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p("POST", `${A}/api-keys`, "apikeys.manage"),
   ...p("DELETE", `${A}/api-keys/[id]`, "apikeys.manage"),
 
+  ...p("GET", `${A}/audit`, "audit.read"),
+
   ...p("GET", `${A}/areas`, "tables.read"),
   ...p("POST", `${A}/areas`, "tables.manage"),
   ...p(["PUT", "DELETE"], `${A}/areas/[id]`, "tables.manage"),
@@ -268,6 +270,8 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p("DELETE", `${A}/connected-apps/[id]`, "integrations.oauth.authorize"),
 
   // ── /api/platform ───────────────────────────────────────────────
+  ...p("GET", `${P}/audit`, "platform.audit.read"),
+
   ...p("GET", `${P}/billing`, "platform.billing.read"),
   ...p("POST", `${P}/billing/replay`, "platform.billing.manage"),
 

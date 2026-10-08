@@ -126,6 +126,7 @@ export async function POST(req: Request) {
       initialPoints: parsed.data.initialPoints,
       expiresAt,
       adminNotes: parsed.data.adminNotes,
+      by: ctx, // records loyalty.card.issued when the card is new
     });
 
     // A guest who has a card already is not mailed again without being

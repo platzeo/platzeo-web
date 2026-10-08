@@ -8,10 +8,10 @@ import { apiError, validationError } from "@/lib/api-errors";
 import { bookingPageOn, goLiveColumns, goLiveProblem, loadSetupState } from "@/lib/organisation/setup";
 import { change } from "@/lib/events";
 import type { RestaurantPermission } from "@/lib/permissions/catalogue";
-import { recordEvent, diff, touched, type EventInput } from "@/lib/events";
 import { restaurantUpdateSchema, zodFieldErrors } from "@/lib/validations";
 import { newCustomFieldId } from "@/lib/booking-fields";
 import { isUniqueViolation } from "@/lib/account";
+import { recordEvent, diff, touched, type EventInput } from "@/lib/events";
 // One list of names a restaurant may not take, shared with self-signup.
 import { SLUG_MAX_LENGTH, SLUG_MIN_LENGTH, isReservedSlug } from "@/app/api/signup/reserved-slugs";
 import { activeRedirectsOf, recordSlugChange, slugHeldByRedirect } from "@/lib/slug-redirects";

@@ -9,7 +9,7 @@ import { belongsToRestaurant } from "@/lib/permissions/ownership";
 import { tableUpdateSchema } from "@/lib/validations";
 import { tableNameTakenResponse } from "@/lib/table-name";
 import { tableRenameCollides } from "@/lib/table-name-check";
-import { recordEvent, diff, touched } from "@/lib/events";
+import { recordEvent, change, diff, touched, type Change, type Tx } from "@/lib/events";
 import { recordReservationChanged } from "@/lib/events";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { HOLDING_STATUSES } from "@/lib/table-state";
@@ -43,6 +43,30 @@ const AUDIT_VALUE_FIELDS: ReadonlySet<string> = new Set([
   "status",
   "sortOrder",
 ]);
+
+/** The area by name instead of by id. */
+async function areaChange(
+  restaurantId: string,
+  from: string | null,
+  to: string | null,
+): Promise<Change[]> {
+  if (from === to) return [];
+  try {
+    const rows = await db
+      .select({ id: areas.id, name: areas.name })
+      .from(areas)
+      .where(
+        and(
+          eq(areas.restaurantId, restaurantId),
+          inArray(areas.id, [from, to].filter((v): v is string => !!v)),
+        ),
+      );
+    const name = (v: string | null) => (v ? (rows.find((a) => a.id === v)?.name ?? "Bereich") : null);
+    return change("area", name(from), name(to));
+  } catch {
+    return touched({ area: from }, { area: to }, ["area"]);
+  }
+}
 
 export async function PUT(
   request: NextRequest,
@@ -127,6 +151,49 @@ export async function PUT(
     .where(and(eq(tables.id, id), eq(tables.restaurantId, ctx.restaurantId)))
     .limit(1);
 
+  // One audit entry per request, written in the transaction of the update.
+  // The area names are looked up before it, on a connection of their own.
+  const sentFields = Object.keys(updates);
+  const areaChanges =
+    before && !statusOnly && !floorPlanOnly && sentFields.includes("areaId")
+      ? await areaChange(ctx.restaurantId, before.areaId, (updates.areaId as string | null) ?? null)
+      : [];
+  const recordTableChange = async (updated: typeof tables.$inferSelect, tx: Tx) => {
+    const entity = { type: "table", id: updated.id, label: updated.name };
+    if (statusOnly) {
+      await recordEvent(
+        ctx,
+        { action: "table.status", entity, changes: diff(before, updated, ["status"]) },
+        tx,
+      );
+    } else if (floorPlanOnly) {
+      // Dragging a table: that it moved is recorded, not the coordinates.
+      await recordEvent(
+        ctx,
+        { action: "table.moved", entity, changes: touched(before, updated, sentFields) },
+        tx,
+      );
+    } else {
+      await recordEvent(
+        ctx,
+        {
+          action: "table.updated",
+          entity,
+          changes: [
+            ...diff(before, updated, sentFields.filter((f) => AUDIT_VALUE_FIELDS.has(f))),
+            ...areaChanges,
+            ...touched(
+              before,
+              updated,
+              sentFields.filter((f) => !AUDIT_VALUE_FIELDS.has(f) && f !== "areaId"),
+            ),
+          ],
+        },
+        tx,
+      );
+    }
+  };
+
   // Setting a table free by hand says the party has left: the reservations
   // seated at it are completed with it, so the table and the list cannot
   // disagree (the rule is written down in lib/table-state.ts). Completing a
@@ -147,6 +214,7 @@ export async function PUT(
       .set(updates)
       .where(and(eq(tables.id, id), eq(tables.restaurantId, ctx.restaurantId)))
       .returning();
+    if (row) await recordTableChange(row, tx);
     return { updated: row, completed: done };
   });
 
@@ -164,24 +232,6 @@ export async function PUT(
       data: { reservation: after },
     });
   }
-
-  // One audit entry per request. A status change and a move on the floor
-  // plan are their own actions; a move records that the table moved, not the
-  // coordinates.
-  const sentFields = Object.keys(updates);
-  await recordEvent(ctx, {
-    action: statusOnly ? "table.status" : floorPlanOnly ? "table.moved" : "table.updated",
-    entity: { type: "table", id: updated.id, label: updated.name },
-    changes:
-      statusOnly
-        ? diff(before, updated, ["status"])
-        : floorPlanOnly
-          ? touched(before, updated, sentFields)
-          : [
-              ...diff(before, updated, sentFields.filter((f) => AUDIT_VALUE_FIELDS.has(f))),
-              ...touched(before, updated, sentFields.filter((f) => !AUDIT_VALUE_FIELDS.has(f))),
-            ],
-  });
 
   // Sync bidirectional combinableWith when it changes
   if (updates.combinableWith !== undefined) {
