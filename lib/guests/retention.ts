@@ -11,7 +11,8 @@
  *
  * Kept, whatever their age:
  *  - guests with an active loyalty card (the card is a running relation the
- *    guest entered into; a blocked or expired card does not keep them),
+ *    guest entered into; a blocked or expired card does not keep them, and
+ *    a card past its date is expired whatever its stored status says),
  *  - guests linked to a guest account (/my): the account is the person's
  *    own and keeps their history together,
  *  - the shared rows (walk-ins, "Gelöschter Gast"), which are nobody.
@@ -64,12 +65,14 @@ export type RetentionCutoff = {
   at: Date;
   /** The same as a calendar day in the restaurant's time zone (YYYY-MM-DD). */
   day: string;
+  /** The instant the cutoff was counted back from: a loyalty card past its date at that moment keeps nobody. */
+  now: Date;
 };
 
 export function retentionCutoff(now: Date = new Date()): RetentionCutoff {
   const at = new Date(now.getTime());
   at.setUTCMonth(at.getUTCMonth() - GUEST_RETENTION_MONTHS);
-  return { at, day: dateStrInTz(at) };
+  return { at, day: dateStrInTz(at), now: new Date(now.getTime()) };
 }
 
 /**
@@ -78,6 +81,7 @@ export function retentionCutoff(now: Date = new Date()): RetentionCutoff {
  */
 export function pastRetention(cutoff: RetentionCutoff): SQL {
   const at = sql`${cutoff.at.toISOString()}::timestamptz`;
+  const now = sql`${cutoff.now.toISOString()}::timestamptz`;
   return sql`(
     ${guests.createdAt} < ${at}
     AND ${guests.accountId} IS NULL
@@ -98,7 +102,10 @@ export function pastRetention(cutoff: RetentionCutoff): SQL {
       SELECT 1 FROM ${loyaltyCards}
       WHERE ${loyaltyCards.guestId} = ${guests.id}
         AND (
-          ${loyaltyCards.status} = 'active'
+          (
+            ${loyaltyCards.status} = 'active'
+            AND (${loyaltyCards.expiresAt} IS NULL OR ${loyaltyCards.expiresAt} >= ${now})
+          )
           OR ${loyaltyCards.issuedAt} >= ${at}
           OR ${loyaltyCards.lastUsedAt} >= ${at}
           OR EXISTS (

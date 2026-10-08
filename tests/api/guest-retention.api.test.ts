@@ -350,6 +350,30 @@ describe("one run", () => {
     expect(await db.select().from(schema.reservations).orderBy(schema.reservations.id)).toEqual(reservations);
   });
 
+  it("lets a guest go whose card is past its date, whatever its stored status says", async () => {
+    // The status column still says active: nobody rewrites it when the date passes.
+    const pastDate = await guest(home.restaurant.id, 48);
+    await reservation(pastDate, 47);
+    const expiredCard = await card(pastDate, "active", 46);
+    await db
+      .update(schema.loyaltyCards)
+      .set({ expiresAt: new Date(NOW.getTime() - 24 * 3600 * 1000) })
+      .where(eq(schema.loyaltyCards.id, expiredCard.id));
+    // The same card with a date that is still ahead keeps its holder.
+    const stillValid = await guest(home.restaurant.id, 48);
+    await reservation(stillValid, 47);
+    const validCard = await card(stillValid, "active", 46);
+    await db
+      .update(schema.loyaltyCards)
+      .set({ expiresAt: new Date(NOW.getTime() + 24 * 3600 * 1000) })
+      .where(eq(schema.loyaltyCards.id, validCard.id));
+
+    const run = await retention.runGuestRetention(NOW);
+    expect(run).toMatchObject({ guests: 1, loyaltyCards: 1 });
+    expect(await guestRow(pastDate.id)).toBeUndefined();
+    expect(await guestRow(stillValid.id)).toBeDefined();
+  });
+
   it("lets a guest go once the card is no longer active", async () => {
     await db.update(schema.loyaltyCards).set({ status: "blocked" }).where(eq(schema.loyaltyCards.guestId, cardHolder.id));
     const run = await retention.runGuestRetention(NOW);
