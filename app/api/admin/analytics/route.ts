@@ -1,10 +1,11 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { reservations, guests } from "@/lib/db/schema";
-import { eq, and, gte, lte, sql, desc } from "drizzle-orm";
+import { eq, and, gte, lte, sql, desc, notInArray } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { requestedAnalyticsRange, restaurantInstantSql } from "@/lib/analytics/range";
 import { apiError } from "@/lib/api-errors";
+import { DELETED_GUEST_EMAIL, WALKIN_GUEST_EMAIL } from "@/lib/guest-placeholder";
 
 export async function GET(request: NextRequest) {
   const ctx = await authorize("analytics.read");
@@ -148,7 +149,10 @@ export async function GET(request: NextRequest) {
           })
           .from(reservations)
           .innerJoin(guests, eq(reservations.guestId, guests.id))
-          .where(countedWhere)
+          // Not the two rows that stand for nobody: every walk-in without a
+          // name shares one guest row and so led the list as "Walk-in"
+          // (AR-12), and deleted guests share another.
+          .where(and(countedWhere, notInArray(guests.email, [WALKIN_GUEST_EMAIL, DELETED_GUEST_EMAIL])))
           .groupBy(reservations.guestId, guests.firstName, guests.lastName)
           .orderBy(desc(sql`count(*)`))
           .limit(10)

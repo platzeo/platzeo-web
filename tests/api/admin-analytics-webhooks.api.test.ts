@@ -11,7 +11,8 @@
  *  - The signing secret leaves the server on create and on rotate only.
  */
 import { beforeAll, describe, expect, it } from "vitest";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
+import { DELETED_GUEST_EMAIL, DELETED_GUEST_FIRST_NAME, WALKIN_GUEST_EMAIL, WALKIN_GUEST_FIRST_NAME } from "@/lib/guest-placeholder";
 import { addDaysStr, todayStr } from "@/lib/dates";
 import { db, resetDb, schema } from "../helpers/db";
 import { request, type CookieJar } from "../helpers/http";
@@ -117,6 +118,38 @@ describe("guest names in the analytics", () => {
     expect(loyalty.topGuests).toHaveLength(1);
     expect(loyalty.topGuests[0].name).toContain(guestName());
     expect(loyalty.topGuests[0].email).toBe(world.a1.guest.email);
+  });
+
+  // AR-12: every walk-in without a name shares one guest row, which led the list.
+  it("leaves the shared walk-in row and the deleted-guest row out of the top guests", async () => {
+    const restaurantId = world.a1.restaurant.id;
+    const nobody = await db
+      .insert(schema.guests)
+      .values([
+        { restaurantId, firstName: WALKIN_GUEST_FIRST_NAME, lastName: "", email: WALKIN_GUEST_EMAIL },
+        { restaurantId, firstName: DELETED_GUEST_FIRST_NAME, lastName: "", email: DELETED_GUEST_EMAIL },
+      ])
+      .returning();
+    const today = todayStr();
+    for (const g of nobody) {
+      await db.insert(schema.reservations).values(
+        ["11:00", "12:00", "13:00"].map((time) => ({
+          restaurantId, guestId: g.id, date: today, time, partySize: 2, status: "completed" as const, source: "walkin" as const,
+        })),
+      );
+    }
+    try {
+      const res = await request("/api/admin/analytics", { jar: owner });
+      const analytics = res.json<{ topGuests: { firstName: string; lastName: string }[]; totals: { covers: number } }>();
+      expect(analytics.topGuests.map((g) => g.firstName)).not.toContain(WALKIN_GUEST_FIRST_NAME);
+      expect(analytics.topGuests.map((g) => g.firstName)).not.toContain(DELETED_GUEST_FIRST_NAME);
+      expect(analytics.topGuests.map((g) => g.lastName)).toContain(guestName());
+      // Their visits still count in the figures.
+      expect(analytics.totals.covers).toBeGreaterThanOrEqual(12);
+    } finally {
+      await db.delete(schema.reservations).where(inArray(schema.reservations.guestId, nobody.map((g) => g.id)));
+      await db.delete(schema.guests).where(inArray(schema.guests.id, nobody.map((g) => g.id)));
+    }
   });
 
   it("the host (guests.read, no loyalty.export) sees names but no address", async () => {
