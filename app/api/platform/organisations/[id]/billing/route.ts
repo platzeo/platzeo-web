@@ -97,6 +97,10 @@ const patchSchema = z
  *  - `trialEndsAt` is refused for an organisation that is not on its trial
  *    (409 TRIAL_NOT_APPLICABLE).
  *  - The note of a credit change is shown to the owner in the credit ledger.
+ *    Taking credits from a balance of 0 is refused (409 CREDITS_ALREADY_ZERO);
+ *    more than the balance holds takes what is there.
+ *  - Ending the exemption never shortens a trial end that lies further out
+ *    than the fresh 14 days.
  */
 export async function PATCH(request: Request, { params }: Params) {
   const ctx = await authorize("platform.billing.manage");
@@ -146,7 +150,14 @@ export async function PATCH(request: Request, { params }: Params) {
     const onTrial =
       !state.hasLiveSubscription && (state.status === "trialing" || state.pausedReason === "trial_expired");
     if (trialEndsAt && !onTrial) return "no_trial" as const;
-    if (data.trialEndsAt === null && onTrial) return "trial_needs_end" as const;
+    // Removing the date: refused where it counts. While the organisation is
+    // exempt (and stays so) the date has no effect, and ending the exemption
+    // sets one again.
+    const exemptAfter = data.exempt ?? before.billingExempt;
+    const trialAfter = onTrial || (before.billingExempt && !exemptAfter && !state.hasLiveSubscription);
+    if (data.trialEndsAt === null && trialAfter && !exemptAfter) return "trial_needs_end" as const;
+    // Nothing to take away: the row in the ledger would read "-0" (S2PA-1).
+    if (data.credits && data.credits.delta < 0 && before.packCredits <= 0) return "no_credits" as const;
 
     const overBefore = await restaurantsOverLimit(tx, id);
     // setBillingExempt with the current value is a no-op that tells us
@@ -203,6 +214,10 @@ export async function PATCH(request: Request, { params }: Params) {
 
   if (found === "subscription") return apiError("EXEMPT_NEEDS_NO_SUBSCRIPTION");
   if (found === "no_trial") return apiError("TRIAL_NOT_APPLICABLE");
+  if (found === "no_credits") {
+    const error = "Das Guthaben ist bereits 0. Es gibt nichts abzuziehen.";
+    return Response.json({ error, code: "CREDITS_ALREADY_ZERO", errors: { credits: error } }, { status: 409 });
+  }
   if (found === "trial_needs_end") {
     return Response.json(
       {

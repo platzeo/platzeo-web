@@ -38,7 +38,9 @@ export async function createTrialOrganisation(
  * Mark an organisation as billing-exempt, or end the exemption. Exempt: no
  * charge, no quota, never paused, no restaurant limit. Ending it starts a
  * fresh 14-day trial unless the organisation has a running subscription, so
- * nobody is paused the moment the switch is flipped.
+ * nobody is paused the moment the switch is flipped. A trial end that lies
+ * later than those 14 days (the platform extended it) stays: ending the
+ * exemption never shortens a trial.
  */
 export async function setBillingExempt(
   tx: Tx,
@@ -54,9 +56,11 @@ export async function setBillingExempt(
   const subscribed =
     !!org.stripeSubscriptionId && isLiveSubscriptionStatus(org.stripeSubscriptionStatus);
   if (!exempt && !subscribed) {
+    const fresh = trialEndFor(now);
+    const kept = org.trialEndsAt && org.trialEndsAt.getTime() > fresh.getTime() ? org.trialEndsAt : fresh;
     Object.assign(set, {
       billingStatus: "trialing",
-      trialEndsAt: trialEndFor(now),
+      trialEndsAt: kept,
       pausedAt: null,
       pausedReason: null,
       pastDueSince: null,

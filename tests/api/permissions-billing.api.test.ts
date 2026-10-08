@@ -341,6 +341,34 @@ describe("the platform's billing switches", () => {
     expect(row.trialEndsAt!.getTime()).toBeGreaterThan(Date.now() + 12 * DAY);
   });
 
+  it("keeps a trial end the platform extended when the exemption ends (S2PA-2)", async () => {
+    const org = await createOrg({ billingStatus: "trialing", trialEndsAt: new Date(Date.now() + 10 * DAY) });
+    expect((await send("PATCH", path(org.id), platformAdmin, { exempt: true })).status).toBe(200);
+    const until = new Date(Date.now() + 50 * DAY).toISOString();
+    expect((await send("PATCH", path(org.id), platformAdmin, { trialEndsAt: until })).status).toBe(200);
+    const off = await send("PATCH", path(org.id), platformAdmin, { exempt: false });
+    expect(off.status, off.body).toBe(200);
+    let row = await orgRow(org.id);
+    expect(row).toMatchObject({ billingExempt: false, billingStatus: "trialing" });
+    expect(row.trialEndsAt!.toISOString()).toBe(until);
+
+    // While exempt the date has no effect and may be removed; ending the
+    // exemption then starts the usual 14 days.
+    expect((await send("PATCH", path(org.id), platformAdmin, { exempt: true })).status).toBe(200);
+    const removed = await send("PATCH", path(org.id), platformAdmin, { trialEndsAt: null });
+    expect(removed.status, removed.body).toBe(200);
+    expect((await orgRow(org.id)).trialEndsAt).toBeNull();
+    // Not together with the end of the exemption: the trial would have no end.
+    expect((await send("PATCH", path(org.id), platformAdmin, { exempt: false, trialEndsAt: null })).status).toBe(400);
+    expect((await orgRow(org.id)).billingExempt).toBe(true);
+    expect((await send("PATCH", path(org.id), platformAdmin, { exempt: false })).status).toBe(200);
+    row = await orgRow(org.id);
+    expect(row.trialEndsAt!.getTime()).toBeGreaterThan(Date.now() + 12 * DAY);
+    expect(row.trialEndsAt!.getTime()).toBeLessThan(Date.now() + 16 * DAY);
+    // A running trial still needs its end.
+    expect((await send("PATCH", path(org.id), platformAdmin, { trialEndsAt: null })).status).toBe(400);
+  });
+
   it("extends a trial, also one that already ran out", async () => {
     const org = await createOrg({
       billingStatus: "paused",
@@ -368,6 +396,12 @@ describe("the platform's billing switches", () => {
     const ledger = await ledgerOf(org.id);
     expect(ledger.map((l) => l.delta).sort((a, b) => a - b)).toEqual([-25, 25]);
     expect(ledger.every((l) => l.reason === "admin" && l.createdBy)).toBe(true);
+    // With nothing left, a removal is refused and writes no row (S2PA-1: the
+    // owner read "-0" in the ledger).
+    const empty = await send("PATCH", path(org.id), platformAdmin, { credits: { delta: -5, note: "unter null" } });
+    expect(empty.status, empty.body).toBe(409);
+    expect(json<{ code: string; error: string }>(empty)).toMatchObject({ code: "CREDITS_ALREADY_ZERO" });
+    expect(await ledgerOf(org.id)).toHaveLength(2);
 
     expect((await send("PATCH", path(org.id), platformAdmin, { credits: { delta: 5 } })).status).toBe(400);
     expect((await send("PATCH", path(org.id), platformAdmin, { credits: { delta: 0, note: "nichts" } })).status).toBe(400);
