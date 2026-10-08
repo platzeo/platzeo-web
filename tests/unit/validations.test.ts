@@ -213,6 +213,17 @@ describe("public booking request", () => {
     expect(parsed).not.toHaveProperty("status");
     expect(parsed).not.toHaveProperty("tableId");
   });
+
+  it("takes the language of the form, and treats an unknown one as not sent (WP-S1)", () => {
+    expect(bookingReserveApiSchema.parse(booking({ lang: "en" })).lang).toBe("en");
+    expect(bookingReserveApiSchema.parse(booking({ lang: "de" })).lang).toBe("de");
+    expect(bookingReserveApiSchema.parse(booking()).lang).toBeUndefined();
+    for (const lang of ["fr", "EN", "", null, 7, ["en"]]) {
+      const parsed = bookingReserveApiSchema.safeParse(booking({ lang }));
+      expect(parsed.success, String(lang)).toBe(true);
+      expect(parsed.data?.lang, String(lang)).toBeUndefined();
+    }
+  });
 });
 
 describe("booking and guest forms", () => {

@@ -133,6 +133,10 @@ export const bookingReserveApiSchema = z.object({
   newsletterOptIn: z.boolean().optional(),
   // Limits shared with the admin's field editor (lib/booking-fields.ts).
   customFields: customFieldAnswersSchema.optional(),
+  // The language the guest saw the form in: the mails for this booking are
+  // written in it. Anything else than "de" or "en" counts as not sent (the
+  // restaurant's booking language applies), it never fails a booking.
+  lang: z.enum(["de", "en"]).optional().catch(undefined),
 });
 
 // ── Server-side admin reservation create (API) ──────────────────────

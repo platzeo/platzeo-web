@@ -80,6 +80,32 @@ test("a guest books a table on the restaurant's own site and gets a working mana
   expect(issues.all()).toEqual([]);
 });
 
+test("a guest who books in the English form of a German restaurant gets the mail in English (WP-S1)", async ({ page }) => {
+  const { restaurant } = await createBookableRestaurant({ name: "Gasthaus Zweisprachig" });
+  expect(restaurant.bookingLanguage ?? "de").toBe("de");
+  const email = uniqueEmail("english-form");
+  const date = addDaysStr(todayStr(), 2);
+
+  await page.goto(tenantUrl(restaurant.slug, "/embed?lang=en"));
+  await pickDate(page, date);
+  await page.getByRole("button", { name: "18:00", exact: true }).click();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByLabel("First name").fill("Emma");
+  await page.getByLabel("Last name").fill("Baker");
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+
+  const sent = page.waitForRequest((r) => r.url().includes(`/api/booking/${restaurant.slug}/reserve`) && r.method() === "POST");
+  await page.getByRole("button", { name: "Book now" }).click();
+  expect((await sent).postDataJSON()).toMatchObject({ lang: "en" });
+  await expect(page.getByRole("heading", { name: "Reservation confirmed!" })).toBeVisible();
+
+  const mail = await waitForMail({ to: email, subject: "Reservation confirmed" });
+  expect(mail.subject).toBe("Reservation confirmed – Gasthaus Zweisprachig");
+  expect(mail.html).toContain("Dear Emma Baker,");
+  expect(mail.html).not.toContain("Guten Tag");
+});
+
 test("the booking page of a restaurant that is closed every day offers no dates", async ({ page }) => {
   const { restaurant, shifts } = await createBookableRestaurant();
   for (const shift of shifts) {

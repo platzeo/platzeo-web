@@ -101,28 +101,33 @@ export async function POST(
   if (!restaurant) {
     return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, "de", undefined, CORS);
   }
-  const lang = resolveBookingLang(restaurant.bookingLanguage);
+  const restaurantLang = resolveBookingLang(restaurant.bookingLanguage);
 
   let body: unknown;
   try {
     body = await request.json();
   } catch {
-    return bookingErrorResponse("INVALID_JSON", 400, lang, undefined, CORS);
+    return bookingErrorResponse("INVALID_JSON", 400, restaurantLang, undefined, CORS);
   }
   // A NUL byte in a name or a note: the database would answer with an error.
-  if (hasNulByte(body)) return bookingErrorResponse("INVALID_JSON", 400, lang, undefined, CORS);
+  if (hasNulByte(body)) return bookingErrorResponse("INVALID_JSON", 400, restaurantLang, undefined, CORS);
 
   const parsed = bookingReserveApiSchema.safeParse(body);
   if (!parsed.success) {
     return bookingErrorResponse(
       "VALIDATION_FAILED",
       400,
-      lang,
+      restaurantLang,
       undefined,
       CORS,
-      bookingFieldErrors(parsed.error, lang),
+      bookingFieldErrors(parsed.error, restaurantLang),
     );
   }
+  // The language the guest booked in (the form sends it: a German restaurant
+  // can show its form in English with `?lang=en` or the plugin's language
+  // setting). Everything this request tells the guest from here on is in it:
+  // the errors and the mail. Without it the restaurant's language applies.
+  const lang = parsed.data.lang ?? restaurantLang;
 
   const { date, time, partySize, firstName, lastName } = parsed.data;
   const email = parsed.data.email.trim().toLowerCase();

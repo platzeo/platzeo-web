@@ -714,6 +714,8 @@ export function BookingForm({
         occasion: booking.occasion || undefined,
         newsletterOptIn: newsletterEnabled ? newsletterOptIn : undefined,
         customFields: customFieldAnswers.length > 0 ? customFieldAnswers : undefined,
+        // The mail comes in the language of this form, not the restaurant's.
+        lang,
       });
       setReservationStatus(result.status || "confirmed");
       setVerificationRequired(!!result.verificationRequired);
@@ -730,7 +732,10 @@ export function BookingForm({
         },
       });
       if (typeof window !== "undefined") {
-        window.dispatchEvent(new CustomEvent("platzeo:booking-confirmed"));
+        // The form was sent. What the guest has now goes along, so that a
+        // website does not count a request or an unconfirmed address as a booking.
+        const sentStatus = result.verificationRequired ? "unverified" : result.status === "pending" ? "pending" : "confirmed";
+        window.dispatchEvent(new CustomEvent("platzeo:booking-confirmed", { detail: { status: sentStatus } }));
         window.dispatchEvent(new CustomEvent("platzeo:step-changed", { detail: { step: "done" } }));
       }
     } catch (err) {
