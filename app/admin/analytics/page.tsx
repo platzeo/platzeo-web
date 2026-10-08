@@ -331,7 +331,7 @@ function DailyChart({ data }: { data: DailyPoint[] }) {
             viewBox={`0 0 ${frame.W} ${frame.H}`}
             className="absolute inset-0"
             role="img"
-            aria-label={`Gäste pro Tag, ${data.length} Tage, höchstens ${formatNumber(max)} an einem Tag`}
+            aria-label={`Gäste pro Tag, ${daysText(data.length)}, höchstens ${formatNumber(max)} an einem Tag`}
           >
             <ChartAxes frame={frame} dates={data.map((d) => d.date)} />
             {areaPath && (
@@ -440,7 +440,7 @@ function DualLineChart({
             viewBox={`0 0 ${frame.W} ${frame.H}`}
             className="absolute inset-0"
             role="img"
-            aria-label={`${title}, ${data.length} Tage`}
+            aria-label={`${title}, ${daysText(data.length)}`}
           >
             <ChartAxes frame={frame} dates={data.map((d) => d.date)} />
             {data.length > 1 ? (
@@ -518,10 +518,10 @@ function HBarList({
             className="cursor-default rounded px-1 -mx-1 py-0.5 transition-colors hover:bg-[var(--color-surface-container-low)]"
           >
             <div className="flex items-baseline justify-between text-xs mb-1">
-              <span className="font-medium text-[var(--color-on-surface)]">
+              <span className="min-w-0 font-medium text-[var(--color-on-surface)] [overflow-wrap:anywhere]">
                 {r.label}
               </span>
-              <span className="text-[var(--color-on-surface-variant)] tabular-nums">
+              <span className="flex-shrink-0 whitespace-nowrap text-[var(--color-on-surface-variant)] tabular-nums">
                 {isHover ? (
                   <>
                     {formatNumber(r.value)}
@@ -558,15 +558,23 @@ function HBarList({
   );
 }
 
+/** "1 Tag", "30 Tage". */
+function daysText(count: number): string {
+  return `${formatNumber(count)} ${count === 1 ? "Tag" : "Tage"}`;
+}
+
 function VBarChart({
   rows,
   color,
   unit = "",
+  unitOne,
   labelPrefix = "",
 }: {
   rows: { label: string; value: number }[];
   color: string;
   unit?: string;
+  /** The unit after the label "1" (" Person" next to " Personen"). */
+  unitOne?: string;
   labelPrefix?: string;
 }) {
   const max = Math.max(1, ...rows.map((r) => r.value));
@@ -636,7 +644,7 @@ function VBarChart({
           <span className="opacity-80">
             {labelPrefix}
             {hover.label}
-            {unit}
+            {unitOne !== undefined && hover.label === "1" ? unitOne : unit}
           </span>
           <span className="font-semibold ml-2 tabular-nums">
             {formatNumber(hover.value)}
@@ -884,6 +892,7 @@ function ReservationsView({ data }: { data: AnalyticsResponse }) {
             rows={partySizeRows}
             color="var(--color-status-confirmed)"
             unit=" Personen"
+            unitOne=" Person"
           />
         </div>
         <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
@@ -916,19 +925,19 @@ function ReservationsView({ data }: { data: AnalyticsResponse }) {
             {data.topGuests.map((g, i) => (
               <div
                 key={g.guestId}
-                className="flex items-center gap-4 py-2.5"
+                className="flex items-baseline gap-3 sm:gap-4 py-2.5"
               >
-                <span className="w-6 text-xs text-[var(--color-outline)] tabular-nums">
+                <span className="w-6 flex-shrink-0 text-xs text-[var(--color-outline)] tabular-nums">
                   {i + 1}.
                 </span>
-                <span className="flex-1 text-sm font-medium text-[var(--color-on-surface)] truncate">
+                <span className="flex-1 min-w-0 text-sm font-medium text-[var(--color-on-surface)] [overflow-wrap:anywhere]">
                   {g.firstName} {g.lastName}
                 </span>
-                <span className="text-xs text-[var(--color-on-surface-variant)] tabular-nums">
-                  {formatNumber(g.visits)} Besuche
+                <span className="flex-shrink-0 whitespace-nowrap text-xs text-[var(--color-on-surface-variant)] tabular-nums">
+                  {formatNumber(g.visits)} {g.visits === 1 ? "Besuch" : "Besuche"}
                 </span>
-                <span className="text-xs text-[var(--color-outline)] tabular-nums w-20 text-right">
-                  {formatNumber(g.covers)} Gäste
+                <span className="flex-shrink-0 whitespace-nowrap text-xs text-[var(--color-outline)] tabular-nums w-16 sm:w-20 text-right">
+                  {formatNumber(g.covers)} {g.covers === 1 ? "Gast" : "Gäste"}
                 </span>
               </div>
             ))}
@@ -974,11 +983,12 @@ function FunnelView({ data }: { data: FunnelResponse }) {
         />
         <Kpi
           label="Abbruch"
-          value={formatPercent(
-            100 - Math.round((data.totals.conversions / Math.max(1, data.totals.sessions)) * 100),
-            0,
-          )}
-          sub="Ohne Abschluss"
+          value={
+            data.totals.sessions > 0
+              ? formatPercent(100 - Math.round((data.totals.conversions / data.totals.sessions) * 100), 0)
+              : "–"
+          }
+          sub={data.totals.sessions > 0 ? "Ohne Abschluss" : "Keine Sitzungen"}
           accent="var(--color-error)"
         />
         <Kpi
@@ -1051,6 +1061,7 @@ function FunnelView({ data }: { data: FunnelResponse }) {
             rows={partySizeRows}
             color="var(--color-primary)"
             unit=" Personen"
+            unitOne=" Person"
           />
         </div>
         <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
@@ -1100,6 +1111,9 @@ function LoyaltyView({ data }: { data: LoyaltyResponse }) {
   const isPoints = program.mode === "points";
   const unitPlural =
     program.unitNamePlural ?? (isPoints ? "Punkte" : "Stempel");
+  /** The unit after a number: "1 Mühlrad", "2 Mühlräder". */
+  const unitOf = (count: number) =>
+    count === 1 ? (program.unitNameSingular ?? (isPoints ? "Punkt" : "Stempel")) : unitPlural;
 
   return (
     <>
@@ -1207,28 +1221,31 @@ function LoyaltyView({ data }: { data: LoyaltyResponse }) {
               {topGuests.map((g, i) => (
                 <div
                   key={g.cardId}
-                  className="flex items-center gap-4 py-2.5"
+                  className="flex items-baseline gap-3 sm:gap-4 py-2.5"
                 >
-                  <span className="w-6 text-xs text-[var(--color-outline)] tabular-nums">
+                  <span className="w-6 flex-shrink-0 text-xs text-[var(--color-outline)] tabular-nums">
                     {i + 1}.
                   </span>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-[var(--color-on-surface)] truncate">
+                    <p className="text-sm font-medium text-[var(--color-on-surface)] [overflow-wrap:anywhere]">
                       {g.name}
                     </p>
-                    <p className="text-xs text-[var(--color-outline)] tabular-nums truncate">
+                    <p className="text-xs text-[var(--color-outline)] tabular-nums [overflow-wrap:anywhere]">
                       {g.cardNumber}
                     </p>
                   </div>
-                  <span className="text-xs font-semibold tabular-nums text-[var(--color-on-surface)]">
-                    {formatNumber(isPoints ? g.points : g.stamps)}{" "}
-                    <span className="text-[var(--color-outline)] font-normal">
-                      {unitPlural}
+                  {/* Next to each other from sm up; below each other on a phone, where a long name needs the width. */}
+                  <div className="flex flex-shrink-0 flex-col items-end gap-0.5 sm:flex-row sm:items-baseline sm:gap-4">
+                    <span className="text-xs font-semibold tabular-nums text-[var(--color-on-surface)]">
+                      {formatNumber(isPoints ? g.points : g.stamps)}{" "}
+                      <span className="text-[var(--color-outline)] font-normal">
+                        {unitOf(isPoints ? g.points : g.stamps)}
+                      </span>
                     </span>
-                  </span>
-                  <span className="text-xs text-[var(--color-outline)] tabular-nums w-20 text-right flex-shrink-0">
-                    {formatNumber(g.redeemed)} eingelöst
-                  </span>
+                    <span className="text-xs text-[var(--color-outline)] tabular-nums sm:w-20 text-right">
+                      {formatNumber(g.redeemed)} eingelöst
+                    </span>
+                  </div>
                 </div>
               ))}
             </div>
@@ -1261,19 +1278,19 @@ function LoyaltyView({ data }: { data: LoyaltyResponse }) {
               >
                 <span
                   className={cn(
-                    "w-1.5 h-1.5 rounded-full",
+                    "w-1.5 h-1.5 rounded-full flex-shrink-0",
                     r.active
                       ? "bg-[var(--color-status-confirmed)]"
                       : "bg-[var(--color-outline)]",
                   )}
                 />
-                <span className="flex-1 text-sm font-medium text-[var(--color-on-surface)] truncate">
+                <span className="flex-1 min-w-0 text-sm font-medium text-[var(--color-on-surface)] [overflow-wrap:anywhere]">
                   {r.title}
                 </span>
-                <span className="text-xs text-[var(--color-on-surface-variant)] tabular-nums">
-                  {formatNumber(r.cost)} {unitPlural}
+                <span className="flex-shrink-0 whitespace-nowrap text-xs text-[var(--color-on-surface-variant)] tabular-nums">
+                  {formatNumber(r.cost)} {unitOf(r.cost)}
                 </span>
-                <span className="text-xs text-[var(--color-outline)] w-20 text-right">
+                <span className="flex-shrink-0 text-xs text-[var(--color-outline)] w-16 sm:w-20 text-right">
                   {r.kind === "coupon"
                     ? "Gutschein"
                     : r.kind === "threshold"
