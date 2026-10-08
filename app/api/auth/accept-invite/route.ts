@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { users, passwordResetTokens } from "@/lib/db/schema";
-import { eq, and, gt, isNull } from "drizzle-orm";
+import { eq, and, isNull } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { hashToken } from "@/lib/security";
@@ -10,11 +10,88 @@ import { personName } from "@/lib/events/actor";
 
 const acceptSchema = z.object({
   token: z.string().min(16).max(256),
-  password: z.string().min(8, "Passwort muss mindestens 8 Zeichen lang sein"),
+  password: z
+    .string()
+    .min(8, "Passwort muss mindestens 8 Zeichen lang sein")
+    .max(200, "Passwort darf höchstens 200 Zeichen lang sein"),
 });
 
+/**
+ * What an activation link is, for the page that shows it (app/invite):
+ *
+ *  - "active":   the link was used; the account has a password. Log in.
+ *  - "replaced": a newer invitation was sent since; use that mail.
+ *  - "expired":  nobody used it in time. "Passwort vergessen" sends a link
+ *                that sets a password just as well.
+ *  - "invalid":  not an activation link at all. This is also the answer for
+ *                a password-reset link: each kind of link only works on its
+ *                own page, and this check tells a reset link nothing.
+ *  - "missing":  the address carried no token.
+ */
+type LinkState = "active" | "replaced" | "expired" | "invalid" | "missing";
+
+const MESSAGES: Record<LinkState, string> = {
+  active: "Ihr Konto ist bereits aktiv. Bitte melden Sie sich an.",
+  replaced:
+    "Dieser Link wurde durch eine neuere Einladung ersetzt. Bitte verwenden Sie den Link aus der neuesten E-Mail.",
+  expired: "Dieser Einladungslink ist abgelaufen.",
+  invalid: "Dieser Einladungslink ist ungültig.",
+  missing: "Dieser Einladungslink ist unvollständig.",
+};
+
+type InviteToken = { id: string; userId: string };
+
+/** Looks an activation link up. Only tokens issued as invitations count. */
+async function inviteLink(
+  token: string,
+): Promise<{ state: "valid"; invite: InviteToken } | { state: Exclude<LinkState, "missing"> }> {
+  if (token.length < 16 || token.length > 256) return { state: "invalid" };
+
+  const [row] = await db
+    .select({
+      id: passwordResetTokens.id,
+      userId: passwordResetTokens.userId,
+      expiresAt: passwordResetTokens.expiresAt,
+      usedAt: passwordResetTokens.usedAt,
+    })
+    .from(passwordResetTokens)
+    .where(
+      and(eq(passwordResetTokens.token, hashToken(token)), eq(passwordResetTokens.purpose, "invite")),
+    )
+    .limit(1);
+
+  if (!row) return { state: "invalid" };
+
+  if (row.usedAt) {
+    // "Used" is also how a link ends when a newer invitation replaces it.
+    // While an unused invitation exists the account is not active yet.
+    const [pending] = await db
+      .select({ id: passwordResetTokens.id })
+      .from(passwordResetTokens)
+      .where(
+        and(
+          eq(passwordResetTokens.userId, row.userId),
+          eq(passwordResetTokens.purpose, "invite"),
+          isNull(passwordResetTokens.usedAt),
+        ),
+      )
+      .limit(1);
+    return { state: pending ? "replaced" : "active" };
+  }
+
+  if (row.expiresAt.getTime() <= Date.now()) return { state: "expired" };
+
+  return { state: "valid", invite: { id: row.id, userId: row.userId } };
+}
+
+const refused = (state: LinkState, status = 400) =>
+  Response.json({ valid: false, state, error: MESSAGES[state] }, { status });
+
 export async function POST(request: Request) {
-  const body = await request.json();
+  const body: unknown = await request.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return Response.json({ error: "Ungültige Eingabe" }, { status: 400 });
+  }
 
   const parsed = acceptSchema.safeParse(body);
   if (!parsed.success) {
@@ -26,25 +103,8 @@ export async function POST(request: Request) {
 
   const { token, password } = parsed.data;
 
-  // Find valid token
-  const [inviteToken] = await db
-    .select()
-    .from(passwordResetTokens)
-    .where(
-      and(
-        eq(passwordResetTokens.token, hashToken(token)),
-        gt(passwordResetTokens.expiresAt, new Date()),
-        isNull(passwordResetTokens.usedAt)
-      )
-    )
-    .limit(1);
-
-  if (!inviteToken) {
-    return Response.json(
-      { error: "Dieser Einladungslink ist ungültig oder abgelaufen. Bitte wenden Sie sich an Ihren Administrator." },
-      { status: 400 }
-    );
-  }
+  const link = await inviteLink(token);
+  if (link.state !== "valid") return refused(link.state);
 
   // Get user info for the response
   const [user] = await db
@@ -56,7 +116,7 @@ export async function POST(request: Request) {
       orgId: users.orgId,
     })
     .from(users)
-    .where(eq(users.id, inviteToken.userId))
+    .where(eq(users.id, link.invite.userId))
     .limit(1);
 
   if (!user) {
@@ -66,16 +126,23 @@ export async function POST(request: Request) {
   // Hash new password and update user
   const passwordHash = await bcrypt.hash(password, 12);
 
-  // Stores the hash, burns this and every other outstanding invite/reset
-  // link, and ends every session that was signed in with the old password
-  // (this route accepts reset links too).
-  await setAccountPassword(inviteToken.userId, passwordHash);
+  // Claim the link in one statement: of two requests with the same link only
+  // one sets a password. The other finds the account active.
+  const [claimed] = await db
+    .update(passwordResetTokens)
+    .set({ usedAt: new Date() })
+    .where(and(eq(passwordResetTokens.id, link.invite.id), isNull(passwordResetTokens.usedAt)))
+    .returning({ id: passwordResetTokens.id });
+  if (!claimed) return refused("active");
+
+  // Stores the hash, burns every other outstanding invite/reset link, and
+  // ends every session that was signed in with the old password.
+  await setAccountPassword(user.id, passwordHash);
 
   await recordEvent(
     { user },
     {
-      // A reset link opened on this page sets a new password, it activates nothing.
-      action: inviteToken.purpose === "invite" ? "auth.invite_accepted" : "auth.password_reset",
+      action: "auth.invite_accepted",
       restaurantId: null,
       organisationId: user.orgId,
       entity: { type: "user", id: user.id, label: personName(user) },
@@ -85,48 +152,28 @@ export async function POST(request: Request) {
   return Response.json({ message: "Konto erfolgreich aktiviert." });
 }
 
-// GET to validate token (check if valid before showing form)
+/**
+ * GET to check a link before the form is shown. A good activation link
+ * answers with the first name for the greeting and nothing else about the
+ * account; every other link answers with its state (see LinkState).
+ */
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const token = searchParams.get("token");
 
-  if (!token) {
-    return Response.json({ valid: false, error: "Kein Token angegeben" }, { status: 400 });
-  }
+  if (!token) return refused("missing");
 
-  const [inviteToken] = await db
-    .select({
-      id: passwordResetTokens.id,
-      userId: passwordResetTokens.userId,
-      expiresAt: passwordResetTokens.expiresAt,
-      usedAt: passwordResetTokens.usedAt,
-    })
-    .from(passwordResetTokens)
-    .where(eq(passwordResetTokens.token, hashToken(token)))
-    .limit(1);
+  const link = await inviteLink(token);
+  if (link.state !== "valid") return refused(link.state, 200);
 
-  if (!inviteToken) {
-    return Response.json({ valid: false, error: "Ungültiger Link" });
-  }
-
-  if (inviteToken.usedAt) {
-    return Response.json({ valid: false, error: "Dieser Link wurde bereits verwendet" });
-  }
-
-  if (new Date() > inviteToken.expiresAt) {
-    return Response.json({ valid: false, error: "Dieser Link ist abgelaufen" });
-  }
-
-  // Get user name
   const [user] = await db
-    .select({ firstName: users.firstName, lastName: users.lastName })
+    .select({ firstName: users.firstName })
     .from(users)
-    .where(eq(users.id, inviteToken.userId))
+    .where(eq(users.id, link.invite.userId))
     .limit(1);
 
   return Response.json({
     valid: true,
     firstName: user?.firstName || "",
-    lastName: user?.lastName || "",
   });
 }
