@@ -2,14 +2,31 @@ import {
   MarketingPageShell,
   PageHeader,
 } from "@/components/marketing/page-shell";
+import { LegalSections, legalLinkClass, type LegalSection } from "@/components/marketing/legal";
+import {
+  AUDIT_BUSINESS_MONTHS,
+  AUDIT_GUEST_MONTHS,
+  AUDIT_SIGNIN_DAYS,
+  PUSH_LOG_DAYS,
+  SESSION_DAYS,
+  STRIPE_EVENT_DAYS,
+  WEBHOOK_LOG_DAYS,
+} from "@/components/marketing/privacy-facts";
+import { marketingMetadata } from "@/components/marketing/site";
 import { GUEST_RETENTION_MONTHS } from "@/lib/guests/retention-period";
 
-export const metadata = {
-  title: "Datenschutz - platzeo.de",
-  description: "Datenschutzerklärung der platzeo.de Reservierungsplattform.",
-};
+// What this page says about storage periods comes from the constants the
+// code enforces (lib/guests/retention-period.ts, privacy-facts.ts). Every
+// sentence that was changed on 2026-10-08 is listed with its old wording in
+// .full-pass/reports/legal-text-changes.md.
 
-const sections = [
+export const metadata = marketingMetadata({
+  title: "Datenschutzerklärung | platzeo.de",
+  description: "Datenschutzerklärung der platzeo.de Reservierungsplattform.",
+  path: "/datenschutz",
+});
+
+const sections: LegalSection[] = [
   {
     title: "1. Verantwortlicher",
     body: (
@@ -50,12 +67,14 @@ const sections = [
       <>
         <p>
           Diese Datenschutzerklärung gilt für die Website platzeo.de, alle
-          zugehörigen Subdomains (insbesondere Buchungsseiten unter
+          zugehörigen Subdomains (insbesondere Buchungsseiten und Seiten des
+          Treueprogramms unter
           <em> *.platzeo.de</em>), das in der Website eingebettete
-          Reservierungs-Widget sowie die Administrationsoberfläche für
-          Betreiber („Platzeo Dashboard"). Für unsere Mobile-App „platzeo
-          Staff" gilt eine gesonderte Datenschutzerklärung, die innerhalb der
-          App unter „Menü → Datenschutz" abrufbar ist.
+          Reservierungs-Widget, das Gäste-Konto unter platzeo.de/my sowie die
+          Administrationsoberfläche für Betreiber („Platzeo Dashboard"). Für
+          unsere Mobile-App „platzeo Staff" gilt ergänzend eine gesonderte
+          Datenschutzerklärung, die innerhalb der App unter „Mehr →
+          Datenschutz" abrufbar ist.
         </p>
         <p className="mt-3">
           Begriffe wie „personenbezogene Daten", „Verarbeitung",
@@ -82,13 +101,15 @@ const sections = [
           </li>
           <li>
             <strong>Für Gäste, die eine Reservierung auf einer von einem
-            Restaurant betriebenen Buchungsseite vornehmen</strong>, handelt der
+            Restaurant betriebenen Buchungsseite vornehmen, sich dort zu einer
+            Veranstaltung anmelden, eine Aktivität buchen oder am
+            Treueprogramm eines Restaurants teilnehmen</strong>, handelt der
             Restaurantbetreiber als <em>Verantwortlicher</em>. Wir verarbeiten
             diese Daten als <em>Auftragsverarbeiter</em> im Sinne von Art. 28
             DSGVO auf Grundlage des zwischen uns und dem Betreiber
             geschlossenen Auftragsverarbeitungsvertrages (AVV). Fragen zu
-            diesen Reservierungsdaten richten Sie bitte direkt an das
-            jeweilige Restaurant; wir leiten sie bei Bedarf weiter.
+            diesen Daten richten Sie bitte direkt an das jeweilige Restaurant;
+            wir leiten sie bei Bedarf weiter.
           </li>
         </ul>
       </>
@@ -116,6 +137,14 @@ const sections = [
           Missbrauchs- und Fehleranalyse sowie der Abwehr von Angriffen. Die
           Logfiles werden nach 30 Tagen gelöscht, sofern sie nicht zur
           Aufklärung eines konkreten Sicherheitsvorfalls benötigt werden.
+        </p>
+        <p className="mt-3">
+          Zur Abwehr von Missbrauch begrenzen wir außerdem, wie oft ein
+          Formular (z.&nbsp;B. Anmeldung, Registrierung, Reservierung) in
+          kurzer Zeit abgesendet werden kann. Dazu führen wir Zähler, die
+          anhand der IP-Adresse oder der eingegebenen E-Mail-Adresse gebildet
+          werden. Diese Zähler gelten für wenige Minuten bis zu einer Stunde
+          und werden spätestens am folgenden Tag gelöscht.
         </p>
         <p className="mt-3">
           Schriftarten binden wir nicht von Dritten ein: Die Schriften
@@ -150,21 +179,42 @@ const sections = [
     ),
   },
   {
-    title: "6. Registrierung und Betreiber-Account",
+    title: "6. Registrierung, Betreiber-Account und Team",
     body: (
       <>
         <p>
           Für die Einrichtung eines Betreiber-Accounts erheben wir folgende
-          Pflichtangaben: Vor- und Nachname, E-Mail-Adresse, Passwort,
-          Restaurantname, Anschrift des Betriebs sowie – sofern gewünscht –
-          Telefonnummer und Rechnungsdaten. Optional können Sie Profilfotos,
-          Logos und weitere Betriebsinformationen hinterlegen.
+          Pflichtangaben: Vor- und Nachname, E-Mail-Adresse, Restaurantname
+          und die gewünschte Adresse der Buchungsseite. Ihr Passwort legen Sie
+          selbst fest, nachdem Sie Ihre E-Mail-Adresse über den Link in
+          unserer Aktivierungs-E-Mail bestätigt haben. Freiwillig sind Ort und
+          Telefonnummer. Optional können Sie im Dashboard die Anschrift des
+          Betriebs, Logos, Bilder und weitere Betriebsinformationen
+          hinterlegen. Rechnungsdaten geben Sie bei unserem
+          Zahlungsdienstleister an (Abschnitt 12).
         </p>
         <p className="mt-3">
-          Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO (Vertragserfüllung
-          und vorvertragliche Maßnahmen). Die Daten werden für die Dauer des
-          Vertragsverhältnisses gespeichert und nach dessen Beendigung unter
-          Berücksichtigung handels- und steuerrechtlicher
+          Laden Sie Mitarbeitende in Ihr Restaurant ein, verarbeiten wir deren
+          Vor- und Nachnamen, E-Mail-Adresse, Rolle und Passwort (als Hash)
+          sowie den Zeitpunkt der letzten Anmeldung.
+        </p>
+        <p className="mt-3">
+          Das Dashboard führt ein Aktivitätsprotokoll: Es hält fest, welches
+          Konto wann welche Änderung vorgenommen hat (z.&nbsp;B. eine
+          Reservierung bestätigt, eine Einstellung geändert, sich angemeldet).
+          Einträge zu Reservierungen nennen den Gast in abgekürzter Form
+          (z.&nbsp;B. „A. Müller“). IP-Adressen werden im Aktivitätsprotokoll
+          nicht gespeichert. Zugriffe unseres Supports auf ein
+          Restaurant-Konto werden ebenfalls dort festgehalten. Das Protokoll
+          dient der Nachvollziehbarkeit und der Sicherheit des Kontos
+          (Art. 6 Abs. 1 lit. f DSGVO); die Löschfristen stehen in
+          Abschnitt 18.
+        </p>
+        <p className="mt-3">
+          Rechtsgrundlage ist im Übrigen Art. 6 Abs. 1 lit. b DSGVO
+          (Vertragserfüllung und vorvertragliche Maßnahmen). Die Daten werden
+          für die Dauer des Vertragsverhältnisses gespeichert und nach dessen
+          Beendigung unter Berücksichtigung handels- und steuerrechtlicher
           Aufbewahrungspflichten (§ 147 AO, § 257 HGB: in der Regel 6 bzw. 10
           Jahre) gelöscht.
         </p>
@@ -185,12 +235,31 @@ const sections = [
           <li>E-Mail-Adresse</li>
           <li>Telefonnummer</li>
           <li>Datum, Uhrzeit und Personenzahl der Reservierung</li>
-          <li>optional: Tisch- und Sonderwünsche, Allergien, Anlass</li>
           <li>
-            technische Metadaten zur Missbrauchs­abwehr (z.&nbsp;B. IP-Adresse
-            zum Zeitpunkt der Buchung, gekürzt nach 7 Tagen)
+            optional: Anlass, Anmerkungen (Freitext, z.&nbsp;B. Tisch- und
+            Sonderwünsche oder Hinweise auf Allergien) und Antworten auf
+            Zusatzfragen, die das Restaurant festgelegt hat
+          </li>
+          <li>
+            sofern das Restaurant diese Auswahl anbietet: ob Sie seinen
+            Newsletter erhalten möchten
           </li>
         </ul>
+        <p className="mt-3">
+          Dasselbe gilt, wenn Sie sich auf einer Buchungsseite zu einer
+          Veranstaltung anmelden oder eine Aktivität buchen: Wir verarbeiten
+          dann Ihren Namen, Ihre E-Mail-Adresse, Ihre Telefonnummer, die
+          Personenzahl, den Termin und Ihre Anmerkungen. Die IP-Adresse wird
+          mit einer Reservierung nicht gespeichert; sie wird nur kurzzeitig
+          für die in Abschnitt 4 beschriebene Missbrauchsabwehr verwendet.
+        </p>
+        <p className="mt-3">
+          Sie erhalten zu Ihrer Reservierung E-Mails (Bestätigung, bei Bedarf
+          die Bitte, Ihre E-Mail-Adresse zu bestätigen, Änderung, Stornierung
+          und eine Erinnerung am Vortag). Diese E-Mails enthalten einen
+          persönlichen Link, über den Sie die Reservierung ohne Anmeldung
+          einsehen und stornieren können.
+        </p>
         <p className="mt-3">
           Die Verarbeitung erfolgt auf Grundlage von Art. 6 Abs. 1 lit. b DSGVO
           (Durchführung der Reservierung) bzw. Art. 6 Abs. 1 lit. a DSGVO
@@ -210,37 +279,138 @@ const sections = [
     ),
   },
   {
-    title: "8. Gäste-Accounts und Bewertungen",
+    title: "8. Gäste-Konten",
     body: (
       <>
         <p>
-          Gäste können optional einen plattformübergreifenden platzeo-Account
-          anlegen, um Reservierungen über mehrere Restaurants hinweg zu
-          verwalten und Bewertungen abzugeben. Für diesen Fall sind wir selbst
-          Verantwortlicher. Wir verarbeiten Name, E-Mail, Passwort (gehasht),
-          Buchungshistorie und – sofern abgegeben – Bewertungstexte und
-          Sterne. Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO.
+          Gäste können optional ein platzeo-Konto anlegen, um ihre
+          Treuekarten bei mehreren Restaurants an einem Ort einzusehen. Für
+          diesen Fall sind wir selbst Verantwortlicher. Wir verarbeiten Name,
+          E-Mail-Adresse, optional Telefonnummer, die gewählte Sprache, den
+          Zeitpunkt der letzten Anmeldung und – sofern Sie eines vergeben –
+          Ihr Passwort (als Hash). Die Anmeldung ist auch ohne Passwort über
+          einen Link möglich, den wir Ihnen per E-Mail senden. Zu jeder
+          Anmeldung speichern wir eine Sitzung mit dem User-Agent Ihres
+          Browsers. Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO.
         </p>
         <p className="mt-3">
-          Bewertungen werden in dem jeweiligen Restaurantprofil mit
-          Anzeigename veröffentlicht. Sie können die Veröffentlichung
-          jederzeit widerrufen (Art. 7 Abs. 3 DSGVO) oder Ihren Account unter
-          datenschutz@platzeo.de löschen lassen.
+          Sobald Sie Ihre E-Mail-Adresse bestätigt haben, verknüpfen wir das
+          Konto mit den Treuekarten und Gästeprofilen, die Restaurants unter
+          derselben E-Mail-Adresse führen. Reservierungen werden im
+          Gäste-Konto nicht angezeigt.
+        </p>
+        <p className="mt-3">
+          Name, Telefonnummer und Sprache können Sie im Konto selbst ändern.
+          Ihren Account können Sie unter datenschutz@platzeo.de löschen
+          lassen.
         </p>
       </>
     ),
   },
   {
-    title: "9. E-Mail- und Transaktionsnachrichten",
+    title: "9. Treueprogramm und Wallet-Pässe",
+    body: (
+      <>
+        <p>
+          Restaurants können auf der Plattform ein Treueprogramm
+          (Stempelkarte oder Punkte) anbieten. Wenn Sie daran teilnehmen,
+          verarbeiten wir im Auftrag des Restaurants Ihren Vor- und Nachnamen,
+          Ihre E-Mail-Adresse, optional Ihre Telefonnummer, die Kartennummer,
+          den Stand Ihrer Stempel oder Punkte, die einzelnen Gutschriften und
+          Einlösungen mit Zeitpunkt sowie interne Vermerke des Restaurants zur
+          Karte. Die Teilnahme ist freiwillig. Rechtsgrundlage ist Ihre
+          Einwilligung bei der Anmeldung zum Treueprogramm (Art. 6 Abs. 1
+          lit. a DSGVO) bzw. die Durchführung der Teilnahme (Art. 6 Abs. 1
+          lit. b DSGVO).
+        </p>
+        <p className="mt-3">
+          Ihre Karte erhalten Sie per E-Mail. Die E-Mail enthält einen
+          persönlichen, nicht erratbaren Link zu Ihrer Kartenseite. Diese
+          Seite ist ohne Anmeldung erreichbar: Wer den Link kennt, sieht Ihren
+          Namen, die Kartennummer, den QR-Code der Karte und Ihren Stand.
+          Geben Sie den Link daher nicht weiter.
+        </p>
+        <p className="mt-3">
+          Bietet das Restaurant Wallet-Pässe an, gilt zusätzlich:
+        </p>
+        <ul className="list-disc pl-6 mt-3 space-y-2">
+          <li>
+            <strong>Apple Wallet:</strong> Den Pass erzeugen und signieren wir
+            auf unseren Servern; er enthält den Namen des Restaurants, die
+            Kartennummer, Ihren Vornamen, Ihren Stand und die Prämie. Wenn Sie
+            den Pass zu Apple Wallet hinzufügen, meldet sich Ihr Gerät bei
+            unseren Servern an. Wir speichern dazu eine Gerätekennung und ein
+            Push-Token. Ändert sich Ihre Karte, senden wir über den
+            Push-Dienst von Apple (Apple Push Notification service) eine
+            Benachrichtigung ohne Inhalt an Ihr Gerät, das den aktuellen Pass
+            daraufhin bei uns abruft. Name und Kartendaten übermitteln wir
+            dabei nicht an Apple.
+          </li>
+          <li>
+            <strong>Google Wallet:</strong> Ist Google Wallet für die Plattform
+            eingerichtet, übermitteln wir beim Ausstellen einer Treuekarte und
+            bei jeder Änderung der Karte ein Kartenobjekt an Google (Google
+            Wallet API). Es enthält Ihren Vor- und Nachnamen, die
+            Kartennummer, den QR-Code der Karte, Ihren Stand, die Prämie und
+            die Gültigkeit. E-Mail-Adresse und Telefonnummer übermitteln wir
+            nicht. Wenn Sie „Zu Google Wallet hinzufügen“ wählen, werden Sie
+            zu Google weitergeleitet.
+          </li>
+        </ul>
+        <p className="mt-3">
+          Apple und Google verarbeiten diese Daten auch außerhalb des EWR,
+          insbesondere in den USA. Wird Ihr Gästeprofil gelöscht oder
+          anonymisiert (Abschnitt 7), löschen wir auch Ihre Treuekarte mit
+          ihrem Verlauf und den gespeicherten Gerätekennungen. Pässe, die
+          bereits in Apple Wallet oder Google Wallet gespeichert sind, werden
+          dabei nicht automatisch entfernt; bitte löschen Sie sie dort selbst.
+        </p>
+      </>
+    ),
+  },
+  {
+    title: "10. Staff-App, Geräte und Push-Benachrichtigungen",
+    body: (
+      <>
+        <p>
+          Meldet sich ein Mitglied des Restaurant-Teams mit der App „platzeo
+          Staff“ an, speichern wir zu dem Gerät: eine von der App erzeugte
+          zufällige Kennung, den Gerätenamen, das Betriebssystem, die
+          App-Version, die erteilten Berechtigungen, den Zeitpunkt der ersten
+          und der letzten Nutzung sowie gegebenenfalls eine Sperre des Geräts.
+          Die Anmeldung eines Geräts gilt bis zu 365 Tage. Rechtsgrundlage ist
+          Art. 6 Abs. 1 lit. b DSGVO sowie unser berechtigtes Interesse an der
+          Sicherheit der Konten (Art. 6 Abs. 1 lit. f DSGVO).
+        </p>
+        <p className="mt-3">
+          Sofern Push-Benachrichtigungen für die Staff-App eingerichtet sind,
+          speichern wir je Gerät ein Push-Token und senden Benachrichtigungen
+          über den Dienst Firebase Cloud Messaging von Google an das Gerät.
+          Eine Benachrichtigung über eine neue, stornierte oder eingetroffene
+          Reservierung enthält den abgekürzten Namen des Gastes (z.&nbsp;B.
+          „A. Müller“), Datum, Uhrzeit und Personenzahl. Google verarbeitet
+          diese Daten auch außerhalb des EWR, insbesondere in den USA. Sind
+          keine Push-Benachrichtigungen eingerichtet, werden keine Daten an
+          Google übermittelt.
+        </p>
+      </>
+    ),
+  },
+  {
+    title: "11. E-Mail- und Transaktionsnachrichten",
     body: (
       <>
         <p>
           Zur Zustellung transaktionaler Nachrichten (Buchungs­bestätigungen,
-          Erinnerungen, Systemmeldungen, Passwort-Rücksetzungen) setzen wir
+          Erinnerungen, Nachrichten zu Veranstaltungen, Aktivitäten und
+          Treuekarten, Systemmeldungen, Nachrichten zu Testphase und
+          Abrechnung, Konto-Aktivierung und Passwort-Rücksetzungen) setzen wir
           einen E-Mail-Versanddienstleister innerhalb der EU ein, mit dem ein
           Auftragsverarbeitungsvertrag nach Art. 28 DSGVO besteht. Versandt
           werden ausschließlich die für die Zustellung notwendigen Daten
-          (Empfängeradresse, Absender, Betreff und Nachrichtentext).
+          (Empfängeradresse, Absender, Betreff und Nachrichtentext). Versand
+          und Zustellfehler werden mit der Empfängeradresse im Serverprotokoll
+          vermerkt (Abschnitt 4).
         </p>
         <p className="mt-3">
           Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO (Durchführung der
@@ -252,18 +422,23 @@ const sections = [
     ),
   },
   {
-    title: "10. Zahlungsabwicklung (Stripe)",
+    title: "12. Zahlungsabwicklung (Stripe)",
     body: (
       <>
         <p>
-          Kostenpflichtige Tarife und Anzahlungen für Reservierungen werden
-          über den Zahlungsdienstleister Stripe Payments Europe, Ltd., 1
-          Grand Canal Street Lower, Grand Canal Dock, Dublin, Irland,
-          abgewickelt. Dabei werden an Stripe folgende Daten übermittelt:
-          Name, E-Mail, Rechnungsanschrift, ausgewählter Tarif bzw.
-          Reservierungsbetrag sowie die eingegebenen Zahlungsmittel-Daten.
-          Die Zahlungsmittel-Daten geben Sie direkt bei Stripe ein; wir haben
-          zu keinem Zeitpunkt Zugriff auf vollständige Kartendaten.
+          Kostenpflichtige Tarife, das Zusatzmodul Treueprogramm und
+          Reservierungspakete werden über den Zahlungsdienstleister Stripe
+          Payments Europe, Ltd., 1 Grand Canal Street Lower, Grand Canal Dock,
+          Dublin, Irland, abgewickelt. Dabei übermitteln wir an Stripe
+          folgende Daten: den Namen Ihrer Organisation (in der Regel der
+          Restaurantname), die E-Mail-Adresse für die Abrechnung, eine interne
+          Kennung Ihrer Organisation sowie den ausgewählten Tarif bzw. das
+          gebuchte Paket. Rechnungsanschrift, gegebenenfalls
+          Umsatzsteuer-Identifikationsnummer und Zahlungsmittel-Daten geben
+          Sie direkt bei Stripe ein; wir haben zu keinem Zeitpunkt Zugriff auf
+          vollständige Kartendaten. Rechnungen werden bei Stripe geführt und
+          von uns dort abgerufen. Daten der Gäste eines Restaurants
+          übermitteln wir nicht an Stripe.
         </p>
         <p className="mt-3">
           Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO. Weitere Informationen
@@ -271,7 +446,7 @@ const sections = [
           {" "}
           <a
             href="https://stripe.com/de/privacy"
-            className="text-[var(--color-primary)] underline underline-offset-2"
+            className={legalLinkClass}
             target="_blank"
             rel="noopener noreferrer"
           >
@@ -285,30 +460,54 @@ const sections = [
     ),
   },
   {
-    title: "11. Cookies und lokale Speicherung",
+    title: "13. Cookies und lokale Speicherung",
     body: (
       <>
         <p>
-          Wir verwenden ausschließlich technisch notwendige Cookies und
-          ähnliche Technologien (z.&nbsp;B. LocalStorage), um Sie während
-          einer Sitzung wiederzuerkennen und Sicherheitsfunktionen zu
+          Wir verwenden ausschließlich technisch notwendige Cookies, um Sie
+          während einer Sitzung wiederzuerkennen und Sicherheitsfunktionen zu
           gewährleisten. Konkret setzen wir ein:
         </p>
         <ul className="list-disc pl-6 mt-3 space-y-1">
           <li>
-            <strong>Session-Cookie</strong> (HttpOnly, Secure, SameSite=Lax):
-            hält Sie im Dashboard angemeldet; Laufzeit bis zum Logout, maximal
-            30 Tage.
+            <strong>Session-Cookie des Dashboards</strong> (HttpOnly, Secure,
+            SameSite=Lax): hält Sie im Dashboard angemeldet; Laufzeit bis zum
+            Logout, maximal {SESSION_DAYS} Tage.
           </li>
           <li>
-            <strong>CSRF-Token</strong>: schützt Formulare vor
-            Cross-Site-Request-Forgery.
+            <strong>CSRF-Token und Rücksprungadresse der Anmeldung</strong>:
+            schützen Formulare vor Cross-Site-Request-Forgery und führen Sie
+            nach der Anmeldung zur gewünschten Seite; beide gelten bis zum
+            Schließen des Browsers.
           </li>
           <li>
-            <strong>Sprach- und UI-Einstellungen</strong> im LocalStorage:
-            merken Ihre Oberflächen-Präferenzen.
+            <strong>Gewähltes Restaurant</strong>: merkt sich bei Konten mit
+            mehreren Restaurants, welches zuletzt geöffnet war; Laufzeit 180
+            Tage.
+          </li>
+          <li>
+            <strong>Session-Cookie des Gäste-Kontos</strong> (HttpOnly,
+            Secure, SameSite=Lax): hält Sie im Gäste-Konto angemeldet;
+            Laufzeit maximal {SESSION_DAYS} Tage. Bei der Registrierung mit
+            Passwort kommt für 24 Stunden ein Cookie hinzu, das den Browser
+            der Registrierung ausweist.
+          </li>
+          <li>
+            <strong>Sicherheits-Cookie bei der Freigabe einer Anwendung</strong>
+            {" "}(z.&nbsp;B. des WordPress-Plugins): Laufzeit 10 Minuten.
           </li>
         </ul>
+        <p className="mt-3">
+          Die Anmelde-Cookies gelten für platzeo.de und seine Subdomains. Auf
+          den Buchungsseiten, im eingebetteten Buchungsformular und auf den
+          Seiten des Treueprogramms setzen wir keine Cookies. Dort legen wir
+          im SessionStorage Ihres Browsers eine zufällige Sitzungskennung für
+          die Nutzungsstatistik des Restaurants ab (Abschnitt 14) sowie einen
+          technischen Merker, der ein wiederholtes Neuladen der Seite
+          verhindert; beides verfällt mit dem Schließen des Tabs. Im Dashboard
+          merkt sich Ihr Browser im LocalStorage, ob Sie die
+          Einrichtungshilfe ausgeblendet haben.
+        </p>
         <p className="mt-3">
           Ein Einwilligungsbanner setzen wir nicht ein, da wir keine nicht
           erforderlichen Cookies und keine Tracking- oder Werbetechnologien
@@ -320,23 +519,35 @@ const sections = [
     ),
   },
   {
-    title: "12. Reichweitenmessung",
+    title: "14. Nutzungsstatistik der Buchungsseiten",
     body: (
       <>
         <p>
-          Zur Verbesserung unseres Angebotes erheben wir aggregierte,
-          anonymisierte Nutzungsstatistiken (Seitenaufrufe, verwendete
-          Sprache, grobe Geolokalisierung auf Länderebene auf Basis der
-          IP-Adresse). Diese Auswertung findet serverseitig statt und lässt
-          keinen Rückschluss auf einzelne Personen zu. Dienste wie Google
-          Analytics, Meta-Pixel o.&nbsp;ä. setzen wir nicht ein.
-          Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO.
+          Auf unserer eigenen Website (platzeo.de) findet keine
+          Reichweitenmessung statt. Auf den Buchungsseiten der Restaurants,
+          im eingebetteten Buchungsformular und im WordPress-Plugin erfassen
+          wir für das jeweilige Restaurant, wie das Buchungsformular genutzt
+          wird: den Aufruf, die gewählte Personenzahl, das gewählte Datum und
+          die gewählte Uhrzeit, den Wechsel zwischen den Schritten sowie
+          Absenden, Erfolg oder Fehler der Buchung. Dazu speichern wir eine
+          zufällige Sitzungskennung (Abschnitt 13), beim Aufruf die
+          verweisende Seite bzw. die Adresse der einbettenden Seite, den
+          User-Agent Ihres Browsers und den Zeitpunkt.
+        </p>
+        <p className="mt-3">
+          IP-Adresse, Name und Kontaktdaten werden in diesen Ereignissen nicht
+          gespeichert, und die Ereignisse werden nicht mit einem Gästeprofil
+          oder einer Reservierung verknüpft. Das Restaurant sieht daraus im
+          Dashboard Auswertungen wie die Abschlussquote, beliebte Zeiten und
+          die Herkunft der Besucher. Dienste wie Google Analytics, Meta-Pixel
+          o.&nbsp;ä. setzen wir nicht ein. Rechtsgrundlage ist Art. 6 Abs. 1
+          lit. f DSGVO.
         </p>
       </>
     ),
   },
   {
-    title: "13. Reservierungs-Widget und WordPress-Plugin",
+    title: "15. Reservierungs-Widget und WordPress-Plugin",
     body: (
       <>
         <p>
@@ -346,36 +557,36 @@ const sections = [
           sowie die aufgerufene Restaurantseite an unsere Server übermittelt,
           um das Buchungsformular anzuzeigen. Ein Tracking über die Website
           des Restaurants hinaus findet nicht statt. Die weitere Verarbeitung
-          bei einer konkreten Buchung richtet sich nach Abschnitt 7.
+          bei einer konkreten Buchung richtet sich nach Abschnitt 7, die
+          Nutzungsstatistik nach Abschnitt 14.
         </p>
       </>
     ),
   },
   {
-    title: "14. Support, Kontakt und Newsletter",
+    title: "16. Support und Kontakt",
     body: (
       <>
         <p>
-          Wenn Sie uns per E-Mail, Telefon oder Kontaktformular kontaktieren,
-          verarbeiten wir die übermittelten Angaben (Name, Kontaktdaten,
-          Nachricht) zur Bearbeitung Ihres Anliegens. Rechtsgrundlage ist
+          Wenn Sie uns per E-Mail oder Telefon kontaktieren, verarbeiten wir
+          die übermittelten Angaben (Name, Kontaktdaten, Nachricht) zur
+          Bearbeitung Ihres Anliegens. Rechtsgrundlage ist
           Art. 6 Abs. 1 lit. b DSGVO bei vertragsbezogenen Anfragen, im
           Übrigen Art. 6 Abs. 1 lit. f DSGVO. Wir löschen die Daten, sobald
           sie nicht mehr erforderlich sind; gesetzliche
           Aufbewahrungspflichten bleiben unberührt.
         </p>
         <p className="mt-3">
-          Einen werblichen Newsletter versenden wir nur an Empfänger, die
-          zuvor ausdrücklich eingewilligt haben (Art. 6 Abs. 1 lit. a DSGVO
-          in Verbindung mit § 7 Abs. 2 UWG). Die Einwilligung kann jederzeit
-          über den Abmeldelink in jeder E-Mail oder formlos per Nachricht an
-          datenschutz@platzeo.de widerrufen werden.
+          Einen eigenen werblichen Newsletter versenden wir nicht. Bietet ein
+          Restaurant in seinem Buchungsformular eine Newsletter-Anmeldung an,
+          speichern wir Ihre Auswahl für das Restaurant; den Versand und Ihre
+          Abmeldung verantwortet das Restaurant.
         </p>
       </>
     ),
   },
   {
-    title: "15. Empfänger der Daten",
+    title: "17. Empfänger der Daten",
     body: (
       <>
         <p>
@@ -396,6 +607,15 @@ const sections = [
           <li>Steuerberatung und ggf. Wirtschaftsprüfung</li>
         </ul>
         <p className="mt-3">
+          Hinzu kommen, jeweils nur in den dort beschriebenen Fällen, Apple
+          und Google für Wallet-Pässe (Abschnitt 9) und Google für
+          Push-Benachrichtigungen der Staff-App (Abschnitt 10). Restaurants
+          können außerdem eigene Systeme anbinden: Über Webhooks und über
+          unsere API erhalten die vom Restaurant festgelegten Empfänger Daten
+          zu Reservierungen, Gästen und Treuekarten dieses Restaurants. Für
+          diese Weitergabe ist das Restaurant verantwortlich.
+        </p>
+        <p className="mt-3">
           Eine Weitergabe an Behörden erfolgt nur, soweit wir gesetzlich dazu
           verpflichtet sind.
         </p>
@@ -403,11 +623,15 @@ const sections = [
     ),
   },
   {
-    title: "16. Speicherdauer im Überblick",
+    title: "18. Speicherdauer im Überblick",
     body: (
       <>
         <ul className="list-disc pl-6 space-y-1">
           <li>Server-Logfiles: 30 Tage</li>
+          <li>
+            Zähler zur Missbrauchsabwehr (IP-Adresse oder E-Mail-Adresse):
+            höchstens etwa ein Tag
+          </li>
           <li>
             Betreiber-Account: Vertragsdauer + gesetzliche
             Aufbewahrungspflichten
@@ -420,17 +644,42 @@ const sections = [
             dem letzten Besuch oder der letzten Buchung, danach anonymisiert
             (mit aktiver Treuekarte oder Gästekonto: solange diese bestehen)
           </li>
-          <li>Support-Kommunikation: bis zu 24 Monate nach Abschluss</li>
           <li>
-            Newsletter-Einwilligungen: bis zum Widerruf, Widerruf-Protokoll
-            für 3 Jahre
+            Treuekarten: bis zur Löschung oder Anonymisierung des
+            Gästeprofils
           </li>
+          <li>Gäste-Konto: bis zur Löschung auf Ihre Anfrage</li>
+          <li>
+            Aktivitätsprotokoll des Dashboards: {AUDIT_GUEST_MONTHS} Monate
+            für Einträge zu Reservierungen, Gästen, Veranstaltungen,
+            Aktivitäten und Treueprogramm; {AUDIT_BUSINESS_MONTHS} Monate für
+            Einträge zu Tischen, Einstellungen, Team, Geräten, Schnittstellen,
+            Abrechnung und Zugriffsrechten; {AUDIT_SIGNIN_DAYS} Tage für
+            Anmeldungen und fehlgeschlagene Anmeldeversuche
+          </li>
+          <li>
+            Protokoll der Webhook-Zustellungen eines Restaurants (mit den
+            gesendeten Daten): {WEBHOOK_LOG_DAYS} Tage
+          </li>
+          <li>
+            Push-Benachrichtigungen der Staff-App (Warteschlange und
+            Versandprotokoll): {PUSH_LOG_DAYS} Tage
+          </li>
+          <li>
+            Ereignisse der Nutzungsstatistik (Abschnitt 14): bis zur Löschung
+            des Restaurant-Accounts
+          </li>
+          <li>
+            Protokoll der Ereignisse unseres Zahlungsdienstleisters:{" "}
+            {STRIPE_EVENT_DAYS} Tage
+          </li>
+          <li>Support-Kommunikation: bis zu 24 Monate nach Abschluss</li>
         </ul>
       </>
     ),
   },
   {
-    title: "17. Ihre Rechte als betroffene Person",
+    title: "19. Ihre Rechte als betroffene Person",
     body: (
       <>
         <p>Ihnen stehen jederzeit folgende Rechte zu:</p>
@@ -458,7 +707,7 @@ const sections = [
           ({" "}
           <a
             href="https://lfd.niedersachsen.de"
-            className="text-[var(--color-primary)] underline underline-offset-2"
+            className={legalLinkClass}
             target="_blank"
             rel="noopener noreferrer"
           >
@@ -470,7 +719,7 @@ const sections = [
     ),
   },
   {
-    title: "18. Widerspruchsrecht",
+    title: "20. Widerspruchsrecht",
     body: (
       <>
         <p>
@@ -485,7 +734,7 @@ const sections = [
     ),
   },
   {
-    title: "19. Pflicht zur Bereitstellung der Daten",
+    title: "21. Pflicht zur Bereitstellung der Daten",
     body: (
       <>
         <p>
@@ -500,7 +749,7 @@ const sections = [
     ),
   },
   {
-    title: "20. Automatisierte Entscheidungsfindung",
+    title: "22. Automatisierte Entscheidungsfindung",
     body: (
       <>
         <p>
@@ -511,7 +760,7 @@ const sections = [
     ),
   },
   {
-    title: "21. Minderjährige",
+    title: "23. Minderjährige",
     body: (
       <>
         <p>
@@ -525,7 +774,7 @@ const sections = [
     ),
   },
   {
-    title: "22. Änderungen dieser Datenschutzerklärung",
+    title: "24. Änderungen dieser Datenschutzerklärung",
     body: (
       <>
         <p>
@@ -533,15 +782,12 @@ const sections = [
           Datenverarbeitung oder die rechtlichen Rahmenbedingungen ändern.
           Die jeweils aktuelle Fassung ist unter
           {" "}
-          <a
-            href="https://www.platzeo.de/datenschutz"
-            className="text-[var(--color-primary)] underline underline-offset-2"
-          >
+          <a href="https://www.platzeo.de/datenschutz" className={legalLinkClass}>
             platzeo.de/datenschutz
           </a>
           {" "}abrufbar.
         </p>
-        <p className="mt-3 text-xs text-[var(--color-outline)]">
+        <p className="mt-3 text-[0.9375rem]">
           Stand: 17. April 2026
         </p>
       </>
@@ -553,24 +799,11 @@ export default function DatenschutzPage() {
   return (
     <MarketingPageShell>
       <PageHeader
-        title="Datenschutzerklärung"
-        subtitle="Wie wir mit Ihren Daten umgehen - kurz, klar und DSGVO-konform."
+        // Soft hyphen, so the word can break on a phone (finding TT-018).
+        title={"Datenschutz­erklärung"}
+        subtitle="Wie wir mit Ihren Daten umgehen: kurz, klar und DSGVO-konform."
       />
-
-      <section className="bg-[var(--color-surface-container-lowest)] py-16">
-        <div className="max-w-3xl mx-auto px-6 space-y-10">
-          {sections.map(({ title, body }) => (
-            <div key={title}>
-              <h2 className="font-display text-xl font-bold text-[var(--color-on-surface)] mb-3">
-                {title}
-              </h2>
-              <div className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">
-                {body}
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
+      <LegalSections sections={sections} />
     </MarketingPageShell>
   );
 }
