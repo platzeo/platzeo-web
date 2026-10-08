@@ -447,9 +447,15 @@ function detailRow(label: string, value: string, last = false): string {
   <p style="margin:0 0 ${last ? 0 : 18}px;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};">${value}</p>`;
 }
 
+/**
+ * The details of a mail (restaurant, date, persons …): label and value
+ * stacked, set off from the text by a line above and below. Not a box: a
+ * grey bordered panel inside the white mail body was a box in a box, and
+ * its side padding cost the values 48 px of a 360 px screen.
+ */
 function detailTable(rows: string): string {
-  return `<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background-color:${SURFACE};border:1px solid ${BORDER_COLOR};border-radius:8px;margin:20px 0;">
-<tr><td style="padding:20px 24px;">
+  return `<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin:20px 0;">
+<tr><td style="padding:20px 0;border-top:1px solid ${BORDER_COLOR};border-bottom:1px solid ${BORDER_COLOR};overflow-wrap:anywhere;">
   ${rows}
 </td></tr>
 </table>`;
@@ -834,18 +840,20 @@ export function guestLoyaltyCardIssuedHtml(data: {
 }): string {
   const lang: EmailLang = data.lang === "en" ? "en" : "de";
   const t = getLoyaltyStrings(lang);
+  // PNG copies of the badges (twice the size they are shown at): Gmail,
+  // Outlook and most webmailers do not show SVG images.
   const walletButtons: string[] = [];
   if (data.appleWalletUrl) {
     walletButtons.push(
       `<a href="${u(data.appleWalletUrl)}" style="display:inline-block;margin:6px;text-decoration:none;vertical-align:middle;">
-        <img src="${u(baseUrl() + "/logos/wallet-badges/add-to-apple-wallet.svg")}" alt="${h(t.appleAlt)}" width="173" height="54" style="display:block;border:0;outline:none;width:173px;height:54px;" />
+        <img src="${u(baseUrl() + "/logos/wallet-badges/add-to-apple-wallet.png")}" alt="${h(t.appleAlt)}" width="173" height="54" style="display:block;border:0;outline:none;width:173px;height:54px;" />
       </a>`,
     );
   }
   if (data.googleWalletUrl) {
     walletButtons.push(
       `<a href="${u(data.googleWalletUrl)}" style="display:inline-block;margin:6px;text-decoration:none;vertical-align:middle;">
-        <img src="${u(baseUrl() + "/logos/wallet-badges/add-to-google-wallet.svg")}" alt="${h(t.googleAlt)}" width="195" height="54" style="display:block;border:0;outline:none;width:195px;height:54px;" />
+        <img src="${u(baseUrl() + "/logos/wallet-badges/add-to-google-wallet.png")}" alt="${h(t.googleAlt)}" width="195" height="54" style="display:block;border:0;outline:none;width:195px;height:54px;" />
       </a>`,
     );
   }
@@ -873,8 +881,8 @@ export function guestLoyaltyCardIssuedHtml(data: {
     ${paragraph(h(t.mailHello(data.firstName)))}
     ${paragraph(h(intro))}
     ${data.blocked ? paragraph(`<strong style="color:${TEXT_PRIMARY};">${h(t.mailBlocked)}</strong>`) : ""}
-    <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background-color:${SURFACE};border-radius:8px;margin:20px 0;">
-    <tr><td style="padding:20px 24px 4px;">
+    <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin:20px 0;">
+    <tr><td style="padding:20px 0 4px;border-top:1px solid ${BORDER_COLOR};border-bottom:1px solid ${BORDER_COLOR};overflow-wrap:anywhere;">
       ${rows}
     </td></tr>
     </table>

@@ -110,44 +110,40 @@ export function applyMailBrand(html: string, brand: MailBrand | null | undefined
 }
 
 /**
- * The brand of the restaurant a mail is sent for.
+ * The brand of the restaurant a mail is sent for, by the restaurant's id.
  *
- * The functions that send guest mails are called with the restaurant's name
- * and its e-mail address, not with its id, so the restaurant is looked up
- * by the two. Exactly one match is used; none or several (two branches
- * with the same name and address) keep the platzeo look. Never throws: a
- * mail must not fail over its colours.
+ * The look does not depend on anything else the restaurant has filled in:
+ * a restaurant without a contact e-mail address (every new one, until the
+ * owner enters one) still sends its mails in its own colour and with its
+ * logo. Without an id, or when no restaurant has it, the mail keeps the
+ * platzeo look. Never throws: a mail must not fail over its colours.
  */
-export async function loadMailBrand(
-  restaurantName: string | null | undefined,
-  restaurantEmail: string | null | undefined,
-): Promise<MailBrand | null> {
-  const name = (restaurantName ?? "").trim();
-  const email = (restaurantEmail ?? "").trim();
-  if (!name || !email) return null;
+export async function loadMailBrand(restaurantId: string | null | undefined): Promise<MailBrand | null> {
+  const id = (restaurantId ?? "").trim();
+  if (!id) return null;
   try {
-    const [{ db }, { restaurants }, { and, eq }] = await Promise.all([
+    const [{ db }, { restaurants }, { eq }] = await Promise.all([
       import("@/lib/db"),
       import("@/lib/db/schema"),
       import("drizzle-orm"),
     ]);
-    const rows = await db
+    const [row] = await db
       .select({ name: restaurants.name, logoUrl: restaurants.logoUrl, primaryColor: restaurants.primaryColor })
       .from(restaurants)
-      .where(and(eq(restaurants.name, name), eq(restaurants.email, email)))
-      .limit(2);
-    return rows.length === 1 ? rows[0] : null;
+      .where(eq(restaurants.id, id))
+      .limit(1);
+    return row ?? null;
   } catch (err) {
     console.error("[email] brand lookup failed:", err);
     return null;
   }
 }
 
-/** `html` in the look of the restaurant with this name and address. */
+/** `html` in the look of the restaurant with this id. */
 export async function withRestaurantBrand(
   html: string,
-  restaurant: { restaurantName?: string | null; restaurantEmail?: string | null },
+  restaurant: { restaurantId?: string | null },
 ): Promise<string> {
-  const brand = await loadMailBrand(restaurant.restaurantName, restaurant.restaurantEmail);
+  const brand = await loadMailBrand(restaurant.restaurantId);
   return applyMailBrand(html, brand, process.env.NEXT_PUBLIC_APP_URL || "https://platzeo.de");
 }

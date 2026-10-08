@@ -58,6 +58,8 @@ const COPY = {
 } as const;
 
 export interface ReservationReopenedMail {
+  /** The restaurant the mail is sent for: its colour and logo are looked up by this. */
+  restaurantId: string;
   guestEmail: string;
   guestFirstName: string;
   guestLastName: string;

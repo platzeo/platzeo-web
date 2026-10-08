@@ -557,6 +557,7 @@ export async function POST(request: NextRequest) {
       restaurantName: restaurantRow.name,
       restaurantAddress: `${restaurantRow.address || ""}, ${restaurantRow.city || ""}`.replace(/^, |, $/g, ""),
       restaurantPhone: restaurantRow.phone || "",
+      restaurantId,
       restaurantEmail: restaurantRow.email,
       date: reservation.date,
       time: reservation.time,

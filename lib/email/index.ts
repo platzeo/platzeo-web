@@ -35,6 +35,8 @@ export function emailLang(lang: string | null | undefined): EmailLang {
 }
 
 export interface SendReservationEmailParams {
+  /** The restaurant the mail is sent for: its colour and logo are looked up by this. */
+  restaurantId: string;
   guestEmail: string;
   guestFirstName: string;
   guestLastName: string;
@@ -259,6 +261,7 @@ export async function sendUserInviteEmail(params: {
 }
 
 export async function sendBookingVerificationEmail(params: {
+  restaurantId: string;
   guestEmail: string;
   guestName: string;
   restaurantName: string;
@@ -333,6 +336,7 @@ export async function sendGuestMagicLinkEmail(params: {
 }
 
 export async function sendEventSignupConfirmedEmail(params: {
+  restaurantId: string;
   to: string;
   guestName: string;
   restaurantName: string;
@@ -381,9 +385,10 @@ export async function sendEventSignupConfirmedEmail(params: {
 
 /**
  * What every guest mail of a restaurant takes besides its content: the
- * restaurant's booking language, and its own address for answers.
+ * restaurant's id (for its look), its booking language, and its own address
+ * for answers.
  */
-type MailLangParam = { lang?: EmailLang | string | null; restaurantEmail?: string | null };
+type MailLangParam = { restaurantId: string; lang?: EmailLang | string | null; restaurantEmail?: string | null };
 
 /** The guest cancelled an event sign-up through the manage link. */
 export async function sendEventSignupCancelledEmail(params: MailLangParam & {
@@ -446,6 +451,7 @@ export async function sendResourceBookingCancelledEmail(params: MailLangParam & 
 }
 
 export async function sendResourceBookingConfirmedEmail(params: {
+  restaurantId: string;
   to: string;
   guestName: string;
   restaurantName: string;
@@ -490,6 +496,7 @@ export async function sendResourceBookingConfirmedEmail(params: {
 }
 
 export async function sendLoyaltyCardIssuedEmail(params: {
+  restaurantId: string;
   email: string;
   firstName: string;
   restaurantName: string;

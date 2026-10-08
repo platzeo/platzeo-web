@@ -47,6 +47,11 @@ export async function sendCardMail(
   try {
     await sendLoyaltyCardIssuedEmail({
       lang,
+      // The id gives the mail the restaurant's colour and logo; the address
+      // is where an answer goes. Both were missing, so the card mail looked
+      // like platzeo and an answer went to the no-reply sender.
+      restaurantId: restaurant.id,
+      restaurantEmail: restaurant.email,
       email: guest.email,
       firstName: guest.firstName,
       restaurantName: restaurant.name,

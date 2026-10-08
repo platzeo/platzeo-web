@@ -10,6 +10,7 @@ import { db, type Database } from "@/lib/db";
 import { guests, resourceBlocks, resourceBookings, resources, restaurants } from "@/lib/db/schema";
 import { countResourceConflicts, resourceBlockConflicts } from "@/lib/availability";
 import { dateStrInTz, timeStrInTz } from "@/lib/dates";
+import { withRestaurantBrand } from "@/lib/email/brand";
 import { sendMail } from "@/lib/email/transport";
 import { formatEmailDate, resourceBookingConfirmedHtml } from "@/lib/email/templates";
 import { sendResourceBookingCancelledByRestaurantEmail } from "@/lib/email/resource-booking-cancelled";
@@ -153,6 +154,8 @@ export function isComing(booking: Pick<Booking, "status" | "endsAt">, now: Date 
 // ─── Mails ──────────────────────────────────────────────────────────
 
 export interface RestaurantForMail {
+  /** The mail takes the restaurant's colour and logo by this. */
+  id: string;
   name: string;
   slug: string;
   phone: string | null;
@@ -164,6 +167,7 @@ export interface RestaurantForMail {
 export async function loadRestaurantForMail(restaurantId: string): Promise<RestaurantForMail | null> {
   const [row] = await db
     .select({
+      id: restaurants.id,
       name: restaurants.name,
       slug: restaurants.slug,
       phone: restaurants.phone,
@@ -202,7 +206,7 @@ export async function sendBookingConfirmedMail(
     return await sendMail({
       to: guest.email,
       subject: lang === "en" ? `Booking confirmed – ${resourceName}` : `Buchung bestätigt – ${resourceName}`,
-      html: resourceBookingConfirmedHtml({
+      html: await withRestaurantBrand(resourceBookingConfirmedHtml({
         lang,
         guestName: `${guest.firstName} ${guest.lastName}`.trim(),
         restaurantName: restaurant.name,
@@ -215,7 +219,7 @@ export async function sendBookingConfirmedMail(
         priceCents: booking.priceCents,
         manageUrl,
         pending: false,
-      }),
+      }), { restaurantId: restaurant.id }),
       fromName: restaurant.name,
       replyTo: restaurant.email,
     });
@@ -238,6 +242,7 @@ export async function sendBookingCancelledMail(
     guestName: `${guest.firstName} ${guest.lastName}`.trim(),
     restaurantName: restaurant.name,
     restaurantPhone: restaurant.phone,
+    restaurantId: restaurant.id,
     restaurantEmail: restaurant.email,
     resourceName,
     startsAt: booking.startsAt,

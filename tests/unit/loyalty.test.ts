@@ -280,8 +280,10 @@ describe("wallet buttons without credentials (AC-103)", () => {
     expect(plain).not.toContain("Reservierung");
     expect(plain).toContain("weil für Sie eine Treuekarte bei Hafenküche angelegt wurde");
     const withApple = mail({ appleWalletUrl: "https://hafenkueche.platzeo.de/api/hafenkueche/loyalty/cards/x/apple.pkpass" });
-    expect(withApple).toContain("add-to-apple-wallet.svg");
-    expect(withApple).not.toContain("add-to-google-wallet.svg");
+    // A PNG: most mail clients do not show SVG images (H2-05).
+    expect(withApple).toContain("add-to-apple-wallet.png");
+    expect(withApple).not.toContain("add-to-google-wallet");
+    expect(withApple).not.toContain(".svg");
   });
 
   it("writes the card mail in English for an English restaurant", () => {

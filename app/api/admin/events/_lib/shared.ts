@@ -89,6 +89,7 @@ export async function sendSignupConfirmation(
       guestName: `${signup.firstName} ${signup.lastName}`.trim(),
       restaurantName: restaurant?.name ?? "",
       restaurantPhone: restaurant?.phone || "",
+      restaurantId,
       restaurantEmail: restaurant?.email,
       restaurantAddress: formatRestaurantAddress(restaurant?.address, restaurant?.city),
       eventTitle: event.title,

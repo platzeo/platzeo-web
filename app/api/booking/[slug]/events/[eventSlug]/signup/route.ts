@@ -212,6 +212,7 @@ export async function POST(
     guestName: `${signup.firstName} ${signup.lastName}`,
     restaurantName: restaurant.name,
     restaurantPhone: restaurant.phone || "",
+    restaurantId: restaurant.id,
     restaurantEmail: restaurant.email,
     restaurantAddress: formatRestaurantAddress(restaurant.address, restaurant.city),
     eventTitle: event.title,

@@ -196,6 +196,7 @@ export async function DELETE(
             guestName: `${g.firstName} ${g.lastName}`.trim(),
             restaurantName: restaurant?.name ?? "",
             restaurantPhone: restaurant?.phone,
+            restaurantId: ctx.restaurantId,
             restaurantEmail: restaurant?.email,
             eventTitle: deleted.title,
             eventStartsAt: deleted.startsAt,

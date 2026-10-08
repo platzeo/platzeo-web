@@ -137,6 +137,7 @@ export async function PUT(
           guestName: `${updated.firstName} ${updated.lastName}`.trim(),
           restaurantName: restaurant?.name ?? "",
           restaurantPhone: restaurant?.phone,
+          restaurantId: ctx.restaurantId,
           restaurantEmail: restaurant?.email,
           eventTitle: event.title,
           eventStartsAt: event.startsAt,

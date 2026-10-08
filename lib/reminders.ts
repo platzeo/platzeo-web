@@ -83,6 +83,7 @@ function mailParams(row: Row, manageUrl?: string): SendReservationEmailParams {
     restaurantName: restaurant.name,
     restaurantAddress: `${restaurant.address || ""}, ${restaurant.city || ""}`.replace(/^, |, $/g, ""),
     restaurantPhone: restaurant.phone || "",
+    restaurantId: restaurant.id,
     restaurantEmail: restaurant.email,
     date: reservation.date,
     time: reservation.time,
