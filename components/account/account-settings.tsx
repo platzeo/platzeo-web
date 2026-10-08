@@ -56,6 +56,9 @@ export function AccountSettings() {
   // The address the account has right now. Changing it needs the password.
   const [savedEmail, setSavedEmail] = useState("");
   const [emailPassword, setEmailPassword] = useState("");
+  // A new address that still waits for the link sent to it to be confirmed.
+  const [pendingEmail, setPendingEmail] = useState<{ newEmail: string; expiresAt: string } | null>(null);
+  const [pendingBusy, setPendingBusy] = useState(false);
   const access = useOptionalAccess();
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileSuccess, setProfileSuccess] = useState(false);
@@ -98,6 +101,7 @@ export function AccountSettings() {
       .then((me) => {
         if (cancelled || !me) return;
         seeded.current = true;
+        setPendingEmail(me.pendingEmail ?? null);
         if (touched.current) {
           // Only the address on file is still needed, to know whether the
           // typed one differs from it.
@@ -121,10 +125,15 @@ export function AccountSettings() {
     setProfileSuccess(false);
     try {
       const emailChanges = profile.email.trim().toLowerCase() !== savedEmail.trim().toLowerCase();
-      await api.account.update(emailChanges ? { ...profile, currentPassword: emailPassword } : profile);
+      const saved = await api.account.update(
+        emailChanges ? { ...profile, currentPassword: emailPassword } : profile,
+      );
       await updateSession();
       if (emailChanges) {
-        setSavedEmail(profile.email.trim().toLowerCase());
+        // The login stays the old address until the link sent to the new
+        // one is confirmed, so the field goes back to what is on file.
+        setPendingEmail(saved?.pendingEmail ?? null);
+        setProfile((p) => ({ ...p, email: savedEmail }));
         setEmailPassword("");
       }
       setProfileSuccess(true);
@@ -135,6 +144,31 @@ export function AccountSettings() {
       setProfileError(err instanceof Error ? err.message : "Speichern fehlgeschlagen");
     } finally {
       setProfileLoading(false);
+    }
+  }
+
+  async function cancelPendingEmail() {
+    setPendingBusy(true);
+    setProfileError(null);
+    try {
+      const res = await fetch("/api/platform/settings/email-change", { method: "DELETE" });
+      // 404: nothing is waiting any more (confirmed or run out meanwhile).
+      if (!res.ok && res.status !== 404) {
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.error ?? "Die Änderung konnte nicht abgebrochen werden.");
+      }
+      setPendingEmail(null);
+      if (res.status === 404) {
+        const me = await api.account.get().catch(() => null);
+        if (me?.email) {
+          setSavedEmail(me.email);
+          setProfile((p) => ({ ...p, email: me.email }));
+        }
+      }
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : "Die Änderung konnte nicht abgebrochen werden.");
+    } finally {
+      setPendingBusy(false);
     }
   }
 
@@ -208,11 +242,42 @@ export function AccountSettings() {
                 onChange={(e) => setEmailPassword(e.target.value)}
                 autoComplete="current-password"
               />
-              <p className="text-xs text-[var(--color-on-surface-variant)]">
+              <p className="text-xs leading-relaxed text-[var(--color-on-surface-variant)]">
                 Mit der E-Mail-Adresse melden Sie sich an. Bitte bestätigen Sie die Änderung mit Ihrem Passwort.
+                Die neue Adresse gilt erst, wenn Sie den Link bestätigt haben, den wir dorthin senden. Bis dahin
+                melden Sie sich wie bisher an.
               </p>
             </div>
           )}
+          {pendingEmail && (
+            <div
+              className="pl-4 text-sm leading-relaxed text-[var(--color-on-surface-variant)]"
+              style={{ borderLeft: "4px solid var(--color-status-pending)" }}
+              data-testid="pending-email"
+              role="status"
+            >
+              <p className="font-semibold text-[var(--color-on-surface)]">
+                Neue Adresse wartet auf Bestätigung
+              </p>
+              <p className="mt-1">
+                Wir haben einen Link an{" "}
+                <span className="font-semibold text-[var(--color-on-surface)] [overflow-wrap:anywhere]">
+                  {pendingEmail.newEmail}
+                </span>{" "}
+                gesendet. Er gilt 24 Stunden. Bis Sie ihn bestätigt haben, melden Sie sich weiter mit{" "}
+                <span className="[overflow-wrap:anywhere]">{savedEmail}</span> an.
+              </p>
+              <button
+                type="button"
+                onClick={cancelPendingEmail}
+                disabled={pendingBusy}
+                className="mt-1 -mx-1.5 cursor-pointer rounded-[4px] px-1.5 py-1 text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)] disabled:cursor-default disabled:opacity-50"
+              >
+                {pendingBusy ? "Wird abgebrochen …" : "Änderung abbrechen"}
+              </button>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-start justify-between gap-3 pt-2 border-t border-[var(--color-surface-container-low)]">
             <div className="flex min-w-0 items-start gap-1.5">
               <Shield className="mt-0.5 w-3.5 h-3.5 flex-shrink-0 text-[var(--color-on-surface-variant)]" />

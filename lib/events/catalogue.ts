@@ -230,6 +230,10 @@ export const ACTIONS = {
   "auth.password_reset": a("access", "Passwort zurückgesetzt"),
   "auth.invite_accepted": a("access", "Einladung angenommen"),
   "account.updated": a("access", "Konto geändert"),
+  "account.email_change.requested": a("access", "Neue Anmelde-Adresse angefordert"),
+  "account.email_change.confirmed": a("access", "Anmelde-Adresse geändert"),
+  "account.email_change.cancelled": a("access", "Änderung der Anmelde-Adresse abgebrochen"),
+  "account.email_change.objected": a("access", "Änderung der Anmelde-Adresse abgelehnt, Konto gesichert"),
   "access.entered": a("access", "Restaurant geöffnet"),
   "access.left": a("access", "Restaurant verlassen"),
 

@@ -1,14 +1,15 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
-import { and, eq, ne } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { authorize } from "@/lib/permissions/authorize";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { accountUpdateApiSchema, zodFieldErrors } from "@/lib/validations";
-import { isUniqueViolation } from "@/lib/account";
+import { apiError, readJson, validationError } from "@/lib/api-errors";
 import { recordEvent, touched } from "@/lib/events";
 import { personName } from "@/lib/events/actor";
+import { pendingEmailChange, requestEmailChange } from "@/lib/email-change";
 
 const ownColumns = {
   id: users.id,
@@ -21,7 +22,10 @@ const ownColumns = {
   lastLoginAt: users.lastLoginAt,
 } as const;
 
-/** GET /api/platform/settings - the caller's own account. */
+/**
+ * GET /api/platform/settings - the caller's own account. `pendingEmail` is
+ * the new login address that still waits for its confirmation, or null.
+ */
 export async function GET() {
   const ctx = await authorize("self");
   if (ctx instanceof Response) return ctx;
@@ -34,63 +38,53 @@ export async function GET() {
     .limit(1);
 
   if (!dbUser) {
-    return Response.json({ error: "Nutzer nicht gefunden" }, { status: 404 });
+    return apiError("NOT_FOUND", { error: "Nutzer nicht gefunden" });
   }
 
-  return Response.json(dbUser);
+  return Response.json({ ...dbUser, pendingEmail: await pendingEmailChange(user.id) });
 }
 
 /**
- * PUT /api/platform/settings - update own name / login e-mail.
+ * PUT /api/platform/settings - update own name / ask for a new login e-mail.
  *
  * The login e-mail is the key to the account (password resets go there), so
- * changing it needs the current password. A paired staff-app device cannot
- * call this at all: `authorize("self")` refuses device tokens.
+ * changing it needs the current password, and it does not change here: a
+ * link goes to the new address, and only opening it makes the new address
+ * the login (lib/email-change.ts). The old address is told and can object.
+ * Until then the answer carries the old address and `pendingEmail`.
+ *
+ * The answer is the same whether or not the new address already belongs to
+ * another account; such a change simply never gets confirmed.
+ *
+ * A paired staff-app device cannot call this at all: `authorize("self")`
+ * refuses device tokens.
  */
 export async function PUT(request: NextRequest) {
   const ctx = await authorize("self");
   if (ctx instanceof Response) return ctx;
   const user = ctx.user;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return Response.json({ error: "Ungültige Anfrage" }, { status: 400 });
-  }
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
   const parsed = accountUpdateApiSchema.safeParse(body);
-  if (!parsed.success) {
-    const errors = zodFieldErrors(parsed.error);
-    return Response.json(
-      { error: Object.values(errors)[0] ?? "Ungültige Eingabe", errors },
-      { status: 400 }
-    );
-  }
+  if (!parsed.success) return validationError(zodFieldErrors(parsed.error));
   const data = parsed.data;
 
   const updates: Partial<typeof users.$inferInsert> = { updatedAt: new Date() };
   if (data.firstName !== undefined) updates.firstName = data.firstName;
   if (data.lastName !== undefined) updates.lastName = data.lastName;
 
-  if (data.email !== undefined && data.email !== user.email) {
+  const newEmail = data.email !== undefined && data.email !== user.email ? data.email : null;
+  if (newEmail) {
     const attempts = await rateLimitDb(`account-email:${user.id}`, 10, 15 * 60 * 1000);
     if (!attempts.ok) {
-      return Response.json(
-        { error: "Zu viele Versuche. Bitte versuchen Sie es später erneut." },
-        { status: 429 },
-      );
+      return apiError("RATE_LIMITED", { error: "Zu viele Versuche. Bitte versuchen Sie es später erneut." });
     }
-    const currentPassword =
-      body && typeof body === "object" ? (body as { currentPassword?: unknown }).currentPassword : null;
+    const currentPassword = body.currentPassword;
     if (typeof currentPassword !== "string" || currentPassword.length === 0) {
-      return Response.json(
-        {
-          error: "Bitte geben Sie Ihr aktuelles Passwort ein, um die E-Mail-Adresse zu ändern.",
-          code: "PASSWORD_REQUIRED",
-          errors: { currentPassword: "Aktuelles Passwort ist erforderlich" },
-        },
-        { status: 400 },
-      );
+      return apiError("PASSWORD_REQUIRED", {
+        errors: { currentPassword: "Aktuelles Passwort ist erforderlich" },
+      });
     }
     const [account] = await db
       .select({ passwordHash: users.passwordHash })
@@ -98,55 +92,43 @@ export async function PUT(request: NextRequest) {
       .where(eq(users.id, user.id))
       .limit(1);
     if (!account || !(await bcrypt.compare(currentPassword, account.passwordHash))) {
-      return Response.json(
-        {
-          error: "Aktuelles Passwort ist falsch",
-          code: "PASSWORD_WRONG",
-          errors: { currentPassword: "Aktuelles Passwort ist falsch" },
-        },
-        { status: 400 },
-      );
+      return apiError("PASSWORD_WRONG", {
+        errors: { currentPassword: "Aktuelles Passwort ist falsch" },
+      });
     }
-
-    const [clash] = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(and(eq(users.email, data.email), ne(users.id, user.id)))
-      .limit(1);
-    if (clash) {
-      return Response.json(
-        { error: "Diese E-Mail-Adresse wird bereits verwendet" },
-        { status: 409 }
-      );
-    }
-    updates.email = data.email;
   }
 
-  try {
-    const [updated] = await db
-      .update(users)
-      .set(updates)
-      .where(eq(users.id, user.id))
-      .returning(ownColumns);
+  const [updated] = await db
+    .update(users)
+    .set(updates)
+    .where(eq(users.id, user.id))
+    .returning(ownColumns);
 
-    if (!updated) {
-      return Response.json({ error: "Nutzer nicht gefunden" }, { status: 404 });
-    }
-    await recordEvent(ctx, {
-      action: "account.updated",
-      restaurantId: null,
-      organisationId: updated.orgId,
-      entity: { type: "user", id: updated.id, label: personName(updated) },
-      changes: touched(user, updated, ["firstName", "lastName", "email"]),
-    });
-    return Response.json(updated);
-  } catch (err) {
-    if (isUniqueViolation(err)) {
-      return Response.json(
-        { error: "Diese E-Mail-Adresse wird bereits verwendet" },
-        { status: 409 }
-      );
-    }
-    throw err;
+  if (!updated) {
+    return apiError("NOT_FOUND", { error: "Nutzer nicht gefunden" });
   }
+  await recordEvent(ctx, {
+    action: "account.updated",
+    restaurantId: null,
+    organisationId: updated.orgId,
+    entity: { type: "user", id: updated.id, label: personName(updated) },
+    changes: touched(user, updated, ["firstName", "lastName"]),
+  });
+
+  if (!newEmail) {
+    return Response.json({ ...updated, pendingEmail: await pendingEmailChange(user.id) });
+  }
+
+  const { pending, mailed } = await requestEmailChange(
+    { id: updated.id, email: updated.email, firstName: updated.firstName },
+    newEmail,
+  );
+  // The entry says that a change was asked for, never to which address.
+  await recordEvent(ctx, {
+    action: "account.email_change.requested",
+    restaurantId: null,
+    organisationId: updated.orgId,
+    entity: { type: "user", id: updated.id, label: personName(updated) },
+  });
+  return Response.json({ ...updated, pendingEmail: pending, emailChangeRequested: true, mailed });
 }

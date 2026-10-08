@@ -308,6 +308,7 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
 
   ...other("GET", `${P}/settings`, "self"),
   ...other("PUT", `${P}/settings`, "self"),
+  ...other("DELETE", `${P}/settings/email-change`, "self"),
   ...other("POST", `${P}/settings/password`, "self"),
 
   ...p("GET", `${P}/users`, PLATFORM_OR_ORG.usersRead),

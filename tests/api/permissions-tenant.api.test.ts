@@ -905,9 +905,17 @@ describe("own account", () => {
 
     // The name needs no password.
     expect((await put("/api/platform/settings", jar, { firstName: "Umbenannt" })).status).toBe(200);
-    expect((await put("/api/platform/settings", jar, { email: next, currentPassword: person.password })).status).toBe(200);
-    const [changed] = await db.select().from(schema.users).where(eq(schema.users.id, person.user.id));
-    expect(changed.email).toBe(next);
+    // With the password the change is asked for, not made: the login stays
+    // the old address until the link sent to the new one is used
+    // (tests/api/email-change.api.test.ts covers the rest).
+    const asked = await put("/api/platform/settings", jar, { email: next, currentPassword: person.password });
+    expect(asked.status).toBe(200);
+    expect(json<{ email: string; pendingEmail: { newEmail: string } }>(asked)).toMatchObject({
+      email: person.email,
+      pendingEmail: { newEmail: next },
+    });
+    const [waiting] = await db.select().from(schema.users).where(eq(schema.users.id, person.user.id));
+    expect(waiting.email).toBe(person.email);
   });
 
   it("a password change ends every other session, device and grant, and keeps the one that made it", async () => {
