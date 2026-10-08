@@ -74,12 +74,11 @@ describe("host routing in proxy.ts", () => {
     );
 
     it("root-level files are not mistaken for restaurants", async () => {
-      for (const path of ["/widget.js", "/robots.txt"]) {
+      // A segment with a dot must not become a redirect to
+      // https://sitemap.xml.platzeo.de/.
+      for (const path of ["/widget.js", "/robots.txt", "/sitemap.xml"]) {
         expect((await get("www.platzeo.de", path)).status, path).toBe(200);
       }
-      // There is no sitemap route yet; it must still not become a redirect
-      // to https://sitemap.xml.platzeo.de/.
-      expect((await get("www.platzeo.de", "/sitemap.xml")).status).not.toBe(301);
     });
 
     it("<slug>.platzeo.de serves the restaurant", async () => {

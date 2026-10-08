@@ -1,28 +1,26 @@
 import type { MetadataRoute } from "next";
+import { headers } from "next/headers";
+import { appBaseUrl } from "@/lib/security";
+import { ROBOTS_DISALLOW } from "@/lib/seo";
 
 // Served on every host (proxy.ts passes /robots.txt through on tenant
-// subdomains). Root-only paths are harmless there; the last three exist only
-// under app/[slug]/ and cover the tenant-side private pages.
-// No `sitemap` entry: the app has no sitemap route yet.
-export default function robots(): MetadataRoute.Robots {
+// subdomains). The rules are the same everywhere (lib/seo.ts). The sitemap
+// is named on the root site only: it lists the root site's pages, and a
+// restaurant's host has no sitemap (see app/sitemap.ts).
+export default async function robots(): Promise<MetadataRoute.Robots> {
+  const base = appBaseUrl();
+  const host = ((await headers()).get("host") ?? "").toLowerCase();
+  const rootHost = new URL(base).host.toLowerCase();
+  // platzeo.de and www.platzeo.de are the same site.
+  const bare = (h: string) => h.replace(/^www\./, "");
+  const onRootSite = host !== "" && bare(host) === bare(rootHost);
+
   return {
     rules: {
       userAgent: "*",
       allow: "/",
-      disallow: [
-        "/admin",
-        "/platform",
-        "/my",
-        "/api",
-        "/login",
-        "/signup",
-        "/invite",
-        "/reset-password",
-        "/forgot-password",
-        "/embed",
-        "/manage",
-        "/verify",
-      ],
+      disallow: [...ROBOTS_DISALLOW],
     },
+    ...(onRootSite ? { sitemap: `${base}/sitemap.xml` } : {}),
   };
 }
