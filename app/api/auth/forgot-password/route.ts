@@ -7,14 +7,14 @@ import {
   clientIp,
   generateSecureToken,
   hashToken,
-  rateLimit,
 } from "@/lib/security";
+import { rateLimitDb } from "@/lib/api-rate-limit";
 
 export async function POST(request: Request) {
   // Per-IP and per-email throttle to blunt account-enumeration and
   // resource exhaustion on the SMTP path.
   const ip = clientIp(request);
-  const rlIp = rateLimit(`forgot:${ip}`, 20, 60_000);
+  const rlIp = await rateLimitDb(`forgot:${ip}`, 20, 60_000);
   if (!rlIp.ok) {
     return Response.json(
       { error: "Too many requests" },
@@ -32,7 +32,7 @@ export async function POST(request: Request) {
     return Response.json({ message: successMessage });
   }
 
-  const rlEmail = rateLimit(`forgot:email:${email}`, 5, 60 * 60_000);
+  const rlEmail = await rateLimitDb(`forgot:email:${email}`, 5, 60 * 60_000);
   if (!rlEmail.ok) {
     return Response.json({ message: successMessage });
   }

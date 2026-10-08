@@ -2,7 +2,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { passwordResetTokens, users } from "@/lib/db/schema";
 import { sendInviteToUser } from "@/lib/account";
-import { rateLimit } from "@/lib/security";
+import { rateLimitDb } from "@/lib/api-rate-limit";
 import { authorize } from "@/lib/permissions/authorize";
 
 /**
@@ -36,7 +36,7 @@ export async function POST() {
     );
   }
 
-  const limit = rateLimit(`resend-invite:${ctx.user.id}`, 3, 60 * 60 * 1000);
+  const limit = await rateLimitDb(`resend-invite:${ctx.user.id}`, 3, 60 * 60 * 1000);
   if (!limit.ok) {
     return Response.json(
       { error: "Der Link wurde gerade erst gesendet. Bitte prüfen Sie Ihren Posteingang." },

@@ -2121,3 +2121,38 @@ export const pushDeliveries = pgTable(
     index("push_deliveries_device_idx").on(t.deviceId),
   ],
 );
+
+// ─── Loyalty idempotency keys (migration 0048) ────────────────────
+// One row per (card, key) of a balance write. Claimed before the write and
+// filled with the answer afterwards; see lib/loyalty/idempotency.ts.
+
+export const loyaltyIdempotencyKeys = pgTable(
+  "loyalty_idempotency_keys",
+  {
+    cardId: uuid("card_id")
+      .notNull()
+      .references(() => loyaltyCards.id, { onDelete: "cascade" }),
+    key: varchar("key", { length: 255 }).notNull(),
+    response: jsonb("response").$type<unknown>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ name: "loyalty_idempotency_keys_pk", columns: [t.cardId, t.key] }),
+    index("loyalty_idempotency_keys_created_idx").on(t.createdAt),
+  ],
+);
+
+// ─── Rate limit counters (migration 0049) ─────────────────────────
+// One row per limiter key with the count of its current window; see
+// rateLimitDb in lib/rate-limit.ts. The table is UNLOGGED in the database.
+
+export const rateLimits = pgTable(
+  "rate_limits",
+  {
+    key: varchar("key", { length: 255 }).primaryKey(),
+    count: integer("count").notNull().default(0),
+    resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [index("rate_limits_reset_idx").on(t.resetAt)],
+);

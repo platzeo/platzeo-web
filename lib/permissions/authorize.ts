@@ -159,10 +159,10 @@ function asList<P>(value: OneOrMany<P>): readonly P[] {
 const PEOPLE: readonly ActorKind[] = ["session", "device"];
 const MACHINES: readonly ActorKind[] = ["api_key", "oauth"];
 
-function apiRateLimit(identity: Identity): Response | null {
+async function apiRateLimit(identity: Identity): Promise<Response | null> {
   const key =
     identity.kind === "api_key" ? `api_v1:key:${identity.apiKeyId}` : `api_v1:user:${identity.user?.id}`;
-  const result = checkRateLimit(key, 100, 60_000);
+  const result = await checkRateLimit(key, 100, 60_000);
   if (result.allowed) return null;
   return Response.json(
     { error: "Rate limit exceeded. Try again later.", code: "RATE_LIMITED" },
@@ -198,7 +198,7 @@ async function authorizeRestaurant(
   if (!identity) return unauthenticated();
 
   if (api) {
-    const limited = apiRateLimit(identity);
+    const limited = await apiRateLimit(identity);
     if (limited) return limited;
   }
 

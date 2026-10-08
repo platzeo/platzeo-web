@@ -1,7 +1,8 @@
 import { db } from "@/lib/db";
 import { restaurants, loyaltyPrograms } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
-import { checkRateLimit } from "@/lib/api-rate-limit";
+import { rateLimitDb } from "@/lib/api-rate-limit";
+import { clientIp } from "@/lib/security";
 import { issueCard } from "@/lib/loyalty/issuance";
 import { sendLoyaltyCardIssuedEmail } from "@/lib/email";
 import { appleWalletUrl, cardPageUrl, googleWalletUrl } from "@/lib/restaurant-url";
@@ -20,14 +21,16 @@ const bodySchema = z.object({
 export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
 
-  // Rate-limit: 5 requests/hour per IP per restaurant
-  const ip =
-    req.headers.get("x-forwarded-for")?.split(",")[0].trim() ??
-    req.headers.get("x-real-ip") ??
-    "unknown";
-  const rl = checkRateLimit(`loyalty_issue:${slug}:${ip}`, 5, 60 * 60 * 1000);
-  if (!rl.allowed) {
-    return Response.json({ error: "Too many requests" }, { status: 429 });
+  // Rate-limit: 5 requests/hour per client address per restaurant. The
+  // address comes from clientIp (trusted proxy rule), not from the first
+  // X-Forwarded-For value, which the caller chooses.
+  const ip = clientIp(req);
+  const rl = await rateLimitDb(`loyalty_issue:${slug}:${ip}`, 5, 60 * 60 * 1000);
+  if (!rl.ok) {
+    return Response.json(
+      { error: "Too many requests" },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfter) } },
+    );
   }
 
   const body = await req.json();

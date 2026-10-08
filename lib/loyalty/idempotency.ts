@@ -1,39 +1,42 @@
 /**
- * Short-lived, in-memory idempotency guard for loyalty balance writes.
+ * Idempotency for loyalty balance writes (stamp, points, redeem), stored in
+ * Postgres (table `loyalty_idempotency_keys`, migration 0048) so that it
+ * holds across restarts and across processes.
  *
- * `loyalty_transactions` has no metadata/idempotency column, so keys are NOT
- * persisted. Instead the in-flight promise / last result for
- * `(cardId, key)` is remembered for IDEMPOTENCY_TTL_MS in process memory:
+ * `withIdempotency(cardId, key, fn)`:
  *
- *  - a retry with the same key while the first call is still running gets
- *    the same promise (no double write);
- *  - a retry within the TTL after completion gets the cached result.
+ *  - The first call claims the row (card, key), runs `fn` and stores what
+ *    `fn` returned.
+ *  - A retry with the same key gets that stored answer and `fn` does not run
+ *    again. The answer went through JSON on the way, which is what the
+ *    routes send to the client anyway.
+ *  - A retry that arrives while the first call is still running waits for it
+ *    (a few seconds) and then returns its answer.
+ *  - If `fn` throws, the claim is released, so the same key can be retried.
+ *  - If the first call never finished (the process died between the write
+ *    and storing the answer), nobody can know whether the balance changed.
+ *    The retry is then refused with 409 instead of writing a second time;
+ *    staff look at the card and tap again, which sends a new key.
  *
- * This covers the realistic failure mode (double-tap / client retry within
- * seconds) but not process restarts or multiple instances. Persisting the
- * key needs a schema change (a nullable `idempotency_key` on
- * loyalty_transactions with a unique index on (card_id, idempotency_key)).
+ * Keys are kept for a day; the nightly cron calls `pruneIdempotencyKeys`.
  */
-const IDEMPOTENCY_TTL_MS = 60_000;
+import { and, eq, lt, sql } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { loyaltyIdempotencyKeys } from "@/lib/db/schema";
+import { LoyaltyWriteError } from "./write-guards";
 
-interface Entry {
-  expiresAt: number;
-  promise: Promise<unknown>;
-}
+/** How long a retry waits for a call that is still running. */
+const WAIT_MS = 8_000;
+const POLL_MS = 120;
+/** A claim without an answer that is older than this belongs to a dead call. */
+const STALE_CLAIM_MS = 30_000;
+/** Keys older than this are deleted by the cron. */
+export const IDEMPOTENCY_RETENTION_MS = 24 * 60 * 60 * 1000;
 
-const entries = new Map<string, Entry>();
-
-function sweep(now: number) {
-  if (entries.size < 256) return;
-  for (const [k, v] of entries) {
-    if (v.expiresAt <= now) entries.delete(k);
-  }
-}
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * Run `fn` once per (cardId, key) within the TTL. Without a key `fn` runs
- * unconditionally. Rejections are not cached so a failed write can be
- * retried with the same key.
+ * Run `fn` once per (cardId, key). Without a key `fn` runs unconditionally.
  */
 export async function withIdempotency<T>(
   cardId: string,
@@ -42,18 +45,73 @@ export async function withIdempotency<T>(
 ): Promise<T> {
   if (!key) return fn();
 
-  const now = Date.now();
-  sweep(now);
-  const mapKey = `${cardId}:${key}`;
-  const existing = entries.get(mapKey);
-  if (existing && existing.expiresAt > now) {
-    return existing.promise as Promise<T>;
-  }
+  const row = and(
+    eq(loyaltyIdempotencyKeys.cardId, cardId),
+    eq(loyaltyIdempotencyKeys.key, key),
+  );
+  const waitUntil = Date.now() + WAIT_MS;
 
-  const promise = fn();
-  entries.set(mapKey, { expiresAt: now + IDEMPOTENCY_TTL_MS, promise });
-  promise.catch(() => {
-    if (entries.get(mapKey)?.promise === promise) entries.delete(mapKey);
-  });
-  return promise;
+  for (;;) {
+    const [claimed] = await db
+      .insert(loyaltyIdempotencyKeys)
+      .values({ cardId, key })
+      .onConflictDoNothing()
+      .returning({ key: loyaltyIdempotencyKeys.key });
+
+    if (claimed) {
+      let result: T;
+      try {
+        result = await fn();
+      } catch (err) {
+        // Nothing was written (the write transaction rolled back): let the
+        // caller retry with the same key.
+        await db.delete(loyaltyIdempotencyKeys).where(row).catch(() => undefined);
+        throw err;
+      }
+      await db
+        .update(loyaltyIdempotencyKeys)
+        .set({
+          response: sql`${JSON.stringify(result ?? null)}::jsonb`,
+          completedAt: new Date(),
+        })
+        .where(row);
+      return result;
+    }
+
+    const [existing] = await db
+      .select({
+        response: loyaltyIdempotencyKeys.response,
+        completedAt: loyaltyIdempotencyKeys.completedAt,
+        createdAt: loyaltyIdempotencyKeys.createdAt,
+      })
+      .from(loyaltyIdempotencyKeys)
+      .where(row)
+      .limit(1);
+
+    // The first call failed and released its claim in the meantime: claim again.
+    if (!existing) continue;
+
+    if (existing.completedAt) return existing.response as T;
+
+    const age = Date.now() - existing.createdAt.getTime();
+    if (age > STALE_CLAIM_MS || Date.now() > waitUntil) {
+      throw new LoyaltyWriteError(
+        409,
+        age > STALE_CLAIM_MS
+          ? "Die vorige Anfrage wurde nicht abgeschlossen. Bitte prüfen Sie den Kartenstand, bevor Sie es erneut versuchen."
+          : "Die vorige Anfrage läuft noch. Bitte prüfen Sie gleich den Kartenstand.",
+      );
+    }
+    await sleep(POLL_MS);
+  }
+}
+
+/** Deletes keys older than a day. Returns the row count. */
+export async function pruneIdempotencyKeys(now: Date = new Date()): Promise<number> {
+  const cutoff = new Date(now.getTime() - IDEMPOTENCY_RETENTION_MS);
+  const deleted = await db
+    .delete(loyaltyIdempotencyKeys)
+    .where(lt(loyaltyIdempotencyKeys.createdAt, cutoff))
+    .returning({ key: loyaltyIdempotencyKeys.key });
+  return deleted.length;
 }
