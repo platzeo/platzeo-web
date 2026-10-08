@@ -717,12 +717,31 @@ export function bookingVerificationHtml(data: {
 
 // ─── Platform mails (staff; German only) ────────────────────────────
 
-export function userInviteHtml(data: { firstName: string; inviteUrl: string }): string {
+export function userInviteHtml(data: {
+  firstName: string;
+  inviteUrl: string;
+  /** The restaurant the account was created for (the platform's wizard). */
+  restaurantName?: string | null;
+  /** The person of the platzeo team who created the account. */
+  inviterName?: string | null;
+}): string {
+  const inviter = data.inviterName?.trim() || null;
+  const restaurant = data.restaurantName?.trim() || null;
+  // PF-02: say what the account is for and who created it, where that is known.
+  const who = inviter ? `${h(inviter)} vom platzeo-Team hat` : null;
+  const place = restaurant ? `das Restaurant <strong>${h(restaurant)}</strong>` : null;
+  const reason = place
+    ? who
+      ? `${who} ${place} f&uuml;r Sie angelegt und Sie als Inhaberin bzw. Inhaber eingetragen.`
+      : `F&uuml;r Sie wurde bei platzeo ${place} angelegt. Sie sind als Inhaberin bzw. Inhaber eingetragen.`
+    : who
+      ? `${who} ein platzeo-Konto f&uuml;r Sie angelegt.`
+      : "Sie wurden zu platzeo eingeladen.";
   return layout(`
     ${kicker("Einladung")}
     ${headline("Willkommen bei platzeo")}
     ${paragraph(`Guten Tag ${h(data.firstName)},`)}
-    ${paragraph("Sie wurden zu platzeo eingeladen. Bitte aktivieren Sie Ihr Konto und legen Sie ein Passwort fest.")}
+    ${paragraph(`${reason} Bitte aktivieren Sie Ihr Konto und legen Sie ein Passwort fest.`)}
     ${primaryButton(data.inviteUrl, "Konto aktivieren")}
     <p style="margin:16px 0 0;font-size:14px;color:${TEXT_MUTED};line-height:1.6;">
       Dieser Link ist <strong>72 Stunden</strong> g&uuml;ltig. Bei Fragen wenden Sie sich an Ihren Administrator.

@@ -113,14 +113,24 @@ export async function issueUserToken(
 
 type MailUser = { id: string; email: string; firstName: string };
 
+/** What the activation mail says about why the account exists (PF-02). */
+export type InviteContext = {
+  /** The restaurant the account was created for. */
+  restaurantName?: string | null;
+  /** The person of the platzeo team who created the account or sends the mail again. */
+  inviterName?: string | null;
+};
+
 /** Issues an invite token and mails it. Resolves to whether the mail went out. */
-export async function sendInviteToUser(user: MailUser): Promise<boolean> {
+export async function sendInviteToUser(user: MailUser, context: InviteContext = {}): Promise<boolean> {
   const { url } = await issueUserToken(user.id, "invite");
   try {
     return await sendUserInviteEmail({
       email: user.email,
       firstName: user.firstName,
       inviteUrl: url,
+      restaurantName: context.restaurantName ?? null,
+      inviterName: context.inviterName ?? null,
     });
   } catch (err) {
     console.error("[account] invite mail failed:", err);

@@ -245,7 +245,7 @@ export async function POST(request: NextRequest) {
     throw err;
   }
 
-  const emailSent = await sendInviteToUser(user);
+  const emailSent = await sendInviteToUser(user, { inviterName: personName(scope.user) });
   if (!emailSent) {
     console.error("[invite] account created but the invitation mail failed for user", user.id);
   }

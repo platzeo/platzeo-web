@@ -251,11 +251,19 @@ export async function sendUserInviteEmail(params: {
   email: string;
   firstName: string;
   inviteUrl: string;
+  /** The restaurant the account was created for, and who created it (PF-02). */
+  restaurantName?: string | null;
+  inviterName?: string | null;
 }): Promise<boolean> {
   return sendMail({
     to: params.email,
     subject: "Einladung zu platzeo – Konto aktivieren",
-    html: userInviteHtml({ firstName: params.firstName, inviteUrl: params.inviteUrl }),
+    html: userInviteHtml({
+      firstName: params.firstName,
+      inviteUrl: params.inviteUrl,
+      restaurantName: params.restaurantName,
+      inviterName: params.inviterName,
+    }),
     fromName: "platzeo",
   });
 }

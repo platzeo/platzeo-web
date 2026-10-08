@@ -30,6 +30,7 @@ import { NEW_RESTAURANT } from "@/lib/organisation/setup";
 import { SLUG_MAX_LENGTH, SLUG_MIN_LENGTH, isReservedSlug } from "@/app/api/signup/reserved-slugs";
 import { change, initial, recordEvent, touched } from "@/lib/events";
 import { planLabel } from "@/lib/events/billing";
+import { personName } from "@/lib/events/actor";
 
 /**
  * GET /api/platform/restaurants
@@ -304,11 +305,12 @@ export async function POST(request: NextRequest) {
 
   let emailSent = false;
   if (result.owner?.created) {
-    emailSent = await sendInviteToUser({
-      id: result.owner.userId,
-      email: result.owner.email,
-      firstName: result.owner.firstName,
-    });
+    // The mail names the restaurant and who created it (PF-02): the owner
+    // did not ask for an account and may never have heard of the person.
+    emailSent = await sendInviteToUser(
+      { id: result.owner.userId, email: result.owner.email, firstName: result.owner.firstName },
+      { restaurantName: result.restaurant.name, inviterName: personName(ctx.user) },
+    );
   }
 
   return Response.json(
