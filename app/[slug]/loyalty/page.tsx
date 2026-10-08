@@ -44,6 +44,13 @@ export default async function LoyaltyLandingPage({ params }: Props) {
   const t = getLoyaltyStrings(lang);
   const units = guestUnitNames(program, lang);
   const cost = mainRewardCost(program);
+  // The main reward stands on top of the page. Where the restaurant also
+  // keeps it as a row of the reward list, "Weitere Belohnungen" would name it
+  // a second time.
+  const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const moreRewards = program.rewardTitle
+    ? rewards.filter((reward) => !(reward.kind !== "coupon" && reward.cost === cost && sameText(reward.title, program.rewardTitle)))
+    : rewards;
   const wallet = walletAvailability();
   const hasWallet = wallet.apple || wallet.google;
   const privacyUrl = typeof r.privacyUrl === "string" && /^https?:\/\//i.test(r.privacyUrl.trim()) ? r.privacyUrl.trim() : null;
