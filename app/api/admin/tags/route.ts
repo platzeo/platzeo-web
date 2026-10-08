@@ -1,9 +1,20 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { tags } from "@/lib/db/schema";
-import { eq, and } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
+import { apiError, readJson, validationError } from "@/lib/api-errors";
 import { recordEvent } from "@/lib/events";
+
+const NAME_REQUIRED = "Bitte geben Sie einen Namen ein.";
+const NAME_TOO_LONG = "Der Name darf höchstens 100 Zeichen lang sein.";
+const NAME_TAKEN = "Es gibt bereits ein Tag mit diesem Namen.";
+const SORT_INVALID = "Die Reihenfolge muss eine ganze Zahl sein.";
+
+/** `sort_order` is a smallint: anything else used to end in a database error. */
+function isSortOrder(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && Math.abs(value) <= 32767;
+}
 
 export async function GET() {
   const ctx = await authorize("tables.read");
@@ -22,23 +33,26 @@ export async function POST(request: NextRequest) {
   const ctx = await authorize("tables.manage");
   if (ctx instanceof Response) return ctx;
 
-  const body = await request.json();
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
   const name = typeof body.name === "string" ? body.name.trim() : "";
 
-  if (!name) {
-    return Response.json({ error: "name is required" }, { status: 400 });
-  }
-  if (name.length > 100) {
-    return Response.json({ error: "name too long" }, { status: 400 });
+  if (!name) return validationError({ name: NAME_REQUIRED });
+  if (name.length > 100) return validationError({ name: NAME_TOO_LONG });
+  if (body.sortOrder !== undefined && !isSortOrder(body.sortOrder)) {
+    return validationError({ sortOrder: SORT_INVALID });
   }
 
+  // "Fenster" and "fenster" are one tag to the person who filters by it.
   const existing = await db
     .select({ id: tags.id })
     .from(tags)
-    .where(and(eq(tags.restaurantId, ctx.restaurantId), eq(tags.name, name)))
+    .where(
+      and(eq(tags.restaurantId, ctx.restaurantId), sql`lower(${tags.name}) = ${name.toLowerCase()}`),
+    )
     .limit(1);
   if (existing.length > 0) {
-    return Response.json({ error: "Tag mit diesem Namen existiert bereits" }, { status: 409 });
+    return apiError("NAME_TAKEN", { error: NAME_TAKEN, errors: { name: NAME_TAKEN } });
   }
 
   const [tag] = await db
@@ -46,7 +60,7 @@ export async function POST(request: NextRequest) {
     .values({
       restaurantId: ctx.restaurantId,
       name,
-      sortOrder: body.sortOrder ?? 0,
+      sortOrder: isSortOrder(body.sortOrder) ? body.sortOrder : 0,
     })
     .returning();
 

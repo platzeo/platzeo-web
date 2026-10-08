@@ -51,10 +51,17 @@ export const API_ERRORS = {
   // ── Webhooks (app/api/admin/webhooks) ─────────────────────────────
 
   // ── Reservations, tables, areas, tags, guests ─────────────────────
+  NAME_TAKEN: { status: 409, error: "Diesen Namen gibt es bereits. Bitte wählen Sie einen anderen." },
+  AREA_HAS_TABLES: { status: 409, error: "In diesem Bereich stehen noch Tische. Bitte verschieben oder löschen Sie diese zuerst." },
+  INVALID_TABLE: { status: 400, error: "Dieser Tisch kann nicht gewählt werden." },
+  TABLE_NOT_AVAILABLE: { status: 409, error: "Dieser Tisch ist zu dieser Zeit nicht frei." },
+  TABLE_OCCUPIED: { status: 409, error: "An diesem Tisch sitzt noch eine Gruppe. Die Reservierung muss zuerst abgeschlossen werden." },
 
   // ── Team, roles, devices, API keys, staff app ─────────────────────
+  DEVICE_LOCKED: { status: 403, error: "Dieses Gerät wurde gesperrt. Bitte wenden Sie sich an Ihre Restaurantleitung." },
 
   // ── Settings, uploads, restaurant ─────────────────────────────────
+  UPLOAD_REFUSED: { status: 400, error: "Diese Datei kann nicht hochgeladen werden." },
 
   // ── Platform (app/api/platform) ───────────────────────────────────
   PLAN_FOLLOWS_SUBSCRIPTION: { status: 409, error: "Diese Organisation hat ein laufendes Abonnement. Der Tarif folgt dem Abonnement und wird auf der Abrechnungsseite der Organisation gewechselt." },
@@ -127,7 +134,7 @@ function germanIssue(issue: Issue): string {
       if (i.format === "uuid" || i.format === "guid") return "Dieser Eintrag ist nicht bekannt.";
       return "Dieses Format ist ungültig.";
     case "invalid_value":
-      return "Diese Auswahl gibt es nicht.";
+      return "Bitte wählen Sie einen der möglichen Werte.";
     case "not_multiple_of":
       return "Dieser Wert ist nicht möglich.";
     case "unrecognized_keys":

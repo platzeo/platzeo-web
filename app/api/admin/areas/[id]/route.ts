@@ -1,10 +1,10 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { areas, tables } from "@/lib/db/schema";
-import { eq, and, count } from "drizzle-orm";
+import { and, count, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-import { authorize, notFound } from "@/lib/permissions/authorize";
-import { zodFieldErrors } from "@/lib/validations";
+import { authorize } from "@/lib/permissions/authorize";
+import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import { recordEvent, diff } from "@/lib/events";
 
 // Same rules as POST /api/admin/areas, every field optional.
@@ -25,6 +25,9 @@ const areaUpdateSchema = z.object({
     .optional(),
 });
 
+const NAME_TAKEN = "Es gibt bereits einen Bereich mit diesem Namen. Bitte wählen Sie einen anderen Namen.";
+const AREA_NOT_FOUND = "Bereich nicht gefunden";
+
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -33,15 +36,12 @@ export async function PUT(
   if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
-  const body: unknown = await request.json().catch(() => null);
+  if (!isUuid(id)) return apiError("NOT_FOUND", { error: AREA_NOT_FOUND });
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
 
   const parsed = areaUpdateSchema.safeParse(body);
-  if (!parsed.success) {
-    return Response.json(
-      { error: "Ungültige Daten", errors: zodFieldErrors(parsed.error) },
-      { status: 400 }
-    );
-  }
+  if (!parsed.success) return validationError(parsed.error);
 
   const updates: Partial<typeof areas.$inferInsert> = {};
   if (parsed.data.name !== undefined) updates.name = parsed.data.name;
@@ -52,8 +52,21 @@ export async function PUT(
   }
   if (parsed.data.color !== undefined) updates.color = parsed.data.color;
 
-  if (Object.keys(updates).length === 0) {
-    return Response.json({ error: "Keine Änderungen angegeben" }, { status: 400 });
+  if (Object.keys(updates).length === 0) return apiError("NO_CHANGES");
+
+  if (updates.name !== undefined) {
+    const [clash] = await db
+      .select({ id: areas.id })
+      .from(areas)
+      .where(
+        and(
+          eq(areas.restaurantId, ctx.restaurantId),
+          sql`lower(${areas.name}) = ${updates.name.toLowerCase()}`,
+          ne(areas.id, id),
+        ),
+      )
+      .limit(1);
+    if (clash) return apiError("NAME_TAKEN", { error: NAME_TAKEN, errors: { name: NAME_TAKEN } });
   }
 
   // The row as it was, for the audit diff.
@@ -69,7 +82,7 @@ export async function PUT(
     .where(and(eq(areas.id, id), eq(areas.restaurantId, ctx.restaurantId)))
     .returning();
 
-  if (!updated) return notFound("Area not found");
+  if (!updated) return apiError("NOT_FOUND", { error: AREA_NOT_FOUND });
 
   await recordEvent(ctx, {
     action: "area.updated",
@@ -88,6 +101,7 @@ export async function DELETE(
   if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
+  if (!isUuid(id)) return apiError("NOT_FOUND", { error: AREA_NOT_FOUND });
 
   // The area must be the caller's before anything about it is counted, so a
   // foreign id is answered exactly like an unknown one.
@@ -97,7 +111,7 @@ export async function DELETE(
     .where(and(eq(areas.id, id), eq(areas.restaurantId, ctx.restaurantId)))
     .limit(1);
 
-  if (!area) return notFound("Area not found");
+  if (!area) return apiError("NOT_FOUND", { error: AREA_NOT_FOUND });
 
   const [{ tableCount }] = await db
     .select({ tableCount: count() })
@@ -105,10 +119,13 @@ export async function DELETE(
     .where(and(eq(tables.areaId, id), eq(tables.restaurantId, ctx.restaurantId)));
 
   if (tableCount > 0) {
-    return Response.json(
-      { error: `Bereich hat noch ${tableCount} Tisch(e). Bitte zuerst die Tische entfernen oder verschieben.` },
-      { status: 409 }
-    );
+    return apiError("AREA_HAS_TABLES", {
+      error:
+        tableCount === 1
+          ? "In diesem Bereich steht noch ein Tisch. Bitte verschieben oder löschen Sie ihn zuerst."
+          : `In diesem Bereich stehen noch ${tableCount} Tische. Bitte verschieben oder löschen Sie diese zuerst.`,
+      tables: tableCount,
+    });
   }
 
   const [deleted] = await db
@@ -116,7 +133,7 @@ export async function DELETE(
     .where(and(eq(areas.id, id), eq(areas.restaurantId, ctx.restaurantId)))
     .returning();
 
-  if (!deleted) return notFound("Area not found");
+  if (!deleted) return apiError("NOT_FOUND", { error: AREA_NOT_FOUND });
 
   await recordEvent(ctx, {
     action: "area.deleted",

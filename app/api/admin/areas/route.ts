@@ -1,10 +1,10 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { areas } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { authorize } from "@/lib/permissions/authorize";
-import { zodFieldErrors } from "@/lib/validations";
+import { apiError, readJson, validationError } from "@/lib/api-errors";
 import { recordEvent } from "@/lib/events";
 
 const areaCreateSchema = z.object({
@@ -23,6 +23,8 @@ const areaCreateSchema = z.object({
     .optional(),
 });
 
+const NAME_TAKEN = "Es gibt bereits einen Bereich mit diesem Namen. Bitte wählen Sie einen anderen Namen.";
+
 export async function GET() {
   const ctx = await authorize("tables.read");
   if (ctx instanceof Response) return ctx;
@@ -40,16 +42,26 @@ export async function POST(request: NextRequest) {
   const ctx = await authorize("tables.manage");
   if (ctx instanceof Response) return ctx;
 
-  const body: unknown = await request.json().catch(() => null);
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
 
   const parsed = areaCreateSchema.safeParse(body);
-  if (!parsed.success) {
-    return Response.json(
-      { error: "Ungültige Daten", errors: zodFieldErrors(parsed.error) },
-      { status: 400 }
-    );
-  }
+  if (!parsed.success) return validationError(parsed.error);
   const data = parsed.data;
+
+  // Two areas with one name cannot be told apart in the table form, the
+  // floor plan filter or the booking page.
+  const [clash] = await db
+    .select({ id: areas.id })
+    .from(areas)
+    .where(
+      and(
+        eq(areas.restaurantId, ctx.restaurantId),
+        sql`lower(${areas.name}) = ${data.name.toLowerCase()}`,
+      ),
+    )
+    .limit(1);
+  if (clash) return apiError("NAME_TAKEN", { error: NAME_TAKEN, errors: { name: NAME_TAKEN } });
 
   const [area] = await db
     .insert(areas)
