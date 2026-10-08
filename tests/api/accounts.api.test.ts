@@ -633,11 +633,12 @@ describe("guest password reset", () => {
   it("writes in English to an account with that language, and lets an account without a password set one", async () => {
     const guest = await guestAccount({ password: null, locale: "en" });
     await request("/api/my/auth/forgot-password", { json: { email: guest.email } });
-    const mail = await waitForMail({ to: guest.email, subject: "Reset your password" });
-    expect(mail.html).toContain("Set a new password");
+    // Nothing is reset for an account without a password: mail and page speak of setting one.
+    const mail = await waitForMail({ to: guest.email, subject: "Set a password" });
+    expect(mail.html).toContain("has no password so far");
     const link = mailLink(mail, "/my/reset-password");
     const page = await request(`/my/reset-password?token=${tokenOf(link)}`, { headers: { "accept-language": "en-GB,en;q=0.9" } });
-    expect(page.body).toContain("Set a new password");
+    expect(page.body).toContain("Set a password");
     const set = await request("/api/my/auth/reset-password", { json: { token: tokenOf(link), password: "first-password-1" } });
     expect(set.status, set.body).toBe(200);
     expect((await guestLogin(guest.email, "first-password-1")).status).toBe(200);
