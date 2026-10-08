@@ -210,6 +210,11 @@ function apiErrorMessage(err: unknown, lang: BookingLang, fallback: string): str
   return err instanceof ApiError ? translateBookingError(err, lang) : fallback;
 }
 
+// Label of a custom field. The text is the restaurant's: it may be long and
+// may be one long word, so it wraps anywhere instead of widening the page.
+const CUSTOM_LABEL_CLASS =
+  "text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] [overflow-wrap:anywhere]";
+
 /** Guest-step input keys the server's VALIDATION_FAILED `errors` can map onto. */
 const GUEST_FIELD_KEYS = ["firstName", "lastName", "email", "phone", "notes", "occasion"] as const;
 
@@ -969,7 +974,7 @@ export function BookingForm({
             if (field.type === "select") {
               return (
                 <div key={field.id} className="flex flex-col gap-1">
-                  <label htmlFor={inputId} className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+                  <label htmlFor={inputId} className={CUSTOM_LABEL_CLASS}>
                     {labelText}
                   </label>
                   <select
@@ -992,17 +997,20 @@ export function BookingForm({
               );
             }
             return (
-              <Input
-                key={field.id}
-                id={inputId}
-                name={`custom-${field.id}`}
-                required={field.required}
-                maxLength={BOOKING_FIELD_LIMITS.customFieldValue}
-                label={labelText}
-                value={val}
-                onChange={(e) => setVal(e.target.value)}
-                error={errors[errKey]}
-              />
+              <div key={field.id} className="flex flex-col gap-1">
+                <label htmlFor={inputId} className={CUSTOM_LABEL_CLASS}>
+                  {labelText}
+                </label>
+                <Input
+                  id={inputId}
+                  name={`custom-${field.id}`}
+                  required={field.required}
+                  maxLength={BOOKING_FIELD_LIMITS.customFieldValue}
+                  value={val}
+                  onChange={(e) => setVal(e.target.value)}
+                  error={errors[errKey]}
+                />
+              </div>
             );
           })}
 
