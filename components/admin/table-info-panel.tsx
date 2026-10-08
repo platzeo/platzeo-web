@@ -111,6 +111,10 @@ export function TableInfoPanel({ table, onClose }: Props) {
   async function setStatus(status: TableStatus) {
     if (!table || busy) return;
     const leaving = status === "free" ? partition.seated : [];
+    // The day's reservations are not loaded: nobody here knows whether a
+    // party sat at the table. The server closes its visit all the same, so
+    // the notice has to say what may have happened (finding S2CA-2).
+    const blind = status === "free" && unknown && table.status !== "free";
     setBusy(true);
     setError(null);
     try {
@@ -121,6 +125,10 @@ export function TableInfoPanel({ table, onClose }: Props) {
             leaving.length === 1
               ? `Tisch ${table.name} ist frei. Der Besuch von ${guestName(leaving[0])} wurde abgeschlossen.`
               : `Tisch ${table.name} ist frei. ${leaving.length} Besuche wurden abgeschlossen.`,
+        });
+      } else if (blind) {
+        showNotice({
+          text: `Tisch ${table.name} ist frei. Saß dort noch jemand, wurde der Besuch damit abgeschlossen.`,
         });
       }
     } catch (err) {
