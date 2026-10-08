@@ -6,6 +6,7 @@ import { z } from "zod";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { belongsToRestaurant } from "@/lib/permissions/ownership";
 import { tableUpdateSchema, zodFieldErrors } from "@/lib/validations";
+import { recordEvent, diff, touched } from "@/lib/events";
 const tableStatusSchema = z.enum(tableStatusEnum.enumValues);
 
 // Where and how a table sits on the floor plan. A body with nothing but
@@ -19,6 +20,18 @@ const FLOOR_PLAN_FIELDS: ReadonlySet<string> = new Set([
   "floorWidth",
   "floorHeight",
   "seatLayout",
+]);
+
+// Audit entry of a configuration change: these fields with their values, the
+// rest (ids, JSON, the placement on the plan) only as "changed".
+const AUDIT_VALUE_FIELDS: ReadonlySet<string> = new Set([
+  "name",
+  "minCapacity",
+  "maxCapacity",
+  "isOnlineBookable",
+  "isCombinable",
+  "status",
+  "sortOrder",
 ]);
 
 export async function PUT(
@@ -112,6 +125,13 @@ export async function PUT(
     return Response.json({ error: "No fields to update" }, { status: 400 });
   }
 
+  // The row as it was, for the audit diff.
+  const [before] = await db
+    .select()
+    .from(tables)
+    .where(and(eq(tables.id, id), eq(tables.restaurantId, ctx.restaurantId)))
+    .limit(1);
+
   const [updated] = await db
     .update(tables)
     .set(updates)
@@ -119,6 +139,24 @@ export async function PUT(
     .returning();
 
   if (!updated) return notFound("Table not found");
+
+  // One audit entry per request. A status change and a move on the floor
+  // plan are their own actions; a move records that the table moved, not the
+  // coordinates.
+  const sentFields = Object.keys(updates);
+  await recordEvent(ctx, {
+    action: statusOnly ? "table.status" : floorPlanOnly ? "table.moved" : "table.updated",
+    entity: { type: "table", id: updated.id, label: updated.name },
+    changes:
+      statusOnly
+        ? diff(before, updated, ["status"])
+        : floorPlanOnly
+          ? touched(before, updated, sentFields)
+          : [
+              ...diff(before, updated, sentFields.filter((f) => AUDIT_VALUE_FIELDS.has(f))),
+              ...touched(before, updated, sentFields.filter((f) => !AUDIT_VALUE_FIELDS.has(f))),
+            ],
+  });
 
   // Sync bidirectional combinableWith when it changes
   if (updates.combinableWith !== undefined) {
@@ -174,6 +212,11 @@ export async function DELETE(
     .returning();
 
   if (!deleted) return notFound("Table not found");
+
+  await recordEvent(ctx, {
+    action: "table.deleted",
+    entity: { type: "table", id: deleted.id, label: deleted.name },
+  });
 
   // Remove deleted table from all other tables' combinableWith and combiSeatsLost
   const siblings = await db
