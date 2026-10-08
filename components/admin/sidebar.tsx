@@ -21,6 +21,7 @@ import {
   Smartphone,
   PartyPopper,
   Gamepad2,
+  CreditCard,
   type LucideIcon,
 } from "lucide-react";
 import { useAdminStore } from "@/lib/store";
@@ -44,6 +45,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   "/admin/loyalty": Gift,
   "/admin/webhooks": Webhook,
   "/admin/staff-app": Smartphone,
+  "/admin/billing": CreditCard,
   "/admin/settings": Settings,
 };
 

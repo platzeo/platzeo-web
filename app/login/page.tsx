@@ -54,7 +54,7 @@ function LoginForm() {
       } else {
         const role = session.user?.role;
         if (isAboveRestaurantRole(role)) {
-          router.push("/platform/restaurants");
+          router.push("/platform/overview");
         } else {
           router.push("/admin/dashboard");
         }
@@ -115,7 +115,7 @@ function LoginForm() {
     const role = session?.user?.role;
 
     if (isAboveRestaurantRole(role)) {
-      router.push("/platform/restaurants");
+      router.push("/platform/overview");
     } else {
       router.push("/admin/dashboard");
     }

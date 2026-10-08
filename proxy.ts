@@ -126,7 +126,7 @@ const mainDomainMiddleware = auth((req) => {
 
   if (pathname === "/login" && isLoggedIn) {
     if (worksAbovePlatform) {
-      return NextResponse.redirect(new URL("/platform/restaurants", req.url));
+      return NextResponse.redirect(new URL("/platform/overview", req.url));
     }
     return NextResponse.redirect(new URL("/admin/dashboard", req.url));
   }

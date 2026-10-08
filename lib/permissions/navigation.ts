@@ -28,6 +28,7 @@ export const ADMIN_NAV: readonly NavEntry[] = [
   { href: "/admin/loyalty", label: "Treueprogramm", anyOf: ["loyalty.read"] },
   { href: "/admin/webhooks", label: "Webhooks", anyOf: ["webhooks.read"] },
   { href: "/admin/staff-app", label: "Staff App", anyOf: ["devices.read"] },
+  { href: "/admin/billing", label: "Abrechnung", anyOf: ["billing.read"] },
   // Always there: "Mein Konto" lives on this page. Its other tabs are gated
   // one by one (ADMIN_SETTINGS_TABS).
   { href: "/admin/settings", label: "Einstellungen", anyOf: [] },
@@ -44,6 +45,7 @@ export const ADMIN_SETTINGS_TABS: Readonly<Record<string, readonly Permission[]>
 };
 
 export const PLATFORM_NAV: readonly NavEntry[] = [
+  { href: "/platform/overview", label: "Übersicht", anyOf: ["platform.billing.read", "org.read"] },
   {
     href: "/platform/restaurants",
     label: "Restaurants",

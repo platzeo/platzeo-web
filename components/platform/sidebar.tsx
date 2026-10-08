@@ -26,6 +26,7 @@ import { PLATFORM_NAV, mayOpen } from "@/lib/permissions/navigation";
 // Entries, labels and the permission each needs come from
 // lib/permissions/navigation.ts; this file only adds the icons.
 const NAV_ICONS: Record<string, LucideIcon> = {
+  "/platform/overview": LayoutGrid,
   "/platform/restaurants": Store,
   "/platform/organisations": Building2,
   "/platform/users": Users,

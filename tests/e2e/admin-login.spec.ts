@@ -26,7 +26,7 @@ test("a wrong password shows an error and stays on the login page", async ({ pag
 test("a platform admin lands in the platform area", async ({ page }) => {
   const admin = await createPlatformAdmin();
   await loginThroughForm(page, admin.email, admin.password);
-  await page.waitForURL("**/platform/restaurants");
+  await page.waitForURL("**/platform/overview");
 });
 
 test("loginAs gives the browser a session without the form", async ({ page, context }) => {
