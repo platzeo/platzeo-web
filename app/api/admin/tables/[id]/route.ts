@@ -1,12 +1,17 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { tables, areas, tags, tableStatusEnum } from "@/lib/db/schema";
-import { eq, and, ne } from "drizzle-orm";
+import { tables, areas, tags, tableStatusEnum, reservations, guests } from "@/lib/db/schema";
+import { eq, and, ne, inArray, gte, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { belongsToRestaurant } from "@/lib/permissions/ownership";
 import { tableUpdateSchema, zodFieldErrors } from "@/lib/validations";
 import { recordEvent, diff, touched } from "@/lib/events";
+import { recordReservationChanged } from "@/lib/events";
+import { dispatchWebhook } from "@/lib/webhooks";
+import { HOLDING_STATUSES } from "@/lib/table-state";
+import { completeSeatedAtTable, seatedAtTable } from "@/lib/table-sync";
+import { todayStr } from "@/lib/dates";
 const tableStatusSchema = z.enum(tableStatusEnum.enumValues);
 
 // Where and how a table sits on the floor plan. A body with nothing but
@@ -132,13 +137,49 @@ export async function PUT(
     .where(and(eq(tables.id, id), eq(tables.restaurantId, ctx.restaurantId)))
     .limit(1);
 
-  const [updated] = await db
-    .update(tables)
-    .set(updates)
-    .where(and(eq(tables.id, id), eq(tables.restaurantId, ctx.restaurantId)))
-    .returning();
+  // Setting a table free by hand says the party has left: the reservations
+  // seated at it are completed with it, so the table and the list cannot
+  // disagree (the rule is written down in lib/table-state.ts). Completing a
+  // reservation is a status change, which needs its own permission.
+  const freesTable = statusOnly && updates.status === "free";
+  if (freesTable && !ctx.can("reservations.status")) {
+    const seated = await seatedAtTable(db, ctx.restaurantId, id);
+    if (seated.length > 0) {
+      return Response.json(
+        {
+          error:
+            "An diesem Tisch sitzt noch eine Gruppe. Die Reservierung muss zuerst abgeschlossen werden.",
+        },
+        { status: 409 },
+      );
+    }
+  }
+
+  const { updated, completed } = await db.transaction(async (tx) => {
+    const done = freesTable ? await completeSeatedAtTable(tx, ctx.restaurantId, id) : [];
+    for (const pair of done) await recordReservationChanged(ctx, pair, tx);
+    const [row] = await tx
+      .update(tables)
+      .set(updates)
+      .where(and(eq(tables.id, id), eq(tables.restaurantId, ctx.restaurantId)))
+      .returning();
+    return { updated: row, completed: done };
+  });
 
   if (!updated) return notFound("Table not found");
+
+  for (const { after } of completed) {
+    dispatchWebhook({
+      restaurantId: ctx.restaurantId,
+      event: "reservation.updated",
+      data: { reservation: after },
+    });
+    dispatchWebhook({
+      restaurantId: ctx.restaurantId,
+      event: "reservation.completed",
+      data: { reservation: after },
+    });
+  }
 
   // One audit entry per request. A status change and a move on the floor
   // plan are their own actions; a move records that the table moved, not the
@@ -198,7 +239,7 @@ export async function PUT(
 }
 
 export async function DELETE(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const ctx = await authorize("tables.manage");
@@ -206,12 +247,84 @@ export async function DELETE(
 
   const { id } = await params;
 
+  // Reservations from today on that still hold this table would be left
+  // without one. The caller is told which, and has to say `?force=1` to
+  // delete anyway.
+  const today = todayStr();
+  const affected = await db
+    .select({
+      id: reservations.id,
+      date: reservations.date,
+      time: reservations.time,
+      partySize: reservations.partySize,
+      status: reservations.status,
+      tableId: reservations.tableId,
+      combinedTableIds: reservations.combinedTableIds,
+      firstName: guests.firstName,
+      lastName: guests.lastName,
+    })
+    .from(reservations)
+    .leftJoin(guests, eq(reservations.guestId, guests.id))
+    .where(
+      and(
+        eq(reservations.restaurantId, ctx.restaurantId),
+        gte(reservations.date, today),
+        inArray(reservations.status, [...HOLDING_STATUSES]),
+        or(
+          eq(reservations.tableId, id),
+          sql`${reservations.combinedTableIds} @> ${JSON.stringify([id])}::jsonb`,
+        ),
+      ),
+    )
+    .orderBy(reservations.date, reservations.time);
+
+  const force = ["1", "true"].includes(request.nextUrl.searchParams.get("force") ?? "");
+  if (affected.length > 0 && !force) {
+    const first = affected[0];
+    const [, month, day] = first.date.split("-");
+    const who = [first.firstName, first.lastName].filter(Boolean).join(" ");
+    return Response.json(
+      {
+        error:
+          affected.length === 1
+            ? `An diesem Tisch gibt es noch eine Reservierung (${day}.${month}. um ${first.time.slice(0, 5)} Uhr${who ? `, ${who}` : ""}). Sie hätte danach keinen Tisch mehr.`
+            : `An diesem Tisch gibt es noch ${affected.length} Reservierungen (die nächste am ${day}.${month}. um ${first.time.slice(0, 5)} Uhr${who ? `, ${who}` : ""}). Sie hätten danach keinen Tisch mehr.`,
+        code: "TABLE_HAS_RESERVATIONS",
+        reservations: affected.map((r) => ({
+          id: r.id,
+          date: r.date,
+          time: r.time.slice(0, 5),
+          partySize: r.partySize,
+          status: r.status,
+          guestName: [r.firstName, r.lastName].filter(Boolean).join(" "),
+        })),
+      },
+      { status: 409 },
+    );
+  }
+
   const [deleted] = await db
     .delete(tables)
     .where(and(eq(tables.id, id), eq(tables.restaurantId, ctx.restaurantId)))
     .returning();
 
   if (!deleted) return notFound("Table not found");
+
+  // The foreign key clears `table_id`; a combination that contained the
+  // table is dissolved, or it would keep blocking the partner tables.
+  for (const r of affected) {
+    const combined = (r.combinedTableIds as string[] | null) ?? [];
+    if (combined.includes(id)) {
+      await db
+        .update(reservations)
+        .set({
+          combinedTableIds: [],
+          ...(r.tableId && r.tableId !== id ? {} : { tableId: null }),
+          updatedAt: new Date(),
+        })
+        .where(and(eq(reservations.id, r.id), eq(reservations.restaurantId, ctx.restaurantId)));
+    }
+  }
 
   await recordEvent(ctx, {
     action: "table.deleted",

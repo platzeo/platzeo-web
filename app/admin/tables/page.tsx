@@ -3,8 +3,10 @@
 import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { Armchair, ChevronDown, Globe, LayoutGrid, Link2, Map, Settings } from "lucide-react";
-import { AdminHeader } from "@/components/admin/header";
-import { Badge } from "@/components/ui/badge";
+import { AdminHeader, QuickAddButton, QuickWalkInButton } from "@/components/admin/header";
+import { useAccess } from "@/components/access-provider";
+import { adminErrorMessage } from "@/lib/admin-errors";
+import { todayStr } from "@/lib/dates";
 import { FloorPlanView } from "@/components/admin/floor-plan";
 import { TableInfoPanel } from "@/components/admin/table-info-panel";
 import { useAdminStore } from "@/lib/store";
@@ -41,7 +43,8 @@ function StatusDropdown({
   tableId: string;
   currentStatus: TableStatus;
 }) {
-  const { updateTableStatus } = useAdminStore();
+  const { updateTableStatus, showNotice } = useAdminStore();
+  const { can } = useAccess();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -56,14 +59,28 @@ function StatusDropdown({
 
   const cfg = tableStatusConfig[currentStatus];
 
+  // Without the permission the status is shown, not offered.
+  if (!can("tables.set_status")) {
+    return (
+      <span className="flex items-center gap-1.5 px-2 py-1">
+        <span className={cn("w-2 h-2 rounded-full", cfg.dot)} />
+        <span className="text-xs text-[var(--color-on-surface-variant)]">{cfg.label}</span>
+      </span>
+    );
+  }
+
   return (
     <div className="relative" ref={ref}>
       <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`Status: ${cfg.label}. Ändern`}
         onClick={(e) => {
           e.stopPropagation();
           setOpen(!open);
         }}
-        className="flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-[var(--color-surface-container-low)] transition-colors"
+        className="flex items-center gap-1.5 px-2 min-h-9 [@media(pointer:coarse)]:min-h-11 rounded-md hover:bg-[var(--color-surface-container-low)] transition-colors"
       >
         <span className={cn("w-2 h-2 rounded-full", cfg.dot)} />
         <span className="text-xs text-[var(--color-on-surface-variant)]">{cfg.label}</span>
@@ -79,13 +96,17 @@ function StatusDropdown({
             return (
               <button
                 key={s}
+                type="button"
+                role="menuitem"
                 onClick={(e) => {
                   e.stopPropagation();
-                  updateTableStatus(tableId, s);
                   setOpen(false);
+                  updateTableStatus(tableId, s).catch((err) =>
+                    showNotice({ tone: "error", text: adminErrorMessage(err) }),
+                  );
                 }}
                 className={cn(
-                  "w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-[var(--color-surface-container-low)] transition-colors",
+                  "w-full flex items-center gap-2 px-3 min-h-11 text-sm hover:bg-[var(--color-surface-container-low)] transition-colors",
                   s === currentStatus && "bg-[var(--color-surface-container)]"
                 )}
               >
@@ -101,7 +122,15 @@ function StatusDropdown({
 }
 
 export default function TablesPage() {
-  const { tables, areas, tags, refetchTables, refetchResources } = useAdminStore();
+  const { tables, areas, tags, refetchTables, refetchResources, setSelectedDate } = useAdminStore();
+  const { canAny } = useAccess();
+  const canManage = canAny(["tables.manage", "floorplan.edit"]);
+
+  // Who sits where is a question about today, whatever day the reservation
+  // list was last looking at.
+  useEffect(() => {
+    setSelectedDate(todayStr());
+  }, [setSelectedDate]);
   const tagNameById: Record<string, string> = Object.fromEntries(
     tags.map((t) => [t.id, t.name]),
   );
@@ -141,11 +170,15 @@ export default function TablesPage() {
         subtitle={`${tables.length} Tische in ${areas.length} Bereichen`}
         action={
           <div className="flex items-center gap-2">
+            <QuickWalkInButton />
+            <QuickAddButton />
             <div className="flex items-center rounded-lg bg-[var(--color-surface-container)] p-0.5">
               <button
+                type="button"
+                aria-pressed={viewMode === "list"}
                 onClick={() => setViewMode("list")}
                 className={cn(
-                  "flex items-center gap-1.5 px-3 h-7 rounded-md text-xs font-bold uppercase tracking-[0.04em] transition-colors",
+                  "flex items-center gap-1.5 px-3 h-8 max-md:h-10 rounded-md text-sm font-medium transition-colors",
                   viewMode === "list"
                     ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
                     : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
@@ -155,9 +188,11 @@ export default function TablesPage() {
                 Liste
               </button>
               <button
+                type="button"
+                aria-pressed={viewMode === "floorplan"}
                 onClick={() => setViewMode("floorplan")}
                 className={cn(
-                  "flex items-center gap-1.5 px-3 h-7 rounded-md text-xs font-bold uppercase tracking-[0.04em] transition-colors",
+                  "flex items-center gap-1.5 px-3 h-8 max-md:h-10 rounded-md text-sm font-medium transition-colors",
                   viewMode === "floorplan"
                     ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
                     : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
@@ -167,14 +202,16 @@ export default function TablesPage() {
                 Raumplan
               </button>
             </div>
-            <Link
-              href="/admin/settings/tables"
-              className="flex items-center gap-1.5 px-3 h-7 rounded-md text-xs text-[var(--color-on-surface-variant)] bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)]"
-              title="Tische bearbeiten"
-            >
-              <Settings className="w-3 h-3" />
-              Verwalten
-            </Link>
+            {canManage && (
+              <Link
+                href="/admin/settings/tables"
+                className="flex items-center gap-1.5 px-3 h-9 max-md:h-11 rounded-md text-sm text-[var(--color-on-surface-variant)] bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)]"
+                title="Tische und Raumplan bearbeiten"
+              >
+                <Settings className="w-3.5 h-3.5" />
+                Verwalten
+              </Link>
+            )}
           </div>
         }
       />
@@ -216,8 +253,10 @@ export default function TablesPage() {
                 <button
                   key={area}
                   onClick={() => setSelectedArea(area)}
+                  type="button"
+                  aria-pressed={selectedArea === area}
                   className={cn(
-                    "px-3 h-7 rounded-full text-xs font-bold uppercase tracking-[0.04em] transition-colors",
+                    "px-3 min-h-9 [@media(pointer:coarse)]:min-h-11 rounded-md text-sm font-medium transition-colors",
                     selectedArea === area
                       ? "bg-[var(--color-primary)] text-white"
                       : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]"
@@ -296,18 +335,10 @@ export default function TablesPage() {
                       {table.minCapacity}–{table.maxCapacity} Personen
                     </p>
 
-                    {table.tags.length > 0 && (
-                      <div className="flex flex-wrap gap-1">
-                        {table.tags.map((id) => {
-                          const name = tagNameById[id];
-                          if (!name) return null;
-                          return (
-                            <Badge key={id} variant="muted">
-                              {name}
-                            </Badge>
-                          );
-                        })}
-                      </div>
+                    {table.tags.some((id) => tagNameById[id]) && (
+                      <p className="text-xs text-[var(--color-on-surface-variant)] break-words">
+                        {table.tags.map((id) => tagNameById[id]).filter(Boolean).join(", ")}
+                      </p>
                     )}
 
                     <div className="pt-2 border-t border-[var(--color-surface-container)]">
