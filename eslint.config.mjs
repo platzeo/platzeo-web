@@ -26,6 +26,15 @@ const eslintConfig = defineConfig([
       "no-empty-pattern": "off",
     },
   },
+  {
+    // The embed loader runs as it is on other people's websites and is
+    // written in ES5 for old browsers, where `catch` cannot go without its
+    // parameter. An unused one is therefore not a finding in this file.
+    files: ["public/widget.js"],
+    rules: {
+      "@typescript-eslint/no-unused-vars": ["warn", { caughtErrors: "none" }],
+    },
+  },
 ]);
 
 export default eslintConfig;
