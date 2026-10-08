@@ -11,14 +11,16 @@ const navItems = [
 
 /**
  * `overlay` is the home page variant: white, not sticky, sitting on top of
- * the hero photo. Everywhere else the nav is a sticky white bar.
+ * the hero photo. It is placed over the top of its positioned parent, so it
+ * can stand before `<main>` in the document while the hero is the first
+ * section inside it. Everywhere else the nav is a sticky white bar.
  */
 export function MarketingNav({ overlay = false }: { overlay?: boolean }) {
   return (
     <header
       className={
         overlay
-          ? "relative z-10 font-display text-white"
+          ? "absolute inset-x-0 top-0 z-10 font-display text-white"
           : "sticky top-0 z-50 border-b border-[var(--color-surface-container)] bg-[var(--color-surface-container-lowest)] font-display text-[var(--color-on-surface-variant)]"
       }
     >

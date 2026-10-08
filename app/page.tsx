@@ -71,7 +71,7 @@ function ArrowLink({
 /* ─── Hero ─────────────────────────────────────────────────────── */
 function Hero() {
   return (
-    <section className="relative flex min-h-[680px] flex-col justify-between bg-[var(--color-primary-hover)] text-white lg:min-h-[780px]">
+    <section className="relative flex min-h-[680px] flex-col justify-end bg-[var(--color-primary-hover)] pt-16 text-white lg:min-h-[780px] lg:pt-20">
       {/* eslint-disable-next-line @next/next/no-img-element -- sized WebP files with their own srcSet */}
       <img
         src="/photos/terrace-1600.webp"
@@ -90,8 +90,6 @@ function Hero() {
             "linear-gradient(180deg, rgba(8,22,15,0.62) 0%, rgba(8,22,15,0.12) 32%, rgba(8,22,15,0.84) 82%, rgba(8,22,15,0.9) 100%)",
         }}
       />
-
-      <MarketingNav overlay />
 
       <div className="marketing-gutter relative pb-10 pt-24 lg:pb-[72px] lg:pt-[120px]">
         <h1 className="text-[clamp(2rem,10.4vw,2.5rem)] font-extrabold leading-[1.02] tracking-[-0.035em] sm:text-6xl lg:text-[clamp(4rem,6.2vw,5.75rem)] lg:leading-none">
@@ -482,8 +480,11 @@ export default function HomePage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(organisationJsonLd) }}
       />
       <SkipLink />
-      <Hero />
+      {/* The nav lies over the hero photo but stands before <main>, so the
+          skip link lands on the hero with its heading and main button. */}
+      <MarketingNav overlay />
       <main id="inhalt" tabIndex={-1} className="outline-none">
+        <Hero />
         <Beta />
         <BookingPage />
         <Features />
