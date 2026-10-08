@@ -84,6 +84,27 @@ export function isDrawn(r: { status: ReservationStatus }): boolean {
  * request is made. A failed request leaves the calendar as it is: the days
  * are then simply not marked.
  */
+/**
+ * Shown instead of a view whose reservations did not load. Without it the
+ * week called every day "Geschlossen" (no opening hours had arrived), the
+ * month was empty and the occupancy read "0 Reservierungen": a failed load
+ * is not a day without guests.
+ */
+export function CalendarLoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div role="alert" className="flex flex-col items-center justify-center gap-4 h-64 px-6 text-center">
+      <p className="text-sm text-[var(--color-on-surface)] max-w-sm">{message}</p>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="h-11 px-5 rounded-[6px] text-sm font-medium bg-[var(--color-surface-container-high)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-highest)] transition-colors"
+      >
+        Erneut versuchen
+      </button>
+    </div>
+  );
+}
+
 export function useClosures(): CalendarClosure[] {
   const { can } = useAccess();
   const allowed = can("settings.read");

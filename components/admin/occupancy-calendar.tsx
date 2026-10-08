@@ -19,7 +19,9 @@ import {
   useClosures,
   type CalendarReservation,
   type CalendarShift,
+  CalendarLoadError,
 } from "@/components/admin/calendar-parts";
+import { adminErrorMessage } from "@/lib/admin-errors";
 
 type OccReservation = CalendarReservation;
 
@@ -121,6 +123,10 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [tables, setTables] = useState<OccTable[]>([]);
   const [loading, setLoading] = useState(true);
+  // Why the shown range could not be loaded; null once it has arrived.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  const loadedRange = useRef("");
   // Days entered as closed (a holiday, the company holiday).
   const closures = useClosures();
 
@@ -161,15 +167,23 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
         setReservations(weekData.reservations || []);
         setShifts(weekData.shifts || []);
         setTables(tableData || []);
+        loadedRange.current = `${fromStr}|${toStr}`;
+        setLoadError(null);
       })
-      .catch(() => {})
+      .catch((err) => {
+        // A refresh in the background may fail quietly: what is on screen is
+        // still true enough. A range that never arrived says so.
+        if (!cancelled && loadedRange.current !== `${fromStr}|${toStr}`) {
+          setLoadError(adminErrorMessage(err, "Der Kalender konnte nicht geladen werden."));
+        }
+      })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [fromStr, toStr, realtimeTick]);
+  }, [fromStr, toStr, realtimeTick, retry]);
 
   const dayOfWeek = (date.getDay() + 6) % 7;
 
@@ -453,6 +467,8 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
           <div className="flex items-center justify-center h-64">
             <Loader2 className="w-5 h-5 animate-spin text-[var(--color-outline)]" />
           </div>
+        ) : loadError ? (
+          <CalendarLoadError message={loadError} onRetry={() => setRetry((n) => n + 1)} />
         ) : (
           <div className="p-4 sm:p-6">
             {/* Header */}

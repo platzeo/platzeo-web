@@ -23,7 +23,9 @@ import {
   useRestaurantMinute,
   type CalendarReservation,
   type CalendarShift,
+  CalendarLoadError,
 } from "@/components/admin/calendar-parts";
+import { adminErrorMessage } from "@/lib/admin-errors";
 
 /* ── Helpers ──────────────────────────────────────────────────────── */
 
@@ -67,6 +69,10 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
   const [reservations, setReservations] = useState<CalendarReservation[]>([]);
   const [shifts, setShifts] = useState<CalendarShift[]>([]);
   const [loading, setLoading] = useState(true);
+  // Why the shown range could not be loaded; null once it has arrived.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  const loadedRange = useRef("");
   // Days entered as closed (a holiday, the company holiday).
   const closures = useClosures();
 
@@ -94,15 +100,23 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
         if (cancelled) return;
         setReservations(data.reservations || []);
         setShifts(data.shifts || []);
+        loadedRange.current = `${from}|${to}`;
+        setLoadError(null);
       })
-      .catch(() => {})
+      .catch((err) => {
+        // A refresh in the background may fail quietly: what is on screen is
+        // still true enough. A range that never arrived says so.
+        if (!cancelled && loadedRange.current !== `${from}|${to}`) {
+          setLoadError(adminErrorMessage(err, "Der Kalender konnte nicht geladen werden."));
+        }
+      })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [from, to, realtimeTick]);
+  }, [from, to, realtimeTick, retry]);
 
   function prevWeek() {
     setWeekStart((d) => addDays(d, -7));
@@ -204,6 +218,8 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
           <div className="flex items-center justify-center h-64">
             <Loader2 className="w-5 h-5 animate-spin text-[var(--color-outline)]" />
           </div>
+        ) : loadError ? (
+          <CalendarLoadError message={loadError} onRetry={() => setRetry((n) => n + 1)} />
         ) : (
           <div style={{ minWidth: `${GRID_MIN_WIDTH}px` }}>
             {/* ── Day headers ───────────────────────────────────── */}
