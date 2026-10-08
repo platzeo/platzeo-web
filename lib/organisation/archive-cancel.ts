@@ -49,7 +49,8 @@ type Booking = typeof resourceBookings.$inferSelect;
 export type CancelledAhead = {
   reservations: Array<{ before: Reservation; after: Reservation; guest: Guest | null }>;
   signups: Array<{ signup: Signup; event: EventRow }>;
-  bookings: Array<{ booking: Booking; guest: Guest | null; resourceName: string }>;
+  /** `wasRequest`: still open when it was cancelled, so the guest never had a booking. */
+  bookings: Array<{ booking: Booking; guest: Guest | null; resourceName: string; wasRequest: boolean }>;
 };
 
 export type CancelAheadReport = {
@@ -200,7 +201,7 @@ export async function cancelBookingsAhead(
         },
         tx,
       );
-      cancelledBookings.push({ booking, guest: was.guest, resourceName });
+      cancelledBookings.push({ booking, guest: was.guest, resourceName, wasRequest: was.booking.status === "pending" });
     }
   }
 
@@ -312,13 +313,15 @@ export async function announceCancelledAhead(restaurant: Restaurant, cancelled: 
     );
   }
 
-  for (const { booking, guest, resourceName } of cancelled.bookings) {
+  for (const { booking, guest, resourceName, wasRequest } of cancelled.bookings) {
     if (!guest || !canMail(guest.email)) {
       withoutAddress++;
       continue;
     }
     jobs.push(() =>
-      sendBookingCancelledMail(forMail, resourceName, booking, guest).catch((err) => {
+      // `booking` is the row after the update, so its status no longer tells
+      // a request from a booking: a request gets the declined wording.
+      sendBookingCancelledMail(forMail, resourceName, booking, guest, { declined: wasRequest }).catch((err) => {
         console.error("[archive] activity cancellation mail failed", { bookingId: booking.id, err });
         return false;
       }),
