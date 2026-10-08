@@ -107,6 +107,21 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // The widget loader runs on other people's websites.
+        // - Any origin may read it. Without that, a tag with `crossorigin`
+        //   or `type="module"` was refused by the browser, and a site that
+        //   demands CORP for everything it embeds could not load it.
+        // - One hour in the browser instead of a request on every page view
+        //   (public files are served with max-age=0). Not longer: a fix to
+        //   the loader has to reach every website within the hour.
+        source: "/widget.js",
+        headers: [
+          { key: "Access-Control-Allow-Origin", value: "*" },
+          { key: "Cross-Origin-Resource-Policy", value: "cross-origin" },
+          { key: "Cache-Control", value: "public, max-age=3600" },
+        ],
+      },
+      {
         // SVG files in the uploads folder. Nothing can upload one any more
         // (app/api/admin/upload converts to WebP), but old ones may still be
         // there, and an SVG opened as a page runs its scripts in our origin.
