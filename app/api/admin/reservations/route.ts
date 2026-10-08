@@ -356,24 +356,10 @@ export async function POST(request: NextRequest) {
             return a.maxCapacity - b.maxCapacity;
           });
 
-        if (capacityMatches.length === 0) {
-          const anyTooSmall = usable.some((t) => t.maxCapacity < partySize);
-          const anyTooLarge = usable.some((t) => t.minCapacity > partySize);
-          if (anyTooSmall && !anyTooLarge) {
-            throw new BookingConflictError(
-              `Kein Tisch verfügbar – alle Tische sind für ${partySize} Personen zu klein`,
-            );
-          }
-          if (anyTooLarge && !anyTooSmall) {
-            throw new BookingConflictError(
-              `Kein Tisch verfügbar – alle Tische haben eine zu hohe Mindestkapazität für ${partySize} Personen`,
-            );
-          }
-          throw new BookingConflictError(
-            `Kein passender Tisch für ${partySize} Personen vorhanden`,
-          );
-        }
-
+        // No single table is made for a party of this size (the group of
+        // 14, the wedding of 60): the reservation is entered without a
+        // table and staff assign tables or a combination afterwards.
+        // Refusing it would leave staff no way to enter the group at all.
         for (const table of capacityMatches) {
           if (!blockOf(table)) {
             tableId = table.id;
@@ -381,7 +367,7 @@ export async function POST(request: NextRequest) {
           }
         }
 
-        if (!tableId) {
+        if (!tableId && capacityMatches.length > 0) {
           throw new BookingConflictError(
             `Alle passenden Tische sind am ${formatDateDE(date)} um ${time.slice(0, 5)} Uhr bereits belegt`,
           );

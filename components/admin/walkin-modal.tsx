@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { useAdminStore } from "@/lib/store";
+import { adminErrorMessage } from "@/lib/admin-errors";
 import { timeStrInTz, todayStr } from "@/lib/dates";
 import { Link2, Users, Clock, AlertTriangle, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -22,11 +23,16 @@ function isOversized(maxCapacity: number, partySize: number): boolean {
 }
 
 export function WalkInModal() {
-  const { modal, closeModal, addReservation, restaurant } = useAdminStore();
+  const { modal, closeModal, addReservation, restaurant, showNotice } = useAdminStore();
   const open = modal.type === "new-reservation" && !!modal.walkIn;
+  // Started from a table ("Walk-in platzieren" in its info panel): that
+  // table comes first.
+  const presetTableId = open && modal.type === "new-reservation" ? modal.tableId ?? "" : "";
 
   const today = todayStr();
-  const maxPartySize = restaurant?.maxPartySize ?? 10;
+  // The quick buttons cover the usual sizes; a larger group is typed in.
+  // (`maxPartySize` is the limit for online bookings, not for the door.)
+  const quickSizes = Math.min(12, Math.max(10, restaurant?.maxPartySize ?? 10));
 
   const [partySize, setPartySize] = useState(2);
   const [displayedPartySize, setDisplayedPartySize] = useState(2);
@@ -126,13 +132,15 @@ export function WalkInModal() {
     setSubmitting(tableId);
     setSubmitError(null);
     try {
+      // No guest data: the server books every walk-in on the restaurant's
+      // one anonymous walk-in guest (lib/guest-placeholder.ts).
       await addReservation({
         date: today,
         time,
         partySize,
         firstName: "Walk-in",
-        lastName: `${time} · ${partySize}P`,
-        email: `${Date.now()}@walkin.platzeo.de`,
+        lastName: "",
+        email: "",
         phone: "",
         tableId,
         combinedTableIds: combined.length > 1 ? combined : undefined,
@@ -140,13 +148,28 @@ export function WalkInModal() {
         source: "walkin",
         status: "seated",
       });
-    } catch (err: any) {
-      setSubmitError(err.message || "Fehler beim Platzieren");
+      const names = (combined.length > 1 ? combined : [tableId])
+        .map((id) => tables.find((t) => t.id === id)?.name)
+        .filter(Boolean)
+        .join(" + ");
+      showNotice({
+        text: `Walk-in mit ${partySize} ${partySize === 1 ? "Person" : "Personen"} an ${names ? `Tisch ${names}` : "den Tisch"} gesetzt.`,
+      });
+    } catch (err) {
+      setSubmitError(adminErrorMessage(err, "Der Walk-in konnte nicht platziert werden."));
       setSubmitting(null);
     }
   }
 
-  const partyOptions = Array.from({ length: maxPartySize }, (_, i) => i + 1);
+  const partyOptions = Array.from({ length: quickSizes }, (_, i) => i + 1);
+
+  // The table the dialog was opened for.
+  const presetTable = presetTableId ? tables.find((t) => t.id === presetTableId) : undefined;
+  const presetFree = !!presetTable && presetTable.status !== "maintenance" && !presetTable.isBooked;
+  // It gets a card of its own at the top; the lists show the others.
+  const others = <T extends { id: string }>(list: T[]) =>
+    presetFree ? list.filter((t) => t.id !== presetTableId) : list;
+  const presetFits = !!presetTable && presetTable.fitsPartySize;
   const hasAnyFit = recommended.length + recommendedCombos.length + fallback.length > 0;
   const hasPriorData = tables.length > 0 || combinations.length > 0;
   const showInitialLoading = loading && !hasPriorData;
@@ -158,7 +181,7 @@ export function WalkInModal() {
         <div>
           <div className="flex items-center gap-2 mb-3">
             <Users className="w-4 h-4 text-[var(--color-on-surface-variant)]" />
-            <span className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+            <span className="text-sm font-semibold text-[var(--color-on-surface)]">
               Anzahl Personen
             </span>
           </div>
@@ -179,6 +202,24 @@ export function WalkInModal() {
               </button>
             ))}
           </div>
+          <div className="flex items-center gap-2 mt-3 text-sm text-[var(--color-on-surface-variant)]">
+            <label htmlFor="walkin-party-size">Größere Gruppe:</label>
+            <input
+              id="walkin-party-size"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={200}
+              value={partySize > quickSizes ? partySize : ""}
+              placeholder={String(quickSizes + 1)}
+              onChange={(e) => {
+                const n = parseInt(e.target.value, 10);
+                if (Number.isFinite(n) && n >= 1) setPartySize(Math.min(200, n));
+              }}
+              className="input-underline w-20 h-11 text-center text-base font-display font-semibold text-[var(--color-on-surface)] bg-transparent"
+            />
+            <span>Personen</span>
+          </div>
         </div>
 
         {/* Time + Tag filter */}
@@ -190,7 +231,8 @@ export function WalkInModal() {
               type="time"
               value={time}
               onChange={(e) => setTime(e.target.value)}
-              className="bg-transparent font-mono text-sm text-[var(--color-on-surface)] border-b border-[var(--color-surface-container-high)] focus:border-[var(--color-primary)] outline-none px-1"
+              aria-label="Uhrzeit"
+              className="bg-transparent font-mono text-base text-[var(--color-on-surface)] border-b border-[var(--color-surface-container-high)] focus:border-[var(--color-primary)] outline-none px-1 min-h-11"
             />
           </div>
           <div className="flex-1 min-w-0 sm:max-w-xs">
@@ -205,9 +247,36 @@ export function WalkInModal() {
 
         {/* Table cards */}
         <div>
-          <div className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
-            Verfügbare Tische für {displayedPartySize} {displayedPartySize === 1 ? "Person" : "Personen"}
+          <div className="text-sm font-semibold text-[var(--color-on-surface)] mb-2">
+            Freie Tische für {displayedPartySize} {displayedPartySize === 1 ? "Person" : "Personen"}
           </div>
+
+          {presetTable && !showInitialLoading && !presetFree && (
+            <p className="text-sm text-[var(--color-warning,#7a5d00)] bg-[var(--color-warning-container,#fff3cd)] rounded px-3 py-2 mb-2">
+              Tisch {presetTable.name} ist gerade nicht frei. Bitte einen anderen Tisch wählen.
+            </p>
+          )}
+          {presetTable && !showInitialLoading && presetFree && (
+            <div className="mb-3 grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <TableCard
+                name={presetTable.name}
+                area={presetTable.area}
+                capacity={formatCap(presetTable.minCapacity, presetTable.maxCapacity)}
+                hint={
+                  presetFits
+                    ? presetTable.hasWarning
+                      ? `Ausgewählter Tisch · Folge-Res. ${presetTable.warningTime}`
+                      : "Ausgewählter Tisch"
+                    : `Nicht für ${displayedPartySize} ${displayedPartySize === 1 ? "Person" : "Personen"} vorgesehen`
+                }
+                warning={!presetFits || presetTable.hasWarning}
+                recommended={presetFits}
+                busy={submitting === presetTable.id}
+                disabled={!!submitting || loading}
+                onClick={() => seat(presetTable.id, [presetTable.id])}
+              />
+            </div>
+          )}
 
           {showInitialLoading && (
             <div className="py-8 text-center text-xs text-[var(--color-outline)]">
@@ -218,7 +287,7 @@ export function WalkInModal() {
           {!showInitialLoading && !hasAnyFit && !loading && (
             <div className="py-8 text-center">
               <p className="text-sm text-[var(--color-on-surface-variant)]">
-                Kein passender Tisch verfügbar
+                Gerade ist kein passender Tisch frei.
               </p>
             </div>
           )}
@@ -238,7 +307,7 @@ export function WalkInModal() {
               )}
               aria-busy={loading || undefined}
             >
-              {recommended.map((t) => (
+              {others(recommended).map((t) => (
                 <TableCard
                   key={t.id}
                   name={t.name}
@@ -266,7 +335,7 @@ export function WalkInModal() {
                   />
                 );
               })}
-              {fallback.map((t) => {
+              {others(fallback).map((t) => {
                 const oversized = isOversized(t.maxCapacity, displayedPartySize);
                 const tagMiss =
                   hasTagRequirement &&
@@ -363,10 +432,8 @@ function TableCard({
           </span>
         </div>
         <span className={cn(
-          "text-xs font-bold px-2 py-0.5 rounded-full flex-shrink-0",
-          recommended
-            ? "bg-[var(--color-primary)] text-white"
-            : "bg-[var(--color-surface-container-highest)] text-[var(--color-on-surface-variant)]",
+          "text-sm font-semibold flex-shrink-0",
+          recommended ? "text-[var(--color-primary)]" : "text-[var(--color-on-surface-variant)]",
         )}>
           {capacity}
         </span>
