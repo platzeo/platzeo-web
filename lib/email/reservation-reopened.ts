@@ -12,17 +12,14 @@ import { escapeHtml as h } from "@/lib/security";
 import { sendMail } from "./transport";
 import { withRestaurantBrand } from "./brand";
 import {
-  BORDER_COLOR,
-  BRAND_GREEN,
   TEXT_PRIMARY,
-  TEXT_SECONDARY,
   detailRow,
   detailTable,
   formatEmailDate,
   headline,
   layout,
   paragraph,
-  telHref,
+  restaurantContactLine,
   type EmailLang,
 } from "./templates";
 
@@ -38,8 +35,7 @@ const COPY = {
     dateTime: "Datum &amp; Uhrzeit",
     persons: "Personen",
     time: (time: string) => `${h(time)} Uhr`,
-    contact: (restaurant: string) => `Bei Fragen erreichen Sie <strong>${h(restaurant)}</strong>`,
-    contactAt: "unter",
+    contact: "Bei Fragen erreichen Sie",
   },
   en: {
     subject: (restaurant: string) => `Your request is open again – ${restaurant}`,
@@ -52,8 +48,7 @@ const COPY = {
     dateTime: "Date &amp; time",
     persons: "Guests",
     time: (time: string) => h(time),
-    contact: (restaurant: string) => `For questions, please contact <strong>${h(restaurant)}</strong>`,
-    contactAt: "at",
+    contact: "For questions, please contact",
   },
 } as const;
 
@@ -78,12 +73,10 @@ export function reservationReopenedHtml(data: ReservationReopenedMail): string {
   const lang: EmailLang = data.lang === "en" ? "en" : "de";
   const c = COPY[lang];
   const name = `${data.guestFirstName} ${data.guestLastName}`.trim();
-  const phone = (data.restaurantPhone ?? "").trim();
-  const contact = phone
-    ? `<p style="margin:8px 0 0;padding-top:20px;border-top:1px solid ${BORDER_COLOR};font-size:14px;color:${TEXT_SECONDARY};line-height:1.6;">
-  ${c.contact(data.restaurantName)} ${c.contactAt} <a href="${telHref(phone)}" style="color:${BRAND_GREEN};text-decoration:none;font-weight:600;">${h(phone)}</a>.
-</p>`
-    : "";
+  const contact = restaurantContactLine(
+    { lang, restaurantName: data.restaurantName, restaurantPhone: data.restaurantPhone, restaurantEmail: data.restaurantEmail },
+    c.contact,
+  );
   return layout(
     `
     ${headline(c.title, TEXT_PRIMARY)}

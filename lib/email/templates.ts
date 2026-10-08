@@ -9,6 +9,8 @@ export interface ReservationEmailData {
   restaurantName: string;
   restaurantAddress: string;
   restaurantPhone: string;
+  /** The restaurant's contact address: with one, an answer to the mail reaches it. */
+  restaurantEmail?: string | null;
   date: string; // formatted, e.g. "Mittwoch, 15. April 2026"
   time: string; // e.g. "19:00"
   partySize: number;
@@ -61,6 +63,10 @@ const COPY = {
     manageHint: "Hier k&ouml;nnen Sie Ihre Reservierung einsehen oder stornieren.",
     linkFallback: "Falls der Button nicht funktioniert, kopieren Sie diesen Link in Ihren Browser:",
     contactAt: "unter",
+    contactByReply: "mit einer Antwort auf diese E-Mail",
+    noReply: "Auf diese E-Mail k&ouml;nnen Sie nicht antworten.",
+    noReplyManage: "Ansehen und stornieren k&ouml;nnen Sie &uuml;ber den Link oben.",
+    noReplyAsk: (r: string) => `Bei Fragen wenden Sie sich bitte direkt an <strong>${h(r)}</strong>.`,
     confirmed: {
       kicker: "Best&auml;tigung",
       title: "Ihre Reservierung ist best&auml;tigt",
@@ -196,6 +202,10 @@ const COPY = {
     manageHint: "View or cancel your reservation here.",
     linkFallback: "If the button does not work, copy this link into your browser:",
     contactAt: "at",
+    contactByReply: "by replying to this email",
+    noReply: "You cannot reply to this email.",
+    noReplyManage: "Use the link above to view or cancel.",
+    noReplyAsk: (r: string) => `If you have questions, please contact <strong>${h(r)}</strong> directly.`,
     confirmed: {
       kicker: "Confirmation",
       title: "Your reservation is confirmed",
@@ -528,16 +538,45 @@ function telHref(phone: string): string {
   return digits ? `tel:${digits}` : "#";
 }
 
+/** Whether an answer to the mail reaches the restaurant (as transport.ts decides on Reply-To). */
+function canReplyTo(address: string | null | undefined): boolean {
+  return !!address && /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/.test(address.trim());
+}
+
+/**
+ * How the guest reaches the restaurant, as the last line of a mail.
+ *
+ * The sender is a no-reply mailbox. With a phone number the line names it;
+ * with only a contact address it says that an answer to the mail arrives;
+ * with neither it says plainly that the mail cannot be answered and points
+ * to the manage link, where the mail has one. It used to end "erreichen Sie
+ * <name>." with no way to do so, and an answer went nowhere (S2GU-03, FG-01).
+ */
 function restaurantContactLine(
-  data: Pick<ReservationEmailData, "lang" | "restaurantName" | "restaurantPhone">,
+  data: Pick<ReservationEmailData, "lang" | "restaurantName"> & {
+    restaurantPhone?: string | null;
+    restaurantEmail?: string | null;
+    manageUrl?: string | null;
+    /** No rule above the line (the block before it ends with one). */
+    plain?: boolean;
+  },
   intro: string,
 ): string {
-  const hasPhone = !!data.restaurantPhone;
-  const phoneLink = hasPhone
-    ? ` ${copy(data.lang).contactAt} <a href="${telHref(data.restaurantPhone)}" style="color:${BRAND_GREEN};text-decoration:none;font-weight:600;white-space:nowrap;">${h(data.restaurantPhone)}</a>`
-    : "";
-  return `<p style="margin:24px 0 0;padding-top:20px;border-top:1px solid ${BORDER_COLOR};font-size:14px;color:${TEXT_SECONDARY};line-height:1.6;">
-  ${intro} <strong>${h(data.restaurantName)}</strong>${phoneLink}.
+  const c = copy(data.lang);
+  const phone = (data.restaurantPhone ?? "").trim();
+  const canReply = canReplyTo(data.restaurantEmail);
+  const name = `<strong>${h(data.restaurantName)}</strong>`;
+  let text: string;
+  if (phone) {
+    text = `${intro} ${name} ${c.contactAt} <a href="${telHref(phone)}" style="color:${BRAND_GREEN};text-decoration:none;font-weight:600;white-space:nowrap;">${h(phone)}</a>.${canReply ? "" : ` ${c.noReply}`}`;
+  } else if (canReply) {
+    text = `${intro} ${name} ${c.contactByReply}.`;
+  } else {
+    text = `${c.noReply} ${data.manageUrl ? c.noReplyManage : c.noReplyAsk(data.restaurantName)}`;
+  }
+  const frame = data.plain ? "margin:0;" : `margin:24px 0 0;padding-top:20px;border-top:1px solid ${BORDER_COLOR};`;
+  return `<p style="${frame}font-size:14px;color:${TEXT_SECONDARY};line-height:1.6;">
+  ${text}
 </p>`;
 }
 
@@ -688,16 +727,15 @@ export function bookingVerificationHtml(data: {
   partySize: number;
   restaurantAddress?: string;
   restaurantPhone?: string;
+  restaurantEmail?: string | null;
 }): string {
   const lang: EmailLang = data.lang === "en" ? "en" : "de";
   const c = copy(lang);
   const address = data.restaurantAddress?.trim();
-  const contact = data.restaurantPhone
-    ? restaurantContactLine(
-        { lang, restaurantName: data.restaurantName, restaurantPhone: data.restaurantPhone },
-        c.confirmed.contact,
-      )
-    : "";
+  const contact = restaurantContactLine(
+    { lang, restaurantName: data.restaurantName, restaurantPhone: data.restaurantPhone, restaurantEmail: data.restaurantEmail },
+    c.confirmed.contact,
+  );
   return layout(`
     ${kicker(c.verification.kicker)}
     ${headline(c.verification.title)}
@@ -962,6 +1000,7 @@ export function eventSignupConfirmedHtml(data: {
   guestName: string;
   restaurantName: string;
   restaurantPhone: string;
+  restaurantEmail?: string | null;
   eventTitle: string;
   date: string;
   time: string;
@@ -974,9 +1013,10 @@ export function eventSignupConfirmedHtml(data: {
 }): string {
   const lang: EmailLang = data.lang === "en" ? "en" : "de";
   const c = copy(lang);
-  const phoneLine = data.restaurantPhone
-    ? restaurantContactLine({ lang, restaurantName: data.restaurantName, restaurantPhone: data.restaurantPhone }, c.event.contact)
-    : "";
+  const phoneLine = restaurantContactLine(
+    { lang, restaurantName: data.restaurantName, restaurantPhone: data.restaurantPhone, restaurantEmail: data.restaurantEmail, manageUrl: data.manageUrl },
+    c.event.contact,
+  );
   const rows = [
     [c.labels.event, h(data.eventTitle)],
     [c.labels.dateTime, `${h(data.date)}, ${timeLabel(data.time, lang)}`],
@@ -1009,6 +1049,7 @@ export function eventSignupCancelledHtml(data: GuestMailLang & {
   guestName: string;
   restaurantName: string;
   restaurantPhone: string;
+  restaurantEmail?: string | null;
   eventTitle: string;
   date: string;
   time: string;
@@ -1016,9 +1057,10 @@ export function eventSignupCancelledHtml(data: GuestMailLang & {
 }): string {
   const lang: EmailLang = data.lang === "en" ? "en" : "de";
   const c = copy(lang);
-  const phoneLine = data.restaurantPhone
-    ? restaurantContactLine({ lang, restaurantName: data.restaurantName, restaurantPhone: data.restaurantPhone }, c.event.contact)
-    : "";
+  const phoneLine = restaurantContactLine(
+    { lang, restaurantName: data.restaurantName, restaurantPhone: data.restaurantPhone, restaurantEmail: data.restaurantEmail },
+    c.event.contact,
+  );
   return layout(`
     ${headline(c.event.cancelledTitle, TEXT_PRIMARY)}
     ${paragraph(c.greeting(data.guestName))}
@@ -1035,6 +1077,7 @@ export function resourceBookingCancelledHtml(data: GuestMailLang & {
   guestName: string;
   restaurantName: string;
   restaurantPhone: string;
+  restaurantEmail?: string | null;
   resourceName: string;
   date: string;
   time: string;
@@ -1043,9 +1086,10 @@ export function resourceBookingCancelledHtml(data: GuestMailLang & {
 }): string {
   const lang: EmailLang = data.lang === "en" ? "en" : "de";
   const c = copy(lang);
-  const phoneLine = data.restaurantPhone
-    ? restaurantContactLine({ lang, restaurantName: data.restaurantName, restaurantPhone: data.restaurantPhone }, c.resource.contact)
-    : "";
+  const phoneLine = restaurantContactLine(
+    { lang, restaurantName: data.restaurantName, restaurantPhone: data.restaurantPhone, restaurantEmail: data.restaurantEmail },
+    c.resource.contact,
+  );
   return layout(`
     ${headline(c.resource.cancelledTitle, TEXT_PRIMARY)}
     ${paragraph(c.greeting(data.guestName))}
@@ -1062,6 +1106,7 @@ export function resourceBookingConfirmedHtml(data: {
   guestName: string;
   restaurantName: string;
   restaurantPhone: string;
+  restaurantEmail?: string | null;
   resourceName: string;
   date: string;
   time: string;
@@ -1073,9 +1118,10 @@ export function resourceBookingConfirmedHtml(data: {
 }): string {
   const lang: EmailLang = data.lang === "en" ? "en" : "de";
   const c = copy(lang);
-  const phoneLine = data.restaurantPhone
-    ? restaurantContactLine({ lang, restaurantName: data.restaurantName, restaurantPhone: data.restaurantPhone }, c.resource.contact)
-    : "";
+  const phoneLine = restaurantContactLine(
+    { lang, restaurantName: data.restaurantName, restaurantPhone: data.restaurantPhone, restaurantEmail: data.restaurantEmail, manageUrl: data.manageUrl },
+    c.resource.contact,
+  );
   const priceRow = data.priceCents > 0 ? detailRow(c.labels.price, h(formatPrice(data.priceCents, lang)), true) : "";
   const timeRange = timeLabel(`${data.time}–${data.endTime}`, lang);
   return layout(`
@@ -1106,6 +1152,7 @@ export {
   detailRow,
   detailTable,
   telHref,
+  restaurantContactLine,
   BRAND_GREEN,
   TEXT_PRIMARY,
   TEXT_SECONDARY,

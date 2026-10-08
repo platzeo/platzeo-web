@@ -13,15 +13,13 @@ import { escapeHtml as h } from "@/lib/security";
 import { sendMail } from "./transport";
 import { withRestaurantBrand } from "./brand";
 import {
-  BORDER_COLOR,
-  BRAND_GREEN,
   TEXT_MUTED,
   TEXT_PRIMARY,
-  TEXT_SECONDARY,
   formatEmailDate,
   headline,
   layout,
   paragraph,
+  restaurantContactLine,
   type EmailLang,
 } from "./templates";
 
@@ -43,8 +41,7 @@ const COPY = {
     dateTime: "Datum &amp; Uhrzeit",
     persons: "Personen",
     time: (range: string) => `${h(range)} Uhr`,
-    contact: (restaurant: string) => `Bei Fragen erreichen Sie <strong>${h(restaurant)}</strong>`,
-    contactAt: "unter",
+    contact: "Bei Fragen erreichen Sie",
   },
   en: {
     subject: (activity: string) => `Your booking has been cancelled – ${activity}`,
@@ -62,8 +59,7 @@ const COPY = {
     dateTime: "Date &amp; time",
     persons: "Guests",
     time: (range: string) => h(range),
-    contact: (restaurant: string) => `For questions, please contact <strong>${h(restaurant)}</strong>`,
-    contactAt: "at",
+    contact: "For questions, please contact",
   },
 } as const;
 
@@ -100,12 +96,10 @@ export function resourceBookingCancelledByRestaurantHtml(data: ResourceBookingCa
   const c = COPY[lang];
   const date = formatEmailDate(dateStrInTz(data.startsAt), lang);
   const range = `${timeStrInTz(data.startsAt)}–${timeStrInTz(data.endsAt)}`;
-  const phone = (data.restaurantPhone ?? "").trim();
-  const contact = phone
-    ? `<p style="margin:8px 0 0;padding-top:20px;border-top:1px solid ${BORDER_COLOR};font-size:14px;color:${TEXT_SECONDARY};line-height:1.6;">
-  ${c.contact(data.restaurantName)} ${c.contactAt} <a href="tel:${h(phone.replace(/[^0-9+]/g, ""))}" style="color:${BRAND_GREEN};text-decoration:none;font-weight:600;">${h(phone)}</a>.
-</p>`
-    : "";
+  const contact = restaurantContactLine(
+    { lang, restaurantName: data.restaurantName, restaurantPhone: data.restaurantPhone, restaurantEmail: data.restaurantEmail },
+    c.contact,
+  );
   return layout(
     `
     ${headline(data.declined ? c.declinedTitle : c.title, TEXT_PRIMARY)}

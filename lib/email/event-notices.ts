@@ -15,11 +15,10 @@ import {
   headline,
   layout,
   paragraph,
+  restaurantContactLine,
   BORDER_COLOR,
-  BRAND_GREEN,
   TEXT_MUTED,
   TEXT_PRIMARY,
-  TEXT_SECONDARY,
   type EmailLang,
 } from "./templates";
 
@@ -34,8 +33,7 @@ const COPY = {
     dateTime: "Datum und Uhrzeit",
     persons: "Personen",
     time: (t: string) => `${t} Uhr`,
-    contact: (r: string) => `Bei Fragen erreichen Sie ${strong(r)}`,
-    contactAt: "unter",
+    contact: "Bei Fragen erreichen Sie",
     signupCancelled: {
       subject: (title: string) => `Ihre Anmeldung wurde storniert – ${title}`,
       title: "Ihre Anmeldung wurde storniert",
@@ -55,8 +53,7 @@ const COPY = {
     dateTime: "Date and time",
     persons: "Guests",
     time: (t: string) => t,
-    contact: (r: string) => `For questions, please contact ${strong(r)}`,
-    contactAt: "at",
+    contact: "For questions, please contact",
     signupCancelled: {
       subject: (title: string) => `Your sign-up was cancelled – ${title}`,
       title: "Your sign-up was cancelled",
@@ -88,11 +85,6 @@ export interface EventNoticeParams {
   lang?: EmailLang | string | null;
 }
 
-function telHref(phone: string): string {
-  const digits = phone.replace(/[^0-9+]/g, "").replace(/(?!^)\+/g, "");
-  return digits ? `tel:${digits}` : "#";
-}
-
 /** The facts as plain rows under a rule: no box inside the card. */
 function details(rows: [string, string][]): string {
   const body = rows
@@ -111,12 +103,17 @@ function noticeHtml(kind: "signupCancelled" | "eventCancelled", params: EventNot
   const c = COPY[lang];
   const date = formatEmailDate(dateStrInTz(params.eventStartsAt), lang);
   const time = c.time(timeStrInTz(params.eventStartsAt));
-  const phone = (params.restaurantPhone ?? "").trim();
-  const contact = phone
-    ? `<p style="margin:0;font-size:14px;color:${TEXT_SECONDARY};line-height:1.6;">
-  ${c.contact(params.restaurantName)} ${c.contactAt} <a href="${telHref(phone)}" style="color:${BRAND_GREEN};text-decoration:none;font-weight:600;white-space:nowrap;">${h(phone)}</a>.
-</p>`
-    : "";
+  // Without a phone number the line says how else, or that there is no way.
+  const contact = restaurantContactLine(
+    {
+      lang,
+      restaurantName: params.restaurantName,
+      restaurantPhone: params.restaurantPhone,
+      restaurantEmail: params.restaurantEmail,
+      plain: true,
+    },
+    c.contact,
+  );
   return layout(
     `
     ${headline(c[kind].title, TEXT_PRIMARY)}
