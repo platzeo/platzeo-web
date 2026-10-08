@@ -6,6 +6,7 @@ import { z } from "zod";
 import { authorize } from "@/lib/permissions/authorize";
 import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import { recordEvent, diff } from "@/lib/events";
+import { areaNamesLock } from "@/lib/area-names";
 
 // Same rules as POST /api/admin/areas, every field optional.
 const areaUpdateSchema = z.object({
@@ -54,35 +55,44 @@ export async function PUT(
 
   if (Object.keys(updates).length === 0) return apiError("NO_CHANGES");
 
-  if (updates.name !== undefined) {
-    const [clash] = await db
-      .select({ id: areas.id })
+  // A new name is checked and written under the lock of the restaurant's
+  // area names (lib/area-names.ts), like a new area.
+  const newName = updates.name;
+  const result = await db.transaction(async (tx) => {
+    if (newName !== undefined) {
+      await tx.execute(areaNamesLock(ctx.restaurantId));
+      const [clash] = await tx
+        .select({ id: areas.id })
+        .from(areas)
+        .where(
+          and(
+            eq(areas.restaurantId, ctx.restaurantId),
+            sql`lower(btrim(${areas.name})) = ${newName.toLowerCase()}`,
+            ne(areas.id, id),
+          ),
+        )
+        .limit(1);
+      if (clash) return "taken" as const;
+    }
+
+    // The row as it was, for the audit diff.
+    const [before] = await tx
+      .select()
       .from(areas)
-      .where(
-        and(
-          eq(areas.restaurantId, ctx.restaurantId),
-          sql`lower(${areas.name}) = ${updates.name.toLowerCase()}`,
-          ne(areas.id, id),
-        ),
-      )
+      .where(and(eq(areas.id, id), eq(areas.restaurantId, ctx.restaurantId)))
       .limit(1);
-    if (clash) return apiError("NAME_TAKEN", { error: NAME_TAKEN, errors: { name: NAME_TAKEN } });
-  }
 
-  // The row as it was, for the audit diff.
-  const [before] = await db
-    .select()
-    .from(areas)
-    .where(and(eq(areas.id, id), eq(areas.restaurantId, ctx.restaurantId)))
-    .limit(1);
+    const [updated] = await tx
+      .update(areas)
+      .set(updates)
+      .where(and(eq(areas.id, id), eq(areas.restaurantId, ctx.restaurantId)))
+      .returning();
+    return updated ? { before, updated } : null;
+  });
 
-  const [updated] = await db
-    .update(areas)
-    .set(updates)
-    .where(and(eq(areas.id, id), eq(areas.restaurantId, ctx.restaurantId)))
-    .returning();
-
-  if (!updated) return apiError("NOT_FOUND", { error: AREA_NOT_FOUND });
+  if (result === "taken") return apiError("NAME_TAKEN", { error: NAME_TAKEN, errors: { name: NAME_TAKEN } });
+  if (!result) return apiError("NOT_FOUND", { error: AREA_NOT_FOUND });
+  const { before, updated } = result;
 
   await recordEvent(ctx, {
     action: "area.updated",

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { authorize } from "@/lib/permissions/authorize";
 import { apiError, readJson, validationError } from "@/lib/api-errors";
 import { recordEvent } from "@/lib/events";
+import { areaNamesLock } from "@/lib/area-names";
 
 const areaCreateSchema = z.object({
   name: z
@@ -50,30 +51,35 @@ export async function POST(request: NextRequest) {
   const data = parsed.data;
 
   // Two areas with one name cannot be told apart in the table form, the
-  // floor plan filter or the booking page.
-  const [clash] = await db
-    .select({ id: areas.id })
-    .from(areas)
-    .where(
-      and(
-        eq(areas.restaurantId, ctx.restaurantId),
-        sql`lower(${areas.name}) = ${data.name.toLowerCase()}`,
-      ),
-    )
-    .limit(1);
-  if (clash) return apiError("NAME_TAKEN", { error: NAME_TAKEN, errors: { name: NAME_TAKEN } });
-
-  const [area] = await db
-    .insert(areas)
-    .values({
-      restaurantId: ctx.restaurantId,
-      name: data.name,
-      sortOrder: data.sortOrder ?? 0,
-      isActive: data.isActive ?? true,
-      isOnlineBookable: data.isOnlineBookable ?? true,
-      color: data.color ?? null,
-    })
-    .returning();
+  // floor plan filter or the booking page. Check and write under one lock,
+  // so that two requests at the same moment cannot both find the name free.
+  const area = await db.transaction(async (tx) => {
+    await tx.execute(areaNamesLock(ctx.restaurantId));
+    const [clash] = await tx
+      .select({ id: areas.id })
+      .from(areas)
+      .where(
+        and(
+          eq(areas.restaurantId, ctx.restaurantId),
+          sql`lower(btrim(${areas.name})) = ${data.name.toLowerCase()}`,
+        ),
+      )
+      .limit(1);
+    if (clash) return null;
+    const [created] = await tx
+      .insert(areas)
+      .values({
+        restaurantId: ctx.restaurantId,
+        name: data.name,
+        sortOrder: data.sortOrder ?? 0,
+        isActive: data.isActive ?? true,
+        isOnlineBookable: data.isOnlineBookable ?? true,
+        color: data.color ?? null,
+      })
+      .returning();
+    return created;
+  });
+  if (!area) return apiError("NAME_TAKEN", { error: NAME_TAKEN, errors: { name: NAME_TAKEN } });
 
   await recordEvent(ctx, {
     action: "area.created",

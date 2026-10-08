@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Plus, Pencil, Trash2, Globe, Eye, EyeOff, Check, X, LayoutDashboard } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -24,6 +24,9 @@ export function AreaManagement({ variant = "card" }: AreaManagementProps) {
   const [formError, setFormError] = useState("");
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // Set at once, before the next render: Enter pressed twice (or held) must
+  // not send the same name twice.
+  const savingRef = useRef(false);
 
   function startCreate() {
     setEditingId(null);
@@ -51,6 +54,8 @@ export function AreaManagement({ variant = "card" }: AreaManagementProps) {
       setFormError("Name ist erforderlich");
       return;
     }
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       if (editingId) {
@@ -62,6 +67,7 @@ export function AreaManagement({ variant = "card" }: AreaManagementProps) {
     } catch (err) {
       setFormError(adminErrorMessage(err, "Der Bereich konnte nicht gespeichert werden. Bitte versuchen Sie es erneut."));
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
@@ -285,7 +291,7 @@ function AreaInlineForm({
           placeholder={placeholder}
           autoFocus
           onKeyDown={(e) => {
-            if (e.key === "Enter") onSave();
+            if (e.key === "Enter" && !saving && !e.repeat) onSave();
             if (e.key === "Escape") onCancel();
           }}
           className="flex-1 min-w-0 h-7 pointer-coarse:h-11 px-2 rounded-md text-sm pointer-coarse:text-base bg-[var(--color-surface-container-lowest)] border border-[var(--color-outline-variant)] focus:border-[var(--color-primary)] focus:outline-none"

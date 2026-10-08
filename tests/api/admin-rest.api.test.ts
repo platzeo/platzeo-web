@@ -131,6 +131,33 @@ describe("tags", () => {
 });
 
 describe("areas", () => {
+  it("creates one area when the same name arrives several times at once (V2M-D3)", async () => {
+    const name = `Wintergarten ${Date.now()}`;
+    const answers = await Promise.all(
+      [name, ` ${name} `, name.toUpperCase(), name, name.toLowerCase(), name].map((n) =>
+        request("/api/admin/areas", { method: "POST", jar: owner, json: { name: n } }),
+      ),
+    );
+    expect(answers.map((r) => r.status).sort()).toEqual([201, 409, 409, 409, 409, 409]);
+    expect(answers.find((r) => r.status === 409)?.json<{ code: string }>().code).toBe("NAME_TAKEN");
+    const list = (await request("/api/admin/areas", { jar: owner })).json<{ id: string; name: string }[]>();
+    expect(list.filter((a) => a.name.trim().toLowerCase() === name.toLowerCase())).toHaveLength(1);
+
+    // Two renames onto one free name at the same moment: one of them wins.
+    const made = await Promise.all(
+      ["Links", "Rechts"].map((n) =>
+        request("/api/admin/areas", { method: "POST", jar: owner, json: { name: `${n} ${Date.now()}` } }),
+      ),
+    );
+    const target = `Mitte ${Date.now()}`;
+    const renames = await Promise.all(
+      made.map((r) =>
+        request(`/api/admin/areas/${r.json<{ id: string }>().id}`, { method: "PUT", jar: owner, json: { name: target } }),
+      ),
+    );
+    expect(renames.map((r) => r.status).sort()).toEqual([200, 409]);
+  });
+
   it("refuses a second area with the same name on create and on rename", async () => {
     const name = world.a1.area.name;
     const create = await request("/api/admin/areas", { method: "POST", jar: owner, json: { name: ` ${name.toUpperCase()} ` } });
