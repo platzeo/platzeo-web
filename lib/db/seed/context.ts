@@ -49,14 +49,14 @@ export const TABLES = {
   resourceBookings: s.resourceBookings,
   resourceBookingManageTokens: s.resourceBookingManageTokens,
   stripeEvents: s.stripeEvents,
-  // Filled by lib/db/seed-docs.ts, which seed.ts runs after the world.
-  docCategories: s.docCategories,
   // Billing (filled by seed/billing.ts).
   stripeObjects: s.stripeObjects,
   billingPeriods: s.billingPeriods,
   reservationUsage: s.reservationUsage,
   creditLedger: s.creditLedger,
   billingNotifications: s.billingNotifications,
+  // Filled by lib/db/seed-docs.ts, which seed.ts runs after the world.
+  docCategories: s.docCategories,
   docArticles: s.docArticles,
   // Audit history and push registrations (filled by seed/audit.ts).
   auditLog: s.auditLog,
