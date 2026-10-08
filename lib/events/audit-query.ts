@@ -97,7 +97,14 @@ function escapeLike(value: string): string {
 /** Conditions every branch shares. `a` is the table alias. */
 function commonConditions(filter: AuditFilter): SQL[] {
   const out: SQL[] = [];
-  if (filter.area) out.push(sql`a.area = ${filter.area}`);
+  if (filter.area === "billing") {
+    // What the platform changed about an organisation's billing (exemption,
+    // trial end, credits, a replayed Stripe event) is filed under "Plattform"
+    // and belongs under "Abrechnung" just as much.
+    out.push(sql`(a.area = 'billing' OR a.action LIKE 'platform.billing.%')`);
+  } else if (filter.area) {
+    out.push(sql`a.area = ${filter.area}`);
+  }
   if (filter.person) {
     out.push(
       sql`(a.actor_user_id = ${filter.person}::uuid OR (a.entity_type = 'user' AND a.entity_id = ${filter.person}))`,

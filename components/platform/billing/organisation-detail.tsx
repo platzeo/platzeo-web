@@ -352,7 +352,10 @@ export function FailedEventItem({
 
 type Pending =
   | { kind: "exempt"; exempt: boolean }
+  // Asked for while a subscription runs: the dialog says why not, and what to do.
+  | { kind: "exempt_blocked" }
   | { kind: "trial"; day: string }
+  | { kind: "trial_clear" }
   | { kind: "credits"; delta: number; note: string };
 
 function Controls({ org, onChanged }: { org: PlatformOrganisation; onChanged: (message: string) => void }) {
@@ -400,7 +403,7 @@ function Controls({ org, onChanged }: { org: PlatformOrganisation; onChanged: (m
   }
 
   async function send() {
-    if (!confirm) return;
+    if (!confirm || confirm.kind === "exempt_blocked") return;
     setPending(true);
     setError(null);
     try {
@@ -409,7 +412,9 @@ function Controls({ org, onChanged }: { org: PlatformOrganisation; onChanged: (m
           ? { exempt: confirm.exempt }
           : confirm.kind === "trial"
             ? { trialEndsAt: endOfBerlinDay(confirm.day).toISOString() }
-            : { credits: { delta: confirm.delta, note: confirm.note } };
+            : confirm.kind === "trial_clear"
+              ? { trialEndsAt: null }
+              : { credits: { delta: confirm.delta, note: confirm.note } };
       await platformRequest(`/api/platform/organisations/${org.id}/billing`, { method: "PATCH", json: body });
       const message =
         confirm.kind === "exempt"
@@ -418,7 +423,9 @@ function Controls({ org, onChanged }: { org: PlatformOrganisation; onChanged: (m
             : `Die Freistellung von ${org.name} ist aufgehoben.`
           : confirm.kind === "trial"
             ? `Die Testphase von ${org.name} endet am ${fmtDay(confirm.day)}.`
-            : `Das Paketguthaben von ${org.name} wurde geändert.`;
+            : confirm.kind === "trial_clear"
+              ? `Das gespeicherte Ende der Testphase von ${org.name} ist entfernt.`
+              : `Das Paketguthaben von ${org.name} wurde geändert.`;
       if (confirm.kind === "credits") {
         setDelta("");
         setNote("");
@@ -443,18 +450,47 @@ function Controls({ org, onChanged }: { org: PlatformOrganisation; onChanged: (m
         <p className="text-[var(--color-on-surface-variant)] max-w-[62ch]">
           {org.exempt
             ? "Freigestellt: keine Abbuchung, kein Kontingent, kein Restaurant-Limit, nie pausiert."
-            : "Wird regulär abgerechnet. Eine Freistellung hebt Abbuchung, Kontingent und Restaurant-Limit auf; die Organisation wird nie pausiert."}
+            : org.hasLiveSubscription
+              ? "Wird regulär abgerechnet. Freistellen lässt sich die Organisation erst, wenn ihr Abonnement beendet ist: Solange es läuft, wird es weiter abgebucht."
+              : "Wird regulär abgerechnet. Eine Freistellung hebt Abbuchung, Kontingent und Restaurant-Limit auf; die Organisation wird nie pausiert."}
         </p>
         <div>
           <Button
             size="sm"
             variant="secondary"
-            onClick={() => setConfirm({ kind: "exempt", exempt: !org.exempt })}
+            className="max-sm:h-11"
+            onClick={() => {
+              setError(null);
+              setConfirm(
+                org.exempt
+                  ? { kind: "exempt", exempt: false }
+                  : org.hasLiveSubscription
+                    ? { kind: "exempt_blocked" }
+                    : { kind: "exempt", exempt: true },
+              );
+            }}
           >
             {org.exempt ? "Freistellung aufheben" : "Freistellen"}
           </Button>
         </div>
       </div>
+
+      {!trialApplies && org.trialEndsAt && !org.exempt && (
+        <p className="text-[var(--color-on-surface-variant)] max-w-[62ch]" data-testid="stale-trial-end">
+          Für diese Organisation ist noch ein Ende der Testphase gespeichert ({fmtDate(org.trialEndsAt)}). Sie
+          ist nicht in der Testphase; das Datum hat keine Wirkung.{" "}
+          <button
+            type="button"
+            className={`${linkClass} cursor-pointer`}
+            onClick={() => {
+              setError(null);
+              setConfirm({ kind: "trial_clear" });
+            }}
+          >
+            Datum entfernen
+          </button>
+        </p>
+      )}
 
       {trialApplies && (
         <form onSubmit={askTrial} className="grid grid-cols-1 sm:grid-cols-[12rem_auto] gap-x-4 gap-y-2 items-end justify-start">
@@ -472,7 +508,7 @@ function Controls({ org, onChanged }: { org: PlatformOrganisation; onChanged: (m
             />
           </div>
           <div>
-            <Button size="sm" variant="secondary" type="submit">
+            <Button size="sm" variant="secondary" type="submit" className="max-sm:h-11">
               Testphase festlegen
             </Button>
           </div>
@@ -498,7 +534,7 @@ function Controls({ org, onChanged }: { org: PlatformOrganisation; onChanged: (m
         </div>
         <div className="min-w-0">
           <label htmlFor={`${ids}-note`} className="text-xs text-[var(--color-on-surface-variant)]">
-            Grund (steht im Verlauf)
+            Grund (die Inhaberin oder der Inhaber liest ihn im Verlauf des Guthabens)
           </label>
           <input
             id={`${ids}-note`}
@@ -509,7 +545,7 @@ function Controls({ org, onChanged }: { org: PlatformOrganisation; onChanged: (m
           />
         </div>
         <div>
-          <Button size="sm" variant="secondary" type="submit">
+          <Button size="sm" variant="secondary" type="submit" className="max-sm:h-11">
             Guthaben ändern
           </Button>
         </div>
@@ -528,18 +564,47 @@ function Controls({ org, onChanged }: { org: PlatformOrganisation; onChanged: (m
             ? confirm.exempt
               ? "Organisation freistellen"
               : "Freistellung aufheben"
-            : confirm?.kind === "trial"
-              ? "Testphase festlegen"
-              : "Paketguthaben ändern"
+            : confirm?.kind === "exempt_blocked"
+              ? "Freistellen ist noch nicht möglich"
+              : confirm?.kind === "trial"
+                ? "Testphase festlegen"
+                : confirm?.kind === "trial_clear"
+                  ? "Ende der Testphase entfernen"
+                  : "Paketguthaben ändern"
         }
       >
         <div className="text-sm text-[var(--color-on-surface)] space-y-2">
+          {confirm?.kind === "exempt_blocked" && (
+            <div className="space-y-2 leading-relaxed" data-testid="exempt-blocked">
+              <p>
+                {org.name} hat ein laufendes Abonnement im Tarif {org.plan.name}
+                {org.cancelAtPeriodEnd && org.currentPeriodEnd
+                  ? `, gekündigt zum ${fmtDate(org.currentPeriodEnd)}`
+                  : org.currentPeriodEnd
+                    ? `, nächste Abbuchung am ${fmtDate(org.currentPeriodEnd)}`
+                    : ""}
+                . Solange es läuft, wird es weiter abgebucht. Eine Freistellung würde der Inhaberin oder dem
+                Inhaber „keine Kosten“ anzeigen, obwohl die Abbuchung weiterläuft. Deshalb geht sie erst, wenn
+                das Abonnement beendet ist.
+              </p>
+              <p>
+                {org.cancelAtPeriodEnd && org.currentPeriodEnd
+                  ? `Das Abonnement ist bereits gekündigt und endet am ${fmtDate(org.currentPeriodEnd)}. Danach können Sie die Organisation hier freistellen.`
+                  : `So geht es: Die Inhaberin oder der Inhaber kündigt das Abonnement im Restaurant unter „Abrechnung“. Es läuft dann bis zum Ende der bezahlten Periode${org.currentPeriodEnd ? ` (${fmtDate(org.currentPeriodEnd)})` : ""} und endet. Danach können Sie die Organisation hier freistellen; pausiert wird sie dabei nicht mehr.`}
+              </p>
+            </div>
+          )}
+          {confirm?.kind === "trial_clear" && (
+            <p>
+              Das gespeicherte Ende der Testphase ({fmtDate(org.trialEndsAt)}) wird entfernt. Am Abonnement, am
+              Status und an der Abbuchung von {org.name} ändert das nichts.
+            </p>
+          )}
           {confirm?.kind === "exempt" && confirm.exempt && (
             <p>
-              {org.name} wird von der Abrechnung freigestellt: kein Kontingent, kein Restaurant-Limit, nie
-              pausiert.
-              {org.hasLiveSubscription &&
-                " Das laufende Abonnement bei Stripe bleibt bestehen und wird weiter abgebucht, bis es dort gekündigt wird."}
+              {org.name} wird von der Abrechnung freigestellt: keine Abbuchung, kein Kontingent, kein
+              Restaurant-Limit, nie pausiert. Die Inhaberin oder der Inhaber liest auf der Abrechnungsseite
+              „Kostenlos freigeschaltet“.
             </p>
           )}
           {confirm?.kind === "exempt" && !confirm.exempt && (
@@ -567,7 +632,10 @@ function Controls({ org, onChanged }: { org: PlatformOrganisation; onChanged: (m
                 {confirm.delta > 0 ? `+${confirm.delta}` : confirm.delta}
                 {org.packCredits + confirm.delta < 0 && ", nicht unter 0"}).
               </p>
-              <p className="text-[var(--color-on-surface-variant)]">Grund: {confirm.note}</p>
+              <p className="text-[var(--color-on-surface-variant)]">
+                Grund, wie ihn die Inhaberin oder der Inhaber im Verlauf liest: „Anpassung durch Platzeo:{" "}
+                {confirm.note}“
+              </p>
             </>
           )}
           {error && (
@@ -577,19 +645,23 @@ function Controls({ org, onChanged }: { org: PlatformOrganisation; onChanged: (m
           )}
         </div>
         <div className="mt-5 flex flex-wrap justify-end gap-2">
-          <Button size="sm" variant="ghost" onClick={() => setConfirm(null)} disabled={pending}>
-            Abbrechen
+          <Button size="sm" variant="ghost" onClick={() => setConfirm(null)} disabled={pending} className="max-sm:h-11">
+            {confirm?.kind === "exempt_blocked" ? "Schließen" : "Abbrechen"}
           </Button>
-          <Button size="sm" onClick={send} disabled={pending}>
-            {pending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            {confirm?.kind === "exempt"
-              ? confirm.exempt
-                ? "Freistellen"
-                : "Freistellung aufheben"
-              : confirm?.kind === "trial"
-                ? "Testphase festlegen"
-                : "Guthaben ändern"}
-          </Button>
+          {confirm?.kind !== "exempt_blocked" && (
+            <Button size="sm" onClick={send} disabled={pending} className="max-sm:h-11">
+              {pending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {confirm?.kind === "exempt"
+                ? confirm.exempt
+                  ? "Freistellen"
+                  : "Freistellung aufheben"
+                : confirm?.kind === "trial"
+                  ? "Testphase festlegen"
+                  : confirm?.kind === "trial_clear"
+                    ? "Datum entfernen"
+                    : "Guthaben ändern"}
+            </Button>
+          )}
         </div>
       </Modal>
     </div>

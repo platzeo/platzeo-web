@@ -96,6 +96,15 @@ function Billing() {
     router.replace(text ? `${pathname}?${text}` : pathname, { scroll: false });
   };
 
+  // A link from the overview can narrow the list to one plan; this takes
+  // that part of the filter away again.
+  const clearPlan = () => {
+    const query = new URLSearchParams(params.toString());
+    query.delete("plan");
+    const text = query.toString();
+    router.replace(text ? `${pathname}?${text}` : pathname, { scroll: false });
+  };
+
   const onChanged = useCallback(
     (message: string) => {
       setNotice(message || null);
@@ -178,7 +187,6 @@ function Billing() {
                     {shown.length === data.organisations.length
                       ? data.organisations.length
                       : `${shown.length} von ${data.organisations.length}`}
-                    {plan && ` · Tarif ${planName(plan)}`}
                   </span>
                 </h2>
                 <label className="flex items-center gap-2 text-sm text-[var(--color-on-surface-variant)]">
@@ -190,12 +198,21 @@ function Billing() {
                   >
                     {FILTERS.map((f) => (
                       <option key={f.id} value={f.id}>
-                        {f.label} ({data.organisations.filter(f.test).length})
+                        {f.label} ({data.organisations.filter((o) => f.test(o) && (!plan || o.plan.id === plan)).length})
                       </option>
                     ))}
                   </select>
                 </label>
               </div>
+
+              {plan && (
+                <p className="text-sm text-[var(--color-on-surface-variant)]" data-testid="plan-filter">
+                  Nur Organisationen im Tarif {planName(plan)}.{" "}
+                  <button type="button" onClick={clearPlan} className={`${linkClass} cursor-pointer min-h-11 sm:min-h-0`}>
+                    Alle Tarife anzeigen
+                  </button>
+                </p>
+              )}
 
               {data.organisations.length === 0 ? (
                 <p className="text-sm text-[var(--color-on-surface-variant)] max-w-[60ch]">
@@ -340,7 +357,7 @@ function OrganisationRow({
           aria-expanded={open}
           aria-controls={`org-detail-${org.id}`}
           aria-label={`Details zu ${org.name}`}
-          className="inline-flex items-center gap-1 text-sm text-[var(--color-primary)] hover:underline underline-offset-2 cursor-pointer"
+          className="inline-flex min-h-11 sm:min-h-0 items-center gap-1 text-sm text-[var(--color-primary)] hover:underline underline-offset-2 cursor-pointer"
         >
           Details
           <ChevronDown className={cn("w-3.5 h-3.5 transition-transform", open && "rotate-180")} />

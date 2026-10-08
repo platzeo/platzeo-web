@@ -40,5 +40,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       failedAgain: result.status !== 200 || result.body.failed === true,
     });
   }
+  // The replay answers like the webhook does, in English; say it in German.
+  if (result.status === 404) {
+    return Response.json({ error: "Dieses Stripe-Ereignis gibt es nicht.", code: "NOT_FOUND" }, { status: 404 });
+  }
+  if (result.status === 409) {
+    return Response.json(
+      { error: "Nur fehlgeschlagene Ereignisse lassen sich erneut verarbeiten.", code: "EVENT_NOT_FAILED" },
+      { status: 409 },
+    );
+  }
   return Response.json(result.body, { status: result.status });
 }

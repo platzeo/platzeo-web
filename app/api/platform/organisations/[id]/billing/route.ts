@@ -4,6 +4,8 @@ import { db } from "@/lib/db";
 import { organisations } from "@/lib/db/schema";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { isUuid } from "@/lib/permissions/access";
+import { apiError, fieldErrors } from "@/lib/api-errors";
+import { resolveBillingState } from "@/lib/billing/state";
 import { change, recordEvent } from "@/lib/events";
 import { billingChanges, restaurantsOverLimit } from "@/lib/events/billing";
 import { adjustCredits, listCreditLedger } from "@/lib/billing/credits";
@@ -51,25 +53,50 @@ const patchSchema = z
   .object({
     /** Billing-exempt: no charge, no quota, never paused (decision B15). */
     exempt: z.boolean().optional(),
-    /** New end of the trial; a trial that already ran out comes back. */
-    trialEndsAt: z.string().datetime({ offset: true }).optional(),
+    /**
+     * New end of the trial; a trial that already ran out comes back. Only
+     * for an organisation that is on its trial. `null` removes a date that
+     * was left on an organisation which is not (it has no effect there).
+     */
+    trialEndsAt: z
+      .string("Bitte geben Sie das Ende der Testphase als Datum mit Uhrzeit an.")
+      .datetime({ offset: true, message: "Bitte geben Sie das Ende der Testphase als Datum mit Uhrzeit an, zum Beispiel 2026-12-01T22:59:59Z." })
+      .nullable()
+      .optional(),
     /** Manual change of the pack-credit balance, with the reason. */
     credits: z
       .object({
-        delta: z.number().int().min(-100_000).max(100_000).refine((n) => n !== 0, "delta darf nicht 0 sein"),
-        note: z.string().trim().min(3, "Bitte geben Sie einen Grund an").max(500),
+        delta: z
+          .number("Bitte geben Sie die Änderung als ganze Zahl an.")
+          .int("Bitte geben Sie die Änderung als ganze Zahl an.")
+          .min(-100_000, "Die Änderung darf höchstens 100.000 Reservierungen umfassen.")
+          .max(100_000, "Die Änderung darf höchstens 100.000 Reservierungen umfassen.")
+          .refine((n) => n !== 0, "Die Änderung darf nicht 0 sein."),
+        note: z
+          .string("Bitte geben Sie einen Grund an.")
+          .trim()
+          .min(3, "Bitte geben Sie einen Grund an.")
+          .max(500, "Der Grund darf höchstens 500 Zeichen lang sein."),
       })
       .optional(),
   })
   .refine((d) => d.exempt !== undefined || d.trialEndsAt !== undefined || d.credits !== undefined, {
-    message: "Keine Änderungen",
+    message: "Es wurde nichts geändert.",
   });
 
 /**
  * PATCH /api/platform/organisations/[id]/billing
  * Body: `{ exempt?, trialEndsAt?, credits?: { delta, note } }`, any
  * combination. The switches a platform admin has over an organisation's
- * billing; all of them run in one transaction.
+ * billing; all of them run in one transaction, and a refusal changes nothing.
+ *
+ *  - `exempt: true` is refused while the organisation has a running
+ *    subscription (409 EXEMPT_NEEDS_NO_SUBSCRIPTION): the owner would read
+ *    "no costs" while Stripe keeps charging. Nothing here calls Stripe; the
+ *    check is on the stored state.
+ *  - `trialEndsAt` is refused for an organisation that is not on its trial
+ *    (409 TRIAL_NOT_APPLICABLE).
+ *  - The note of a credit change is shown to the owner in the credit ledger.
  */
 export async function PATCH(request: Request, { params }: Params) {
   const ctx = await authorize("platform.billing.manage");
@@ -80,8 +107,10 @@ export async function PATCH(request: Request, { params }: Params) {
 
   const parsed = patchSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
+    // German sentences also where the validator would write its own English.
+    const errors = fieldErrors(parsed.error);
     return Response.json(
-      { error: parsed.error.issues[0]?.message ?? "Ungültige Eingabe", code: "VALIDATION_FAILED" },
+      { error: Object.values(errors)[0] ?? "Ungültige Eingabe", errors, code: "VALIDATION_FAILED" },
       { status: 400 },
     );
   }
@@ -95,15 +124,36 @@ export async function PATCH(request: Request, { params }: Params) {
   }
 
   const found = await db.transaction(async (tx) => {
-    // The state before, for the audit entry.
-    const [before] = await tx.select().from(organisations).where(eq(organisations.id, id)).limit(1);
-    const overBefore = before ? await restaurantsOverLimit(tx, id) : [];
+    // The state before, for the checks and the audit entry. Locked, so the
+    // checks hold until the changes are written.
+    const [before] = await tx.select().from(organisations).where(eq(organisations.id, id)).for("update");
+    if (!before) return false;
+    const state = resolveBillingState(before);
+
+    // An exemption next to a running subscription would tell the owner
+    // "no costs" while the subscription keeps charging. It has to end first.
+    if (data.exempt === true && !before.billingExempt && state.hasLiveSubscription) {
+      return "subscription" as const;
+    }
+    // A trial end belongs to an organisation on its trial (running, or run
+    // out without a subscription). Anywhere else the date does nothing and
+    // nobody could take it away again.
+    const onTrial =
+      !state.hasLiveSubscription && (state.status === "trialing" || state.pausedReason === "trial_expired");
+    if (trialEndsAt && !onTrial) return "no_trial" as const;
+    if (data.trialEndsAt === null && onTrial) return "trial_needs_end" as const;
+
+    const overBefore = await restaurantsOverLimit(tx, id);
     // setBillingExempt with the current value is a no-op that tells us
     // whether the organisation exists, and takes the row lock for the rest.
     if (data.exempt !== undefined) {
       if (!(await setBillingExempt(tx, id, data.exempt))) return false;
     }
     if (trialEndsAt) await setTrialEnd(tx, id, trialEndsAt);
+    // A date left over on an organisation that is not on its trial.
+    if (data.trialEndsAt === null) {
+      await tx.update(organisations).set({ trialEndsAt: null, updatedAt: new Date() }).where(eq(organisations.id, id));
+    }
     if (data.credits) {
       try {
         await adjustCredits(tx, {
@@ -118,10 +168,8 @@ export async function PATCH(request: Request, { params }: Params) {
         throw err;
       }
     }
-    const [after] = before
-      ? await tx.select().from(organisations).where(eq(organisations.id, id)).limit(1)
-      : [];
-    if (before && after) {
+    const [after] = await tx.select().from(organisations).where(eq(organisations.id, id)).limit(1);
+    if (after) {
       // One entry for the whole request; nothing when nothing changed.
       await recordEvent(
         ctx,
@@ -136,6 +184,10 @@ export async function PATCH(request: Request, { params }: Params) {
               after: await restaurantsOverLimit(tx, id),
             }),
             ...change("packCredits", before.packCredits, after.packCredits),
+            // The reason, as the owner reads it in the ledger.
+            ...(data.credits && before.packCredits !== after.packCredits
+              ? change("creditNote", null, data.credits.note)
+              : []),
           ],
         },
         tx,
@@ -144,6 +196,18 @@ export async function PATCH(request: Request, { params }: Params) {
     return true;
   });
 
+  if (found === "subscription") return apiError("EXEMPT_NEEDS_NO_SUBSCRIPTION");
+  if (found === "no_trial") return apiError("TRIAL_NOT_APPLICABLE");
+  if (found === "trial_needs_end") {
+    return Response.json(
+      {
+        error: "Eine laufende Testphase braucht ein Ende. Bitte geben Sie ein Datum an.",
+        code: "VALIDATION_FAILED",
+        errors: { trialEndsAt: "Eine laufende Testphase braucht ein Ende. Bitte geben Sie ein Datum an." },
+      },
+      { status: 400 },
+    );
+  }
   const view = found ? await describe(id) : null;
   if (!view) return notFound(ORG_NOT_FOUND);
 
