@@ -3,7 +3,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { Pencil } from "lucide-react";
 import { Drawer } from "@/components/ui/drawer";
-import { useAdminStore, mapApiReservation, type ModalState, type ReservationChanges } from "@/lib/store";
+import {
+  useAdminStore,
+  mapApiReservation,
+  type ModalState,
+  type ReservationChanges,
+  type ReservationUpdateResult,
+} from "@/lib/store";
 import { StatusRibbon } from "@/components/ui/status-ribbon";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
@@ -143,11 +149,28 @@ function actionsFor(reservation: Reservation, hasMail: boolean): ActionDef[] {
   }
 }
 
-/** What the line says after "Rückgängig" when taking it back mailed the guest. */
-const UNDO_MAIL_NOTE: Partial<Record<`${ReservationStatus}>${ReservationStatus}`, string>> = {
-  "pending>cancelled": " Der Gast wurde per E-Mail informiert, dass die Anfrage wieder offen ist.",
-  "confirmed>cancelled": " Der Gast hat erneut eine Bestätigung per E-Mail erhalten.",
-};
+/**
+ * What the confirmation line says about the mail to the guest. It follows
+ * the server's answer (`guestNotified`), not a guess from the guest's
+ * address: a walk-in, a placeholder address or a status change without a
+ * mail gets no such sentence.
+ */
+function mailNote(result: ReservationUpdateResult | undefined, undo = false): string {
+  switch (result?.guestNotified) {
+    case "reopened":
+      return " Der Gast wurde per E-Mail informiert, dass die Anfrage wieder offen ist.";
+    case "confirmed":
+      return undo
+        ? " Der Gast hat erneut eine Bestätigung per E-Mail erhalten."
+        : " Der Gast hat eine Bestätigung per E-Mail erhalten.";
+    case "declined":
+    case "cancelled":
+    case "changed":
+      return " Der Gast wurde per E-Mail informiert.";
+    default:
+      return "";
+  }
+}
 
 /** The status a mis-tap is taken back to, if the server allows the way back. */
 const UNDO_TARGET: Partial<Record<`${ReservationStatus}>${ReservationStatus}`, ReservationStatus>> = {
@@ -294,24 +317,17 @@ export function ReservationDetail() {
     setBusy(true);
     setError(null);
     try {
-      await updateReservationStatus(id, action.target);
+      const result = await updateReservationStatus(id, action.target);
       const undoTo = action.back ? undefined : UNDO_TARGET[`${previous}>${action.target}`];
-      const canMail = hasMail && reservation.source !== "walkin";
-      const mailed =
-        canMail &&
-        (action.target === "cancelled" ||
-          (action.target === "confirmed" && (previous === "pending" || previous === "cancelled")) ||
-          (action.target === "pending" && previous === "cancelled"));
-      const undoMailNote = canMail ? UNDO_MAIL_NOTE[`${previous}>${action.target}`] ?? "" : "";
       showNotice({
-        text: `${action.done}${mailed ? " Der Gast wurde per E-Mail informiert." : ""}`,
+        text: `${action.done}${mailNote(result)}`,
         action:
           undoTo
             ? {
                 label: "Rückgängig",
                 run: async () => {
-                  await updateReservationStatus(id, undoTo);
-                  showNotice({ text: `Zurückgenommen.${undoMailNote}` });
+                  const undone = await updateReservationStatus(id, undoTo);
+                  showNotice({ text: `Zurückgenommen.${mailNote(undone, true)}` });
                 },
               }
             : undefined,

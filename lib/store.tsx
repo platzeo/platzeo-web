@@ -123,10 +123,11 @@ interface AdminStore {
   openDeleteTable: (id: string, name: string) => void;
   closeModal: () => void;
   addReservation: (data: NewReservationData) => Promise<void>;
+  /** Resolves with the answer of the server: which mail the guest got, if any. */
   updateReservationStatus: (
     id: string,
     status: ReservationStatus,
-  ) => Promise<void>;
+  ) => Promise<ReservationUpdateResult>;
   /** Change date, time, party size, table, notes or occasion. Resolves with the answer of the server. */
   updateReservation: (id: string, changes: ReservationChanges) => Promise<ReservationUpdateResult>;
   notice: AdminNotice | null;
@@ -654,8 +655,10 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   // ── Mutation: update reservation status ──────────────────────────
   const updateReservationStatus = useCallback(
     async (id: string, newStatus: ReservationStatus) => {
-      await api.admin.updateReservation(id, { status: newStatus });
+      const answer = await api.admin.updateReservation(id, { status: newStatus });
       await Promise.all([refetchReservations(), refetchTables()]);
+      const result: ReservationUpdateResult = { guestNotified: answer?.guestNotified ?? null };
+      return result;
     },
     [refetchReservations, refetchTables],
   );
