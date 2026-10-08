@@ -49,7 +49,7 @@ export const WEBHOOK_EVENT_LABELS: Record<WebhookEvent, string> = {
   "guest.updated": "Gast aktualisiert",
   "loyalty.card.created": "Treuekarte erstellt",
   "loyalty.stamp.added": "Stempel/Punkte vergeben",
-  "loyalty.reward.redeemed": "Prämie eingelöst",
+  "loyalty.reward.redeemed": "Belohnung eingelöst",
 };
 
 // ── The shapes ────────────────────────────────────────────────────
@@ -146,7 +146,7 @@ export const WEBHOOK_FIELDS = {
     status: "active oder blocked",
     stamps: "Stempel auf der Karte",
     points: "Punkte auf der Karte",
-    rewardsRedeemed: "bisher eingelöste Prämien",
+    rewardsRedeemed: "bisher eingelöste Belohnungen",
     issuedAt: "ausgestellt, ISO 8601",
     expiresAt: "Ablauf, ISO 8601, sonst null",
   },

@@ -113,16 +113,16 @@ export const PERMISSIONS = {
   "resources.bookings.delete": def("restaurant", "resources", "write", "Buchungen von Aktivitäten endgültig löschen", DEVICE),
 
   // ── Loyalty ─────────────────────────────────────────────────────
-  "loyalty.read": def("restaurant", "loyalty", "read", "Treueprogramm, Prämien und Karten ansehen", DEVICE_KEY),
+  "loyalty.read": def("restaurant", "loyalty", "read", "Treueprogramm, Belohnungen und Karten ansehen", DEVICE_KEY),
   "loyalty.scan": def("restaurant", "loyalty", "read", "Treuekarten scannen", DEVICE_KEY),
   "loyalty.stamp": def("restaurant", "loyalty", "write", "Stempel oder Punkte gutschreiben", DEVICE_KEY),
-  "loyalty.redeem": def("restaurant", "loyalty", "write", "Prämien einlösen", DEVICE_KEY),
+  "loyalty.redeem": def("restaurant", "loyalty", "write", "Belohnungen einlösen", DEVICE_KEY),
   "loyalty.adjust": def("restaurant", "loyalty", "write", "Guthaben manuell korrigieren, Startguthaben vergeben", DEVICE),
   "loyalty.cards.issue": def("restaurant", "loyalty", "write", "Treuekarten ausstellen", DEVICE),
   "loyalty.cards.update": def("restaurant", "loyalty", "write", "Karten sperren, entsperren, Ablauf und Notizen ändern, Karten-E-Mail erneut senden", DEVICE),
   "loyalty.cards.delete": def("restaurant", "loyalty", "write", "Treuekarten sperren", DEVICE),
   "loyalty.export": def("restaurant", "loyalty", "read", "Kartenliste mit Kontaktdaten exportieren"),
-  "loyalty.manage": def("restaurant", "loyalty", "write", "Treueprogramm und Prämien einrichten"),
+  "loyalty.manage": def("restaurant", "loyalty", "write", "Treueprogramm und Belohnungen einrichten"),
 
   // ── Analytics ───────────────────────────────────────────────────
   "analytics.read": def("restaurant", "analytics", "read", "Auswertungen ansehen", DEVICE_KEY),

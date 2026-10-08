@@ -238,7 +238,7 @@ const webhookEvents: { event: WebhookEvent; description: string }[] = [
   { event: "guest.updated", description: "Gast geändert" },
   { event: "loyalty.card.created", description: "Treuekarte erstellt" },
   { event: "loyalty.stamp.added", description: "Stempel oder Punkte gutgeschrieben" },
-  { event: "loyalty.reward.redeemed", description: "Prämie eingelöst" },
+  { event: "loyalty.reward.redeemed", description: "Belohnung eingelöst" },
 ];
 
 // Built by the functions that build real deliveries (lib/webhook-payloads.ts),

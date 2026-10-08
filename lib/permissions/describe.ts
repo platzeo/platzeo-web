@@ -226,7 +226,7 @@ const PHRASES: Record<RestaurantPermission, string> = {
   "loyalty.read": "Programm und Karten ansehen",
   "loyalty.scan": "Karten scannen",
   "loyalty.stamp": "Stempel oder Punkte gutschreiben",
-  "loyalty.redeem": "Prämien einlösen",
+  "loyalty.redeem": "Belohnungen einlösen",
   "loyalty.adjust": "Guthaben korrigieren",
   "loyalty.cards.issue": "Karten ausstellen",
   "loyalty.cards.update": "Karten sperren und ändern",

@@ -1084,7 +1084,7 @@ Nach dem Erstellen zeigt platzeo das Secret des Webhooks an. Es beginnt mit \`wh
 - \`guest.updated\` – Gast geändert
 - \`loyalty.card.created\` – Treuekarte erstellt
 - \`loyalty.stamp.added\` – Stempel oder Punkte gutgeschrieben
-- \`loyalty.reward.redeemed\` – Prämie eingelöst
+- \`loyalty.reward.redeemed\` – Belohnung eingelöst
 
 ### Welche Ereignisse eine Änderung sendet
 

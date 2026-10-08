@@ -156,15 +156,15 @@ export const ACTIONS = {
 
   // Loyalty
   "loyalty.program.updated": a("loyalty", "Treueprogramm geändert", "loyalty"),
-  "loyalty.reward.created": a("loyalty", "Prämie angelegt", "loyalty"),
-  "loyalty.reward.updated": a("loyalty", "Prämie geändert", "loyalty"),
-  "loyalty.reward.deleted": a("loyalty", "Prämie gelöscht", "loyalty"),
+  "loyalty.reward.created": a("loyalty", "Belohnung angelegt", "loyalty"),
+  "loyalty.reward.updated": a("loyalty", "Belohnung geändert", "loyalty"),
+  "loyalty.reward.deleted": a("loyalty", "Belohnung gelöscht", "loyalty"),
   "loyalty.card.issued": a("loyalty", "Treuekarte ausgestellt", "loyalty"),
   "loyalty.card.signup": a("loyalty", "Treuekarte online angelegt", "loyalty"),
   "loyalty.card.updated": a("loyalty", "Treuekarte geändert", "loyalty"),
   "loyalty.card.deleted": a("loyalty", "Treuekarte gelöscht", "loyalty"),
   "loyalty.stamped": a("loyalty", "Stempel oder Punkte gutgeschrieben", "loyalty"),
-  "loyalty.redeemed": a("loyalty", "Prämie eingelöst", "loyalty"),
+  "loyalty.redeemed": a("loyalty", "Belohnung eingelöst", "loyalty"),
   "loyalty.adjusted": a("loyalty", "Guthaben korrigiert", "loyalty"),
 
   // Settings

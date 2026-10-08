@@ -1168,7 +1168,7 @@ function LoyaltyView({ data }: { data: LoyaltyResponse }) {
           <HBarList
             rows={[
               { label: "Aktiv", value: cards.active },
-              { label: "Blockiert", value: cards.blocked },
+              { label: "Gesperrt", value: cards.blocked },
               { label: "Abgelaufen", value: cards.expired },
             ].filter((r) => r.value > 0)}
             color="var(--color-primary)"
@@ -1275,10 +1275,10 @@ function LoyaltyView({ data }: { data: LoyaltyResponse }) {
                 </span>
                 <span className="text-xs text-[var(--color-outline)] w-20 text-right">
                   {r.kind === "coupon"
-                    ? "Coupon"
+                    ? "Gutschein"
                     : r.kind === "threshold"
-                      ? "Schwelle"
-                      : "Punkte"}
+                      ? "Stufe"
+                      : "Einkauf"}
                 </span>
               </div>
             ))}
