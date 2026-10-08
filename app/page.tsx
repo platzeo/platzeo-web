@@ -2,7 +2,9 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { MarketingNav } from "@/components/marketing/nav";
 import { MarketingFooter } from "@/components/marketing/footer";
-import { restaurantOrigin } from "@/lib/restaurant-url";
+import { SkipLink } from "@/components/marketing/page-shell";
+import { DEMO_NAME, DEMO_SLUG, marketingMetadata } from "@/components/marketing/site";
+import { restaurantOrigin, rootOrigin } from "@/lib/restaurant-url";
 import { PLAN_LIST, RESERVATION_PACK, TRIAL_DAYS } from "@/lib/billing/plans";
 import {
   LOYALTY_PRICE,
@@ -19,7 +21,26 @@ import {
  * A section is either 1/3 + 2/3 or three thirds. See globals.css.
  */
 
-const DEMO_SLUG = "bella-italia-mitte";
+export const metadata = marketingMetadata({
+  title: "platzeo.de: Online-Reservierungen für Restaurants",
+  description: `Die Reservierungslösung für Gastronomen: eigene Buchungsseite, Tischlogik nach Schichten und Personenzahl, WordPress-Plugin und Treueprogramm. ${TRIAL_DAYS} Tage kostenlos testen.`,
+  path: "/",
+});
+
+// The address of the demo restaurant (its subdomain), as guests reach it.
+const DEMO_URL = restaurantOrigin(DEMO_SLUG);
+
+// Who runs the site, for search engines. Nothing here that the Impressum
+// does not say.
+const organisationJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  name: "platzeo.de",
+  legalName: "Rath & Blume GbR",
+  url: rootOrigin(),
+  logo: `${rootOrigin()}/logos/platzeo-header.svg`,
+  email: "hallo@platzeo.de",
+};
 
 const terraceSrcSet =
   "/photos/terrace-900.webp 900w, /photos/terrace-1600.webp 1600w, /photos/terrace-2400.webp 2400w";
@@ -81,7 +102,7 @@ function Hero() {
         <div className="mt-5 grid grid-cols-1 gap-x-8 gap-y-7 lg:mt-9 lg:grid-cols-3 lg:items-end">
           <p className="max-w-[560px] text-lg font-medium leading-normal lg:col-span-2 lg:text-xl">
             Die Reservierungslösung für Gastronomen: eigene Buchungsseite,
-            Tischlogik nach Schichten und Personenzahl, WordPress&nbsp;Plugin.
+            Tischlogik nach Schichten und Personenzahl, WordPress-Plugin.
           </p>
           <div className="flex flex-col gap-1 lg:items-start">
             <Link
@@ -90,12 +111,12 @@ function Hero() {
             >
               {TRIAL_DAYS} Tage kostenlos testen
             </Link>
-            <Link
-              href={`/${DEMO_SLUG}`}
+            <a
+              href={DEMO_URL}
               className="flex min-h-12 items-center self-center text-lg font-medium underline underline-offset-[6px] transition-opacity hover:opacity-75 lg:self-auto"
             >
               Demo ansehen
-            </Link>
+            </a>
           </div>
         </div>
       </div>
@@ -122,7 +143,7 @@ function Beta() {
 
 /* ─── Booking page ─────────────────────────────────────────────── */
 function BookingPage() {
-  const demoHost = new URL(restaurantOrigin(DEMO_SLUG)).host;
+  const demoHost = new URL(DEMO_URL).host;
 
   return (
     <section className="marketing-gutter grid grid-cols-1 items-center gap-x-8 gap-y-8 pb-[72px] lg:grid-cols-3 lg:pb-32">
@@ -131,9 +152,9 @@ function BookingPage() {
           Eine Buchungsseite, die nach Ihrem Restaurant aussieht.
         </h2>
         <p>
-          Jedes Restaurant erhält eine eigene Subdomain oder Custom Domain.
-          Logo, Farben, Hero-Bild und Texte passen Sie im visuellen Editor per
-          Klick an, ganz ohne Code.
+          Jedes Restaurant erhält eine eigene Subdomain. Logo, Farben,
+          Hero-Bild und Texte passen Sie im visuellen Editor per Klick an,
+          ganz ohne Code.
         </p>
       </div>
 
@@ -146,7 +167,7 @@ function BookingPage() {
           />
           <img
             src="/photos/booking-mobile.webp"
-            alt="Buchungsseite des Demo-Restaurants Bella Italia mit Personenwahl und Kalender"
+            alt={`Buchungsseite des Demo-Restaurants ${DEMO_NAME} mit Personenwahl und Kalender`}
             loading="lazy"
             className="h-[500px] w-full rounded-l-[10px] object-cover object-left-top sm:object-top lg:h-[620px]"
             style={{ boxShadow: "0px 32px 80px rgba(25,28,30,0.14)" }}
@@ -154,12 +175,12 @@ function BookingPage() {
         </picture>
         <p className="mt-4 text-[0.9375rem]">
           Die Seite unseres Demo-Restaurants unter{" "}
-          <Link
-            href={`/${DEMO_SLUG}`}
-            className="underline underline-offset-4 transition-opacity hover:opacity-75"
+          <a
+            href={DEMO_URL}
+            className="inline-flex min-h-11 items-center underline underline-offset-4 transition-opacity hover:opacity-75"
           >
             {demoHost}
-          </Link>
+          </a>
           .
         </p>
       </div>
@@ -185,14 +206,14 @@ const features = [
       "Stempelkarten oder Punktesystem pro Restaurant, mit digitalen Pässen für Apple Wallet und Google Wallet.",
   },
   {
-    title: "Reserve with Google",
+    title: "Veranstaltungen und Aktivitäten",
     description:
-      "Demnächst verfügbar. Gäste buchen direkt aus Google Maps und der Suche, mit Echtzeit-Verfügbarkeit.",
+      "Veranstaltungen mit Anmeldung und buchbare Aktivitäten, direkt auf Ihrer Buchungsseite.",
   },
   {
-    title: "Embed und WordPress Plugin",
+    title: "Embed und WordPress-Plugin",
     description:
-      "iFrame, JavaScript Widget oder Buchungs-Button für jede Website. Dazu das offizielle WordPress Plugin mit Gutenberg Block.",
+      "iFrame, JavaScript-Widget oder Buchungs-Button für jede Website. Dazu das offizielle WordPress-Plugin mit Gutenberg-Blöcken.",
   },
   {
     title: "Rollen und Organisationen",
@@ -236,7 +257,7 @@ const steps = [
   {
     title: "Buchungsseite teilen",
     description:
-      "Subdomain oder eigene Domain aktivieren. Widget auf Ihrer Website einbetten oder das WordPress Plugin nutzen.",
+      "Ihre Buchungsseite ist unter Ihrer Subdomain sofort erreichbar. Widget auf Ihrer Website einbetten oder das WordPress-Plugin nutzen.",
   },
   {
     title: "Reservierungen verwalten",
@@ -278,18 +299,18 @@ function HowItWorks() {
 const integrations = [
   {
     name: "Eigene Subdomain",
-    description: "Eine eigene Adresse für jedes Restaurant, auch mit Ihrer Domain",
+    description: "Eine eigene Adresse für jedes Restaurant unter platzeo.de",
   },
   {
-    name: "WordPress Plugin",
-    description: "Gutenberg Block und Shortcode, in einem Klick eingerichtet",
+    name: "WordPress-Plugin",
+    description: "Gutenberg-Blöcke und Shortcodes, per Login verbunden",
   },
   {
-    name: "JavaScript Widget",
+    name: "JavaScript-Widget",
     description: "Per Script-Tag auf jeder Website einbettbar",
   },
   {
-    name: "iFrame Embed",
+    name: "iFrame-Embed",
     description: "Universell einsetzbar und vollständig konfigurierbar",
   },
   {
@@ -309,10 +330,8 @@ const integrations = [
     description: "Echtzeit-Events bei Buchung, Änderung und Stornierung",
   },
   {
-    name: "Reserve with Google",
-    description:
-      "Buchung direkt aus Google Maps und der Suche, demnächst verfügbar",
-    comingSoon: true,
+    name: "Staff-App für Android",
+    description: "Reservierungen, Tische und Treuekarten auf Handy und Tablet",
   },
 ];
 
@@ -329,19 +348,10 @@ function Integrations() {
 
       {/* Phones show the names only; descriptions appear from `sm` up */}
       <div className="grid grid-cols-2 gap-x-5 gap-y-3.5 sm:gap-x-8 sm:gap-y-10 lg:col-span-3 lg:grid-cols-3">
-        {integrations.map(({ name, description, comingSoon }) => (
-          <div
-            key={name}
-            className={`flex flex-col gap-1 ${comingSoon ? "col-span-2 sm:col-span-1" : ""}`}
-          >
+        {integrations.map(({ name, description }) => (
+          <div key={name} className="flex flex-col gap-1">
             <h3 className="font-bold leading-snug tracking-[-0.01em] text-[var(--color-on-surface)] sm:text-xl">
               {name}
-              {comingSoon && (
-                <span className="font-normal text-[var(--color-on-surface-variant)] sm:hidden">
-                  {" "}
-                  demnächst
-                </span>
-              )}
             </h3>
             <p className="hidden sm:block">{description}</p>
           </div>
@@ -398,8 +408,8 @@ function Pricing() {
         <div className="flex flex-col gap-3 lg:col-span-2">
           <p className="max-w-[640px]">
             Immer dabei: eigene Buchungsseite mit visuellem Editor,
-            E-Mail-Bestätigungen, WordPress Plugin, Grundriss-Editor und
-            Webhook API.
+            E-Mail-Bestätigungen, WordPress-Plugin, Grundriss-Editor, Webhooks
+            und REST API.
           </p>
           <p className="max-w-[640px]">
             Dazu buchbar: das Treueprogramm für {LOYALTY_PRICE} im Monat und
@@ -441,7 +451,7 @@ function Closing() {
           href="/signup"
           className="mt-3 flex min-h-14 items-center justify-center rounded-md bg-white px-6 text-lg font-bold text-[var(--color-primary)] transition-colors hover:bg-white/90 lg:mt-4"
         >
-          Jetzt kostenlos starten
+          {TRIAL_DAYS} Tage kostenlos testen
         </Link>
       </div>
 
@@ -463,8 +473,14 @@ function Closing() {
 export default function HomePage() {
   return (
     <div className="flex min-h-screen flex-col overflow-x-clip bg-[var(--color-surface-container-lowest)] font-display text-[1.0625rem] leading-[1.6] text-[var(--color-on-surface-variant)]">
+      <script
+        type="application/ld+json"
+        // Static data from this file, serialised by JSON.stringify.
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(organisationJsonLd) }}
+      />
+      <SkipLink />
       <Hero />
-      <main>
+      <main id="inhalt" tabIndex={-1} className="outline-none">
         <Beta />
         <BookingPage />
         <Features />
