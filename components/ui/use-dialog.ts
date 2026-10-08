@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -8,13 +8,101 @@ const FOCUSABLE =
 // Open dialogs, oldest first. Only the one on top reacts to Escape and Tab.
 const stack: object[] = [];
 
+// ── Unsaved input and the browser (reload, Back) ────────────────────
+//
+// A dialog that has held unsaved input keeps one entry of its own in the
+// session history, under the address of the page, until it closes. Back then
+// lands on the page's own entry instead of leaving: the entry is put back
+// and the dialog is asked to close, which asks first while there is unsaved
+// input, as Escape does. When the dialog closes, its entry is taken away.
+// (The entry stays while the dialog is open even if the input is emptied
+// again: taking it away and putting it back with every keystroke would walk
+// the history under the user's hands.)
+
+const GUARD_KEY = "__platzeoDialog";
+/** Dialogs that keep such an entry, oldest first. */
+const guards: { id: string; close: () => void; dirty: () => boolean }[] = [];
+/** History steps this module took itself; their `popstate` is not a Back by the user. */
+let ownSteps = 0;
+
+function guardOnTop(): string | null {
+  try {
+    const state: unknown = window.history.state;
+    const id = state && typeof state === "object" ? (state as Record<string, unknown>)[GUARD_KEY] : null;
+    return typeof id === "string" ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+function pushGuard(id: string): boolean {
+  try {
+    const state: unknown = window.history.state;
+    window.history.pushState({ ...(state && typeof state === "object" ? state : {}), [GUARD_KEY]: id }, "");
+    return true;
+  } catch {
+    // No session history (sandboxed frame): Escape and the buttons still ask.
+    return false;
+  }
+}
+
+function onPopState() {
+  if (ownSteps > 0) {
+    ownSteps--;
+    return;
+  }
+  const top = guards[guards.length - 1];
+  if (!top || guardOnTop() === top.id) return;
+  // Back left the dialog's entry: stay on the page and close the dialog the
+  // way Escape does.
+  pushGuard(top.id);
+  top.close();
+}
+
+function warnBeforeUnload(e: BeforeUnloadEvent) {
+  if (!guards.some((g) => g.dirty())) return;
+  e.preventDefault();
+  // Legacy browsers need returnValue for the prompt to appear.
+  e.returnValue = "";
+}
+
+function addGuard(id: string, close: () => void, dirty: () => boolean): () => void {
+  const guard = { id, close, dirty };
+  if (guards.length === 0) {
+    window.addEventListener("popstate", onPopState);
+    window.addEventListener("beforeunload", warnBeforeUnload);
+  }
+  guards.push(guard);
+  const pushed = guardOnTop() === id || pushGuard(id);
+  return () => {
+    const i = guards.indexOf(guard);
+    if (i >= 0) guards.splice(i, 1);
+    if (guards.length === 0) {
+      window.removeEventListener("popstate", onPopState);
+      window.removeEventListener("beforeunload", warnBeforeUnload);
+    }
+    // Take the entry away again, unless a navigation has already put another
+    // page on top of it (a save that leads elsewhere).
+    if (pushed && guardOnTop() === id) {
+      ownSteps++;
+      try {
+        window.history.back();
+      } catch {
+        ownSteps--;
+      }
+    }
+  };
+}
+
 /**
  * What a modal dialog owes the keyboard and screen readers, shared by Modal
  * and Drawer: focus moves into the dialog when it opens and back to where it
  * was when it closes, Tab stays inside, Escape closes. When `dirty` is set,
  * closing by Escape, backdrop or the close button first asks whether the
  * unsaved input may be discarded (`confirming`), so a slip of the finger
- * does not throw away a filled form.
+ * does not throw away a filled form. The same holds for the browser: Back
+ * asks instead of leaving the page, and a reload or closing the tab gets the
+ * browser's own warning (AC-219).
  */
 export function useDialog(open: boolean, onClose: () => void, dirty = false) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -38,6 +126,15 @@ export function useDialog(open: boolean, onClose: () => void, dirty = false) {
   }, []);
 
   const keepEditing = useCallback(() => setConfirming(false), []);
+
+  // From the first unsaved input until the dialog closes (see above).
+  const [guarded, setGuarded] = useState(false);
+  if (guarded !== (open && (guarded || dirty))) setGuarded(open && (guarded || dirty));
+  const guardId = useId();
+  useEffect(() => {
+    if (!open || !guarded) return;
+    return addGuard(guardId, requestClose, () => dirtyRef.current);
+  }, [open, guarded, guardId, requestClose]);
 
   useEffect(() => {
     if (!open) return;
