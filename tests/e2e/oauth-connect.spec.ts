@@ -83,9 +83,11 @@ test("the owner logs in, allows the website and arrives there with a code that w
   await page.getByLabel("E-Mail").fill(home.owner.email);
   await page.getByLabel("Passwort").fill(home.owner.password);
   await page.getByRole("button", { name: /anmelden/i }).click();
-  await page.waitForURL(/\/api\/oauth\/consent\?/);
 
+  // The login page sends the browser on by script, through the authorize
+  // route to the consent page: wait for the page, not for one navigation.
   await expect(page.getByRole("heading", { level: 1 })).toContainText("WordPress Plugin verbinden");
+  await expect(page).toHaveURL(/\/api\/oauth\/consent\?/);
   await expect(page.getByTestId("oauth-site-host")).toHaveText(f.siteHost);
   await expect(page.locator("body")).toContainText(home.restaurant.name);
   // What the page promises is what the API can do: the scope without
