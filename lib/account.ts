@@ -253,7 +253,7 @@ export async function loadManagedUser(
     return [
       null,
       Response.json(
-        { error: "Sie dürfen diesen Nutzer nicht verwalten" },
+        { error: "Sie dürfen diesen Nutzer nicht verwalten", code: "FORBIDDEN" },
         { status: 403 },
       ),
     ];

@@ -126,10 +126,10 @@ export async function resolveRoleChoice(
 ): Promise<RoleChoice | Response> {
   if (input.customRoleId !== undefined && input.customRoleId !== null && input.customRoleId !== "") {
     if (typeof input.customRoleId !== "string") {
-      return Response.json({ error: "Ungültige Rolle" }, { status: 400 });
+      return Response.json({ error: "Diese Rolle gibt es nicht.", code: "INVALID_ROLE" }, { status: 400 });
     }
     const custom = await loadCustomRole(restaurantId, input.customRoleId);
-    if (!custom) return Response.json({ error: "Rolle nicht gefunden" }, { status: 400 });
+    if (!custom) return Response.json({ error: "Rolle nicht gefunden", code: "INVALID_ROLE" }, { status: 400 });
     return {
       kind: "custom",
       customRoleId: custom.id,
@@ -156,7 +156,10 @@ export async function resolveRoleChoice(
  */
 export function parseCustomRolePermissions(input: unknown): RestaurantPermission[] | Response {
   if (!Array.isArray(input)) {
-    return Response.json({ error: "permissions muss eine Liste sein" }, { status: 400 });
+    return Response.json(
+      { error: "Die Berechtigungen müssen als Liste angegeben werden.", code: "VALIDATION_FAILED" },
+      { status: 400 },
+    );
   }
   const unknown = input.filter((p) => !isPermission(p));
   if (unknown.length > 0) {

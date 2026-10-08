@@ -29,7 +29,7 @@ export async function GET(request: Request) {
   const token = authHeader?.replace(/^Bearer\s+/i, "").trim();
 
   if (!token?.startsWith(STAFF_TOKEN_PREFIX)) {
-    return Response.json({ error: "Invalid token", code: "UNAUTHENTICATED" }, { status: 401 });
+    return Response.json({ error: "Die Sitzung dieses Geräts ist nicht mehr gültig.", code: "UNAUTHENTICATED" }, { status: 401 });
   }
 
   const identity = await deviceIdentity(token);
@@ -53,9 +53,16 @@ export async function GET(request: Request) {
         .update(oauthTokens)
         .set({ revokedAt: new Date() })
         .where(eq(oauthTokens.id, row.tokenId));
-      return Response.json({ error: "Device is locked", locked: true }, { status: 403 });
+      return Response.json(
+        {
+          error: "Dieses Gerät wurde gesperrt. Bitte wenden Sie sich an Ihre Restaurantleitung.",
+          code: "DEVICE_LOCKED",
+          locked: true,
+        },
+        { status: 403 },
+      );
     }
-    return Response.json({ error: "Session expired", code: "UNAUTHENTICATED" }, { status: 401 });
+    return Response.json({ error: "Die Sitzung dieses Geräts ist abgelaufen.", code: "UNAUTHENTICATED" }, { status: 401 });
   }
 
   // Resolves the restaurant, the person's membership there and the device's
@@ -128,7 +135,7 @@ export async function DELETE(request: Request) {
   const token = authHeader?.replace(/^Bearer\s+/i, "").trim();
 
   if (!token?.startsWith(STAFF_TOKEN_PREFIX) || token.length > 256) {
-    return Response.json({ error: "Invalid token", code: "UNAUTHENTICATED" }, { status: 401 });
+    return Response.json({ error: "Die Sitzung dieses Geräts ist nicht mehr gültig.", code: "UNAUTHENTICATED" }, { status: 401 });
   }
 
   const [row] = await db
@@ -151,7 +158,7 @@ export async function DELETE(request: Request) {
     )
     .limit(1);
   if (!row) {
-    return Response.json({ error: "Session expired", code: "UNAUTHENTICATED" }, { status: 401 });
+    return Response.json({ error: "Die Sitzung dieses Geräts ist abgelaufen.", code: "UNAUTHENTICATED" }, { status: 401 });
   }
 
   // Who is signing out, for the audit entry: the device, while its session

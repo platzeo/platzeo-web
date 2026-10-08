@@ -59,6 +59,8 @@ export const API_ERRORS = {
 
   // ── Team, roles, devices, API keys, staff app ─────────────────────
   DEVICE_LOCKED: { status: 403, error: "Dieses Gerät wurde gesperrt. Bitte wenden Sie sich an Ihre Restaurantleitung." },
+  LOGIN_CODE_INVALID: { status: 401, error: "Dieser Code ist abgelaufen oder wurde bereits verwendet. Bitte erzeugen Sie einen neuen QR-Code." },
+  NOT_A_MEMBER: { status: 403, error: "Diese Person gehört nicht mehr zum Team des Restaurants." },
 
   // ── Settings, uploads, restaurant ─────────────────────────────────
   UPLOAD_REFUSED: { status: 400, error: "Diese Datei kann nicht hochgeladen werden." },

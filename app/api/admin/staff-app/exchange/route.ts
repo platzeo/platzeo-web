@@ -17,6 +17,7 @@ import { STAFF_TOKEN_PREFIX, deviceIdentity } from "@/lib/permissions/identity";
 import { roleLabel } from "@/lib/permissions/roles";
 import { loadMember } from "@/lib/permissions/team";
 import { recordEvent } from "@/lib/events";
+import { API_ERRORS, apiError, validationError } from "@/lib/api-errors";
 
 /**
  * How long the device that redeemed a code may redeem it again. The app
@@ -28,7 +29,7 @@ const REPEAT_WINDOW_MS = 5 * 60 * 1000;
 const REPEAT_WAIT_MS = 4000;
 const REPEAT_POLL_MS = 250;
 
-const INVALID = () => Response.json({ error: "Invalid or expired token" }, { status: 401 });
+const INVALID = () => apiError("LOGIN_CODE_INVALID");
 
 /** A string field of the body: no control characters, cut to the column width. */
 function text(value: unknown, max: number): string {
@@ -76,14 +77,14 @@ export async function POST(request: Request) {
   const rl = await rateLimitDb(`staff-exchange:${ip}`, 10, 60_000);
   if (!rl.ok) {
     return Response.json(
-      { error: "Too many requests" },
+      { error: API_ERRORS.RATE_LIMITED.error, code: "RATE_LIMITED" },
       { status: 429, headers: { "Retry-After": String(rl.retryAfter) } }
     );
   }
 
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+    return apiError("INVALID_JSON");
   }
   const token = body.token;
   const rawDevice =
@@ -92,15 +93,15 @@ export async function POST(request: Request) {
       : {};
 
   if (!token || typeof token !== "string") {
-    return Response.json({ error: "Token is required" }, { status: 400 });
+    return validationError({ token: "Bitte geben Sie einen Code ein." });
   }
   if (!rawDevice.fingerprint || typeof rawDevice.fingerprint !== "string") {
-    return Response.json({ error: "Device fingerprint is required" }, { status: 400 });
+    return validationError({ device: "Die Gerätekennung fehlt. Bitte aktualisieren Sie die App." });
   }
   // The fingerprint identifies the device, so it is taken as sent or not at
   // all: longer than the column or with control characters is refused.
   if (rawDevice.fingerprint.length > 128 || /[\u0000-\u001f\u007f]/.test(rawDevice.fingerprint)) {
-    return Response.json({ error: "Device fingerprint is invalid" }, { status: 400 });
+    return validationError({ device: "Die Gerätekennung ist ungültig. Bitte aktualisieren Sie die App." });
   }
   const device = { fingerprint: rawDevice.fingerprint };
   // Codes are 64 hex characters; anything much longer is not one.
@@ -148,7 +149,7 @@ export async function POST(request: Request) {
     .limit(1);
 
   if (!user) {
-    return Response.json({ error: "User not found" }, { status: 404 });
+    return apiError("NOT_FOUND", { error: "Das Konto zu diesem Code gibt es nicht mehr." });
   }
 
   // A device only ever acts for a member of its restaurant. If the person
@@ -156,10 +157,7 @@ export async function POST(request: Request) {
   // to sign in to.
   const membership = await loadMember(loginToken.restaurantId, loginToken.userId);
   if (!membership) {
-    return Response.json(
-      { error: "Diese Person gehört nicht mehr zum Team des Restaurants." },
-      { status: 403 }
-    );
+    return apiError("NOT_A_MEMBER");
   }
   const deviceSet =
     loginToken.permissions === null ? null : sanitizePermissions(loginToken.permissions);
@@ -196,13 +194,12 @@ export async function POST(request: Request) {
       .limit(1);
 
     if (!target) {
-      return Response.json({ error: "Device not found" }, { status: 404 });
+      return apiError("NOT_FOUND", {
+        error: "Dieses Gerät ist dem Restaurant nicht mehr bekannt. Bitte melden Sie es neu an.",
+      });
     }
     if (target.lockedAt) {
-      return Response.json(
-        { error: "Device is locked. Contact your manager." },
-        { status: 403 }
-      );
+      return apiError("DEVICE_LOCKED");
     }
 
     if (target.fingerprint !== device.fingerprint) {
@@ -265,10 +262,7 @@ export async function POST(request: Request) {
       .limit(1);
 
     if (existingDevice?.lockedAt) {
-      return Response.json(
-        { error: "Device is locked. Contact your manager." },
-        { status: 403 }
-      );
+      return apiError("DEVICE_LOCKED");
     }
 
     if (!existingDevice) {
@@ -304,7 +298,7 @@ export async function POST(request: Request) {
   }
 
   if (!deviceRow) {
-    return Response.json({ error: "Device upsert failed" }, { status: 500 });
+    return apiError("INTERNAL_ERROR");
   }
 
   const sessionToken = derivedToken ?? `${STAFF_TOKEN_PREFIX}${generateSecureToken(32)}`;

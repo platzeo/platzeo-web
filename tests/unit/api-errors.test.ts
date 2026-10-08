@@ -181,8 +181,6 @@ const NOT_YET: Record<string, string> = {
   "api/admin/loyalty/cards/[id]/resend-email/route.ts": "loyalty agent at work",
   "api/admin/loyalty/program/route.ts": "loyalty agent at work",
   "api/admin/loyalty/scan/route.ts": "loyalty agent at work",
-  "api/admin/staff-app/exchange/route.ts": "being reworked for W-128",
-  "api/admin/staff-app/session/route.ts": "being reworked (sign-out route)",
 };
 
 /** The options object a call ends with as its second argument: `…, { status: 400 })`. */
