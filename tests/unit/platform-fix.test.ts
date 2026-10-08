@@ -137,6 +137,7 @@ describe("the restaurant list", () => {
     orgPlan: "kette",
     orgPlanName: "Max",
     createdAt: "",
+    hasHours: true,
     tableCount: 0,
     reservationCount: 0,
     countedThisMonth: 0,

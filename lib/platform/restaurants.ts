@@ -15,6 +15,7 @@ import {
   reservationUsage,
   reservations,
   restaurants,
+  shifts,
   tables,
 } from "@/lib/db/schema";
 import type { GateClosedReason } from "@/lib/billing/gate";
@@ -41,6 +42,8 @@ export type PlatformRestaurantRow = {
   orgPlanName: string | null;
   createdAt: string;
   tableCount: number;
+  /** At least one active opening time (shift). Without one no time is offered. */
+  hasHours: boolean;
   /** Every reservation the restaurant ever had, any source. */
   reservationCount: number;
   /** Online reservations counted against the plan in the current month. */
@@ -154,6 +157,7 @@ export async function loadPlatformRestaurants(
       // drops the table name of every column in such a fragment, and
       // "restaurant_id = id" would compare two columns of the inner table.
       tableCount: sql<number>`(select count(*)::int from ${tables} where ${tables.restaurantId} = "restaurants"."id")`,
+      hasHours: sql<boolean>`exists (select 1 from ${shifts} where ${shifts.restaurantId} = "restaurants"."id" and ${shifts.isActive})`,
       reservationCount: sql<number>`(select count(*)::int from ${reservations} where ${reservations.restaurantId} = "restaurants"."id")`,
       countedThisMonth: sql<number>`(
         select count(*)::int from ${reservationUsage}
@@ -208,6 +212,7 @@ export async function loadPlatformRestaurants(
       orgPlanName: org ? planName(org.plan) : null,
       createdAt: r.createdAt.toISOString(),
       tableCount: r.tableCount,
+      hasHours: r.hasHours,
       reservationCount: r.reservationCount,
       countedThisMonth: r.countedThisMonth,
       booking: bookingHealth(r, state, usageNow),

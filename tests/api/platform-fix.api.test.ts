@@ -385,6 +385,20 @@ describe("the platform's restaurant list", () => {
     expect((await list(`page=1&filter=open&q=${mark}`)).total).toBe(4);
   });
 
+  it("says whether a restaurant has opening hours at all (PF-06)", async () => {
+    const { restaurant } = await createOrgRestaurant((await createOrg()).id);
+    const row = async () =>
+      json<{ rows: { id: string; hasHours: boolean; booking: { open: boolean } }[] }>(
+        await request(`/api/platform/restaurants?page=1&q=${encodeURIComponent(restaurant.name)}`, { jar: adminJar }),
+      ).rows.find((r) => r.id === restaurant.id);
+    await db.delete(schema.shifts).where(eq(schema.shifts.restaurantId, restaurant.id));
+    expect(await row()).toMatchObject({ hasHours: false, booking: { open: true } });
+    await db.insert(schema.shifts).values({ restaurantId: restaurant.id, dayOfWeek: 0, name: "Abend", startTime: "17:00", endTime: "22:00", isActive: false });
+    expect((await row())?.hasHours).toBe(false);
+    await db.update(schema.shifts).set({ isActive: true }).where(eq(schema.shifts.restaurantId, restaurant.id));
+    expect((await row())?.hasHours).toBe(true);
+  });
+
   it("agrees with the overview about how many booking pages are closed", async () => {
     const overview = json<{ health: { booking: { open: boolean } }[] }>(await request("/api/platform/overview", { jar: adminJar }));
     const { summary } = await list("page=1");

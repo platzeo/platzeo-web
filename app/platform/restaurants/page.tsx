@@ -273,13 +273,19 @@ function Restaurants() {
                         </Cell>
                         <Cell label="Online-Buchung" className="break-words">
                           {r.booking.open ? (
-                            // The page is on, but without a table guests find
-                            // no free time on it (finding PF-06).
-                            r.tableCount === 0 ? (
+                            // The page is on, but without a table or without
+                            // opening hours guests find no free time on it
+                            // (finding PF-06).
+                            r.tableCount === 0 || !r.hasHours ? (
                               <>
                                 offen
                                 <span className="text-[var(--color-on-surface-variant)]">
-                                  , aber nichts buchbar: kein Tisch angelegt
+                                  , aber nichts buchbar:{" "}
+                                  {r.tableCount === 0 && !r.hasHours
+                                    ? "kein Tisch angelegt, keine Öffnungszeiten"
+                                    : r.tableCount === 0
+                                      ? "kein Tisch angelegt"
+                                      : "keine Öffnungszeiten"}
                                 </span>
                               </>
                             ) : (
