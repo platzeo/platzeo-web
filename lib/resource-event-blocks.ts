@@ -23,12 +23,12 @@ export interface HouseBlock {
 /** Does this event block every table the restaurant has? */
 export function blocksWholeHouse(
   event: { blockWholeHouse: boolean; blockedTableIds: string[] | null },
-  activeTableIds: readonly string[],
+  tableIds: readonly string[],
 ): boolean {
   if (event.blockWholeHouse) return true;
-  if (activeTableIds.length === 0) return false;
+  if (tableIds.length === 0) return false;
   const blocked = new Set(event.blockedTableIds ?? []);
-  return activeTableIds.every((id) => blocked.has(id));
+  return tableIds.every((id) => blocked.has(id));
 }
 
 /** The whole-house blocks of a restaurant that touch [from, to). */
@@ -51,16 +51,16 @@ export async function loadHouseBlocks(restaurantId: string, from: Date, to: Date
     );
   if (rows.length === 0) return [];
   // Only needed for an event that names its tables one by one.
-  const activeTableIds = rows.every((r) => r.blockWholeHouse)
+  const tableIds = rows.every((r) => r.blockWholeHouse)
     ? []
     : (
         await db
           .select({ id: tables.id })
           .from(tables)
-          .where(and(eq(tables.restaurantId, restaurantId), eq(tables.isActive, true)))
+          .where(eq(tables.restaurantId, restaurantId))
       ).map((t) => t.id);
   return rows
-    .filter((r) => blocksWholeHouse(r, activeTableIds))
+    .filter((r) => blocksWholeHouse(r, tableIds))
     .map((r) => ({ startsAt: r.startsAt, endsAt: r.endsAt }));
 }
 
