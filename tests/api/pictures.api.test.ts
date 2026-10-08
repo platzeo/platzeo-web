@@ -159,6 +159,55 @@ describe("an address on another server", () => {
     expect(removed.status, removed.body).toBe(200);
   });
 
+  // S2CD-3: "a file of this app" also was another restaurant's upload.
+  it("takes an upload of this restaurant or a picture the app ships, not another restaurant's upload", async () => {
+    const theirs = (await upload("events", foreign)).json<{ url: string }>().url;
+    expect(theirs).toContain(`/uploads/${world.b1.restaurant.id}/`);
+    const eventUrl = `/api/admin/events/${world.a1.event.id}`;
+    const activityUrl = `/api/admin/resources/${world.a1.resource.id}`;
+    const put = (url: string, imageUrl: string | null) => request(url, { method: "PUT", jar: owner, json: { imageUrl } });
+
+    for (const address of [theirs, `/uploads/${world.b1.restaurant.id}/logo.webp`, `/uploads/${world.a1.restaurant.id}/../${world.b1.restaurant.id}/logo.webp`]) {
+      const created = await request("/api/admin/events", { method: "POST", jar: owner, json: event(address) });
+      expect(created.status, `${address}: ${created.body}`).toBe(400);
+      expect(created.json<{ errors: Record<string, string> }>().errors).toEqual({ imageUrl: FOREIGN });
+      for (const url of [eventUrl, activityUrl]) {
+        const changed = await put(url, address);
+        expect(changed.status, `${url} ${address}: ${changed.body}`).toBe(400);
+        expect(changed.json<{ errors: Record<string, string> }>().errors).toEqual({ imageUrl: FOREIGN });
+      }
+      const activity = await request("/api/admin/resources", { method: "POST", jar: owner, json: { name: `Bahn ${Math.random().toString(36).slice(2, 8)}`, imageUrl: address } });
+      expect(activity.status, activity.body).toBe(400);
+    }
+
+    // Its own upload and a shipped picture are taken.
+    const ours = (await upload("events", owner)).json<{ url: string }>().url;
+    for (const address of [ours, "/photos/terrace-900.webp"]) {
+      expect((await put(eventUrl, address)).status).toBe(200);
+      expect((await put(activityUrl, address)).status).toBe(200);
+    }
+
+    // A row that holds such an address from before: the form sends it back
+    // with every save, and that is not refused. Guests are not shown it.
+    await db.update(schema.events).set({ imageUrl: theirs, published: true }).where(eq(schema.events.id, world.a1.event.id));
+    await db.update(schema.resources).set({ imageUrl: theirs }).where(eq(schema.resources.id, world.a1.resource.id));
+    const sameEvent = await request(eventUrl, { method: "PUT", jar: owner, json: { imageUrl: theirs, title: "Weinabend mit altem Bild" } });
+    expect(sameEvent.status, sameEvent.body).toBe(200);
+    expect(sameEvent.json<{ imageUrl: string; title: string }>()).toMatchObject({ imageUrl: theirs, title: "Weinabend mit altem Bild" });
+    const sameActivity = await request(activityUrl, { method: "PUT", jar: owner, json: { imageUrl: theirs, description: "wie zuvor" } });
+    expect(sameActivity.status, sameActivity.body).toBe(200);
+    const slug = world.a1.restaurant.slug;
+    const events = await tenantRequest(slug, `/api/booking/${slug}/events`);
+    const activities = await tenantRequest(slug, `/api/booking/${slug}/resources`);
+    expect(events.status).toBe(200);
+    expect(activities.status).toBe(200);
+    expect(events.body).not.toContain(world.b1.restaurant.id);
+    expect(activities.body).not.toContain(world.b1.restaurant.id);
+    // Its own picture is shown.
+    expect((await put(eventUrl, ours)).status).toBe(200);
+    expect((await tenantRequest(slug, `/api/booking/${slug}/events`)).body).toContain(ours);
+  });
+
   it("is not handed to guests when it was stored before", async () => {
     const { restaurant, resource } = world.a1;
     await db.update(schema.resources).set({ imageUrl: "https://bilder.example/kegelbahn.jpg" }).where(eq(schema.resources.id, resource.id));

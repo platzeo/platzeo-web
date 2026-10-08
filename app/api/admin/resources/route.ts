@@ -5,6 +5,8 @@ import { and, eq, gt, inArray } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { belongsToRestaurant } from "@/lib/permissions/ownership";
 import { resourceSchema } from "@/lib/validations";
+import { mayStorePicture } from "@/lib/restaurant-image";
+import { FOREIGN_IMAGE_MESSAGE } from "@/lib/own-image";
 import { recordEvent, initial } from "@/lib/events";
 import { hoursChanges } from "@/lib/events/hours";
 import { apiError, readJson, validationError } from "@/lib/api-errors";
@@ -94,6 +96,10 @@ export async function POST(request: NextRequest) {
   const { hours: hoursInput, ...fields } = body;
   const parsed = resourceSchema.safeParse(fields);
   if (!parsed.success) return validationError(parsed.error);
+  // An upload of this restaurant or a picture the app ships, nobody else's.
+  if (!mayStorePicture(parsed.data.imageUrl, restaurantId)) {
+    return validationError({ imageUrl: FOREIGN_IMAGE_MESSAGE });
+  }
 
   let hours: HoursInput[] | null = null;
   if (hoursInput !== undefined) {

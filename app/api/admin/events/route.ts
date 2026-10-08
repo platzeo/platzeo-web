@@ -5,6 +5,8 @@ import { and, eq, sql } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { belongsToRestaurant } from "@/lib/permissions/ownership";
 import { eventCreateSchema } from "@/lib/validations";
+import { mayStorePicture } from "@/lib/restaurant-image";
+import { FOREIGN_IMAGE_MESSAGE } from "@/lib/own-image";
 import { isUniqueViolation, readJson, validationError } from "@/lib/api-errors";
 import { parseEventInstant } from "@/lib/event-rules";
 import { recordEvent, initial } from "@/lib/events";
@@ -53,6 +55,10 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) return validationError(parsed.error);
 
   const data = parsed.data;
+  // An upload of this restaurant or a picture the app ships, nobody else's.
+  if (!mayStorePicture(data.imageUrl, ctx.restaurantId)) {
+    return validationError({ imageUrl: FOREIGN_IMAGE_MESSAGE });
+  }
   // The schema has checked both: these are dates.
   const startsAt = parseEventInstant(data.startsAt)!;
   const endsAt = parseEventInstant(data.endsAt)!;

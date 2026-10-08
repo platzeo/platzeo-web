@@ -6,7 +6,7 @@ import { restaurantIsLive } from "@/lib/availability";
 import { bookingErrorResponse } from "@/lib/booking-errors";
 import { loadBookingGate } from "@/lib/billing/gate";
 import { shownSignupDeadline, signupClosesAtOf } from "@/lib/event-signup-deadline";
-import { ownImagePath } from "@/lib/own-image";
+import { restaurantImagePath } from "@/lib/restaurant-image";
 
 const CORS = { "Access-Control-Allow-Origin": "*" };
 
@@ -97,8 +97,9 @@ export async function GET(
       slug: event.slug,
       title: event.title,
       description: event.description,
-      // Only a picture this app serves itself (V2G-604).
-      imageUrl: ownImagePath(event.imageUrl),
+      // Only a picture this app serves itself (V2G-604), and of the uploads
+      // only this restaurant's own (S2CD-3).
+      imageUrl: restaurantImagePath(event.imageUrl, restaurant.id),
       startsAt: event.startsAt,
       endsAt: event.endsAt,
       signupEnabled: event.signupEnabled,

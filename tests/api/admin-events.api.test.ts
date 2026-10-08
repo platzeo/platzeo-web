@@ -205,8 +205,12 @@ describe("creating and changing an event", () => {
     });
     expect(elsewhere.status, elsewhere.body).toBe(400);
     expect(Object.keys(elsewhere.json<Refusal>().errors ?? {})).toEqual(["imageUrl"]);
-    const own = await createEvent({ imageUrl: "/uploads/hero.webp" });
-    expect(own.imageUrl).toBe("/uploads/hero.webp");
+    // An upload of this restaurant; the folder of another one is not (S2CD-3).
+    const picture = `/uploads/${home.restaurant.id}/events/hero.webp`;
+    const own = await createEvent({ imageUrl: picture });
+    expect(own.imageUrl).toBe(picture);
+    const nobodys = await request("/api/admin/events", { method: "POST", jar: owner, json: eventInput({ imageUrl: "/uploads/hero.webp" }) });
+    expect(nobodys.status, nobodys.body).toBe(400);
   });
 
   // V2G-502: a deadline after the start was saved, and the booking page then

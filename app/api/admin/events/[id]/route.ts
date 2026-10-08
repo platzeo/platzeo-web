@@ -5,6 +5,8 @@ import { and, eq, sql } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { belongsToRestaurant } from "@/lib/permissions/ownership";
 import { eventUpdateSchema } from "@/lib/validations";
+import { mayStorePicture } from "@/lib/restaurant-image";
+import { FOREIGN_IMAGE_MESSAGE } from "@/lib/own-image";
 import { apiError, isUniqueViolation, readJson, validationError } from "@/lib/api-errors";
 import { eventDateErrors, parseEventInstant } from "@/lib/event-rules";
 import { signupDeadlineError } from "@/lib/event-signup-deadline";
@@ -52,6 +54,11 @@ export async function PUT(
 
   // A key that is missing leaves the value as it is.
   const data = parsed.data;
+  // An upload of this restaurant or a picture the app ships, nobody else's.
+  // What the row holds already may be sent back unchanged.
+  if (!mayStorePicture(data.imageUrl, ctx.restaurantId, before.imageUrl)) {
+    return validationError({ imageUrl: FOREIGN_IMAGE_MESSAGE });
+  }
   const updates: Partial<typeof events.$inferInsert> = { updatedAt: new Date() };
 
   if (data.title !== undefined) updates.title = data.title;

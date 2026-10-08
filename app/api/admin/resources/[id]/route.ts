@@ -5,6 +5,8 @@ import { and, eq, inArray } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { belongsToRestaurant } from "@/lib/permissions/ownership";
 import { resourceUpdateSchema } from "@/lib/validations";
+import { mayStorePicture } from "@/lib/restaurant-image";
+import { FOREIGN_IMAGE_MESSAGE } from "@/lib/own-image";
 import { recordEvent, recordEvents, change, diff, touched, type Change } from "@/lib/events";
 import { hoursChanges } from "@/lib/events/hours";
 import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
@@ -132,6 +134,19 @@ export async function PUT(
   const { hours: hoursInput, ...fields } = body;
   const parsed = resourceUpdateSchema.safeParse(fields);
   if (!parsed.success) return validationError(parsed.error);
+  // An upload of this restaurant or a picture the app ships, nobody else's.
+  // What the row holds already may be sent back unchanged.
+  if (!mayStorePicture(parsed.data.imageUrl, restaurantId)) {
+    const [held] = await db
+      .select({ imageUrl: resources.imageUrl })
+      .from(resources)
+      .where(and(eq(resources.id, id), eq(resources.restaurantId, restaurantId)))
+      .limit(1);
+    if (!held) return apiError("NOT_FOUND", NOT_FOUND);
+    if (!mayStorePicture(parsed.data.imageUrl, restaurantId, held.imageUrl)) {
+      return validationError({ imageUrl: FOREIGN_IMAGE_MESSAGE });
+    }
+  }
 
   // Only the keys the caller really sent are applied. The schema fills in
   // nothing for a missing key; this guard stays as the second line.
