@@ -1,4 +1,5 @@
 import { type NextRequest } from "next/server";
+import { randomBytes } from "crypto";
 import { cookies } from "next/headers";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
@@ -9,6 +10,7 @@ import {
   GUEST_SIGNUP_COOKIE,
   GUEST_SIGNUP_COOKIE_MAX_AGE,
   findOrCreateGuestAccount,
+  guestAccountIsVerified,
   guestCookieOptions,
   guestSignupProof,
   issueMagicLinkToken,
@@ -73,20 +75,49 @@ export async function POST(request: NextRequest) {
   // so the form does not tell who has an account; the owner of the address
   // gets a sign-in link instead of a verification link.
   const [existing] = await db
-    .select({ id: guestAccounts.id, firstName: guestAccounts.firstName, locale: guestAccounts.locale })
+    .select({
+      id: guestAccounts.id,
+      firstName: guestAccounts.firstName,
+      locale: guestAccounts.locale,
+      passwordHash: guestAccounts.passwordHash,
+      emailVerifiedAt: guestAccounts.emailVerifiedAt,
+    })
     .from(guestAccounts)
     .where(eq(guestAccounts.email, email))
     .limit(1);
 
   if (existing) {
+    // The answer for a new address carries the cookie that marks this
+    // browser as the one that chose the password. A known address gets a
+    // cookie of the same name and length, after the same work on the
+    // password, so neither the headers nor the time tell the two apart
+    // (G-35). The value is random and proves nothing, with one exception:
+    // the account was never confirmed and the password is the one it was
+    // registered with. That is the guest who signs up a second time
+    // because the first mail never came; the confirmation link they get
+    // below keeps their password, as after the first sign-up.
+    if (data.password) {
+      let proof = randomBytes(32).toString("base64url");
+      if (existing.passwordHash) {
+        const same = await bcrypt.compare(data.password, existing.passwordHash);
+        if (same && !guestAccountIsVerified(existing)) {
+          proof = guestSignupProof(existing.id, existing.passwordHash);
+        }
+      } else {
+        await bcrypt.hash(data.password, 12);
+      }
+      (await cookies()).set(GUEST_SIGNUP_COOKIE, proof, guestCookieOptions(GUEST_SIGNUP_COOKIE_MAX_AGE));
+    }
+
+    const verified = guestAccountIsVerified(existing);
     const rlEmail = await rateLimitDb(`my:magic:email:${email}`, 3, 60 * 60_000);
     if (rlEmail.ok) {
       try {
-        const token = await issueMagicLinkToken(existing.id, "magic");
+        const token = await issueMagicLinkToken(existing.id, verified ? "magic" : "verify");
         sendGuestMagicLinkEmail({
           email,
           firstName: existing.firstName,
-          loginUrl: `${baseUrl}/my/magic/${token}`,
+          loginUrl: `${baseUrl}/my/magic/${token}${verified ? "" : "?purpose=verify"}`,
           lang: existing.locale,
         }).catch((err) => console.error("[guest signup] sign-in link send failed:", err));
       } catch (err) {
