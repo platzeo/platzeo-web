@@ -125,17 +125,25 @@ describe("what a booking gives away and what it changes", () => {
       .where(and(eq(schema.guests.restaurantId, home.restaurant.id), eq(schema.guests.email, email)));
     // The reservation shows who is coming; a number that was not typed again stays.
     expect(row).toMatchObject({ firstName: "Wegwerf", lastName: "Name", phone: "+49 30 1234567" });
-    const mail = await waitForMail({ to: email, subject: "Reservierung bestätigt" });
-    expect(mail.html).toContain("Wegwerf Name");
+    // Two confirmations go to this address; the second one greets the name typed.
+    let greeted = false;
+    for (let i = 0; i < 40 && !greeted; i++) {
+      greeted = (await mailsTo(email)).some((m) => m.html.includes("Wegwerf Name"));
+      if (!greeted) await new Promise((r) => setTimeout(r, 250));
+    }
+    expect(greeted).toBe(true);
   });
 
   it("sets marketing consent for a new guest and never switches it on for a known address", async () => {
     const fresh = uniqueEmail("neu");
-    expect((await reserve(home.restaurant.slug, guest({ email: fresh, newsletterOptIn: true }))).status).toBe(201);
+    expect(
+      (await reserve(home.restaurant.slug, guest({ email: fresh, time: "14:00", newsletterOptIn: true }))).status,
+    ).toBe(201);
     const known = uniqueEmail("alt");
     expect((await reserve(home.restaurant.slug, guest({ email: known, time: "12:00" }))).status).toBe(201);
     expect(
-      (await reserve(home.restaurant.slug, guest({ email: known, date: NEXT, newsletterOptIn: true }))).status,
+      (await reserve(home.restaurant.slug, guest({ email: known, date: NEXT, time: "14:00", newsletterOptIn: true })))
+        .status,
     ).toBe(201);
 
     const consent = async (email: string) =>

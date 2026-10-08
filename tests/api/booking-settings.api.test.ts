@@ -41,6 +41,16 @@ beforeAll(async () => {
   owner = await login(home.owner.email, home.owner.password);
 });
 
+/** The custom-field answers stored with the reservation a reserve call made. */
+async function storedAnswers(res: { json<T>(): T }): Promise<{ label: string; value: string }[]> {
+  const { id } = res.json<{ id: string }>();
+  const [row] = await db
+    .select({ customFields: schema.reservations.customFields })
+    .from(schema.reservations)
+    .where(eq(schema.reservations.id, id));
+  return (row?.customFields ?? []) as { label: string; value: string }[];
+}
+
 describe("custom fields of the booking form", () => {
   const LONG = "Rindfleischetikettierungsüberwachungsaufgabenübertragungsgesetz-Kenntnisnachweis vorhanden und mitgebracht?";
 
@@ -67,7 +77,8 @@ describe("custom fields of the booking form", () => {
     // What the form sends: the id and the answer, not the label.
     const res = await reserve(guest({ customFields: [{ id: fields[0].id, value: "Ja" }] }));
     expect(res.status, res.body).toBe(201);
-    expect(res.json<{ customFields: { value: string }[] }>().customFields[0].value).toBe("Ja");
+    // The answer to the guest no longer repeats the row; the row has it.
+    expect((await storedAnswers(res))[0].value).toBe("Ja");
 
     // The field is required: without an answer the guest is told so.
     const missing = await reserve(guest({ time: "18:30" }));
@@ -128,7 +139,7 @@ describe("custom fields of the booking form", () => {
       }),
     );
     expect(res.status, res.body).toBe(201);
-    const stored = res.json<{ customFields: { label: string; value: string }[] }>().customFields;
+    const stored = await storedAnswers(res);
     expect(stored.map((a) => a.value)).toEqual(["A GmbH", "B GmbH"]);
   });
 
