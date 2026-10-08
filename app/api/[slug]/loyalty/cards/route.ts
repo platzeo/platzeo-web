@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { restaurants, loyaltyPrograms } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
+import { hasNulByte } from "@/lib/api-errors";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { clientIp } from "@/lib/security";
 import { loyaltyAccessFor } from "@/lib/loyalty/access";
@@ -52,6 +53,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   } catch {
     return refuse(400, t.errUnreadable, { code: "INVALID_JSON" });
   }
+  // Postgres stores no NUL character in text and answers one with an error,
+  // which reached the guest as a 500 after the sign-up limit had counted it.
+  if (hasNulByte(body)) return refuse(400, t.errUnreadable, { code: "INVALID_JSON" });
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) {
     const errors: Record<string, string> = {};

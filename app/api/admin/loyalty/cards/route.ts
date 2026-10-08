@@ -1,3 +1,4 @@
+import { hasNulByte } from "@/lib/api-errors";
 import { authorize } from "@/lib/permissions/authorize";
 import { ensureLoyaltyProgram, issueCard, readLoyaltyProgram } from "@/lib/loyalty/issuance";
 import { sendCardMail } from "@/lib/loyalty/card-mail";
@@ -70,7 +71,8 @@ export async function POST(req: Request) {
   const { restaurantId } = ctx;
 
   const body: unknown = await req.json().catch(() => undefined);
-  if (body === undefined) return unreadableBodyResponse();
+  // A NUL character is in no name or note; Postgres would answer it with an error.
+  if (body === undefined || hasNulByte(body)) return unreadableBodyResponse();
 
   // A starting balance or an internal note is a manual correction. Decided on
   // the raw body so that it is refused before anything is validated.

@@ -713,4 +713,44 @@ describe("the public sign-up (AC-114, AC-123, G-34)", () => {
       await put(owner, "/api/admin/loyalty/program", { active: true });
     }
   });
+
+  it("refuses a NUL character with a sentence and does not count it against the limit (AC-114)", async () => {
+    const ip = "203.0.113.78";
+    for (let i = 0; i < 6; i++) {
+      const res = await signup({ firstName: "A B", lastName: "Gast", email: uniqueEmail("nul"), consent: true }, ip);
+      expect(res.status, res.body).toBe(400);
+      expect(res.json<Json>()).toMatchObject({ code: "INVALID_JSON", error: expect.stringMatching(/nicht gelesen/) });
+    }
+    const ok = await signup({ firstName: "Nora", lastName: "Null", email: uniqueEmail("nul"), consent: true }, ip);
+    expect(ok.status, ok.body).toBe(200);
+
+    const staff = await post(owner, "/api/admin/loyalty/cards", {
+      firstName: "Karla",
+      lastName: "Kar te",
+      email: uniqueEmail("nul"),
+      sendEmail: false,
+    });
+    expect(staff.status, staff.body).toBe(400);
+    expect(staff.json<Json>()).toMatchObject({ code: "INVALID_JSON", error: expect.stringMatching(/nicht gelesen/) });
+  });
+
+  it("issues no card for an archived or a locked restaurant (LA-05)", async () => {
+    const id = world.a1.restaurant.id;
+    const [before] = await db
+      .select({ status: schema.restaurants.status })
+      .from(schema.restaurants)
+      .where(eq(schema.restaurants.id, id));
+    try {
+      for (const status of ["archived", "suspended"] as const) {
+        await db.update(schema.restaurants).set({ status }).where(eq(schema.restaurants.id, id));
+        const email = uniqueEmail("zu");
+        const res = await signup({ firstName: "Zita", lastName: "Zu", email, consent: true });
+        expect(res.status, status).toBe(404);
+        expect(res.json<Json>().error).toBe("Zurzeit werden hier keine Treuekarten ausgegeben.");
+        expect(await db.select().from(schema.guests).where(eq(schema.guests.email, email))).toHaveLength(0);
+      }
+    } finally {
+      await db.update(schema.restaurants).set({ status: before.status }).where(eq(schema.restaurants.id, id));
+    }
+  });
 });
