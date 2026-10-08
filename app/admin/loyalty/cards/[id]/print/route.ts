@@ -61,7 +61,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 <meta name="robots" content="noindex, nofollow">
 <title>Treuekarte ${escapeHtml(card.cardNumber)}</title>
 <style>
-  @page { size: A6 landscape; margin: 6mm; }
+  /* A6 landscape in millimetres: Chromium ignores "A6 landscape" and prints
+     on the default sheet (Letter or A4). */
+  @page { size: 148mm 105mm; margin: 6mm; }
   * { box-sizing: border-box; }
   html, body { margin: 0; }
   body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 24px; background: #f1f1ef; color: #1a1a1a; }
