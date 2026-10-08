@@ -937,7 +937,9 @@ export default function StaffAppPage() {
                                       Neu anmelden
                                     </Button>
                                   )}
-                                  {mayManage && (
+                                  {/* Not for the device of somebody who holds more than
+                                      the viewer: the server refuses each of these (V2M-D4). */}
+                                  {mayManage && !aboveMe && (
                                     <>
                                       <Button size="sm" variant="secondary" className={FOCUS_RING} onClick={() => askDevice(d, "rename")}>
                                         Umbenennen
