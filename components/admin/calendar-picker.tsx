@@ -82,8 +82,10 @@ export function CalendarPicker({ selectedDate, onSelect }: CalendarPickerProps) 
       {/* Month navigation */}
       <div className="flex items-center justify-between mb-3">
         <button
+          type="button"
           onClick={prevMonth}
-          className="w-7 h-7 rounded flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
+          aria-label="Vorheriger Monat"
+          className="w-7 h-7 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10 rounded flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
@@ -91,8 +93,10 @@ export function CalendarPicker({ selectedDate, onSelect }: CalendarPickerProps) 
           {monthLabel}
         </span>
         <button
+          type="button"
           onClick={nextMonth}
-          className="w-7 h-7 rounded flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
+          aria-label="Nächster Monat"
+          className="w-7 h-7 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10 rounded flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
         >
           <ChevronRight className="w-4 h-4" />
         </button>
@@ -123,9 +127,13 @@ export function CalendarPicker({ selectedDate, onSelect }: CalendarPickerProps) 
           return (
             <button
               key={i}
+              type="button"
               onClick={() => onSelect(dateStr)}
+              aria-pressed={isSelected}
               className={[
-                "relative flex flex-col items-center justify-center w-full aspect-square rounded text-xs font-medium transition-colors",
+                // Square with a mouse; 40 px high where a finger does the
+                // pointing (the width is what the column leaves).
+                "relative flex flex-col items-center justify-center w-full aspect-square [@media(pointer:coarse)]:aspect-auto [@media(pointer:coarse)]:h-10 rounded text-xs [@media(pointer:coarse)]:text-sm font-medium transition-colors",
                 isSelected
                   ? "bg-[var(--color-primary)] text-white"
                   : isToday
@@ -152,8 +160,9 @@ export function CalendarPicker({ selectedDate, onSelect }: CalendarPickerProps) 
       {/* Heute shortcut */}
       <div className="mt-3 pt-3 border-t border-[var(--color-surface-container)]">
         <button
+          type="button"
           onClick={goToday}
-          className="w-full text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-primary)] hover:underline"
+          className="w-full min-h-8 [@media(pointer:coarse)]:min-h-11 text-sm font-medium text-[var(--color-primary)] hover:underline"
         >
           Heute
         </button>
