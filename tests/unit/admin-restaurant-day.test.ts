@@ -108,9 +108,11 @@ describe("DELETE /api/admin/loyalty/cards/[id]: the note", () => {
   async function noteAt(now: string, existing: string | null = null) {
     vi.setSystemTime(utc(now));
     fake.reset();
-    fake.answer([{ card: { id: "card-1", adminNotes: existing }, program: { id: "program-1" } }]);
-    const res = await deleteCard(new Request("http://localhost/api/admin/loyalty/cards/card-1", { method: "DELETE" }), {
-      params: Promise.resolve({ id: "card-1" }),
+    // A real uuid: the route answers 404 for anything else before it asks the database.
+    const cardId = "4744b97d-b1b4-5339-a278-ac780c673ffd";
+    fake.answer([{ card: { id: cardId, adminNotes: existing }, program: { id: "program-1" } }]);
+    const res = await deleteCard(new Request(`http://localhost/api/admin/loyalty/cards/${cardId}`, { method: "DELETE" }), {
+      params: Promise.resolve({ id: cardId }),
     });
     expect(res.status).toBe(200);
     return (fake.calls("set")[0].args[0] as { adminNotes: string }).adminNotes;
