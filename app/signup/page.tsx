@@ -456,7 +456,8 @@ export default function SignupPage({
             <p className="leading-relaxed">
               Für ein neues Konto legen Sie über diesen Link innerhalb von{" "}
               {INVITE_LINK_HOURS} Stunden Ihr Passwort fest und melden sich
-              danach an.
+              danach an. Gäste können online buchen, sobald Sie
+              Öffnungszeiten und Tische eingetragen haben.
             </p>
             <p className="leading-relaxed">
               Die Testphase dauert {TRIAL_DAYS} Tage. Es wird nichts
