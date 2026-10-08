@@ -61,10 +61,20 @@ describe("without a session", () => {
   });
 
   it("redirects the admin, platform and guest areas to their login pages", async () => {
-    for (const path of ["/admin/dashboard", "/admin/reservations", "/platform/restaurants"]) {
+    for (const path of ["/admin", "/admin/dashboard", "/platform/restaurants"]) {
       const res = await request(path);
       expect(res.status, path).toBe(307);
       expect(res.location, path).toMatch(/\/login$/);
+    }
+    // Any other admin address is kept for after the login (N-01).
+    for (const [path, kept] of [
+      ["/admin/reservations", "%2Fadmin%2Freservations"],
+      ["/admin/reservations?date=2026-10-13", "%2Fadmin%2Freservations%3Fdate%3D2026-10-13"],
+      ["/admin/settings/tables", "%2Fadmin%2Fsettings%2Ftables"],
+    ]) {
+      const res = await request(path);
+      expect(res.status, path).toBe(307);
+      expect(res.location.endsWith("/login?callbackUrl=" + kept), path + " -> " + res.location).toBe(true);
     }
     const my = await request("/my");
     expect(my.status).toBe(307);

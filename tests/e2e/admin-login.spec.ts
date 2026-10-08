@@ -7,6 +7,26 @@ test("the admin area sends a visitor without a session to the login", async ({ p
   await expect(page.getByRole("button", { name: "Anmelden" })).toBeVisible();
 });
 
+test("a link into the admin is followed after the login", async ({ page }) => {
+  const home = await createOwnedRestaurant();
+  await page.goto("/admin/guests");
+  await expect(page).toHaveURL(/\/login\?callbackUrl=%2Fadmin%2Fguests$/);
+  await page.getByLabel("E-Mail").fill(home.owner.email);
+  await page.getByLabel("Passwort").fill(home.owner.password);
+  await page.getByRole("button", { name: /anmelden/i }).click();
+  await page.waitForURL("**/admin/guests");
+  await expect(page.getByRole("heading", { name: "Gäste" })).toBeVisible();
+});
+
+test("the login does not follow a return address that leaves the admin", async ({ page }) => {
+  const home = await createOwnedRestaurant();
+  await page.goto("/login?callbackUrl=" + encodeURIComponent("https://example.test/admin"));
+  await page.getByLabel("E-Mail").fill(home.owner.email);
+  await page.getByLabel("Passwort").fill(home.owner.password);
+  await page.getByRole("button", { name: /anmelden/i }).click();
+  await page.waitForURL("**/admin/dashboard");
+});
+
 test("an owner logs in through the form and lands on the dashboard", async ({ page, issues }) => {
   const home = await createOwnedRestaurant();
   await loginThroughForm(page, home.owner.email, home.owner.password);

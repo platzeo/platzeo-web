@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { safeRedirectTarget } from "@/lib/safe-redirect";
 
 // Hostnames that serve the main app (admin/platform/login)
 const ROOT_HOSTNAMES = new Set([
@@ -113,10 +114,16 @@ const mainDomainMiddleware = auth((req) => {
   if (pathname.startsWith("/admin")) {
     if (!isLoggedIn) {
       const login = new URL("/login", req.url);
-      // A link from a mail to the restaurant (app/admin/open) is followed
-      // again after the login; the login page only accepts our own paths.
-      if (pathname === "/admin/open") {
-        login.searchParams.set("callbackUrl", `${pathname}${req.nextUrl.search}`);
+      // After signing in the person lands where they wanted to go: a
+      // bookmark, a link from a mail to the restaurant (app/admin/open) or
+      // from a colleague. The dashboard is where the login leads anyway, so
+      // it needs no return address. The target is judged here and again by
+      // the login page (lib/safe-redirect.ts): only our own admin paths.
+      if (pathname !== "/admin" && pathname !== "/admin/dashboard") {
+        const target = safeRedirectTarget(`${pathname}${req.nextUrl.search}`, req.nextUrl.origin, {
+          pathPrefix: "/admin",
+        });
+        if (target) login.searchParams.set("callbackUrl", target);
       }
       return NextResponse.redirect(login);
     }
