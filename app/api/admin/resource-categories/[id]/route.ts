@@ -2,12 +2,13 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { resourceCategories } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
-import { authorize, notFound } from "@/lib/permissions/authorize";
+import { authorize } from "@/lib/permissions/authorize";
 import { recordEvent, diff, touched } from "@/lib/events";
-import {
-  resourceCategoryUpdateSchema,
-  zodFieldErrors,
-} from "@/lib/validations";
+import { resourceCategoryUpdateSchema } from "@/lib/validations";
+import { apiError, isUniqueViolation, isUuid, readJson, validationError } from "@/lib/api-errors";
+import { slugTaken } from "../_lib/slug";
+
+const NOT_FOUND = { error: "Kategorie nicht gefunden" };
 
 export async function PUT(
   request: NextRequest,
@@ -18,18 +19,15 @@ export async function PUT(
   const { restaurantId } = ctx;
 
   const { id } = await params;
-  const body: unknown = await request.json().catch(() => null);
+  if (!isUuid(id)) return apiError("NOT_FOUND", NOT_FOUND);
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
   const parsed = resourceCategoryUpdateSchema.safeParse(body);
-  if (!parsed.success) {
-    return Response.json(
-      { error: "Validation failed", errors: zodFieldErrors(parsed.error) },
-      { status: 400 },
-    );
-  }
+  if (!parsed.success) return validationError(parsed.error);
 
-  // The schema fills in defaults for keys that were not sent (description,
-  // icon), so only the keys the caller really sent are applied.
-  const sent = new Set(Object.keys(body as Record<string, unknown>));
+  // Only the keys the caller really sent are applied. The schema fills in
+  // nothing for a missing key; this guard stays as the second line.
+  const sent = new Set(Object.keys(body));
   const updates: Record<string, unknown> = { updatedAt: new Date() };
   for (const k of [
     "name",
@@ -53,19 +51,27 @@ export async function PUT(
       ),
     )
     .limit(1);
+  if (!before) return apiError("NOT_FOUND", NOT_FOUND);
 
-  const [updated] = await db
-    .update(resourceCategories)
-    .set(updates)
-    .where(
-      and(
-        eq(resourceCategories.id, id),
-        eq(resourceCategories.restaurantId, restaurantId),
-      ),
-    )
-    .returning();
+  let updated: typeof resourceCategories.$inferSelect | undefined;
+  try {
+    [updated] = await db
+      .update(resourceCategories)
+      .set(updates)
+      .where(
+        and(
+          eq(resourceCategories.id, id),
+          eq(resourceCategories.restaurantId, restaurantId),
+        ),
+      )
+      .returning();
+  } catch (err) {
+    if (isUniqueViolation(err)) return slugTaken(restaurantId, String(updates.slug ?? ""));
+    console.error("updating a resource category failed", err);
+    return apiError("INTERNAL_ERROR");
+  }
 
-  if (!updated) return notFound("Not found");
+  if (!updated) return apiError("NOT_FOUND", NOT_FOUND);
 
   await recordEvent(ctx, {
     action: "resource.category.updated",
@@ -79,6 +85,11 @@ export async function PUT(
   return Response.json(updated);
 }
 
+/**
+ * Deletes the category. Its activities stay: they lose the category
+ * (`category_id` is set to null by the database) and show up without a
+ * heading on the booking page.
+ */
 export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -88,6 +99,7 @@ export async function DELETE(
   const { restaurantId } = ctx;
 
   const { id } = await params;
+  if (!isUuid(id)) return apiError("NOT_FOUND", NOT_FOUND);
   const [deleted] = await db
     .delete(resourceCategories)
     .where(
@@ -98,7 +110,7 @@ export async function DELETE(
     )
     .returning();
 
-  if (!deleted) return notFound("Not found");
+  if (!deleted) return apiError("NOT_FOUND", NOT_FOUND);
 
   await recordEvent(ctx, {
     action: "resource.category.deleted",

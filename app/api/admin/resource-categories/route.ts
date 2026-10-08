@@ -3,8 +3,10 @@ import { db } from "@/lib/db";
 import { resourceCategories } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
-import { resourceCategorySchema, zodFieldErrors } from "@/lib/validations";
+import { resourceCategorySchema } from "@/lib/validations";
 import { recordEvent } from "@/lib/events";
+import { apiError, isUniqueViolation, readJson, validationError } from "@/lib/api-errors";
+import { slugTaken } from "./_lib/slug";
 
 export async function GET() {
   const ctx = await authorize("resources.read");
@@ -25,27 +27,31 @@ export async function POST(request: NextRequest) {
   if (ctx instanceof Response) return ctx;
   const { restaurantId } = ctx;
 
-  const body = await request.json();
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
   const parsed = resourceCategorySchema.safeParse(body);
-  if (!parsed.success) {
-    return Response.json(
-      { error: "Validation failed", errors: zodFieldErrors(parsed.error) },
-      { status: 400 },
-    );
-  }
+  if (!parsed.success) return validationError(parsed.error);
 
-  const [created] = await db
-    .insert(resourceCategories)
-    .values({
-      restaurantId,
-      name: parsed.data.name,
-      slug: parsed.data.slug,
-      description: parsed.data.description ?? "",
-      icon: parsed.data.icon ?? "Gamepad2",
-      sortOrder: parsed.data.sortOrder ?? 0,
-      isActive: parsed.data.isActive ?? true,
-    })
-    .returning();
+  let created: typeof resourceCategories.$inferSelect;
+  try {
+    [created] = await db
+      .insert(resourceCategories)
+      .values({
+        restaurantId,
+        name: parsed.data.name,
+        slug: parsed.data.slug,
+        description: parsed.data.description ?? "",
+        icon: parsed.data.icon ?? "Gamepad2",
+        sortOrder: parsed.data.sortOrder ?? 0,
+        isActive: parsed.data.isActive ?? true,
+      })
+      .returning();
+  } catch (err) {
+    // Two categories of one restaurant cannot share a slug (unique index).
+    if (isUniqueViolation(err)) return slugTaken(restaurantId, parsed.data.slug);
+    console.error("creating a resource category failed", err);
+    return apiError("INTERNAL_ERROR");
+  }
 
   await recordEvent(ctx, {
     action: "resource.category.created",

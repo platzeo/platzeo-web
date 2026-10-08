@@ -708,35 +708,46 @@ export const eventSignupSchema = z.object({
 
 // ── Resource (Activity) schemas ─────────────────────────────────────
 
-export const resourceCategorySchema = z.object({
-  name: z.string().min(1, "Name ist erforderlich").max(120),
+// The keys of a category without defaults. An update parses with this one:
+// a key that is missing means "leave as it is", so nothing may be filled in.
+const resourceCategoryFields = z.object({
+  name: z.string().trim().min(1, "Name ist erforderlich").max(120, "Der Name darf höchstens 120 Zeichen lang sein"),
   slug: z
     .string()
-    .min(1, "URL-Slug ist erforderlich")
-    .max(80)
-    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Slug darf nur Kleinbuchstaben, Zahlen und Bindestriche enthalten"),
-  description: z.string().max(2000).optional().default(""),
-  icon: z.string().max(40).optional().default("Gamepad2"),
-  sortOrder: z.number().int().optional(),
+    .min(1, "Kurzname ist erforderlich")
+    .max(80, "Der Kurzname darf höchstens 80 Zeichen lang sein")
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Nur Kleinbuchstaben, Zahlen und Bindestriche"),
+  description: z.string().max(2000, "Die Beschreibung darf höchstens 2000 Zeichen lang sein").optional(),
+  icon: z.string().max(40).nullable().optional(),
+  sortOrder: z.number().int().min(-32768).max(32767).optional(),
   isActive: z.boolean().optional(),
 });
 
-export const resourceCategoryUpdateSchema = resourceCategorySchema.partial();
+// Creating fills in what was left out.
+export const resourceCategorySchema = resourceCategoryFields.extend({
+  description: resourceCategoryFields.shape.description.default(""),
+  icon: z.string().max(40).optional().default("Gamepad2"),
+});
+
+export const resourceCategoryUpdateSchema = resourceCategoryFields.partial();
 
 const resourcePriceModeField = z.enum(["free", "per_hour", "per_booking", "per_person"]);
 
 // Base object (no refinement) so it can be `.partial()`-ed for PATCH/PUT.
 // Zod v4 throws if `.partial()` is called on a schema carrying refinements.
+// No key has a default here: an update parses with the partial of this
+// object, and a missing key means "leave as it is". The create schema adds
+// the one default below.
 export const resourceBaseSchema = z.object({
   categoryId: z.string().uuid().nullable().optional(),
-  name: z.string().min(1, "Name ist erforderlich").max(120),
-  description: z.string().max(2000).optional().default(""),
-  imageUrl: z.string().nullable().optional(),
+  name: z.string().trim().min(1, "Name ist erforderlich").max(120, "Der Name darf höchstens 120 Zeichen lang sein"),
+  description: z.string().max(2000, "Die Beschreibung darf höchstens 2000 Zeichen lang sein").optional(),
+  imageUrl: z.string().max(2000).nullable().optional(),
   quantity: z.number().int().min(1).max(200).optional(),
   maxPartySize: z.number().int().min(1).max(200).optional(),
-  minDurationMinutes: z.number().int().min(15).max(720).optional(),
-  maxDurationMinutes: z.number().int().min(15).max(720).optional(),
-  slotIntervalMinutes: z.number().int().min(15).max(120).optional(),
+  minDurationMinutes: z.number().int().min(15, "Mindestens 15 Minuten").max(720, "Höchstens 720 Minuten (12 Stunden)").optional(),
+  maxDurationMinutes: z.number().int().min(15, "Mindestens 15 Minuten").max(720, "Höchstens 720 Minuten (12 Stunden)").optional(),
+  slotIntervalMinutes: z.number().int().min(15, "Mindestens 15 Minuten").max(120, "Höchstens 120 Minuten").optional(),
   minAdvanceHours: z.number().int().min(0).max(720).optional(),
   maxAdvanceDays: z.number().int().min(1).max(365).optional(),
   bufferMinutes: z.number().int().min(0).max(120).optional(),
@@ -763,30 +774,47 @@ const durationRefinement = (d: { minDurationMinutes?: number; maxDurationMinutes
   d.maxDurationMinutes == null ||
   d.maxDurationMinutes >= d.minDurationMinutes;
 const durationRefinementOpts = {
-  message: "Max. Dauer muss ≥ Min. Dauer sein",
+  message: "Die längste Dauer darf nicht kürzer sein als die kürzeste",
   path: ["maxDurationMinutes"] as PropertyKey[],
 };
 
 // Full create payload (with cross-field duration check).
-export const resourceSchema = resourceBaseSchema.refine(
-  durationRefinement,
-  durationRefinementOpts,
-);
+export const resourceSchema = resourceBaseSchema
+  .extend({ description: resourceBaseSchema.shape.description.default("") })
+  .refine(durationRefinement, durationRefinementOpts);
 
 // Partial update payload — same duration check, but every field optional.
 export const resourceUpdateSchema = resourceBaseSchema
   .partial()
   .refine(durationRefinement, durationRefinementOpts);
 
+// The database hands a start back with seconds ("17:00:00"); they are
+// accepted and dropped, so hours that were read can be sent again as they are.
+const resourceClock = (maxHour: number) =>
+  z
+    .string()
+    .regex(/^\d{2}:\d{2}(:\d{2})?$/, "Bitte eine Uhrzeit im Format HH:MM eingeben.")
+    .transform((v) => v.slice(0, 5))
+    .refine((v) => {
+      const [h, m] = v.split(":").map(Number);
+      return h <= maxHour && m <= 59;
+    }, "Bitte eine Uhrzeit im Format HH:MM eingeben.");
+
+// Shape only. Which windows are possible (no empty one, none longer than a
+// day, none overlapping) is decided by `openingHoursProblems` in
+// lib/resource-slots.ts, which names the row.
 export const resourceOpeningHoursUpdateSchema = z.object({
-  hours: z.array(
-    z.object({
-      dayOfWeek: z.number().int().min(0).max(6),
-      startTime: timeField,
-      endTime: extendedTimeField,
-      isActive: z.boolean().optional(),
-    }),
-  ),
+  hours: z
+    .array(
+      z.object({
+        dayOfWeek: z.number().int().min(0).max(6),
+        startTime: resourceClock(23),
+        // May lie on the following day: "25:00" is 01:00.
+        endTime: resourceClock(47),
+        isActive: z.boolean().optional(),
+      }),
+    )
+    .max(70, "Höchstens 70 Zeitfenster sind möglich."),
 });
 
 export const resourceBlockSchema = z.object({
