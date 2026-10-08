@@ -15,6 +15,7 @@ import {
   createRestaurant,
   type BookableRestaurant,
 } from "../helpers/fixtures";
+import { auditOf } from "../helpers/events";
 import { request, requestUrl, type TestResponse } from "../helpers/http";
 import { clearInbox, mailLink, mailsTo, toTestUrl, waitForMail } from "../helpers/mailpit";
 
@@ -155,6 +156,10 @@ describe("what a booking gives away and what it changes", () => {
       )[0].marketingConsent;
     expect(await consent(fresh)).toBe(true);
     expect(await consent(known)).toBe(false);
+    // The known guest's wish is not lost: it is on record for the restaurant (H2-03).
+    const wishes = (await auditOf(home.restaurant.id, "guest.updated")).filter((e) => e.summary.includes("Newsletter"));
+    expect(wishes).toHaveLength(1);
+    expect(wishes[0].actorKind).toBe("guest");
   });
 
   // G-11, G-25

@@ -21,7 +21,7 @@ import {
 import { bookingReserveApiSchema } from "@/lib/validations";
 import { matchCustomFieldAnswers } from "@/lib/booking-fields";
 import { dispatchWebhook } from "@/lib/webhooks";
-import { recordReservationCreated } from "@/lib/events";
+import { recordEvent, recordReservationCreated, shortGuestName } from "@/lib/events";
 import {
   appBaseUrl,
   clientIp,
@@ -353,6 +353,26 @@ export async function POST(
           inserted: sql<boolean>`(xmax = 0)`,
         });
       const { inserted, ...guest } = guestRow;
+
+      // A known guest who ticks the newsletter box is not subscribed (see
+      // above), but the wish is not lost either: it goes into the activity
+      // log of the restaurant, where staff can see it and ask at the visit.
+      // What would make it a consent is a confirmation from the mailbox
+      // (double opt-in), which does not exist yet.
+      if (!inserted && marketingConsent && !guest.marketingConsent) {
+        await recordEvent(
+          { guest },
+          {
+            action: "guest.updated",
+            restaurantId: restaurant.id,
+            organisationId: restaurant.orgId,
+            entity: { type: "guest", id: guest.id, label: shortGuestName(guest) },
+            summary: `Newsletter bei der Online-Buchung gewünscht, nicht eingetragen (Adresse nicht bestätigt): ${shortGuestName(guest)}`,
+            realtime: false,
+          },
+          tx,
+        );
+      }
 
       const [reservation] = await tx
         .insert(reservations)
