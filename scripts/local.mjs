@@ -14,9 +14,11 @@
  *   node scripts/local.mjs testdb    recreate the empty, migrated platzeo_test database
  *   node scripts/local.mjs dev       next dev (webpack) on http://localhost:3000
  *   node scripts/local.mjs psql      interactive psql in the container
+ *   node scripts/local.mjs staff-link <slug> [--user <email>] [--device <name|id>] [--minutes <n>]
+ *                                    mint a staff-app login token and print the deep link
  *
- * Add `--db platzeo_test` to migrate / drift / seed / psql to target the test
- * database instead of platzeo_local.
+ * Add `--db platzeo_test` to migrate / drift / seed / psql / staff-link to
+ * target the test database instead of platzeo_local.
  */
 import { spawnSync, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -151,6 +153,11 @@ switch (task) {
   case "psql":
     run("docker", ["exec", "-it", DB_CONTAINER, "psql", "-U", DB_USER, "-d", database]);
     break;
+  case "staff-link":
+    run(process.execPath, [join(WEB_DIR, "node_modules", "tsx", "dist", "cli.mjs"), "scripts/staff-link.ts", ...taskArgs], {
+      env: { DATABASE_URL: hostUrl(database) },
+    });
+    break;
   case "dev": {
     // `--hostname localhost` keeps proxy.ts rewrites for <slug>.localhost
     // internal, the same way production binds to localhost. Webpack, because
@@ -166,6 +173,6 @@ switch (task) {
   }
   default:
     fail(
-      "Usage: node scripts/local.mjs <up|down|migrate|drift|seed|reset|testdb|dev|psql> [--db platzeo_test]",
+      "Usage: node scripts/local.mjs <up|down|migrate|drift|seed|reset|testdb|dev|psql|staff-link> [--db platzeo_test]",
     );
 }
