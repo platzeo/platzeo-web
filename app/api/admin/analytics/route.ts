@@ -3,7 +3,8 @@ import { db } from "@/lib/db";
 import { reservations, guests } from "@/lib/db/schema";
 import { eq, and, gte, lte, sql, desc } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
-import { analyticsRange, restaurantInstantSql } from "@/lib/analytics/range";
+import { requestedAnalyticsRange, restaurantInstantSql } from "@/lib/analytics/range";
+import { apiError } from "@/lib/api-errors";
 
 export async function GET(request: NextRequest) {
   const ctx = await authorize("analytics.read");
@@ -11,10 +12,12 @@ export async function GET(request: NextRequest) {
   const restaurantId = ctx.restaurantId;
 
   // Days in the restaurant's calendar; the default ends on its today.
-  const { from, to, days } = analyticsRange(
+  const range = requestedAnalyticsRange(
     request.nextUrl.searchParams.get("from"),
     request.nextUrl.searchParams.get("to")
   );
+  if ("error" in range) return apiError(range.error);
+  const { from, to, days } = range;
 
   const baseWhere = and(
     eq(reservations.restaurantId, restaurantId),

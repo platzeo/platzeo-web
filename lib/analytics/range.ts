@@ -19,11 +19,11 @@ import {
   zonedDayRange,
 } from "@/lib/dates";
 
-/** Days covered when the request names no range: today and the 29 days before. */
-export const DEFAULT_ANALYTICS_DAYS = 30;
+// The two limits live in a module without database imports, so the page can
+// use them too.
+import { DEFAULT_ANALYTICS_DAYS, MAX_ANALYTICS_DAYS } from "@/lib/analytics/days";
 
-/** Longest range answered. A longer one keeps its end and is cut at the start. */
-export const MAX_ANALYTICS_DAYS = 1830;
+export { DEFAULT_ANALYTICS_DAYS, MAX_ANALYTICS_DAYS };
 
 export type AnalyticsRange = {
   /** First day, YYYY-MM-DD. */
@@ -44,9 +44,11 @@ function isAnalyticsDay(value: string | null | undefined): value is string {
 }
 
 /**
- * Pure: the range for the query parameters `from` and `to` at `now`. A
+ * Pure: the range for `from` and `to` at `now`, whatever they hold. A
  * missing, malformed or far-off value falls back to the default (the last 30
- * days up to the restaurant's today).
+ * days up to the restaurant's today) and a range that is too long is cut at
+ * its start. The routes do not answer such input at all: they go through
+ * `requestedAnalyticsRange`, which refuses it.
  */
 export function analyticsRange(
   fromParam: string | null | undefined,
@@ -58,6 +60,42 @@ export function analyticsRange(
   const to = isAnalyticsDay(toParam) ? toParam : today;
   let from = isAnalyticsDay(fromParam) ? fromParam : addDaysStr(today, -(DEFAULT_ANALYTICS_DAYS - 1));
   if (daysBetweenStr(from, to) >= MAX_ANALYTICS_DAYS) from = addDaysStr(to, -(MAX_ANALYTICS_DAYS - 1));
+  const { start, end } = zonedDayRange(from, to, tz);
+  return { from, to, start, end, days: eachDayStr(from, to) };
+}
+
+/** Why a requested range is refused. The codes are lines of `API_ERRORS`. */
+export type AnalyticsRangeError =
+  | "ANALYTICS_DATE_INVALID"
+  | "ANALYTICS_RANGE_REVERSED"
+  | "ANALYTICS_RANGE_TOO_LONG";
+
+/**
+ * Pure: the range a request asks for, or the reason it is refused.
+ *
+ *  - Neither parameter: the default, the last 30 days up to today.
+ *  - Only `to`: the 30 days that end on it. Only `from`: up to today.
+ *  - A value that is not a real day (`2026-02-30`, `gestern`, a year the
+ *    product cannot have data for) is refused, not replaced: the caller
+ *    would read figures for another range than the one it asked for.
+ *  - `from` after `to` and more than `MAX_ANALYTICS_DAYS` days are refused.
+ */
+export function requestedAnalyticsRange(
+  fromParam: string | null | undefined,
+  toParam: string | null | undefined,
+  now: Date = new Date(),
+  tz: string = DEFAULT_TIMEZONE,
+): AnalyticsRange | { error: AnalyticsRangeError } {
+  const given = (value: string | null | undefined) => value !== null && value !== undefined && value !== "";
+  if (given(fromParam) && !isAnalyticsDay(fromParam)) return { error: "ANALYTICS_DATE_INVALID" };
+  if (given(toParam) && !isAnalyticsDay(toParam)) return { error: "ANALYTICS_DATE_INVALID" };
+
+  const to = given(toParam) ? (toParam as string) : dateStrInTz(now, tz);
+  const from = given(fromParam) ? (fromParam as string) : addDaysStr(to, -(DEFAULT_ANALYTICS_DAYS - 1));
+  const length = daysBetweenStr(from, to) + 1;
+  if (length < 1) return { error: "ANALYTICS_RANGE_REVERSED" };
+  if (length > MAX_ANALYTICS_DAYS) return { error: "ANALYTICS_RANGE_TOO_LONG" };
+
   const { start, end } = zonedDayRange(from, to, tz);
   return { from, to, start, end, days: eachDayStr(from, to) };
 }

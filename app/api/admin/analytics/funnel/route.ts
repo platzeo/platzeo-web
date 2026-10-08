@@ -3,7 +3,8 @@ import { db } from "@/lib/db";
 import { bookingEvents } from "@/lib/db/schema";
 import { eq, and, gte, lt, sql, desc } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
-import { analyticsRange, restaurantDaySql } from "@/lib/analytics/range";
+import { requestedAnalyticsRange, restaurantDaySql } from "@/lib/analytics/range";
+import { apiError } from "@/lib/api-errors";
 
 export async function GET(request: NextRequest) {
   const ctx = await authorize("analytics.read");
@@ -13,10 +14,12 @@ export async function GET(request: NextRequest) {
   // booking_events.created_at is an instant. The range is cut at the
   // restaurant's midnight (start of `from` up to, not including, the midnight
   // after `to`) and the daily series is grouped by the restaurant's day.
-  const { from, to, start: fromDate, end: toExclusive, days } = analyticsRange(
+  const range = requestedAnalyticsRange(
     request.nextUrl.searchParams.get("from"),
     request.nextUrl.searchParams.get("to"),
   );
+  if ("error" in range) return apiError(range.error);
+  const { from, to, start: fromDate, end: toExclusive, days } = range;
   const eventDay = restaurantDaySql(bookingEvents.createdAt);
 
   const baseWhere = and(

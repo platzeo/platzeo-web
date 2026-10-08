@@ -49,6 +49,9 @@ export const API_ERRORS = {
   // ── Activities (app/api/admin/resources, resource-categories, resource-bookings) ──
 
   // ── Analytics (app/api/admin/analytics) ───────────────────────────
+  ANALYTICS_DATE_INVALID: { status: 400, error: "Der Zeitraum enthält ein ungültiges Datum. Bitte wählen Sie Beginn und Ende neu." },
+  ANALYTICS_RANGE_REVERSED: { status: 400, error: "Der Beginn des Zeitraums liegt nach dem Ende. Bitte wählen Sie den Zeitraum neu." },
+  ANALYTICS_RANGE_TOO_LONG: { status: 400, error: "Der Zeitraum ist zu lang. Möglich sind höchstens 366 Tage." },
 
   // ── Webhooks (app/api/admin/webhooks) ─────────────────────────────
 

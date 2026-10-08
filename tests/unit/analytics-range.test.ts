@@ -9,6 +9,7 @@ import {
   DEFAULT_ANALYTICS_DAYS,
   MAX_ANALYTICS_DAYS,
   analyticsRange,
+  requestedAnalyticsRange,
   restaurantDaySql,
   restaurantInstantSql,
 } from "@/lib/analytics/range";
@@ -167,10 +168,66 @@ describe("analyticsRange: parameters", () => {
     expect(range.end.toISOString()).toBe("2999-12-31T23:00:00.000Z");
 
     // Just under the limit nothing is cut.
-    const fiveYears = analyticsRange("2021-10-05", "2026-10-08", now);
-    expect(fiveYears.from).toBe("2021-10-05");
-    expect(fiveYears.days).toHaveLength(MAX_ANALYTICS_DAYS);
-    expect(analyticsRange("2021-10-04", "2026-10-08", now).from).toBe("2021-10-05");
+    const year = analyticsRange("2025-10-08", "2026-10-08", now);
+    expect(year.from).toBe("2025-10-08");
+    expect(year.days).toHaveLength(MAX_ANALYTICS_DAYS);
+    expect(analyticsRange("2025-10-07", "2026-10-08", now).from).toBe("2025-10-08");
+  });
+});
+
+describe("requestedAnalyticsRange: what a request may ask for", () => {
+  const now = utc("2026-10-08T10:00:00");
+  const ask = (from: string | null, to: string | null) => requestedAnalyticsRange(from, to, now);
+
+  it("answers the default without parameters, also when they are empty", () => {
+    for (const [from, to] of [[null, null], ["", ""], [null, ""]] as const) {
+      const range = ask(from, to);
+      expect("error" in range).toBe(false);
+      expect(range).toMatchObject({ from: "2026-09-09", to: "2026-10-08" });
+    }
+  });
+
+  it("is the same range as analyticsRange for valid days", () => {
+    expect(ask("2026-09-28", "2026-10-02")).toEqual(analyticsRange("2026-09-28", "2026-10-02", now));
+    expect(ask("2026-10-08", "2026-10-08")).toMatchObject({ days: ["2026-10-08"] });
+  });
+
+  it("completes a range that names one end only", () => {
+    expect(ask("2026-10-01", null)).toMatchObject({ from: "2026-10-01", to: "2026-10-08" });
+    expect(ask(null, "2026-08-31")).toMatchObject({ from: "2026-08-02", to: "2026-08-31" });
+  });
+
+  it("refuses a day that is none instead of answering another range", () => {
+    for (const bad of ["gestern", "2026-13-01", "2026-02-30", "2026-1-5", "0000-01-01", "2026-10-08T00:00:00", "1999-12-31", "3000-01-01", "9999-12-31"]) {
+      expect(ask(bad, "2026-10-08"), bad).toEqual({ error: "ANALYTICS_DATE_INVALID" });
+      expect(ask("2026-10-01", bad), bad).toEqual({ error: "ANALYTICS_DATE_INVALID" });
+    }
+  });
+
+  it("refuses a range that runs backwards", () => {
+    expect(ask("2026-10-05", "2026-10-01")).toEqual({ error: "ANALYTICS_RANGE_REVERSED" });
+    // A start in the future with no end named ends "today", before it starts.
+    expect(ask("2026-11-01", null)).toEqual({ error: "ANALYTICS_RANGE_REVERSED" });
+  });
+
+  it("answers 366 days and refuses 367", () => {
+    const full = ask("2025-10-08", "2026-10-08");
+    expect("error" in full ? 0 : full.days.length).toBe(MAX_ANALYTICS_DAYS);
+    expect(ask("2025-10-07", "2026-10-08")).toEqual({ error: "ANALYTICS_RANGE_TOO_LONG" });
+    expect(ask("2000-01-01", "2100-01-01")).toEqual({ error: "ANALYTICS_RANGE_TOO_LONG" });
+    // A whole leap year fits.
+    const leap = ask("2028-01-01", "2028-12-31");
+    expect("error" in leap ? 0 : leap.days.length).toBe(366);
+  });
+
+  it("does not depend on the zone the server runs in", () => {
+    for (const tz of PROCESS_ZONES) {
+      // 00:30 on 8 October in Berlin; the UTC date is still the 7th.
+      const range = inProcessTz(tz, () => requestedAnalyticsRange(null, null, utc("2026-10-07T22:30:00")));
+      expect(range, tz).toMatchObject({ from: "2026-09-09", to: "2026-10-08" });
+      const one = inProcessTz(tz, () => requestedAnalyticsRange("2026-10-08", "2026-10-08", utc("2026-10-07T22:30:00")));
+      expect(one, tz).toMatchObject({ days: ["2026-10-08"] });
+    }
   });
 });
 
