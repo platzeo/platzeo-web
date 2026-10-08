@@ -16,10 +16,12 @@ const MAX_CLOSURES = 200;
 /** Longest single closure: a season, not "forever" by a typo in the year. */
 const MAX_DAYS = 366;
 
+/** A calendar date that exists ("2026-02-31" does not). */
 function isRealDate(value: string): boolean {
   if (!DATE_RE.test(value)) return false;
-  const d = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+  const [y, m, d] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
 }
 
 const closureSchema = z
