@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
-import { Armchair, ChevronDown, Globe, LayoutGrid, Link2, Map, Settings } from "lucide-react";
+import { Armchair, ChevronDown, Globe, LayoutGrid, Link2, Map, Plus, Settings } from "lucide-react";
 import { AdminHeader, QuickAddButton, QuickWalkInButton } from "@/components/admin/header";
 import { Button } from "@/components/ui/button";
 import { useAccess } from "@/components/access-provider";
@@ -12,6 +12,7 @@ import { reservationTableIds } from "@/lib/table-state";
 import { guestName, personsLabel } from "@/components/admin/reservation-format";
 import { FloorPlanView } from "@/components/admin/floor-plan";
 import { TableInfoPanel } from "@/components/admin/table-info-panel";
+import { TableModal } from "@/components/admin/table-modal";
 import { ResourceInfoPanel } from "@/components/admin/resource-info-panel";
 import { useAdminStore } from "@/lib/store";
 import { useRealtimeStatus } from "@/lib/realtime-client";
@@ -126,9 +127,25 @@ function StatusDropdown({
 }
 
 export default function TablesPage() {
-  const { tables, areas, tags, resources, reservations, refetchTables, refetchResources, setSelectedDate, error } = useAdminStore();
-  const { canAny } = useAccess();
+  const {
+    tables,
+    areas,
+    tags,
+    resources,
+    reservations,
+    refetchTables,
+    refetchResources,
+    setSelectedDate,
+    error,
+    modal,
+    openTableForm,
+    closeModal,
+  } = useAdminStore();
+  const { can, canAny } = useAccess();
   const canManage = canAny(["tables.manage", "floorplan.edit"]);
+  // A new table can be entered right here; placing it on the plan is the
+  // editor's job ("Verwalten").
+  const canAddTable = can("tables.manage");
 
   // Who sits where is a question about today, whatever day the reservation
   // list was last looking at.
@@ -268,6 +285,23 @@ export default function TablesPage() {
           })}
         </div>
 
+        {tables.length === 0 && (
+          <div className="flex flex-col items-start gap-3 py-2">
+            <p className="text-sm text-[var(--color-on-surface)]">
+              Es sind noch keine Tische angelegt.
+              {canAddTable
+                ? " Legen Sie den ersten Tisch an; auf dem Raumplan platzieren Sie ihn unter „Verwalten“."
+                : " Tische legt eine Person mit der Berechtigung dafür an, zum Beispiel die Leitung."}
+            </p>
+            {canAddTable && (
+              <Button className="h-11" onClick={() => openTableForm()}>
+                <Plus className="w-4 h-4" />
+                Ersten Tisch anlegen
+              </Button>
+            )}
+          </div>
+        )}
+
         {viewMode === "floorplan" && (
           <FloorPlanView
             readOnly
@@ -398,10 +432,29 @@ export default function TablesPage() {
                   </div>
                 );
               })}
+
+              {canAddTable && tables.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => openTableForm()}
+                  className="rounded-lg p-3 border-2 border-dashed border-[var(--color-outline-variant)] flex flex-col items-center justify-center gap-1.5 text-[var(--color-on-surface-variant)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition-colors min-h-[104px]"
+                >
+                  <Plus className="w-5 h-5" />
+                  <span className="text-sm font-medium">Neuer Tisch</span>
+                </button>
+              )}
             </div>
           </div>
         )}
       </main>
+      )}
+
+      {canAddTable && (
+        <TableModal
+          open={modal.type === "table-form"}
+          onClose={closeModal}
+          table={modal.type === "table-form" ? modal.table : undefined}
+        />
       )}
 
       <TableInfoPanel table={infoTable} onClose={() => setInfoTable(null)} />
