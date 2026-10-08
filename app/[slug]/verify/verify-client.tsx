@@ -229,6 +229,10 @@ export function VerifyClient({ slug, token, lang }: VerifyClientProps) {
             {s.noTokenTitle}
           </h2>
           <p className="text-sm text-[var(--color-on-surface-variant)]">{s.noTokenBody}</p>
+          {/* G-28: a dead link is not a dead end. */}
+          <a href={bookingHref} className={`${tertiaryClass} mt-6`}>
+            {s.backToBooking}
+          </a>
         </div>
       </div>
     );
@@ -315,6 +319,12 @@ export function VerifyClient({ slug, token, lang }: VerifyClientProps) {
         {failure === "ALREADY_VERIFIED" && (
           <a href={bookingHref} className={`${tertiaryClass} mt-6`}>
             {t.anotherBooking}
+          </a>
+        )}
+        {/* G-28: every other failure leads back to the booking page too. */}
+        {failure !== "TOKEN_EXPIRED" && failure !== "ALREADY_VERIFIED" && (
+          <a href={bookingHref} className={`${tertiaryClass} mt-6`}>
+            {s.backToBooking}
           </a>
         )}
       </div>
