@@ -197,8 +197,14 @@ describe("creating and changing an event", () => {
       // German, and not zod's own words.
       expect(body.errors?.[field]).not.toMatch(/Too |Invalid|expected/i);
     }
-    const ok = await createEvent({ imageUrl: "https://example.com/a.jpg" });
-    expect(ok.imageUrl).toBe("https://example.com/a.jpg");
+    // A picture on another server is refused as well (V2G-604): uploads only.
+    const elsewhere = await request("/api/admin/events", {
+      method: "POST",
+      jar: owner,
+      json: eventInput({ imageUrl: "https://example.com/a.jpg" }),
+    });
+    expect(elsewhere.status, elsewhere.body).toBe(400);
+    expect(Object.keys(elsewhere.json<Refusal>().errors ?? {})).toEqual(["imageUrl"]);
     const own = await createEvent({ imageUrl: "/uploads/hero.webp" });
     expect(own.imageUrl).toBe("/uploads/hero.webp");
   });

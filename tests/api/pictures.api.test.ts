@@ -1,0 +1,159 @@
+/**
+ * Pictures of events and activities (finding V2G-604).
+ *
+ * The admin forms took the address of a picture on any server, and every
+ * guest's browser then fetched it from there. A picture is now an upload:
+ * the two upload routes store a file of this app, the admin API refuses an
+ * address on another server, and the public routes hand out nothing but
+ * pictures this app serves itself (also for rows stored before).
+ */
+import { rm } from "fs/promises";
+import path from "path";
+import sharp from "sharp";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
+import { db, resetDb, schema } from "../helpers/db";
+import { request, tenantRequest, type CookieJar } from "../helpers/http";
+import { buildRolesWorld, sessionOf, type RolesWorld } from "../helpers/roles";
+
+let world: RolesWorld;
+let owner: CookieJar;
+let host: CookieJar;
+let foreign: CookieJar;
+let png: Buffer;
+
+const FOREIGN = "Bitte laden Sie das Bild hier hoch. Adressen anderer Server sind nicht erlaubt.";
+
+function multipart(content: Buffer, type = "image/png", name = "bild.png") {
+  const boundary = "----platzeo-test-boundary";
+  const head = Buffer.from(
+    [`--${boundary}`, `Content-Disposition: form-data; name="file"; filename="${name}"`, `Content-Type: ${type}`, "", ""].join("\r\n"),
+  );
+  const tail = Buffer.from(`\r\n--${boundary}--\r\n`);
+  return {
+    body: Buffer.concat([head, content, tail]),
+    headers: { "Content-Type": `multipart/form-data; boundary=${boundary}` },
+  };
+}
+
+const upload = (route: "events" | "resources", jar: CookieJar, content: Buffer = png, type?: string) =>
+  request(`/api/admin/${route}/image`, { method: "POST", jar, ...multipart(content, type) });
+
+beforeAll(async () => {
+  await resetDb();
+  world = await buildRolesWorld();
+  owner = await sessionOf(world.members.restaurant_owner);
+  host = await sessionOf(world.members.host);
+  foreign = await sessionOf(world.foreignOwner);
+  png = await sharp({ create: { width: 1600, height: 1000, channels: 3, background: "#14422b" } }).png().toBuffer();
+}, 120_000);
+
+afterAll(async () => {
+  // The test server writes into web/public/uploads.
+  for (const id of [world.a1.restaurant.id, world.b1.restaurant.id]) {
+    for (const folder of ["events", "activities"]) {
+      await rm(path.join(process.cwd(), "public", "uploads", id, folder), { recursive: true, force: true });
+    }
+  }
+});
+
+describe("uploading a picture", () => {
+  it("stores it as a file of this app, in the restaurant's own folder, and serves it", async () => {
+    for (const [route, folder] of [["events", "events"], ["resources", "activities"]] as const) {
+      const res = await upload(route, owner);
+      expect(res.status, res.body).toBe(201);
+      const { url } = res.json<{ url: string }>();
+      expect(url).toMatch(new RegExp(`^/uploads/${world.a1.restaurant.id}/${folder}/[0-9a-f-]{36}\\.webp$`));
+      const file = await request(url);
+      expect(file.status).toBe(200);
+      expect(file.headers["content-type"]).toBe("image/webp");
+      // Scaled down, never up.
+      const meta = await sharp(file.buffer).metadata();
+      expect([meta.format, meta.width]).toEqual(["webp", 1200]);
+    }
+  });
+
+  it("refuses what is not a picture, with a German sentence", async () => {
+    const text = await upload("events", owner, Buffer.from("this is not an image"));
+    expect(text.status, text.body).toBe(400);
+    expect(text.json<{ code: string; error: string }>()).toMatchObject({ code: "UPLOAD_REFUSED", error: expect.stringMatching(/nicht als Bild lesen/) });
+    const svg = await upload("resources", owner, Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>"), "image/svg+xml");
+    expect(svg.status).toBe(400);
+    expect(svg.json<{ error: string }>().error).toMatch(/Nur JPEG, PNG und WebP/);
+    const none = await request("/api/admin/events/image", { method: "POST", jar: owner, json: {} });
+    expect(none.status).toBe(400);
+  });
+
+  it("is for those who may edit events and activities", async () => {
+    expect((await upload("events", host)).status).toBe(403);
+    expect((await upload("resources", host)).status).toBe(403);
+    expect((await request("/api/admin/events/image", { method: "POST", ...multipart(png) })).status).toBe(401);
+    // Another restaurant's owner writes into that restaurant's folder.
+    const elsewhere = await upload("events", foreign);
+    expect(elsewhere.status, elsewhere.body).toBe(201);
+    expect(elsewhere.json<{ url: string }>().url).toContain(`/uploads/${world.b1.restaurant.id}/events/`);
+  });
+});
+
+describe("an address on another server", () => {
+  const event = (imageUrl: string | null) => ({
+    title: "Weinabend",
+    slug: `weinabend-${Math.random().toString(36).slice(2, 8)}`,
+    startsAt: "2027-01-15T19:00",
+    endsAt: "2027-01-15T22:00",
+    imageUrl,
+  });
+
+  it("is refused for an event and for an activity, and an upload is taken", async () => {
+    const refused = await request("/api/admin/events", { method: "POST", jar: owner, json: event("https://bilder.example/a.jpg") });
+    expect(refused.status, refused.body).toBe(400);
+    expect(refused.json<{ errors: Record<string, string> }>().errors).toEqual({ imageUrl: FOREIGN });
+    const changed = await request(`/api/admin/events/${world.a1.event.id}`, {
+      method: "PUT",
+      jar: owner,
+      json: { imageUrl: "https://bilder.example/a.jpg" },
+    });
+    expect(changed.status).toBe(400);
+    const activity = await request(`/api/admin/resources/${world.a1.resource.id}`, {
+      method: "PUT",
+      jar: owner,
+      json: { imageUrl: "https://bilder.example/a.jpg" },
+    });
+    expect(activity.status, activity.body).toBe(400);
+    expect(activity.json<{ errors: Record<string, string> }>().errors.imageUrl).toBe(FOREIGN);
+
+    const { url } = (await upload("events", owner)).json<{ url: string }>();
+    const saved = await request("/api/admin/events", { method: "POST", jar: owner, json: event(url) });
+    expect(saved.status, saved.body).toBe(201);
+    expect(saved.json<{ imageUrl: string }>().imageUrl).toBe(url);
+    const picture = (await upload("resources", owner)).json<{ url: string }>().url;
+    const kept = await request(`/api/admin/resources/${world.a1.resource.id}`, { method: "PUT", jar: owner, json: { imageUrl: picture } });
+    expect(kept.status, kept.body).toBe(200);
+    // And a picture can be taken away again.
+    const removed = await request(`/api/admin/resources/${world.a1.resource.id}`, { method: "PUT", jar: owner, json: { imageUrl: null } });
+    expect(removed.status, removed.body).toBe(200);
+  });
+
+  it("is not handed to guests when it was stored before", async () => {
+    const { restaurant, resource } = world.a1;
+    await db.update(schema.resources).set({ imageUrl: "https://bilder.example/kegelbahn.jpg" }).where(eq(schema.resources.id, resource.id));
+    await db.insert(schema.events).values({
+      restaurantId: restaurant.id,
+      title: "Altes Bild",
+      slug: "altes-bild",
+      startsAt: new Date(Date.now() + 5 * 86_400_000),
+      endsAt: new Date(Date.now() + 5 * 86_400_000 + 3 * 3_600_000),
+      published: true,
+      imageUrl: "https://bilder.example/abend.jpg",
+    });
+    const slug = restaurant.slug;
+    const events = await tenantRequest(slug, `/api/booking/${slug}/events`);
+    const activities = await tenantRequest(slug, `/api/booking/${slug}/resources`);
+    expect(events.status).toBe(200);
+    expect(activities.status).toBe(200);
+    expect(events.body).not.toContain("bilder.example");
+    expect(activities.body).not.toContain("bilder.example");
+    const old = events.json<{ events: { title: string; imageUrl: string | null }[] }>().events.find((e) => e.title === "Altes Bild");
+    expect(old?.imageUrl).toBeNull();
+  });
+});

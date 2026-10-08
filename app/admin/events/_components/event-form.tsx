@@ -19,6 +19,7 @@ import {
 } from "@/lib/event-rules";
 import { type EventRow, parsePrice, persons, priceText, slugify } from "../_lib/events";
 import { signupDeadlineError } from "@/lib/event-signup-deadline";
+import { PictureField } from "@/components/admin/picture-field";
 
 interface TableRow {
   id: string;
@@ -307,22 +308,13 @@ export function EventForm({
             <p className="text-xs text-[var(--color-error)] mt-0.5">{errors.description}</p>
           )}
         </div>
-        <div>
-          <Input
-            id="ev-image"
-            label="Bildadresse (optional)"
-            value={form.imageUrl}
-            error={errors.imageUrl}
-            onChange={(e) => set("imageUrl", e.target.value)}
-            placeholder="https://…"
-            inputMode="url"
-            autoCapitalize="none"
-            spellCheck={false}
-          />
-          {!errors.imageUrl && (
-            <p className={HINT}>Die Adresse eines Bildes im Internet. Sie muss mit https:// beginnen.</p>
-          )}
-        </div>
+        <PictureField
+          label="Bild (optional)"
+          value={form.imageUrl || null}
+          error={errors.imageUrl}
+          endpoint="/api/admin/events/image"
+          onChange={(url) => set("imageUrl", url ?? "")}
+        />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="min-w-0">
             <Input
@@ -382,7 +374,7 @@ export function EventForm({
                   value={form.signupCapacity}
                   error={errors.signupCapacity}
                   placeholder="unbegrenzt"
-                  onChange={(e) => set("signupCapacity", e.target.value)}
+                  onText={(text) => set("signupCapacity", text)}
                 />
                 {!errors.signupCapacity && capacityHint && <p className={HINT}>{capacityHint}</p>}
               </div>

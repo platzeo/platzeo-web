@@ -10,6 +10,7 @@ import { adminErrorMessage } from "@/lib/admin-errors";
 import type { ResourcePriceMode } from "@/lib/resource-pricing";
 import { displayClock, endForStorage, endsNextDay, openingHoursProblems } from "@/lib/resource-slots";
 import { cn } from "@/lib/utils";
+import { PictureField } from "@/components/admin/picture-field";
 import {
   CHECK_ROW,
   DAY_NAMES,
@@ -276,12 +277,12 @@ export function ResourceForm({
             />
             {fieldErrors.description && <p className="text-xs text-[var(--color-error)]">{fieldErrors.description}</p>}
           </div>
-          <Input
-            label="Adresse eines Bildes (optional)"
-            value={form.imageUrl ?? ""}
+          <PictureField
+            label="Bild (optional)"
+            value={form.imageUrl}
             error={fieldErrors.imageUrl || undefined}
-            onChange={(e) => set("imageUrl", e.target.value.trim() || null)}
-            placeholder="https://…"
+            endpoint="/api/admin/resources/image"
+            onChange={(url) => set("imageUrl", url)}
           />
         </div>
 

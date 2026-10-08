@@ -24,6 +24,7 @@ import {
 import { DEFAULT_TIMEZONE, addDaysStr, todayStr, zonedDateTime } from "@/lib/dates";
 import { offeredDurations } from "@/lib/resource-slots";
 import { translateBookingError } from "@/lib/booking-i18n";
+import { ownImagePath } from "@/lib/own-image";
 import { DIALOG_INPUT_CLASS, DIALOG_LABEL_CLASS, GuestDialog } from "@/components/booking/guest-dialog";
 import { useHistoryDepth } from "@/components/booking/history-depth";
 import { PrivacyNote } from "@/components/booking/privacy-note";
@@ -498,6 +499,8 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
                     r.minDurationMinutes === r.maxDurationMinutes
                       ? formatDuration(r.minDurationMinutes)
                       : t.durationRange(formatDuration(r.minDurationMinutes), formatDuration(r.maxDurationMinutes));
+                  // Only a picture this app serves itself (V2G-604).
+                  const image = ownImagePath(r.imageUrl);
                   return (
                     <button
                       key={r.id}
@@ -507,10 +510,10 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
                       className="text-left bg-[var(--color-surface-container-lowest)] rounded-xl overflow-hidden flex flex-col hover:shadow-lg transition-shadow"
                       style={{ boxShadow: "var(--shadow-ambient)" }}
                     >
-                      {r.imageUrl ? (
+                      {image ? (
                         <div
                           className="h-24 bg-cover bg-center"
-                          style={{ backgroundImage: `url(${r.imageUrl})` }}
+                          style={{ backgroundImage: `url(${image})` }}
                         />
                       ) : (
                         <div className="h-24 gradient-primary flex items-center justify-center">

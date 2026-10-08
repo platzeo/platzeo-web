@@ -617,11 +617,14 @@ const eventDescriptionField = z
   .string()
   .max(5000, "Die Beschreibung darf höchstens 5000 Zeichen lang sein.");
 
-// Empty means "no image". Otherwise https:// or a path of this app.
+// Empty means "no image". Otherwise a picture this app serves itself (an
+// upload): an address on another server made every guest's browser fetch
+// from there (V2G-604).
 const eventImageField = z
   .string()
   .max(2000, "Die Bildadresse ist zu lang.")
   .refine((v) => v.trim() === "" || isEventImageUrl(v), EVENT_IMAGE_MESSAGE)
+  .refine((v) => v.trim() === "" || !isEventImageUrl(v) || isOwnImagePath(v.trim()), FOREIGN_IMAGE_MESSAGE)
   .nullable()
   .optional();
 
@@ -772,7 +775,13 @@ export const resourceBaseSchema = z.object({
   categoryId: z.string().uuid().nullable().optional(),
   name: z.string().trim().min(1, "Name ist erforderlich").max(120, "Der Name darf höchstens 120 Zeichen lang sein"),
   description: z.string().max(2000, "Die Beschreibung darf höchstens 2000 Zeichen lang sein").optional(),
-  imageUrl: z.string().max(2000).nullable().optional(),
+  // Empty or a picture of this app, as for events.
+  imageUrl: z
+    .string()
+    .max(2000, "Die Bildadresse ist zu lang.")
+    .refine((v) => v.trim() === "" || isOwnImagePath(v.trim()), FOREIGN_IMAGE_MESSAGE)
+    .nullable()
+    .optional(),
   quantity: z.number().int().min(1).max(200).optional(),
   maxPartySize: z.number().int().min(1).max(200).optional(),
   minDurationMinutes: z.number().int().min(15, "Mindestens 15 Minuten").max(720, "Höchstens 720 Minuten (12 Stunden)").optional(),

@@ -108,6 +108,7 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p("POST", `${A}/events`, "events.manage"),
   ...p("GET", `${A}/events/[id]`, "events.read"),
   ...p(["PUT", "DELETE"], `${A}/events/[id]`, "events.manage"),
+  ...p("POST", `${A}/events/image`, "events.manage"),
   ...p("GET", `${A}/events/[id]/signups`, "events.signups.read"),
   ...p("POST", `${A}/events/[id]/signups`, "events.signups.manage"),
   ...p(["PUT", "DELETE"], `${A}/events/[id]/signups/[signupId]`, "events.signups.manage"),
@@ -182,6 +183,7 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
     { label: "rename", body: { name: "Matrix" }, needs: ["resources.manage"] },
   ]),
   ...p("DELETE", `${A}/resources/[id]`, "resources.manage"),
+  ...p("POST", `${A}/resources/image`, "resources.manage"),
   ...p("GET", `${A}/resources/[id]/hours`, "resources.read"),
   ...p("PUT", `${A}/resources/[id]/hours`, "resources.manage"),
 

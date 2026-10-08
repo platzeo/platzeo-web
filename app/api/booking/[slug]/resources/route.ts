@@ -9,6 +9,7 @@ import { and, eq } from "drizzle-orm";
 import { restaurantIsLive } from "@/lib/availability";
 import { bookingErrorResponse } from "@/lib/booking-errors";
 import { loadBookingGate } from "@/lib/billing/gate";
+import { ownImagePath } from "@/lib/own-image";
 
 const CORS = { "Access-Control-Allow-Origin": "*" };
 
@@ -96,7 +97,8 @@ export async function GET(
         categoryId: r.categoryId,
         name: r.name,
         description: r.description,
-        imageUrl: r.imageUrl,
+        // Only a picture this app serves itself (V2G-604).
+        imageUrl: ownImagePath(r.imageUrl),
         maxPartySize: r.maxPartySize,
         minDurationMinutes: r.minDurationMinutes,
         maxDurationMinutes: r.maxDurationMinutes,
