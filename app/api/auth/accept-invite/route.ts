@@ -5,6 +5,8 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { hashToken } from "@/lib/security";
 import { setAccountPassword } from "@/lib/account";
+import { recordEvent } from "@/lib/events";
+import { personName } from "@/lib/events/actor";
 
 const acceptSchema = z.object({
   token: z.string().min(16).max(256),
@@ -46,7 +48,13 @@ export async function POST(request: Request) {
 
   // Get user info for the response
   const [user] = await db
-    .select({ id: users.id, firstName: users.firstName })
+    .select({
+      id: users.id,
+      firstName: users.firstName,
+      lastName: users.lastName,
+      email: users.email,
+      orgId: users.orgId,
+    })
     .from(users)
     .where(eq(users.id, inviteToken.userId))
     .limit(1);
@@ -62,6 +70,17 @@ export async function POST(request: Request) {
   // link, and ends every session that was signed in with the old password
   // (this route accepts reset links too).
   await setAccountPassword(inviteToken.userId, passwordHash);
+
+  await recordEvent(
+    { user },
+    {
+      // A reset link opened on this page sets a new password, it activates nothing.
+      action: inviteToken.purpose === "invite" ? "auth.invite_accepted" : "auth.password_reset",
+      restaurantId: null,
+      organisationId: user.orgId,
+      entity: { type: "user", id: user.id, label: personName(user) },
+    },
+  );
 
   return Response.json({ message: "Konto erfolgreich aktiviert." });
 }

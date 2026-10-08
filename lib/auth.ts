@@ -5,9 +5,11 @@ import { db } from "@/lib/db";
 import { users, userRestaurants } from "@/lib/db/schema";
 import { createHmac, timingSafeEqual } from "crypto";
 import { asc, eq } from "drizzle-orm";
-import { clientIp, isClientAddressKnown } from "@/lib/security";
+import { clientIp, isClientAddressKnown, rateLimit } from "@/lib/security";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { COOKIE_DOMAIN, COOKIE_SECURE } from "@/lib/cookie-scope";
+import { personName } from "@/lib/events/actor";
+import { recordEvent } from "@/lib/events/record";
 // Type-only import so "next-auth/jwt" is part of the program and the JWT
 // augmentation below is applied (augmentations alone do not load a module).
 import type {} from "next-auth/jwt";
@@ -159,13 +161,48 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
         if (!user) return null;
 
         const passwordMatch = await bcrypt.compare(password, user.passwordHash);
-        if (!passwordMatch) return null;
+        if (!passwordMatch) {
+          // A wrong password for an existing account goes to the audit log, at
+          // most five entries per account and hour so an attack cannot flood
+          // it. Not awaited: a known and an unknown address answer equally
+          // fast. Neither the password nor the address typed is stored.
+          if (rateLimit(`audit-login-failed:${user.id}`, 5, 3_600_000).ok) {
+            void recordEvent(
+              { unknown: true },
+              {
+                action: "auth.login_failed",
+                restaurantId: null,
+                organisationId: user.orgId,
+                entity: { type: "user", id: user.id, label: personName(user) },
+                summary: "Anmeldung fehlgeschlagen: falsches Passwort",
+              },
+            );
+          }
+          return null;
+        }
 
         // Best-effort: record the login so admins can see account activity.
         db.update(users)
           .set({ lastLoginAt: new Date() })
           .where(eq(users.id, user.id))
           .catch((err) => console.error("[auth] lastLoginAt update failed:", err));
+
+        await recordEvent(
+          {
+            user: {
+              id: user.id,
+              firstName: user.firstName,
+              lastName: user.lastName,
+              email: user.email,
+            },
+          },
+          {
+            action: "auth.login",
+            restaurantId: null,
+            organisationId: user.orgId,
+            entity: { type: "user", id: user.id, label: personName(user) },
+          },
+        );
 
         return {
           id: user.id,

@@ -1,10 +1,12 @@
 import { db } from "@/lib/db";
-import { passwordResetTokens } from "@/lib/db/schema";
+import { passwordResetTokens, users } from "@/lib/db/schema";
 import { eq, and, gt, isNull } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { hashToken } from "@/lib/security";
 import { setAccountPassword } from "@/lib/account";
+import { recordEvent } from "@/lib/events";
+import { personName } from "@/lib/events/actor";
 
 const resetSchema = z.object({
   token: z.string().min(16).max(256),
@@ -50,6 +52,32 @@ export async function POST(request: Request) {
   // Stores the hash, burns this and every other outstanding invite/reset
   // link, and ends every session that was signed in with the old password.
   await setAccountPassword(resetToken.userId, passwordHash);
+
+  // Who it was, for the audit entry. Read after the change: it never stops it.
+  const [user] = await db
+    .select({
+      id: users.id,
+      firstName: users.firstName,
+      lastName: users.lastName,
+      email: users.email,
+      orgId: users.orgId,
+    })
+    .from(users)
+    .where(eq(users.id, resetToken.userId))
+    .limit(1)
+    .catch(() => []);
+  if (user) {
+    await recordEvent(
+      { user },
+      {
+        // An invitation link opened on this page activates the account.
+        action: resetToken.purpose === "invite" ? "auth.invite_accepted" : "auth.password_reset",
+        restaurantId: null,
+        organisationId: user.orgId,
+        entity: { type: "user", id: user.id, label: personName(user) },
+      },
+    );
+  }
 
   return Response.json({ message: "Passwort erfolgreich geändert." });
 }
