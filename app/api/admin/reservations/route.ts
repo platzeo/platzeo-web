@@ -270,8 +270,10 @@ export async function POST(request: NextRequest) {
   try {
     created = await db.transaction(async (tx) => {
       // Serialise with every other booking for this restaurant + date so the
-      // conflict check and the insert are atomic.
-      await tx.execute(bookingLock(restaurantId, date));
+      // conflict check and the insert are atomic. The check below also reads
+      // the day before and the day after (a late party sits past midnight),
+      // so those are locked too, in the same order as the online route.
+      for (const day of adjacentDates(date)) await tx.execute(bookingLock(restaurantId, day));
 
       const allTables = await tx
         .select()

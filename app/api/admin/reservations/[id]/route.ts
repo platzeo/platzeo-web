@@ -290,7 +290,9 @@ export async function PATCH(
   try {
     updated = await db.transaction(async (tx) => {
       if (needsConflictCheck || becomesSeated) {
-        await tx.execute(bookingLock(restaurantId, nextDate));
+        // The day and its neighbours: the conflict check reads all three, and
+        // the online route locks them in the same order.
+        for (const day of adjacentDates(nextDate)) await tx.execute(bookingLock(restaurantId, day));
       }
 
       if (needsConflictCheck) {
