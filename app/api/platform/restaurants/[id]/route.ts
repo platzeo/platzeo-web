@@ -8,10 +8,9 @@ import {
 } from "@/lib/db/schema";
 import { and, eq, ne } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
-import { apiError, isUuid, readJson, validationError, type ApiErrorCode } from "@/lib/api-errors";
-import { zodFieldErrors } from "@/lib/validations";
+import { apiError, fieldErrors, isUuid, readJson, type ApiErrorCode, validationError } from "@/lib/api-errors";
 import { isPlatzeoHost } from "@/lib/platform/own-hosts";
-import { isReservedSlug } from "@/app/api/signup/reserved-slugs";
+import { SLUG_MAX_LENGTH, SLUG_MIN_LENGTH, isReservedSlug } from "@/app/api/signup/reserved-slugs";
 import { recordSlugChange, slugHeldByRedirect } from "@/lib/slug-redirects";
 import { RestaurantLimitError, assertRestaurantLimit } from "@/lib/billing/gate";
 import { z } from "zod";
@@ -22,8 +21,8 @@ import { formatBerlinDate } from "@/lib/billing/time";
 // A slug becomes a host name (<slug>.platzeo.de): one DNS label.
 const slugSchema = z
   .string()
-  .min(1, "Bitte geben Sie eine Web-Adresse an.")
-  .max(63, "Die Web-Adresse darf höchstens 63 Zeichen lang sein.")
+  .min(SLUG_MIN_LENGTH, `Die Web-Adresse braucht mindestens ${SLUG_MIN_LENGTH} Zeichen.`)
+  .max(SLUG_MAX_LENGTH, `Die Web-Adresse darf höchstens ${SLUG_MAX_LENGTH} Zeichen lang sein.`)
   .regex(
     /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
     "Die Web-Adresse darf nur Kleinbuchstaben, Zahlen und Bindestriche enthalten.",
@@ -154,6 +153,7 @@ export async function GET(
     .select({
       restaurant: restaurants,
       orgName: organisations.name,
+      orgPlan: organisations.plan,
     })
     .from(restaurants)
     .leftJoin(organisations, eq(restaurants.orgId, organisations.id))
@@ -167,7 +167,11 @@ export async function GET(
 
   if (!row) return apiError("NOT_FOUND", { error: NOT_FOUND });
 
-  return Response.json({ ...row.restaurant, orgName: row.orgName });
+  // The plan that applies is the organisation's. The copy on the restaurant
+  // row is left out, so no screen shows a plan that is not the real one.
+  const { plan: _planCopy, ...restaurant } = row.restaurant;
+  void _planCopy;
+  return Response.json({ ...restaurant, orgName: row.orgName, orgPlan: row.orgPlan });
 }
 
 export async function PUT(
@@ -185,7 +189,7 @@ export async function PUT(
 
   const parsed = restaurantUpdateSchema.safeParse(body);
   if (!parsed.success) {
-    const errors = zodFieldErrors(parsed.error);
+    const errors = fieldErrors(parsed.error);
     return badRequest(Object.values(errors)[0] ?? "Ungültige Eingabe", errors);
   }
   const data = parsed.data;
@@ -220,7 +224,7 @@ export async function PUT(
   // The plan that counts is the organisation's (limits, quota, price). The
   // copy on the restaurant can only be brought in line with it, so nobody
   // "upgrades" one restaurant here and wonders why nothing changes.
-  if (data.plan !== undefined && data.plan !== current.plan) {
+  if (data.plan !== undefined) {
     const orgId = data.orgId !== undefined ? data.orgId : current.orgId;
     if (orgId) {
       const [org] = await db

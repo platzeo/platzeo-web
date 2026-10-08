@@ -1,4 +1,5 @@
 import { type NextRequest } from "next/server";
+import { fieldErrors } from "@/lib/api-errors";
 import { slugHeldByRedirect } from "@/lib/slug-redirects";
 import { db } from "@/lib/db";
 import {
@@ -17,7 +18,7 @@ import { z } from "zod";
 import { authorize } from "@/lib/permissions/authorize";
 import { isUuid } from "@/lib/permissions/access";
 import { OWNER_ROLE } from "@/lib/permissions/team";
-import { restaurantCreateApiSchema, zodFieldErrors } from "@/lib/validations";
+import { restaurantCreateApiSchema } from "@/lib/validations";
 import {
   isUniqueViolation,
   normalizeEmail,
@@ -26,7 +27,7 @@ import {
 } from "@/lib/account";
 import { RestaurantLimitError, assertRestaurantLimit } from "@/lib/billing/gate";
 import { createTrialOrganisation } from "@/lib/billing/organisation";
-import { isReservedSlug } from "@/app/api/signup/reserved-slugs";
+import { SLUG_MAX_LENGTH, SLUG_MIN_LENGTH, isReservedSlug } from "@/app/api/signup/reserved-slugs";
 import { change, initial, recordEvent, touched } from "@/lib/events";
 import { planLabel } from "@/lib/events/billing";
 
@@ -42,7 +43,9 @@ export async function GET() {
       slug: restaurants.slug,
       name: restaurants.name,
       status: restaurants.status,
-      plan: restaurants.plan,
+      // The plan that applies is the organisation's; the column on the
+      // restaurant is a copy nothing keeps in step and is not read.
+      orgPlan: organisations.plan,
       city: restaurants.city,
       ownerEmail: restaurants.ownerEmail,
       logoUrl: restaurants.logoUrl,
@@ -82,7 +85,7 @@ export async function POST(request: NextRequest) {
   const parsed = restaurantCreateApiSchema.safeParse(body);
   if (!parsed.success) {
     return Response.json(
-      { error: "Validation failed", errors: zodFieldErrors(parsed.error) },
+      { error: "Bitte prüfen Sie Ihre Eingaben.", errors: fieldErrors(parsed.error), code: "VALIDATION_FAILED" },
       { status: 400 }
     );
   }
@@ -93,23 +96,26 @@ export async function POST(request: NextRequest) {
   const ownerLastName = ownerNameSchema.safeParse(raw.ownerLastName);
   if (!ownerFirstName.success || !ownerLastName.success) {
     return Response.json(
-      { error: "Validation failed", errors: { ownerFirstName: "Der Name ist zu lang" } },
+      { error: "Bitte prüfen Sie Ihre Eingaben.", errors: { ownerFirstName: "Der Name ist zu lang" }, code: "VALIDATION_FAILED" },
       { status: 400 }
     );
   }
-  if (data.slug.length > 63 || isReservedSlug(data.slug)) {
+  // The rules of signup (3 to 63 characters, no reserved name).
+  if (data.slug.length < SLUG_MIN_LENGTH || data.slug.length > SLUG_MAX_LENGTH || isReservedSlug(data.slug)) {
     return Response.json(
       {
         error: "Diese Web-Adresse kann nicht verwendet werden.",
         errors: { slug: "Diese Web-Adresse kann nicht verwendet werden." },
+        code: "VALIDATION_FAILED",
       },
       { status: 400 }
     );
   }
   const status = data.status ?? "setup";
-  if (!(restaurantStatusEnum.enumValues as readonly string[]).includes(status)) {
+  // A restaurant is not created in the archive.
+  if (status === "archived" || !(restaurantStatusEnum.enumValues as readonly string[]).includes(status)) {
     return Response.json(
-      { error: "Validation failed", errors: { status: "Unbekannter Status" } },
+      { error: "Bitte prüfen Sie Ihre Eingaben.", errors: { status: "Unbekannter Status" }, code: "VALIDATION_FAILED" },
       { status: 400 }
     );
   }
@@ -125,7 +131,7 @@ export async function POST(request: NextRequest) {
   // An old address of another restaurant that still redirects is taken too.
   if (existing || (await slugHeldByRedirect(data.slug))) {
     return Response.json(
-      { error: "slug is already taken" },
+      { error: "Diese Web-Adresse ist bereits vergeben.", code: "SLUG_TAKEN" },
       { status: 409 }
     );
   }
@@ -133,7 +139,7 @@ export async function POST(request: NextRequest) {
   if (data.orgId) {
     if (!isUuid(data.orgId) || !(await organisationInScope(ctx, data.orgId))) {
       return Response.json(
-        { error: "Validation failed", errors: { orgId: "Diese Organisation gibt es nicht." } },
+        { error: "Bitte prüfen Sie Ihre Eingaben.", errors: { orgId: "Diese Organisation gibt es nicht." }, code: "VALIDATION_FAILED" },
         { status: 400 }
       );
     }
@@ -149,6 +155,7 @@ export async function POST(request: NextRequest) {
         error:
           "Bitte wählen Sie eine Organisation oder geben Sie die E-Mail-Adresse der Inhaberin bzw. des Inhabers an.",
         errors: { ownerEmail: "E-Mail-Adresse ist erforderlich, wenn keine Organisation gewählt ist" },
+        code: "VALIDATION_FAILED",
       },
       { status: 400 }
     );
@@ -162,11 +169,20 @@ export async function POST(request: NextRequest) {
   try {
     result = await db.transaction(async (tx) => {
       let orgId: string;
+      let planCopy = data.plan || "starter";
       if (data.orgId) {
         // The plan's restaurant limit applies to platform admins too, unless
         // the organisation is billing-exempt. Locks the organisation row.
         orgId = data.orgId;
         await assertRestaurantLimit(tx, orgId);
+        // The plan belongs to the organisation; the copy on the restaurant
+        // starts in step with it, whatever the request names.
+        const [org] = await tx
+          .select({ plan: organisations.plan })
+          .from(organisations)
+          .where(eq(organisations.id, orgId))
+          .limit(1);
+        if (org) planCopy = org.plan;
       } else {
         const org = await createTrialOrganisation(tx, {
           name: data.name,
@@ -189,7 +205,7 @@ export async function POST(request: NextRequest) {
           phone: data.phone || "",
           email: data.email || "",
           ownerEmail,
-          plan: data.plan || "starter",
+          plan: planCopy,
           status: status as (typeof restaurantStatusEnum.enumValues)[number],
           ...(data.slotIntervalMinutes !== undefined && { slotIntervalMinutes: data.slotIntervalMinutes }),
           ...(data.defaultTurnoverMinutes !== undefined && { defaultTurnoverMinutes: data.defaultTurnoverMinutes }),
@@ -256,7 +272,7 @@ export async function POST(request: NextRequest) {
       return Response.json({ error: err.message, code: err.code }, { status: 409 });
     }
     if (isUniqueViolation(err)) {
-      return Response.json({ error: "slug is already taken" }, { status: 409 });
+      return Response.json({ error: "Diese Web-Adresse ist bereits vergeben.", code: "SLUG_TAKEN" }, { status: 409 });
     }
     throw err;
   }

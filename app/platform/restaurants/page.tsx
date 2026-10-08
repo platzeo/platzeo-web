@@ -16,35 +16,29 @@ import { StatCard } from "@/components/admin/stat-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import { PLANS as PLAN_DEFS } from "@/lib/billing/plans";
+import { PLANS as PLAN_DEFS, isPlanId } from "@/lib/billing/plans";
 
-type PlatformPlan = "starter" | "pro" | "kette";
-type RestaurantStatus = "active" | "trial" | "suspended" | "setup";
-
-const planConfig: Record<PlatformPlan, { label: string; class: string }> = {
-  starter: { label: PLAN_DEFS.starter.name, class: "bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)]" },
-  pro:     { label: PLAN_DEFS.pro.name, class: "bg-[var(--color-tertiary-container)] text-[var(--color-tertiary)]" },
-  kette:   { label: PLAN_DEFS.kette.name, class: "bg-[var(--color-primary)]/10 text-[var(--color-primary)]" },
-};
+type RestaurantStatus = "active" | "trial" | "suspended" | "setup" | "archived";
 
 const statusConfig: Record<RestaurantStatus, { label: string; dot: string }> = {
   active:    { label: "Aktiv",      dot: "bg-[var(--color-status-confirmed)]" },
   trial:     { label: "Trial",      dot: "bg-[var(--color-status-pending)]" },
   setup:     { label: "Einrichtung",dot: "bg-[var(--color-status-seated)]" },
   suspended: { label: "Gesperrt",   dot: "bg-[var(--color-status-no-show)]" },
+  archived:  { label: "Archiviert", dot: "bg-[var(--color-outline)]" },
 };
 
-function PlanBadge({ plan }: { plan: PlatformPlan }) {
-  const cfg = planConfig[plan];
-  return (
-    <span className={`inline-flex items-center px-2 py-0.5 text-xs font-bold uppercase tracking-[0.05em] rounded-sm ${cfg.class}`}>
-      {cfg.label}
-    </span>
-  );
+/**
+ * The plan of the restaurant's organisation, as plain text. A restaurant has
+ * no plan of its own; one without an organisation has none at all.
+ */
+function planText(orgPlan: string | null | undefined): string {
+  return isPlanId(orgPlan) ? PLAN_DEFS[orgPlan].name : "–";
 }
 
 function StatusCell({ status }: { status: RestaurantStatus }) {
-  const cfg = statusConfig[status];
+  // A status this page does not know yet is shown as it is, not as a crash.
+  const cfg = statusConfig[status] ?? { label: status, dot: "bg-[var(--color-outline)]" };
   return (
     <div className="flex items-center gap-2">
       <span className={`w-2 h-2 rounded-full flex-shrink-0 ${cfg.dot}`} />
@@ -139,7 +133,7 @@ export default function PlatformRestaurantsPage() {
 
           <div className="overflow-x-auto">
           <div className="grid grid-cols-[1fr_120px_100px_110px_130px_90px_56px] px-6 py-3 border-b border-[var(--color-surface-container)] min-w-[700px]">
-            {["Restaurant", "Stadt", "Plan", "Status", "Organisation", "Res.", ""].map((h) => (
+            {["Restaurant", "Stadt", "Tarif", "Status", "Organisation", "Res.", ""].map((h) => (
               <span key={h} className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
                 {h}
               </span>
@@ -169,7 +163,7 @@ export default function PlatformRestaurantsPage() {
                 </div>
               </div>
               <span className="self-center text-sm text-[var(--color-on-surface-variant)]">{r.city}</span>
-              <div className="self-center"><PlanBadge plan={r.plan} /></div>
+              <span className="self-center text-sm text-[var(--color-on-surface-variant)]">{planText(r.orgPlan)}</span>
               <div className="self-center"><StatusCell status={r.status} /></div>
               <div className="self-center">
                 {r.orgName ? (

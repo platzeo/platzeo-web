@@ -24,25 +24,22 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { api, ApiError } from "@/lib/api";
-import { PLAN_LIST, PLANS as PLAN_DEFS, formatEur, planOf } from "@/lib/billing/plans";
+import { PLANS as PLAN_DEFS, formatEur, isPlanId } from "@/lib/billing/plans";
+import { ArchiveAction } from "@/components/platform/overview/archive-restaurant";
 import { ROLE_LABELS } from "@/components/account/account-settings";
 import { cn } from "@/lib/utils";
 
-type PlatformPlan = "starter" | "pro" | "kette";
-type RestaurantStatus = "active" | "trial" | "suspended" | "setup";
+type RestaurantStatus = "active" | "trial" | "suspended" | "setup" | "archived";
 
-const planConfig: Record<PlatformPlan, { label: string; class: string }> = {
-  starter: { label: PLAN_DEFS.starter.name, class: "bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)]" },
-  pro:     { label: PLAN_DEFS.pro.name, class: "bg-[var(--color-tertiary-container)] text-[var(--color-tertiary)]" },
-  kette:   { label: PLAN_DEFS.kette.name, class: "bg-[var(--color-primary)]/10 text-[var(--color-primary)]" },
+const statusConfig: Record<RestaurantStatus, { label: string; dot: string }> = {
+  active:    { label: "Aktiv",       dot: "bg-[var(--color-status-confirmed)]" },
+  trial:     { label: "Trial",       dot: "bg-[var(--color-status-pending)]" },
+  setup:     { label: "Einrichtung", dot: "bg-[var(--color-status-seated)]" },
+  suspended: { label: "Gesperrt",    dot: "bg-[var(--color-status-no-show)]" },
+  archived:  { label: "Archiviert",  dot: "bg-[var(--color-outline)]" },
 };
 
-const statusConfig: Record<RestaurantStatus, { label: string; dot: string; bg: string }> = {
-  active:    { label: "Aktiv",       dot: "bg-[var(--color-status-confirmed)]", bg: "#e8f5e9" },
-  trial:     { label: "Trial",       dot: "bg-[var(--color-status-pending)]",   bg: "#fff8e1" },
-  setup:     { label: "Einrichtung", dot: "bg-[var(--color-status-seated)]",    bg: "#e3f2fd" },
-  suspended: { label: "Gesperrt",    dot: "bg-[var(--color-status-no-show)]",   bg: "#fde8e8" },
-};
+const linkClass = "text-[var(--color-primary)] underline underline-offset-2 hover:opacity-80";
 
 const TABS = [
   { id: "overview",    label: "Übersicht" },
@@ -52,8 +49,8 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
-const PLANS = PLAN_LIST.map((p) => ({ value: p.id, label: `${p.name} · ${formatEur(p.priceCents)}/Monat` }));
-
+// "Archiviert" is not a choice here: archiving and restoring have their own
+// actions, because they free and take a place in the organisation's plan.
 const STATUSES = [
   { value: "active",    label: "Aktiv" },
   { value: "trial",     label: "Trial" },
@@ -81,8 +78,9 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
 
   // Settings form state
   const [settingsForm, setSettingsForm] = useState({
-    name: "", slug: "", customDomain: "", plan: "starter", status: "active", orgId: "",
+    name: "", slug: "", status: "active", orgId: "",
   });
+  const [restoring, setRestoring] = useState(false);
 
   // Users tab
   const [restaurantUsers, setRestaurantUsers] = useState<any[]>([]);
@@ -110,8 +108,6 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
         setSettingsForm({
           name: r.name || "",
           slug: r.slug || "",
-          customDomain: r.customDomain || "",
-          plan: r.plan || "starter",
           status: r.status || "active",
           orgId: r.orgId || "",
         });
@@ -153,15 +149,22 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
   async function handleSave() {
     setSaving(true);
     try {
+      // No plan and no custom domain: the plan belongs to the organisation,
+      // and custom domains are not routed yet (the field is hidden).
       const updated = await api.platform.updateRestaurant(id, {
         name: settingsForm.name,
         slug: settingsForm.slug,
-        customDomain: settingsForm.customDomain || null,
-        plan: settingsForm.plan,
-        status: settingsForm.status,
+        // An archived restaurant leaves the archive through "Wiederherstellen".
+        ...(restaurant.status === "archived" ? {} : { status: settingsForm.status }),
         orgId: settingsForm.orgId || null,
       });
-      setRestaurant({ ...restaurant, ...updated });
+      const org = orgs.find((o) => o.id === updated.orgId);
+      setRestaurant({
+        ...restaurant,
+        ...updated,
+        orgName: org?.name ?? null,
+        orgPlan: org?.plan ?? null,
+      });
       setEditMode(false);
     } catch (err: any) {
       setError(err.message);
@@ -177,6 +180,27 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
       setSettingsForm((f) => ({ ...f, status: newStatus }));
     } catch (err: any) {
       setError(err.message);
+    }
+  }
+
+  /** Bring an archived restaurant back; the plan needs a free place. */
+  async function handleRestore() {
+    setRestoring(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/platform/restaurants/${id}/restore`, { method: "POST" });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(body?.error ?? "Das Restaurant konnte nicht wiederhergestellt werden.");
+        return;
+      }
+      setRestaurant({ ...restaurant, status: body.status, archivedAt: null });
+      setSettingsForm((f) => ({ ...f, status: body.status }));
+      setNotice(`${restaurant.name} ist wiederhergestellt.`);
+    } catch {
+      setError("Das Restaurant konnte nicht wiederhergestellt werden.");
+    } finally {
+      setRestoring(false);
     }
   }
 
@@ -242,49 +266,48 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
     );
   }
 
-  const plan = (settingsForm.plan || restaurant.plan) as PlatformPlan;
-  const status = (settingsForm.status || restaurant.status) as RestaurantStatus;
-  const statusCfg = statusConfig[status];
-  const planCfg   = planConfig[plan];
-
-  const planPrice = formatEur(planOf(plan).priceCents);
+  const archived = restaurant.status === "archived";
+  const status = (archived ? "archived" : settingsForm.status || restaurant.status) as RestaurantStatus;
+  const statusCfg = statusConfig[status] ?? { label: status, dot: "bg-[var(--color-outline)]" };
+  // A restaurant has no plan of its own: the one that applies is its
+  // organisation's, and it is changed there.
+  const orgPlanId: unknown = restaurant.orgPlan;
+  const orgPlan = isPlanId(orgPlanId) ? PLAN_DEFS[orgPlanId] : null;
+  const planLabel = orgPlan ? orgPlan.name : "Kein Tarif";
+  const billingHref = restaurant.orgId ? `/platform/billing?org=${restaurant.orgId}` : null;
 
   return (
     <div className="flex-1 flex flex-col">
       {/* Header */}
       <header className="pl-14 pr-4 md:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+          <div className="flex min-w-0 items-center gap-3">
             <Link
               href="/platform/restaurants"
               className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors flex-shrink-0"
             >
               <ChevronLeft className="w-4 h-4" />
             </Link>
-            <div>
-              <div className="flex items-center gap-3">
-                <h1 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">
-                  {restaurant.name}
-                </h1>
-                <span className={`text-xs font-bold uppercase tracking-[0.05em] px-2 py-0.5 rounded-sm ${planCfg.class}`}>
-                  {planCfg.label}
-                </span>
-                <span
-                  className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.05em] px-2 py-0.5 rounded-sm"
-                  style={{ background: statusCfg.bg, color: statusCfg.dot.replace("bg-[", "").replace("]", "") }}
-                >
-                  <span className={`w-1.5 h-1.5 rounded-full ${statusCfg.dot}`} />
+            <div className="min-w-0">
+              <h1 className="font-display text-xl font-semibold text-[var(--color-on-surface)] break-words">
+                {restaurant.name}
+              </h1>
+              <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-[var(--color-on-surface-variant)]">
+                <span>{restaurant.slug}.platzeo.de</span>
+                <span aria-hidden>·</span>
+                <span className="inline-flex items-center gap-1.5" data-testid="restaurant-status">
+                  <span className={`w-1.5 h-1.5 rounded-full ${statusCfg.dot}`} aria-hidden />
                   {statusCfg.label}
                 </span>
-              </div>
-              <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
-                {restaurant.slug}.platzeo.de
-                {restaurant.customDomain && ` · ${restaurant.customDomain}`}
+                <span aria-hidden>·</span>
+                <span data-testid="restaurant-plan">
+                  {orgPlan ? `Tarif ${planLabel}` : "ohne Organisation, kein Tarif"}
+                </span>
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <a
               href={`/${restaurant.slug}`}
               target="_blank"
@@ -301,7 +324,12 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
             >
               {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : editMode ? <><Check className="w-3.5 h-3.5" /> Speichern</> : <><Pencil className="w-3.5 h-3.5" /> Bearbeiten</>}
             </Button>
-            {status !== "suspended" ? (
+            {archived ? (
+              <Button size="sm" variant="tertiary" onClick={handleRestore} disabled={restoring}>
+                {restoring ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                Wiederherstellen
+              </Button>
+            ) : status !== "suspended" ? (
               <Button size="sm" variant="destructive" onClick={() => handleStatusChange("suspended")}>
                 <Ban className="w-3.5 h-3.5" />
                 Sperren
@@ -316,7 +344,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
         </div>
 
         {/* Tabs */}
-        <div className="flex gap-0 mt-4 -mb-5 border-b border-[var(--color-surface-container)]">
+        <div className="flex gap-0 mt-4 -mb-5 overflow-x-auto border-b border-[var(--color-surface-container)]">
           {TABS.map(({ id: tid, label }) => (
             <button
               key={tid}
@@ -377,8 +405,8 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
                   <Users className="w-5 h-5 text-[var(--color-primary)]" />
                 </div>
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">Plan</p>
-                  <p className="font-display text-2xl font-semibold text-[var(--color-on-surface)] mt-1">{planCfg.label}</p>
+                  <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">Tarif der Organisation</p>
+                  <p className="font-display text-2xl font-semibold text-[var(--color-on-surface)] mt-1">{planLabel}</p>
                 </div>
               </div>
             </div>
@@ -393,7 +421,6 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
                     { icon: MapPin,      label: "Adresse",       value: `${restaurant.address || restaurant.city || ""}, Deutschland` },
                     { icon: Mail,        label: "Inhaber E-Mail", value: restaurant.ownerEmail || "-" },
                     { icon: Globe,       label: "Buchungsseite",  value: `${restaurant.slug}.platzeo.de` },
-                    { icon: Globe,       label: "Custom Domain",  value: restaurant.customDomain ?? "Nicht konfiguriert" },
                   ].map(({ icon: Icon, label, value }) => (
                     <div key={label} className="flex items-center gap-4">
                       <div className="w-8 h-8 rounded-md bg-[var(--color-surface-container-low)] flex items-center justify-center flex-shrink-0">
@@ -472,25 +499,20 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
                 onChange={(e) => setSettingsForm((f) => ({ ...f, slug: e.target.value }))}
                 disabled={!editMode}
               />
-              <Input
-                label="Custom Domain"
-                value={settingsForm.customDomain}
-                onChange={(e) => setSettingsForm((f) => ({ ...f, customDomain: e.target.value }))}
-                disabled={!editMode}
-                placeholder="Noch nicht konfiguriert"
-              />
-              <Select
-                label="Plan"
-                value={settingsForm.plan}
-                onChange={(e) => editMode && setSettingsForm((f) => ({ ...f, plan: e.target.value }))}
-                options={PLANS}
-              />
-              <Select
-                label="Status"
-                value={settingsForm.status}
-                onChange={(e) => editMode && setSettingsForm((f) => ({ ...f, status: e.target.value }))}
-                options={STATUSES}
-              />
+              {archived ? (
+                <p className="text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+                  Status: <span className="text-[var(--color-on-surface)]">Archiviert</span>. Das Restaurant
+                  verlässt das Archiv über „Wiederherstellen“; dabei wird geprüft, ob der Tarif der
+                  Organisation einen freien Platz hat.
+                </p>
+              ) : (
+                <Select
+                  label="Status"
+                  value={settingsForm.status}
+                  onChange={(e) => editMode && setSettingsForm((f) => ({ ...f, status: e.target.value }))}
+                  options={STATUSES}
+                />
+              )}
               <Select
                 label="Organisation"
                 value={settingsForm.orgId}
@@ -505,6 +527,47 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
               <Button onClick={handleSave} disabled={saving}>
                 {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : "Änderungen speichern"}
               </Button>
+            )}
+
+            <div className="space-y-3 border-t border-[var(--color-surface-container)] pt-6 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+              <p data-testid="plan-of-organisation">
+                <span className="text-[var(--color-on-surface)]">Tarif: {planLabel}.</span>{" "}
+                {restaurant.orgId ? (
+                  <>
+                    Der Tarif gehört zur Organisation {restaurant.orgName ?? ""} und gilt für alle ihre
+                    Restaurants. Geändert wird er{" "}
+                    <Link href={billingHref ?? "/platform/billing"} className={linkClass}>
+                      in der Abrechnung der Organisation
+                    </Link>
+                    .
+                  </>
+                ) : (
+                  "Dieses Restaurant gehört zu keiner Organisation und hat deshalb keinen Tarif. Ordnen Sie es oben einer Organisation zu."
+                )}
+              </p>
+              <p>
+                Eine eigene Domain lässt sich hier nicht eintragen: Anfragen an eine eigene Domain werden
+                noch nicht auf die Buchungsseite geleitet. Das Feld kommt zurück, wenn das gebaut ist.
+              </p>
+            </div>
+
+            {!archived && status !== "suspended" && (
+              <div className="border-t border-[var(--color-surface-container)] pt-6">
+                <p className="text-sm font-semibold text-[var(--color-on-surface)]">Restaurant archivieren</p>
+                <p className="mt-1 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+                  Nimmt das Restaurant außer Betrieb, ohne etwas zu löschen, und gibt seinen Platz im Tarif frei.
+                </p>
+                <div className="mt-2">
+                  <ArchiveAction
+                    restaurant={{ id, name: restaurant.name }}
+                    onDone={(message) => {
+                      setRestaurant({ ...restaurant, status: "archived" });
+                      setEditMode(false);
+                      setNotice(message);
+                    }}
+                  />
+                </div>
+              </div>
             )}
           </div>
         )}
@@ -573,20 +636,20 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
         {tab === "billing" && (
           <div className="max-w-lg space-y-6">
             <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-6" style={{ boxShadow: "var(--shadow-ambient)" }}>
-              <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-4">Aktueller Plan</p>
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="font-display text-xl font-bold text-[var(--color-on-surface)]">
-                    {planCfg.label}
-                  </p>
-                  <p className="text-sm text-[var(--color-on-surface-variant)] mt-1">
-                    {planPrice} / Monat
-                  </p>
-                </div>
-                <span className={`text-xs font-bold uppercase tracking-[0.05em] px-2 py-1 rounded-sm ${planCfg.class}`}>
-                  {planCfg.label}
-                </span>
-              </div>
+              <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-4">Tarif der Organisation</p>
+              <p className="font-display text-xl font-bold text-[var(--color-on-surface)]">{planLabel}</p>
+              {orgPlan && (
+                <p className="text-sm text-[var(--color-on-surface-variant)] mt-1">
+                  {formatEur(orgPlan.priceCents)} / Monat für {restaurant.orgName ?? "die Organisation"}, nicht je Restaurant
+                </p>
+              )}
+              {billingHref && (
+                <p className="mt-3 text-sm">
+                  <Link href={billingHref} className={linkClass}>
+                    Abrechnung der Organisation öffnen
+                  </Link>
+                </p>
+              )}
             </div>
 
             {billing && (
@@ -610,9 +673,8 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
               <div className="space-y-3">
                 <div className="flex justify-between text-sm">
                   <span className="text-[var(--color-on-surface-variant)]">Status</span>
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.05em] px-2 py-0.5 rounded-sm"
-                    style={{ background: statusCfg.bg }}>
-                    <span className={`w-1.5 h-1.5 rounded-full ${statusCfg.dot}`} />
+                  <span className="inline-flex items-center gap-1.5 font-medium text-[var(--color-on-surface)]">
+                    <span className={`w-1.5 h-1.5 rounded-full ${statusCfg.dot}`} aria-hidden />
                     {statusCfg.label}
                   </span>
                 </div>

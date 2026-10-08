@@ -314,7 +314,19 @@ export default function NewRestaurantPage() {
                 </div>
                 <fieldset className="space-y-5">
                   <legend className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">Plan & Organisation</legend>
-                  <Select label="Plan *" value={form.plan} onChange={(e) => set("plan", e.target.value)} options={PLANS} />
+                  {/* The plan belongs to the organisation. It is only chosen
+                      here when a new organisation is created with the restaurant. */}
+                  {form.orgId ? (
+                    <p className="text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+                      Tarif:{" "}
+                      <span className="text-[var(--color-on-surface)]">
+                        {PLANS.find((p) => p.value === orgs.find((o) => o.id === form.orgId)?.plan)?.label ?? "wie die Organisation"}
+                      </span>
+                      . Das Restaurant übernimmt den Tarif der gewählten Organisation.
+                    </p>
+                  ) : (
+                    <Select label="Tarif der neuen Organisation *" value={form.plan} onChange={(e) => set("plan", e.target.value)} options={PLANS} />
+                  )}
                   <Select
                     label="Organisation (optional)"
                     value={form.orgId}
@@ -380,7 +392,14 @@ export default function NewRestaurantPage() {
                 </div>
                 <div className="bg-[var(--color-surface-container-low)] rounded-lg px-5 py-2">
                   <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] py-3">Einstellungen</p>
-                  <ReviewRow label="Plan"          value={PLANS.find((p) => p.value === form.plan)?.label ?? form.plan} />
+                  <ReviewRow
+                    label="Tarif"
+                    value={
+                      form.orgId
+                        ? `${PLANS.find((p) => p.value === orgs.find((o) => o.id === form.orgId)?.plan)?.label ?? "wie die Organisation"} (Organisation)`
+                        : (PLANS.find((p) => p.value === form.plan)?.label ?? form.plan)
+                    }
+                  />
                   <ReviewRow label="Organisation"  value={orgs.find((o) => o.id === form.orgId)?.name ?? "Einzelbetrieb"} />
                   <ReviewRow label="Bestätigung"   value={form.confirmationMode === "instant" ? "Sofortbestätigung" : "Manuelle Freigabe"} />
                   <ReviewRow label="Zeitslots"     value={`${form.slotInterval} Minuten`} />

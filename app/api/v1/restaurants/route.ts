@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
-import { restaurants } from "@/lib/db/schema";
+import { organisations, restaurants } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
+import { v1Json } from "@/lib/api-v1";
 import { authorize } from "@/lib/permissions/authorize";
 
 export async function GET() {
@@ -13,12 +14,16 @@ export async function GET() {
     .select({
       slug: restaurants.slug,
       name: restaurants.name,
-      plan: restaurants.plan,
+      // The organisation's plan: the column on the restaurant is a copy
+      // that nothing keeps in step.
+      plan: organisations.plan,
       primaryColor: restaurants.primaryColor,
       themeMode: restaurants.themeMode,
     })
     .from(restaurants)
+    .leftJoin(organisations, eq(organisations.id, restaurants.orgId))
     .where(eq(restaurants.id, ctx.restaurantId));
 
-  return Response.json(rows);
+  // A stand-alone restaurant has no organisation and therefore no plan.
+  return v1Json(rows.map((r) => ({ ...r, plan: r.plan ?? "starter" })));
 }
