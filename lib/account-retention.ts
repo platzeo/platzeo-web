@@ -13,17 +13,28 @@
  *  - team invitations that were answered, withdrawn or ran out;
  *  - sessions of guest accounts that ended or ran out, and one-time links of
  *    guest accounts that were used or ran out;
- *  - staff-app pairing codes that were used or ran out.
+ *  - staff-app pairing codes that were used or ran out;
+ *  - OAuth authorization codes that were exchanged or ran out;
+ *  - rows of `oauth_tokens` (the tokens of connected applications and the
+ *    sessions of staff-app devices live there) that were revoked, and rows
+ *    without a refresh token that ran out.
  *
- * OAuth codes and tokens are not touched here: refresh tokens have no end
- * date by decision, and their clean-up belongs to the OAuth work.
+ * A token row is NOT deleted for being past `expires_at` alone: that date
+ * is the end of the access token, an hour after it was issued, and the row
+ * of a living connection carries the refresh token the application comes
+ * back with months later. Refresh tokens have no end date by decision; a
+ * connection ends through its grant (lib/oauth/grants.ts), which revokes
+ * the row. A row without a refresh token (a device session) is over when
+ * its date has passed.
  */
-import { and, eq, isNotNull, lt, ne, or } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, lt, ne, or } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   emailChangeRequests,
   guestAuthTokens,
   guestSessions,
+  oauthAuthorizationCodes,
+  oauthTokens,
   passwordResetTokens,
   staffLoginTokens,
   teamInvitations,
@@ -38,6 +49,8 @@ export type AccountTokenPrune = {
   guestSessions: number;
   guestLinks: number;
   pairingCodes: number;
+  oauthCodes: number;
+  oauthTokens: number;
 };
 
 export async function pruneAccountTokens(now: Date = new Date()): Promise<AccountTokenPrune> {
@@ -103,6 +116,26 @@ export async function pruneAccountTokens(now: Date = new Date()): Promise<Accoun
     )
     .returning({ id: staffLoginTokens.id });
 
+  const oauthCodes = await db
+    .delete(oauthAuthorizationCodes)
+    .where(
+      or(
+        lt(oauthAuthorizationCodes.expiresAt, cutoff),
+        and(isNotNull(oauthAuthorizationCodes.consumedAt), lt(oauthAuthorizationCodes.consumedAt, cutoff)),
+      ),
+    )
+    .returning({ id: oauthAuthorizationCodes.id });
+
+  const tokens = await db
+    .delete(oauthTokens)
+    .where(
+      or(
+        and(isNotNull(oauthTokens.revokedAt), lt(oauthTokens.revokedAt, cutoff)),
+        and(isNull(oauthTokens.revokedAt), isNull(oauthTokens.refreshToken), lt(oauthTokens.expiresAt, cutoff)),
+      ),
+    )
+    .returning({ id: oauthTokens.id });
+
   return {
     passwordLinks: passwordLinks.length,
     emailChanges: emailChanges.length,
@@ -110,5 +143,7 @@ export async function pruneAccountTokens(now: Date = new Date()): Promise<Accoun
     guestSessions: sessions.length,
     guestLinks: guestLinks.length,
     pairingCodes: pairingCodes.length,
+    oauthCodes: oauthCodes.length,
+    oauthTokens: tokens.length,
   };
 }

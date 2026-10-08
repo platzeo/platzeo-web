@@ -87,4 +87,80 @@ describe("the nightly prune job and account tokens", () => {
       teamInvitations: 0,
     });
   });
+
+  it("deletes OAuth codes and token rows that are over, never the row of a living connection (MF-13 a)", async () => {
+    const userId = home.owner.user.id;
+    const restaurantId = home.restaurant.id;
+    const soon = new Date(Date.now() + 3_600_000);
+    const [grant] = await db
+      .insert(schema.oauthGrants)
+      .values({ clientId: "wordpress-plugin", userId, restaurantId, scope: "restaurants", siteOrigin: "https://www.kunde.example", createdAt: ago(200), lastUsedAt: ago(40) })
+      .returning();
+    const token = (values: Partial<typeof schema.oauthTokens.$inferInsert>) => ({
+      clientId: "wordpress-plugin",
+      userId,
+      accessToken: hash(),
+      expiresAt: soon,
+      ...values,
+    });
+    const tokens = await db
+      .insert(schema.oauthTokens)
+      .values([
+        // 0 a living connection that last refreshed 40 days ago: its access
+        //   token ran out an hour later, the refresh token is still good. Stays.
+        token({ refreshToken: hash(), grantId: grant.id, restaurantId, expiresAt: ago(40), createdAt: ago(40) }),
+        // 1 the row that refresh replaced, revoked 40 days ago: goes
+        token({ refreshToken: hash(), grantId: grant.id, restaurantId, expiresAt: ago(41), revokedAt: ago(40) }),
+        // 2 revoked 29 days ago: stays
+        token({ refreshToken: hash(), grantId: grant.id, restaurantId, expiresAt: ago(30), revokedAt: ago(29) }),
+        // 3 a device session (no refresh token) that ran out 31 days ago: goes
+        token({ clientId: "staff-app", expiresAt: ago(31) }),
+        // 4 a device session that ran out 29 days ago: stays
+        token({ clientId: "staff-app", expiresAt: ago(29) }),
+        // 5 a device session that is running: stays
+        token({ clientId: "staff-app" }),
+        // 6 a device session that was signed out 35 days ago: goes
+        token({ clientId: "staff-app", revokedAt: ago(35) }),
+      ])
+      .returning({ id: schema.oauthTokens.id });
+
+    const code = (values: Partial<typeof schema.oauthAuthorizationCodes.$inferInsert>) => ({
+      codeHash: hash(),
+      clientId: "wordpress-plugin",
+      userId,
+      codeChallenge: "c".repeat(43),
+      redirectUri: "https://www.kunde.example/wp-admin/admin-post.php?action=platzeo_oauth_callback",
+      restaurantId,
+      expiresAt: soon,
+      ...values,
+    });
+    const codes = await db
+      .insert(schema.oauthAuthorizationCodes)
+      .values([
+        code({ expiresAt: ago(31), consumedAt: ago(31) }), // 0 exchanged long ago: goes
+        code({ expiresAt: ago(31) }), // 1 never exchanged, ran out long ago: goes
+        code({ expiresAt: ago(29), consumedAt: ago(29) }), // 2 exchanged 29 days ago: stays
+        code({ expiresAt: ago(1) }), // 3 ran out yesterday: stays
+        code({ consentKey: hash() }), // 4 waiting for its exchange: stays
+      ])
+      .returning({ id: schema.oauthAuthorizationCodes.id });
+
+    const cron = await request("/api/cron/events?job=prune", { headers: { authorization: `Bearer ${CRON_SECRET}` } });
+    expect(cron.status, cron.body).toBe(200);
+    expect(cron.json<{ accountTokens: Record<string, number> }>().accountTokens).toMatchObject({ oauthCodes: 2, oauthTokens: 3 });
+
+    const tokenIds = new Set(
+      (await db.select({ id: schema.oauthTokens.id }).from(schema.oauthTokens).where(inArray(schema.oauthTokens.id, tokens.map((t) => t.id)))).map((r) => r.id),
+    );
+    expect(tokens.map((t) => tokenIds.has(t.id))).toEqual([true, false, true, false, true, true, false]);
+    const codeIds = new Set(
+      (await db.select({ id: schema.oauthAuthorizationCodes.id }).from(schema.oauthAuthorizationCodes).where(inArray(schema.oauthAuthorizationCodes.id, codes.map((c) => c.id)))).map((r) => r.id),
+    );
+    expect(codes.map((c) => codeIds.has(c.id))).toEqual([false, false, true, true, true]);
+    // The grant is untouched and still has its living token.
+    expect(await db.select().from(schema.oauthGrants).where(inArray(schema.oauthGrants.id, [grant.id]))).toHaveLength(1);
+
+    const again = await request("/api/cron/events?job=prune", { headers: { authorization: `Bearer ${CRON_SECRET}` } });
+    expect(again.json<{ accountTokens: Record<string, number> }>().accountTokens).toMatchObject({ oauthCodes: 0, oauthTokens: 0 });
+  });
 });
