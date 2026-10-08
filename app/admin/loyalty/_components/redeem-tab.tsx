@@ -248,7 +248,10 @@ export function RedeemTab({
           })}
           {suggestions.total > suggestions.cards.length && (
             <li className="px-4 py-3 text-sm text-[var(--color-on-surface-variant)]">
-              {num(suggestions.total - suggestions.cards.length)} weitere Karten passen. Bitte genauer eingeben.
+              {suggestions.total - suggestions.cards.length === 1
+                ? "1 weitere Karte passt."
+                : `${num(suggestions.total - suggestions.cards.length)} weitere Karten passen.`}{" "}
+              Bitte genauer eingeben.
             </li>
           )}
         </ul>

@@ -71,7 +71,8 @@ interface CardForRedeem {
 }
 
 function day(d: Date): string {
-  return d.toLocaleDateString("de-DE", { timeZone: DEFAULT_TIMEZONE });
+  // 08.09.2026, as everywhere else in the admin (not 8.9.2026).
+  return d.toLocaleDateString("de-DE", { timeZone: DEFAULT_TIMEZONE, day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
 /** How much the balance moves when this reward is redeemed (zero or negative). */
@@ -162,7 +163,8 @@ async function rewardBlock(
 
 function missingText(program: ProgramForRedeem, balance: number, cost: number): string {
   const missing = cost - balance;
-  return `Es fehlen noch ${missing} ${unitLabel(program, missing)} (${balance} von ${cost}).`;
+  const verb = missing === 1 ? "Es fehlt" : "Es fehlen";
+  return `${verb} noch ${missing} ${unitLabel(program, missing)} (${balance} von ${cost}).`;
 }
 
 /** Every reward of the programme with what it would do on this card. Main reward first. */
