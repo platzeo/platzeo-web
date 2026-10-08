@@ -71,9 +71,16 @@ export function AccountSettings() {
   // so it must not overwrite the form again: a saved change would look undone
   // and the password field for a new address would come back.
   const seeded = useRef(false);
+  // Set by the first keystroke: an answer that arrives later (the session,
+  // or a slow first read of the account) must not overwrite what was typed.
+  const touched = useRef(false);
+  function edit(patch: Partial<{ firstName: string; lastName: string; email: string }>) {
+    touched.current = true;
+    setProfile((p) => ({ ...p, ...patch }));
+  }
   const router = useRouter();
   useEffect(() => {
-    if (user && !seeded.current) {
+    if (user && !seeded.current && !touched.current) {
       seeded.current = true;
       setProfile({
         firstName: user.firstName || "",
@@ -91,6 +98,12 @@ export function AccountSettings() {
       .then((me) => {
         if (cancelled || !me) return;
         seeded.current = true;
+        if (touched.current) {
+          // Only the address on file is still needed, to know whether the
+          // typed one differs from it.
+          setSavedEmail((current) => current || me.email || "");
+          return;
+        }
         setProfile({
           firstName: me.firstName || "",
           lastName: me.lastName || "",
@@ -167,13 +180,13 @@ export function AccountSettings() {
             <Input
               label="Vorname"
               value={profile.firstName}
-              onChange={(e) => setProfile((p) => ({ ...p, firstName: e.target.value }))}
+              onChange={(e) => edit({ firstName: e.target.value })}
               autoComplete="given-name"
             />
             <Input
               label="Nachname"
               value={profile.lastName}
-              onChange={(e) => setProfile((p) => ({ ...p, lastName: e.target.value }))}
+              onChange={(e) => edit({ lastName: e.target.value })}
               autoComplete="family-name"
             />
           </div>
@@ -181,7 +194,7 @@ export function AccountSettings() {
             label="E-Mail (Login)"
             type="email"
             value={profile.email}
-            onChange={(e) => setProfile((p) => ({ ...p, email: e.target.value }))}
+            onChange={(e) => edit({ email: e.target.value })}
             autoComplete="email"
           />
           {profile.email.trim().toLowerCase() !== savedEmail.trim().toLowerCase() && savedEmail !== "" && (
