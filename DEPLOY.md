@@ -41,7 +41,11 @@ The deploy script never touches `/opt/platzeo/web/.env`.
 
 ## Seeding
 
-`npm run db:seed` refuses to run unless `ALLOW_SEED=1` is set, and additionally requires `ALLOW_SEED_PROD=1` when `DATABASE_URL` points at the prod tunnel (`127.0.0.1:15432`) or the server IP. It generates random passwords for the seeded users and prints them once.
+The seed is for the local docker databases only. It truncates every application table, so `lib/db/seed/guard.ts` refuses any database that is not `platzeo_local`, `platzeo_test` or `platzeo_audit` on `127.0.0.1:54329`. There is no override: production, the SSH tunnel on port 15432 and every other host are refused, whatever is set.
+
+Run it with `node scripts/local.mjs seed` (or `reset`, which drops the database, migrates from zero and seeds). That script sets `ALLOW_SEED=1` and the local `DATABASE_URL` itself. Do not run `npm run db:seed` directly: it reads `web/.env`, which points at production, and the guard then stops it.
+
+The seeded users have fixed passwords that are meant for local use only. Nothing is generated or printed.
 
 ---
 
@@ -70,17 +74,17 @@ LOYALTY_SHORT_HASH_SECRET, APPLE_WALLET_*, GOOGLE_WALLET_*
 
 ### Cron
 
-Reservation reminders are triggered every 15 minutes from the server's root crontab:
+**Not installed yet.** As of the deploy of 2026-10-08 the server has no cron line for the app and no `CRON_SECRET` in its `.env`. Until both exist there are no reminder mails, no billing jobs, no webhook retries after a restart and no nightly pruning. The Stripe variables in the list above are not set on the server either, so checkout is not configured.
+
+To set it up: put a long random `CRON_SECRET` into `/opt/platzeo/web/.env`, restart the `platzeo` unit, and add the lines below to the root crontab. `CRON_SECRET` must be defined in the crontab environment or written into the lines.
+
+The secret is accepted in the `Authorization` header only. A call with `?token=<secret>` gets 401; every cron route answers `{"error":"Unauthorized"}` to it.
+
+Reservation reminders, every 15 minutes:
 
 ```
 */15 * * * * curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://platzeo.de/api/cron/reminders
 ```
-
-(`CRON_SECRET` must be defined in the crontab environment or inlined.)
-
-The secret is accepted in the `Authorization` header only. A line that still
-calls `.../api/cron/reminders?token=<secret>` gets 401 and has to be replaced
-by the one above; every cron route answers `{"error":"Unauthorized"}` to it.
 
 Billing jobs (trial, payment and usage mails, due downgrades; nightly reconcile with Stripe, ledger check, pruning of the Stripe event log):
 
@@ -102,13 +106,21 @@ The first line is what sends a webhook retry after a restart; without it a faile
 
 ---
 
-## Local dev (prod DB via SSH tunnel)
+## Local dev
+
+Use the local docker stack. It never touches production:
 
 ```bash
-cd web && npm run dev
+cd web
+node scripts/local.mjs up      # Postgres on 127.0.0.1:54329, Mailpit on 1025 / 8025
+node scripts/local.mjs migrate
+node scripts/local.mjs seed
+node scripts/local.mjs dev     # next dev (webpack) on http://localhost:3000
 ```
 
-`scripts/dev.mjs` opens (or reuses) an SSH tunnel `127.0.0.1:15432 → server:5432` and then starts `next dev`. `web/.env.local` points `DATABASE_URL` at `127.0.0.1:15432`. Treat that as **production data**.
+`scripts/local.mjs` has the local database URL built in and does not read it from `.env`.
+
+**`npm run dev` works on production data.** `scripts/dev.mjs` opens (or reuses) an SSH tunnel `127.0.0.1:15432 → server:5432` and then starts `next dev` with `web/.env`. It is `web/.env` (not `.env.local`) that points `DATABASE_URL` at `127.0.0.1:15432`, and it also holds the real SMTP account and the live Stripe key. Every booking, mail and change made that way is real. Use it only when you mean to work on production.
 
 ---
 
