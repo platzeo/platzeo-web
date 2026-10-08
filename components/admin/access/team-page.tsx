@@ -470,6 +470,27 @@ function MemberRow({
     }
   }
   const actions = mayManage && !fixed;
+  // The only owner cannot be removed or given another role, but an owner who
+  // never activated the account still needs a new link: the usual case after
+  // the platform's wizard, where that person is the only owner (S2CH-1).
+  const mayResend = mayManage && member.pendingInvite && !member.isSelf && member.manageable;
+
+  const resendLink = mayResend ? (
+    <TextAction
+      disabled={resend.pending}
+      aria-label={`Link zum Aktivieren erneut an ${name} senden`}
+      onClick={async () => {
+        const ok = await resend.run(() =>
+          accessRequest(`/api/admin/team/${member.userId}/resend-invite`, { method: "POST" }),
+        );
+        if (ok !== undefined) {
+          onMessage(`Der Link zum Aktivieren des Kontos wurde erneut an ${member.email} gesendet.`);
+        }
+      }}
+    >
+      {resend.pending ? "Wird gesendet …" : "Link zum Aktivieren erneut senden"}
+    </TextAction>
+  ) : null;
 
   function close(which: "role" | "remove") {
     onOpen(null);
@@ -529,22 +550,7 @@ function MemberRow({
           <TextAction ref={roleButton} onClick={() => onOpen("role")} aria-label={`Rolle von ${name} ändern`}>
             Rolle ändern
           </TextAction>
-          {member.pendingInvite && (
-            <TextAction
-              disabled={resend.pending}
-              aria-label={`Link zum Aktivieren erneut an ${name} senden`}
-              onClick={async () => {
-                const ok = await resend.run(() =>
-                  accessRequest(`/api/admin/team/${member.userId}/resend-invite`, { method: "POST" }),
-                );
-                if (ok !== undefined) {
-                  onMessage(`Der Link zum Aktivieren des Kontos wurde erneut an ${member.email} gesendet.`);
-                }
-              }}
-            >
-              {resend.pending ? "Wird gesendet …" : "Link zum Aktivieren erneut senden"}
-            </TextAction>
-          )}
+          {resendLink}
           <TextAction
             ref={removeButton}
             destructive
@@ -555,6 +561,7 @@ function MemberRow({
           </TextAction>
         </div>
       )}
+      {!actions && resendLink && <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1">{resendLink}</div>}
       <InlineError message={resend.error} className="mt-2" />
 
       {open === "role" && actions && (
