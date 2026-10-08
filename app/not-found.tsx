@@ -1,4 +1,5 @@
 import { primaryButtonClass, textLinkClass } from "@/components/marketing/page-shell";
+import { PlatzeoLogo } from "@/components/platzeo-logo";
 import { rootOrigin } from "@/lib/restaurant-url";
 import { TenantNotFound, notFoundTenant, tenantNotFoundTitle } from "./[slug]/tenant-not-found";
 
@@ -28,7 +29,7 @@ export default async function NotFound() {
   return (
     <main className="marketing-gutter flex min-h-screen flex-col justify-center bg-[var(--color-surface-container-lowest)] py-16 font-display text-[1.0625rem] leading-[1.6] text-[var(--color-on-surface-variant)]">
       <a href={`${home}/`} aria-label="platzeo Startseite" className="mb-10 flex min-h-11 items-center self-start">
-        <img src="/logos/platzeo-header.svg" alt="platzeo" className="h-9 w-auto" />
+        <PlatzeoLogo className="h-9 w-auto" />
       </a>
       <h1 className="text-[clamp(2rem,9.6vw,2.75rem)] font-extrabold leading-[1.04] tracking-[-0.032em] text-[var(--color-on-surface)] sm:text-5xl lg:text-[clamp(3.25rem,4.9vw,4.5rem)] lg:leading-none">
         Diese Seite gibt es nicht

@@ -1,5 +1,6 @@
 import { useId } from "react";
 import Link from "next/link";
+import { PlatzeoLogo } from "@/components/platzeo-logo";
 import { cn } from "@/lib/utils";
 
 /*
@@ -34,7 +35,7 @@ export function AuthShell({
     <main className={cn(authPageClass, "items-center px-5 py-10 sm:justify-center")}>
       <div className="w-full max-w-[400px]">
         <Link href="/" aria-label="platzeo Startseite" className="mb-8 flex min-h-11 items-center self-start">
-          <img src="/logos/platzeo-header.svg" alt="platzeo" className="h-9 w-auto" />
+          <PlatzeoLogo className="h-9 w-auto" />
         </Link>
         <h1 className={authHeadingClass}>{title}</h1>
         {intro && <p className="mt-3 leading-relaxed">{intro}</p>}

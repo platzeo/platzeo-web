@@ -72,6 +72,7 @@ function ArrowLink({
 function Hero() {
   return (
     <section className="relative flex min-h-[680px] flex-col justify-between bg-[var(--color-primary-hover)] text-white lg:min-h-[780px]">
+      {/* eslint-disable-next-line @next/next/no-img-element -- sized WebP files with their own srcSet */}
       <img
         src="/photos/terrace-1600.webp"
         srcSet={terraceSrcSet}
@@ -270,6 +271,7 @@ function HowItWorks() {
   return (
     <section className="marketing-gutter grid grid-cols-1 items-center gap-x-8 gap-y-10 pb-[72px] lg:grid-cols-3 lg:pb-32">
       <div className="bleed-left">
+        {/* eslint-disable-next-line @next/next/no-img-element -- sized WebP files with their own srcSet */}
         <img
           src="/photos/terrace-900.webp"
           srcSet={terraceSrcSet}
@@ -456,6 +458,7 @@ function Closing() {
       </div>
 
       <div className="bleed-right relative min-h-[280px] max-lg:bleed-left lg:col-span-2 lg:min-h-[440px]">
+        {/* eslint-disable-next-line @next/next/no-img-element -- sized WebP files with their own srcSet */}
         <img
           src="/photos/terrace-1600.webp"
           srcSet={terraceSrcSet}

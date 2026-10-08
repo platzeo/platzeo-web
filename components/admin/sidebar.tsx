@@ -133,6 +133,8 @@ export function Sidebar() {
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-md gradient-primary flex items-center justify-center flex-shrink-0 overflow-hidden">
               {restaurant?.logoUrl ? (
+                // An upload, brought to size by the server when it was stored.
+                // eslint-disable-next-line @next/next/no-img-element
                 <img src={restaurant.logoUrl} alt={restaurant.name} className="w-full h-full object-cover" />
               ) : (
                 <UtensilsCrossed className="w-4 h-4 text-white" />

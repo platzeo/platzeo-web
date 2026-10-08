@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Menu, X } from "lucide-react";
+import { PlatzeoLogo } from "@/components/platzeo-logo";
 import { TRIAL_DAYS } from "@/lib/billing/plans";
 
 /** Tailwind's `lg`: from here on the desktop navigation is shown instead. */
@@ -97,11 +98,7 @@ export function MobileMenu({
               onClick={() => setOpen(false)}
               className="flex min-h-11 items-center"
             >
-              <img
-                src="/logos/platzeo-header.svg"
-                alt="platzeo"
-                className="h-8 w-auto"
-              />
+              <PlatzeoLogo className="h-8 w-auto" />
             </Link>
             <button
               ref={closeButton}

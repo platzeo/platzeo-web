@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { PlatzeoLogo } from "@/components/platzeo-logo";
 import { getGuestSession } from "@/lib/guest-auth";
 import { getLoyaltyStrings } from "@/lib/loyalty/guest-i18n";
 import { LogoutButton } from "./_components/logout-button";
@@ -40,8 +41,7 @@ export default async function MyLayout({
       <header className="sticky top-0 z-10 bg-[var(--color-surface-container-lowest)]">
         <div className="max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-4">
           <Link href="/my" className="shrink-0">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logos/platzeo-header.svg" alt="platzeo" className="h-7 w-auto" />
+            <PlatzeoLogo className="h-7 w-auto" />
           </Link>
 
           {session ? (

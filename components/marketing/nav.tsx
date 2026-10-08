@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PlatzeoLogo } from "@/components/platzeo-logo";
 import { MobileMenu } from "./mobile-menu";
 
 const navItems = [
@@ -27,11 +28,7 @@ export function MarketingNav({ overlay = false }: { overlay?: boolean }) {
           aria-label="platzeo Startseite"
           className="flex min-h-11 items-center justify-self-start"
         >
-          <img
-            src="/logos/platzeo-header.svg"
-            alt="platzeo"
-            className={`h-8 w-auto lg:h-[38px] ${overlay ? "brightness-0 invert" : ""}`}
-          />
+          <PlatzeoLogo className={`h-8 w-auto lg:h-[38px] ${overlay ? "brightness-0 invert" : ""}`} />
         </Link>
 
         <div className="hidden items-center justify-between font-medium lg:col-span-2 lg:flex">

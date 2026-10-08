@@ -95,6 +95,7 @@ export function FileUpload({
     return (
       <div className={cn("relative group", className)}>
         <div className="rounded-lg overflow-hidden border border-[var(--color-surface-container)] bg-[var(--color-surface-container-low)]">
+          {/* eslint-disable-next-line @next/next/no-img-element -- an upload, brought to size by the server when it was stored */}
           <img
             src={preview}
             alt="Vorschau"

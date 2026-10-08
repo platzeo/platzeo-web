@@ -13,6 +13,7 @@ import {
   authPageClass,
 } from "@/components/marketing/auth";
 import { SkipLink } from "@/components/marketing/page-shell";
+import { PlatzeoLogo } from "@/components/platzeo-logo";
 import { PLANS, TRIAL_DAYS, isPlanId } from "@/lib/billing/plans";
 import { euro, quotaText, restaurantsText } from "@/lib/billing/plan-texts";
 import {
@@ -441,7 +442,7 @@ export default function SignupPage({
           )}
         >
           <Link href="/" aria-label="platzeo Startseite" className="flex min-h-11 items-center">
-            <img src="/logos/platzeo-header.svg" alt="platzeo" className="h-9 w-auto" />
+            <PlatzeoLogo className="h-9 w-auto" />
           </Link>
           <div className="space-y-3">
             <h1 ref={heading} tabIndex={-1} className={cn(authHeadingClass, "outline-none")}>
@@ -522,7 +523,7 @@ export default function SignupPage({
             </button>
           )}
           <Link href="/" aria-label="platzeo Startseite" className="flex min-h-11 items-center">
-            <img src="/logos/platzeo-header.svg" alt="platzeo" className="h-8 w-auto" />
+            <PlatzeoLogo className="h-8 w-auto" />
           </Link>
         </div>
         <Link
