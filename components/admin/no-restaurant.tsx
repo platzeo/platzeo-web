@@ -5,6 +5,8 @@ import Link from "next/link";
 import { signOut } from "next-auth/react";
 import type { AccessOverview } from "@/lib/permissions/overview";
 
+const SUPPORT_MAIL = "support@platzeo.de";
+
 /**
  * Shown instead of the admin when there is no usable active restaurant:
  * nothing chosen and no membership, the chosen one is no longer available,
@@ -78,7 +80,7 @@ export function NoRestaurant({ overview }: { overview: AccessOverview }) {
     : lost
       ? "Ihr Zugang zu dem zuletzt geöffneten Restaurant wurde entfernt, oder das Restaurant gibt es nicht mehr."
       : ownerWithoutOrganisation
-        ? "Ihr Konto ist für die Inhaberin oder den Inhaber einer Organisation angelegt, aber keiner Organisation zugeordnet. Bitte wenden Sie sich an den Support, damit wir das Konto zuordnen."
+        ? "Ihr Konto ist für die Inhaberin oder den Inhaber einer Organisation angelegt, aber keiner Organisation zugeordnet. Bitte wenden Sie sich an den Support, damit wir das Konto zuordnen:"
       : hasPlatformArea
         ? "Ihr Konto ist keinem Restaurant direkt zugeordnet. Öffnen Sie ein Restaurant aus der Übersicht."
         : "Ihr Konto ist noch keinem Restaurant zugeordnet. Bitten Sie die Inhaberin oder den Inhaber Ihres Restaurants, Sie zum Team hinzuzufügen.";
@@ -87,7 +89,17 @@ export function NoRestaurant({ overview }: { overview: AccessOverview }) {
     <main className="min-h-screen bg-[var(--color-surface)] flex items-center justify-center px-6 py-16">
       <div className="w-full max-w-lg">
         <h1 className="font-display text-2xl font-semibold text-[var(--color-on-surface)]">{title}</h1>
-        <p className="mt-3 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">{text}</p>
+        <p className="mt-3 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+          {text}
+          {ownerWithoutOrganisation && !locked && !archived && !entryEnded && !lost && (
+            <>
+              {" "}
+              <a href={`mailto:${SUPPORT_MAIL}`} className="text-[var(--color-primary)] underline underline-offset-2">
+                {SUPPORT_MAIL}
+              </a>
+            </>
+          )}
+        </p>
         {locked && overview.restaurant?.lockReason && (
           <p
             data-testid="lock-reason"
