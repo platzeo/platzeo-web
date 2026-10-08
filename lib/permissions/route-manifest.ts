@@ -207,6 +207,12 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...other("POST", `${A}/staff-app/exchange`, "public"),
   ...p("POST", `${A}/staff-app/generate`, "devices.pair"),
   ...other("GET", `${A}/staff-app/session`, "device"),
+  // Push token and notification preferences of the calling device.
+  ...other("GET", `${A}/staff-app/push/token`, "device"),
+  ...other("PUT", `${A}/staff-app/push/token`, "device"),
+  ...other("DELETE", `${A}/staff-app/push/token`, "device"),
+  ...other("GET", `${A}/staff-app/push/preferences`, "device"),
+  ...other("PATCH", `${A}/staff-app/push/preferences`, "device"),
   ...p("GET", `${A}/staff-app/team`, "staff.read"),
 
   // Event stream: open to whoever may read at least one topic it carries.

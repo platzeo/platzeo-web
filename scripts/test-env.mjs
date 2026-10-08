@@ -99,6 +99,12 @@ const FIXED_ENV = {
   GOOGLE_WALLET_ISSUER_ID: "",
   GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL: "",
   GOOGLE_WALLET_SERVICE_ACCOUNT_KEY: "",
+  // Push: no Firebase credentials. The fake transport records in
+  // push_deliveries what would have been sent and sends nothing.
+  FCM_PROJECT_ID: "",
+  FCM_CLIENT_EMAIL: "",
+  FCM_PRIVATE_KEY: "",
+  PUSH_TRANSPORT: "fake",
   RESTAURANT_TIMEZONE: "",
   ALLOW_SEED: "",
   ALLOW_SEED_PROD: "",
