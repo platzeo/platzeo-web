@@ -57,9 +57,9 @@ export function PacksSection({
 
   const ledger = o.credits.ledger;
   const rows = showAll ? ledger : ledger.slice(0, LEDGER_PREVIEW);
-  // Nothing to buy and nothing to show: an exempt account, or no subscription
-  // yet, without any credits.
-  if (!canBuy && (o.exempt || !live) && o.credits.balance === 0 && ledger.length === 0) return null;
+  // Nothing to buy and nothing to show: no subscription yet, a plan without a
+  // limit, an exempt account or a reader, each without any credits.
+  if (!canBuy && o.credits.balance === 0 && ledger.length === 0) return null;
 
   return (
     <Section id="packs" title="Zusätzliche Reservierungen">
