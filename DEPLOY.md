@@ -2,12 +2,12 @@
 
 ## Server
 
-- **Host:** `195.90.220.171` (single Ubuntu box, also serves `platzeo.rbm.systems`)
-- **SSH key:** `~/.ssh/id_rath`
+- **Host:** the colo web VM `web.rath.li` (since 2026-09-19; address, user and key are at the top of `deploy.ps1`). It is shared with other services and also serves `platzeo.rbm.systems`.
+- **SSH:** user `ubuntu`, key only, with `sudo`; the app directory belongs to the service user `platzeo` and is closed to everybody else.
 - **App path:** `/opt/platzeo/web`
-- **PM2 process:** `platzeo`
-- **Port:** `3600` (proxied by nginx, `/etc/nginx/sites-available/platzeo`)
-- **Database:** PostgreSQL, port 5432, DB `platzeo`, reachable only from localhost
+- **Process:** systemd unit `platzeo` (`/etc/systemd/system/platzeo.service`, user `platzeo`). No pm2.
+- **Port:** `3600` on `localhost` (proxied by nginx, `/etc/nginx/sites-available/platzeo`)
+- **Database:** PostgreSQL 18 in the docker container `platzeo-db`, port 5432, DB `platzeo`, reachable only from localhost
 
 ---
 
@@ -22,11 +22,11 @@ One command from the repo root (`platzeo/`):
 What it does, in order:
 
 1. **Local build** – `npm run build` in `web/` (= `next build --webpack`; the server has too little RAM to build, and Turbopack mis-bundles `sharp`). The `.next` artifact is shipped.
-2. **rsync** `web/` → `/opt/platzeo/web/` with `--delete`, excluding `.git`, `node_modules`, `.next/cache`, `.env*` and `public/uploads`. Anything on the server that is not excluded and not in the repo is wiped – add an exclude before introducing new on-disk state.
-3. **`npm ci --omit=dev`** on the server (lockfile-exact, production deps only).
-4. **`scripts/run-migrations.sh`** – applies pending SQL migrations (see below).
-5. **`pm2 reload platzeo --update-env`** with `TZ=Europe/Berlin` (no ecosystem file in the repo, the timezone is injected by the deploy script).
-6. **Health check** – polls `http://127.0.0.1:3600/api/health` (does a `select 1` through the app's DB pool) for up to 60 s and fails the deploy if it never turns green.
+2. **rsync** `web/` → `/opt/platzeo/web/` with `--delete`, excluding `.git`, `node_modules`, `.next/cache`, `.next/dev`, `.env*`, the local-only folders and files (`dev/`, `tests/`, test reports and test configs) and `public/uploads`. The files arrive owned by `platzeo`. Anything on the server that is not excluded and not in the repo is wiped – add an exclude before introducing new on-disk state.
+3. **`npm ci --omit=dev`** on the server, as user `platzeo` (lockfile-exact, production deps only).
+4. **`scripts/run-migrations.sh`**, as user `platzeo` – applies pending SQL migrations (see below).
+5. **`sudo systemctl restart platzeo`**. The unit sets `NODE_ENV=production` and `TZ=Europe/Berlin` and runs `next start --port 3600 --hostname localhost`. The host name must stay `localhost`: `proxy.ts` rewrites restaurant subdomains to it, and with any other bind name every `<slug>.platzeo.de` page answers 500. This is a plain restart, so expect a few seconds of 502 during a deploy.
+6. **Health check** – polls `http://[::1]:3600/api/health` (`localhost` is IPv6 on the VM) (does a `select 1` through the app's DB pool) for up to 60 s and fails the deploy if it never turns green.
 
 The deploy script never touches `/opt/platzeo/web/.env`.
 
@@ -37,7 +37,7 @@ The deploy script never touches `/opt/platzeo/web/.env`.
 - Migrations are **hand-written SQL** in `web/drizzle/NNNN_name.sql`. Pick the next free number, write idempotent SQL (`IF NOT EXISTS`, `DO $$ … $$` guards) and keep it in sync with `lib/db/schema.ts`.
 - `scripts/run-migrations.sh` runs each pending file with `psql --single-transaction -v ON_ERROR_STOP=1`, records it in the `_migrations` table as `drizzle:<file>` only after success, and aborts the run on the first failure.
 - **Never** run `drizzle-kit generate`, `push` or `migrate` – the drizzle meta journal is frozen and `db:push` used to hang on interactive prompts over SSH. The `db:migrate` npm script deliberately exits 1.
-- To apply migrations by hand: `ssh -i ~/.ssh/id_rath root@195.90.220.171 "bash /opt/platzeo/web/scripts/run-migrations.sh"`.
+- To apply migrations by hand: log in as in `deploy.ps1` and run `sudo -u platzeo bash /opt/platzeo/web/scripts/run-migrations.sh` (only `platzeo` can read `.env`).
 
 ## Seeding
 
@@ -120,8 +120,8 @@ cd web && npm run dev
 | TLS             | Let's Encrypt **multi-SAN** cert (HTTP-01): `platzeo.de`, `www.`, and one SAN per restaurant slug. No wildcard – DNS is at 1blu without an API. |
 | Cert sync       | `platzeo-cert-sync.sh` (cron on the server) reads the restaurant slugs from the DB, re-issues the cert when the SAN list changed and reloads nginx. New restaurants get HTTPS on the next run. |
 | Mail            | SMTP via Stalwart on `mail.rath.li:587` (STARTTLS) as `noreply@platzeo.de`. |
-| Database        | PostgreSQL, port 5432, DB name `platzeo`                                |
-| Process manager | PM2, process name `platzeo`                                             |
+| Database        | PostgreSQL 18, docker container `platzeo-db`, port 5432, DB name `platzeo` |
+| Process manager | systemd, unit `platzeo` (`sudo systemctl restart platzeo`, `journalctl -u platzeo`) |
 
 ### Domains
 
