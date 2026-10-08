@@ -11,6 +11,7 @@ import { headers } from "next/headers";
 import { primaryButtonClass } from "@/components/marketing/page-shell";
 import { getPublicRestaurant } from "@/lib/public-restaurant";
 import { rootOrigin } from "@/lib/restaurant-url";
+import { isReservedSlug } from "@/app/api/signup/reserved-slugs";
 import { DocumentLang } from "./document-lang";
 
 export interface NotFoundTenant {
@@ -42,7 +43,9 @@ export async function notFoundTenant(): Promise<NotFoundTenant | null> {
   try {
     const host = (await headers()).get("host");
     const slug = tenantSlugOfHost(host, new URL(rootOrigin()).host);
-    if (!slug) return null;
+    // A reserved name is never a restaurant's address, even if a row has it
+    // (proxy.ts answers 404 for those hosts before any page is looked up).
+    if (!slug || isReservedSlug(slug)) return null;
     const r = await getPublicRestaurant(slug);
     if (!r) return null;
     return { slug, name: r.name || slug, lang: r.bookingLanguage === "en" ? "en" : "de" };
