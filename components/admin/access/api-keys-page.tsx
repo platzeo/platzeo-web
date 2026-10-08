@@ -440,7 +440,10 @@ function CreateKey({
           <Field
             label="Name"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              setName(e.target.value);
+              if (errors.name) setErrors((prev) => ({ ...prev, name: undefined }));
+            }}
             error={errors.name}
             maxLength={100}
             hint="Wofür der Schlüssel gedacht ist, zum Beispiel „Website“."
@@ -451,7 +454,10 @@ function CreateKey({
             type="date"
             min={min}
             value={expires}
-            onChange={(e) => setExpires(e.target.value)}
+            onChange={(e) => {
+              setExpires(e.target.value);
+              if (errors.expires) setErrors((prev) => ({ ...prev, expires: undefined }));
+            }}
             error={errors.expires}
             hint="Ohne Datum gilt der Schlüssel, bis Sie ihn widerrufen."
           />

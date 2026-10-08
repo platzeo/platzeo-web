@@ -642,7 +642,10 @@ function RoleEditor({
           id="role-name"
           label="Name"
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) => {
+            setName(e.target.value);
+            if (errors.name) setErrors((prev) => ({ ...prev, name: undefined }));
+          }}
           error={errors.name}
           maxLength={NAME_MAX}
           hint="So erscheint die Rolle im Team, zum Beispiel „Schichtleitung“."

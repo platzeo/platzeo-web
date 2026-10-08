@@ -488,6 +488,12 @@ function InviteForm({
   const action = useAccessAction();
   const nothingAssignable = !firstAssignable && !data.customRoles.some((r) => r.assignable);
 
+  /** A field that is being corrected no longer shows its old error. */
+  function change(field: "firstName" | "lastName" | "email", value: string) {
+    setForm((f) => ({ ...f, [field]: value }));
+    if (errors[field]) setErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => key !== field)));
+  }
+
   function validate(): boolean {
     const next: Record<string, string> = {};
     if (!form.firstName.trim()) next.firstName = "Bitte geben Sie den Vornamen an.";
@@ -539,7 +545,7 @@ function InviteForm({
           <Field
             label="Vorname"
             value={form.firstName}
-            onChange={(e) => setForm((f) => ({ ...f, firstName: e.target.value }))}
+            onChange={(e) => change("firstName", e.target.value)}
             error={errors.firstName}
             autoComplete="off"
             maxLength={100}
@@ -547,7 +553,7 @@ function InviteForm({
           <Field
             label="Nachname"
             value={form.lastName}
-            onChange={(e) => setForm((f) => ({ ...f, lastName: e.target.value }))}
+            onChange={(e) => change("lastName", e.target.value)}
             error={errors.lastName}
             autoComplete="off"
             maxLength={100}
@@ -557,7 +563,7 @@ function InviteForm({
             label="E-Mail-Adresse"
             type="email"
             value={form.email}
-            onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
+            onChange={(e) => change("email", e.target.value)}
             error={errors.email}
             hint="An diese Adresse geht der Link, mit dem die Person ihr Passwort festlegt."
             autoComplete="off"
