@@ -229,10 +229,14 @@
 
   // ── Discovery ─────────────────────────────────────────────────────────
   function discover() {
-    var nodes = document.querySelectorAll("[data-platzeo-booking]");
-    for (var i = 0; i < nodes.length; i++) mountWidget(nodes[i], nodes[i].getAttribute("data-platzeo-booking"));
+    // Hand-written frames first: they bring their own id (the snippet of the
+    // admin uses "platzeo-1"), and the ids made up for containers must not
+    // take one of those. With the other order a page that used both snippets
+    // had two frames called "platzeo-1" and the second one never resized.
     var iframes = document.querySelectorAll("iframe[data-platzeo-embed]");
     for (var j = 0; j < iframes.length; j++) adoptIframe(iframes[j]);
+    var nodes = document.querySelectorAll("[data-platzeo-booking]");
+    for (var i = 0; i < nodes.length; i++) mountWidget(nodes[i], nodes[i].getAttribute("data-platzeo-booking"));
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", discover);
