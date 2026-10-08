@@ -222,7 +222,7 @@ export default function TablesPage() {
       <AdminHeader
         title="Tische"
         // Tables that did not load are not "0 Tische".
-        subtitle={error ? undefined : `${tables.length} Tische in ${areas.length} Bereichen`}
+        subtitle={error ? undefined : `${tables.length} ${tables.length === 1 ? "Tisch" : "Tische"}${areas.length === 0 ? "" : ` in ${areas.length} ${areas.length === 1 ? "Bereich" : "Bereichen"}`}`}
         action={
           <div className="flex items-center gap-2">
             <QuickWalkInButton />
