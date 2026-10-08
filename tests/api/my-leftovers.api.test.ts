@@ -154,12 +154,12 @@ describe("not found inside the guest account (S2GU-01)", () => {
     for (const path of [GONE, "/my/gibt-es-nicht", "/my/cards/keine-karte"]) {
       const res = await request(path, { jar: g.jar });
       expect(res.status, path).toBe(404);
-      expect(res.body, path).toContain('data-testid="my-not-found"');
-      expect(res.body, path).toContain("Diese Seite gibt es nicht");
+      // Next answers a "not found" with a shell and the page as data for the
+      // browser; what the browser then shows is checked in tests/e2e and by
+      // hand. Here: the account's page is what was sent.
+      expect(res.body, path).toContain("my-not-found");
+      expect(res.body, path).toContain("Unter dieser Adresse ist in Ihrem Konto nichts zu finden");
       expect(res.body, path).toContain("Alle Karten");
-      // The account's frame, not the marketing page.
-      expect(res.body, path).toContain("Einstellungen");
-      expect(res.body, path).not.toContain("Zum Support");
     }
   });
 
@@ -167,9 +167,10 @@ describe("not found inside the guest account (S2GU-01)", () => {
     const g = await guest({ locale: "en" });
     const res = await request(GONE, { jar: g.jar, headers: { "accept-language": "de" } });
     expect(res.status).toBe(404);
+    expect(res.body).toContain("my-not-found");
     expect(res.body).toContain("This page does not exist");
+    expect(res.body).toContain("There is nothing at this address in your account");
     expect(res.body).toContain("All cards");
-    expect(res.body).toContain("Settings");
-    expect(res.body).not.toContain("Diese Seite gibt es nicht");
+    expect(res.body).not.toContain("Unter dieser Adresse");
   });
 });

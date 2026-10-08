@@ -48,7 +48,9 @@ function shape(res: TestResponse) {
     headers: Object.keys(res.headers)
       .filter((name) => !["date", "content-length", "etag"].includes(name))
       .sort(),
-    cookies: res.setCookies.length,
+    // The login wrapper of proxy.ts adds its own cookies to both answers alike.
+    otherCookies: res.setCookies.filter((c) => !c.startsWith(`${SIGNUP_COOKIE}=`)).map((c) => c.split("=")[0]).sort(),
+    cookies: res.setCookies.filter((c) => c.startsWith(`${SIGNUP_COOKIE}=`)).length,
     valueLength: pair.slice(SIGNUP_COOKIE.length + 1).length,
     attributes: attributes.map((a) => a.toLowerCase().replace(/^expires=.*/, "expires")).sort(),
   };
