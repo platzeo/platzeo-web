@@ -32,7 +32,7 @@ import { useAccess } from "@/components/access-provider";
 import { RestaurantSwitcher } from "@/components/admin/restaurant-switcher";
 import { useRoleContext } from "@/components/admin/access/role-context";
 import { ADMIN_NAV, mayOpen } from "@/lib/permissions/navigation";
-import { ownsSingleRestaurant } from "@/lib/organisation/landing";
+import { useSoleOwner } from "@/components/organisation/sole-owner";
 
 // Entries, labels and the permission each needs come from
 // lib/permissions/navigation.ts; this file only adds the icons.
@@ -63,9 +63,10 @@ export function Sidebar() {
   const user = overview.user;
   const roleContext = useRoleContext(overview);
   // Organisation owners and platform staff have an area above the restaurant.
-  // Not for an organisation owner with one restaurant: to them the two are
-  // the same thing, and an overview of one restaurant tells them nothing.
-  const hasAreaAbove = overview.accountPermissions.length > 0 && !ownsSingleRestaurant(overview);
+  // Not for the owner of an organisation's one restaurant: to them the two
+  // are the same thing, and an overview of one restaurant tells them nothing.
+  const soleOwner = useSoleOwner();
+  const hasAreaAbove = overview.accountPermissions.length > 0 && !soleOwner;
   const platformWide = overview.accountPermissions.includes("platform.restaurants.read");
   // Only what this person may open in the active restaurant.
   const navItems = ADMIN_NAV.filter((entry) => mayOpen(entry, overview.permissions)).map((entry) => ({

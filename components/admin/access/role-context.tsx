@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { AccessOverview } from "@/lib/permissions/overview";
-import { ownsSingleRestaurant } from "@/lib/organisation/landing";
+import { useSoleOwner } from "@/components/organisation/sole-owner";
 import { roleLabel } from "@/lib/permissions/roles";
 
 /** "3 Std. 12 Min.", "12 Min.", "weniger als 1 Min."; null once it is over. */
@@ -54,14 +54,18 @@ export type RoleContext = {
   detail: string | null;
 };
 
-type OverviewPart = Pick<AccessOverview, "via" | "roleLabel" | "customRole" | "entry" | "user"> &
-  Partial<Pick<AccessOverview, "accountPermissions" | "restaurants">>;
+type OverviewPart = Pick<AccessOverview, "via" | "roleLabel" | "customRole" | "entry" | "user">;
 
 /**
  * Role and way in for the active restaurant: a membership role, owner rights
  * through the organisation, or a time-limited entry from the platform.
  */
-export function describeRoleContext(overview: OverviewPart, timeLeft: string | null): RoleContext {
+export function describeRoleContext(
+  overview: OverviewPart,
+  timeLeft: string | null,
+  /** The person owns the one restaurant of their organisation by membership. */
+  soleOwner = false,
+): RoleContext {
   const role = overview.roleLabel ?? overview.user.accountRoleLabel;
   const until = overview.entry
     ? timeLeft
@@ -72,16 +76,7 @@ export function describeRoleContext(overview: OverviewPart, timeLeft: string | n
     case "organisation":
       // Whoever signed up owns the organisation of their one restaurant
       // (decision B18). In that restaurant they are simply its owner.
-      if (
-        overview.accountPermissions &&
-        overview.restaurants &&
-        ownsSingleRestaurant({
-          accountPermissions: overview.accountPermissions,
-          restaurants: overview.restaurants,
-        })
-      ) {
-        return { role: roleLabel("restaurant_owner"), detail: null };
-      }
+      if (soleOwner) return { role: roleLabel("restaurant_owner"), detail: null };
       return { role, detail: "Inhaberrechte über Ihre Organisation" };
     case "impersonation":
       return { role, detail: until ? `Zugang über die Plattform, ${until}` : "Zugang über die Plattform" };
@@ -95,5 +90,6 @@ export function describeRoleContext(overview: OverviewPart, timeLeft: string | n
 /** `describeRoleContext` with a live countdown for platform entries. */
 export function useRoleContext(overview: OverviewPart): RoleContext {
   const { left } = useTimeLeft(overview.entry?.expiresAt);
-  return describeRoleContext(overview, left);
+  const soleOwner = useSoleOwner();
+  return describeRoleContext(overview, left, soleOwner);
 }

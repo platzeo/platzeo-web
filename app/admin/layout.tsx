@@ -48,10 +48,14 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     )
     .limit(1);
   const needsEmailVerification = !!pending;
+  // Whoever signed up owns the one restaurant of their organisation: to them
+  // the admin looks as it did before there were organisations.
+  const soleOwner = await isSoleRestaurantOwner(overview);
 
   return (
     <SessionProvider>
       <AccessProvider overview={overview}>
+        <SoleOwnerProvider value={soleOwner}>
         <AdminProvider>
           <div className="flex flex-col h-screen bg-[var(--color-surface)]">
             {overview.entry && overview.restaurant && (
@@ -78,6 +82,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <ReservationDetail />
           <AdminNotice />
         </AdminProvider>
+        </SoleOwnerProvider>
       </AccessProvider>
     </SessionProvider>
   );
