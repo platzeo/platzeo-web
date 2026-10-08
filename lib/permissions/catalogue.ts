@@ -1,0 +1,265 @@
+/**
+ * The permission catalogue: every action a person, a staff device, an API key
+ * or an OAuth client can be allowed to do in Platzeo.
+ *
+ * This file is the single source of truth. Roles (roles.ts) are sets of these
+ * keys, custom roles are built from them, and every API route names the key it
+ * needs when it calls `authorize()` (authorize.ts). Nothing else in the code
+ * base may decide access by comparing role names.
+ *
+ * It has no imports on purpose, so client components can use the labels.
+ */
+
+export type PermissionScope = "restaurant" | "organisation" | "platform";
+
+/** "read" never changes data. Read-only roles and paused tenants rely on it. */
+export type PermissionAccess = "read" | "write";
+
+export type PermissionDefinition = {
+  scope: PermissionScope;
+  /** Key of the group the permission is listed under (see PERMISSION_GROUPS). */
+  group: PermissionGroupKey;
+  /** German label for the roles UI. */
+  label: string;
+  access: PermissionAccess;
+  /** May a paired staff-app device ever hold it (decision R8)? */
+  device: boolean;
+  /** May an API key carry it as a scope (decision R9)? */
+  apiKey: boolean;
+  /** Can an OAuth scope grant it (decision R9)? */
+  oauth: boolean;
+};
+
+export const PERMISSION_GROUPS = {
+  reservations: "Reservierungen",
+  tables: "Tische und Raumplan",
+  guests: "Gäste",
+  events: "Veranstaltungen",
+  resources: "Aktivitäten",
+  loyalty: "Treueprogramm",
+  analytics: "Auswertungen",
+  settings: "Einstellungen",
+  integrations: "Integrationen",
+  devices: "Staff App",
+  team: "Team und Rollen",
+  billing: "Abrechnung",
+  audit: "Protokoll",
+  organisation: "Organisation",
+  platform: "Plattform",
+} as const;
+
+export type PermissionGroupKey = keyof typeof PERMISSION_GROUPS;
+
+type Flags = Partial<Pick<PermissionDefinition, "device" | "apiKey" | "oauth">>;
+
+function def<S extends PermissionScope>(
+  scope: S,
+  group: PermissionGroupKey,
+  access: PermissionAccess,
+  label: string,
+  flags: Flags = {},
+): PermissionDefinition & { scope: S } {
+  return {
+    scope,
+    group,
+    label,
+    access,
+    device: flags.device ?? false,
+    apiKey: flags.apiKey ?? false,
+    oauth: flags.oauth ?? false,
+  };
+}
+
+// Shorthands for the three kinds of non-human holders.
+const DEVICE: Flags = { device: true };
+const DEVICE_KEY: Flags = { device: true, apiKey: true };
+const DEVICE_KEY_OAUTH: Flags = { device: true, apiKey: true, oauth: true };
+const KEY_OAUTH: Flags = { apiKey: true, oauth: true };
+
+export const PERMISSIONS = {
+  // ── Reservations ────────────────────────────────────────────────
+  "reservations.read": def("restaurant", "reservations", "read", "Tagesplan ansehen (Reservierungen von heute)", DEVICE_KEY_OAUTH),
+  "reservations.read_all": def("restaurant", "reservations", "read", "Reservierungen aller Tage ansehen", DEVICE_KEY_OAUTH),
+  "reservations.create": def("restaurant", "reservations", "write", "Reservierungen und Walk-ins anlegen", DEVICE_KEY_OAUTH),
+  "reservations.status": def("restaurant", "reservations", "write", "Status ändern (bestätigen, platzieren, abschließen, No-Show)", DEVICE_KEY),
+  "reservations.update": def("restaurant", "reservations", "write", "Reservierungen bearbeiten (Zeit, Tisch, Personen, Notizen)", DEVICE_KEY),
+  "reservations.cancel": def("restaurant", "reservations", "write", "Reservierungen stornieren oder ablehnen", DEVICE_KEY),
+
+  // ── Tables and floor plan ───────────────────────────────────────
+  "tables.read": def("restaurant", "tables", "read", "Tische, Bereiche und Verfügbarkeit ansehen", DEVICE_KEY),
+  "tables.set_status": def("restaurant", "tables", "write", "Tischstatus ändern (frei, besetzt, reserviert, gesperrt)", DEVICE),
+  "tables.manage": def("restaurant", "tables", "write", "Tische, Bereiche und Tags anlegen, bearbeiten und löschen", DEVICE),
+  "floorplan.edit": def("restaurant", "tables", "write", "Raumplan bearbeiten (Positionen, Wände, Vorlagen)", DEVICE),
+
+  // ── Guests ──────────────────────────────────────────────────────
+  "guests.read": def("restaurant", "guests", "read", "Gästeliste und Gästeprofile ansehen", DEVICE_KEY),
+  "guests.update": def("restaurant", "guests", "write", "Gästedaten und Notizen bearbeiten", DEVICE_KEY),
+
+  // ── Events ──────────────────────────────────────────────────────
+  "events.read": def("restaurant", "events", "read", "Veranstaltungen ansehen", DEVICE_KEY),
+  "events.manage": def("restaurant", "events", "write", "Veranstaltungen anlegen, bearbeiten, veröffentlichen und löschen", DEVICE),
+  "events.signups.read": def("restaurant", "events", "read", "Anmeldungen mit Kontaktdaten ansehen", DEVICE_KEY),
+  "events.signups.manage": def("restaurant", "events", "write", "Anmeldungen bearbeiten und löschen", DEVICE),
+
+  // ── Resources (activities) ──────────────────────────────────────
+  "resources.read": def("restaurant", "resources", "read", "Aktivitäten und Kategorien ansehen", DEVICE_KEY),
+  "resources.manage": def("restaurant", "resources", "write", "Aktivitäten, Kategorien und Zeiten verwalten", DEVICE),
+  "resources.bookings.read": def("restaurant", "resources", "read", "Buchungen von Aktivitäten ansehen", DEVICE_KEY),
+  "resources.bookings.update": def("restaurant", "resources", "write", "Buchungen von Aktivitäten bearbeiten", DEVICE),
+  "resources.bookings.delete": def("restaurant", "resources", "write", "Buchungen von Aktivitäten endgültig löschen", DEVICE),
+
+  // ── Loyalty ─────────────────────────────────────────────────────
+  "loyalty.read": def("restaurant", "loyalty", "read", "Treueprogramm, Prämien und Karten ansehen", DEVICE_KEY),
+  "loyalty.scan": def("restaurant", "loyalty", "read", "Treuekarten scannen", DEVICE_KEY),
+  "loyalty.stamp": def("restaurant", "loyalty", "write", "Stempel oder Punkte gutschreiben", DEVICE_KEY),
+  "loyalty.redeem": def("restaurant", "loyalty", "write", "Prämien einlösen", DEVICE_KEY),
+  "loyalty.adjust": def("restaurant", "loyalty", "write", "Guthaben manuell korrigieren, Startguthaben vergeben", DEVICE),
+  "loyalty.cards.issue": def("restaurant", "loyalty", "write", "Treuekarten ausstellen und Karten-E-Mail erneut senden", DEVICE),
+  "loyalty.cards.update": def("restaurant", "loyalty", "write", "Karten sperren, entsperren, Ablauf und Notizen ändern", DEVICE),
+  "loyalty.cards.delete": def("restaurant", "loyalty", "write", "Treuekarten löschen", DEVICE),
+  "loyalty.export": def("restaurant", "loyalty", "read", "Kartenliste mit Kontaktdaten exportieren"),
+  "loyalty.manage": def("restaurant", "loyalty", "write", "Treueprogramm und Prämien einrichten"),
+
+  // ── Analytics ───────────────────────────────────────────────────
+  "analytics.read": def("restaurant", "analytics", "read", "Auswertungen ansehen", DEVICE_KEY),
+
+  // ── Settings ────────────────────────────────────────────────────
+  "settings.read": def("restaurant", "settings", "read", "Restaurantdaten und Öffnungszeiten ansehen", DEVICE_KEY),
+  "settings.profile": def("restaurant", "settings", "write", "Stammdaten ändern (Name, Adresse, Kontakt, Web-Adresse)"),
+  "settings.hours": def("restaurant", "settings", "write", "Öffnungszeiten und Schichten ändern"),
+  "settings.booking_rules": def("restaurant", "settings", "write", "Buchungsregeln ändern (Vorlauf, Intervalle, Bestätigung)"),
+  "settings.booking_page": def("restaurant", "settings", "write", "Buchungsseite gestalten und aktivieren"),
+
+  // ── Integrations ────────────────────────────────────────────────
+  "webhooks.read": def("restaurant", "integrations", "read", "Webhooks und Zustellprotokoll ansehen"),
+  "webhooks.manage": def("restaurant", "integrations", "write", "Webhooks anlegen, bearbeiten, testen und löschen"),
+  "apikeys.read": def("restaurant", "integrations", "read", "API-Schlüssel ansehen"),
+  "apikeys.manage": def("restaurant", "integrations", "write", "API-Schlüssel erstellen und widerrufen"),
+  "integrations.oauth.authorize": def("restaurant", "integrations", "write", "Externe Anwendungen verbinden (z. B. WordPress)"),
+  "api.restaurants.read": def("restaurant", "integrations", "read", "API: Restaurantprofil und Öffnungszeiten abrufen", KEY_OAUTH),
+  "api.availability.read": def("restaurant", "integrations", "read", "API: freie Zeiten abrufen", KEY_OAUTH),
+
+  // ── Staff app devices ───────────────────────────────────────────
+  "devices.read": def("restaurant", "devices", "read", "Geräte und ihre Sitzungen ansehen"),
+  "devices.manage": def("restaurant", "devices", "write", "Geräte sperren, umbenennen, entfernen und Rechte festlegen"),
+  "devices.pair": def("restaurant", "devices", "write", "Geräte koppeln (QR-Login erzeugen)"),
+
+  // ── Team and roles ──────────────────────────────────────────────
+  "staff.read": def("restaurant", "team", "read", "Team und Rollen ansehen"),
+  "staff.manage": def("restaurant", "team", "write", "Mitarbeitende einladen, Rolle ändern und entfernen"),
+  "roles.manage": def("restaurant", "team", "write", "Eigene Rollen anlegen, bearbeiten und löschen"),
+
+  // ── Billing ─────────────────────────────────────────────────────
+  "billing.read": def("restaurant", "billing", "read", "Tarif, Verbrauch und Rechnungen ansehen"),
+  "billing.manage": def("restaurant", "billing", "write", "Tarif ändern, Zahlungsdaten verwalten, kündigen"),
+
+  // ── Audit log ───────────────────────────────────────────────────
+  "audit.read": def("restaurant", "audit", "read", "Änderungsprotokoll ansehen"),
+
+  // ── Organisation scope ──────────────────────────────────────────
+  "org.read": def("organisation", "organisation", "read", "Eigene Organisation ansehen"),
+  "org.restaurants.read": def("organisation", "organisation", "read", "Restaurants der Organisation ansehen"),
+  "org.restaurants.enter": def("organisation", "organisation", "write", "Restaurants der Organisation mit Inhaberrechten öffnen"),
+  "org.users.read": def("organisation", "organisation", "read", "Nutzer der Organisation ansehen"),
+  "org.users.manage": def("organisation", "organisation", "write", "Nutzer der Organisation einladen, bearbeiten und löschen"),
+  "org.users.set_password": def("organisation", "organisation", "write", "Passwörter von Nutzern der Organisation setzen"),
+  "org.memberships.manage": def("organisation", "organisation", "write", "Nutzer Restaurants der Organisation zuordnen"),
+
+  // ── Platform scope ──────────────────────────────────────────────
+  "platform.restaurants.read": def("platform", "platform", "read", "Alle Restaurants ansehen"),
+  "platform.restaurants.create": def("platform", "platform", "write", "Restaurants anlegen"),
+  "platform.restaurants.manage": def("platform", "platform", "write", "Restaurants bearbeiten (Tarif, Organisation, Domain, Testphase)"),
+  "platform.restaurants.suspend": def("platform", "platform", "write", "Restaurants sperren und entsperren"),
+  "platform.organisations.read": def("platform", "platform", "read", "Alle Organisationen ansehen"),
+  "platform.organisations.manage": def("platform", "platform", "write", "Organisationen anlegen, bearbeiten und löschen"),
+  "platform.users.read": def("platform", "platform", "read", "Alle Nutzer ansehen"),
+  "platform.users.manage": def("platform", "platform", "write", "Alle Nutzer verwalten, auch Plattformrollen"),
+  "platform.users.set_password": def("platform", "platform", "write", "Passwörter beliebiger Nutzer setzen"),
+  "platform.memberships.manage": def("platform", "platform", "write", "Beliebige Restaurant-Zuordnungen verwalten"),
+  "platform.impersonate": def("platform", "platform", "write", "Jedes Restaurant mit vollen Rechten öffnen"),
+  "platform.support.enter": def("platform", "platform", "read", "Jedes Restaurant nur lesend öffnen"),
+  "platform.billing.read": def("platform", "platform", "read", "Umsatz und Abonnements der Plattform ansehen"),
+  "platform.billing.manage": def("platform", "platform", "write", "Abrechnung von Organisationen ändern (Freistellung, Rabatt)"),
+  "platform.docs.read": def("platform", "platform", "read", "Dokumentation im Redaktionsbereich ansehen"),
+  "platform.docs.manage": def("platform", "platform", "write", "Dokumentation schreiben und veröffentlichen"),
+} as const satisfies Record<string, PermissionDefinition>;
+
+export type Permission = keyof typeof PERMISSIONS;
+
+type KeysOfScope<S extends PermissionScope> = {
+  [K in Permission]: (typeof PERMISSIONS)[K]["scope"] extends S ? K : never;
+}[Permission];
+
+export type RestaurantPermission = KeysOfScope<"restaurant">;
+export type OrganisationPermission = KeysOfScope<"organisation">;
+export type PlatformPermission = KeysOfScope<"platform">;
+
+export const ALL_PERMISSIONS = Object.keys(PERMISSIONS) as Permission[];
+
+export function isPermission(value: unknown): value is Permission {
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(PERMISSIONS, value);
+}
+
+export function permissionsOfScope<S extends PermissionScope>(scope: S): KeysOfScope<S>[] {
+  return ALL_PERMISSIONS.filter((p) => PERMISSIONS[p].scope === scope) as KeysOfScope<S>[];
+}
+
+export const RESTAURANT_PERMISSIONS = permissionsOfScope("restaurant");
+export const ORGANISATION_PERMISSIONS = permissionsOfScope("organisation");
+export const PLATFORM_PERMISSIONS = permissionsOfScope("platform");
+
+export function isRestaurantPermission(value: unknown): value is RestaurantPermission {
+  return isPermission(value) && PERMISSIONS[value].scope === "restaurant";
+}
+
+/** Hard limit for staff devices (R8). A device never holds anything else. */
+export const DEVICE_PERMISSIONS: ReadonlySet<Permission> = new Set(
+  ALL_PERMISSIONS.filter((p) => PERMISSIONS[p].device),
+);
+
+/** Everything an API key scope may name (R9). */
+export const API_KEY_PERMISSIONS: ReadonlySet<Permission> = new Set(
+  ALL_PERMISSIONS.filter((p) => PERMISSIONS[p].apiKey),
+);
+
+/** Everything an OAuth scope may grant (R9). */
+export const OAUTH_PERMISSIONS: ReadonlySet<Permission> = new Set(
+  ALL_PERMISSIONS.filter((p) => PERMISSIONS[p].oauth),
+);
+
+/** Read-only permissions: what a support entry and a paused tenant keep. */
+export const READ_PERMISSIONS: ReadonlySet<Permission> = new Set(
+  ALL_PERMISSIONS.filter((p) => PERMISSIONS[p].access === "read"),
+);
+
+/**
+ * Keeps the valid permission keys of an untrusted list (a JSON column, a
+ * request body) and drops everything else. Never throws.
+ */
+export function sanitizePermissions(input: unknown): Permission[] {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set<Permission>();
+  for (const value of input) {
+    if (isPermission(value)) seen.add(value);
+  }
+  return ALL_PERMISSIONS.filter((p) => seen.has(p));
+}
+
+export function intersect(
+  a: Iterable<Permission>,
+  b: ReadonlySet<Permission>,
+): Set<Permission> {
+  const out = new Set<Permission>();
+  for (const p of a) if (b.has(p)) out.add(p);
+  return out;
+}
+
+/** The permissions in `wanted` that `held` does not cover. */
+export function missingFrom(
+  wanted: Iterable<Permission>,
+  held: ReadonlySet<Permission>,
+): Permission[] {
+  const out: Permission[] = [];
+  for (const p of wanted) if (!held.has(p)) out.push(p);
+  return out;
+}
