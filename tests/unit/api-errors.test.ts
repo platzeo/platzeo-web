@@ -208,15 +208,19 @@ function jsonCalls(source: string): { line: number; call: string }[] {
   return out;
 }
 
-describe("every error answer of the admin API carries a code", () => {
-  const root = join(WEB_DIR, "app", "api", "admin");
+// The admin API and, since AR-03, the platform API.
+describe.each([
+  ["admin", 50],
+  ["platform", 20],
+] as const)("every error answer of the %s API carries a code", (area, atLeast) => {
+  const root = join(WEB_DIR, "app", "api", area);
   const files = sourceFiles(root).map((file) => ({
     file,
     name: relative(join(WEB_DIR, "app"), file).split(sep).join("/"),
   }));
 
   it("finds the route files", () => {
-    expect(files.length).toBeGreaterThan(50);
+    expect(files.length).toBeGreaterThan(atLeast);
   });
 
   it("has no hand-written error answer without `code`", () => {
@@ -234,6 +238,9 @@ describe("every error answer of the admin API carries a code", () => {
         // expression can also be a success status.
         if (!/^\d+$/.test(value) && /\b20\d\b/.test(value)) continue;
         if (/\bcode\b\s*[:,}]/.test(call)) continue;
+        // An answer another module built is handed on with its own code and
+        // status (the replay of a Stripe event).
+        if (/Response\.json\(\s*result\.body\s*,/.test(call)) continue;
         bare.push(`${name}:${line}  ${call.slice(0, 140)}`);
       }
     }

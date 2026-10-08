@@ -16,7 +16,7 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as { eventId?: unknown } | null;
   const eventId = typeof body?.eventId === "string" ? body.eventId.trim() : "";
   if (!/^evt_[A-Za-z0-9_]{1,96}$/.test(eventId)) {
-    return Response.json({ error: "eventId fehlt oder ist ungültig" }, { status: 400 });
+    return Response.json({ error: "eventId fehlt oder ist ungültig", code: "MISSING_PARAMETER" }, { status: 400 });
   }
 
   const result = await replayStripeEvent(eventId);

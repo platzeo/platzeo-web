@@ -1,11 +1,12 @@
 import { type NextRequest } from "next/server";
+import { fieldErrors } from "@/lib/api-errors";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { keepCurrentSession } from "@/lib/auth";
 import { authorize } from "@/lib/permissions/authorize";
-import { changePasswordApiSchema, zodFieldErrors } from "@/lib/validations";
+import { changePasswordApiSchema } from "@/lib/validations";
 import { setAccountPassword } from "@/lib/account";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { recordEvent } from "@/lib/events";
@@ -25,13 +26,13 @@ export async function POST(request: NextRequest) {
   try {
     body = await request.json();
   } catch {
-    return Response.json({ error: "Ungültige Anfrage" }, { status: 400 });
+    return Response.json({ error: "Ungültige Anfrage", code: "INVALID_JSON" }, { status: 400 });
   }
   const parsed = changePasswordApiSchema.safeParse(body);
   if (!parsed.success) {
-    const errors = zodFieldErrors(parsed.error);
+    const errors = fieldErrors(parsed.error);
     return Response.json(
-      { error: Object.values(errors)[0] ?? "Bitte alle Felder ausfüllen", errors },
+      { error: Object.values(errors)[0] ?? "Bitte alle Felder ausfüllen", errors, code: "VALIDATION_FAILED" },
       { status: 400 }
     );
   }
@@ -44,7 +45,7 @@ export async function POST(request: NextRequest) {
     .limit(1);
 
   if (!dbUser) {
-    return Response.json({ error: "Nutzer nicht gefunden" }, { status: 404 });
+    return Response.json({ error: "Nutzer nicht gefunden", code: "NOT_FOUND" }, { status: 404 });
   }
 
   // The same limit as for changing the login e-mail: a session left open on
@@ -62,7 +63,7 @@ export async function POST(request: NextRequest) {
 
   const valid = await bcrypt.compare(currentPassword, dbUser.passwordHash);
   if (!valid) {
-    return Response.json({ error: "Aktuelles Passwort ist falsch" }, { status: 400 });
+    return Response.json({ error: "Aktuelles Passwort ist falsch", code: "PASSWORD_WRONG" }, { status: 400 });
   }
 
   // Nothing would change, but every other session and device would be signed

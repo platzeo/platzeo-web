@@ -5,8 +5,8 @@ import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { authorize } from "@/lib/permissions/authorize";
 import { rateLimitDb } from "@/lib/api-rate-limit";
-import { accountUpdateApiSchema, zodFieldErrors } from "@/lib/validations";
-import { apiError, readJson, validationError } from "@/lib/api-errors";
+import { accountUpdateApiSchema } from "@/lib/validations";
+import { apiError, fieldErrors, readJson, validationError } from "@/lib/api-errors";
 import { recordEvent, touched } from "@/lib/events";
 import { personName } from "@/lib/events/actor";
 import { pendingEmailChange, requestEmailChange } from "@/lib/email-change";
@@ -67,7 +67,7 @@ export async function PUT(request: NextRequest) {
   const body = await readJson(request);
   if (body instanceof Response) return body;
   const parsed = accountUpdateApiSchema.safeParse(body);
-  if (!parsed.success) return validationError(zodFieldErrors(parsed.error));
+  if (!parsed.success) return validationError(fieldErrors(parsed.error));
   const data = parsed.data;
 
   const updates: Partial<typeof users.$inferInsert> = { updatedAt: new Date() };

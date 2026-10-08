@@ -26,7 +26,7 @@ export async function POST(
   const sent = await sendResetToUser(target);
   if (!sent) {
     return Response.json(
-      { error: "Reset-Link konnte nicht gesendet werden (E-Mail-Versand fehlgeschlagen)" },
+      { error: "Reset-Link konnte nicht gesendet werden (E-Mail-Versand fehlgeschlagen)", code: "MAIL_FAILED" },
       { status: 502 }
     );
   }

@@ -81,7 +81,7 @@ export async function PATCH(request: Request, { params }: Params) {
   const parsed = patchSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
     return Response.json(
-      { error: parsed.error.issues[0]?.message ?? "Ungültige Eingabe" },
+      { error: parsed.error.issues[0]?.message ?? "Ungültige Eingabe", code: "VALIDATION_FAILED" },
       { status: 400 },
     );
   }
@@ -89,7 +89,7 @@ export async function PATCH(request: Request, { params }: Params) {
   const trialEndsAt = data.trialEndsAt ? new Date(data.trialEndsAt) : null;
   if (trialEndsAt && trialEndsAt.getTime() <= Date.now()) {
     return Response.json(
-      { error: "Das Ende der Testphase muss in der Zukunft liegen." },
+      { error: "Das Ende der Testphase muss in der Zukunft liegen.", code: "VALIDATION_FAILED" },
       { status: 400 },
     );
   }

@@ -28,7 +28,7 @@ export async function POST(request: Request) {
   const restaurantId =
     body && typeof body === "object" ? (body as { restaurantId?: unknown }).restaurantId : null;
   if (!isUuid(restaurantId)) {
-    return Response.json({ error: "restaurantId fehlt oder ist ungültig" }, { status: 400 });
+    return Response.json({ error: "restaurantId fehlt oder ist ungültig", code: "MISSING_PARAMETER" }, { status: 400 });
   }
 
   const restaurant = await loadRestaurantSummary(restaurantId);
@@ -64,7 +64,7 @@ export async function POST(request: Request) {
   if (!entry) {
     console.error("[impersonate] AUTH_SECRET is not set; cannot sign a platform entry");
     return Response.json(
-      { error: "Der Zugang konnte nicht geöffnet werden." },
+      { error: "Der Zugang konnte nicht geöffnet werden.", code: "INTERNAL_ERROR" },
       { status: 500 },
     );
   }

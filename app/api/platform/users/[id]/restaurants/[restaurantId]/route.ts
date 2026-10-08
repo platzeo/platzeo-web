@@ -29,10 +29,10 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
   try {
     body = await request.json();
   } catch {
-    return Response.json({ error: "Ungültige Anfrage" }, { status: 400 });
+    return Response.json({ error: "Ungültige Anfrage", code: "INVALID_JSON" }, { status: 400 });
   }
   if (!body || typeof body !== "object") {
-    return Response.json({ error: "Ungültige Anfrage" }, { status: 400 });
+    return Response.json({ error: "Ungültige Anfrage", code: "INVALID_JSON" }, { status: 400 });
   }
 
   const [target, targetErr] = await loadManagedUser(scope, id);
@@ -40,7 +40,7 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
 
   const restaurant = await restaurantInScope(scope, restaurantId);
   if (!restaurant) {
-    return Response.json({ error: "Restaurant nicht gefunden" }, { status: 404 });
+    return Response.json({ error: "Restaurant nicht gefunden", code: "NOT_FOUND" }, { status: 404 });
   }
 
   // Restaurant-level roles only: a membership never carries a platform or
@@ -53,7 +53,7 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
 
   const result = await changeMemberRole(restaurantId, target.id, choice);
   if (result === "not_found") {
-    return Response.json({ error: "Zuweisung nicht gefunden" }, { status: 404 });
+    return Response.json({ error: "Zuweisung nicht gefunden", code: "NOT_FOUND" }, { status: 404 });
   }
   if (result === "last_owner") return lastOwner();
 
@@ -94,12 +94,12 @@ export async function DELETE(_request: NextRequest, { params }: Ctx) {
 
   const restaurant = await restaurantInScope(scope, restaurantId);
   if (!restaurant) {
-    return Response.json({ error: "Restaurant nicht gefunden" }, { status: 404 });
+    return Response.json({ error: "Restaurant nicht gefunden", code: "NOT_FOUND" }, { status: 404 });
   }
 
   const result = await removeMember(restaurantId, target.id);
   if (result === "not_found") {
-    return Response.json({ error: "Zuweisung nicht gefunden" }, { status: 404 });
+    return Response.json({ error: "Zuweisung nicht gefunden", code: "NOT_FOUND" }, { status: 404 });
   }
   if (result === "last_owner") return lastOwner();
 

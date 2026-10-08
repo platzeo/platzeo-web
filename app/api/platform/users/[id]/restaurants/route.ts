@@ -1,4 +1,5 @@
 import { type NextRequest } from "next/server";
+import { fieldErrors } from "@/lib/api-errors";
 import { db } from "@/lib/db";
 import { userRestaurants, restaurants } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
@@ -6,7 +7,7 @@ import { authorize } from "@/lib/permissions/authorize";
 import { roleLabel } from "@/lib/permissions/roles";
 import { change, recordEvent } from "@/lib/events";
 import { personName } from "@/lib/events/actor";
-import { membershipCreateApiSchema, zodFieldErrors } from "@/lib/validations";
+import { membershipCreateApiSchema } from "@/lib/validations";
 import {
   assignableMembershipRoles,
   defaultMembershipRole,
@@ -62,13 +63,13 @@ export async function POST(
   try {
     body = await request.json();
   } catch {
-    return Response.json({ error: "Ungültige Anfrage" }, { status: 400 });
+    return Response.json({ error: "Ungültige Anfrage", code: "INVALID_JSON" }, { status: 400 });
   }
   const parsed = membershipCreateApiSchema.safeParse(body);
   if (!parsed.success) {
-    const errors = zodFieldErrors(parsed.error);
+    const errors = fieldErrors(parsed.error);
     return Response.json(
-      { error: Object.values(errors)[0] ?? "Ungültige Eingabe", errors },
+      { error: Object.values(errors)[0] ?? "Ungültige Eingabe", errors, code: "VALIDATION_FAILED" },
       { status: 400 }
     );
   }
@@ -78,7 +79,7 @@ export async function POST(
 
   const restaurant = await restaurantInScope(scope, parsed.data.restaurantId);
   if (!restaurant) {
-    return Response.json({ error: "Restaurant nicht gefunden" }, { status: 404 });
+    return Response.json({ error: "Restaurant nicht gefunden", code: "NOT_FOUND" }, { status: 404 });
   }
 
   // A membership never carries a role above the restaurant, whoever asks.
@@ -106,7 +107,7 @@ export async function POST(
 
   if (!assignment) {
     return Response.json(
-      { error: "Der Nutzer ist diesem Restaurant bereits zugewiesen" },
+      { error: "Der Nutzer ist diesem Restaurant bereits zugewiesen", code: "ALREADY_MEMBER" },
       { status: 409 }
     );
   }

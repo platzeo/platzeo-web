@@ -25,7 +25,7 @@ export async function POST(
   const sent = await sendInviteToUser(target);
   if (!sent) {
     return Response.json(
-      { error: "Einladung konnte nicht gesendet werden (E-Mail-Versand fehlgeschlagen)" },
+      { error: "Einladung konnte nicht gesendet werden (E-Mail-Versand fehlgeschlagen)", code: "MAIL_FAILED" },
       { status: 502 }
     );
   }

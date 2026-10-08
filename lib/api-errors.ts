@@ -98,6 +98,9 @@ export const API_ERRORS = {
   RESTAURANT_LOCKED: { status: 409, error: "Dieses Restaurant ist von Platzeo gesperrt und kann deshalb nicht archiviert werden. Bitte wenden Sie sich an den Support." },
   DOMAIN_TAKEN: { status: 409, error: "Diese Domain wird bereits von einem anderen Restaurant verwendet." },
   DOMAIN_RESERVED: { status: 400, error: "Diese Domain gehört zu Platzeo und kann nicht als eigene Domain eingetragen werden." },
+  EMAIL_TAKEN: { status: 409, error: "Diese E-Mail-Adresse wird bereits verwendet." },
+  LAST_PLATFORM_ADMIN: { status: 409, error: "Die Plattform braucht mindestens eine Administratorin oder einen Administrator." },
+  OWN_ACCOUNT: { status: 409, error: "Ihr eigenes Konto können Sie hier nicht löschen." },
   DOC_CATEGORY_HAS_ARTICLES: { status: 409, error: "Die Kategorie enthält noch Artikel. Bitte verschieben oder löschen Sie diese zuerst." },
 } as const satisfies Record<string, ErrorDef>;
 

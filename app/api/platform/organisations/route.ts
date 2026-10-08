@@ -1,9 +1,9 @@
 import { type NextRequest } from "next/server";
+import { fieldErrors } from "@/lib/api-errors";
 import { db } from "@/lib/db";
 import { organisations, platformPlanEnum, restaurants, users } from "@/lib/db/schema";
 import { eq, sql } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
-import { zodFieldErrors } from "@/lib/validations";
 import { z } from "zod";
 import { change, recordEvent, touched } from "@/lib/events";
 import { planLabel } from "@/lib/events/billing";
@@ -25,9 +25,9 @@ const organisationCreateSchema = z.object({
 });
 
 function invalid(error: z.ZodError): Response {
-  const errors = zodFieldErrors(error);
+  const errors = fieldErrors(error);
   return Response.json(
-    { error: Object.values(errors)[0] ?? "Ungültige Eingabe", errors },
+    { error: Object.values(errors)[0] ?? "Ungültige Eingabe", errors, code: "VALIDATION_FAILED" },
     { status: 400 },
   );
 }
@@ -69,7 +69,7 @@ export async function POST(request: NextRequest) {
   try {
     body = await request.json();
   } catch {
-    return Response.json({ error: "Ungültige Anfrage" }, { status: 400 });
+    return Response.json({ error: "Ungültige Anfrage", code: "INVALID_JSON" }, { status: 400 });
   }
 
   const parsed = organisationCreateSchema.safeParse(body);

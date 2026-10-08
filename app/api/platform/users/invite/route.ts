@@ -1,4 +1,5 @@
 import { type NextRequest } from "next/server";
+import { fieldErrors } from "@/lib/api-errors";
 import { db } from "@/lib/db";
 import { users, userRestaurants } from "@/lib/db/schema";
 import bcrypt from "bcryptjs";
@@ -8,7 +9,7 @@ import { roleLabel } from "@/lib/permissions/roles";
 import { change, recordEvent, touched } from "@/lib/events";
 import { personName } from "@/lib/events/actor";
 import { organisationName } from "@/lib/events/billing";
-import { userInviteApiSchema, zodFieldErrors } from "@/lib/validations";
+import { userInviteApiSchema } from "@/lib/validations";
 import {
   assignableMembershipRoles,
   assignableRoles,
@@ -43,14 +44,14 @@ export async function POST(request: NextRequest) {
   try {
     body = await request.json();
   } catch {
-    return Response.json({ error: "Ungültige Anfrage" }, { status: 400 });
+    return Response.json({ error: "Ungültige Anfrage", code: "INVALID_JSON" }, { status: 400 });
   }
 
   const parsed = userInviteApiSchema.safeParse(body);
   if (!parsed.success) {
-    const errors = zodFieldErrors(parsed.error);
+    const errors = fieldErrors(parsed.error);
     return Response.json(
-      { error: Object.values(errors)[0] ?? "Ungültige Eingabe", errors },
+      { error: Object.values(errors)[0] ?? "Ungültige Eingabe", errors, code: "VALIDATION_FAILED" },
       { status: 400 }
     );
   }
@@ -59,7 +60,7 @@ export async function POST(request: NextRequest) {
   const allowedRoles = assignableRoles(scope);
   if (!allowedRoles.includes(data.role)) {
     return Response.json(
-      { error: "Diese Rolle dürfen Sie nicht vergeben" },
+      { error: "Diese Rolle dürfen Sie nicht vergeben", code: "FORBIDDEN" },
       { status: 403 }
     );
   }
@@ -69,14 +70,14 @@ export async function POST(request: NextRequest) {
   if (data.restaurantId) {
     restaurant = await restaurantInScope(scope, data.restaurantId);
     if (!restaurant) {
-      return Response.json({ error: "Restaurant nicht gefunden" }, { status: 400 });
+      return Response.json({ error: "Restaurant nicht gefunden", code: "INVALID_PARAMETER" }, { status: 400 });
     }
   }
   const restaurantRole = data.restaurantRole ?? defaultMembershipRole(data.role);
   // A membership never carries a role above the restaurant.
   if (restaurant && !assignableMembershipRoles().includes(restaurantRole)) {
     return Response.json(
-      { error: "Diese Restaurant-Rolle dürfen Sie nicht vergeben" },
+      { error: "Diese Restaurant-Rolle dürfen Sie nicht vergeben", code: "FORBIDDEN" },
       { status: 403 }
     );
   }
@@ -88,7 +89,7 @@ export async function POST(request: NextRequest) {
     orgId = scope.orgId;
   } else if (orgId) {
     if (!(await organisationInScope(scope, orgId))) {
-      return Response.json({ error: "Organisation nicht gefunden" }, { status: 400 });
+      return Response.json({ error: "Organisation nicht gefunden", code: "INVALID_PARAMETER" }, { status: 400 });
     }
   } else if (restaurant?.orgId) {
     orgId = restaurant.orgId;

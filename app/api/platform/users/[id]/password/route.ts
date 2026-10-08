@@ -1,7 +1,8 @@
 import { type NextRequest } from "next/server";
+import { fieldErrors } from "@/lib/api-errors";
 import bcrypt from "bcryptjs";
 import { authorize } from "@/lib/permissions/authorize";
-import { setPasswordApiSchema, zodFieldErrors } from "@/lib/validations";
+import { setPasswordApiSchema } from "@/lib/validations";
 import { loadManagedUser, setAccountPassword } from "@/lib/account";
 import { recordEvent } from "@/lib/events";
 import { personName } from "@/lib/events/actor";
@@ -27,13 +28,13 @@ export async function PUT(
   try {
     body = await request.json();
   } catch {
-    return Response.json({ error: "Ungültige Anfrage" }, { status: 400 });
+    return Response.json({ error: "Ungültige Anfrage", code: "INVALID_JSON" }, { status: 400 });
   }
   const parsed = setPasswordApiSchema.safeParse(body);
   if (!parsed.success) {
-    const errors = zodFieldErrors(parsed.error);
+    const errors = fieldErrors(parsed.error);
     return Response.json(
-      { error: errors.newPassword ?? "Passwort ist erforderlich", errors },
+      { error: errors.newPassword ?? "Passwort ist erforderlich", errors, code: "VALIDATION_FAILED" },
       { status: 400 }
     );
   }

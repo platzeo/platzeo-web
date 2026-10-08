@@ -1,4 +1,5 @@
 import { type NextRequest } from "next/server";
+import { fieldErrors } from "@/lib/api-errors";
 import { db } from "@/lib/db";
 import { users, organisations } from "@/lib/db/schema";
 import { and, eq, inArray, ne } from "drizzle-orm";
@@ -9,7 +10,7 @@ import { change, recordEvent, touched } from "@/lib/events";
 import { personName } from "@/lib/events/actor";
 import { organisationName } from "@/lib/events/billing";
 import { restaurantsWhereLastOwner } from "@/lib/permissions/team";
-import { userUpdateApiSchema, zodFieldErrors } from "@/lib/validations";
+import { userUpdateApiSchema } from "@/lib/validations";
 import {
   assignableRoles,
   isLastPlatformAdmin,
@@ -63,13 +64,13 @@ export async function PUT(
   try {
     body = await request.json();
   } catch {
-    return Response.json({ error: "Ungültige Anfrage" }, { status: 400 });
+    return Response.json({ error: "Ungültige Anfrage", code: "INVALID_JSON" }, { status: 400 });
   }
   const parsed = userUpdateApiSchema.safeParse(body);
   if (!parsed.success) {
-    const errors = zodFieldErrors(parsed.error);
+    const errors = fieldErrors(parsed.error);
     return Response.json(
-      { error: Object.values(errors)[0] ?? "Ungültige Eingabe", errors },
+      { error: Object.values(errors)[0] ?? "Ungültige Eingabe", errors, code: "VALIDATION_FAILED" },
       { status: 400 }
     );
   }
@@ -91,7 +92,7 @@ export async function PUT(
       .limit(1);
     if (clash) {
       return Response.json(
-        { error: "Diese E-Mail-Adresse wird bereits verwendet" },
+        { error: "Diese E-Mail-Adresse wird bereits verwendet", code: "EMAIL_TAKEN" },
         { status: 409 }
       );
     }
@@ -103,12 +104,12 @@ export async function PUT(
       // Org owners cannot move accounts between organisations.
       if (data.orgId !== scope.orgId) {
         return Response.json(
-          { error: "Sie können die Organisation nicht ändern" },
+          { error: "Sie können die Organisation nicht ändern", code: "FORBIDDEN" },
           { status: 403 }
         );
       }
     } else if (data.orgId && !(await organisationInScope(scope, data.orgId))) {
-      return Response.json({ error: "Organisation nicht gefunden" }, { status: 400 });
+      return Response.json({ error: "Organisation nicht gefunden", code: "INVALID_PARAMETER" }, { status: 400 });
     }
     updates.orgId = data.orgId;
   }
@@ -116,14 +117,14 @@ export async function PUT(
   if (data.role !== undefined && data.role !== target.role) {
     if (!assignableRoles(scope).includes(data.role)) {
       return Response.json(
-        { error: "Diese Rolle dürfen Sie nicht vergeben" },
+        { error: "Diese Rolle dürfen Sie nicht vergeben", code: "FORBIDDEN" },
         { status: 403 }
       );
     }
     // Never let the last platform admin be demoted out of the role.
     if (await isLastPlatformAdmin(id)) {
       return Response.json(
-        { error: "Der letzte Plattform-Administrator kann nicht herabgestuft werden" },
+        { error: "Der letzte Plattform-Administrator kann nicht herabgestuft werden", code: "LAST_PLATFORM_ADMIN" },
         { status: 409 }
       );
     }
@@ -159,7 +160,7 @@ export async function PUT(
   } catch (err) {
     if (isUniqueViolation(err)) {
       return Response.json(
-        { error: "Diese E-Mail-Adresse wird bereits verwendet" },
+        { error: "Diese E-Mail-Adresse wird bereits verwendet", code: "EMAIL_TAKEN" },
         { status: 409 }
       );
     }
@@ -178,7 +179,7 @@ export async function DELETE(
 
   if (id === scope.user.id) {
     return Response.json(
-      { error: "Sie können Ihr eigenes Konto nicht löschen" },
+      { error: "Sie können Ihr eigenes Konto nicht löschen", code: "OWN_ACCOUNT" },
       { status: 409 }
     );
   }
@@ -188,7 +189,7 @@ export async function DELETE(
 
   if (await isLastPlatformAdmin(id)) {
     return Response.json(
-      { error: "Der letzte Plattform-Administrator kann nicht gelöscht werden" },
+      { error: "Der letzte Plattform-Administrator kann nicht gelöscht werden", code: "LAST_PLATFORM_ADMIN" },
       { status: 409 }
     );
   }
