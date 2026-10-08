@@ -77,6 +77,21 @@ const COPY = {
         `Ihre Reservierung bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> wurde storniert. Schade, dass es dieses Mal nicht geklappt hat.`,
       contact: "F&uuml;r einen neuen Termin wenden Sie sich gerne direkt an",
     },
+    declined: {
+      kicker: "Anfrage",
+      title: "Ihre Anfrage konnte nicht best&auml;tigt werden",
+      intro: (r: string) =>
+        `leider kann <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> Ihre Reservierungsanfrage f&uuml;r den folgenden Termin nicht annehmen. Es wurde keine Reservierung f&uuml;r Sie eingetragen.`,
+      contact: "F&uuml;r einen anderen Termin wenden Sie sich gerne direkt an",
+    },
+    changed: {
+      kicker: "&Auml;nderung",
+      title: "Ihre Reservierung wurde ge&auml;ndert",
+      intro: (r: string) =>
+        `<strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> hat Ihre Reservierung ge&auml;ndert. Es gilt der folgende Termin.`,
+      previous: "Bisheriger Termin",
+      contact: "Wenn der neue Termin f&uuml;r Sie nicht passt, erreichen Sie",
+    },
     reminder: {
       kicker: "Erinnerung",
       title: "Wir freuen uns auf morgen",
@@ -166,6 +181,21 @@ const COPY = {
       intro: (r: string) =>
         `your reservation at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> has been cancelled. We are sorry it did not work out this time.`,
       contact: "To book a new date, please contact",
+    },
+    declined: {
+      kicker: "Request",
+      title: "Your request could not be confirmed",
+      intro: (r: string) =>
+        `unfortunately <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> cannot accept your reservation request for the date below. No reservation has been made for you.`,
+      contact: "To ask for another date, please contact",
+    },
+    changed: {
+      kicker: "Change",
+      title: "Your reservation has been changed",
+      intro: (r: string) =>
+        `<strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> has changed your reservation. The details below now apply.`,
+      previous: "Previous date",
+      contact: "If the new time does not suit you, please contact",
     },
     reminder: {
       kicker: "Reminder",
@@ -462,6 +492,36 @@ export function bookingCancelledHtml(data: ReservationEmailData): string {
     ${paragraph(c.cancelled.intro(data.restaurantName))}
     ${detailsBlock(data)}
     ${restaurantContactLine(data, c.cancelled.contact)}
+  `, "reservation", data.lang);
+}
+
+/** A request the restaurant declined: it never was a reservation. */
+export function bookingDeclinedHtml(data: ReservationEmailData): string {
+  const c = copy(data.lang);
+  return layout(`
+    ${kicker(c.declined.kicker, "#c0392b")}
+    ${headline(c.declined.title, TEXT_PRIMARY)}
+    ${paragraph(c.greeting(data.guestName))}
+    ${paragraph(c.declined.intro(data.restaurantName))}
+    ${detailsBlock(data)}
+    ${restaurantContactLine(data, c.declined.contact)}
+  `, "reservation", data.lang);
+}
+
+/** Staff moved the reservation to another date or time. */
+export function bookingChangedHtml(
+  data: ReservationEmailData & { previousDate: string; previousTime: string },
+): string {
+  const c = copy(data.lang);
+  return layout(`
+    ${kicker(c.changed.kicker, "#b8860b")}
+    ${headline(c.changed.title)}
+    ${paragraph(c.greeting(data.guestName))}
+    ${paragraph(c.changed.intro(data.restaurantName))}
+    ${detailsBlock(data)}
+    <p style="margin:16px 0 0;font-size:14px;color:${TEXT_MUTED};line-height:1.5;">${c.changed.previous}: ${h(data.previousDate)}, ${timeLabel(data.previousTime, data.lang)}</p>
+    ${manageBlock(data.manageUrl, data.lang)}
+    ${restaurantContactLine(data, c.changed.contact)}
   `, "reservation", data.lang);
 }
 

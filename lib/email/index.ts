@@ -4,6 +4,8 @@ import {
   bookingConfirmedHtml,
   bookingPendingHtml,
   bookingCancelledHtml,
+  bookingDeclinedHtml,
+  bookingChangedHtml,
   bookingReminderHtml,
   bookingVerificationHtml,
   passwordResetHtml,
@@ -51,6 +53,8 @@ const SUBJECTS = {
     confirmed: (r: string) => `Reservierung bestätigt – ${r}`,
     pending: (r: string) => `Reservierungsanfrage – ${r}`,
     cancelled: (r: string) => `Reservierung storniert – ${r}`,
+    declined: (r: string) => `Ihre Reservierungsanfrage – ${r}`,
+    changed: (r: string) => `Reservierung geändert – ${r}`,
     reminder: (r: string) => `Erinnerung: Reservierung morgen – ${r}`,
     verification: (r: string) => `Reservierung bestätigen – ${r}`,
     magicLink: "Dein Anmeldelink – platzeo",
@@ -62,6 +66,8 @@ const SUBJECTS = {
     confirmed: (r: string) => `Reservation confirmed – ${r}`,
     pending: (r: string) => `Reservation request – ${r}`,
     cancelled: (r: string) => `Reservation cancelled – ${r}`,
+    declined: (r: string) => `Your reservation request – ${r}`,
+    changed: (r: string) => `Reservation changed – ${r}`,
     reminder: (r: string) => `Reminder: your reservation tomorrow – ${r}`,
     verification: (r: string) => `Please confirm your reservation – ${r}`,
     magicLink: "Your sign-in link – platzeo",
@@ -71,16 +77,33 @@ const SUBJECTS = {
   },
 } as const;
 
+/** "19:00:00" (the database's notation) → "19:00". */
+function shortTime(time: string): string {
+  return /^d{2}:d{2}:d{2}/.test(time) ? time.slice(0, 5) : time;
+}
+
+/**
+ * Callers pass "<address>, <city>". Many restaurants already have the city
+ * in the address field, which printed it twice.
+ */
+function addressLine(address: string): string {
+  const parts = address.split(",").map((p) => p.trim()).filter(Boolean);
+  if (parts.length < 2) return parts.join(", ");
+  const city = parts[parts.length - 1].toLowerCase();
+  const rest = parts.slice(0, -1);
+  return rest.some((p) => p.toLowerCase().includes(city)) ? rest.join(", ") : parts.join(", ");
+}
+
 function buildData(params: SendReservationEmailParams): ReservationEmailData {
   const lang = emailLang(params.lang);
   return {
     lang,
-    guestName: `${params.guestFirstName} ${params.guestLastName}`,
+    guestName: `${params.guestFirstName} ${params.guestLastName}`.trim(),
     restaurantName: params.restaurantName,
-    restaurantAddress: params.restaurantAddress || "",
+    restaurantAddress: addressLine(params.restaurantAddress || ""),
     restaurantPhone: params.restaurantPhone || "",
     date: formatEmailDate(params.date, lang),
-    time: params.time,
+    time: shortTime(params.time),
     partySize: params.partySize,
     manageUrl: params.manageUrl,
     occasion: params.occasion ?? null,
@@ -115,6 +138,34 @@ export async function sendBookingCancelledEmail(params: SendReservationEmailPara
     to: params.guestEmail,
     subject: SUBJECTS[data.lang].cancelled(params.restaurantName),
     html: bookingCancelledHtml(data),
+    fromName: params.restaurantName,
+  });
+}
+
+/** The restaurant declined a request (it never became a reservation). */
+export async function sendBookingDeclinedEmail(params: SendReservationEmailParams) {
+  const data = buildData(params);
+  await sendMail({
+    to: params.guestEmail,
+    subject: SUBJECTS[data.lang].declined(params.restaurantName),
+    html: bookingDeclinedHtml(data),
+    fromName: params.restaurantName,
+  });
+}
+
+/** Staff changed the date or time; previousDate and previousTime are what the guest knew. */
+export async function sendBookingChangedEmail(
+  params: SendReservationEmailParams & { previousDate: string; previousTime: string },
+) {
+  const data = buildData(params);
+  await sendMail({
+    to: params.guestEmail,
+    subject: SUBJECTS[data.lang].changed(params.restaurantName),
+    html: bookingChangedHtml({
+      ...data,
+      previousDate: formatEmailDate(params.previousDate, data.lang),
+      previousTime: shortTime(params.previousTime),
+    }),
     fromName: params.restaurantName,
   });
 }

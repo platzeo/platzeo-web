@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import { isPlaceholderEmail } from "@/lib/guest-placeholder";
 
 function createTransporter() {
   const host = process.env.SMTP_HOST;
@@ -38,6 +39,10 @@ export async function sendMail({
   html,
   fromName,
 }: SendMailOptions): Promise<boolean> {
+  // A guest without an e-mail address is stored with a placeholder
+  // (lib/guest-placeholder.ts). Nothing is ever sent there.
+  if (isPlaceholderEmail(to)) return false;
+
   const transporter = createTransporter();
   if (!transporter) {
     console.warn("[email] Skipping email to", to, "- SMTP not configured");
