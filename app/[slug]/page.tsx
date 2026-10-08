@@ -8,6 +8,7 @@ import { ActivitiesSection } from "@/components/booking/activities-section";
 import { getBookingStrings } from "@/lib/booking-i18n";
 import { restaurantOrigin } from "@/lib/restaurant-url";
 import { getPublicRestaurant } from "@/lib/public-restaurant";
+import { getGuestProgram } from "@/lib/loyalty/public";
 import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
 
 interface Props {
@@ -60,10 +61,17 @@ export default async function LandingPage({ params }: Props) {
   if (!r) return redirectOldSlugOrNotFound(slug);
   const lang = resolveBookingLang(r.bookingLanguage);
 
+  // The way to the loyalty sign-up, while there is something to sign up
+  // for: the programme is switched on, the add-on is booked and guests may
+  // sign up themselves. The loyalty pages link back here.
+  const loyalty = await getGuestProgram(r.id);
+  const loyaltyHref =
+    loyalty?.running && loyalty.program.signupPublic ? `${restaurantOrigin(slug)}/loyalty` : null;
+
   return (
-    <BookingPageShell restaurant={r} slug={slug} scope={SCOPE} mode="page">
-      <ActivitiesSection slug={slug} lang={lang} />
-      <EventsList slug={slug} lang={lang} />
+    <BookingPageShell restaurant={r} slug={slug} scope={SCOPE} mode="page" loyaltyHref={loyaltyHref}>
+      <ActivitiesSection slug={slug} lang={lang} privacyUrl={r.privacyUrl} />
+      <EventsList slug={slug} lang={lang} privacyUrl={r.privacyUrl} />
     </BookingPageShell>
   );
 }

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
-import { BookingPageShell } from "@/components/booking/booking-page-shell";
+import { BookingPageShell, resolveBookingLang } from "@/components/booking/booking-page-shell";
+import { ActivitiesSection } from "@/components/booking/activities-section";
+import { EventsList } from "@/components/booking/events-list";
 import { EmbedBridge } from "./embed-bridge";
 import { normalizeHexInput, type BookingThemeMode } from "@/lib/booking-styling";
 import { getBookingStrings, type BookingLang } from "@/lib/booking-i18n";
@@ -16,6 +18,11 @@ import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
  *   lang=de|en             overrides bookingLanguage for every string on the page
  *   compact=1|true         hides the hero (logo/title/welcome/address): card + form only
  *   seamless=1|true        transparent page background, no outer card/shadow
+ *   sections=<list>        what follows the table form: "activities", "events",
+ *                          both separated by a comma, or "all". Default: none.
+ *                          The embed shows the table form only unless the
+ *                          website asks for more, so nothing appears on a
+ *                          restaurant's website that it did not put there.
  *
  * Defaults: hero shown, light card on the surface background — the iframe
  * matches the admin preview. postMessage (iframe → parent, targetOrigin "*"):
@@ -40,6 +47,21 @@ interface EmbedOptions {
   lang: BookingLang | null;
   compact: boolean;
   seamless: boolean;
+  activities: boolean;
+  events: boolean;
+}
+
+/** `sections=activities,events` (or `all`); unknown names are ignored. */
+function parseSections(value: string | undefined): { activities: boolean; events: boolean } {
+  const names = (value ?? "")
+    .toLowerCase()
+    .split(/[\s,;+]+/)
+    .filter(Boolean);
+  const all = names.includes("all");
+  return {
+    activities: all || names.includes("activities"),
+    events: all || names.includes("events"),
+  };
 }
 
 function first(v: string | string[] | undefined): string | undefined {
@@ -62,6 +84,7 @@ function parseEmbedOptions(sp: SearchParams): EmbedOptions {
     lang: lang === "de" || lang === "en" ? lang : null,
     compact: flag(sp.compact),
     seamless: flag(sp.seamless),
+    ...parseSections(first(sp.sections)),
   };
 }
 
@@ -86,6 +109,7 @@ export default async function EmbedPage({ params, searchParams }: Props) {
   const r = await getPublicRestaurant(slug);
   // No restaurant under this address: it may be an old one that still redirects.
   if (!r) return redirectOldSlugOrNotFound(slug, "/embed", query);
+  const lang = opts.lang ?? resolveBookingLang(r.bookingLanguage);
 
   return (
     <BookingPageShell
@@ -99,6 +123,12 @@ export default async function EmbedPage({ params, searchParams }: Props) {
       primaryOverride={opts.primary}
       langOverride={opts.lang}
     >
+      {opts.activities && (
+        <ActivitiesSection slug={slug} lang={lang} privacyUrl={r.privacyUrl} embedded seamless={opts.seamless} />
+      )}
+      {opts.events && (
+        <EventsList slug={slug} lang={lang} privacyUrl={r.privacyUrl} embedded seamless={opts.seamless} />
+      )}
       <EmbedBridge widgetId={opts.widgetId} />
     </BookingPageShell>
   );

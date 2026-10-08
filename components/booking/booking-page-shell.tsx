@@ -23,6 +23,8 @@ import {
 import { getBookingStrings, type BookingLang } from "@/lib/booking-i18n";
 // @font-face rules of the five selectable fonts; the files come from this app.
 import "@/components/booking/fonts/booking-fonts.css";
+// 16 px text in the fields on touch screens (iOS zooms the page otherwise).
+import "@/components/booking/guest-inputs.css";
 
 /** Subset of the public restaurant payload (`/api/booking/[slug]`) the shell
  *  reads. Everything is optional so the admin can pass its draft object. */
@@ -136,6 +138,9 @@ export interface BookingPageShellProps {
   formProps?: Partial<BookingFormProps>;
   /** Extra classes for the scope root (the admin preview adds its frame). */
   className?: string;
+  /** Address of the restaurant's loyalty sign-up page. Set only while the
+   *  programme runs and takes sign-ups; a quiet link under the form then. */
+  loyaltyHref?: string | null;
   /** Rendered after the form card — Aktivitäten, Veranstaltungen, bridges. */
   children?: ReactNode;
 }
@@ -152,6 +157,7 @@ export function BookingPageShell({
   langOverride,
   formProps,
   className,
+  loyaltyHref,
   children,
 }: BookingPageShellProps) {
   const lang = resolveBookingLang(langOverride ?? r.bookingLanguage);
@@ -203,9 +209,12 @@ export function BookingPageShell({
     .filter(Boolean)
     .join(" ");
 
+  // Less padding on a narrow container: on a 390 px phone the days of the
+  // calendar are then 40 px wide, and the form fits a 240 px column of a
+  // website without scrolling sideways.
   const cardClass = seamless
     ? ""
-    : "bg-[var(--color-surface-container-lowest)] rounded-xl p-8";
+    : "bg-[var(--color-surface-container-lowest)] rounded-xl p-3 @xs:p-5 @md:p-8";
   const cardStyle = seamless ? undefined : { boxShadow: "var(--shadow-ambient)" };
 
   const form = (
@@ -245,7 +254,7 @@ export function BookingPageShell({
           className={
             seamless
               ? `max-w-xl mx-auto${showHero ? " pt-8" : ""}`
-              : "max-w-xl mx-auto px-6 py-10"
+              : "max-w-xl mx-auto px-2 @xs:px-4 @md:px-6 pt-10"
           }
         >
           {inactive ? (
@@ -287,6 +296,24 @@ export function BookingPageShell({
             </div>
           )}
 
+          {loyaltyHref && !inactive && (
+            <p className="text-sm text-center text-[var(--color-on-surface-variant)] pt-6">
+              <a
+                href={loyaltyHref}
+                className="underline underline-offset-2 hover:text-[var(--color-on-surface)]"
+              >
+                {t.loyaltyLink}
+              </a>
+            </p>
+          )}
+        </div>
+      </div>
+
+      {children}
+
+      {/* Last on the page: activities and events used to follow below it. */}
+      <div className="@container">
+        <div className={seamless ? "max-w-xl mx-auto" : "max-w-xl mx-auto px-2 @xs:px-4 @md:px-6 pb-10"}>
           <LegalFooter
             impressumUrl={r.impressumUrl ?? null}
             privacyUrl={r.privacyUrl ?? null}
@@ -295,8 +322,6 @@ export function BookingPageShell({
           />
         </div>
       </div>
-
-      {children}
     </div>
   );
 }
@@ -308,7 +333,7 @@ function isHttpUrl(value: string | null | undefined): value is string {
 }
 
 /** Impressum · Datenschutz links (only those that are set) plus a small
- *  "Powered by platzeo" line. Rendered under the form card in every mode. */
+ *  "Powered by platzeo" line. Ends the page in every mode. */
 function LegalFooter({
   impressumUrl,
   privacyUrl,

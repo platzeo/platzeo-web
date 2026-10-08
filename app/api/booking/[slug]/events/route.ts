@@ -29,6 +29,7 @@ export async function GET(
     .select({
       id: restaurants.id,
       bookingPageActive: restaurants.bookingPageActive,
+      maxPartySize: restaurants.maxPartySize,
       status: restaurants.status,
       overPlanLimit: restaurants.overPlanLimit,
     })
@@ -74,11 +75,20 @@ export async function GET(
 
   const result = rows.map(({ event, signupCount }) => {
     const closesAt = event.signupClosesAt ?? event.startsAt;
-    const signupOpen =
-      bookingOpen &&
-      event.signupEnabled &&
-      closesAt > now &&
-      (event.signupCapacity == null || signupCount < event.signupCapacity);
+    // Why nobody can sign up, so the page can say it instead of showing
+    // free seats next to a closed button. Same order as the sign-up route.
+    const signupClosedReason: "paused" | "started" | "deadline" | "full" | null = !event.signupEnabled
+      ? null
+      : !bookingOpen
+        ? "paused"
+        : closesAt <= now
+          ? event.startsAt <= now
+            ? "started"
+            : "deadline"
+          : event.signupCapacity != null && signupCount >= event.signupCapacity
+            ? "full"
+            : null;
+    const signupOpen = event.signupEnabled && signupClosedReason === null;
     return {
       id: event.id,
       slug: event.slug,
@@ -93,6 +103,7 @@ export async function GET(
       signupPriceCents: event.signupPriceCents,
       signupCount,
       signupOpen,
+      signupClosedReason,
       seatsRemaining:
         event.signupEnabled && event.signupCapacity != null
           ? Math.max(0, event.signupCapacity - signupCount)
@@ -100,5 +111,10 @@ export async function GET(
     };
   });
 
-  return Response.json({ events: result, bookingOpen }, { headers: CORS });
+  // One sign-up is one party, as large as the restaurant takes online: the
+  // sign-up route refuses more, so the form must not offer more.
+  return Response.json(
+    { events: result, bookingOpen, maxPartySize: restaurant.maxPartySize },
+    { headers: CORS },
+  );
 }

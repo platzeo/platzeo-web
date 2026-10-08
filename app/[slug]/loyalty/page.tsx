@@ -12,6 +12,8 @@ import { getGuestProgram } from "@/lib/loyalty/public";
 import { walletAvailability } from "@/lib/loyalty/wallet-config";
 import { getPublicRestaurant } from "@/lib/public-restaurant";
 import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
+// 16 px text in the sign-up fields on touch screens (no zoom on iOS).
+import "@/components/booking/guest-inputs.css";
 
 interface Props {
   params: Promise<{ slug: string }>;

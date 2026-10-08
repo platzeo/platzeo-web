@@ -1,0 +1,20 @@
+/*
+ * Text size of the fields on the guest pages (booking page, embed, manage,
+ * verify, loyalty) on touch screens.
+ *
+ * iOS Safari zooms the whole page when a field with text below 16 px gets
+ * the focus, and does not zoom back. The fields are designed with 14 px
+ * (the shared `Input` of the admin), so on devices whose main pointer is a
+ * finger they get 16 px here. A mouse or trackpad keeps the designed size.
+ *
+ * Not inside a cascade layer on purpose: Tailwind's `text-sm` lives in the
+ * utilities layer and would win over a layered rule.
+ */
+@media (pointer: coarse) {
+  [class*="platzeo-booking-"] :is(input, select, textarea),
+  .platzeo-manage-page :is(input, select, textarea),
+  .platzeo-verify-page :is(input, select, textarea),
+  .platzeo-loyalty-page :is(input, select, textarea) {
+    font-size: 16px;
+  }
+}

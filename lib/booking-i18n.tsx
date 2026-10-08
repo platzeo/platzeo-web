@@ -103,6 +103,10 @@ export interface BookingStrings {
   previewSampleNotes: string;
   activitiesHeading: string;
   eventsHeading: string;
+  /** Link under the booking form to the loyalty sign-up page. */
+  loyaltyLink: string;
+  /** Screen readers: a step of the form that is finished. */
+  stepDone: string;
   /** Server error codes → guest-facing messages (see lib/booking-errors.ts). */
   errors: BookingErrorMessages;
   htmlLang: string;
@@ -197,6 +201,8 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     previewSampleNotes: "Fensterplatz, wenn möglich",
     activitiesHeading: "Aktivität reservieren",
     eventsHeading: "Veranstaltungen",
+    loyaltyLink: "Treuekarte anfordern",
+    stepDone: "erledigt",
     errors: BOOKING_ERROR_MESSAGES.de,
     htmlLang: "de",
   },
@@ -288,6 +294,8 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     previewSampleNotes: "Window table, if possible",
     activitiesHeading: "Book an activity",
     eventsHeading: "Events",
+    loyaltyLink: "Get a loyalty card",
+    stepDone: "done",
     errors: BOOKING_ERROR_MESSAGES.en,
     htmlLang: "en",
   },
