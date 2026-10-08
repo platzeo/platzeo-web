@@ -54,6 +54,11 @@ export const API_ERRORS = {
   ANALYTICS_RANGE_TOO_LONG: { status: 400, error: "Der Zeitraum ist zu lang. Möglich sind höchstens 366 Tage." },
 
   // ── Webhooks (app/api/admin/webhooks) ─────────────────────────────
+  WEBHOOK_URL_INVALID: { status: 400, error: "Bitte geben Sie eine vollständige Adresse ein, zum Beispiel https://example.com/webhooks/platzeo." },
+  WEBHOOK_URL_NOT_HTTPS: { status: 400, error: "Die Adresse muss mit https:// beginnen." },
+  WEBHOOK_URL_NOT_PUBLIC: { status: 400, error: "Die Adresse muss öffentlich erreichbar sein und mit https:// beginnen. Adressen im eigenen Netz, localhost und IP-Adressen privater Bereiche sind nicht möglich." },
+  WEBHOOK_URL_HAS_CREDENTIALS: { status: 400, error: "Die Adresse darf weder Benutzername noch Passwort enthalten. Zugangsdaten gehören in einen eigenen Header." },
+  WEBHOOK_EVENT_UNKNOWN: { status: 400, error: "Dieses Ereignis gibt es nicht." },
 
   // ── Reservations, tables, areas, tags, guests ─────────────────────
   NAME_TAKEN: { status: 409, error: "Diesen Namen gibt es bereits. Bitte wählen Sie einen anderen." },

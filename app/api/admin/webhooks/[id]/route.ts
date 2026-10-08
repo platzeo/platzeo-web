@@ -2,11 +2,11 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { webhooks } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
-import { authorize, notFound } from "@/lib/permissions/authorize";
-import { WEBHOOK_EVENTS, type WebhookEvent } from "@/lib/webhooks";
-import { isPublicHttpUrl } from "@/lib/security";
+import { authorize } from "@/lib/permissions/authorize";
+import { type WebhookEvent } from "@/lib/webhooks";
 import { recordEvent, change, diff, touched } from "@/lib/events";
-import { z } from "zod";
+import { apiError, isUuid, readJson } from "@/lib/api-errors";
+import { parseWebhookInput, withMaskedSecret } from "../_lib/input";
 
 const AUDIT_DIFF_FIELDS = [
   "name",
@@ -30,28 +30,7 @@ function urlForAudit(url: string): string {
   }
 }
 
-const webhookUpdateSchema = z.object({
-  name: z.string().min(1).max(100).optional(),
-  url: z
-    .string()
-    .url()
-    .max(2000)
-    .refine(
-      (u) => isPublicHttpUrl(u).ok,
-      "URL must be a public https endpoint",
-    )
-    .optional(),
-  description: z.string().max(1000).nullable().optional(),
-  events: z.array(z.enum(WEBHOOK_EVENTS)).min(1).optional(),
-  active: z.boolean().optional(),
-  headers: z.record(z.string(), z.string()).optional(),
-  method: z.enum(["POST", "PUT", "PATCH"]).optional(),
-  payloadTemplate: z.enum(["standard", "raw"]).optional(),
-  retryEnabled: z.boolean().optional(),
-  maxRetries: z.number().int().min(0).max(10).optional(),
-  timeoutMs: z.number().int().min(1000).max(30000).optional(),
-  contentType: z.string().max(50).optional(),
-});
+const webhookNotFound = () => apiError("NOT_FOUND", { error: "Diesen Webhook gibt es nicht (mehr)." });
 
 export async function GET(
   _request: NextRequest,
@@ -60,6 +39,7 @@ export async function GET(
   const ctx = await authorize("webhooks.read");
   if (ctx instanceof Response) return ctx;
   const { id } = await params;
+  if (!isUuid(id)) return webhookNotFound();
 
   const [hook] = await db
     .select()
@@ -67,9 +47,9 @@ export async function GET(
     .where(and(eq(webhooks.id, id), eq(webhooks.restaurantId, ctx.restaurantId)))
     .limit(1);
 
-  if (!hook) return notFound("Webhook not found");
+  if (!hook) return webhookNotFound();
 
-  return Response.json({ ...hook, secret: maskSecret(hook.secret) });
+  return Response.json(withMaskedSecret(hook));
 }
 
 export async function PATCH(
@@ -79,27 +59,21 @@ export async function PATCH(
   const ctx = await authorize("webhooks.manage");
   if (ctx instanceof Response) return ctx;
   const { id } = await params;
+  if (!isUuid(id)) return webhookNotFound();
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return Response.json({ error: "Invalid JSON" }, { status: 400 });
-  }
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
 
-  const parsed = webhookUpdateSchema.safeParse(body);
-  if (!parsed.success) {
-    return Response.json(
-      { error: "Validation failed", details: parsed.error.flatten().fieldErrors },
-      { status: 400 },
-    );
-  }
+  const input = parseWebhookInput(body, "update");
+  if (input instanceof Response) return input;
 
-  const updates: Record<string, unknown> = { updatedAt: new Date() };
-  for (const [k, v] of Object.entries(parsed.data)) {
+  const updates: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(input)) {
     if (v !== undefined) updates[k] = v;
   }
+  if (Object.keys(updates).length === 0) return apiError("NO_CHANGES");
   if (updates.events) updates.events = updates.events as WebhookEvent[];
+  updates.updatedAt = new Date();
 
   const [before] = await db
     .select()
@@ -113,7 +87,7 @@ export async function PATCH(
     .where(and(eq(webhooks.id, id), eq(webhooks.restaurantId, ctx.restaurantId)))
     .returning();
 
-  if (!updated) return notFound("Webhook not found");
+  if (!updated) return webhookNotFound();
 
   if (before) {
     const urlShown = change("url", urlForAudit(before.url), urlForAudit(updated.url));
@@ -130,7 +104,7 @@ export async function PATCH(
     });
   }
 
-  return Response.json({ ...updated, secret: maskSecret(updated.secret) });
+  return Response.json(withMaskedSecret(updated));
 }
 
 export async function DELETE(
@@ -140,13 +114,14 @@ export async function DELETE(
   const ctx = await authorize("webhooks.manage");
   if (ctx instanceof Response) return ctx;
   const { id } = await params;
+  if (!isUuid(id)) return webhookNotFound();
 
   const [deleted] = await db
     .delete(webhooks)
     .where(and(eq(webhooks.id, id), eq(webhooks.restaurantId, ctx.restaurantId)))
     .returning({ id: webhooks.id, name: webhooks.name });
 
-  if (!deleted) return notFound("Webhook not found");
+  if (!deleted) return webhookNotFound();
 
   await recordEvent(ctx, {
     action: "webhook.deleted",
@@ -154,9 +129,4 @@ export async function DELETE(
   });
 
   return Response.json({ success: true, id: deleted.id });
-}
-
-function maskSecret(secret: string): string {
-  if (secret.length < 12) return "••••••••";
-  return secret.slice(0, 8) + "•".repeat(16) + secret.slice(-4);
 }
