@@ -1,9 +1,18 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { getGuestSession } from "@/lib/guest-auth";
+import { getLoyaltyStrings } from "@/lib/loyalty/guest-i18n";
 import { LogoutButton } from "./_components/logout-button";
 import { BottomNav } from "./_components/bottom-nav";
+import { myLang } from "./_lib/lang";
 
 export const dynamic = "force-dynamic";
+
+// The account pages show personal data behind a login: nothing to index.
+export const metadata: Metadata = {
+  title: "platzeo",
+  robots: { index: false, follow: false },
+};
 
 export default async function MyLayout({
   children,
@@ -11,20 +20,23 @@ export default async function MyLayout({
   children: React.ReactNode;
 }) {
   const session = await getGuestSession();
+  const lang = await myLang(session?.id);
+  const t = getLoyaltyStrings(lang).my;
   const initials = session
-    ? `${session.firstName[0]}${session.lastName[0]}`.toUpperCase()
+    ? `${session.firstName[0] ?? ""}${session.lastName[0] ?? ""}`.toUpperCase()
     : null;
 
   return (
-    <div className="min-h-screen bg-[var(--color-surface-container-lowest)] flex flex-col">
-      <header className="sticky top-0 z-10 border-b border-[var(--color-surface-container)] bg-[var(--color-surface)]">
+    <div className="min-h-screen bg-[var(--color-surface)] flex flex-col" lang={lang}>
+      {/* The root layout says lang="de"; an English page corrects the document. */}
+      {lang !== "de" && (
+        <script dangerouslySetInnerHTML={{ __html: `document.documentElement.lang=${JSON.stringify(lang)}` }} />
+      )}
+      <header className="sticky top-0 z-10 bg-[var(--color-surface-container-lowest)]">
         <div className="max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-4">
           <Link href="/my" className="shrink-0">
-            <img
-              src="/logos/platzeo-header.svg"
-              alt="platzeo"
-              className="h-7 w-auto"
-            />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logos/platzeo-header.svg" alt="platzeo" className="h-7 w-auto" />
           </Link>
 
           {session ? (
@@ -32,36 +44,39 @@ export default async function MyLayout({
             <nav className="hidden sm:flex items-center gap-1">
               <Link
                 href="/my"
-                className="px-3 py-1.5 rounded-md text-sm text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)] transition-colors"
+                className="px-3 py-2 rounded-md text-sm text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)] transition-colors"
               >
-                Meine Karten
+                {t.navCards}
               </Link>
               <Link
                 href="/my/settings"
-                className="px-3 py-1.5 rounded-md text-sm text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)] transition-colors"
+                className="px-3 py-2 rounded-md text-sm text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)] transition-colors"
               >
-                Einstellungen
+                {t.navSettings}
               </Link>
-              <div className="ml-2 flex items-center gap-2 pl-2 border-l border-[var(--color-surface-container)]">
-                <div className="w-7 h-7 rounded-full gradient-primary text-[var(--color-on-primary)] flex items-center justify-center text-xs font-semibold shrink-0 select-none">
+              <div className="ml-2 flex items-center gap-2 pl-2">
+                <div
+                  aria-hidden
+                  className="w-7 h-7 rounded-full gradient-primary text-[var(--color-on-primary)] flex items-center justify-center text-xs font-semibold shrink-0 select-none"
+                >
                   {initials}
                 </div>
-                <LogoutButton />
+                <LogoutButton lang={lang} />
               </div>
             </nav>
           ) : (
-            <nav className="flex items-center gap-3 text-sm">
+            <nav className="flex items-center gap-2 text-sm">
               <Link
                 href="/my/login"
-                className="px-3 py-1.5 rounded-md text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)] transition-colors"
+                className="px-3 h-10 inline-flex items-center rounded-md text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)] transition-colors"
               >
-                Anmelden
+                {t.login}
               </Link>
               <Link
                 href="/my/signup"
-                className="gradient-primary text-[var(--color-on-primary)] px-4 py-1.5 rounded-md font-medium"
+                className="gradient-primary text-[var(--color-on-primary)] px-4 h-10 inline-flex items-center rounded-md font-medium"
               >
-                Registrieren
+                {t.register}
               </Link>
             </nav>
           )}
@@ -69,11 +84,9 @@ export default async function MyLayout({
       </header>
 
       {/* Extra bottom padding on mobile so content clears the fixed bottom nav */}
-      <main className={`flex-1 ${session ? "pb-16 sm:pb-0" : ""}`}>
-        {children}
-      </main>
+      <main className={`flex-1 ${session ? "pb-20 sm:pb-0" : ""}`}>{children}</main>
 
-      {session && <BottomNav />}
+      {session && <BottomNav lang={lang} />}
     </div>
   );
 }

@@ -4,8 +4,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CreditCard, Settings, LogOut } from "lucide-react";
 import { useState } from "react";
+import { getLoyaltyStrings, type GuestLang } from "@/lib/loyalty/guest-i18n";
 
-export function BottomNav() {
+export function BottomNav({ lang }: { lang: GuestLang }) {
+  const t = getLoyaltyStrings(lang).my;
   const pathname = usePathname();
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -21,35 +23,33 @@ export function BottomNav() {
   const items = [
     {
       href: "/my",
-      label: "Karten",
+      label: t.navCardsShort,
       icon: CreditCard,
       active: pathname === "/my" || pathname.startsWith("/my/cards"),
     },
     {
       href: "/my/settings",
-      label: "Einstellungen",
+      label: t.navSettings,
       icon: Settings,
       active: pathname === "/my/settings",
     },
   ];
 
   return (
-    <nav className="fixed bottom-0 inset-x-0 z-20 bg-[var(--color-surface)] border-t border-[var(--color-surface-container)] sm:hidden">
+    <nav className="fixed bottom-0 inset-x-0 z-20 bg-[var(--color-surface-container-lowest)] shadow-[0_-1px_0_var(--color-surface-container)] sm:hidden">
       <div className="flex items-stretch h-16 pb-[env(safe-area-inset-bottom)]">
         {items.map(({ href, label, icon: Icon, active }) => (
           <Link
             key={href}
             href={href}
-            className={`flex-1 flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors ${
+            aria-current={active ? "page" : undefined}
+            className={`flex-1 flex flex-col items-center justify-center gap-1 text-xs font-medium transition-colors ${
               active
                 ? "text-[var(--color-primary)]"
-                : "text-[var(--color-outline)] hover:text-[var(--color-on-surface)]"
+                : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
             }`}
           >
-            <Icon
-              className={`w-5 h-5 transition-transform ${active ? "scale-110" : ""}`}
-              strokeWidth={active ? 2.5 : 1.75}
-            />
+            <Icon className="w-5 h-5" strokeWidth={active ? 2.5 : 1.75} />
             {label}
           </Link>
         ))}
@@ -58,10 +58,10 @@ export function BottomNav() {
           type="button"
           onClick={handleLogout}
           disabled={loggingOut}
-          className="flex-1 flex flex-col items-center justify-center gap-1 text-[10px] font-medium text-[var(--color-outline)] hover:text-[var(--color-on-surface)] transition-colors disabled:opacity-40"
+          className="flex-1 flex flex-col items-center justify-center gap-1 text-xs font-medium text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] transition-colors disabled:opacity-40"
         >
           <LogOut className="w-5 h-5" strokeWidth={1.75} />
-          Abmelden
+          {t.logout}
         </button>
       </div>
     </nav>

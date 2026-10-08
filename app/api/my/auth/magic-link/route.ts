@@ -43,6 +43,7 @@ export async function POST(request: NextRequest) {
       id: guestAccounts.id,
       firstName: guestAccounts.firstName,
       email: guestAccounts.email,
+      locale: guestAccounts.locale,
     })
     .from(guestAccounts)
     .where(eq(guestAccounts.email, email))
@@ -57,6 +58,7 @@ export async function POST(request: NextRequest) {
         email: account.email,
         firstName: account.firstName,
         loginUrl,
+        lang: account.locale,
       });
     } catch (err) {
       console.error("[guest magic-link] failed:", err);

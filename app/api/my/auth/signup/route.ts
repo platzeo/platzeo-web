@@ -15,14 +15,15 @@ import {
 } from "@/lib/guest-auth";
 import { sendGuestMagicLinkEmail } from "@/lib/email";
 import { clientIp } from "@/lib/security";
+import { guestLangFromHeader } from "@/lib/loyalty/guest-i18n";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 
 const signupSchema = z.object({
-  email: z.string().email(),
-  firstName: z.string().trim().min(1),
-  lastName: z.string().trim().min(1),
-  phone: z.string().trim().optional(),
-  password: z.string().min(8).optional(),
+  email: z.string().trim().email().max(255),
+  firstName: z.string().trim().min(1).max(100),
+  lastName: z.string().trim().min(1).max(100),
+  phone: z.string().trim().max(50).optional(),
+  password: z.string().min(8).max(200).optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -57,17 +58,37 @@ export async function POST(request: NextRequest) {
   }
   const email = data.email.trim().toLowerCase();
 
-  // If any account already exists for this email, refuse. Silent hijack of
-  // a magic-link-only row by a third party posting a password used to be
-  // possible - require the real owner to use the magic-link / reset flow.
+  // The language of the pages the guest is using, kept with the account.
+  const lang = guestLangFromHeader(request.headers.get("accept-language"));
+  const baseUrl = process.env.AUTH_URL || "http://localhost:3000";
+
+  // An account with this address exists already. Nothing about it is
+  // changed: a third party posting a password must not take over a
+  // magic-link-only account. The answer is the same as for a new account,
+  // so the form does not tell who has an account; the owner of the address
+  // gets a sign-in link instead of a verification link.
   const [existing] = await db
-    .select({ id: guestAccounts.id })
+    .select({ id: guestAccounts.id, firstName: guestAccounts.firstName, locale: guestAccounts.locale })
     .from(guestAccounts)
     .where(eq(guestAccounts.email, email))
     .limit(1);
 
   if (existing) {
-    return Response.json({ error: "email_taken" }, { status: 409 });
+    const rlEmail = await rateLimitDb(`my:magic:email:${email}`, 3, 60 * 60_000);
+    if (rlEmail.ok) {
+      try {
+        const token = await issueMagicLinkToken(existing.id, "magic");
+        sendGuestMagicLinkEmail({
+          email,
+          firstName: existing.firstName,
+          loginUrl: `${baseUrl}/my/magic/${token}`,
+          lang: existing.locale,
+        }).catch((err) => console.error("[guest signup] sign-in link send failed:", err));
+      } catch (err) {
+        console.error("[guest signup] issue sign-in token failed:", err);
+      }
+    }
+    return Response.json({ ok: true, verificationRequired: true });
   }
 
   const { id: accountId } = await findOrCreateGuestAccount({
@@ -76,6 +97,8 @@ export async function POST(request: NextRequest) {
     lastName: data.lastName,
     phone: data.phone,
   });
+
+  await db.update(guestAccounts).set({ locale: lang }).where(eq(guestAccounts.id, accountId));
 
   if (data.password) {
     const passwordHash = await bcrypt.hash(data.password, 12);
@@ -100,12 +123,12 @@ export async function POST(request: NextRequest) {
   // not work either (login route).
   try {
     const verifyToken = await issueMagicLinkToken(accountId, "verify");
-    const baseUrl = process.env.AUTH_URL || "http://localhost:3000";
     const loginUrl = `${baseUrl}/my/magic/${verifyToken}?purpose=verify`;
     sendGuestMagicLinkEmail({
       email,
       firstName: data.firstName,
       loginUrl,
+      lang,
     }).catch((err) =>
       console.error("[guest signup] magic-link send failed:", err),
     );

@@ -2,88 +2,35 @@ import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import QRCode from "qrcode";
 import { ChevronLeft } from "lucide-react";
+import { and, eq } from "drizzle-orm";
 import { getGuestSession } from "@/lib/guest-auth";
 import { db } from "@/lib/db";
 import { loyaltyCards, loyaltyPrograms, restaurants } from "@/lib/db/schema";
-import { and, eq } from "drizzle-orm";
-import { isGoogleWalletConfigured } from "@/lib/loyalty/google-pass";
+import { DEFAULT_PRIMARY_COLOR, isValidHex, primaryFillColors } from "@/lib/booking-styling";
+import { DEFAULT_TIMEZONE } from "@/lib/dates";
+import { loyaltyAccessFor } from "@/lib/loyalty/access";
+import { cardProgress, effectiveCardStatus, isUuid } from "@/lib/loyalty/card-state";
+import { formatGuestDay, getLoyaltyStrings, guestUnitNames } from "@/lib/loyalty/guest-i18n";
+import { walletAvailability } from "@/lib/loyalty/wallet-config";
+import { appleWalletUrl, googleWalletUrl } from "@/lib/restaurant-url";
+import { myLang } from "../../_lib/lang";
 
 interface Props {
   params: Promise<{ cardId: string }>;
 }
 
-function StampGrid({
-  count,
-  required,
-  color,
-}: {
-  count: number;
-  required: number;
-  color: string;
-}) {
-  if (required > 20) {
-    const pct = Math.min(100, Math.round((count / required) * 100));
-    return (
-      <div className="mt-4">
-        <div className="flex justify-between text-xs text-white/70 mb-1.5">
-          <span>{count} Stempel gesammelt</span>
-          <span>{required} benötigt</span>
-        </div>
-        <div className="h-2 rounded-full bg-white/20 overflow-hidden">
-          <div
-            className="h-full rounded-full bg-white"
-            style={{ width: `${pct}%` }}
-          />
-        </div>
-      </div>
-    );
-  }
-
-  const cols = required <= 5 ? required : Math.ceil(required / 2);
-  return (
-    <div
-      className="mt-4 grid gap-2"
-      style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
-    >
-      {Array.from({ length: required }).map((_, i) => (
-        <div
-          key={i}
-          className={`aspect-square rounded-lg border-2 flex items-center justify-center transition-colors ${
-            i < count
-              ? "bg-white/90 border-white"
-              : "bg-white/10 border-white/30"
-          }`}
-        >
-          {i < count && (
-            <svg
-              className="w-3/5 h-3/5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke={color}
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <polyline points="20 6 9 17 4 12" />
-            </svg>
-          )}
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export default async function MyCardDetail({ params }: Props) {
   const user = await getGuestSession();
   const { cardId } = await params;
+  // Not a card id: there is no such card, and nothing to come back to after a login.
+  if (!isUuid(cardId)) notFound();
   if (!user) redirect(`/my/login?next=/my/cards/${cardId}`);
+  const lang = await myLang(user.id);
+  const strings = getLoyaltyStrings(lang);
+  const t = strings.my;
 
   const [row] = await db
-    .select({
-      card: loyaltyCards,
-      program: loyaltyPrograms,
-      restaurant: restaurants,
-    })
+    .select({ card: loyaltyCards, program: loyaltyPrograms, restaurant: restaurants })
     .from(loyaltyCards)
     .innerJoin(loyaltyPrograms, eq(loyaltyCards.programId, loyaltyPrograms.id))
     .innerJoin(restaurants, eq(loyaltyPrograms.restaurantId, restaurants.id))
@@ -92,110 +39,127 @@ export default async function MyCardDetail({ params }: Props) {
 
   if (!row) notFound();
   const { card, program, restaurant } = row;
-  const color = program.primaryColor || restaurant.primaryColor || "#14422b";
-  const qr = await QRCode.toDataURL(card.qrToken, {
-    errorCorrectionLevel: "M",
-    margin: 1,
-    width: 320,
-  });
-  const googleAvailable = isGoogleWalletConfigured();
+  const raw = program.primaryColor || restaurant.primaryColor;
+  const color = primaryFillColors(isValidHex(raw) ? raw : DEFAULT_PRIMARY_COLOR);
+  const units = guestUnitNames(program, lang);
+  const progress = cardProgress(card, program);
+  const status = effectiveCardStatus(card);
+  const usable = status === "active";
+  // A blocked or expired card shows no QR code: staff could not use it anyway.
+  const qr = usable ? await QRCode.toDataURL(card.qrToken, { errorCorrectionLevel: "M", margin: 2, width: 480 }) : null;
+  const wallet = walletAvailability();
+  const running = program.active && (await loyaltyAccessFor(restaurant.id)) === "full";
+  const logo = program.logoUrl || restaurant.logoUrl;
 
   return (
     <div className="max-w-lg mx-auto px-4 sm:px-6 py-6">
       <Link
         href="/my"
-        className="inline-flex items-center gap-1 text-sm text-[var(--color-outline)] hover:text-[var(--color-on-surface)] mb-5 transition-colors"
+        className="inline-flex items-center gap-1 min-h-11 text-sm text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] mb-3 transition-colors"
       >
         <ChevronLeft className="w-4 h-4" />
-        Alle Karten
+        {t.allCards}
       </Link>
 
-      {/* Main card */}
       <div
-        className="rounded-2xl p-6 text-white shadow-xl mb-4"
-        style={{ background: `linear-gradient(135deg, ${color}, ${color}cc)` }}
+        className="rounded-2xl p-6 mb-6"
+        style={{ background: `linear-gradient(135deg, ${color.fill}, ${color.container})`, color: color.on }}
       >
-        {/* Header */}
-        <div className="flex items-center gap-2 mb-1">
-          {restaurant.logoUrl && (
-            <img
-              src={restaurant.logoUrl}
-              alt=""
-              className="w-6 h-6 rounded object-cover"
-            />
+        <div className="flex items-center gap-2">
+          {logo && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={logo} alt="" className="w-6 h-6 rounded object-cover" />
           )}
-          <span className="text-sm font-medium opacity-90">
-            {restaurant.name}
-          </span>
+          <span className="text-sm font-medium break-words min-w-0">{restaurant.name}</span>
         </div>
 
-        <div className="text-xs uppercase tracking-wide opacity-60 mt-3">
-          {program.rewardTitle}
-        </div>
-
-        {/* Stamp grid or points */}
-        {program.mode === "stamp" ? (
-          <StampGrid
-            count={card.stampCount}
-            required={program.stampsRequired ?? 10}
-            color={color}
-          />
-        ) : (
-          <div className="mt-3">
-            <div className="text-4xl font-bold tabular-nums">
-              {card.pointsBalance}
-            </div>
-            <div className="text-sm opacity-70 mt-0.5">Punkte</div>
+        <p className="text-3xl font-bold tabular-nums mt-4">
+          {progress.target > 0
+            ? strings.ofTarget(progress.current, progress.target, units)
+            : strings.balance(progress.current, units)}
+        </p>
+        {progress.target > 0 && (
+          <div
+            className="h-2 rounded-full overflow-hidden mt-3"
+            style={{ backgroundColor: "rgba(127,127,127,0.35)" }}
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={progress.target}
+            aria-valuenow={Math.min(progress.current, progress.target)}
+          >
+            <div className="h-full rounded-full" style={{ width: `${progress.percent}%`, backgroundColor: color.on }} />
           </div>
         )}
-
-        {/* QR code + card number */}
-        <div className="mt-5 flex items-end justify-between gap-4">
-          <div className="font-mono text-[11px] opacity-60">{card.cardNumber}</div>
-          <img
-            src={qr}
-            alt="QR-Code"
-            className="w-24 h-24 rounded-lg bg-white p-1.5 shrink-0"
-          />
-        </div>
+        {program.rewardTitle && (
+          <p className="text-sm mt-3 break-words">
+            {progress.target > 0
+              ? progress.rewardReady
+                ? `${strings.rewardReady}: ${program.rewardTitle}`
+                : strings.missing(progress.missing, units, program.rewardTitle)
+              : program.rewardTitle}
+          </p>
+        )}
+        <p className="font-mono text-xs mt-4">{card.cardNumber}</p>
       </div>
 
-      {/* Wallet save */}
-      <div className="bg-white rounded-2xl border border-[var(--color-surface-container)] p-5">
-        <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-4">
-          Karte speichern
-        </p>
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          <a
-            href={`/api/${restaurant.slug}/loyalty/cards/${cardId}/apple.pkpass`}
-            aria-label="Zu Apple Wallet hinzufügen"
-            className="inline-block"
-          >
-            <img
-              src="/logos/wallet-badges/add-to-apple-wallet.svg"
-              alt="Zu Apple Wallet hinzufügen"
-              width={173}
-              height={54}
-              className="block h-[54px] w-auto"
-            />
-          </a>
-          {googleAvailable && (
-            <a
-              href={`/api/${restaurant.slug}/loyalty/cards/${cardId}/google-save`}
-              aria-label="Zu Google Wallet hinzufügen"
-              className="inline-block"
-            >
-              <img
-                src="/logos/wallet-badges/add-to-google-wallet.svg"
-                alt="Zu Google Wallet hinzufügen"
-                width={195}
-                height={54}
-                className="block h-[54px] w-auto"
-              />
-            </a>
+      {usable && qr ? (
+        <div className="flex flex-col items-center">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={qr} alt={strings.qrAlt} width={208} height={208} className="w-52 h-52 rounded-lg bg-white" />
+          <p className="text-sm text-[var(--color-on-surface-variant)] mt-2 text-center">{strings.qrHint}</p>
+          {progress.rewardReady && (
+            <p className="text-sm text-[var(--color-on-surface-variant)] mt-1 text-center">{strings.rewardReadyHint}</p>
           )}
         </div>
-      </div>
+      ) : (
+        <div role="status">
+          <p className="font-semibold text-[var(--color-error)]">
+            {status === "expired" ? strings.expiredTitle : strings.blockedTitle}
+          </p>
+          <p className="text-sm text-[var(--color-on-surface-variant)] mt-1">
+            {status === "expired" ? strings.expiredBody : strings.blockedBody}
+          </p>
+        </div>
+      )}
+
+      <p className="text-sm text-[var(--color-on-surface-variant)] mt-6">
+        {card.redeemedCount > 0 && strings.redeemedTimes(card.redeemedCount)}
+        {card.redeemedCount > 0 && card.expiresAt && usable && " · "}
+        {card.expiresAt && usable && strings.validUntil(formatGuestDay(card.expiresAt, lang, DEFAULT_TIMEZONE))}
+      </p>
+      {!running && usable && <p className="text-sm mt-2">{strings.pausedBody}</p>}
+
+      {usable && (wallet.apple || wallet.google) && (
+        <div className="mt-8">
+          <h2 className="text-sm font-semibold mb-3">{strings.saveToWallet}</h2>
+          <div className="flex flex-wrap items-center gap-3">
+            {wallet.apple && (
+              <a href={appleWalletUrl(restaurant.slug, card.id)} className="inline-block">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/logos/wallet-badges/add-to-apple-wallet.svg"
+                  alt={strings.appleAlt}
+                  width={173}
+                  height={54}
+                  className="block h-[54px] w-auto"
+                />
+              </a>
+            )}
+            {wallet.google && (
+              <a href={googleWalletUrl(restaurant.slug, card.id)} className="inline-block">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/logos/wallet-badges/add-to-google-wallet.svg"
+                  alt={strings.googleAlt}
+                  width={195}
+                  height={54}
+                  className="block h-[54px] w-auto"
+                />
+              </a>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

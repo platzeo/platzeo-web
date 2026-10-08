@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { getLoyaltyStrings, type GuestLang } from "@/lib/loyalty/guest-i18n";
 
-export function LogoutButton() {
+export function LogoutButton({ lang }: { lang: GuestLang }) {
+  const t = getLoyaltyStrings(lang).my;
   const [loading, setLoading] = useState(false);
 
   async function handleLogout() {
@@ -21,9 +23,9 @@ export function LogoutButton() {
       type="button"
       onClick={handleLogout}
       disabled={loading}
-      className="px-2 py-1 text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] transition-colors disabled:opacity-50"
+      className="px-2 h-10 text-sm text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] transition-colors disabled:opacity-50"
     >
-      {loading ? "Abmelden..." : "Abmelden"}
+      {loading ? t.loggingOut : t.logout}
     </button>
   );
 }
