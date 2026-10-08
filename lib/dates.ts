@@ -109,3 +109,48 @@ export function dayOfWeekStr(dateStr: string): number {
   const [y, m, d] = dateStr.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
 }
+
+/**
+ * True for a YYYY-MM-DD string that names a real calendar day (not
+ * 2026-02-30). Years before 0100 are refused: `Date.UTC`, which the helpers
+ * here calculate with, reads them as 19xx.
+ */
+export function isDateStr(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split("-").map(Number);
+  if (y < 100) return false;
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+}
+
+/**
+ * Whole calendar days from `from` to `to` (both YYYY-MM-DD); negative when
+ * `to` is the earlier day. Pure date arithmetic, no TZ.
+ */
+export function daysBetweenStr(from: string, to: string): number {
+  const [fy, fm, fd] = from.split("-").map(Number);
+  const [ty, tm, td] = to.split("-").map(Number);
+  return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86_400_000);
+}
+
+/** Every calendar day from `from` to `to`, both included. Empty when `to` is earlier. */
+export function eachDayStr(from: string, to: string): string[] {
+  const count = daysBetweenStr(from, to) + 1;
+  const days: string[] = [];
+  for (let i = 0; i < count; i++) days.push(addDaysStr(from, i));
+  return days;
+}
+
+/**
+ * The instants that bound the calendar days `from` to `to` (both included) in
+ * `tz`: from local midnight of `from` up to, but not including, local midnight
+ * after `to`. Compare with `>= start` and `< end`. A single day is 23 or 25
+ * hours long when the clocks change.
+ */
+export function zonedDayRange(
+  from: string,
+  to: string = from,
+  tz: string = DEFAULT_TIMEZONE,
+): { start: Date; end: Date } {
+  return { start: zonedMidnight(from, tz), end: zonedMidnight(addDaysStr(to, 1), tz) };
+}

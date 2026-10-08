@@ -7,39 +7,23 @@ import {
   loyaltyRewards,
   guests,
 } from "@/lib/db/schema";
-import { eq, and, gte, lte, sql, desc } from "drizzle-orm";
+import { eq, and, gte, lt, sql, desc } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
-
-function isoDate(d: Date): string {
-  return d.toISOString().split("T")[0];
-}
-
-function parseDateParam(value: string | null, fallback: string): string {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return fallback;
-  return value;
-}
+import { analyticsRange, restaurantDaySql } from "@/lib/analytics/range";
 
 export async function GET(request: NextRequest) {
   const ctx = await authorize("analytics.read");
   if (ctx instanceof Response) return ctx;
   const restaurantId = ctx.restaurantId;
 
-  const today = new Date();
-  const defaultFrom = new Date(today);
-  defaultFrom.setDate(today.getDate() - 29);
-
-  const from = parseDateParam(
+  // Transactions and cards are stored as instants. The range is cut at the
+  // restaurant's midnight (start of `from` up to, not including, the midnight
+  // after `to`) and the daily series is grouped by the restaurant's day.
+  const { from, to, start: fromDate, end: toExclusive, days } = analyticsRange(
     request.nextUrl.searchParams.get("from"),
-    isoDate(defaultFrom),
-  );
-  const to = parseDateParam(
     request.nextUrl.searchParams.get("to"),
-    isoDate(today),
   );
-
-  const fromDate = new Date(from + "T00:00:00Z");
-  const toExclusive = new Date(to + "T00:00:00Z");
-  toExclusive.setUTCDate(toExclusive.getUTCDate() + 1);
+  const transactionDay = restaurantDaySql(loyaltyTransactions.createdAt);
 
   const [program] = await db
     .select()
@@ -57,7 +41,7 @@ export async function GET(request: NextRequest) {
   const txInRange = and(
     eq(loyaltyCards.programId, program.id),
     gte(loyaltyTransactions.createdAt, fromDate),
-    lte(loyaltyTransactions.createdAt, toExclusive),
+    lt(loyaltyTransactions.createdAt, toExclusive),
   );
 
   const [
@@ -93,7 +77,7 @@ export async function GET(request: NextRequest) {
         and(
           eq(loyaltyCards.programId, program.id),
           gte(loyaltyCards.issuedAt, fromDate),
-          lte(loyaltyCards.issuedAt, toExclusive),
+          lt(loyaltyCards.issuedAt, toExclusive),
         ),
       ),
 
@@ -112,7 +96,7 @@ export async function GET(request: NextRequest) {
     // Daily transaction timeline (earn vs redeem)
     db
       .select({
-        date: sql<string>`to_char(${loyaltyTransactions.createdAt} at time zone 'UTC', 'YYYY-MM-DD')`,
+        date: transactionDay,
         earn: sql<number>`count(*) filter (where ${loyaltyTransactions.type} = 'earn')::int`,
         redeem: sql<number>`count(*) filter (where ${loyaltyTransactions.type} = 'redeem')::int`,
         earnDelta: sql<number>`coalesce(sum(${loyaltyTransactions.delta}) filter (where ${loyaltyTransactions.type} = 'earn'), 0)::int`,
@@ -121,8 +105,8 @@ export async function GET(request: NextRequest) {
       .from(loyaltyTransactions)
       .innerJoin(loyaltyCards, eq(loyaltyTransactions.cardId, loyaltyCards.id))
       .where(txInRange)
-      .groupBy(sql`to_char(${loyaltyTransactions.createdAt} at time zone 'UTC', 'YYYY-MM-DD')`)
-      .orderBy(sql`to_char(${loyaltyTransactions.createdAt} at time zone 'UTC', 'YYYY-MM-DD')`),
+      .groupBy(transactionDay)
+      .orderBy(transactionDay),
 
     // Top 10 guests by current balance
     db
@@ -174,7 +158,7 @@ export async function GET(request: NextRequest) {
           eq(loyaltyCards.programId, program.id),
           eq(loyaltyTransactions.type, "redeem"),
           gte(loyaltyTransactions.createdAt, fromDate),
-          lte(loyaltyTransactions.createdAt, toExclusive),
+          lt(loyaltyTransactions.createdAt, toExclusive),
         ),
       )
       .groupBy(sql`coalesce(${loyaltyTransactions.note}, '(unbenannt)')`)
@@ -206,10 +190,7 @@ export async function GET(request: NextRequest) {
     earnDelta: number;
     redeemDelta: number;
   }> = [];
-  const start = new Date(from + "T00:00:00");
-  const end = new Date(to + "T00:00:00");
-  for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
-    const key = isoDate(d);
+  for (const key of days) {
     const row = dailyMap.get(key);
     filledDaily.push({
       date: key,

@@ -3,32 +3,17 @@ import { db } from "@/lib/db";
 import { reservations, guests } from "@/lib/db/schema";
 import { eq, and, gte, lte, sql, desc } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
-
-function isoDate(d: Date): string {
-  return d.toISOString().split("T")[0];
-}
-
-function parseDateParam(value: string | null, fallback: string): string {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return fallback;
-  return value;
-}
+import { analyticsRange, restaurantInstantSql } from "@/lib/analytics/range";
 
 export async function GET(request: NextRequest) {
   const ctx = await authorize("analytics.read");
   if (ctx instanceof Response) return ctx;
   const restaurantId = ctx.restaurantId;
 
-  const today = new Date();
-  const defaultFrom = new Date(today);
-  defaultFrom.setDate(today.getDate() - 29);
-
-  const from = parseDateParam(
+  // Days in the restaurant's calendar; the default ends on its today.
+  const { from, to, days } = analyticsRange(
     request.nextUrl.searchParams.get("from"),
-    isoDate(defaultFrom)
-  );
-  const to = parseDateParam(
-    request.nextUrl.searchParams.get("to"),
-    isoDate(today)
+    request.nextUrl.searchParams.get("to")
   );
 
   const baseWhere = and(
@@ -139,7 +124,8 @@ export async function GET(request: NextRequest) {
 
     db
       .select({
-        avgHours: sql<number>`coalesce(round(avg(extract(epoch from ((${reservations.date} + ${reservations.time})::timestamp - ${reservations.createdAt})) / 3600)::numeric, 1)::float, 0)`,
+        // date + time are restaurant wall-clock time, created_at is an instant.
+        avgHours: sql<number>`coalesce(round(avg(extract(epoch from (${restaurantInstantSql(reservations.date, reservations.time)} - ${reservations.createdAt})) / 3600)::numeric, 1)::float, 0)`,
       })
       .from(reservations)
       .where(countedWhere),
@@ -187,10 +173,7 @@ export async function GET(request: NextRequest) {
     noShow: number;
   }> = [];
   const dailyMap = new Map(daily.map((d) => [d.date as string, d]));
-  const start = new Date(from + "T00:00:00");
-  const end = new Date(to + "T00:00:00");
-  for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
-    const key = isoDate(d);
+  for (const key of days) {
     const row = dailyMap.get(key);
     filledDaily.push({
       date: key,
