@@ -226,6 +226,28 @@ describe("webhooks: what is refused on save", () => {
     expect(res.status).toBe(400);
     expect(res.json<ErrorBody>().code).toBe("WEBHOOK_URL_NOT_PUBLIC");
   });
+
+  it("an address whose name is not found is saved with a warning, on create and on update (V2M-1)", async () => {
+    type Saved = { id: string; url: string; warning?: { code: string; field: string; message: string } };
+    // `.test` resolves nowhere (RFC 6761): what a typing mistake in the host looks like.
+    const created = await create({ name: "Tippfehler", url: "https://hooks.s2mp-unbekannt.test/platzeo", events: ["guest.updated"] });
+    expect(created.status, created.body).toBe(201);
+    const body = created.json<Saved>();
+    expect(body.warning).toMatchObject({ code: "WEBHOOK_HOST_UNRESOLVED", field: "url" });
+    expect(body.warning?.message).toContain("konnte nicht erreicht werden");
+    expect(body.warning?.message).toContain("gespeichert");
+
+    const renamed = await request(`/api/admin/webhooks/${body.id}`, { method: "PATCH", jar: owner, json: { name: "Tippfehler 2" } });
+    expect(renamed.json<Saved>().warning).toBeUndefined();
+    const moved = await request(`/api/admin/webhooks/${body.id}`, {
+      method: "PATCH",
+      jar: owner,
+      json: { url: "https://hooks.s2mp-auch-unbekannt.test/platzeo" },
+    });
+    expect(moved.status, moved.body).toBe(200);
+    expect(moved.json<Saved>().warning?.code).toBe("WEBHOOK_HOST_UNRESOLVED");
+    await request(`/api/admin/webhooks/${body.id}`, { method: "DELETE", jar: owner });
+  });
 });
 
 describe("webhooks: ids", () => {

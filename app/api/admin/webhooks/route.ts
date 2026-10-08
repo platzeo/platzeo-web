@@ -32,8 +32,8 @@ export async function POST(request: NextRequest) {
   const input = parseWebhookInput(body, "create");
   if (input instanceof Response) return input;
   // A public-looking name that leads into a private network (AR-11).
-  const hostRefused = await webhookHostRefusal(input.url);
-  if (hostRefused) return hostRefused;
+  const host = await webhookHostRefusal(input.url);
+  if (host.refused) return host.refused;
 
   const [created] = await db
     .insert(webhooks)
@@ -63,5 +63,6 @@ export async function POST(request: NextRequest) {
   });
 
   // The one answer that carries the whole secret, so it can be copied now.
-  return Response.json(created, { status: 201 });
+  // `warning` is there when the host of the address gave no answer (V2M-1).
+  return Response.json(host.warning ? { ...created, warning: host.warning } : created, { status: 201 });
 }

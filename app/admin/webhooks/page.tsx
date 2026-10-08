@@ -205,6 +205,8 @@ export default function WebhooksPage() {
   const [rotating, setRotating] = useState<Webhook | null>(null);
   const [busy, setBusy] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
+  // Webhooks whose address gave no answer when they were saved (V2M-1), by id.
+  const [hostWarnings, setHostWarnings] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     try {
@@ -364,6 +366,7 @@ export default function WebhooksPage() {
                 <WebhookCard
                   key={h.id}
                   hook={h}
+                  hostWarning={hostWarnings[h.id]}
                   events={events}
                   canManage={canManage}
                   expanded={expandedId === h.id}
@@ -427,7 +430,14 @@ export default function WebhooksPage() {
             setEditingId(null);
           }}
           onRotate={askRotate}
-          onSaved={async (created) => {
+          hostWarning={editingId ? hostWarnings[editingId] : undefined}
+          onSaved={async (saved, created) => {
+            setHostWarnings((known) => {
+              const next = { ...known };
+              if (saved.warning) next[saved.id] = saved.warning;
+              else delete next[saved.id];
+              return next;
+            });
             if (created) setRevealed({ secret: created.secret, rotated: false, name: created.name });
             else showNotice({ text: "Webhook gespeichert." });
             setModalMode(null);
@@ -605,6 +615,7 @@ function EmptyState({ onCreate }: { onCreate: (() => void) | null }) {
 
 function WebhookCard({
   hook,
+  hostWarning,
   events,
   canManage,
   expanded,
@@ -616,6 +627,8 @@ function WebhookCard({
   onReload,
 }: {
   hook: Webhook;
+  /** Set when the address gave no answer at the last save. */
+  hostWarning?: string;
   events: EventOption[];
   canManage: boolean;
   expanded: boolean;
@@ -711,6 +724,11 @@ function WebhookCard({
             <p className="text-xs text-[var(--color-on-surface-variant)] mt-1.5 font-mono break-all">
               {hook.method} {hook.url}
             </p>
+            {hostWarning && (
+              <p role="status" data-testid="webhook-host-warning" className="text-xs text-[var(--color-error)] mt-1.5 leading-relaxed">
+                {hostWarning}
+              </p>
+            )}
             {hook.description && (
               <p className="text-xs text-[var(--color-on-surface-variant)] mt-1.5 line-clamp-2">
                 {hook.description}
@@ -1084,9 +1102,16 @@ function checkForm(form: FormState): FieldErrors {
   return errors;
 }
 
+/** The sentence a save answered with when the host of the address gave no answer (V2M-1). */
+function savedHostWarning(saved: unknown): string | null {
+  const warning = (saved as { warning?: { message?: unknown } } | null)?.warning;
+  return warning && typeof warning.message === "string" ? warning.message : null;
+}
+
 function WebhookModal({
   mode,
   editingHook,
+  hostWarning,
   events,
   onClose,
   onRotate,
@@ -1094,10 +1119,15 @@ function WebhookModal({
 }: {
   mode: "create" | "edit";
   editingHook: Webhook | null;
+  /** What the last save said about the address of `editingHook`. */
+  hostWarning?: string;
   events: EventOption[];
   onClose: () => void;
   onRotate: (hook: Webhook) => void;
-  onSaved: (created?: { secret: string; name: string }) => Promise<void>;
+  onSaved: (
+    saved: { id: string; warning: string | null },
+    created?: { secret: string; name: string },
+  ) => Promise<void>;
 }) {
   const [initial] = useState<FormState>(() => formFromHook(editingHook));
   const [form, setForm] = useState<FormState>(initial);
@@ -1182,10 +1212,13 @@ function WebhookModal({
     try {
       if (mode === "create") {
         const created = await api.admin.createWebhook(payload);
-        await onSaved({ secret: created.secret, name: created.name });
+        await onSaved(
+          { id: created.id, warning: savedHostWarning(created) },
+          { secret: created.secret, name: created.name },
+        );
       } else if (editingHook) {
-        await api.admin.updateWebhook(editingHook.id, payload);
-        await onSaved();
+        const updated = await api.admin.updateWebhook(editingHook.id, payload);
+        await onSaved({ id: editingHook.id, warning: savedHostWarning(updated) });
       }
     } catch (e) {
       if (e instanceof ApiError && e.fieldErrors && Object.keys(e.fieldErrors).length > 0) {
@@ -1257,6 +1290,11 @@ function WebhookModal({
           {!errors.url && (
             <p id="webhook-url-hint" className="text-xs text-[var(--color-on-surface-variant)] mt-1">
               Öffentlich erreichbare Adresse, die mit https:// beginnt.
+            </p>
+          )}
+          {!errors.url && hostWarning && editingHook && form.url.trim() === editingHook.url && (
+            <p role="status" className="text-xs text-[var(--color-error)] mt-1 leading-relaxed">
+              {hostWarning}
             </p>
           )}
         </div>

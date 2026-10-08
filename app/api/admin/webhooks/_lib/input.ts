@@ -64,18 +64,40 @@ export function webhookUrlRefusal(url: string): { code: UrlRefusal; reason: stri
 export const WEBHOOK_HOST_PRIVATE =
   "Der Name dieser Adresse führt in ein privates Netz oder auf den eigenen Rechner. Ein Webhook braucht eine Adresse, die aus dem Internet erreichbar ist.";
 
+export const WEBHOOK_HOST_UNRESOLVED =
+  "Die Adresse konnte nicht erreicht werden: Der Name wurde nicht gefunden. Bitte prüfen Sie die Schreibweise. Der Webhook ist gespeichert; Zustellungen schlagen fehl, bis die Adresse erreichbar ist.";
+
+/** What a saved webhook's answer carries when its host gave no answer. */
+export type WebhookHostWarning = { code: "WEBHOOK_HOST_UNRESOLVED"; field: "url"; message: string };
+
 /**
  * The second check of a target address, by where its name leads: the 400 to
- * send when the host resolves to a private address, otherwise null. A name
- * that does not resolve right now is saved; the delivery log reports it.
+ * send when the host resolves to a private address. A name that does not
+ * resolve right now is saved all the same (a DNS hiccup must not keep
+ * anybody from saving), but the answer says so: a typing mistake in the
+ * host looks exactly like this, and every delivery fails until the name is
+ * known. `warning` goes into the answer of create and update.
  */
-export async function webhookHostRefusal(url: string): Promise<Response | null> {
-  if ((await webhookHostCheck(url)) !== "private") return null;
-  return apiError("WEBHOOK_URL_NOT_PUBLIC", {
-    error: WEBHOOK_HOST_PRIVATE,
-    errors: { url: WEBHOOK_HOST_PRIVATE },
-    reason: "private_ip",
-  });
+export async function webhookHostRefusal(
+  url: string,
+): Promise<{ refused: Response } | { refused: null; warning: WebhookHostWarning | null }> {
+  const verdict = await webhookHostCheck(url);
+  if (verdict === "private") {
+    return {
+      refused: apiError("WEBHOOK_URL_NOT_PUBLIC", {
+        error: WEBHOOK_HOST_PRIVATE,
+        errors: { url: WEBHOOK_HOST_PRIVATE },
+        reason: "private_ip",
+      }),
+    };
+  }
+  return {
+    refused: null,
+    warning:
+      verdict === "unresolved"
+        ? { code: "WEBHOOK_HOST_UNRESOLVED", field: "url", message: WEBHOOK_HOST_UNRESOLVED }
+        : null,
+  };
 }
 
 // ── Custom headers ──────────────────────────────────────────────────
