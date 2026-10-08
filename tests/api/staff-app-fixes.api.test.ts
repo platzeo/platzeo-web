@@ -97,6 +97,21 @@ describe("why a session ended", () => {
     await db.delete(schema.userRestaurants).where(eq(schema.userRestaurants.userId, second.user.id));
     expect(body(await session(kept.token))).toMatchObject({ code: "UNAUTHENTICATED", reason: "removed_from_team" });
 
+    // The account itself was deleted by the platform: device and session
+    // rows go by cascade, and the tablet hears the same reason.
+    const deleted = await createUser({ role: "viewer", orgId: world.orgA.id });
+    await addMember(deleted.user.id, world.a1.restaurant.id, "service");
+    const gone = await pairDevice(deleted.user.id, world.a1.restaurant.id);
+    const deletion = await request(`/api/platform/users/${deleted.user.id}`, {
+      method: "DELETE",
+      jar: await sessionOf(world.platformAdmin),
+    });
+    expect(deletion.status, deletion.body).toBe(200);
+    expect(await db.select().from(schema.staffDevices).where(eq(schema.staffDevices.id, gone.deviceId))).toEqual([]);
+    res = await session(gone.token);
+    expect(res.status).toBe(401);
+    expect(body(res)).toMatchObject({ code: "UNAUTHENTICATED", reason: "removed_from_team" });
+
     // Ran out of time.
     const old = await pairDevice(world.members.host.user.id, world.a1.restaurant.id);
     await db.update(schema.oauthTokens).set({ expiresAt: new Date(Date.now() - 60_000) }).where(eq(schema.oauthTokens.deviceId, old.deviceId));

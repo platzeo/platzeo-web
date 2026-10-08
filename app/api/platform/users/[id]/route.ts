@@ -1,7 +1,7 @@
 import { type NextRequest } from "next/server";
 import { API_ERRORS, apiError, fieldErrors, validationError } from "@/lib/api-errors";
 import { db } from "@/lib/db";
-import { users, organisations } from "@/lib/db/schema";
+import { users, organisations, staffDevices } from "@/lib/db/schema";
 import { eq, inArray } from "drizzle-orm";
 import { restaurants } from "@/lib/db/schema";
 import { authorize } from "@/lib/permissions/authorize";
@@ -16,6 +16,7 @@ import { change, recordEvent, touched } from "@/lib/events";
 import { personName } from "@/lib/events/actor";
 import { organisationName } from "@/lib/events/billing";
 import { restaurantsWhereLastOwner } from "@/lib/permissions/team";
+import { noteDeviceSessionsOfLeaver } from "@/lib/permissions/ended-device-sessions";
 import { userUpdateApiSchema } from "@/lib/validations";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { pendingEmailChange, requestEmailChange } from "@/lib/email-change";
@@ -315,8 +316,18 @@ export async function DELETE(
   }
 
   // Memberships, devices and tokens cascade via FK. API keys the account
-  // created stay with their restaurant.
-  await db.delete(users).where(eq(users.id, id));
+  // created stay with their restaurant. The sessions of the person's
+  // staff-app devices are noted first, so that a tablet which asks for its
+  // session afterwards hears that its person left the team and not that
+  // somebody unpaired the tablet (MA-19).
+  await db.transaction(async (tx) => {
+    const devices = await tx
+      .select({ id: staffDevices.id })
+      .from(staffDevices)
+      .where(eq(staffDevices.userId, id));
+    await noteDeviceSessionsOfLeaver(tx, devices.map((d) => d.id));
+    await tx.delete(users).where(eq(users.id, id));
+  });
 
   await recordEvent(scope, {
     action: "platform.user.deleted",
