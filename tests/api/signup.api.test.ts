@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
+import { PLAN_IDS, TRIAL_DAYS } from "@/lib/billing/plans";
 import { login, sessionOf, tryLogin } from "../helpers/auth";
 import { db, resetDb, schema } from "../helpers/db";
 import { TEST_ORIGIN, uniqueEmail, uniqueSlug } from "../helpers/env";
@@ -156,6 +157,70 @@ describe("signup to first login", () => {
     const res = await tenantRequest(body.slug, "/");
     expect(res.status).toBe(200);
     expect(res.body).toContain(body.restaurantName);
+  });
+});
+
+// The pricing page sends visitors to /signup?plan=<id>, and the form passes
+// the plan on. It is only noted: every plan starts with the same trial.
+describe("signup with a plan from the pricing page", () => {
+  async function organisationOf(restaurantId: string) {
+    const [restaurant] = await db
+      .select()
+      .from(schema.restaurants)
+      .where(eq(schema.restaurants.id, restaurantId));
+    const [org] = await db
+      .select()
+      .from(schema.organisations)
+      .where(eq(schema.organisations.id, restaurant.orgId!));
+    return { restaurant, org };
+  }
+
+  it.each(PLAN_IDS)("stores the plan %s on the organisation and starts the same trial", async (plan) => {
+    const res = await request("/api/signup", { json: signupBody({ plan }) });
+    expect(res.status, res.body).toBe(201);
+    const { restaurant, org } = await organisationOf(res.json<{ restaurantId: string }>().restaurantId);
+    expect(org).toMatchObject({
+      plan,
+      billingStatus: "trialing",
+      billingExempt: false,
+      stripeSubscriptionId: null,
+    });
+    expect(restaurant.plan).toBe(plan);
+    const trialDays = (org.trialEndsAt!.getTime() - Date.now()) / 86_400_000;
+    expect(trialDays).toBeGreaterThan(TRIAL_DAYS);
+    expect(trialDays).toBeLessThanOrEqual(TRIAL_DAYS + 1);
+  });
+
+  it("starts as Starter when no plan is sent", async () => {
+    const res = await request("/api/signup", { json: signupBody() });
+    expect(res.status, res.body).toBe(201);
+    const { restaurant, org } = await organisationOf(res.json<{ restaurantId: string }>().restaurantId);
+    expect(org.plan).toBe("starter");
+    expect(restaurant.plan).toBe("starter");
+  });
+
+  it.each([["a name that is no plan", "gold"], ["the display name instead of the id", "Max"], ["a number", 2], ["null", null]])(
+    "refuses %s, names the field and creates nothing",
+    async (_label, plan) => {
+      const body = signupBody({ plan });
+      const res = await request("/api/signup", { json: body });
+      expect(res.status).toBe(400);
+      expect(res.json<{ errors: Record<string, string> }>().errors).toEqual({ plan: "Unbekannter Tarif" });
+      expect(await db.select().from(schema.users).where(eq(schema.users.email, body.email))).toEqual([]);
+      expect(await db.select().from(schema.restaurants).where(eq(schema.restaurants.slug, body.slug))).toEqual([]);
+    },
+  );
+
+  it("answers a known address the same way when a plan is sent, and leaves its plan alone", async () => {
+    const first = signupBody({ plan: "starter" });
+    const created = await request("/api/signup", { json: first });
+    expect(created.status).toBe(201);
+
+    const again = await request("/api/signup", { json: signupBody({ email: first.email, plan: "kette" }) });
+    expect(again.status).toBe(201);
+    expect(Object.keys(again.json<object>()).sort()).toEqual(Object.keys(created.json<object>()).sort());
+    const { org } = await organisationOf(created.json<{ restaurantId: string }>().restaurantId);
+    expect(org.plan).toBe("starter");
   });
 });
 

@@ -1,16 +1,21 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { use, useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
   ArrowRight,
-  Check,
   Loader2,
+  Mail,
   Minus,
   Plus,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { PLANS, TRIAL_DAYS, isPlanId } from "@/lib/billing/plans";
+import { euro, quotaText, restaurantsText } from "@/lib/billing/plan-texts";
+
+/** How long the link in the invite mail works (app/api/signup/route.ts). */
+const INVITE_LINK_HOURS = 72;
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -201,13 +206,25 @@ function NumberStepper({
 
 // ─── Main component ───────────────────────────────────────────────────
 
-export default function SignupPage() {
+export default function SignupPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  // The pricing page links here with ?plan=<id>. The plan is only noted on
+  // the organisation: the trial is the same for every plan, and nothing is
+  // charged until the owner books the plan on the billing page.
+  const query = use(searchParams);
+  const planParam = Array.isArray(query.plan) ? query.plan[0] : query.plan;
+  const chosenPlan = isPlanId(planParam) ? PLANS[planParam] : null;
+
   const [step, setStep] = useState<Step>(1);
   const [visible, setVisible] = useState(true);
   const [loading, setLoading] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [slugEdited, setSlugEdited] = useState(false);
+  const [sentTo, setSentTo] = useState("");
 
   const [form, setForm] = useState<SignupForm>({
     firstName: "",
@@ -306,6 +323,7 @@ export default function SignupPage() {
           confirmationMode: payload.confirmationMode,
           slotIntervalMinutes: payload.slotIntervalMinutes,
           maxPartySize: payload.maxPartySize,
+          plan: chosenPlan?.id,
         }),
       });
 
@@ -322,9 +340,10 @@ export default function SignupPage() {
         return;
       }
 
-      // Show success screen; user must click the invite email link to set a
-      // password and sign in for the first time.
-      void data;
+      // The account has no password yet: the next step is the link in the
+      // invite mail. An address that already has an account gets the same
+      // answer and a different mail, so the screen must fit both cases.
+      setSentTo(payload.email.trim());
       goToStep("success");
     } catch {
       setSubmitError(
@@ -361,22 +380,48 @@ export default function SignupPage() {
                     "popIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards",
                 }}
               >
-                <Check className="w-10 h-10 text-white" strokeWidth={2.5} />
+                <Mail className="w-9 h-9 text-white" strokeWidth={2} />
               </div>
             </div>
-            <div className="space-y-2">
+            <div className="space-y-3">
               <h1 className="font-display text-2xl font-bold text-[var(--color-on-surface)]">
-                Konto erstellt!
+                Bitte prüfen Sie Ihr Postfach
               </h1>
               <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">
-                Ihr 14-Tage-Test läuft. Sie werden zu Ihrem Dashboard
-                weitergeleitet.
+                Wir haben eine E-Mail an{" "}
+                <strong className="font-semibold text-[var(--color-on-surface)] break-all">
+                  {sentTo}
+                </strong>{" "}
+                gesendet. Mit dem Link darin geht es weiter.
+              </p>
+              <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">
+                Für ein neues Konto legen Sie über diesen Link innerhalb von{" "}
+                {INVITE_LINK_HOURS} Stunden Ihr Passwort fest und melden sich
+                danach an.
+              </p>
+              <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">
+                Die Testphase dauert {TRIAL_DAYS} Tage. Es wird nichts
+                automatisch abgebucht: Einen Tarif buchen Sie nach der
+                Anmeldung auf der Seite „Abrechnung“.
               </p>
             </div>
-            <div className="flex items-center justify-center gap-2 text-sm text-[var(--color-outline)]">
-              <Loader2 className="w-4 h-4 animate-spin" />
-              Wird geladen…
-            </div>
+            <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">
+              Nichts angekommen? Sehen Sie bitte im Spam-Ordner nach. Einen
+              neuen Link erhalten Sie über{" "}
+              <Link
+                href="/forgot-password"
+                className="whitespace-nowrap font-medium text-[var(--color-primary)] underline underline-offset-2"
+              >
+                Passwort vergessen
+              </Link>
+              .
+            </p>
+            <Link
+              href="/login"
+              className="inline-flex text-sm font-medium text-[var(--color-primary)] hover:opacity-80 transition-opacity"
+            >
+              Zur Anmeldung
+            </Link>
           </div>
         </div>
       </div>
@@ -465,6 +510,34 @@ export default function SignupPage() {
             <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">
               {meta.subtitle}
             </p>
+            {currentStep === 1 && (
+              <div className="mt-5 space-y-2 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+                {chosenPlan && (
+                  <p>
+                    Gewählter Tarif:{" "}
+                    <strong className="font-semibold text-[var(--color-on-surface)]">
+                      {chosenPlan.name}
+                    </strong>
+                    , {euro(chosenPlan.priceCents)} pro Monat,{" "}
+                    {restaurantsText(chosenPlan)}, {quotaText(chosenPlan)}.{" "}
+                    <Link
+                      href="/preise"
+                      className="font-medium text-[var(--color-primary)] underline underline-offset-2"
+                    >
+                      Anderen Tarif wählen
+                    </Link>
+                  </p>
+                )}
+                <p>
+                  Die Testphase dauert {TRIAL_DAYS} Tage, ist kostenlos, hat
+                  kein Reservierungslimit und enthält das Treueprogramm. Es
+                  wird nichts automatisch abgebucht:{" "}
+                  {chosenPlan ? "Den Tarif" : "Einen Tarif"} buchen Sie selbst
+                  auf der Seite „Abrechnung“, vor oder nach dem Ende der
+                  Testphase.
+                </p>
+              </div>
+            )}
           </div>
 
           {/* ── Step 1: Grundlagen ────────────────────────────── */}
@@ -511,7 +584,8 @@ export default function SignupPage() {
                   <ArrowRight className="w-4 h-4" />
                 </button>
                 <p className="text-center text-xs text-[var(--color-outline)]">
-                  Keine Kreditkarte · 14 Tage kostenlos · Jederzeit kündbar
+                  Keine Kreditkarte · {TRIAL_DAYS} Tage kostenlos · Jederzeit
+                  kündbar
                 </p>
               </div>
             </div>
@@ -652,7 +726,7 @@ export default function SignupPage() {
                     </>
                   ) : (
                     <>
-                      14-Tage-Test starten
+                      {TRIAL_DAYS}-Tage-Test starten
                       <ArrowRight className="w-4 h-4" />
                     </>
                   )}

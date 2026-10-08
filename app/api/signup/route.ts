@@ -19,6 +19,7 @@ import {
   rateLimit,
 } from "@/lib/security";
 import { createTrialOrganisation } from "@/lib/billing/organisation";
+import { isPlanId, type PlanId } from "@/lib/billing/plans";
 import { isReservedSlug, SLUG_MAX_LENGTH, SLUG_MIN_LENGTH } from "./reserved-slugs";
 
 // Length limits follow the column sizes, so nothing reaches the database
@@ -53,6 +54,10 @@ const signupSchema = z.object({
     .default("instant"),
   slotIntervalMinutes: z.number().int().min(5).max(240).optional().default(30),
   maxPartySize: z.number().int().min(1).max(100).optional().default(8),
+  // The plan the visitor picked on the pricing page. It is only noted on the
+  // organisation; nothing is charged until the owner books it on the billing
+  // page. Without it the organisation starts as Starter.
+  plan: z.custom<PlanId>(isPlanId, "Unbekannter Tarif").optional(),
 });
 
 function fieldErrors(error: z.ZodError): Record<string, string> {
@@ -149,6 +154,7 @@ export async function POST(request: NextRequest) {
       const org = await createTrialOrganisation(tx, {
         name: data.restaurantName,
         billingEmail: data.email,
+        plan: data.plan,
       });
 
       const [restaurant] = await tx
@@ -162,7 +168,8 @@ export async function POST(request: NextRequest) {
           phone: data.phone ?? "",
           email: data.email,
           ownerEmail: data.email,
-          plan: "starter",
+          // Same value as the organisation, which is the one billing reads.
+          plan: org.plan,
           // Operational status only; the trial lives on the organisation.
           status: "active",
           confirmationMode: data.confirmationMode,
