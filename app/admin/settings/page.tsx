@@ -45,6 +45,10 @@ export default function SettingsPage() {
     (id): id is Tab => isSettingsTab(id) && mayOpenTab(id),
   );
   const [activeTab, setActiveTab] = useState<Tab>(firstTab ?? "account");
+  // Somebody who may only open "Mein Konto" has no restaurant profile here (V2M-A7).
+  const subtitle = SETTINGS_SECTIONS.filter(({ id }) => mayOpenTab(id)).every(({ id }) => id === "account")
+    ? "Ihr Konto"
+    : "Restaurantprofil & Buchungskonfiguration";
 
   // The pages below this one link back to a tab with ?tab=<id>.
   useEffect(() => {
@@ -96,7 +100,7 @@ export default function SettingsPage() {
   if (loading) {
     return (
       <div className="flex-1 flex flex-col">
-        <AdminHeader title="Einstellungen" subtitle="Restaurantprofil & Buchungskonfiguration" />
+        <AdminHeader title="Einstellungen" subtitle={subtitle} />
         <div className="flex-1 flex items-center justify-center">
           <Loader2 className="w-6 h-6 animate-spin text-[var(--color-outline)]" />
         </div>
@@ -107,7 +111,7 @@ export default function SettingsPage() {
   if (error && !restaurant) {
     return (
       <div className="flex-1 flex flex-col">
-        <AdminHeader title="Einstellungen" subtitle="Restaurantprofil & Buchungskonfiguration" />
+        <AdminHeader title="Einstellungen" subtitle={subtitle} />
         <div className="flex-1 flex items-center justify-center">
           <p className="text-sm text-[var(--color-error)]">{error}</p>
         </div>
@@ -120,7 +124,7 @@ export default function SettingsPage() {
 
   return (
     <div className="flex-1 flex flex-col">
-      <AdminHeader title="Einstellungen" subtitle="Restaurantprofil & Buchungskonfiguration" />
+      <AdminHeader title="Einstellungen" subtitle={subtitle} />
 
       <div className="flex flex-col md:flex-row flex-1 min-h-0">
         <SettingsNav active={activeTab} onSelect={selectTab} />
