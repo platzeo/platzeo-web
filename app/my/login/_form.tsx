@@ -21,6 +21,20 @@ const CONFIRM_BY_MAIL: Record<GuestLang, string> = {
   en: "There have been a great many login attempts for this account. If your password is correct, we have sent you a login link by e-mail.",
 };
 
+/**
+ * "Link senden" was refused (429). The wait is the one the server names: up
+ * to an hour, so "in a few minutes" would send the guest back too early.
+ */
+function linkRefused(lang: GuestLang, retryAfterSeconds: number | null): string {
+  const minutes = retryAfterSeconds && retryAfterSeconds > 0 ? Math.ceil(retryAfterSeconds / 60) : null;
+  if (lang === "en") {
+    const wait = minutes === null ? "later" : minutes === 1 ? "in 1 minute" : `in ${minutes} minutes`;
+    return `Too many login links have been requested. Please try again ${wait}, or log in with your password.`;
+  }
+  const wait = minutes === null ? "später" : minutes === 1 ? "in 1 Minute" : `in ${minutes} Minuten`;
+  return `Es wurden zu viele Anmeldelinks angefordert. Bitte versuchen Sie es ${wait} erneut oder melden Sie sich mit Ihrem Passwort an.`;
+}
+
 export function LoginForm({ lang }: { lang: GuestLang }) {
   const s = getLoyaltyStrings(lang);
   const t = s.my;
@@ -36,6 +50,9 @@ export function LoginForm({ lang }: { lang: GuestLang }) {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState<"link" | "password" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // What went wrong with "Link senden"; shown next to that button, not under
+  // the password field of the other way in.
+  const [linkError, setLinkError] = useState<string | null>(null);
   const [magicSent, setMagicSent] = useState(false);
   const [confirmByMail, setConfirmByMail] = useState(false);
 
@@ -53,6 +70,7 @@ export function LoginForm({ lang }: { lang: GuestLang }) {
     e.preventDefault();
     if (!password) return;
     setError(null);
+    setLinkError(null);
     setConfirmByMail(false);
     setLoading("password");
     try {
@@ -90,6 +108,7 @@ export function LoginForm({ lang }: { lang: GuestLang }) {
 
   async function handleMagicLink() {
     setError(null);
+    setLinkError(null);
     setLoading("link");
     try {
       const res = await fetch("/api/my/auth/magic-link", {
@@ -98,11 +117,14 @@ export function LoginForm({ lang }: { lang: GuestLang }) {
         body: JSON.stringify({ email: email.trim() }),
       });
       // Never "sent" when no mail went out.
-      if (res.status === 429) setError(t.tooManyAttempts);
-      else if (!res.ok) setError(s.errConnection);
+      if (res.status === 429) {
+        const data = await res.json().catch(() => null);
+        const seconds = Number(data?.retryAfter ?? res.headers.get("Retry-After"));
+        setLinkError(linkRefused(lang, Number.isFinite(seconds) ? seconds : null));
+      } else if (!res.ok) setLinkError(s.errConnection);
       else setMagicSent(true);
     } catch {
-      setError(s.errConnection);
+      setLinkError(s.errConnection);
     } finally {
       setLoading(null);
     }
@@ -158,6 +180,7 @@ export function LoginForm({ lang }: { lang: GuestLang }) {
             onClick={() => {
               setStep("email");
               setError(null);
+              setLinkError(null);
               setPassword("");
             }}
             className="flex items-center gap-1.5 min-h-11 text-sm text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] transition-colors break-all text-left"
@@ -172,6 +195,11 @@ export function LoginForm({ lang }: { lang: GuestLang }) {
             <Button type="button" size="lg" className="w-full" disabled={loading !== null} onClick={handleMagicLink}>
               {loading === "link" ? t.pleaseWait : t.linkSend}
             </Button>
+            {linkError && (
+              <p role="alert" className="mt-2 text-sm leading-relaxed text-[var(--color-error)]" data-testid="my-login-link-error">
+                {linkError}
+              </p>
+            )}
           </div>
 
           <div className="flex items-center gap-3" aria-hidden>
