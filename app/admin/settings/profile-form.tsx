@@ -127,7 +127,9 @@ export function ProfileForm({
   const redirects = restaurant.slugRedirects ?? [];
 
   return (
-    <section className="max-w-lg space-y-6">
+    // `@container`: the two-column rows follow the width of this column. On
+    // a portrait tablet the window is 820 px wide but the column only 300.
+    <section className="@container max-w-lg space-y-6">
       <div>
         <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] mb-4">
           Restaurantprofil
@@ -136,7 +138,7 @@ export function ProfileForm({
         <div className="space-y-5">
           <Input label="Name" value={values.name} maxLength={120} disabled={!canEdit} onChange={(e) => set("name", e.target.value)} error={errors.name} />
           <Input label="Beschreibung" value={values.description} maxLength={2000} disabled={!canEdit} onChange={(e) => set("description", e.target.value)} error={errors.description} />
-          <div className="grid grid-cols-1 sm:grid-cols-[2fr_1fr] gap-4">
+          <div className="grid grid-cols-1 @md:grid-cols-[2fr_1fr] gap-4">
             <Input
               label="Straße und Hausnummer"
               value={values.address}
@@ -161,7 +163,7 @@ export function ProfileForm({
             So steht die Adresse in den E-Mails an Ihre Gäste und auf der Buchungsseite.
             Steht der Ort schon im ersten Feld, wird er nicht doppelt ausgegeben.
           </p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">
             <Input
               label="Telefon"
               type="tel"

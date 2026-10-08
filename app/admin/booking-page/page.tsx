@@ -426,10 +426,12 @@ export default function BookingPagePage() {
     <div className="flex-1 flex flex-col">
       <AdminHeader title="Buchungsseite" subtitle={subtitle} />
 
-      <div className="flex flex-col md:flex-row flex-1 min-h-0">
-        {/* Tab navigation */}
-        <aside className="md:w-48 bg-[var(--color-surface-container-low)] md:py-6 px-3 flex-shrink-0 border-b md:border-b-0 md:border-r border-[var(--color-surface-container)]">
-          <div className="px-3 py-3 md:pt-0 md:pb-5 md:mb-4 md:border-b border-[var(--color-surface-container)]">
+      <div className="flex flex-col xl:flex-row flex-1 min-h-0">
+        {/* Tab navigation. A column beside the editor only from `xl` up:
+            below that the width goes to preview and settings, and status
+            and tabs form a row above them. */}
+        <aside className="flex flex-wrap items-center gap-x-3 xl:block xl:w-48 bg-[var(--color-surface-container-low)] xl:py-6 px-3 flex-shrink-0 border-b xl:border-b-0 xl:border-r border-[var(--color-surface-container)]">
+          <div className="w-full sm:w-auto px-3 py-3 xl:pt-0 xl:pb-5 xl:mb-4 xl:border-b border-[var(--color-surface-container)]">
             <label className="flex items-center justify-between gap-3 cursor-pointer">
               <span className="text-sm text-[var(--color-on-surface)]">
                 {isActive ? "Online buchbar" : "Nicht buchbar"}
@@ -449,7 +451,7 @@ export default function BookingPagePage() {
 
           {/* All four tabs stay on screen: they wrap on a phone instead of
               running out to the right. */}
-          <nav aria-label="Bereiche der Buchungsseite" className="flex flex-wrap md:flex-col gap-0.5 pb-2 md:pb-0 md:space-y-0.5">
+          <nav aria-label="Bereiche der Buchungsseite" className="flex flex-wrap xl:flex-col gap-0.5 pb-2 sm:py-2 xl:py-0 xl:space-y-0.5">
             {TABS.map(({ id, label }) => {
               const dirty = dirtyTabs.has(id);
               const invalid = errorTabs.has(id);
@@ -460,7 +462,7 @@ export default function BookingPagePage() {
                   onClick={() => setActiveTab(id)}
                   aria-current={activeTab === id ? "page" : undefined}
                   className={cn(
-                    "flex items-center gap-2 whitespace-nowrap text-left px-3 py-2.5 md:py-2 rounded-md text-sm transition-colors cursor-pointer",
+                    "flex items-center gap-2 whitespace-nowrap text-left px-3 py-2.5 xl:py-2 rounded-md text-sm transition-colors cursor-pointer",
                     activeTab === id
                       ? "bg-[var(--color-surface-container-lowest)] font-medium text-[var(--color-primary)]"
                       : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"

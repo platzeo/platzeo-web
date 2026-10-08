@@ -210,17 +210,19 @@ export function BookingRulesForm({
   const requestAbove = wholeNumber(form.requestAbove);
 
   return (
-    <section className="max-w-lg space-y-6">
+    // `@container`: the two-column rows follow the width of this column. On
+    // a portrait tablet the window is 820 px wide but the column only 300.
+    <section className="@container max-w-lg space-y-6">
       <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] mb-4">
         Buchungseinstellungen
       </h3>
       {!canEdit && <ReadOnlyNote what="die Buchungseinstellungen" />}
       <div className="space-y-5">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">
           {number("minAdvanceHours")}
           {number("maxAdvanceDays")}
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">
           {number("slotIntervalMinutes")}
           {number("bufferMinutes")}
         </div>
@@ -296,7 +298,7 @@ export function BookingRulesForm({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">
           {number("maxPartySize")}
           {number("tableWarningMinutes")}
         </div>
