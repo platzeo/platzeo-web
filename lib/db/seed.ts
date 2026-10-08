@@ -29,6 +29,7 @@ import { buildWorld } from "./seed/build";
 import { emptyManifest, emptyRows, TABLES, type Ctx, type Rows, type TableKey } from "./seed/context";
 import { databaseUserRoles } from "./seed/db-facts";
 import { requireLocalDatabase } from "./seed/guard";
+import { seedRoles } from "./seed/roles";
 import { renderLogins } from "./seed/logins-doc";
 import { createClock, uid } from "./seed/util";
 import { GUEST_PASSWORD, STAFF_PASSWORD, userId } from "./seed/world";
@@ -154,6 +155,7 @@ async function main() {
   console.log(`Seeding ${database} (Berlin date ${clock.today})${KEEP_OTHERS ? ", keeping rows that are not part of the seed" : ""} …`);
   buildWorld(ctx);
   seedBilling(ctx);
+  seedRoles(ctx);
   const uncovered = coverageGaps(ctx.rows, ctx.availableRoles);
 
   const existing = await client<{ name: string }[]>`

@@ -10,6 +10,8 @@ export const TABLES = {
   organisations: s.organisations,
   restaurants: s.restaurants,
   users: s.users,
+  // Before userRestaurants: a membership may point at a custom role (seed/roles.ts).
+  customRoles: s.customRoles,
   userRestaurants: s.userRestaurants,
   passwordResetTokens: s.passwordResetTokens,
   guestAccounts: s.guestAccounts,
