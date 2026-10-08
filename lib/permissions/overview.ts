@@ -50,8 +50,11 @@ export type AccessOverview = {
     /** False for a stand-alone restaurant: it has no billing state to ask for. */
     hasOrganisation: boolean;
     /**
-     * Archived by its organisation: "read_only" for an owner (and platform
-     * staff inside it), "closed" for everybody else. null: not archived.
+     * Archived by its organisation: "read_only" for everybody who can still
+     * open it (owners, the team and its devices, platform staff inside it):
+     * they read what their role shows and can still confirm, change and
+     * cancel the bookings that exist. "closed" for a caller who holds nothing
+     * that works there. null: not archived.
      */
     archived: ArchivedAccess;
   } | null;
@@ -67,8 +70,8 @@ export type AccessOverview = {
   via: AccessVia | null;
   /**
    * Effective permissions in the active restaurant. In an archived
-   * restaurant only what still works there: reading (and the subscription)
-   * for an owner, nothing for everybody else.
+   * restaurant only what still works there: reading, looking after the
+   * bookings that exist and, for an owner, the subscription.
    */
   permissions: Permission[];
   /** Permissions above the restaurant (organisation, platform). */

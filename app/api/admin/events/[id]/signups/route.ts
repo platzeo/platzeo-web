@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { eventSignups } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
+import { archivedBookingRefusal } from "@/lib/permissions/tenant";
 import { eventStaffSignupSchema } from "@/lib/validations";
 import { apiError, readJson, validationError } from "@/lib/api-errors";
 import { bookingLock } from "@/lib/availability";
@@ -56,6 +57,10 @@ export async function POST(
 ) {
   const ctx = await authorize("events.signups.manage");
   if (ctx instanceof Response) return ctx;
+  // An archived restaurant takes no new sign-up; the ones it has can still
+  // be changed and cancelled (the PUT next door).
+  const archived = archivedBookingRefusal(ctx.restaurant);
+  if (archived) return archived;
 
   const { id } = await params;
   const event = await loadEvent(id, ctx.restaurantId);

@@ -6,9 +6,10 @@
  * organisation keeps the admin and the staff app. Only four things close:
  *  - a restaurant locked by the platform: everything, for everybody except
  *    platform staff who entered it;
- *  - a restaurant its organisation archived: everything for staff and for
- *    devices; its owners (and platform staff who entered it) can still read
- *    it, and manage the subscription, which belongs to the organisation;
+ *  - a restaurant its organisation archived: every write except looking
+ *    after the bookings it still has (confirm, change, cancel) and, for its
+ *    owners, the subscription, which belongs to the organisation. Whoever
+ *    could read something there before still can; the public API is closed;
  *  - new staff-entered reservations, once the pause is older than 7 days
  *    (`staffCreateBlockedResponse`, for `reservations.create`);
  *  - loyalty writes when the add-on is not booked (B13,
@@ -55,12 +56,35 @@ export function bypassesLock(via: AccessVia): boolean {
 const OWNER_MARK: Permission = "billing.manage";
 
 /**
+ * Looking after the bookings an archived restaurant still has: a guest who
+ * booked before it was archived may still come, and somebody has to be able
+ * to confirm the request, move it or call it off (findings V2M-A4, FA-4).
+ * Each of these permissions is asked for by the change route of its kind of
+ * booking. Two of them are shared with a route that enters a new booking or
+ * deletes one; those routes ask `archivedBookingRefusal()` themselves.
+ * `reservations.create` is not in the list.
+ */
+const BOOKING_CARE: ReadonlySet<Permission> = new Set<Permission>([
+  "reservations.status",
+  "reservations.update",
+  "reservations.cancel",
+  "events.signups.manage",
+  "resources.bookings.update",
+]);
+
+/** The public API (keys and OAuth tokens) stays closed while archived. */
+const isApiPermission = (permission: Permission) => permission.startsWith("api.");
+
+/**
  * What an archived restaurant still is for a caller:
  *  - null: not archived, nothing changes;
- *  - "read_only": an owner, or platform staff inside it. Everything can be
- *    looked at, nothing changed, except the subscription;
- *  - "closed": everybody else, devices included (a device never holds
- *    `billing.manage`). Every call is refused with a plain sentence.
+ *  - "read_only": everybody who holds something that still works there: the
+ *    owners, the team and its staff-app devices with what their role reads,
+ *    and platform staff inside it. They look at everything their role shows
+ *    and change nothing, except the bookings that exist (and, as an owner,
+ *    the subscription);
+ *  - "closed": an API key, an OAuth token, and a person or device that holds
+ *    nothing of the above. Every call is refused with a plain sentence.
  */
 export type ArchivedAccess = "read_only" | "closed" | null;
 
@@ -70,20 +94,27 @@ export function archivedAccess(
   held: ReadonlySet<Permission>,
 ): ArchivedAccess {
   if (restaurant.status !== ARCHIVED_STATUS) return null;
-  return bypassesLock(via) || held.has(OWNER_MARK) ? "read_only" : "closed";
+  if (bypassesLock(via)) return "read_only";
+  if (via === "api_key") return "closed";
+  for (const permission of held) {
+    if (!isApiPermission(permission) && allowedWhileArchived(permission)) return "read_only";
+  }
+  return "closed";
 }
 
-/** May `permission` be used in an archived restaurant by somebody who can read it? */
+/** May `permission` be used in an archived restaurant by somebody who can open it? */
 export function allowedWhileArchived(permission: Permission): boolean {
   // The subscription is the organisation's: an owner whose only restaurant is
   // archived must still be able to change the plan, or to cancel.
-  return READ_PERMISSIONS.has(permission) || permission === OWNER_MARK;
+  return READ_PERMISSIONS.has(permission) || permission === OWNER_MARK || BOOKING_CARE.has(permission);
 }
 
 export const ARCHIVED_CLOSED_MESSAGE =
   "Dieses Restaurant ist archiviert. Es nimmt keine Buchungen mehr an und kann nicht bearbeitet werden. Wiederherstellen kann es die Inhaberin oder der Inhaber.";
 export const ARCHIVED_READ_ONLY_MESSAGE =
-  "Dieses Restaurant ist archiviert und kann nur angesehen werden. Stellen Sie es wieder her, um etwas zu ändern.";
+  "Dieses Restaurant ist archiviert. Bestehende Buchungen können Sie noch bestätigen, ändern und absagen; alles andere lässt sich nur ansehen, bis das Restaurant wiederhergestellt ist.";
+export const ARCHIVED_NO_NEW_BOOKING_MESSAGE =
+  "Dieses Restaurant ist archiviert. Bestehende Buchungen können Sie noch bestätigen, ändern und absagen; neue lassen sich nicht eintragen und keine löschen.";
 
 function archivedResponse(access: "read_only" | "closed"): Response {
   return Response.json(
@@ -92,6 +123,19 @@ function archivedResponse(access: "read_only" | "closed"): Response {
       code: "RESTAURANT_ARCHIVED",
       readOnly: access === "read_only",
     },
+    { status: 403 },
+  );
+}
+
+/**
+ * For the routes that share a permission of BOOKING_CARE but enter a new
+ * booking or delete one: the 403 to send while the restaurant is archived,
+ * otherwise null. Called after authorize().
+ */
+export function archivedBookingRefusal(restaurant: Pick<RestaurantSummary, "status">): Response | null {
+  if (restaurant.status !== ARCHIVED_STATUS) return null;
+  return Response.json(
+    { error: ARCHIVED_NO_NEW_BOOKING_MESSAGE, code: "RESTAURANT_ARCHIVED", readOnly: true },
     { status: 403 },
   );
 }

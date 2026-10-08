@@ -3,9 +3,10 @@
  *
  *  - lib/billing/gate.ts: no online booking of any kind, whatever the
  *    organisation's billing state is;
- *  - lib/permissions/tenant.ts: read-only for owners and for platform staff
- *    inside it, closed for everybody else, with the subscription as the one
- *    thing an owner can still manage.
+ *  - lib/permissions/tenant.ts: everybody keeps what their role reads and
+ *    can still look after the bookings that exist (confirm, change, cancel;
+ *    findings V2M-A4 and FA-4); every other write is refused, except the
+ *    subscription for an owner. The public API stays closed.
  */
 import { describe, expect, it, vi } from "vitest";
 
@@ -17,14 +18,25 @@ import { ARCHIVED_STATUS, bookingGate, tenantLockout } from "@/lib/billing/gate"
 import { orphanBillingState, resolveBillingState, type OrganisationRow } from "@/lib/billing/state";
 import { PERMISSIONS, READ_PERMISSIONS, type Permission } from "@/lib/permissions/catalogue";
 import { restaurantPermissionsOfRole } from "@/lib/permissions/roles";
-import { devicePermissions } from "@/lib/permissions/access";
+import { apiKeyPermissions, devicePermissions, oauthPermissions } from "@/lib/permissions/access";
 import {
   ARCHIVED_CLOSED_MESSAGE,
+  ARCHIVED_NO_NEW_BOOKING_MESSAGE,
   ARCHIVED_READ_ONLY_MESSAGE,
   allowedWhileArchived,
   archivedAccess,
+  archivedBookingRefusal,
   tenantGate,
 } from "@/lib/permissions/tenant";
+
+/** The writes that stay open: looking after the bookings an archived restaurant still has. */
+const BOOKING_CARE: Permission[] = [
+  "reservations.status",
+  "reservations.update",
+  "reservations.cancel",
+  "events.signups.manage",
+  "resources.bookings.update",
+];
 
 const NOW = new Date("2026-10-08T10:00:00Z");
 
@@ -105,13 +117,19 @@ describe("who can still open an archived restaurant", () => {
     }
   });
 
-  it("owners read, everybody else is closed out", () => {
+  it("owners and the team keep what their role reads", () => {
     const r = { status: ARCHIVED_STATUS };
     expect(archivedAccess(r, "membership", perms("restaurant_owner"))).toBe("read_only");
     expect(archivedAccess(r, "organisation", perms("org_owner"))).toBe("read_only");
     for (const role of ["manager", "host", "service", "viewer", "accountant"]) {
-      expect(archivedAccess(r, "membership", perms(role)), role).toBe("closed");
+      expect(archivedAccess(r, "membership", perms(role)), role).toBe("read_only");
     }
+  });
+
+  it("is closed for somebody who holds nothing that works there", () => {
+    const r = { status: ARCHIVED_STATUS };
+    expect(archivedAccess(r, "membership", new Set<Permission>())).toBe("closed");
+    expect(archivedAccess(r, "membership", new Set<Permission>(["reservations.create", "tables.manage"]))).toBe("closed");
   });
 
   it("platform staff inside it read, whatever they hold", () => {
@@ -120,21 +138,38 @@ describe("who can still open an archived restaurant", () => {
     expect(archivedAccess(r, "support", new Set<Permission>())).toBe("read_only");
   });
 
-  it("a staff-app device is always closed out, also the owner's", () => {
+  it("a staff-app device keeps what its set reads, without the subscription", () => {
     const device = devicePermissions(perms("restaurant_owner"), null);
     expect(device.has("billing.manage")).toBe(false);
-    expect(archivedAccess({ status: ARCHIVED_STATUS }, "membership", device)).toBe("closed");
+    expect(archivedAccess({ status: ARCHIVED_STATUS }, "membership", device)).toBe("read_only");
+    // Cut down to the day plan: still enough to look the booking up.
+    const dayPlan = devicePermissions(perms("host"), ["reservations.read", "tables.read"]);
+    expect(archivedAccess({ status: ARCHIVED_STATUS }, "membership", dayPlan)).toBe("read_only");
   });
 
-  it("allows every read permission and the subscription, and no other write", () => {
+  it("the public API stays closed: an API key and an OAuth token open nothing", () => {
+    const r = { status: ARCHIVED_STATUS };
+    const key = apiKeyPermissions(["api.restaurants.read", "api.availability.read"]);
+    expect(key.size).toBe(2);
+    expect(archivedAccess(r, "api_key", key)).toBe("closed");
+    // A token acts through its person's membership and holds only api.* keys.
+    const token = oauthPermissions("restaurants", perms("restaurant_owner"));
+    expect(token.size).toBeGreaterThan(0);
+    expect(archivedAccess(r, "membership", token)).toBe("closed");
+  });
+
+  it("allows every read permission, the subscription and looking after existing bookings, and no other write", () => {
     for (const key of Object.keys(PERMISSIONS) as Permission[]) {
-      const expected = READ_PERMISSIONS.has(key) || key === "billing.manage";
+      const expected = READ_PERMISSIONS.has(key) || key === "billing.manage" || BOOKING_CARE.includes(key);
       expect(allowedWhileArchived(key), key).toBe(expected);
     }
     expect(allowedWhileArchived("reservations.create")).toBe(false);
+    expect(allowedWhileArchived("resources.bookings.delete")).toBe(false);
+    expect(allowedWhileArchived("events.manage")).toBe(false);
     expect(allowedWhileArchived("settings.profile")).toBe(false);
     expect(allowedWhileArchived("staff.manage")).toBe(false);
     expect(allowedWhileArchived("reservations.read")).toBe(true);
+    expect(allowedWhileArchived("reservations.cancel")).toBe(true);
   });
 });
 
@@ -151,16 +186,41 @@ describe("tenantGate for an archived restaurant", () => {
     expect(await body(refused)).toEqual({ error: ARCHIVED_READ_ONLY_MESSAGE, code: "RESTAURANT_ARCHIVED", readOnly: true });
   });
 
-  it("refuses staff everything, reading included, with the plain sentence", async () => {
-    for (const permission of ["reservations.read", "tables.read", "reservations.status"] as const) {
-      const refused = await tenantGate(restaurant(ARCHIVED_STATUS), "membership", permission, host);
-      expect(refused?.status, permission).toBe(403);
-      expect(await body(refused), permission).toEqual({
-        error: ARCHIVED_CLOSED_MESSAGE,
-        code: "RESTAURANT_ARCHIVED",
-        readOnly: false,
-      });
+  it("lets the team read and look after the bookings that exist", async () => {
+    for (const permission of ["reservations.read", "tables.read", "reservations.status", "reservations.cancel"] as const) {
+      expect(await tenantGate(restaurant(ARCHIVED_STATUS), "membership", permission, host), permission).toBeNull();
     }
+    for (const permission of BOOKING_CARE) {
+      expect(await tenantGate(restaurant(ARCHIVED_STATUS), "membership", permission, owner), permission).toBeNull();
+    }
+  });
+
+  it("refuses the team every other write with the sentence that says what is left", async () => {
+    const refused = await tenantGate(restaurant(ARCHIVED_STATUS), "membership", "tables.manage", owner);
+    expect(await body(refused)).toEqual({ error: ARCHIVED_READ_ONLY_MESSAGE, code: "RESTAURANT_ARCHIVED", readOnly: true });
+    // A new reservation is refused before the billing rules are even asked.
+    const create = await tenantGate(restaurant(ARCHIVED_STATUS), "membership", "reservations.create", host);
+    expect(create?.status).toBe(403);
+    expect(await body(create)).toMatchObject({ code: "RESTAURANT_ARCHIVED", readOnly: true });
+  });
+
+  it("refuses an API key everything with the plain sentence", async () => {
+    const key = apiKeyPermissions(["api.restaurants.read", "api.availability.read"]);
+    const refused = await tenantGate(restaurant(ARCHIVED_STATUS), "api_key", "api.availability.read", key);
+    expect(refused?.status).toBe(403);
+    expect(await body(refused)).toEqual({ error: ARCHIVED_CLOSED_MESSAGE, code: "RESTAURANT_ARCHIVED", readOnly: false });
+  });
+
+  it("the routes that share a permission with a change route refuse a new booking themselves", async () => {
+    expect(archivedBookingRefusal({ status: "active" })).toBeNull();
+    expect(archivedBookingRefusal({ status: "suspended" })).toBeNull();
+    const refused = archivedBookingRefusal({ status: ARCHIVED_STATUS });
+    expect(refused?.status).toBe(403);
+    expect(await body(refused)).toEqual({
+      error: ARCHIVED_NO_NEW_BOOKING_MESSAGE,
+      code: "RESTAURANT_ARCHIVED",
+      readOnly: true,
+    });
   });
 
   it("is closed for a caller whose permissions are not passed (fails closed)", async () => {
@@ -181,7 +241,7 @@ describe("tenantGate for an archived restaurant", () => {
   });
 
   it("the sentences are German and address staff formally", () => {
-    for (const text of [ARCHIVED_CLOSED_MESSAGE, ARCHIVED_READ_ONLY_MESSAGE]) {
+    for (const text of [ARCHIVED_CLOSED_MESSAGE, ARCHIVED_READ_ONLY_MESSAGE, ARCHIVED_NO_NEW_BOOKING_MESSAGE]) {
       expect(text).toMatch(/archiviert/);
       expect(text).not.toMatch(/\b(du|dein|dir|dich)\b/i);
     }

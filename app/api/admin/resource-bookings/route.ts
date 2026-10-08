@@ -9,6 +9,7 @@ import {
 } from "@/lib/db/schema";
 import { and, asc, count, desc, eq, getTableColumns, gt, gte, inArray, lt, sql } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
+import { archivedBookingRefusal } from "@/lib/permissions/tenant";
 import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import { bookingLock } from "@/lib/availability";
 import {
@@ -291,6 +292,10 @@ function nameOnlyGuestEmail(firstName: string, lastName: string): string {
 export async function POST(request: NextRequest) {
   const ctx = await authorize("resources.bookings.update");
   if (ctx instanceof Response) return ctx;
+  // An archived restaurant takes no new booking; the ones it has can still
+  // be changed and cancelled (PATCH /api/admin/resource-bookings/[id]).
+  const archived = archivedBookingRefusal(ctx.restaurant);
+  if (archived) return archived;
   const { restaurantId } = ctx;
 
   const body = await readJson(request);

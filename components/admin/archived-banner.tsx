@@ -5,13 +5,14 @@ import Link from "next/link";
 import { useAccess } from "@/components/access-provider";
 
 /**
- * Above every admin page of an archived restaurant, for the people who can
- * still open it (its owners, and platform staff inside it): what "archived"
- * means, and the way back. Everybody else never gets this far; they see the
- * page of components/admin/no-restaurant.tsx.
+ * Above every admin page of an archived restaurant, for everybody who can
+ * still open it (its owners, the team, platform staff inside it): what
+ * "archived" means, what can still be done (looking after the bookings that
+ * exist), and the way back for those who may restore it. A person who holds
+ * nothing that works there sees components/admin/no-restaurant.tsx instead.
  */
 export function ArchivedBanner() {
-  const { overview, canAccount } = useAccess();
+  const { overview, can, canAccount } = useAccess();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ text: string; billing: boolean } | null>(null);
 
@@ -21,6 +22,14 @@ export function ArchivedBanner() {
   // The organisation's owner and the platform; a restaurant owner who does
   // not own the organisation can look but not restore.
   const mayRestore = canAccount("org.restaurants.create") || canAccount("platform.restaurants.manage");
+
+  // Looking after the bookings that exist is all that is left to change.
+  const mayCare =
+    can("reservations.cancel") ||
+    can("reservations.status") ||
+    can("reservations.update") ||
+    can("events.signups.manage") ||
+    can("resources.bookings.update");
 
   async function restore() {
     if (!restaurant) return;
@@ -56,10 +65,12 @@ export function ArchivedBanner() {
       style={{ borderLeft: "4px solid var(--color-status-pending)" }}
     >
       <p>
-        <span className="font-semibold">{restaurant.name} ist archiviert.</span> Sie können alles ansehen, aber
-        nichts ändern. Gäste können online nicht buchen. Bestehende Reservierungen bleiben gültig: Erinnerungen
-        gehen weiter hinaus, und Gäste können über ihren Link stornieren. Das Team und die Geräte der Staff
-        App haben keinen Zugang.
+        <span className="font-semibold">{restaurant.name} ist archiviert.</span> Gäste können online nicht
+        buchen, und neue Buchungen lassen sich nicht eintragen. Bestehende Buchungen bleiben gültig: Die Gäste
+        werden am Vortag erinnert und können über ihren Link stornieren.{" "}
+        {mayCare
+          ? "Sie können diese Buchungen weiterhin bestätigen, ändern und absagen; alles andere lässt sich nur ansehen."
+          : "Sie können alles ansehen, was Ihre Rolle zeigt, aber nichts ändern."}
       </p>
       {mayRestore ? (
         <p className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1">

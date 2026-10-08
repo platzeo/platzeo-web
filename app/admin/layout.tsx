@@ -28,8 +28,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   if (!overview) redirect("/login");
 
   // No usable restaurant: nothing chosen, access lost, locked by the
-  // platform, or archived and the person is not one of its owners. The admin
-  // itself would only show failing requests.
+  // platform, or archived and the person holds nothing that still works
+  // there. The admin itself would only show failing requests.
   if (
     overview.restaurantState !== "active" ||
     overview.restaurant?.locked ||

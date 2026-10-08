@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { eventSignups } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
+import { archivedBookingRefusal } from "@/lib/permissions/tenant";
 import { eventSignupUpdateSchema } from "@/lib/validations";
 import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import { bookingLock } from "@/lib/availability";
@@ -161,6 +162,10 @@ export async function DELETE(
 ) {
   const ctx = await authorize("events.signups.manage");
   if (ctx instanceof Response) return ctx;
+  // Nothing is deleted from an archived restaurant; a sign-up is cancelled
+  // there (PUT), which also tells the guest.
+  const archived = archivedBookingRefusal(ctx.restaurant);
+  if (archived) return archived;
 
   const { id, signupId } = await params;
   const event = await loadEvent(id, ctx.restaurantId);
