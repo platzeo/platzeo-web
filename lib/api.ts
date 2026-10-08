@@ -302,8 +302,8 @@ export const api = {
         method: "PUT",
         body: JSON.stringify(data),
       }),
-    deleteEvent: (id: string) =>
-      request<any>(`/api/admin/events/${id}`, { method: "DELETE" }),
+    deleteEvent: (id: string, options?: { force?: boolean }) =>
+      request<any>(`/api/admin/events/${id}${options?.force ? "?force=1" : ""}`, { method: "DELETE" }),
     listEventSignups: (id: string) =>
       request<any[]>(`/api/admin/events/${id}/signups`),
     updateEventSignup: (
@@ -313,6 +313,11 @@ export const api = {
     ) =>
       request<any>(`/api/admin/events/${eventId}/signups/${signupId}`, {
         method: "PUT",
+        body: JSON.stringify(data),
+      }),
+    createEventSignup: (eventId: string, data: Record<string, unknown>) =>
+      request<{ id: string; firstName: string; lastName: string; guestNotified?: boolean }>(`/api/admin/events/${eventId}/signups`, {
+        method: "POST",
         body: JSON.stringify(data),
       }),
     deleteEventSignup: (eventId: string, signupId: string) =>

@@ -1,0 +1,631 @@
+"use client";
+
+import { useCallback, useEffect, useId, useState } from "react";
+import { Loader2, Plus, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
+import { Input, Select } from "@/components/ui/input";
+import { api, ApiError } from "@/lib/api";
+import { adminErrorMessage } from "@/lib/admin-errors";
+import { useAdminStore } from "@/lib/store";
+import { signedUpPersons } from "@/lib/event-rules";
+import {
+  type EventRow,
+  type SignupRow,
+  SIGNUP_STATUS_LABEL,
+  formatEventTime,
+  persons,
+  seatsLine,
+  signupsWord,
+} from "../_lib/events";
+
+type Status = SignupRow["status"];
+
+/** A question the dialog asks before it changes something. */
+type Question =
+  | { kind: "cancel"; signup: SignupRow; notify: boolean }
+  | { kind: "delete"; signup: SignupRow }
+  | { kind: "overCapacity"; signup: SignupRow; status: Status; total: number; capacity: number };
+
+const fullName = (s: Pick<SignupRow, "firstName" | "lastName">) => `${s.firstName} ${s.lastName}`.trim();
+const hasAddress = (s: Pick<SignupRow, "email">) => s.email.trim().includes("@");
+
+const EMPTY_ENTRY = {
+  firstName: "",
+  lastName: "",
+  partySize: "2",
+  email: "",
+  phone: "",
+  notes: "",
+  notifyGuest: true,
+};
+
+/**
+ * The sign-ups of one event: who comes with how many persons, against the
+ * capacity. Staff with the permission change a status, enter a sign-up taken
+ * by phone and remove one. Every change that the guest should know about
+ * says so before it happens.
+ */
+export function SignupsDialog({
+  event,
+  canManage,
+  onClose,
+  onChanged,
+}: {
+  event: EventRow;
+  canManage: boolean;
+  onClose: () => void;
+  /** Something changed: the list behind the dialog shows counts too. */
+  onChanged: () => void;
+}) {
+  const { showNotice } = useAdminStore();
+  const [signups, setSignups] = useState<SignupRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [question, setQuestion] = useState<Question | null>(null);
+  const [questionError, setQuestionError] = useState<string | null>(null);
+
+  const [adding, setAdding] = useState(false);
+  const [entry, setEntry] = useState(EMPTY_ENTRY);
+  const [entryErrors, setEntryErrors] = useState<Record<string, string>>({});
+  const [entryError, setEntryError] = useState<string | null>(null);
+  /** The server said the party does not fit: ask whether to enter it anyway. */
+  const [entryFull, setEntryFull] = useState<string | null>(null);
+  const entryFormId = useId();
+
+  const load = useCallback(async () => {
+    try {
+      setSignups(await api.admin.listEventSignups(event.id));
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(adminErrorMessage(err, "Die Anmeldungen konnten nicht geladen werden."));
+    } finally {
+      setLoading(false);
+    }
+  }, [event.id]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const refresh = useCallback(async () => {
+    await load();
+    onChanged();
+  }, [load, onChanged]);
+
+  const active = signups.filter((s) => s.status !== "cancelled");
+  const taken = signedUpPersons(signups);
+  const capacity = event.signupCapacity;
+  const over = capacity != null && taken > capacity;
+
+  async function changeStatus(
+    s: SignupRow,
+    status: Status,
+    options: { force?: boolean; notifyGuest?: boolean } = {},
+  ) {
+    setBusy(true);
+    setQuestionError(null);
+    try {
+      const updated = await api.admin.updateEventSignup(event.id, s.id, { status, ...options });
+      setQuestion(null);
+      const told = updated?.guestNotified ? " Der Gast wurde per E-Mail benachrichtigt." : "";
+      showNotice({
+        text:
+          status === "cancelled"
+            ? `Anmeldung von ${fullName(s)} storniert.${told}`
+            : status === "confirmed"
+              ? `Anmeldung von ${fullName(s)} bestätigt.${told}`
+              : `Anmeldung von ${fullName(s)} auf „Offen“ gesetzt.`,
+      });
+      await refresh();
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "EVENT_FULL" && !options.force) {
+        const before = Number(err.body.persons ?? taken);
+        const cap = Number(err.body.capacity ?? capacity ?? 0);
+        setQuestion({ kind: "overCapacity", signup: s, status, total: before + s.partySize, capacity: cap });
+      } else if (question) {
+        setQuestionError(adminErrorMessage(err));
+      } else {
+        showNotice({ tone: "error", text: adminErrorMessage(err) });
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function requestStatus(s: SignupRow, status: Status) {
+    if (status === s.status) return;
+    // Cancelling is the one change a guest has to hear about: ask first.
+    if (status === "cancelled") {
+      setQuestionError(null);
+      setQuestion({ kind: "cancel", signup: s, notify: true });
+      return;
+    }
+    void changeStatus(s, status);
+  }
+
+  async function removeSignup(s: SignupRow) {
+    setBusy(true);
+    setQuestionError(null);
+    try {
+      await api.admin.deleteEventSignup(event.id, s.id);
+      setQuestion(null);
+      showNotice({ text: `Anmeldung von ${fullName(s)} gelöscht.` });
+      await refresh();
+    } catch (err) {
+      setQuestionError(adminErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openEntry() {
+    setEntry(EMPTY_ENTRY);
+    setEntryErrors({});
+    setEntryError(null);
+    setEntryFull(null);
+    setAdding(true);
+  }
+
+  const setEntryField = <K extends keyof typeof EMPTY_ENTRY>(key: K, value: (typeof EMPTY_ENTRY)[K]) => {
+    setEntry((f) => ({ ...f, [key]: value }));
+    setEntryFull(null);
+    setEntryErrors((e) => {
+      if (!e[key]) return e;
+      const rest = { ...e };
+      delete rest[key];
+      return rest;
+    });
+  };
+
+  async function submitEntry(force: boolean) {
+    if (busy) return;
+    const found: Record<string, string> = {};
+    const partySize = Number(entry.partySize);
+    if (!entry.firstName.trim()) found.firstName = "Bitte geben Sie den Vornamen ein.";
+    if (!entry.lastName.trim()) found.lastName = "Bitte geben Sie den Nachnamen ein.";
+    if (!Number.isInteger(partySize) || partySize < 1) found.partySize = "Bitte eine ganze Zahl ab 1 eingeben.";
+    const email = entry.email.trim();
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      found.email = "Bitte eine gültige E-Mail-Adresse eingeben.";
+    }
+    setEntryErrors(found);
+    if (Object.keys(found).length > 0) {
+      setEntryError("Bitte prüfen Sie die markierten Felder.");
+      return;
+    }
+    setEntryError(null);
+    setBusy(true);
+    try {
+      const created = await api.admin.createEventSignup(event.id, {
+        firstName: entry.firstName.trim(),
+        lastName: entry.lastName.trim(),
+        partySize,
+        email: email || null,
+        phone: entry.phone.trim() || null,
+        notes: entry.notes.trim() || null,
+        notifyGuest: entry.notifyGuest,
+        ...(force ? { force: true } : {}),
+      });
+      setAdding(false);
+      showNotice({
+        text: `Anmeldung von ${fullName(created)} eingetragen.${
+          created?.guestNotified ? " Der Gast hat eine Bestätigung per E-Mail erhalten." : ""
+        }`,
+      });
+      await refresh();
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "EVENT_FULL") {
+        const before = Number(err.body.persons ?? taken);
+        const cap = Number(err.body.capacity ?? capacity ?? 0);
+        setEntryFull(
+          `${err.message} Mit dieser Anmeldung sind es ${before + partySize} von ${cap} ${
+            cap === 1 ? "Platz" : "Plätzen"
+          }.`,
+        );
+      } else if (err instanceof ApiError && err.fieldErrors) {
+        setEntryErrors(err.fieldErrors);
+        setEntryError("Bitte prüfen Sie die markierten Felder.");
+      } else {
+        setEntryError(adminErrorMessage(err));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const entryDirty =
+    adding &&
+    (entry.firstName !== "" || entry.lastName !== "" || entry.email !== "" || entry.phone !== "" || entry.notes !== "");
+
+  return (
+    <>
+      <Modal open onClose={onClose} title={`Anmeldungen – ${event.title}`} className="max-w-3xl [&_h2]:min-w-0 [&_h2]:[overflow-wrap:anywhere] [&_h2]:hyphens-auto [&_h2~button]:shrink-0">
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 mb-4">
+          <div className="min-w-0">
+            <p className="text-sm text-[var(--color-on-surface-variant)]">
+              {formatEventTime(event.startsAt, event.endsAt)}
+            </p>
+            {!loading && !loadError && (
+              <p className="text-sm font-medium text-[var(--color-on-surface)] mt-1" data-testid="signup-total">
+                <span className={over ? "text-[var(--color-error)]" : undefined}>
+                  {seatsLine(taken, capacity)}
+                  {over ? " (überbucht)" : ""}
+                </span>
+                {active.length > 0 && (
+                  <span className="font-normal text-[var(--color-on-surface-variant)]">
+                    {" "}
+                    · {signupsWord(active.length)}
+                  </span>
+                )}
+              </p>
+            )}
+          </div>
+          {canManage && !loading && !loadError && (
+            <Button size="sm" variant="secondary" onClick={openEntry} className="pointer-coarse:h-11">
+              <Plus className="w-3.5 h-3.5" />
+              Anmeldung eintragen
+            </Button>
+          )}
+        </div>
+
+        {loading ? (
+          <div className="flex items-center justify-center py-10 text-[var(--color-on-surface-variant)]">
+            <Loader2 className="w-5 h-5 animate-spin mr-2" />
+            Anmeldungen werden geladen…
+          </div>
+        ) : loadError ? (
+          <div role="alert" className="py-6 text-center">
+            <p className="text-sm text-[var(--color-error)] mb-3">{loadError}</p>
+            <Button
+              size="sm"
+              variant="secondary"
+              className="pointer-coarse:h-11"
+              onClick={() => {
+                setLoading(true);
+                void load();
+              }}
+            >
+              Erneut versuchen
+            </Button>
+          </div>
+        ) : signups.length === 0 ? (
+          <p className="text-sm text-[var(--color-on-surface-variant)] py-6 text-center">
+            Noch keine Anmeldungen.
+          </p>
+        ) : (
+          <ul className="divide-y divide-[var(--color-surface-container-high)]">
+            {signups.map((s) => (
+              <li
+                key={s.id}
+                className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3"
+                data-testid="signup-row"
+              >
+                <div className="min-w-0 flex-[1_1_14rem]">
+                  <p
+                    className={`text-sm font-medium [overflow-wrap:anywhere] ${
+                      s.status === "cancelled"
+                        ? "text-[var(--color-on-surface-variant)] line-through"
+                        : "text-[var(--color-on-surface)]"
+                    }`}
+                  >
+                    {fullName(s)}
+                  </p>
+                  <p className="text-sm text-[var(--color-on-surface)]">{persons(s.partySize)}</p>
+                  <p className="text-xs text-[var(--color-on-surface-variant)] [overflow-wrap:anywhere]">
+                    {[hasAddress(s) ? s.email : null, s.phone || null].filter(Boolean).join(" · ") ||
+                      "Keine Kontaktdaten"}
+                  </p>
+                  {s.notes && (
+                    <p className="text-xs text-[var(--color-on-surface-variant)] mt-1 italic [overflow-wrap:anywhere]">
+                      „{s.notes}“
+                    </p>
+                  )}
+                </div>
+                {canManage ? (
+                  <div className="flex items-center gap-1 shrink-0">
+                    <Select
+                      aria-label={`Status der Anmeldung von ${fullName(s)}`}
+                      className="h-11 pointer-fine:h-9 pr-2"
+                      value={s.status}
+                      disabled={busy}
+                      onChange={(e) => requestStatus(s, e.target.value as Status)}
+                      options={[
+                        { value: "confirmed", label: SIGNUP_STATUS_LABEL.confirmed },
+                        { value: "pending", label: SIGNUP_STATUS_LABEL.pending },
+                        { value: "cancelled", label: SIGNUP_STATUS_LABEL.cancelled },
+                      ]}
+                    />
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Anmeldung von ${fullName(s)} löschen`}
+                      title="Anmeldung löschen"
+                      className="w-11 h-11 px-0 pointer-fine:w-9 pointer-fine:h-8"
+                      disabled={busy}
+                      onClick={() => {
+                        setQuestionError(null);
+                        setQuestion({ kind: "delete", signup: s });
+                      }}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="text-sm text-[var(--color-on-surface-variant)] shrink-0">
+                    {SIGNUP_STATUS_LABEL[s.status]}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Modal>
+
+      {/* Enter a sign-up taken by phone or at the counter. */}
+      <Modal
+        open={adding}
+        onClose={() => setAdding(false)}
+        title="Anmeldung eintragen"
+        className="max-w-lg"
+        dirty={entryDirty}
+        footer={
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {(entryError || entryFull) && (
+              <p
+                role="alert"
+                className="basis-full sm:basis-0 sm:flex-1 min-w-0 text-xs leading-4 text-[var(--color-error)]"
+              >
+                {entryFull ? `${entryFull} Trotzdem eintragen?` : entryError}
+              </p>
+            )}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="pointer-coarse:h-11"
+              disabled={busy}
+              onClick={() => setAdding(false)}
+            >
+              Abbrechen
+            </Button>
+            {entryFull ? (
+              <Button
+                type="button"
+                size="sm"
+                className="pointer-coarse:h-11"
+                disabled={busy}
+                onClick={() => void submitEntry(true)}
+              >
+                {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+                Trotzdem eintragen
+              </Button>
+            ) : (
+              <Button type="submit" form={entryFormId} size="sm" className="pointer-coarse:h-11" disabled={busy}>
+                {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+                Eintragen
+              </Button>
+            )}
+          </div>
+        }
+      >
+        <form
+          id={entryFormId}
+          noValidate
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submitEntry(false);
+          }}
+        >
+          <p className="text-sm text-[var(--color-on-surface-variant)] [overflow-wrap:anywhere]">
+            Für {event.title}. {seatsLine(taken, capacity)}.
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Input
+              id="su-first"
+              label="Vorname"
+              value={entry.firstName}
+              error={entryErrors.firstName}
+              maxLength={100}
+              autoComplete="off"
+              onChange={(e) => setEntryField("firstName", e.target.value)}
+            />
+            <Input
+              id="su-last"
+              label="Nachname"
+              value={entry.lastName}
+              error={entryErrors.lastName}
+              maxLength={100}
+              autoComplete="off"
+              onChange={(e) => setEntryField("lastName", e.target.value)}
+            />
+          </div>
+          <Input
+            id="su-party"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            label="Personen"
+            value={entry.partySize}
+            error={entryErrors.partySize}
+            onChange={(e) => setEntryField("partySize", e.target.value)}
+          />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Input
+              id="su-email"
+              type="email"
+              inputMode="email"
+              label="E-Mail (optional)"
+              value={entry.email}
+              error={entryErrors.email}
+              maxLength={255}
+              autoComplete="off"
+              autoCapitalize="none"
+              onChange={(e) => setEntryField("email", e.target.value)}
+            />
+            <Input
+              id="su-phone"
+              type="tel"
+              inputMode="tel"
+              label="Telefon (optional)"
+              value={entry.phone}
+              error={entryErrors.phone}
+              maxLength={50}
+              autoComplete="off"
+              onChange={(e) => setEntryField("phone", e.target.value)}
+            />
+          </div>
+          <Input
+            id="su-notes"
+            label="Notiz (optional)"
+            value={entry.notes}
+            error={entryErrors.notes}
+            maxLength={1000}
+            onChange={(e) => setEntryField("notes", e.target.value)}
+          />
+          {entry.email.trim() !== "" ? (
+            <label className="flex items-start gap-2 text-sm cursor-pointer min-h-11 pointer-fine:min-h-0 py-2 pointer-fine:py-0">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={entry.notifyGuest}
+                onChange={(e) => setEntryField("notifyGuest", e.target.checked)}
+              />
+              <span>Bestätigung per E-Mail an den Gast senden</span>
+            </label>
+          ) : (
+            <p className="text-xs text-[var(--color-on-surface-variant)]">
+              Ohne E-Mail-Adresse erhält der Gast keine Bestätigung.
+            </p>
+          )}
+        </form>
+      </Modal>
+
+      {/* Questions before a change the guest or the capacity is affected by. */}
+      <Modal
+        open={!!question}
+        onClose={() => setQuestion(null)}
+        title={
+          question?.kind === "cancel"
+            ? "Anmeldung stornieren?"
+            : question?.kind === "delete"
+              ? "Anmeldung löschen?"
+              : "Mehr Personen als Plätze"
+        }
+        className="max-w-md"
+        footer={
+          question && (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="pointer-coarse:h-11"
+                disabled={busy}
+                onClick={() => setQuestion(null)}
+              >
+                Zurück
+              </Button>
+              {question.kind === "cancel" && (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  className="pointer-coarse:h-11"
+                  disabled={busy}
+                  onClick={() =>
+                    void changeStatus(question.signup, "cancelled", { notifyGuest: question.notify })
+                  }
+                >
+                  {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+                  Anmeldung stornieren
+                </Button>
+              )}
+              {question.kind === "delete" && (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  className="pointer-coarse:h-11"
+                  disabled={busy}
+                  onClick={() => void removeSignup(question.signup)}
+                >
+                  {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+                  Anmeldung löschen
+                </Button>
+              )}
+              {question.kind === "overCapacity" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="pointer-coarse:h-11"
+                  disabled={busy}
+                  onClick={() => void changeStatus(question.signup, question.status, { force: true })}
+                >
+                  {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {question.status === "confirmed" ? "Trotzdem bestätigen" : "Trotzdem aufnehmen"}
+                </Button>
+              )}
+            </div>
+          )
+        }
+      >
+        {question?.kind === "cancel" && (
+          <div className="space-y-3 text-sm text-[var(--color-on-surface)] [overflow-wrap:anywhere]">
+            <p>
+              Die Anmeldung von <strong>{fullName(question.signup)}</strong> ({persons(question.signup.partySize)})
+              wird storniert, die Plätze werden wieder frei.
+            </p>
+            {hasAddress(question.signup) ? (
+              <label className="flex items-start gap-2 cursor-pointer min-h-11 pointer-fine:min-h-0 py-2 pointer-fine:py-0">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={question.notify}
+                  onChange={(e) => setQuestion({ ...question, notify: e.target.checked })}
+                />
+                <span>
+                  Den Gast per E-Mail benachrichtigen ({question.signup.email})
+                </span>
+              </label>
+            ) : (
+              <p className="text-[var(--color-on-surface-variant)]">
+                Für diese Anmeldung ist keine E-Mail-Adresse hinterlegt. Bitte sagen Sie dem Gast selbst
+                Bescheid{question.signup.phone ? ` (${question.signup.phone})` : ""}.
+              </p>
+            )}
+          </div>
+        )}
+        {question?.kind === "delete" && (
+          <div className="space-y-3 text-sm text-[var(--color-on-surface)] [overflow-wrap:anywhere]">
+            <p>
+              Die Anmeldung von <strong>{fullName(question.signup)}</strong> ({persons(question.signup.partySize)})
+              wird entfernt. Das lässt sich nicht rückgängig machen.
+            </p>
+            {question.signup.status !== "cancelled" && (
+              <p className="text-[var(--color-on-surface-variant)]">
+                Der Gast erhält dabei keine Nachricht. Wenn er Bescheid bekommen soll, stornieren Sie die
+                Anmeldung stattdessen.
+              </p>
+            )}
+          </div>
+        )}
+        {question?.kind === "overCapacity" && (
+          <p className="text-sm text-[var(--color-on-surface)] [overflow-wrap:anywhere]">
+            Mit der Anmeldung von <strong>{fullName(question.signup)}</strong> (
+            {persons(question.signup.partySize)}) sind es {question.total} von {question.capacity}{" "}
+            {question.capacity === 1 ? "Platz" : "Plätzen"}.{" "}
+            {question.status === "confirmed" ? "Trotzdem bestätigen?" : "Trotzdem wieder aufnehmen?"}
+          </p>
+        )}
+        {questionError && (
+          <p role="alert" className="text-sm text-[var(--color-error)] mt-3">
+            {questionError}
+          </p>
+        )}
+      </Modal>
+    </>
+  );
+}

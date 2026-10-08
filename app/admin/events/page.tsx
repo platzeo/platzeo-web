@@ -9,6 +9,7 @@ import {
   Users,
   Eye,
   EyeOff,
+  ImageOff,
   Loader2,
   Lock,
   CalendarClock,
@@ -16,102 +17,83 @@ import {
 import { AdminHeader } from "@/components/admin/header";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
-import { Input, Select } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import { api } from "@/lib/api";
-import { useAsyncAction } from "@/components/admin/use-async-action";
-import { DEFAULT_TIMEZONE, fromDateTimeLocalValue, toDateTimeLocalValue } from "@/lib/dates";
-
-interface EventRow {
-  id: string;
-  title: string;
-  slug: string;
-  description: string | null;
-  imageUrl: string | null;
-  startsAt: string;
-  endsAt: string;
-  published: boolean;
-  signupEnabled: boolean;
-  signupCapacity: number | null;
-  signupClosesAt: string | null;
-  signupPriceCents: number | null;
-  blockEnabled: boolean;
-  blockWholeHouse: boolean;
-  blockedTableIds: string[];
-  signupCount?: number;
-}
+import { useAccess } from "@/components/access-provider";
+import { api, ApiError } from "@/lib/api";
+import { adminErrorMessage } from "@/lib/admin-errors";
+import { useAdminStore } from "@/lib/store";
+import { isEventImageUrl } from "@/lib/event-rules";
+import { EventForm } from "./_components/event-form";
+import { SignupsDialog } from "./_components/signups-dialog";
+import {
+  type EventRow,
+  blockLine,
+  formatDateTime,
+  formatEventTime,
+  persons,
+  seatsLine,
+  signupsWord,
+} from "./_lib/events";
 
 interface TableRow {
   id: string;
   name: string;
 }
 
-interface SignupRow {
-  id: string;
-  firstName: string;
-  lastName: string;
-  email: string;
-  phone: string | null;
-  partySize: number;
-  notes: string | null;
-  status: "pending" | "confirmed" | "cancelled";
-  createdAt: string;
-}
+/** What the delete dialog knows about the sign-ups that would go. */
+type DeleteQuestion = { event: EventRow; signups: number; persons: number };
 
-const EMPTY_FORM: Omit<EventRow, "id" | "signupCount"> = {
-  title: "",
-  slug: "",
-  description: "",
-  imageUrl: null,
-  startsAt: "",
-  endsAt: "",
-  published: false,
-  signupEnabled: false,
-  signupCapacity: null,
-  signupClosesAt: null,
-  signupPriceCents: null,
-  blockEnabled: false,
-  blockWholeHouse: false,
-  blockedTableIds: [],
-};
+// Icon-only buttons: a finger needs about 44 px, a mouse does not.
+const ICON_BUTTON = "w-11 h-11 px-0 pointer-fine:w-9 pointer-fine:h-8";
 
-// Event times are entered and shown on the restaurant's clock, whatever zone
-// the browser is in.
-function toLocalInput(iso: string | null | undefined): string {
-  return toDateTimeLocalValue(iso);
-}
+/**
+ * The picture of an event, or a neutral placeholder when the address is not
+ * one the page may load (anything but https or a path of this app) or the
+ * picture does not arrive.
+ */
+function EventImage({ url }: { url: string | null }) {
+  const usable = !!url && isEventImageUrl(url);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
 
-function fromLocalInput(local: string): string {
-  // Browsers give us "YYYY-MM-DDTHH:MM"; read it as restaurant time and serialise as ISO.
-  return fromDateTimeLocalValue(local)?.toISOString() ?? "";
-}
+  useEffect(() => {
+    if (!usable || !url) return;
+    const probe = new window.Image();
+    probe.onerror = () => setFailedUrl(url);
+    probe.src = url;
+    return () => {
+      probe.onerror = null;
+    };
+  }, [usable, url]);
 
-function slugify(input: string): string {
-  return input
-    .toLowerCase()
-    .replace(/ä/g, "ae")
-    .replace(/ö/g, "oe")
-    .replace(/ü/g, "ue")
-    .replace(/ß/g, "ss")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .substring(0, 80);
-}
-
-function formatDateTime(iso: string): string {
-  const d = new Date(iso);
-  return d.toLocaleString("de-DE", {
-    timeZone: DEFAULT_TIMEZONE,
-    weekday: "short",
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  if (!url) {
+    return (
+      <div className="h-32 gradient-primary flex items-center justify-center">
+        <PartyPopper className="w-10 h-10 text-white/60" />
+      </div>
+    );
+  }
+  if (!usable || failedUrl === url) {
+    return (
+      <div className="h-32 bg-[var(--color-surface-container-high)] flex flex-col items-center justify-center gap-1 text-[var(--color-on-surface-variant)]">
+        <ImageOff className="w-7 h-7" />
+        <p className="text-xs">Das Bild kann nicht geladen werden</p>
+      </div>
+    );
+  }
+  return (
+    <div
+      className="h-32 bg-cover bg-center bg-[var(--color-surface-container-high)]"
+      style={{ backgroundImage: `url(${JSON.stringify(url)})` }}
+    />
+  );
 }
 
 export default function EventsPage() {
+  const { can } = useAccess();
+  const { showNotice } = useAdminStore();
+  const canManage = can("events.manage");
+  const canReadSignups = can("events.signups.read");
+  const canManageSignups = can("events.signups.manage");
+
   const [events, setEvents] = useState<EventRow[]>([]);
   const [tables, setTables] = useState<TableRow[]>([]);
   // `loading` = first load only (full spinner); `refreshing` = silent
@@ -121,15 +103,18 @@ export default function EventsPage() {
   const [loaded, setLoaded] = useState(false);
   const loadedRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  // The instant the list was loaded: what is over and which deadline has
+  // passed is decided against it (an instant, so no time zone is involved).
+  const [now, setNow] = useState(0);
 
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [editing, setEditing] = useState<EventRow | null>(null);
-  const [form, setForm] = useState<Omit<EventRow, "id" | "signupCount">>(EMPTY_FORM);
-  const formSave = useAsyncAction();
-
+  // The form is mounted afresh each time it opens.
+  const [editor, setEditor] = useState<{ key: number; editing: EventRow | null } | null>(null);
+  const editorSeq = useRef(0);
   const [signupsFor, setSignupsFor] = useState<EventRow | null>(null);
-  const [signups, setSignups] = useState<SignupRow[]>([]);
-  const [signupsLoading, setSignupsLoading] = useState(false);
+  const [deleting, setDeleting] = useState<DeleteQuestion | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [publishing, setPublishing] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const initial = !loadedRef.current;
@@ -142,11 +127,12 @@ export default function EventsPage() {
       ]);
       setEvents(evs);
       setTables(tbls);
+      setNow(Date.now());
       setError(null);
       loadedRef.current = true;
       setLoaded(true);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Fehler beim Laden");
+      setError(adminErrorMessage(e, "Die Veranstaltungen konnten nicht geladen werden."));
     } finally {
       if (initial) setLoading(false);
       setRefreshing(false);
@@ -157,585 +143,376 @@ export default function EventsPage() {
     load();
   }, [load]);
 
-  function openCreate() {
-    setEditing(null);
-    setForm(EMPTY_FORM);
-    formSave.clearError();
-    setEditorOpen(true);
-  }
-
-  function openEdit(ev: EventRow) {
-    setEditing(ev);
-    setForm({
-      title: ev.title,
-      slug: ev.slug,
-      description: ev.description ?? "",
-      imageUrl: ev.imageUrl,
-      startsAt: ev.startsAt,
-      endsAt: ev.endsAt,
-      published: ev.published,
-      signupEnabled: ev.signupEnabled,
-      signupCapacity: ev.signupCapacity,
-      signupClosesAt: ev.signupClosesAt,
-      signupPriceCents: ev.signupPriceCents,
-      blockEnabled: ev.blockEnabled,
-      blockWholeHouse: ev.blockWholeHouse,
-      blockedTableIds: ev.blockedTableIds ?? [],
-    });
-    formSave.clearError();
-    setEditorOpen(true);
-  }
-
-  async function handleSave(e: React.FormEvent) {
-    e.preventDefault();
-    await formSave.run(async () => {
-      const payload = {
-        title: form.title.trim(),
-        slug: form.slug.trim() || slugify(form.title),
-        description: form.description ?? "",
-        imageUrl: form.imageUrl,
-        startsAt: form.startsAt,
-        endsAt: form.endsAt,
-        published: form.published,
-        signupEnabled: form.signupEnabled,
-        signupCapacity: form.signupEnabled ? form.signupCapacity : null,
-        signupClosesAt: form.signupEnabled ? form.signupClosesAt : null,
-        signupPriceCents: form.signupEnabled ? form.signupPriceCents : null,
-        blockEnabled: form.blockEnabled,
-        blockWholeHouse: form.blockEnabled ? form.blockWholeHouse : false,
-        blockedTableIds:
-          form.blockEnabled && !form.blockWholeHouse ? form.blockedTableIds : [],
-      };
-      if (editing) {
-        await api.admin.updateEvent(editing.id, payload);
-      } else {
-        await api.admin.createEvent(payload);
-      }
-      setEditorOpen(false);
-      await load();
-    }, null);
-  }
-
-  async function handleDelete(ev: EventRow) {
-    if (!confirm(`Veranstaltung "${ev.title}" löschen?`)) return;
-    try {
-      await api.admin.deleteEvent(ev.id);
-      await load();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : "Löschen fehlgeschlagen");
-    }
+  function openEditor(editing: EventRow | null) {
+    editorSeq.current += 1;
+    setEditor({ key: editorSeq.current, editing });
   }
 
   async function togglePublished(ev: EventRow) {
+    setPublishing(ev.id);
     try {
       await api.admin.updateEvent(ev.id, { published: !ev.published });
+      showNotice({
+        text: ev.published
+          ? `„${ev.title}“ ist nicht mehr auf der Buchungsseite zu sehen.`
+          : `„${ev.title}“ ist jetzt auf der Buchungsseite zu sehen.`,
+      });
       await load();
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Aktion fehlgeschlagen");
-    }
-  }
-
-  async function openSignups(ev: EventRow) {
-    setSignupsFor(ev);
-    setSignupsLoading(true);
-    try {
-      const rows = await api.admin.listEventSignups(ev.id);
-      setSignups(rows);
-    } catch (err) {
-      alert(err instanceof Error ? err.message : "Anmeldungen konnten nicht geladen werden");
-      setSignupsFor(null);
+      showNotice({ tone: "error", text: adminErrorMessage(err) });
     } finally {
-      setSignupsLoading(false);
+      setPublishing(null);
     }
   }
 
-  async function setSignupStatus(s: SignupRow, status: SignupRow["status"]) {
-    if (!signupsFor) return;
+  function askDelete(ev: EventRow) {
+    const over = new Date(ev.endsAt).getTime() <= Date.now();
+    setDeleteError(null);
+    setDeleting({
+      event: ev,
+      signups: over ? 0 : (ev.signupCount ?? 0),
+      persons: over ? 0 : (ev.signupPersons ?? 0),
+    });
+  }
+
+  async function confirmDelete() {
+    if (!deleting) return;
+    setDeleteBusy(true);
+    setDeleteError(null);
     try {
-      await api.admin.updateEventSignup(signupsFor.id, s.id, { status });
-      const rows = await api.admin.listEventSignups(signupsFor.id);
-      setSignups(rows);
-      // refresh counts in parent list
-      load();
+      // Only what the dialog has shown is confirmed: without sign-ups on
+      // screen the server refuses when some have come in since.
+      const done = await api.admin.deleteEvent(deleting.event.id, { force: deleting.signups > 0 });
+      setDeleting(null);
+      const cancelled = Number(done?.signupsCancelled ?? 0);
+      const notified = Number(done?.guestsNotified ?? 0);
+      showNotice({
+        text:
+          cancelled > 0
+            ? `Veranstaltung gelöscht. E-Mail an ${notified} von ${cancelled} angemeldeten ${cancelled === 1 ? "Gast" : "Gästen"} gesendet.`
+            : "Veranstaltung gelöscht.",
+      });
+      await load();
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Aktion fehlgeschlagen");
+      if (err instanceof ApiError && err.code === "EVENT_HAS_SIGNUPS") {
+        setDeleting({
+          event: deleting.event,
+          signups: Number(err.body.signups ?? 0),
+          persons: Number(err.body.persons ?? 0),
+        });
+        setDeleteError("Inzwischen gibt es Anmeldungen. Bitte lesen Sie den Hinweis und bestätigen Sie erneut.");
+      } else {
+        setDeleteError(adminErrorMessage(err));
+      }
+    } finally {
+      setDeleteBusy(false);
     }
   }
 
-  async function deleteSignup(s: SignupRow) {
-    if (!signupsFor) return;
-    if (!confirm(`Anmeldung von ${s.firstName} ${s.lastName} löschen?`)) return;
-    try {
-      await api.admin.deleteEventSignup(signupsFor.id, s.id);
-      const rows = await api.admin.listEventSignups(signupsFor.id);
-      setSignups(rows);
-      load();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : "Löschen fehlgeschlagen");
-    }
+  // Coming events first, the soonest on top; what is over goes below.
+  const upcoming = events
+    .filter((ev) => new Date(ev.endsAt).getTime() > now)
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  const past = events
+    .filter((ev) => new Date(ev.endsAt).getTime() <= now)
+    .sort((a, b) => b.startsAt.localeCompare(a.startsAt));
+
+  function renderCard(ev: EventRow, over: boolean) {
+    const taken = ev.signupPersons ?? 0;
+    const overbooked = ev.signupCapacity != null && taken > ev.signupCapacity;
+    const closesAt = ev.signupClosesAt ? new Date(ev.signupClosesAt).getTime() : null;
+    return (
+      <article
+        key={ev.id}
+        className="bg-[var(--color-surface-container-lowest)] rounded-xl overflow-hidden flex flex-col min-w-0"
+        style={{ boxShadow: "var(--shadow-ambient)" }}
+      >
+        <EventImage url={ev.imageUrl} />
+        <div className="p-5 flex flex-col flex-1 min-w-0">
+          <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] [overflow-wrap:anywhere] hyphens-auto">
+            {ev.title}
+          </h3>
+          <p className="text-xs text-[var(--color-on-surface-variant)] mt-1 flex items-start gap-1">
+            <CalendarClock className="w-3 h-3 mt-0.5 flex-shrink-0" />
+            <span>{formatEventTime(ev.startsAt, ev.endsAt)}</span>
+          </p>
+          <div className="mt-3 mb-3 space-y-1 text-sm text-[var(--color-on-surface-variant)]">
+            <p data-testid="event-state">
+              {over ? (
+                "Vorbei"
+              ) : ev.published ? (
+                <span className="text-[var(--color-on-surface)]">Veröffentlicht</span>
+              ) : (
+                "Entwurf, auf der Buchungsseite nicht zu sehen"
+              )}
+            </p>
+            {ev.signupEnabled && (
+              <p data-testid="event-seats">
+                Anmeldung:{" "}
+                <span className={overbooked ? "text-[var(--color-error)]" : "text-[var(--color-on-surface)]"}>
+                  {seatsLine(taken, ev.signupCapacity)}
+                  {overbooked ? " (überbucht)" : ""}
+                </span>
+              </p>
+            )}
+            {ev.signupEnabled && !over && closesAt != null && (
+              <p data-testid="event-deadline">
+                {closesAt <= now
+                  ? `Anmeldung geschlossen seit ${formatDateTime(ev.signupClosesAt!)}`
+                  : `Anmeldeschluss ${formatDateTime(ev.signupClosesAt!)}`}
+              </p>
+            )}
+            {ev.blockEnabled && (
+              <p className="flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5 flex-shrink-0" />
+                {blockLine(ev)}
+              </p>
+            )}
+          </div>
+          {ev.description && (
+            <p className="text-sm text-[var(--color-on-surface-variant)] line-clamp-2 mb-4 [overflow-wrap:anywhere]">
+              {ev.description}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-1 mt-auto">
+            {ev.signupEnabled && canReadSignups && (
+              <Button
+                size="sm"
+                variant="secondary"
+                className="pointer-coarse:h-11 mr-1"
+                onClick={() => setSignupsFor(ev)}
+              >
+                <Users className="w-3.5 h-3.5" />
+                Anmeldungen
+              </Button>
+            )}
+            {canManage && (
+              <>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className={ICON_BUTTON}
+                  disabled={publishing === ev.id}
+                  onClick={() => togglePublished(ev)}
+                  aria-label={`${ev.published ? "Verbergen" : "Veröffentlichen"}: ${ev.title}`}
+                  title={ev.published ? "Von der Buchungsseite nehmen" : "Auf der Buchungsseite veröffentlichen"}
+                >
+                  {ev.published ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className={ICON_BUTTON}
+                  onClick={() => openEditor(ev)}
+                  aria-label={`Bearbeiten: ${ev.title}`}
+                  title="Bearbeiten"
+                >
+                  <Pencil className="w-4 h-4" />
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className={ICON_BUTTON}
+                  onClick={() => askDelete(ev)}
+                  aria-label={`Löschen: ${ev.title}`}
+                  title="Löschen"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+      </article>
+    );
   }
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
       <AdminHeader
         title="Veranstaltungen"
-        subtitle="Konzerte, Themenabende, Privatfeiern – mit Anmeldung oder Tisch-Sperre"
+        subtitle="Konzerte, Themenabende, Privatfeiern – mit Anmeldung oder gesperrten Tischen"
         action={
-          <Button size="sm" variant="primary" onClick={openCreate}>
-            <Plus className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Veranstaltung</span>
-          </Button>
+          canManage ? (
+            <Button
+              size="sm"
+              variant="primary"
+              className="pointer-coarse:h-11 pointer-coarse:min-w-11"
+              onClick={() => openEditor(null)}
+              aria-label="Neue Veranstaltung"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Veranstaltung</span>
+            </Button>
+          ) : undefined
         }
       />
       <main className="flex-1 px-4 sm:px-8 py-6 overflow-y-auto">
         {loading ? (
           <div className="flex items-center justify-center py-16 text-[var(--color-on-surface-variant)]">
             <Loader2 className="w-5 h-5 animate-spin mr-2" />
-            Lade Veranstaltungen…
+            Veranstaltungen werden geladen…
           </div>
         ) : (
           <>
-          {error && (
-            <div className="rounded-lg bg-[var(--color-error-container)] text-[var(--color-on-error-container)] p-4 text-sm mb-4">
-              {error}
-            </div>
-          )}
-          {refreshing && (
-            <div className="flex items-center gap-2 text-xs text-[var(--color-on-surface-variant)] mb-3">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              Aktualisiere…
-            </div>
-          )}
-          {!loaded ? null : events.length === 0 ? (
-          <div className="rounded-xl bg-[var(--color-surface-container-lowest)] p-12 text-center max-w-xl mx-auto" style={{ boxShadow: "var(--shadow-ambient)" }}>
-            <div className="w-14 h-14 rounded-full bg-[var(--color-surface-container-high)] flex items-center justify-center mx-auto mb-4">
-              <PartyPopper className="w-7 h-7 text-[var(--color-on-surface-variant)]" />
-            </div>
-            <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-2">
-              Noch keine Veranstaltungen
-            </h2>
-            <p className="text-sm text-[var(--color-on-surface-variant)] mb-6">
-              Erstelle deine erste Veranstaltung – z. B. einen Themenabend, eine
-              Verkostung oder eine Privatfeier.
-            </p>
-            <Button variant="primary" onClick={openCreate}>
-              <Plus className="w-4 h-4" />
-              Veranstaltung erstellen
-            </Button>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 max-w-5xl mx-auto">
-            {events.map((ev) => (
-              <article
-                key={ev.id}
-                className="bg-[var(--color-surface-container-lowest)] rounded-xl overflow-hidden flex flex-col"
+            {error && (
+              <div
+                role="alert"
+                className="rounded-lg bg-[var(--color-error-container)] text-[var(--color-on-error-container)] p-4 text-sm mb-4 max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3"
+              >
+                <span>{error}</span>
+                <Button size="sm" variant="secondary" className="pointer-coarse:h-11" onClick={() => load()}>
+                  Erneut versuchen
+                </Button>
+              </div>
+            )}
+            {refreshing && (
+              <div className="flex items-center gap-2 text-xs text-[var(--color-on-surface-variant)] mb-3 max-w-5xl mx-auto">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                Wird aktualisiert…
+              </div>
+            )}
+            {!loaded ? null : events.length === 0 ? (
+              <div
+                className="rounded-xl bg-[var(--color-surface-container-lowest)] p-8 sm:p-12 text-center max-w-xl mx-auto"
                 style={{ boxShadow: "var(--shadow-ambient)" }}
               >
-                {ev.imageUrl ? (
-                  <div
-                    className="h-32 bg-cover bg-center"
-                    style={{ backgroundImage: `url(${ev.imageUrl})` }}
-                  />
-                ) : (
-                  <div className="h-32 gradient-primary flex items-center justify-center">
-                    <PartyPopper className="w-10 h-10 text-white/60" />
-                  </div>
-                )}
-                <div className="p-5 flex flex-col flex-1">
-                  <div className="flex items-start justify-between gap-3 mb-2">
-                    <div className="min-w-0">
-                      <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] truncate">
-                        {ev.title}
-                      </h3>
-                      <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5 flex items-center gap-1">
-                        <CalendarClock className="w-3 h-3" />
-                        {formatDateTime(ev.startsAt)}
-                      </p>
-                    </div>
-                    <Badge variant={ev.published ? "primary" : "muted"}>
-                      {ev.published ? "veröffentlicht" : "Entwurf"}
-                    </Badge>
-                  </div>
-                  <div className="flex flex-wrap gap-2 mb-3">
-                    {ev.signupEnabled && (
-                      <Badge variant="tertiary">
-                        Anmeldung
-                        {ev.signupCapacity != null
-                          ? ` ${ev.signupCount ?? 0} / ${ev.signupCapacity}`
-                          : ev.signupCount
-                            ? ` ${ev.signupCount}`
-                            : ""}
-                      </Badge>
-                    )}
-                    {ev.blockEnabled && (
-                      <Badge variant="default" className="gap-1">
-                        <Lock className="w-3 h-3" />
-                        {ev.blockWholeHouse
-                          ? "Ganzes Haus blockiert"
-                          : `${ev.blockedTableIds.length} Tisch(e) blockiert`}
-                      </Badge>
-                    )}
-                  </div>
-                  {ev.description && (
-                    <p className="text-sm text-[var(--color-on-surface-variant)] line-clamp-2 mb-4">
-                      {ev.description}
-                    </p>
-                  )}
-                  <div className="flex flex-wrap gap-2 mt-auto">
-                    {ev.signupEnabled && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => openSignups(ev)}
-                      >
-                        <Users className="w-3.5 h-3.5" />
-                        Anmeldungen
-                      </Button>
-                    )}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => togglePublished(ev)}
-                      title={ev.published ? "Verbergen" : "Veröffentlichen"}
-                    >
-                      {ev.published ? (
-                        <EyeOff className="w-3.5 h-3.5" />
-                      ) : (
-                        <Eye className="w-3.5 h-3.5" />
-                      )}
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={() => openEdit(ev)}>
-                      <Pencil className="w-3.5 h-3.5" />
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => handleDelete(ev)}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </Button>
-                  </div>
+                <div className="w-14 h-14 rounded-full bg-[var(--color-surface-container-high)] flex items-center justify-center mx-auto mb-4">
+                  <PartyPopper className="w-7 h-7 text-[var(--color-on-surface-variant)]" />
                 </div>
-              </article>
-            ))}
-          </div>
-        )}
+                <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-2">
+                  Noch keine Veranstaltungen
+                </h2>
+                {canManage ? (
+                  <>
+                    <p className="text-sm text-[var(--color-on-surface-variant)] mb-6">
+                      Legen Sie Ihre erste Veranstaltung an, zum Beispiel einen Themenabend, eine
+                      Verkostung oder eine Privatfeier.
+                    </p>
+                    <Button variant="primary" className="pointer-coarse:h-11" onClick={() => openEditor(null)}>
+                      <Plus className="w-4 h-4" />
+                      Veranstaltung anlegen
+                    </Button>
+                  </>
+                ) : (
+                  <p className="text-sm text-[var(--color-on-surface-variant)]">
+                    Sobald eine Veranstaltung angelegt ist, sehen Sie sie hier.
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="max-w-5xl mx-auto">
+                {upcoming.length > 0 ? (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    {upcoming.map((ev) => renderCard(ev, false))}
+                  </div>
+                ) : (
+                  <p className="text-sm text-[var(--color-on-surface-variant)]">
+                    Es stehen keine Veranstaltungen an.
+                  </p>
+                )}
+                {past.length > 0 && (
+                  <section aria-labelledby="past-events-heading" className="mt-10">
+                    <h2
+                      id="past-events-heading"
+                      className="font-display text-base font-semibold text-[var(--color-on-surface)] mb-3"
+                    >
+                      Vergangene Veranstaltungen
+                    </h2>
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                      {past.map((ev) => renderCard(ev, true))}
+                    </div>
+                  </section>
+                )}
+              </div>
+            )}
           </>
         )}
       </main>
 
+      {editor && (
+        <EventForm
+          key={editor.key}
+          editing={editor.editing}
+          tables={tables}
+          onClose={() => setEditor(null)}
+          onSaved={(saved) => {
+            const wasNew = !editor.editing;
+            setEditor(null);
+            showNotice({
+              text: wasNew ? `„${saved.title}“ wurde angelegt.` : `„${saved.title}“ wurde gespeichert.`,
+            });
+            void load();
+          }}
+        />
+      )}
+
+      {signupsFor && (
+        <SignupsDialog
+          key={signupsFor.id}
+          event={events.find((e) => e.id === signupsFor.id) ?? signupsFor}
+          canManage={canManageSignups}
+          onClose={() => setSignupsFor(null)}
+          onChanged={load}
+        />
+      )}
+
       <Modal
-        open={editorOpen}
-        onClose={() => setEditorOpen(false)}
-        title={editing ? "Veranstaltung bearbeiten" : "Neue Veranstaltung"}
-        className="max-w-2xl"
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        title="Veranstaltung löschen?"
+        className="max-w-md"
+        footer={
+          deleting && (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="pointer-coarse:h-11"
+                disabled={deleteBusy}
+                onClick={() => setDeleting(null)}
+              >
+                Abbrechen
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                className="pointer-coarse:h-11"
+                disabled={deleteBusy}
+                onClick={confirmDelete}
+              >
+                {deleteBusy && <Loader2 className="w-4 h-4 animate-spin" />}
+                {deleting.signups > 0 ? "Löschen und Gäste benachrichtigen" : "Löschen"}
+              </Button>
+            </div>
+          )
+        }
       >
-        <form onSubmit={handleSave} className="space-y-4">
-          <Input
-            label="Titel"
-            value={form.title}
-            onChange={(e) => {
-              const title = e.target.value;
-              setForm((f) => ({
-                ...f,
-                title,
-                slug: editing ? f.slug : slugify(title),
-              }));
-            }}
-            required
-            maxLength={200}
-          />
-          <Input
-            label="URL-Slug"
-            value={form.slug}
-            onChange={(e) =>
-              setForm((f) => ({ ...f, slug: slugify(e.target.value) }))
-            }
-            required
-            placeholder="z.b. weinverkostung-mai"
-          />
-          <div>
-            <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-1">
-              Beschreibung
-            </label>
-            <textarea
-              className="w-full text-sm bg-transparent border border-[var(--color-outline-variant)] rounded-md p-3 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary)]"
-              rows={4}
-              maxLength={5000}
-              value={form.description ?? ""}
-              onChange={(e) =>
-                setForm((f) => ({ ...f, description: e.target.value }))
-              }
-            />
-          </div>
-          <Input
-            label="Bild-URL (optional)"
-            value={form.imageUrl ?? ""}
-            onChange={(e) =>
-              setForm((f) => ({
-                ...f,
-                imageUrl: e.target.value.trim() || null,
-              }))
-            }
-            placeholder="https://..."
-          />
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Input
-              type="datetime-local"
-              label="Beginn"
-              required
-              value={toLocalInput(form.startsAt)}
-              onChange={(e) =>
-                setForm((f) => ({ ...f, startsAt: fromLocalInput(e.target.value) }))
-              }
-            />
-            <Input
-              type="datetime-local"
-              label="Ende"
-              required
-              value={toLocalInput(form.endsAt)}
-              onChange={(e) =>
-                setForm((f) => ({ ...f, endsAt: fromLocalInput(e.target.value) }))
-              }
-            />
-          </div>
-
-          <label className="flex items-center gap-2 text-sm cursor-pointer">
-            <input
-              type="checkbox"
-              checked={form.published}
-              onChange={(e) =>
-                setForm((f) => ({ ...f, published: e.target.checked }))
-              }
-            />
-            <span className="text-[var(--color-on-surface)]">
-              Auf der Buchungsseite veröffentlichen
-            </span>
-          </label>
-
-          <fieldset className="border border-[var(--color-outline-variant)] rounded-lg p-4 space-y-3">
-            <legend className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] px-2">
-              Anmeldung
-            </legend>
-            <label className="flex items-center gap-2 text-sm cursor-pointer">
-              <input
-                type="checkbox"
-                checked={form.signupEnabled}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, signupEnabled: e.target.checked }))
-                }
-              />
-              <span>Gäste können sich für dieses Event anmelden</span>
-            </label>
-            {form.signupEnabled && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-                <Input
-                  type="number"
-                  label="Kapazität"
-                  min={1}
-                  value={form.signupCapacity ?? ""}
-                  placeholder="unbegrenzt"
-                  onChange={(e) =>
-                    setForm((f) => ({
-                      ...f,
-                      signupCapacity: e.target.value
-                        ? parseInt(e.target.value, 10)
-                        : null,
-                    }))
-                  }
-                />
-                <Input
-                  type="datetime-local"
-                  label="Anmeldeschluss"
-                  value={toLocalInput(form.signupClosesAt)}
-                  onChange={(e) =>
-                    setForm((f) => ({
-                      ...f,
-                      signupClosesAt: e.target.value
-                        ? fromLocalInput(e.target.value)
-                        : null,
-                    }))
-                  }
-                />
-                <Input
-                  type="number"
-                  label="Preis (€)"
-                  min={0}
-                  step="0.01"
-                  value={
-                    form.signupPriceCents != null
-                      ? (form.signupPriceCents / 100).toFixed(2)
-                      : ""
-                  }
-                  placeholder="kostenlos"
-                  onChange={(e) =>
-                    setForm((f) => ({
-                      ...f,
-                      signupPriceCents: e.target.value
-                        ? Math.round(parseFloat(e.target.value) * 100)
-                        : null,
-                    }))
-                  }
-                />
-              </div>
-            )}
-          </fieldset>
-
-          <fieldset className="border border-[var(--color-outline-variant)] rounded-lg p-4 space-y-3">
-            <legend className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] px-2">
-              Tisch-Sperre
-            </legend>
-            <label className="flex items-center gap-2 text-sm cursor-pointer">
-              <input
-                type="checkbox"
-                checked={form.blockEnabled}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, blockEnabled: e.target.checked }))
-                }
-              />
-              <span>Reservierungen während des Events einschränken</span>
-            </label>
-            {form.blockEnabled && (
+        {deleting && (
+          <div className="space-y-3 text-sm text-[var(--color-on-surface)] [overflow-wrap:anywhere]">
+            <p>
+              <strong>{deleting.event.title}</strong> am {formatDateTime(deleting.event.startsAt)} wird
+              gelöscht. Das lässt sich nicht rückgängig machen.
+            </p>
+            {deleting.signups > 0 && (
               <>
-                <Select
-                  label="Umfang"
-                  value={form.blockWholeHouse ? "whole" : "tables"}
-                  onChange={(e) =>
-                    setForm((f) => ({
-                      ...f,
-                      blockWholeHouse: e.target.value === "whole",
-                      blockedTableIds:
-                        e.target.value === "whole" ? [] : f.blockedTableIds,
-                    }))
-                  }
-                  options={[
-                    { value: "whole", label: "Ganzes Haus blockieren" },
-                    { value: "tables", label: "Nur ausgewählte Tische blockieren" },
-                  ]}
-                />
-                {!form.blockWholeHouse && (
-                  <div>
-                    <p className="text-xs text-[var(--color-on-surface-variant)] mb-2">
-                      Tische auswählen (Online-Buchungen für diese Tische werden
-                      während des Events deaktiviert):
-                    </p>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-40 overflow-y-auto">
-                      {tables.map((t) => {
-                        const checked = form.blockedTableIds.includes(t.id);
-                        return (
-                          <label
-                            key={t.id}
-                            className="flex items-center gap-2 text-sm cursor-pointer px-2 py-1.5 rounded hover:bg-[var(--color-surface-container-low)]"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={(e) =>
-                                setForm((f) => ({
-                                  ...f,
-                                  blockedTableIds: e.target.checked
-                                    ? [...f.blockedTableIds, t.id]
-                                    : f.blockedTableIds.filter(
-                                        (id) => id !== t.id,
-                                      ),
-                                }))
-                              }
-                            />
-                            <span>{t.name}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
+                <p data-testid="delete-signups">
+                  Für diese Veranstaltung gibt es {signupsWord(deleting.signups)} mit{" "}
+                  {persons(deleting.persons)}. Sie werden mit gelöscht.
+                </p>
+                <p className="text-[var(--color-on-surface-variant)]">
+                  Alle angemeldeten Gäste mit E-Mail-Adresse erhalten eine Nachricht, dass die
+                  Veranstaltung abgesagt ist. Gästen ohne E-Mail-Adresse sagen Sie bitte selbst Bescheid.
+                </p>
               </>
             )}
-          </fieldset>
-
-          {formSave.error && (
-            <div className="rounded-lg bg-[var(--color-error-container)] text-[var(--color-on-error-container)] p-3 text-sm">
-              {formSave.error}
-            </div>
-          )}
-
-          <div className="flex justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => setEditorOpen(false)}
-              disabled={formSave.pending}
-            >
-              Abbrechen
-            </Button>
-            <Button type="submit" variant="primary" disabled={formSave.pending}>
-              {formSave.pending && <Loader2 className="w-4 h-4 animate-spin" />}
-              Speichern
-            </Button>
-          </div>
-        </form>
-      </Modal>
-
-      <Modal
-        open={!!signupsFor}
-        onClose={() => setSignupsFor(null)}
-        title={signupsFor ? `Anmeldungen – ${signupsFor.title}` : ""}
-        className="max-w-3xl"
-      >
-        {signupsLoading ? (
-          <div className="flex items-center justify-center py-10 text-[var(--color-on-surface-variant)]">
-            <Loader2 className="w-5 h-5 animate-spin mr-2" />
-            Lade Anmeldungen…
-          </div>
-        ) : signups.length === 0 ? (
-          <p className="text-sm text-[var(--color-on-surface-variant)] py-6 text-center">
-            Noch keine Anmeldungen.
-          </p>
-        ) : (
-          <div className="space-y-2">
-            {signups.map((s) => (
-              <div
-                key={s.id}
-                className="flex items-center justify-between gap-3 p-3 rounded-lg bg-[var(--color-surface-container-low)]"
-              >
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-[var(--color-on-surface)] truncate">
-                    {s.firstName} {s.lastName}
-                    <span className="text-[var(--color-on-surface-variant)] font-normal ml-2">
-                      · {s.partySize} {s.partySize === 1 ? "Person" : "Personen"}
-                    </span>
-                  </p>
-                  <p className="text-xs text-[var(--color-on-surface-variant)] truncate">
-                    {s.email}
-                    {s.phone ? ` · ${s.phone}` : ""}
-                  </p>
-                  {s.notes && (
-                    <p className="text-xs text-[var(--color-on-surface-variant)] mt-1 italic">
-                      „{s.notes}&ldquo;
-                    </p>
-                  )}
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <Select
-                    value={s.status}
-                    onChange={(e) =>
-                      setSignupStatus(s, e.target.value as SignupRow["status"])
-                    }
-                    options={[
-                      { value: "confirmed", label: "Bestätigt" },
-                      { value: "pending", label: "Offen" },
-                      { value: "cancelled", label: "Storniert" },
-                    ]}
-                  />
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => deleteSignup(s)}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </Button>
-                </div>
-              </div>
-            ))}
+            {deleteError && (
+              <p role="alert" className="text-[var(--color-error)]">
+                {deleteError}
+              </p>
+            )}
           </div>
         )}
       </Modal>
