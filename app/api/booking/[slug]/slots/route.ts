@@ -205,10 +205,14 @@ export async function GET(
     now,
   });
 
+  // What the page tells the guest: a restaurant that answers every booking
+  // by hand takes a request too, whatever the size of the party (the
+  // availability of /api/v1 says the same).
+  const asRequest = requestMode || restaurant.confirmationMode === "request";
   const slots = daySlots.map((s) => ({
     time: s.time,
     available: s.available,
-    requestMode,
+    requestMode: asRequest,
   }));
 
   return Response.json({ slots, durationMinutes });

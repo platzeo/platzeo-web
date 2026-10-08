@@ -156,7 +156,12 @@ describe("free times", () => {
     const slots = (await availability("count=3&partySize=2")).json<Availability>().slots;
     expect(slots).toHaveLength(3);
     expect(slots.every((s) => s.request)).toBe(true);
+    // The booking page is told the same, so its button says "Anfrage senden" (V2A-207).
+    const page = await pageTimes(2, 3);
+    expect(page).toHaveLength(3);
+    expect(page.every((s) => s.request)).toBe(true);
     await set({ confirmationMode: "instant" });
+    expect((await pageTimes(2, 3)).every((s) => !s.request)).toBe(true);
   });
 
   it("without parameters the answer is for three times and two guests, and says so", async () => {
