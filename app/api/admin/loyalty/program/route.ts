@@ -177,7 +177,10 @@ export async function PUT(req: Request) {
   const next = { ...program, ...parsed.data };
   if (next.mode === "stamp" && next.welcomeBonus >= next.stampsRequired) {
     const message = `Der Willkommensbonus (${next.welcomeBonus}) muss kleiner sein als die Stempel bis zur Belohnung (${next.stampsRequired}).`;
-    return Response.json({ error: message, errors: { welcomeBonus: message } }, { status: 400 });
+    return Response.json(
+      { error: message, code: "VALIDATION_FAILED", errors: { welcomeBonus: message } },
+      { status: 400 },
+    );
   }
 
   const [updated] = await db

@@ -49,7 +49,7 @@ export function rewardRuleResponse(r: RewardShape): Response | null {
   const problem = rewardRuleProblem(r);
   if (!problem) return null;
   return Response.json(
-    { error: problem.message, errors: { [problem.field]: problem.message } },
+    { error: problem.message, code: "VALIDATION_FAILED", errors: { [problem.field]: problem.message } },
     { status: 400 },
   );
 }

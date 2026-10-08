@@ -33,7 +33,7 @@ export async function POST(req: Request) {
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
     return Response.json(
-      { error: "Bitte eine Kartennummer oder den Inhalt des QR-Codes angeben." },
+      { error: "Bitte eine Kartennummer oder den Inhalt des QR-Codes angeben.", code: "VALIDATION_FAILED" },
       { status: 400 },
     );
   }

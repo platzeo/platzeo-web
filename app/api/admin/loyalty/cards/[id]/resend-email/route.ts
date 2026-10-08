@@ -16,13 +16,18 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   const result = await sendCardMail(row.card.id);
   if (result.reason === "no_email") {
     return Response.json(
-      { error: "Für diesen Gast ist keine E-Mail-Adresse gespeichert." },
+      { error: "Für diesen Gast ist keine E-Mail-Adresse gespeichert.", code: "GUEST_HAS_NO_EMAIL" },
       { status: 400 },
     );
   }
   if (!result.sent) {
     return Response.json(
-      { ok: false, emailSent: false, error: "Die E-Mail konnte nicht gesendet werden. Bitte versuchen Sie es später erneut." },
+      {
+        ok: false,
+        emailSent: false,
+        error: "Die E-Mail konnte nicht gesendet werden. Bitte versuchen Sie es später erneut.",
+        code: "MAIL_FAILED",
+      },
       { status: 502 },
     );
   }

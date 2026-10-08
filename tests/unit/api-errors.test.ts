@@ -175,13 +175,7 @@ describe("isPlatzeoHost (a custom domain cannot be one of Platzeo's own names)",
  * Files whose error answers are written by an agent who is still at work in
  * them; each line names the reason. Empty when the pass is finished.
  */
-const NOT_YET: Record<string, string> = {
-  "api/admin/loyalty/cards/route.ts": "loyalty agent at work",
-  "api/admin/loyalty/cards/[id]/adjust/route.ts": "loyalty agent at work",
-  "api/admin/loyalty/cards/[id]/resend-email/route.ts": "loyalty agent at work",
-  "api/admin/loyalty/program/route.ts": "loyalty agent at work",
-  "api/admin/loyalty/scan/route.ts": "loyalty agent at work",
-};
+const NOT_YET: Record<string, string> = {};
 
 /** The options object a call ends with as its second argument: `…, { status: 400 })`. */
 const OPTIONS = /,\s*\{([^{}]*)\}\s*,?\s*\)$/;

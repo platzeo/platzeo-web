@@ -105,6 +105,7 @@ export async function POST(req: Request) {
     return Response.json(
       {
         error: "Telefon: Bitte ausfüllen. Die Telefonnummer ist für dieses Programm Pflicht.",
+        code: "VALIDATION_FAILED",
         errors: { phone: "Bitte ausfüllen. Die Telefonnummer ist für dieses Programm Pflicht." },
       },
       { status: 400 },
@@ -114,6 +115,7 @@ export async function POST(req: Request) {
     return Response.json(
       {
         error: "Gültig bis: Das Datum liegt in der Vergangenheit.",
+        code: "VALIDATION_FAILED",
         errors: { expiresAt: "Das Datum liegt in der Vergangenheit." },
       },
       { status: 400 },
@@ -166,7 +168,7 @@ export async function POST(req: Request) {
     if (refused) return refused;
     console.error("[loyalty] issue failed:", err);
     return Response.json(
-      { error: "Die Karte konnte nicht ausgegeben werden. Bitte versuchen Sie es erneut." },
+      { error: "Die Karte konnte nicht ausgegeben werden. Bitte versuchen Sie es erneut.", code: "INTERNAL_ERROR" },
       { status: 500 },
     );
   }

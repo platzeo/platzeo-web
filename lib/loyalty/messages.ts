@@ -78,13 +78,19 @@ export function validationResponse(
   labels: Labels = {},
   overrides: Record<string, string> = {},
 ): Response {
-  return Response.json(validationAnswer(issues, labels, overrides), { status: 400 });
+  return Response.json(
+    { ...validationAnswer(issues, labels, overrides), code: "VALIDATION_FAILED" },
+    { status: 400 },
+  );
 }
 
 /** A body that is not JSON at all. */
 export function unreadableBodyResponse(): Response {
   return Response.json(
-    { error: "Die Anfrage konnte nicht gelesen werden. Bitte laden Sie die Seite neu und versuchen Sie es erneut." },
+    {
+      error: "Die Anfrage konnte nicht gelesen werden. Bitte laden Sie die Seite neu und versuchen Sie es erneut.",
+      code: "INVALID_JSON",
+    },
     { status: 400 },
   );
 }

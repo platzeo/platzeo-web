@@ -291,6 +291,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return Response.json(
       {
         error: `Anzahl: höchstens ${max} ${unit} pro Korrektur.`,
+        code: "VALIDATION_FAILED",
         errors: { delta: `Höchstens ${max} ${unit} pro Korrektur.` },
       },
       { status: 400 },
