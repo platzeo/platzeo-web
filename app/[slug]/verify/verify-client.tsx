@@ -14,6 +14,8 @@ interface VerifyClientProps {
   slug: string;
   token: string | null;
   lang: BookingLang;
+  /** The language the link carried (`?lang=`), null when it followed the restaurant. */
+  linkLang: BookingLang | null;
 }
 
 /** Body of GET and POST /api/booking/[slug]/verify. The GET answers
@@ -124,9 +126,9 @@ const STRINGS = {
  * useSyncExternalStore keeps the server render (`/<slug>`) hydration-safe.
  */
 const subscribeNoop = () => () => {};
-function useBookingPageHref(slug: string): string {
+function useBookingPageHref(slug: string, linkLang: BookingLang | null): string {
   const fallback = `/${slug}`;
-  return useSyncExternalStore(
+  const path = useSyncExternalStore(
     subscribeNoop,
     () =>
       window.location.hostname.toLowerCase().startsWith(`${slug.toLowerCase()}.`)
@@ -134,6 +136,9 @@ function useBookingPageHref(slug: string): string {
         : fallback,
     () => fallback,
   );
+  // The language the guest booked in travels on: the booking page reads
+  // `?lang=` like this page does (S2CB-01).
+  return linkLang ? `${path}?lang=${linkLang}` : path;
 }
 
 function failureFor(result: VerifyResult | null): Failure {
@@ -172,10 +177,10 @@ const ctaClass =
 const tertiaryClass =
   "inline-flex items-center justify-center h-10 px-5 rounded-lg text-sm font-medium text-[var(--color-primary-text)] hover:bg-[var(--color-surface-container-low)] transition-colors";
 
-export function VerifyClient({ slug, token, lang }: VerifyClientProps) {
+export function VerifyClient({ slug, token, lang, linkLang }: VerifyClientProps) {
   const t = getBookingStrings(lang);
   const s = STRINGS[lang];
-  const bookingHref = useBookingPageHref(slug);
+  const bookingHref = useBookingPageHref(slug, linkLang);
 
   const [loading, setLoading] = useState(!!token);
   const [result, setResult] = useState<VerifyResult | null>(null);

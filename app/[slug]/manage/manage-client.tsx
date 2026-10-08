@@ -52,6 +52,8 @@ interface ManageClientProps {
   kind: ManageKind;
   token: string | null;
   lang: BookingLang;
+  /** The language the link carried (`?lang=`), null when it followed the restaurant. */
+  linkLang: BookingLang | null;
   restaurant: ManageRestaurantInfo;
 }
 
@@ -317,9 +319,9 @@ function formatDate(dateStr: string, lang: BookingLang): string {
  * useSyncExternalStore keeps the server render (`/<slug>`) hydration-safe.
  */
 const subscribeNoop = () => () => {};
-function useBookingPageHref(slug: string): string {
+function useBookingPageHref(slug: string, linkLang: BookingLang | null): string {
   const fallback = `/${slug}`;
-  return useSyncExternalStore(
+  const path = useSyncExternalStore(
     subscribeNoop,
     () =>
       window.location.hostname.toLowerCase().startsWith(`${slug.toLowerCase()}.`)
@@ -327,6 +329,9 @@ function useBookingPageHref(slug: string): string {
         : fallback,
     () => fallback,
   );
+  // The language the guest booked in travels on: the booking page reads
+  // `?lang=` like this page does (S2CB-01).
+  return linkLang ? `${path}?lang=${linkLang}` : path;
 }
 
 const cardClass = "bg-[var(--color-surface-container-lowest)] rounded-xl p-6";
@@ -356,10 +361,10 @@ function DetailRow({
   );
 }
 
-export function ManageClient({ slug, kind, token, lang, restaurant }: ManageClientProps) {
+export function ManageClient({ slug, kind, token, lang, linkLang, restaurant }: ManageClientProps) {
   const t = getBookingStrings(lang);
   const s = STRINGS[lang];
-  const bookingHref = useBookingPageHref(slug);
+  const bookingHref = useBookingPageHref(slug, linkLang);
 
   const [data, setData] = useState<ManageData | null>(null);
   const [loading, setLoading] = useState(!!token);

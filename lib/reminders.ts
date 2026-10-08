@@ -264,7 +264,7 @@ export async function cancelExpiredVerifications(now: Date = new Date()): Promis
     // Not for a visit that is already over.
     if (visitAt(row.reservation).getTime() < now.getTime()) continue;
     try {
-      await sendBookingExpiredEmail({ ...mailParams(row), bookingUrl: restaurantOrigin(row.restaurant.slug) });
+      await sendBookingExpiredEmail({ ...mailParams(row), bookingUrl: withGuestLang(restaurantOrigin(row.restaurant.slug), row.reservation) });
       notified++;
     } catch (err) {
       console.error("[cron/reminders] expiry mail failed", { reservationId: row.reservation.id, err });

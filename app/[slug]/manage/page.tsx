@@ -186,6 +186,7 @@ export default async function ManageReservationPage({ params, searchParams }: Pr
         kind={kind}
         token={token}
         lang={lang}
+        linkLang={storedGuestLang(query.lang)}
         restaurant={{
           name: r.name ?? null,
           address: r.address ?? null,

@@ -152,6 +152,7 @@ export default async function VerifyPage({ params, searchParams }: Props) {
         slug={slug}
         token={typeof token === "string" && token ? token : null}
         lang={lang}
+        linkLang={storedGuestLang(query.lang)}
       />
     </div>
   );

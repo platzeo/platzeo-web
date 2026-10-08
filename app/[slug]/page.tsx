@@ -10,16 +10,23 @@ import { restaurantOrigin } from "@/lib/restaurant-url";
 import { closedPanelEmail, getPublicRestaurant } from "@/lib/public-restaurant";
 import { getGuestProgram } from "@/lib/loyalty/public";
 import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
+import { storedGuestLang } from "@/lib/guest-language";
 
 interface Props {
   params: Promise<{ slug: string }>;
+  /**
+   * `lang=de|en`: the booking page in that language, whatever the
+   * restaurant's own is. The links back from the manage and verify pages and
+   * from the mails carry the language the guest booked in (S2CB-01).
+   */
+  searchParams: Promise<{ lang?: string | string[] }>;
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { slug } = await params;
   const r = await getPublicRestaurant(slug);
   if (!r) return {};
-  const t = getBookingStrings(r.bookingLanguage);
+  const t = getBookingStrings(storedGuestLang((await searchParams).lang) ?? r.bookingLanguage);
   const title = r.ogTitle || r.pageTitle || r.name || t.bookingTitle;
   const description =
     r.ogDescription || r.welcomeText || r.description || undefined;
@@ -54,12 +61,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 // preview use their own scopes so they can coexist in one document.
 const SCOPE = "platzeo-booking-page";
 
-export default async function LandingPage({ params }: Props) {
+export default async function LandingPage({ params, searchParams }: Props) {
   const { slug } = await params;
   const r = await getPublicRestaurant(slug);
   // No restaurant under this address: it may be an old one that still redirects.
   if (!r) return redirectOldSlugOrNotFound(slug);
-  const lang = resolveBookingLang(r.bookingLanguage);
+  const langOverride = storedGuestLang((await searchParams).lang);
+  const lang = langOverride ?? resolveBookingLang(r.bookingLanguage);
 
   // The way to the loyalty sign-up, while there is something to sign up
   // for: the programme is switched on, the add-on is booked and guests may
@@ -69,7 +77,7 @@ export default async function LandingPage({ params }: Props) {
     loyalty?.running && loyalty.program.signupPublic ? `${restaurantOrigin(slug)}/loyalty` : null;
 
   return (
-    <BookingPageShell restaurant={{ ...r, email: await closedPanelEmail(r) }} slug={slug} scope={SCOPE} mode="page" loyaltyHref={loyaltyHref}>
+    <BookingPageShell restaurant={{ ...r, email: await closedPanelEmail(r) }} slug={slug} scope={SCOPE} mode="page" loyaltyHref={loyaltyHref} langOverride={langOverride}>
       <ActivitiesSection slug={slug} lang={lang} privacyUrl={r.privacyUrl} restaurantName={r.name} />
       <EventsList slug={slug} lang={lang} privacyUrl={r.privacyUrl} restaurantName={r.name} />
     </BookingPageShell>
