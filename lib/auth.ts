@@ -3,7 +3,8 @@ import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
 import { users, userRestaurants } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { createHmac, timingSafeEqual } from "crypto";
+import { asc, eq } from "drizzle-orm";
 import { rateLimit } from "@/lib/security";
 // Type-only import so "next-auth/jwt" is part of the program and the JWT
 // augmentation below is applied (augmentations alone do not load a module).
@@ -18,6 +19,7 @@ declare module "next-auth" {
       firstName: string;
       lastName: string;
       restaurantId: string | null;
+      sessionVersion: number;
     };
   }
 
@@ -28,6 +30,7 @@ declare module "next-auth" {
     firstName: string;
     lastName: string;
     restaurantId: string | null;
+    sessionVersion: number;
   }
 }
 
@@ -38,15 +41,62 @@ declare module "next-auth/jwt" {
     firstName: string;
     lastName: string;
     restaurantId: string | null;
+    sessionVersion?: number;
     freshUntil?: number;
   }
 }
 
 const JWT_FRESHNESS_MS = 5 * 60 * 1000;
 
+/**
+ * What the session carries, and what it does not:
+ *
+ *  - `role` is the ACCOUNT role. It only decides which area a page belongs to
+ *    (proxy.ts: /platform or /admin). It is not the role inside a restaurant.
+ *  - `restaurantId` is the oldest membership, kept for old clients. The active
+ *    restaurant and the permissions in it are resolved per request in
+ *    lib/permissions (authorize()), never from this token.
+ *  - `sessionVersion` ties the session to the password it was created with.
+ */
+/**
+ * Proof that a session-version update comes from this server. A browser can
+ * call next-auth's `update()` with any payload; without the proof such a
+ * payload is ignored, so a session that was ended by a password change
+ * cannot bring itself back.
+ */
+function sessionVersionProof(userId: string, version: number): string | null {
+  const secret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
+  if (!secret) return null;
+  return createHmac("sha256", secret).update(`session-version:${userId}:${version}`).digest("hex");
+}
+
+function provenSessionVersion(userId: string, payload: unknown): number | null {
+  if (!payload || typeof payload !== "object") return null;
+  const { sessionVersion, sessionVersionProof: proof } = payload as {
+    sessionVersion?: unknown;
+    sessionVersionProof?: unknown;
+  };
+  if (typeof sessionVersion !== "number" || typeof proof !== "string") return null;
+  const expected = sessionVersionProof(userId, sessionVersion);
+  if (!expected) return null;
+  const a = Buffer.from(proof);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b) ? sessionVersion : null;
+}
+
+async function defaultRestaurantId(userId: string): Promise<string | null> {
+  const [assignment] = await db
+    .select({ restaurantId: userRestaurants.restaurantId })
+    .from(userRestaurants)
+    .where(eq(userRestaurants.userId, userId))
+    .orderBy(asc(userRestaurants.createdAt), asc(userRestaurants.restaurantId))
+    .limit(1);
+  return assignment?.restaurantId ?? null;
+}
+
 const isProduction = process.env.NODE_ENV === "production";
 
-export const { handlers, signIn, signOut, auth } = NextAuth({
+export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
   pages: {
     signIn: "/login",
   },
@@ -100,32 +150,32 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           .where(eq(users.id, user.id))
           .catch((err) => console.error("[auth] lastLoginAt update failed:", err));
 
-        // Get the user's first restaurant assignment
-        const [assignment] = await db
-          .select()
-          .from(userRestaurants)
-          .where(eq(userRestaurants.userId, user.id))
-          .limit(1);
-
         return {
           id: user.id,
           email: user.email,
           role: user.role,
           firstName: user.firstName,
           lastName: user.lastName,
-          restaurantId: assignment?.restaurantId ?? null,
+          restaurantId: await defaultRestaurantId(user.id),
+          sessionVersion: user.sessionVersion,
         };
       },
     }),
   ],
   callbacks: {
-    async jwt({ token, user }) {
-      if (user) {
+    async jwt({ token, user, trigger, session }) {
+      const proven = trigger === "update" && token.id ? provenSessionVersion(token.id, session) : null;
+      if (proven !== null) {
+        // The signed-in person just changed their own password: this session
+        // moves on to the new version, all the others are left behind.
+        token.sessionVersion = proven;
+      } else if (user) {
         token.id = user.id!;
         token.role = user.role;
         token.firstName = user.firstName;
         token.lastName = user.lastName;
         token.restaurantId = user.restaurantId;
+        token.sessionVersion = user.sessionVersion;
         token.freshUntil = Date.now() + JWT_FRESHNESS_MS;
       } else if (
         token.id &&
@@ -139,20 +189,20 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             role: users.role,
             firstName: users.firstName,
             lastName: users.lastName,
+            sessionVersion: users.sessionVersion,
           })
           .from(users)
           .where(eq(users.id, token.id))
           .limit(1);
         if (!fresh) return {} as typeof token;
+        // The password was changed or reset since this session was issued.
+        // API calls notice at once (lib/permissions/identity.ts); this ends
+        // the page session as well.
+        if (fresh.sessionVersion !== (token.sessionVersion ?? 0)) return {} as typeof token;
         token.role = fresh.role;
         token.firstName = fresh.firstName;
         token.lastName = fresh.lastName;
-        const [assignment] = await db
-          .select({ restaurantId: userRestaurants.restaurantId })
-          .from(userRestaurants)
-          .where(eq(userRestaurants.userId, token.id))
-          .limit(1);
-        token.restaurantId = assignment?.restaurantId ?? null;
+        token.restaurantId = await defaultRestaurantId(token.id);
         token.freshUntil = Date.now() + JWT_FRESHNESS_MS;
       }
       return token;
@@ -163,23 +213,31 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       session.user.firstName = token.firstName;
       session.user.lastName = token.lastName;
       session.user.restaurantId = token.restaurantId;
+      session.user.sessionVersion = token.sessionVersion ?? 0;
       return session;
     },
   },
   events: {
     async signOut() {
-      // Ensure an impersonating platform admin does not leave a lingering
-      // restaurant override behind when they sign out.
+      // Forget the chosen restaurant and any platform entry, so the next
+      // person on this browser starts from their own default.
       try {
         const { cookies } = await import("next/headers");
         const cookieStore = await cookies();
-        // Match the domain/path used when setting it (see the impersonate
-        // route), or the domain-scoped prod cookie won't be cleared.
-        cookieStore.delete({
-          name: "platform_restaurant_override",
-          path: "/",
-          domain: isProduction ? ".platzeo.de" : undefined,
-        });
+        // Match the domain/path used when setting them (see
+        // lib/permissions/selection.ts), or the domain-scoped production
+        // cookies are not cleared.
+        for (const name of [
+          "platzeo_restaurant",
+          "platzeo_entry",
+          "platform_restaurant_override",
+        ]) {
+          cookieStore.delete({
+            name,
+            path: "/",
+            domain: isProduction ? ".platzeo.de" : undefined,
+          });
+        }
       } catch {
         // Called from contexts without cookie access (e.g. on the edge at
         // sign-in time) - ignore and rely on natural cookie expiry.
@@ -187,3 +245,19 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     },
   },
 });
+
+/**
+ * After a person changed their OWN password: move the session of this request
+ * on to the new version, so they stay signed in here while every other
+ * session of the account ends. Call it from the route that made the change.
+ */
+export async function keepCurrentSession(userId: string, sessionVersion: number): Promise<void> {
+  const proof = sessionVersionProof(userId, sessionVersion);
+  if (!proof) return;
+  try {
+    await unstable_update({ sessionVersion, sessionVersionProof: proof } as never);
+  } catch (err) {
+    // Not fatal: the person signs in again with the new password.
+    console.error("[auth] could not carry the session over a password change:", err);
+  }
+}

@@ -361,6 +361,10 @@ export const USER_ROLE_VALUES = [
   "restaurant_owner",
   "manager",
   "host",
+  "accountant",
+  "service",
+  "viewer",
+  "platform_support",
 ] as const;
 
 const userRoleField = z.enum(USER_ROLE_VALUES, { message: "Unbekannte Rolle" });

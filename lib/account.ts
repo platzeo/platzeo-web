@@ -5,11 +5,24 @@ import {
   restaurants,
   users,
 } from "@/lib/db/schema";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { sendPasswordResetEmail, sendUserInviteEmail } from "@/lib/email";
 import { appBaseUrl, generateSecureToken, hashToken } from "@/lib/security";
-import type { PlatformScope } from "@/lib/api-auth";
-import { PLATFORM_ROLES, RESTAURANT_ROLES } from "@/lib/api-auth";
+import { revokeAccountTokens } from "@/lib/permissions/team";
+import {
+  BUILT_IN_ROLES,
+  BUILT_IN_ROLE_KEYS,
+  MEMBERSHIP_ROLES,
+  isBuiltInRole,
+  isMembershipRole,
+} from "@/lib/permissions/roles";
+
+/**
+ * The reach of a caller in the /platform area, as `authorize()` returns it
+ * for platform and organisation permissions: `orgId === null` is
+ * platform-wide, otherwise everything is limited to that organisation.
+ */
+export type PlatformScope = { orgId: string | null };
 
 /**
  * Shared helpers for staff-account management (invites, resets, scoping).
@@ -29,6 +42,31 @@ export const PASSWORD_MIN_LENGTH = 8;
 
 export function normalizeEmail(raw: unknown): string {
   return String(raw ?? "").trim().toLowerCase();
+}
+
+/**
+ * Store a new password hash for an account and end everything that was
+ * signed in with the old one: browser sessions (through `session_version`),
+ * staff-app sessions and OAuth grants. Open invite and reset links are
+ * burned, so none of them can undo the change. API keys stay: they belong to
+ * the restaurant, not to the person. Returns the new session version.
+ */
+export async function setAccountPassword(userId: string, passwordHash: string): Promise<number> {
+  const version = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(users)
+      .set({
+        passwordHash,
+        sessionVersion: sql`${users.sessionVersion} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, userId))
+      .returning({ sessionVersion: users.sessionVersion });
+    await revokeAccountTokens(tx, userId);
+    return row?.sessionVersion ?? 0;
+  });
+  await burnUserTokens(userId);
+  return version;
 }
 
 /** Marks every unused token of `userId` (optionally only one purpose) as used. */
@@ -115,12 +153,47 @@ export type ManagedUser = {
   orgId: string | null;
 };
 
-const platformRoleSet = new Set<string>(PLATFORM_ROLES);
-const restaurantRoleSet = new Set<string>(RESTAURANT_ROLES);
+/** True for account roles that act on the whole platform. */
+function isPlatformLevelRole(role: string): boolean {
+  return isBuiltInRole(role) && BUILT_IN_ROLES[role].level === "platform";
+}
 
-/** Roles the caller may assign to users they manage. */
+/** Account roles that act on the whole platform; an organisation owner never sees these accounts. */
+export const PLATFORM_LEVEL_ROLES = BUILT_IN_ROLE_KEYS.filter(
+  (r) => BUILT_IN_ROLES[r].level === "platform",
+);
+
+/** Account roles that can manage every user: the platform cannot lose its last one. */
+const USER_ADMIN_ROLES = BUILT_IN_ROLE_KEYS.filter((r) =>
+  (BUILT_IN_ROLES[r].permissions as readonly string[]).includes("platform.users.manage"),
+);
+
+/**
+ * True when `userId` is the only account left that can manage all users.
+ * Demoting or deleting it would lock everybody out of the platform area.
+ */
+export async function isLastPlatformAdmin(userId: string): Promise<boolean> {
+  const admins = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(inArray(users.role, USER_ADMIN_ROLES));
+  return admins.some((a) => a.id === userId) && admins.length === 1;
+}
+
+/**
+ * ACCOUNT roles the caller may give to users they manage. Platform-wide
+ * callers may give any; an organisation owner only restaurant-level ones.
+ */
 export function assignableRoles(scope: PlatformScope): readonly string[] {
-  return scope.orgId === null ? [...PLATFORM_ROLES, ...RESTAURANT_ROLES] : RESTAURANT_ROLES;
+  return scope.orgId === null ? BUILT_IN_ROLE_KEYS : MEMBERSHIP_ROLES;
+}
+
+/**
+ * MEMBERSHIP roles the caller may give. A membership never carries a role
+ * above the restaurant, whoever asks.
+ */
+export function assignableMembershipRoles(): readonly string[] {
+  return MEMBERSHIP_ROLES;
 }
 
 /**
@@ -130,7 +203,7 @@ export function assignableRoles(scope: PlatformScope): readonly string[] {
  */
 export function canViewUser(scope: PlatformScope, target: ManagedUser): boolean {
   if (scope.orgId === null) return true;
-  return target.orgId === scope.orgId && target.role !== "platform_admin";
+  return target.orgId === scope.orgId && !isPlatformLevelRole(target.role);
 }
 
 /**
@@ -141,8 +214,7 @@ export function canViewUser(scope: PlatformScope, target: ManagedUser): boolean 
 export function canManageUser(scope: PlatformScope, target: ManagedUser): boolean {
   if (scope.orgId === null) return true;
   if (target.orgId !== scope.orgId) return false;
-  if (platformRoleSet.has(target.role)) return false;
-  return restaurantRoleSet.has(target.role);
+  return isMembershipRole(target.role);
 }
 
 /**
@@ -234,10 +306,13 @@ export async function findUserByEmail(email: string): Promise<ManagedUser | null
  * the account role if it is a restaurant-level one, otherwise "host".
  */
 export function defaultMembershipRole(userRole: string): string {
-  return restaurantRoleSet.has(userRole) ? userRole : "host";
+  return isMembershipRole(userRole) ? userRole : "host";
 }
 
 /** Postgres unique-violation check (e.g. concurrent invite of same e-mail). */
 export function isUniqueViolation(err: unknown): boolean {
-  return typeof err === "object" && err !== null && (err as { code?: string }).code === "23505";
+  if (typeof err !== "object" || err === null) return false;
+  const e = err as { code?: string; cause?: { code?: string } };
+  // Drizzle wraps the driver error, so the Postgres code may sit on `cause`.
+  return e.code === "23505" || e.cause?.code === "23505";
 }
