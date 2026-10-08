@@ -21,6 +21,10 @@ export function NoRestaurant({ overview }: { overview: AccessOverview }) {
   const archived = !locked && overview.restaurant?.archived === "closed";
   const lost = overview.restaurantState === "lost";
   const hasPlatformArea = overview.accountPermissions.length > 0;
+  // An organisation owner whose account belongs to no organisation: nobody
+  // can add them to a team, only the support can repair the account (BU-018).
+  const ownerWithoutOrganisation =
+    !hasPlatformArea && overview.user.accountRole === "org_owner" && overview.restaurants.length === 0;
   // Platform staff get into a restaurant for a limited time only.
   const entryEnded =
     lost &&
@@ -61,7 +65,9 @@ export function NoRestaurant({ overview }: { overview: AccessOverview }) {
       ? "Ihr Zugang zu diesem Restaurant ist beendet"
       : lost
         ? "Dieses Restaurant ist für Sie nicht mehr verfügbar"
-        : "Kein Restaurant ausgewählt";
+        : ownerWithoutOrganisation
+          ? "Ihr Konto gehört zu keiner Organisation"
+          : "Kein Restaurant ausgewählt";
 
   const text = locked
     ? "Der Zugang zu diesem Restaurant wurde von Platzeo gesperrt. Ihre Daten sind unverändert vorhanden. Bitte wenden Sie sich an den Support, um den Zugang wieder freizuschalten."
@@ -71,6 +77,8 @@ export function NoRestaurant({ overview }: { overview: AccessOverview }) {
       ? "Der Zugang über die Plattform ist zeitlich begrenzt und abgelaufen. Öffnen Sie das Restaurant bei Bedarf erneut aus der Übersicht."
     : lost
       ? "Ihr Zugang zu dem zuletzt geöffneten Restaurant wurde entfernt, oder das Restaurant gibt es nicht mehr."
+      : ownerWithoutOrganisation
+        ? "Ihr Konto ist für die Inhaberin oder den Inhaber einer Organisation angelegt, aber keiner Organisation zugeordnet. Bitte wenden Sie sich an den Support, damit wir das Konto zuordnen."
       : hasPlatformArea
         ? "Ihr Konto ist keinem Restaurant direkt zugeordnet. Öffnen Sie ein Restaurant aus der Übersicht."
         : "Ihr Konto ist noch keinem Restaurant zugeordnet. Bitten Sie die Inhaberin oder den Inhaber Ihres Restaurants, Sie zum Team hinzuzufügen.";
