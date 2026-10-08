@@ -7,7 +7,9 @@ import { AdminHeader, QuickAddButton, QuickWalkInButton } from "@/components/adm
 import { Button } from "@/components/ui/button";
 import { useAccess } from "@/components/access-provider";
 import { adminErrorMessage } from "@/lib/admin-errors";
-import { todayStr } from "@/lib/dates";
+import { minuteOfDayInTz, todayStr } from "@/lib/dates";
+import { reservationTableIds } from "@/lib/table-state";
+import { guestName, personsLabel } from "@/components/admin/reservation-format";
 import { FloorPlanView } from "@/components/admin/floor-plan";
 import { TableInfoPanel } from "@/components/admin/table-info-panel";
 import { ResourceInfoPanel } from "@/components/admin/resource-info-panel";
@@ -124,7 +126,7 @@ function StatusDropdown({
 }
 
 export default function TablesPage() {
-  const { tables, areas, tags, resources, refetchTables, refetchResources, setSelectedDate, error } = useAdminStore();
+  const { tables, areas, tags, resources, reservations, refetchTables, refetchResources, setSelectedDate, error } = useAdminStore();
   const { canAny } = useAccess();
   const canManage = canAny(["tables.manage", "floorplan.edit"]);
 
@@ -136,6 +138,16 @@ export default function TablesPage() {
   const tagNameById: Record<string, string> = Object.fromEntries(
     tags.map((t) => [t.id, t.name]),
   );
+
+  // Who sits at a table and for how long over the planned time, for the
+  // cards of the list view. Follows the clock of the restaurant.
+  const [nowMinutes, setNowMinutes] = useState(() => minuteOfDayInTz(new Date()));
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMinutes(minuteOfDayInTz(new Date())), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+  const today = todayStr();
+  const seatedToday = reservations.filter((r) => r.status === "seated" && r.date === today);
 
   const [viewMode, setViewMode] = useState<ViewMode>("floorplan");
   const [selectedArea, setSelectedArea] = useState<string>("all");
@@ -289,6 +301,14 @@ export default function TablesPage() {
             <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
               {filteredTables.map((table) => {
                 const hasCombinable = table.combinableWith.length > 0;
+                const seated = seatedToday
+                  .filter((r) => reservationTableIds(r).includes(table.id))
+                  .sort((a, b) => a.time.localeCompare(b.time));
+                const party = seated[0];
+                const [startH, startM] = party ? party.time.split(":").map(Number) : [0, 0];
+                const over = party
+                  ? Math.max(0, nowMinutes - (startH * 60 + startM + (party.durationMinutes || 90)))
+                  : 0;
                 const combinableNames = hasCombinable
                   ? table.combinableWith
                       .map((id) => tables.find((t) => t.id === id)?.name)
@@ -357,6 +377,18 @@ export default function TablesPage() {
                     {table.tags.some((id) => tagNameById[id]) && (
                       <p className="text-xs text-[var(--color-on-surface-variant)] break-words">
                         {table.tags.map((id) => tagNameById[id]).filter(Boolean).join(", ")}
+                      </p>
+                    )}
+
+                    {party && (
+                      <p className="text-xs text-[var(--color-on-surface)] break-words">
+                        {guestName(party)}, {personsLabel(party.partySize)}, seit {party.time} Uhr
+                        {seated.length > 1 ? ` (und ${seated.length - 1} weitere)` : ""}
+                      </p>
+                    )}
+                    {over > 0 && (
+                      <p className="text-xs font-semibold text-[var(--color-error)]">
+                        {over} Min. über der geplanten Zeit
                       </p>
                     )}
 
