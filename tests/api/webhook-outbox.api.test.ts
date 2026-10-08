@@ -220,10 +220,30 @@ describe("in this process, to a local listener", () => {
     expect((await hooks.drainWebhookOutbox({ now: later(30 * 24 * 60 * MINUTE) })).rows).toBe(0);
     expect(seen).toHaveLength(3);
     expect((await db.select().from(schema.webhooks).where(eq(schema.webhooks.id, hook.id)))[0]).toMatchObject({
-      failureCount: 3,
+      // One event that did not arrive, however many attempts it took (V2M-2).
+      failureCount: 1,
       successCount: 0,
       lastError: "HTTP 500",
     });
+  });
+
+  it("counts an event once, by how it ended, not its attempts (V2M-2)", async () => {
+    const counters = async (id: string) => {
+      const [row] = await db.select().from(schema.webhooks).where(eq(schema.webhooks.id, id));
+      return { ok: row.successCount, failed: row.failureCount };
+    };
+    answer = 500;
+    const hook = await createHook({ maxRetries: 3 });
+    await dispatchAndWait(hook);
+    // Waiting for its retry: nothing is counted yet.
+    expect(await counters(hook.id)).toEqual({ ok: 0, failed: 0 });
+    expect(await hooks.drainWebhookOutbox({ now: later(2 * MINUTE) })).toMatchObject({ retried: 1 });
+    expect(await counters(hook.id)).toEqual({ ok: 0, failed: 0 });
+    answer = 200;
+    expect(await hooks.drainWebhookOutbox({ now: later(8 * MINUTE) })).toMatchObject({ delivered: 1 });
+    // Three attempts, one event, delivered.
+    expect(await deliveriesOf(hook.id)).toHaveLength(3);
+    expect(await counters(hook.id)).toEqual({ ok: 1, failed: 0 });
   });
 
   it("makes one attempt when retries are switched off", async () => {

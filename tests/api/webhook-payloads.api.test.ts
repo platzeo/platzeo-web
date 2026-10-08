@@ -302,6 +302,18 @@ describe("the test delivery", () => {
     expect(rows[1]).toMatchObject({ test: true, success: false, error: "HTTP 500" });
     // Never queued, never retried.
     expect(await db.select().from(schema.webhookOutbox).where(eq(schema.webhookOutbox.webhookId, hook.id))).toEqual([]);
+    // And never counted: the figures on the card are events (V2M-2).
+    const [counted] = await db.select().from(schema.webhooks).where(eq(schema.webhooks.id, hook.id));
+    expect(counted).toMatchObject({ successCount: 0, failureCount: 0 });
+  });
+
+  it("says so in the body of the raw format too, next to the data (V2M-2)", async () => {
+    const hook = await createHook(["guest.updated"], { payloadTemplate: "raw" });
+    await hooks.deliverTest(hook);
+    const [delivery] = await received(1);
+    expect(delivery.headers["x-platzeo-test"]).toBe("true");
+    expect(Object.keys(delivery.json)).toEqual(["guest", "test"]);
+    expect(delivery.json.test).toBe(true);
   });
 });
 

@@ -294,7 +294,11 @@ function buildBody(
 ): string {
   return JSON.stringify(
     hook.payloadTemplate === "raw"
-      ? data
+      ? // The raw format has no envelope, so a test says so next to the data:
+        // a receiver of either format can tell it by the body alone.
+        test
+        ? { ...data, test: true }
+        : data
       : webhookEnvelope({
           id: deliveryId,
           event,
@@ -450,8 +454,11 @@ async function attemptDelivery(
         lastTriggeredAt: new Date(),
         lastStatusCode: result.statusCode,
         lastError: result.success ? null : result.errorMsg,
-        successCount: result.success ? sql`${webhooks.successCount} + 1` : webhooks.successCount,
-        failureCount: result.success ? webhooks.failureCount : sql`${webhooks.failureCount} + 1`,
+        // The counters count events, not attempts: one for the outcome a
+        // delivery ends with. An attempt that will be repeated counts
+        // nothing yet; a test never counts (deliverTest).
+        successCount: outcome === "delivered" ? sql`${webhooks.successCount} + 1` : webhooks.successCount,
+        failureCount: outcome === "failed" ? sql`${webhooks.failureCount} + 1` : webhooks.failureCount,
         updatedAt: new Date(),
       })
       .where(eq(webhooks.id, hook.id));
@@ -501,6 +508,14 @@ async function endUnsent(
     nextAttemptAt: null,
   });
   await settle(delivery, { status, lastError: reason, processedAt: new Date(), body: null });
+  // Given up unsent is an event that did not arrive. A delivery ended
+  // because the webhook was switched off is not counted.
+  if (status === "failed") {
+    await db
+      .update(webhooks)
+      .set({ failureCount: sql`${webhooks.failureCount} + 1` })
+      .where(eq(webhooks.id, hook.id));
+  }
 }
 
 /**
@@ -801,7 +816,8 @@ export async function pruneWebhooks(
  * The test is a sample of a real event: the event is one the webhook listens
  * to (the first one, unless the caller names another), and `data` has
  * exactly the shape of that event (`sampleWebhookData`). What tells it from
- * a real delivery is `"test": true` in the body and the header
+ * a real delivery is `"test": true` in the body (in the envelope, or next to
+ * the data in the raw format) and the header
  * `X-platzeo-Test: true`; a receiver should check for one of them before it
  * acts on the data, which is made up.
  */

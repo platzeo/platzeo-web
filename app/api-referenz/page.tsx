@@ -657,7 +657,10 @@ export default function ApiRefPage() {
                 <code className={inlineCode}>delta</code> (abgezogen, negativ) und{" "}
                 <code className={inlineCode}>reward</code> mit{" "}
                 <code className={inlineCode}>id</code> und{" "}
-                <code className={inlineCode}>title</code>.
+                <code className={inlineCode}>title</code>;{" "}
+                <code className={inlineCode}>id</code> ist{" "}
+                <code className={inlineCode}>null</code> bei einem Stempelprogramm, dessen
+                Belohnung keine eigene Kennung hat.
               </p>
               {webhookFieldGroups.map((group) => (
                 <div key={group.title}>
@@ -708,10 +711,11 @@ export default function ApiRefPage() {
               <p className={bodyText}>
                 „Testereignis senden“ im Admin schickt ein Beispiel des ersten Ereignisses, das
                 der Webhook abonniert hat, mit erfundenen Daten in genau der Form oben. Der Body
-                trägt zusätzlich <code className={inlineCode}>&quot;test&quot;: true</code>, die
-                Anfrage den Header <code className={inlineCode}>X-platzeo-Test: true</code>.
+                trägt zusätzlich <code className={inlineCode}>&quot;test&quot;: true</code> (im
+                Format „raw“ steht es neben den Daten), die Anfrage den Header <code className={inlineCode}>X-platzeo-Test: true</code>.
                 Prüfen Sie eines von beiden, bevor Sie die Daten verarbeiten. Ein Test wird
-                nicht wiederholt.
+                nicht wiederholt und zählt im Admin nicht zu den zugestellten oder
+                fehlgeschlagenen Ereignissen.
               </p>
             </div>
             <div className={blockClass}>

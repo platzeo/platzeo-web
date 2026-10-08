@@ -1159,7 +1159,7 @@ Alle Ereignisse, die mit \`loyalty.\` beginnen, tragen \`card\`:
 
 ${fieldList(WEBHOOK_FIELDS.card)}
 
-Der QR-Code der Karte wird nie gesendet. \`loyalty.stamp.added\` trägt zusätzlich \`delta\`, die gutgeschriebenen Stempel oder Punkte. \`loyalty.reward.redeemed\` trägt \`delta\` (abgezogen, negativ) und \`reward\` mit \`id\` und \`title\`.
+Der QR-Code der Karte wird nie gesendet. \`loyalty.stamp.added\` trägt zusätzlich \`delta\`, die gutgeschriebenen Stempel oder Punkte. \`loyalty.reward.redeemed\` trägt \`delta\` (abgezogen, negativ) und \`reward\` mit \`id\` und \`title\`; \`id\` ist \`null\` bei einem Stempelprogramm, dessen Belohnung keine eigene Kennung hat.
 
 \`\`\`
 ${JSON.stringify({ data: sampleWebhookData("loyalty.reward.redeemed") }, null, 2)}
@@ -1167,7 +1167,7 @@ ${JSON.stringify({ data: sampleWebhookData("loyalty.reward.redeemed") }, null, 2
 
 ## Testereignis
 
-*Testereignis senden* schickt ein Beispiel des ersten Ereignisses, das der Webhook abonniert hat, mit erfundenen Daten in genau der Form oben. Der Body trägt zusätzlich \`"test": true\`, die Anfrage den Header \`X-platzeo-Test: true\`. Prüfen Sie eines von beiden, bevor Sie die Daten verarbeiten. Ein Test wird nicht wiederholt.
+*Testereignis senden* schickt ein Beispiel des ersten Ereignisses, das der Webhook abonniert hat, mit erfundenen Daten in genau der Form oben. Der Body trägt zusätzlich \`"test": true\` (im Format *raw* steht es neben den Daten), die Anfrage den Header \`X-platzeo-Test: true\`. Prüfen Sie eines von beiden, bevor Sie die Daten verarbeiten. Ein Test wird nicht wiederholt und zählt im Admin nicht zu den zugestellten oder fehlgeschlagenen Ereignissen; dort zählt jedes Ereignis einmal, mit seinem Ergebnis nach allen Wiederholungen.
 
 ## Umstieg von Version 1
 

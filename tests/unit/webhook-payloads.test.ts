@@ -192,6 +192,12 @@ describe("payloads", () => {
       delta: 1,
       reward: { id: "rw-1", title: "Kaffee" },
     });
+    // The reward of a stamp programme has no row and so no id: null, not "" (V2M-2).
+    for (const reward of [{ title: "Ein Kaffee aufs Haus" }, { id: null, title: "Ein Kaffee aufs Haus" }, { id: "", title: "Ein Kaffee aufs Haus" }]) {
+      expect(webhookData("loyalty.reward.redeemed", { card: cardRow, delta: -10, reward })).toMatchObject({
+        reward: { id: null, title: "Ein Kaffee aufs Haus" },
+      });
+    }
   });
 
   it("a cancellation says who cancelled", () => {

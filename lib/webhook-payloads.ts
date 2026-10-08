@@ -108,7 +108,7 @@ export type WebhookLoyaltyCard = {
 export type WebhookData =
   | { reservation: WebhookReservation; guest: WebhookGuest | null; cancelledBy?: "guest" | "restaurant" | "expired" }
   | { guest: WebhookGuestProfile }
-  | { card: WebhookLoyaltyCard; delta?: number; reward?: { id: string; title: string } };
+  | { card: WebhookLoyaltyCard; delta?: number; reward?: { id: string | null; title: string } };
 
 /** Every field of every payload, for the reference in the admin and the help article. */
 export const WEBHOOK_FIELDS = {
@@ -295,7 +295,9 @@ export function webhookData(
     card: cardPayload(isRow(raw.card) ? raw.card : {}),
     ...(event === "loyalty.card.created" ? {} : { delta: int(raw.delta) }),
     ...(event === "loyalty.reward.redeemed" && reward
-      ? { reward: { id: String(reward.id ?? ""), title: String(reward.title ?? "") } }
+      ? // The reward of a stamp programme is a line of the programme, not a
+        // row of its own: it has a title and no id.
+        { reward: { id: reward.id == null || reward.id === "" ? null : String(reward.id), title: String(reward.title ?? "") } }
       : {}),
   };
 }

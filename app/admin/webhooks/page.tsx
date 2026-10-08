@@ -412,8 +412,9 @@ export default function WebhooksPage() {
             </li>
             <li>
               „Testereignis senden“ schickt ein Beispiel eines Ereignisses, das der Webhook abonniert hat, mit
-              erfundenen Daten. Es trägt <code>&quot;test&quot;: true</code> und den Header{" "}
-              <code>X-platzeo-Test: true</code>.
+              erfundenen Daten. Es trägt <code>&quot;test&quot;: true</code> im Body (auch im Format „raw“) und
+              den Header <code>X-platzeo-Test: true</code>. In den Zahlen „zugestellt“ und „fehlgeschlagen“
+              zählt jedes Ereignis einmal, mit seinem Ergebnis nach allen Wiederholungen; Tests zählen nicht mit.
             </li>
           </ul>
           <PayloadReference />
@@ -523,7 +524,7 @@ const REFERENCE_GROUPS: { title: string; note: string; fields: Record<string, st
   },
   {
     title: "Treueprogramm",
-    note: "loyalty.card.created sendet data.card. loyalty.stamp.added sendet dazu delta (gutgeschriebene Stempel oder Punkte), loyalty.reward.redeemed delta (abgezogen, negativ) und reward mit id und title.",
+    note: "loyalty.card.created sendet data.card. loyalty.stamp.added sendet dazu delta (gutgeschriebene Stempel oder Punkte), loyalty.reward.redeemed delta (abgezogen, negativ) und reward mit id und title (id ist null bei einem Stempelprogramm).",
     fields: [WEBHOOK_FIELDS.card],
   },
 ];
@@ -836,8 +837,10 @@ function WebhookCard({
 
         <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 text-xs text-[var(--color-on-surface-variant)]">
           <p className="py-1">
-            {hook.successCount.toLocaleString("de-DE")} zugestellt, {hook.failureCount.toLocaleString("de-DE")}{" "}
-            fehlgeschlagen
+            <span title="Gezählt wird jedes Ereignis einmal, mit seinem Ergebnis nach allen Wiederholungen. Testereignisse zählen nicht mit.">
+              {hook.successCount.toLocaleString("de-DE")} {hook.successCount === 1 ? "Ereignis" : "Ereignisse"} zugestellt,{" "}
+              {hook.failureCount.toLocaleString("de-DE")} fehlgeschlagen
+            </span>
             {hook.lastTriggeredAt && <> · zuletzt gesendet {deliveryTime(hook.lastTriggeredAt)}</>}
           </p>
           <button
