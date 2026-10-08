@@ -21,8 +21,10 @@ async function pickDate(page: Page, date: string): Promise<void> {
     // second button of the header row is "next month".
     await calendar.locator("> div").first().locator("button").nth(1).click();
   }
+  // A day's accessible name is its full date ("10. Oktober 2026"); what is
+  // printed in the cell is the number.
   const day = String(Number(date.slice(8, 10)));
-  await days.getByRole("button", { name: day, exact: true }).click();
+  await days.locator("button", { hasText: new RegExp(`^${day}$`) }).click();
 }
 
 test("a guest books a table on the restaurant's own site and gets a working manage link by mail", async ({
@@ -84,7 +86,8 @@ test("the booking page of a restaurant that is closed every day offers no dates"
     await db.update(schema.shifts).set({ isActive: false }).where(eq(schema.shifts.id, shift.id));
   }
   await page.goto(tenantUrl(restaurant.slug));
-  await expect(page.getByText("Bitte versuchen Sie eine andere Personenanzahl.")).toBeVisible();
+  // The calendar stays and says that the month has no free day.
+  await expect(page.getByText(/In diesem Monat ist für 2 Personen kein Termin frei/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Weiter", exact: true })).toBeDisabled();
 });
 
