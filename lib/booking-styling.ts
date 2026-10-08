@@ -5,8 +5,9 @@
 
 /**
  * The fonts the design settings offer. Nothing else is ever written to a
- * page. The files are served by this app (components/booking/fonts, declared
- * in booking-fonts.css): a booking page or an embed on a restaurant's website
+ * page. The files are served by this app: Inter through next/font in the
+ * root layout, the others from components/booking/fonts (declared in
+ * booking-fonts.css). A booking page or an embed on a restaurant's website
  * must not send its visitors' IP addresses to a font host.
  */
 export const BOOKING_FONTS: readonly string[] = [
@@ -559,10 +560,14 @@ export function buildScopedBookingCss({
   // <style> element verbatim; a stored value such as `x"}</style><script>…`
   // used to end up in the page as markup.
   if (isBookingFont(fontFamily)) {
-    const safeFamily = JSON.stringify(fontFamily);
+    // Inter is the app's own UI font, loaded by the root layout through
+    // next/font (variable `--font-inter`). The other four are declared in
+    // components/booking/fonts/booking-fonts.css under their own names.
+    const family =
+      fontFamily === "Inter" ? `var(--font-inter), "Inter"` : JSON.stringify(fontFamily);
     parts.push(
-      `.${scope} { font-family: ${safeFamily}, system-ui, sans-serif; }`,
-      `.${scope} .font-display { font-family: ${safeFamily}, system-ui, sans-serif; }`,
+      `.${scope} { font-family: ${family}, system-ui, sans-serif; }`,
+      `.${scope} .font-display { font-family: ${family}, system-ui, sans-serif; }`,
     );
   }
 

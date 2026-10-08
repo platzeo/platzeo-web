@@ -48,11 +48,17 @@ describe("booking fonts", () => {
   it("declares every font with files of this app", () => {
     const dir = path.join(process.cwd(), "components/booking/fonts");
     const css = readFileSync(path.join(dir, "booking-fonts.css"), "utf8");
-    for (const font of BOOKING_FONTS) {
+    // Inter is the app's own UI font (next/font in the root layout); the
+    // other four are declared here.
+    const declared = BOOKING_FONTS.filter((font) => font !== "Inter");
+    for (const font of declared) {
       expect(css, font).toContain(`font-family: "${font}";`);
     }
+    expect(css).not.toContain('font-family: "Inter";');
+    expect(readFileSync(path.join(process.cwd(), "app/layout.tsx"), "utf8")).toMatch(/variable: "--font-inter"/);
+    expect(buildScopedBookingCss({ scope: "s", fontFamily: "Inter" })).toContain('.s { font-family: var(--font-inter), "Inter", system-ui, sans-serif; }');
     const urls = [...css.matchAll(/url\("([^"]+)"\)/g)].map((m) => m[1]);
-    expect(urls.length).toBe(BOOKING_FONTS.length * 2);
+    expect(urls.length).toBe(declared.length * 2);
     for (const url of urls) {
       expect(url, url).toMatch(/^\.\/[a-z-]+\.woff2$/);
       expect(existsSync(path.join(dir, url)), url).toBe(true);
