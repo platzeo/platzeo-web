@@ -209,13 +209,17 @@ export function DeviceAccessChooser({
 }
 
 /**
- * The preset to start from for a new device: the narrowest one that already
- * gives the person's role everything it can do on a device.
+ * The preset to start from for a new device: "Empfang", whoever pairs it and
+ * for whomever (decision R10). Most paired devices are shared tablets at the
+ * door, so a device with the rights of an owner or manager has to be chosen
+ * on purpose. A role that holds less than "Empfang" (service) starts on the
+ * narrower preset that already gives it everything.
  */
-function defaultChoice(rolePermissions: readonly Permission[]): Choice {
+export function defaultChoice(rolePermissions: readonly Permission[]): Choice {
   const all = effectiveDevicePermissions(rolePermissions, null).length;
   for (const preset of DEVICE_PRESETS) {
+    if (preset.key === "lead") break;
     if (effectiveDevicePermissions(rolePermissions, preset.permissions).length === all) return preset.key;
   }
-  return "lead";
+  return "host";
 }
