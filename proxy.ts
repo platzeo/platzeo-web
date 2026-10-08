@@ -267,6 +267,8 @@ function unusablePath(req: NextRequest): NextResponse | null {
   return new NextResponse("Bad Request", { status: 400, headers: { "Content-Type": "text/plain; charset=utf-8" } });
 }
 
+const ROOT_FILE = /^\/[^/]+\.[a-z0-9]+$/i;
+
 export default function middleware(req: NextRequest) {
   const hostname = req.headers.get("host") || "";
   const { pathname } = req.nextUrl;
@@ -318,6 +320,15 @@ export default function middleware(req: NextRequest) {
 
     url.pathname = `/${slug}${pathname === "/" ? "" : pathname}`;
     return NextResponse.rewrite(url);
+  }
+
+  // A file at the root of the site (widget.js, robots.txt, sitemap.xml, the
+  // plugin's zip) has nothing to do with a login. Passed through auth(),
+  // each answer set the CSRF and callback cookies: on every website that
+  // loads widget.js, and for every crawler. No page has a dot in a
+  // one-segment path.
+  if (ROOT_FILE.test(pathname)) {
+    return NextResponse.next();
   }
 
   // The login routes set and clear the login cookies themselves. Passed
