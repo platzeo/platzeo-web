@@ -11,6 +11,7 @@ import {
 import { isDateStr } from "@/lib/dates";
 import { z } from "zod";
 import { customCssProblem, isBookingFont } from "@/lib/booking-styling";
+import { FOREIGN_IMAGE_MESSAGE, isOwnImagePath } from "@/lib/own-image";
 import {
   EVENT_CAPACITY_MESSAGE,
   EVENT_DATE_MESSAGE,
@@ -210,6 +211,14 @@ const URL_NEEDS_SCHEME =
   "Bitte die vollständige Adresse mit https:// angeben, z. B. https://www.beispiel.de/impressum";
 const STEP_LABEL_TOO_LONG = `Eine Schritt-Bezeichnung darf höchstens ${BOOKING_TEXT_LIMITS.stepLabel} Zeichen lang sein`;
 
+// Logo, hero image and share image: an upload or a picture the app ships
+// (lib/own-image.ts), or empty for "no image". Any string used to be stored,
+// and guests' browsers then fetched `https://other.example/hero.png` from
+// that server on every page view.
+const ownImage = z
+  .string()
+  .refine((v) => v === "" || isOwnImagePath(v), { message: FOREIGN_IMAGE_MESSAGE });
+
 export const restaurantUpdateSchema = z.object({
   // Lengths follow the columns; a longer value used to answer 500.
   name: z.string().trim().min(1, "Name ist erforderlich").max(120, "Der Name darf höchstens 120 Zeichen lang sein").optional(),
@@ -223,8 +232,8 @@ export const restaurantUpdateSchema = z.object({
   email: z.string().email("E-Mail ist ungültig").or(z.literal("")).optional(),
   slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Die Web-Adresse darf nur Kleinbuchstaben, Zahlen und Bindestriche enthalten").optional(),
   primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Primärfarbe muss ein Hex-Wert wie #14422b sein").or(z.literal("")).optional(),
-  logoUrl: z.string().optional(),
-  heroImageUrl: z.string().optional(),
+  logoUrl: ownImage.optional(),
+  heroImageUrl: ownImage.optional(),
   // Bounds and messages: BOOKING_RULE_BOUNDS in lib/booking-fields.ts.
   minAdvanceHours: boundedRule("minAdvanceHours").optional(),
   maxAdvanceDays: boundedRule("maxAdvanceDays").optional(),
@@ -368,7 +377,7 @@ export const restaurantUpdateSchema = z.object({
   // Widgets & Social
   ogTitle: boundedText("Der Titel", BOOKING_TEXT_LIMITS.ogTitle),
   ogDescription: boundedText("Die Beschreibung", BOOKING_TEXT_LIMITS.ogDescription),
-  ogImageUrl: z.string().nullable().optional(),
+  ogImageUrl: ownImage.nullable().optional(),
 }).refine((data) => Object.keys(data).length > 0, {
   message: "At least one field must be provided",
 });

@@ -21,6 +21,7 @@ import {
   type BookingThemeMode,
 } from "@/lib/booking-styling";
 import { getBookingStrings, type BookingLang } from "@/lib/booking-i18n";
+import { ownImagePath } from "@/lib/own-image";
 // @font-face rules of the five selectable fonts; the files come from this app.
 import "@/components/booking/fonts/booking-fonts.css";
 // 16 px text in the fields on touch screens (iOS zooms the page otherwise).
@@ -164,7 +165,12 @@ export function BookingPageShell({
 }: BookingPageShellProps) {
   const lang = resolveBookingLang(langOverride ?? r.bookingLanguage);
   const t = getBookingStrings(lang);
-  const hasHeroImage = !!r.heroImageUrl;
+  // Only images of this app are shown. The pages already get them checked
+  // (lib/public-restaurant.ts); the admin preview passes its draft, which
+  // may hold an address stored before the API refused other servers.
+  const logoUrl = ownImagePath(r.logoUrl);
+  const heroImageUrl = ownImagePath(r.heroImageUrl);
+  const hasHeroImage = !!heroImageUrl;
   const heroStyle = resolveHeroStyle(r.heroStyle, hasHeroImage);
 
   const vars = computeBookingVars({
@@ -249,8 +255,8 @@ export function BookingPageShell({
             title={title}
             welcome={welcome}
             address={r.address ?? ""}
-            logoUrl={r.logoUrl ?? null}
-            heroImageUrl={r.heroImageUrl ?? null}
+            logoUrl={logoUrl}
+            heroImageUrl={heroImageUrl}
             logoAlt={r.name ?? title}
           />
         )}

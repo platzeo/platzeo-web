@@ -19,6 +19,7 @@ import {
   type IdentifiedCustomField,
 } from "@/lib/booking-fields";
 import { restaurantUpdateSchema, zodFieldErrors } from "@/lib/validations";
+import { ownImagePath } from "@/lib/own-image";
 import { restaurantOrigin, rootOrigin } from "@/lib/restaurant-url";
 import { useAsyncAction } from "@/components/admin/use-async-action";
 import { useAccess } from "@/components/access-provider";
@@ -322,7 +323,7 @@ export default function BookingPagePage() {
   const embedCode = `<iframe data-platzeo-embed src="${restaurantOrigin(r.slug)}/embed?id=platzeo-1" width="100%" height="720" style="border:none;width:100%;display:block;" title="Reservierung"></iframe>\n${widgetScriptTag}`;
   const jsEmbedCode = `<div data-platzeo-booking="${r.slug}"></div>\n${widgetScriptTag}`;
   const primaryInvalid = typeof r.primaryColor === "string" && r.primaryColor !== "" && !isValidHex(r.primaryColor);
-  const sidebysideWithoutImage = r.heroStyle === "sidebyside" && !r.heroImageUrl;
+  const sidebysideWithoutImage = r.heroStyle === "sidebyside" && !ownImagePath(r.heroImageUrl);
   const customFields: IdentifiedCustomField[] = withCustomFieldIds(r.customFields);
 
   // Every refusal once more next to the save button, which is always in
@@ -584,7 +585,7 @@ export default function BookingPagePage() {
                     Logo
                   </p>
                   <FileUpload
-                    currentUrl={r.logoUrl}
+                    currentUrl={ownImagePath(r.logoUrl)}
                     {...upload("logo")}
                     recommendation="Empfohlen: 200 × 200 px"
                   />
@@ -595,7 +596,7 @@ export default function BookingPagePage() {
                     Hero-Bild
                   </p>
                   <FileUpload
-                    currentUrl={r.heroImageUrl}
+                    currentUrl={ownImagePath(r.heroImageUrl)}
                     {...upload("hero")}
                     recommendation="Empfohlen: 1200 × 600 px"
                   />
@@ -1063,7 +1064,7 @@ export default function BookingPagePage() {
                       Vorschaubild
                     </p>
                     <FileUpload
-                      currentUrl={r.ogImageUrl}
+                      currentUrl={ownImagePath(r.ogImageUrl)}
                       {...upload("og")}
                       recommendation="Empfohlen: 1200 × 630 px"
                     />
