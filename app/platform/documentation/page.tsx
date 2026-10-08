@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Loader2,
-  Plus,
   Trash2,
   Eye,
   EyeOff,
@@ -18,6 +17,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { DocIcon, DOC_ICON_NAMES } from "@/components/marketing/doc-icon";
+import { Modal } from "@/components/ui/modal";
 
 type Article = {
   id: string;
@@ -41,6 +41,40 @@ type Category = {
   articles: Article[];
 };
 
+// The icon list names what the picture shows, not the component.
+const ICON_LABELS: Record<string, string> = {
+  BookOpen: "Buch",
+  Rocket: "Rakete",
+  Code2: "Code",
+  Armchair: "Sessel",
+  CalendarDays: "Kalender",
+  Calendar: "Kalender",
+  Users: "Personen",
+  Settings: "Zahnrad",
+  CreditCard: "Karte",
+  Plug: "Stecker",
+  Shield: "Schild",
+  ShieldCheck: "Schild mit Haken",
+  HelpCircle: "Fragezeichen",
+  LifeBuoy: "Rettungsring",
+  Smartphone: "Smartphone",
+  Mail: "Brief",
+  Globe: "Weltkugel",
+  Star: "Stern",
+  Heart: "Herz",
+  Gift: "Geschenk",
+  Utensils: "Besteck",
+  Clock: "Uhr",
+  BarChart3: "Diagramm",
+  LayoutGrid: "Raster",
+  Palette: "Palette",
+  Bell: "Glocke",
+  Key: "Schlüssel",
+  Webhook: "Webhook",
+  FileText: "Dokument",
+  Zap: "Blitz",
+};
+
 function slugify(s: string) {
   return s
     .toLowerCase()
@@ -62,6 +96,9 @@ export default function PlatformDocumentationPage() {
   // Category editor state
   const [editingCat, setEditingCat] = useState<Category | null>(null);
   const [newCat, setNewCat] = useState(false);
+  // What "Löschen" asks about before it deletes.
+  const [asking, setAsking] = useState<{ kind: "category" | "article"; id: string; title: string } | null>(null);
+  const [askError, setAskError] = useState<string | null>(null);
 
   async function reload() {
     try {
@@ -115,23 +152,33 @@ export default function PlatformDocumentationPage() {
     }
   }
 
-  async function deleteCategory(id: string) {
-    if (
-      !confirm(
-        "Kategorie wirklich löschen? Alle zugehörigen Artikel werden ebenfalls entfernt.",
-      )
-    )
-      return;
+  /** Delete what the question was about; a refusal is shown in the dialog. */
+  async function confirmDelete() {
+    if (!asking) return;
     setBusy(true);
+    setAskError(null);
     try {
-      await fetch(`/api/platform/documentation/categories/${id}`, {
-        method: "DELETE",
-        credentials: "include",
-      });
+      const res = await fetch(
+        `/api/platform/documentation/${asking.kind === "category" ? "categories" : "articles"}/${asking.id}`,
+        { method: "DELETE", credentials: "include" },
+      );
+      if (!res.ok) {
+        const b = await res.json().catch(() => ({}));
+        throw new Error(b.error || "Löschen fehlgeschlagen");
+      }
+      setAsking(null);
       await reload();
+    } catch (e) {
+      setAskError((e as Error).message);
     } finally {
       setBusy(false);
     }
+  }
+
+  function deleteCategory(id: string) {
+    const category = tree?.find((c) => c.id === id);
+    setAskError(null);
+    setAsking({ kind: "category", id, title: category?.title ?? "Kategorie" });
   }
 
   async function toggleArticlePublished(a: Article) {
@@ -149,18 +196,10 @@ export default function PlatformDocumentationPage() {
     }
   }
 
-  async function deleteArticle(id: string) {
-    if (!confirm("Artikel wirklich löschen?")) return;
-    setBusy(true);
-    try {
-      await fetch(`/api/platform/documentation/articles/${id}`, {
-        method: "DELETE",
-        credentials: "include",
-      });
-      await reload();
-    } finally {
-      setBusy(false);
-    }
+  function deleteArticle(id: string) {
+    const article = tree?.flatMap((c) => c.articles ?? []).find((a) => a.id === id);
+    setAskError(null);
+    setAsking({ kind: "article", id, title: article?.title ?? "Artikel" });
   }
 
   return (
@@ -241,8 +280,8 @@ export default function PlatformDocumentationPage() {
                   <h2 className="font-display text-sm font-semibold text-[var(--color-on-surface)] truncate">
                     {cat.title}
                     {!cat.published && (
-                      <span className="ml-2 text-[10px] font-normal uppercase tracking-wider text-[var(--color-on-surface-variant)]">
-                        Entwurf
+                      <span className="ml-2 text-xs font-normal text-[var(--color-on-surface-variant)]">
+                        (Entwurf)
                       </span>
                     )}
                   </h2>
@@ -304,8 +343,8 @@ export default function PlatformDocumentationPage() {
                           >
                             {a.title}
                             {!a.published && (
-                              <span className="ml-2 text-[10px] font-normal uppercase tracking-wider text-[var(--color-on-surface-variant)]">
-                                Entwurf
+                              <span className="ml-2 text-xs font-normal text-[var(--color-on-surface-variant)]">
+                                (Entwurf)
                               </span>
                             )}
                           </Link>
@@ -347,6 +386,29 @@ export default function PlatformDocumentationPage() {
           ))
         )}
       </main>
+      <Modal
+        open={asking !== null}
+        onClose={() => !busy && setAsking(null)}
+        title={asking?.kind === "category" ? "Kategorie löschen" : "Artikel löschen"}
+        error={askError}
+        footer={
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button size="sm" variant="ghost" onClick={() => setAsking(null)} disabled={busy}>
+              Abbrechen
+            </Button>
+            <Button size="sm" variant="destructive" onClick={confirmDelete} disabled={busy}>
+              {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              Endgültig löschen
+            </Button>
+          </div>
+        }
+      >
+        <p className="text-sm leading-relaxed text-[var(--color-on-surface)]">
+          {asking?.kind === "category"
+            ? `Die Kategorie „${asking.title}“ wird gelöscht. Das geht nur, wenn sie keine Artikel mehr enthält.`
+            : `Der Artikel „${asking?.title ?? ""}“ wird gelöscht und verschwindet von der öffentlichen Hilfeseite. Das lässt sich nicht rückgängig machen.`}
+        </p>
+      </Modal>
     </div>
   );
 }
@@ -379,10 +441,6 @@ function CategoryForm({
   const [sortOrder, setSortOrder] = useState(initial?.sortOrder ?? 0);
   const [published, setPublished] = useState(initial?.published ?? true);
 
-  useEffect(() => {
-    if (!initial && title && !slug) setSlug(slugify(title));
-  }, [title, slug, initial]);
-
   return (
     <div
       className={
@@ -399,7 +457,11 @@ function CategoryForm({
         <Input
           label="Titel"
           value={title}
-          onChange={(e) => setTitle(e.target.value)}
+          onChange={(e) => {
+            // A new category takes its slug from the title until one is typed.
+            if (!initial && (!slug || slug === slugify(title))) setSlug(slugify(e.target.value));
+            setTitle(e.target.value);
+          }}
         />
         <Input
           label="Slug"
@@ -417,7 +479,7 @@ function CategoryForm({
           label="Icon"
           value={icon}
           onChange={(e) => setIcon(e.target.value)}
-          options={DOC_ICON_NAMES.map((n) => ({ value: n, label: n }))}
+          options={DOC_ICON_NAMES.map((n) => ({ value: n, label: ICON_LABELS[n] ?? n }))}
         />
         <Input
           label="Sortierung"

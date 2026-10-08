@@ -2,6 +2,7 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { docCategories } from "@/lib/db/schema";
 import { asc } from "drizzle-orm";
+import { change, diff, recordEvent, touched } from "@/lib/events";
 import { authorize } from "@/lib/permissions/authorize";
 import { apiError, isUniqueViolation, readJson, validationError } from "@/lib/api-errors";
 
@@ -50,6 +51,13 @@ export async function POST(request: NextRequest) {
         published: body.published !== false,
       })
       .returning();
+    await recordEvent(ctx, {
+      action: "platform.docs.category.created",
+      restaurantId: null,
+      organisationId: null,
+      entity: { type: "doc_category", id: row.id, label: row.title },
+      changes: [...change("published", null, row.published), ...change("slug", null, row.slug)],
+    });
     return Response.json(row, { status: 201 });
   } catch (e) {
     if (isUniqueViolation(e)) {

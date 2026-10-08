@@ -74,9 +74,30 @@ export function ArticleEditor({
     summary: "",
     body: "",
     sortOrder: 0,
-    published: true,
+    // A new article starts as a draft: the first save must not put a
+    // half-written text on the public help site.
+    published: false,
   });
   const [showPreview, setShowPreview] = useState(false);
+  const [showHint, setShowHint] = useState(false);
+  // Typed and not saved yet: leaving asks first.
+  const [dirty, setDirty] = useState(false);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  /** Links inside the editor that lead away from it. */
+  function leave(e: React.MouseEvent) {
+    if (dirty && !window.confirm("Der Artikel hat ungespeicherte Änderungen. Seite trotzdem verlassen?")) {
+      e.preventDefault();
+    }
+  }
 
   useEffect(() => {
     (async () => {
@@ -123,6 +144,7 @@ export function ArticleEditor({
   }, [articleId, isNew]);
 
   function update<K extends keyof ArticleFields>(key: K, v: ArticleFields[K]) {
+    setDirty(true);
     setFields((f) => {
       const next = { ...f, [key]: v };
       if (isNew && key === "title" && !f.slug) next.slug = slugify(String(v));
@@ -150,6 +172,7 @@ export function ArticleEditor({
         throw new Error(b.error || "Speichern fehlgeschlagen");
       }
       const saved = await res.json();
+      setDirty(false);
       if (isNew) {
         router.push(`/platform/documentation/${saved.id}`);
       } else {
@@ -163,13 +186,14 @@ export function ArticleEditor({
   }
 
   async function remove() {
-    if (!confirm("Artikel wirklich löschen?")) return;
+    if (!confirm(`Den Artikel „${fields.title}“ endgültig löschen? Er verschwindet von der öffentlichen Hilfeseite.`)) return;
     setDeleting(true);
     try {
       await fetch(`/api/platform/documentation/articles/${articleId}`, {
         method: "DELETE",
         credentials: "include",
       });
+      setDirty(false);
       router.push("/platform/documentation");
     } finally {
       setDeleting(false);
@@ -190,6 +214,8 @@ export function ArticleEditor({
         <div className="flex items-center gap-3 min-w-0">
           <Link
             href="/platform/documentation"
+            onClick={leave}
+            aria-label="Zurück zur Dokumentation"
             className="w-8 h-8 inline-flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] hover:text-[var(--color-on-surface)]"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -310,13 +336,21 @@ export function ArticleEditor({
                 <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
                   Inhalt (Markdown)
                 </label>
-                <span
-                  className="text-[10px] text-[var(--color-on-surface-variant)] cursor-help"
-                  title={MARKDOWN_HINT}
+                <button
+                  type="button"
+                  aria-expanded={showHint}
+                  onClick={() => setShowHint((v) => !v)}
+                  className="text-xs text-[var(--color-primary)] underline underline-offset-2 cursor-pointer"
                 >
-                  Syntax-Hilfe
-                </span>
+                  {showHint ? "Syntax-Hilfe ausblenden" : "Syntax-Hilfe"}
+                </button>
               </div>
+              {showHint && (
+                <pre className="whitespace-pre-wrap text-xs leading-relaxed text-[var(--color-on-surface-variant)] font-mono">
+                  {MARKDOWN_HINT}
+                  {"\n\nTabellen werden nicht unterstützt; nutzen Sie stattdessen eine Liste."}
+                </pre>
+              )}
               <textarea
                 value={fields.body}
                 onChange={(e) => update("body", e.target.value)}
@@ -333,9 +367,7 @@ export function ArticleEditor({
               style={{ boxShadow: "var(--shadow-ambient)" }}
             >
               <div>
-                <p className="text-xs font-bold uppercase tracking-[0.08em] text-[var(--color-primary)] mb-2">
-                  Vorschau
-                </p>
+                <p className="text-xs text-[var(--color-on-surface-variant)] mb-2">Vorschau</p>
                 <h2 className="font-display text-2xl font-bold text-[var(--color-on-surface)]">
                   {fields.title || "Ohne Titel"}
                 </h2>

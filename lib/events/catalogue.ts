@@ -260,6 +260,13 @@ export const ACTIONS = {
   "platform.membership.added": a("platform", "Nutzer einem Restaurant zugeordnet", "team"),
   "platform.membership.changed": a("platform", "Rolle im Restaurant geändert", "team"),
   "platform.membership.removed": a("platform", "Zuordnung zum Restaurant entfernt", "team"),
+  // The help articles are public pages: who put what online is on record.
+  "platform.docs.article.created": a("platform", "Hilfe-Artikel angelegt"),
+  "platform.docs.article.updated": a("platform", "Hilfe-Artikel geändert"),
+  "platform.docs.article.deleted": a("platform", "Hilfe-Artikel gelöscht"),
+  "platform.docs.category.created": a("platform", "Hilfe-Kategorie angelegt"),
+  "platform.docs.category.updated": a("platform", "Hilfe-Kategorie geändert"),
+  "platform.docs.category.deleted": a("platform", "Hilfe-Kategorie gelöscht"),
 } as const satisfies Record<string, ActionDef>;
 
 export type AuditAction = keyof typeof ACTIONS;

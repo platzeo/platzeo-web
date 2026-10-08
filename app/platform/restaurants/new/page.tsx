@@ -177,8 +177,9 @@ export default function NewRestaurantPage() {
           <h2 className="font-display text-2xl font-bold text-[var(--color-on-surface)]">
             Restaurant erstellt!
           </h2>
-          <p className="text-[var(--color-on-surface-variant)] text-sm max-w-xs">
-            <strong>{form.name}</strong> wurde erfolgreich angelegt.{" "}
+          <p className="text-[var(--color-on-surface-variant)] text-sm max-w-sm">
+            <strong>{form.name}</strong> ist angelegt und in der Einrichtung. Online buchbar wird es über die
+            ersten Schritte im Restaurant.{" "}
             {ownerResult?.emailSent ? (
               <>
                 Eine Einladungs-E-Mail wurde an <strong>{form.ownerEmail}</strong> gesendet.
@@ -276,10 +277,10 @@ export default function NewRestaurantPage() {
                   <p className="text-sm text-[var(--color-on-surface-variant)]">Grundlegende Informationen zum Restaurant.</p>
                 </div>
                 <fieldset className="space-y-5">
-                  <legend className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">Restaurant</legend>
+                  <legend className="text-sm font-medium text-[var(--color-on-surface)] mb-3">Restaurant</legend>
                   <Input label="Name des Restaurants *" value={form.name} onChange={(e) => set("name", e.target.value)} onBlur={() => validateField("name")} placeholder="z. B. Bella Italia Mitte" error={errors.name} />
                   <div>
-                    <Input label="URL-Slug *" value={form.slug} onChange={(e) => set("slug", e.target.value)} onBlur={() => validateField("slug")} placeholder="bella-italia-mitte" error={errors.slug} />
+                    <Input label="Web-Adresse *" value={form.slug} onChange={(e) => set("slug", e.target.value)} onBlur={() => validateField("slug")} placeholder="bella-italia-mitte" error={errors.slug} />
                     {form.slug && <p className="text-xs text-[var(--color-outline)] mt-1.5">→ {form.slug}.platzeo.de</p>}
                   </div>
                   <div className="grid grid-cols-2 gap-4">
@@ -293,7 +294,7 @@ export default function NewRestaurantPage() {
                   </div>
                 </fieldset>
                 <fieldset className="space-y-5 pt-2">
-                  <legend className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">Inhaber / Hauptnutzer</legend>
+                  <legend className="text-sm font-medium text-[var(--color-on-surface)] mb-3">Inhaber / Hauptnutzer</legend>
                   <div className="grid grid-cols-2 gap-4">
                     <Input label="Vorname *" value={form.ownerFirstName} onChange={(e) => set("ownerFirstName", e.target.value)} onBlur={() => validateField("ownerFirstName")} placeholder="Maria" error={errors.ownerFirstName} />
                     <Input label="Nachname *" value={form.ownerLastName} onChange={(e) => set("ownerLastName", e.target.value)} onBlur={() => validateField("ownerLastName")} placeholder="Müller" error={errors.ownerLastName} />
@@ -310,10 +311,10 @@ export default function NewRestaurantPage() {
               <>
                 <div>
                   <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-1">Konfiguration</h2>
-                  <p className="text-sm text-[var(--color-on-surface-variant)]">Plan, Organisation und Buchungseinstellungen.</p>
+                  <p className="text-sm text-[var(--color-on-surface-variant)]">Organisation, Tarif und Buchungseinstellungen.</p>
                 </div>
                 <fieldset className="space-y-5">
-                  <legend className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">Plan & Organisation</legend>
+                  <legend className="text-sm font-medium text-[var(--color-on-surface)] mb-3">Organisation und Tarif</legend>
                   {/* The plan belongs to the organisation. It is only chosen
                       here when a new organisation is created with the restaurant. */}
                   {form.orgId ? (
@@ -328,17 +329,17 @@ export default function NewRestaurantPage() {
                     <Select label="Tarif der neuen Organisation *" value={form.plan} onChange={(e) => set("plan", e.target.value)} options={PLANS} />
                   )}
                   <Select
-                    label="Organisation (optional)"
+                    label="Organisation"
                     value={form.orgId}
                     onChange={(e) => set("orgId", e.target.value)}
                     options={[
-                      { value: "", label: "Kein Org-Account (Einzelbetrieb)" },
+                      { value: "", label: "Neue Organisation für dieses Restaurant" },
                       ...orgs.map((o) => ({ value: o.id, label: o.name })),
                     ]}
                   />
                 </fieldset>
                 <fieldset className="space-y-5 pt-2">
-                  <legend className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">Buchungseinstellungen</legend>
+                  <legend className="text-sm font-medium text-[var(--color-on-surface)] mb-3">Buchungseinstellungen</legend>
                   <Select
                     label="Bestätigungsmodus"
                     value={form.confirmationMode}
@@ -359,7 +360,7 @@ export default function NewRestaurantPage() {
                         { value: "60", label: "60 Minuten" },
                       ]}
                     />
-                    <Input label="Standard Turnover (Min.)" type="number" value={form.defaultTurnover} onChange={(e) => set("defaultTurnover", e.target.value)} />
+                    <Input label="Aufenthaltsdauer (Min.)" type="number" value={form.defaultTurnover} onChange={(e) => set("defaultTurnover", e.target.value)} />
                   </div>
                   <Input label="Max. Personenanzahl (Online)" type="number" value={form.maxPartySize} onChange={(e) => set("maxPartySize", e.target.value)} />
                 </fieldset>
@@ -377,21 +378,21 @@ export default function NewRestaurantPage() {
                   <p className="text-sm text-[var(--color-on-surface-variant)]">Bitte prüfen Sie die Angaben vor der Erstellung.</p>
                 </div>
                 <div className="bg-[var(--color-surface-container-low)] rounded-lg px-5 py-2">
-                  <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] py-3">Restaurant</p>
+                  <p className="text-sm font-medium text-[var(--color-on-surface)] py-3">Restaurant</p>
                   <ReviewRow label="Name"       value={form.name} />
-                  <ReviewRow label="Slug"       value={`${form.slug}.platzeo.de`} />
-                  <ReviewRow label="Standort"   value={`${form.city}, ${form.country}`} />
+                  <ReviewRow label="Web-Adresse" value={`${form.slug}.platzeo.de`} />
+                  <ReviewRow label="Ort"        value={`${form.city}, ${COUNTRIES.find((c) => c.value === form.country)?.label ?? form.country}`} />
                   <ReviewRow label="Adresse"    value={form.address} />
                   <ReviewRow label="Telefon"    value={form.phone} />
                   <ReviewRow label="E-Mail"     value={form.email} />
                 </div>
                 <div className="bg-[var(--color-surface-container-low)] rounded-lg px-5 py-2">
-                  <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] py-3">Inhaber</p>
+                  <p className="text-sm font-medium text-[var(--color-on-surface)] py-3">Inhaber</p>
                   <ReviewRow label="Name"  value={`${form.ownerFirstName} ${form.ownerLastName}`} />
                   <ReviewRow label="E-Mail" value={form.ownerEmail} />
                 </div>
                 <div className="bg-[var(--color-surface-container-low)] rounded-lg px-5 py-2">
-                  <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] py-3">Einstellungen</p>
+                  <p className="text-sm font-medium text-[var(--color-on-surface)] py-3">Einstellungen</p>
                   <ReviewRow
                     label="Tarif"
                     value={
@@ -400,15 +401,17 @@ export default function NewRestaurantPage() {
                         : (PLANS.find((p) => p.value === form.plan)?.label ?? form.plan)
                     }
                   />
-                  <ReviewRow label="Organisation"  value={orgs.find((o) => o.id === form.orgId)?.name ?? "Einzelbetrieb"} />
+                  <ReviewRow label="Organisation"  value={orgs.find((o) => o.id === form.orgId)?.name ?? `neu, benannt nach dem Restaurant; ${form.ownerFirstName} ${form.ownerLastName} wird ihr Inhaber`} />
                   <ReviewRow label="Bestätigung"   value={form.confirmationMode === "instant" ? "Sofortbestätigung" : "Manuelle Freigabe"} />
                   <ReviewRow label="Zeitslots"     value={`${form.slotInterval} Minuten`} />
-                  <ReviewRow label="Turnover"      value={`${form.defaultTurnover} Minuten`} />
+                  <ReviewRow label="Aufenthaltsdauer" value={`${form.defaultTurnover} Minuten`} />
                   <ReviewRow label="Max. Gäste"    value={`${form.maxPartySize} Personen`} />
                 </div>
-                <div className="bg-[var(--color-primary)]/5 rounded-lg p-4 text-sm text-[var(--color-primary)]">
-                  Eine Einladungs-E-Mail wird an <strong>{form.ownerEmail}</strong> gesendet.
-                </div>
+                <p className="text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+                  Eine Einladung geht an <strong className="text-[var(--color-on-surface)]">{form.ownerEmail}</strong>. Das Restaurant beginnt in der
+                  Einrichtung: Gäste können online buchen, sobald Öffnungszeiten und ein Tisch angelegt sind und
+                  die Inhaberin oder der Inhaber die Buchungsseite einschaltet.
+                </p>
                 {submitError && (
                   <p className="text-sm text-[var(--color-error)]">{submitError}</p>
                 )}

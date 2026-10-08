@@ -2,6 +2,7 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { docArticles, docCategories } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
+import { change, diff, recordEvent, touched } from "@/lib/events";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { apiError, isUniqueViolation, isUuid, readJson, validationError } from "@/lib/api-errors";
 
@@ -70,12 +71,27 @@ export async function PUT(
   }
 
   try {
+    const [before] = await db.select().from(docArticles).where(eq(docArticles.id, id)).limit(1);
     const [row] = await db
       .update(docArticles)
       .set(updates)
       .where(eq(docArticles.id, id))
       .returning();
     if (!row) return notFound();
+    if (before) {
+      await recordEvent(ctx, {
+        action: "platform.docs.article.updated",
+        restaurantId: null,
+        organisationId: null,
+        entity: { type: "doc_article", id: row.id, label: row.title },
+        changes: [
+          // Whether it is on the public site, and under which address.
+          ...diff(before, row, ["published", "title", "slug"]),
+          // Long texts: that they changed, not their content.
+          ...touched(before, row, ["summary", "body", "categoryId", "sortOrder"]),
+        ],
+      });
+    }
     return Response.json(row);
   } catch (e) {
     if (isUniqueViolation(e)) {
@@ -98,7 +114,14 @@ export async function DELETE(
   const [row] = await db
     .delete(docArticles)
     .where(eq(docArticles.id, id))
-    .returning({ id: docArticles.id });
+    .returning({ id: docArticles.id, title: docArticles.title, published: docArticles.published });
   if (!row) return notFound();
+  await recordEvent(ctx, {
+    action: "platform.docs.article.deleted",
+    restaurantId: null,
+    organisationId: null,
+    entity: { type: "doc_article", id: row.id, label: row.title },
+    changes: change("published", row.published, null),
+  });
   return Response.json({ ok: true });
 }
