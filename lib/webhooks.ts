@@ -1,11 +1,11 @@
-import { createHmac, randomBytes, timingSafeEqual } from "crypto";
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "crypto";
 import { lookup as dnsLookup } from "dns";
 import http from "http";
 import https from "https";
 import { isIP } from "net";
 import { db } from "@/lib/db";
-import { webhooks, webhookDeliveries } from "@/lib/db/schema";
-import { and, eq, sql } from "drizzle-orm";
+import { webhooks, webhookDeliveries, webhookOutbox } from "@/lib/db/schema";
+import { and, eq, inArray, lt, ne, sql } from "drizzle-orm";
 import { isAddressAllowed, isPublicHttpUrl } from "@/lib/security";
 
 export const WEBHOOK_EVENTS = [
@@ -228,6 +228,42 @@ export async function safeRequest(
   });
 }
 
+// ─── Deliveries ──────────────────────────────────────────────────────
+//
+// Why an outbox and not "retry in the request's process": a retry that only
+// exists as a sleeping promise is gone when the process restarts, and a
+// deploy does exactly that. Here every event becomes one row per webhook in
+// `webhook_outbox` before the first request is made:
+//
+//  - the first attempt goes out right away, from the process that handled
+//    the change;
+//  - a failed attempt leaves the row `pending` with the time of the next
+//    attempt. Whoever drains next sends it: this process (a timer), another
+//    process, or the cron (GET /api/cron/events, every minute), which is the
+//    net under it and the only one left after a restart;
+//  - a row is claimed with FOR UPDATE SKIP LOCKED and a lease, so two drains
+//    never send the same attempt, and an attempt whose process died is made
+//    again when the lease runs out;
+//  - the row's id is the delivery id (`id` in the payload, the header
+//    X-platzeo-Delivery) and the body is built once, so every attempt of a
+//    delivery carries the same id and the same body and a receiver can
+//    deduplicate. Only X-platzeo-Timestamp, X-platzeo-Attempt and the
+//    signature differ from attempt to attempt;
+//  - URL, secret, headers, timeout and the retry settings are read from the
+//    webhook when an attempt is made, so a corrected URL or a rotated secret
+//    applies to what is still waiting, and the target checks of safeRequest
+//    run for every attempt;
+//  - it ends: after the webhook's number of retries (at most
+//    WEBHOOK_MAX_ATTEMPTS attempts), when the webhook is switched off, or
+//    when the event is older than WEBHOOK_MAX_AGE_MS. The last row in
+//    `webhook_deliveries` says which.
+//
+// What is not covered: dispatchWebhook() is called after the change was
+// committed and writes the outbox row from a microtask. A process that dies
+// in between (a few milliseconds) loses the event. Closing that needs the
+// row written in the transaction of the change, which means passing the
+// transaction through every call site.
+
 interface DispatchOptions {
   restaurantId: string;
   event: WebhookEvent;
@@ -235,6 +271,250 @@ interface DispatchOptions {
 }
 
 type WebhookRow = typeof webhooks.$inferSelect;
+
+/**
+ * Pause after a failed attempt, by the number of attempts made so far:
+ * 1 min, 5 min, 30 min, 2 h, then 6 h each. With the default of three
+ * retries a delivery is given up 36 minutes after the event; with the
+ * maximum of ten after about a day and a half.
+ */
+export const WEBHOOK_RETRY_DELAYS_S = [60, 5 * 60, 30 * 60, 2 * 3600, 6 * 3600] as const;
+
+export function webhookRetryDelayMs(attemptsMade: number): number {
+  const index = Math.min(Math.max(attemptsMade, 1), WEBHOOK_RETRY_DELAYS_S.length) - 1;
+  return WEBHOOK_RETRY_DELAYS_S[index] * 1000;
+}
+
+/** The first attempt plus at most ten retries, whatever a row says. */
+export const WEBHOOK_MAX_ATTEMPTS = 11;
+/** A delivery that is still waiting after this time is given up unsent. */
+export const WEBHOOK_MAX_AGE_MS = 48 * 3600_000;
+/** Longer than the longest request (30 s timeout) with room to spare. */
+const LEASE_SECONDS = 120;
+const BATCH = 10;
+/** A drain stops claiming after this time; the next one goes on. */
+const DRAIN_BUDGET_MS = 45_000;
+
+function allowedAttempts(hook: WebhookRow): number {
+  if (!hook.retryEnabled) return 1;
+  return Math.min(WEBHOOK_MAX_ATTEMPTS, Math.max(1, hook.maxRetries + 1));
+}
+
+function buildBody(
+  hook: WebhookRow,
+  deliveryId: string,
+  event: WebhookEvent,
+  data: Record<string, unknown>,
+  at: Date,
+): string {
+  return JSON.stringify(
+    hook.payloadTemplate === "raw"
+      ? data
+      : {
+          id: deliveryId,
+          event,
+          // When the event happened; the same for every attempt.
+          timestamp: Math.floor(at.getTime() / 1000),
+          restaurantId: hook.restaurantId,
+          data,
+        },
+  );
+}
+
+interface AttemptResult {
+  success: boolean;
+  statusCode: number | null;
+  responseText: string | null;
+  errorMsg: string | null;
+  durationMs: number;
+}
+
+/** One signed request to the webhook's URL. Never throws. */
+async function sendSigned(
+  hook: WebhookRow,
+  request: { deliveryId: string; event: string; body: string; attempt: number; test?: boolean },
+): Promise<AttemptResult> {
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = signPayload(hook.secret, timestamp, request.body);
+
+  const headers: Record<string, string> = {
+    "Content-Type": hook.contentType || "application/json",
+    "User-Agent": "platzeo-Webhooks/1.0",
+    "X-platzeo-Event": request.event,
+    "X-platzeo-Delivery": request.deliveryId,
+    "X-platzeo-Attempt": String(request.attempt),
+    "X-platzeo-Timestamp": String(timestamp),
+    "X-platzeo-Signature": `t=${timestamp},v1=${signature}`,
+    ...(request.test ? { "X-platzeo-Test": "true" } : {}),
+    ...(hook.headers ?? {}),
+  };
+
+  const started = Date.now();
+  let statusCode: number | null = null;
+  let responseText: string | null = null;
+  let errorMsg: string | null = null;
+  let success = false;
+
+  // The target is checked at delivery time, against the address the request
+  // really connects to (safeRequest): a hook that was fine when it was
+  // created can point somewhere else by now, and signed requests must never
+  // reach internal networks or cloud metadata.
+  try {
+    const res = await safeRequest(hook.url, {
+      method: hook.method || "POST",
+      headers,
+      body: request.body,
+      timeoutMs: hook.timeoutMs || 10000,
+    });
+    statusCode = res.status;
+    responseText = res.text.slice(0, 2000);
+    success = res.status >= 200 && res.status < 300;
+    if (!success) errorMsg = `HTTP ${res.status}`;
+  } catch (err: unknown) {
+    errorMsg = err instanceof Error ? err.message : String(err);
+  }
+
+  return { success, statusCode, responseText, errorMsg, durationMs: Date.now() - started };
+}
+
+/** A delivery as the drain and the dispatch hand it around. */
+interface Delivery {
+  id: string;
+  event: string;
+  body: string;
+  /** Attempts made, this one included. */
+  attempts: number;
+}
+
+type Outcome = "delivered" | "retried" | "failed" | "cancelled";
+
+/** Settle the outbox row, but only if this attempt still holds it. */
+async function settle(
+  delivery: Delivery,
+  values: Partial<typeof webhookOutbox.$inferInsert>,
+): Promise<void> {
+  await db
+    .update(webhookOutbox)
+    .set(values)
+    .where(
+      and(
+        eq(webhookOutbox.id, delivery.id),
+        eq(webhookOutbox.status, "pending"),
+        eq(webhookOutbox.attempts, delivery.attempts),
+      ),
+    );
+}
+
+/**
+ * Make one attempt and write down how it went: a row in
+ * `webhook_deliveries`, the counters on the webhook, and what happens to the
+ * outbox row next. `queued: false` is the emergency path of a delivery that
+ * could not be written to the outbox: it gets this one attempt.
+ */
+async function attemptDelivery(
+  hook: WebhookRow,
+  delivery: Delivery,
+  now: Date,
+  queued = true,
+): Promise<Outcome> {
+  const result = await sendSigned(hook, {
+    deliveryId: delivery.id,
+    event: delivery.event,
+    body: delivery.body,
+    attempt: delivery.attempts,
+  });
+
+  let outcome: Outcome;
+  let nextAttemptAt: Date | null = null;
+  let logged = result.errorMsg;
+  if (result.success) {
+    outcome = "delivered";
+  } else if (!queued) {
+    outcome = "failed";
+    logged = `${result.errorMsg}; no retry (the delivery could not be queued)`;
+  } else if (delivery.attempts >= allowedAttempts(hook)) {
+    outcome = "failed";
+    logged = hook.retryEnabled
+      ? `${result.errorMsg}; gave up after ${delivery.attempts} attempts`
+      : `${result.errorMsg}; no retry (retries are switched off)`;
+  } else {
+    outcome = "retried";
+    nextAttemptAt = new Date(now.getTime() + webhookRetryDelayMs(delivery.attempts));
+  }
+
+  try {
+    await db.insert(webhookDeliveries).values({
+      webhookId: hook.id,
+      event: delivery.event,
+      statusCode: result.statusCode,
+      success: result.success,
+      attempt: delivery.attempts,
+      durationMs: result.durationMs,
+      requestBody: delivery.body.slice(0, 8000),
+      responseBody: result.responseText,
+      error: logged,
+      deliveryId: delivery.id,
+      nextAttemptAt,
+    });
+
+    await db
+      .update(webhooks)
+      .set({
+        lastTriggeredAt: new Date(),
+        lastStatusCode: result.statusCode,
+        lastError: result.success ? null : result.errorMsg,
+        successCount: result.success ? sql`${webhooks.successCount} + 1` : webhooks.successCount,
+        failureCount: result.success ? webhooks.failureCount : sql`${webhooks.failureCount} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(eq(webhooks.id, hook.id));
+  } catch (err) {
+    console.error("[webhooks] failed to record delivery", err);
+  }
+
+  if (!queued) return outcome;
+  try {
+    if (outcome === "retried" && nextAttemptAt) {
+      await settle(delivery, { nextAttemptAt, lastError: result.errorMsg });
+      scheduleWebhookDrain(nextAttemptAt.getTime() - Date.now());
+    } else {
+      // Settled: the body can name a guest and is not needed any more.
+      await settle(delivery, {
+        status: outcome,
+        lastError: result.success ? null : result.errorMsg,
+        processedAt: new Date(),
+        body: null,
+      });
+    }
+  } catch (err) {
+    // The lease keeps the row for a later drain.
+    console.error(`[webhooks] could not settle delivery ${delivery.id}:`, err);
+  }
+  return outcome;
+}
+
+/** End a delivery without sending it, and say why in the delivery log. */
+async function endUnsent(
+  hook: WebhookRow,
+  delivery: Delivery,
+  status: "failed" | "cancelled",
+  reason: string,
+): Promise<void> {
+  await db.insert(webhookDeliveries).values({
+    webhookId: hook.id,
+    event: delivery.event,
+    statusCode: null,
+    success: false,
+    attempt: delivery.attempts,
+    durationMs: null,
+    requestBody: delivery.body.slice(0, 8000),
+    responseBody: null,
+    error: `not sent: ${reason}`,
+    deliveryId: delivery.id,
+    nextAttemptAt: null,
+  });
+  await settle(delivery, { status, lastError: reason, processedAt: new Date(), body: null });
+}
 
 /**
  * Dispatch an event to every matching webhook for a restaurant.
@@ -266,132 +546,185 @@ async function runDispatch(opts: DispatchOptions) {
 
   if (hooks.length === 0) return;
 
-  await Promise.all(hooks.map((hook) => deliverWithRetry(hook, event, data)));
-}
+  const now = new Date();
+  await Promise.all(
+    hooks.map(async (hook) => {
+      const id = randomUUID();
+      const body = buildBody(hook, id, event, data, now);
 
-async function deliverWithRetry(
-  hook: WebhookRow,
-  event: WebhookEvent,
-  data: Record<string, unknown>,
-) {
-  const maxAttempts = hook.retryEnabled ? Math.max(1, hook.maxRetries + 1) : 1;
-  let attempt = 0;
-  let lastSuccess = false;
-
-  while (attempt < maxAttempts && !lastSuccess) {
-    attempt += 1;
-    const result = await deliverOnce(hook, event, data, attempt);
-    lastSuccess = result.success;
-    if (!lastSuccess && attempt < maxAttempts) {
-      // Exponential backoff: 1s, 3s, 9s, …
-      const delayMs = Math.min(30000, 1000 * Math.pow(3, attempt - 1));
-      await new Promise((r) => setTimeout(r, delayMs));
-    }
-  }
-}
-
-interface DeliveryResult {
-  success: boolean;
-}
-
-async function deliverOnce(
-  hook: WebhookRow,
-  event: WebhookEvent,
-  data: Record<string, unknown>,
-  attempt: number,
-): Promise<DeliveryResult> {
-  const timestamp = Math.floor(Date.now() / 1000);
-  const deliveryId = crypto.randomUUID();
-
-  const basePayload: Record<string, unknown> =
-    hook.payloadTemplate === "raw"
-      ? data
-      : {
-          id: deliveryId,
+      // Written already claimed (one attempt, a lease): the first attempt is
+      // made right here, and nobody else takes the row while it runs.
+      let queued = true;
+      try {
+        await db.insert(webhookOutbox).values({
+          id,
+          webhookId: hook.id,
           event,
-          timestamp,
-          restaurantId: hook.restaurantId,
-          data,
-        };
-
-  const body = JSON.stringify(basePayload);
-  const signature = signPayload(hook.secret, timestamp, body);
-
-  const headers: Record<string, string> = {
-    "Content-Type": hook.contentType || "application/json",
-    "User-Agent": "platzeo-Webhooks/1.0",
-    "X-platzeo-Event": event,
-    "X-platzeo-Delivery": deliveryId,
-    "X-platzeo-Timestamp": String(timestamp),
-    "X-platzeo-Signature": `t=${timestamp},v1=${signature}`,
-    ...(hook.headers ?? {}),
-  };
-
-  const started = Date.now();
-  let statusCode: number | null = null;
-  let responseText: string | null = null;
-  let errorMsg: string | null = null;
-  let success = false;
-
-  // The target is checked at delivery time, against the address the request
-  // really connects to (safeRequest): a hook that was fine when it was
-  // created can point somewhere else by now, and signed requests must never
-  // reach internal networks or cloud metadata.
-  try {
-    const res = await safeRequest(hook.url, {
-      method: hook.method || "POST",
-      headers,
-      body,
-      timeoutMs: hook.timeoutMs || 10000,
-    });
-    statusCode = res.status;
-    responseText = res.text.slice(0, 2000);
-    success = res.status >= 200 && res.status < 300;
-    if (!success) errorMsg = `HTTP ${res.status}`;
-  } catch (err: unknown) {
-    errorMsg = err instanceof Error ? err.message : String(err);
-  }
-
-  const durationMs = Date.now() - started;
-
-  try {
-    await db.insert(webhookDeliveries).values({
-      webhookId: hook.id,
-      event,
-      statusCode: statusCode ?? null,
-      success,
-      attempt,
-      durationMs,
-      requestBody: body.slice(0, 8000),
-      responseBody: responseText,
-      error: errorMsg,
-    });
-
-    await db
-      .update(webhooks)
-      .set({
-        lastTriggeredAt: new Date(),
-        lastStatusCode: statusCode ?? null,
-        lastError: success ? null : errorMsg,
-        successCount: success
-          ? sql`${webhooks.successCount} + 1`
-          : webhooks.successCount,
-        failureCount: success
-          ? webhooks.failureCount
-          : sql`${webhooks.failureCount} + 1`,
-        updatedAt: new Date(),
-      })
-      .where(eq(webhooks.id, hook.id));
-  } catch (err) {
-    console.error("[webhooks] failed to record delivery", err);
-  }
-
-  return { success };
+          body,
+          attempts: 1,
+          nextAttemptAt: new Date(now.getTime() + LEASE_SECONDS * 1000),
+        });
+      } catch (err) {
+        // Better one attempt without a retry than no webhook at all.
+        queued = false;
+        console.error("[webhooks] could not queue the delivery, sending it once:", err);
+      }
+      await attemptDelivery(hook, { id, event, body, attempts: 1 }, now, queued);
+    }),
+  );
 }
+
+// ─── Drain ───────────────────────────────────────────────────────────
+
+export type WebhookDrainReport = {
+  rows: number;
+  delivered: number;
+  retried: number;
+  failed: number;
+  cancelled: number;
+};
+
+async function claim(now: Date): Promise<string[]> {
+  const result = await db.execute(sql`
+    UPDATE webhook_outbox
+    SET attempts = attempts + 1,
+        next_attempt_at = ${now.toISOString()}::timestamptz + make_interval(secs => ${LEASE_SECONDS})
+    WHERE id IN (
+      SELECT id FROM webhook_outbox
+      WHERE status = 'pending' AND next_attempt_at <= ${now.toISOString()}::timestamptz
+      ORDER BY next_attempt_at
+      LIMIT ${BATCH}
+      FOR UPDATE SKIP LOCKED
+    )
+    RETURNING id
+  `);
+  return (result as unknown as { id: string }[]).map((r) => r.id);
+}
+
+/**
+ * Send every delivery that is due. Never throws. Safe to call as often as
+ * you like and from several processes at once. `now` is for the tests.
+ */
+export async function drainWebhookOutbox(options: { now?: Date } = {}): Promise<WebhookDrainReport> {
+  const report: WebhookDrainReport = { rows: 0, delivered: 0, retried: 0, failed: 0, cancelled: 0 };
+  const started = Date.now();
+  try {
+    for (;;) {
+      const now = options.now ?? new Date();
+      const ids = await claim(now);
+      if (ids.length === 0) break;
+      report.rows += ids.length;
+
+      const claimed = await db
+        .select({ row: webhookOutbox, hook: webhooks })
+        .from(webhookOutbox)
+        .innerJoin(webhooks, eq(webhooks.id, webhookOutbox.webhookId))
+        .where(inArray(webhookOutbox.id, ids));
+
+      // In parallel: a batch then takes as long as its slowest request, well
+      // inside the lease.
+      await Promise.all(
+        claimed.map(async ({ row, hook }) => {
+          const delivery: Delivery = {
+            id: row.id,
+            event: row.event,
+            body: row.body ?? "",
+            attempts: row.attempts,
+          };
+          try {
+            if (!hook.active) {
+              await endUnsent(hook, delivery, "cancelled", "the webhook is switched off");
+              report.cancelled += 1;
+            } else if (now.getTime() - row.createdAt.getTime() > WEBHOOK_MAX_AGE_MS) {
+              await endUnsent(hook, delivery, "failed", "gave up, the event is older than 48 hours");
+              report.failed += 1;
+            } else {
+              report[await attemptDelivery(hook, delivery, now)] += 1;
+            }
+          } catch (err) {
+            // The lease keeps the row for a later drain.
+            console.error(`[webhooks] could not send delivery ${row.id}:`, err);
+          }
+        }),
+      );
+
+      if (ids.length < BATCH || Date.now() - started > DRAIN_BUDGET_MS) break;
+    }
+  } catch (err) {
+    console.error("[webhooks] drain failed:", err);
+  }
+  return report;
+}
+
+// ── In-process trigger ────────────────────────────────────────────
+// One timer per process, set to the earliest retry it knows of. It makes a
+// retry happen on time while the process lives; the cron covers the rest.
+
+const globalForWebhooks = globalThis as unknown as {
+  __platzeoWebhookDrain?: { timer: ReturnType<typeof setTimeout> | null; due: number };
+};
+
+function scheduleWebhookDrain(delayMs: number): void {
+  // Inside a test runner the tests call the drain themselves.
+  if (process.env.VITEST) return;
+  const state = (globalForWebhooks.__platzeoWebhookDrain ??= { timer: null, due: Infinity });
+  const due = Date.now() + Math.max(0, delayMs) + 1000;
+  if (state.timer && state.due <= due) return;
+  if (state.timer) clearTimeout(state.timer);
+  state.due = due;
+  state.timer = setTimeout(() => {
+    state.timer = null;
+    state.due = Infinity;
+    void drainWebhookOutbox()
+      .then(async () => {
+        // Other deliveries may be waiting for a later time.
+        const [next] = await db
+          .select({
+            at: sql<string | null>`floor(extract(epoch FROM min(${webhookOutbox.nextAttemptAt})) * 1000)`,
+          })
+          .from(webhookOutbox)
+          .where(eq(webhookOutbox.status, "pending"));
+        if (next?.at) scheduleWebhookDrain(Number(next.at) - Date.now());
+      })
+      .catch((err) => console.error("[webhooks] scheduled drain failed:", err));
+  }, due - Date.now());
+  // Never keeps a process alive on its own.
+  state.timer.unref?.();
+}
+
+// ─── Retention ───────────────────────────────────────────────────────
+
+/** Settled outbox rows are kept this long, for "what happened to that event". */
+export const WEBHOOK_OUTBOX_RETENTION_DAYS = 7;
+/**
+ * The delivery log holds whole request bodies, with guests' names and
+ * contact data. A month is enough to debug an integration.
+ */
+export const WEBHOOK_DELIVERY_RETENTION_DAYS = 30;
+
+/** Delete what is past its retention. Called by the nightly cron. */
+export async function pruneWebhooks(
+  now: Date = new Date(),
+): Promise<{ webhookOutbox: number; webhookDeliveries: number }> {
+  const outboxBefore = new Date(now.getTime() - WEBHOOK_OUTBOX_RETENTION_DAYS * 86_400_000);
+  const deliveriesBefore = new Date(now.getTime() - WEBHOOK_DELIVERY_RETENTION_DAYS * 86_400_000);
+  const outbox = await db
+    .delete(webhookOutbox)
+    .where(and(ne(webhookOutbox.status, "pending"), lt(webhookOutbox.createdAt, outboxBefore)))
+    .returning({ id: webhookOutbox.id });
+  const deliveries = await db
+    .delete(webhookDeliveries)
+    .where(lt(webhookDeliveries.createdAt, deliveriesBefore))
+    .returning({ id: webhookDeliveries.id });
+  return { webhookOutbox: outbox.length, webhookDeliveries: deliveries.length };
+}
+
+// ─── Test button ─────────────────────────────────────────────────────
 
 /**
  * Synchronous variant that sends immediately and waits. Use for the
  * "Test webhook" button so the admin sees the result without polling.
+ * One attempt, never queued, never retried.
  */
 export async function deliverTest(
   hook: WebhookRow,
@@ -410,78 +743,28 @@ export async function deliverTest(
     triggeredAt: new Date().toISOString(),
   };
 
-  const timestamp = Math.floor(Date.now() / 1000);
-  const deliveryId = crypto.randomUUID();
-  const payload: Record<string, unknown> =
-    hook.payloadTemplate === "raw"
-      ? testData
-      : {
-          id: deliveryId,
-          event,
-          timestamp,
-          restaurantId: hook.restaurantId,
-          data: testData,
-        };
-
-  const body = JSON.stringify(payload);
-  const signature = signPayload(hook.secret, timestamp, body);
-
-  const headers: Record<string, string> = {
-    "Content-Type": hook.contentType || "application/json",
-    "User-Agent": "platzeo-Webhooks/1.0",
-    "X-platzeo-Event": event,
-    "X-platzeo-Delivery": deliveryId,
-    "X-platzeo-Timestamp": String(timestamp),
-    "X-platzeo-Signature": `t=${timestamp},v1=${signature}`,
-    "X-platzeo-Test": "true",
-    ...(hook.headers ?? {}),
-  };
-
-  const started = Date.now();
-  let statusCode: number | null = null;
-  let responseText: string | null = null;
-  let errorMsg: string | null = null;
-  let success = false;
-
-  // The target is checked at delivery time, against the address the request
-  // really connects to (safeRequest): a hook that was fine when it was
-  // created can point somewhere else by now, and signed requests must never
-  // reach internal networks or cloud metadata.
-  try {
-    const res = await safeRequest(hook.url, {
-      method: hook.method || "POST",
-      headers,
-      body,
-      timeoutMs: hook.timeoutMs || 10000,
-    });
-    statusCode = res.status;
-    responseText = res.text.slice(0, 2000);
-    success = res.status >= 200 && res.status < 300;
-    if (!success) errorMsg = `HTTP ${res.status}`;
-  } catch (err: unknown) {
-    errorMsg = err instanceof Error ? err.message : String(err);
-  }
-
-  const durationMs = Date.now() - started;
+  const deliveryId = randomUUID();
+  const body = buildBody(hook, deliveryId, event, testData, new Date());
+  const result = await sendSigned(hook, { deliveryId, event, body, attempt: 1, test: true });
 
   try {
     await db.insert(webhookDeliveries).values({
       webhookId: hook.id,
       event,
-      statusCode: statusCode ?? null,
-      success,
+      statusCode: result.statusCode,
+      success: result.success,
       attempt: 1,
-      durationMs,
+      durationMs: result.durationMs,
       requestBody: body.slice(0, 8000),
-      responseBody: responseText,
-      error: errorMsg ? `[TEST] ${errorMsg}` : "[TEST] OK",
+      responseBody: result.responseText,
+      error: result.errorMsg ? `[TEST] ${result.errorMsg}` : "[TEST] OK",
     });
     await db
       .update(webhooks)
       .set({
         lastTriggeredAt: new Date(),
-        lastStatusCode: statusCode ?? null,
-        lastError: success ? null : errorMsg,
+        lastStatusCode: result.statusCode,
+        lastError: result.success ? null : result.errorMsg,
         updatedAt: new Date(),
       })
       .where(eq(webhooks.id, hook.id));
@@ -489,5 +772,11 @@ export async function deliverTest(
     console.error("[webhooks] failed to record test delivery", err);
   }
 
-  return { success, statusCode, responseBody: responseText, error: errorMsg, durationMs };
+  return {
+    success: result.success,
+    statusCode: result.statusCode,
+    responseBody: result.responseText,
+    error: result.errorMsg,
+    durationMs: result.durationMs,
+  };
 }

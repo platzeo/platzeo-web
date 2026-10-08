@@ -198,6 +198,7 @@ Content-Type: application/json
 User-Agent: platzeo-Webhooks/1.0
 X-platzeo-Event: reservation.created
 X-platzeo-Delivery: 0b6f6a52-6c1e-4c0e-9a51-3d8f3f1f2a77
+X-platzeo-Attempt: 1
 X-platzeo-Timestamp: 1791475200
 X-platzeo-Signature: t=1791475200,v1=5d41...
 
@@ -520,11 +521,21 @@ export default function ApiRefPage() {
               <p className={bodyText}>
                 Als zugestellt gilt eine Antwort mit Status 2xx innerhalb des Zeitlimits (10
                 Sekunden, einstellbar von 1 bis 30). Weiterleitungen folgt Platzeo nicht.
-                Schlägt ein Versuch fehl, folgen bis zu drei weitere nach 1, 3 und 9 Sekunden.
-                Die Zahl der Wiederholungen ist einstellbar von 0 bis 10, die Pause wächst bis
-                höchstens 30 Sekunden. Jeder Versuch hat eine eigene Zustell-ID und einen
-                eigenen Zeitstempel. Danach stellt Platzeo das Ereignis nicht erneut zu. Das
-                Protokoll im Admin zeigt jeden Versuch.
+                Schlägt ein Versuch fehl, wiederholt Platzeo die Zustellung nach 1 Minute, 5
+                Minuten, 30 Minuten und 2 Stunden, danach alle 6 Stunden. Voreingestellt sind
+                drei Wiederholungen, einstellbar sind 0 bis 10. Nach der letzten stellt Platzeo
+                das Ereignis nicht erneut zu. Das Protokoll im Admin zeigt jeden Versuch.
+              </p>
+              <p className={bodyText}>
+                Alle Versuche einer Zustellung haben dieselbe Zustell-ID (
+                <code className={inlineCode}>id</code> im Body, Header{" "}
+                <code className={inlineCode}>X-platzeo-Delivery</code>) und denselben Body.
+                Kommt eine ID ein zweites Mal an, ist es eine Wiederholung: Verarbeiten Sie
+                jede ID nur einmal. <code className={inlineCode}>X-platzeo-Attempt</code> zählt
+                die Versuche. <code className={inlineCode}>X-platzeo-Timestamp</code> und die
+                Signatur gehören zum einzelnen Versuch,{" "}
+                <code className={inlineCode}>timestamp</code> im Body ist der Zeitpunkt des
+                Ereignisses.
               </p>
             </div>
           </div>

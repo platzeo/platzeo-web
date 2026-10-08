@@ -1,6 +1,9 @@
+import { pruneRateLimits } from "@/lib/api-rate-limit";
 import { drainPushOutbox } from "@/lib/events/push/drain";
 import { pruneEvents } from "@/lib/events/retention";
 import { safeEqual } from "@/lib/security";
+import { pruneIdempotencyKeys } from "@/lib/loyalty/idempotency";
+import { drainWebhookOutbox, pruneWebhooks } from "@/lib/webhooks";
 
 /**
  * GET /api/cron/events[?job=push|prune]
@@ -16,7 +19,7 @@ import { safeEqual } from "@/lib/security";
  *
  * Both are safe to call as often as you like.
  */
-export async function GET(request: Request) {
+async function eventsJob(request: Request): Promise<Response> {
   const secret = process.env.CRON_SECRET;
   if (!secret) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
@@ -35,4 +38,49 @@ export async function GET(request: Request) {
     return Response.json({ error: "Unknown job" }, { status: 400 });
   }
   return Response.json({ job, ...(await drainPushOutbox()) });
+}
+
+/**
+ * The route: the two jobs of the event pipeline above, plus what else has to
+ * happen on the same two cron lines. Nothing here runs unless the job above
+ * accepted the request (the secret, a known job name).
+ *
+ * push, every minute: also sends the customer webhooks that are due
+ * (`webhooks` in the answer). The first attempt of a delivery is made by the
+ * process that handled the change; the retries of a failed one are sent from
+ * here, which is what lets them survive a restart (lib/webhooks.ts).
+ *
+ * prune, nightly: also deletes settled webhook deliveries and the webhook
+ * delivery log past their retention (lib/webhooks.ts), rate-limit windows
+ * that have ended (lib/api-rate-limit.ts) and loyalty idempotency keys older
+ * than a day (lib/loyalty/idempotency.ts). A count of null means that table
+ * could not be pruned this time; the others still were.
+ */
+export async function GET(request: Request) {
+  const answer = await eventsJob(request);
+  if (answer.status !== 200) return answer;
+  const report = (await answer.json()) as Record<string, unknown>;
+
+  if (report.job === "prune") {
+    const webhooks = await attempt("webhooks", () => pruneWebhooks());
+    return Response.json({
+      ...report,
+      webhookOutbox: webhooks?.webhookOutbox ?? null,
+      webhookDeliveries: webhooks?.webhookDeliveries ?? null,
+      rateLimits: await attempt("rate limits", () => pruneRateLimits()),
+      idempotencyKeys: await attempt("idempotency keys", () => pruneIdempotencyKeys()),
+    });
+  }
+  // The drain catches its own errors.
+  return Response.json({ ...report, webhooks: await drainWebhookOutbox() });
+}
+
+/** The result, or null and a log line when it failed. */
+async function attempt<T>(what: string, run: () => Promise<T>): Promise<T | null> {
+  try {
+    return await run();
+  } catch (err) {
+    console.error(`[cron/events] could not prune ${what}:`, err);
+    return null;
+  }
 }

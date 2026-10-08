@@ -831,10 +831,16 @@ export const webhookDeliveries = pgTable(
     requestBody: text("request_body"),
     responseBody: text("response_body"),
     error: text("error"),
+    // Which delivery (webhook_outbox.id) this attempt belongs to, and when
+    // the next attempt is due; NULL: there will be none. Old rows and test
+    // deliveries have neither (migration 0052).
+    deliveryId: uuid("delivery_id"),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     index("webhook_deliveries_webhook_idx").on(t.webhookId, t.createdAt),
+    index("webhook_deliveries_created_idx").on(t.createdAt),
   ]
 );
 
@@ -844,6 +850,35 @@ export const webhookDeliveriesRelations = relations(webhookDeliveries, ({ one })
     references: [webhooks.id],
   }),
 }));
+
+// ─── Webhook outbox (migration 0052) ───────────────────────────────
+// One row per event and webhook; see lib/webhooks.ts. `id` is the delivery
+// id the receiver sees and stays the same for every attempt. `body` is the
+// exact request body and is emptied when the row is settled.
+
+export const webhookOutbox = pgTable(
+  "webhook_outbox",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    webhookId: uuid("webhook_id")
+      .notNull()
+      .references(() => webhooks.id, { onDelete: "cascade" }),
+    event: varchar("event", { length: 80 }).notNull(),
+    body: text("body"),
+    /** pending | delivered | failed | cancelled */
+    status: varchar("status", { length: 16 }).notNull().default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    processedAt: timestamp("processed_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("webhook_outbox_pending_idx").on(t.nextAttemptAt).where(sql`${t.status} = 'pending'`),
+    index("webhook_outbox_webhook_idx").on(t.webhookId),
+    index("webhook_outbox_created_idx").on(t.createdAt),
+  ],
+);
 
 // ─── API Keys ──────────────────────────────────────────────────────
 
