@@ -4,6 +4,7 @@ import { PLAN_IDS, TRIAL_DAYS } from "@/lib/billing/plans";
 import { login, sessionOf, tryLogin } from "../helpers/auth";
 import { db, resetDb, schema } from "../helpers/db";
 import { TEST_ORIGIN, uniqueEmail, uniqueSlug } from "../helpers/env";
+import { auditOf } from "../helpers/events";
 import { request, requestUrl, tenantRequest } from "../helpers/http";
 import { clearInbox, mailLink, toTestUrl, waitForMail, type Mail } from "../helpers/mailpit";
 
@@ -57,9 +58,15 @@ describe("signup to first login", () => {
       .select()
       .from(schema.restaurants)
       .where(eq(schema.restaurants.id, created.restaurantId));
-    // The restaurant is simply active; the trial lives on its organisation
-    // and ends at 23:59:59 Berlin time on day 14.
-    expect(restaurant).toMatchObject({ name: body.restaurantName, status: "active", plan: "starter" });
+    // The restaurant starts in setup with its booking page off (decision
+    // B21); the trial lives on its organisation and ends at 23:59:59 Berlin
+    // time on day 14.
+    expect(restaurant).toMatchObject({
+      name: body.restaurantName,
+      status: "setup",
+      bookingPageActive: false,
+      plan: "starter",
+    });
     const [org] = await db
       .select()
       .from(schema.organisations)
@@ -112,7 +119,8 @@ describe("signup to first login", () => {
     const page = await requestUrl(toTestUrl(mailLink(invite, "/invite?token=")));
     expect(page.status).toBe(200);
     const check = await request(`/api/auth/accept-invite?token=${encodeURIComponent(token)}`);
-    expect(check.json()).toMatchObject({ valid: true, firstName: "Maria", lastName: "Müller" });
+    // The first name for the greeting and nothing else about the account (ddcbe7f).
+    expect(check.json()).toEqual({ valid: true, firstName: "Maria" });
   });
 
   it("rejects a password that is too short and keeps the token valid", async () => {
@@ -155,10 +163,84 @@ describe("signup to first login", () => {
     expect((await tryLogin(body.email, "Falsches-Passwort-1")).ok).toBe(false);
   });
 
-  it("serves the new restaurant's booking page on its own host", async () => {
+  const availability = () => {
+    const now = new Date();
+    return tenantRequest(
+      body.slug,
+      `/api/booking/${body.slug}/availability?year=${now.getUTCFullYear()}&month=${now.getUTCMonth() + 1}&partySize=2`,
+    );
+  };
+
+  it("serves the new restaurant's page on its own host, without a calendar yet", async () => {
     const res = await tenantRequest(body.slug, "/");
     expect(res.status).toBe(200);
     expect(res.body).toContain(body.restaurantName);
+    expect((await availability()).json()).toMatchObject({ availableDays: [], bookingOpen: false });
+  });
+
+  it("lists the three first steps and refuses to go live before hours and a table exist", async () => {
+    const jar = await login(body.email, PASSWORD);
+    const state = await request("/api/admin/setup", { jar });
+    expect(state.json()).toMatchObject({
+      status: "setup",
+      hasHours: false,
+      hasTables: false,
+      bookingPageActive: false,
+      complete: false,
+      steps: [
+        { id: "hours", done: false },
+        { id: "tables", done: false },
+        { id: "bookingPage", done: false },
+      ],
+    });
+
+    // The switch of the booking-page editor follows the same rule as the guide.
+    for (const res of [
+      await request("/api/admin/restaurant", { method: "PUT", jar, json: { bookingPageActive: true } }),
+      await request("/api/admin/setup", { method: "POST", jar, json: { bookingPageActive: true } }),
+    ]) {
+      expect(res.status, res.body).toBe(409);
+      expect(res.json()).toMatchObject({ code: "SETUP_INCOMPLETE", missing: ["hours", "tables"] });
+      expect(res.json<{ error: string }>().error).toContain("Öffnungszeiten und mindestens ein Tisch");
+    }
+
+    await db.insert(schema.shifts).values({
+      restaurantId: created.restaurantId,
+      dayOfWeek: 4,
+      name: "Abend",
+      startTime: "17:00",
+      endTime: "22:00",
+    });
+    const oneLeft = await request("/api/admin/restaurant", { method: "PUT", jar, json: { bookingPageActive: true } });
+    expect(oneLeft.status, oneLeft.body).toBe(409);
+    expect(oneLeft.json()).toMatchObject({ code: "SETUP_INCOMPLETE", missing: ["tables"] });
+    expect(oneLeft.json<{ errors: Record<string, string> }>().errors.bookingPageActive).toContain("fehlt noch: mindestens ein Tisch");
+
+    // Other settings are saved as before while the page is off.
+    const other = await request("/api/admin/restaurant", { method: "PUT", jar, json: { maxPartySize: 10 } });
+    expect(other.status, other.body).toBe(200);
+    const [still] = await db.select().from(schema.restaurants).where(eq(schema.restaurants.id, created.restaurantId));
+    expect(still).toMatchObject({ status: "setup", bookingPageActive: false, maxPartySize: 10 });
+  });
+
+  it("goes live from the booking-page editor once both exist, and ends the setup status", async () => {
+    const jar = await login(body.email, PASSWORD);
+    await db.insert(schema.tables).values({ restaurantId: created.restaurantId, name: "T1", minCapacity: 1, maxCapacity: 4 });
+
+    const live = await request("/api/admin/restaurant", { method: "PUT", jar, json: { bookingPageActive: true } });
+    expect(live.status, live.body).toBe(200);
+    const [row] = await db.select().from(schema.restaurants).where(eq(schema.restaurants.id, created.restaurantId));
+    expect(row).toMatchObject({ status: "active", bookingPageActive: true });
+    expect(await auditOf(created.restaurantId, "restaurant.setup.completed")).toHaveLength(1);
+    expect((await request("/api/admin/setup", { jar })).json()).toMatchObject({ complete: true, steps: null });
+
+    // Guests get free times now.
+    expect((await availability()).json<{ availableDays: unknown[] }>().availableDays.length).toBeGreaterThan(0);
+
+    // Off and on again is an ordinary switch afterwards: no second entry.
+    expect((await request("/api/admin/restaurant", { method: "PUT", jar, json: { bookingPageActive: false } })).status).toBe(200);
+    expect((await request("/api/admin/restaurant", { method: "PUT", jar, json: { bookingPageActive: true } })).status).toBe(200);
+    expect(await auditOf(created.restaurantId, "restaurant.setup.completed")).toHaveLength(1);
   });
 });
 

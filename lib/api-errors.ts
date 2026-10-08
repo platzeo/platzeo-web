@@ -77,6 +77,7 @@ export const API_ERRORS = {
 
   // ── Settings, uploads, restaurant ─────────────────────────────────
   UPLOAD_REFUSED: { status: 400, error: "Diese Datei kann nicht hochgeladen werden." },
+  SETUP_INCOMPLETE: { status: 409, error: "Vor dem Einschalten der Buchungsseite fehlen noch Öffnungszeiten oder ein Tisch." },
 
   // ── Platform (app/api/platform) ───────────────────────────────────
   PLAN_FOLLOWS_SUBSCRIPTION: { status: 409, error: "Diese Organisation hat ein laufendes Abonnement. Der Tarif folgt dem Abonnement und wird auf der Abrechnungsseite der Organisation gewechselt." },

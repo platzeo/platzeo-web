@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { restaurants } from "@/lib/db/schema";
 import { change, recordEvent } from "@/lib/events";
-import { loadSetupState, openSetupSteps } from "@/lib/organisation/setup";
+import { goLiveProblem, loadSetupState } from "@/lib/organisation/setup";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 
 /**
@@ -18,11 +18,6 @@ export async function GET() {
   if (!state) return notFound("Restaurant nicht gefunden");
   return Response.json(state, { headers: { "Cache-Control": "no-store" } });
 }
-
-const STEP_NAMES: Record<string, string> = {
-  hours: "Öffnungszeiten",
-  tables: "mindestens ein Tisch",
-};
 
 /**
  * POST /api/admin/setup   { bookingPageActive: true }
@@ -46,15 +41,11 @@ export async function POST(request: Request) {
   const before = await loadSetupState(ctx.restaurantId);
   if (!before) return notFound("Restaurant nicht gefunden");
 
-  const missing = openSetupSteps(before).filter((step) => step !== "bookingPage");
-  if (missing.length > 0) {
-    const names = missing.map((step) => STEP_NAMES[step]).join(" und ");
+  // The same rule as for the switch in the booking-page editor.
+  const problem = goLiveProblem(before);
+  if (problem) {
     return Response.json(
-      {
-        error: `Vor dem Einschalten ${missing.length === 1 ? "fehlt" : "fehlen"} noch: ${names}.`,
-        code: "SETUP_INCOMPLETE",
-        missing,
-      },
+      { error: problem.message, code: "SETUP_INCOMPLETE", missing: problem.missing },
       { status: 409 },
     );
   }

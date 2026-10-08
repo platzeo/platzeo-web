@@ -458,7 +458,9 @@ export default function SignupPage({
               Für ein neues Konto legen Sie über diesen Link innerhalb von{" "}
               {INVITE_LINK_HOURS} Stunden Ihr Passwort fest und melden sich
               danach an. Gäste können online buchen, sobald Sie
-              Öffnungszeiten und Tische eingetragen haben.
+              Öffnungszeiten und Tische eingetragen und die Buchungsseite
+              eingeschaltet haben. Die ersten Schritte dazu stehen nach der
+              Anmeldung oben auf jeder Seite.
             </p>
             <p className="leading-relaxed">
               Die Testphase dauert {TRIAL_DAYS} Tage. Es wird nichts

@@ -5,6 +5,8 @@ import { restaurants } from "@/lib/db/schema";
 import { and, eq, ne } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { apiError, validationError } from "@/lib/api-errors";
+import { goLiveProblem, loadSetupState } from "@/lib/organisation/setup";
+import { change } from "@/lib/events";
 import type { RestaurantPermission } from "@/lib/permissions/catalogue";
 import { recordEvent, diff, touched, type EventInput } from "@/lib/events";
 import { restaurantUpdateSchema, zodFieldErrors } from "@/lib/validations";
@@ -224,6 +226,25 @@ export async function PUT(request: NextRequest) {
 
   const updates: Record<string, unknown> = { updatedAt: new Date(), ...parsed.data };
 
+  // Switching the booking page on is the same step as the last one of the
+  // first-steps guide (POST /api/admin/setup), whichever screen it comes
+  // from: refused while opening hours or a table are missing, and a
+  // restaurant that was still being set up is in operation afterwards.
+  const goesLive = parsed.data.bookingPageActive === true && !!before && !before.bookingPageActive;
+  if (goesLive) {
+    const setup = await loadSetupState(ctx.restaurantId);
+    const problem = setup ? goLiveProblem(setup) : null;
+    if (problem) {
+      const message = `${problem.message} Bitte legen Sie diese zuerst an und schalten Sie die Buchungsseite dann ein.`;
+      return apiError("SETUP_INCOMPLETE", {
+        error: message,
+        errors: { bookingPageActive: message },
+        missing: problem.missing,
+      });
+    }
+    if (before.status === "setup") updates.status = "active";
+  }
+
   // Every custom field is stored with a stable id; answers are matched by it.
   if (parsed.data.customFields) {
     updates.customFields = parsed.data.customFields.map((field) => ({
@@ -255,6 +276,17 @@ export async function PUT(request: NextRequest) {
   }
 
   if (!updated) return notFound("Restaurant nicht gefunden");
+
+  if (before && before.status === "setup" && updated.status === "active") {
+    await recordEvent(ctx, {
+      action: "restaurant.setup.completed",
+      entity: { type: "restaurant", id: updated.id, label: updated.name },
+      changes: [
+        ...change("bookingPageActive", before.bookingPageActive, updated.bookingPageActive),
+        ...change("status", before.status, updated.status),
+      ],
+    });
+  }
 
   const sentFields = Object.keys(parsed.data) as (keyof RestaurantUpdate)[];
   for (const [permission, action] of AUDIT_ACTION_BY_PERMISSION) {

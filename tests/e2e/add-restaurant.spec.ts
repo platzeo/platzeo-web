@@ -182,16 +182,18 @@ test("on the largest plan the page names the support address instead of an upgra
 });
 
 test("a new signup sees the first steps until hours and a table exist", async ({ page, context }) => {
-  // What signup creates: an active restaurant, booking page on, nothing in it.
+  // What signup creates (decision B21): a restaurant in setup with the
+  // booking page off and nothing in it.
   const world = await signedUp({ billingStatus: "trialing", trialEndsAt: new Date(Date.now() + 10 * 86_400_000) });
   const restaurantId = world.restaurants[0].restaurant.id;
   await db.delete(schema.shifts).where(eq(schema.shifts.restaurantId, restaurantId));
   await db.delete(schema.tables).where(eq(schema.tables.restaurantId, restaurantId));
+  await db.update(schema.restaurants).set({ status: "setup", bookingPageActive: false }).where(eq(schema.restaurants.id, restaurantId));
   await loginAs(context, world.owner.email, world.owner.password);
 
   await page.goto("/admin/dashboard");
-  await expect(guide(page).getByRole("heading")).toHaveText("Noch 2 Schritte, bis Gäste online reservieren können");
-  await expect(guide(page).getByRole("listitem")).toHaveCount(2);
+  await expect(guide(page).getByRole("heading")).toHaveText("Noch 3 Schritte, bis Gäste online reservieren können");
+  await expect(guide(page).getByRole("listitem")).toHaveCount(3);
   await expectNoHorizontalOverflow(page);
   await snap(page, "signup-first-steps");
 

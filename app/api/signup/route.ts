@@ -165,8 +165,12 @@ export async function POST(request: NextRequest) {
           ownerEmail: data.email,
           // Same value as the organisation, which is the one billing reads.
           plan: org.plan,
-          // Operational status only; the trial lives on the organisation.
-          status: "active",
+          // Not bookable until opening hours and a table exist and the owner
+          // switches the page on from the first-steps guide (decision B21),
+          // like a restaurant added later. The trial lives on the
+          // organisation and starts now all the same.
+          status: "setup",
+          bookingPageActive: false,
           confirmationMode: data.confirmationMode,
           slotIntervalMinutes: data.slotIntervalMinutes,
           maxPartySize: data.maxPartySize,

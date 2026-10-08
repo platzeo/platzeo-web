@@ -54,6 +54,32 @@ export function guideSteps(
   return steps.some((step) => !step.done) ? steps : null;
 }
 
+const STEP_NAMES: Record<Exclude<SetupStep, "bookingPage">, string> = {
+  hours: "Öffnungszeiten",
+  tables: "mindestens ein Tisch",
+};
+
+/**
+ * Why the booking page cannot be switched on yet, or null when it can. One
+ * rule for the last step of the first-steps guide and for the switch in the
+ * booking-page editor: without opening hours or without a table the page
+ * would show guests a calendar with no free time at all (decisions B19, B21).
+ * Pure.
+ */
+export function goLiveProblem(
+  state: Pick<SetupState, "hasHours" | "hasTables">,
+): { missing: Array<Exclude<SetupStep, "bookingPage">>; message: string } | null {
+  const missing: Array<Exclude<SetupStep, "bookingPage">> = [];
+  if (!state.hasHours) missing.push("hours");
+  if (!state.hasTables) missing.push("tables");
+  if (missing.length === 0) return null;
+  const names = missing.map((step) => STEP_NAMES[step]).join(" und ");
+  return {
+    missing,
+    message: `Vor dem Einschalten ${missing.length === 1 ? "fehlt" : "fehlen"} noch: ${names}.`,
+  };
+}
+
 /** null when the restaurant does not exist. */
 export async function loadSetupState(restaurantId: string): Promise<SetupState | null> {
   const [row] = await db
