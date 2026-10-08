@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
@@ -55,6 +55,23 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   "/admin/settings": Settings,
 };
 
+// Below Tailwind's `md` the menu is an overlay over the page.
+const BELOW_MD = "(max-width: 767.98px)";
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function useBelowMd(): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      const query = window.matchMedia(BELOW_MD);
+      query.addEventListener("change", onChange);
+      return () => query.removeEventListener("change", onChange);
+    },
+    () => window.matchMedia(BELOW_MD).matches,
+    () => false,
+  );
+}
+
 export function Sidebar() {
   const pathname = usePathname();
   const { restaurant, sidebarOpen, setSidebarOpen } = useAdminStore();
@@ -75,8 +92,13 @@ export function Sidebar() {
     icon: NAV_ICONS[entry.href] ?? LayoutDashboard,
   }));
 
-  // The menu as an overlay (below md): Escape closes it, focus moves into it
-  // when it opens and back to where it was when it closes.
+  // The menu as an overlay (below md) is a dialog: it has that role and a
+  // name, Escape closes it, focus moves into it when it opens and back to
+  // where it was when it closes, and Tab stays inside while it is open (the
+  // page behind it is covered).
+  const belowMd = useBelowMd();
+  const asDialog = sidebarOpen && belowMd;
+  const asideRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!sidebarOpen) return;
@@ -86,6 +108,23 @@ export function Sidebar() {
       // Something inside the menu (the open restaurant list) has taken this
       // Escape for itself: it closes first, the menu with the next one.
       if (e.key === "Escape" && !e.defaultPrevented) setSidebarOpen(false);
+      const menu = asideRef.current;
+      if (e.key !== "Tab" || !menu || !window.matchMedia(BELOW_MD).matches) return;
+      const items = Array.from(menu.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        (el) => el.offsetParent !== null || el === document.activeElement,
+      );
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      const inside = !!active && menu.contains(active);
+      if (e.shiftKey && (!inside || active === first)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (!inside || active === last)) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     document.addEventListener("keydown", onKey);
     return () => {
@@ -105,6 +144,10 @@ export function Sidebar() {
       )}
 
       <aside
+        ref={asideRef}
+        role={asDialog ? "dialog" : undefined}
+        aria-modal={asDialog ? true : undefined}
+        aria-label={asDialog ? "Menü" : undefined}
         className={cn(
           "w-60 flex flex-col bg-[var(--color-inverse-surface)] select-none",
           // Mobile: fixed overlay (full viewport height)
