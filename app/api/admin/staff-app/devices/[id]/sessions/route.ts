@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { staffDevices, oauthTokens } from "@/lib/db/schema";
 import { eq, and, desc } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
+import { isUuid } from "@/lib/permissions/access";
 
 /**
  * GET /api/admin/staff-app/devices/[id]/sessions
@@ -16,11 +17,14 @@ export async function GET(
 
   const { id } = await params;
 
-  const [device] = await db
-    .select()
-    .from(staffDevices)
-    .where(and(eq(staffDevices.id, id), eq(staffDevices.restaurantId, ctx.restaurantId)))
-    .limit(1);
+  // An id that is no uuid cannot be a device; asking the database would throw.
+  const [device] = isUuid(id)
+    ? await db
+        .select()
+        .from(staffDevices)
+        .where(and(eq(staffDevices.id, id), eq(staffDevices.restaurantId, ctx.restaurantId)))
+        .limit(1)
+    : [];
 
   if (!device) {
     return notFound("Device not found");
@@ -60,11 +64,14 @@ export async function DELETE(
 
   const { id } = await params;
 
-  const [device] = await db
-    .select()
-    .from(staffDevices)
-    .where(and(eq(staffDevices.id, id), eq(staffDevices.restaurantId, ctx.restaurantId)))
-    .limit(1);
+  // An id that is no uuid cannot be a device; asking the database would throw.
+  const [device] = isUuid(id)
+    ? await db
+        .select()
+        .from(staffDevices)
+        .where(and(eq(staffDevices.id, id), eq(staffDevices.restaurantId, ctx.restaurantId)))
+        .limit(1)
+    : [];
 
   if (!device) {
     return notFound("Device not found");

@@ -7,6 +7,7 @@ import { keepCurrentSession } from "@/lib/auth";
 import { authorize } from "@/lib/permissions/authorize";
 import { changePasswordApiSchema, zodFieldErrors } from "@/lib/validations";
 import { setAccountPassword } from "@/lib/account";
+import { rateLimit } from "@/lib/security";
 
 /**
  * POST /api/platform/settings/password - change own password.
@@ -44,9 +45,35 @@ export async function POST(request: NextRequest) {
     return Response.json({ error: "Nutzer nicht gefunden" }, { status: 404 });
   }
 
+  // The same limit as for changing the login e-mail: a session left open on
+  // a shared computer must not be a way to guess the password.
+  const limit = rateLimit(`account-password:${user.id}`, 10, 15 * 60 * 1000);
+  if (!limit.ok) {
+    return Response.json(
+      {
+        error: "Zu viele Versuche. Bitte warten Sie einige Minuten und versuchen Sie es erneut.",
+        code: "RATE_LIMITED",
+      },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfter) } },
+    );
+  }
+
   const valid = await bcrypt.compare(currentPassword, dbUser.passwordHash);
   if (!valid) {
     return Response.json({ error: "Aktuelles Passwort ist falsch" }, { status: 400 });
+  }
+
+  // Nothing would change, but every other session and device would be signed
+  // out for it.
+  if (newPassword === currentPassword) {
+    return Response.json(
+      {
+        error: "Das neue Passwort muss sich vom aktuellen unterscheiden.",
+        code: "PASSWORD_UNCHANGED",
+        errors: { newPassword: "Das neue Passwort muss sich vom aktuellen unterscheiden." },
+      },
+      { status: 400 },
+    );
   }
 
   const newHash = await bcrypt.hash(newPassword, 12);

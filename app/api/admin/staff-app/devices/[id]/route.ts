@@ -120,11 +120,13 @@ export async function DELETE(
 
   const { id } = await params;
 
-  const [device] = await db
-    .select()
-    .from(staffDevices)
-    .where(and(eq(staffDevices.id, id), eq(staffDevices.restaurantId, ctx.restaurantId)))
-    .limit(1);
+  const [device] = isUuid(id)
+    ? await db
+        .select()
+        .from(staffDevices)
+        .where(and(eq(staffDevices.id, id), eq(staffDevices.restaurantId, ctx.restaurantId)))
+        .limit(1)
+    : [];
 
   if (!device) {
     return notFound("Device not found");
