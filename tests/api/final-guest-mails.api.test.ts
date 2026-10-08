@@ -145,6 +145,26 @@ describe("guest mails take the restaurant's look by its id (V2G-603, LG-04)", ()
     expect(mail.html).not.toContain(withoutAddress.owner.email);
   });
 
+  // S2GU-03, FG-01: the mail ended "erreichen Sie Ohne Adresse." with no way
+  // to do so, and an answer to it went to the no-reply mailbox.
+  it("a restaurant without address and phone says that the mail cannot be answered", async () => {
+    await db.update(schema.restaurants).set({ phone: "" }).where(eq(schema.restaurants.id, withoutAddress.restaurant.id));
+    const body = booking({ time: "18:30" });
+    const res = await request(`/api/booking/${withoutAddress.restaurant.slug}/reserve`, { json: body });
+    expect(res.status, res.body).toBe(201);
+    const mail = await waitForMail({ to: body.email, subject: "Reservierung bestätigt" });
+    const text = mail.text.replace(/\s+/g, " ");
+    expect(text).toContain("Auf diese E-Mail können Sie nicht antworten. Ansehen und stornieren können Sie über den Link oben.");
+    expect(text).not.toMatch(/erreichen Sie Ohne Adresse\s*\./);
+    // With a contact address the mail offers the answer, and it arrives there.
+    await db.update(schema.restaurants).set({ phone: "" }).where(eq(schema.restaurants.id, withAddress.restaurant.id));
+    const second = booking({ time: "18:30" });
+    expect((await request(`/api/booking/${withAddress.restaurant.slug}/reserve`, { json: second })).status).toBe(201);
+    const answerable = await waitForMail({ to: second.email, subject: "Reservierung bestätigt" });
+    expect(answerable.text.replace(/\s+/g, " ")).toContain("erreichen Sie Zwilling mit einer Antwort auf diese E-Mail.");
+    expect(await replyToOf(answerable)).toEqual([withAddress.restaurant.email]);
+  });
+
   it("two restaurants with the same name and address each send in their own colour", async () => {
     const body = booking({ time: "19:00" });
     const res = await request(`/api/booking/${withAddress.restaurant.slug}/reserve`, { json: body });
