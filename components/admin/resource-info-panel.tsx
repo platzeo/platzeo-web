@@ -7,7 +7,8 @@ import { Drawer } from "@/components/ui/drawer";
 import { useAccess } from "@/components/access-provider";
 import { api } from "@/lib/api";
 import { adminErrorMessage } from "@/lib/admin-errors";
-import { DEFAULT_TIMEZONE, todayStr } from "@/lib/dates";
+import { DEFAULT_TIMEZONE, addDaysStr, todayStr } from "@/lib/dates";
+import { floorDay, inFloorDay } from "@/lib/resource-day";
 import type { Resource, TableStatus } from "@/lib/types";
 
 interface BookingToday {
@@ -46,17 +47,25 @@ export function ResourceInfoPanel({ resource, onClose }: { resource: Resource | 
   const { can } = useAccess();
   const canRead = can("resources.bookings.read");
   // What was loaded, and for which activity: an answer for another one is "still loading".
-  const [loaded, setLoaded] = useState<{ resourceId: string; bookings?: BookingToday[]; error?: string } | null>(null);
+  const [loaded, setLoaded] = useState<{ resourceId: string; bookings?: BookingToday[]; midnight?: number; error?: string } | null>(null);
   const resourceId = resource?.id ?? null;
 
   useEffect(() => {
     if (!resourceId || !canRead) return;
     let cancelled = false;
+    // Today for the room runs past midnight (a start at 00:30 belongs to
+    // this evening), and a booking from last night may still be running.
     const today = todayStr();
+    const day = floorDay();
     api.admin
-      .listResourceBookings({ resourceId, from: today, to: today, order: "asc", limit: 100 })
+      .listResourceBookings({ resourceId, from: addDaysStr(today, -1), to: addDaysStr(today, 1), order: "asc", limit: 200 })
       .then((res) => {
-        if (!cancelled) setLoaded({ resourceId, bookings: res.bookings });
+        if (cancelled) return;
+        setLoaded({
+          resourceId,
+          midnight: day.midnight.getTime(),
+          bookings: res.bookings.filter((b) => inFloorDay(b, day)),
+        });
       })
       .catch((err) => {
         if (!cancelled) {
@@ -109,6 +118,9 @@ export function ResourceInfoPanel({ resource, onClose }: { resource: Resource | 
                   {shown.map((b) => (
                     <li key={b.id} className="text-sm [overflow-wrap:anywhere]">
                       <p className="font-medium text-[var(--color-on-surface)]">
+                        {current?.midnight != null && new Date(b.startsAt).getTime() >= current.midnight
+                          ? "Nach Mitternacht, "
+                          : ""}
                         {clock(b.startsAt)}–{clock(b.endsAt)} Uhr ·{" "}
                         {b.guest ? `${b.guest.firstName} ${b.guest.lastName}`.trim() : "Gast"}
                       </p>

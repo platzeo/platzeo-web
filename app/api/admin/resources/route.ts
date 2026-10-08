@@ -9,7 +9,7 @@ import { recordEvent, initial } from "@/lib/events";
 import { hoursChanges } from "@/lib/events/hours";
 import { apiError, readJson, validationError } from "@/lib/api-errors";
 import { parseHours, replaceHours, type HoursInput } from "./_lib/hours";
-import { dateStrInTz, zonedDayRange } from "@/lib/dates";
+import { floorDay } from "@/lib/resource-day";
 
 type FloorStatus = "free" | "reserved" | "occupied" | "maintenance";
 
@@ -26,10 +26,11 @@ export async function GET() {
 
   // Derive a live floor-plan status (free/reserved/occupied) from active and
   // upcoming bookings, so web + staff render the same dot without client drift.
-  // "Later today" ends at the restaurant's midnight, not at the midnight of
-  // the zone the server runs in.
+  // "Later today" is the restaurant's day, not the day of the zone the server
+  // runs in, and it runs on past midnight until the morning: a booking at
+  // 00:30 tonight belongs to this evening (AR-09).
   const now = new Date();
-  const { end: endOfToday } = zonedDayRange(dateStrInTz(now));
+  const { end: endOfToday } = floorDay(now);
 
   const liveBookings = await db
     .select({

@@ -67,11 +67,14 @@ describe("GET /api/admin/resources: floor status", () => {
     expect(await statusAt("2026-01-15T23:30:00", "2026-01-16T18:00:00", "2026-01-16T20:00:00")).toBe("reserved");
   });
 
-  it("does not count a booking after the coming midnight as today", async () => {
-    // 22:00 on 7 October; the booking starts at 00:15 on the 8th.
-    expect(await statusAt("2026-10-07T20:00:00", "2026-10-07T22:15:00", "2026-10-07T23:15:00")).toBe("free");
-    // 23:59:59 is still today.
+  it("counts a booking shortly after the coming midnight as this evening, one in the morning not (AR-09)", async () => {
+    // 22:00 on 7 October; the booking starts at 00:15 on the 8th: an activity
+    // open from 17:00 to 01:00 is booked like that for this evening.
+    expect(await statusAt("2026-10-07T20:00:00", "2026-10-07T22:15:00", "2026-10-07T23:15:00")).toBe("reserved");
     expect(await statusAt("2026-10-07T20:00:00", "2026-10-07T21:59:59", "2026-10-07T23:00:00")).toBe("reserved");
+    // 05:59 on the 8th still belongs to the night, 06:00 is tomorrow.
+    expect(await statusAt("2026-10-07T20:00:00", "2026-10-08T03:59:00", "2026-10-08T05:00:00")).toBe("reserved");
+    expect(await statusAt("2026-10-07T20:00:00", "2026-10-08T04:00:00", "2026-10-08T05:00:00")).toBe("free");
   });
 
   it("keeps a running booking occupied across midnight", async () => {
@@ -81,13 +84,15 @@ describe("GET /api/admin/resources: floor status", () => {
   it("knows that 29 March has 23 hours", async () => {
     // 00:30 on 29 March (UTC+1). The day ends at 22:00 UTC.
     expect(await statusAt("2026-03-28T23:30:00", "2026-03-29T21:30:00", "2026-03-29T22:30:00")).toBe("reserved");
-    expect(await statusAt("2026-03-28T23:30:00", "2026-03-29T22:15:00", "2026-03-29T23:15:00")).toBe("free");
+    // 30 March 06:15 (UTC+2) is the next morning.
+    expect(await statusAt("2026-03-28T23:30:00", "2026-03-30T04:15:00", "2026-03-30T05:15:00")).toBe("free");
   });
 
   it("knows that 25 October has 25 hours", async () => {
     // 00:30 on 25 October (UTC+2). The day ends at 23:00 UTC, 24.5 hours later.
     expect(await statusAt("2026-10-24T22:30:00", "2026-10-25T22:30:00", "2026-10-25T23:30:00")).toBe("reserved");
-    expect(await statusAt("2026-10-24T22:30:00", "2026-10-25T23:00:00", "2026-10-26T00:00:00")).toBe("free");
+    // 26 October 06:00 (UTC+1) is the next morning.
+    expect(await statusAt("2026-10-24T22:30:00", "2026-10-26T05:00:00", "2026-10-26T06:00:00")).toBe("free");
   });
 
   it("does not depend on the zone the server runs in", async () => {
@@ -97,7 +102,7 @@ describe("GET /api/admin/resources: floor status", () => {
       );
       expect(status, tz).toBe("reserved");
       const tomorrow = await inProcessTz(tz, () =>
-        statusAt("2026-10-07T20:00:00", "2026-10-07T22:15:00", "2026-10-07T23:15:00"),
+        statusAt("2026-10-07T20:00:00", "2026-10-08T04:15:00", "2026-10-08T05:15:00"),
       );
       expect(tomorrow, tz).toBe("free");
     }

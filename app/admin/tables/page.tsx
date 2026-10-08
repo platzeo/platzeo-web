@@ -285,6 +285,13 @@ export default function TablesPage() {
           {ALL_STATUSES.map((s) => {
             const cfg = tableStatusConfig[s];
             const count = tables.filter((t) => t.status === s).length;
+            // An activity that is booked today or in use right now belongs
+            // to what the room holds; the number stays that of the tables
+            // (AR-09).
+            const activities =
+              s === "reserved" || s === "occupied"
+                ? resources.filter((r) => r.floorStatus === s).length
+                : 0;
             return (
               <div
                 key={s}
@@ -298,6 +305,12 @@ export default function TablesPage() {
                   </p>
                   <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
                     {cfg.label}
+                    {activities > 0 && (
+                      <span data-testid={`tile-activities-${s}`}>
+                        {" "}
+                        · {activities} {activities === 1 ? "Aktivität" : "Aktivitäten"}
+                      </span>
+                    )}
                   </p>
                 </div>
               </div>
