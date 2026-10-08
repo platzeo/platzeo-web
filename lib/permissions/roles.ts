@@ -53,6 +53,11 @@ const MANAGER: RestaurantPermission[] = without(OWNER, [
 // What a host could do before the cut-over, minus decision R5: creating
 // tables, manual loyalty corrections and initial balances, webhooks, API keys,
 // billing data, the loyalty export and hard-deleting resource bookings.
+// Connecting an external application (`integrations.oauth.authorize`) went the
+// same way as webhooks and API keys: it hands restaurant data to another
+// system, which is for owners and managers to decide (finding MA-14). The two
+// `api.*` reads stay, so a website a host connected before keeps working
+// until somebody disconnects it under "Verbundene Anwendungen".
 const HOST: RestaurantPermission[] = [
   "reservations.read",
   "reservations.read_all",
@@ -78,7 +83,6 @@ const HOST: RestaurantPermission[] = [
   "loyalty.cards.update",
   "analytics.read",
   "settings.read",
-  "integrations.oauth.authorize",
   "api.restaurants.read",
   "api.availability.read",
 ];

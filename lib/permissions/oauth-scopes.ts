@@ -12,15 +12,23 @@ export const OAUTH_SCOPES = {
     label: "Restaurantdaten",
     description: "Name, Adresse, Öffnungszeiten und freie Zeiten lesen",
     permissions: ["api.restaurants.read", "api.availability.read"],
+    available: true,
   },
+  // No endpoint of the public API uses these permissions yet (finding
+  // MA-10). The name stays known, because the WordPress plugin asks for
+  // "reservations restaurants" and must not be refused, but it is not shown
+  // on the consent page and not stored with a new grant: nobody is asked to
+  // allow something that does not exist. When the endpoints come, set
+  // `available` and applications ask again.
   reservations: {
     label: "Reservierungen",
     description: "Reservierungen lesen und erstellen",
     permissions: ["reservations.read", "reservations.read_all", "reservations.create"],
+    available: false,
   },
 } as const satisfies Record<
   string,
-  { label: string; description: string; permissions: readonly Permission[] }
+  { label: string; description: string; permissions: readonly Permission[]; available: boolean }
 >;
 
 export type OAuthScope = keyof typeof OAUTH_SCOPES;
@@ -45,6 +53,11 @@ export function parseRequestedScopes(
   const unknown = names.filter((n) => !isOAuthScope(n));
   if (unknown.length > 0) return { ok: false, unknown };
   return { ok: true, scopes: [...new Set(names)] as OAuthScope[] };
+}
+
+/** The scopes of a request that a grant can carry today (see `available`). */
+export function grantableScopes(scopes: readonly OAuthScope[]): OAuthScope[] {
+  return scopes.filter((name) => OAUTH_SCOPES[name].available);
 }
 
 /** Permissions a stored scope string stands for. Unknown names grant nothing. */

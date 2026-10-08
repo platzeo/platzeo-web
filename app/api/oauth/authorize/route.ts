@@ -1,138 +1,67 @@
 import { type NextRequest } from "next/server";
+import { cookies } from "next/headers";
 import { db } from "@/lib/db";
 import { oauthAuthorizationCodes } from "@/lib/db/schema";
-import { authorize } from "@/lib/permissions/authorize";
-import { parseRequestedScopes } from "@/lib/permissions/oauth-scopes";
-import {
-  generateSecureToken,
-  hashToken,
-  safeEqual,
-  appBaseUrl,
-} from "@/lib/security";
-import {
-  checkRedirectUri,
-  getOAuthClient,
-  isValidCodeChallenge,
-  oauthBaseUrl,
-} from "@/lib/oauth-clients";
-import { cookies } from "next/headers";
 import { recordEvent, change } from "@/lib/events";
+import { oauthBaseUrl } from "@/lib/oauth-clients";
+import { connectChoices, signedInPerson } from "@/lib/oauth/connect";
+import { htmlResponse, noticePage } from "@/lib/oauth/pages";
+import { refusalResponse } from "@/lib/oauth/refusal";
+import {
+  codeCallback,
+  errorCallback,
+  forwardResponse,
+  problemResponse,
+  readAuthorizationRequest,
+  wantsHtml,
+} from "@/lib/oauth/request";
+import { generateSecureToken, hashToken, safeEqual, appBaseUrl } from "@/lib/security";
 
 // Where an authorization may be sent is decided in lib/oauth-clients.ts
-// (`checkRedirectUri`); the rules are written down there.
+// (`checkRedirectUri`); the rules are written down there. How a request is
+// read, and what is answered when it is wrong: lib/oauth/request.ts.
 
-/** 400 for a scope string that is empty or names a scope we do not know. */
-function invalidScope(unknown: readonly string[]): Response {
-  return Response.json(
-    {
-      error: "invalid_scope",
-      error_description:
-        unknown.length > 0
-          ? `Unknown scope: ${unknown.join(", ")}`
-          : "At least one scope is required",
-    },
-    { status: 400 },
-  );
-}
+const CSRF_COOKIE = "oauth_csrf";
 
 /**
  * GET /api/oauth/authorize
- * Validates parameters, checks session, then redirects to the consent page.
+ * Where an application sends the browser to start. Checks the request, sends
+ * a person who is not signed in to the login and back, then hands over to
+ * the consent page.
  *
- * A grant is for the restaurant that is active for the signed-in person, and
- * only somebody who may connect external apps there
- * (`integrations.oauth.authorize`) can give it. Scopes must be known names
- * (lib/permissions/oauth-scopes.ts); anything else is refused.
+ * A request that is wrong gets a German page in a browser (with the way back
+ * to the application when its redirect URI is valid) and the OAuth error as
+ * JSON otherwise, both with status 400.
  */
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
+  const read = await readAuthorizationRequest((name) => searchParams.get(name), { fromApplication: true });
+  if (!read.ok) return problemResponse(request, read.problem);
+  const authorization = read.request;
 
-  const responseType = searchParams.get("response_type");
-  const clientId = searchParams.get("client_id");
-  const redirectUri = searchParams.get("redirect_uri");
-  const codeChallenge = searchParams.get("code_challenge");
-  const codeChallengeMethod = searchParams.get("code_challenge_method");
-  const scope = searchParams.get("scope") || "";
-  const state = searchParams.get("state") || "";
-
-  if (responseType !== "code") {
-    return Response.json(
-      { error: "unsupported_response_type", error_description: "Only response_type=code is supported" },
-      { status: 400 }
-    );
-  }
-
-  if (!clientId || !redirectUri || !codeChallenge) {
-    return Response.json(
-      { error: "invalid_request", error_description: "Missing required parameters: client_id, redirect_uri, code_challenge" },
-      { status: 400 }
-    );
-  }
-
-  if (codeChallengeMethod !== "S256") {
-    return Response.json(
-      { error: "invalid_request", error_description: "Only code_challenge_method=S256 is supported" },
-      { status: 400 }
-    );
-  }
-
-  if (!isValidCodeChallenge(codeChallenge)) {
-    return Response.json(
-      { error: "invalid_request", error_description: "code_challenge must be the base64url SHA-256 of the verifier (43 characters)" },
-      { status: 400 }
-    );
-  }
-
-  const client = await getOAuthClient(clientId);
-
-  if (!client) {
-    return Response.json(
-      { error: "invalid_client", error_description: "Unknown client_id" },
-      { status: 400 }
-    );
-  }
-
-  // Never redirect to a URI that did not pass this check, not even with an
-  // error: the answer to a bad redirect_uri is a plain 400.
-  if (!checkRedirectUri(client, redirectUri).ok) {
-    return Response.json(
-      { error: "invalid_request", error_description: "redirect_uri is not allowed for this client" },
-      { status: 400 }
-    );
-  }
-
-  const requested = parseRequestedScopes(scope);
-  if (!requested.ok) return invalidScope(requested.unknown);
-  if (requested.scopes.length === 0) return invalidScope([]);
-
-  const ctx = await authorize("integrations.oauth.authorize");
-
-  if (ctx instanceof Response && ctx.status === 401) {
+  const person = await signedInPerson();
+  if (!person) {
     // Build the callback URL from the configured bases - never trust Host.
-    const origin = appBaseUrl();
-    const callbackBase = new URL("/api/oauth/authorize", oauthBaseUrl());
-    for (const [k, v] of searchParams.entries()) callbackBase.searchParams.set(k, v);
-
-    const loginUrl = new URL("/login", origin);
-    loginUrl.searchParams.set("callbackUrl", callbackBase.toString());
+    const back = new URL("/api/oauth/authorize", oauthBaseUrl());
+    for (const [k, v] of searchParams.entries()) back.searchParams.set(k, v);
+    const loginUrl = new URL("/login", appBaseUrl());
+    loginUrl.searchParams.set("callbackUrl", back.toString());
     return Response.redirect(loginUrl.toString());
   }
-  // Signed in, but not allowed to connect apps here (or no restaurant).
-  if (ctx instanceof Response) return ctx;
 
-  // The consent page looks the client up itself; its name is never taken
-  // from the query string.
+  // The consent page looks the client up itself and decides who may connect
+  // which restaurant; nothing it shows is taken from the query as given.
   const consentUrl = new URL("/api/oauth/consent", oauthBaseUrl());
-  consentUrl.searchParams.set("client_id", clientId);
-  consentUrl.searchParams.set("redirect_uri", redirectUri);
-  consentUrl.searchParams.set("code_challenge", codeChallenge);
-  consentUrl.searchParams.set("scope", requested.scopes.join(" "));
-  if (state) consentUrl.searchParams.set("state", state);
+  consentUrl.searchParams.set("client_id", authorization.client.clientId);
+  consentUrl.searchParams.set("redirect_uri", authorization.redirectUri);
+  consentUrl.searchParams.set("code_challenge", authorization.codeChallenge);
+  consentUrl.searchParams.set("scope", authorization.scopes.join(" "));
+  if (authorization.state) consentUrl.searchParams.set("state", authorization.state);
 
   // Seed a CSRF token in a cookie; the consent form echoes it back.
   const csrfToken = generateSecureToken(24);
   const cookieStore = await cookies();
-  cookieStore.set("oauth_csrf", csrfToken, {
+  cookieStore.set(CSRF_COOKIE, csrfToken, {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
@@ -144,88 +73,117 @@ export async function GET(request: NextRequest) {
   return Response.redirect(consentUrl.toString());
 }
 
+/** A form post that cannot be used: the page ran out, or it was not ours. */
+function stale(request: Request, description: string, status = 400): Response {
+  if (!wantsHtml(request)) {
+    return Response.json(
+      { error: "invalid_request", error_description: description },
+      { status, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+  return htmlResponse(
+    noticePage({
+      title: "Diese Seite ist nicht mehr gültig",
+      paragraphs: [
+        "Die Zustimmung wurde bereits abgeschickt oder die Seite war zu lange geöffnet.",
+        "Schließen Sie dieses Fenster und starten Sie die Verbindung auf Ihrer Website erneut.",
+      ],
+      technical: `invalid_request: ${description}`,
+    }),
+    status,
+  );
+}
+
 /**
  * POST /api/oauth/authorize
- * Called by the consent page when the user clicks "Erlauben".
- * Generates the auth code and redirects back to the client.
+ * The consent form: "Erlauben" or "Ablehnen". Writes the authorization code
+ * (once per form: the CSRF value is used up) and sends the browser on to the
+ * application.
+ *
+ * The answer is a small page that navigates to the application's site, not a
+ * redirect: see `forwardPage` in lib/oauth/pages.ts (finding MA-01). The
+ * target is in the page's link `#go`.
  */
 export async function POST(request: NextRequest) {
-  const ctx = await authorize("integrations.oauth.authorize");
-  if (ctx instanceof Response) return ctx;
+  const person = await signedInPerson();
+  if (!person) return stale(request, "Not signed in", 401);
 
-  const body = await request.formData();
-  const clientId = body.get("client_id") as string;
-  const redirectUri = body.get("redirect_uri") as string;
-  const codeChallenge = body.get("code_challenge") as string;
-  const scope = (body.get("scope") as string) || "";
-  const state = (body.get("state") as string) || "";
-  const action = body.get("action") as string;
-  const submittedCsrf = (body.get("csrf") as string) || "";
+  let body: FormData;
+  try {
+    body = await request.formData();
+  } catch {
+    return stale(request, "The body must be a form");
+  }
+  const field = (name: string): string | null => {
+    const value = body.get(name);
+    return typeof value === "string" ? value : null;
+  };
 
-  if (!clientId || !redirectUri || !codeChallenge) {
-    return Response.json({ error: "invalid_request" }, { status: 400 });
+  if (!field("client_id") || !field("redirect_uri") || !field("code_challenge")) {
+    return stale(request, "Missing required parameters");
   }
 
   // CSRF: require a matching token from the cookie set during GET above.
   const cookieStore = await cookies();
-  const csrfCookie = cookieStore.get("oauth_csrf")?.value;
+  const csrfCookie = cookieStore.get(CSRF_COOKIE)?.value;
+  const submittedCsrf = field("csrf") ?? "";
   if (!csrfCookie || !submittedCsrf || !safeEqual(csrfCookie, submittedCsrf)) {
-    return Response.json({ error: "invalid_request", error_description: "CSRF check failed" }, { status: 400 });
+    return stale(request, "CSRF check failed");
   }
-  cookieStore.delete("oauth_csrf");
+  cookieStore.delete(CSRF_COOKIE);
 
-  // Re-validate client, redirect target and challenge: the hidden form
+  // Client, redirect target, challenge and scope again: the hidden form
   // fields could have been changed on the way.
-  const client = await getOAuthClient(clientId);
-  const redirect = client ? checkRedirectUri(client, redirectUri) : null;
-  if (!client || !redirect?.ok) {
-    return Response.json({ error: "invalid_client" }, { status: 400 });
-  }
-  if (!isValidCodeChallenge(codeChallenge)) {
-    return Response.json({ error: "invalid_request" }, { status: 400 });
+  const read = await readAuthorizationRequest(field, { fromApplication: false });
+  if (!read.ok) return problemResponse(request, read.problem);
+  const authorization = read.request;
+  const host = authorization.redirect.displayHost;
+
+  if (field("action") === "deny") {
+    return forwardResponse(
+      errorCallback(authorization.redirect, "access_denied", "User denied the authorization request", authorization.state),
+      host,
+    );
   }
 
-  // Only redirect with the error back to a *validated* redirect_uri.
-  if (action === "deny") {
-    const callbackUrl = new URL(redirect.url);
-    callbackUrl.searchParams.set("error", "access_denied");
-    callbackUrl.searchParams.set("error_description", "User denied the authorization request");
-    if (state) callbackUrl.searchParams.set("state", state);
-    return Response.redirect(callbackUrl.toString(), 303);
-  }
-
-  // The scope the person saw on the consent page, checked again: the form
-  // field could have been changed on the way.
-  const requested = parseRequestedScopes(scope);
-  if (!requested.ok) return invalidScope(requested.unknown);
-  if (requested.scopes.length === 0) return invalidScope([]);
+  // The restaurant the person chose on the page. It must be one they may
+  // connect an application for, whatever the form says.
+  const choices = await connectChoices(person);
+  const wanted = field("restaurant_id");
+  const restaurant = wanted
+    ? choices.allowed.find((r) => r.id === wanted)
+    : (choices.allowed.find((r) => r.id === choices.activeId) ??
+      (choices.allowed.length === 1 ? choices.allowed[0] : undefined));
+  if (!restaurant) return refusalResponse(request, authorization, person, choices);
 
   // Generate authorization code; persist only SHA-256(code) in DB.
   const code = generateSecureToken(32);
-  const codeHash = hashToken(code);
-
   await db.insert(oauthAuthorizationCodes).values({
-    codeHash,
-    clientId,
-    userId: ctx.user.id,
-    codeChallenge,
-    redirectUri,
-    scope: requested.scopes.join(" "),
-    // The grant is for the restaurant that is active right now.
-    restaurantId: ctx.restaurantId,
+    codeHash: hashToken(code),
+    clientId: authorization.client.clientId,
+    userId: person.id,
+    codeChallenge: authorization.codeChallenge,
+    redirectUri: authorization.redirectUri,
+    scope: authorization.scopes.join(" "),
+    restaurantId: restaurant.id,
     expiresAt: new Date(Date.now() + 5 * 60 * 1000),
   });
 
   // Audit: the person connected the application. Scopes only, never the code.
-  await recordEvent(ctx, {
-    action: "oauth.granted",
-    entity: { type: "oauth_client", id: clientId, label: client.name },
-    changes: change("scopes", null, requested.scopes),
-  });
+  await recordEvent(
+    { user: person },
+    {
+      action: "oauth.granted",
+      restaurantId: restaurant.id,
+      organisationId: restaurant.orgId,
+      entity: {
+        type: "oauth_client",
+        id: authorization.client.clientId,
+        label: `${authorization.client.name} (${host})`,
+      },
+      changes: change("scopes", null, authorization.scopes),
+    },
+  );
 
-  const callbackUrl = new URL(redirect.url);
-  callbackUrl.searchParams.set("code", code);
-  if (state) callbackUrl.searchParams.set("state", state);
-
-  return Response.redirect(callbackUrl.toString(), 303);
+  return forwardResponse(codeCallback(authorization.redirect, code, authorization.state), host);
 }
