@@ -5,7 +5,8 @@ import { db } from "@/lib/db";
 import { users, userRestaurants } from "@/lib/db/schema";
 import { createHmac, timingSafeEqual } from "crypto";
 import { asc, eq } from "drizzle-orm";
-import { rateLimit } from "@/lib/security";
+import { clientIp, isClientAddressKnown } from "@/lib/security";
+import { rateLimitDb } from "@/lib/api-rate-limit";
 import { COOKIE_DOMAIN, COOKIE_SECURE } from "@/lib/cookie-scope";
 // Type-only import so "next-auth/jwt" is part of the program and the JWT
 // augmentation below is applied (augmentations alone do not load a module).
@@ -121,17 +122,33 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
         email: { label: "Email", type: "email" },
         password: { label: "Password", type: "password" },
       },
-      async authorize(credentials) {
+      async authorize(credentials, request) {
         if (!credentials?.email || !credentials?.password) return null;
 
         const email = (credentials.email as string).trim().toLowerCase();
         const password = credentials.password as string;
 
-        // Per-account throttle to blunt credential-stuffing. We cannot see the
-        // client IP reliably from inside authorize(), so key on the email -
-        // which is what attackers would pivot on anyway.
-        const rl = rateLimit(`login:${email}`, 10, 60_000);
-        if (!rl.ok) return null;
+        // Throttle guessing. Counted in Postgres, so it holds across
+        // restarts and processes. Three keys:
+        //  - the address the request comes from, whatever account it tries
+        //    (one address trying many accounts);
+        //  - this account from this address (guessing one password), tight;
+        //  - this account from anywhere, loose. It has to be loose: a tight
+        //    limit per account lets anybody lock a colleague out by sending
+        //    wrong passwords for their e-mail address.
+        //
+        // The two limits per address only apply when the address names one
+        // client. Without a proxy in front (development, the test server)
+        // every request arrives from loopback; counting those together
+        // would let one person's typos lock everybody on the machine out.
+        const ip = request ? clientIp(request) : "unknown";
+        const perAddress = isClientAddressKnown(ip);
+        const [rlIp, rlPair, rlAccount] = await Promise.all([
+          perAddress ? rateLimitDb(`login:ip:${ip}`, 30, 15 * 60_000) : { ok: true },
+          perAddress ? rateLimitDb(`login:pair:${ip}:${email}`, 10, 15 * 60_000) : { ok: true },
+          rateLimitDb(`login:account:${email}`, 100, 60 * 60_000),
+        ]);
+        if (!rlIp.ok || !rlPair.ok || !rlAccount.ok) return null;
 
         const [user] = await db
           .select()
