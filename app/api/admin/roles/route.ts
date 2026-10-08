@@ -1,0 +1,114 @@
+import { db } from "@/lib/db";
+import { customRoles } from "@/lib/db/schema";
+import { isUniqueViolation } from "@/lib/account";
+import { authorize } from "@/lib/permissions/authorize";
+import {
+  PERMISSIONS,
+  PERMISSION_GROUPS,
+  RESTAURANT_PERMISSIONS,
+  missingFrom,
+} from "@/lib/permissions/catalogue";
+import {
+  customRoleDescriptionSchema,
+  customRoleNameSchema,
+  describeAssignableRoles,
+  grantCheck,
+  listCustomRoles,
+  parseCustomRolePermissions,
+  roleNameTaken,
+} from "@/lib/permissions/team";
+
+/**
+ * GET /api/admin/roles
+ * Everything the roles screen needs: the restaurant-scope part of the
+ * permission catalogue, the built-in roles and the restaurant's custom roles.
+ */
+export async function GET() {
+  const ctx = await authorize(["staff.read", "roles.manage"]);
+  if (ctx instanceof Response) return ctx;
+
+  const mayManage = ctx.can("roles.manage");
+  const custom = await listCustomRoles(ctx.restaurantId);
+
+  return Response.json({
+    groups: Object.entries(PERMISSION_GROUPS).map(([key, label]) => ({ key, label })),
+    catalogue: RESTAURANT_PERMISSIONS.map((key) => ({
+      key,
+      label: PERMISSIONS[key].label,
+      group: PERMISSIONS[key].group,
+      access: PERMISSIONS[key].access,
+      device: PERMISSIONS[key].device,
+      apiKey: PERMISSIONS[key].apiKey,
+      // The caller can put it into a role only if they hold it themselves.
+      grantable: ctx.can(key),
+    })),
+    builtIn: describeAssignableRoles(ctx.permissions),
+    custom: custom.map((c) => {
+      const within = missingFrom(c.permissions, ctx.permissions).length === 0;
+      return {
+        id: c.id,
+        name: c.name,
+        description: c.description,
+        permissions: c.permissions,
+        memberCount: c.memberCount,
+        assignable: within,
+        editable: mayManage && within,
+        createdAt: c.createdAt,
+        updatedAt: c.updatedAt,
+      };
+    }),
+  });
+}
+
+/**
+ * POST /api/admin/roles   { name, description?, permissions: string[] }
+ * Create a custom role for the active restaurant.
+ */
+export async function POST(request: Request) {
+  const ctx = await authorize("roles.manage");
+  if (ctx instanceof Response) return ctx;
+
+  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body || typeof body !== "object") {
+    return Response.json({ error: "Ungültige Anfrage" }, { status: 400 });
+  }
+  const name = customRoleNameSchema.safeParse(body.name);
+  if (!name.success) {
+    return Response.json({ error: name.error.issues[0]?.message ?? "Ungültiger Name" }, { status: 400 });
+  }
+  const description = customRoleDescriptionSchema.safeParse(body.description ?? "");
+  if (!description.success) {
+    return Response.json({ error: "Die Beschreibung ist zu lang." }, { status: 400 });
+  }
+  const permissions = parseCustomRolePermissions(body.permissions);
+  if (permissions instanceof Response) return permissions;
+
+  const denied = grantCheck(ctx.permissions, permissions);
+  if (denied) return denied;
+
+  try {
+    const [created] = await db
+      .insert(customRoles)
+      .values({
+        restaurantId: ctx.restaurantId,
+        name: name.data,
+        description: description.data,
+        permissions,
+        createdBy: ctx.user.id,
+      })
+      .returning();
+    return Response.json(
+      {
+        id: created.id,
+        name: created.name,
+        description: created.description,
+        permissions,
+        memberCount: 0,
+      },
+      { status: 201 },
+    );
+  } catch (err) {
+    if (isUniqueViolation(err)) return roleNameTaken();
+    throw err;
+  }
+}

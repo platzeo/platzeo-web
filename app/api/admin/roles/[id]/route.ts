@@ -1,0 +1,124 @@
+import { and, eq, sql } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { customRoles, userRestaurants } from "@/lib/db/schema";
+import { isUniqueViolation } from "@/lib/account";
+import { authorize, notFound } from "@/lib/permissions/authorize";
+import {
+  customRoleDescriptionSchema,
+  customRoleNameSchema,
+  grantCheck,
+  loadCustomRole,
+  parseCustomRolePermissions,
+  roleNameTaken,
+} from "@/lib/permissions/team";
+
+type Params = { params: Promise<{ id: string }> };
+
+const ROLE_NOT_FOUND = "Rolle nicht gefunden";
+
+/**
+ * PATCH /api/admin/roles/[id]   { name?, description?, permissions? }
+ * Edit a custom role. The change applies to every member who has the role,
+ * from their next request on.
+ */
+export async function PATCH(request: Request, { params }: Params) {
+  const ctx = await authorize("roles.manage");
+  if (ctx instanceof Response) return ctx;
+
+  const { id } = await params;
+  const role = await loadCustomRole(ctx.restaurantId, id);
+  if (!role) return notFound(ROLE_NOT_FOUND);
+
+  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body || typeof body !== "object") {
+    return Response.json({ error: "Ungültige Anfrage" }, { status: 400 });
+  }
+
+  const updates: Partial<typeof customRoles.$inferInsert> = {};
+  if (body.name !== undefined) {
+    const name = customRoleNameSchema.safeParse(body.name);
+    if (!name.success) {
+      return Response.json({ error: name.error.issues[0]?.message ?? "Ungültiger Name" }, { status: 400 });
+    }
+    updates.name = name.data;
+  }
+  if (body.description !== undefined) {
+    const description = customRoleDescriptionSchema.safeParse(body.description);
+    if (!description.success) {
+      return Response.json({ error: "Die Beschreibung ist zu lang." }, { status: 400 });
+    }
+    updates.description = description.data;
+  }
+  let permissions = role.permissions;
+  if (body.permissions !== undefined) {
+    const parsed = parseCustomRolePermissions(body.permissions);
+    if (parsed instanceof Response) return parsed;
+    permissions = parsed;
+    updates.permissions = parsed;
+  }
+  if (Object.keys(updates).length === 0) {
+    return Response.json({ error: "Keine Änderungen" }, { status: 400 });
+  }
+
+  // The caller must cover the role as it is and as it will be: otherwise
+  // somebody could take apart, or build up, a role that is above them.
+  const denied = grantCheck(ctx.permissions, [...role.permissions, ...permissions]);
+  if (denied) return denied;
+
+  try {
+    const [updated] = await db
+      .update(customRoles)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(and(eq(customRoles.id, role.id), eq(customRoles.restaurantId, ctx.restaurantId)))
+      .returning();
+    if (!updated) return notFound(ROLE_NOT_FOUND);
+    return Response.json({
+      id: updated.id,
+      name: updated.name,
+      description: updated.description,
+      permissions,
+    });
+  } catch (err) {
+    if (isUniqueViolation(err)) return roleNameTaken();
+    throw err;
+  }
+}
+
+/**
+ * DELETE /api/admin/roles/[id]
+ * Delete a custom role that nobody has any more.
+ */
+export async function DELETE(_request: Request, { params }: Params) {
+  const ctx = await authorize("roles.manage");
+  if (ctx instanceof Response) return ctx;
+
+  const { id } = await params;
+  const role = await loadCustomRole(ctx.restaurantId, id);
+  if (!role) return notFound(ROLE_NOT_FOUND);
+
+  const denied = grantCheck(ctx.permissions, role.permissions);
+  if (denied) return denied;
+
+  const [{ members }] = await db
+    .select({ members: sql<number>`count(*)::int` })
+    .from(userRestaurants)
+    .where(eq(userRestaurants.customRoleId, role.id));
+  if (members > 0) {
+    return Response.json(
+      {
+        error:
+          members === 1
+            ? "Eine Person hat diese Rolle noch. Bitte weisen Sie ihr zuerst eine andere Rolle zu."
+            : `${members} Personen haben diese Rolle noch. Bitte weisen Sie ihnen zuerst eine andere Rolle zu.`,
+        code: "ROLE_IN_USE",
+        members,
+      },
+      { status: 409 },
+    );
+  }
+
+  await db
+    .delete(customRoles)
+    .where(and(eq(customRoles.id, role.id), eq(customRoles.restaurantId, ctx.restaurantId)));
+  return Response.json({ success: true });
+}
