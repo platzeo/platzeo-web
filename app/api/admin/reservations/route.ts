@@ -11,6 +11,7 @@ import { authorize } from "@/lib/permissions/authorize";
 import { canSeeReservationDate, guestOnReservation } from "@/lib/permissions/day-plan";
 import { adminReservationApiSchema, zodFieldErrors } from "@/lib/validations";
 import { dispatchWebhook } from "@/lib/webhooks";
+import { recordReservationCreated } from "@/lib/events";
 import {
   BookingConflictError,
   bookingLock,
@@ -287,6 +288,8 @@ export async function POST(request: NextRequest) {
           source: parsed.data.source || "phone",
         })
         .returning();
+
+      await recordReservationCreated(ctx, { reservation, guest }, tx);
 
       return { reservation, guest, isNewGuest: inserted };
     });

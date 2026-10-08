@@ -12,6 +12,7 @@ import {
 } from "@/lib/email";
 import { dispatchWebhook, type WebhookEvent } from "@/lib/webhooks";
 import { zodFieldErrors } from "@/lib/validations";
+import { recordEvent, recordReservationChanged } from "@/lib/events";
 import { releaseReservationQuota, restoreReservationQuota } from "@/lib/billing/quota";
 import {
   BookingConflictError,
@@ -257,6 +258,8 @@ export async function PATCH(
         await restoreReservationQuota(tx, row.id);
       }
 
+      if (row) await recordReservationChanged(ctx, { before: existing, after: row }, tx);
+
       if (row && data.status === "no_show" && existing.status !== "no_show") {
         await tx
           .update(guests)
@@ -381,6 +384,9 @@ export async function PATCH(
       });
     }
   }
+
+  // The tables changed with it: the floor plan of every open client follows.
+  if (statusChanged && updated.tableId) await recordEvent(ctx, { action: "table.status", audit: false });
 
   return Response.json(updated);
 }
