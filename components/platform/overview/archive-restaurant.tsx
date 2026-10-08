@@ -102,6 +102,33 @@ function bookingLabel(booking: UnreachedBooking): string {
 }
 
 /**
+ * Shows the notice. When it begins on the first screen of the page, the page
+ * goes to its top: scrolling the notice to its margin left the page 15 to
+ * 58 px down, with the title and the header cut at the upper edge (S2CE-2).
+ * Further down the notice is scrolled to, below the margin it reserves.
+ */
+function bringIntoView(el: HTMLElement) {
+  let scroller: HTMLElement | null = null;
+  for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+    const overflow = getComputedStyle(p).overflowY;
+    if ((overflow === "auto" || overflow === "scroll") && p.scrollHeight > p.clientHeight) {
+      scroller = p;
+      break;
+    }
+  }
+  const rect = el.getBoundingClientRect();
+  const top = scroller ? rect.top - scroller.getBoundingClientRect().top + scroller.scrollTop : rect.top + window.scrollY;
+  const screen = scroller ? scroller.clientHeight : window.innerHeight;
+  // Enough of it to see what it is; the rest is one scroll away.
+  if (top + Math.min(rect.height, 160) <= screen) {
+    if (scroller) scroller.scrollTo({ top: 0 });
+    else window.scrollTo({ top: 0 });
+    return;
+  }
+  el.scrollIntoView({ block: "start" });
+}
+
+/**
  * The result of archiving. It stays until the person closes it, and it comes
  * into view by itself: the button that caused it sits further down the page.
  * Guests who got no mail are named with their phone number, because calling
@@ -112,7 +139,7 @@ export function ArchiveNotice({ outcome, onDismiss }: { outcome: ArchiveOutcome;
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.scrollIntoView({ block: "start" });
+    bringIntoView(el);
     el.focus({ preventScroll: true });
   }, [outcome]);
 
