@@ -123,7 +123,8 @@ export async function GET(
       .where(
         and(
           eq(events.restaurantId, restaurant.id),
-          eq(events.published, true),
+          // Published or not: a private party blocks its tables without
+          // being advertised, exactly as on the booking page.
           eq(events.blockEnabled, true),
           lte(events.startsAt, zonedMidnight(addDaysStr(lastDay, 2))),
           gte(events.endsAt, zonedMidnight(today)),
