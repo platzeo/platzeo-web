@@ -24,7 +24,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const r = await getPublicRestaurant(slug);
   if (!r) return {};
   const t = getLoyaltyStrings(resolveGuestLang(r.bookingLanguage));
-  return { title: t.signupPageTitle(r.pageTitle || r.name) };
+  // The restaurant's name. `pageTitle` is the headline of the booking page
+  // ("Tisch reservieren"), which names nobody.
+  return { title: t.signupPageTitle(r.name) };
 }
 
 export default async function LoyaltyLandingPage({ params }: Props) {

@@ -29,7 +29,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const robots = { index: false, follow: false };
   if (!r) return { robots };
   const t = getLoyaltyStrings(resolveGuestLang(r.bookingLanguage));
-  return { title: t.cardPageTitle(r.pageTitle || r.name), robots };
+  return { title: t.cardPageTitle(r.name), robots };
 }
 
 export default async function LoyaltyCardPage({ params }: Props) {

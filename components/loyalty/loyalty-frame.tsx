@@ -58,7 +58,9 @@ export function LoyaltyFrame({
     themeMode: vars.themeMode,
   });
 
-  const title: string = r.pageTitle || r.name || "Restaurant";
+  // Whose programme this is: the restaurant's name. The booking page's own
+  // headline (`pageTitle`, "Tisch reservieren") says nothing on a card.
+  const title: string = r.name || "Restaurant";
   const logo = logoUrl || r.logoUrl;
   const links = [
     // The booking page is the root of the restaurant's own address.
