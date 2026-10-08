@@ -30,7 +30,9 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(
             "hover:bg-[var(--color-surface-container-highest)] active:opacity-80",
           ],
           variant === "tertiary" && [
-            "bg-transparent text-[var(--color-primary)]",
+            // On booking pages the accent (`--color-primary-text`) is the
+            // primary colour made readable on the page; elsewhere it is unset.
+            "bg-transparent text-[var(--color-primary-text,var(--color-primary))]",
             "hover:bg-[var(--color-surface-container-low)] active:bg-[var(--color-surface-container)]",
           ],
           variant === "ghost" && [

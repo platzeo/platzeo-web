@@ -161,14 +161,7 @@ function getDaysInMonth(year: number, month: number) {
 }
 /** Column of the 1st in a week that starts on Monday (0 = Monday … 6 = Sunday). */
 function getFirstDayOfMonth(year: number, month: number) {
-  return new Date(year, month, 1).getDay();
-}
-
-interface CustomFieldConfig {
-  label: string;
-  type: string; // "text" | "select"
-  required: boolean;
-  options?: string[];
+  return (new Date(year, month, 1).getDay() + 6) % 7;
 }
 
 export interface BookingFormProps {
@@ -662,12 +655,12 @@ export function BookingForm({
                   isActive
                     ? "gradient-primary text-[var(--color-on-primary)]"
                     : isPast && !isActive
-                    ? "bg-[var(--color-primary)]/10 text-[var(--color-primary)]"
+                    ? "bg-[var(--color-primary-text)]/10 text-[var(--color-primary-text)]"
                     : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)]"
                 )}>
                   {i + 1}
                 </div>
-                <span className={cn("text-xs whitespace-nowrap", isActive ? "text-[var(--color-primary)] font-medium" : "text-[var(--color-on-surface-variant)]")}>
+                <span className={cn("text-xs whitespace-nowrap", isActive ? "text-[var(--color-primary-text)] font-medium" : "text-[var(--color-on-surface-variant)]")}>
                   {stepLabelList[i]}
                 </span>
               </div>
@@ -720,13 +713,13 @@ export function BookingForm({
             </p>
             <div className="bg-[var(--color-surface-container-low)] rounded-lg p-4">
               <div className="flex items-center justify-between mb-4">
-                <button onClick={() => shiftMonth(-1)} className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors">
+                <button type="button" aria-label={t.prevMonth} onClick={() => shiftMonth(-1)} className="w-9 h-9 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors">
                   <ChevronLeft className="w-4 h-4" />
                 </button>
                 <span className="font-display text-sm font-semibold text-[var(--color-on-surface)]">
                   {t.months[calMonth.month]} {calMonth.year}
                 </span>
-                <button onClick={() => shiftMonth(1)} className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors">
+                <button type="button" aria-label={t.nextMonth} onClick={() => shiftMonth(1)} className="w-9 h-9 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors">
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
@@ -756,7 +749,7 @@ export function BookingForm({
                       className={cn(
                         "aspect-square flex items-center justify-center text-sm rounded-md transition-colors",
                         isSelected && "gradient-primary text-[var(--color-on-primary)] font-semibold",
-                        !isSelected && !isPast && hasAvailability && "bg-[var(--color-primary)]/10 text-[var(--color-primary)] font-medium hover:bg-[var(--color-primary)]/20",
+                        !isSelected && !isPast && hasAvailability && "bg-[var(--color-primary-text)]/10 text-[var(--color-primary-text)] font-medium hover:bg-[var(--color-primary-text)]/20",
                         isUnavailable && "text-[var(--color-outline)] opacity-40 cursor-not-allowed",
                         isPast && "text-[var(--color-outline)] opacity-40 cursor-not-allowed"
                       )}
@@ -838,7 +831,7 @@ export function BookingForm({
             <button
               type="button"
               onClick={() => setStep("datetime")}
-              className="text-xs text-[var(--color-primary)] hover:underline ml-3 flex-shrink-0"
+              className="text-xs text-[var(--color-primary-text)] hover:underline ml-3 flex-shrink-0"
             >
               {t.change}
             </button>
@@ -975,7 +968,7 @@ export function BookingForm({
               <button
                 type="button"
                 onClick={() => setShowNotes(true)}
-                className="text-xs text-[var(--color-primary)] hover:underline text-left"
+                className="text-xs text-[var(--color-primary-text)] hover:underline text-left"
               >
                 {t.notesAdd}
               </button>
@@ -1014,7 +1007,7 @@ export function BookingForm({
                         setErrors((er) => { const n = { ...er }; delete n.terms; return n; });
                       }
                     }}
-                    className="mt-0.5 accent-[var(--color-primary)]"
+                    className="mt-0.5 accent-[var(--color-primary-text)]"
                   />
                   <span>
                     {t.acceptTermsPrefix}
@@ -1023,7 +1016,7 @@ export function BookingForm({
                         href={termsUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-[var(--color-primary)] underline"
+                        className="text-[var(--color-primary-text)] underline"
                       >
                         {t.acceptTermsLink}
                       </a>
@@ -1042,7 +1035,7 @@ export function BookingForm({
                     type="checkbox"
                     checked={newsletterOptIn}
                     onChange={(e) => setNewsletterOptIn(e.target.checked)}
-                    className="mt-0.5 accent-[var(--color-primary)]"
+                    className="mt-0.5 accent-[var(--color-primary-text)]"
                   />
                   <span>{newsletterLabel?.trim() ? newsletterLabel : t.newsletterDefault}</span>
                 </label>
@@ -1219,7 +1212,7 @@ function PartySizePicker({
           type="button"
           onClick={() => onChange(value - 1)}
           disabled={value <= 1}
-          className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-primary)] disabled:opacity-30 hover:bg-[var(--color-surface-container-high)] transition-colors"
+          className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-primary-text)] disabled:opacity-30 hover:bg-[var(--color-surface-container-high)] transition-colors"
         >
           <Minus className="w-4 h-4" />
         </button>
@@ -1230,7 +1223,7 @@ function PartySizePicker({
           type="button"
           onClick={() => onChange(value + 1)}
           disabled={value >= max}
-          className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-primary)] disabled:opacity-30 hover:bg-[var(--color-surface-container-high)] transition-colors"
+          className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-primary-text)] disabled:opacity-30 hover:bg-[var(--color-surface-container-high)] transition-colors"
         >
           <Plus className="w-4 h-4" />
         </button>

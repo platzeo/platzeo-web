@@ -15,8 +15,10 @@ import { MapPin, UtensilsCrossed } from "lucide-react";
 import {
   buildScopedBookingCss,
   computeBookingVars,
-  getFontHref,
 } from "@/lib/booking-styling";
+import { formatRestaurantAddress } from "@/lib/restaurant-address";
+// @font-face rules of the five selectable fonts; the files come from this app.
+import "@/components/booking/fonts/booking-fonts.css";
 import { getBookingStrings } from "@/lib/booking-i18n";
 import { resolveBookingLang, type BookingLang } from "@/lib/booking-errors";
 import { getPublicRestaurant } from "@/lib/public-restaurant";
@@ -60,7 +62,6 @@ export default async function ManageReservationPage({ params, searchParams }: Pr
     themeMode: r.themeMode,
     hasHeroImage,
   });
-  const fontHref = getFontHref(r.fontFamily);
   const scopedCss = buildScopedBookingCss({
     scope: SCOPE,
     fontFamily: r.fontFamily,
@@ -69,10 +70,12 @@ export default async function ManageReservationPage({ params, searchParams }: Pr
     customCss: r.customCss,
     baseVars: vars.baseVars,
     autoDarkVars: vars.autoDarkVars,
+    documentBackground: "surface",
+    themeMode: vars.themeMode,
   });
 
   const title: string = r.pageTitle || r.name || "Restaurant";
-  const address = [r.address, r.city].filter(Boolean).join(", ");
+  const address = formatRestaurantAddress(r.address, r.city);
 
   return (
     <div
@@ -80,7 +83,6 @@ export default async function ManageReservationPage({ params, searchParams }: Pr
       style={vars.inlineVars as CSSProperties}
       lang={t.htmlLang}
     >
-      {fontHref && <link rel="stylesheet" href={fontHref} />}
       {scopedCss && <style dangerouslySetInnerHTML={{ __html: scopedCss }} />}
 
       {/* Hero — same look as the booking page's `gradient` hero */}
@@ -90,7 +92,7 @@ export default async function ManageReservationPage({ params, searchParams }: Pr
             className="absolute inset-0 bg-cover bg-center"
             style={{ backgroundImage: `url(${r.heroImageUrl})` }}
           >
-            <div className="absolute inset-0 bg-black/50" />
+            <div className="absolute inset-0 bg-black/60" />
           </div>
         ) : (
           <div

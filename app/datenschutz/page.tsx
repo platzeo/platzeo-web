@@ -116,6 +116,13 @@ const sections = [
           Logfiles werden nach 30 Tagen gelöscht, sofern sie nicht zur
           Aufklärung eines konkreten Sicherheitsvorfalls benötigt werden.
         </p>
+        <p className="mt-3">
+          Schriftarten binden wir nicht von Dritten ein: Die Schriften
+          unserer Website, der Buchungsseiten und des einbettbaren
+          Buchungsformulars liefern wir von unseren eigenen Servern aus.
+          Dabei entsteht keine Verbindung zu Google Fonts oder anderen
+          Schriftanbietern.
+        </p>
       </>
     ),
   },

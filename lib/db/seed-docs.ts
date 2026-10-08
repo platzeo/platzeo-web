@@ -399,7 +399,7 @@ Die Primärfarbe färbt Buttons, Akzente und Links. Wählen Sie einen Hex-Wert, 
 ## Theme & Typo
 
 - **Theme-Modus** – light, dark oder automatisch nach Systemeinstellung des Besuchers.
-- **Schriftart** – eine Auswahl kuratierter Google Fonts.
+- **Schriftart** – fünf Schriften zur Auswahl. platzeo liefert sie selbst aus, Ihre Gäste werden dafür mit keinem anderen Anbieter verbunden.
 - **Corner Radius** – 0 bis 24 px, beeinflusst Inputs, Cards und Buttons.
 - **Button-Stil** – *filled*, *outline* oder *text*.
 

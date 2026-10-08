@@ -479,7 +479,7 @@ export function ActivitiesSection({ slug, heading, lang = "de" }: Props) {
                           setDate(e.target.value);
                           setTime(null);
                         }}
-                        className="w-full text-sm bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary)]"
+                        className="w-full text-sm bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary-text)]"
                       />
                     </div>
                     <div>
@@ -502,7 +502,7 @@ export function ActivitiesSection({ slug, heading, lang = "de" }: Props) {
                           setPartySize(v);
                           setTime(null);
                         }}
-                        className="w-full text-sm bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary)]"
+                        className="w-full text-sm bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary-text)]"
                       />
                     </div>
                   </div>
@@ -622,7 +622,7 @@ export function ActivitiesSection({ slug, heading, lang = "de" }: Props) {
                         onChange={(e) =>
                           setForm((f) => ({ ...f, firstName: e.target.value }))
                         }
-                        className="w-full text-sm bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary)]"
+                        className="w-full text-sm bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary-text)]"
                       />
                     </div>
                     <div>
@@ -635,7 +635,7 @@ export function ActivitiesSection({ slug, heading, lang = "de" }: Props) {
                         onChange={(e) =>
                           setForm((f) => ({ ...f, lastName: e.target.value }))
                         }
-                        className="w-full text-sm bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary)]"
+                        className="w-full text-sm bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary-text)]"
                       />
                     </div>
                   </div>
@@ -650,7 +650,7 @@ export function ActivitiesSection({ slug, heading, lang = "de" }: Props) {
                       onChange={(e) =>
                         setForm((f) => ({ ...f, email: e.target.value }))
                       }
-                      className="w-full text-sm bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary)]"
+                      className="w-full text-sm bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary-text)]"
                     />
                   </div>
                   <div>
@@ -663,7 +663,7 @@ export function ActivitiesSection({ slug, heading, lang = "de" }: Props) {
                       onChange={(e) =>
                         setForm((f) => ({ ...f, phone: e.target.value }))
                       }
-                      className="w-full text-sm bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary)]"
+                      className="w-full text-sm bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary-text)]"
                     />
                   </div>
                   <div>
@@ -677,7 +677,7 @@ export function ActivitiesSection({ slug, heading, lang = "de" }: Props) {
                       onChange={(e) =>
                         setForm((f) => ({ ...f, notes: e.target.value }))
                       }
-                      className="w-full text-sm bg-transparent border border-[var(--color-outline-variant)] rounded-md p-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary)]"
+                      className="w-full text-sm bg-transparent border border-[var(--color-outline-variant)] rounded-md p-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary-text)]"
                     />
                   </div>
                   {submitError && (
@@ -698,8 +698,8 @@ export function ActivitiesSection({ slug, heading, lang = "de" }: Props) {
 
               {step === "done" && (
                 <div className="text-center py-6">
-                  <div className="w-12 h-12 rounded-full bg-[var(--color-primary)]/15 flex items-center justify-center mx-auto mb-3">
-                    <Check className="w-6 h-6 text-[var(--color-primary)]" />
+                  <div className="w-12 h-12 rounded-full bg-[var(--color-primary-text)]/15 flex items-center justify-center mx-auto mb-3">
+                    <Check className="w-6 h-6 text-[var(--color-primary-text)]" />
                   </div>
                   <p className="text-base font-semibold text-[var(--color-on-surface)] mb-1">
                     {selected.confirmationMode === "request"
@@ -712,7 +712,7 @@ export function ActivitiesSection({ slug, heading, lang = "de" }: Props) {
                   <button
                     type="button"
                     onClick={() => setOpen(false)}
-                    className="mt-4 text-sm font-medium text-[var(--color-primary)]"
+                    className="mt-4 text-sm font-medium text-[var(--color-primary-text)]"
                   >
                     {t.close}
                   </button>

@@ -62,7 +62,10 @@ export interface BookingStrings {
   anotherBooking: string;
   timesUhr: string;
   months: readonly string[];
+  /** Monday first, as on German calendars (and ISO 8601). */
   daysShort: readonly string[];
+  prevMonth: string;
+  nextMonth: string;
   stepDateTime: string;
   stepContact: string;
   stepConfirm: string;
@@ -151,7 +154,9 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
       "Januar","Februar","März","April","Mai","Juni",
       "Juli","August","September","Oktober","November","Dezember",
     ],
-    daysShort: ["So","Mo","Di","Mi","Do","Fr","Sa"],
+    daysShort: ["Mo","Di","Mi","Do","Fr","Sa","So"],
+    prevMonth: "Vorheriger Monat",
+    nextMonth: "Nächster Monat",
     stepDateTime: "Datum & Zeit",
     stepContact: "Kontakt",
     stepConfirm: "Bestätigung",
@@ -231,7 +236,9 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
       "January","February","March","April","May","June",
       "July","August","September","October","November","December",
     ],
-    daysShort: ["Su","Mo","Tu","We","Th","Fr","Sa"],
+    daysShort: ["Mo","Tu","We","Th","Fr","Sa","Su"],
+    prevMonth: "Previous month",
+    nextMonth: "Next month",
     stepDateTime: "Date & Time",
     stepContact: "Contact",
     stepConfirm: "Confirmation",

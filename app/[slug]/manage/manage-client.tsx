@@ -25,6 +25,7 @@ import {
   translateBookingError,
   type BookingLang,
 } from "@/lib/booking-i18n";
+import { formatRestaurantAddress } from "@/lib/restaurant-address";
 
 export interface ManageRestaurantInfo {
   address: string | null;
@@ -288,8 +289,9 @@ export function ManageClient({ slug, token, lang, restaurant }: ManageClientProp
   const customFields = (reservation.customFields ?? []).filter(
     (f) => f && typeof f.value === "string" && f.value.trim() !== "",
   );
-  const restaurantAddress = [restaurant.address, restaurant.city].filter(Boolean).join(", ");
-  const time = `${reservation.time} ${t.timesUhr}`.trim();
+  const restaurantAddress = formatRestaurantAddress(restaurant.address, restaurant.city);
+  // The database returns "17:00:00"; a guest reads "17:00 Uhr".
+  const time = `${reservation.time.slice(0, 5)} ${t.timesUhr}`.trim();
 
   return (
     <div className="max-w-xl mx-auto px-6 py-8">
@@ -415,7 +417,7 @@ export function ManageClient({ slug, token, lang, restaurant }: ManageClientProp
                 <Phone className="w-4 h-4 text-[var(--color-outline)] flex-shrink-0" />
                 <a
                   href={`tel:${restaurant.phone}`}
-                  className="text-sm text-[var(--color-primary)] hover:underline"
+                  className="text-sm text-[var(--color-primary-text)] hover:underline"
                 >
                   {restaurant.phone}
                 </a>
@@ -484,7 +486,7 @@ export function ManageClient({ slug, token, lang, restaurant }: ManageClientProp
       )}
 
       <div className="mt-6 text-center">
-        <a href={bookingHref} className="text-sm font-medium text-[var(--color-primary)] hover:underline">
+        <a href={bookingHref} className="text-sm font-medium text-[var(--color-primary-text)] hover:underline">
           {t.anotherBooking}
         </a>
       </div>

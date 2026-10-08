@@ -125,7 +125,7 @@ const cardStyle = { boxShadow: "var(--shadow-ambient)" } as const;
 const ctaClass =
   "inline-flex items-center justify-center h-10 px-5 rounded-lg text-sm font-medium gradient-primary text-[var(--color-on-primary)] hover:opacity-90 transition-opacity";
 const tertiaryClass =
-  "inline-flex items-center justify-center h-10 px-5 rounded-lg text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)] transition-colors";
+  "inline-flex items-center justify-center h-10 px-5 rounded-lg text-sm font-medium text-[var(--color-primary-text)] hover:bg-[var(--color-surface-container-low)] transition-colors";
 
 export function VerifyClient({ slug, token, lang }: VerifyClientProps) {
   const t = getBookingStrings(lang);

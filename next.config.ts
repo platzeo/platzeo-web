@@ -3,20 +3,19 @@ import type { NextConfig } from "next";
 // Content-Security-Policy shared by every response. Notes:
 //  - CSP is intentionally pragmatic: Next.js inlines scripts, and tightening
 //    further (nonces, strict-dynamic) requires coordinated changes.
-//  - Google Fonts: the booking page / embed inject a
-//    <link href="https://fonts.googleapis.com/…"> for the restaurant's chosen
-//    font (lib/booking-styling.ts getFontHref), so the stylesheet host must be
-//    in style-src and the font-file host in font-src. Self-hosting the fonts
-//    would let us drop both again.
+//  - Fonts: every font is a file of this app (next/font for the UI, the five
+//    booking-page fonts in components/booking/fonts), so style-src and
+//    font-src name no other host. Keep it that way: a font host would see the
+//    IP address of every guest who opens a booking page or an embed.
 //  - frame-ancestors is the only directive that differs between the normal
 //    app and the embed widget, hence the parameter.
 function buildCsp(frameAncestors: string): string {
   return (
     "default-src 'self'; " +
     "script-src 'self' 'unsafe-inline' 'unsafe-eval'; " +
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+    "style-src 'self' 'unsafe-inline'; " +
     "img-src 'self' data: blob: https:; " +
-    "font-src 'self' data: https://fonts.gstatic.com; " +
+    "font-src 'self' data:; " +
     "connect-src 'self' https:; " +
     `frame-ancestors ${frameAncestors}; ` +
     "base-uri 'self'; " +

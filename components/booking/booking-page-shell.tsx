@@ -1,4 +1,4 @@
-// Shared booking page shell: Google-font <link>, scoped <style>, hero (all
+// Shared booking page shell: font faces, scoped <style>, hero (all
 // four heroStyle variants), inactive-state card, form card with BookingForm
 // and any extra sections (Aktivitäten / Veranstaltungen) passed as children.
 //
@@ -17,11 +17,12 @@ import { BookingForm, type BookingFormProps } from "@/components/booking/booking
 import {
   buildScopedBookingCss,
   computeBookingVars,
-  getFontHref,
   isValidHex,
   type BookingThemeMode,
 } from "@/lib/booking-styling";
 import { getBookingStrings, type BookingLang } from "@/lib/booking-i18n";
+// @font-face rules of the five selectable fonts; the files come from this app.
+import "@/components/booking/fonts/booking-fonts.css";
 
 /** Subset of the public restaurant payload (`/api/booking/[slug]`) the shell
  *  reads. Everything is optional so the admin can pass its draft object. */
@@ -154,14 +155,15 @@ export function BookingPageShell({
   const lang = resolveBookingLang(langOverride ?? r.bookingLanguage);
   const t = getBookingStrings(lang);
   const hasHeroImage = !!r.heroImageUrl;
+  const heroStyle = resolveHeroStyle(r.heroStyle, hasHeroImage);
 
   const vars = computeBookingVars({
     primaryColor: isValidHex(primaryOverride) ? primaryOverride : r.primaryColor,
     themeMode: themeOverride ?? r.themeMode,
     hasHeroImage,
+    heroStyle,
   });
 
-  const fontHref = getFontHref(r.fontFamily);
   const scopedCss = buildScopedBookingCss({
     scope,
     fontFamily: r.fontFamily,
@@ -170,6 +172,10 @@ export function BookingPageShell({
     customCss: r.customCss,
     baseVars: vars.baseVars,
     autoDarkVars: vars.autoDarkVars,
+    // Page and embed are the whole document: paint it like the shell, or
+    // leave it clear for a seamless embed. The preview sits inside the admin.
+    documentBackground: mode === "preview" ? null : seamless ? "transparent" : "surface",
+    themeMode: vars.themeMode,
   });
 
   const rootStyle: CSSProperties = {
@@ -177,7 +183,6 @@ export function BookingPageShell({
     ...(seamless ? { background: "transparent" } : {}),
   };
 
-  const heroStyle = resolveHeroStyle(r.heroStyle, hasHeroImage);
   // One closed state for guests: the restaurant's own switch and every
   // billing or platform reason render the same panel with the phone number.
   const inactive = r.bookingPageActive === false || r.bookingOpen === false;
@@ -207,8 +212,17 @@ export function BookingPageShell({
 
   return (
     <div className={rootClass} style={rootStyle} lang={t.htmlLang}>
-      {fontHref && <link rel="stylesheet" href={fontHref} />}
       {scopedCss && <style dangerouslySetInnerHTML={{ __html: scopedCss }} />}
+      {/* The root layout says lang="de" for every page. An English booking
+          page corrects the document itself, so browsers do not offer to
+          translate it and screen readers pick the right voice. */}
+      {mode !== "preview" && t.htmlLang !== "de" && (
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `document.documentElement.lang=${JSON.stringify(t.htmlLang)}`,
+          }}
+        />
+      )}
 
       <div className="@container">
         {showHero && (
@@ -223,7 +237,15 @@ export function BookingPageShell({
           />
         )}
 
-        <div className={seamless ? "max-w-xl mx-auto" : "max-w-xl mx-auto px-6 py-10"}>
+        {/* Seamless has no card and no page padding; below a hero it still
+            needs air, or the form heading sits on the hero's lower edge. */}
+        <div
+          className={
+            seamless
+              ? `max-w-xl mx-auto${showHero ? " pt-8" : ""}`
+              : "max-w-xl mx-auto px-6 py-10"
+          }
+        >
           {inactive ? (
             <div
               className={`${cardClass} flex flex-col items-center text-center${seamless ? " py-4" : ""}`}
@@ -347,7 +369,8 @@ function HeroBackground({ heroImageUrl }: { heroImageUrl: string | null }) {
       className="absolute inset-0 bg-cover bg-center"
       style={{ backgroundImage: `url(${heroImageUrl})` }}
     >
-      <div className="absolute inset-0 bg-black/50" />
+      {/* 60 % (HERO_IMAGE_OVERLAY): white text keeps 4.5:1 on a white photo. */}
+      <div className="absolute inset-0 bg-black/60" />
     </div>
   ) : (
     <div

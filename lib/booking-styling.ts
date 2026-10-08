@@ -1,25 +1,24 @@
-// Builds the scoped CSS string + Google-font href for the public booking
-// page based on the restaurant's design settings (font, corner radius,
-// button style, custom CSS). Used by both /[slug]/page.tsx and the embed.
+// Builds the scoped CSS string for the public booking page from the
+// restaurant's design settings (colours, font, corner radius, button style,
+// custom CSS). Used by /[slug]/page.tsx, the embed, the manage and verify
+// pages and the admin preview.
 
-const FONT_HREFS: Record<string, string> = {
-  "Inter": "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap",
-  "DM Sans": "https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap",
-  "Playfair Display": "https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;500;600;700&display=swap",
-  "Lora": "https://fonts.googleapis.com/css2?family=Lora:wght@400;500;600;700&display=swap",
-  "Space Grotesk": "https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap",
-};
-
-/** The fonts the design settings offer. Nothing else is ever written to a page. */
-export const BOOKING_FONTS = Object.keys(FONT_HREFS) as readonly string[];
+/**
+ * The fonts the design settings offer. Nothing else is ever written to a
+ * page. The files are served by this app (components/booking/fonts, declared
+ * in booking-fonts.css): a booking page or an embed on a restaurant's website
+ * must not send its visitors' IP addresses to a font host.
+ */
+export const BOOKING_FONTS: readonly string[] = [
+  "Inter",
+  "DM Sans",
+  "Playfair Display",
+  "Lora",
+  "Space Grotesk",
+];
 
 export function isBookingFont(value: unknown): value is string {
-  return typeof value === "string" && Object.hasOwn(FONT_HREFS, value);
-}
-
-export function getFontHref(fontFamily: string | null | undefined): string | null {
-  if (!isBookingFont(fontFamily)) return null;
-  return FONT_HREFS[fontFamily];
+  return typeof value === "string" && BOOKING_FONTS.includes(value);
 }
 
 export const CUSTOM_CSS_MAX_LENGTH = 20_000;
@@ -45,41 +44,71 @@ const BANNED_CSS_PATTERNS: RegExp[] = [
 const CSS_URL_RE = /url\(\s*(['"]?)([\s\S]*?)\1\s*\)/gi;
 const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
 
+export interface CustomCssOptions {
+  /**
+   * Whether `url(https://…)` may point at another server. False when the
+   * admin saves: a background image from a foreign host would hand every
+   * visitor's IP address to that host, the same problem as a remote font.
+   * True when a page renders what is already stored, so a restaurant that
+   * saved such a rule before the check does not silently lose all its CSS.
+   */
+  allowExternalUrls?: boolean;
+}
+
 /**
- * Validate restaurant-supplied custom CSS for the public booking page.
- * Returns the input unchanged when it is acceptable, otherwise "" — the
- * caller must treat an empty result as "no custom CSS". Rejects:
+ * What is wrong with restaurant-supplied custom CSS, as a German sentence for
+ * the admin, or null when it is acceptable (empty counts as acceptable).
+ * Refuses:
  *   - `<` / `>` (and therefore `</style>`), backslash escapes
  *   - `@import`, `expression(`, `javascript:` and similar legacy vectors
- *   - `url(...)` with a scheme other than http(s) or `data:image/…`
+ *   - `url(...)` with a scheme other than http(s) or `data:image/…`, and
+ *     http(s) and `//host` addresses unless `allowExternalUrls`
  *   - unbalanced braces or a `}` that would escape the scoping wrapper
  */
-export function sanitizeCustomCss(css: string | null | undefined): string {
-  if (typeof css !== "string") return "";
-  if (!css.trim()) return "";
-  if (css.length > CUSTOM_CSS_MAX_LENGTH) return "";
+export function customCssProblem(
+  css: string | null | undefined,
+  { allowExternalUrls = false }: CustomCssOptions = {},
+): string | null {
+  if (typeof css !== "string" || !css.trim()) return null;
+  if (css.length > CUSTOM_CSS_MAX_LENGTH) {
+    return `Das CSS ist zu lang (höchstens ${CUSTOM_CSS_MAX_LENGTH.toLocaleString("de-DE")} Zeichen).`;
+  }
 
   // Check against a comment-stripped copy so `@im/**/port`-style splitting
-  // cannot hide a banned token; the original text is what gets returned.
-  // Comments are found the way a browser finds them: a `/*` inside a string
-  // is text, not a comment. A regex strip got that wrong and let
-  // `content: "/*"; } body { … } .x { content: "*/"` hide the closing brace.
+  // cannot hide a banned token. Comments are found the way a browser finds
+  // them: a `/*` inside a string is text, not a comment. A regex strip got
+  // that wrong and let `content: "/*"; } body { … } .x { content: "*/"` hide
+  // the closing brace.
   const scanned = scanCss(css);
-  if (!scanned) return "";
+  if (!scanned) {
+    return "Im CSS ist ein Kommentar oder ein Text in Anführungszeichen nicht geschlossen.";
+  }
   const { stripped, structure } = scanned;
 
+  if (/[<>]/.test(stripped)) return "Die Zeichen < und > sind im CSS nicht erlaubt.";
+  if (/\\/.test(stripped)) return "Der umgekehrte Schrägstrich ist im CSS nicht erlaubt.";
+  if (/@import\b/i.test(stripped) || /@charset\b/i.test(stripped)) {
+    return "@import und @charset sind im CSS nicht erlaubt.";
+  }
   for (const re of BANNED_CSS_PATTERNS) {
-    if (re.test(stripped)) return "";
+    if (re.test(stripped)) {
+      return "Das CSS enthält eine nicht erlaubte Anweisung (zum Beispiel javascript: oder expression()).";
+    }
   }
 
   for (const match of stripped.matchAll(CSS_URL_RE)) {
     // Browsers drop tabs and line breaks inside a URL, so `java<tab>script:`
     // is a scheme too.
     const target = match[2].replace(/[\t\n\r\f]/g, "").trim();
-    if (!URL_SCHEME_RE.test(target)) continue; // relative / same-origin path
-    if (/^https?:\/\//i.test(target)) continue;
     if (/^data:image\//i.test(target)) continue;
-    return "";
+    const external = /^https?:\/\//i.test(target) || target.startsWith("//");
+    if (external) {
+      if (allowExternalUrls) continue;
+      return "In url(…) sind nur eigene Bilder erlaubt (ein Pfad wie /uploads/… oder data:image), keine Adressen anderer Server.";
+    }
+    if (URL_SCHEME_RE.test(target)) {
+      return "In url(…) sind nur eigene Bilder erlaubt (ein Pfad wie /uploads/… oder data:image).";
+    }
   }
 
   // Braces must balance and the depth may never drop below zero, otherwise a
@@ -90,12 +119,27 @@ export function sanitizeCustomCss(css: string | null | undefined): string {
     if (ch === "{") depth++;
     else if (ch === "}") {
       depth--;
-      if (depth < 0) return "";
+      if (depth < 0) {
+        return "Im CSS steht eine schließende Klammer } ohne passende öffnende. Erlaubt sind Deklarationen und verschachtelte Regeln.";
+      }
     }
   }
-  if (depth !== 0) return "";
+  if (depth !== 0) return "Im CSS fehlt mindestens eine schließende Klammer }.";
 
-  return css;
+  return null;
+}
+
+/**
+ * The custom CSS as it may be written into a page: the input unchanged when
+ * it is acceptable, otherwise "" (the caller treats that as "no custom CSS").
+ * Rendering is lenient about addresses of other servers, see CustomCssOptions.
+ */
+export function sanitizeCustomCss(
+  css: string | null | undefined,
+  { allowExternalUrls = true }: CustomCssOptions = {},
+): string {
+  if (typeof css !== "string" || !css.trim()) return "";
+  return customCssProblem(css, { allowExternalUrls }) === null ? css : "";
 }
 
 /**
@@ -153,6 +197,9 @@ export const LIGHT_SURFACE_VARS: Record<string, string> = {
   "--color-on-surface-variant": "#3f484f",
   "--color-outline": "#6f797f",
   "--color-outline-variant": "#bec8cf",
+  "--color-error": "#ba1a1a",
+  "--color-error-container": "#ffdad6",
+  "--color-on-error-container": "#410002",
 };
 
 // Surface CSS-variable overrides for dark mode. Shared by the public page,
@@ -171,6 +218,10 @@ export const DARK_SURFACE_VARS: Record<string, string> = {
   "--color-on-surface-variant": "#bec3c8",
   "--color-outline": "#8c9196",
   "--color-outline-variant": "#3f484f",
+  // The light theme's error red has 2.9:1 on these surfaces.
+  "--color-error": "#ffb4ab",
+  "--color-error-container": "#93000a",
+  "--color-on-error-container": "#ffdad6",
 };
 
 /* ── Colour helpers ──────────────────────────────────────────────────────── */
@@ -242,11 +293,120 @@ export function darkenHex(hex: string, amount: number): string {
   );
 }
 
+/** WCAG 2.x contrast ratio of two `#rrggbb` colours, 1 (none) to 21. */
+export function contrastRatio(a: string, b: string): number {
+  const la = luminance(a);
+  const lb = luminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/** `share` of colour `a` painted over colour `b` (what an alpha of `share` gives). */
+export function mixHex(a: string, b: string, share: number): string {
+  const [ar, ag, ab] = hexToRgb(a);
+  const [br, bg, bb] = hexToRgb(b);
+  const mix = (x: number, y: number) => Math.round(x * share + y * (1 - share));
+  return rgbToHex(mix(ar, br), mix(ag, bg), mix(ab, bb));
+}
+
+/** Smallest contrast ratio text needs (WCAG AA, normal size). */
+export const MIN_TEXT_CONTRAST = 4.5;
+
+const TEXT_ON_DARK_FILL = "#ffffff";
+const TEXT_ON_LIGHT_FILL = "#111111";
+
 export type BookingThemeMode = "light" | "dark" | "auto";
+export type BookingScheme = "light" | "dark";
 
 export function normalizeThemeMode(v: unknown): BookingThemeMode {
   return v === "dark" || v === "auto" ? v : "light";
 }
+
+/**
+ * Colours of everything that is filled with the primary colour (buttons, the
+ * hero, the selected day): the fill, the second stop of its gradient and the
+ * text on top. The text is whichever of white and near-black reads better.
+ * A few mid-tones (a medium grey, some oranges) take neither with 4.5:1; the
+ * fill is then moved a few percent until one of them does.
+ */
+export function primaryFillColors(primary: string): { fill: string; container: string; on: string } {
+  let fill = primary;
+  const on =
+    contrastRatio(TEXT_ON_DARK_FILL, fill) >= contrastRatio(TEXT_ON_LIGHT_FILL, fill)
+      ? TEXT_ON_DARK_FILL
+      : TEXT_ON_LIGHT_FILL;
+  for (let i = 0; i < 30 && contrastRatio(on, fill) < MIN_TEXT_CONTRAST; i++) {
+    fill = on === TEXT_ON_DARK_FILL ? darkenHex(fill, 0.04) : lightenHex(fill, 0.04);
+  }
+  // The gradient runs towards a lighter tone for dark fills and a darker one
+  // for light fills, as before, but only as far as the text stays readable.
+  const candidates =
+    on === TEXT_ON_DARK_FILL
+      ? [lightenHex(fill, 0.25), lightenHex(fill, 0.12), darkenHex(fill, 0.15)]
+      : [darkenHex(fill, 0.15), darkenHex(fill, 0.07), lightenHex(fill, 0.2)];
+  const container = candidates.find((c) => contrastRatio(on, c) >= MIN_TEXT_CONTRAST) ?? fill;
+  return { fill, container, on };
+}
+
+/** Surfaces that text in the primary colour sits on, per scheme. */
+function accentBackgrounds(scheme: BookingScheme): string[] {
+  const v = scheme === "dark" ? DARK_SURFACE_VARS : LIGHT_SURFACE_VARS;
+  return [
+    v["--color-surface"],
+    v["--color-surface-container-lowest"],
+    v["--color-surface-container-low"],
+    v["--color-surface-container"],
+    v["--color-surface-container-high"],
+  ];
+}
+
+/** Strongest tint of the accent that is used behind accent-coloured text. */
+const ACCENT_TINT = 0.2;
+
+/** Lowest contrast of `accent` against every surface and tint it is used on. */
+export function accentContrast(accent: string, scheme: BookingScheme): number {
+  let lowest = Infinity;
+  for (const bg of accentBackgrounds(scheme)) {
+    lowest = Math.min(
+      lowest,
+      contrastRatio(accent, bg),
+      contrastRatio(accent, mixHex(accent, bg, ACCENT_TINT)),
+    );
+  }
+  return lowest;
+}
+
+/**
+ * The primary colour as it is used for text, outlines and tints on the page
+ * surfaces: links, the active step, bookable days, "outlined" and "soft"
+ * buttons. A dark brand colour is lightened on the dark theme and a light one
+ * darkened on the light theme until it has 4.5:1 everywhere it is used.
+ * (#0f4c5c on the dark theme used to give 1.8:1 for the bookable days.)
+ */
+export function primaryAccentColor(primary: string, scheme: BookingScheme): string {
+  let accent = primary;
+  for (let i = 1; i <= 40 && accentContrast(accent, scheme) < MIN_TEXT_CONTRAST; i++) {
+    accent = scheme === "dark" ? lightenHex(primary, i * 0.025) : darkenHex(primary, i * 0.025);
+  }
+  return accent;
+}
+
+/** Lowest alpha from `steps` at which `text` over each of `backgrounds` still has 4.5:1. */
+function readableAlpha(text: string, backgrounds: string[], steps: number[]): number {
+  for (const alpha of steps) {
+    if (backgrounds.every((bg) => contrastRatio(mixHex(text, bg, alpha), bg) >= MIN_TEXT_CONTRAST)) {
+      return alpha;
+    }
+  }
+  return 1;
+}
+
+function rgba(hex: string, alpha: number): string {
+  const [r, g, b] = hexToRgb(hex);
+  return alpha >= 1 ? hex : `rgba(${r},${g},${b},${alpha})`;
+}
+
+/** Darkening laid over a hero photo. White text keeps 4.5:1 even on a white photo. */
+export const HERO_IMAGE_OVERLAY = 0.6;
 
 export interface BookingVars {
   /** The primary colour actually used (falls back to the platzeo green when
@@ -261,60 +421,82 @@ export interface BookingVars {
   autoDarkVars: Record<string, string> | null;
 }
 
+/** Everything that differs between the light and the dark scheme. */
+function schemeVars(primary: string, scheme: BookingScheme): Record<string, string> {
+  const accent = primaryAccentColor(primary, scheme);
+  return {
+    ...(scheme === "dark" ? DARK_SURFACE_VARS : LIGHT_SURFACE_VARS),
+    "--color-primary-text": accent,
+    "--color-status-confirmed": accent,
+  };
+}
+
 /**
  * Single source for the booking page colour maths. Used by the public page,
  * the embed and the admin preview so the three can never drift.
+ *
+ * `heroStyle` matters for the hero text: only "sidebyside" puts the text next
+ * to the photo instead of on top of it.
  */
 export function computeBookingVars({
   primaryColor,
   themeMode,
   hasHeroImage,
+  heroStyle,
 }: {
   primaryColor: string | null | undefined;
   themeMode: string | null | undefined;
   hasHeroImage: boolean;
+  heroStyle?: string | null;
 }): BookingVars {
-  const primary = isValidHex(primaryColor) ? primaryColor : DEFAULT_PRIMARY_COLOR;
+  const primary = isValidHex(primaryColor) ? primaryColor.toLowerCase() : DEFAULT_PRIMARY_COLOR;
   const mode = normalizeThemeMode(themeMode);
+  const { fill, container, on } = primaryFillColors(primary);
+  const textOnPhoto = hasHeroImage && heroStyle !== "sidebyside";
 
-  // Light primaries need dark text on top; dark primaries need white text.
-  const isLightPrimary = luminance(primary) > 0.4;
-  const containerColor = isLightPrimary
-    ? darkenHex(primary, 0.15)
-    : lightenHex(primary, 0.25);
-  const onPrimary = isLightPrimary ? "#1a1a1a" : "#ffffff";
-
-  const heroTextMain = isLightPrimary ? "#1a1a1a" : "#ffffff";
-  const heroTextMuted = isLightPrimary ? "rgba(26,26,26,0.7)" : "rgba(255,255,255,0.75)";
-  const heroTextFaint = isLightPrimary ? "rgba(26,26,26,0.5)" : "rgba(255,255,255,0.6)";
-  const heroGlassBg = isLightPrimary ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.15)";
+  // Hero text: on the photo (darkened by HERO_IMAGE_OVERLAY) it is white; on
+  // the gradient it is the fill's text colour, and the softer variants only
+  // get as transparent as the gradient allows.
+  const heroBackgrounds = [fill, container];
+  const heroVars: Record<string, string> = textOnPhoto
+    ? {
+        "--hero-text": "#ffffff",
+        "--hero-text-muted": "rgba(255,255,255,0.92)",
+        "--hero-text-faint": "rgba(255,255,255,0.85)",
+        "--hero-glass-bg": "rgba(255,255,255,0.15)",
+      }
+    : {
+        "--hero-text": on,
+        "--hero-text-muted": rgba(on, readableAlpha(on, heroBackgrounds, [0.75, 0.85, 0.92])),
+        "--hero-text-faint": rgba(on, readableAlpha(on, heroBackgrounds, [0.6, 0.7, 0.8, 0.9])),
+        "--hero-glass-bg": on === TEXT_ON_DARK_FILL ? "rgba(255,255,255,0.15)" : "rgba(0,0,0,0.08)",
+      };
 
   const inlineVars: Record<string, string> = {
-    "--color-primary": primary,
-    "--color-primary-container": containerColor,
-    "--color-primary-hover": darkenHex(primary, 0.2),
-    "--color-on-primary": onPrimary,
-    "--color-status-confirmed": primary,
-    "--hero-text": hasHeroImage ? "#ffffff" : heroTextMain,
-    "--hero-text-muted": hasHeroImage ? "rgba(255,255,255,0.75)" : heroTextMuted,
-    "--hero-text-faint": hasHeroImage ? "rgba(255,255,255,0.6)" : heroTextFaint,
-    "--hero-glass-bg": hasHeroImage ? "rgba(255,255,255,0.15)" : heroGlassBg,
+    "--color-primary": fill,
+    "--color-primary-container": container,
+    "--color-primary-hover": darkenHex(fill, 0.2),
+    "--color-on-primary": on,
+    ...heroVars,
   };
 
-  // Surfaces: explicit inline for light/dark. For "auto" they are left out of
-  // the inline styles and driven from the stylesheet (base + media query) —
-  // inline would otherwise always win and defeat the media query.
-  if (mode === "dark") Object.assign(inlineVars, DARK_SURFACE_VARS);
-  else if (mode === "light") Object.assign(inlineVars, LIGHT_SURFACE_VARS);
+  // Everything that depends on the scheme (surfaces, the accent) is inline
+  // for light and dark. For "auto" it is left out of the inline styles and
+  // driven from the stylesheet (base + media query): inline would otherwise
+  // always win and defeat the media query.
+  if (mode !== "auto") Object.assign(inlineVars, schemeVars(primary, mode));
 
   return {
     primaryColor: primary,
     themeMode: mode,
     inlineVars,
-    baseVars: mode === "auto" ? LIGHT_SURFACE_VARS : null,
-    autoDarkVars: mode === "auto" ? DARK_SURFACE_VARS : null,
+    baseVars: mode === "auto" ? schemeVars(primary, "light") : null,
+    autoDarkVars: mode === "auto" ? schemeVars(primary, "dark") : null,
   };
 }
+
+/** What the document behind the booking shell should look like. */
+export type BookingDocumentBackground = "surface" | "transparent";
 
 interface BookingStyleInput {
   scope: string; // CSS class name we wrap the booking page in
@@ -327,9 +509,19 @@ interface BookingStyleInput {
   // OS setting. They are NOT applied inline, so light is the default.
   autoDarkVars?: Record<string, string> | null;
   // Base CSS vars written to `.${scope}{}` in the stylesheet (not inline).
-  // Used by the admin preview's "auto" mode so the light defaults don't beat
-  // the dark media query the way inline styles would.
+  // Used by the "auto" mode so the light defaults don't beat the dark media
+  // query the way inline styles would.
   baseVars?: Record<string, string> | null;
+  /**
+   * Paints `html` and `body` to match the shell, for pages where the shell is
+   * the whole document (booking page, embed). "surface" follows the theme, so
+   * a dark embed has no light strip below its content; "transparent" lets the
+   * host page show through a seamless embed. Leave unset where the shell is
+   * part of another page (the admin preview).
+   */
+  documentBackground?: BookingDocumentBackground | null;
+  /** Needed with `documentBackground: "surface"`. */
+  themeMode?: BookingThemeMode | null;
 }
 
 export function buildScopedBookingCss({
@@ -340,8 +532,21 @@ export function buildScopedBookingCss({
   customCss,
   autoDarkVars,
   baseVars,
+  documentBackground,
+  themeMode,
 }: BookingStyleInput): string {
   const parts: string[] = [];
+
+  if (documentBackground === "transparent") {
+    parts.push(`html, body { background-color: transparent; }`);
+  } else if (documentBackground === "surface") {
+    const light = LIGHT_SURFACE_VARS["--color-surface"];
+    const dark = DARK_SURFACE_VARS["--color-surface"];
+    parts.push(`html, body { background-color: ${themeMode === "dark" ? dark : light}; }`);
+    if (themeMode === "auto") {
+      parts.push(`@media (prefers-color-scheme: dark) { html, body { background-color: ${dark}; } }`);
+    }
+  }
 
   if (baseVars && Object.keys(baseVars).length > 0) {
     const decls = Object.entries(baseVars)
@@ -361,6 +566,10 @@ export function buildScopedBookingCss({
     );
   }
 
+  // The focus line of an input is drawn in the primary colour, which may be
+  // close to invisible on the page; the accent is not.
+  parts.push(`.${scope} .input-underline:focus { border-bottom-color: var(--color-primary-text); }`);
+
   if (typeof cornerRadius === "number" && Number.isFinite(cornerRadius)) {
     const r = Math.max(0, Math.min(24, cornerRadius));
     // Apply to interactive surfaces (buttons + inputs + cards) but leave
@@ -373,21 +582,26 @@ export function buildScopedBookingCss({
     );
   }
 
-  // Button-style overrides target the .gradient-primary class used by the
-  // primary <Button variant="primary"> CTAs.
+  // Button styles restyle what a guest can press: the primary buttons and
+  // the selected day, time and party size. They used to match every
+  // `.gradient-primary`, and the hero carries that class too: its background
+  // went transparent and left white text on the light page. Text and outline
+  // use the accent (`--color-primary-text`), which is readable on the page
+  // surfaces in both schemes; the fill colour is not.
+  const pressable = `.${scope} button.gradient-primary, .${scope} a.gradient-primary`;
   if (buttonStyle === "outlined") {
     parts.push(
-      `.${scope} .gradient-primary {`,
+      `${pressable} {`,
       `  background: transparent !important;`,
-      `  color: var(--color-primary) !important;`,
-      `  border: 1px solid var(--color-primary) !important;`,
+      `  color: var(--color-primary-text) !important;`,
+      `  border: 1px solid var(--color-primary-text) !important;`,
       `}`,
     );
   } else if (buttonStyle === "soft") {
     parts.push(
-      `.${scope} .gradient-primary {`,
-      `  background: color-mix(in srgb, var(--color-primary) 15%, transparent) !important;`,
-      `  color: var(--color-primary) !important;`,
+      `${pressable} {`,
+      `  background: color-mix(in srgb, var(--color-primary-text) 15%, transparent) !important;`,
+      `  color: var(--color-primary-text) !important;`,
       `}`,
     );
   }

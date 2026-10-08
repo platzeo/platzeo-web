@@ -271,8 +271,8 @@ export function EventsList({ slug, heading, lang = "de" }: Props) {
             <div className="p-5">
               {done ? (
                 <div className="text-center py-6">
-                  <div className="w-12 h-12 rounded-full bg-[var(--color-primary)]/15 flex items-center justify-center mx-auto mb-3">
-                    <Check className="w-6 h-6 text-[var(--color-primary)]" />
+                  <div className="w-12 h-12 rounded-full bg-[var(--color-primary-text)]/15 flex items-center justify-center mx-auto mb-3">
+                    <Check className="w-6 h-6 text-[var(--color-primary-text)]" />
                   </div>
                   <p className="text-base font-semibold text-[var(--color-on-surface)] mb-1">
                     {t.doneTitle}
@@ -294,7 +294,7 @@ export function EventsList({ slug, heading, lang = "de" }: Props) {
                         onChange={(e) =>
                           setForm((f) => ({ ...f, firstName: e.target.value }))
                         }
-                        className="w-full text-sm bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary)]"
+                        className="w-full text-sm bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary-text)]"
                       />
                     </div>
                     <div>
@@ -307,7 +307,7 @@ export function EventsList({ slug, heading, lang = "de" }: Props) {
                         onChange={(e) =>
                           setForm((f) => ({ ...f, lastName: e.target.value }))
                         }
-                        className="w-full text-sm bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary)]"
+                        className="w-full text-sm bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary-text)]"
                       />
                     </div>
                   </div>
@@ -322,7 +322,7 @@ export function EventsList({ slug, heading, lang = "de" }: Props) {
                       onChange={(e) =>
                         setForm((f) => ({ ...f, email: e.target.value }))
                       }
-                      className="w-full text-sm bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary)]"
+                      className="w-full text-sm bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary-text)]"
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-3">
@@ -336,7 +336,7 @@ export function EventsList({ slug, heading, lang = "de" }: Props) {
                         onChange={(e) =>
                           setForm((f) => ({ ...f, phone: e.target.value }))
                         }
-                        className="w-full text-sm bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary)]"
+                        className="w-full text-sm bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary-text)]"
                       />
                     </div>
                     <div>
@@ -358,7 +358,7 @@ export function EventsList({ slug, heading, lang = "de" }: Props) {
                             ),
                           }))
                         }
-                        className="w-full text-sm bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary)]"
+                        className="w-full text-sm bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary-text)]"
                       />
                     </div>
                   </div>
@@ -373,7 +373,7 @@ export function EventsList({ slug, heading, lang = "de" }: Props) {
                       onChange={(e) =>
                         setForm((f) => ({ ...f, notes: e.target.value }))
                       }
-                      className="w-full text-sm bg-transparent border border-[var(--color-outline-variant)] rounded-md p-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary)]"
+                      className="w-full text-sm bg-transparent border border-[var(--color-outline-variant)] rounded-md p-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary-text)]"
                     />
                   </div>
                   {errorMsg && (

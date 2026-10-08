@@ -1,42 +1,83 @@
 import { describe, expect, it } from "vitest";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import {
+  BOOKING_FONTS,
   CUSTOM_CSS_MAX_LENGTH,
   DARK_SURFACE_VARS,
   DEFAULT_PRIMARY_COLOR,
+  HERO_IMAGE_OVERLAY,
   LIGHT_SURFACE_VARS,
+  MIN_TEXT_CONTRAST,
+  accentContrast,
   buildScopedBookingCss,
   computeBookingVars,
+  contrastRatio,
+  customCssProblem,
   darkenHex,
-  getFontHref,
   hexToRgb,
+  isBookingFont,
   isValidHex,
   lightenHex,
   luminance,
+  mixHex,
   normalizeHexInput,
   normalizeThemeMode,
+  primaryAccentColor,
+  primaryFillColors,
   sanitizeCustomCss,
 } from "@/lib/booking-styling";
 
-describe("getFontHref", () => {
-  it("returns a Google Fonts stylesheet for the offered fonts", () => {
-    for (const font of ["Inter", "DM Sans", "Playfair Display", "Lora", "Space Grotesk"]) {
-      expect(getFontHref(font), font).toMatch(/^https:\/\/fonts\.googleapis\.com\/css2\?family=/);
+// Every stylesheet carries this rule (the focus line of an input in the
+// readable accent colour); the tests below look at what comes on top of it.
+const FOCUS_RULE = ".s .input-underline:focus { border-bottom-color: var(--color-primary-text); }";
+const withoutFocusRule = (css: string) =>
+  css.split("\n").filter((line) => line !== FOCUS_RULE).join("\n");
+
+describe("booking fonts", () => {
+  it("offers the five fonts and nothing else", () => {
+    expect([...BOOKING_FONTS]).toEqual(["Inter", "DM Sans", "Playfair Display", "Lora", "Space Grotesk"]);
+    for (const font of BOOKING_FONTS) expect(isBookingFont(font), font).toBe(true);
+    for (const other of [null, undefined, "", "Comic Sans MS", "inter", "toString", "constructor"]) {
+      expect(isBookingFont(other), String(other)).toBe(false);
     }
   });
 
-  it("returns null for anything else", () => {
-    expect(getFontHref(null)).toBeNull();
-    expect(getFontHref(undefined)).toBeNull();
-    expect(getFontHref("")).toBeNull();
-    expect(getFontHref("Comic Sans MS")).toBeNull();
-    expect(getFontHref("inter")).toBeNull();
+  // AC-006: the fonts used to come from fonts.googleapis.com, which sent
+  // every visitor's IP address to Google. They are files of this app now.
+  it("declares every font with files of this app", () => {
+    const dir = path.join(process.cwd(), "components/booking/fonts");
+    const css = readFileSync(path.join(dir, "booking-fonts.css"), "utf8");
+    for (const font of BOOKING_FONTS) {
+      expect(css, font).toContain(`font-family: "${font}";`);
+    }
+    const urls = [...css.matchAll(/url\("([^"]+)"\)/g)].map((m) => m[1]);
+    expect(urls.length).toBe(BOOKING_FONTS.length * 2);
+    for (const url of urls) {
+      expect(url, url).toMatch(/^\.\/[a-z-]+\.woff2$/);
+      expect(existsSync(path.join(dir, url)), url).toBe(true);
+    }
   });
 
-  // The lookup table is a plain object, so names of Object.prototype members
-  // come back as functions instead of null.
-  it("returns null for names that exist on Object.prototype", () => {
-    expect(getFontHref("toString")).toBeNull();
-    expect(getFontHref("constructor")).toBeNull();
+  it("names no font host anywhere in the styling code or the page policy", () => {
+    const root = process.cwd();
+    for (const file of [
+      "lib/booking-styling.ts",
+      "components/booking/booking-page-shell.tsx",
+      "components/booking/fonts/booking-fonts.css",
+      "app/[slug]/manage/page.tsx",
+      "app/[slug]/verify/page.tsx",
+    ]) {
+      const text = readFileSync(path.join(root, file), "utf8");
+      expect(text, file).not.toMatch(/https?:\/\/fonts\.(googleapis|gstatic)\.com/);
+    }
+    // The CSP must not allow them either, or a later change could bring
+    // them back unnoticed. (Comments may mention the hosts.)
+    const config = readFileSync(path.join(root, "next.config.ts"), "utf8")
+      .split("\n")
+      .filter((line) => !line.trim().startsWith("//"))
+      .join("\n");
+    expect(config).not.toMatch(/fonts\.(googleapis|gstatic)\.com/);
   });
 });
 
@@ -106,6 +147,8 @@ describe("sanitizeCustomCss", () => {
     expect(sanitizeCustomCss("p{width:expr/* */ession(alert(1))}")).toBe("");
   });
 
+  // Rendering: what is already stored keeps working, including images from
+  // other servers. Saving refuses those, see customCssProblem below.
   it("allows http(s), relative and data:image urls only", () => {
     const allowed = [
       "p{background:url(https://cdn.example/a.png)}",
@@ -115,6 +158,7 @@ describe("sanitizeCustomCss", () => {
       "p{background:url(data:image/png;base64,AAAA)}",
     ];
     for (const css of allowed) expect(sanitizeCustomCss(css), css).toBe(css);
+    expect(sanitizeCustomCss("p{background:url(https://cdn.example/a.png)}", { allowExternalUrls: false })).toBe("");
 
     const rejected = [
       "p{background:url(data:text/html;base64,AAAA)}",
@@ -151,6 +195,45 @@ describe("sanitizeCustomCss", () => {
   // ("no scheme other than http(s) or data:image") is still not met.
   it("rejects a url() scheme that is split by a tab", () => {
     expect(sanitizeCustomCss("p{background:url('java\tscript:alert(1)')}")).toBe("");
+  });
+});
+
+describe("customCssProblem (what the admin is told on save)", () => {
+  it("accepts empty and ordinary CSS", () => {
+    for (const css of [null, undefined, "", "  ", "letter-spacing: 0.02em;", "h1 { text-transform: uppercase; }", 'p{background:url("/uploads/a.png")}', "p{background:url(data:image/png;base64,AAAA)}"]) {
+      expect(customCssProblem(css), String(css)).toBeNull();
+    }
+  });
+
+  // AC-020: a background image from another server hands every visitor's
+  // IP address to that server.
+  it("refuses addresses of other servers", () => {
+    for (const css of [
+      "background-image: url(https://example.com/track.png);",
+      "p{background:url('http://cdn.example/a.png')}",
+      "p{background:url(//cdn.example/a.png)}",
+    ]) {
+      expect(customCssProblem(css), css).toMatch(/keine Adressen anderer Server/);
+      expect(customCssProblem(css, { allowExternalUrls: true }), css).toBeNull();
+    }
+  });
+
+  // AC-012: the admin only saw "Validation failed".
+  it("says in German what is wrong", () => {
+    expect(customCssProblem("color: ;;; {{{ nonsense")).toMatch(/schließende Klammer/);
+    expect(customCssProblem("} body { display:none } .x {")).toMatch(/ohne passende öffnende/);
+    expect(customCssProblem("ul > li { margin: 0 }")).toMatch(/< und >/);
+    expect(customCssProblem("@import url(x.css);")).toMatch(/@import/);
+    expect(customCssProblem("p{content:'\\3c'}")).toMatch(/Schrägstrich/);
+    expect(customCssProblem("p{background:url(javascript:alert(1))}")).toMatch(/nicht erlaubte Anweisung/);
+    expect(customCssProblem('p{content:"open}')).toMatch(/nicht geschlossen/);
+    expect(customCssProblem("a".repeat(CUSTOM_CSS_MAX_LENGTH + 1))).toMatch(/zu lang/);
+  });
+
+  it("agrees with sanitizeCustomCss", () => {
+    for (const css of ["h1 { color: red }", "} x {", "p{background:url(https://a.example/b.png)}", "@import 'x';"]) {
+      expect(sanitizeCustomCss(css, { allowExternalUrls: false }) === css, css).toBe(customCssProblem(css) === null);
+    }
   });
 });
 
@@ -240,15 +323,27 @@ describe("computeBookingVars", () => {
 
   it("puts dark text on a light primary colour", () => {
     const vars = computeBookingVars({ primaryColor: "#ffe066", themeMode: "light", hasHeroImage: false });
-    expect(vars.inlineVars["--color-on-primary"]).toBe("#1a1a1a");
-    expect(vars.inlineVars["--hero-text"]).toBe("#1a1a1a");
+    expect(vars.inlineVars["--color-on-primary"]).toBe("#111111");
+    expect(vars.inlineVars["--hero-text"]).toBe("#111111");
     expect(vars.inlineVars["--color-primary-container"]).toBe(darkenHex("#ffe066", 0.15));
   });
 
   it("uses white hero text over a hero image even with a light colour", () => {
     const vars = computeBookingVars({ primaryColor: "#ffe066", themeMode: "light", hasHeroImage: true });
     expect(vars.inlineVars["--hero-text"]).toBe("#ffffff");
-    expect(vars.inlineVars["--color-on-primary"]).toBe("#1a1a1a");
+    expect(vars.inlineVars["--color-on-primary"]).toBe("#111111");
+  });
+
+  // "Nebeneinander" puts the text next to the photo, on the primary colour.
+  // It used to get the white of the photo heroes: white on a yellow panel.
+  it("keeps the fill's text colour when the hero text is beside the photo", () => {
+    const vars = computeBookingVars({
+      primaryColor: "#ffe066",
+      themeMode: "light",
+      hasHeroImage: true,
+      heroStyle: "sidebyside",
+    });
+    expect(vars.inlineVars["--hero-text"]).toBe("#111111");
   });
 
   it("sets surfaces inline for light and dark", () => {
@@ -264,8 +359,12 @@ describe("computeBookingVars", () => {
     const auto = computeBookingVars({ primaryColor: "#14422b", themeMode: "auto", hasHeroImage: false });
     expect(auto.themeMode).toBe("auto");
     expect(auto.inlineVars["--color-surface"]).toBeUndefined();
-    expect(auto.baseVars).toBe(LIGHT_SURFACE_VARS);
-    expect(auto.autoDarkVars).toBe(DARK_SURFACE_VARS);
+    // The accent differs per scheme too, so it must not be inline either.
+    expect(auto.inlineVars["--color-primary-text"]).toBeUndefined();
+    expect(auto.baseVars).toMatchObject(LIGHT_SURFACE_VARS);
+    expect(auto.autoDarkVars).toMatchObject(DARK_SURFACE_VARS);
+    expect(auto.baseVars?.["--color-primary-text"]).toBe(primaryAccentColor("#14422b", "light"));
+    expect(auto.autoDarkVars?.["--color-primary-text"]).toBe(primaryAccentColor("#14422b", "dark"));
   });
 
   it("treats an unknown theme as light", () => {
@@ -275,8 +374,8 @@ describe("computeBookingVars", () => {
 });
 
 describe("buildScopedBookingCss", () => {
-  it("emits nothing without settings", () => {
-    expect(buildScopedBookingCss({ scope: "s" })).toBe("");
+  it("emits only the focus rule without settings", () => {
+    expect(buildScopedBookingCss({ scope: "s" })).toBe(FOCUS_RULE);
   });
 
   it("scopes the font to the booking page", () => {
@@ -293,16 +392,40 @@ describe("buildScopedBookingCss", () => {
   });
 
   it("ignores a corner radius that is not a finite number", () => {
-    expect(buildScopedBookingCss({ scope: "s", cornerRadius: Number.NaN })).toBe("");
-    expect(buildScopedBookingCss({ scope: "s", cornerRadius: Number.POSITIVE_INFINITY })).toBe("");
-    expect(buildScopedBookingCss({ scope: "s", cornerRadius: null })).toBe("");
+    expect(buildScopedBookingCss({ scope: "s", cornerRadius: Number.NaN })).toBe(FOCUS_RULE);
+    expect(buildScopedBookingCss({ scope: "s", cornerRadius: Number.POSITIVE_INFINITY })).toBe(FOCUS_RULE);
+    expect(buildScopedBookingCss({ scope: "s", cornerRadius: null })).toBe(FOCUS_RULE);
   });
 
   it("styles the primary button for outlined and soft, and leaves filled alone", () => {
-    expect(buildScopedBookingCss({ scope: "s", buttonStyle: "outlined" })).toContain("border: 1px solid var(--color-primary)");
-    expect(buildScopedBookingCss({ scope: "s", buttonStyle: "soft" })).toContain("color-mix(in srgb, var(--color-primary) 15%, transparent)");
-    expect(buildScopedBookingCss({ scope: "s", buttonStyle: "filled" })).toBe("");
-    expect(buildScopedBookingCss({ scope: "s", buttonStyle: "anything" })).toBe("");
+    expect(buildScopedBookingCss({ scope: "s", buttonStyle: "outlined" })).toContain("border: 1px solid var(--color-primary-text)");
+    expect(buildScopedBookingCss({ scope: "s", buttonStyle: "soft" })).toContain("color-mix(in srgb, var(--color-primary-text) 15%, transparent)");
+    expect(buildScopedBookingCss({ scope: "s", buttonStyle: "filled" })).toBe(FOCUS_RULE);
+    expect(buildScopedBookingCss({ scope: "s", buttonStyle: "anything" })).toBe(FOCUS_RULE);
+  });
+
+  // AC-002: the rules used to match every `.gradient-primary`. The hero has
+  // that class as well, lost its background and kept its white text.
+  it("restyles buttons and links only, never the hero", () => {
+    for (const buttonStyle of ["outlined", "soft"]) {
+      const css = withoutFocusRule(buildScopedBookingCss({ scope: "s", buttonStyle }));
+      const selector = css.slice(0, css.indexOf("{")).trim();
+      expect(selector, buttonStyle).toBe(".s button.gradient-primary, .s a.gradient-primary");
+    }
+  });
+
+  // AC-018: a dark embed kept the light page background below its content,
+  // and a seamless one never showed the host page.
+  it("paints the document to match the shell when asked to", () => {
+    const light = LIGHT_SURFACE_VARS["--color-surface"];
+    const dark = DARK_SURFACE_VARS["--color-surface"];
+    expect(buildScopedBookingCss({ scope: "s", documentBackground: "surface", themeMode: "light" })).toContain(`html, body { background-color: ${light}; }`);
+    expect(buildScopedBookingCss({ scope: "s", documentBackground: "surface", themeMode: "dark" })).toContain(`html, body { background-color: ${dark}; }`);
+    const auto = buildScopedBookingCss({ scope: "s", documentBackground: "surface", themeMode: "auto" });
+    expect(auto).toContain(`html, body { background-color: ${light}; }`);
+    expect(auto).toContain(`@media (prefers-color-scheme: dark) { html, body { background-color: ${dark}; } }`);
+    expect(buildScopedBookingCss({ scope: "s", documentBackground: "transparent" })).toContain("html, body { background-color: transparent; }");
+    expect(buildScopedBookingCss({ scope: "s" })).not.toContain("html, body");
   });
 
   it("writes auto-mode surfaces as base rule plus dark media query", () => {
@@ -317,9 +440,9 @@ describe("buildScopedBookingCss", () => {
   });
 
   it("wraps accepted custom CSS in the scope and drops rejected custom CSS", () => {
-    expect(buildScopedBookingCss({ scope: "s", customCss: "h1 { color: red }" })).toBe(".s { h1 { color: red } }");
-    expect(buildScopedBookingCss({ scope: "s", customCss: "} body { display:none } .x {" })).toBe("");
-    expect(buildScopedBookingCss({ scope: "s", customCss: "</style><script>alert(1)</script>" })).toBe("");
+    expect(withoutFocusRule(buildScopedBookingCss({ scope: "s", customCss: "h1 { color: red }" }))).toBe(".s { h1 { color: red } }");
+    expect(buildScopedBookingCss({ scope: "s", customCss: "} body { display:none } .x {" })).toBe(FOCUS_RULE);
+    expect(buildScopedBookingCss({ scope: "s", customCss: "</style><script>alert(1)</script>" })).toBe(FOCUS_RULE);
   });
 
   it("keeps balanced braces overall", () => {
@@ -345,5 +468,157 @@ describe("buildScopedBookingCss", () => {
     });
     expect(css.toLowerCase()).not.toContain("</style");
     expect(css).not.toContain("<");
+  });
+});
+
+/* ── Readability of every design combination ─────────────────────────────
+ * AC-002, AC-005: "Umrandet" and "Sanft" made the restaurant name unreadable,
+ * and a dark brand colour on the dark theme gave 1.8:1 for the bookable days.
+ * The colours are computed, so they can be checked for every combination of
+ * theme, button style, hero style and photo with a spread of brand colours.
+ * ─────────────────────────────────────────────────────────────────────── */
+
+const PRIMARIES = [
+  DEFAULT_PRIMARY_COLOR, // the platzeo green
+  "#0f4c5c", // hafenkueche (seed), dark petrol
+  "#6b1f3a", // weinstube-rebstock (seed), wine red
+  "#b8860b", // bistro-morgenstund (seed), dark gold
+  "#000000",
+  "#1a1a2e",
+  "#2a6fb0", // mid blue: white text only just fits
+  "#777777", // mid grey: neither white nor black has 4.5:1
+  "#e06000", // orange
+  "#ff3b30", // signal red
+  "#00a86b", // jade
+  "#ffd400", // yellow
+  "#ffe066", // light yellow
+  "#f5f5dc", // beige
+  "#ffffff",
+];
+const THEMES = ["light", "dark", "auto"] as const;
+const BUTTON_STYLES = ["filled", "outlined", "soft"] as const;
+const HERO_STYLES = ["gradient", "fullwidth", "compact", "sidebyside"] as const;
+
+/** `rgba(r,g,b,a)` or `#rrggbb` painted over `bg`, as `#rrggbb`. */
+function over(color: string, bg: string): string {
+  if (color.startsWith("#")) return color;
+  const m = /^rgba\((\d+),(\d+),(\d+),([\d.]+)\)$/.exec(color);
+  if (!m) throw new Error(`unexpected colour ${color}`);
+  const hex = `#${[m[1], m[2], m[3]].map((c) => Number(c).toString(16).padStart(2, "0")).join("")}`;
+  return mixHex(hex, bg, Number(m[4]));
+}
+
+describe("readable colours for every design combination", () => {
+  it("has a fill, a gradient end and a text colour with 4.5:1 for every primary", () => {
+    for (const primary of PRIMARIES) {
+      const { fill, container, on } = primaryFillColors(primary);
+      expect(contrastRatio(on, fill), `${primary} fill ${fill}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+      expect(contrastRatio(on, container), `${primary} container ${container}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+    }
+  });
+
+  it("leaves a colour that already works untouched", () => {
+    expect(primaryFillColors(DEFAULT_PRIMARY_COLOR)).toEqual({
+      fill: DEFAULT_PRIMARY_COLOR,
+      container: lightenHex(DEFAULT_PRIMARY_COLOR, 0.25),
+      on: "#ffffff",
+    });
+    expect(primaryAccentColor(DEFAULT_PRIMARY_COLOR, "light")).toBe(DEFAULT_PRIMARY_COLOR);
+    // Only the unreadable mid-tones are moved, and only a little.
+    expect(primaryFillColors("#ffd400").fill).toBe("#ffd400");
+    expect(primaryFillColors("#6b1f3a").fill).toBe("#6b1f3a");
+  });
+
+  it("makes the accent readable on every surface and tint of both schemes", () => {
+    for (const primary of PRIMARIES) {
+      for (const scheme of ["light", "dark"] as const) {
+        const accent = primaryAccentColor(primary, scheme);
+        expect(isValidHex(accent)).toBe(true);
+        expect(accentContrast(accent, scheme), `${primary} ${scheme} → ${accent}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+      }
+    }
+    // The case from the audit: 1.8:1 for the bookable days of hafenkueche.
+    expect(contrastRatio("#0f4c5c", DARK_SURFACE_VARS["--color-surface-container-low"])).toBeLessThan(2.5);
+    expect(accentContrast(primaryAccentColor("#0f4c5c", "dark"), "dark")).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+  });
+
+  it("keeps all text readable for every theme, button style, hero style and photo", () => {
+    let combinations = 0;
+    for (const primaryColor of PRIMARIES) {
+      for (const themeMode of THEMES) {
+        for (const buttonStyle of BUTTON_STYLES) {
+          for (const heroStyle of HERO_STYLES) {
+            for (const hasHeroImage of [false, true]) {
+              combinations++;
+              const label = `${primaryColor} ${themeMode} ${buttonStyle} ${heroStyle} ${hasHeroImage ? "photo" : "no photo"}`;
+              // "Nebeneinander" without a photo falls back to the gradient hero.
+              const effectiveHero = heroStyle === "sidebyside" && !hasHeroImage ? "gradient" : heroStyle;
+              const vars = computeBookingVars({ primaryColor, themeMode, hasHeroImage, heroStyle: effectiveHero });
+              const inline = vars.inlineVars;
+              const fill = inline["--color-primary"];
+              const container = inline["--color-primary-container"];
+
+              // Filled things: buttons with "filled", and always the step
+              // circle, the done tick and the hero without a photo.
+              for (const bg of [fill, container]) {
+                expect(contrastRatio(inline["--color-on-primary"], bg), `${label}: on-primary on ${bg}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+              }
+
+              // Hero: title, welcome text and address.
+              const textOnPhoto = hasHeroImage && effectiveHero !== "sidebyside";
+              const heroBackgrounds = textOnPhoto
+                ? // Worst case behind white text: a white photo under the overlay.
+                  [mixHex("#000000", "#ffffff", HERO_IMAGE_OVERLAY)]
+                : [fill, container];
+              for (const bg of heroBackgrounds) {
+                for (const name of ["--hero-text", "--hero-text-muted", "--hero-text-faint"]) {
+                  expect(contrastRatio(over(inline[name], bg), bg), `${label}: ${name} on ${bg}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+                }
+              }
+
+              // Accent text (links, active step, bookable days, "outlined" and
+              // "soft" buttons) and the page text, per scheme.
+              const schemes =
+                themeMode === "auto"
+                  ? ([["light", vars.baseVars], ["dark", vars.autoDarkVars]] as const)
+                  : ([[themeMode, inline]] as const);
+              for (const [scheme, schemeVars] of schemes) {
+                expect(schemeVars, label).toBeTruthy();
+                const v = schemeVars as Record<string, string>;
+                const accent = v["--color-primary-text"];
+                const surfaces = [
+                  v["--color-surface"],
+                  v["--color-surface-container-lowest"],
+                  v["--color-surface-container-low"],
+                  v["--color-surface-container"],
+                ];
+                for (const bg of surfaces) {
+                  expect(contrastRatio(accent, bg), `${label} ${scheme}: accent on ${bg}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+                  // Bookable day (10 %, 20 % on hover) and "soft" button (15 %).
+                  for (const tint of [0.1, 0.15, 0.2]) {
+                    expect(contrastRatio(accent, mixHex(accent, bg, tint)), `${label} ${scheme}: accent on its ${tint} tint over ${bg}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+                  }
+                  expect(contrastRatio(v["--color-on-surface"], bg), `${label} ${scheme}: text on ${bg}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+                  expect(contrastRatio(v["--color-on-surface-variant"], bg), `${label} ${scheme}: secondary text on ${bg}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+                  expect(contrastRatio(v["--color-error"], bg), `${label} ${scheme}: error text on ${bg}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+                }
+              }
+
+              // The stylesheet for this combination only ever recolours
+              // buttons and links, and does so with the accent.
+              const css = buildScopedBookingCss({
+                scope: "s",
+                buttonStyle,
+                baseVars: vars.baseVars,
+                autoDarkVars: vars.autoDarkVars,
+              });
+              expect(css, label).not.toMatch(/\.s \.gradient-primary\s*\{/);
+              if (buttonStyle !== "filled") expect(css, label).toContain("color: var(--color-primary-text) !important;");
+            }
+          }
+        }
+      }
+    }
+    expect(combinations).toBe(PRIMARIES.length * 3 * 3 * 4 * 2);
   });
 });

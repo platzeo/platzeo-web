@@ -9,7 +9,7 @@ import {
   optionListSchema,
 } from "@/lib/booking-fields";
 import { z } from "zod";
-import { CUSTOM_CSS_MAX_LENGTH, isBookingFont, sanitizeCustomCss } from "@/lib/booking-styling";
+import { customCssProblem, isBookingFont } from "@/lib/booking-styling";
 
 // ── Reusable field schemas ──────────────────────────────────────────
 
@@ -299,7 +299,11 @@ export const restaurantUpdateSchema = z.object({
   cornerRadius: z.number().int().min(0).max(24).optional(),
   buttonStyle: z.enum(["filled", "outlined", "soft"]).optional(),
   heroStyle: z.enum(["gradient", "fullwidth", "compact", "sidebyside"]).optional(),
-  customCss: z.string().max(CUSTOM_CSS_MAX_LENGTH, "CSS ist zu lang").nullable().optional().refine((v) => v == null || v.trim() === "" || sanitizeCustomCss(v) === v, { message: "Ungültiges CSS" }),
+  // The message names what is wrong (customCssProblem), not just "invalid".
+  customCss: z.string().nullable().optional().superRefine((v, ctx) => {
+    const problem = customCssProblem(v);
+    if (problem) ctx.addIssue({ code: "custom", message: problem });
+  }),
   // Content & Text
   pageTitle: boundedText("Der Seitentitel", BOOKING_TEXT_LIMITS.pageTitle),
   welcomeText: boundedText("Der Willkommenstext", BOOKING_TEXT_LIMITS.welcomeText),
