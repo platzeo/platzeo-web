@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { staffDevices, oauthTokens } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
+import { apiError } from "@/lib/api-errors";
 import { devicePermissions, isUuid, membershipPermissions } from "@/lib/permissions/access";
 import { DEVICE_PERMISSIONS, isPermission, type Permission } from "@/lib/permissions/catalogue";
 import { grantCheck, loadMember } from "@/lib/permissions/team";
@@ -56,7 +57,7 @@ export async function PATCH(
     : [];
 
   if (!device) {
-    return notFound("Device not found");
+    return notFound("Gerät nicht gefunden");
   }
 
   const update: Record<string, unknown> = {};
@@ -118,7 +119,7 @@ export async function PATCH(
   }
 
   if (Object.keys(update).length === 0) {
-    return Response.json({ error: "No changes" }, { status: 400 });
+    return apiError("NO_CHANGES");
   }
 
   const [updated] = await db
@@ -180,7 +181,7 @@ export async function DELETE(
     : [];
 
   if (!device) {
-    return notFound("Device not found");
+    return notFound("Gerät nicht gefunden");
   }
 
   await db

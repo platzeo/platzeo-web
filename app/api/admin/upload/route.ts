@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { restaurants } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
+import { apiError, validationError } from "@/lib/api-errors";
 import { recordEvent } from "@/lib/events";
 import { mkdir, unlink, writeFile } from "fs/promises";
 import path from "path";
@@ -59,7 +60,7 @@ export async function POST(request: NextRequest) {
 
   // Every refusal is a 400 with a German sentence: the upload field shows
   // `error` as it is.
-  const refuse = (error: string) => Response.json({ error }, { status: 400 });
+  const refuse = (error: string) => apiError("UPLOAD_REFUSED", { error });
 
   const formData = await request.formData().catch(() => null);
   const file = formData?.get("file");
@@ -143,7 +144,7 @@ export async function DELETE(request: NextRequest) {
     body && typeof body === "object" ? (body as { type?: unknown }).type : null;
 
   if (typeof type !== "string" || !isImageType(type)) {
-    return Response.json({ error: "Unbekannte Bildart." }, { status: 400 });
+    return validationError({ type: "Diese Bildart gibt es nicht." });
   }
 
   // Try to delete both possible file extensions

@@ -13,7 +13,7 @@ export async function DELETE(
   if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
-  if (!isUuid(id)) return notFound("API key not found");
+  if (!isUuid(id)) return notFound("API-Schlüssel nicht gefunden");
 
   const [updated] = await db
     .update(apiKeys)
@@ -22,7 +22,7 @@ export async function DELETE(
     .returning({ id: apiKeys.id, name: apiKeys.name });
 
   if (!updated) {
-    return notFound("API key not found");
+    return notFound("API-Schlüssel nicht gefunden");
   }
 
   await recordEvent(ctx, {

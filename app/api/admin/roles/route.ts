@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { customRoles } from "@/lib/db/schema";
 import { isUniqueViolation } from "@/lib/account";
 import { authorize } from "@/lib/permissions/authorize";
+import { apiError, validationError } from "@/lib/api-errors";
 import { recordEvent, change } from "@/lib/events";
 import {
   PERMISSIONS,
@@ -71,15 +72,15 @@ export async function POST(request: Request) {
 
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body !== "object") {
-    return Response.json({ error: "Ungültige Anfrage" }, { status: 400 });
+    return apiError("INVALID_JSON");
   }
   const name = customRoleNameSchema.safeParse(body.name);
   if (!name.success) {
-    return Response.json({ error: name.error.issues[0]?.message ?? "Ungültiger Name" }, { status: 400 });
+    return validationError({ name: name.error.issues[0]?.message ?? "Bitte geben Sie einen Namen ein." });
   }
   const description = customRoleDescriptionSchema.safeParse(body.description ?? "");
   if (!description.success) {
-    return Response.json({ error: "Die Beschreibung ist zu lang." }, { status: 400 });
+    return validationError({ description: "Die Beschreibung ist zu lang." });
   }
   const permissions = parseCustomRolePermissions(body.permissions);
   if (permissions instanceof Response) return permissions;

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { authorize, forbidden } from "@/lib/permissions/authorize";
-import { zodFieldErrors } from "@/lib/validations";
+import { validationError } from "@/lib/api-errors";
 import {
   PUSH_PLATFORMS,
   deletePushToken,
@@ -65,10 +65,7 @@ export async function PUT(request: Request) {
 
   const parsed = putSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
-    return Response.json(
-      { error: "Validation failed", errors: zodFieldErrors(parsed.error) },
-      { status: 400 },
-    );
+    return validationError(parsed.error);
   }
   await registerPushToken({
     deviceId: caller.deviceId,

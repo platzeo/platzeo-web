@@ -3,8 +3,9 @@ import { db } from "@/lib/db";
 import { tables, areas, tags } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
+import { readJson, validationError } from "@/lib/api-errors";
 import { belongsToRestaurant } from "@/lib/permissions/ownership";
-import { tableSchema, zodFieldErrors } from "@/lib/validations";
+import { tableSchema } from "@/lib/validations";
 import { recordEvent, initial } from "@/lib/events";
 import { tableNameTakenResponse } from "@/lib/table-name";
 import { tableNameTaken } from "@/lib/table-name-check";
@@ -40,14 +41,12 @@ export async function POST(request: NextRequest) {
   const ctx = await authorize("tables.manage");
   if (ctx instanceof Response) return ctx;
 
-  const body = await request.json();
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
 
   const parsed = tableSchema.safeParse(body);
   if (!parsed.success) {
-    return Response.json(
-      { error: "Validation failed", errors: zodFieldErrors(parsed.error) },
-      { status: 400 }
-    );
+    return validationError(parsed.error);
   }
 
   const data = parsed.data;
@@ -60,22 +59,13 @@ export async function POST(request: NextRequest) {
 
   // Ids that get stored as references must be the caller's own.
   if (!(await belongsToRestaurant(areas, data.areaId, ctx.restaurantId))) {
-    return Response.json(
-      { error: "Bereich nicht gefunden", errors: { areaId: "Bereich nicht gefunden" } },
-      { status: 400 }
-    );
+    return validationError({ areaId: "Bereich nicht gefunden" });
   }
   if (!(await belongsToRestaurant(tags, data.tags, ctx.restaurantId))) {
-    return Response.json(
-      { error: "Tag nicht gefunden", errors: { tags: "Tag nicht gefunden" } },
-      { status: 400 }
-    );
+    return validationError({ tags: "Tag nicht gefunden" });
   }
   if (!(await belongsToRestaurant(tables, data.combinableWith, ctx.restaurantId))) {
-    return Response.json(
-      { error: "Tisch nicht gefunden", errors: { combinableWith: "Tisch nicht gefunden" } },
-      { status: 400 }
-    );
+    return validationError({ combinableWith: "Tisch nicht gefunden" });
   }
 
   const [table] = await db

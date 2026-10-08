@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { customRoles, userRestaurants } from "@/lib/db/schema";
 import { isUniqueViolation } from "@/lib/account";
 import { authorize, notFound } from "@/lib/permissions/authorize";
+import { apiError, validationError } from "@/lib/api-errors";
 import { recordEvent, change, diff } from "@/lib/events";
 import {
   customRoleDescriptionSchema,
@@ -32,21 +33,21 @@ export async function PATCH(request: Request, { params }: Params) {
 
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body !== "object") {
-    return Response.json({ error: "Ungültige Anfrage" }, { status: 400 });
+    return apiError("INVALID_JSON");
   }
 
   const updates: Partial<typeof customRoles.$inferInsert> = {};
   if (body.name !== undefined) {
     const name = customRoleNameSchema.safeParse(body.name);
     if (!name.success) {
-      return Response.json({ error: name.error.issues[0]?.message ?? "Ungültiger Name" }, { status: 400 });
+      return validationError({ name: name.error.issues[0]?.message ?? "Bitte geben Sie einen Namen ein." });
     }
     updates.name = name.data;
   }
   if (body.description !== undefined) {
     const description = customRoleDescriptionSchema.safeParse(body.description);
     if (!description.success) {
-      return Response.json({ error: "Die Beschreibung ist zu lang." }, { status: 400 });
+      return validationError({ description: "Die Beschreibung ist zu lang." });
     }
     updates.description = description.data;
   }
@@ -58,7 +59,7 @@ export async function PATCH(request: Request, { params }: Params) {
     updates.permissions = parsed;
   }
   if (Object.keys(updates).length === 0) {
-    return Response.json({ error: "Keine Änderungen" }, { status: 400 });
+    return apiError("NO_CHANGES");
   }
 
   // The caller must cover the role as it is and as it will be: otherwise

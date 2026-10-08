@@ -1,4 +1,5 @@
 import { type NextRequest } from "next/server";
+import { apiError } from "@/lib/api-errors";
 import { db } from "@/lib/db";
 import {
   reservations,
@@ -39,10 +40,7 @@ export async function GET(request: NextRequest) {
   const excludeId = request.nextUrl.searchParams.get("exclude");
 
   if (!date || !time) {
-    return Response.json(
-      { error: "date and time query parameters are required" },
-      { status: 400 },
-    );
+    return apiError("MISSING_PARAMETER", { error: "Bitte geben Sie Datum und Uhrzeit an (date, time)." });
   }
 
   const partySize = partySizeStr ? parseInt(partySizeStr, 10) : 0;

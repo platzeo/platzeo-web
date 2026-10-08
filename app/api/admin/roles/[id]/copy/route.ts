@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { customRoles } from "@/lib/db/schema";
 import { isUniqueViolation } from "@/lib/account";
 import { authorize, notFound } from "@/lib/permissions/authorize";
+import { validationError } from "@/lib/api-errors";
 import { accessToRestaurant, isUuid } from "@/lib/permissions/access";
 import { grantCheck, loadCustomRole, roleNameTaken } from "@/lib/permissions/team";
 import { recordEvent, change } from "@/lib/events";
@@ -23,13 +24,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   const targetId = body?.restaurantId;
   if (!isUuid(targetId)) {
-    return Response.json({ error: "restaurantId fehlt oder ist ungültig" }, { status: 400 });
+    return validationError({ restaurantId: "Bitte wählen Sie das Zielrestaurant." });
   }
   if (targetId === ctx.restaurantId) {
-    return Response.json(
-      { error: "Bitte wählen Sie ein anderes Restaurant als Ziel." },
-      { status: 400 },
-    );
+    return validationError({ restaurantId: "Bitte wählen Sie ein anderes Restaurant als Ziel." });
   }
 
   // What the caller holds in the target restaurant, resolved the same way as

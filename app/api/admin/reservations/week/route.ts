@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { reservations, guests, tables as tablesSchema, shifts } from "@/lib/db/schema";
 import { eq, and, gte, lte } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
+import { apiError } from "@/lib/api-errors";
 import { clampToReservationWindow, guestOnReservation } from "@/lib/permissions/day-plan";
 import { reservationTableIds } from "@/lib/table-state";
 
@@ -15,10 +16,9 @@ export async function GET(request: NextRequest) {
   const to = request.nextUrl.searchParams.get("to");
 
   if (!from || !to) {
-    return Response.json(
-      { error: "from and to query parameters are required" },
-      { status: 400 },
-    );
+    return apiError("MISSING_PARAMETER", {
+      error: "Bitte geben Sie den Zeitraum an (from, to).",
+    });
   }
 
   // Day plan: without reservations.read_all only the part of the range that

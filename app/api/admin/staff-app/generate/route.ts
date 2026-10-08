@@ -6,6 +6,7 @@ import { personName } from "@/lib/events/actor";
 import { eq, and } from "drizzle-orm";
 import { hashToken } from "@/lib/security";
 import { authorize, notFound } from "@/lib/permissions/authorize";
+import { apiError, validationError } from "@/lib/api-errors";
 import { devicePermissions, isUuid, membershipPermissions } from "@/lib/permissions/access";
 import {
   DEVICE_PERMISSIONS,
@@ -33,7 +34,7 @@ function parseDevicePermissions(
   if (!Array.isArray(input)) {
     return {
       ok: false,
-      response: Response.json({ error: "permissions muss eine Liste sein" }, { status: 400 }),
+      response: validationError({ permissions: "Die Berechtigungen müssen als Liste angegeben werden." }),
     };
   }
   const unknown = input.filter((p) => !isPermission(p));
@@ -86,7 +87,7 @@ export async function POST(request: Request) {
   let targetUserId = typeof body?.userId === "string" ? body.userId : null;
 
   if (!targetDeviceId && !targetUserId) {
-    return Response.json({ error: "userId or deviceId is required" }, { status: 400 });
+    return apiError("MISSING_PARAMETER", { error: "Bitte wählen Sie eine Person oder ein Gerät." });
   }
   const wanted = parseDevicePermissions(body?.permissions);
   if (!wanted.ok) return wanted.response;
@@ -106,15 +107,15 @@ export async function POST(request: Request) {
           .limit(1)
       : [];
 
-    if (!device) return notFound("Device not found");
+    if (!device) return notFound("Gerät nicht gefunden");
     if (wanted.value === undefined) {
       deviceSet = device.permissions === null ? null : sanitizePermissions(device.permissions);
     }
     if (device.lockedAt) {
-      return Response.json(
-        { error: "Device is locked. Unlock it before re-authenticating." },
-        { status: 409 }
-      );
+      return apiError("DEVICE_LOCKED", {
+        status: 409,
+        error: "Dieses Gerät ist gesperrt. Bitte entsperren Sie es, bevor Sie es neu anmelden.",
+      });
     }
     targetUserId = device.userId;
     rePairedDevice = device.name || device.model || "Gerät";
@@ -123,7 +124,7 @@ export async function POST(request: Request) {
   // The person must be a member of THIS restaurant. Anybody else, including
   // members of other restaurants, is "not found".
   const member = await loadMember(ctx.restaurantId, targetUserId!);
-  if (!member) return notFound("User not found in this restaurant");
+  if (!member) return notFound("Diese Person gehört nicht zum Team des Restaurants.");
 
   // No login for somebody who holds more than the caller.
   if (!canManageMember(ctx.permissions, member)) return cannotManageMember();

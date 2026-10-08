@@ -10,6 +10,7 @@ import {
 } from "@/lib/db/schema";
 import { eq, and, inArray, ne, sql } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
+import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import type { RestaurantPermission } from "@/lib/permissions/catalogue";
 import { canSeeReservationDate, guestOnReservation } from "@/lib/permissions/day-plan";
 import {
@@ -19,7 +20,6 @@ import {
   sendBookingChangedEmail,
 } from "@/lib/email";
 import { dispatchWebhook, type WebhookEvent } from "@/lib/webhooks";
-import { zodFieldErrors } from "@/lib/validations";
 import { recordEvent, recordReservationChanged } from "@/lib/events";
 import { releaseReservationQuota, restoreReservationQuota } from "@/lib/billing/quota";
 import {
@@ -42,6 +42,8 @@ import { isPlaceholderEmail } from "@/lib/guest-placeholder";
 import { isDateStr } from "@/lib/dates";
 import { appBaseUrl, generateSecureToken, hashToken } from "@/lib/security";
 
+const RESERVATION_NOT_FOUND = "Reservierung nicht gefunden";
+
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -51,6 +53,7 @@ export async function GET(
   const { restaurantId } = ctx;
 
   const { id } = await params;
+  if (!isUuid(id)) return notFound(RESERVATION_NOT_FOUND);
 
   const [row] = await db
     .select({
@@ -71,7 +74,7 @@ export async function GET(
 
   // Outside the day plan a reservation is answered like a missing one.
   if (!row || !canSeeReservationDate(ctx, row.reservation.date)) {
-    return notFound("Not found");
+    return notFound(RESERVATION_NOT_FOUND);
   }
 
   return Response.json({
@@ -158,6 +161,7 @@ export async function PATCH(
   const { restaurantId } = ctx;
 
   const { id } = await params;
+  if (!isUuid(id)) return notFound(RESERVATION_NOT_FOUND);
 
   const [existing] = await db
     .select()
@@ -166,17 +170,15 @@ export async function PATCH(
     .limit(1);
   // Outside the day plan a reservation is answered like a missing one.
   if (!existing || !canSeeReservationDate(ctx, existing.date)) {
-    return notFound("Reservation not found");
+    return notFound(RESERVATION_NOT_FOUND);
   }
 
-  const body = await request.json();
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
 
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
-    return Response.json(
-      { error: "Validation failed", errors: zodFieldErrors(parsed.error) },
-      { status: 400 },
-    );
+    return validationError(parsed.error);
   }
   const data = parsed.data;
 
@@ -265,7 +267,7 @@ export async function PATCH(
     .where(eq(tables.restaurantId, restaurantId));
   const tableById = new Map(restaurantTables.map((t) => [t.id, t]));
   if (updates.tableId !== undefined && nextTableIds.some((tableId) => !tableById.has(tableId))) {
-    return Response.json({ error: "Invalid table" }, { status: 400 });
+    return apiError("INVALID_TABLE");
   }
 
   const sameTables =
@@ -425,13 +427,16 @@ export async function PATCH(
     });
   } catch (err) {
     if (err instanceof BookingConflictError) {
-      return Response.json({ error: err.message }, { status: err.status });
+      return apiError(err.status === 400 ? "INVALID_TABLE" : "TABLE_NOT_AVAILABLE", {
+        ...(err.status === 400 ? {} : { error: err.message }),
+        status: err.status,
+      });
     }
     throw err;
   }
 
   if (!updated) {
-    return notFound("Reservation not found");
+    return notFound(RESERVATION_NOT_FOUND);
   }
 
   const statusChanged = data.status !== undefined && data.status !== existing.status;

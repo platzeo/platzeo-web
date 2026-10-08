@@ -9,12 +9,13 @@ import {
 } from "@/lib/db/schema";
 import { eq, and, sql, inArray, getTableColumns, gt, gte, lte, desc } from "drizzle-orm";
 import { authorize, type RestaurantContext } from "@/lib/permissions/authorize";
+import { apiError, readJson, validationError } from "@/lib/api-errors";
 import {
   canSeeReservationDate,
   guestOnReservation,
   reservationWindow,
 } from "@/lib/permissions/day-plan";
-import { adminReservationApiSchema, zodFieldErrors } from "@/lib/validations";
+import { adminReservationApiSchema } from "@/lib/validations";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { recordEvent, recordReservationCreated } from "@/lib/events";
 import {
@@ -135,10 +136,7 @@ export async function GET(request: NextRequest) {
 
   const date = request.nextUrl.searchParams.get("date");
   if (!date) {
-    return Response.json(
-      { error: "date query parameter is required" },
-      { status: 400 },
-    );
+    return apiError("MISSING_PARAMETER", { error: "Bitte geben Sie ein Datum an (date)." });
   }
   // Day plan: without reservations.read_all only today is visible.
   if (!canSeeReservationDate(ctx, date)) {
@@ -176,14 +174,12 @@ export async function POST(request: NextRequest) {
   if (ctx instanceof Response) return ctx;
   const { restaurantId } = ctx;
 
-  const body = await request.json();
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
 
   const parsed = adminReservationApiSchema.safeParse(body);
   if (!parsed.success) {
-    return Response.json(
-      { error: "Validation failed", errors: zodFieldErrors(parsed.error) },
-      { status: 400 },
-    );
+    return validationError(parsed.error);
   }
 
   const { date, time, partySize } = parsed.data;
@@ -208,10 +204,7 @@ export async function POST(request: NextRequest) {
     const key = phoneOnlyGuestEmail(givenPhone, guestFirstName, guestLastName);
     if (!key) {
       const message = "Bitte geben Sie eine E-Mail-Adresse oder eine Telefonnummer an";
-      return Response.json(
-        { error: message, errors: { guestEmail: message, guestPhone: message } },
-        { status: 400 },
-      );
+      return validationError({ guestEmail: message, guestPhone: message }, { error: message });
     }
     guestKind = "phone";
     guestEmail = key;
@@ -253,7 +246,7 @@ export async function POST(request: NextRequest) {
     ...new Set([...(requestedTableId ? [requestedTableId] : []), ...requestedCombined]),
   ];
   if (referencedIds.some((id) => !UUID_RE.test(id))) {
-    return Response.json({ error: "Invalid table" }, { status: 400 });
+    return apiError("INVALID_TABLE");
   }
 
   const slotStart = timeToMinutes(time);
@@ -484,7 +477,10 @@ export async function POST(request: NextRequest) {
     });
   } catch (err) {
     if (err instanceof BookingConflictError) {
-      return Response.json({ error: err.message }, { status: err.status });
+      return apiError(err.status === 400 ? "INVALID_TABLE" : "TABLE_NOT_AVAILABLE", {
+        ...(err.status === 400 ? {} : { error: err.message }),
+        status: err.status,
+      });
     }
     throw err;
   }

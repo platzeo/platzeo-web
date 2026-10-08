@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { restaurantClosures } from "@/lib/db/schema";
 import { authorize } from "@/lib/permissions/authorize";
+import { apiError } from "@/lib/api-errors";
 import { change, recordEvent } from "@/lib/events";
 import { addDaysStr, todayStr } from "@/lib/dates";
 
@@ -44,7 +45,7 @@ function label(row: { startDate: string; endDate: string }): string {
 }
 
 function refuse(error: string, status = 400): Response {
-  return Response.json({ error }, { status });
+  return apiError(status === 404 ? "NOT_FOUND" : "VALIDATION_FAILED", { error, status });
 }
 
 /** Closures that are not over yet, earliest first. */
@@ -126,7 +127,7 @@ export async function DELETE(request: NextRequest) {
   if (ctx instanceof Response) return ctx;
 
   const id = new URL(request.url).searchParams.get("id") ?? "";
-  if (!z.string().uuid().safeParse(id).success) return refuse("Unbekannter Eintrag.");
+  if (!z.string().uuid().safeParse(id).success) return refuse("Dieser Eintrag existiert nicht mehr.", 404);
 
   const [row] = await db
     .delete(restaurantClosures)

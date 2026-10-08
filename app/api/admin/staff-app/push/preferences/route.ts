@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { authorize, forbidden } from "@/lib/permissions/authorize";
-import { zodFieldErrors } from "@/lib/validations";
+import { validationError } from "@/lib/api-errors";
 import { getPushPreferences, setPushPreferences } from "@/lib/events/push/tokens";
 
 /**
@@ -45,10 +45,7 @@ export async function PATCH(request: Request) {
 
   const parsed = patchSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
-    return Response.json(
-      { error: "Validation failed", errors: zodFieldErrors(parsed.error) },
-      { status: 400 },
-    );
+    return validationError(parsed.error);
   }
   return Response.json({ preferences: await setPushPreferences(caller.deviceId, parsed.data) });
 }

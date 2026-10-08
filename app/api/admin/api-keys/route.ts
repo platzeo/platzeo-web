@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { apiKeys } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
+import { apiError, validationError } from "@/lib/api-errors";
 import { API_KEY_PERMISSIONS, isPermission, type Permission } from "@/lib/permissions/catalogue";
 import { grantCheck } from "@/lib/permissions/team";
 import { generateSecureToken, hashToken } from "@/lib/security";
@@ -54,27 +55,21 @@ export async function POST(request: NextRequest) {
   try {
     body = await request.json();
   } catch {
-    return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+    return apiError("INVALID_JSON");
   }
   if (!body || typeof body !== "object") {
-    return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+    return apiError("INVALID_JSON");
   }
 
   const name = typeof body.name === "string" ? body.name.trim() : "";
   if (!name || name.length === 0 || name.length > 100) {
-    return Response.json(
-      { error: "Name is required and must be at most 100 characters" },
-      { status: 400 }
-    );
+    return validationError({ name: "Bitte geben Sie einen Namen mit höchstens 100 Zeichen ein." });
   }
 
   let scopes = DEFAULT_SCOPES;
   if (body.scopes !== undefined) {
     if (!Array.isArray(body.scopes) || body.scopes.length === 0) {
-      return Response.json(
-        { error: "scopes muss eine Liste mit mindestens einem Eintrag sein" },
-        { status: 400 }
-      );
+      return validationError({ scopes: "Bitte wählen Sie mindestens einen Bereich." });
     }
     const unknown = body.scopes.filter((s) => !isPermission(s));
     if (unknown.length > 0) {
@@ -104,10 +99,7 @@ export async function POST(request: NextRequest) {
   if (body.expiresAt !== undefined && body.expiresAt !== null) {
     const parsed = typeof body.expiresAt === "string" ? new Date(body.expiresAt) : null;
     if (!parsed || Number.isNaN(parsed.getTime()) || parsed.getTime() <= Date.now()) {
-      return Response.json(
-        { error: "expiresAt muss ein Zeitpunkt in der Zukunft sein" },
-        { status: 400 }
-      );
+      return validationError({ expiresAt: "Das Ablaufdatum muss in der Zukunft liegen." });
     }
     expiresAt = parsed;
   }

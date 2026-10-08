@@ -4,6 +4,7 @@ import { passwordResetTokens, users } from "@/lib/db/schema";
 import { sendInviteToUser } from "@/lib/account";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { authorize, notFound } from "@/lib/permissions/authorize";
+import { apiError } from "@/lib/api-errors";
 import { canManageMember, cannotManageMember, loadMember } from "@/lib/permissions/team";
 import { recordEvent } from "@/lib/events";
 import { personName } from "@/lib/events/actor";
@@ -42,10 +43,9 @@ export async function POST(_request: Request, { params }: { params: Promise<{ us
 
   const limit = await rateLimitDb(`team-reinvite:${userId}`, 3, 60 * 60 * 1000);
   if (!limit.ok) {
-    return Response.json(
-      { error: "Die Einladung wurde gerade erst gesendet. Bitte versuchen Sie es später erneut." },
-      { status: 429 },
-    );
+    return apiError("RATE_LIMITED", {
+      error: "Die Einladung wurde gerade erst gesendet. Bitte versuchen Sie es später erneut.",
+    });
   }
 
   const [user] = await db
@@ -57,7 +57,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ us
 
   const emailSent = await sendInviteToUser(user);
   if (!emailSent) {
-    return Response.json({ error: "E-Mail konnte nicht gesendet werden" }, { status: 502 });
+    return apiError("MAIL_FAILED");
   }
 
   await recordEvent(ctx, {

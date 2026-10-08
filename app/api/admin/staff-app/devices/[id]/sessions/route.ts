@@ -28,7 +28,7 @@ export async function GET(
     : [];
 
   if (!device) {
-    return notFound("Device not found");
+    return notFound("Gerät nicht gefunden");
   }
 
   const sessions = await db
@@ -75,7 +75,7 @@ export async function DELETE(
     : [];
 
   if (!device) {
-    return notFound("Device not found");
+    return notFound("Gerät nicht gefunden");
   }
 
   await db

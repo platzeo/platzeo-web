@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { reservations } from "@/lib/db/schema";
 import { eq, and, gte, lte, sql } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
+import { apiError } from "@/lib/api-errors";
 import { reservationWindow } from "@/lib/permissions/day-plan";
 
 export async function GET(request: NextRequest) {
@@ -14,10 +15,9 @@ export async function GET(request: NextRequest) {
   const month = request.nextUrl.searchParams.get("month"); // 1-indexed
 
   if (!year || !month) {
-    return Response.json(
-      { error: "year and month query parameters are required" },
-      { status: 400 }
-    );
+    return apiError("MISSING_PARAMETER", {
+      error: "Bitte geben Sie Jahr und Monat an (year, month).",
+    });
   }
 
   const y = parseInt(year, 10);

@@ -13,6 +13,7 @@ import {
 import { findUserByEmail, isUniqueViolation, sendInviteToUser } from "@/lib/account";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { authorize } from "@/lib/permissions/authorize";
+import { apiError, validationError } from "@/lib/api-errors";
 import { membershipPermissions } from "@/lib/permissions/access";
 import { missingFrom } from "@/lib/permissions/catalogue";
 import { roleLabel } from "@/lib/permissions/roles";
@@ -141,17 +142,16 @@ export async function POST(request: Request) {
   // probe addresses in bulk.
   const limit = await rateLimitDb(`team-invite:${ctx.user.id}`, 30, 60 * 60 * 1000);
   if (!limit.ok) {
-    return Response.json(
-      { error: "Zu viele Einladungen in kurzer Zeit. Bitte versuchen Sie es später erneut." },
-      { status: 429 },
-    );
+    return apiError("RATE_LIMITED", {
+      error: "Zu viele Einladungen in kurzer Zeit. Bitte versuchen Sie es später erneut.",
+    });
   }
 
   const body: unknown = await request.json().catch(() => null);
   const parsed = inviteSchema.safeParse(body);
   if (!parsed.success) {
     const first = parsed.error.issues[0];
-    return Response.json({ error: first?.message ?? "Ungültige Eingabe" }, { status: 400 });
+    return validationError(parsed.error, first?.message ? { error: first.message } : {});
   }
   const data = parsed.data;
 

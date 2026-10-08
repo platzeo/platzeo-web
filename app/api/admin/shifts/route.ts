@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { shifts } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
+import { apiError } from "@/lib/api-errors";
 import { shiftsUpdateSchema, zodFieldErrors } from "@/lib/validations";
 import { recordEvent } from "@/lib/events";
 import { hoursChanges } from "@/lib/events/hours";
@@ -44,13 +45,10 @@ export async function PUT(request: NextRequest) {
       ? (body as { shifts?: { name?: unknown }[] } | null)?.shifts?.[first.path[1]]
       : undefined;
     const name = typeof row?.name === "string" && row.name.trim() ? `Schicht „${row.name.trim().slice(0, 40)}“: ` : "";
-    return Response.json(
-      {
-        error: first ? `${name}${first.message}` : "Bitte prüfen Sie die Öffnungszeiten.",
-        errors: zodFieldErrors(parsed.error),
-      },
-      { status: 400 }
-    );
+    return apiError("VALIDATION_FAILED", {
+      error: first ? `${name}${first.message}` : "Bitte prüfen Sie die Öffnungszeiten.",
+      errors: zodFieldErrors(parsed.error),
+    });
   }
 
   // Delete all existing shifts and insert new ones in a transaction

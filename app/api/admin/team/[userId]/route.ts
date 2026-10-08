@@ -4,6 +4,7 @@ import { users } from "@/lib/db/schema";
 import { recordEvent, change } from "@/lib/events";
 import { personName } from "@/lib/events/actor";
 import { authorize, notFound } from "@/lib/permissions/authorize";
+import { apiError } from "@/lib/api-errors";
 import { roleLabel } from "@/lib/permissions/roles";
 import {
   canManageMember,
@@ -50,7 +51,7 @@ export async function PATCH(request: Request, { params }: Params) {
 
   const body: unknown = await request.json().catch(() => null);
   if (!body || typeof body !== "object") {
-    return Response.json({ error: "Ungültige Anfrage" }, { status: 400 });
+    return apiError("INVALID_JSON");
   }
   const choice = await resolveRoleChoice(ctx.restaurantId, body as Record<string, unknown>);
   if (choice instanceof Response) return choice;

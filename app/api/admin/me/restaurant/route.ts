@@ -1,4 +1,5 @@
 import { authorize, notFound } from "@/lib/permissions/authorize";
+import { validationError } from "@/lib/api-errors";
 import { isUuid, listReachableRestaurants } from "@/lib/permissions/access";
 import { loadAccessOverview } from "@/lib/permissions/overview";
 import { writeSelection } from "@/lib/permissions/selection";
@@ -18,7 +19,7 @@ export async function POST(request: Request) {
   const restaurantId =
     body && typeof body === "object" ? (body as { restaurantId?: unknown }).restaurantId : null;
   if (!isUuid(restaurantId)) {
-    return Response.json({ error: "restaurantId fehlt oder ist ungültig" }, { status: 400 });
+    return validationError({ restaurantId: "Bitte wählen Sie ein Restaurant." });
   }
 
   const reachable = await listReachableRestaurants(ctx.user);

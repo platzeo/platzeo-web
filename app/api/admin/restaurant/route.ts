@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { restaurants } from "@/lib/db/schema";
 import { and, eq, ne } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
+import { apiError, validationError } from "@/lib/api-errors";
 import type { RestaurantPermission } from "@/lib/permissions/catalogue";
 import { recordEvent, diff, touched, type EventInput } from "@/lib/events";
 import { restaurantUpdateSchema, zodFieldErrors } from "@/lib/validations";
@@ -118,11 +119,11 @@ const AUDIT_WITHOUT_VALUES: ReadonlySet<string> = new Set<keyof RestaurantUpdate
 
 function slugTaken(): Response {
   const message = "Diese Web-Adresse ist bereits vergeben";
-  return Response.json({ error: message, errors: { slug: message } }, { status: 409 });
+  return apiError("SLUG_TAKEN", { error: message, errors: { slug: message } });
 }
 
 function slugRefused(message: string): Response {
-  return Response.json({ error: message, errors: { slug: message } }, { status: 400 });
+  return validationError({ slug: message });
 }
 
 // The Stripe ids on the restaurant row are billing data.
@@ -147,7 +148,7 @@ export async function GET() {
     .where(eq(restaurants.id, ctx.restaurantId))
     .limit(1);
 
-  if (!restaurant) return notFound("Restaurant not found");
+  if (!restaurant) return notFound("Restaurant nicht gefunden");
 
   return Response.json({
     ...restaurantForCaller(restaurant, ctx.can("billing.read")),
@@ -188,13 +189,10 @@ export async function PUT(request: NextRequest) {
     // a page shows when it has no place for a single field.
     const errors = zodFieldErrors(parsed.error);
     const messages = Object.values(errors);
-    return Response.json(
-      {
-        error: messages.length === 1 ? messages[0] : "Bitte prüfen Sie Ihre Eingaben.",
-        errors,
-      },
-      { status: 400 }
-    );
+    return apiError("VALIDATION_FAILED", {
+      error: messages.length === 1 ? messages[0] : "Bitte prüfen Sie Ihre Eingaben.",
+      errors,
+    });
   }
 
   const slug = parsed.data.slug;
@@ -256,7 +254,7 @@ export async function PUT(request: NextRequest) {
     throw err;
   }
 
-  if (!updated) return notFound("Restaurant not found");
+  if (!updated) return notFound("Restaurant nicht gefunden");
 
   const sentFields = Object.keys(parsed.data) as (keyof RestaurantUpdate)[];
   for (const [permission, action] of AUDIT_ACTION_BY_PERMISSION) {

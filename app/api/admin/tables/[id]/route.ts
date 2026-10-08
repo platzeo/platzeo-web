@@ -4,8 +4,9 @@ import { tables, areas, tags, tableStatusEnum, reservations, guests } from "@/li
 import { eq, and, ne, inArray, gte, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { authorize, notFound } from "@/lib/permissions/authorize";
+import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import { belongsToRestaurant } from "@/lib/permissions/ownership";
-import { tableUpdateSchema, zodFieldErrors } from "@/lib/validations";
+import { tableUpdateSchema } from "@/lib/validations";
 import { tableNameTakenResponse } from "@/lib/table-name";
 import { tableRenameCollides } from "@/lib/table-name-check";
 import { recordEvent, diff, touched } from "@/lib/events";
@@ -14,6 +15,8 @@ import { dispatchWebhook } from "@/lib/webhooks";
 import { HOLDING_STATUSES } from "@/lib/table-state";
 import { completeSeatedAtTable, seatedAtTable } from "@/lib/table-sync";
 import { todayStr } from "@/lib/dates";
+
+const TABLE_NOT_FOUND = "Tisch nicht gefunden";
 const tableStatusSchema = z.enum(tableStatusEnum.enumValues);
 
 // Where and how a table sits on the floor plan. A body with nothing but
@@ -49,10 +52,9 @@ export async function PUT(
   if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
-  const body: unknown = await request.json();
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return Response.json({ error: "Validation failed" }, { status: 400 });
-  }
+  if (!isUuid(id)) return notFound(TABLE_NOT_FOUND);
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
 
   const bodyKeys = Object.keys(body);
   const statusOnly = bodyKeys.length === 1 && bodyKeys[0] === "status";
@@ -68,10 +70,7 @@ export async function PUT(
 
     const status = tableStatusSchema.safeParse((body as { status: unknown }).status);
     if (!status.success) {
-      return Response.json(
-        { error: "Validation failed", errors: { status: "Ungültiger Status" } },
-        { status: 400 }
-      );
+      return validationError({ status: "Diesen Status gibt es nicht." });
     }
     updates.status = status.data;
   } else {
@@ -82,10 +81,7 @@ export async function PUT(
 
     const parsed = tableUpdateSchema.safeParse(body);
     if (!parsed.success) {
-      return Response.json(
-        { error: "Validation failed", errors: zodFieldErrors(parsed.error) },
-        { status: 400 }
-      );
+      return validationError(parsed.error);
     }
     const data = parsed.data;
     if (
@@ -93,13 +89,9 @@ export async function PUT(
       data.maxCapacity !== undefined &&
       data.maxCapacity < data.minCapacity
     ) {
-      return Response.json(
-        {
-          error: "Validation failed",
-          errors: { maxCapacity: "Max. Kapazität muss ≥ Min. Kapazität sein" },
-        },
-        { status: 400 }
-      );
+      return validationError({
+      maxCapacity: "Die größte Personenzahl darf nicht unter der kleinsten liegen.",
+    });
     }
 
     // Renaming a table to the name of another one is refused, as in POST.
@@ -109,22 +101,13 @@ export async function PUT(
 
     // Ids that get stored as references must be the caller's own.
     if (!(await belongsToRestaurant(areas, data.areaId, ctx.restaurantId))) {
-      return Response.json(
-        { error: "Bereich nicht gefunden", errors: { areaId: "Bereich nicht gefunden" } },
-        { status: 400 }
-      );
+      return validationError({ areaId: "Bereich nicht gefunden" });
     }
     if (!(await belongsToRestaurant(tags, data.tags, ctx.restaurantId))) {
-      return Response.json(
-        { error: "Tag nicht gefunden", errors: { tags: "Tag nicht gefunden" } },
-        { status: 400 }
-      );
+      return validationError({ tags: "Tag nicht gefunden" });
     }
     if (!(await belongsToRestaurant(tables, data.combinableWith, ctx.restaurantId))) {
-      return Response.json(
-        { error: "Tisch nicht gefunden", errors: { combinableWith: "Tisch nicht gefunden" } },
-        { status: 400 }
-      );
+      return validationError({ combinableWith: "Tisch nicht gefunden" });
     }
 
     for (const [field, value] of Object.entries(data)) {
@@ -134,7 +117,7 @@ export async function PUT(
   }
 
   if (Object.keys(updates).length === 0) {
-    return Response.json({ error: "No fields to update" }, { status: 400 });
+    return apiError("NO_CHANGES");
   }
 
   // The row as it was, for the audit diff.
@@ -152,13 +135,7 @@ export async function PUT(
   if (freesTable && !ctx.can("reservations.status")) {
     const seated = await seatedAtTable(db, ctx.restaurantId, id);
     if (seated.length > 0) {
-      return Response.json(
-        {
-          error:
-            "An diesem Tisch sitzt noch eine Gruppe. Die Reservierung muss zuerst abgeschlossen werden.",
-        },
-        { status: 409 },
-      );
+      return apiError("TABLE_OCCUPIED");
     }
   }
 
@@ -173,7 +150,7 @@ export async function PUT(
     return { updated: row, completed: done };
   });
 
-  if (!updated) return notFound("Table not found");
+  if (!updated) return notFound(TABLE_NOT_FOUND);
 
   for (const { after } of completed) {
     dispatchWebhook({
@@ -253,6 +230,7 @@ export async function DELETE(
   if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
+  if (!isUuid(id)) return notFound(TABLE_NOT_FOUND);
 
   // Reservations from today on that still hold this table would be left
   // without one. The caller is told which, and has to say `?force=1` to
@@ -315,7 +293,7 @@ export async function DELETE(
     .where(and(eq(tables.id, id), eq(tables.restaurantId, ctx.restaurantId)))
     .returning();
 
-  if (!deleted) return notFound("Table not found");
+  if (!deleted) return notFound(TABLE_NOT_FOUND);
 
   // The foreign key clears `table_id`; a combination that contained the
   // table is dissolved, or it would keep blocking the partner tables.
