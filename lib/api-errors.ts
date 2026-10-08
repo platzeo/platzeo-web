@@ -47,6 +47,9 @@ export const API_ERRORS = {
   EVENT_FULL: { status: 409, error: "So viele Plätze sind bei dieser Veranstaltung nicht mehr frei." },
 
   // ── Activities (app/api/admin/resources, resource-categories, resource-bookings) ──
+  RESOURCE_HAS_BOOKINGS: { status: 409, error: "Für diese Aktivität gibt es noch kommende Buchungen." },
+  RESOURCE_FULL: { status: 409, error: "In dieser Zeit ist die Aktivität schon ausgebucht." },
+  RESOURCE_INACTIVE: { status: 409, error: "Diese Aktivität ist deaktiviert und kann nicht gebucht werden." },
 
   // ── Analytics (app/api/admin/analytics) ───────────────────────────
   ANALYTICS_DATE_INVALID: { status: 400, error: "Der Zeitraum enthält ein ungültiges Datum. Bitte wählen Sie Beginn und Ende neu." },

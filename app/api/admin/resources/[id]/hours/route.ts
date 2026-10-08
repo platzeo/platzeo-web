@@ -1,16 +1,17 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { resources, resourceOpeningHours } from "@/lib/db/schema";
+import { resources } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
-import { authorize, notFound } from "@/lib/permissions/authorize";
+import { authorize } from "@/lib/permissions/authorize";
 import { recordEvent } from "@/lib/events";
 import { hoursChanges } from "@/lib/events/hours";
-import {
-  resourceOpeningHoursUpdateSchema,
-  zodFieldErrors,
-} from "@/lib/validations";
+import { apiError, isUuid, readJson } from "@/lib/api-errors";
+import { loadHours, parseHours, replaceHours } from "../../_lib/hours";
+
+const NOT_FOUND = { error: "Aktivität nicht gefunden" };
 
 async function ensureOwned(id: string, restaurantId: string) {
+  if (!isUuid(id)) return undefined;
   const [row] = await db
     .select({ id: resources.id, name: resources.name })
     .from(resources)
@@ -19,6 +20,7 @@ async function ensureOwned(id: string, restaurantId: string) {
   return row;
 }
 
+/** The activity's own opening hours. Times without seconds; an end past midnight is "25:00". */
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -28,17 +30,16 @@ export async function GET(
 
   const { id } = await params;
   const owned = await ensureOwned(id, ctx.restaurantId);
-  if (!owned) return notFound("Not found");
+  if (!owned) return apiError("NOT_FOUND", NOT_FOUND);
 
-  const rows = await db
-    .select()
-    .from(resourceOpeningHours)
-    .where(eq(resourceOpeningHours.resourceId, id))
-    .orderBy(resourceOpeningHours.dayOfWeek, resourceOpeningHours.startTime);
-
-  return Response.json(rows);
+  return Response.json(await loadHours(id));
 }
 
+/**
+ * Replaces the hours. All rows are checked first (lib/resource-slots.ts) and
+ * then written in one transaction: either the new set is stored, or the old
+ * one stays.
+ */
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -48,51 +49,28 @@ export async function PUT(
 
   const { id } = await params;
   const owned = await ensureOwned(id, ctx.restaurantId);
-  if (!owned) return notFound("Not found");
+  if (!owned) return apiError("NOT_FOUND", NOT_FOUND);
 
-  const body = await request.json();
-  const parsed = resourceOpeningHoursUpdateSchema.safeParse(body);
-  if (!parsed.success) {
-    return Response.json(
-      { error: "Validation failed", errors: zodFieldErrors(parsed.error) },
-      { status: 400 },
-    );
-  }
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
+  const hours = parseHours(body.hours);
+  if (hours instanceof Response) return hours;
 
   // The hours as they were, for the audit entry.
-  const before = await db
-    .select()
-    .from(resourceOpeningHours)
-    .where(eq(resourceOpeningHours.resourceId, id));
+  const before = await loadHours(id);
 
-  // Replace strategy: delete then insert. Small set, simple.
-  await db
-    .delete(resourceOpeningHours)
-    .where(eq(resourceOpeningHours.resourceId, id));
-
-  if (parsed.data.hours.length > 0) {
-    await db.insert(resourceOpeningHours).values(
-      parsed.data.hours.map((h) => ({
-        resourceId: id,
-        dayOfWeek: h.dayOfWeek,
-        startTime: h.startTime,
-        endTime: h.endTime,
-        isActive: h.isActive ?? true,
-      })),
-    );
+  try {
+    await db.transaction((tx) => replaceHours(tx, id, hours));
+  } catch (err) {
+    console.error("replacing resource hours failed", err);
+    return apiError("INTERNAL_ERROR");
   }
 
   await recordEvent(ctx, {
     action: "resource.hours.updated",
     entity: { type: "resource", id: owned.id, label: owned.name },
-    changes: hoursChanges(before, parsed.data.hours),
+    changes: hoursChanges(before, hours),
   });
 
-  const rows = await db
-    .select()
-    .from(resourceOpeningHours)
-    .where(eq(resourceOpeningHours.resourceId, id))
-    .orderBy(resourceOpeningHours.dayOfWeek, resourceOpeningHours.startTime);
-
-  return Response.json(rows);
+  return Response.json(await loadHours(id));
 }

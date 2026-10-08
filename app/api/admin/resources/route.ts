@@ -4,8 +4,11 @@ import { resources, resourceBookings, resourceCategories } from "@/lib/db/schema
 import { and, eq, gt, inArray } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { belongsToRestaurant } from "@/lib/permissions/ownership";
-import { resourceSchema, zodFieldErrors } from "@/lib/validations";
+import { resourceSchema } from "@/lib/validations";
 import { recordEvent, initial } from "@/lib/events";
+import { hoursChanges } from "@/lib/events/hours";
+import { apiError, readJson, validationError } from "@/lib/api-errors";
+import { parseHours, replaceHours, type HoursInput } from "./_lib/hours";
 import { dateStrInTz, zonedDayRange } from "@/lib/dates";
 
 type FloorStatus = "free" | "reserved" | "occupied" | "maintenance";
@@ -45,7 +48,11 @@ export async function GET() {
 
   const activeNow = new Map<string, number>();
   const laterToday = new Map<string, number>();
+  // Open and confirmed bookings that are not over: what deleting the
+  // activity would cancel.
+  const coming = new Map<string, number>();
   for (const b of liveBookings) {
+    coming.set(b.resourceId, (coming.get(b.resourceId) ?? 0) + 1);
     const starts = new Date(b.startsAt);
     const ends = new Date(b.endsAt);
     if (starts <= now && now < ends) {
@@ -66,65 +73,90 @@ export async function GET() {
       else if (active > 0 || upcoming > 0) floorStatus = "reserved";
       else floorStatus = "free";
     }
-    return { ...r, floorStatus };
+    return { ...r, floorStatus, comingBookings: coming.get(r.id) ?? 0 };
   });
 
   return Response.json(withStatus);
 }
 
+/**
+ * Creates an activity. `hours` (optional) are its own opening hours; they
+ * are saved together with the activity or not at all.
+ */
 export async function POST(request: NextRequest) {
   const ctx = await authorize("resources.manage");
   if (ctx instanceof Response) return ctx;
   const { restaurantId } = ctx;
 
-  const body = await request.json();
-  const parsed = resourceSchema.safeParse(body);
-  if (!parsed.success) {
-    return Response.json(
-      { error: "Validation failed", errors: zodFieldErrors(parsed.error) },
-      { status: 400 },
-    );
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
+  const { hours: hoursInput, ...fields } = body;
+  const parsed = resourceSchema.safeParse(fields);
+  if (!parsed.success) return validationError(parsed.error);
+
+  let hours: HoursInput[] | null = null;
+  if (hoursInput !== undefined) {
+    const result = parseHours(hoursInput);
+    if (result instanceof Response) return result;
+    hours = result;
   }
 
   const data = parsed.data;
   // The category is stored as a reference, so it must be one of this restaurant.
   if (!(await belongsToRestaurant(resourceCategories, data.categoryId, restaurantId))) {
-    return Response.json({ error: "Kategorie nicht gefunden" }, { status: 400 });
+    return validationError({ categoryId: "Diese Kategorie gibt es nicht mehr." });
   }
 
-  const [created] = await db
-    .insert(resources)
-    .values({
-      restaurantId,
-      categoryId: data.categoryId ?? null,
-      name: data.name,
-      description: data.description ?? "",
-      imageUrl: data.imageUrl ?? null,
-      quantity: data.quantity ?? 1,
-      maxPartySize: data.maxPartySize ?? 4,
-      minDurationMinutes: data.minDurationMinutes ?? 60,
-      maxDurationMinutes: data.maxDurationMinutes ?? 180,
-      slotIntervalMinutes: data.slotIntervalMinutes ?? 30,
-      minAdvanceHours: data.minAdvanceHours ?? 0,
-      maxAdvanceDays: data.maxAdvanceDays ?? 60,
-      bufferMinutes: data.bufferMinutes ?? 0,
-      priceMode: data.priceMode ?? "free",
-      priceCents: data.priceCents ?? 0,
-      taxRate: data.taxRate ?? 19,
-      cancellationHours: data.cancellationHours ?? 24,
-      confirmationMode: data.confirmationMode ?? "instant",
-      isOnlineBookable: data.isOnlineBookable ?? true,
-      isActive: data.isActive ?? true,
-      useRestaurantHours: data.useRestaurantHours ?? true,
-      sortOrder: data.sortOrder ?? 0,
-    })
-    .returning();
+  let created: typeof resources.$inferSelect;
+  try {
+    created = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(resources)
+        .values({
+          restaurantId,
+          categoryId: data.categoryId ?? null,
+          name: data.name,
+          description: data.description ?? "",
+          imageUrl: data.imageUrl ?? null,
+          quantity: data.quantity ?? 1,
+          maxPartySize: data.maxPartySize ?? 4,
+          minDurationMinutes: data.minDurationMinutes ?? 60,
+          maxDurationMinutes: data.maxDurationMinutes ?? 180,
+          slotIntervalMinutes: data.slotIntervalMinutes ?? 30,
+          minAdvanceHours: data.minAdvanceHours ?? 0,
+          maxAdvanceDays: data.maxAdvanceDays ?? 60,
+          bufferMinutes: data.bufferMinutes ?? 0,
+          priceMode: data.priceMode ?? "free",
+          priceCents: data.priceCents ?? 0,
+          taxRate: data.taxRate ?? 19,
+          cancellationHours: data.cancellationHours ?? 24,
+          confirmationMode: data.confirmationMode ?? "instant",
+          isOnlineBookable: data.isOnlineBookable ?? true,
+          isActive: data.isActive ?? true,
+          useRestaurantHours: data.useRestaurantHours ?? true,
+          sortOrder: data.sortOrder ?? 0,
+        })
+        .returning();
+      if (hours) await replaceHours(tx, row.id, hours);
+      return row;
+    });
+  } catch (err) {
+    console.error("creating a resource failed", err);
+    return apiError("INTERNAL_ERROR");
+  }
 
   await recordEvent(ctx, {
     action: "resource.created",
     entity: { type: "resource", id: created.id, label: created.name },
     changes: initial(created, ["quantity", "maxPartySize", "priceMode", "priceCents"]),
   });
+  if (hours && hours.length > 0) {
+    await recordEvent(ctx, {
+      action: "resource.hours.updated",
+      entity: { type: "resource", id: created.id, label: created.name },
+      changes: hoursChanges([], hours),
+    });
+  }
 
   return Response.json(created, { status: 201 });
 }

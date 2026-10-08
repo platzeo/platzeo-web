@@ -1,11 +1,24 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { resources, resourceCategories, resourceOpeningHours } from "@/lib/db/schema";
+import { resources, resourceBookings, resourceCategories } from "@/lib/db/schema";
 import { and, eq, inArray } from "drizzle-orm";
-import { authorize, notFound } from "@/lib/permissions/authorize";
+import { authorize } from "@/lib/permissions/authorize";
 import { belongsToRestaurant } from "@/lib/permissions/ownership";
-import { resourceUpdateSchema, zodFieldErrors } from "@/lib/validations";
-import { recordEvent, change, diff, touched, type Change } from "@/lib/events";
+import { resourceUpdateSchema } from "@/lib/validations";
+import { recordEvent, recordEvents, change, diff, touched, type Change } from "@/lib/events";
+import { hoursChanges } from "@/lib/events/hours";
+import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
+import { dateStrInTz } from "@/lib/dates";
+import {
+  bookingAuditLabel,
+  comingBookingsOf,
+  hasMailAddress,
+  loadRestaurantForMail,
+  sendBookingCancelledMail,
+} from "@/lib/resource-admin";
+import { loadHours, parseHours, replaceHours, type HoursInput } from "../_lib/hours";
+
+const NOT_FOUND = { error: "Aktivität nicht gefunden" };
 
 const UPDATABLE_FIELDS = [
   "categoryId",
@@ -89,22 +102,21 @@ export async function GET(
   const { restaurantId } = ctx;
 
   const { id } = await params;
+  if (!isUuid(id)) return apiError("NOT_FOUND", NOT_FOUND);
   const [row] = await db
     .select()
     .from(resources)
     .where(and(eq(resources.id, id), eq(resources.restaurantId, restaurantId)))
     .limit(1);
-  if (!row) return notFound("Not found");
+  if (!row) return apiError("NOT_FOUND", NOT_FOUND);
 
-  const hours = await db
-    .select()
-    .from(resourceOpeningHours)
-    .where(eq(resourceOpeningHours.resourceId, id))
-    .orderBy(resourceOpeningHours.dayOfWeek, resourceOpeningHours.startTime);
-
-  return Response.json({ ...row, openingHours: hours });
+  return Response.json({ ...row, openingHours: await loadHours(id) });
 }
 
+/**
+ * Changes an activity. `hours` (optional) replaces its own opening hours in
+ * the same step: both are saved, or neither.
+ */
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -114,18 +126,16 @@ export async function PUT(
   const { restaurantId } = ctx;
 
   const { id } = await params;
-  const body: unknown = await request.json().catch(() => null);
-  const parsed = resourceUpdateSchema.safeParse(body);
-  if (!parsed.success) {
-    return Response.json(
-      { error: "Validation failed", errors: zodFieldErrors(parsed.error) },
-      { status: 400 },
-    );
-  }
+  if (!isUuid(id)) return apiError("NOT_FOUND", NOT_FOUND);
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
+  const { hours: hoursInput, ...fields } = body;
+  const parsed = resourceUpdateSchema.safeParse(fields);
+  if (!parsed.success) return validationError(parsed.error);
 
-  // The schema fills in defaults for keys that were not sent (description),
-  // so only the keys the caller really sent are applied.
-  const sent = new Set(Object.keys(body as Record<string, unknown>));
+  // Only the keys the caller really sent are applied. The schema fills in
+  // nothing for a missing key; this guard stays as the second line.
+  const sent = new Set(Object.keys(fields));
   const updates: Record<string, unknown> = { updatedAt: new Date() };
   const changed: string[] = [];
   for (const k of UPDATABLE_FIELDS) {
@@ -138,16 +148,23 @@ export async function PUT(
   }
 
   const floorPlanOnly =
-    changed.length > 0 && changed.every((k) => FLOOR_PLAN_FIELDS.has(k));
+    hoursInput === undefined && changed.length > 0 && changed.every((k) => FLOOR_PLAN_FIELDS.has(k));
   const denied = await ctx.require(floorPlanOnly ? "floorplan.edit" : "resources.manage");
   if (denied) return denied;
+
+  let hours: HoursInput[] | null = null;
+  if (hoursInput !== undefined) {
+    const result = parseHours(hoursInput);
+    if (result instanceof Response) return result;
+    hours = result;
+  }
 
   // The category is stored as a reference, so it must be one of this restaurant.
   if (
     sent.has("categoryId") &&
     !(await belongsToRestaurant(resourceCategories, parsed.data.categoryId, restaurantId))
   ) {
-    return Response.json({ error: "Kategorie nicht gefunden" }, { status: 400 });
+    return validationError({ categoryId: "Diese Kategorie gibt es nicht mehr." });
   }
 
   // The row as it was, for the audit diff.
@@ -156,38 +173,82 @@ export async function PUT(
     .from(resources)
     .where(and(eq(resources.id, id), eq(resources.restaurantId, restaurantId)))
     .limit(1);
+  if (!before) return apiError("NOT_FOUND", NOT_FOUND);
 
-  const [updated] = await db
-    .update(resources)
-    .set(updates)
-    .where(and(eq(resources.id, id), eq(resources.restaurantId, restaurantId)))
-    .returning();
+  // The longest duration against the shortest, also when only one of them is sent.
+  const minDuration = (updates.minDurationMinutes as number | undefined) ?? before.minDurationMinutes;
+  const maxDuration = (updates.maxDurationMinutes as number | undefined) ?? before.maxDurationMinutes;
+  if ((sent.has("minDurationMinutes") || sent.has("maxDurationMinutes")) && maxDuration < minDuration) {
+    return validationError({
+      [sent.has("maxDurationMinutes") ? "maxDurationMinutes" : "minDurationMinutes"]:
+        "Die längste Dauer darf nicht kürzer sein als die kürzeste",
+    });
+  }
 
-  if (!updated) return notFound("Not found");
+  const hoursBefore = hours ? await loadHours(id) : [];
+  let updated: typeof resources.$inferSelect | undefined;
+  try {
+    updated = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(resources)
+        .set(updates)
+        .where(and(eq(resources.id, id), eq(resources.restaurantId, restaurantId)))
+        .returning();
+      if (row && hours) await replaceHours(tx, id, hours);
+      return row;
+    });
+  } catch (err) {
+    console.error("updating a resource failed", err);
+    return apiError("INTERNAL_ERROR");
+  }
+
+  if (!updated) return apiError("NOT_FOUND", NOT_FOUND);
 
   // A body with only the placement (dragging on the plan) ends up as
   // "changed" entries without values, like a moved table.
-  await recordEvent(ctx, {
-    action: "resource.updated",
-    entity: { type: "resource", id: updated.id, label: updated.name },
-    changes: [
-      ...diff(
-        before,
-        updated,
-        changed.filter((f) => !AUDIT_WITHOUT_VALUES.has(f) && f !== "categoryId"),
-      ),
-      ...(changed.includes("categoryId")
-        ? await categoryChange(restaurantId, before?.categoryId ?? null, updated.categoryId)
-        : []),
-      ...touched(before, updated, changed.filter((f) => AUDIT_WITHOUT_VALUES.has(f))),
-    ],
-  });
+  if (changed.length > 0 || !hours) {
+    await recordEvent(ctx, {
+      action: "resource.updated",
+      entity: { type: "resource", id: updated.id, label: updated.name },
+      changes: [
+        ...diff(
+          before,
+          updated,
+          changed.filter((f) => !AUDIT_WITHOUT_VALUES.has(f) && f !== "categoryId"),
+        ),
+        ...(changed.includes("categoryId")
+          ? await categoryChange(restaurantId, before.categoryId ?? null, updated.categoryId)
+          : []),
+        ...touched(before, updated, changed.filter((f) => AUDIT_WITHOUT_VALUES.has(f))),
+      ],
+    });
+  }
+  if (hours) {
+    const hourChanges = hoursChanges(hoursBefore, hours);
+    if (hourChanges.length > 0) {
+      await recordEvent(ctx, {
+        action: "resource.hours.updated",
+        entity: { type: "resource", id: updated.id, label: updated.name },
+        changes: hourChanges,
+      });
+    }
+  }
 
   return Response.json(updated);
 }
 
+/**
+ * Deletes an activity with everything that hangs on it (hours, blocks, all
+ * bookings).
+ *
+ * While bookings are still to come (open or confirmed, not over yet) the
+ * answer is 409 RESOURCE_HAS_BOOKINGS with their number. `?force=1` then
+ * cancels them first: every such guest with an e-mail address is told by
+ * mail, and after that the activity is deleted. Switching the activity to
+ * inactive is the gentler way and keeps the bookings.
+ */
 export async function DELETE(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const ctx = await authorize("resources.manage");
@@ -195,17 +256,80 @@ export async function DELETE(
   const { restaurantId } = ctx;
 
   const { id } = await params;
+  if (!isUuid(id)) return apiError("NOT_FOUND", NOT_FOUND);
+  const force = ["1", "true"].includes(request.nextUrl.searchParams.get("force") ?? "");
+
+  const [resource] = await db
+    .select({ id: resources.id, name: resources.name })
+    .from(resources)
+    .where(and(eq(resources.id, id), eq(resources.restaurantId, restaurantId)))
+    .limit(1);
+  if (!resource) return apiError("NOT_FOUND", NOT_FOUND);
+
+  const coming = await comingBookingsOf(restaurantId, id);
+  if (coming.length > 0 && !force) {
+    return apiError("RESOURCE_HAS_BOOKINGS", {
+      error:
+        coming.length === 1
+          ? "Für diese Aktivität gibt es noch eine kommende Buchung."
+          : `Für diese Aktivität gibt es noch ${coming.length} kommende Buchungen.`,
+      count: coming.length,
+      guestsWithEmail: coming.filter((c) => hasMailAddress(c.guest)).length,
+    });
+  }
+
+  // Cancel first, so the bookings that the delete takes along were
+  // cancelled on the record.
+  if (coming.length > 0) {
+    await db
+      .update(resourceBookings)
+      .set({ status: "cancelled", updatedAt: new Date() })
+      .where(
+        and(
+          eq(resourceBookings.restaurantId, restaurantId),
+          inArray(
+            resourceBookings.id,
+            coming.map((c) => c.booking.id),
+          ),
+        ),
+      );
+    await recordEvents(
+      ctx,
+      coming.map((c) => ({
+        action: "resource.booking.cancelled" as const,
+        entity: {
+          type: "resource_booking",
+          id: c.booking.id,
+          label: bookingAuditLabel(c.guest, resource.name, c.booking.startsAt),
+        },
+        changes: change("status", c.booking.status, "cancelled"),
+        realtime: { date: dateStrInTz(c.booking.startsAt) },
+      })),
+    );
+  }
+
   const [deleted] = await db
     .delete(resources)
     .where(and(eq(resources.id, id), eq(resources.restaurantId, restaurantId)))
     .returning();
 
-  if (!deleted) return notFound("Not found");
+  if (!deleted) return apiError("NOT_FOUND", NOT_FOUND);
 
   await recordEvent(ctx, {
     action: "resource.deleted",
     entity: { type: "resource", id: deleted.id, label: deleted.name },
   });
 
-  return Response.json({ success: true });
+  // The mails go out after the delete went through, one per booking.
+  let guestsNotified = 0;
+  if (coming.length > 0) {
+    const restaurant = await loadRestaurantForMail(restaurantId);
+    if (restaurant) {
+      for (const c of coming) {
+        if (await sendBookingCancelledMail(restaurant, deleted.name, c.booking, c.guest)) guestsNotified++;
+      }
+    }
+  }
+
+  return Response.json({ success: true, cancelledBookings: coming.length, guestsNotified });
 }
