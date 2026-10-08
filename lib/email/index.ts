@@ -331,13 +331,19 @@ export async function sendGuestMagicLinkEmail(params: {
   lang?: EmailLang | string | null;
 }) {
   const lang = emailLang(params.lang);
+  // A link that confirms the address of an account carries `purpose=verify`
+  // (sign-up, and a login with a password before the address was confirmed).
+  // Its mail says so; it used to be the plain "your sign-in link" mail.
+  const confirm = /[?&]purpose=verify(?:&|$)/.test(params.loginUrl);
+  const confirmSubject = lang === "en" ? "Confirm your email address – platzeo" : "Bitte bestätigen Sie Ihre E-Mail-Adresse – platzeo";
   await sendMail({
     to: params.email,
-    subject: SUBJECTS[lang].magicLink,
+    subject: confirm ? confirmSubject : SUBJECTS[lang].magicLink,
     html: guestMagicLinkHtml({
       lang,
       firstName: params.firstName,
       loginUrl: params.loginUrl,
+      confirm,
     }),
     fromName: "platzeo",
   });

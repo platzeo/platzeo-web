@@ -809,7 +809,7 @@ export function guestPasswordResetHtml(data: { lang?: EmailLang; firstName: stri
   return layout(`
     ${kicker(t.kicker)}
     ${headline(t.title)}
-    ${paragraph(copy(resetLang).hello(data.firstName))}
+    ${paragraph(guestAccountHello(resetLang, data.firstName))}
     ${paragraph(t.intro)}
     ${primaryButton(data.resetUrl, t.button)}
     <p style="margin:16px 0 0;font-size:14px;color:${TEXT_MUTED};line-height:1.6;">${t.validity}</p>
@@ -817,21 +817,52 @@ export function guestPasswordResetHtml(data: { lang?: EmailLang; firstName: stri
   `, "platform", resetLang);
 }
 
+/** Guest account mails greet like the account pages and the card mail do. */
+function guestAccountHello(lang: EmailLang, firstName: string): string {
+  return lang === "en" ? `Hello ${h(firstName)},` : `Guten Tag ${h(firstName)},`;
+}
+
+// The link that confirms the address of a new guest account. It signs the
+// guest in as well, but that is not what the page asked them to do.
+const GUEST_CONFIRM_COPY: Record<EmailLang, { kicker: string; title: string; intro: string; button: string; validity: string }> = {
+  de: {
+    kicker: "Konto",
+    title: "E-Mail-Adresse best&auml;tigen",
+    intro:
+      "mit dem folgenden Button best&auml;tigen Sie, dass diese E-Mail-Adresse Ihnen geh&ouml;rt. Danach sind Sie in Ihrem platzeo-Konto angemeldet.",
+    button: "E-Mail-Adresse bestätigen",
+    validity:
+      "Dieser Link ist <strong>15 Minuten</strong> g&uuml;ltig und kann nur einmal verwendet werden. Wenn Sie kein Konto angelegt haben, k&ouml;nnen Sie diese E-Mail ignorieren.",
+  },
+  en: {
+    kicker: "Account",
+    title: "Confirm your email address",
+    intro:
+      "use the button below to confirm that this email address is yours. After that you are signed in to your platzeo account.",
+    button: "Confirm email address",
+    validity:
+      "This link is valid for <strong>15 minutes</strong> and can only be used once. If you did not create an account, you can ignore this email.",
+  },
+};
+
 export function guestMagicLinkHtml(data: {
   lang?: EmailLang;
   firstName: string;
   loginUrl: string;
+  /** The link confirms the address of an account (sign-up), it is not a plain login link. */
+  confirm?: boolean;
 }): string {
   const lang: EmailLang = data.lang === "en" ? "en" : "de";
   const c = copy(lang);
+  const text = data.confirm ? GUEST_CONFIRM_COPY[lang] : c.magicLink;
   return layout(`
-    ${kicker(c.magicLink.kicker)}
-    ${headline(c.magicLink.title)}
-    ${paragraph(c.hello(data.firstName))}
-    ${paragraph(c.magicLink.intro)}
-    ${primaryButton(data.loginUrl, c.magicLink.button)}
+    ${kicker(text.kicker)}
+    ${headline(text.title)}
+    ${paragraph(guestAccountHello(lang, data.firstName))}
+    ${paragraph(text.intro)}
+    ${primaryButton(data.loginUrl, text.button)}
     <p style="margin:16px 0 0;font-size:14px;color:${TEXT_MUTED};line-height:1.6;">
-      ${c.magicLink.validity}
+      ${text.validity}
     </p>
     ${linkFallback(data.loginUrl, lang)}
   `, "platform", lang);
