@@ -165,6 +165,12 @@ export function TeamPage() {
                 diesem Restaurant das Team verwalten darf.
               </Muted>
             )}
+            {data.members.length === 0 && (
+              <Muted className="mt-8">
+                In diesem Restaurant ist noch niemand im Team.
+                {mayManage ? " Laden Sie die erste Person ein." : ""}
+              </Muted>
+            )}
             <ul className="mt-8" aria-label="Teammitglieder">
               {data.members.map((member) => (
                 <MemberRow

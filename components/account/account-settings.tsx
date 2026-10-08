@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { Check, KeyRound, Loader2, Shield, User, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useOptionalAccess } from "@/components/access-provider";
 import { useRoleContext } from "@/components/admin/access/role-context";
 import type { AccessOverview } from "@/lib/permissions/overview";
@@ -66,10 +66,15 @@ export function AccountSettings() {
   const [passwordSuccess, setPasswordSuccess] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
 
-  // Seed from the (fast) session, then refresh from the DB so a stale JWT
-  // never shows outdated values.
+  // Seed from the (fast) session once, then take the values from the DB. The
+  // session token keeps the old name and address for a while after a change,
+  // so it must not overwrite the form again: a saved change would look undone
+  // and the password field for a new address would come back.
+  const seeded = useRef(false);
+  const router = useRouter();
   useEffect(() => {
-    if (user) {
+    if (user && !seeded.current) {
+      seeded.current = true;
       setProfile({
         firstName: user.firstName || "",
         lastName: user.lastName || "",
@@ -85,6 +90,7 @@ export function AccountSettings() {
       .get()
       .then((me) => {
         if (cancelled || !me) return;
+        seeded.current = true;
         setProfile({
           firstName: me.firstName || "",
           lastName: me.lastName || "",
@@ -110,8 +116,10 @@ export function AccountSettings() {
       }
       setProfileSuccess(true);
       setTimeout(() => setProfileSuccess(false), 3000);
-    } catch (err: any) {
-      setProfileError(err.message);
+      // The shell shows the name too; let the layout read it again.
+      router.refresh();
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : "Speichern fehlgeschlagen");
     } finally {
       setProfileLoading(false);
     }
@@ -134,8 +142,8 @@ export function AccountSettings() {
       setPassword({ current: "", next: "", confirm: "" });
       setPasswordSuccess(true);
       setTimeout(() => setPasswordSuccess(false), 3000);
-    } catch (err: any) {
-      setPasswordError(err.message);
+    } catch (err) {
+      setPasswordError(err instanceof Error ? err.message : "Das Passwort konnte nicht geändert werden");
     } finally {
       setPasswordLoading(false);
     }

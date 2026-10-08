@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useSession, signOut } from "next-auth/react";
+import { signOut } from "next-auth/react";
 import {
   LayoutDashboard,
   Calendar,
@@ -53,12 +53,11 @@ const NAV_ICONS: Record<string, LucideIcon> = {
 
 export function Sidebar() {
   const pathname = usePathname();
-  const { data: session } = useSession();
   const { restaurant, sidebarOpen, setSidebarOpen } = useAdminStore();
   const { overview } = useAccess();
-  // The layout already knows who is signed in; the session only adds a
-  // name that was changed on this page a moment ago.
-  const user = session?.user ?? overview.user;
+  // The layout reads the account from the database on every load. The
+  // session token can lag behind a changed name for a while.
+  const user = overview.user;
   const roleContext = useRoleContext(overview);
   // Organisation owners and platform staff have an area above the restaurant.
   const hasAreaAbove = overview.accountPermissions.length > 0;
