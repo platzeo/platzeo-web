@@ -66,6 +66,8 @@ export function fakeDb() {
     update: start("update"),
     delete: start("delete"),
     execute: start("execute"),
+    /** Runs the callback with the same fake; nothing is rolled back. */
+    transaction: async <T>(run: (tx: unknown) => Promise<T>): Promise<T> => run(db),
   };
 
   return {

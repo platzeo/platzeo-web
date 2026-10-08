@@ -137,6 +137,15 @@ describe("addDaysStr", () => {
 Unit tests run with `TZ=UTC`. Code under test must not depend on the process
 time zone; `tests/unit/dates.test.ts` shows how to check that.
 
+"Today" is the restaurant's day (Europe/Berlin), not the UTC day:
+`tests/unit/no-utc-day.test.ts` fails on any new
+`.toISOString().split("T")[0]` or `.toISOString().slice(0, 10)` in `app`,
+`lib` and `components` that is not on its list of exceptions, each with a
+reason. A route handler that reads the clock can be tested without a database:
+`tests/unit/admin-today.test.ts` calls it against `tests/helpers/fake-db.ts`
+with `vi.setSystemTime()` shortly after midnight and on the days the clocks
+change.
+
 API test, `tests/api/<name>.api.test.ts`:
 
 ```ts
@@ -246,6 +255,13 @@ Every browser test runs in the three projects `desktop`, `tablet` and
 
 `tests/helpers/known-bug.ts`
 - `knownBug(finding, name, fn)` for Vitest.
+
+`tests/helpers/fake-db.ts` (unit tests only)
+- `fakeDb()`: a stand-in for `db` of `@/lib/db` that answers each query with
+  the next queued result (`answer(...)`) and records how it was built
+  (`calls()`, `wheres()`, `params()`). Mock `@/lib/db` with it to call a route
+  handler directly.
+- `renderSql(fragment)`: text and bound values of a Drizzle expression.
 
 `tests/e2e/fixtures.ts`
 - `test`, `expect`
