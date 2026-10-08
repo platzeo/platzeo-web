@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useAdminStore, mapApiReservation } from "@/lib/store";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import type { Reservation, Table } from "@/lib/types";
+import { DECLINED_LABEL } from "@/lib/reservation-status";
 import {
   SOURCE_LABELS,
   germanDate,
@@ -100,7 +101,11 @@ function ReservationRow({
         )}
       </div>
 
-      <StatusRibbon status={reservation.status} className="flex-shrink-0" />
+      <StatusRibbon
+        status={reservation.status}
+        label={reservation.declined ? DECLINED_LABEL : undefined}
+        className="flex-shrink-0"
+      />
     </button>
   );
 }

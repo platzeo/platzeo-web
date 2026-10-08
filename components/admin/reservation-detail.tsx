@@ -14,6 +14,7 @@ import { adminErrorMessage } from "@/lib/admin-errors";
 import { ErrorLine } from "@/components/admin/error-line";
 import { todayStr } from "@/lib/dates";
 import type { Reservation, ReservationStatus } from "@/lib/types";
+import { DECLINED_LABEL, allowedNextStatuses } from "@/lib/reservation-status";
 import {
   OCCASIONS,
   SOURCE_LABELS,
@@ -84,6 +85,23 @@ function actionsFor(reservation: Reservation, hasMail: boolean): ActionDef[] {
         { label: "Abschluss zurücknehmen", target: "seated", variant: "tertiary", done: "Der Gast sitzt wieder am Tisch.", back: true },
       ];
     case "cancelled":
+      // A declined request was never a reservation: its way back leads to
+      // an open request, not to a confirmed booking.
+      if (reservation.declined) {
+        return [
+          {
+            label: "Ablehnung zurücknehmen",
+            target: "pending",
+            variant: "tertiary",
+            confirm: {
+              question: `Ablehnung zurücknehmen? Die Anfrage ist dann wieder offen.${mail}`,
+              yes: "Ja, zurücknehmen",
+            },
+            done: "Die Anfrage ist wieder offen.",
+            back: true,
+          },
+        ];
+      }
       return [
         {
           label: "Stornierung zurücknehmen",
@@ -100,6 +118,12 @@ function actionsFor(reservation: Reservation, hasMail: boolean): ActionDef[] {
       ];
   }
 }
+
+/** What the line says after "Rückgängig" when taking it back mailed the guest. */
+const UNDO_MAIL_NOTE: Partial<Record<`${ReservationStatus}>${ReservationStatus}`, string>> = {
+  "pending>cancelled": " Der Gast wurde per E-Mail informiert, dass die Anfrage wieder offen ist.",
+  "confirmed>cancelled": " Der Gast hat erneut eine Bestätigung per E-Mail erhalten.",
+};
 
 /** The status a mis-tap is taken back to, if the server allows the way back. */
 const UNDO_TARGET: Partial<Record<`${ReservationStatus}>${ReservationStatus}`, ReservationStatus>> = {
@@ -221,6 +245,8 @@ export function ReservationDetail() {
   const hasMail = email !== "";
   const actions = reservation
     ? actionsFor(reservation, hasMail).filter((a) => {
+        // Only steps the server takes (lib/reservation-status.ts).
+        if (!allowedNextStatuses(reservation.status, reservation.declined).includes(a.target)) return false;
         if (a.target === "cancelled") return canCancel;
         if (reservation.status === "cancelled") return canCancel && canStatus;
         return canStatus;
@@ -246,10 +272,13 @@ export function ReservationDetail() {
     try {
       await updateReservationStatus(id, action.target);
       const undoTo = action.back ? undefined : UNDO_TARGET[`${previous}>${action.target}`];
+      const canMail = hasMail && reservation.source !== "walkin";
       const mailed =
-        hasMail &&
-        reservation.source !== "walkin" &&
-        (action.target === "cancelled" || (action.target === "confirmed" && (previous === "pending" || previous === "cancelled")));
+        canMail &&
+        (action.target === "cancelled" ||
+          (action.target === "confirmed" && (previous === "pending" || previous === "cancelled")) ||
+          (action.target === "pending" && previous === "cancelled"));
+      const undoMailNote = canMail ? UNDO_MAIL_NOTE[`${previous}>${action.target}`] ?? "" : "";
       showNotice({
         text: `${action.done}${mailed ? " Der Gast wurde per E-Mail informiert." : ""}`,
         action:
@@ -258,7 +287,7 @@ export function ReservationDetail() {
                 label: "Rückgängig",
                 run: async () => {
                   await updateReservationStatus(id, undoTo);
-                  showNotice({ text: "Zurückgenommen." });
+                  showNotice({ text: `Zurückgenommen.${undoMailNote}` });
                 },
               }
             : undefined,
@@ -357,7 +386,7 @@ export function ReservationDetail() {
         <div className="space-y-6">
           {/* Status + source */}
           <div className="flex items-center gap-3 flex-wrap">
-            <StatusRibbon status={reservation.status} />
+            <StatusRibbon status={reservation.status} label={reservation.declined ? DECLINED_LABEL : undefined} />
             <span className="text-sm text-[var(--color-on-surface-variant)]">
               über {SOURCE_LABELS[reservation.source] ?? reservation.source}
             </span>
@@ -400,10 +429,10 @@ export function ReservationDetail() {
                       key={index}
                       className="flex justify-between gap-4 py-3 border-b border-[var(--color-surface-container-low)] last:border-0"
                     >
-                      <span className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] flex-shrink-0 pt-0.5">
+                      <span className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] min-w-0 [overflow-wrap:anywhere] pt-0.5">
                         {label}
                       </span>
-                      <span className="text-sm text-[var(--color-on-surface)] font-medium text-right">
+                      <span className="text-sm text-[var(--color-on-surface)] font-medium text-right max-w-[60%] flex-shrink-0 [overflow-wrap:anywhere]">
                         {value}
                       </span>
                     </div>

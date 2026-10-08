@@ -309,6 +309,69 @@ describe("changing a reservation (AO-02, AO-20)", () => {
     expect(mail.html).not.toContain("storniert");
     expect(mail.html).toContain("nicht annehmen");
   });
+
+  it("taking a decline back opens the request again and tells the guest (VO-03)", async () => {
+    const to = uniqueEmail("abgelehnt");
+    const date = addDaysStr(today, 29);
+    const made = await create({ guestEmail: to, status: "pending", date });
+    const id = made.json<{ id: string }>().id;
+    const one = (await request(`/api/admin/reservations/${id}`, { jar: owner })).json<{ declined: boolean }>();
+    expect(one.declined).toBe(false);
+
+    expect((await patch(id, { status: "cancelled" })).json()).toMatchObject({ declined: true, guestNotified: "declined" });
+    await waitForMail({ to, subject: "Ihre Reservierungsanfrage" });
+
+    // The admin shows it as declined, in the day's list and on its own.
+    const list = (await request(`/api/admin/reservations?date=${date}`, { jar: owner })).json<
+      { id: string; status: string; declined: boolean }[]
+    >();
+    expect(list.find((r) => r.id === id)).toMatchObject({ status: "cancelled", declined: true });
+    expect((await request(`/api/admin/reservations/${id}`, { jar: owner })).json()).toMatchObject({ declined: true });
+
+    // It never was a reservation: no way straight to "confirmed" or "seated".
+    const straight = await patch(id, { status: "confirmed" });
+    expect(straight.status).toBe(409);
+    expect(straight.json()).toMatchObject({ code: "INVALID_STATUS_CHANGE" });
+    expect(straight.json<{ error: string }>().error).toContain("abgelehnt");
+    await expect(waitForMail({ to, subject: "Reservierung bestätigt", timeoutMs: 2500 })).rejects.toThrow();
+
+    // The way back: an open request again, and a mail that says so.
+    const back = await patch(id, { status: "pending" });
+    expect(back.status).toBe(200);
+    expect(back.json()).toMatchObject({ status: "pending", declined: false, guestNotified: "reopened" });
+    const mail = await waitForMail({ to, subject: "Ihre Anfrage ist wieder offen" });
+    expect(mail.html).toContain("gilt nicht mehr");
+    expect(mail.html).toContain("noch nicht reserviert");
+
+    // From there it is confirmed like any request.
+    expect((await patch(id, { status: "confirmed" })).json()).toMatchObject({ status: "confirmed", guestNotified: "confirmed" });
+    await waitForMail({ to, subject: "Reservierung bestätigt" });
+    await patch(id, { status: "cancelled" });
+  });
+
+  it("a cancelled reservation is not a declined request, and comes back confirmed (VO-03)", async () => {
+    const to = uniqueEmail("storno");
+    const made = await create({ guestEmail: to, date: addDaysStr(today, 30) });
+    const id = made.json<{ id: string }>().id;
+    expect((await patch(id, { status: "cancelled" })).json()).toMatchObject({ declined: false, guestNotified: "cancelled" });
+    expect((await request(`/api/admin/reservations/${id}`, { jar: owner })).json()).toMatchObject({ declined: false });
+    expect((await patch(id, { status: "confirmed" })).json()).toMatchObject({ status: "confirmed", guestNotified: "confirmed" });
+    await patch(id, { status: "cancelled" });
+  });
+
+  it("a caller that asks for no mail gets none when a decline is taken back (VO-03)", async () => {
+    const to = uniqueEmail("leise");
+    const made = await create({ guestEmail: to, status: "pending", date: addDaysStr(today, 33) });
+    const id = made.json<{ id: string }>().id;
+    await patch(id, { status: "cancelled" });
+    await waitForMail({ to, subject: "Ihre Reservierungsanfrage" });
+    expect((await patch(id, { status: "pending", notifyGuest: false })).json()).toMatchObject({
+      status: "pending",
+      guestNotified: null,
+    });
+    await expect(waitForMail({ to, subject: "Ihre Anfrage ist wieder offen", timeoutMs: 2500 })).rejects.toThrow();
+    await patch(id, { status: "cancelled", notifyGuest: false });
+  });
 });
 
 describe("who may change what", () => {

@@ -41,6 +41,14 @@ import { syncTablesForReservation } from "@/lib/table-sync";
 import { isPlaceholderEmail } from "@/lib/guest-placeholder";
 import { isDateStr } from "@/lib/dates";
 import { appBaseUrl, generateSecureToken, hashToken } from "@/lib/security";
+import {
+  RESERVATION_STATUSES,
+  RESERVATION_STATUS_LABEL,
+  canChangeStatus,
+  reservationStatusLabel,
+} from "@/lib/reservation-status";
+import { isDeclinedReservation } from "@/lib/reservation-declined";
+import { sendReservationReopenedEmail } from "@/lib/email/reservation-reopened";
 
 const RESERVATION_NOT_FOUND = "Reservierung nicht gefunden";
 
@@ -79,46 +87,16 @@ export async function GET(
 
   return Response.json({
     ...row.reservation,
+    // A cancelled reservation that is a request the restaurant declined.
+    declined:
+      row.reservation.status === "cancelled" && (await isDeclinedReservation(restaurantId, row.reservation.id)),
     guest: guestOnReservation(ctx, row.guest),
     table: row.table,
   });
 }
 
-const RESERVATION_STATUSES = [
-  "pending",
-  "confirmed",
-  "seated",
-  "completed",
-  "cancelled",
-  "no_show",
-] as const;
-
-type ReservationStatus = (typeof RESERVATION_STATUSES)[number];
-
-/**
- * Which status may follow which. The forward steps are the life of a
- * reservation; the backward ones exist so a mis-tap can be taken back
- * (seated by mistake, completed too early, cancelled or marked as no-show
- * wrongly). Everything else is refused: a completed visit does not become a
- * request again.
- */
-const ALLOWED_TRANSITIONS: Record<ReservationStatus, readonly ReservationStatus[]> = {
-  pending: ["confirmed", "cancelled", "seated"],
-  confirmed: ["seated", "cancelled", "no_show", "pending"],
-  seated: ["completed", "confirmed"],
-  completed: ["seated"],
-  cancelled: ["confirmed", "pending"],
-  no_show: ["confirmed", "seated"],
-};
-
-const STATUS_LABEL: Record<ReservationStatus, string> = {
-  pending: "Anfrage",
-  confirmed: "Bestätigt",
-  seated: "Am Tisch",
-  completed: "Abgeschlossen",
-  cancelled: "Storniert",
-  no_show: "No-Show",
-};
+// The statuses and which may follow which: lib/reservation-status.ts, the
+// one list the admin's drawer follows as well.
 
 const patchSchema = z
   .object({
@@ -213,15 +191,20 @@ export async function PATCH(
     if (denied) return denied;
   }
 
-  // A status may only follow one it can follow (see ALLOWED_TRANSITIONS).
-  if (
-    data.status !== undefined &&
-    data.status !== existing.status &&
-    !ALLOWED_TRANSITIONS[existing.status].includes(data.status)
-  ) {
+  // A status may only follow one it can follow (lib/reservation-status.ts).
+  // A request the restaurant declined has one way back only: to an open
+  // request again, about which the guest is told. It is not turned straight
+  // into a confirmed reservation.
+  const wasDeclined =
+    existing.status === "cancelled" && data.status !== undefined && data.status !== "cancelled"
+      ? await isDeclinedReservation(restaurantId, id)
+      : false;
+  if (data.status !== undefined && !canChangeStatus(existing.status, data.status, wasDeclined)) {
     return Response.json(
       {
-        error: `Der Status kann nicht von „${STATUS_LABEL[existing.status]}“ auf „${STATUS_LABEL[data.status]}“ geändert werden`,
+        error: wasDeclined
+          ? `Diese Anfrage wurde abgelehnt und kann nicht direkt auf „${RESERVATION_STATUS_LABEL[data.status]}“ gesetzt werden. Bitte nehmen Sie zuerst die Ablehnung zurück; die Anfrage ist dann wieder offen und kann bestätigt werden.`
+          : `Der Status kann nicht von „${reservationStatusLabel(existing.status)}“ auf „${RESERVATION_STATUS_LABEL[data.status]}“ geändert werden`,
         code: "INVALID_STATUS_CHANGE",
       },
       { status: 409 },
@@ -528,6 +511,45 @@ export async function PATCH(
     }
   }
 
+  // A "no" taken back: the request is open again. The guest holds a mail
+  // that says it was declined (or cancelled), so the guest is told that this
+  // no longer applies and that the confirmation is still to come.
+  let reopened = false;
+  if (
+    statusChanged &&
+    existing.status === "cancelled" &&
+    updated.status === "pending" &&
+    data.notifyGuest !== false &&
+    updated.source !== "walkin"
+  ) {
+    const [guest] = await db.select().from(guests).where(eq(guests.id, updated.guestId)).limit(1);
+    const [restaurant] = await db
+      .select({
+        name: restaurants.name,
+        phone: restaurants.phone,
+        email: restaurants.email,
+        bookingLanguage: restaurants.bookingLanguage,
+      })
+      .from(restaurants)
+      .where(eq(restaurants.id, updated.restaurantId))
+      .limit(1);
+    if (guest && restaurant && !isPlaceholderEmail(guest.email)) {
+      reopened = true;
+      sendReservationReopenedEmail({
+        guestEmail: guest.email,
+        guestFirstName: guest.firstName,
+        guestLastName: guest.lastName,
+        restaurantName: restaurant.name,
+        restaurantPhone: restaurant.phone,
+        restaurantEmail: restaurant.email,
+        date: updated.date,
+        time: updated.time,
+        partySize: updated.partySize,
+        lang: restaurant.bookingLanguage,
+      }).catch((err) => console.error("reservation reopened mail failed", err));
+    }
+  }
+
   if (tablesChanged) {
     // The tables changed with it: the floor plan of every open client follows.
     await recordEvent(ctx, { action: "table.status", audit: false });
@@ -559,6 +581,8 @@ export async function PATCH(
 
   return Response.json({
     ...updated,
-    guestNotified,
+    // Cancelled out of a request by the restaurant: a declined request.
+    declined: updated.status === "cancelled" && (statusChanged ? existing.status === "pending" : wasDeclined),
+    guestNotified: reopened ? "reopened" : guestNotified,
   });
 }

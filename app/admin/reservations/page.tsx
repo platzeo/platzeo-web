@@ -13,6 +13,7 @@ import { adminErrorMessage } from "@/lib/admin-errors";
 import { matchesSearch, parseSearch } from "@/lib/search";
 import { formatShortDate, cn } from "@/lib/utils";
 import type { Reservation, ReservationStatus } from "@/lib/types";
+import { DECLINED_LABEL } from "@/lib/reservation-status";
 import {
   SOURCE_LABELS,
   germanDate,
@@ -365,7 +366,7 @@ export default function ReservationsPage() {
                               </p>
                             </div>
                           </div>
-                          <StatusRibbon status={r.status} className="flex-shrink-0" />
+                          <StatusRibbon status={r.status} label={r.declined ? DECLINED_LABEL : undefined} className="flex-shrink-0" />
                         </div>
 
                         {/* Wide layout */}
@@ -392,7 +393,7 @@ export default function ReservationsPage() {
                           {table || <span className="text-[var(--color-outline)] italic text-xs">Kein Tisch</span>}
                         </span>
                         <div className="hidden @3xl:block self-center">
-                          <StatusRibbon status={r.status} />
+                          <StatusRibbon status={r.status} label={r.declined ? DECLINED_LABEL : undefined} />
                         </div>
                         <span className="hidden @3xl:block self-center text-sm text-[var(--color-on-surface-variant)]">
                           {SOURCE_LABELS[r.source] ?? r.source}

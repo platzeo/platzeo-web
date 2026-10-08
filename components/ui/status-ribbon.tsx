@@ -15,11 +15,13 @@ const statusConfig: Record<
 
 interface StatusRibbonProps {
   status: ReservationStatus;
+  /** Another word for the status, e.g. "Abgelehnt" for a declined request. */
+  label?: string;
   className?: string;
 }
 
 /** Bespoke "Status Ribbon" - 4px left-side accent line per DESIGN.md */
-export function StatusRibbon({ status, className }: StatusRibbonProps) {
+export function StatusRibbon({ status, label, className }: StatusRibbonProps) {
   const cfg = statusConfig[status];
   return (
     <span
@@ -30,7 +32,7 @@ export function StatusRibbon({ status, className }: StatusRibbonProps) {
         color: cfg.textColor,
       }}
     >
-      {cfg.label}
+      {label ?? cfg.label}
     </span>
   );
 }

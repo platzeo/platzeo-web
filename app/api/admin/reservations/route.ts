@@ -28,6 +28,7 @@ import {
 } from "@/lib/availability";
 import { HOLDING_STATUSES, rightNow, tableBlock, tableBlockMessage } from "@/lib/table-state";
 import { syncTablesForReservation } from "@/lib/table-sync";
+import { declinedReservationIds } from "@/lib/reservation-declined";
 import {
   WALKIN_GUEST_EMAIL,
   WALKIN_GUEST_FIRST_NAME,
@@ -117,12 +118,23 @@ async function searchReservations(ctx: RestaurantContext, rawQuery: string) {
           .limit(SEARCH_LIMIT - upcoming.length)
       : [];
 
+  const found = [...upcoming, ...past];
+  const declined = await declinedAmong(restaurantId, found.map((r) => r.reservation));
   return Response.json(
-    [...upcoming, ...past].map((r) => ({
+    found.map((r) => ({
       ...r.reservation,
+      declined: declined.has(r.reservation.id),
       guest: guestOnReservation(ctx, r.guest),
       table: r.table,
     })),
+  );
+}
+
+/** Of these reservations, the cancelled ones that are requests the restaurant declined. */
+function declinedAmong(restaurantId: string, rows: { id: string; status: string }[]) {
+  return declinedReservationIds(
+    restaurantId,
+    rows.filter((r) => r.status === "cancelled").map((r) => r.id),
   );
 }
 
@@ -160,8 +172,11 @@ export async function GET(request: NextRequest) {
     )
     .orderBy(reservations.time);
 
+  const declined = await declinedAmong(restaurantId, rows.map((r) => r.reservation));
   const result = rows.map((r) => ({
     ...r.reservation,
+    // "Abgelehnt" instead of "Storniert" in the admin (lib/reservation-declined.ts).
+    declined: declined.has(r.reservation.id),
     guest: guestOnReservation(ctx, r.guest),
     table: r.table,
   }));

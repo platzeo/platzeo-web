@@ -255,6 +255,8 @@ export interface Reservation {
   /** Every table of a combination (the first is `tableId`); empty for one table. */
   combinedTableIds: string[];
   status: ReservationStatus;
+  /** With `cancelled`: a request the restaurant declined, shown as "Abgelehnt". */
+  declined?: boolean;
   occasion?: string;
   notes?: string;
   customFields?: { id?: string; label: string; value: string }[];

@@ -233,6 +233,7 @@ function mapReservation(
     table: apiRes.table ? mapTable(apiRes.table, areaMap) : undefined,
     combinedTableIds: Array.isArray(apiRes.combinedTableIds) ? apiRes.combinedTableIds : [],
     status: apiRes.status,
+    declined: apiRes.status === "cancelled" && apiRes.declined === true,
     occasion: apiRes.occasion || undefined,
     notes: apiRes.notes || undefined,
     customFields: apiRes.customFields || undefined,

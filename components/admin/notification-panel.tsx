@@ -36,7 +36,8 @@ const statusMessage: Record<string, (r: Reservation) => string> = {
   pending: (r) => `${guestName(r)} möchte am ${germanDayMonth(r.date)} um ${r.time} Uhr reservieren (${r.partySize} Pers.)`,
   confirmed: (r) => `Reservierung von ${guestName(r)} bestätigt: ${germanDayMonth(r.date)}, ${r.time} Uhr`,
   seated: (r) => `${guestName(r)} ist eingetroffen`,
-  cancelled: (r) => `Reservierung von ${guestName(r)} storniert`,
+  cancelled: (r) =>
+    r.declined ? `Anfrage von ${guestName(r)} abgelehnt` : `Reservierung von ${guestName(r)} storniert`,
   no_show: (r) => `${guestName(r)} ist nicht erschienen`,
   completed: (r) => `Besuch von ${guestName(r)} abgeschlossen`,
 };
