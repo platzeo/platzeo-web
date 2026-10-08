@@ -34,6 +34,7 @@ import {
 import { manageUrl as manageLink } from "@/lib/manage-links";
 import { resourceTimeProblem } from "@/lib/resource-hours";
 import { loadBookingGate } from "@/lib/billing/gate";
+import { inInactiveCategory } from "@/lib/resource-category";
 import { recordEvent, initial, shortGuestName } from "@/lib/events";
 import { shortDate } from "@/lib/events/diff";
 
@@ -121,7 +122,7 @@ export async function POST(
       ),
     )
     .limit(1);
-  if (!resource) {
+  if (!resource || (await inInactiveCategory(resource))) {
     return bookingErrorResponse("RESOURCE_NOT_FOUND", 404, lang, undefined, CORS);
   }
 

@@ -76,6 +76,10 @@ export async function GET(
       .orderBy(resources.sortOrder, resources.name),
   ]);
 
+  // An activity in a category that is switched off is not offered.
+  const activeCategoryIds = new Set(cats.map((c) => c.id));
+  const offered = items.filter((r) => !r.categoryId || activeCategoryIds.has(r.categoryId));
+
   return Response.json(
     {
       // What the page shows of a category, not the row.
@@ -87,7 +91,7 @@ export async function GET(
         icon: c.icon,
         sortOrder: c.sortOrder,
       })),
-      resources: items.map((r) => ({
+      resources: offered.map((r) => ({
         id: r.id,
         categoryId: r.categoryId,
         name: r.name,
