@@ -86,7 +86,8 @@ export function ArchivedBanner() {
           aria-expanded={more}
           aria-controls={moreId}
           onClick={() => setMore((open) => !open)}
-          className="cursor-pointer py-1 font-medium text-[var(--color-primary)] underline underline-offset-2 sm:hidden"
+          // 44 px for a finger; the negative margin keeps the line where it is.
+          className="-my-2 inline-block cursor-pointer py-3 font-medium text-[var(--color-primary)] underline underline-offset-2 sm:hidden"
         >
           {more ? "Weniger" : "Mehr dazu"}
         </button>
