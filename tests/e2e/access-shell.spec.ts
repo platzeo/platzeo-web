@@ -44,14 +44,18 @@ const ROLES: Array<{
     label: "Inhaber",
     nav: ALL_NAV,
     home: "/admin/dashboard",
-    settings: ["Profil", "Öffnungszeiten", "Buchungseinstellungen", "Tische & Raumplan", "Team", "Rollen", "API-Schlüssel", "Mein Konto"],
+    // Both hold `settings.profile` (the notification mails) and
+    // `integrations.oauth.authorize` (connected applications).
+    settings: ["Profil", "Öffnungszeiten", "Buchungseinstellungen", "Benachrichtigungen", "Tische & Raumplan", "Team", "Rollen", "API-Schlüssel", "Anwendungen", "Mein Konto"],
   },
   {
     role: "manager",
     label: "Manager",
     nav: ALL_NAV.filter((n) => n !== "Abrechnung"),
     home: "/admin/dashboard",
-    settings: ["Profil", "Öffnungszeiten", "Buchungseinstellungen", "Tische & Raumplan", "Team", "Rollen", "API-Schlüssel", "Mein Konto"],
+    // Both hold `settings.profile` (the notification mails) and
+    // `integrations.oauth.authorize` (connected applications).
+    settings: ["Profil", "Öffnungszeiten", "Buchungseinstellungen", "Benachrichtigungen", "Tische & Raumplan", "Team", "Rollen", "API-Schlüssel", "Anwendungen", "Mein Konto"],
   },
   {
     role: "host",
