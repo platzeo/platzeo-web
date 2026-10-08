@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -8,6 +8,7 @@ import { Input, Select } from "@/components/ui/input";
 import { api, ApiError } from "@/lib/api";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { useAdminStore } from "@/lib/store";
+import { StaleLine } from "@/components/admin/stale-line";
 import { signedUpPersons } from "@/lib/event-rules";
 import {
   type EventRow,
@@ -61,7 +62,12 @@ export function SignupsDialog({
   const { showNotice } = useAdminStore();
   const [signups, setSignups] = useState<SignupRow[]>([]);
   const [loading, setLoading] = useState(true);
+  // `loadError`: the list never arrived. `staleError`: a refresh failed and
+  // the list on screen stays.
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [staleError, setStaleError] = useState<string | null>(null);
+  const [reloading, setReloading] = useState(false);
+  const loadedRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [question, setQuestion] = useState<Question | null>(null);
   const [questionError, setQuestionError] = useState<string | null>(null);
@@ -77,9 +83,15 @@ export function SignupsDialog({
   const load = useCallback(async () => {
     try {
       setSignups(await api.admin.listEventSignups(event.id));
+      loadedRef.current = true;
       setLoadError(null);
+      setStaleError(null);
     } catch (err) {
-      setLoadError(adminErrorMessage(err, "Die Anmeldungen konnten nicht geladen werden."));
+      if (loadedRef.current) {
+        setStaleError(adminErrorMessage(err, "Die Anmeldungen konnten nicht aktualisiert werden."));
+      } else {
+        setLoadError(adminErrorMessage(err, "Die Anmeldungen konnten nicht geladen werden."));
+      }
     } finally {
       setLoading(false);
     }
@@ -295,6 +307,18 @@ export function SignupsDialog({
             Noch keine Anmeldungen.
           </p>
         ) : (
+          <>
+          {staleError && (
+            <StaleLine
+              message={staleError}
+              busy={reloading}
+              onRetry={() => {
+                setReloading(true);
+                void load().finally(() => setReloading(false));
+              }}
+              className="mb-2"
+            />
+          )}
           <ul className="divide-y divide-[var(--color-surface-container-high)]">
             {signups.map((s) => (
               <li
@@ -360,6 +384,7 @@ export function SignupsDialog({
               </li>
             ))}
           </ul>
+          </>
         )}
       </Modal>
 

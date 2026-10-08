@@ -11,6 +11,7 @@ import { adminErrorMessage } from "@/lib/admin-errors";
 import { addDaysStr, todayStr } from "@/lib/dates";
 import { formatPriceCents } from "@/lib/resource-pricing";
 import { useAdminStore } from "@/lib/store";
+import { StaleLine } from "@/components/admin/stale-line";
 import { cn } from "@/lib/utils";
 import {
   CHECK_ROW,
@@ -87,7 +88,11 @@ export function BookingsTab({
   const [openRequests, setOpenRequests] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  // `error`: the list for this selection never arrived, there is nothing to
+  // show. `staleError`: a refresh failed, the rows on screen stay.
   const [error, setError] = useState<string | null>(null);
+  const [staleError, setStaleError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const requestSeq = useRef(0);
 
   const [entryOpen, setEntryOpen] = useState(false);
@@ -121,9 +126,10 @@ export function BookingsTab({
   );
 
   const load = useCallback(
-    async (keep = 0) => {
+    async (keep = 0, refresh = false) => {
       const seq = ++requestSeq.current;
-      setError(null);
+      if (refresh) setRefreshing(true);
+      else setError(null);
       try {
         // After a change the rows already on screen are fetched again, so
         // "load more" does not jump back to the first page.
@@ -133,11 +139,25 @@ export function BookingsTab({
         setTotal(res.total);
         setOpenRequests(res.openRequests);
         onOpenRequests(res.openRequests);
+        setError(null);
+        setStaleError(null);
       } catch (err) {
         if (seq !== requestSeq.current) return;
-        setError(adminErrorMessage(err, "Die Buchungen konnten nicht geladen werden."));
+        if (refresh) {
+          setStaleError(adminErrorMessage(err, "Die Buchungen konnten nicht aktualisiert werden."));
+        } else {
+          // Rows of another selection under these filters would be wrong,
+          // and "0 Buchungen" would read as "nobody has booked".
+          setBookings([]);
+          setTotal(0);
+          setStaleError(null);
+          setError(adminErrorMessage(err, "Die Buchungen konnten nicht geladen werden."));
+        }
       } finally {
-        if (seq === requestSeq.current) setLoading(false);
+        if (seq === requestSeq.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [filters, onOpenRequests],
@@ -168,7 +188,7 @@ export function BookingsTab({
   }
 
   const refresh = () => {
-    void load(bookings.length);
+    void load(bookings.length, true);
     onChanged();
   };
 
@@ -308,7 +328,7 @@ export function BookingsTab({
       </div>
 
       <p className="text-sm text-[var(--color-on-surface-variant)] mb-3" aria-live="polite">
-        {loading ? "Buchungen werden geladen …" : plural(total, "Buchung", "Buchungen")}
+        {loading ? "Buchungen werden geladen …" : error ? "" : plural(total, "Buchung", "Buchungen")}
         {openRequests > 0 && status !== "pending" && (
           <>
             {" · "}
@@ -368,6 +388,15 @@ export function BookingsTab({
           </p>
         </div>
       ) : (
+        <>
+        {staleError && (
+          <StaleLine
+            message={staleError}
+            busy={refreshing}
+            onRetry={() => void load(bookings.length, true)}
+            className="mb-3"
+          />
+        )}
         <ul className={cn("space-y-2", loading && "opacity-60")}>
           {bookings.map((b) => (
             <li
@@ -449,6 +478,7 @@ export function BookingsTab({
             </li>
           ))}
         </ul>
+        </>
       )}
 
       {!error && bookings.length > 0 && (

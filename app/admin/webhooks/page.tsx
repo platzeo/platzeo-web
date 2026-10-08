@@ -34,6 +34,7 @@ import {
 } from "@/lib/webhook-payloads";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { useAdminStore } from "@/lib/store";
+import { StaleLine } from "@/components/admin/stale-line";
 import { cn } from "@/lib/utils";
 import {
   DELIVERY_LOG_REQUEST_CHARS,
@@ -189,7 +190,12 @@ export default function WebhooksPage() {
   const [hooks, setHooks] = useState<Webhook[]>([]);
   const [events, setEvents] = useState<EventOption[]>([]);
   const [loading, setLoading] = useState(true);
+  // `error`: the list never arrived. `staleError`: a refresh failed and the
+  // list on screen stays.
   const [error, setError] = useState<string | null>(null);
+  const [staleError, setStaleError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const loadedRef = useRef(false);
   const [modalMode, setModalMode] = useState<"create" | "edit" | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -208,13 +214,29 @@ export default function WebhooksPage() {
       ]);
       setHooks(hs);
       setEvents(evs);
+      loadedRef.current = true;
       setError(null);
+      setStaleError(null);
     } catch (err) {
-      setError(adminErrorMessage(err, "Die Webhooks konnten nicht geladen werden. Bitte versuchen Sie es erneut."));
+      if (loadedRef.current) {
+        setStaleError(adminErrorMessage(err, "Die Webhooks konnten nicht aktualisiert werden."));
+      } else {
+        setError(adminErrorMessage(err, "Die Webhooks konnten nicht geladen werden."));
+      }
     } finally {
       setLoading(false);
     }
   }, []);
+
+  async function retryLoad() {
+    if (retrying) return;
+    setRetrying(true);
+    try {
+      await load();
+    } finally {
+      setRetrying(false);
+    }
+  }
 
   useEffect(() => {
     void load();
@@ -318,14 +340,20 @@ export default function WebhooksPage() {
         ) : error ? (
           <div
             role="alert"
-            className="p-4 bg-[var(--color-error-container)] text-[var(--color-on-error-container)] rounded-md text-sm"
+            className="p-4 bg-[var(--color-error-container)] text-[var(--color-on-error-container)] rounded-md text-sm flex flex-wrap items-center justify-between gap-3"
           >
-            {error}
+            <span>{error}</span>
+            <Button size="sm" variant="secondary" className="pointer-coarse:h-11" disabled={retrying} onClick={() => void retryLoad()}>
+              Erneut versuchen
+            </Button>
           </div>
-        ) : hooks.length === 0 ? (
+        ) : hooks.length === 0 && !staleError ? (
           <EmptyState onCreate={canManage ? openCreate : null} />
         ) : (
           <>
+            {staleError && (
+              <StaleLine message={staleError} busy={retrying} onRetry={() => void retryLoad()} className="mb-4" />
+            )}
             {!canManage && (
               <p className="text-sm text-[var(--color-on-surface-variant)] mb-4">
                 Sie können die Webhooks und ihr Zustellprotokoll ansehen. Zum Ändern fehlt Ihrer Rolle die Berechtigung.
@@ -865,14 +893,23 @@ function WebhookCard({
                 Aktualisieren
               </button>
             </div>
-            {deliveriesError ? (
-              <p role="alert" className="text-xs text-[var(--color-error)] py-2">
-                {deliveriesError}
-              </p>
-            ) : deliveries === null ? (
+            {deliveriesError && (
+              <div role="alert" data-testid="deliveries-error" className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+                <p className="text-xs text-[var(--color-error)]">
+                  {deliveriesError}
+                  {deliveries !== null && " Sie sehen den Stand von vorhin."}
+                </p>
+                <button type="button" onClick={loadDeliveries} disabled={loadingDeliveries} className={textButton}>
+                  Erneut versuchen
+                </button>
+              </div>
+            )}
+            {deliveries === null ? (
+              deliveriesError ? null : (
               <div className="flex justify-center py-4">
                 <Loader2 className="w-4 h-4 animate-spin text-[var(--color-outline)]" />
               </div>
+              )
             ) : deliveries.length === 0 ? (
               <p className="text-xs text-[var(--color-on-surface-variant)] py-2">
                 Noch keine Zustellungen.

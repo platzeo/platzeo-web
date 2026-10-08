@@ -109,6 +109,7 @@ export function ResourceForm({
   const [initial, setInitial] = useState("");
   const [loadingHours, setLoadingHours] = useState(false);
   const [hoursLoadError, setHoursLoadError] = useState<string | null>(null);
+  const [hoursAttempt, setHoursAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -125,9 +126,18 @@ export function ResourceForm({
     setFieldErrors({});
     setRowErrors({});
     setHoursLoadError(null);
-    if (!resource) return;
+    setLoadingHours(false);
+    // The categories only pick the default of a new activity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, resource]);
+
+  // The activity's own opening hours, apart from the form: "Erneut
+  // versuchen" asks for them again without touching what was typed.
+  useEffect(() => {
+    if (!open || !resource) return;
     let cancelled = false;
     setLoadingHours(true);
+    setHoursLoadError(null);
     api.admin
       .getResourceHours(resource.id)
       .then((rows) => {
@@ -138,7 +148,7 @@ export function ResourceForm({
           endClock: displayClock(r.endTime),
         }));
         setHours(loaded);
-        setInitial(JSON.stringify([start, loaded]));
+        setInitial(JSON.stringify([formOf(resource), loaded]));
       })
       .catch((err) => {
         if (!cancelled) setHoursLoadError(adminErrorMessage(err, "Die Öffnungszeiten konnten nicht geladen werden."));
@@ -149,9 +159,7 @@ export function ResourceForm({
     return () => {
       cancelled = true;
     };
-    // The categories only pick the default of a new activity.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, resource]);
+  }, [open, resource, hoursAttempt]);
 
   const dirty = useMemo(() => JSON.stringify([form, hours]) !== initial, [form, hours, initial]);
 
@@ -178,7 +186,7 @@ export function ResourceForm({
     const ownHours = !form.useRestaurantHours;
     if (ownHours) {
       if (hoursLoadError) {
-        setError("Die Öffnungszeiten konnten nicht geladen werden. Bitte schließen Sie den Dialog und öffnen Sie ihn erneut.");
+        setError("Die Öffnungszeiten konnten nicht geladen werden. Bitte laden Sie sie zuerst mit „Erneut versuchen“.");
         return;
       }
       // The same check the server runs, so the message is there before the request.
@@ -442,9 +450,16 @@ export function ResourceForm({
                   <Loader2 className="w-3.5 h-3.5 animate-spin" /> Öffnungszeiten werden geladen …
                 </p>
               ) : hoursLoadError ? (
-                <p role="alert" className="text-sm text-[var(--color-error)]">
-                  {hoursLoadError}
-                </p>
+                <div role="alert" data-testid="hours-load-error" className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <p className="text-sm text-[var(--color-error)]">{hoursLoadError}</p>
+                  <button
+                    type="button"
+                    onClick={() => setHoursAttempt((n) => n + 1)}
+                    className="min-h-9 pointer-coarse:min-h-11 text-sm font-medium text-[var(--color-primary)] hover:underline"
+                  >
+                    Erneut versuchen
+                  </button>
+                </div>
               ) : (
                 <>
                   {hours.length === 0 && (
