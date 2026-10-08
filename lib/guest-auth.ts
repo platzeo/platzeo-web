@@ -240,8 +240,9 @@ export async function consumeAuthToken(
  *   address with a password of their own and waited for the owner to open a
  *   link; that password is dropped and the owner sets one through the reset.
  * - Guest rows and loyalty cards issued to the same address are attached to
- *   the account. This is the only place, besides card issuance for an
- *   already verified account, where that link is made.
+ *   the account. Rows that appear later are attached when a card is issued
+ *   and wherever the account's data is read (claimGuestRecords in
+ *   app/api/my/_lib/link-records.ts).
  */
 async function markEmailProven(
   accountId: string,

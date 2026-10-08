@@ -7,8 +7,11 @@ import { isSharedGuestEmail } from "@/lib/guest-placeholder";
 import { retireWalletPassesOfGuest } from "@/lib/loyalty/wallet-retire";
 import { recordEvent, shortGuestName } from "@/lib/events";
 import { hashToken } from "@/lib/security";
+import { todayStr } from "@/lib/dates";
+import { guestAccountLang } from "@/lib/guest-account-texts";
 import { loadGuestExport } from "@/app/api/admin/guests/_lib/export-data";
-import { exportAsObject } from "@/app/api/admin/guests/_lib/export-format";
+import type { GuestExport } from "@/app/api/admin/guests/_lib/export-format";
+import { accountExportFileName, accountExportObject } from "./account-export";
 
 /**
  * A guest's own data: the export of everything that hangs on their account
@@ -18,21 +21,18 @@ import { exportAsObject } from "@/app/api/admin/guests/_lib/export-format";
  * What "belongs to the account": the account row itself and every guest row
  * a restaurant has that is linked to it (`guests.account_id`). The link is
  * only made once the account's address is proven, so nobody gets another
- * person's data by registering their address.
+ * person's data by registering their address. The routes and pages call
+ * `claimGuestRecords` (link-records.ts) first, so rows that a restaurant
+ * created under the address since the last sign-in are part of it.
  */
 
 /** How long after signing in a session counts as a fresh proof of identity. */
 export const FRESH_SESSION_MS = 15 * 60 * 1000;
 
 /**
- * Everything stored for the account, worded like the file a restaurant hands
- * out (app/api/admin/guests/_lib/export-format.ts, German keys), one block
- * per restaurant.
- *
- * Not included: what the restaurant wrote about the guest for its own use
- * (the staff note on the guest, the internal note on a loyalty card, the
- * no-show counter). That is the restaurant's record; it hands it out on
- * request through its own export. The file says so.
+ * Everything stored for the account as the object of the download and the
+ * name of the file, in the account's language (see account-export.ts for the
+ * wording and for what is left out), one block per restaurant.
  */
 export async function exportAccount(accountId: string) {
   const [account] = await db.select().from(guestAccounts).where(eq(guestAccounts.id, accountId)).limit(1);
@@ -43,43 +43,32 @@ export async function exportAccount(accountId: string) {
     .from(guests)
     .where(eq(guests.accountId, accountId));
 
-  const restaurants = [];
+  const restaurants: GuestExport[] = [];
   for (const row of rows) {
     if (isSharedGuestEmail(row.email)) continue;
     const data = await loadGuestExport(row.restaurantId, row.id);
-    if (!data) continue;
-    const worded = exportAsObject(data);
-    const { notizen: _notes, noShows: _noShows, ...gast } = worded.gast;
-    void _notes;
-    void _noShows;
-    restaurants.push({
-      ...worded,
-      gast,
-      treuekarten: worded.treuekarten.map(({ interneNotiz: _internal, ...card }) => {
-        void _internal;
-        return card;
-      }),
-    });
+    if (data) restaurants.push(data);
   }
-  restaurants.sort((a, b) => a.restaurant.localeCompare(b.restaurant, "de"));
 
-  const iso = (d: Date | null) => (d ? d.toISOString() : null);
+  const lang = guestAccountLang(account.locale);
   return {
-    exportiertAm: new Date().toISOString(),
-    hinweis:
-      "Diese Datei enthält, was zu Ihrem Gastkonto bei platzeo gespeichert ist. Interne Notizen der Restaurants sind nicht enthalten; jedes Restaurant gibt Ihnen auf Anfrage Auskunft. / This file holds what is stored for your platzeo guest account. Internal notes of the restaurants are not included; each restaurant informs you on request.",
-    konto: {
-      email: account.email,
-      vorname: account.firstName,
-      nachname: account.lastName,
-      telefon: account.phone ?? "",
-      sprache: account.locale ?? "de",
-      passwortGesetzt: account.passwordHash !== null,
-      emailBestaetigtAm: iso(account.emailVerifiedAt),
-      letzteAnmeldungAm: iso(account.lastLoginAt),
-      angelegtAm: iso(account.createdAt),
-    },
-    restaurants,
+    fileName: accountExportFileName(lang, todayStr()),
+    data: accountExportObject(
+      lang,
+      {
+        email: account.email,
+        firstName: account.firstName,
+        lastName: account.lastName,
+        phone: account.phone,
+        locale: account.locale,
+        hasPassword: account.passwordHash !== null,
+        emailVerifiedAt: account.emailVerifiedAt,
+        lastLoginAt: account.lastLoginAt,
+        createdAt: account.createdAt,
+      },
+      restaurants,
+      new Date(),
+    ),
   };
 }
 

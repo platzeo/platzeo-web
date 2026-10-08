@@ -1,15 +1,16 @@
 import { requireGuestAuth } from "@/lib/guest-auth";
 import { rateLimitDb } from "@/lib/api-rate-limit";
-import { todayStr } from "@/lib/dates";
 import { exportAccount } from "../../_lib/account-data";
+import { claimGuestRecords } from "../../_lib/link-records";
 
 /**
  * GET /api/my/account/export
  *
  * The signed-in guest's own data as a JSON file: the account and, per
  * restaurant, reservations, loyalty cards with their history, event sign-ups
- * and activity bookings (see app/api/my/_lib/account-data.ts for what is and
- * is not in it).
+ * and activity bookings (see app/api/my/_lib/account-export.ts for what is
+ * and is not in it). Keys and file name are German, or English for an
+ * account whose language is English.
  */
 export async function GET() {
   const [user, err] = await requireGuestAuth();
@@ -24,14 +25,17 @@ export async function GET() {
     );
   }
 
-  const data = await exportAccount(user.id);
-  if (!data) return Response.json({ error: "not_found" }, { status: 404 });
+  // The file covers every restaurant that holds a guest row under the
+  // account's proven address, however and whenever the guest signed in.
+  await claimGuestRecords(user.id);
+  const file = await exportAccount(user.id);
+  if (!file) return Response.json({ error: "not_found" }, { status: 404 });
 
-  return new Response(JSON.stringify(data, null, 2), {
+  return new Response(JSON.stringify(file.data, null, 2), {
     status: 200,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
-      "Content-Disposition": `attachment; filename="platzeo-meine-daten-${todayStr()}.json"`,
+      "Content-Disposition": `attachment; filename="${file.fileName}"`,
       "Cache-Control": "no-store",
     },
   });

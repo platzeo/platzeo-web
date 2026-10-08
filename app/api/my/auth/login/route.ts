@@ -18,6 +18,7 @@ import {
 import { sendGuestMagicLinkEmail } from "@/lib/email";
 import { appBaseUrl, clientIp } from "@/lib/security";
 import { accountAttemptLimit, rateLimitDb } from "@/lib/api-rate-limit";
+import { claimGuestRecords } from "../../_lib/link-records";
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -113,6 +114,10 @@ export async function POST(request: NextRequest) {
     }
     return Response.json({ error: "email_not_verified" }, { status: 403 });
   }
+
+  // The address is proven: what restaurants hold under it belongs to the
+  // account, as after a sign-in by mail link.
+  await claimGuestRecords(account.id);
 
   const userAgent = request.headers.get("user-agent") ?? undefined;
   const sessionToken = await createGuestSession(account.id, userAgent);

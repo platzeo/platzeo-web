@@ -7,6 +7,7 @@ import { loyaltyCards, loyaltyPrograms, restaurants } from "@/lib/db/schema";
 import { DEFAULT_PRIMARY_COLOR, isValidHex, primaryFillColors } from "@/lib/booking-styling";
 import { cardProgress, effectiveCardStatus } from "@/lib/loyalty/card-state";
 import { getLoyaltyStrings, guestUnitNames } from "@/lib/loyalty/guest-i18n";
+import { claimGuestRecords } from "@/app/api/my/_lib/link-records";
 import { myLang } from "./_lib/lang";
 
 export default async function MyDashboard() {
@@ -15,6 +16,9 @@ export default async function MyDashboard() {
   const lang = await myLang(user.id);
   const strings = getLoyaltyStrings(lang);
   const t = strings.my;
+
+  // A card issued since the last sign-in is on the list at once.
+  await claimGuestRecords(user.id);
 
   const rows = await db
     .select({ card: loyaltyCards, program: loyaltyPrograms, restaurant: restaurants })

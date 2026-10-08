@@ -123,14 +123,98 @@ describe("export of the guest's own data", () => {
 
     const data = res.json<Json>();
     expect(data.konto).toMatchObject({ email: g.email, vorname: "Greta", nachname: "Gastkonto", passwortGesetzt: false });
-    expect(data.restaurants).toHaveLength(1);
-    const a1 = data.restaurants[0];
-    expect(a1.restaurant).toBe(world.a1.restaurant.name);
+    // A1, and B1, whose guest row carries the account's proven address (V2G-302).
+    expect(data.restaurants).toHaveLength(2);
+    const a1 = data.restaurants.find((r: Json) => r.restaurant === world.a1.restaurant.name);
+    expect(data.restaurants.find((r: Json) => r.restaurant === world.b1.restaurant.name).gast.nachname).toBe("Fremd");
     expect(a1.reservierungen).toHaveLength(1);
     expect(a1.reservierungen[0]).toMatchObject({ uhrzeit: "19:00", personen: 2, notizen: "Fensterplatz bitte" });
     expect(a1.treuekarten).toHaveLength(1);
     expect(a1.treuekarten[0]).toMatchObject({ kartennummer: g.card.cardNumber, stempel: 4 });
     expect(a1.treuekarten[0].buchungen).toHaveLength(1);
+    // Kind, value and time; the reason staff typed stays out (V2G-303).
+    expect(Object.keys(a1.treuekarten[0].buchungen[0]).sort()).toEqual(["art", "wert", "zeitpunkt"]);
+    expect(res.body).not.toContain('"Besuch"');
+  });
+
+  it("has English keys and an English file name for an account whose language is English", async () => {
+    const g = await guestWithData();
+    await db.update(schema.guestAccounts).set({ locale: "en" }).where(eq(schema.guestAccounts.id, g.account.id));
+    const res = await request("/api/my/account/export", { jar: g.jar });
+    expect(res.headers["content-disposition"]).toMatch(/attachment; filename="platzeo-my-data-\d{4}-\d{2}-\d{2}\.json"/);
+    const data = res.json<Json>();
+    expect(Object.keys(data)).toEqual(["exportedAt", "note", "account", "restaurants"]);
+    expect(data.account).toMatchObject({ email: g.email, firstName: "Greta", language: "en", passwordSet: false });
+    const a1 = data.restaurants.find((r: Json) => r.restaurant === world.a1.restaurant.name);
+    expect(a1.reservations[0]).toMatchObject({ time: "19:00", guests: 2, status: "Confirmed", notes: "Fensterplatz bitte" });
+    expect(a1.loyaltyCards[0]).toMatchObject({ cardNumber: g.card.cardNumber, stamps: 4, status: "Active" });
+    expect(Object.keys(a1.loyaltyCards[0].bookings[0]).sort()).toEqual(["time", "type", "value"]);
+    expect(res.body).not.toMatch(/"(vorname|reservierungen|treuekarten|hinweis|notiz)"/);
+  });
+
+  it("a password login links the rows under the proven address, and the download shows the restaurant (V2G-302)", async () => {
+    const g = await guestWithData({ password: true });
+    const rowsOf = () => db.select().from(schema.guests).where(eq(schema.guests.email, g.email));
+    expect((await rowsOf()).filter((r) => r.accountId === null)).toHaveLength(1);
+
+    const jar = new CookieJar();
+    const login = await request("/api/my/auth/login", { method: "POST", jar, json: { email: g.email, password: PASSWORD } });
+    expect(login.status).toBe(200);
+    expect((await rowsOf()).every((r) => r.accountId === g.account.id)).toBe(true);
+
+    const data = (await request("/api/my/account/export", { jar })).json<Json>();
+    expect(data.restaurants.map((r: Json) => r.restaurant).sort()).toEqual(
+      [world.a1.restaurant.name, world.b1.restaurant.name].sort(),
+    );
+  });
+
+  it("an account whose address nobody has proven links nothing", async () => {
+    const email = uniqueEmail("unbestaetigt");
+    const [account] = await db
+      .insert(schema.guestAccounts)
+      .values({ email, firstName: "Uwe", lastName: "Unbestaetigt", passwordHash: await bcrypt.hash(PASSWORD, 4) })
+      .returning();
+    await db
+      .insert(schema.guests)
+      .values({ restaurantId: world.a1.restaurant.id, firstName: "Echte", lastName: "Inhaberin", email, phone: "" });
+    const row = async () => (await db.select().from(schema.guests).where(eq(schema.guests.email, email)))[0];
+
+    // The password is right, the address is not confirmed: no session, no link.
+    const login = await request("/api/my/auth/login", { method: "POST", json: { email, password: PASSWORD } });
+    expect(login.status).toBe(403);
+    expect((await row()).accountId).toBeNull();
+
+    // Even with a session (there is no way to get one; this one is made up).
+    const value = randomBytes(48).toString("base64url");
+    await db
+      .insert(schema.guestSessions)
+      .values({ accountId: account.id, token: sha256(value), expiresAt: new Date(Date.now() + 3_600_000) });
+    const jar = new CookieJar();
+    jar.set(GUEST_COOKIE, value);
+    const res = await request("/api/my/account/export", { jar });
+    expect(res.json<Json>().restaurants).toHaveLength(0);
+    expect(res.body).not.toContain("Inhaberin");
+    expect((await row()).accountId).toBeNull();
+  });
+
+  it("never takes a row that belongs to another account", async () => {
+    const mine = await guestWithData({ password: true });
+    const other = await guestWithData({ password: true });
+    // A row under my address that is linked to the other account stays theirs.
+    const [b1Row] = (await db.select().from(schema.guests).where(eq(schema.guests.email, mine.email))).filter(
+      (r) => r.restaurantId === world.b1.restaurant.id,
+    );
+    await db.update(schema.guests).set({ accountId: other.account.id }).where(eq(schema.guests.id, b1Row.id));
+
+    const jar = new CookieJar();
+    await request("/api/my/auth/login", { method: "POST", jar, json: { email: mine.email, password: PASSWORD } });
+    const res = await request("/api/my/account/export", { jar });
+
+    expect(res.json<Json>().restaurants.map((r: Json) => r.restaurant)).toEqual([world.a1.restaurant.name]);
+    const after = async (id: string) => (await db.select().from(schema.guests).where(eq(schema.guests.id, id)))[0].accountId;
+    expect(await after(b1Row.id)).toBe(other.account.id);
+    expect(await after(other.guest.id)).toBe(other.account.id);
+    expect(res.body).not.toContain(other.email);
   });
 
   it("leaves out the restaurant's internal notes, secrets and other people's rows", async () => {
@@ -140,9 +224,6 @@ describe("export of the guest's own data", () => {
     expect(res.body).not.toContain("Nur für das Team");
     expect(res.body).not.toContain(g.card.qrToken);
     expect(res.body).not.toContain("$2"); // no password hash
-    // The unlinked guest row at B1 with the same address is not this account's.
-    expect(res.body).not.toContain("Fremd");
-    expect(res.body).not.toContain(world.b1.restaurant.name);
     // Nothing of the guest the world seeded at A1.
     expect(res.body).not.toContain(world.a1.guest.email);
   });

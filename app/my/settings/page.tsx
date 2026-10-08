@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { guestAccounts, loyaltyCards } from "@/lib/db/schema";
 import { count, eq } from "drizzle-orm";
 import { getLoyaltyStrings, resolveGuestLang } from "@/lib/loyalty/guest-i18n";
+import { claimGuestRecords } from "@/app/api/my/_lib/link-records";
 import { DataSection } from "./_data";
 import { SettingsForm } from "./_form";
 import { PasswordSection } from "./_password";
@@ -25,6 +26,8 @@ export default async function SettingsPage() {
     .where(eq(guestAccounts.id, user.id))
     .limit(1);
 
+  // What the download and "delete my cards too" cover is what is linked now.
+  await claimGuestRecords(user.id);
   const [cards] = await db.select({ n: count() }).from(loyaltyCards).where(eq(loyaltyCards.accountId, user.id));
   // The hash stays on the server; the form only learns whether there is one.
   const { passwordHash, ...profile } = account;

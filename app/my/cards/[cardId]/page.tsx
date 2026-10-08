@@ -13,6 +13,7 @@ import { cardProgress, effectiveCardStatus, isUuid } from "@/lib/loyalty/card-st
 import { formatGuestDay, getLoyaltyStrings, guestUnitNames } from "@/lib/loyalty/guest-i18n";
 import { walletAvailability } from "@/lib/loyalty/wallet-config";
 import { appleWalletUrl, googleWalletUrl } from "@/lib/restaurant-url";
+import { claimGuestRecords } from "@/app/api/my/_lib/link-records";
 import { myLang } from "../../_lib/lang";
 
 interface Props {
@@ -28,6 +29,9 @@ export default async function MyCardDetail({ params }: Props) {
   const lang = await myLang(user.id);
   const strings = getLoyaltyStrings(lang);
   const t = strings.my;
+
+  // The card may be newer than the last look at the list.
+  await claimGuestRecords(user.id);
 
   const [row] = await db
     .select({ card: loyaltyCards, program: loyaltyPrograms, restaurant: restaurants })
