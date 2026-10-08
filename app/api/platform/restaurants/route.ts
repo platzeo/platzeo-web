@@ -215,7 +215,11 @@ export async function POST(request: NextRequest) {
               lastName: ownerLastName.data || "",
               email: ownerEmail,
               passwordHash: placeholderHash,
-              role: OWNER_ROLE,
+              // The owner of a restaurant that comes with its own new
+              // organisation owns that organisation, like after a signup
+              // (decision B18). Added to an existing organisation, the
+              // person owns the restaurant only.
+              role: data.orgId ? OWNER_ROLE : "org_owner",
               orgId,
             })
             .returning({ id: users.id, email: users.email, firstName: users.firstName });

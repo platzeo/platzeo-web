@@ -85,6 +85,35 @@ describe("signup", () => {
   });
 });
 
+describe("a restaurant the platform creates", () => {
+  it("makes its invited owner the owner of the new organisation, and a plain owner in an existing one", async () => {
+    const admin = await sessionOf(await createPlatformAdmin());
+
+    const fresh = uniqueEmail("gruenderin");
+    const withOrg = await request("/api/platform/restaurants", {
+      method: "POST",
+      jar: admin,
+      json: { name: "Neues Haus", slug: uniqueSlug("neu"), city: "Mainz", ownerEmail: fresh, ownerFirstName: "Gesa", ownerLastName: "Gründerin" },
+    });
+    expect(withOrg.status).toBe(201);
+    const created = withOrg.json<{ id: string; orgId: string; owner: { userId: string } }>();
+    const [founder] = await db.select().from(schema.users).where(eq(schema.users.id, created.owner.userId));
+    expect(founder).toMatchObject({ email: fresh, role: "org_owner", orgId: created.orgId });
+
+    const existing = await createOrg({ plan: "pro" });
+    await createRestaurant({ orgId: existing.id });
+    const second = uniqueEmail("inhaber");
+    const intoOrg = await request("/api/platform/restaurants", {
+      method: "POST",
+      jar: admin,
+      json: { name: "Zweites Haus", slug: uniqueSlug("zwei"), city: "Mainz", orgId: existing.id, ownerEmail: second },
+    });
+    expect(intoOrg.status).toBe(201);
+    const [plain] = await db.select().from(schema.users).where(eq(schema.users.email, second));
+    expect(plain).toMatchObject({ role: "restaurant_owner", orgId: existing.id });
+  });
+});
+
 describe("adding a restaurant", () => {
   let org: Org;
   let first: typeof schema.restaurants.$inferSelect;
@@ -464,6 +493,9 @@ describe("migration 0054: owners of single-restaurant organisations", () => {
     expect(ownerCount(owned.id)).toBe(1);
     expect(ownerCount(group.id)).toBe(0);
     expect(ownerCount(platformOrg.id)).toBe(0);
+    // The count of restaurants next to it used to be 0 for everyone.
+    expect(list.find((o) => o.id === group.id)?.restaurantCount).toBe(2);
+    expect(list.find((o) => o.id === single.id)?.restaurantCount).toBe(1);
   });
 
   it("changes nothing when it runs again", async () => {
