@@ -4,6 +4,7 @@ import { reservations, guests, tables as tablesSchema, shifts } from "@/lib/db/s
 import { eq, and, gte, lte } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { clampToReservationWindow, guestOnReservation } from "@/lib/permissions/day-plan";
+import { reservationTableIds } from "@/lib/table-state";
 
 export async function GET(request: NextRequest) {
   const ctx = await authorize("reservations.read");
@@ -24,7 +25,7 @@ export async function GET(request: NextRequest) {
   // falls on today is read. Shifts are returned either way.
   const range = clampToReservationWindow(ctx, from, to);
 
-  const [rows, shiftRows] = await Promise.all([
+  const [rows, shiftRows, tableRows] = await Promise.all([
     range
       ? db
           .select({
@@ -49,13 +50,28 @@ export async function GET(request: NextRequest) {
       .from(shifts)
       .where(eq(shifts.restaurantId, restaurantId))
       .orderBy(shifts.dayOfWeek, shifts.startTime),
+    range
+      ? db
+          .select({ id: tablesSchema.id, name: tablesSchema.name })
+          .from(tablesSchema)
+          .where(eq(tablesSchema.restaurantId, restaurantId))
+      : [],
   ]);
 
-  const result = rows.map((r) => ({
-    ...r.reservation,
-    guest: guestOnReservation(ctx, r.guest),
-    table: r.table,
-  }));
+  // A party at combined tables holds every one of them. `table` is the first
+  // table only, so the calendars get the whole set: `tableIds` to draw the
+  // block on each table, `tableNames` to say "N1 + N2".
+  const tableNameById = new Map(tableRows.map((t) => [t.id, t.name]));
+  const result = rows.map((r) => {
+    const tableIds = reservationTableIds(r.reservation);
+    return {
+      ...r.reservation,
+      guest: guestOnReservation(ctx, r.guest),
+      table: r.table,
+      tableIds,
+      tableNames: tableIds.flatMap((id) => tableNameById.get(id) ?? []),
+    };
+  });
 
   return Response.json({ reservations: result, shifts: shiftRows });
 }

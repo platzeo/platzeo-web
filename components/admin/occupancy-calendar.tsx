@@ -1,25 +1,24 @@
 "use client";
 
 import { useState, useEffect, useMemo, useRef } from "react";
-import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { localDateStr, cn } from "@/lib/utils";
 import { daysBetweenStr, todayAsLocalDate, todayStr as restaurantToday } from "@/lib/dates";
 import { useAdminStore } from "@/lib/store";
 import { useRealtimeTick } from "@/lib/realtime-client";
 import type { ReservationStatus } from "@/lib/types";
+import { axisRange, tableLabel, timeToMinutes } from "@/lib/calendar-layout";
+import {
+  CalendarNav,
+  Segmented,
+  guestName,
+  isDrawn,
+  type CalendarReservation,
+  type CalendarShift,
+} from "@/components/admin/calendar-parts";
 
-interface OccReservation {
-  id: string;
-  date: string;
-  time: string;
-  partySize: number;
-  durationMinutes: number;
-  status: ReservationStatus;
-  tableId: string | null;
-  guest: { firstName: string; lastName: string } | null;
-  table: { name: string } | null;
-}
+type OccReservation = CalendarReservation;
 
 interface OccTable {
   id: string;
@@ -28,31 +27,34 @@ interface OccTable {
   maxCapacity: number;
 }
 
-interface Shift {
-  dayOfWeek: number;
-  name: string;
-  startTime: string;
-  endTime: string;
-  isActive: boolean;
-}
+type Shift = CalendarShift;
 
 type OccRange = "day" | "week" | "month";
 
-const RANGE_LABELS: Record<OccRange, string> = {
-  day: "Tag",
-  week: "Woche",
-  month: "Monat",
-};
+const RANGES: { value: OccRange; label: string }[] = [
+  { value: "day", label: "Tag" },
+  { value: "week", label: "Woche" },
+  { value: "month", label: "Monat" },
+];
+
+/** Every table a reservation holds: one, or all of a combination. */
+function tablesOf(r: OccReservation): string[] {
+  if (r.tableIds && r.tableIds.length > 0) return r.tableIds;
+  return r.tableId ? [r.tableId] : [];
+}
+
+/** "Do., 8.10." for the tooltip of a bar. */
+function shortDate(dateStr: string): string {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  return new Intl.DateTimeFormat("de-DE", { weekday: "short", day: "numeric", month: "numeric" }).format(
+    new Date(y, m - 1, d),
+  );
+}
 
 function addDays(d: Date, n: number): Date {
   const r = new Date(d);
   r.setDate(r.getDate() + n);
   return r;
-}
-
-function timeToMinutes(t: string): number {
-  const parts = t.split(":");
-  return (parseInt(parts[0]) || 0) * 60 + (parseInt(parts[1]) || 0);
 }
 
 function startOfWeek(d: Date): Date {
@@ -159,35 +161,22 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
 
   const dayOfWeek = (date.getDay() + 6) % 7;
 
-  const { startHour, endHour } = useMemo(() => {
-    const activeShifts = shifts.filter((s) =>
-      range === "day" ? s.isActive && s.dayOfWeek === dayOfWeek : s.isActive,
-    );
-    if (activeShifts.length === 0) return { startHour: 17, endHour: 24 };
-    let min = 24 * 60;
-    let max = 0;
-    for (const s of activeShifts) {
-      min = Math.min(min, timeToMinutes(s.startTime));
-      max = Math.max(max, timeToMinutes(s.endTime));
-    }
-    return {
-      startHour: Math.max(0, Math.floor(min / 60)),
-      endHour: Math.min(24, Math.ceil(max / 60)),
-    };
-  }, [shifts, dayOfWeek, range]);
-
-  const totalMinutes = (endHour - startHour) * 60;
-
   // Active reservations within range
   const rangeRes = useMemo(() => {
-    return reservations.filter(
-      (r) =>
-        r.date >= fromStr &&
-        r.date <= toStr &&
-        r.status !== "cancelled" &&
-        r.status !== "no_show",
-    );
+    return reservations.filter((r) => r.date >= fromStr && r.date <= toStr && isDrawn(r));
   }, [reservations, fromStr, toStr]);
+
+  // The hours of the day view: the shifts of that weekday and every
+  // reservation of the day, also one outside the opening hours.
+  const { startHour, endHour } = useMemo(() => {
+    const dayShifts = shifts.filter((s) => s.isActive && s.dayOfWeek === dayOfWeek);
+    return axisRange(dayShifts, range === "day" ? rangeRes : [], {
+      padHours: 0,
+      fallback: { startHour: 17, endHour: 24 },
+    });
+  }, [shifts, dayOfWeek, range, rangeRes]);
+
+  const totalMinutes = (endHour - startHour) * 60;
 
   const sortedTables = useMemo(() => {
     return [...tables].sort((a, b) => {
@@ -202,10 +191,12 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
   const resByTable = useMemo(() => {
     const map = new Map<string, OccReservation[]>();
     for (const r of rangeRes) {
-      if (!r.tableId) continue;
-      const list = map.get(r.tableId) || [];
-      list.push(r);
-      map.set(r.tableId, list);
+      // A party at combined tables takes every one of them.
+      for (const tableId of tablesOf(r)) {
+        const list = map.get(tableId) || [];
+        list.push(r);
+        map.set(tableId, list);
+      }
     }
     return map;
   }, [rangeRes]);
@@ -274,6 +265,17 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
     totalUnits,
   ]);
 
+  const rangeLabelShort = useMemo(() => {
+    if (range !== "day") return undefined;
+    // On a phone the year is left out while it is the current one.
+    return new Intl.DateTimeFormat("de-DE", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      year: date.getFullYear() === todayAsLocalDate().getFullYear() ? undefined : "numeric",
+    }).format(date);
+  }, [date, range]);
+
   const rangeLabel = useMemo(() => {
     if (range === "day") {
       return new Intl.DateTimeFormat("de-DE", {
@@ -312,21 +314,29 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
     else onDateChange(new Date(date.getFullYear(), date.getMonth() + 1, 1));
   }
 
+  // The timeline scrolls sideways before an hour gets narrower than this,
+  // so a bar keeps room for its time and party size.
+  const HOUR_MIN_WIDTH = 40;
+  const trackMinWidth =
+    range === "month" ? 900 : range === "day" ? Math.max(640, 88 + (endHour - startHour) * HOUR_MIN_WIDTH) : 640;
+
   const isToday = range === "day" && fromStr === todayStr;
   const summary =
     (isToday ? "Heute · " : "") +
     `${rangeRes.length} Reservierungen · ${utilization}% ausgelastet`;
 
   // x-axis tick labels
-  const ticks = useMemo(() => {
+  const ticks = useMemo<{ label: string; leftPct: number; align?: "start" | "end" | "center" }[]>(() => {
     if (range === "day") {
       const hours = Array.from(
         { length: endHour - startHour + 1 },
         (_, i) => startHour + i,
       );
-      return hours.map((h) => ({
+      return hours.map((h, i) => ({
         label: String(h),
         leftPct: ((h - startHour) * 60) / totalMinutes * 100,
+        // The first and the last hour sit on the edge of the track.
+        align: i === 0 ? ("start" as const) : i === hours.length - 1 ? ("end" as const) : ("center" as const),
       }));
     }
     if (range === "week") {
@@ -369,55 +379,24 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
   }, [range, startHour, endHour, totalMinutes, rangeDays]);
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-full min-h-0 min-w-0">
       {/* ── Navigation bar ──────────────────────────────────────── */}
-      <div className="flex items-center justify-between px-2 py-3 flex-shrink-0 gap-3 flex-wrap">
-        <div className="flex items-center gap-2">
-          <button
-            onClick={prev}
-            className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <button
-            onClick={next}
-            className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
-          <span className="font-display text-sm font-semibold text-[var(--color-on-surface)] capitalize ml-2">
-            {rangeLabel}
-          </span>
-        </div>
+      <CalendarNav
+        label={rangeLabel}
+        shortLabel={rangeLabelShort}
+        prevLabel={range === "day" ? "Vorheriger Tag" : range === "week" ? "Vorherige Woche" : "Vorheriger Monat"}
+        nextLabel={range === "day" ? "Nächster Tag" : range === "week" ? "Nächste Woche" : "Nächster Monat"}
+        onPrev={prev}
+        onNext={next}
+        onToday={() => onDateChange(todayAsLocalDate())}
+      >
+        <Segmented label="Zeitraum der Belegung" options={RANGES} value={range} onChange={setRange} />
+      </CalendarNav>
 
-        <div className="flex items-center gap-2">
-          <div className="flex items-center bg-[var(--color-surface-container)] rounded-lg p-0.5">
-            {(["day", "week", "month"] as OccRange[]).map((r) => (
-              <button
-                key={r}
-                onClick={() => setRange(r)}
-                className={cn(
-                  "px-3 py-1 rounded-md text-[11px] font-bold uppercase tracking-[0.04em] transition-colors",
-                  range === r
-                    ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
-                    : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]",
-                )}
-              >
-                {RANGE_LABELS[r]}
-              </button>
-            ))}
-          </div>
-          <button
-            onClick={() => onDateChange(todayAsLocalDate())}
-            className="px-3 h-7 rounded-full text-xs font-bold uppercase tracking-[0.04em] bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)] transition-colors"
-          >
-            Heute
-          </button>
-        </div>
-      </div>
-
+      {/* Scrolls up and down only. Sideways only the timeline below moves,
+          so the heading and the table names stay where they are. */}
       <div
-        className="flex-1 overflow-auto rounded-lg bg-[var(--color-surface-container-lowest)]"
+        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden rounded-lg bg-[var(--color-surface-container-lowest)]"
         style={{ boxShadow: "var(--shadow-ambient)" }}
       >
         {loading ? (
@@ -458,15 +437,18 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
               </div>
             ) : (
               <div className="rounded-lg bg-[var(--color-surface-container-low)] p-3 sm:p-4 overflow-x-auto">
-                <div style={{ minWidth: range === "month" ? 900 : 640 }}>
+                <div style={{ minWidth: trackMinWidth }}>
                   {/* X-axis header */}
-                  <div className="grid grid-cols-[88px_1fr] mb-2">
-                    <div />
+                  <div className="grid grid-cols-[88px_minmax(0,1fr)] mb-2">
+                    <div className="sticky left-0 z-10 bg-[var(--color-surface-container-low)]" />
                     <div className="relative h-5">
                       {ticks.map((t, i) => (
                         <span
                           key={i}
-                          className="absolute -translate-x-1/2 text-[11px] font-medium text-[var(--color-on-surface-variant)]"
+                          className={cn(
+                            "absolute text-[11px] font-medium text-[var(--color-on-surface-variant)]",
+                            t.align === "start" ? "" : t.align === "end" ? "-translate-x-full" : "-translate-x-1/2",
+                          )}
                           style={{ left: `${t.leftPct}%`, top: 0 }}
                         >
                           {t.label}
@@ -482,13 +464,13 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
                       return (
                         <div
                           key={t.id}
-                          className="grid grid-cols-[88px_1fr] items-center"
+                          className="grid grid-cols-[88px_minmax(0,1fr)] items-center"
                         >
                           <div
-                            className="text-xs font-medium text-[var(--color-on-surface)] pr-2 truncate"
+                            className="sticky left-0 z-10 self-stretch flex items-center bg-[var(--color-surface-container-low)] text-xs font-medium text-[var(--color-on-surface)] pr-2"
                             title={t.name}
                           >
-                            {t.name}
+                            <span className="truncate">{t.name}</span>
                           </div>
                           <div className="relative h-6 rounded-sm bg-[var(--color-surface-container)]/60">
                             {/* Grid lines */}
@@ -503,24 +485,29 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
                             {list.map((r) => {
                               const bar = reservationBar(r);
                               if (!bar) return null;
-                              const guestName = r.guest
-                                ? `${r.guest.firstName} ${r.guest.lastName}`
-                                : "Gast";
-                              const title = `${r.date} ${(r.time || "").slice(
+                              const tables = tableLabel(r);
+                              const combined = tablesOf(r).length > 1;
+                              const title = `${shortDate(r.date)} ${(r.time || "").slice(
                                 0,
                                 5,
-                              )} · ${guestName} · ${r.partySize}P`;
+                              )} · ${guestName(r)} · ${r.partySize} ${
+                                r.partySize === 1 ? "Person" : "Personen"
+                              }${combined ? ` · Tische ${tables}` : ""}`;
+                              // Wide enough for "19:30 · 2P" at the narrowest the track gets.
                               const showLabel =
-                                range === "day" && bar.widthPct > 6;
+                                range === "day" &&
+                                (bar.widthPct / 100) * (endHour - startHour) * HOUR_MIN_WIDTH >= 56;
                               return (
                                 <button
                                   key={r.id}
+                                  type="button"
                                   onClick={() => {
                                     setSelectedDate(r.date);
                                     openReservationDetail(r.id);
                                   }}
                                   title={title}
-                                  className="absolute top-0 bottom-0 rounded-sm transition-opacity hover:opacity-80 cursor-pointer flex items-center px-1.5 overflow-hidden"
+                                  aria-label={title}
+                                  className="absolute top-0 bottom-0 rounded-sm transition-opacity hover:opacity-80 cursor-pointer flex items-center px-1 overflow-hidden"
                                   style={{
                                     left: `${bar.leftPct}%`,
                                     width: `${bar.widthPct}%`,
@@ -531,6 +518,7 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
                                     <span className="text-[10px] font-semibold text-white whitespace-nowrap truncate">
                                       {(r.time || "").slice(0, 5)} ·{" "}
                                       {r.partySize}P
+                                      {combined ? ` · ${tables}` : ""}
                                     </span>
                                   )}
                                 </button>

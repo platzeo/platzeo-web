@@ -6,20 +6,26 @@ import { WeekCalendar } from "@/components/admin/week-calendar";
 import { DayCalendar } from "@/components/admin/day-calendar";
 import { MonthCalendar } from "@/components/admin/month-calendar";
 import { OccupancyCalendar } from "@/components/admin/occupancy-calendar";
-import { cn } from "@/lib/utils";
+import { Segmented } from "@/components/admin/calendar-parts";
+import { useAccess } from "@/components/access-provider";
 import { todayAsLocalDate } from "@/lib/dates";
 
 type CalendarView = "day" | "week" | "month" | "occupancy";
 
-const VIEW_LABELS: Record<CalendarView, string> = {
-  day: "Tag",
-  week: "Woche",
-  month: "Monat",
-  occupancy: "Belegung",
-};
+const VIEWS: { value: CalendarView; label: string }[] = [
+  { value: "day", label: "Tag" },
+  { value: "week", label: "Woche" },
+  { value: "month", label: "Monat" },
+  { value: "occupancy", label: "Belegung" },
+];
 
 export default function CalendarPage() {
-  const [view, setView] = useState<CalendarView>("week");
+  const { can } = useAccess();
+  // Without `reservations.read_all` (service, viewer) the server hands out the
+  // day plan only: today's reservations. Those roles start on the day, where
+  // everything they may see is, and are told why the other days are empty.
+  const dayPlanOnly = !can("reservations.read_all");
+  const [view, setView] = useState<CalendarView>(dayPlanOnly ? "day" : "week");
   // The calendars calculate with local Date fields; start on the restaurant's day.
   const [date, setDate] = useState(() => todayAsLocalDate());
 
@@ -33,46 +39,51 @@ export default function CalendarPage() {
       <AdminHeader
         title="Kalender"
         action={
-          <div className="flex items-center gap-3">
-            {/* View switcher */}
-            <div className="flex items-center bg-[var(--color-surface-container)] rounded-lg p-0.5">
-              {(["day", "week", "month", "occupancy"] as CalendarView[]).map((v) => (
-                <button
-                  key={v}
-                  onClick={() => setView(v)}
-                  className={cn(
-                    "px-3 py-1.5 rounded-md text-xs font-bold uppercase tracking-[0.04em] transition-colors",
-                    view === v
-                      ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
-                      : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]",
-                  )}
-                >
-                  {VIEW_LABELS[v]}
-                </button>
-              ))}
+          can("reservations.create") ? (
+            <div className="flex items-center gap-2">
+              <QuickWalkInButton />
+              <QuickAddButton />
             </div>
-            <QuickWalkInButton />
-            <QuickAddButton />
-          </div>
+          ) : undefined
         }
       />
-      <main className="flex-1 px-4 sm:px-8 py-4 sm:py-6 overflow-hidden flex flex-col">
-        {view === "day" && (
-          <DayCalendar date={date} onDateChange={setDate} />
-        )}
-        {view === "week" && (
-          <WeekCalendar date={date} onDateChange={setDate} />
-        )}
-        {view === "month" && (
-          <MonthCalendar
-            date={date}
-            onDateChange={setDate}
-            onDayClick={handleDayClick}
+      <main className="flex-1 min-h-0 min-w-0 px-4 sm:px-8 py-3 sm:py-5 overflow-hidden flex flex-col">
+        {/* The view switch has a row of its own below the header: in the
+            header it pushed the actions and the bell out of a phone screen. */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 flex-shrink-0">
+          <Segmented
+            kind="tabs"
+            stretch
+            label="Ansicht des Kalenders"
+            options={VIEWS}
+            value={view}
+            onChange={setView}
+            className="w-full sm:w-auto"
           />
-        )}
-        {view === "occupancy" && (
-          <OccupancyCalendar date={date} onDateChange={setDate} />
-        )}
+          {dayPlanOnly && (
+            <p className="text-sm text-[var(--color-on-surface-variant)]">
+              Sie sehen den Tagesplan: nur die Reservierungen von heute.
+            </p>
+          )}
+        </div>
+        <div role="tabpanel" aria-label={VIEWS.find((v) => v.value === view)?.label} className="flex-1 min-h-0 flex flex-col">
+          {view === "day" && (
+            <DayCalendar date={date} onDateChange={setDate} />
+          )}
+          {view === "week" && (
+            <WeekCalendar date={date} onDateChange={setDate} onDayClick={handleDayClick} />
+          )}
+          {view === "month" && (
+            <MonthCalendar
+              date={date}
+              onDateChange={setDate}
+              onDayClick={handleDayClick}
+            />
+          )}
+          {view === "occupancy" && (
+            <OccupancyCalendar date={date} onDateChange={setDate} />
+          )}
+        </div>
       </main>
     </div>
   );

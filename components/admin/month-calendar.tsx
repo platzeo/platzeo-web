@@ -1,38 +1,24 @@
 "use client";
 
 import { useState, useEffect, useMemo, useRef } from "react";
-import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { localDateStr, cn } from "@/lib/utils";
 import { todayAsLocalDate, todayStr as restaurantToday } from "@/lib/dates";
 import { useAdminStore } from "@/lib/store";
 import { useRealtimeTick } from "@/lib/realtime-client";
-import type { ReservationStatus } from "@/lib/types";
-
-/* ── Types ────────────────────────────────────────────────────────── */
-
-interface MonthReservation {
-  id: string;
-  date: string;
-  time: string;
-  partySize: number;
-  status: ReservationStatus;
-  guest: { firstName: string; lastName: string } | null;
-  table: { name: string } | null;
-}
+import {
+  CalendarNav,
+  guestName,
+  isDrawn,
+  statusColor,
+  type CalendarReservation,
+  type CalendarShift,
+} from "@/components/admin/calendar-parts";
 
 /* ── Helpers ──────────────────────────────────────────────────────── */
 
 const DAY_LABELS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
-
-const statusColor: Record<ReservationStatus, string> = {
-  pending: "var(--color-status-pending)",
-  confirmed: "var(--color-status-confirmed)",
-  seated: "var(--color-status-seated)",
-  completed: "var(--color-status-completed)",
-  cancelled: "var(--color-status-cancelled)",
-  no_show: "var(--color-status-no-show)",
-};
 
 /* ── Component ────────────────────────────────────────────────────── */
 
@@ -48,7 +34,9 @@ export function MonthCalendar({
   onDayClick,
 }: MonthCalendarProps) {
   const { openReservationDetail } = useAdminStore();
-  const [reservations, setReservations] = useState<MonthReservation[]>([]);
+  const [reservations, setReservations] = useState<CalendarReservation[]>([]);
+  // null until the first answer: no day is called closed before the shifts are known.
+  const [shifts, setShifts] = useState<CalendarShift[] | null>(null);
   const [loading, setLoading] = useState(true);
 
   const year = date.getFullYear();
@@ -91,6 +79,7 @@ export function MonthCalendar({
       .then((data) => {
         if (cancelled) return;
         setReservations(data.reservations || []);
+        setShifts(data.shifts || []);
       })
       .catch(() => {})
       .finally(() => {
@@ -103,9 +92,9 @@ export function MonthCalendar({
 
   // Group reservations by date
   const resByDate = useMemo(() => {
-    const map = new Map<string, MonthReservation[]>();
+    const map = new Map<string, CalendarReservation[]>();
     for (const r of reservations) {
-      if (r.status === "cancelled" || r.status === "no_show") continue;
+      if (!isDrawn(r)) continue;
       const arr = map.get(r.date) || [];
       arr.push(r);
       map.set(r.date, arr);
@@ -117,6 +106,12 @@ export function MonthCalendar({
     }
     return map;
   }, [reservations]);
+
+  // Weekdays (Mon=0) with at least one active shift; the others are closed.
+  const openWeekdays = useMemo(() => {
+    if (!shifts) return null;
+    return new Set(shifts.filter((s) => s.isActive).map((s) => s.dayOfWeek));
+  }, [shifts]);
 
   function prevMonth() {
     onDateChange(new Date(year, month - 1, 1));
@@ -136,6 +131,11 @@ export function MonthCalendar({
     year: "numeric",
   }).format(firstOfMonth);
 
+  const dayNameFormat = useMemo(
+    () => new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long" }),
+    [],
+  );
+
   // Build grid cells
   const cells: { date: Date; dateStr: string; isCurrentMonth: boolean }[] = [];
   for (let i = 0; i < totalCells; i++) {
@@ -154,37 +154,22 @@ export function MonthCalendar({
   }
 
   return (
-    <div className="flex flex-col h-full">
-      {/* ── Navigation bar ──────────────────────────────────────── */}
-      <div className="flex items-center justify-between px-2 py-3 flex-shrink-0">
-        <div className="flex items-center gap-2">
-          <button
-            onClick={prevMonth}
-            className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <button
-            onClick={nextMonth}
-            className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
-          <span className="font-display text-sm font-semibold text-[var(--color-on-surface)] capitalize ml-2">
-            {monthLabel}
-          </span>
-        </div>
-        <button
-          onClick={goToday}
-          className="px-3 h-7 rounded-full text-xs font-bold uppercase tracking-[0.04em] bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)] transition-colors"
-        >
-          Heute
-        </button>
-      </div>
+    <div className="flex flex-col h-full min-h-0">
+      <CalendarNav
+        label={monthLabel}
+        prevLabel="Vorheriger Monat"
+        nextLabel="Nächster Monat"
+        onPrev={prevMonth}
+        onNext={nextMonth}
+        onToday={goToday}
+      />
 
       {/* ── Month grid ──────────────────────────────────────────── */}
+      {/* A cell at least about 110 px wide lists the first reservations of
+          the day. A narrower one (phone, tablet upright) has no room for
+          names: it shows how many there are and opens the day on a tap. */}
       <div
-        className="flex-1 overflow-auto rounded-lg bg-[var(--color-surface-container-lowest)]"
+        className="flex-1 min-h-0 overflow-auto rounded-lg bg-[var(--color-surface-container-lowest)] @container"
         style={{ boxShadow: "var(--shadow-ambient)" }}
       >
         {loading ? (
@@ -210,45 +195,81 @@ export function MonthCalendar({
               {weeks.map((week, wi) => (
                 <div
                   key={wi}
-                  className="grid grid-cols-7 flex-1 min-h-[100px] border-b border-[var(--color-surface-container)] last:border-b-0"
+                  className="grid grid-cols-7 flex-1 min-h-[72px] @3xl:min-h-[100px] border-b border-[var(--color-surface-container)] last:border-b-0"
                 >
                   {week.map((cell) => {
                     const isToday = cell.dateStr === todayStr;
                     const dayReservations = resByDate.get(cell.dateStr) || [];
+                    const count = dayReservations.length;
+                    const isClosed = openWeekdays ? !openWeekdays.has((cell.date.getDay() + 6) % 7) : false;
+                    const dayNumber = cn(
+                      "w-6 h-6 rounded-full flex items-center justify-center text-xs font-medium flex-shrink-0 transition-colors",
+                      isToday
+                        ? "bg-[var(--color-primary)] text-white font-bold"
+                        : cell.isCurrentMonth
+                          ? "text-[var(--color-on-surface)]"
+                          : "text-[var(--color-outline)]",
+                    );
+                    const describe = `${dayNameFormat.format(cell.date)}: ${count} ${
+                      count === 1 ? "Reservierung" : "Reservierungen"
+                    }${isClosed ? ", geschlossen" : ""}`;
 
                     return (
                       <div
                         key={cell.dateStr}
                         className={cn(
-                          "border-r border-[var(--color-surface-container)] last:border-r-0 p-1.5 flex flex-col overflow-hidden",
+                          "border-r border-[var(--color-surface-container)] last:border-r-0 min-w-0 overflow-hidden",
                           !cell.isCurrentMonth && "bg-[var(--color-surface-container-low)]/40",
                           isToday && "bg-[var(--color-primary)]/[0.04]",
                         )}
                       >
-                        {/* Day number */}
+                        {/* Narrow cell: the count, the whole cell opens the day */}
                         <button
+                          type="button"
                           onClick={() => onDayClick?.(cell.date)}
-                          className={cn(
-                            "w-6 h-6 rounded-full flex items-center justify-center text-xs font-medium mb-1 flex-shrink-0 transition-colors",
-                            isToday
-                              ? "bg-[var(--color-primary)] text-white font-bold"
-                              : cell.isCurrentMonth
-                                ? "text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container)]"
-                                : "text-[var(--color-outline)] hover:bg-[var(--color-surface-container)]",
-                          )}
+                          aria-current={isToday ? "date" : undefined}
+                          aria-label={`${describe}. Tag öffnen`}
+                          className="@3xl:hidden w-full h-full min-h-[72px] px-0.5 py-1.5 flex flex-col items-center gap-1 hover:bg-[var(--color-surface-container-low)] transition-colors cursor-pointer"
                         >
-                          {cell.date.getDate()}
+                          <span className={dayNumber}>{cell.date.getDate()}</span>
+                          {count > 0 && (
+                            <span className="text-[13px] leading-none font-semibold text-[var(--color-primary)] whitespace-nowrap">
+                              {count}
+                              <span className="text-[10px] font-medium"> Res.</span>
+                            </span>
+                          )}
+                          {isClosed && (
+                            <span className="text-[9px] leading-none italic text-[var(--color-outline)] whitespace-nowrap">
+                              Ruhetag
+                            </span>
+                          )}
                         </button>
 
-                        {/* Reservation previews */}
-                        <div className="flex-1 overflow-hidden flex flex-col gap-px">
-                          {dayReservations.slice(0, 3).map((r) => {
-                            const guestName = r.guest
-                              ? `${r.guest.firstName} ${r.guest.lastName}`
-                              : "Gast";
-                            return (
+                        {/* Wide cell: the first reservations by name */}
+                        <div className="hidden @3xl:flex flex-col h-full p-1.5">
+                          <div className="flex items-center justify-between gap-1 mb-1">
+                            <button
+                              type="button"
+                              onClick={() => onDayClick?.(cell.date)}
+                              aria-current={isToday ? "date" : undefined}
+                              aria-label={`${describe}. Tag öffnen`}
+                              className={cn(dayNumber, !isToday && "hover:bg-[var(--color-surface-container)]", "cursor-pointer")}
+                            >
+                              {cell.date.getDate()}
+                            </button>
+                            {isClosed && (
+                              <span className="text-[9px] italic text-[var(--color-outline)] truncate">
+                                Geschlossen
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Reservation previews */}
+                          <div className="flex-1 overflow-hidden flex flex-col gap-px">
+                            {dayReservations.slice(0, 3).map((r) => (
                               <button
                                 key={r.id}
+                                type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   openReservationDetail(r.id);
@@ -263,19 +284,20 @@ export function MonthCalendar({
                                   {(r.time || "").slice(0, 5)}
                                 </span>{" "}
                                 <span className="text-[var(--color-on-surface-variant)]">
-                                  {guestName}
+                                  {guestName(r)}
                                 </span>
                               </button>
-                            );
-                          })}
-                          {dayReservations.length > 3 && (
-                            <button
-                              onClick={() => onDayClick?.(cell.date)}
-                              className="text-[9px] font-bold text-[var(--color-primary)] px-1 mt-0.5 text-left hover:underline"
-                            >
-                              +{dayReservations.length - 3} weitere
-                            </button>
-                          )}
+                            ))}
+                            {count > 3 && (
+                              <button
+                                type="button"
+                                onClick={() => onDayClick?.(cell.date)}
+                                className="text-[10px] font-bold text-[var(--color-primary)] px-1 mt-0.5 text-left hover:underline cursor-pointer"
+                              >
+                                +{count - 3} weitere
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     );
