@@ -204,8 +204,9 @@ export default function PlatformDocumentationPage() {
 
   return (
     <div className="flex-1 flex flex-col">
-      <header className="pl-14 pr-4 md:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)] flex items-center justify-between gap-4">
-        <div>
+      {/* The actions go below the title where the two do not fit side by side (a phone). */}
+      <header className="pl-14 pr-4 md:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)] flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <div className="min-w-0">
           <h1 className="font-display text-lg sm:text-xl font-semibold text-[var(--color-on-surface)]">
             Dokumentation
           </h1>
@@ -213,7 +214,7 @@ export default function PlatformDocumentationPage() {
             Hilfeartikel und Kategorien bearbeiten
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Link
             href="/dokumentation"
             target="_blank"

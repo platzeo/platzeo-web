@@ -53,6 +53,8 @@ export function PlatformSidebar() {
     <>
       {/* Mobile hamburger - rendered as part of the page flow */}
       <button
+        type="button"
+        aria-label="Menü öffnen"
         onClick={() => setSidebarOpen(true)}
         className="fixed top-4 left-4 z-30 w-10 h-10 rounded-md flex items-center justify-center bg-[var(--color-inverse-surface)] text-[var(--color-inverse-on-surface)] shadow-lg md:hidden"
       >
