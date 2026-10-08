@@ -349,6 +349,34 @@ audit log, the event stream and push (`lib/events`).
 - `deliveriesFor(reservationId, kind?)`, `outboxFor(reservationId)`,
   `drainPush()`, `registerToken(bearer, token)`, `sent(rows)`.
 
+## Access tests
+
+Team, roles, devices and API keys in the restaurant admin.
+
+- `tests/unit/describe.test.ts`: which permission builds on which, the
+  summaries in plain words, the device presets, the German text for every
+  error code of the team, role, device and key routes.
+- `tests/e2e/access.spec.ts`: invite, accept and log in with the role; change
+  a role; remove a person and see session and device stop; build, assign,
+  rename, copy and delete a custom role; pair a device with a scope and change
+  it; create, use and revoke an API key. Each with its guard rails.
+- `tests/e2e/access-shell.spec.ts`: what the sidebar offers per role, the
+  restaurant switcher by keyboard, the pages for no access, no restaurant, a
+  lost and a locked restaurant, entering as organisation owner, platform admin
+  and support, the account form.
+- `tests/api/access-hardening.api.test.ts`: malformed ids and bodies, the
+  password change.
+
+The browser tests create their restaurants inside an organisation
+(`createOrganisation` in `tests/helpers/roles.ts`): a restaurant without one
+answers 409 to the billing notice on every admin page, which shows up as a
+console error. `ACCESS_SHOTS=<folder>` writes one screenshot per screen and
+width, for reading by a person:
+
+```
+ACCESS_SHOTS=../shots npx playwright test access
+```
+
 ## Files that must not be deployed
 
 `tests/` (including `tests/.output` and `tests/.cache`), `vitest.config.ts`,
