@@ -107,6 +107,7 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p("GET", `${A}/events/[id]`, "events.read"),
   ...p(["PUT", "DELETE"], `${A}/events/[id]`, "events.manage"),
   ...p("GET", `${A}/events/[id]/signups`, "events.signups.read"),
+  ...p("POST", `${A}/events/[id]/signups`, "events.signups.manage"),
   ...p(["PUT", "DELETE"], `${A}/events/[id]/signups/[signupId]`, "events.signups.manage"),
 
   ...p("GET", `${A}/guests`, "guests.read"),
