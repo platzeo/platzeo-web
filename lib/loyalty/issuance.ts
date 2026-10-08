@@ -6,6 +6,7 @@ import {
   guestAccounts,
   loyaltyCards,
   loyaltyPrograms,
+  loyaltyTransactions,
   restaurants,
 } from "@/lib/db/schema";
 import { cardNumberSuffix, loyaltyQrToken, findUniqueShortHash } from "./short-hash";
@@ -222,6 +223,24 @@ export async function issueCard(input: IssueCardInput): Promise<IssuedCard> {
       .onConflictDoNothing({ target: [loyaltyCards.programId, loyaltyCards.guestId] })
       .returning();
     if (card) {
+      // What a new card starts with stands in its history like every later
+      // change: the welcome bonus, and the head start staff gave it. Without
+      // these rows a card issued with 3 stamps showed 4 (one is the bonus)
+      // and no entry that explains either. Booked as corrections, so they
+      // are no visit: they start no cooldown and count against no daily limit.
+      const opening = [
+        { delta: program.mode === "stamp" ? welcomeStamps : welcomePoints, note: "Willkommensbonus" },
+        {
+          delta: Math.max(0, (program.mode === "stamp" ? input.initialStamps : input.initialPoints) ?? 0),
+          note: "Startguthaben bei der Ausgabe",
+        },
+      ].filter((row) => row.delta > 0);
+      if (opening.length > 0) {
+        await tx
+          .insert(loyaltyTransactions)
+          .values(opening.map((row) => ({ cardId: card.id, type: "adjust" as const, ...row })));
+      }
+
       if (input.by) {
         const balance = program.mode === "stamp" ? card.stampCount : card.pointsBalance;
         const changes = [

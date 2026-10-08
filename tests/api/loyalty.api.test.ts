@@ -369,6 +369,44 @@ describe("refusals say why (AC-106, AC-111, AC-116, AC-123)", () => {
   });
 });
 
+describe("what a new card starts with (VO-05)", () => {
+  const history = async (cardId: string) =>
+    (
+      await db
+        .select({ type: schema.loyaltyTransactions.type, delta: schema.loyaltyTransactions.delta, note: schema.loyaltyTransactions.note })
+        .from(schema.loyaltyTransactions)
+        .where(eq(schema.loyaltyTransactions.cardId, cardId))
+    ).sort((a, b) => a.delta - b.delta);
+  const stampsOf = async (cardId: string) =>
+    (await db.select({ n: schema.loyaltyCards.stampCount }).from(schema.loyaltyCards).where(eq(schema.loyaltyCards.id, cardId)))[0].n;
+  const setBonus = (welcomeBonus: number) =>
+    db.update(schema.loyaltyPrograms).set({ welcomeBonus }).where(eq(schema.loyaltyPrograms.restaurantId, world.a1.restaurant.id));
+
+  it("is in the card's history: the welcome bonus and the head start, each with its entry", async () => {
+    await setBonus(1);
+    try {
+      const card = await issue({ initialStamps: 3 });
+      // 3 from staff and 1 from the programme, as the form says.
+      expect(await stampsOf(card.cardId)).toBe(4);
+      expect(await history(card.cardId)).toEqual([
+        { type: "adjust", delta: 1, note: "Willkommensbonus" },
+        { type: "adjust", delta: 3, note: "Startguthaben bei der Ausgabe" },
+      ]);
+      // Neither entry is a visit: the first real credit is not held back.
+      expect((await post(host, `/api/admin/loyalty/cards/${card.cardId}/adjust`, { delta: 1 })).status).toBe(200);
+      expect(await stampsOf(card.cardId)).toBe(5);
+    } finally {
+      await setBonus(0);
+    }
+  });
+
+  it("an empty card has an empty history", async () => {
+    const card = await issue();
+    expect(await stampsOf(card.cardId)).toBe(0);
+    expect(await history(card.cardId)).toEqual([]);
+  });
+});
+
 describe("issuing to a guest who has a card (AC-118)", () => {
   it("answers with the stored name and sends no second mail", async () => {
     const email = uniqueEmail("doppelt");
