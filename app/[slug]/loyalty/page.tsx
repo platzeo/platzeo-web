@@ -76,11 +76,11 @@ export default async function LoyaltyLandingPage({ params }: Props) {
           </div>
         )}
 
-        {rewards.length > 0 && (
+        {moreRewards.length > 0 && (
           <div className="mb-6">
             <h2 className="text-sm font-semibold mb-1">{t.moreRewards}</h2>
             <ul className="text-sm">
-              {rewards.map((reward) => (
+              {moreRewards.map((reward) => (
                 <li key={reward.id} className="flex justify-between gap-4 py-1.5">
                   <span className="break-words min-w-0">{reward.title}</span>
                   {reward.cost > 0 && (
@@ -111,6 +111,7 @@ export default async function LoyaltyLandingPage({ params }: Props) {
               requirePhone={program.signupRequirePhone}
               consentText={program.signupConsentText}
               privacyUrl={privacyUrl}
+              restaurantName={r.name}
               hasWallet={hasWallet}
             />
           </>

@@ -3,6 +3,7 @@
 import { useId, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { getLoyaltyStrings, type GuestLang } from "@/lib/loyalty/guest-i18n";
+import { PrivacyNote } from "@/components/booking/privacy-note";
 
 type FieldName = "firstName" | "lastName" | "email" | "phone" | "consent";
 
@@ -17,6 +18,7 @@ export function LoyaltySignupForm({
   requirePhone = false,
   consentText,
   privacyUrl,
+  restaurantName,
   hasWallet = false,
 }: {
   slug: string;
@@ -25,8 +27,10 @@ export function LoyaltySignupForm({
   requirePhone?: boolean;
   /** program.signupConsentText; falls back to the default sentence. */
   consentText?: string | null;
-  /** The restaurant's privacy policy, linked next to the consent. */
+  /** The restaurant's privacy policy, linked under the form. */
   privacyUrl?: string | null;
+  /** Named in the privacy sentence under the form. */
+  restaurantName?: string | null;
   /** This server can produce wallet passes, so the mail carries the buttons. */
   hasWallet?: boolean;
 }) {
@@ -171,14 +175,6 @@ export function LoyaltySignupForm({
           />
           <span className="text-sm text-[var(--color-on-surface-variant)] whitespace-pre-line break-words min-w-0">
             {consentText?.trim() || t.consentDefault}
-            {privacyUrl && (
-              <>
-                {" "}
-                <a href={privacyUrl} target="_blank" rel="noopener noreferrer" className="underline text-[var(--color-primary-text,var(--color-primary))]">
-                  {t.consentPrivacyLink}
-                </a>
-              </>
-            )}
           </span>
         </label>
         {errors.consent && (
@@ -202,6 +198,9 @@ export function LoyaltySignupForm({
         {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
         {submitting ? t.submitting : t.submit}
       </button>
+      {/* Who gets the details and where the privacy information is: the
+          restaurant's own policy, or Platzeo's notice when it has linked none. */}
+      <PrivacyNote lang={lang} purpose="signup" restaurantName={restaurantName} privacyUrl={privacyUrl} />
     </form>
   );
 }
