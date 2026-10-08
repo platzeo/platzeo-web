@@ -16,6 +16,7 @@ import {
   fmtDateTime,
   fmtDay,
   pausedReasonText,
+  PlatformRequestError,
   platformRequest,
   plural,
   restaurantStatusText,
@@ -284,7 +285,19 @@ export function FailedEventItem({
       }
     } catch (err) {
       setConfirming(false);
-      setError(err instanceof Error ? err.message : "Das Ereignis konnte nicht verarbeitet werden.");
+      // The replay answers like the webhook does, in English; say it in German.
+      const status = err instanceof PlatformRequestError ? err.status : 0;
+      setError(
+        status === 409
+          ? "Das Ereignis ist inzwischen verarbeitet und lässt sich nicht noch einmal wiederholen."
+          : status === 404
+            ? "Das Ereignis gibt es nicht mehr."
+            : status >= 500
+              ? "Das Ereignis ist erneut fehlgeschlagen. Die Fehlermeldung wurde aktualisiert."
+              : err instanceof Error
+                ? err.message
+                : "Das Ereignis konnte nicht verarbeitet werden.",
+      );
       onChanged("");
     } finally {
       setPending(false);

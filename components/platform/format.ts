@@ -181,7 +181,18 @@ export function restaurantStatusText(status: string): string {
   return RESTAURANT_STATUS[status] ?? status;
 }
 
-/** Fetch JSON from an API route; rejects with the server's German message. */
+/** A refused request: the server's message and the HTTP status. */
+export class PlatformRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "PlatformRequestError";
+  }
+}
+
+/** Fetch JSON from an API route; rejects with a `PlatformRequestError`. */
 export async function platformRequest<T>(
   path: string,
   init: { method?: "GET" | "POST" | "PATCH"; json?: unknown } = {},
@@ -196,7 +207,7 @@ export async function platformRequest<T>(
       cache: "no-store",
     });
   } catch {
-    throw new Error("Der Server ist nicht erreichbar. Bitte versuchen Sie es erneut.");
+    throw new PlatformRequestError("Der Server ist nicht erreichbar. Bitte versuchen Sie es erneut.", 0);
   }
   const body: unknown = await res.json().catch(() => null);
   if (res.ok) return body as T;
@@ -204,5 +215,5 @@ export async function platformRequest<T>(
     body && typeof body === "object" && typeof (body as { error?: unknown }).error === "string"
       ? (body as { error: string }).error
       : `Die Anfrage ist fehlgeschlagen (${res.status}).`;
-  throw new Error(message);
+  throw new PlatformRequestError(message, res.status);
 }

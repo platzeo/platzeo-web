@@ -553,13 +553,14 @@ function Health({ data, now }: { data: Overview; now: string }) {
               ? "Die Buchungsseite ist offen."
               : `Alle ${rows.length} Buchungsseiten sind offen.`
             : `${closed} von ${rows.length} Buchungsseiten ${closed === 1 ? "ist" : "sind"} geschlossen. Geschlossene stehen oben.`}{" "}
-        Die letzte Anmeldung ist die jüngste Web-Anmeldung eines Teammitglieds des Restaurants.
+        Aktiv heißt: jüngste Web-Anmeldung eines Teammitglieds oder jüngster Kontakt eines Geräts der Staff
+        App, je nachdem, was später war.
       </Lead>
       {rows.length > 0 && (
         <Rows
           label="Zustand der Restaurants"
           columns="minmax(0,1.2fr) 10.5rem 10.5rem minmax(0,1.3fr)"
-          head={["Restaurant", "Letzte Reservierung", "Letzte Anmeldung", "Buchungsseite"]}
+          head={["Restaurant", "Letzte Reservierung", "Team zuletzt aktiv", "Buchungsseite"]}
         >
           {rows.map((r) => (
             <Row key={r.id}>
@@ -585,18 +586,8 @@ function Health({ data, now }: { data: Overview; now: string }) {
                   <span className="text-[var(--color-on-surface-variant)]">noch keine</span>
                 )}
               </Cell>
-              <Cell label="Letzte Anmeldung">
-                {r.lastStaffLoginAt ? (
-                  <>
-                    {fmtDate(r.lastStaffLoginAt)}
-                    <span className="text-xs text-[var(--color-on-surface-variant)]">
-                      {" "}
-                      {fmtRelativeDay(r.lastStaffLoginAt, now)}
-                    </span>
-                  </>
-                ) : (
-                  <span className="text-[var(--color-on-surface-variant)]">noch nie</span>
-                )}
+              <Cell label="Team zuletzt aktiv">
+                <TeamActivity web={r.lastStaffLoginAt} device={r.lastDeviceSeenAt} now={now} />
               </Cell>
               <Cell label="Buchungsseite">
                 {r.booking.open ? (
@@ -613,6 +604,22 @@ function Health({ data, now }: { data: Overview; now: string }) {
         </Rows>
       )}
     </Section>
+  );
+}
+
+/** The later of the last web login and the last contact of a staff-app device. */
+function TeamActivity({ web, device, now }: { web: string | null; device: string | null; now: string }) {
+  if (!web && !device) return <span className="text-[var(--color-on-surface-variant)]">noch nie</span>;
+  const viaDevice = !!device && (!web || device > web);
+  const at = viaDevice ? device : web;
+  return (
+    <>
+      {fmtDate(at)}
+      <span className="text-xs text-[var(--color-on-surface-variant)]">
+        {" "}
+        {fmtRelativeDay(at, now)}, {viaDevice ? "Staff App" : "Web"}
+      </span>
+    </>
   );
 }
 

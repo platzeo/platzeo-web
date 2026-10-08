@@ -16,6 +16,7 @@ import {
   reservationUsage,
   reservations,
   restaurants,
+  staffDevices,
   stripeEvents,
   stripeObjects,
   userRestaurants,
@@ -476,6 +477,8 @@ export interface RestaurantHealth {
   lastReservationAt: string | null;
   /** Newest web login of a member of this restaurant (`users.last_login_at`). */
   lastStaffLoginAt: string | null;
+  /** Newest contact of a paired staff-app device (`staff_devices.last_seen_at`). */
+  lastDeviceSeenAt: string | null;
   booking: { open: boolean; reasons: GateClosedReason[]; pausedReason: PausedReason | null };
   overPlanLimit: boolean;
 }
@@ -559,7 +562,7 @@ export async function loadPlatformOverview(now: Date = new Date()): Promise<Plat
   const periodStart = zonedDateTime(period, "00:00", BILLING_TIMEZONE);
   const periodEnd = billingPeriodResetAt(period);
 
-  const [lastReservations, lastLogins, [packs], failedEvents] = await Promise.all([
+  const [lastReservations, lastLogins, lastDevices, [packs], failedEvents] = await Promise.all([
     db
       .select({
         restaurantId: reservations.restaurantId,
@@ -575,6 +578,10 @@ export async function loadPlatformOverview(now: Date = new Date()): Promise<Plat
       .from(userRestaurants)
       .innerJoin(users, eq(users.id, userRestaurants.userId))
       .groupBy(userRestaurants.restaurantId),
+    db
+      .select({ restaurantId: staffDevices.restaurantId, at: max(staffDevices.lastSeenAt) })
+      .from(staffDevices)
+      .groupBy(staffDevices.restaurantId),
     db
       .select({
         purchases: sql<number>`count(*)::int`,
@@ -727,6 +734,7 @@ export async function loadPlatformOverview(now: Date = new Date()): Promise<Plat
   const orgNames = new Map(orgs.map((o) => [o.id, o.name]));
   const lastReservationAt = new Map(lastReservations.map((r) => [r.restaurantId, r.at]));
   const lastLoginAt = new Map(lastLogins.map((r) => [r.restaurantId, r.at]));
+  const lastDeviceAt = new Map(lastDevices.map((r) => [r.restaurantId, r.at]));
   const health = restaurantRows
     .map((r): RestaurantHealth => {
       const state = (r.orgId ? states.get(r.orgId) : null) ?? orphanBillingState();
@@ -754,6 +762,7 @@ export async function loadPlatformOverview(now: Date = new Date()): Promise<Plat
         status: r.status,
         lastReservationAt: iso(lastReservationAt.get(r.id)),
         lastStaffLoginAt: iso(lastLoginAt.get(r.id)),
+        lastDeviceSeenAt: iso(lastDeviceAt.get(r.id)),
         booking: {
           open: gate.open,
           reasons: gate.open ? [] : reasons,
