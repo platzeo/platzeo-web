@@ -55,10 +55,12 @@ const HOLDS_A_UNIT: ReadonlySet<Booking["status"]> = new Set(["pending", "confir
  * - More persons than the activity allows: 400.
  * - Bringing a cancelled or no-show booking back while no unit is free in
  *   its time: 409 RESOURCE_FULL. `force: true` does it anyway.
- * - The guest gets a mail when a request is confirmed (open to confirmed)
- *   and when a booking that is still to come is cancelled. Nothing is sent
- *   for other changes, for a guest without an address, or with
- *   `notifyGuest: false`. `guestNotified` in the answer says what happened.
+ * - The guest gets a mail when a booking becomes confirmed that they do not
+ *   know as confirmed (a request, or a cancelled booking that is on again)
+ *   and when a booking that is still to come is cancelled; a request that is
+ *   cancelled is told as declined. Nothing is sent for other changes, for a
+ *   guest without an address, or with `notifyGuest: false`. `guestNotified`
+ *   in the answer says what happened.
  */
 export async function PATCH(
   request: NextRequest,
@@ -145,7 +147,10 @@ export async function PATCH(
   // The two changes a guest has to hear about, while the booking is still to come.
   let guestNotified = false;
   const stillToCome = updated.endsAt > new Date();
-  const confirmedNow = before.status === "pending" && updated.status === "confirmed";
+  // Confirmed again after a cancellation counts too: the last thing the
+  // guest read was that the booking is off.
+  const confirmedNow =
+    (before.status === "pending" || before.status === "cancelled") && updated.status === "confirmed";
   const cancelledNow = isComing(before) && updated.status === "cancelled";
   if (data.notifyGuest !== false && stillToCome && (confirmedNow || cancelledNow) && guest && hasMailAddress(guest)) {
     const restaurant = await loadRestaurantForMail(restaurantId);
@@ -153,7 +158,9 @@ export async function PATCH(
       const name = resource?.name ?? "Aktivität";
       guestNotified = confirmedNow
         ? await sendBookingConfirmedMail(restaurant, name, updated, guest)
-        : await sendBookingCancelledMail(restaurant, name, updated, guest);
+        : await sendBookingCancelledMail(restaurant, name, updated, guest, {
+            declined: before.status === "pending",
+          });
     }
   }
 

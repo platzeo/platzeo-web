@@ -1,6 +1,8 @@
 /**
  * The mail a guest gets when the restaurant cancels an activity booking
  * (staff set it to "Storniert", deleted it, or deleted the activity).
+ * A request that was still open was never a booking: with `declined` the
+ * mail says that the request could not be accepted.
  *
  * In a file of its own next to the other templates; it uses their layout and
  * building blocks. German or English by the restaurant's booking language,
@@ -30,6 +32,10 @@ const COPY = {
     greeting: (name: string) => `Guten Tag ${h(name)},`,
     intro: (activity: string, restaurant: string) =>
       `<strong style="color:${TEXT_PRIMARY};">${h(restaurant)}</strong> hat Ihre Buchung von <strong style="color:${TEXT_PRIMARY};">${h(activity)}</strong> storniert. Der Termin findet nicht statt.`,
+    declinedSubject: (activity: string) => `Ihre Anfrage konnte nicht bestätigt werden – ${activity}`,
+    declinedTitle: "Ihre Anfrage konnte nicht bestätigt werden",
+    declinedIntro: (activity: string, restaurant: string) =>
+      `leider kann <strong style="color:${TEXT_PRIMARY};">${h(restaurant)}</strong> Ihre Anfrage für <strong style="color:${TEXT_PRIMARY};">${h(activity)}</strong> zum folgenden Termin nicht annehmen. Es wurde keine Buchung für Sie eingetragen.`,
     activity: "Aktivität",
     dateTime: "Datum &amp; Uhrzeit",
     persons: "Personen",
@@ -43,6 +49,10 @@ const COPY = {
     greeting: (name: string) => `Dear ${h(name)},`,
     intro: (activity: string, restaurant: string) =>
       `<strong style="color:${TEXT_PRIMARY};">${h(restaurant)}</strong> has cancelled your booking of <strong style="color:${TEXT_PRIMARY};">${h(activity)}</strong>. The booking will not take place.`,
+    declinedSubject: (activity: string) => `Your request could not be confirmed – ${activity}`,
+    declinedTitle: "Your request could not be confirmed",
+    declinedIntro: (activity: string, restaurant: string) =>
+      `unfortunately <strong style="color:${TEXT_PRIMARY};">${h(restaurant)}</strong> cannot accept your request for <strong style="color:${TEXT_PRIMARY};">${h(activity)}</strong> at the time below. No booking has been made for you.`,
     activity: "Activity",
     dateTime: "Date &amp; time",
     persons: "Guests",
@@ -68,6 +78,11 @@ export interface ResourceBookingCancelledMail {
   partySize: number;
   /** `restaurants.bookingLanguage`. */
   lang?: string | null;
+  /**
+   * The restaurant turned down a request that was still open. The guest
+   * never had a booking, so the mail does not speak of a cancellation.
+   */
+  declined?: boolean;
 }
 
 function detail(label: string, value: string): string {
@@ -88,9 +103,9 @@ export function resourceBookingCancelledByRestaurantHtml(data: ResourceBookingCa
     : "";
   return layout(
     `
-    ${headline(c.title, TEXT_PRIMARY)}
+    ${headline(data.declined ? c.declinedTitle : c.title, TEXT_PRIMARY)}
     ${paragraph(c.greeting(data.guestName))}
-    ${paragraph(c.intro(data.resourceName, data.restaurantName))}
+    ${paragraph((data.declined ? c.declinedIntro : c.intro)(data.resourceName, data.restaurantName))}
     <div style="margin:24px 0 8px;">
       ${detail(c.activity, h(data.resourceName))}
       ${detail(c.dateTime, `${h(date)}, ${c.time(range)}`)}
@@ -111,7 +126,7 @@ export async function sendResourceBookingCancelledByRestaurantEmail(
   try {
     return await sendMail({
       to: params.to,
-      subject: COPY[lang].subject(params.resourceName),
+      subject: (params.declined ? COPY[lang].declinedSubject : COPY[lang].subject)(params.resourceName),
       html: await withRestaurantBrand(resourceBookingCancelledByRestaurantHtml(params), params),
       fromName: params.restaurantName,
       replyTo: params.restaurantEmail,

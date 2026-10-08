@@ -1,7 +1,8 @@
 /**
  * What the admin routes for activities share: the opening windows of a day,
- * the free-unit rule, the guest as a booking shows it, and the two mails the
- * restaurant causes (a request confirmed, a booking cancelled).
+ * the free-unit rule, the guest as a booking shows it, and the mails the
+ * restaurant causes (a booking confirmed, a booking cancelled, a request
+ * declined).
  *
  * Server only. The pure parts live in lib/resource-slots.ts.
  */
@@ -180,7 +181,8 @@ export async function loadRestaurantForMail(restaurantId: string): Promise<Resta
   return row ?? null;
 }
 
-type BookingForMail = Pick<Booking, "id" | "startsAt" | "endsAt" | "partySize" | "priceCents">;
+type BookingForMail = Pick<Booking, "id" | "startsAt" | "endsAt" | "partySize" | "priceCents"> &
+  Partial<Pick<Booking, "status">>;
 type GuestForMail = Pick<Guest, "firstName" | "lastName" | "email">;
 
 /** Can this guest be written to at all? */
@@ -229,12 +231,19 @@ export async function sendBookingConfirmedMail(
   }
 }
 
-/** "Ihre Buchung wurde storniert". Resolves to whether the mail went out. */
+/**
+ * "Ihre Buchung wurde storniert", or for a request that was still open "Ihre
+ * Anfrage konnte nicht bestätigt werden": the guest never had a booking.
+ * Which one is `declined`; left out, a booking row that is still `pending`
+ * (the row as it was before it was cancelled or deleted) counts as a request.
+ * Resolves to whether the mail went out.
+ */
 export async function sendBookingCancelledMail(
   restaurant: RestaurantForMail,
   resourceName: string,
   booking: BookingForMail,
   guest: GuestForMail,
+  options: { declined?: boolean } = {},
 ): Promise<boolean> {
   if (!hasMailAddress(guest)) return false;
   return sendResourceBookingCancelledByRestaurantEmail({
@@ -249,6 +258,7 @@ export async function sendBookingCancelledMail(
     endsAt: booking.endsAt,
     partySize: booking.partySize,
     lang: restaurant.bookingLanguage,
+    declined: options.declined ?? booking.status === "pending",
   });
 }
 

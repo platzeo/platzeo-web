@@ -482,10 +482,10 @@ describe("status changes", () => {
     const mail = await waitForMail({ to: g.email, subject: "Ihre Buchung wurde storniert" });
     expect(mail.html).toContain(res.name);
 
-    // Back to confirmed is not a confirmed request.
+    // Back to confirmed: the guest read that it is off, so they hear that it is on again (AC-205).
     const back = await patch(`/api/admin/resource-bookings/${b.id}`, host, { status: "confirmed" });
-    expect(json(back).guestNotified).toBe(false);
-    expect(await mailsTo(g.email)).toHaveLength(2);
+    expect(json(back).guestNotified).toBe(true);
+    expect(await mailsTo(g.email)).toHaveLength(3);
   });
 
   it("send nothing with notifyGuest false, without an address, or for a booking that is over", async () => {
@@ -552,7 +552,8 @@ describe("deleting", () => {
     expect(forced.status).toBe(200);
     expect(json(forced)).toMatchObject({ success: true, cancelledBookings: 3, guestsNotified: 2 });
     await waitForMail({ to: withMail.email, subject: "Ihre Buchung wurde storniert" });
-    await waitForMail({ to: alsoMail.email, subject: "Ihre Buchung wurde storniert" });
+    // The open request never was a booking: its guest reads that it was turned down (V2A-502).
+    await waitForMail({ to: alsoMail.email, subject: "Ihre Anfrage konnte nicht bestätigt werden" });
     expect(await mailsTo(withMail.email)).toHaveLength(1);
     expect(await db.select().from(schema.resources).where(eq(schema.resources.id, res.id))).toHaveLength(0);
     expect(await db.select().from(schema.resourceBookings).where(eq(schema.resourceBookings.resourceId, res.id))).toHaveLength(0);
