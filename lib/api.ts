@@ -268,8 +268,9 @@ export const api = {
         method: "PUT",
         body: JSON.stringify(data),
       }),
-    deleteResource: (id: string) =>
-      request<any>(`/api/admin/resources/${id}`, { method: "DELETE" }),
+    /** `force`: also cancel the bookings that are still to come (their guests are mailed). */
+    deleteResource: (id: string, force = false) =>
+      request<any>(`/api/admin/resources/${id}${force ? "?force=1" : ""}`, { method: "DELETE" }),
     getResourceHours: (id: string) =>
       request<any[]>(`/api/admin/resources/${id}/hours`),
     updateResourceHours: (id: string, hours: Record<string, unknown>[]) =>
@@ -277,19 +278,31 @@ export const api = {
         method: "PUT",
         body: JSON.stringify({ hours }),
       }),
-    listResourceBookings: (from?: string, limit = 100) => {
+    /** Filters: from, to, status, resourceId, q, order, limit, offset. */
+    listResourceBookings: (filters: Record<string, string | number | undefined> = {}) => {
       const qs = new URLSearchParams();
-      if (from) qs.set("from", from);
-      qs.set("limit", String(limit));
-      return request<any[]>(`/api/admin/resource-bookings?${qs.toString()}`);
+      for (const [key, value] of Object.entries(filters)) {
+        if (value !== undefined && value !== "") qs.set(key, String(value));
+      }
+      return request<{ bookings: any[]; total: number; limit: number; offset: number; openRequests: number }>(
+        `/api/admin/resource-bookings?${qs.toString()}`,
+      );
     },
+    createResourceBooking: (data: Record<string, unknown>) =>
+      request<any>("/api/admin/resource-bookings", {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
     updateResourceBooking: (id: string, data: Record<string, unknown>) =>
       request<any>(`/api/admin/resource-bookings/${id}`, {
         method: "PATCH",
         body: JSON.stringify(data),
       }),
-    deleteResourceBooking: (id: string) =>
-      request<any>(`/api/admin/resource-bookings/${id}`, { method: "DELETE" }),
+    /** `notifyGuest: false`: no cancellation mail for a booking that is still to come. */
+    deleteResourceBooking: (id: string, notifyGuest = true) =>
+      request<any>(`/api/admin/resource-bookings/${id}${notifyGuest ? "" : "?notifyGuest=0"}`, {
+        method: "DELETE",
+      }),
     listEvents: () => request<any[]>("/api/admin/events"),
     getEvent: (id: string) => request<any>(`/api/admin/events/${id}`),
     createEvent: (data: Record<string, unknown>) =>

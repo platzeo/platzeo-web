@@ -1,145 +1,44 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef } from "react";
-import {
-  Gamepad2,
-  Plus,
-  Pencil,
-  Trash2,
-  Loader2,
-  Tag,
-  Clock,
-  CalendarClock,
-  Users,
-} from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Clock, Gamepad2, Loader2, Pencil, Plus, Tag, Trash2 } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
-import { Input, Select } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import { api } from "@/lib/api";
+import { useAccess } from "@/components/access-provider";
+import { api, ApiError } from "@/lib/api";
+import { adminErrorMessage } from "@/lib/admin-errors";
+import { priceLabelFor } from "@/lib/resource-pricing";
+import { useAdminStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { priceLabelFor, formatPriceCents, type ResourcePriceMode } from "@/lib/resource-pricing";
-import { useAsyncAction } from "@/components/admin/use-async-action";
-import { DEFAULT_TIMEZONE } from "@/lib/dates";
+import { BookingsTab } from "./_components/bookings-tab";
+import { CategoryForm } from "./_components/category-form";
+import { ResourceForm } from "./_components/resource-form";
+import { ICON_BUTTON, TOUCH, categoryIcon, plural, type Category, type ResourceRow } from "./_lib/shared";
 
 type Tab = "resources" | "categories" | "bookings";
 
-interface Category {
-  id: string;
-  name: string;
-  slug: string;
-  description: string | null;
-  icon: string | null;
-  sortOrder: number;
-  isActive: boolean;
-}
-
-interface ResourceRow {
-  id: string;
-  categoryId: string | null;
-  name: string;
-  description: string | null;
-  imageUrl: string | null;
-  quantity: number;
-  maxPartySize: number;
-  minDurationMinutes: number;
-  maxDurationMinutes: number;
-  slotIntervalMinutes: number;
-  minAdvanceHours: number;
-  maxAdvanceDays: number;
-  bufferMinutes: number;
-  priceMode: ResourcePriceMode;
-  priceCents: number;
-  taxRate: number;
-  cancellationHours: number;
-  confirmationMode: "instant" | "request";
-  isOnlineBookable: boolean;
-  isActive: boolean;
-  useRestaurantHours: boolean;
-  sortOrder: number;
-}
-
-interface OpeningHour {
-  dayOfWeek: number;
-  startTime: string;
-  endTime: string;
-  isActive: boolean;
-}
-
-interface BookingRow {
-  id: string;
-  startsAt: string;
-  endsAt: string;
-  partySize: number;
-  status: "pending" | "confirmed" | "cancelled" | "completed" | "no_show";
-  priceCents: number;
-  notes: string | null;
-  resource: { id: string; name: string } | null;
-  guest: {
-    firstName: string;
-    lastName: string;
-    email: string;
-    phone: string | null;
-  } | null;
-}
-
-const DAY_NAMES = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
-
-const EMPTY_RESOURCE: Omit<ResourceRow, "id"> = {
-  categoryId: null,
-  name: "",
-  description: "",
-  imageUrl: null,
-  quantity: 1,
-  maxPartySize: 4,
-  minDurationMinutes: 60,
-  maxDurationMinutes: 180,
-  slotIntervalMinutes: 30,
-  minAdvanceHours: 0,
-  maxAdvanceDays: 60,
-  bufferMinutes: 0,
-  priceMode: "free",
-  priceCents: 0,
-  taxRate: 19,
-  cancellationHours: 24,
-  confirmationMode: "instant",
-  isOnlineBookable: true,
-  isActive: true,
-  useRestaurantHours: true,
-  sortOrder: 0,
-};
-
-function slugify(input: string): string {
-  return input
-    .toLowerCase()
-    .replace(/ä/g, "ae")
-    .replace(/ö/g, "oe")
-    .replace(/ü/g, "ue")
-    .replace(/ß/g, "ss")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .substring(0, 80);
-}
-
-// Booking times are shown on the restaurant's clock, whatever zone the browser is in.
-function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString("de-DE", {
-    timeZone: DEFAULT_TIMEZONE,
-    weekday: "short",
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
+/** The activity that is about to be deleted, with what the server knows about its bookings. */
+type ResourceQuestion = { resource: ResourceRow; coming: number };
 
 export default function ResourcesPage() {
+  const { can } = useAccess();
+  const { showNotice } = useAdminStore();
+  const canManage = can("resources.manage");
+  const canReadBookings = can("resources.bookings.read");
+
   const [tab, setTab] = useState<Tab>("resources");
+  // A link from the floor plan opens the bookings of one activity.
+  const [linkedResourceId, setLinkedResourceId] = useState<string | null>(null);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("tab") === "bookings") setTab("bookings");
+    else if (params.get("tab") === "categories") setTab("categories");
+    setLinkedResourceId(params.get("resourceId"));
+  }, []);
   const [categories, setCategories] = useState<Category[]>([]);
   const [resources, setResources] = useState<ResourceRow[]>([]);
-  const [bookings, setBookings] = useState<BookingRow[]>([]);
+  const [openRequests, setOpenRequests] = useState(0);
   // `loading` = first load only (full spinner); `refreshing` = silent
   // background refetch after a mutation (content + scroll stay put).
   const [loading, setLoading] = useState(true);
@@ -148,44 +47,29 @@ export default function ResourcesPage() {
   const loadedRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Resource editor state
   const [resEditor, setResEditor] = useState(false);
   const [editingRes, setEditingRes] = useState<ResourceRow | null>(null);
-  const [resForm, setResForm] = useState<Omit<ResourceRow, "id">>(EMPTY_RESOURCE);
-  const [resHours, setResHours] = useState<OpeningHour[]>([]);
-  const resSave = useAsyncAction();
-
-  // Category editor state
   const [catEditor, setCatEditor] = useState(false);
   const [editingCat, setEditingCat] = useState<Category | null>(null);
-  const [catForm, setCatForm] = useState<Omit<Category, "id">>({
-    name: "",
-    slug: "",
-    description: "",
-    icon: "Gamepad2",
-    sortOrder: 0,
-    isActive: true,
-  });
-  const [catSaving, setCatSaving] = useState(false);
+
+  const [resQuestion, setResQuestion] = useState<ResourceQuestion | null>(null);
+  const [catQuestion, setCatQuestion] = useState<Category | null>(null);
+  const [busy, setBusy] = useState<"delete" | "deactivate" | null>(null);
+  const [questionError, setQuestionError] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     const initial = !loadedRef.current;
     if (initial) setLoading(true);
     else setRefreshing(true);
     try {
-      const [cats, res, bks] = await Promise.all([
-        api.admin.listResourceCategories(),
-        api.admin.listResources(),
-        api.admin.listResourceBookings(),
-      ]);
+      const [cats, res] = await Promise.all([api.admin.listResourceCategories(), api.admin.listResources()]);
       setCategories(cats);
       setResources(res);
-      setBookings(bks);
       setError(null);
       loadedRef.current = true;
       setLoaded(true);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Fehler beim Laden");
+      setError(adminErrorMessage(e, "Die Aktivitäten konnten nicht geladen werden."));
     } finally {
       if (initial) setLoading(false);
       setRefreshing(false);
@@ -193,219 +77,150 @@ export default function ResourcesPage() {
   }, []);
 
   useEffect(() => {
-    reload();
+    void reload();
   }, [reload]);
 
-  // ── Resource ───────────────────────────────────────────────
-  function openCreateResource() {
-    setEditingRes(null);
-    setResForm({
-      ...EMPTY_RESOURCE,
-      categoryId: categories[0]?.id ?? null,
-    });
-    setResHours([]);
-    resSave.clearError();
-    setResEditor(true);
-  }
-
-  async function openEditResource(r: ResourceRow) {
+  function openResource(r: ResourceRow | null) {
     setEditingRes(r);
-    setResForm({
-      categoryId: r.categoryId,
-      name: r.name,
-      description: r.description ?? "",
-      imageUrl: r.imageUrl,
-      quantity: r.quantity,
-      maxPartySize: r.maxPartySize,
-      minDurationMinutes: r.minDurationMinutes,
-      maxDurationMinutes: r.maxDurationMinutes,
-      slotIntervalMinutes: r.slotIntervalMinutes,
-      minAdvanceHours: r.minAdvanceHours,
-      maxAdvanceDays: r.maxAdvanceDays,
-      bufferMinutes: r.bufferMinutes,
-      priceMode: r.priceMode,
-      priceCents: r.priceCents,
-      taxRate: r.taxRate,
-      cancellationHours: r.cancellationHours,
-      confirmationMode: r.confirmationMode,
-      isOnlineBookable: r.isOnlineBookable,
-      isActive: r.isActive,
-      useRestaurantHours: r.useRestaurantHours,
-      sortOrder: r.sortOrder,
-    });
-    resSave.clearError();
-    try {
-      const hrs = await api.admin.getResourceHours(r.id);
-      setResHours(hrs);
-    } catch {
-      setResHours([]);
-    }
     setResEditor(true);
   }
 
-  async function saveResource(e: React.FormEvent) {
-    e.preventDefault();
-    await resSave.run(async () => {
-      const payload = { ...resForm };
-      let saved: ResourceRow;
-      if (editingRes) {
-        saved = await api.admin.updateResource(editingRes.id, payload);
-      } else {
-        saved = await api.admin.createResource(payload);
-      }
-      // Persist opening hours only when not following restaurant hours.
-      if (!resForm.useRestaurantHours) {
-        await api.admin.updateResourceHours(
-          saved.id,
-          resHours as unknown as Record<string, unknown>[],
-        );
-      }
-      setResEditor(false);
-      reload();
-    }, null);
-  }
-
-  async function deleteResource(r: ResourceRow) {
-    if (!confirm(`Aktivität "${r.name}" löschen?`)) return;
-    try {
-      await api.admin.deleteResource(r.id);
-      reload();
-    } catch (e) {
-      alert(e instanceof Error ? e.message : "Löschen fehlgeschlagen");
-    }
-  }
-
-  function addHourRow() {
-    setResHours((rows) => [
-      ...rows,
-      { dayOfWeek: 0, startTime: "10:00", endTime: "22:00", isActive: true },
-    ]);
-  }
-
-  function removeHourRow(idx: number) {
-    setResHours((rows) => rows.filter((_, i) => i !== idx));
-  }
-
-  // ── Category ───────────────────────────────────────────────
-  function openCreateCategory() {
-    setEditingCat(null);
-    setCatForm({
-      name: "",
-      slug: "",
-      description: "",
-      icon: "Gamepad2",
-      sortOrder: 0,
-      isActive: true,
-    });
-    setCatEditor(true);
-  }
-
-  function openEditCategory(c: Category) {
+  function openCategory(c: Category | null) {
     setEditingCat(c);
-    setCatForm({
-      name: c.name,
-      slug: c.slug,
-      description: c.description ?? "",
-      icon: c.icon ?? "Gamepad2",
-      sortOrder: c.sortOrder,
-      isActive: c.isActive,
-    });
     setCatEditor(true);
   }
 
-  async function saveCategory(e: React.FormEvent) {
-    e.preventDefault();
-    setCatSaving(true);
+  function askDeleteResource(r: ResourceRow) {
+    setQuestionError(null);
+    setResQuestion({ resource: r, coming: r.comingBookings ?? 0 });
+  }
+
+  async function deleteResource() {
+    if (!resQuestion || busy) return;
+    setBusy("delete");
+    setQuestionError(null);
     try {
-      const payload = {
-        ...catForm,
-        slug: catForm.slug || slugify(catForm.name),
-      };
-      if (editingCat) {
-        await api.admin.updateResourceCategory(editingCat.id, payload);
+      const result = await api.admin.deleteResource(resQuestion.resource.id, resQuestion.coming > 0);
+      const cancelled = Number(result.cancelledBookings ?? 0);
+      const mailed = Number(result.guestsNotified ?? 0);
+      showNotice({
+        text:
+          cancelled > 0
+            ? `Aktivität gelöscht. ${plural(cancelled, "Buchung", "Buchungen")} storniert, ${plural(mailed, "Gast", "Gäste")} per E-Mail informiert.`
+            : "Aktivität gelöscht.",
+      });
+      setResQuestion(null);
+      void reload();
+    } catch (err) {
+      // Somebody booked in the meantime: show the new number and ask again.
+      if (err instanceof ApiError && err.code === "RESOURCE_HAS_BOOKINGS") {
+        setResQuestion({ resource: resQuestion.resource, coming: Number(err.body.count ?? 1) });
+        setQuestionError("Inzwischen gibt es kommende Buchungen für diese Aktivität. Bitte bestätigen Sie erneut.");
       } else {
-        await api.admin.createResourceCategory(payload);
+        setQuestionError(adminErrorMessage(err, "Die Aktivität konnte nicht gelöscht werden."));
       }
-      setCatEditor(false);
-      reload();
-    } catch (e) {
-      alert(e instanceof Error ? e.message : "Fehler beim Speichern");
     } finally {
-      setCatSaving(false);
+      setBusy(null);
     }
   }
 
-  async function deleteCategory(c: Category) {
-    if (!confirm(`Kategorie "${c.name}" löschen?`)) return;
+  async function deactivateResource() {
+    if (!resQuestion || busy) return;
+    setBusy("deactivate");
+    setQuestionError(null);
     try {
-      await api.admin.deleteResourceCategory(c.id);
-      reload();
-    } catch (e) {
-      alert(e instanceof Error ? e.message : "Löschen fehlgeschlagen");
+      await api.admin.updateResource(resQuestion.resource.id, { isActive: false });
+      showNotice({ text: "Aktivität deaktiviert. Sie ist nicht mehr buchbar, die Buchungen bleiben." });
+      setResQuestion(null);
+      void reload();
+    } catch (err) {
+      setQuestionError(adminErrorMessage(err, "Die Aktivität konnte nicht deaktiviert werden."));
+    } finally {
+      setBusy(null);
     }
   }
 
-  // ── Booking ────────────────────────────────────────────────
-  async function setBookingStatus(b: BookingRow, status: BookingRow["status"]) {
+  async function deleteCategory() {
+    if (!catQuestion || busy) return;
+    setBusy("delete");
+    setQuestionError(null);
     try {
-      await api.admin.updateResourceBooking(b.id, { status });
-      reload();
-    } catch (e) {
-      alert(e instanceof Error ? e.message : "Aktion fehlgeschlagen");
+      await api.admin.deleteResourceCategory(catQuestion.id);
+      showNotice({ text: "Kategorie gelöscht." });
+      setCatQuestion(null);
+      void reload();
+    } catch (err) {
+      setQuestionError(adminErrorMessage(err, "Die Kategorie konnte nicht gelöscht werden."));
+    } finally {
+      setBusy(null);
     }
   }
 
-  async function deleteBooking(b: BookingRow) {
-    if (!confirm("Buchung wirklich löschen?")) return;
-    try {
-      await api.admin.deleteResourceBooking(b.id);
-      reload();
-    } catch (e) {
-      alert(e instanceof Error ? e.message : "Löschen fehlgeschlagen");
-    }
-  }
+  const tabs: { id: Tab; label: string }[] = [
+    { id: "resources", label: "Aktivitäten" },
+    { id: "categories", label: "Kategorien" },
+    ...(canReadBookings
+      ? [{ id: "bookings" as Tab, label: openRequests > 0 ? `Buchungen · ${openRequests} offen` : "Buchungen" }]
+      : []),
+  ];
+  const inCategory = (id: string) => resources.filter((r) => r.categoryId === id).length;
+  const catQuestionCount = catQuestion ? inCategory(catQuestion.id) : 0;
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
       <AdminHeader
         title="Aktivitäten"
-        subtitle="Billard, Dart und andere Ressourcen mit eigenen Stunden-Buchungen"
+        subtitle="Billard, Dart und anderes, das Gäste stundenweise buchen"
         action={
-          tab === "resources" ? (
-            <Button size="sm" variant="primary" onClick={openCreateResource}>
+          !canManage ? null : tab === "resources" ? (
+            <Button
+              size="sm"
+              variant="primary"
+              className={cn(TOUCH, "pointer-coarse:min-w-11")}
+              aria-label="Aktivität anlegen"
+              onClick={() => openResource(null)}
+            >
               <Plus className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Aktivität</span>
             </Button>
           ) : tab === "categories" ? (
-            <Button size="sm" variant="primary" onClick={openCreateCategory}>
+            <Button
+              size="sm"
+              variant="primary"
+              className={cn(TOUCH, "pointer-coarse:min-w-11")}
+              aria-label="Kategorie anlegen"
+              onClick={() => openCategory(null)}
+            >
               <Plus className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Kategorie</span>
             </Button>
           ) : null
         }
       />
-      <div className="px-4 sm:px-8 pt-4 border-b border-[var(--color-surface-container)]">
-        <div className="flex items-center gap-1">
-          {(["resources", "categories", "bookings"] as Tab[]).map((t) => (
+      <div className="px-2 sm:px-8 pt-2 border-b border-[var(--color-surface-container)]">
+        <div role="tablist" aria-label="Bereiche" className="flex items-center gap-1 overflow-x-auto">
+          {tabs.map((t) => (
             <button
-              key={t}
-              onClick={() => setTab(t)}
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              onClick={() => setTab(t.id)}
               className={cn(
-                "px-4 py-2 text-sm font-medium border-b-2 transition-colors",
-                tab === t
+                "min-h-11 px-3 sm:px-4 py-2 text-sm font-medium whitespace-nowrap border-b-2 transition-colors",
+                tab === t.id
                   ? "border-[var(--color-primary)] text-[var(--color-on-surface)]"
                   : "border-transparent text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]",
               )}
             >
-              {t === "resources"
-                ? "Aktivitäten"
-                : t === "categories"
-                  ? "Kategorien"
-                  : "Buchungen"}
+              {t.label}
             </button>
           ))}
           {refreshing && (
-            <Loader2 className="w-3.5 h-3.5 animate-spin ml-2 text-[var(--color-on-surface-variant)]" aria-label="Aktualisiere…" />
+            <Loader2
+              className="w-3.5 h-3.5 animate-spin ml-2 flex-shrink-0 text-[var(--color-on-surface-variant)]"
+              aria-label="Wird aktualisiert"
+            />
           )}
         </div>
       </div>
@@ -413,699 +228,330 @@ export default function ResourcesPage() {
         {loading ? (
           <div className="flex items-center justify-center py-16 text-[var(--color-on-surface-variant)]">
             <Loader2 className="w-5 h-5 animate-spin mr-2" />
-            Lade…
+            Lade …
           </div>
         ) : (
           <>
-          {error && (
-            <div className="rounded-lg bg-[var(--color-error-container)] text-[var(--color-on-error-container)] p-4 text-sm mb-4">
-              {error}
-            </div>
-          )}
-          {!loaded ? null : tab === "resources" ? (
-          resources.length === 0 ? (
-            <EmptyState
-              icon={<Gamepad2 className="w-7 h-7 text-[var(--color-on-surface-variant)]" />}
-              title="Noch keine Aktivitäten"
-              hint="Lege z. B. einen Billardtisch oder eine Dartscheibe an. Vorher solltest du eine Kategorie erstellen, wenn du mehrere Sorten hast."
-              action={
-                <Button variant="primary" onClick={openCreateResource}>
-                  <Plus className="w-4 h-4" />
-                  Aktivität anlegen
-                </Button>
-              }
-            />
-          ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 max-w-5xl mx-auto">
-              {resources.map((r) => {
-                const cat = categories.find((c) => c.id === r.categoryId);
-                const priceLbl = priceLabelFor(r.priceMode, r.priceCents);
-                return (
-                  <article
-                    key={r.id}
-                    className="bg-[var(--color-surface-container-lowest)] rounded-xl p-5 flex flex-col"
-                    style={{ boxShadow: "var(--shadow-ambient)" }}
-                  >
-                    <div className="flex items-start justify-between gap-3 mb-2">
-                      <div className="min-w-0">
-                        <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] truncate">
-                          {r.name}
-                        </h3>
-                        <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
-                          {cat ? cat.name : "Ohne Kategorie"} ·{" "}
-                          {r.quantity > 1 ? `${r.quantity}× · ` : ""}
-                          max. {r.maxPartySize} Personen
-                        </p>
-                      </div>
-                      <div className="flex flex-col items-end gap-1">
-                        <Badge
-                          variant={r.isActive ? "primary" : "muted"}
-                        >
-                          {r.isActive ? "aktiv" : "inaktiv"}
-                        </Badge>
-                        {!r.isOnlineBookable && (
-                          <Badge variant="default">nur intern</Badge>
-                        )}
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap gap-2 text-xs text-[var(--color-on-surface-variant)] mb-3">
-                      <span className="inline-flex items-center gap-1">
-                        <Clock className="w-3 h-3" />
-                        {r.minDurationMinutes}–{r.maxDurationMinutes} min
-                      </span>
-                      <span>·</span>
-                      <span>Slot {r.slotIntervalMinutes} min</span>
-                      {priceLbl && (
-                        <>
-                          <span>·</span>
-                          <span className="font-medium text-[var(--color-on-surface)]">
-                            {priceLbl}
-                          </span>
-                        </>
-                      )}
-                      <span>·</span>
-                      <span>
-                        {r.confirmationMode === "request"
-                          ? "Anfragemodus"
-                          : "Sofortbestätigung"}
-                      </span>
-                    </div>
-                    {r.description && (
-                      <p className="text-sm text-[var(--color-on-surface-variant)] line-clamp-2 mb-3">
-                        {r.description}
-                      </p>
-                    )}
-                    <div className="flex gap-2 mt-auto">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => openEditResource(r)}
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                        Bearbeiten
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => deleteResource(r)}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </Button>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )
-        ) : tab === "categories" ? (
-          categories.length === 0 ? (
-            <EmptyState
-              icon={<Tag className="w-7 h-7 text-[var(--color-on-surface-variant)]" />}
-              title="Noch keine Kategorien"
-              hint="Kategorien gruppieren Aktivitäten auf der Buchungsseite (z. B. Billard, Dart)."
-              action={
-                <Button variant="primary" onClick={openCreateCategory}>
-                  <Plus className="w-4 h-4" />
-                  Kategorie anlegen
-                </Button>
-              }
-            />
-          ) : (
-            <div className="space-y-2 max-w-2xl mx-auto">
-              {categories.map((c) => (
-                <div
-                  key={c.id}
-                  className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 flex items-center justify-between gap-3"
-                  style={{ boxShadow: "var(--shadow-ambient)" }}
-                >
-                  <div className="min-w-0">
-                    <p className="font-medium text-[var(--color-on-surface)] truncate">
-                      {c.name}
-                      {!c.isActive && (
-                        <Badge variant="muted" className="ml-2">
-                          inaktiv
-                        </Badge>
-                      )}
-                    </p>
-                    <p className="text-xs text-[var(--color-on-surface-variant)]">
-                      /{c.slug}
-                      {c.description ? ` · ${c.description}` : ""}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => openEditCategory(c)}
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => deleteCategory(c)}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )
-        ) : bookings.length === 0 ? (
-          <EmptyState
-            icon={<CalendarClock className="w-7 h-7 text-[var(--color-on-surface-variant)]" />}
-            title="Noch keine Buchungen"
-            hint="Sobald Gäste Aktivitäten buchen, erscheinen sie hier."
-          />
-        ) : (
-          <div className="space-y-2 max-w-4xl mx-auto">
-            {bookings.map((b) => (
+            {error && (
               <div
-                key={b.id}
-                className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4"
-                style={{ boxShadow: "var(--shadow-ambient)" }}
+                role="alert"
+                className="rounded-lg bg-[var(--color-error-container)] text-[var(--color-on-error-container)] p-4 text-sm mb-4 flex flex-wrap items-center justify-between gap-3 max-w-5xl mx-auto"
               >
-                <div className="flex items-start justify-between gap-3 flex-wrap">
-                  <div className="min-w-0">
-                    <p className="font-medium text-[var(--color-on-surface)]">
-                      {b.resource?.name ?? "Aktivität"}
-                      <span className="text-[var(--color-on-surface-variant)] font-normal ml-2 text-sm">
-                        · {b.guest ? `${b.guest.firstName} ${b.guest.lastName}` : "Gast"}
-                      </span>
-                    </p>
-                    <p className="text-xs text-[var(--color-on-surface-variant)] mt-1 flex items-center gap-2 flex-wrap">
-                      <CalendarClock className="w-3.5 h-3.5" />
-                      {formatDateTime(b.startsAt)} – {new Date(b.endsAt).toLocaleTimeString("de-DE", { timeZone: DEFAULT_TIMEZONE, hour: "2-digit", minute: "2-digit" })}
-                      <span>·</span>
-                      <Users className="w-3.5 h-3.5" />
-                      {b.partySize}
-                      {b.priceCents > 0 && (
-                        <>
-                          <span>·</span>
-                          <span className="font-medium text-[var(--color-on-surface)]">
-                            {formatPriceCents(b.priceCents)}
-                          </span>
-                        </>
-                      )}
-                    </p>
-                    {b.guest && (
-                      <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
-                        {b.guest.email}
-                        {b.guest.phone ? ` · ${b.guest.phone}` : ""}
-                      </p>
-                    )}
-                    {b.notes && (
-                      <p className="text-xs text-[var(--color-on-surface-variant)] mt-1 italic">
-                        {b.notes}
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <Select
-                      value={b.status}
-                      onChange={(e) =>
-                        setBookingStatus(b, e.target.value as BookingRow["status"])
-                      }
-                      options={[
-                        { value: "pending", label: "Offen" },
-                        { value: "confirmed", label: "Bestätigt" },
-                        { value: "completed", label: "Abgeschlossen" },
-                        { value: "cancelled", label: "Storniert" },
-                        { value: "no_show", label: "No-Show" },
-                      ]}
-                    />
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => deleteBooking(b)}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </Button>
-                  </div>
-                </div>
+                <span>{error}</span>
+                <Button size="sm" variant="secondary" className={TOUCH} onClick={() => void reload()}>
+                  Erneut versuchen
+                </Button>
               </div>
-            ))}
-          </div>
-        )}
+            )}
+            {!loaded ? null : tab === "resources" ? (
+              resources.length === 0 ? (
+                <EmptyState
+                  icon={<Gamepad2 className="w-7 h-7 text-[var(--color-on-surface-variant)]" />}
+                  title="Noch keine Aktivitäten"
+                  hint={
+                    canManage
+                      ? "Legen Sie zum Beispiel einen Billardtisch oder eine Dartscheibe an. Wenn Sie mehrere Arten anbieten, legen Sie vorher Kategorien an."
+                      : "Sobald Aktivitäten angelegt sind, stehen sie hier."
+                  }
+                  action={
+                    canManage && (
+                      <Button variant="primary" className={TOUCH} onClick={() => openResource(null)}>
+                        <Plus className="w-4 h-4" />
+                        Aktivität anlegen
+                      </Button>
+                    )
+                  }
+                />
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 max-w-5xl mx-auto">
+                  {resources.map((r) => {
+                    const cat = categories.find((c) => c.id === r.categoryId);
+                    const priceLbl = priceLabelFor(r.priceMode, r.priceCents);
+                    return (
+                      <article
+                        key={r.id}
+                        className="bg-[var(--color-surface-container-lowest)] rounded-xl p-5 flex flex-col"
+                        style={{ boxShadow: "var(--shadow-ambient)" }}
+                      >
+                        <div className="mb-2 min-w-0">
+                          <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] [overflow-wrap:anywhere]">
+                            {r.name}
+                          </h3>
+                          <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
+                            {cat ? cat.name : "Ohne Kategorie"} · {r.quantity > 1 ? `${r.quantity}× · ` : ""}
+                            höchstens {r.maxPartySize} Personen
+                          </p>
+                        </div>
+                        <p className="text-sm mb-2 flex flex-wrap items-center gap-x-2">
+                          <span
+                            aria-hidden="true"
+                            className="w-2 h-2 rounded-full flex-shrink-0"
+                            style={{
+                              background: r.isActive ? "var(--color-status-confirmed)" : "var(--color-status-cancelled)",
+                            }}
+                          />
+                          <span className={r.isActive ? "text-[var(--color-on-surface)]" : "text-[var(--color-on-surface-variant)]"}>
+                            {!r.isActive
+                              ? "Inaktiv, nicht buchbar"
+                              : r.isOnlineBookable
+                                ? cat && !cat.isActive
+                                  ? "Aktiv, aber die Kategorie ist inaktiv: nicht auf der Buchungsseite"
+                                  : "Aktiv, online buchbar"
+                                : "Aktiv, nur intern buchbar"}
+                          </span>
+                          {(r.comingBookings ?? 0) > 0 && (
+                            <span className="text-[var(--color-on-surface-variant)]">
+                              · {plural(r.comingBookings ?? 0, "kommende Buchung", "kommende Buchungen")}
+                            </span>
+                          )}
+                        </p>
+                        <p className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-[var(--color-on-surface-variant)] mb-3">
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="w-3 h-3" aria-hidden="true" />
+                            {r.minDurationMinutes === r.maxDurationMinutes
+                              ? `${r.minDurationMinutes} Min.`
+                              : `${r.minDurationMinutes} bis ${r.maxDurationMinutes} Min.`}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>Beginn alle {r.slotIntervalMinutes} Min.</span>
+                          {priceLbl && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-medium text-[var(--color-on-surface)]">{priceLbl}</span>
+                            </>
+                          )}
+                          <span aria-hidden="true">·</span>
+                          <span>{r.confirmationMode === "request" ? "Auf Anfrage" : "Sofort bestätigt"}</span>
+                        </p>
+                        {r.description && (
+                          <p className="text-sm text-[var(--color-on-surface-variant)] line-clamp-2 mb-3">{r.description}</p>
+                        )}
+                        {canManage && (
+                          <div className="flex gap-1 mt-auto -ml-2">
+                            <Button size="sm" variant="ghost" className={TOUCH} onClick={() => openResource(r)}>
+                              <Pencil className="w-3.5 h-3.5" />
+                              Bearbeiten
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className={ICON_BUTTON}
+                              aria-label={`${r.name} löschen`}
+                              title="Löschen"
+                              onClick={() => askDeleteResource(r)}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          </div>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+              )
+            ) : tab === "categories" ? (
+              categories.length === 0 ? (
+                <EmptyState
+                  icon={<Tag className="w-7 h-7 text-[var(--color-on-surface-variant)]" />}
+                  title="Noch keine Kategorien"
+                  hint="Kategorien fassen Aktivitäten auf der Buchungsseite zusammen, zum Beispiel Billard oder Dart."
+                  action={
+                    canManage && (
+                      <Button variant="primary" className={TOUCH} onClick={() => openCategory(null)}>
+                        <Plus className="w-4 h-4" />
+                        Kategorie anlegen
+                      </Button>
+                    )
+                  }
+                />
+              ) : (
+                <ul className="space-y-2 max-w-2xl mx-auto">
+                  {categories.map((c) => {
+                    const Icon = categoryIcon(c.icon);
+                    const count = inCategory(c.id);
+                    return (
+                      <li
+                        key={c.id}
+                        className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 flex items-center justify-between gap-3"
+                        style={{ boxShadow: "var(--shadow-ambient)" }}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <Icon
+                            className="w-5 h-5 flex-shrink-0 text-[var(--color-on-surface-variant)]"
+                            aria-hidden="true"
+                          />
+                          <div className="min-w-0">
+                            <p className="font-medium text-[var(--color-on-surface)] [overflow-wrap:anywhere]">{c.name}</p>
+                            <p className="text-xs text-[var(--color-on-surface-variant)] [overflow-wrap:anywhere]">
+                              {plural(count, "Aktivität", "Aktivitäten")}
+                              {c.isActive ? "" : " · Inaktiv, nicht auf der Buchungsseite"}
+                              {c.description ? ` · ${c.description}` : ""}
+                            </p>
+                          </div>
+                        </div>
+                        {canManage && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className={ICON_BUTTON}
+                              aria-label={`Kategorie ${c.name} bearbeiten`}
+                              title="Bearbeiten"
+                              onClick={() => openCategory(c)}
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className={ICON_BUTTON}
+                              aria-label={`Kategorie ${c.name} löschen`}
+                              title="Löschen"
+                              onClick={() => {
+                                setQuestionError(null);
+                                setCatQuestion(c);
+                              }}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )
+            ) : null}
+            {loaded && canReadBookings && (
+              <BookingsTab
+                active={tab === "bookings"}
+                resources={resources}
+                initialResourceId={linkedResourceId}
+                onOpenRequests={setOpenRequests}
+                onChanged={reload}
+              />
+            )}
           </>
         )}
       </main>
 
-      {/* Resource editor modal */}
-      <Modal
+      <ResourceForm
         open={resEditor}
+        resource={editingRes}
+        categories={categories}
         onClose={() => setResEditor(false)}
-        title={editingRes ? "Aktivität bearbeiten" : "Neue Aktivität"}
-        className="max-w-2xl"
-      >
-        <form onSubmit={saveResource} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="sm:col-span-2">
-              <Input
-                label="Name"
-                required
-                value={resForm.name}
-                onChange={(e) =>
-                  setResForm((f) => ({ ...f, name: e.target.value }))
-                }
-              />
-            </div>
-            <Select
-              label="Kategorie"
-              value={resForm.categoryId ?? ""}
-              onChange={(e) =>
-                setResForm((f) => ({
-                  ...f,
-                  categoryId: e.target.value || null,
-                }))
-              }
-              options={[
-                { value: "", label: "—" },
-                ...categories.map((c) => ({ value: c.id, label: c.name })),
-              ]}
-            />
-          </div>
-          <div>
-            <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-1">
-              Beschreibung
-            </label>
-            <textarea
-              rows={3}
-              className="w-full text-sm bg-transparent border border-[var(--color-outline-variant)] rounded-md p-3 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary)]"
-              value={resForm.description ?? ""}
-              onChange={(e) =>
-                setResForm((f) => ({ ...f, description: e.target.value }))
-              }
-            />
-          </div>
-          <Input
-            label="Bild-URL (optional)"
-            value={resForm.imageUrl ?? ""}
-            onChange={(e) =>
-              setResForm((f) => ({
-                ...f,
-                imageUrl: e.target.value.trim() || null,
-              }))
-            }
-            placeholder="https://..."
-          />
+        onSaved={(_saved, created) => {
+          setResEditor(false);
+          showNotice({ text: created ? "Aktivität angelegt." : "Aktivität gespeichert." });
+          void reload();
+        }}
+      />
 
-          <fieldset className="border border-[var(--color-outline-variant)] rounded-lg p-4 space-y-3">
-            <legend className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] px-2">
-              Buchungs-Regeln
-            </legend>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <Input
-                type="number"
-                label="Anzahl (parallel buchbar)"
-                min={1}
-                value={resForm.quantity}
-                onChange={(e) =>
-                  setResForm((f) => ({
-                    ...f,
-                    quantity: Math.max(1, parseInt(e.target.value, 10) || 1),
-                  }))
-                }
-              />
-              <Input
-                type="number"
-                label="Max. Personen"
-                min={1}
-                value={resForm.maxPartySize}
-                onChange={(e) =>
-                  setResForm((f) => ({
-                    ...f,
-                    maxPartySize: parseInt(e.target.value, 10) || 1,
-                  }))
-                }
-              />
-              <Input
-                type="number"
-                label="Min. Dauer (min)"
-                min={15}
-                step={15}
-                value={resForm.minDurationMinutes}
-                onChange={(e) =>
-                  setResForm((f) => ({
-                    ...f,
-                    minDurationMinutes: parseInt(e.target.value, 10) || 60,
-                  }))
-                }
-              />
-              <Input
-                type="number"
-                label="Max. Dauer (min)"
-                min={15}
-                step={15}
-                value={resForm.maxDurationMinutes}
-                onChange={(e) =>
-                  setResForm((f) => ({
-                    ...f,
-                    maxDurationMinutes: parseInt(e.target.value, 10) || 180,
-                  }))
-                }
-              />
-              <Input
-                type="number"
-                label="Slot-Intervall (min)"
-                min={15}
-                step={15}
-                value={resForm.slotIntervalMinutes}
-                onChange={(e) =>
-                  setResForm((f) => ({
-                    ...f,
-                    slotIntervalMinutes: parseInt(e.target.value, 10) || 30,
-                  }))
-                }
-              />
-              <Input
-                type="number"
-                label="Puffer zw. Buchungen (min)"
-                min={0}
-                value={resForm.bufferMinutes}
-                onChange={(e) =>
-                  setResForm((f) => ({
-                    ...f,
-                    bufferMinutes: parseInt(e.target.value, 10) || 0,
-                  }))
-                }
-              />
-              <Input
-                type="number"
-                label="Stornofrist (Stunden)"
-                min={0}
-                value={resForm.cancellationHours}
-                onChange={(e) =>
-                  setResForm((f) => ({
-                    ...f,
-                    cancellationHours: parseInt(e.target.value, 10) || 0,
-                  }))
-                }
-              />
-              <Input
-                type="number"
-                label="Min. Vorlauf (h)"
-                min={0}
-                value={resForm.minAdvanceHours}
-                onChange={(e) =>
-                  setResForm((f) => ({
-                    ...f,
-                    minAdvanceHours: parseInt(e.target.value, 10) || 0,
-                  }))
-                }
-              />
-              <Input
-                type="number"
-                label="Max. Vorlauf (Tage)"
-                min={1}
-                value={resForm.maxAdvanceDays}
-                onChange={(e) =>
-                  setResForm((f) => ({
-                    ...f,
-                    maxAdvanceDays: parseInt(e.target.value, 10) || 60,
-                  }))
-                }
-              />
-              <Select
-                label="Bestätigung"
-                value={resForm.confirmationMode}
-                onChange={(e) =>
-                  setResForm((f) => ({
-                    ...f,
-                    confirmationMode: e.target.value as "instant" | "request",
-                  }))
-                }
-                options={[
-                  { value: "instant", label: "Sofort" },
-                  { value: "request", label: "Anfrage" },
-                ]}
-              />
-            </div>
-          </fieldset>
+      <CategoryForm
+        open={catEditor}
+        category={editingCat}
+        activityCount={editingCat ? inCategory(editingCat.id) : 0}
+        onClose={() => setCatEditor(false)}
+        onSaved={(created) => {
+          setCatEditor(false);
+          showNotice({ text: created ? "Kategorie angelegt." : "Kategorie gespeichert." });
+          void reload();
+        }}
+      />
 
-          <fieldset className="border border-[var(--color-outline-variant)] rounded-lg p-4 space-y-3">
-            <legend className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] px-2">
-              Preis
-            </legend>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <Select
-                label="Preismodus"
-                value={resForm.priceMode}
-                onChange={(e) =>
-                  setResForm((f) => ({
-                    ...f,
-                    priceMode: e.target.value as ResourcePriceMode,
-                  }))
-                }
-                options={[
-                  { value: "free", label: "Kostenlos" },
-                  { value: "per_hour", label: "Pro Stunde" },
-                  { value: "per_booking", label: "Pro Buchung" },
-                  { value: "per_person", label: "Pro Person" },
-                ]}
-              />
-              <Input
-                type="number"
-                label="Preis (€)"
-                min={0}
-                step="0.01"
-                disabled={resForm.priceMode === "free"}
-                value={
-                  resForm.priceCents != null
-                    ? (resForm.priceCents / 100).toFixed(2)
-                    : ""
-                }
-                onChange={(e) =>
-                  setResForm((f) => ({
-                    ...f,
-                    priceCents: e.target.value
-                      ? Math.round(parseFloat(e.target.value) * 100)
-                      : 0,
-                  }))
-                }
-              />
-              <Input
-                type="number"
-                label="MwSt. (%)"
-                min={0}
-                max={50}
-                value={resForm.taxRate}
-                onChange={(e) =>
-                  setResForm((f) => ({
-                    ...f,
-                    taxRate: parseInt(e.target.value, 10) || 0,
-                  }))
-                }
-              />
-            </div>
-            <p className="text-xs text-[var(--color-on-surface-variant)]">
-              Hinweis: Preis wird dem Gast nur angezeigt, Bezahlung erfolgt vor Ort.
-            </p>
-          </fieldset>
-
-          <fieldset className="border border-[var(--color-outline-variant)] rounded-lg p-4 space-y-3">
-            <legend className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] px-2">
-              Öffnungszeiten
-            </legend>
-            <label className="flex items-center gap-2 text-sm cursor-pointer">
-              <input
-                type="checkbox"
-                checked={resForm.useRestaurantHours}
-                onChange={(e) =>
-                  setResForm((f) => ({
-                    ...f,
-                    useRestaurantHours: e.target.checked,
-                  }))
-                }
-              />
-              <span>Restaurant-Schichten verwenden</span>
-            </label>
-            {!resForm.useRestaurantHours && (
-              <div className="space-y-2">
-                {resHours.map((h, idx) => (
-                  <div key={idx} className="flex items-center gap-2">
-                    <Select
-                      value={String(h.dayOfWeek)}
-                      onChange={(e) =>
-                        setResHours((rows) =>
-                          rows.map((r, i) =>
-                            i === idx
-                              ? { ...r, dayOfWeek: parseInt(e.target.value, 10) }
-                              : r,
-                          ),
-                        )
-                      }
-                      options={DAY_NAMES.map((d, i) => ({
-                        value: String(i),
-                        label: d,
-                      }))}
-                    />
-                    <Input
-                      type="time"
-                      value={h.startTime}
-                      onChange={(e) =>
-                        setResHours((rows) =>
-                          rows.map((r, i) =>
-                            i === idx ? { ...r, startTime: e.target.value } : r,
-                          ),
-                        )
-                      }
-                    />
-                    <span className="text-[var(--color-on-surface-variant)]">
-                      bis
-                    </span>
-                    <Input
-                      type="time"
-                      value={h.endTime}
-                      onChange={(e) =>
-                        setResHours((rows) =>
-                          rows.map((r, i) =>
-                            i === idx ? { ...r, endTime: e.target.value } : r,
-                          ),
-                        )
-                      }
-                    />
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => removeHourRow(idx)}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </Button>
-                  </div>
-                ))}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  onClick={addHourRow}
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Zeitfenster
+      {/* Deleting an activity: what goes with it, and the gentler way */}
+      <Modal
+        open={!!resQuestion}
+        onClose={() => {
+          if (!busy) setResQuestion(null);
+        }}
+        title="Aktivität löschen?"
+        footer={
+          resQuestion && (
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="ghost" className={TOUCH} disabled={!!busy} onClick={() => setResQuestion(null)}>
+                Abbrechen
+              </Button>
+              {resQuestion.resource.isActive && (
+                <Button variant="secondary" className={TOUCH} disabled={!!busy} onClick={() => void deactivateResource()}>
+                  {busy === "deactivate" && <Loader2 className="w-4 h-4 animate-spin" />}
+                  Deaktivieren
                 </Button>
-              </div>
-            )}
-          </fieldset>
-
-          <div className="flex flex-wrap gap-4 text-sm">
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={resForm.isActive}
-                onChange={(e) =>
-                  setResForm((f) => ({ ...f, isActive: e.target.checked }))
-                }
-              />
-              Aktiv
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={resForm.isOnlineBookable}
-                onChange={(e) =>
-                  setResForm((f) => ({
-                    ...f,
-                    isOnlineBookable: e.target.checked,
-                  }))
-                }
-              />
-              Online buchbar
-            </label>
-          </div>
-
-          {resSave.error && (
-            <div className="rounded-md bg-[var(--color-error-container)] text-[var(--color-on-error-container)] p-3 text-sm">
-              {resSave.error}
+              )}
+              <Button variant="destructive" className={TOUCH} disabled={!!busy} onClick={() => void deleteResource()}>
+                {busy === "delete" && <Loader2 className="w-4 h-4 animate-spin" />}
+                {resQuestion.coming > 0 ? "Löschen und Gäste informieren" : "Löschen"}
+              </Button>
             </div>
-          )}
-
-          <div className="flex justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => setResEditor(false)}
-              disabled={resSave.pending}
-            >
-              Abbrechen
-            </Button>
-            <Button type="submit" variant="primary" disabled={resSave.pending}>
-              {resSave.pending && <Loader2 className="w-4 h-4 animate-spin" />}
-              Speichern
-            </Button>
+          )
+        }
+      >
+        {resQuestion && (
+          <div className="space-y-3 text-sm text-[var(--color-on-surface)] [overflow-wrap:anywhere]">
+            <p>
+              <strong>{resQuestion.resource.name}</strong> wird mit allen Buchungen gelöscht, auch den vergangenen. Das
+              lässt sich nicht rückgängig machen.
+            </p>
+            {resQuestion.coming > 0 && (
+              <p>
+                Es gibt noch{" "}
+                <strong>{plural(resQuestion.coming, "kommende Buchung", "kommende Buchungen")}</strong>.{" "}
+                {resQuestion.coming === 1 ? "Sie wird" : "Sie werden"} storniert. Jeder Gast mit E-Mail-Adresse erhält die
+                Nachricht „Ihre Buchung wurde storniert“.
+              </p>
+            )}
+            {resQuestion.resource.isActive && (
+              <p className="text-[var(--color-on-surface-variant)]">
+                Mit „Deaktivieren“ ist die Aktivität nicht mehr buchbar, und die bestehenden Buchungen bleiben.
+              </p>
+            )}
+            {questionError && (
+              <p role="alert" className="text-[var(--color-error)]">
+                {questionError}
+              </p>
+            )}
           </div>
-        </form>
+        )}
       </Modal>
 
-      {/* Category editor */}
+      {/* Deleting a category: its activities stay */}
       <Modal
-        open={catEditor}
-        onClose={() => setCatEditor(false)}
-        title={editingCat ? "Kategorie bearbeiten" : "Neue Kategorie"}
+        open={!!catQuestion}
+        onClose={() => {
+          if (!busy) setCatQuestion(null);
+        }}
+        title="Kategorie löschen?"
+        footer={
+          catQuestion && (
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="ghost" className={TOUCH} disabled={!!busy} onClick={() => setCatQuestion(null)}>
+                Abbrechen
+              </Button>
+              <Button variant="destructive" className={TOUCH} disabled={!!busy} onClick={() => void deleteCategory()}>
+                {busy === "delete" && <Loader2 className="w-4 h-4 animate-spin" />}
+                Löschen
+              </Button>
+            </div>
+          )
+        }
       >
-        <form onSubmit={saveCategory} className="space-y-4">
-          <Input
-            label="Name"
-            required
-            value={catForm.name}
-            onChange={(e) => {
-              const name = e.target.value;
-              setCatForm((f) => ({
-                ...f,
-                name,
-                slug: editingCat ? f.slug : slugify(name),
-              }));
-            }}
-          />
-          <Input
-            label="URL-Slug"
-            required
-            value={catForm.slug}
-            onChange={(e) =>
-              setCatForm((f) => ({ ...f, slug: slugify(e.target.value) }))
-            }
-          />
-          <Input
-            label="Beschreibung (optional)"
-            value={catForm.description ?? ""}
-            onChange={(e) =>
-              setCatForm((f) => ({ ...f, description: e.target.value }))
-            }
-          />
-          <Input
-            label="Lucide-Icon-Name"
-            value={catForm.icon ?? ""}
-            onChange={(e) =>
-              setCatForm((f) => ({ ...f, icon: e.target.value || null }))
-            }
-            placeholder="Gamepad2"
-          />
-          <label className="flex items-center gap-2 text-sm cursor-pointer">
-            <input
-              type="checkbox"
-              checked={catForm.isActive}
-              onChange={(e) =>
-                setCatForm((f) => ({ ...f, isActive: e.target.checked }))
-              }
-            />
-            Aktiv
-          </label>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => setCatEditor(false)}
-              disabled={catSaving}
-            >
-              Abbrechen
-            </Button>
-            <Button type="submit" variant="primary" disabled={catSaving}>
-              {catSaving && <Loader2 className="w-4 h-4 animate-spin" />}
-              Speichern
-            </Button>
+        {catQuestion && (
+          <div className="space-y-3 text-sm text-[var(--color-on-surface)] [overflow-wrap:anywhere]">
+            <p>
+              <strong>{catQuestion.name}</strong> wird gelöscht.
+            </p>
+            <p>
+              {catQuestionCount === 0
+                ? "Die Kategorie enthält keine Aktivitäten."
+                : `${catQuestionCount === 1 ? "Die Aktivität dieser Kategorie bleibt" : `Die ${catQuestionCount} Aktivitäten dieser Kategorie bleiben`} mit allen Buchungen erhalten. ${catQuestionCount === 1 ? "Sie steht" : "Sie stehen"} danach ohne Kategorie auf der Buchungsseite.`}
+            </p>
+            {questionError && (
+              <p role="alert" className="text-[var(--color-error)]">
+                {questionError}
+              </p>
+            )}
           </div>
-        </form>
+        )}
       </Modal>
     </div>
   );
@@ -1124,15 +570,13 @@ function EmptyState({
 }) {
   return (
     <div
-      className="rounded-xl bg-[var(--color-surface-container-lowest)] p-12 text-center max-w-xl mx-auto"
+      className="rounded-xl bg-[var(--color-surface-container-lowest)] p-8 sm:p-12 text-center max-w-xl mx-auto"
       style={{ boxShadow: "var(--shadow-ambient)" }}
     >
       <div className="w-14 h-14 rounded-full bg-[var(--color-surface-container-high)] flex items-center justify-center mx-auto mb-4">
         {icon}
       </div>
-      <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-2">
-        {title}
-      </h2>
+      <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-2">{title}</h2>
       <p className="text-sm text-[var(--color-on-surface-variant)] mb-6">{hint}</p>
       {action}
     </div>
