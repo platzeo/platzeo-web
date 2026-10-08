@@ -75,7 +75,19 @@ export interface BookingRestaurantData {
   timeSlotStyle?: string | null;
 }
 
-export type BookingShellMode = "page" | "embed" | "preview";
+/** What a guest reads in place of the form when the browser runs no scripts. */
+const NO_SCRIPT: Record<BookingLang, { text: string; phone: string }> = {
+  de: {
+    text: "Für die Online-Reservierung muss JavaScript in Ihrem Browser eingeschaltet sein.",
+    phone: "Telefonisch erreichen Sie uns unter",
+  },
+  en: {
+    text: "Online booking needs JavaScript to be switched on in your browser.",
+    phone: "You can reach us by phone on",
+  },
+};
+
+export type BookingShellMode ="page" | "embed" | "preview";
 export type HeroStyle = "gradient" | "fullwidth" | "compact" | "sidebyside";
 
 export const HERO_STYLES: readonly HeroStyle[] = ["gradient", "fullwidth", "compact", "sidebyside"];
@@ -328,7 +340,31 @@ export function BookingPageShell({
               <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-6">
                 {r.formHeading || t.bookingTitle}
               </h2>
-              {form}
+              {/* Without scripts the form can load nothing: it used to show
+                  "Verfügbarkeit wird geprüft…" for good (S2GP-3). The guest
+                  reads why instead, and the phone number where there is one. */}
+              {mode !== "preview" && (
+                <noscript>
+                  <style>{`.${scope} [data-needs-script]{display:none}`}</style>
+                  <p className="text-sm text-[var(--color-on-surface-variant)]">
+                    {NO_SCRIPT[lang].text}
+                    {r.phone && (
+                      <>
+                        {" "}
+                        {NO_SCRIPT[lang].phone}{" "}
+                        <a
+                          href={`tel:${r.phone.replace(/[^+\d]/g, "")}`}
+                          className="font-medium text-[var(--color-on-surface)] underline whitespace-nowrap"
+                        >
+                          {r.phone}
+                        </a>
+                        .
+                      </>
+                    )}
+                  </p>
+                </noscript>
+              )}
+              <div data-needs-script="">{form}</div>
             </div>
           )}
 
