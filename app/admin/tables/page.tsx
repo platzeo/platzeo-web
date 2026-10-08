@@ -9,6 +9,7 @@ import { useAccess } from "@/components/access-provider";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { minuteOfDayInTz, todayStr } from "@/lib/dates";
 import { reservationTableIds } from "@/lib/table-state";
+import { tableFreedNotice } from "@/lib/table-freed-notice";
 import { guestName, personsLabel } from "@/components/admin/reservation-format";
 import { FloorPlanView } from "@/components/admin/floor-plan";
 import { TableInfoPanel } from "@/components/admin/table-info-panel";
@@ -43,9 +44,11 @@ type ViewMode = "list" | "floorplan";
 
 function StatusDropdown({
   tableId,
+  tableName,
   currentStatus,
 }: {
   tableId: string;
+  tableName: string;
   currentStatus: TableStatus;
 }) {
   const { updateTableStatus, showNotice } = useAdminStore();
@@ -106,9 +109,14 @@ function StatusDropdown({
                 onClick={(e) => {
                   e.stopPropagation();
                   setOpen(false);
-                  updateTableStatus(tableId, s).catch((err) =>
-                    showNotice({ tone: "error", text: adminErrorMessage(err) }),
-                  );
+                  // Freeing a table closes the visit seated there: say so,
+                  // as the table's panel does (finding S2PP-1).
+                  updateTableStatus(tableId, s)
+                    .then((visits) => {
+                      const text = tableFreedNotice(tableName, visits);
+                      if (text) showNotice({ text });
+                    })
+                    .catch((err) => showNotice({ tone: "error", text: adminErrorMessage(err) }));
                 }}
                 className={cn(
                   "w-full flex items-center gap-2 px-3 min-h-11 text-sm hover:bg-[var(--color-surface-container-low)] transition-colors",
@@ -458,7 +466,7 @@ export default function TablesPage() {
                     )}
 
                     <div className="pt-2 border-t border-[var(--color-surface-container)]">
-                      <StatusDropdown tableId={table.id} currentStatus={table.status} />
+                      <StatusDropdown tableId={table.id} tableName={table.name} currentStatus={table.status} />
                     </div>
                   </div>
                 );

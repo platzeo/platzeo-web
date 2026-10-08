@@ -150,8 +150,16 @@ describe("the table follows the party that sits at it", () => {
     const seated = await walkIn(T3);
     const id = seated.json<{ id: string }>().id;
     expect(await tableStatus(T3)).toBe("occupied");
-    expect((await setTable(T3, "free")).status).toBe(200);
+    const freed = await setTable(T3, "free");
+    expect(freed.status).toBe(200);
     expect(await reservationStatus(id)).toBe("completed");
+    // The answer names the visit it closed, for the notice in the list and
+    // in the table's panel (S2PP-1).
+    type Visits = { completedVisits: { id: string; guestName: string; time: string; partySize: number }[] };
+    expect(freed.json<Visits>().completedVisits.map((v) => v.id)).toEqual([id]);
+    expect(freed.json<Visits>().completedVisits[0].time).toMatch(/^\d\d:\d\d$/);
+    // Nobody sits there any more: nothing was closed.
+    expect((await setTable(T3, "free")).json<Visits>().completedVisits).toEqual([]);
   });
 
   it("a second party is not seated at a table where one still sits", async () => {

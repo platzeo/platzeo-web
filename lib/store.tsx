@@ -28,6 +28,7 @@ import type {
   TableRow,
 } from "./api-types";
 import { adminErrorMessage } from "./admin-errors";
+import type { CompletedVisit } from "./table-freed-notice";
 import { useAccess } from "@/components/access-provider";
 import { todayStr } from "./dates";
 import { migrateFloorPlanElements } from "./floor-plan-migrate";
@@ -139,7 +140,8 @@ interface AdminStore {
   notice: AdminNotice | null;
   showNotice: (notice: Omit<AdminNotice, "id" | "tone"> & { tone?: AdminNotice["tone"] }) => void;
   dismissNotice: () => void;
-  updateTableStatus: (id: string, status: TableStatus) => Promise<void>;
+  /** Resolves to the visits that setting the table free completed (none otherwise). */
+  updateTableStatus: (id: string, status: TableStatus) => Promise<CompletedVisit[]>;
   createTable: (data: Record<string, unknown>) => Promise<void>;
   updateTable: (id: string, data: Record<string, unknown>) => Promise<void>;
   updateTablePosition: (
@@ -683,9 +685,10 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   // ── Mutation: update table status ────────────────────────────────
   const updateTableStatus = useCallback(
     async (id: string, status: TableStatus) => {
-      await api.admin.updateTable(id, { status });
+      const row = await api.admin.updateTable(id, { status });
       // Freeing a table completes the party seated at it.
       await Promise.all([refetchTables(), refetchReservations()]);
+      return (row as { completedVisits?: CompletedVisit[] } | null)?.completedVisits ?? [];
     },
     [refetchTables, refetchReservations],
   );

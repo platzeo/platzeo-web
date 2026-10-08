@@ -23,6 +23,7 @@ import type { Table, TableStatus, Reservation } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { minuteOfDayInTz, timeStrInTz, todayStr } from "@/lib/dates";
 import { reservationTableIds } from "@/lib/table-state";
+import { tableFreedNotice } from "@/lib/table-freed-notice";
 import { guestName, personsLabel, tableNames } from "@/components/admin/reservation-format";
 
 const STATUS_COLOR_VARS: Record<TableStatus, string> = {
@@ -110,27 +111,13 @@ export function TableInfoPanel({ table, onClose }: Props) {
 
   async function setStatus(status: TableStatus) {
     if (!table || busy) return;
-    const leaving = status === "free" ? partition.seated : [];
-    // The day's reservations are not loaded: nobody here knows whether a
-    // party sat at the table. The server closes its visit all the same, so
-    // the notice has to say what may have happened (finding S2CA-2).
-    const blind = status === "free" && unknown && table.status !== "free";
     setBusy(true);
     setError(null);
     try {
-      await updateTableStatus(table.id, status);
-      if (leaving.length > 0) {
-        showNotice({
-          text:
-            leaving.length === 1
-              ? `Tisch ${table.name} ist frei. Der Besuch von ${guestName(leaving[0])} wurde abgeschlossen.`
-              : `Tisch ${table.name} ist frei. ${leaving.length} Besuche wurden abgeschlossen.`,
-        });
-      } else if (blind) {
-        showNotice({
-          text: `Tisch ${table.name} ist frei. Saß dort noch jemand, wurde der Besuch damit abgeschlossen.`,
-        });
-      }
+      // The server says which visits it closed with the table, also when the
+      // day's reservations are not loaded here (findings S2CA-2, S2PP-1).
+      const text = tableFreedNotice(table.name, await updateTableStatus(table.id, status));
+      if (text) showNotice({ text });
     } catch (err) {
       setError(adminErrorMessage(err));
     } finally {

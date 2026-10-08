@@ -15,6 +15,7 @@ import { dispatchWebhook } from "@/lib/webhooks";
 import { HOLDING_STATUSES } from "@/lib/table-state";
 import { completeSeatedAtTable, seatedAtTable } from "@/lib/table-sync";
 import { todayStr } from "@/lib/dates";
+import type { CompletedVisit } from "@/lib/table-freed-notice";
 
 const TABLE_NOT_FOUND = "Tisch nicht gefunden";
 const tableStatusSchema = z.enum(tableStatusEnum.enumValues);
@@ -268,6 +269,29 @@ export async function PUT(
           .where(and(eq(tables.id, sibling.id), eq(tables.restaurantId, ctx.restaurantId)));
       }
     }
+  }
+
+  if (statusOnly) {
+    // Which visits setting the table free closed, so every screen can say it
+    // (the tables list has no reservations of its own to look at).
+    const guestIds = [...new Set(completed.map((c) => c.after.guestId).filter((v): v is string => !!v))];
+    const names =
+      guestIds.length > 0
+        ? await db
+            .select({ id: guests.id, firstName: guests.firstName, lastName: guests.lastName })
+            .from(guests)
+            .where(and(eq(guests.restaurantId, ctx.restaurantId), inArray(guests.id, guestIds)))
+        : [];
+    const completedVisits: CompletedVisit[] = completed.map(({ after }) => {
+      const guest = names.find((g) => g.id === after.guestId);
+      return {
+        id: after.id,
+        guestName: [guest?.firstName, guest?.lastName].filter(Boolean).join(" "),
+        time: after.time.slice(0, 5),
+        partySize: after.partySize,
+      };
+    });
+    return Response.json({ ...updated, completedVisits });
   }
 
   return Response.json(updated);
