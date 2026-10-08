@@ -3,9 +3,12 @@
  * the permission check, so no route has to know about locks or billing.
  *
  * The billing rules live in lib/billing/gate.ts (decision B8): a paused
- * organisation keeps the admin and the staff app. Only three things close:
+ * organisation keeps the admin and the staff app. Only four things close:
  *  - a restaurant locked by the platform: everything, for everybody except
  *    platform staff who entered it;
+ *  - a restaurant its organisation archived: everything for staff and for
+ *    devices; its owners (and platform staff who entered it) can still read
+ *    it, and manage the subscription, which belongs to the organisation;
  *  - new staff-entered reservations, once the pause is older than 7 days
  *    (`staffCreateBlockedResponse`, for `reservations.create`);
  *  - loyalty writes when the add-on is not booked (B13,
@@ -20,12 +23,13 @@
  * route calls the billing functions for this itself.
  */
 import {
+  ARCHIVED_STATUS,
   loyaltyBlockedResponse,
   staffCreateBlockedResponse,
   tenantLockout,
   type LoyaltyAction,
 } from "@/lib/billing/gate";
-import type { Permission } from "./catalogue";
+import { READ_PERMISSIONS, type Permission } from "./catalogue";
 import type { AccessVia, RestaurantSummary } from "./access";
 
 const LOYALTY_ACTIONS: Partial<Record<Permission, LoyaltyAction>> = {
@@ -45,14 +49,63 @@ export function bypassesLock(via: AccessVia): boolean {
   return via === "impersonation" || via === "support";
 }
 
+// ── Archived restaurants ──────────────────────────────────────────
+
+/** Who an owner is here: whoever may manage the subscription (decision B14). */
+const OWNER_MARK: Permission = "billing.manage";
+
+/**
+ * What an archived restaurant still is for a caller:
+ *  - null: not archived, nothing changes;
+ *  - "read_only": an owner, or platform staff inside it. Everything can be
+ *    looked at, nothing changed, except the subscription;
+ *  - "closed": everybody else, devices included (a device never holds
+ *    `billing.manage`). Every call is refused with a plain sentence.
+ */
+export type ArchivedAccess = "read_only" | "closed" | null;
+
+export function archivedAccess(
+  restaurant: Pick<RestaurantSummary, "status">,
+  via: AccessVia,
+  held: ReadonlySet<Permission>,
+): ArchivedAccess {
+  if (restaurant.status !== ARCHIVED_STATUS) return null;
+  return bypassesLock(via) || held.has(OWNER_MARK) ? "read_only" : "closed";
+}
+
+/** May `permission` be used in an archived restaurant by somebody who can read it? */
+export function allowedWhileArchived(permission: Permission): boolean {
+  // The subscription is the organisation's: an owner whose only restaurant is
+  // archived must still be able to change the plan, or to cancel.
+  return READ_PERMISSIONS.has(permission) || permission === OWNER_MARK;
+}
+
+export const ARCHIVED_CLOSED_MESSAGE =
+  "Dieses Restaurant ist archiviert. Es nimmt keine Buchungen mehr an und kann nicht bearbeitet werden. Wiederherstellen kann es die Inhaberin oder der Inhaber.";
+export const ARCHIVED_READ_ONLY_MESSAGE =
+  "Dieses Restaurant ist archiviert und kann nur angesehen werden. Stellen Sie es wieder her, um etwas zu ändern.";
+
+function archivedResponse(access: "read_only" | "closed"): Response {
+  return Response.json(
+    {
+      error: access === "closed" ? ARCHIVED_CLOSED_MESSAGE : ARCHIVED_READ_ONLY_MESSAGE,
+      code: "RESTAURANT_ARCHIVED",
+      readOnly: access === "read_only",
+    },
+    { status: 403 },
+  );
+}
+
 /**
  * A 403 response when the tenant's state does not allow `permission` right
- * now, otherwise null.
+ * now, otherwise null. `held` is what the caller holds in the restaurant;
+ * without it an archived restaurant is closed.
  */
 export async function tenantGate(
   restaurant: RestaurantSummary,
   via: AccessVia,
   permission: Permission,
+  held: ReadonlySet<Permission> = new Set(),
 ): Promise<Response | null> {
   if (tenantLocked(restaurant) && !bypassesLock(via)) {
     return Response.json(
@@ -63,6 +116,9 @@ export async function tenantGate(
       { status: 403 },
     );
   }
+  const archived = archivedAccess(restaurant, via, held);
+  if (archived === "closed") return archivedResponse("closed");
+  if (archived === "read_only" && !allowedWhileArchived(permission)) return archivedResponse("read_only");
   if (permission === "reservations.create") {
     return staffCreateBlockedResponse(restaurant.id);
   }

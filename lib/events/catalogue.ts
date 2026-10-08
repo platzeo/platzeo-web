@@ -244,6 +244,8 @@ export const ACTIONS = {
   "restaurant.setup.completed": a("settings", "Einrichtung abgeschlossen, Buchungsseite eingeschaltet", "settings"),
   "platform.restaurant.updated": a("platform", "Restaurant geändert", "settings"),
   "platform.restaurant.status": a("platform", "Status des Restaurants geändert", "settings"),
+  "organisation.restaurant.archived": a("platform", "Restaurant archiviert", "settings"),
+  "organisation.restaurant.restored": a("platform", "Restaurant wiederhergestellt", "settings"),
   "platform.organisation.created": a("platform", "Organisation angelegt"),
   "platform.organisation.updated": a("platform", "Organisation geändert"),
   "platform.organisation.deleted": a("platform", "Organisation gelöscht"),

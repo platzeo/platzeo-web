@@ -41,6 +41,7 @@ import {
 } from "./subscription";
 import { billingPageUrl } from "./urls";
 import { BillingError } from "./errors";
+import { countsAgainstPlan } from "./gate";
 import { runEffect } from "./webhook";
 
 export { BillingError };
@@ -325,9 +326,14 @@ async function currentSubscription(stripe: Stripe, state: BillingState) {
   return { subscription, snap, planItemId: snap.planItemId };
 }
 
+/** Restaurants that take a place in the plan (archived ones do not). */
 async function countRestaurants(orgId: string): Promise<number> {
-  return (await db.select({ id: restaurants.id }).from(restaurants).where(eq(restaurants.orgId, orgId)))
-    .length;
+  return (
+    await db
+      .select({ id: restaurants.id })
+      .from(restaurants)
+      .where(and(eq(restaurants.orgId, orgId), countsAgainstPlan))
+  ).length;
 }
 
 /** What a plan change would cost and when it applies. Changes nothing. */
@@ -436,9 +442,12 @@ export async function changePlan(
 export async function setDowngradeKeepChoice(orgId: string, ids: unknown): Promise<string[]> {
   const wanted = Array.isArray(ids) ? ids.filter((v): v is string => typeof v === "string") : [];
   const own = new Set(
-    (await db.select({ id: restaurants.id }).from(restaurants).where(eq(restaurants.orgId, orgId))).map(
-      (r) => r.id,
-    ),
+    (
+      await db
+        .select({ id: restaurants.id })
+        .from(restaurants)
+        .where(and(eq(restaurants.orgId, orgId), countsAgainstPlan))
+    ).map((r) => r.id),
   );
   const keep = [...new Set(wanted)].filter((id) => own.has(id));
   await db

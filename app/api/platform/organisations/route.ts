@@ -47,7 +47,9 @@ export async function GET() {
       // The outer table is written out: in a select from one table Drizzle
       // drops the table name of every column in such a fragment, which turned
       // this into "org_id = id" inside the subquery and counted nothing.
-      restaurantCount: sql<number>`(select count(*)::int from ${restaurants} where ${restaurants.orgId} = "organisations"."id")`,
+      // Restaurants that take a place in the plan; archived ones are counted apart.
+      restaurantCount: sql<number>`(select count(*)::int from ${restaurants} where ${restaurants.orgId} = "organisations"."id" and ${restaurants.status} <> 'archived')`,
+      archivedCount: sql<number>`(select count(*)::int from ${restaurants} where ${restaurants.orgId} = "organisations"."id" and ${restaurants.status} = 'archived')`,
       // Accounts that own the organisation (decision B18). Zero means nobody
       // can add a restaurant or open the organisation's overview.
       ownerCount: sql<number>`(select count(*)::int from ${users} where ${users.orgId} = "organisations"."id" and ${users.role} = 'org_owner')`,

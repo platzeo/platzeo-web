@@ -7,6 +7,7 @@ import { ReservationDetail } from "@/components/admin/reservation-detail";
 import { AdminNotice } from "@/components/admin/notice";
 import { VerifyEmailBanner } from "@/components/admin/verify-email-banner";
 import { BillingNotice } from "@/components/admin/billing-notice";
+import { ArchivedBanner } from "@/components/admin/archived-banner";
 import { SetupGuide } from "@/components/organisation/setup-guide";
 import { SoleOwnerProvider } from "@/components/organisation/sole-owner";
 import { isSoleRestaurantOwner } from "@/lib/organisation/ownership";
@@ -26,9 +27,14 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const overview = await loadAccessOverview();
   if (!overview) redirect("/login");
 
-  // No usable restaurant: nothing chosen, access lost, or locked by the
-  // platform. The admin itself would only show failing requests.
-  if (overview.restaurantState !== "active" || overview.restaurant?.locked) {
+  // No usable restaurant: nothing chosen, access lost, locked by the
+  // platform, or archived and the person is not one of its owners. The admin
+  // itself would only show failing requests.
+  if (
+    overview.restaurantState !== "active" ||
+    overview.restaurant?.locked ||
+    overview.restaurant?.archived === "closed"
+  ) {
     return (
       <SessionProvider>
         <NoRestaurant overview={overview} />
@@ -74,6 +80,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
               <Sidebar />
               <div className="flex-1 flex flex-col min-w-0 w-full overflow-y-auto">
                 {needsEmailVerification && <VerifyEmailBanner email={overview.user.email} />}
+                <ArchivedBanner />
                 <BillingNotice />
                 <SetupGuide />
                 <PageGate area="admin">{children}</PageGate>

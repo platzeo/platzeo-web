@@ -2,12 +2,12 @@
  * What the admin shows about billing: the banner (every member of the
  * restaurant) and the billing page (owners). Read-only, no Stripe call.
  */
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { organisations, restaurants } from "@/lib/db/schema";
 import { stripeConfigured } from "@/lib/stripe";
 import { listCreditLedger } from "./credits";
-import { loyaltyAccess, tenantAccess } from "./gate";
+import { countsAgainstPlan, loyaltyAccess, tenantAccess } from "./gate";
 import { LOYALTY_ADDON, PLAN_LIST, RESERVATION_PACK } from "./plans";
 import { countReservationsInPeriod, loadUsage, quotaStatus } from "./quota";
 import { resolveBillingState } from "./state";
@@ -80,7 +80,8 @@ export async function billingOverview(orgId: string, now: Date = new Date()) {
       overPlanLimit: restaurants.overPlanLimit,
     })
     .from(restaurants)
-    .where(eq(restaurants.orgId, orgId))
+    // Archived restaurants take no place in the plan and cannot be "kept".
+    .where(and(eq(restaurants.orgId, orgId), countsAgainstPlan))
     .orderBy(asc(restaurants.createdAt), asc(restaurants.id));
   const keep = new Set(org?.keep ?? []);
 

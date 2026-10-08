@@ -26,6 +26,7 @@ export const API_ERRORS = {
   UNAUTHENTICATED: { status: 401, error: "Nicht angemeldet" },
   FORBIDDEN: { status: 403, error: "Dafür fehlt Ihnen die Berechtigung." },
   NO_RESTAURANT: { status: 403, error: "Kein Restaurant ausgewählt" },
+  RESTAURANT_ARCHIVED: { status: 403, error: "Dieses Restaurant ist archiviert und kann nicht bearbeitet werden." },
   NOT_FOUND: { status: 404, error: "Nicht gefunden" },
 
   // ── Any route ─────────────────────────────────────────────────────
@@ -92,6 +93,9 @@ export const API_ERRORS = {
   ORGANISATION_HAS_RESTAURANTS: { status: 409, error: "Die Organisation hat noch Restaurants. Bitte verschieben oder löschen Sie zuerst alle Restaurants." },
   ORGANISATION_HAS_SUBSCRIPTION: { status: 409, error: "Die Organisation hat ein laufendes Abonnement. Bitte beenden Sie zuerst das Abonnement." },
   RESTAURANT_LIMIT_REACHED: { status: 409, error: "Der Tarif der Organisation umfasst kein weiteres Restaurant." },
+  RESTAURANT_IS_ARCHIVED: { status: 409, error: "Dieses Restaurant ist archiviert. Bitte stellen Sie es zuerst wieder her." },
+  RESTAURANT_NOT_ARCHIVED: { status: 409, error: "Dieses Restaurant ist nicht archiviert." },
+  RESTAURANT_LOCKED: { status: 409, error: "Dieses Restaurant ist von Platzeo gesperrt und kann deshalb nicht archiviert werden. Bitte wenden Sie sich an den Support." },
   DOMAIN_TAKEN: { status: 409, error: "Diese Domain wird bereits von einem anderen Restaurant verwendet." },
   DOMAIN_RESERVED: { status: 400, error: "Diese Domain gehört zu Platzeo und kann nicht als eigene Domain eingetragen werden." },
   DOC_CATEGORY_HAS_ARTICLES: { status: 409, error: "Die Kategorie enthält noch Artikel. Bitte verschieben oder löschen Sie diese zuerst." },

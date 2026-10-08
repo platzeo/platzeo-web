@@ -338,7 +338,8 @@ async function loadOrganisations(now: Date): Promise<Loaded> {
         priceCents: LOYALTY_ADDON.priceCents,
       },
       packCredits: state.packCredits,
-      restaurantCount: own.length,
+      // Archived restaurants are listed with their status but take no place.
+      restaurantCount: own.filter((r) => r.status !== "archived").length,
       restaurantLimit: state.exempt ? null : state.plan.restaurantLimit,
       overLimitCount: own.filter((r) => r.overPlanLimit).length,
       restaurants: own,
@@ -745,6 +746,7 @@ export async function loadPlatformOverview(now: Date = new Date()): Promise<Plat
       const gate = bookingGate(r, state, usageNow);
       // The gate names the first reason only; a page can be closed for several.
       const reasons: GateClosedReason[] = [];
+      if (r.status === "archived") reasons.push("archived");
       if (r.bookingPageActive === false) reasons.push("restaurant_off");
       if (r.status === "suspended") reasons.push("platform_lock");
       const billing = bookingGate(

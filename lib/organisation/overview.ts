@@ -21,6 +21,7 @@ import {
   users,
 } from "@/lib/db/schema";
 import {
+  ARCHIVED_STATUS,
   bookingGate,
   tenantAccess,
   tenantLockout,
@@ -135,12 +136,22 @@ export type OrganisationStaffMember = {
   }>;
 };
 
+export type ArchivedLocation = {
+  id: string;
+  name: string;
+  city: string;
+  slug: string;
+  archivedAt: string | null;
+};
+
 export type OrganisationOverviewData = {
   organisation: { id: string; name: string };
   /** The day the location numbers are for (YYYY-MM-DD). */
   today: string;
   /** Oldest first, which is also the order the plan keeps restaurants online in. */
   locations: OrganisationLocation[];
+  /** Restaurants taken out of service. They take no place in the plan. */
+  archived: ArchivedLocation[];
   billing: OrganisationBilling;
   /** null when the caller may not see the people of the organisation. */
   staff: OrganisationStaffMember[] | null;
@@ -358,7 +369,7 @@ export async function loadOrganisationOverview(
   if (!base) return null;
   const { state, period, quota, summary } = base;
 
-  const [[org], rows, usage, countedThisMonth] = await Promise.all([
+  const [[org], allRows, usage, countedThisMonth] = await Promise.all([
     db
       .select({ name: organisations.name })
       .from(organisations)
@@ -373,6 +384,7 @@ export async function loadOrganisationOverview(
         status: restaurants.status,
         bookingPageActive: restaurants.bookingPageActive,
         overPlanLimit: restaurants.overPlanLimit,
+        archivedAt: restaurants.archivedAt,
       })
       .from(restaurants)
       .where(eq(restaurants.orgId, orgId))
@@ -381,6 +393,10 @@ export async function loadOrganisationOverview(
     countReservationsInPeriod(orgId, period),
   ]);
 
+  // Archived restaurants are listed apart: no numbers of the day, no place
+  // in the plan.
+  const archivedRows = allRows.filter((r) => r.status === ARCHIVED_STATUS);
+  const rows = allRows.filter((r) => r.status !== ARCHIVED_STATUS);
   const ids = rows.map((r) => r.id);
   const today = todayStr();
 
@@ -450,6 +466,13 @@ export async function loadOrganisationOverview(
     organisation: { id: orgId, name: org?.name ?? "" },
     today,
     locations,
+    archived: archivedRows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      city: r.city ?? "",
+      slug: r.slug,
+      archivedAt: r.archivedAt ? r.archivedAt.toISOString() : null,
+    })),
     billing: {
       status: summary.status,
       exempt: summary.exempt,

@@ -304,6 +304,8 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p("GET", `${P}/restaurants/[id]`, PLATFORM_OR_ORG.restaurantsRead),
   ...p("PUT", `${P}/restaurants/[id]`, "platform.restaurants.manage"),
   ...p("PATCH", `${P}/restaurants/[id]/status`, "platform.restaurants.suspend"),
+  ...p(["GET", "POST"], `${P}/restaurants/[id]/archive`, ["org.restaurants.create", "platform.restaurants.manage"]),
+  ...p("POST", `${P}/restaurants/[id]/restore`, ["org.restaurants.create", "platform.restaurants.manage"]),
   ...p("GET", `${P}/restaurants/[id]/users`, PLATFORM_OR_ORG.usersRead),
 
   ...other("GET", `${P}/settings`, "self"),

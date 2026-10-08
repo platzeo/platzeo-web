@@ -1,0 +1,206 @@
+/**
+ * Archiving a restaurant: taking it out of service without deleting anything.
+ *
+ * An archived restaurant (`restaurants.status = 'archived'`)
+ *  - frees its place in the plan (lib/billing/gate.ts: the restaurant limit
+ *    does not count it, and a restaurant that was over the limit comes back);
+ *  - takes no online booking of any kind: its booking page, embed, events and
+ *    activities show the "not bookable online" panel (`bookingGate`);
+ *  - is read-only in the admin for its owners and closed for staff and for
+ *    staff-app devices (lib/permissions/tenant.ts);
+ *  - keeps everything: reservations that lie ahead stay valid, their reminder
+ *    mails go out and guests can still cancel through their links.
+ *
+ * Restoring puts back the status it had and needs a free place in the plan.
+ *
+ * Both run in one transaction that locks the organisation row first, so an
+ * archive, a restore and "add a restaurant" cannot overtake each other.
+ */
+import { and, eq, gte, inArray, sql } from "drizzle-orm";
+import { db } from "@/lib/db";
+import {
+  eventSignups,
+  events,
+  organisations,
+  reservations,
+  resourceBookings,
+  restaurants,
+  staffDevices,
+  userRestaurants,
+} from "@/lib/db/schema";
+import {
+  ARCHIVED_STATUS,
+  RestaurantLimitError,
+  applyRestaurantLimit,
+  assertRestaurantLimit,
+} from "@/lib/billing/gate";
+import { resolveBillingState } from "@/lib/billing/state";
+import { todayStr } from "@/lib/dates";
+
+type RestaurantRow = typeof restaurants.$inferSelect;
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export type ArchiveResult =
+  | { ok: true; restaurant: RestaurantRow; previousStatus: string; backOnline: string[] }
+  | { ok: false; reason: "not_found" | "already_archived" | "locked" };
+
+export type RestoreResult =
+  | { ok: true; restaurant: RestaurantRow }
+  | { ok: false; reason: "not_found" | "not_archived" }
+  | { ok: false; reason: "limit"; limit: number; planName: string; message: string };
+
+/** The plan's limit as `applyRestaurantLimit` takes it. */
+async function limitOf(tx: Tx, orgId: string): Promise<{ limit: number | null; keep: string[] }> {
+  const [org] = await tx.select().from(organisations).where(eq(organisations.id, orgId)).for("update");
+  if (!org) return { limit: null, keep: [] };
+  const state = resolveBillingState(org);
+  return {
+    limit: state.exempt ? null : state.plan.restaurantLimit,
+    keep: org.pendingKeepRestaurants ?? [],
+  };
+}
+
+/**
+ * Archive a restaurant. A restaurant the platform has locked cannot be
+ * archived by its organisation (restoring it would lift the lock);
+ * `allowLocked` is for the platform itself.
+ */
+export async function archiveRestaurant(
+  restaurantId: string,
+  options: { allowLocked?: boolean; inTransaction?: (tx: Tx, restaurant: RestaurantRow, previousStatus: string) => Promise<void> } = {},
+): Promise<ArchiveResult> {
+  return db.transaction(async (tx): Promise<ArchiveResult> => {
+    const [current] = await tx.select().from(restaurants).where(eq(restaurants.id, restaurantId)).for("update");
+    if (!current) return { ok: false, reason: "not_found" };
+    if (current.status === ARCHIVED_STATUS) return { ok: false, reason: "already_archived" };
+    if (current.status === "suspended" && !options.allowLocked) return { ok: false, reason: "locked" };
+
+    const scope = current.orgId ? await limitOf(tx, current.orgId) : null;
+    const [restaurant] = await tx
+      .update(restaurants)
+      .set({
+        status: ARCHIVED_STATUS,
+        archivedAt: new Date(),
+        statusBeforeArchive: current.status,
+        overPlanLimit: false,
+        updatedAt: new Date(),
+      })
+      .where(eq(restaurants.id, restaurantId))
+      .returning();
+
+    // The place is free: a restaurant that was offline because the plan was
+    // full comes back online.
+    let backOnline: string[] = [];
+    if (current.orgId && scope) {
+      const before = await tx
+        .select({ id: restaurants.id })
+        .from(restaurants)
+        .where(and(eq(restaurants.orgId, current.orgId), eq(restaurants.overPlanLimit, true)));
+      const stillOver = new Set(await applyRestaurantLimit(tx, current.orgId, scope.limit, scope.keep));
+      backOnline = before.map((r) => r.id).filter((id) => !stillOver.has(id));
+    }
+    await options.inTransaction?.(tx, restaurant, current.status);
+    return { ok: true, restaurant, previousStatus: current.status, backOnline };
+  });
+}
+
+/** Restore an archived restaurant, if the plan has a place for it. */
+export async function restoreRestaurant(
+  restaurantId: string,
+  options: { inTransaction?: (tx: Tx, restaurant: RestaurantRow) => Promise<void> } = {},
+): Promise<RestoreResult> {
+  try {
+    return await db.transaction(async (tx): Promise<RestoreResult> => {
+      const [current] = await tx.select().from(restaurants).where(eq(restaurants.id, restaurantId)).for("update");
+      if (!current) return { ok: false, reason: "not_found" };
+      if (current.status !== ARCHIVED_STATUS) return { ok: false, reason: "not_archived" };
+
+      // Throws when the plan is full; locks the organisation row.
+      if (current.orgId) await assertRestaurantLimit(tx, current.orgId);
+
+      const back = current.statusBeforeArchive;
+      const status = back === "active" || back === "trial" || back === "setup" || back === "suspended" ? back : "active";
+      const [restaurant] = await tx
+        .update(restaurants)
+        .set({ status, archivedAt: null, statusBeforeArchive: null, updatedAt: new Date() })
+        .where(eq(restaurants.id, restaurantId))
+        .returning();
+      await options.inTransaction?.(tx, restaurant);
+      return { ok: true, restaurant };
+    });
+  } catch (err) {
+    if (err instanceof RestaurantLimitError) {
+      return { ok: false, reason: "limit", limit: err.limit, planName: err.planName, message: err.message };
+    }
+    throw err;
+  }
+}
+
+export type ArchiveImpact = {
+  /** Reservations from today on that are not cancelled, declined or over. */
+  upcomingReservations: number;
+  /** Sign-ups for events that have not ended. */
+  upcomingEventSignups: number;
+  /** Activity bookings that have not ended. */
+  upcomingActivityBookings: number;
+  /** People who lose their access to the admin (everybody who is not an owner). */
+  staffClosedOut: number;
+  /** Paired staff-app devices; all of them stop working. */
+  devices: number;
+};
+
+/** What archiving a restaurant touches, for the question before it is done. */
+export async function archiveImpact(restaurantId: string, now: Date = new Date()): Promise<ArchiveImpact> {
+  const today = todayStr();
+  const count = sql<number>`count(*)::int`;
+  const [[r], [s], [b], [staff], [devices]] = await Promise.all([
+    db
+      .select({ n: count })
+      .from(reservations)
+      .where(
+        and(
+          eq(reservations.restaurantId, restaurantId),
+          gte(reservations.date, today),
+          inArray(reservations.status, ["pending", "confirmed"]),
+        ),
+      ),
+    db
+      .select({ n: count })
+      .from(eventSignups)
+      .innerJoin(events, eq(events.id, eventSignups.eventId))
+      .where(
+        and(
+          eq(events.restaurantId, restaurantId),
+          gte(events.endsAt, now),
+          inArray(eventSignups.status, ["pending", "confirmed"]),
+        ),
+      ),
+    db
+      .select({ n: count })
+      .from(resourceBookings)
+      .where(
+        and(
+          eq(resourceBookings.restaurantId, restaurantId),
+          gte(resourceBookings.endsAt, now),
+          inArray(resourceBookings.status, ["pending", "confirmed"]),
+        ),
+      ),
+    db
+      .select({ n: count })
+      .from(userRestaurants)
+      .where(
+        and(
+          eq(userRestaurants.restaurantId, restaurantId),
+          sql`NOT (${userRestaurants.role} = 'restaurant_owner' AND ${userRestaurants.customRoleId} IS NULL)`,
+        ),
+      ),
+    db.select({ n: count }).from(staffDevices).where(eq(staffDevices.restaurantId, restaurantId)),
+  ]);
+  return {
+    upcomingReservations: r?.n ?? 0,
+    upcomingEventSignups: s?.n ?? 0,
+    upcomingActivityBookings: b?.n ?? 0,
+    staffClosedOut: staff?.n ?? 0,
+    devices: devices?.n ?? 0,
+  };
+}

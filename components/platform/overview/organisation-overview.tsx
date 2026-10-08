@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAccess } from "@/components/access-provider";
 import { QUOTA_WARNING_SHARE } from "@/lib/billing/plans";
 import { ADD_RESTAURANT_PATH } from "@/lib/organisation/landing";
+import { ArchiveAction, ArchivedRestaurants } from "./archive-restaurant";
 import type {
   OrganisationBilling,
   OrganisationLocation,
@@ -54,6 +55,7 @@ const count = (n: number, one: string, many: string) => `${num(n)} ${n === 1 ? o
 // ── Booking page state ────────────────────────────────────────────
 
 const CLOSED_REASON: Record<string, string> = {
+  archived: "archiviert",
   restaurant_off: "im Restaurant abgeschaltet",
   platform_lock: "von Platzeo gesperrt",
   paused: "Abonnement pausiert",
@@ -141,10 +143,13 @@ function Location({
   location,
   busy,
   onOpen,
+  onArchived,
 }: {
   location: OrganisationLocation;
   busy: string | null;
   onOpen: () => void;
+  /** Set for people who may archive the restaurant. */
+  onArchived?: (message: string) => void;
 }) {
   return (
     <article
@@ -184,16 +189,20 @@ function Location({
           .
         </p>
       ) : (
-        <Button
-          variant="secondary"
-          size="sm"
-          className="mt-4"
-          disabled={busy !== null}
-          onClick={onOpen}
-          aria-label={`Restaurant öffnen: ${location.name}`}
-        >
-          {busy === location.id ? "Wird geöffnet …" : "Restaurant öffnen"}
-        </Button>
+        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={busy !== null}
+            onClick={onOpen}
+            aria-label={`Restaurant öffnen: ${location.name}`}
+          >
+            {busy === location.id ? "Wird geöffnet …" : "Restaurant öffnen"}
+          </Button>
+          {onArchived && (
+            <ArchiveAction restaurant={location} disabled={busy !== null} onDone={onArchived} />
+          )}
+        </div>
       )}
     </article>
   );
@@ -344,7 +353,7 @@ function Plan({
   billing: OrganisationBilling;
   several: boolean;
   /** Restaurant the billing page is opened in; null when there is none. */
-  target: OrganisationLocation | null;
+  target: { id: string } | null;
   busy: string | null;
   onOpen: () => void;
 }) {
@@ -574,37 +583,51 @@ export function OrganisationOverview() {
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const { busy, error: switchError, open } = useSwitch();
   // Organisation owners add restaurants themselves (decision B19).
+  // Whoever may add a restaurant may also archive and restore one: all three
+  // change how many places of the plan are taken.
   const mayAdd = useAccess().canAccount("org.restaurants.create");
+  // What archiving or restoring just did, said once above the locations.
+  const [done, setDone] = useState<string | null>(null);
+
+  const load = useCallback(async (isCancelled: () => boolean = () => false) => {
+    try {
+      const res = await fetch("/api/platform/my-organisation", { credentials: "include", cache: "no-store" });
+      if (isCancelled()) return;
+      if (res.status === 403 || res.status === 404) {
+        setState({ kind: "no-organisation" });
+        return;
+      }
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.error ?? "Die Übersicht konnte nicht geladen werden.");
+      }
+      const data = (await res.json()) as OrganisationOverviewData;
+      if (!isCancelled()) setState({ kind: "ready", data });
+    } catch (err) {
+      if (!isCancelled()) {
+        setState({
+          kind: "error",
+          message: err instanceof Error ? err.message : "Die Übersicht konnte nicht geladen werden.",
+        });
+      }
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      try {
-        const res = await fetch("/api/platform/my-organisation", { credentials: "include" });
-        if (cancelled) return;
-        if (res.status === 403 || res.status === 404) {
-          setState({ kind: "no-organisation" });
-          return;
-        }
-        if (!res.ok) {
-          const body = await res.json().catch(() => null);
-          throw new Error(body?.error ?? "Die Übersicht konnte nicht geladen werden.");
-        }
-        const data = (await res.json()) as OrganisationOverviewData;
-        if (!cancelled) setState({ kind: "ready", data });
-      } catch (err) {
-        if (!cancelled) {
-          setState({
-            kind: "error",
-            message: err instanceof Error ? err.message : "Die Übersicht konnte nicht geladen werden.",
-          });
-        }
-      }
+      await load(() => cancelled);
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [load]);
+
+  /** After archiving or restoring: say it and read the overview again. */
+  async function changed(message: string) {
+    setDone(message);
+    await load();
+  }
 
   if (state.kind === "loading") {
     return (
@@ -658,16 +681,53 @@ export function OrganisationOverview() {
 
   const { data } = state;
   const { locations, billing, staff } = data;
+  const archived = data.archived ?? [];
   // The billing page lives in the restaurant admin: open it in the oldest
-  // restaurant that is not locked.
-  const billingTarget = locations.find((l) => !l.locked) ?? null;
+  // restaurant that is not locked. With every restaurant archived it opens
+  // in an archived one, where the subscription can still be managed.
+  const billingTarget: { id: string } | null =
+    locations.find((l) => !l.locked) ?? (mayAdd ? (archived[0] ?? null) : null);
   const several = locations.length > 1;
 
   return (
     <Shell subtitle={`${data.organisation.name} · ${longDate(data.today)}`}>
       <main className="flex-1 px-4 sm:px-8 py-8 sm:py-10 flex flex-col gap-12 sm:gap-16">
         <section aria-labelledby="org-locations-heading" data-testid="org-locations">
-          {locations.length === 0 ? (
+          {done && (
+            <p
+              role="status"
+              className="mb-8 max-w-prose pl-4 text-sm leading-relaxed text-[var(--color-on-surface)]"
+              style={{ borderLeft: "4px solid var(--color-primary)" }}
+            >
+              {done}
+            </p>
+          )}
+          {locations.length === 0 && archived.length > 0 ? (
+            <div className="max-w-lg">
+              <h2
+                id="org-locations-heading"
+                className="font-display text-2xl font-semibold text-[var(--color-on-surface)]"
+              >
+                Kein aktives Restaurant
+              </h2>
+              <p className="mt-3 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+                {archived.length === 1
+                  ? "Das Restaurant Ihrer Organisation ist archiviert."
+                  : "Alle Restaurants Ihrer Organisation sind archiviert."}{" "}
+                {mayAdd
+                  ? "Stellen Sie eines wieder her, oder legen Sie ein neues an."
+                  : "Wiederherstellen kann sie die Inhaberin oder der Inhaber der Organisation."}
+              </p>
+              {mayAdd && (
+                <Link
+                  href={ADD_RESTAURANT_PATH}
+                  className="mt-6 inline-flex h-10 items-center rounded-[6px] bg-[var(--color-surface-container-high)] px-5 text-sm font-medium text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-highest)]"
+                >
+                  Restaurant anlegen
+                </Link>
+              )}
+            </div>
+          ) : locations.length === 0 ? (
             <div className="max-w-lg">
               <h2
                 id="org-locations-heading"
@@ -727,6 +787,7 @@ export function OrganisationOverview() {
                     location={l}
                     busy={busy}
                     onOpen={() => open(l.id, "/admin/dashboard", l.id)}
+                    onArchived={mayAdd ? changed : undefined}
                   />
                 ))}
               </div>
@@ -741,6 +802,15 @@ export function OrganisationOverview() {
             </p>
           )}
         </section>
+
+        <ArchivedRestaurants
+          archived={archived}
+          mayRestore={mayAdd}
+          busy={busy}
+          onView={(id) => open(id, "/admin/dashboard", id)}
+          onRestored={changed}
+          onBilling={billingTarget ? () => open(billingTarget.id, "/admin/billing", "billing") : null}
+        />
 
         <Plan
           billing={billing}

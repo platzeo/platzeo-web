@@ -144,6 +144,7 @@ export function nextDateText(next: PlatformOrganisation["next"]): string {
 }
 
 const GATE_REASON: Record<GateClosedReason, string> = {
+  archived: "archiviert",
   restaurant_off: "vom Restaurant abgeschaltet",
   platform_lock: "von der Plattform gesperrt",
   paused: "Organisation pausiert",
@@ -175,6 +176,7 @@ const RESTAURANT_STATUS: Record<string, string> = {
   trial: "Testphase",
   setup: "in Einrichtung",
   suspended: "gesperrt",
+  archived: "archiviert",
 };
 
 export function restaurantStatusText(status: string): string {

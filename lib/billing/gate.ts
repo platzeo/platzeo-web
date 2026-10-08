@@ -6,7 +6,7 @@
  * Guests never learn why booking is closed. Every closed state looks the
  * same to them: the "not bookable online" panel with the phone number.
  */
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { organisations, restaurants } from "@/lib/db/schema";
 import {
@@ -28,6 +28,8 @@ import { addDays, billingPeriodFor } from "./time";
 // ── Online booking ───────────────────────────────────────────────────
 
 export type GateClosedReason =
+  /** Taken out of service by the organisation's owner (`restaurants.status = 'archived'`). */
+  | "archived"
   /** The restaurant switched its booking page off itself. */
   | "restaurant_off"
   /** Locked by a platform admin (`restaurants.status = 'suspended'`). */
@@ -47,6 +49,16 @@ export interface GateRestaurant {
   status: string;
   overPlanLimit: boolean;
 }
+
+/**
+ * `restaurants.status` of a restaurant its organisation archived
+ * (lib/organisation/archive.ts). It keeps its data, takes no bookings and
+ * does not count against the plan's restaurant limit.
+ */
+export const ARCHIVED_STATUS = "archived";
+
+/** SQL condition: restaurants that count against the plan's restaurant limit. */
+export const countsAgainstPlan = ne(restaurants.status, ARCHIVED_STATUS);
 
 const OPEN: BookingGate = { open: true };
 const closed = (reason: GateClosedReason): BookingGate => ({ open: false, reason });
@@ -69,6 +81,9 @@ export function bookingGate(
   usage: UsageSnapshot | null,
   kind: "table" | "extra" = "table",
 ): BookingGate {
+  // Before everything else, for both kinds and also for exempt organisations:
+  // an archived restaurant takes no booking of any sort.
+  if (restaurant.status === ARCHIVED_STATUS) return closed("archived");
   if (kind === "table" && restaurant.bookingPageActive === false) return closed("restaurant_off");
   if (restaurant.status === "suspended") return closed("platform_lock");
   if (state.exempt) return OPEN;
@@ -269,10 +284,11 @@ export async function assertRestaurantLimit(
   if (!org) return;
   const state = resolveBillingState(org, now);
   if (state.exempt) return;
+  // An archived restaurant has given its place back.
   const [{ n }] = await tx
     .select({ n: sql<number>`count(*)::int` })
     .from(restaurants)
-    .where(eq(restaurants.orgId, orgId));
+    .where(and(eq(restaurants.orgId, orgId), countsAgainstPlan));
   if (n >= state.plan.restaurantLimit) {
     throw new RestaurantLimitError(state.plan.restaurantLimit, state.plan.name);
   }
@@ -283,6 +299,8 @@ export async function assertRestaurantLimit(
  * first `limit` restaurants stay online, the others are marked. Order: the
  * ones the owner chose to keep, then oldest first. Nothing is deleted; with a
  * higher limit the flag clears again. Returns the ids now over the limit.
+ * Archived restaurants take no place: they are left out of the order and
+ * never carry the flag.
  */
 export async function applyRestaurantLimit(
   tx: Tx,
@@ -290,16 +308,19 @@ export async function applyRestaurantLimit(
   limit: number | null,
   keepIds: readonly string[] = [],
 ): Promise<string[]> {
-  const rows = await tx
-    .select({ id: restaurants.id, over: restaurants.overPlanLimit })
+  const all = await tx
+    .select({ id: restaurants.id, over: restaurants.overPlanLimit, status: restaurants.status })
     .from(restaurants)
     .where(eq(restaurants.orgId, orgId))
     .orderBy(asc(restaurants.createdAt), asc(restaurants.id));
+  const archived = all.filter((r) => r.status === ARCHIVED_STATUS);
+  const rows = all.filter((r) => r.status !== ARCHIVED_STATUS);
   const keep = new Set(keepIds);
   const ordered = [...rows.filter((r) => keep.has(r.id)), ...rows.filter((r) => !keep.has(r.id))];
   const overIds: string[] = [];
-  for (const [i, r] of ordered.entries()) {
-    const over = limit != null && i >= limit;
+  // Archived last, and never over the limit (`i` is only read for the others).
+  for (const [i, r] of [...ordered, ...archived].entries()) {
+    const over = r.status !== ARCHIVED_STATUS && limit != null && i >= limit;
     if (over) overIds.push(r.id);
     if (over !== r.over) {
       await tx

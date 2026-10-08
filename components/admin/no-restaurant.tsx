@@ -8,14 +8,17 @@ import type { AccessOverview } from "@/lib/permissions/overview";
 /**
  * Shown instead of the admin when there is no usable active restaurant:
  * nothing chosen and no membership, the chosen one is no longer available,
- * or the restaurant is locked. Without this the admin would render its shell
- * and every request would fail.
+ * the restaurant is locked, or it was archived and the person is not one of
+ * its owners. Without this the admin would render its shell and every
+ * request would fail.
  */
 export function NoRestaurant({ overview }: { overview: AccessOverview }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const locked = overview.restaurant?.locked === true;
+  // Archived by the organisation: closed for everybody but its owners.
+  const archived = !locked && overview.restaurant?.archived === "closed";
   const lost = overview.restaurantState === "lost";
   const hasPlatformArea = overview.accountPermissions.length > 0;
   // Platform staff get into a restaurant for a limited time only.
@@ -50,6 +53,8 @@ export function NoRestaurant({ overview }: { overview: AccessOverview }) {
 
   const title = locked
     ? `${overview.restaurant?.name ?? "Dieses Restaurant"} ist gesperrt`
+    : archived
+      ? `${overview.restaurant?.name ?? "Dieses Restaurant"} ist archiviert`
     : entryEnded
       ? "Ihr Zugang zu diesem Restaurant ist beendet"
       : lost
@@ -58,6 +63,8 @@ export function NoRestaurant({ overview }: { overview: AccessOverview }) {
 
   const text = locked
     ? "Der Zugang zu diesem Restaurant wurde von Platzeo gesperrt. Ihre Daten sind unverändert vorhanden. Bitte wenden Sie sich an den Support, um den Zugang wieder freizuschalten."
+    : archived
+      ? "Die Inhaberin oder der Inhaber hat dieses Restaurant archiviert. Es nimmt online keine Buchungen mehr an, und der Verwaltungsbereich und die Staff App sind für das Team geschlossen. Alle Daten sind unverändert vorhanden. Wiederherstellen kann es die Inhaberin oder der Inhaber; bitte wenden Sie sich bei Fragen dorthin."
     : entryEnded
       ? "Der Zugang über die Plattform ist zeitlich begrenzt und abgelaufen. Öffnen Sie das Restaurant bei Bedarf erneut aus der Übersicht."
     : lost
@@ -75,7 +82,7 @@ export function NoRestaurant({ overview }: { overview: AccessOverview }) {
         {choices.length > 0 && (
           <div className="mt-8">
             <h2 className="text-sm font-medium text-[var(--color-on-surface)]">
-              {locked || lost ? "Ein anderes Restaurant öffnen" : "Restaurant öffnen"}
+              {locked || lost || archived ? "Ein anderes Restaurant öffnen" : "Restaurant öffnen"}
             </h2>
             <ul className="mt-3 space-y-1">
               {choices.map((r) => (

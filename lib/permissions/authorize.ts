@@ -213,7 +213,7 @@ async function authorizeRestaurant(
   // least one held permission is open.
   let gate: Response | null = null;
   for (const p of held) {
-    gate = await tenantGate(access.restaurant, access.via, p);
+    gate = await tenantGate(access.restaurant, access.via, p, access.permissions);
     if (!gate) break;
   }
   if (gate) return gate;
@@ -231,7 +231,7 @@ async function authorizeRestaurant(
     via: access.via,
     require: async (p: RestaurantPermission) => {
       if (!permissions.has(p)) return forbidden(p);
-      return tenantGate(access.restaurant, access.via, p);
+      return tenantGate(access.restaurant, access.via, p, permissions);
     },
   };
 

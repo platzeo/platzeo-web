@@ -16,7 +16,13 @@ import { resolveIdentity, type Identity } from "./identity";
 import { roleLabel } from "./roles";
 import { readSelection } from "./selection";
 import type { ActiveSelection } from "./access";
-import { bypassesLock, tenantLocked } from "./tenant";
+import {
+  allowedWhileArchived,
+  archivedAccess,
+  bypassesLock,
+  tenantLocked,
+  type ArchivedAccess,
+} from "./tenant";
 
 export type AccessOverview = {
   actor: "session" | "device";
@@ -40,6 +46,11 @@ export type AccessOverview = {
     locked: boolean;
     /** False for a stand-alone restaurant: it has no billing state to ask for. */
     hasOrganisation: boolean;
+    /**
+     * Archived by its organisation: "read_only" for an owner (and platform
+     * staff inside it), "closed" for everybody else. null: not archived.
+     */
+    archived: ArchivedAccess;
   } | null;
   /**
    * "active": `restaurant` is set. "none": nothing chosen and no membership.
@@ -51,7 +62,11 @@ export type AccessOverview = {
   roleLabel: string | null;
   customRole: { id: string; name: string } | null;
   via: AccessVia | null;
-  /** Effective permissions in the active restaurant. */
+  /**
+   * Effective permissions in the active restaurant. In an archived
+   * restaurant only what still works there: reading (and the subscription)
+   * for an owner, nothing for everybody else.
+   */
   permissions: Permission[];
   /** Permissions above the restaurant (organisation, platform). */
   accountPermissions: Permission[];
@@ -137,6 +152,15 @@ export async function overviewFor(
     ];
   }
 
+  const archived = access ? archivedAccess(access.restaurant, access.via, access.permissions) : null;
+  const usable = !access
+    ? []
+    : archived === "closed"
+      ? []
+      : archived === "read_only"
+        ? [...access.permissions].filter(allowedWhileArchived)
+        : [...access.permissions];
+
   return {
     actor: identity.kind,
     user: {
@@ -156,6 +180,7 @@ export async function overviewFor(
           status: access.restaurant.status,
           locked: tenantLocked(access.restaurant) && !bypassesLock(access.via),
           hasOrganisation: access.restaurant.orgId !== null,
+          archived,
         }
       : null,
     restaurantState,
@@ -163,7 +188,7 @@ export async function overviewFor(
     roleLabel: access ? describeRole(access) : null,
     customRole: access?.customRole ?? null,
     via: access?.via ?? null,
-    permissions: access ? sorted(access.permissions) : [],
+    permissions: sorted(usable),
     // A device holds nothing above the restaurant (R8).
     accountPermissions: identity.kind === "session" ? sorted(accountPermissions(user)) : [],
     restaurants,

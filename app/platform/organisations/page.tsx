@@ -263,6 +263,9 @@ export default function OrganisationsPage() {
                   <div>
                     <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">Restaurants</p>
                     <p className="font-display text-xl font-semibold text-[var(--color-on-surface)] mt-0.5">{org.restaurantCount}</p>
+                    {org.archivedCount > 0 && (
+                      <p className="text-xs text-[var(--color-on-surface-variant)]">dazu {org.archivedCount} archiviert</p>
+                    )}
                   </div>
                   <div>
                     <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">Res. / Monat</p>
@@ -281,9 +284,12 @@ export default function OrganisationsPage() {
                     <div key={r.id} className="flex items-center gap-2.5 py-1.5">
                       <Store className="w-3.5 h-3.5 text-[var(--color-outline)] flex-shrink-0" />
                       <p className="text-sm text-[var(--color-on-surface)] flex-1 truncate">{r.name}</p>
-                      <span className="text-xs text-[var(--color-on-surface-variant)]">{r.city}</span>
+                      <span className="text-xs text-[var(--color-on-surface-variant)]">
+                        {r.city}
+                        {r.status === "archived" ? `${r.city ? ", " : ""}archiviert` : ""}
+                      </span>
                       <span
-                        className={`w-2 h-2 rounded-full flex-shrink-0 ${r.status === "active" ? "bg-[var(--color-status-confirmed)]" : r.status === "suspended" ? "bg-[var(--color-status-no-show)]" : "bg-[var(--color-status-pending)]"}`}
+                        className={`w-2 h-2 rounded-full flex-shrink-0 ${r.status === "active" ? "bg-[var(--color-status-confirmed)]" : r.status === "suspended" ? "bg-[var(--color-status-no-show)]" : r.status === "archived" ? "bg-[var(--color-outline)]" : "bg-[var(--color-status-pending)]"}`}
                       />
                     </div>
                   ))}
@@ -475,10 +481,13 @@ export default function OrganisationsPage() {
                     <Store className="w-4 h-4 text-[var(--color-outline)] flex-shrink-0" />
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-[var(--color-on-surface)] truncate">{r.name}</p>
-                      <p className="text-xs text-[var(--color-on-surface-variant)]">{r.city}</p>
+                      <p className="text-xs text-[var(--color-on-surface-variant)]">
+                        {r.city}
+                        {r.status === "archived" ? `${r.city ? ", " : ""}archiviert` : ""}
+                      </p>
                     </div>
                     <span
-                      className={`w-2 h-2 rounded-full flex-shrink-0 ${r.status === "active" ? "bg-[var(--color-status-confirmed)]" : r.status === "suspended" ? "bg-[var(--color-status-no-show)]" : "bg-[var(--color-status-pending)]"}`}
+                      className={`w-2 h-2 rounded-full flex-shrink-0 ${r.status === "active" ? "bg-[var(--color-status-confirmed)]" : r.status === "suspended" ? "bg-[var(--color-status-no-show)]" : r.status === "archived" ? "bg-[var(--color-outline)]" : "bg-[var(--color-status-pending)]"}`}
                     />
                     <button
                       onClick={(e) => { e.stopPropagation(); handleRemoveRestaurantFromOrg(r.id); }}

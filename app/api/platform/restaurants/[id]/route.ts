@@ -197,12 +197,25 @@ export async function PUT(
       customDomain: restaurants.customDomain,
       orgId: restaurants.orgId,
       plan: restaurants.plan,
+      status: restaurants.status,
     })
     .from(restaurants)
     .where(eq(restaurants.id, id))
     .limit(1);
 
   if (!current) return apiError("NOT_FOUND", { error: NOT_FOUND });
+
+  // Into the archive and out of it only through the archive and restore
+  // routes: they free and take the place in the plan.
+  if (data.status !== undefined && data.status !== current.status) {
+    if (current.status === "archived") {
+      return apiError("RESTAURANT_IS_ARCHIVED", { errors: { status: "Bitte stellen Sie das Restaurant zuerst wieder her." } });
+    }
+    if (data.status === "archived") {
+      const message = "Bitte archivieren Sie das Restaurant über „Archivieren“, nicht über den Status.";
+      return badRequest(message, { status: message });
+    }
+  }
 
   // The plan that counts is the organisation's (limits, quota, price). The
   // copy on the restaurant can only be brought in line with it, so nobody

@@ -31,6 +31,9 @@ export async function PATCH(
     .from(restaurants)
     .where(eq(restaurants.id, id))
     .limit(1);
+  // Leaving the archive takes a place in the plan again; that is what
+  // POST /api/platform/restaurants/[id]/restore checks.
+  if (before?.status === "archived") return apiError("RESTAURANT_IS_ARCHIVED");
 
   const [updated] = await db
     .update(restaurants)

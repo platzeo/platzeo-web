@@ -20,12 +20,12 @@
  *   period end (`pending_plan`). Past due: 14 days of service from the first
  *   failure, kept across further events.
  */
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type Stripe from "stripe";
 import { organisations, restaurants, stripeObjects } from "@/lib/db/schema";
 import type { BillingMailContext, BillingMailKind } from "@/lib/email/billing-templates";
 import { recordBillingStateChanged, restaurantsOverLimit } from "@/lib/events/billing";
-import { applyRestaurantLimit } from "./gate";
+import { applyRestaurantLimit, countsAgainstPlan } from "./gate";
 import {
   PLANS,
   STAFF_ENTRY_GRACE_DAYS,
@@ -354,7 +354,7 @@ export async function applySubscriptionSnapshot(
           await tx
             .select({ id: restaurants.id })
             .from(restaurants)
-            .where(eq(restaurants.orgId, org.id))
+            .where(and(eq(restaurants.orgId, org.id), countsAgainstPlan))
         ).length;
         effects.push({
           orgId: org.id,

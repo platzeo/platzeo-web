@@ -346,7 +346,7 @@ describe("giving the unit back", () => {
 
 describe("what a guest sees while online booking is closed", () => {
   // Words that would tell a guest why. None may appear anywhere.
-  const REASONS = /trial|testphase|abonnement|subscription|kontingent|quota|paus|suspend|gesperrt|payment|zahlung|plan_limit|billing/i;
+  const REASONS = /trial|testphase|abonnement|subscription|kontingent|quota|paus|suspend|gesperrt|payment|zahlung|plan_limit|billing|archiv/i;
 
   async function closedCases(): Promise<[string, string, { extrasClosed: boolean }][]> {
     const trialExpired = await createTrialOrg(new Date(Date.now() - 3600_000));
@@ -363,6 +363,7 @@ describe("what a guest sees while online booking is closed", () => {
       ["quota, credits and grace used up", (await createOrgRestaurant(quota.id)).restaurant.slug, { extrasClosed: false }],
       ["over the plan's restaurant limit", (await createOrgRestaurant(limited.id, { overPlanLimit: true })).restaurant.slug, { extrasClosed: true }],
       ["locked by the platform", (await createOrgRestaurant(locked.id, { status: "suspended" })).restaurant.slug, { extrasClosed: true }],
+      ["archived by its organisation", (await createOrgRestaurant(locked.id, { status: "archived" })).restaurant.slug, { extrasClosed: true }],
     ];
   }
 
