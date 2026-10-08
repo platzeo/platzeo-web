@@ -356,7 +356,10 @@ export function BookingForm({
   // chosen size after a short pause, so tapping "+" four times asks once.
   const [fetchPartySize, setFetchPartySize] = useState(() => previewSeed?.booking.partySize ?? 2);
   const [availableDays, setAvailableDays] = useState<Set<string>>(new Set());
-  const [availabilityLoading, setAvailabilityLoading] = useState(false);
+  // Loading from the first render on: the server-rendered page has asked for
+  // nothing yet, and an empty calendar there used to say "no dates" until the
+  // scripts had run and the first answer was in.
+  const [availabilityLoading, setAvailabilityLoading] = useState(!previewMode);
   const [availabilityError, setAvailabilityError] = useState<string | null>(null);
   // True once a month's availability has arrived (not just "not loading yet").
   const availabilityLoadedRef = useRef(false);
