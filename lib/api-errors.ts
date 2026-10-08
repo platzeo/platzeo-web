@@ -37,6 +37,26 @@ export const API_ERRORS = {
   RATE_LIMITED: { status: 429, error: "Zu viele Anfragen. Bitte versuchen Sie es in einem Moment erneut." },
   MAIL_FAILED: { status: 502, error: "Die E-Mail konnte nicht gesendet werden. Bitte versuchen Sie es später erneut." },
   INTERNAL_ERROR: { status: 500, error: "Der Server hat einen Fehler gemeldet. Bitte versuchen Sie es in einem Moment erneut." },
+  SLUG_TAKEN: { status: 409, error: "Diese Adresse ist schon vergeben. Bitte wählen Sie eine andere." },
+
+  // Each area adds its codes directly below its own heading, so two people
+  // adding lines at the same time never touch the same place.
+
+  // ── Events (app/api/admin/events) ─────────────────────────────────
+
+  // ── Activities (app/api/admin/resources, resource-categories, resource-bookings) ──
+
+  // ── Analytics (app/api/admin/analytics) ───────────────────────────
+
+  // ── Webhooks (app/api/admin/webhooks) ─────────────────────────────
+
+  // ── Reservations, tables, areas, tags, guests ─────────────────────
+
+  // ── Team, roles, devices, API keys, staff app ─────────────────────
+
+  // ── Settings, uploads, restaurant ─────────────────────────────────
+
+  // ── Platform (app/api/platform) ───────────────────────────────────
 } as const satisfies Record<string, ErrorDef>;
 
 export type ApiErrorCode = keyof typeof API_ERRORS;
