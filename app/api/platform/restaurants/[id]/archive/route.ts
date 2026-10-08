@@ -3,6 +3,12 @@ import { restaurantInScope } from "@/lib/account";
 import { apiError, readJson } from "@/lib/api-errors";
 import { change, recordEvent } from "@/lib/events";
 import { archiveImpact, archiveRestaurant } from "@/lib/organisation/archive";
+import {
+  announceCancelledAhead,
+  cancelBookingsAhead,
+  type CancelAheadReport,
+  type CancelledAhead,
+} from "@/lib/organisation/archive-cancel";
 import { authorize } from "@/lib/permissions/authorize";
 import { ARCHIVED_STATUS } from "@/lib/billing/gate";
 import { db } from "@/lib/db";
@@ -46,10 +52,18 @@ export async function GET(_request: NextRequest, { params }: Params) {
 }
 
 /**
- * POST /api/platform/restaurants/[id]/archive   { confirm: true }
+ * POST /api/platform/restaurants/[id]/archive   { confirm: true, cancelAhead?: boolean }
  * Take the restaurant out of service. Nothing is deleted: it frees its place
- * in the plan, takes no online booking, is read-only for its owners and
- * closed for staff and devices. Reservations that lie ahead stay valid.
+ * in the plan, takes no online booking and can only be looked at, except
+ * that its team can still confirm, change and cancel the bookings it has.
+ *
+ * What lies ahead (reservations, event sign-ups, activity bookings):
+ *  - without `cancelAhead` it stays valid; the guests are reminded as usual
+ *    and the team looks after the bookings;
+ *  - with `cancelAhead: true` all of it is cancelled in the same step and
+ *    every guest with an address gets the usual cancellation mail
+ *    (lib/organisation/archive-cancel.ts). The answer says how many in
+ *    `cancelled`.
  */
 export async function POST(request: NextRequest, { params }: Params) {
   const ctx = await authorize(PERMISSIONS);
@@ -69,7 +83,17 @@ export async function POST(request: NextRequest, { params }: Params) {
     });
   }
 
+  if (body.cancelAhead !== undefined && typeof body.cancelAhead !== "boolean") {
+    return apiError("VALIDATION_FAILED", {
+      error: "Bitte geben Sie an, ob die Buchungen, die noch vor dem Restaurant liegen, abgesagt werden sollen.",
+      errors: { cancelAhead: "Ja oder nein" },
+    });
+  }
+  const cancelAhead = body.cancelAhead === true;
+
   const platformWide = ctx.orgId === null;
+  // Filled inside the transaction, announced after it.
+  const ahead: { cancelled: CancelledAhead | null } = { cancelled: null };
   const result = await archiveRestaurant(inScope.id, {
     // Only the platform may archive a restaurant it has locked itself.
     allowLocked: platformWide,
@@ -82,11 +106,14 @@ export async function POST(request: NextRequest, { params }: Params) {
           organisationId: restaurant.orgId,
           entity: { type: "restaurant", id: restaurant.id, label: restaurant.name },
           changes: change("status", previousStatus, restaurant.status),
-          // Staff and devices are closed out, owners become read-only.
+          ...(cancelAhead ? { meta: { cancelAhead: true } } : {}),
+          // Everybody's permissions shrink to reading and looking after
+          // the bookings that exist.
           reauthorize: { everyone: true },
         },
         tx,
       );
+      if (cancelAhead) ahead.cancelled = await cancelBookingsAhead(tx, ctx, restaurant);
     },
   });
 
@@ -96,6 +123,11 @@ export async function POST(request: NextRequest, { params }: Params) {
     return apiError("RESTAURANT_IS_ARCHIVED", { error: "Dieses Restaurant ist bereits archiviert." });
   }
 
+  // After the commit: nobody is told about a cancellation that did not happen.
+  const cancelled: CancelAheadReport | null = ahead.cancelled
+    ? await announceCancelledAhead(result.restaurant, ahead.cancelled)
+    : null;
+
   return Response.json({
     id: result.restaurant.id,
     name: result.restaurant.name,
@@ -103,5 +135,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     archivedAt: result.restaurant.archivedAt,
     // Restaurants that were offline because the plan was full and are back.
     backOnline: result.backOnline,
+    // null: the bookings that lie ahead were kept.
+    cancelled,
   });
 }

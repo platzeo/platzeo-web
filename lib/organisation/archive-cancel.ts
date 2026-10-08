@@ -1,0 +1,336 @@
+/**
+ * The second answer to "archive this restaurant?": it will not open again,
+ * so everything that lies ahead is cancelled and each guest is told.
+ *
+ * Without it the bookings stay valid and the team looks after them one by
+ * one (lib/permissions/tenant.ts). With it, in the transaction that archives
+ * the restaurant:
+ *  - table reservations that are open or confirmed and have not begun,
+ *  - sign-ups for events that have not ended,
+ *  - activity bookings that have not ended
+ * are set to cancelled, exactly as if staff had cancelled each of them: the
+ * unit of the plan goes back (decision B4), the activity log gets one entry
+ * per booking under the person who archived, and after the commit the
+ * webhooks fire and every guest with an address gets the usual mail in the
+ * restaurant's booking language: "Reservierung storniert" for a confirmed
+ * reservation, the declined wording for a request that was never confirmed,
+ * and the cancellation mails of sign-ups and activity bookings.
+ *
+ * Two steps on purpose: `cancelBookingsAhead` inside the transaction,
+ * `announceCancelledAhead` after it committed, so no guest hears about a
+ * cancellation that was rolled back.
+ */
+import { and, eq, gt, gte, inArray } from "drizzle-orm";
+import {
+  eventSignups,
+  events,
+  guests,
+  reservations,
+  resourceBookings,
+  resources,
+  restaurants,
+} from "@/lib/db/schema";
+import { releaseReservationQuota } from "@/lib/billing/quota";
+import { dateStrInTz, todayStr, zonedDateTime } from "@/lib/dates";
+import { sendBookingCancelledEmail, sendBookingDeclinedEmail } from "@/lib/email";
+import { sendEventSignupCancelledByRestaurantEmail } from "@/lib/email/event-notices";
+import { change, recordEvent, recordReservationChanged, shortGuestName, type EventBy, type Tx } from "@/lib/events";
+import { isPlaceholderEmail } from "@/lib/guest-placeholder";
+import { bookingAuditLabel, sendBookingCancelledMail } from "@/lib/resource-admin";
+import { dispatchWebhook } from "@/lib/webhooks";
+
+type Restaurant = typeof restaurants.$inferSelect;
+type Reservation = typeof reservations.$inferSelect;
+type Guest = typeof guests.$inferSelect;
+type Signup = typeof eventSignups.$inferSelect;
+type EventRow = typeof events.$inferSelect;
+type Booking = typeof resourceBookings.$inferSelect;
+
+export type CancelledAhead = {
+  reservations: Array<{ before: Reservation; after: Reservation; guest: Guest | null }>;
+  signups: Array<{ signup: Signup; event: EventRow }>;
+  bookings: Array<{ booking: Booking; guest: Guest | null; resourceName: string }>;
+};
+
+export type CancelAheadReport = {
+  reservations: number;
+  eventSignups: number;
+  activityBookings: number;
+  /** Mails that went out; a guest with two bookings gets one for each. */
+  guestsMailed: number;
+  /** Cancelled bookings whose guest has no address to write to. */
+  withoutAddress: number;
+};
+
+const OPEN = ["pending", "confirmed"] as const;
+
+/**
+ * Cancel what lies ahead. Runs inside the archiving transaction; `by` is the
+ * person who archives and is named in every entry of the activity log.
+ */
+export async function cancelBookingsAhead(
+  tx: Tx,
+  by: EventBy,
+  restaurant: Pick<Restaurant, "id" | "orgId">,
+  now: Date = new Date(),
+): Promise<CancelledAhead> {
+  const restaurantId = restaurant.id;
+
+  // ── Table reservations ──
+  const candidates = await tx
+    .select({ reservation: reservations, guest: guests })
+    .from(reservations)
+    .leftJoin(guests, eq(reservations.guestId, guests.id))
+    .where(
+      and(
+        eq(reservations.restaurantId, restaurantId),
+        gte(reservations.date, todayStr()),
+        inArray(reservations.status, [...OPEN]),
+      ),
+    );
+  // A reservation of today that has begun is a party at its table, or one
+  // that did not come: neither is "ahead".
+  const ahead = candidates.filter(
+    ({ reservation }) => zonedDateTime(reservation.date, reservation.time.slice(0, 5)).getTime() > now.getTime(),
+  );
+  const cancelledReservations: CancelledAhead["reservations"] = [];
+  if (ahead.length > 0) {
+    const byId = new Map(ahead.map((row) => [row.reservation.id, row]));
+    const rows = await tx
+      .update(reservations)
+      .set({ status: "cancelled", updatedAt: now })
+      .where(
+        and(
+          eq(reservations.restaurantId, restaurantId),
+          inArray(reservations.id, [...byId.keys()]),
+          inArray(reservations.status, [...OPEN]),
+        ),
+      )
+      .returning();
+    for (const after of rows) {
+      const found = byId.get(after.id);
+      if (!found) continue;
+      await releaseReservationQuota(tx, after.id, { now });
+      await recordReservationChanged(by, { before: found.reservation, after, guest: found.guest }, tx);
+      cancelledReservations.push({ before: found.reservation, after, guest: found.guest });
+    }
+  }
+
+  // ── Event sign-ups ──
+  const signupRows = await tx
+    .select({ signup: eventSignups, event: events })
+    .from(eventSignups)
+    .innerJoin(events, eq(events.id, eventSignups.eventId))
+    .where(
+      and(eq(events.restaurantId, restaurantId), gte(events.endsAt, now), inArray(eventSignups.status, [...OPEN])),
+    );
+  const cancelledSignups: CancelledAhead["signups"] = [];
+  if (signupRows.length > 0) {
+    const eventOf = new Map(signupRows.map((row) => [row.signup.id, row]));
+    const rows = await tx
+      .update(eventSignups)
+      .set({ status: "cancelled", updatedAt: now })
+      .where(and(inArray(eventSignups.id, [...eventOf.keys()]), inArray(eventSignups.status, [...OPEN])))
+      .returning();
+    for (const signup of rows) {
+      const found = eventOf.get(signup.id);
+      if (!found) continue;
+      await recordEvent(
+        by,
+        {
+          action: "event.signup.updated",
+          restaurantId,
+          organisationId: restaurant.orgId,
+          entity: { type: "event_signup", id: signup.id, label: `${shortGuestName(signup)}, ${found.event.title}` },
+          changes: change("status", found.signup.status, signup.status),
+        },
+        tx,
+      );
+      cancelledSignups.push({ signup, event: found.event });
+    }
+  }
+
+  // ── Activity bookings ──
+  const bookingRows = await tx
+    .select({ booking: resourceBookings, guest: guests, resourceName: resources.name })
+    .from(resourceBookings)
+    .leftJoin(resources, eq(resourceBookings.resourceId, resources.id))
+    .leftJoin(
+      guests,
+      and(eq(guests.id, resourceBookings.guestId), eq(guests.restaurantId, resourceBookings.restaurantId)),
+    )
+    .where(
+      and(
+        eq(resourceBookings.restaurantId, restaurantId),
+        gt(resourceBookings.endsAt, now),
+        inArray(resourceBookings.status, [...OPEN]),
+      ),
+    );
+  const cancelledBookings: CancelledAhead["bookings"] = [];
+  if (bookingRows.length > 0) {
+    const found = new Map(bookingRows.map((row) => [row.booking.id, row]));
+    const rows = await tx
+      .update(resourceBookings)
+      .set({ status: "cancelled", updatedAt: now })
+      .where(
+        and(
+          eq(resourceBookings.restaurantId, restaurantId),
+          inArray(resourceBookings.id, [...found.keys()]),
+          inArray(resourceBookings.status, [...OPEN]),
+        ),
+      )
+      .returning();
+    for (const booking of rows) {
+      const was = found.get(booking.id);
+      if (!was) continue;
+      const resourceName = was.resourceName ?? "Aktivität";
+      await recordEvent(
+        by,
+        {
+          action: "resource.booking.cancelled",
+          restaurantId,
+          organisationId: restaurant.orgId,
+          entity: {
+            type: "resource_booking",
+            id: booking.id,
+            label: bookingAuditLabel(was.guest, was.resourceName, booking.startsAt),
+          },
+          changes: change("status", was.booking.status, booking.status),
+          realtime: { date: dateStrInTz(booking.startsAt) },
+        },
+        tx,
+      );
+      cancelledBookings.push({ booking, guest: was.guest, resourceName });
+    }
+  }
+
+  return { reservations: cancelledReservations, signups: cancelledSignups, bookings: cancelledBookings };
+}
+
+/** Runs the jobs a few at a time: a restaurant can have hundreds of bookings ahead. */
+async function inTurn<T>(jobs: Array<() => Promise<T>>, width = 4): Promise<T[]> {
+  const results: T[] = new Array(jobs.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < jobs.length) {
+      const i = next++;
+      results[i] = await jobs[i]();
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(width, jobs.length) }, worker));
+  return results;
+}
+
+const canMail = (email: string | null | undefined): email is string => {
+  const address = (email ?? "").trim();
+  return address.includes("@") && !isPlaceholderEmail(address);
+};
+
+/**
+ * After the commit: webhooks, and one mail per cancelled booking. Never
+ * throws; a mail that fails is logged and counted as not sent.
+ */
+export async function announceCancelledAhead(restaurant: Restaurant, cancelled: CancelledAhead): Promise<CancelAheadReport> {
+  const address = `${restaurant.address || ""}, ${restaurant.city || ""}`.replace(/^, |, $/g, "");
+  const forMail = {
+    id: restaurant.id,
+    name: restaurant.name,
+    slug: restaurant.slug,
+    phone: restaurant.phone,
+    email: restaurant.email,
+    bookingLanguage: restaurant.bookingLanguage,
+  };
+
+  for (const { after } of cancelled.reservations) {
+    try {
+      dispatchWebhook({ restaurantId: restaurant.id, event: "reservation.updated", data: { reservation: after } });
+      dispatchWebhook({ restaurantId: restaurant.id, event: "reservation.cancelled", data: { reservation: after } });
+    } catch (err) {
+      console.error("[archive] webhook dispatch failed", { reservationId: after.id, err });
+    }
+  }
+
+  const jobs: Array<() => Promise<boolean>> = [];
+  let withoutAddress = 0;
+
+  for (const { before, after, guest } of cancelled.reservations) {
+    if (after.source === "walkin" || !guest || !canMail(guest.email)) {
+      withoutAddress++;
+      continue;
+    }
+    const params = {
+      guestEmail: guest.email,
+      guestFirstName: guest.firstName,
+      guestLastName: guest.lastName,
+      restaurantName: restaurant.name,
+      restaurantAddress: address,
+      restaurantPhone: restaurant.phone || "",
+      restaurantId: restaurant.id,
+      restaurantEmail: restaurant.email,
+      date: after.date,
+      time: after.time,
+      partySize: after.partySize,
+      lang: restaurant.bookingLanguage,
+      occasion: after.occasion,
+      notes: after.notes,
+      customFields: after.customFields,
+    };
+    // A request nobody confirmed was never a reservation: the same wording
+    // staff cause when they decline it.
+    jobs.push(() =>
+      (before.status === "pending" ? sendBookingDeclinedEmail(params) : sendBookingCancelledEmail(params)).then(
+        () => true,
+        (err) => {
+          console.error("[archive] cancellation mail failed", { reservationId: after.id, err });
+          return false;
+        },
+      ),
+    );
+  }
+
+  for (const { signup, event } of cancelled.signups) {
+    if (!canMail(signup.email)) {
+      withoutAddress++;
+      continue;
+    }
+    jobs.push(() =>
+      sendEventSignupCancelledByRestaurantEmail({
+        to: signup.email.trim(),
+        guestName: `${signup.firstName} ${signup.lastName}`.trim(),
+        restaurantName: restaurant.name,
+        restaurantPhone: restaurant.phone,
+        restaurantId: restaurant.id,
+        restaurantEmail: restaurant.email,
+        eventTitle: event.title,
+        eventStartsAt: event.startsAt,
+        partySize: signup.partySize,
+        lang: restaurant.bookingLanguage,
+      }).catch((err) => {
+        console.error("[archive] sign-up cancellation mail failed", { signupId: signup.id, err });
+        return false;
+      }),
+    );
+  }
+
+  for (const { booking, guest, resourceName } of cancelled.bookings) {
+    if (!guest || !canMail(guest.email)) {
+      withoutAddress++;
+      continue;
+    }
+    jobs.push(() =>
+      sendBookingCancelledMail(forMail, resourceName, booking, guest).catch((err) => {
+        console.error("[archive] activity cancellation mail failed", { bookingId: booking.id, err });
+        return false;
+      }),
+    );
+  }
+
+  const sent = await inTurn(jobs);
+  return {
+    reservations: cancelled.reservations.length,
+    eventSignups: cancelled.signups.length,
+    activityBookings: cancelled.bookings.length,
+    guestsMailed: sent.filter(Boolean).length,
+    withoutAddress,
+  };
+}

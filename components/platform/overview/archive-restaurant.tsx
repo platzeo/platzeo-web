@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { ArchiveImpact } from "@/lib/organisation/archive";
 import type { ArchivedLocation } from "@/lib/organisation/overview";
@@ -8,8 +8,12 @@ import type { ArchivedLocation } from "@/lib/organisation/overview";
 /*
  * Archiving a restaurant and bringing it back, on the organisation's
  * overview. Nothing is deleted: an archived restaurant frees its place in
- * the plan, takes no online booking, and its admin is read-only for the
- * owners (lib/organisation/archive.ts).
+ * the plan, takes no online booking, and its admin can only be looked at,
+ * except for the bookings it still has (lib/organisation/archive.ts).
+ *
+ * When bookings lie ahead the question has two answers: keep them (the team
+ * looks after them) or cancel all of them with a mail to each guest
+ * (lib/organisation/archive-cancel.ts). Neither is preselected.
  */
 
 const nf = new Intl.NumberFormat("de-DE");
@@ -49,19 +53,47 @@ function aheadSentence(impact: ArchiveImpact): string | null {
   if (parts.length === 0) return null;
   const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} und ${parts[parts.length - 1]}`;
   const total = impact.upcomingReservations + impact.upcomingEventSignups + impact.upcomingActivityBookings;
-  return `${list} ${total === 1 ? "liegt" : "liegen"} noch vor. ${total === 1 ? "Sie bleibt" : "Sie bleiben"} gültig: Erinnerungen gehen weiter hinaus, und Gäste können über ihren Link stornieren. Wenn das Restaurant nicht mehr öffnet, sagen Sie diesen Gästen bitte selbst ab.`;
+  return `${list} ${total === 1 ? "liegt" : "liegen"} noch vor. Was soll damit geschehen?`;
 }
 
-function teamSentence(impact: ArchiveImpact): string {
-  const staff =
-    impact.staffClosedOut > 0
-      ? `${count(impact.staffClosedOut, "Person", "Personen")} aus dem Team ${impact.staffClosedOut === 1 ? "verliert" : "verlieren"} den Zugang`
-      : "Das Team verliert den Zugang";
-  const devices =
-    impact.devices > 0
-      ? `, ${impact.devices === 1 ? "das gekoppelte Gerät" : `die ${nf.format(impact.devices)} gekoppelten Geräte`} der Staff App ${impact.devices === 1 ? "zeigt" : "zeigen"} nur noch den Hinweis, dass das Restaurant archiviert ist`
+type Cancelled = {
+  reservations: number;
+  eventSignups: number;
+  activityBookings: number;
+  guestsMailed: number;
+  withoutAddress: number;
+};
+
+/** What the cancel option did, as a sentence for the notice after archiving. */
+function cancelledSentence(done: Cancelled): string {
+  const total = done.reservations + done.eventSignups + done.activityBookings;
+  if (total === 0) return "Es lag keine Buchung mehr vor, die abzusagen war.";
+  const bookings = `${count(total, "Buchung wurde", "Buchungen wurden")} abgesagt`;
+  const mails =
+    done.guestsMailed === 0
+      ? "es ging keine E-Mail hinaus"
+      : `${count(done.guestsMailed, "E-Mail ging", "E-Mails gingen")} an die Gäste`;
+  const missing =
+    done.withoutAddress > 0
+      ? ` ${count(done.withoutAddress, "Buchung hat", "Buchungen haben")} keine E-Mail-Adresse: Bitte sagen Sie dort telefonisch ab.`
       : "";
-  return `${staff}${devices}. Sie selbst können weiterhin alles ansehen.`;
+  const unsent = total - done.withoutAddress - done.guestsMailed;
+  const failed =
+    unsent > 0
+      ? ` ${count(unsent, "E-Mail konnte", "E-Mails konnten")} nicht gesendet werden; die Buchungen finden Sie unter den stornierten.`
+      : "";
+  return `${bookings}, ${mails}.${missing}${failed}`;
+}
+
+/** Who can still do what in the archived restaurant. */
+function teamSentence(impact: ArchiveImpact): string {
+  const who =
+    impact.devices > 0
+      ? "Sie, Ihr Team und die gekoppelten Geräte der Staff App können"
+      : impact.staffClosedOut > 0
+        ? "Sie und Ihr Team können"
+        : "Sie können";
+  return `${who} weiterhin ansehen, was die jeweilige Rolle zeigt, und bestehende Buchungen bestätigen, ändern und absagen. Alles andere lässt sich erst wieder ändern, wenn das Restaurant wiederhergestellt ist.`;
 }
 
 /**
@@ -81,11 +113,15 @@ export function ArchiveAction({
   const [impact, setImpact] = useState<ArchiveImpact | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // What happens to the bookings that lie ahead; the person has to choose.
+  const [ahead, setAhead] = useState<"keep" | "cancel" | null>(null);
+  const choiceName = useId();
 
   async function ask() {
     setOpen(true);
     setError(null);
     setImpact(null);
+    setAhead(null);
     try {
       const data = await request<Impact>(`/api/platform/restaurants/${restaurant.id}/archive`);
       setImpact(data.impact);
@@ -98,17 +134,20 @@ export function ArchiveAction({
     setBusy(true);
     setError(null);
     try {
-      const done = await request<{ backOnline: string[] }>(`/api/platform/restaurants/${restaurant.id}/archive`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ confirm: true }),
-      });
+      const done = await request<{ backOnline: string[]; cancelled: Cancelled | null }>(
+        `/api/platform/restaurants/${restaurant.id}/archive`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ confirm: true, cancelAhead: ahead === "cancel" }),
+        },
+      );
       setOpen(false);
-      onDone(
+      const archived =
         done.backOnline.length > 0
           ? `${restaurant.name} ist archiviert. Der Platz im Tarif ist frei; ${done.backOnline.length === 1 ? "ein Restaurant, das" : `${nf.format(done.backOnline.length)} Restaurants, die`} wegen des Tariflimits offline ${done.backOnline.length === 1 ? "war, ist" : "waren, sind"} wieder online.`
-          : `${restaurant.name} ist archiviert. Der Platz im Tarif ist frei.`,
-      );
+          : `${restaurant.name} ist archiviert. Der Platz im Tarif ist frei.`;
+      onDone(done.cancelled ? `${archived} ${cancelledSentence(done.cancelled)}` : archived);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Das Restaurant konnte nicht archiviert werden.");
     } finally {
@@ -130,7 +169,21 @@ export function ArchiveAction({
     );
   }
 
-  const ahead = impact ? aheadSentence(impact) : null;
+  const aheadText = impact ? aheadSentence(impact) : null;
+  // With bookings ahead the question is only answered once one of the two is chosen.
+  const undecided = aheadText !== null && ahead === null;
+  const choices = [
+    {
+      key: "keep" as const,
+      label: "Buchungen behalten",
+      text: "Sie bleiben gültig. Ihr Team kann sie weiterhin bestätigen, ändern und einzeln absagen; die Gäste werden wie gewohnt am Vortag erinnert und können über ihren Link stornieren.",
+    },
+    {
+      key: "cancel" as const,
+      label: "Alle absagen und die Gäste benachrichtigen",
+      text: "Für ein Restaurant, das nicht mehr öffnet. Jede dieser Buchungen wird storniert, und jeder Gast mit E-Mail-Adresse erhält sofort die Absage. Das lässt sich nicht in einem Schritt zurücknehmen.",
+    },
+  ];
   return (
     <div
       role="group"
@@ -148,7 +201,34 @@ export function ArchiveAction({
         {impact ? (
           <>
             <p>{teamSentence(impact)}</p>
-            {ahead && <p className="text-[var(--color-on-surface)]">{ahead}</p>}
+            {aheadText && (
+              <fieldset className="min-w-0 pt-1">
+                <legend className="text-[var(--color-on-surface)]">{aheadText}</legend>
+                {choices.map((choice) => {
+                  const id = `${choiceName}-${choice.key}`;
+                  return (
+                    <div key={choice.key} className="flex items-start gap-3 py-1.5">
+                      <input
+                        id={id}
+                        type="radio"
+                        name={choiceName}
+                        checked={ahead === choice.key}
+                        disabled={busy}
+                        onChange={() => setAhead(choice.key)}
+                        aria-describedby={`${id}-text`}
+                        className="mt-0.5 h-[18px] w-[18px] flex-shrink-0 cursor-pointer accent-[var(--color-primary)] disabled:cursor-default"
+                      />
+                      <div className="min-w-0">
+                        <label htmlFor={id} className="block cursor-pointer font-medium text-[var(--color-on-surface)]">
+                          {choice.label}
+                        </label>
+                        <p id={`${id}-text`}>{choice.text}</p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </fieldset>
+            )}
           </>
         ) : (
           !error && <p>Einen Moment …</p>
@@ -160,9 +240,18 @@ export function ArchiveAction({
           {error}
         </p>
       )}
+      {undecided && (
+        <p className="mt-2 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+          Bitte wählen Sie zuerst, was mit den Buchungen geschehen soll.
+        </p>
+      )}
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button variant="destructive" size="sm" disabled={busy || !impact} onClick={archive}>
-          {busy ? "Wird archiviert …" : "Restaurant archivieren"}
+        <Button variant="destructive" size="sm" disabled={busy || !impact || undecided} onClick={archive}>
+          {busy
+            ? "Wird archiviert …"
+            : ahead === "cancel"
+              ? "Archivieren und alle absagen"
+              : "Restaurant archivieren"}
         </Button>
         <Button variant="ghost" size="sm" disabled={busy} onClick={() => setOpen(false)}>
           Abbrechen
