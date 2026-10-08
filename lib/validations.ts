@@ -8,6 +8,7 @@ import {
   customFieldsConfigSchema,
   optionListSchema,
 } from "@/lib/booking-fields";
+import { isDateStr } from "@/lib/dates";
 import { z } from "zod";
 import { customCssProblem, isBookingFont } from "@/lib/booking-styling";
 
@@ -30,9 +31,27 @@ const timeField = z
     return h >= 0 && h <= 23 && m >= 0 && m <= 59;
   }, "Stunden 00–23, Minuten 00–59");
 
+// The shape alone lets "2026-11-31" through, which the date helpers read as
+// 1 December and Postgres refuses (a 500). A date must be a real day.
 const dateField = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Ungültiges Datumsformat");
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Ungültiges Datumsformat")
+  .refine(isDateStr, "Dieses Datum gibt es nicht");
+
+/**
+ * A phone number as a guest types it: digits with the usual separators, at
+ * least five digits. Empty is allowed where the field is optional. Not a
+ * check that the number exists, only that it is one.
+ */
+export function isPhoneNumber(value: string): boolean {
+  const v = value.trim();
+  if (v === "") return true;
+  return /^\+?[0-9 ()\/.\-]+$/.test(v) && v.replace(/\D/g, "").length >= 5;
+}
+
+// What the public booking, activity and event forms accept for the guest.
+const publicEmailField = z.string().trim().min(1, "email is required").max(254).email("email is invalid");
+const publicPhoneField = z.string().trim().max(50).refine(isPhoneNumber, "phone is invalid").optional();
 
 // ── Guest schema ────────────────────────────────────────────────────
 
@@ -92,10 +111,11 @@ export const bookingReserveApiSchema = z.object({
   date: dateField,
   time: timeField,
   partySize: z.number().int().min(1, "partySize must be at least 1").max(BOOKING_FIELD_LIMITS.partySize),
-  firstName: z.string().min(1, "firstName is required").max(100),
-  lastName: z.string().min(1, "lastName is required").max(100),
-  email: z.string().min(1, "email is required").email("email is invalid").max(254),
-  phone: z.string().max(50).optional(),
+  // Trimmed first: a name made of spaces is no name.
+  firstName: z.string().trim().min(1, "firstName is required").max(100),
+  lastName: z.string().trim().min(1, "lastName is required").max(100),
+  email: publicEmailField,
+  phone: publicPhoneField,
   occasion: z.string().max(BOOKING_FIELD_LIMITS.optionLength).optional(),
   notes: z.string().max(1000).optional(),
   newsletterOptIn: z.boolean().optional(),
@@ -579,10 +599,10 @@ export const eventUpdateSchema = z.object({
 });
 
 export const eventSignupSchema = z.object({
-  firstName: z.string().min(1, "Vorname ist erforderlich").max(100),
-  lastName: z.string().min(1, "Nachname ist erforderlich").max(100),
-  email: emailField,
-  phone: z.string().max(50).optional(),
+  firstName: z.string().trim().min(1, "Vorname ist erforderlich").max(100),
+  lastName: z.string().trim().min(1, "Nachname ist erforderlich").max(100),
+  email: publicEmailField,
+  phone: publicPhoneField,
   partySize: z.number().int().min(1).max(50).optional().default(1),
   notes: z.string().max(1000).optional(),
 });
@@ -684,10 +704,10 @@ export const resourceBookingPublicSchema = z.object({
   startsAt: z.string(),
   endsAt: z.string(),
   partySize: z.number().int().min(1).max(200),
-  firstName: z.string().min(1).max(100),
-  lastName: z.string().min(1).max(100),
-  email: emailField,
-  phone: z.string().max(50).optional(),
+  firstName: z.string().trim().min(1).max(100),
+  lastName: z.string().trim().min(1).max(100),
+  email: publicEmailField,
+  phone: publicPhoneField,
   notes: z.string().max(1000).optional(),
   linkedReservationId: z.string().uuid().nullable().optional(),
 }).refine((d) => new Date(d.endsAt) > new Date(d.startsAt), {

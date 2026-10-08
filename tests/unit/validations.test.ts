@@ -12,6 +12,7 @@ import {
   eventCreateSchema,
   eventSignupSchema,
   guestSchema,
+  isPhoneNumber,
   loginSchema,
   membershipCreateApiSchema,
   passwordField,
@@ -33,8 +34,8 @@ import {
   userUpdateApiSchema,
   zodFieldErrors,
 } from "@/lib/validations";
+import { bookingFieldErrors } from "@/lib/booking-errors";
 import { userRoleEnum } from "@/lib/db/schema";
-import { knownBug } from "../helpers/known-bug";
 
 const UUID = "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69";
 
@@ -97,13 +98,86 @@ describe("public booking request", () => {
     },
   );
 
-  // Only the shape is checked. Such a date reaches the booking logic, is
-  // read as a day in the following month and then fails in Postgres (the
-  // API test for TT-011 shows the 500).
-  knownBug("TT-011", "rejects calendar dates that do not exist", () => {
+  // TT-011: the shape alone let such a date through; it was read as a day in
+  // the following month and then failed in Postgres with a 500.
+  it("rejects calendar dates that do not exist", () => {
     for (const date of ["2026-02-30", "2026-11-31", "2026-13-01", "2026-00-10", "2026-07-00"]) {
       expect(ok(bookingReserveApiSchema, booking({ date })), date).toBe(false);
     }
+  });
+
+  // G-25
+  it("rejects names made of spaces and trims the rest", () => {
+    expect(rejected(bookingReserveApiSchema, booking({ firstName: " ", lastName: "\t" }))).toEqual([
+      "firstName",
+      "lastName",
+    ]);
+    const parsed = bookingReserveApiSchema.parse(booking({ firstName: "  Jonas ", email: " jonas@example.com " }));
+    expect(parsed.firstName).toBe("Jonas");
+    expect(parsed.email).toBe("jonas@example.com");
+  });
+
+  it.each(["+49 151 2345678", "030 / 123 45-67", "(030) 12345", "0171.2345678", ""])(
+    "accepts the phone number %s",
+    (phone) => {
+      expect(ok(bookingReserveApiSchema, booking({ phone }))).toBe(true);
+      expect(isPhoneNumber(phone)).toBe(true);
+    },
+  );
+
+  it.each(["abc!!! keine nummer", "1234", "12+345678", "ruf mich an 030123456", "0".repeat(51)])(
+    "rejects the phone number %s",
+    (phone) => {
+      expect(rejected(bookingReserveApiSchema, booking({ phone }))).toEqual(["phone"]);
+    },
+  );
+
+  // G-11: what a guest is told about a wrong field comes from a code, in
+  // the language of the booking page, never from the validation library.
+  it("turns problems into field codes and messages in German and English", () => {
+    const res = bookingReserveApiSchema.safeParse(
+      booking({
+        firstName: "x".repeat(140),
+        lastName: "",
+        email: "nope",
+        phone: "abc",
+        date: "2026-11-31",
+        time: "25:00",
+        partySize: 0,
+        notes: "n".repeat(1400),
+      }),
+    );
+    expect(res.success).toBe(false);
+    if (res.success) return;
+    const de = bookingFieldErrors(res.error, "de");
+    expect(de.fieldErrors).toEqual({
+      firstName: { code: "TOO_LONG", params: { max: 100 } },
+      lastName: { code: "REQUIRED" },
+      email: { code: "INVALID_EMAIL" },
+      phone: { code: "INVALID_PHONE" },
+      date: { code: "INVALID_DATE" },
+      time: { code: "INVALID_TIME" },
+      partySize: { code: "TOO_SMALL", params: { min: 1 } },
+      notes: { code: "TOO_LONG", params: { max: 1000 } },
+    });
+    expect(de.errors.firstName).toBe("Höchstens 100 Zeichen");
+    expect(de.errors.lastName).toBe("Bitte füllen Sie dieses Feld aus");
+    const en = bookingFieldErrors(res.error, "en");
+    expect(en.errors.firstName).toBe("No more than 100 characters");
+    expect(en.errors.email).toBe("Please enter a valid e-mail address");
+    for (const text of [...Object.values(de.errors), ...Object.values(en.errors)]) {
+      expect(text).not.toMatch(/expected|Too big|Too small|Invalid input|is required/);
+    }
+  });
+
+  it("reports a missing field as required", () => {
+    const res = bookingReserveApiSchema.safeParse({});
+    expect(res.success).toBe(false);
+    if (res.success) return;
+    const { fieldErrors } = bookingFieldErrors(res.error, "de");
+    expect(fieldErrors.firstName).toEqual({ code: "REQUIRED" });
+    expect(fieldErrors.email).toEqual({ code: "REQUIRED" });
+    expect(fieldErrors.partySize).toEqual({ code: "REQUIRED" });
   });
 
   it("wants a whole party of 1 to 200", () => {

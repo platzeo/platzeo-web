@@ -11,7 +11,6 @@ import {
   type BookableRestaurant,
 } from "../helpers/fixtures";
 import { request, requestUrl, tenantRequest } from "../helpers/http";
-import { knownBug } from "../helpers/known-bug";
 import { clearInbox, mailLink, toTestUrl, waitForMail } from "../helpers/mailpit";
 
 // A date that is always bookable: three days from today in Berlin.
@@ -31,6 +30,16 @@ function guest(overrides: Record<string, unknown> = {}) {
 
 function reserve(slug: string, body: Record<string, unknown>) {
   return request(`/api/booking/${slug}/reserve`, { json: body });
+}
+
+/** The table a booking got; the answer to the guest does not name it. */
+async function tableOf(res: { json<T>(): T }): Promise<string | null> {
+  const { id } = res.json<{ id: string }>();
+  const [row] = await db
+    .select({ tableId: schema.reservations.tableId })
+    .from(schema.reservations)
+    .where(eq(schema.reservations.id, id));
+  return row?.tableId ?? null;
 }
 
 beforeAll(async () => {
@@ -57,13 +66,13 @@ describe("guest booking through the public API", () => {
     const body = guest();
     const res = await reserve(slug, body);
     expect(res.status, res.body).toBe(201);
-    const created = res.json<{ id: string; status: string; tableId: string; date: string }>();
+    const created = res.json<{ id: string; status: string; date: string }>();
     expect(created).toMatchObject({ status: "confirmed", date: DATE });
-    // Smallest fitting table first.
-    expect(created.tableId).toBe(home.tables[0].id);
 
     const [row] = await db.select().from(schema.reservations).where(eq(schema.reservations.id, created.id));
     expect(row).toMatchObject({ restaurantId: home.restaurant.id, partySize: 2, source: "online", time: "18:00:00" });
+    // Smallest fitting table first. The table is not part of the answer.
+    expect(row.tableId).toBe(home.tables[0].id);
 
     const mail = await waitForMail({ to: body.email, subject: "Reservierung bestätigt" });
     expect(mail.subject).toContain("Zum Goldenen Hirsch");
@@ -82,8 +91,8 @@ describe("guest booking through the public API", () => {
     const first = await reserve(restaurant.slug, guest({ partySize: 2 }));
     const second = await reserve(restaurant.slug, guest({ partySize: 2 }));
     const third = await reserve(restaurant.slug, guest({ partySize: 2 }));
-    expect(first.json<{ tableId: string }>().tableId).toBe(tables[0].id);
-    expect(second.json<{ tableId: string }>().tableId).toBe(tables[1].id);
+    expect(await tableOf(first)).toBe(tables[0].id);
+    expect(await tableOf(second)).toBe(tables[1].id);
     // T3 seats 4 to 6, so a party of two has nowhere left to sit.
     expect(third.status, third.body).toBe(409);
   });
@@ -162,9 +171,9 @@ describe("guest booking through the public API", () => {
     expect(statuses.slice(10)).toEqual([429, 429]);
   });
 
-  // "2026-11-31" passes the date pattern, is treated as 1 December for the
-  // opening hours and then fails in Postgres.
-  knownBug("TT-011", "answers 400 to a calendar date that does not exist", async () => {
+  // TT-011: "2026-11-31" passed the date pattern, was treated as 1 December
+  // for the opening hours and then failed in Postgres.
+  it("answers 400 to a calendar date that does not exist", async () => {
     // Day 31 of the next month that has fewer days.
     let [year, month] = todayStr().split("-").map(Number);
     do {
@@ -177,10 +186,10 @@ describe("guest booking through the public API", () => {
     expect(res.status, `${impossible}: ${res.body}`).toBe(400);
   });
 
-  // Conflicts are checked against reservations of the same calendar date
-  // only. A table that is still occupied from late the evening before is
-  // handed out again right after midnight.
-  knownBug("TT-012", "does not seat a party at a table that is still occupied from before midnight", async () => {
+  // TT-012: conflicts were checked against reservations of the same calendar
+  // date only, so a table that was still occupied from late the evening
+  // before was handed out again right after midnight.
+  it("does not seat a party at a table that is still occupied from before midnight", async () => {
     const restaurant = await createRestaurant({ minAdvanceHours: 0, bufferMinutes: 0, defaultTurnoverMinutes: 120 });
     const [onlyTable] = await db
       .insert(schema.tables)
@@ -195,7 +204,7 @@ describe("guest booking through the public API", () => {
 
     const late = await reserve(restaurant.slug, guest({ time: "23:30" }));
     expect(late.status, late.body).toBe(201);
-    expect(late.json<{ tableId: string }>().tableId).toBe(onlyTable.id);
+    expect(await tableOf(late)).toBe(onlyTable.id);
 
     // 00:30 the next day: the first party sits until 01:30.
     const afterMidnight = await reserve(restaurant.slug, guest({ date: nextDay, time: "00:30" }));

@@ -11,6 +11,7 @@ import {
   getBookingStrings,
   formatBookingDate,
   translateBookingError,
+  translateBookingFieldErrors,
   type BookingLang,
 } from "@/lib/booking-i18n";
 import { addDaysStr, todayStr, zonedParts } from "@/lib/dates";
@@ -581,9 +582,11 @@ export function BookingForm({
       // matching inputs and jump back to the guest step so they are visible.
       if (err instanceof ApiError && err.fieldErrors) {
         const mapped: Record<string, string> = {};
+        // The server names each problem by a code; shown in the page language.
+        const serverTexts = translateBookingFieldErrors(err.body, lang);
         for (const key of GUEST_FIELD_KEYS) {
-          const msg = err.fieldErrors[key];
-          // The server's per-field texts are not translated; ours are.
+          const msg = serverTexts[key];
+          // Our own text for a field we can check ourselves, else the server's.
           if (typeof msg === "string" && msg.trim()) mapped[key] = guestFieldError(key, booking[key]) ?? msg;
         }
         if (Object.keys(mapped).length > 0) {

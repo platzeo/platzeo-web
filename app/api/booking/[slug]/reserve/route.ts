@@ -12,13 +12,13 @@ import {
   reservationManageTokens,
   events,
 } from "@/lib/db/schema";
-import { eq, and, sql, gte, lte, getTableColumns } from "drizzle-orm";
+import { eq, and, sql, gte, lte, inArray, getTableColumns } from "drizzle-orm";
 import {
   sendBookingConfirmedEmail,
   sendBookingPendingEmail,
   sendBookingVerificationEmail,
 } from "@/lib/email";
-import { bookingReserveApiSchema, zodFieldErrors } from "@/lib/validations";
+import { bookingReserveApiSchema } from "@/lib/validations";
 import { matchCustomFieldAnswers } from "@/lib/booking-fields";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { recordReservationCreated } from "@/lib/events";
@@ -28,19 +28,31 @@ import {
   generateSecureToken,
   hashToken,
 } from "@/lib/security";
-import { rateLimitDb } from "@/lib/api-rate-limit";
+import { rateLimitDb, rateLimitExceeded } from "@/lib/api-rate-limit";
 import { addDaysStr, zonedMidnight } from "@/lib/dates";
 import {
   BookingConflictError,
+  adjacentDates,
   bookingLock,
   eventBlocksForDate,
   filterOnlineBookableTables,
+  filterOnlineTables,
   findFreeTable,
+  freeOnlineSeats,
   isRequestMode,
+  relativeToDate,
   resolveBookableSlot,
   wholeHouseBlocked,
 } from "@/lib/availability";
-import { bookingErrorResponse, resolveBookingLang } from "@/lib/booking-errors";
+import {
+  bookingErrorResponse,
+  bookingFieldErrors,
+  resolveBookingLang,
+} from "@/lib/booking-errors";
+import { formatRestaurantAddress } from "@/lib/restaurant-address";
+// Which reservations hold a table, and when a table is not free right now,
+// is one rule for the whole product: lib/table-state.ts.
+import { HOLDING_STATUSES, notFreeRightNow, rightNow } from "@/lib/table-state";
 import { loadBookingGate } from "@/lib/billing/gate";
 import { consumeReservationQuota, type ConsumeResult } from "@/lib/billing/quota";
 import { sendQuotaMailsInBackground } from "@/lib/billing/notify";
@@ -73,13 +85,10 @@ export async function POST(
       "Retry-After": String(rlIp.retryAfter),
     });
   }
-  const rlSlug = await rateLimitDb(`reserve:slug:${slug}`, 60, 60_000);
-  if (!rlSlug.ok) {
-    return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
-      ...CORS,
-      "Retry-After": String(rlSlug.retryAfter),
-    });
-  }
+  // The limit per restaurant (60 bookings a minute) counts bookings that were
+  // made, further down. Counting every request here let anybody use it up
+  // with empty requests and switch a restaurant's online booking off.
+  const slugLimitKey = `reserve:slug:${slug}`;
 
   // Fetch restaurant first so every error below is in its booking language.
   const [restaurant] = await db
@@ -102,13 +111,19 @@ export async function POST(
 
   const parsed = bookingReserveApiSchema.safeParse(body);
   if (!parsed.success) {
-    return bookingErrorResponse("VALIDATION_FAILED", 400, lang, undefined, CORS, {
-      errors: zodFieldErrors(parsed.error),
-    });
+    return bookingErrorResponse(
+      "VALIDATION_FAILED",
+      400,
+      lang,
+      undefined,
+      CORS,
+      bookingFieldErrors(parsed.error, lang),
+    );
   }
 
   const { date, time, partySize, firstName, lastName } = parsed.data;
   const email = parsed.data.email.trim().toLowerCase();
+  const phone = parsed.data.phone ?? "";
 
   // Validate party size
   if (partySize > restaurant.maxPartySize) {
@@ -197,9 +212,23 @@ export async function POST(
     db.select().from(areas).where(eq(areas.restaurantId, restaurant.id)),
   ]);
   const availableTables = filterOnlineBookableTables(allTables, allAreas, partySize);
+  // A party above the request threshold may be larger than every single
+  // table. The restaurant decides about a request and can push tables
+  // together, so the request is taken while the free online tables together
+  // have enough seats, and stored without a table.
+  const requestTables = requestMode ? filterOnlineTables(allTables, allAreas) : [];
+  const requestSeats = requestTables.reduce((sum, t) => sum + t.maxCapacity, 0);
 
-  if (availableTables.length === 0) {
+  if (availableTables.length === 0 && requestSeats < partySize) {
     return bookingErrorResponse("NO_TABLES_AVAILABLE", 409, lang, undefined, CORS);
+  }
+
+  const slugLimit = await rateLimitExceeded(slugLimitKey, 60);
+  if (slugLimit.exceeded) {
+    return bookingErrorResponse("RATE_LIMITED", 429, lang, undefined, {
+      ...CORS,
+      "Retry-After": String(slugLimit.retryAfter),
+    });
   }
 
   const dayStart = zonedMidnight(date);
@@ -219,18 +248,25 @@ export async function POST(
     result = await db.transaction(async (tx) => {
       // Serialise all bookings for this restaurant + date so the conflict
       // check below and the insert cannot interleave with another request.
-      await tx.execute(bookingLock(restaurant.id, date));
+      // A table can still be occupied from the evening before, and a late
+      // slot runs into the next morning, so the neighbouring days are locked
+      // and read as well (always in the same order: no deadlock).
+      const days = adjacentDates(date);
+      for (const day of days) await tx.execute(bookingLock(restaurant.id, day));
 
-      const existingReservations = await tx
-        .select()
-        .from(reservations)
-        .where(
-          and(
-            eq(reservations.restaurantId, restaurant.id),
-            eq(reservations.date, date),
-            sql`${reservations.status} NOT IN ('cancelled', 'no_show')`
-          )
-        );
+      const existingReservations = relativeToDate(
+        await tx
+          .select()
+          .from(reservations)
+          .where(
+            and(
+              eq(reservations.restaurantId, restaurant.id),
+              inArray(reservations.date, days),
+              inArray(reservations.status, [...HOLDING_STATUSES])
+            )
+          ),
+        date,
+      );
 
       const blockingEventsForDay = await tx
         .select({
@@ -243,7 +279,7 @@ export async function POST(
         .where(
           and(
             eq(events.restaurantId, restaurant.id),
-            eq(events.published, true),
+            // A table block applies whether or not the event is published.
             eq(events.blockEnabled, true),
             lte(events.startsAt, dayEnd),
             gte(events.endsAt, dayStart),
@@ -255,20 +291,44 @@ export async function POST(
         throw BookingConflictError.code("EVENT_BLOCKED", lang);
       }
 
+      // A table that is not free right now (a party that stays longer, a
+      // table staff hold by hand) cannot be booked for the next while.
+      const tableNow = rightNow(now);
+      const alsoBlocked = (t: { id: string; status: string }, s: typeof slot) =>
+        notFreeRightNow({
+          table: t,
+          date,
+          slot: s,
+          bufferMinutes,
+          turnoverMinutes: restaurant.defaultTurnoverMinutes,
+          now: tableNow,
+        });
+
       const table = findFreeTable(
         availableTables,
         slot,
         existingReservations,
         eventBlocks,
         bufferMinutes,
+        null,
+        alsoBlocked,
       );
-      if (!table) {
+      if (
+        !table &&
+        freeOnlineSeats(requestTables, slot, existingReservations, eventBlocks, bufferMinutes, alsoBlocked) <
+          partySize
+      ) {
         throw BookingConflictError.code("NO_TABLES_AVAILABLE", lang);
       }
 
       // Find or create guest atomically (unique on restaurantId + email).
-      // Existing guests keep their name; we only ever *upgrade* the
-      // marketing consent, never silently revoke it.
+      //
+      // A known address: the guest row takes the name and phone number typed
+      // now, so the reservation, the mail and the staff's list show who is
+      // coming (a partner who books with the family address, a new number).
+      // Marketing consent is different: a booking proves nothing about who
+      // owns the address, so it is set for a new guest only and never
+      // switched on for an existing one from here.
       const [guestRow] = await tx
         .insert(guests)
         .values({
@@ -276,13 +336,15 @@ export async function POST(
           firstName,
           lastName,
           email,
-          phone: parsed.data.phone || "",
+          phone,
           marketingConsent,
         })
         .onConflictDoUpdate({
           target: [guests.restaurantId, guests.email],
           set: {
-            marketingConsent: sql`${guests.marketingConsent} OR ${marketingConsent}`,
+            firstName,
+            lastName,
+            ...(phone ? { phone } : {}),
             updatedAt: new Date(),
           },
         })
@@ -297,7 +359,7 @@ export async function POST(
         .values({
           restaurantId: restaurant.id,
           guestId: guest.id,
-          tableId: table.id,
+          tableId: table?.id ?? null,
           date,
           time,
           partySize,
@@ -349,6 +411,9 @@ export async function POST(
 
   const { reservation, guest, isNewGuest, usage } = result;
 
+  // One more booking for this restaurant in this minute (see slugLimitKey).
+  await rateLimitDb(slugLimitKey, 60, 60_000);
+
   // 80 % / 100 % / grace / stopped mails to the owners, each once a month.
   sendQuotaMailsInBackground(usage.orgId, usage.period, usage.notifications);
 
@@ -373,6 +438,19 @@ export async function POST(
     });
   }
 
+  // What the confirmation screen needs, and nothing the caller did not send:
+  // no table, no internal ids, no stored guest data. `id` is the reference a
+  // client passes on when it links an activity booking to this reservation.
+  const publicReservation = {
+    id: reservation.id,
+    status: reservation.status,
+    date: reservation.date,
+    time,
+    partySize: reservation.partySize,
+    durationMinutes: reservation.durationMinutes,
+    guest: { firstName, lastName, email },
+  };
+
   // Always derive guest-facing URLs from the trusted app base URL so a forged
   // Host header cannot rewrite where manage/verify links point.
   const base = appBaseUrl();
@@ -386,6 +464,8 @@ export async function POST(
       guestEmail: guest.email,
       guestName: `${guest.firstName} ${guest.lastName}`,
       restaurantName: restaurant.name,
+      restaurantAddress: formatRestaurantAddress(restaurant.address, restaurant.city),
+      restaurantPhone: restaurant.phone || "",
       verifyUrl,
       date,
       time,
@@ -394,11 +474,7 @@ export async function POST(
     });
 
     return Response.json(
-      {
-        ...reservation,
-        verificationRequired: true,
-        guest: { firstName: guest.firstName, lastName: guest.lastName, email: guest.email },
-      },
+      { ...publicReservation, verificationRequired: true },
       { status: 201, headers: CORS }
     );
   }
@@ -409,7 +485,7 @@ export async function POST(
     guestFirstName: guest.firstName,
     guestLastName: guest.lastName,
     restaurantName: restaurant.name,
-    restaurantAddress: `${restaurant.address || ""}, ${restaurant.city || ""}`.replace(/^, |, $/g, ""),
+    restaurantAddress: formatRestaurantAddress(restaurant.address, restaurant.city),
     restaurantPhone: restaurant.phone || "",
     date,
     time,
@@ -427,11 +503,5 @@ export async function POST(
     sendBookingPendingEmail(emailParams);
   }
 
-  return Response.json(
-    {
-      ...reservation,
-      guest: { firstName: guest.firstName, lastName: guest.lastName, email: guest.email },
-    },
-    { status: 201, headers: CORS }
-  );
+  return Response.json(publicReservation, { status: 201, headers: CORS });
 }

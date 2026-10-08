@@ -47,6 +47,7 @@ export const BOOKING_ERROR_CODES = [
   // resources (activities)
   "RESOURCE_NOT_FOUND",
   "RESOURCE_CLOSED",
+  "RESOURCE_OUTSIDE_HOURS",
   "RESOURCE_INVALID_RANGE",
   "RESOURCE_DURATION_OUT_OF_RANGE",
   "RESOURCE_PARTY_SIZE_TOO_LARGE",
@@ -58,6 +59,7 @@ export const BOOKING_ERROR_CODES = [
   "EVENT_SIGNUP_DISABLED",
   "EVENT_SIGNUP_CLOSED",
   "EVENT_SOLD_OUT",
+  "EVENT_NOT_ENOUGH_SEATS",
 ] as const;
 
 export type BookingErrorCode = (typeof BOOKING_ERROR_CODES)[number];
@@ -123,6 +125,7 @@ const DE: BookingErrorMessages = {
 
   RESOURCE_NOT_FOUND: "Aktivität nicht verfügbar",
   RESOURCE_CLOSED: "An diesem Tag ist keine Buchung möglich",
+  RESOURCE_OUTSIDE_HOURS: "Zu dieser Uhrzeit ist keine Buchung möglich",
   RESOURCE_INVALID_RANGE: "Ungültiger Zeitraum",
   RESOURCE_DURATION_OUT_OF_RANGE: (p) =>
     `Die Dauer muss zwischen ${num(p.min)} und ${num(p.max)} Minuten liegen`,
@@ -136,6 +139,8 @@ const DE: BookingErrorMessages = {
   EVENT_SIGNUP_DISABLED: "Für diese Veranstaltung ist keine Anmeldung möglich",
   EVENT_SIGNUP_CLOSED: "Der Anmeldeschluss ist bereits erreicht",
   EVENT_SOLD_OUT: "Diese Veranstaltung ist ausgebucht",
+  EVENT_NOT_ENOUGH_SEATS: (p) =>
+    num(p.seats) === 1 ? "Es ist nur noch 1 Platz frei" : `Es sind nur noch ${num(p.seats)} Plätze frei`,
 };
 
 const EN: BookingErrorMessages = {
@@ -187,6 +192,7 @@ const EN: BookingErrorMessages = {
 
   RESOURCE_NOT_FOUND: "Activity not available",
   RESOURCE_CLOSED: "Bookings are not possible on this day",
+  RESOURCE_OUTSIDE_HOURS: "Bookings are not possible at this time",
   RESOURCE_INVALID_RANGE: "Invalid time range",
   RESOURCE_DURATION_OUT_OF_RANGE: (p) =>
     `The duration must be between ${num(p.min)} and ${num(p.max)} minutes`,
@@ -200,12 +206,156 @@ const EN: BookingErrorMessages = {
   EVENT_SIGNUP_DISABLED: "Sign-up is not available for this event",
   EVENT_SIGNUP_CLOSED: "The sign-up deadline has passed",
   EVENT_SOLD_OUT: "This event is sold out",
+  EVENT_NOT_ENOUGH_SEATS: (p) =>
+    num(p.seats) === 1 ? "Only 1 seat is left" : `Only ${num(p.seats)} seats are left`,
 };
 
 export const BOOKING_ERROR_MESSAGES: Record<BookingLang, BookingErrorMessages> = {
   de: DE,
   en: EN,
 };
+
+// ── Field errors ────────────────────────────────────────────────────
+//
+// A 400 VALIDATION_FAILED names the fields that are wrong. The validation
+// library's own texts are English and technical ("Too big: expected string to
+// have <=100 characters"), so they never leave the server: each field gets a
+// code, and a message in the restaurant's booking language built from it.
+// The body carries both: `errors` (field -> message, what older clients
+// show) and `fieldErrors` (field -> { code, params }), which a client can
+// translate into its own language with lib/booking-i18n.
+
+export const BOOKING_FIELD_ERROR_CODES = [
+  "REQUIRED",
+  "TOO_LONG",
+  "TOO_SHORT",
+  "TOO_SMALL",
+  "TOO_LARGE",
+  "INVALID_EMAIL",
+  "INVALID_PHONE",
+  "INVALID_DATE",
+  "INVALID_TIME",
+  "INVALID",
+] as const;
+
+export type BookingFieldErrorCode = (typeof BOOKING_FIELD_ERROR_CODES)[number];
+
+export interface BookingFieldError {
+  code: BookingFieldErrorCode;
+  params?: BookingErrorParams;
+}
+
+const FIELD_DE: Record<BookingFieldErrorCode, BookingErrorMessage> = {
+  REQUIRED: "Bitte füllen Sie dieses Feld aus",
+  TOO_LONG: (p) => `Höchstens ${num(p.max)} Zeichen`,
+  TOO_SHORT: (p) => `Mindestens ${num(p.min)} Zeichen`,
+  TOO_SMALL: (p) => `Mindestens ${num(p.min)}`,
+  TOO_LARGE: (p) => `Höchstens ${num(p.max)}`,
+  INVALID_EMAIL: "Bitte geben Sie eine gültige E-Mail-Adresse ein",
+  INVALID_PHONE: "Bitte geben Sie eine gültige Telefonnummer ein",
+  INVALID_DATE: "Ungültiges Datum",
+  INVALID_TIME: "Ungültige Uhrzeit",
+  INVALID: "Ungültige Eingabe",
+};
+
+const FIELD_EN: Record<BookingFieldErrorCode, BookingErrorMessage> = {
+  REQUIRED: "Please fill in this field",
+  TOO_LONG: (p) => `No more than ${num(p.max)} characters`,
+  TOO_SHORT: (p) => `At least ${num(p.min)} characters`,
+  TOO_SMALL: (p) => `At least ${num(p.min)}`,
+  TOO_LARGE: (p) => `No more than ${num(p.max)}`,
+  INVALID_EMAIL: "Please enter a valid e-mail address",
+  INVALID_PHONE: "Please enter a valid phone number",
+  INVALID_DATE: "Invalid date",
+  INVALID_TIME: "Invalid time",
+  INVALID: "Invalid input",
+};
+
+export const BOOKING_FIELD_ERROR_MESSAGES: Record<
+  BookingLang,
+  Record<BookingFieldErrorCode, BookingErrorMessage>
+> = { de: FIELD_DE, en: FIELD_EN };
+
+export function isBookingFieldErrorCode(value: unknown): value is BookingFieldErrorCode {
+  return typeof value === "string" && (BOOKING_FIELD_ERROR_CODES as readonly string[]).includes(value);
+}
+
+export function bookingFieldErrorMessage(
+  code: BookingFieldErrorCode,
+  lang: string | null | undefined,
+  params?: BookingErrorParams,
+): string {
+  const entry = BOOKING_FIELD_ERROR_MESSAGES[resolveBookingLang(lang)][code];
+  return typeof entry === "function" ? entry(params ?? {}) : entry;
+}
+
+/** The parts of a validation issue this module reads (a Zod issue fits). */
+export interface ValidationIssueLike {
+  path: readonly PropertyKey[];
+  code?: string;
+  message?: string;
+  origin?: string;
+  format?: string;
+  minimum?: number | bigint;
+  maximum?: number | bigint;
+  params?: Record<string, unknown>;
+}
+
+function fieldErrorOf(issue: ValidationIssueLike, field: string): BookingFieldError {
+  const explicit = issue.params?.code;
+  if (isBookingFieldErrorCode(explicit)) return { code: explicit };
+  const isText = issue.origin === "string";
+  switch (issue.code) {
+    case "invalid_type":
+      // A missing value is reported as a wrong type ("received undefined").
+      return { code: /received (undefined|null)$/.test(issue.message ?? "") ? "REQUIRED" : "INVALID" };
+    case "too_small": {
+      const min = Number(issue.minimum ?? 0);
+      if (isText) return min <= 1 ? { code: "REQUIRED" } : { code: "TOO_SHORT", params: { min } };
+      return issue.origin === "number" || issue.origin === "int"
+        ? { code: "TOO_SMALL", params: { min } }
+        : { code: "INVALID" };
+    }
+    case "too_big": {
+      const max = Number(issue.maximum ?? 0);
+      if (isText) return { code: "TOO_LONG", params: { max } };
+      return issue.origin === "number" || issue.origin === "int"
+        ? { code: "TOO_LARGE", params: { max } }
+        : { code: "INVALID" };
+    }
+    case "invalid_format":
+      if (issue.format === "email") return { code: "INVALID_EMAIL" };
+      break;
+  }
+  if (field === "email") return { code: "INVALID_EMAIL" };
+  if (field === "phone") return { code: "INVALID_PHONE" };
+  if (field === "date") return { code: "INVALID_DATE" };
+  if (field === "time") return { code: "INVALID_TIME" };
+  return { code: "INVALID" };
+}
+
+/**
+ * Field errors of a failed validation: the first problem of each top-level
+ * field, as a code and as a message in `lang`. Spread the result into the
+ * `extra` of `bookingErrorResponse("VALIDATION_FAILED", …)`.
+ */
+export function bookingFieldErrors(
+  error: { issues: readonly ValidationIssueLike[] },
+  lang: string | null | undefined,
+): { errors: Record<string, string>; fieldErrors: Record<string, BookingFieldError> } {
+  const errors: Record<string, string> = {};
+  const fieldErrors: Record<string, BookingFieldError> = {};
+  for (const issue of error.issues) {
+    const key = issue.path[0];
+    if (key === undefined || key === "") continue;
+    const field = String(key);
+    if (fieldErrors[field]) continue;
+    const found = fieldErrorOf(issue, field);
+    fieldErrors[field] = found;
+    errors[field] = bookingFieldErrorMessage(found.code, lang, found.params);
+  }
+  return { errors, fieldErrors };
+}
 
 export function isBookingErrorCode(value: unknown): value is BookingErrorCode {
   return typeof value === "string" && (BOOKING_ERROR_CODES as readonly string[]).includes(value);

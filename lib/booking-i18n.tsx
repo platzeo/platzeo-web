@@ -6,7 +6,9 @@ import type { ReactNode } from "react";
 import {
   BOOKING_ERROR_MESSAGES,
   bookingErrorMessage,
+  bookingFieldErrorMessage,
   isBookingErrorCode,
+  isBookingFieldErrorCode,
   resolveBookingLang,
   type BookingErrorCode,
   type BookingErrorMessages,
@@ -328,6 +330,43 @@ export function translateBookingError(err: unknown, lang: string | null | undefi
   if (typeof e.error === "string" && e.error.trim()) return e.error;
   if (typeof err === "string" && err.trim()) return err;
   return bookingErrorMessage("INTERNAL_ERROR", l);
+}
+
+/**
+ * Per-field messages of a `VALIDATION_FAILED` answer, in the page language.
+ *
+ * The server sends `fieldErrors` (field -> { code, params }) and `errors`
+ * (field -> message in the restaurant's language). The code is translated
+ * here, so an embed that runs in another language than the restaurant's
+ * shows its own; an answer without codes falls back to the server's text.
+ */
+export function translateBookingFieldErrors(
+  body: unknown,
+  lang: string | null | undefined,
+): Record<string, string> {
+  const b = (typeof body === "object" && body !== null ? body : {}) as {
+    fieldErrors?: unknown;
+    errors?: unknown;
+  };
+  const out: Record<string, string> = {};
+  if (b.errors && typeof b.errors === "object") {
+    for (const [field, message] of Object.entries(b.errors as Record<string, unknown>)) {
+      if (typeof message === "string" && message.trim()) out[field] = message;
+    }
+  }
+  if (b.fieldErrors && typeof b.fieldErrors === "object") {
+    for (const [field, value] of Object.entries(b.fieldErrors as Record<string, unknown>)) {
+      const entry = (typeof value === "object" && value !== null ? value : {}) as {
+        code?: unknown;
+        params?: unknown;
+      };
+      if (!isBookingFieldErrorCode(entry.code)) continue;
+      const params =
+        entry.params && typeof entry.params === "object" ? (entry.params as BookingErrorParams) : undefined;
+      out[field] = bookingFieldErrorMessage(entry.code, lang, params);
+    }
+  }
+  return out;
 }
 
 export function formatBookingDate(dateStr: string, lang: BookingLang): string {
