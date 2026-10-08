@@ -3,11 +3,13 @@ import { cookies } from "next/headers";
 import { z } from "zod";
 import {
   GUEST_SESSION_COOKIE,
+  GUEST_SIGNUP_COOKIE,
   consumeAuthToken,
   createGuestSession,
   guestCookieOptions,
 } from "@/lib/guest-auth";
-import { clientIp, rateLimit } from "@/lib/security";
+import { clientIp } from "@/lib/security";
+import { rateLimitDb } from "@/lib/api-rate-limit";
 
 const schema = z.object({
   token: z.string().min(1),
@@ -16,7 +18,7 @@ const schema = z.object({
 
 export async function POST(request: NextRequest) {
   const ip = clientIp(request);
-  const rl = rateLimit(`my:magic-consume:ip:${ip}`, 30, 60_000);
+  const rl = await rateLimitDb(`my:magic-consume:ip:${ip}`, 30, 60_000);
   if (!rl.ok) {
     return Response.json(
       { error: "too_many_requests" },
@@ -36,20 +38,29 @@ export async function POST(request: NextRequest) {
     return Response.json({ error: "invalid_token" }, { status: 400 });
   }
 
+  const cookieStore = await cookies();
+  const signupProof = cookieStore.get(GUEST_SIGNUP_COOKIE)?.value ?? null;
+
   const requestedPurpose = parsed.data.purpose ?? "magic";
-  let accountId = await consumeAuthToken(parsed.data.token, requestedPurpose);
+  let accountId = await consumeAuthToken(parsed.data.token, requestedPurpose, {
+    signupProof,
+  });
   // A verify token should also work for first-time log-in.
   if (!accountId && requestedPurpose === "magic") {
-    accountId = await consumeAuthToken(parsed.data.token, "verify");
+    accountId = await consumeAuthToken(parsed.data.token, "verify", {
+      signupProof,
+    });
   }
   if (!accountId) {
     return Response.json({ error: "invalid_token" }, { status: 400 });
+  }
+  if (signupProof) {
+    cookieStore.set(GUEST_SIGNUP_COOKIE, "", guestCookieOptions(0));
   }
 
   const userAgent = request.headers.get("user-agent") ?? undefined;
   const sessionToken = await createGuestSession(accountId, userAgent);
 
-  const cookieStore = await cookies();
   cookieStore.set(
     GUEST_SESSION_COOKIE,
     sessionToken,

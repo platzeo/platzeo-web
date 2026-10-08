@@ -1,15 +1,21 @@
 import { type NextRequest } from "next/server";
+import { cookies } from "next/headers";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { guestAccounts } from "@/lib/db/schema";
 import {
+  GUEST_SIGNUP_COOKIE,
+  GUEST_SIGNUP_COOKIE_MAX_AGE,
   findOrCreateGuestAccount,
+  guestCookieOptions,
+  guestSignupProof,
   issueMagicLinkToken,
 } from "@/lib/guest-auth";
 import { sendGuestMagicLinkEmail } from "@/lib/email";
-import { clientIp, rateLimit } from "@/lib/security";
+import { clientIp } from "@/lib/security";
+import { rateLimitDb } from "@/lib/api-rate-limit";
 
 const signupSchema = z.object({
   email: z.string().email(),
@@ -21,7 +27,7 @@ const signupSchema = z.object({
 
 export async function POST(request: NextRequest) {
   const ip = clientIp(request);
-  const rl = rateLimit(`my:signup:ip:${ip}`, 10, 60 * 60_000);
+  const rl = await rateLimitDb(`my:signup:ip:${ip}`, 10, 60 * 60_000);
   if (!rl.ok) {
     return Response.json(
       { error: "too_many_requests" },
@@ -73,15 +79,25 @@ export async function POST(request: NextRequest) {
       .update(guestAccounts)
       .set({ passwordHash })
       .where(eq(guestAccounts.id, accountId));
+
+    // The password only survives the verification when the link is opened
+    // in this browser (markEmailProven in lib/guest-auth.ts).
+    const cookieStore = await cookies();
+    cookieStore.set(
+      GUEST_SIGNUP_COOKIE,
+      guestSignupProof(accountId, passwordHash),
+      guestCookieOptions(GUEST_SIGNUP_COOKIE_MAX_AGE),
+    );
   }
 
   // Send email verification magic link. We deliberately do NOT issue a
   // session cookie here - the caller must click the link to prove they
-  // own the address before being logged in.
+  // own the address before being logged in. Until then the password does
+  // not work either (login route).
   try {
     const verifyToken = await issueMagicLinkToken(accountId, "verify");
     const baseUrl = process.env.AUTH_URL || "http://localhost:3000";
-    const loginUrl = `${baseUrl}/my/magic/${verifyToken}`;
+    const loginUrl = `${baseUrl}/my/magic/${verifyToken}?purpose=verify`;
     sendGuestMagicLinkEmail({
       email,
       firstName: data.firstName,

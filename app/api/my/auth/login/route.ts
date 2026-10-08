@@ -7,10 +7,17 @@ import { db } from "@/lib/db";
 import { guestAccounts } from "@/lib/db/schema";
 import {
   GUEST_SESSION_COOKIE,
+  GUEST_SIGNUP_COOKIE,
+  GUEST_SIGNUP_COOKIE_MAX_AGE,
   createGuestSession,
+  guestAccountIsVerified,
   guestCookieOptions,
+  guestSignupProof,
+  issueMagicLinkToken,
 } from "@/lib/guest-auth";
-import { clientIp, rateLimit } from "@/lib/security";
+import { sendGuestMagicLinkEmail } from "@/lib/email";
+import { appBaseUrl, clientIp } from "@/lib/security";
+import { rateLimitDb } from "@/lib/api-rate-limit";
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -19,7 +26,7 @@ const loginSchema = z.object({
 
 export async function POST(request: NextRequest) {
   const ip = clientIp(request);
-  const rlIp = rateLimit(`my:login:ip:${ip}`, 20, 60_000);
+  const rlIp = await rateLimitDb(`my:login:ip:${ip}`, 20, 60_000);
   if (!rlIp.ok) {
     return Response.json(
       { error: "too_many_requests" },
@@ -40,7 +47,7 @@ export async function POST(request: NextRequest) {
   }
 
   const email = parsed.data.email.trim().toLowerCase();
-  const rlEmail = rateLimit(`my:login:email:${email}`, 10, 15 * 60_000);
+  const rlEmail = await rateLimitDb(`my:login:email:${email}`, 10, 15 * 60_000);
   if (!rlEmail.ok) {
     return Response.json(
       { error: "too_many_requests" },
@@ -51,7 +58,10 @@ export async function POST(request: NextRequest) {
   const [account] = await db
     .select({
       id: guestAccounts.id,
+      firstName: guestAccounts.firstName,
+      locale: guestAccounts.locale,
       passwordHash: guestAccounts.passwordHash,
+      emailVerifiedAt: guestAccounts.emailVerifiedAt,
     })
     .from(guestAccounts)
     .where(eq(guestAccounts.email, email))
@@ -66,10 +76,40 @@ export async function POST(request: NextRequest) {
     return Response.json({ error: "invalid_credentials" }, { status: 401 });
   }
 
+  const cookieStore = await cookies();
+
+  // A password alone is not enough while nobody has proven the address:
+  // anyone can register an address that is not theirs with a password of
+  // their own. The caller knows the password, so saying what is missing
+  // reveals nothing new; they get a fresh confirmation link (three an hour).
+  if (!guestAccountIsVerified(account)) {
+    cookieStore.set(
+      GUEST_SIGNUP_COOKIE,
+      guestSignupProof(account.id, account.passwordHash),
+      guestCookieOptions(GUEST_SIGNUP_COOKIE_MAX_AGE),
+    );
+    const rlVerify = await rateLimitDb(`my:verify-mail:${email}`, 3, 60 * 60_000);
+    if (rlVerify.ok) {
+      try {
+        const verifyToken = await issueMagicLinkToken(account.id, "verify");
+        sendGuestMagicLinkEmail({
+          email,
+          firstName: account.firstName,
+          loginUrl: `${appBaseUrl()}/my/magic/${verifyToken}?purpose=verify`,
+          lang: account.locale,
+        }).catch((err) =>
+          console.error("[guest login] verification mail failed:", err),
+        );
+      } catch (err) {
+        console.error("[guest login] issue verify token failed:", err);
+      }
+    }
+    return Response.json({ error: "email_not_verified" }, { status: 403 });
+  }
+
   const userAgent = request.headers.get("user-agent") ?? undefined;
   const sessionToken = await createGuestSession(account.id, userAgent);
 
-  const cookieStore = await cookies();
   cookieStore.set(
     GUEST_SESSION_COOKIE,
     sessionToken,

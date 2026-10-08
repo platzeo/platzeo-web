@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { eq, and, sql } from "drizzle-orm";
+import { eq, and, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   guests,
@@ -107,12 +107,15 @@ export async function issueCard(input: IssueCardInput): Promise<IssuedCard> {
   // are the arbiter: the loser's insert is a no-op and it re-selects the
   // winner's row, which keeps the call idempotent.
   const result = await db.transaction(async (tx) => {
-    // Look up the cross-restaurant guest account
+    // Look up the cross-restaurant guest account. Only an account whose
+    // address has been proven gets the card: anyone can register an address
+    // that is not theirs. An unverified account is linked when it verifies
+    // (linkGuestRecordsToAccount in lib/guest-auth.ts).
     let accountId: string | null = null;
     const [account] = await tx
       .select({ id: guestAccounts.id })
       .from(guestAccounts)
-      .where(eq(guestAccounts.email, email))
+      .where(and(eq(guestAccounts.email, email), isNotNull(guestAccounts.emailVerifiedAt)))
       .limit(1);
     if (account) accountId = account.id;
 
