@@ -36,6 +36,13 @@ import {
 // To deliberately overwrite specific articles with the seed text (e.g. after
 // fixing outdated content here), pass their slugs:
 //   npx tsx lib/db/seed-docs.ts --update iframe-embed,js-widget
+// `--update all` overwrites every article and the category texts, and
+// deletes the articles listed in RETIRED_ARTICLES.
+//
+// The script itself only writes to the local databases. For any other
+// database, `--sql` prints the statements of `--update all` and touches
+// nothing; a person reviews the output and runs it where it belongs:
+//   npx tsx lib/db/seed-docs.ts --sql > docs-update.sql
 
 type SeedArticle = {
   slug: string;
@@ -64,7 +71,7 @@ const CATEGORIES: SeedCategory[] = [
         slug: "account-anlegen",
         title: "Account anlegen & erstes Restaurant",
         summary:
-          "In unter fünf Minuten vom Signup bis zur aktiven Buchungsseite.",
+          "Von der Registrierung bis zur aktiven Buchungsseite.",
         body: `# Willkommen bei platzeo.de
 
 Dieser Leitfaden führt Sie vom Erstellen Ihres Accounts bis zur ersten angenommenen Reservierung.
@@ -79,27 +86,27 @@ Mit der Registrierung beginnt die kostenlose Testphase von ${TRIAL_DAYS} Tagen. 
 
 ## 2. Restaurant-Grunddaten
 
-Nach dem ersten Login landen Sie im Admin-Dashboard. Unter **Einstellungen → Restaurant** hinterlegen Sie:
+Nach der ersten Anmeldung landen Sie im Dashboard des Admins. Die Grunddaten pflegen Sie hier:
 
-- Name, Adresse und Kontakt
-- Primärfarbe und Logo (für Buchungsseite und Wallet-Pässe)
-- Standard-Sprache (Deutsch oder Englisch)
+- **Einstellungen → Profil**: Name, Beschreibung, Adresse, Telefon, E-Mail und die Web-Adresse Ihrer Buchungsseite
+- **Buchungsseite → Design & Layout**: Primärfarbe, Logo und Hero-Bild
+- **Buchungsseite → Inhalte & Texte**: Sprache der Buchungsseite (Deutsch oder Englisch)
 
 ## 3. Öffnungszeiten & Schichten
 
-Öffnungszeiten sind die Grundlage für alle Verfügbarkeiten. Legen Sie unter **Einstellungen → Öffnungszeiten** pro Wochentag an:
+Öffnungszeiten sind die Grundlage für alle Verfügbarkeiten. Legen Sie unter **Einstellungen → Öffnungszeiten** an:
 
-1. Mittags- und Abendservice getrennt als Schichten
-2. Letzte Annahmezeit pro Schicht
-3. Pausen oder geschlossene Tage
+1. Pro Wochentag den Mittags- und Abendservice getrennt als Schichten
+2. Ruhetage als *Geschlossen*
+3. Einzelne geschlossene Tage wie Feiertage oder Betriebsferien unter *Geschlossene Tage*
 
 ## 4. Tische anlegen
 
-Unter **Tische** können Sie pro Bereich (z. B. *Innen*, *Terrasse*) Tische mit Kapazität hinzufügen. Der visuelle Grundriss-Editor hilft beim Positionieren.
+Unter **Einstellungen → Tische & Raumplan** legen Sie Bereiche (z. B. *Innen*, *Terrasse*) und Tische mit ihrer Personenzahl an und stellen die Tische auf den Raumplan. Dieselbe Seite erreichen Sie über **Tische → Verwalten**.
 
-## 5. Buchungsseite aktivieren
+## 5. Buchungsseite prüfen
 
-Sobald Öffnungszeiten und Tische stehen, öffnen Sie Ihre öffentliche Buchungsseite unter \`ihr-slug.platzeo.de\`. Die Seite ist sofort live.
+Ihre öffentliche Buchungsseite liegt unter \`ihr-slug.platzeo.de\` und ist von Anfang an online. Buchbare Uhrzeiten zeigt sie, sobald Öffnungszeiten und Tische eingetragen sind.
 
 ## Nächste Schritte
 
@@ -111,10 +118,10 @@ Sobald Öffnungszeiten und Tische stehen, öffnen Sie Ihre öffentliche Buchungs
         slug: "oeffnungszeiten",
         title: "Öffnungszeiten und Schichten einrichten",
         summary:
-          "Wochenplan, Schichten, letzte Annahmezeit und geschlossene Tage.",
+          "Wochenplan, Schichten, letzte buchbare Uhrzeit und geschlossene Tage.",
         body: `# Öffnungszeiten und Schichten
 
-Öffnungszeiten steuern, wann Gäste reservieren können und welche Slots Ihre Buchungsseite anzeigt.
+Öffnungszeiten steuern, wann Gäste reservieren können und welche Uhrzeiten Ihre Buchungsseite anzeigt.
 
 ## Schichten verstehen
 
@@ -123,79 +130,86 @@ Eine *Schicht* ist ein durchgehender Servicezeitraum. Typische Konfigurationen:
 - Mittagsservice 12:00 – 14:30
 - Abendservice 18:00 – 22:30
 
-Innerhalb einer Schicht werden Slots im Intervall Ihrer **Slot-Intervall**-Einstellung angeboten (z. B. alle 30 Minuten).
+Jede Schicht hat eine Bezeichnung und eine Zeit von/bis. Endet sie nach Mitternacht, setzen Sie den Haken *Endet am Folgetag*. Innerhalb einer Schicht werden Uhrzeiten im Abstand des Feldes **Zeitslot-Intervall (Min.)** angeboten (Standard: alle 30 Minuten). Das Intervall stellen Sie unter **Einstellungen → Buchungseinstellungen** ein.
+
+Das Feld *Plätze* (oder *Tische*) einer Schicht wird gespeichert, begrenzt die Online-Buchung derzeit aber nicht: Ob eine Uhrzeit buchbar ist, hängt von den freien Tischen ab.
 
 ## Pro Wochentag
 
-Unter **Einstellungen → Öffnungszeiten** setzen Sie für jeden Wochentag eine oder mehrere Schichten. Ruhetage markieren Sie als *geschlossen*.
+Unter **Einstellungen → Öffnungszeiten** legen Sie für jeden Wochentag eine oder mehrere Schichten an. Einen Ruhetag stellen Sie mit dem Schalter vor dem Wochentag auf *Geschlossen*. Seine Schichten bleiben gespeichert und sind beim Öffnen wieder da. Eine einzelne Schicht setzen Sie mit *Pausiert* aus.
 
-## Letzte Annahme
+## Letzte buchbare Uhrzeit
 
-Die *Letzte Annahmezeit* legt fest, wann der letzte Slot einer Schicht buchbar ist. Gäste, die später kommen wollen, sehen diesen Slot nicht mehr.
+Eine eigene Einstellung dafür gibt es nicht. Die letzte buchbare Uhrzeit ergibt sich aus dem Ende der Schicht abzüglich der Aufenthaltsdauer: Endet der Abendservice um 22:30 Uhr und beträgt die Aufenthaltsdauer 90 Minuten, ist 21:00 Uhr die letzte Uhrzeit. Die Aufenthaltsdauer stellen Sie unter **Einstellungen → Buchungseinstellungen** ein, auf Wunsch je Personenzahl.
 
 ## Vorlaufzeit
 
-Zwei Stellschrauben steuern, wie spät noch gebucht werden darf:
+Zwei Felder unter **Einstellungen → Buchungseinstellungen** steuern, wie kurzfristig und wie weit im Voraus Gäste buchen können:
 
-- **Mindest-Vorlaufzeit** (Stunden) – Default 2 Stunden
-- **Maximale Vorlaufzeit** (Tage) – Default 60 Tage
+- **Frühestmögliche Buchung (Std.)** – Mindestabstand zwischen Buchung und Termin, Standard 2 Stunden
+- **Max. Buchungsfenster (Tage)** – so weit im Voraus ist buchbar, Standard 60 Tage
 
-## Sonderfälle
+## Geschlossene Tage
 
-Feiertage und Sonderöffnungszeiten pflegen Sie über die *Ausnahmen*-Liste: Datum + Zeiten oder *geschlossen*. Ausnahmen überschreiben die Wochenregel.`,
+Feiertage, Betriebsferien oder eine geschlossene Gesellschaft tragen Sie unter den Wochentagen bei *Geschlossene Tage* ein: erster Tag, letzter Tag und ein Hinweis, den nur Sie sehen. Für einen einzelnen Tag reicht das erste Datum. An diesen Tagen können Gäste nicht online reservieren. Bestehende Reservierungen bleiben erhalten, und Ihr Team kann weiter von Hand Reservierungen eintragen.
+
+Abweichende Öffnungszeiten für ein einzelnes Datum lassen sich nicht hinterlegen.`,
       },
       {
         slug: "tische-bereiche",
         title: "Tische und Bereiche definieren",
         summary:
-          "Bereiche (Innen, Terrasse), Kapazitäten, Kombinierbarkeit und Grundriss.",
+          "Bereiche (Innen, Terrasse), Kapazitäten, Kombinierbarkeit und Raumplan.",
         body: `# Tische und Bereiche
+
+Tische und Bereiche richten Sie unter **Einstellungen → Tische & Raumplan** ein. Dorthin kommen Sie auch über **Tische → Verwalten**.
 
 ## Bereiche
 
-Ein *Bereich* gruppiert Tische mit ähnlichen Eigenschaften, z. B. *Innen*, *Terrasse*, *Bar*. Unter **Tische → Bereiche** legen Sie sie an und sortieren sie.
+Ein *Bereich* gruppiert Tische, z. B. *Innen*, *Terrasse*, *Bar*. In der Liste *Bereiche* legen Sie Bereiche an und benennen sie um. Löschen lässt sich ein Bereich, sobald ihm kein Tisch mehr zugeordnet ist.
 
 ## Tisch-Eigenschaften
 
 Jeder Tisch hat:
 
-- Name (Anzeige intern + optional öffentlich)
-- Kapazität (min / max Gäste)
-- Form (rund, rechteckig, quadratisch)
-- Optionaler Turnover (Standarddauer pro Sitzung)
+- Name und Bereich
+- Kapazität (Min. und Max. Personen)
+- Form (eckig oder rund) und Größe (S, M, L oder eigene Maße)
+- *Online buchbar*: ob Gäste den Tisch über die Buchungsseite bekommen können
+- Tags wie *Fensterplatz*, nach denen Ihr Team beim Eintragen einer Reservierung filtern kann
+
+Die Aufenthaltsdauer gilt für das ganze Restaurant (**Einstellungen → Buchungseinstellungen**), nicht je Tisch.
 
 ## Kombinierbare Tische
 
-Zwei oder mehr Tische können zu einer größeren Einheit zusammengelegt werden. Das System erkennt automatisch: Ist der Kombi-Tisch gebucht, werden die Einzeltische blockiert (und umgekehrt).
+Im Tisch legen Sie unter *Kombinierbar mit* fest, mit welchen Tischen er zusammengestellt werden kann und wie viele Plätze dabei wegfallen. Trägt Ihr Team eine Reservierung ein, schlägt die Tischauswahl passende Kombinationen vor. Eine Reservierung auf einer Kombination belegt alle beteiligten Tische.
 
-## Grundriss-Editor
+## Raumplan
 
-Unter **Tische → Grundriss** positionieren Sie Tische per Drag-and-Drop auf einem Canvas. Wände, Trennelemente und Beschriftungen helfen dem Team, sich zu orientieren. Der Grundriss ist identisch in der Web-Admin und in der Staff-App.
+In der Ansicht *Raumplan* derselben Seite setzen Sie die Tische auf den Plan und ziehen sie an ihren Platz. Wände, Trennlinien, Türen und Beschriftungen helfen dem Team, sich zu orientieren. Derselbe Raumplan erscheint unter **Tische** und in der Staff-App. Mehr dazu unter [Raumplan-Editor](/dokumentation/floor-plan-editor).
 
-## Tischwarnung
+## Tisch-Warnung
 
-Das Feld *Tischwarnung (Minuten)* zeigt auf der Tisch-Ansicht ein Warnsymbol, wenn ein Tisch länger als die eingestellte Zeit über seine Plan-Dauer hinaus besetzt ist.`,
+Das Feld *Tisch-Warnung (Min.)* unter **Einstellungen → Buchungseinstellungen** wirkt bei der Tischauswahl für eine Reservierung oder einen Walk-in: Beginnt an einem Tisch innerhalb dieser Zeit nach dem geplanten Ende schon die nächste Reservierung, zeigt die Auswahl einen Hinweis mit deren Uhrzeit (*Folge-Res.*). Standard sind 30 Minuten, mit 0 schalten Sie den Hinweis aus.`,
       },
       {
         slug: "buchungsseite-aktivieren",
         title: "Buchungsseite aktivieren",
         summary:
-          "Öffentliche URL, Aktivierungs-Toggle und Deaktivierungs-Hinweis.",
+          "Öffentliche Adresse, Online-Buchung ein- und ausschalten, Hinweis bei ausgeschalteter Buchung.",
         body: `# Buchungsseite aktivieren
 
 Jedes Restaurant erhält automatisch eine öffentliche Buchungsseite unter \`ihr-slug.platzeo.de\`.
 
-## Slug ändern
+## Web-Adresse ändern
 
-Der Slug ist in den URLs enthalten. Änderungen unter **Einstellungen → Restaurant** schlagen auf die Buchungsseite und alle Embed-Integrationen durch.
+Der Slug ist der Teil vor \`.platzeo.de\`. Sie ändern ihn unter **Einstellungen → Profil** im Feld *Web-Adresse*. Die bisherige Adresse leitet danach noch 12 Monate auf die neue weiter. So lange funktionieren Links in bereits versendeten E-Mails, gedruckte QR-Codes und eingebettete Formulare weiter. Tauschen Sie die Adresse in dieser Zeit überall aus, wo Sie sie selbst eingetragen haben: auf Ihrer Website, im WordPress-Plugin und auf Drucksachen. Zugriffe über die API werden nicht weitergeleitet.
 
-## Aktiv / Inaktiv
+## Online-Buchung ein- und ausschalten
 
-Unter **Buchungsseite → Status** schalten Sie die Seite auf *aktiv* oder *inaktiv*. Eine inaktive Seite zeigt einen konfigurierbaren Hinweistext (**Einstellungen → Deaktivierungs-Hinweis**) und nimmt keine Reservierungen an.
+Auf der Seite **Buchungsseite** steht oben der Schalter *Online buchbar*. Ausgeschaltet nimmt die Seite keine Reservierungen an, auch nicht im eingebetteten Formular auf Ihrer Website. Gäste sehen stattdessen einen Hinweis mit Ihrer Telefonnummer. Den Text dazu schreiben Sie auf derselben Seite unter *Nachricht bei Deaktivierung*. Bestehende Reservierungen bleiben erhalten.
 
-## Custom Domain
-
-Eine eigene Domain wie \`reservierung.ihr-restaurant.de\` ist in jedem Tarif möglich. Sie können sie nicht selbst einstellen: Der Support richtet sie auf Anfrage ein und unterstützt bei DNS und SSL-Zertifikat.`,
+Ein Restaurant, das Sie später zu Ihrer Organisation hinzufügen, startet mit ausgeschalteter Buchungsseite. Sie schalten sie ein, sobald Öffnungszeiten und mindestens ein Tisch eingetragen sind.`,
       },
     ],
   },
@@ -211,36 +225,38 @@ Eine eigene Domain wie \`reservierung.ihr-restaurant.de\` ist in jedem Tarif mö
         slug: "reservierungsfluss",
         title: "Reservierungsfluss verstehen",
         summary:
-          "Vom eingehenden Online-Booking bis zum Check-out, inkl. Status-Lebenszyklus.",
+          "Von der Online-Buchung bis zum abgeschlossenen Besuch, mit allen Status.",
         body: `# Reservierungsfluss
 
-## Status-Lebenszyklus
+## Status
 
-Jede Reservierung durchläuft folgende Status:
+Jede Reservierung hat einen dieser Status:
 
-1. **pending** – Gast hat reserviert, Restaurant hat noch nicht bestätigt. Nur im *Request*-Modus relevant.
-2. **confirmed** – Bestätigt, Platz reserviert.
-3. **seated** – Gast sitzt am Tisch.
-4. **completed** – Service beendet, Tisch ist wieder frei.
-5. **cancelled** – Durch Gast oder Restaurant storniert.
-6. **no_show** – Gast ist nicht erschienen.
+1. **Anfrage** – Der Gast hat reserviert, die Reservierung ist aber noch nicht bestätigt: im Anfragemodus, bis das Restaurant entscheidet, oder bei eingeschalteter E-Mail-Verifizierung, bis der Gast seine Adresse bestätigt hat.
+2. **Bestätigt** – Der Platz ist reserviert.
+3. **Am Tisch** – Der Gast sitzt.
+4. **Abgeschlossen** – Der Besuch ist beendet, der Tisch wieder frei.
+5. **Storniert** – Vom Gast oder vom Restaurant abgesagt.
+6. **No-Show** – Der Gast ist nicht erschienen.
 
-## Instant vs. Request
+Einen Schritt, der versehentlich gesetzt wurde, nehmen Sie in den Details der Reservierung zurück, zum Beispiel mit *Platzierung zurücknehmen* oder *Stornierung zurücknehmen*.
 
-Unter **Einstellungen → Buchung** wählen Sie den Bestätigungsmodus:
+## Sofortbestätigung oder Anfragemodus
 
-- **Instant** – Reservierung ist sofort bestätigt.
-- **Request** – Jede Buchung landet als \`pending\` im Dashboard und muss manuell bestätigt werden.
+Unter **Einstellungen → Buchungseinstellungen** wählen Sie den *Bestätigungsmodus*:
 
-Sie können den Request-Modus auch nur *ab einer bestimmten Gästezahl* aktivieren, z. B. Gruppen ab 6 Personen.
+- **Sofortbestätigung** – Die Reservierung ist sofort bestätigt.
+- **Anfragemodus (manuelle Freigabe)** – Jede Buchung geht als *Anfrage* ein und wartet auf Ihre Entscheidung: *Bestätigen* oder *Ablehnen*.
+
+Mit *Große Gruppen nur auf Anfrage* gilt der Anfragemodus nur oberhalb einer Personenzahl, die Sie festlegen, z. B. für Gruppen ab 7 Personen.
 
 ## Benachrichtigungen
 
-Gäste erhalten automatisch Bestätigungen per E-Mail. Änderungen am Status (Bestätigung, Stornierung) lösen ebenfalls E-Mails aus.
+Gäste erhalten automatisch E-Mails: die Bestätigung (im Anfragemodus zuerst den Eingang der Anfrage), eine Nachricht bei Ablehnung oder Stornierung, eine Nachricht, wenn Ihr Team Datum oder Uhrzeit ändert, und am Tag vor dem Besuch eine Erinnerung.
 
 ## Im Admin
 
-Im Kalender ([/admin/calendar](/admin/calendar)) sehen Sie alle Reservierungen als Tages-, Wochen- oder Monatssicht. Ein Klick auf eine Reservierung öffnet das Detail-Panel mit allen Aktionen.`,
+Im [Kalender](/admin/calendar) sehen Sie die Reservierungen in den Ansichten *Tag*, *Woche*, *Monat* und *Belegung*, unter **Reservierungen** als Liste. Ein Klick auf eine Reservierung öffnet die Details mit allen Aktionen.`,
       },
       {
         slug: "manuelle-buchung",
@@ -249,51 +265,56 @@ Im Kalender ([/admin/calendar](/admin/calendar)) sehen Sie alle Reservierungen a
           "Telefonreservierungen, Laufkundschaft und Sonderfälle schnell erfassen.",
         body: `# Manuelle Buchungen anlegen
 
-Nicht jede Reservierung kommt online. Für Telefon- und Spontangäste stehen zwei Wege zur Verfügung.
+Nicht jede Reservierung kommt online. Für Telefon- und Spontangäste stehen zwei Wege zur Verfügung. Beide Schaltflächen finden Sie oben rechts auf dem Dashboard, im Kalender, in der Reservierungsliste und auf der Seite **Tische**.
 
 ## Neue Reservierung
 
-Button *+ Neue Reservierung* (oben rechts im Admin) öffnet ein Formular:
+Die Schaltfläche *Reservierung* öffnet das Formular *Neue Reservierung anlegen*:
 
-1. Datum, Uhrzeit, Gästezahl
-2. Gast anlegen oder aus Profilen auswählen
-3. Optional: Anlass, Notizen, Tags
-4. Tisch zuweisen oder offen lassen (Auto-Zuweisung)
+1. Datum, Uhrzeit, Personenzahl
+2. Name des Gastes, dazu E-Mail oder Telefon (eines von beiden genügt). Ist die E-Mail-Adresse schon bekannt, wird die Reservierung diesem Gast zugeordnet.
+3. Kanal (Telefon, Walk-in oder Online), optional Anlass und Notizen
+4. Tisch auswählen oder bei *Automatisch* bleiben: dann nimmt platzeo den besten freien Tisch.
 
-Die Reservierung ist sofort \`confirmed\`.
+Die Reservierung wird als *Bestätigt* angelegt. Im Feld *Status* können Sie stattdessen *Anfrage (unbestätigt)* oder *Sofort platziert* wählen. Ist eine E-Mail-Adresse eingetragen, erhält der Gast eine Bestätigung mit dem Link zu seiner Reservierung. Den Versand können Sie im Formular abwählen.
 
 ## Walk-in
 
-Für Laufkundschaft, die bereits am Tisch sitzt, nutzen Sie den Walk-in-Dialog. Der Gast bekommt keinen E-Mail-Flow; Start- und Endzeit basieren auf *jetzt*.
+Für Gäste ohne Reservierung öffnet die Schaltfläche *Walk-in* den Dialog *Walk-in platzieren*: Personenzahl und Uhrzeit wählen, einen freien Tisch auswählen, fertig. Der Gast gilt sofort als *Am Tisch*, der Tisch als besetzt. Eine E-Mail wird nicht verschickt.
 
-## Kapazitäts-Check
+## Hinweise beim Eintragen
 
-Wenn kein Tisch passt, warnt das System. Sie können trotzdem bestätigen (*Kapazität ignorieren*), Übersetzung: die Reservierung wird angenommen, auch wenn kein freier Tisch verfügbar ist.`,
+Liegt der Termin an einem Ruhetag, außerhalb der Öffnungszeiten oder in der Vergangenheit, zeigt das Formular einen Hinweis. Anlegen können Sie die Reservierung trotzdem.
+
+Einen belegten Tisch vergibt platzeo dagegen nicht doppelt. Ist zur gewählten Uhrzeit kein passender Tisch frei, nennt das Formular die nächste freie Uhrzeit. Eine Gruppe, für die kein einzelner Tisch groß genug ist, wird ohne Tisch eingetragen. Tisch oder Kombination weisen Sie danach in der Reservierung zu.`,
       },
       {
         slug: "gaesteprofile",
         title: "Gästeprofile und Notizen",
         summary:
-          "Stammgäste erkennen, Präferenzen und Notizen dauerhaft speichern.",
+          "Stammgäste erkennen, Notizen und Besuche im Blick behalten.",
         body: `# Gästeprofile
 
-platzeo.de legt zu jeder Reservierung ein Gastprofil an. Existiert die E-Mail bereits, werden alle Buchungen verknüpft.
+platzeo.de legt zu jeder Reservierung ein Gästeprofil an. Ist die E-Mail-Adresse schon bekannt, wird die neue Reservierung demselben Gast zugeordnet.
 
 ## Was wird gespeichert
 
 - Name, E-Mail, Telefon
 - Notizen (intern)
-- Tags (z. B. *Allergiker*, *VIP*)
-- Besuchshistorie mit allen vergangenen Reservierungen
-- Durchschnittliche Gruppengröße und Gesamtanzahl an Besuchen
+- ob der Gast den Newsletter abonniert hat
+- alle Reservierungen des Gastes
+- Statistik: Reservierungen, Besuche, Personen im Schnitt, No-Shows und Stornierungen
+- die Treuekarte, wenn der Gast eine hat
 
-## Tags verwalten
+## Gäste finden
 
-Unter **Gäste → Tags** legen Sie Tags an und vergeben Farben. Tags filtern die Gästeliste und können Reservierungen direkt zugeordnet werden.
+Unter **Gäste** suchen Sie nach Name, E-Mail oder Telefon. Die Filter *Stammgäste*, *Treueprogramm* und *No-Shows* grenzen die Liste ein. Ein Klick auf einen Gast öffnet sein Profil. Dort ändern Sie auch Name, Kontaktdaten und Notizen.
 
 ## DSGVO und Löschung
 
-Gäste können unter [/my](/my) selbst Datenexport und Löschung anfordern. Alternativ löscht das Personal ein Profil unter **Gäste → Detail → Löschen**; personenbezogene Daten werden anonymisiert, die Reservierungshistorie bleibt für Statistik erhalten.`,
+Im Profil stehen zwei Funktionen für Anfragen nach der DSGVO. Mit *Daten exportieren* laden Inhaber und Manager alles herunter, was zu dem Gast gespeichert ist (CSV oder JSON). *Gast löschen* können nur Inhaber: Name, Kontaktdaten und Notizen werden entfernt, die Reservierungen bleiben ohne Personenbezug für die Statistik erhalten.
+
+Ohne weiteren Besuch und ohne weitere Buchung anonymisiert platzeo Gästedaten automatisch nach ${GUEST_RETENTION_MONTHS} Monaten. Einzelheiten stehen unter [DSGVO: Export und Löschung](/dokumentation/dsgvo-export-loeschung).`,
       },
       {
         slug: "no-shows-stornos",
@@ -304,79 +325,92 @@ Gäste können unter [/my](/my) selbst Datenexport und Löschung anfordern. Alte
 
 ## Stornierung durch den Gast
 
-Jede Bestätigungsmail enthält einen persönlichen Link zum Stornieren oder Ändern der Reservierung. Intern wird die Reservierung auf \`cancelled\` gesetzt, der Tisch wird frei.
+Jede Bestätigungsmail enthält einen persönlichen Link, über den der Gast seine Reservierung ansehen und bis zu ihrem Beginn stornieren kann. Ändern kann er sie dort nicht, dafür meldet er sich im Restaurant. Nach der Stornierung steht die Reservierung auf *Storniert*, und der Gast erhält eine Bestätigung per E-Mail.
 
 ## Stornierung durch das Restaurant
 
-Im Detailpanel einer Reservierung finden Sie *Stornieren*. Ein optionaler Grund wird in den Notizen gespeichert, der Gast erhält eine Stornomail.
+In den Details einer Reservierung finden Sie *Stornieren*, bei einer Anfrage *Ablehnen*. platzeo fragt vorher nach. Ist eine E-Mail-Adresse hinterlegt, erhält der Gast eine Nachricht. Einen Grund können Sie dabei nicht angeben. Mit *Stornierung zurücknehmen* ist die Reservierung wieder bestätigt.
 
 ## No-Show markieren
 
-Ist der Gast zur Zeit nicht erschienen, markieren Sie die Reservierung als \`no_show\`. Vorteil: die Kennzahl taucht in der Analytics auf, und das Gastprofil sammelt No-Show-Markierungen – hilft bei wiederholten Mustern.
+Ist der Gast nicht erschienen, wählen Sie in den Details *No-Show markieren*. Der No-Show wird im Gästeprofil gezählt und erscheint in den Auswertungen unter **Analytics**. Die Gästeliste hat dafür den Filter *No-Shows*. *No-Show zurücknehmen* macht die Markierung rückgängig.
 
-## Automatische No-Show-Erkennung
+## Keine automatische No-Show-Erkennung
 
-Ab *Tischwarnung (Minuten)* nach der geplanten Startzeit zeigt die Tischansicht eine Warnung. Eine automatische Status-Änderung findet nicht statt – das bleibt manuell, um Fehlalarme zu vermeiden.`,
+Ist die reservierte Uhrzeit vorbei und der Gast noch nicht am Tisch, kennzeichnet das Dashboard die Reservierung als *Verspätet*. Den Status ändert platzeo nicht von selbst: Ob es ein No-Show ist, entscheiden Sie.`,
       },
     ],
   },
 
   {
     slug: "tische",
-    title: "Tische & Grundriss",
+    title: "Tische & Raumplan",
     description:
-      "Tische, Bereiche, Kombis und Live-Status während des Services.",
+      "Tische, Bereiche, Kombinationen und der Tisch-Status während des Service.",
     icon: "Armchair",
     articles: [
       {
         slug: "floor-plan-editor",
-        title: "Grundriss-Editor",
+        title: "Raumplan-Editor",
         summary:
-          "Tische, Wände, Trenner und Labels auf einem Canvas positionieren.",
-        body: `# Grundriss-Editor
+          "Tische, Wände, Trennlinien, Türen und Beschriftungen auf dem Raumplan anordnen.",
+        body: `# Raumplan-Editor
 
-Der Grundriss-Editor unter **Tische → Grundriss** bildet Ihren Gastraum ab.
+Den Raumplan bearbeiten Sie unter **Einstellungen → Tische & Raumplan** in der Ansicht *Raumplan*. Er bildet Ihren Gastraum ab.
 
 ## Elemente
 
-- **Tische** – aus der Tischliste werden Rechtecke oder Kreise; Ziehen positioniert, Rotieren per Handle.
-- **Wände** – durchgezogene Linien.
-- **Trenner** – gestrichelte Linien (z. B. Raumteiler).
-- **Labels** – Textbeschriftungen für Bereiche.
+- **Tische** – Tische, die noch nicht auf dem Plan stehen, erscheinen unter *Nicht platziert*; ein Klick setzt sie auf den Plan. Dort lassen sie sich ziehen, drehen und in der Größe (S, M, L) ändern.
+- **Wand** – durchgezogene Linie.
+- **Trennlinie** – gestrichelte Linie, z. B. für Raumteiler.
+- **Tür**
+- **Bereich** – Fläche für einen Ihrer Bereiche.
+- **Beschriftung** – freier Text.
 
-## Per-Kante-Sitzplätze
+Mit dem *Radiergummi* löschen Sie Elemente. *Raster fängt* richtet Elemente am Raster aus, *Rückgängig* und *Wiederholen* nehmen Schritte zurück oder stellen sie wieder her.
 
-Für rechteckige Tische stellen Sie pro Kante (oben, unten, links, rechts) ein, wieviele Sitzplätze dort sein sollen. Wichtig für korrekte Anzeige in der Staff-App und für kombinierte Tische.
+## Sitzplätze pro Seite
+
+Bei eckigen Tischen legen Sie im Tisch unter *Sitzplätze pro Seite* fest, wie viele Plätze oben, unten, links und rechts stehen. So stimmen die Stühle auf dem Plan mit Ihrem Gastraum überein.
 
 ## Speichern
 
-Änderungen werden lokal gesammelt und mit *Speichern* oben rechts persistiert. Andere Geräte sehen den neuen Grundriss sofort nach dem Laden.`,
+Einen eigenen Speichern-Knopf hat der Raumplan nicht: Jede Änderung wird automatisch gespeichert. Andere Geräte zeigen den neuen Plan, sobald sie ihn neu laden.`,
       },
       {
         slug: "tisch-status",
-        title: "Tisch-Status während des Services",
+        title: "Tisch-Status während des Service",
         summary:
-          "free, reserved, occupied, maintenance – was bedeuten die Farben?",
+          "Frei, Reserviert, Besetzt, Gesperrt: was die Farben bedeuten und wie sich der Status ändert.",
         body: `# Tisch-Status
 
-Im Live-Modus (Tagesansicht) hat jeder Tisch einen Status mit Farbcode:
+Auf der Seite **Tische** (Ansicht *Liste* oder *Raumplan*) hat jeder Tisch einen Status mit Farbe:
 
-- **Free** – neutrales Grau: kein Gast, keine anstehende Reservierung in der nächsten Stunde.
-- **Reserved** – Gelb: Reservierung steht bevor, Tisch noch leer.
-- **Occupied** – Grün: Gast sitzt (\`seated\` Status).
-- **Maintenance** – Rot: Tisch ist manuell gesperrt (z. B. Defekt).
+- **Frei** – Grün: Am Tisch sitzt niemand.
+- **Reserviert** – Ocker: Ihr Team hält den Tisch von Hand frei.
+- **Besetzt** – Blau: Am Tisch sitzen Gäste.
+- **Gesperrt** – Rot: Der Tisch ist außer Betrieb und wird für keine Uhrzeit vergeben.
+
+Im Raumplan zeigt ein besetzter Tisch außerdem, wie viele Minuten der geplanten Aufenthaltsdauer noch bleiben. Ist sie überschritten, steht dort die Überziehung mit Pluszeichen.
+
+## Der Status folgt den Reservierungen
+
+- Wird ein Gast platziert (*Gast erschienen* oder ein Walk-in), sind seine Tische *Besetzt*.
+- Wird der Besuch abgeschlossen, storniert, als No-Show markiert oder an einen anderen Tisch verlegt, sind die Tische wieder *Frei*.
+- An einem Tisch, an dem schon Gäste sitzen, lässt sich niemand zusätzlich platzieren.
 
 ## Aktionen per Klick
 
-Klick auf einen Tisch im Live-Modus öffnet das Aktionsmenü:
+Ein Klick auf einen Tisch öffnet seine Details: wer gerade am Tisch sitzt, die nächste Reservierung und diese Aktionen:
 
-- *Einsetzen* – nächste Reservierung als \`seated\` markieren
-- *Tisch frei* – laufende Reservierung auf \`completed\`
-- *Wartung* – Tisch sperren
+- *Status ändern* – Frei, Reserviert, Besetzt oder Gesperrt von Hand setzen. *Frei* schließt den Besuch ab, der gerade am Tisch sitzt.
+- *Walk-in platzieren* – setzt Gäste ohne Reservierung an diesen Tisch.
+- *Reservierung anlegen* – öffnet das Formular mit diesem Tisch.
+- *Tisch freigeben*
 
-## Kombinierbare Tische
+## Kombinierte Tische
 
-Wird ein Kombi-Tisch genutzt, werden die Einzeltische gesperrt und mit gestricheltem Rahmen angezeigt.`,
+Sitzt eine Gruppe an kombinierten Tischen, sind alle beteiligten Tische besetzt.`,
       },
     ],
   },
@@ -392,83 +426,91 @@ Wird ein Kombi-Tisch genutzt, werden die Einzeltische gesperrt und mit gestriche
         slug: "design-anpassen",
         title: "Design anpassen",
         summary:
-          "Farben, Schriftart, Corner-Radius, Hero-Stil und Custom CSS.",
+          "Farben, Schriftart, Eckenradius, Hero-Stil und eigenes CSS.",
         body: `# Design der Buchungsseite
 
-Unter **Buchungsseite** bearbeiten Sie das Aussehen Ihrer öffentlichen Reservierungsseite ohne Code.
+Unter **Buchungsseite → Design & Layout** bearbeiten Sie das Aussehen Ihrer öffentlichen Reservierungsseite ohne Code. Die Vorschau zeigt jede Änderung sofort, online ist sie nach *Speichern*.
 
 ## Primärfarbe
 
-Die Primärfarbe färbt Buttons, Akzente und Links. Wählen Sie einen Hex-Wert, der zu Ihrem Brand passt. platzeo errechnet automatisch passende Hell-/Dunkelvarianten.
+Die Primärfarbe färbt Schaltflächen, Akzente und Links. Wählen Sie einen Hex-Wert, der zu Ihrem Auftritt passt. Wo es für die Lesbarkeit nötig ist, dunkelt platzeo die Farbe für Schrift automatisch ab oder hellt sie auf.
 
-## Theme & Typo
+## Logo und Hero-Bild
 
-- **Theme-Modus** – light, dark oder automatisch nach Systemeinstellung des Besuchers.
+Beide Bilder laden Sie hier hoch. Empfohlen sind 200 × 200 px für das Logo und 1200 × 600 px für das Hero-Bild.
+
+## Farbmodus, Schrift und Form
+
+- **Farbmodus** – *Hell*, *Dunkel* oder *Automatisch* nach der Systemeinstellung des Gastes.
 - **Schriftart** – fünf Schriften zur Auswahl. platzeo liefert sie selbst aus, Ihre Gäste werden dafür mit keinem anderen Anbieter verbunden.
-- **Corner Radius** – 0 bis 24 px, beeinflusst Inputs, Cards und Buttons.
-- **Button-Stil** – *filled*, *outline* oder *text*.
+- **Eckenradius** – 0 bis 24 px.
+- **Button-Stil** – *Ausgefüllt*, *Umrandet* oder *Sanft*.
 
-## Hero
+## Hero-Stil
 
-Der Hero-Bereich ist der obere Teil Ihrer Seite. Stile:
+Der Hero-Bereich ist der obere Teil Ihrer Seite mit Logo, Titel und Willkommenstext. Vier Stile stehen zur Auswahl:
 
-- **Gradient** – Farbverlauf aus Primärfarbe
-- **Image** – Ihr Hero-Bild (vollflächig)
-- **Minimal** – einfacher Header ohne großes Bild
+- **Gradient-Übergang** – Farbverlauf aus der Primärfarbe
+- **Vollbreite** – höherer Kopf mit großem Titel
+- **Kompakt** – schmale Zeile mit Logo und Titel
+- **Nebeneinander** – Hero-Bild und Titel nebeneinander. Ohne Hero-Bild gilt der Gradient-Übergang.
 
-## Custom CSS
+## Eigenes CSS
 
-Für Power-User: unter *Erweitert → Custom CSS* können Sie beliebige CSS-Regeln hinzufügen. Scope ist auf die Buchungsseite beschränkt.`,
+Für Fortgeschrittene gibt es am Ende des Bereichs das Feld *Eigenes CSS*. Der Code gilt nur für die Buchungsseite. Erlaubt sind CSS-Deklarationen und verschachtelte Regeln; \`@import\` und Adressen anderer Server in \`url(…)\` lehnt platzeo beim Speichern ab.`,
       },
       {
         slug: "texte-anpassen",
         title: "Texte und Sprache",
         summary:
-          "Überschriften, Schritte, Bestätigungen – alles frei editierbar.",
+          "Überschriften, Schritte, Bestätigungen und die Sprache des Formulars.",
         body: `# Texte anpassen
 
-Alle sichtbaren Texte auf der Buchungsseite sind editierbar. Unter **Buchungsseite → Inhalte** finden Sie:
+Die Texte der Buchungsseite ändern Sie unter **Buchungsseite → Inhalte & Texte**:
 
-- **Seitentitel** – Browser-Tab und OpenGraph
-- **Begrüßungstext** – über der ersten Auswahl
-- **Formular-Überschrift** – über Gast-Daten
-- **Schritt-Labels** – \`Schritt 1\`, \`Schritt 2\`, \`Schritt 3\`
-- **Bestätigungsnachricht** – nach erfolgreicher Buchung
-- **Wartend-Nachricht** – im Request-Modus
+- **Seitentitel** – Überschrift im Kopf der Seite und Titel im Browser-Tab. Leer steht dort der Name des Restaurants.
+- **Willkommenstext** – unter dem Titel im Kopf der Seite
+- **Formular-Überschrift** – über dem Buchungsformular
+- **Schritt-Bezeichnungen** – die Namen der drei Schritte, z. B. *Datum & Uhrzeit*, *Ihre Daten*, *Bestätigung*
+- **Bestätigungsnachricht** – nach einer bestätigten Buchung
+- **Anfrage-Nachricht** – nach einer Buchung, die auf Ihre Freigabe wartet
 - **Footer-Text** – unten auf der Seite
+- **Impressum-URL** und **Datenschutz-URL** – Links im Footer der Buchungsseite und des eingebetteten Formulars
 
-## Mehrsprachig
+Wie die Seite beim Teilen erscheint (Titel, Beschreibung, Vorschaubild), stellen Sie unter **Buchungsseite → Widgets** im Abschnitt *Soziale Medien & SEO* ein.
 
-Die Oberfläche selbst wird in Deutsch oder Englisch ausgeliefert (**Buchungsseite → Sprache**). Ihre eigenen Texte gelten zweisprachig parallel, sofern Sie sie in beiden Sprachen pflegen.`,
+## Sprache
+
+Im selben Bereich wählen Sie unter *Sprache*, ob das Formular auf Deutsch oder Englisch erscheint. Ihre eigenen Texte gibt es nur einmal: Sie werden so angezeigt, wie Sie sie eingeben, und nicht übersetzt.`,
       },
       {
         slug: "form-felder",
         title: "Formular-Felder konfigurieren",
         summary:
-          "Telefon, Notizen, Anlass, AGB, Newsletter und Custom Fields.",
+          "Telefon, Notizen, Anlass, AGB, Newsletter und eigene Felder.",
         body: `# Formular-Felder
 
-Steuern Sie unter **Buchungsseite → Formular**, welche Felder der Gast ausfüllen muss.
+Unter **Buchungsseite → Formularfelder** legen Sie fest, welche Felder das Buchungsformular zusätzlich zu Name und E-Mail-Adresse zeigt.
 
 ## Standard-Felder
 
-- **Telefon** – sichtbar / versteckt
-- **Notizen** – optionales Freitextfeld
-- **Anlass** – Geburtstag, Geschäftsessen, ... (Liste frei konfigurierbar)
+- **Telefonnummer anzeigen**
+- **Notizen anzeigen** – Freitextfeld für Anmerkungen
+- **Anlass anzeigen** – Auswahl mit Ihren eigenen *Anlass-Optionen*, z. B. Geburtstag oder Geschäftsessen
 
 ## AGB und Newsletter
 
-- **AGB akzeptieren** – Checkbox mit Link zu Ihrer AGB-Seite.
-- **Newsletter-Opt-in** – mit eigener Label-Formulierung (Consent muss klar sein).
+- **AGB-Checkbox aktivieren** – Gäste müssen zustimmen. Den Link zu Ihren AGB tragen Sie unter *AGB-URL* ein.
+- **Newsletter-Checkbox aktivieren** – freiwillige Zustimmung mit Ihrem eigenen Text (*Newsletter-Label*). Formulieren Sie klar, wozu der Gast zustimmt.
 
-## Custom Fields
+## Eigene Felder
 
-Fügen Sie eigene Felder hinzu: Label, Typ (Text, Auswahl, Checkbox), Pflicht ja/nein. Die Werte landen als JSON in den Reservierungsnotizen.
+Sie können bis zu drei eigene Felder hinzufügen: Bezeichnung, Art (*Textfeld* oder *Auswahl* mit eigenen Optionen) und *Pflichtfeld* ja oder nein. Die Antworten stehen in den Details der Reservierung.
 
-## Party Size Style
+## Auswahl von Personenzahl und Uhrzeit
 
-- **Buttons** – Gast tippt auf 2 / 3 / 4 / … (klar und schnell).
-- **Stepper** – Plus-Minus-Widget (Platz-sparend auf Mobile).`,
+- **Gästeanzahl-Stil** – *Buttons* (der Gast tippt auf 2, 3, 4 …), *Dropdown* oder *Stepper (+/−)*
+- **Uhrzeit-Stil** – *Buttons*, *Dropdown* oder *Liste*`,
       },
     ],
   },
@@ -484,84 +526,94 @@ Fügen Sie eigene Felder hinzu: Label, Typ (Text, Auswahl, Checkbox), Pflicht ja
         slug: "loyalty-konfigurieren",
         title: "Treueprogramm konfigurieren",
         summary:
-          "Stempel vs. Punkte, Belohnungen, Gültigkeit und Startbonus.",
+          "Stempel oder Punkte, Belohnungen, Gültigkeit und Willkommensbonus.",
         body: `# Treueprogramm konfigurieren
 
-Unter **Treueprogramm** aktivieren Sie das Loyalty-System. Pro Restaurant gibt es genau ein aktives Programm.
+Unter **Treueprogramm** richten Sie Ihr Treueprogramm ein und schalten es ein oder aus. Pro Restaurant gibt es genau ein Programm. Die Einstellungen stehen im Reiter *Programm*.
 
 Das Treueprogramm ist in der Testphase enthalten. Danach ist es ein Add-on für ${LOYALTY_PRICE} pro Monat zusätzlich zum Tarif, das die Inhaberin oder der Inhaber unter **Abrechnung** bucht. Was nach einer Kündigung des Add-ons gilt, steht unter [Abrechnung und Tarife](/dokumentation/billing).
 
-## Modus wählen
+## Belohnungsart wählen
 
-- **Stempelkarte** – Klassiker: Pro Besuch 1 Stempel, bei N Stempeln gibt es eine Belohnung.
-- **Punkte** – flexibler: Pro Besuch X Punkte, Gast kann aus mehreren Belohnungen wählen.
+- **Stempelkarte** – Ein Stempel pro Besuch. Nach einer vollen Karte gibt es die Belohnung. Wie viele Stempel dafür nötig sind, legen Sie fest.
+- **Punkte** – Pro Besuch werden Punkte gutgeschrieben. Belohnungen kosten Punkte.
 
-## Einheitenname
+Gutschriften trägt immer Ihr Team ein. Felder, die im Admin mit *Noch nicht aktiv* gekennzeichnet sind (zum Beispiel Punkte pro Euro Umsatz, die automatische Gutschrift oder der Geburtstagsbonus), werden gespeichert, aber noch nicht angewendet.
 
-Sie können die Einheit umbenennen: statt *Punkt / Punkte* z. B. *Stern / Sterne*, oder *Kaffee / Kaffees*. Einfluss auf alle Anzeigetexte.
+## Benennung
+
+Unter *Benennung* geben Sie der Einheit einen eigenen Namen: statt *Stempel* oder *Punkte* z. B. *Stern / Sterne* oder *Krone / Kronen*. Der Name erscheint auf der Karte Ihrer Gäste.
 
 ## Belohnungen
 
-Unter **Treueprogramm → Belohnungen** legen Sie an:
+Die Hauptbelohnung beschreiben Sie unter *Belohnung* mit Titel, Beschreibung und Bedingungen. Unter *Weitere Belohnungen und Gutscheine* legen Sie zusätzliche an:
 
 - Titel und Beschreibung
-- Kostenstelle (Stempelanzahl oder Punkte)
-- Gutschein-Typ: Prozent, Festbetrag, Gratisartikel, Custom
-- Gültigkeitszeitraum und maximale Einlösungen
+- Art: *Stufe* (der Gast erreicht sie mit seinem Guthaben, Einlösen kostet nichts), *Einkauf* (die Kosten werden vom Guthaben abgezogen) oder *Gutschein* mit einem Code für die Kasse
+- bei Gutscheinen die Art des Rabatts: Prozent, Betrag in Euro, Gratis-Artikel oder eine eigene Regel
+- Gültigkeitszeitraum und die höchste Zahl der Einlösungen, insgesamt und pro Karte
 
-## Startbonus
+## Gutschriften und Willkommensbonus
 
-Neue Gäste bekommen optional einen Startbonus bei der ersten Ausgabe der Karte (z. B. 1 Gratis-Stempel).`,
+Unter *Gutschriften* legen Sie fest, wie oft eine Karte Guthaben bekommt (Pause zwischen zwei Gutschriften, Gutschriften pro Tag). Dort vergeben Sie auch einen *Willkommensbonus* für jede neue Karte, z. B. einen Stempel.
+
+## Anmeldung und Gültigkeit
+
+Gäste kommen auf zwei Wegen an eine Karte: Ihr Team gibt sie im Reiter *Ausgeben* aus, oder Gäste melden sich selbst auf der Anmeldeseite an. Deren Adresse steht unter *Anmeldung*. Unter *Gültigkeit* bestimmen Sie, nach wie vielen Monaten neue Karten ablaufen. Bleibt das Feld leer, laufen Karten nicht ab.`,
       },
       {
         slug: "wallet-paesse",
         title: "Apple und Google Wallet",
         summary:
-          "Pässe direkt aufs Handy – Ausstellung, Updates und Push-Benachrichtigungen.",
+          "Treuekarten in Apple Wallet und Google Wallet: hinzufügen, Aktualisierung und Aussehen.",
         body: `# Wallet-Pässe
 
-Treuekarten existieren als signierte Pässe in Apple Wallet und Google Wallet. Der Gast scannt einen QR-Code oder klickt einen Link – der Pass landet im Wallet.
+Jede Treuekarte hat eine eigene Seite mit QR-Code. Den Link dorthin erhält der Gast per E-Mail. Von dieser Seite aus legt er die Karte als signierten Pass in Apple Wallet oder Google Wallet ab.
+
+Steht im Reiter *Programm* der Hinweis, dass Wallet-Pässe nicht eingerichtet sind, erhalten Gäste ihre Karte nur als Seite mit QR-Code.
 
 ## Apple Wallet
 
-- Pässe werden mit einem Pass-Type-Identifier signiert (managed by platzeo).
-- Nach dem Hinzufügen registriert das Gerät einen Push-Token. Änderungen (neuer Stempel, Einlösung) pushen wir per APNs an das Gerät – die Karte aktualisiert sich automatisch.
+Nach dem Hinzufügen meldet sich das Gerät bei platzeo an. Ändert sich die Karte (neuer Stempel, Einlösung), benachrichtigt platzeo das Gerät, und der Pass aktualisiert sich von selbst.
 
 ## Google Wallet
 
-Google Wallet nutzt Loyalty-Class-IDs. Pass-Updates erfolgen über die Google Wallet API, ebenfalls automatisch.
+Auch der Pass in Google Wallet wird bei jeder Änderung automatisch aktualisiert.
 
-## Pass-Design
+## Aussehen
 
-Unter **Treueprogramm → Karten-Design** stellen Sie ein:
+Unter **Treueprogramm → Programm → Erscheinungsbild** stellen Sie ein:
 
-- Hintergrundfarbe
-- Hero-Nachricht (eine Zeile, oben auf der Karte)
-- Textfarbe
-- Rückseiten-Felder: Telefon, Website, Instagram, Freitext`,
+- *Farbe der Karte* – Hintergrund der Kartenseite und der Pässe. Leer gilt die Farbe des Restaurants. Die Textfarbe wählt der Pass selbst.
+- *Adresse des Logos* – erscheint auf der Kartenseite und im Pass für Google Wallet. Leer gilt das Logo des Restaurants. Der Pass für Apple Wallet zeigt den Namen des Restaurants.
+- *Zeile auf der Karte* – ein kurzer Text auf der Kartenseite
+
+Auf der Rückseite des Passes für Apple Wallet stehen die Beschreibung der Belohnung, Ihre Bedingungen sowie Telefon und Adresse des Restaurants. Die Schalter unter *Benachrichtigungen und Wallet-Pass* (E-Mails bei Gutschrift, Website oder Instagram auf der Rückseite) sind noch nicht aktiv.`,
       },
       {
         slug: "stempel-buchen",
-        title: "Stempel und Einlösungen (Staff-Flow)",
+        title: "Stempel und Einlösungen im Service",
         summary:
           "Wie das Personal am Tisch Stempel vergibt und Belohnungen einlöst.",
         body: `# Stempeln und Einlösen
 
-## Mit Staff-App
+## Mit der Staff-App
 
-In der platzeo Staff-App gibt es den Button *QR scannen*. Das Handy öffnet die Kamera, der Gast zeigt seinen Wallet-Pass oder seine Karten-E-Mail.
+Auf dem Startbildschirm der Staff-App steht die Schaltfläche *QR-Code scannen*. Das Gerät öffnet die Kamera, der Gast zeigt den QR-Code seiner Karte: im Wallet-Pass oder auf der Kartenseite. Ist der Code nicht lesbar, lässt er sich von Hand eingeben.
 
-- Nach dem Scan sehen Sie die Karte: aktuelle Stempel/Punkte, offene Belohnungen.
-- *Stempel vergeben* – 1 Stempel / konfigurierbare Punktmenge wird gebucht.
-- *Einlösen* – verfügbare Belohnung auswählen, Einlösung wird protokolliert.
+- Nach dem Scan sehen Sie die Karte mit dem aktuellen Stand an Stempeln oder Punkten.
+- *1 Stempel eintragen* oder *Punkte gutschreiben* – schreibt einen Besuch gut.
+- *Prämie einlösen* – löst die erreichte Belohnung ein.
 
-## Mit Web-Admin
+Ob ein Gerät gutschreiben und einlösen darf, hängt von der Rolle der Person und dem Umfang des Geräts ab. Die Rolle Service darf scannen und stempeln, aber nicht einlösen.
 
-Unter **Treueprogramm → Karten** suchen Sie nach Gast oder Kartennummer und führen Stempel/Einlösung direkt aus. Praktisch, wenn der Gast sein Handy vergessen hat.
+## Im Admin
+
+Unter **Treueprogramm → Einlösen** suchen Sie nach Kartennummer oder Name und schreiben gut oder lösen ein. Das hilft, wenn der Gast sein Handy nicht dabei hat. Alle Karten finden Sie im Reiter *Karten*. Inhaber und Manager können dort außerdem unter *Guthaben korrigieren* Stempel oder Punkte hinzufügen oder abziehen.
 
 ## Protokoll
 
-Jede Transaktion wird in \`loyalty_transactions\` gespeichert (Typ: \`earn\`, \`redeem\`, \`adjust\`, \`expire\`). Sie sehen die Historie in der Kartenansicht und in Analytics.`,
+Jede Gutschrift, Einlösung und Korrektur wird gespeichert. Die Summen je Zeitraum sehen Sie unter **Analytics → Treueprogramm**. Den Verlauf einer einzelnen Karte enthält der Datenexport des Gastes unter **Gäste**.`,
       },
     ],
   },
@@ -570,63 +622,73 @@ Jede Transaktion wird in \`loyalty_transactions\` gespeichert (Typ: \`earn\`, \`
     slug: "staff-app",
     title: "Staff-App",
     description:
-      "Mobile App für iOS und Android – Reservierungen, Tische, Loyalty unterwegs.",
+      "App für Android-Handys und -Tablets: Reservierungen, Tische und Treuekarten im Service.",
     icon: "Smartphone",
     articles: [
       {
         slug: "staff-app-installieren",
         title: "Staff-App installieren",
         summary:
-          "Android APK, iOS TestFlight und Geräte-Kopplung per QR-Code.",
+          "Android-App installieren und Geräte per QR-Code anmelden.",
         body: `# Staff-App installieren
 
-Die platzeo Staff-App läuft auf iOS und Android. Sie ist auf den Service-Betrieb optimiert: groß, schnell, Touch-first.
+Die platzeo Staff-App gibt es für Android, für Handys und Tablets. Eine Version für iOS gibt es nicht. Die App ist für den Service gebaut: große Schaltflächen, schnelle Bedienung mit dem Finger.
 
 ## Installation
 
-- **Android** – APK-Download unter **Admin → Staff-App** oder direkt aus [/admin/staff-app](/admin/staff-app).
-- **iOS** – TestFlight-Einladung (auf Anfrage über den Support).
+Die App wird als Installationsdatei (APK) auf dem Gerät installiert. Im Admin gibt es dafür keinen Download. Die Datei erhalten Sie über den [Support](/support).
 
-## Gerät koppeln
+## Gerät anmelden
 
-Nach dem ersten Start fordert die App einen Kopplungscode. Generieren Sie den Code im Web-Admin unter **Admin → Staff-App → Neues Gerät**. Der Code ist ein 6-stelliger QR, der in der App gescannt wird.
+Ein Gerät wird immer für eine Person aus Ihrem Team angemeldet und arbeitet mit deren Rolle.
 
-Alternativ: Login per E-Mail und Passwort des Staff-Accounts.
+1. Öffnen Sie im Admin **Staff App** und wählen Sie die Person aus dem Team.
+2. Klicken Sie auf *Neues Gerät anmelden* und legen Sie fest, was das Gerät darf: *Service*, *Empfang*, *Leitung* oder eine eigene Auswahl.
+3. *QR-Code erzeugen* zeigt einen Code, der 5 Minuten gültig ist.
+4. Wählen Sie in der App *Mit QR-Code anmelden* und scannen Sie den Code. Ohne Kamera kopieren Sie im Admin den Link (*Link kopieren*) und geben ihn in der App unter *Login-Link von Hand eingeben* ein.
 
-## Geräte-Management
+Eine Anmeldung mit E-Mail und Passwort hat die App nicht. Ein Gerät bekommt nie Zugriff auf Abrechnung, API-Schlüssel, Webhooks, Team, Rollen oder Einstellungen, auch wenn die Person selbst diese Rechte hat.
 
-Jedes gekoppelte Gerät wird unter **Admin → Staff-App → Geräte** aufgelistet. Sie sehen Gerätename, OS und letzten Einsatz. Im Verlust-Fall können Sie das Gerät remote abmelden (*Lock Device*); der Bearer-Token wird sofort ungültig.`,
+## Geräte verwalten
+
+Unter **Staff App** sehen Sie zu jeder Person ihre Geräte mit Name, Modell, letzter Aktivität und Umfang. Pro Gerät können Sie die Rechte ändern, die Sitzungen ansehen, es umbenennen, neu anmelden, abmelden, sperren oder entfernen. Geht ein Gerät verloren, sperren Sie es: Es wird sofort abgemeldet und lässt sich erst nach dem Entsperren wieder anmelden.`,
       },
       {
         slug: "staff-app-screens",
         title: "Funktionen der Staff-App",
         summary:
-          "Dashboard, Reservierungen, Tische, Kalender, Gäste und QR-Scanner.",
-        body: `# Staff-App Funktionen
+          "Start, Kalender, Reservierungen, Tische, Gäste und QR-Scanner.",
+        body: `# Funktionen der Staff-App
 
-## Dashboard
+Die App hat vier Reiter: *Start*, *Kalender*, *Reservierungen* und *Tische*. Weitere Bereiche stehen im Menü. Was ein Gerät zeigt und darf, richtet sich nach seinem Umfang: Ein Gerät mit dem Umfang *Service* sieht zum Beispiel nur den heutigen Tag und keine Kontaktdaten der Gäste.
 
-Start-Screen pro Schicht: aktuelle Kennzahlen (heute erwartet, bereits gesessen, noch ausstehend), nächste Reservierungen und Quick-Actions (Walk-in, Neue Reservierung, QR scannen).
+## Start
+
+Kennzahlen des Tages (Reservierungen, Gäste, freie Tische, offene Anfragen), die nächsten Reservierungen und vier Schnellaktionen: *Walk-in*, *Reservierung*, *Gast suchen* und *QR-Code scannen*.
 
 ## Reservierungen
 
-Tabellen-Ansicht mit Filter *Heute / Kommend / Vergangen*. Tap auf eine Reservierung öffnet das Detailsheet – bestätigen, stornieren, setzen, No-Show.
+Liste mit den Filtern *Heute*, *Demnächst* und *Gestern*, einem Filter nach Status und einer Suche. Ein Tipp auf eine Reservierung öffnet die Details mit den Aktionen: bestätigen, an den Tisch setzen, abschließen, absagen und No-Show.
 
 ## Tische
 
-Grundriss oder Liste. Pro Tisch Status-Ribbon in Echtzeit. Tap öffnet Aktionen (Einsetzen, Frei, Wartung).
+Liste aller Tische mit ihrem Status, dazu der *Raumplan*. Ein Tipp auf einen Tisch zeigt, wer dort sitzt und wer als Nächstes kommt. Dort ändern Sie auch den Status des Tisches.
 
 ## Kalender
 
-Monatsübersicht mit Heatmap pro Tag. Tap auf Tag → Tagesliste.
+Monatsübersicht mit den Reservierungen pro Tag. Ein Tipp auf einen Tag zeigt dessen Reservierungen.
 
 ## Gäste
 
-Volltextsuche über Namen, E-Mail, Telefon. Detailprofil mit Historie und Notizen.
+Suche nach Name, E-Mail oder Telefon. Das Profil zeigt Reservierungen, No-Shows, Kontaktdaten, Treuekarte und Notizen.
 
-## QR scannen
+## Weitere Bereiche im Menü
 
-Universal-Scanner: akzeptiert Staff-Login-Codes (Kopplung) und Gast-QRs (Check-in, Loyalty-Karte).`,
+*Aktivitäten* (Buchungen von Billard, Dart und Ähnlichem), *Schichtübergabe* (was heute war und was noch offen ist, auch zum Drucken), die *Einstellungen* der App und *Mit anderem QR-Code anmelden*.
+
+## QR-Code scannen
+
+Der Scanner liest den QR-Code einer Treuekarte und zeigt die Karte zum Stempeln oder Einlösen. Der Code lässt sich auch von Hand eingeben.`,
       },
     ],
   },
@@ -644,9 +706,9 @@ Universal-Scanner: akzeptiert Staff-Login-Codes (Kopplung) und Gast-QRs (Check-i
           "Die Buchungsseite als iFrame einbinden – mit automatischer Höhe und Theming per URL-Parameter.",
         body: `# iFrame-Embed
 
-Ihre gehostete Buchungsseite liegt unter \`https://ihr-slug.platzeo.de\`. Für das Einbinden in Ihre eigene Website gibt es eine schlanke Variante ohne Kopfzeile: \`https://ihr-slug.platzeo.de/embed\`.
+Ihre gehostete Buchungsseite liegt unter \`https://ihr-slug.platzeo.de\`. Für das Einbinden in Ihre eigene Website gibt es eine Variante zum Einbetten: \`https://ihr-slug.platzeo.de/embed\`.
 
-> Ersetzen Sie \`ihr-slug\` überall durch den Slug Ihres Restaurants (Admin → *Buchungsseite*).
+> Ersetzen Sie \`ihr-slug\` überall durch den Slug Ihres Restaurants. Den fertigen Code mit Ihrem Slug finden Sie im Admin unter **Buchungsseite → Widgets**.
 
 ## Snippet
 
@@ -669,7 +731,7 @@ Alle Parameter sind optional und werden an \`/embed?…\` angehängt:
 - \`theme\` – \`light\`, \`dark\` oder \`auto\` (folgt der Systemeinstellung des Gastes)
 - \`primary\` – Hex-Farbe, überschreibt Ihre Primärfarbe (mit oder ohne \`#\`)
 - \`lang\` – \`de\` oder \`en\`, überschreibt die Sprache der Buchungsseite
-- \`compact=1\` – blendet den Kopfbereich (Logo, Begrüßungstext, Adresse) aus
+- \`compact=1\` – blendet den Kopfbereich (Logo, Willkommenstext, Adresse) aus
 - \`seamless=1\` – transparenter Hintergrund ohne Karte und Schatten, fügt sich in Ihr Layout ein
 
 Beispiel: \`https://ihr-slug.platzeo.de/embed?lang=en&theme=dark&compact=1\`
@@ -717,10 +779,10 @@ Optionen als \`data\`-Attribute auf dem \`<div>\`:
 - \`data-theme\` – \`light\`, \`dark\` oder \`auto\` (folgt der Systemeinstellung des Gastes)
 - \`data-primary\` – Hex-Farbe, überschreibt Ihre Primärfarbe
 - \`data-lang\` – \`de\` oder \`en\`
-- \`data-compact="1"\` – blendet den Kopfbereich (Logo, Begrüßungstext, Adresse) aus
+- \`data-compact="1"\` – blendet den Kopfbereich (Logo, Willkommenstext, Adresse) aus
 - \`data-seamless="1"\` – transparenter Hintergrund ohne Karte, fügt sich in Ihr Layout ein
-- \`data-id\` – Instanz-Kennung, wird in Events mitgeschickt (Default \`platzeo-1\`, \`platzeo-2\`, …)
-- \`data-min-height\` – Mindesthöhe in px, bevor die erste Höhenmeldung eintrifft (Default \`560\`)
+- \`data-id\` – Instanz-Kennung, wird in Events mitgeschickt (Standard: \`platzeo-1\`, \`platzeo-2\`, …)
+- \`data-min-height\` – Mindesthöhe in px, bevor die erste Höhenmeldung eintrifft (Standard: \`560\`)
 
 Beispiel:
 
@@ -776,10 +838,10 @@ Wenn Sie den iFrame selbst schreiben möchten, ergänzen Sie \`data-platzeo-embe
         slug: "wordpress-plugin",
         title: "WordPress-Plugin",
         summary:
-          "Gutenberg-Block oder Shortcode direkt in WordPress verwenden.",
+          "Vier Gutenberg-Blöcke und vier Shortcodes für Ihre WordPress-Website.",
         body: `# WordPress-Plugin
 
-Das platzeo-Plugin ergänzt WordPress um einen Gutenberg-Block und einen Shortcode.
+Das Plugin *platzeo Reservations* ergänzt WordPress um vier Gutenberg-Blöcke und vier Shortcodes. Es braucht WordPress ab 6.0 und PHP ab 8.0.
 
 ## Installation
 
@@ -787,29 +849,45 @@ Das platzeo-Plugin ergänzt WordPress um einen Gutenberg-Block und einen Shortco
 2. In WordPress: *Plugins → Installieren → Plugin hochladen*.
 3. Aktivieren.
 
-## Einstellungen
+## Restaurant verbinden
 
-Unter *Einstellungen → platzeo* tragen Sie ein:
+In WordPress unter *Einstellungen → platzeo Reservations* gibt es zwei Wege:
 
-- Restaurant-Slug
-- Optional: Primärfarbe-Override
+- **Mit platzeo verbinden** – Sie melden sich bei platzeo an und erlauben dem Plugin den Zugriff auf Ihr Restaurant (OAuth).
+- **API-Key** – Sie erstellen im platzeo-Admin unter **Einstellungen → API-Schlüssel** einen Schlüssel, der Restaurantprofil und freie Zeiten abrufen darf, und fügen ihn in WordPress ein.
 
-## Gutenberg-Block
+Danach legen Sie dort die Standardwerte fest: Standard-Restaurant, Theme, Sprache, Kompakt-Modus, Primärfarbe und minimale Höhe.
 
-Im Gutenberg-Editor gibt es den Block *platzeo Reservierung*. Einfügen → Slug bestätigen → fertig.
+## Gutenberg-Blöcke
 
-## Shortcode
+Im Gutenberg-Editor stehen vier Blöcke bereit:
+
+- **platzeo Buchungsformular** – das Reservierungsformular direkt auf der Seite
+- **platzeo Buchungs-Button** – eine Schaltfläche, die das Formular in einem Overlay öffnet
+- **platzeo Verfügbarkeit** – die nächsten freien Uhrzeiten
+- **platzeo Restaurant-Info** – Name, Adresse, Telefon und Öffnungszeiten
+
+## Shortcodes
+
+Dieselben vier Elemente gibt es als Shortcodes, zum Beispiel für den Classic Editor:
 
 \`\`\`
-[platzeo slug="ihr-slug"]
+[platzeo]
+[platzeo_button]
+[platzeo_availability]
+[platzeo_info]
 \`\`\`
 
-Zusätzliche Attribute: \`mode="inline"\` (iFrame) oder \`mode="button"\` (Widget-Stil).
+Ohne weitere Angabe gilt das Standard-Restaurant aus den Plugin-Einstellungen. Mit dem Attribut \`restaurant\` wählen Sie ein anderes. Das Buchungsformular kennt außerdem \`mode\`: \`iframe\` ist der Standard und zeigt genau Ihre Buchungsseite, \`native\` baut das Formular ohne iFrame in die Seite ein. Dazu kommen \`theme\`, \`lang\`, \`compact\`, \`seamless\`, \`primary\` und \`height\`.
+
+\`\`\`
+[platzeo restaurant="ihr-slug" theme="dark" lang="en"]
+\`\`\`
 
 ## Fehlerbehebung
 
-- Leere Darstellung? Prüfen Sie, dass der Slug korrekt ist und die Buchungsseite aktiv.
-- Cache-Plugins? Löschen Sie den Cache nach Änderungen am Slug.`,
+- Leere Darstellung? Prüfen Sie, ob das Plugin mit Ihrem Restaurant verbunden ist und ob die Online-Buchung im platzeo-Admin eingeschaltet ist.
+- Web-Adresse geändert? Wählen Sie in den Plugin-Einstellungen das Restaurant neu aus, passen Sie Shortcodes mit dem Attribut \`restaurant\` an und leeren Sie den Cache Ihres Cache-Plugins.`,
       },
     ],
   },
@@ -817,149 +895,139 @@ Zusätzliche Attribute: \`mode="inline"\` (iFrame) oder \`mode="button"\` (Widge
   {
     slug: "api",
     title: "API & Webhooks",
-    description: "REST-API und ausgehende Event-Webhooks für eigene Integrationen.",
+    description: "Lesende API und ausgehende Webhooks für eigene Anbindungen.",
     icon: "Webhook",
     articles: [
       {
         slug: "api-authentifizierung",
         title: "API-Authentifizierung",
         summary:
-          "API-Keys anlegen und Bearer-Token nutzen.",
+          "API-Schlüssel erstellen und im Header X-API-Key senden, OAuth für Anwendungen.",
         body: `# API-Authentifizierung
 
-platzeo.de bietet eine REST-API, die mit API-Keys autorisiert wird.
+platzeo.de hat eine lesende API unter \`https://platzeo.de/api/v1\`. Jede Anfrage braucht einen API-Schlüssel oder ein OAuth-Zugriffstoken und gilt für genau ein Restaurant. Alle Einzelheiten stehen in der [API-Referenz](/api-referenz).
 
-## API-Key erstellen
+## API-Schlüssel erstellen
 
-1. **Admin → API-Keys → Neuer Key**
-2. Name und Berechtigungs-Scope wählen (Read-only oder Full).
-3. Der Key wird *einmalig* angezeigt – notieren und sicher speichern.
+1. Öffnen Sie im Admin **Einstellungen → API-Schlüssel** und klicken Sie auf *Schlüssel erstellen*.
+2. Vergeben Sie einen Namen, auf Wunsch ein Ablaufdatum, und wählen Sie, was der Schlüssel darf: das Restaurantprofil mit Öffnungszeiten abrufen, freie Zeiten abrufen oder beides.
+3. Der Schlüssel wird nur dieses eine Mal angezeigt. Kopieren Sie ihn und bewahren Sie ihn sicher auf.
 
-## Token-Austausch
+Einen Schlüssel, den Sie nicht mehr brauchen, widerrufen Sie auf derselben Seite. Er wird danach sofort abgelehnt.
 
-Der API-Key wird gegen ein kurzlebiges Bearer-Token getauscht:
+## Schlüssel senden
 
-\`\`\`
-POST /api/auth/token
-Content-Type: application/json
-
-{ "apiKey": "plz_live_..." }
-\`\`\`
-
-Antwort: \`{ "access_token": "...", "expires_in": 3600 }\`.
-
-## Nutzung
-
-Das Token wandert in den Authorization-Header:
+Der Schlüssel beginnt mit \`plz_live_\` und steht bei jeder Anfrage im Header \`X-API-Key\`. Im Header \`Authorization\` wird er nicht angenommen. Ein Tausch gegen ein Token ist nicht nötig.
 
 \`\`\`
-Authorization: Bearer <access_token>
+curl https://platzeo.de/api/v1/restaurants \\
+  -H "X-API-Key: plz_live_..."
 \`\`\`
 
-## Rate Limits
+## OAuth für Anwendungen
 
-Standard: 60 Requests / Minute pro Key. In Analytics sehen Sie Verbrauch und Rejections. Pro Plan können höhere Limits freigeschaltet werden.`,
+Anwendungen, die im Namen einer Person auf ein Restaurant zugreifen, nutzen OAuth 2.0 mit Authorization Code und PKCE. So verbindet sich zum Beispiel das WordPress-Plugin. Das Zugriffstoken beginnt mit \`plz_at_\`, gilt eine Stunde und steht im Header \`Authorization: Bearer\`. Die Clients registriert platzeo. Ablauf und Adressen stehen in der [API-Referenz](/api-referenz).
+
+## Limit
+
+Erlaubt sind 100 Anfragen pro Minute je API-Schlüssel, bei OAuth je Person. Darüber antwortet die API mit Status 429 und nennt im Header \`Retry-After\` die Wartezeit in Sekunden.`,
       },
       {
         slug: "webhook-events",
         title: "Webhook-Events",
         summary:
-          "Echtzeit-Benachrichtigungen bei Reservierungs- und Loyalty-Ereignissen.",
+          "Benachrichtigungen an Ihre Systeme bei Ereignissen zu Reservierungen, Gästen und Treuekarten.",
         body: `# Webhook-Events
 
-Webhooks sind HTTP-POST-Requests, die platzeo an Ihre Endpoints sendet, sobald etwas passiert.
+Mit einem Webhook ruft platzeo eine Adresse Ihrer Wahl auf, sobald im Restaurant etwas passiert. Den Aufbau der Anfrage mit einem vollständigen Beispiel finden Sie in der [API-Referenz](/api-referenz).
 
-## Registrieren
+## Einrichten
 
-Unter **Admin → Webhooks → Neu**:
+Im Admin unter **Webhooks → Neuer Webhook**:
 
-1. Ziel-URL (\`https://...\`)
-2. Events abonnieren (Multi-Select)
-3. Secret auto-generiert – mit HMAC-SHA256 signieren wir jeden Payload.
+1. Name und URL eintragen. Die Adresse muss öffentlich erreichbar sein und \`https\` verwenden.
+2. Ereignisse auswählen.
+3. Bei Bedarf Methode (POST, PUT oder PATCH), Payload-Format, eigene Header, Timeout und Wiederholungen anpassen.
 
-## Events
+Nach dem Erstellen zeigt platzeo das Secret des Webhooks an. Es beginnt mit \`whsec_\`. Kopieren Sie es gleich. Mit *Testen* schicken Sie eine Probe-Zustellung, unter *Letzte Zustellungen* sehen Sie jeden Versuch.
 
-- \`reservation.created\`
-- \`reservation.confirmed\`
-- \`reservation.cancelled\`
-- \`reservation.seated\`
-- \`reservation.completed\`
-- \`reservation.no_show\`
-- \`loyalty.stamp_added\`
-- \`loyalty.reward_redeemed\`
+## Ereignisse
 
-## Signaturprüfung
+- \`reservation.created\` – Reservierung erstellt
+- \`reservation.updated\` – Reservierung geändert
+- \`reservation.confirmed\` – Reservierung bestätigt
+- \`reservation.cancelled\` – Reservierung storniert
+- \`reservation.seated\` – Gast am Tisch
+- \`reservation.completed\` – Besuch abgeschlossen
+- \`reservation.no_show\` – Gast nicht erschienen
+- \`guest.created\` – neuer Gast
+- \`guest.updated\` – Gast geändert
+- \`loyalty.card.created\` – Treuekarte erstellt
+- \`loyalty.stamp.added\` – Stempel oder Punkte gutgeschrieben
+- \`loyalty.reward.redeemed\` – Prämie eingelöst
 
-Header \`X-Platzeo-Signature\` enthält den HMAC. Verify in Node:
+## Signatur prüfen
+
+Jede Anfrage trägt den Header \`X-platzeo-Signature\` in der Form \`t=<Zeitstempel>,v1=<Signatur>\`. Die Signatur ist der HMAC-SHA256 über \`<Zeitstempel>.<Body>\` mit dem Secret, hexadezimal geschrieben. Rechnen Sie mit dem Body genau so, wie er ankommt. Prüfung in Node:
 
 \`\`\`
+// header: Wert des Headers X-platzeo-Signature, rawBody: Body als Text
+const parts = Object.fromEntries(
+  header.split(",").map((p) => p.split("=")),
+);
 const expected = crypto
   .createHmac("sha256", secret)
-  .update(rawBody)
+  .update(parts.t + "." + rawBody)
   .digest("hex");
-const ok = crypto.timingSafeEqual(
-  Buffer.from(expected),
-  Buffer.from(received),
-);
+const ok =
+  parts.v1.length === expected.length &&
+  crypto.timingSafeEqual(Buffer.from(parts.v1), Buffer.from(expected));
 \`\`\`
 
-## Retry
+## Zustellung und Wiederholungen
 
-Nicht-2xx-Antworten werden mit exponentiellem Backoff bis zu 5 Mal wiederholt. Danach landet der Delivery-Attempt als *failed* im Webhook-Log.`,
+Als zugestellt gilt eine Antwort mit Status 2xx innerhalb des Timeouts (Standard: 10 Sekunden). Weiterleitungen folgt platzeo nicht. Schlägt ein Versuch fehl, wiederholt platzeo die Zustellung nach 1 Minute, 5 Minuten, 30 Minuten und 2 Stunden, danach alle 6 Stunden. Voreingestellt sind drei Wiederholungen, einstellbar sind 0 bis 10. Nach der letzten gilt die Zustellung als fehlgeschlagen und steht so im Protokoll.
+
+Alle Versuche einer Zustellung tragen dieselbe Kennung im Header \`X-platzeo-Delivery\`. Kommt eine Kennung ein zweites Mal an, ist es eine Wiederholung: Verarbeiten Sie jede nur einmal.`,
       },
       {
         slug: "api-endpunkte",
         title: "Wichtige API-Endpunkte",
         summary:
-          "Availability-Check, Reservierungen anlegen, Gäste, Loyalty.",
+          "Die drei lesenden Endpunkte: Restaurant, Profil mit Öffnungszeiten und freie Zeiten.",
         body: `# Wichtige Endpunkte
 
-Die vollständige Referenz finden Sie unter [/api-referenz](/api-referenz). Hier die häufigsten Aufrufe.
+Die API liest nur und hat drei Endpunkte. Reservierungen, Gäste und Treuekarten lassen sich über die API derzeit weder lesen noch ändern. Felder, Fehlercodes und Beispielantworten stehen in der [API-Referenz](/api-referenz).
 
-## Verfügbarkeit prüfen
+Die Basis-Adresse ist \`https://platzeo.de/api/v1\`. \`{slug}\` ist der Slug Ihres Restaurants, also der Teil vor \`.platzeo.de\` in der Adresse Ihrer Buchungsseite.
 
-\`\`\`
-GET /api/booking/{slug}/availability?date=2026-05-01&partySize=4
-\`\`\`
-
-Antwort: Array von Slot-Objekten \`{ time, available, tableIds }\`.
-
-## Reservierung anlegen
+## Restaurant des Schlüssels
 
 \`\`\`
-POST /api/booking/{slug}/reservations
-{
-  "date": "2026-05-01",
-  "time": "19:30",
-  "partySize": 4,
-  "firstName": "Erika",
-  "lastName": "Mustermann",
-  "email": "erika@example.com",
-  "phone": "+49 151 1234567"
-}
+GET /api/v1/restaurants
 \`\`\`
 
-## Reservierungen listen
+Liefert eine Liste mit genau einem Eintrag: Slug, Name, Tarif, Primärfarbe und Farbmodus. Berechtigung: \`api.restaurants.read\`.
+
+## Profil und Öffnungszeiten
 
 \`\`\`
-GET /api/reservations?date=2026-05-01&status=confirmed
+GET /api/v1/restaurant/{slug}/info
 \`\`\`
 
-Authentifizierung per Bearer-Token erforderlich.
+Liefert Name, Adresse, Telefon und die Öffnungszeiten je Wochentag. Berechtigung: \`api.restaurants.read\`.
 
-## Status ändern
-
-\`\`\`
-PATCH /api/reservations/{id}
-{ "status": "seated", "tableId": "..." }
-\`\`\`
-
-## Loyalty stempeln
+## Freie Zeiten
 
 \`\`\`
-POST /api/loyalty/{slug}/stamp
-{ "cardId": "...", "delta": 1 }
-\`\`\``,
+GET /api/v1/restaurant/{slug}/availability?count=3&partySize=2
+\`\`\`
+
+Liefert die nächsten freien Zeiten für eine Online-Reservierung aus den kommenden sieben Tagen, jeweils mit Datum, Uhrzeit und der größten Personenzahl, für die noch ein Tisch frei ist. \`count\` ist die Zahl der Zeiten (1 bis 10, ohne Angabe 3), \`partySize\` die Personenzahl (ohne Angabe 2). Berechtigung: \`api.availability.read\`.
+
+## Reservierungen auf Ihrer Website
+
+Reservierungen nimmt die API nicht an. Dafür binden Sie das [JavaScript-Widget](/dokumentation/js-widget), den [iFrame](/dokumentation/iframe-embed) oder das [WordPress-Plugin](/dokumentation/wordpress-plugin) ein. Über Ereignisse in Ihrem Restaurant informieren [Webhooks](/dokumentation/webhook-events).`,
       },
     ],
   },
@@ -982,7 +1050,13 @@ Eine Organisation gruppiert Ihre Restaurants. Sie ist die Rechnungseinheit: ein 
 
 ## Anlegen
 
-Eine Organisation wird bei der Registrierung automatisch angelegt (Name = Name des Restaurants). Weitere Restaurants können Sie nicht selbst anlegen: Schreiben Sie dem Support, er richtet sie in Ihrer Organisation ein, soweit Ihr Tarif es zulässt.
+Eine Organisation wird bei der Registrierung automatisch angelegt (Name = Name des Restaurants). Wer sich registriert, ist Organisationsinhaber und Inhaber des ersten Restaurants.
+
+## Weitere Restaurants hinzufügen
+
+Weitere Restaurants legen Organisationsinhaber selbst an, bis zu der Zahl, die der Tarif umfasst. *Restaurant hinzufügen* steht oben in der Seitenleiste des Admins und in der Übersicht der Organisation. Sie geben Name, Web-Adresse, Anschrift und Telefon an und sind danach Inhaber des neuen Restaurants.
+
+Das neue Restaurant startet ohne Buchungsseite. Sie schalten sie ein, sobald Öffnungszeiten und mindestens ein Tisch eingetragen sind. Ist der Tarif ausgeschöpft, wählen Sie unter **Abrechnung** einen höheren Tarif; der Wechsel gilt sofort.
 
 ## Tarife
 
@@ -994,7 +1068,7 @@ Das Treueprogramm ist ein Add-on für ${LOYALTY_PRICE} pro Monat. Einzelheiten z
 
 ## Zentrale Rollen
 
-Ein *Organisationsinhaber* hat Zugriff auf alle Restaurants der Organisation. *Inhaber* sind auf ihr eigenes Haus beschränkt.`,
+Ein *Organisationsinhaber* hat in allen Restaurants der Organisation die Rechte eines Inhabers. *Inhaber* sind auf ihr eigenes Haus beschränkt. Wer Zugang zu mehreren Restaurants hat, wechselt oben in der Seitenleiste zwischen ihnen.`,
       },
       {
         slug: "rollen",
@@ -1005,45 +1079,55 @@ Ein *Organisationsinhaber* hat Zugriff auf alle Restaurants der Organisation. *I
 
 ## Rollen
 
-- **Plattform-Admin** – Mitarbeiter von platzeo.de mit globalem Zugriff.
-- **Organisationsinhaber** – alle Restaurants der eigenen Organisation, Abrechnung, Benutzer.
+- **Plattform-Admin** – Mitarbeiter von platzeo.de: alle Restaurants, Organisationen und Nutzer.
+- **Plattform-Support** – Mitarbeiter von platzeo.de, die alles sehen und ein Restaurant nur lesend öffnen können.
+- **Organisationsinhaber** – alle Restaurants der eigenen Organisation mit den Rechten eines Inhabers, dazu Abrechnung und Nutzer.
 - **Inhaber** – alle Rechte in einem Restaurant, einschließlich Abrechnung, Team und Rollen.
-- **Manager** – führt den Betrieb und richtet das Restaurant ein. Keine Abrechnung.
-- **Empfang** – Reservierungen, Gäste, Tischstatus und Treuekarten im Tagesgeschäft, keine Konfiguration.
+- **Manager** – führt den Betrieb und richtet das Restaurant ein. Keine Abrechnung, keine eigenen Rollen, kein Aktivitätsprotokoll. Gäste löschen kann nur der Inhaber.
+- **Empfang** – Reservierungen, Gäste, Tischstatus und Treuekarten im Tagesgeschäft, keine Einrichtung.
 - **Buchhaltung** – sieht Abrechnung, Rechnungen und Auswertungen. Ändert nichts.
 - **Service** – sieht den Tagesplan, ändert Reservierungs- und Tischstatus, stempelt Treuekarten.
 - **Nur ansehen** – sieht den Tagesplan und die Tische, zum Beispiel in der Küche.
 
 Tarif, Zahlungsmittel und Kündigung können nur Inhaber und Organisationsinhaber ändern. Die Rolle Buchhaltung kann die Seite **Abrechnung** lesen.
 
-## Staff-App-Zugriff
+## Eigene Rollen
 
-Die Rolle Empfang ist für die Staff-App ausgelegt: minimale Rechte, maximale Geschwindigkeit.
+Unter **Einstellungen → Rollen** legen Inhaber eigene Rollen an und wählen einzeln, was sie dürfen. Eine eingebaute Rolle kann als Vorlage dienen. Eine eigene Rolle gilt für ein Restaurant und lässt sich in ein anderes kopieren. Niemand kann Rechte vergeben, die er selbst nicht hat.
+
+## Rollen in der Staff-App
+
+Ein Gerät der Staff-App arbeitet mit der Rolle der Person, für die es angemeldet ist. Beim Anmelden legen Sie zusätzlich den Umfang des Geräts fest: *Service*, *Empfang*, *Leitung* oder eine eigene Auswahl. Ein Gerät kann nie mehr als die Person und bekommt nie Zugriff auf Abrechnung, API-Schlüssel, Webhooks, Team, Rollen oder Einstellungen.
 
 ## Einladungen
 
-Neue Teammitglieder laden Sie per E-Mail ein: **Admin → Einstellungen → Team → Einladen**. Der Empfänger setzt sein Passwort über einen Link.`,
+Neue Teammitglieder laden Sie unter **Einstellungen → Team** mit *Person einladen* ein: Name, E-Mail-Adresse und Rolle. Die Person erhält eine E-Mail mit einem Link, über den sie ihr Passwort festlegt. Der Link gilt 72 Stunden. Hat sie schon ein platzeo-Konto, gehört sie sofort zum Team.
+
+Der letzte Inhaber eines Restaurants lässt sich weder entfernen noch herabstufen.`,
       },
       {
         slug: "impersonation",
         title: "Impersonation für Support",
         summary:
-          "Platform-Admins können sich in ein Restaurant einloggen, ohne Rollen zu ändern.",
+          "Wie Mitarbeiter von platzeo.de für den Support ein Restaurant öffnen und woran Sie das erkennen.",
         body: `# Impersonation
 
-Für Support-Fälle können Platform-Admins im Namen eines Restaurants agieren.
+Für Support-Fälle können Mitarbeiter von platzeo.de den Admin eines Restaurants öffnen, ohne dort zum Team zu gehören.
 
-## Funktion aktivieren
+## Restaurant öffnen
 
-Unter **Platform → Restaurants → [Name] → Impersonieren** setzt platzeo ein Cookie, das den aktiven Admin auf das ausgewählte Restaurant mappt.
+In der Plattform-Verwaltung unter **Restaurants → [Name]** führt *Restaurant-Admin öffnen* in den Admin des Restaurants. Der Zugang endet nach vier Stunden von selbst.
+
+- **Plattform-Admins** können im Restaurant alles, nur das Abonnement können sie nicht ändern.
+- **Plattform-Support** öffnet das Restaurant nur lesend.
 
 ## Sichtbarkeit
 
-Ein gelbes Banner am oberen Bildschirmrand zeigt jederzeit, dass Sie impersonieren. Aktionen werden mit Ihrer Identität geloggt; in den Audit-Logs erscheint der Eintrag als *admin action on behalf of Y*.
+Eine Leiste am oberen Bildschirmrand zeigt die ganze Zeit, in welchem Restaurant und in welcher Rolle die Person arbeitet und bis wann der Zugang gilt. Jede Aktion wird mit dem Namen der Person protokolliert. Im Protokoll unter **Aktivität** steht dabei der Zusatz *Plattform-Admin* oder *Plattform-Support*.
 
 ## Beenden
 
-Click auf *Impersonation beenden* im Banner oder Logout. Das Cookie wird gelöscht.`,
+*Zurück zur Plattform* in der Leiste beendet den Zugang sofort.`,
       },
       {
         slug: "billing",
@@ -1135,44 +1219,47 @@ Reaktivieren können Sie jederzeit auf der Seite **Abrechnung**. Der Tarif gilt 
         slug: "datenschutz",
         title: "Datenverarbeitung und Hosting",
         summary:
-          "Server in Frankfurt, verschlüsselte Backups, keine Third-Party-Tracker.",
+          "Server in Deutschland, verschlüsselte Übertragung, keine Tracker anderer Anbieter.",
         body: `# Datenverarbeitung
 
 ## Hosting
 
-- Server in **Frankfurt am Main** (Deutschland)
-- Datenbank-Backups täglich, verschlüsselt, 30 Tage Retention
-- TLS 1.3 auf allen öffentlichen Endpoints
-- Passwörter als bcrypt (Cost 12)
+- Server in einem Rechenzentrum in **Frankfurt am Main** (Deutschland)
+- Datenübertragung ausschließlich TLS-verschlüsselt (HTTPS)
+- Passwörter werden nur als Hash (bcrypt) gespeichert
 
 ## Dritte
 
-platzeo nutzt Sub-Auftragsverarbeiter nur zweckgebunden:
+platzeo setzt weitere Dienstleister nur zweckgebunden ein:
 
-- **Stripe** (Irland) – Zahlungen
-- **Nodemailer-SMTP-Anbieter** – Transaktionsmails
-- **Apple / Google** – nur bei aktiviertem Wallet-Programm, minimale Daten
+- **Hosting-Dienstleister** (Deutschland) – Betrieb der Server
+- **E-Mail-Versanddienstleister** (EU) – Transaktionsmails wie Bestätigungen und Erinnerungen
+- **Stripe** (Irland) – Zahlungen für Ihr Abonnement
+- **Apple und Google** – nur wenn ein Gast seine Treuekarte selbst in Apple Wallet oder Google Wallet ablegt
 
-Das vollständige AVV-Dokument verschickt der Support auf Anfrage.
+Der Vertrag zur Auftragsverarbeitung (AVV) gehört zum Vertrag mit platzeo: Nach § 12 der [AGB](/agb) wird er Ihnen mit Vertragsschluss elektronisch zur Verfügung gestellt. Wie platzeo Daten verarbeitet, steht in der [Datenschutzerklärung](/datenschutz).
 
 ## Tracking
 
-Die Buchungsseite enthält **keine** Third-Party-Tracker out-of-the-box. Sie können eigene Scripts via *Custom CSS/HTML* ergänzen – beachten Sie dann die Consent-Pflichten.`,
+Die Buchungsseite enthält keine Tracker anderer Anbieter und lädt keine Schriften von fremden Servern. Eigene Skripte lassen sich nicht einbauen. Im Feld *Eigenes CSS* sind nur CSS-Regeln erlaubt, Adressen anderer Server lehnt platzeo beim Speichern ab.
+
+platzeo wertet selbst aus, wie viele Besucher das Buchungsformular öffnen und bei welchem Schritt sie abbrechen. Die Zahlen sehen Sie unter **Analytics → Buchungs-Funnel**.`,
       },
       {
         slug: "dsgvo-export-loeschung",
         title: "DSGVO: Export und Löschung",
         summary:
-          "Wie Gäste ihre Daten einsehen, exportieren oder löschen lassen.",
+          "Wie Sie Anfragen von Gästen auf Auskunft und Löschung erledigen und wie lange Daten bleiben.",
         body: `# Export und Löschung
 
 ## Gast-Perspektive
 
-Unter [/my](/my) loggen sich Gäste ein und können:
+Gäste können selbst:
 
-- Alle Reservierungen einsehen
-- JSON-Export aller personenbezogenen Daten
-- Konto löschen (anonymisiert die Historie, entfernt E-Mail, Telefon, Notizen)
+- über den Link in ihrer Bestätigungsmail ihre Reservierung ansehen und stornieren
+- mit einem Gästekonto unter [/my](/my) ihre Treuekarten ansehen und Name, Telefonnummer und Sprache ändern
+
+Einen Export oder die Löschung ihrer Daten können Gäste nicht selbst auslösen. Solche Anfragen richten sie an Ihr Restaurant, und Sie erledigen sie im Gästeprofil. Für das Gästekonto selbst ist platzeo.de zuständig: Gäste lassen es über datenschutz@platzeo.de löschen.
 
 ## Restaurant-Perspektive
 
@@ -1181,44 +1268,68 @@ Im Profil eines Gastes unter **Gäste** finden Sie:
 - **Daten exportieren**: alles, was Ihr Restaurant über den Gast gespeichert hat, als Datei (JSON oder CSV).
 - **Gast löschen**: entfernt Name, E-Mail, Telefon, Notizen und die Treuekarte des Gastes. Die Reservierungen bleiben ohne Personenbezug für Ihre Statistik erhalten. Das lässt sich nicht rückgängig machen. Solange der Gast noch eine offene Reservierung oder Buchung hat, ist das Löschen gesperrt.
 
+Exportieren können Inhaber und Manager, löschen können nur Inhaber. Das Gästekonto eines Gastes bleibt dabei bestehen, es wird nur von Ihrem Restaurant getrennt.
+
 ## Aufbewahrung
 
 platzeo anonymisiert Gästedaten automatisch ${GUEST_RETENTION_MONTHS} Monate nach dem letzten Besuch oder der letzten Buchung. Als Besuch oder Buchung zählen Reservierungen, Anmeldungen zu Veranstaltungen, Buchungen von Aktivitäten und jede Nutzung der Treuekarte.
 
 Dabei werden Name, E-Mail, Telefon, Notizen, der Anlass und die Antworten auf Zusatzfelder entfernt. Die Reservierungen selbst (Datum, Uhrzeit, Personenzahl, Status) bleiben ohne Personenbezug für Ihre Statistik erhalten.
 
-Ausgenommen sind Gäste mit einer aktiven Treuekarte oder einem verknüpften Gästekonto: Ihre Daten bleiben, solange Karte oder Konto bestehen. Die Prüfung läuft jede Nacht. platzeo hält dabei nur fest, wie viele Gäste anonymisiert wurden, nie wer.`,
-      },
-      {
-        slug: "zwei-faktor",
-        title: "Zwei-Faktor-Authentifizierung",
-        summary:
-          "TOTP-basiertes 2FA für Admin-Accounts.",
-        body: `# Zwei-Faktor-Authentifizierung
+Ausgenommen sind Gäste mit einer aktiven Treuekarte oder einem verknüpften Gästekonto: Ihre Daten bleiben, solange Karte oder Konto bestehen. Die Prüfung läuft jede Nacht. platzeo hält dabei nur fest, wie viele Gäste anonymisiert wurden, nie wer.
 
-Sie können 2FA pro Benutzer aktivieren.
+## Aktivitätsprotokoll
 
-## Aktivieren
-
-Unter **Einstellungen → Sicherheit → 2FA aktivieren** wird ein QR-Code angezeigt. Scannen Sie ihn in Ihrer Authenticator-App (1Password, Authy, Google Authenticator).
-
-Geben Sie den ersten Code ein – 2FA ist aktiv.
-
-## Backup-Codes
-
-Beim Aktivieren erhalten Sie 10 einmalige Backup-Codes. Notieren Sie sie. Pro Code einmal Login ohne Gerät.
-
-## Deaktivieren
-
-Passwort bestätigen plus aktueller TOTP-Code. Ohne beides kein Deaktivieren möglich.
-
-## Erzwingen (Org-Level)
-
-Org-Owner können unter **Platform → Sicherheit** 2FA für alle Nutzer erzwingen. Benutzer ohne aktives 2FA werden beim nächsten Login durch das Setup geführt.`,
+Das Protokoll unter **Aktivität** hält fest, wer im Restaurant was geändert hat. Einträge, die einen Gast nennen (Reservierungen, Gäste, Veranstaltungen, Aktivitäten, Treuekarten), werden nach 12 Monaten gelöscht. Einträge über Logins, auch fehlgeschlagene, bleiben 90 Tage, alle übrigen Einträge 24 Monate.`,
       },
     ],
   },
 ];
+
+/**
+ * Articles that earlier versions of this seed created and that are gone on
+ * purpose, because they described something the product does not have.
+ * Leaving a slug out of CATEGORIES does not remove its row from a database
+ * that already has it; `--update all` and `--sql` do.
+ */
+const RETIRED_ARTICLES = [
+  // Two-factor login does not exist.
+  "zwei-faktor",
+];
+
+/** A PostgreSQL string literal that no article text can break out of. */
+function sqlText(value: string): string {
+  let tag = "doc";
+  while (value.includes(`$${tag}$`)) tag += "x";
+  return `$${tag}$${value}$${tag}$`;
+}
+
+/** The statements of `--update all`, for a database this script must not open. */
+function printSql(): void {
+  const out: string[] = [
+    "-- platzeo.de help articles: generated by `npx tsx lib/db/seed-docs.ts --sql`.",
+    "-- Overwrites the seed's categories and articles by slug and deletes the",
+    "-- retired ones. Articles and categories that are not in the seed stay.",
+    "BEGIN;",
+  ];
+  CATEGORIES.forEach((cat, categoryIdx) => {
+    out.push(
+      `INSERT INTO doc_categories (slug, title, description, icon, sort_order, published) VALUES (${sqlText(cat.slug)}, ${sqlText(cat.title)}, ${sqlText(cat.description)}, ${sqlText(cat.icon)}, ${categoryIdx}, true)`,
+      "  ON CONFLICT (slug) DO UPDATE SET title = EXCLUDED.title, description = EXCLUDED.description, icon = EXCLUDED.icon, updated_at = now();",
+    );
+    cat.articles.forEach((a, articleIdx) => {
+      out.push(
+        `INSERT INTO doc_articles (category_id, slug, title, summary, body, sort_order, published) VALUES ((SELECT id FROM doc_categories WHERE slug = ${sqlText(cat.slug)}), ${sqlText(a.slug)}, ${sqlText(a.title)}, ${sqlText(a.summary)}, ${sqlText(a.body)}, ${articleIdx}, true)`,
+        "  ON CONFLICT (slug) DO UPDATE SET title = EXCLUDED.title, summary = EXCLUDED.summary, body = EXCLUDED.body, updated_at = now();",
+      );
+    });
+  });
+  for (const slug of RETIRED_ARTICLES) {
+    out.push(`DELETE FROM doc_articles WHERE slug = ${sqlText(slug)};`);
+  }
+  out.push("COMMIT;");
+  console.log(out.join("\n"));
+}
 
 // Article slugs listed after `--update` are upserted (title, summary, body
 // overwritten) instead of being skipped on conflict.
@@ -1241,6 +1352,11 @@ function parseUpdateSlugs(argv: string[]): Set<string> {
 }
 
 async function main() {
+  if (process.argv.includes("--sql")) {
+    printSql();
+    return;
+  }
+
   // Same rule as the seed (lib/db/seed/guard.ts): the local docker databases
   // and nothing else, with no override. The documentation seed deletes
   // nothing, so it does not ask for ALLOW_SEED.
@@ -1256,26 +1372,37 @@ async function main() {
   const client = postgres(process.env.DATABASE_URL!, { max: 1 });
   const db = drizzle(client, { schema });
   const updateSlugs = parseUpdateSlugs(process.argv.slice(2));
+  const updateAll = updateSlugs.delete("all");
+  if (updateAll) {
+    for (const cat of CATEGORIES) for (const a of cat.articles) updateSlugs.add(a.slug);
+  }
 
   console.log("Seeding documentation…");
-  if (updateSlugs.size > 0) {
+  if (updateAll) {
+    console.log("  overwriting every article and the category texts");
+  } else if (updateSlugs.size > 0) {
     console.log(`  overwriting: ${[...updateSlugs].join(", ")}`);
   }
 
   let categoryIdx = 0;
   for (const cat of CATEGORIES) {
     // Insert category if missing (slug-unique).
-    await db
-      .insert(schema.docCategories)
-      .values({
-        slug: cat.slug,
-        title: cat.title,
-        description: cat.description,
-        icon: cat.icon,
-        sortOrder: categoryIdx,
-        published: true,
-      })
-      .onConflictDoNothing({ target: schema.docCategories.slug });
+    const insertCategory = db.insert(schema.docCategories).values({
+      slug: cat.slug,
+      title: cat.title,
+      description: cat.description,
+      icon: cat.icon,
+      sortOrder: categoryIdx,
+      published: true,
+    });
+    if (updateAll) {
+      await insertCategory.onConflictDoUpdate({
+        target: schema.docCategories.slug,
+        set: { title: cat.title, description: cat.description, icon: cat.icon, updatedAt: new Date() },
+      });
+    } else {
+      await insertCategory.onConflictDoNothing({ target: schema.docCategories.slug });
+    }
 
     const [row] = await db
       .select({ id: schema.docCategories.id })
@@ -1319,6 +1446,16 @@ async function main() {
 
     categoryIdx++;
     console.log(`  ✓ ${cat.slug} (${cat.articles.length} articles)`);
+  }
+
+  if (updateAll) {
+    for (const slug of RETIRED_ARTICLES) {
+      const removed = await db
+        .delete(schema.docArticles)
+        .where(sql`${schema.docArticles.slug} = ${slug}`)
+        .returning({ id: schema.docArticles.id });
+      if (removed.length > 0) console.log(`  ✗ ${slug} removed (retired)`);
+    }
   }
 
   console.log("Done.");
