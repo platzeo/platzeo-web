@@ -279,6 +279,25 @@ function guestAccountRoot(hostname: string): string | null {
   return null;
 }
 
+/**
+ * Sends the browser to `target` on the root host. In production that is a
+ * plain redirect. On a local server it cannot be one: Next knows every
+ * request under the address the server is bound to (localhost:<port>,
+ * whatever the Host header says) and turns a Location on that address into
+ * a relative one, which a browser on `<slug>.localhost` follows back to
+ * the same page, for ever. There the answer is a page that forwards.
+ */
+function leaveForRootHost(target: string): NextResponse {
+  if (!/^http:\/\/localhost(:\d+)?\//.test(target)) {
+    return NextResponse.redirect(target, { status: 307 });
+  }
+  const href = target.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  return new NextResponse(
+    `<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex"><meta http-equiv="refresh" content="0;url=${href}"><a href="${href}">${href}</a>`,
+    { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } },
+  );
+}
+
 const ROOT_FILE = /^\/[^/]+\.[a-z0-9]+$/i;
 
 export default function middleware(req: NextRequest) {
@@ -304,9 +323,7 @@ export default function middleware(req: NextRequest) {
     // API cannot tell its own pages from the restaurant's.
     if (pathname === "/my" || pathname.startsWith("/my/")) {
       const myRoot = guestAccountRoot(hostname);
-      if (myRoot) {
-        return NextResponse.redirect(`${myRoot}${pathname}${req.nextUrl.search}`, { status: 307 });
-      }
+      if (myRoot) return leaveForRootHost(`${myRoot}${pathname}${req.nextUrl.search}`);
     }
 
     if (

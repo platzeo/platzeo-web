@@ -104,11 +104,26 @@ describe("/my on a restaurant's host", () => {
   it.each(["/my", "/my/login", "/my/settings", "/my/reset-password?token=abcdefghijklmnopqrstuvwxyz"])(
     "%s goes to the root host",
     async (path) => {
+      // A local server cannot redirect to its own root host with a Location
+      // header (see leaveForRootHost in proxy.ts): the answer is a page that
+      // forwards, and it must not be the account page itself.
       const res = await request(path, { host: tenantHost(slug) });
-      expect(res.status).toBe(307);
-      expect(res.location).toBe(`http://${TEST_HOST}${path}`);
+      expect(res.status).toBe(200);
+      expect(res.location).toBeNull();
+      const target = `http://${TEST_HOST}${path}`.replace(/&/g, "&#38;");
+      expect(res.body).toContain(`<meta http-equiv="refresh" content="0;url=${target}">`);
+      expect(res.body).toContain(`<a href="${target}">`);
+      expect(res.body).not.toContain("<form");
+      expect(res.body.length).toBeLessThan(600);
     },
   );
+
+  it("an address with characters that mean something in HTML is written out safely", async () => {
+    const res = await request('/my/login?next=%22%3E%3Cscript%3E&x=\'1\'', { host: tenantHost(slug) });
+    expect(res.status).toBe(200);
+    expect(res.body).not.toContain("<script");
+    expect(res.body).not.toMatch(/url=[^"]*'/);
+  });
 
   it("production names go to www", async () => {
     const res = await request("/my/login?next=%2Fmy", { host: "alte-muehle.platzeo.de" });
