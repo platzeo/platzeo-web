@@ -2,7 +2,8 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { restaurants } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
-import { authorize, notFound } from "@/lib/permissions/authorize";
+import { authorize } from "@/lib/permissions/authorize";
+import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import { change, recordEvent } from "@/lib/events";
 
 export async function PATCH(
@@ -13,14 +14,16 @@ export async function PATCH(
   if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
-  const body = await request.json();
+  if (!isUuid(id)) return apiError("NOT_FOUND", { error: "Restaurant nicht gefunden" });
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
 
-  const validStatuses = ["active", "trial", "suspended", "setup"];
-  if (!body.status || !validStatuses.includes(body.status)) {
-    return Response.json(
-      { error: `status must be one of: ${validStatuses.join(", ")}` },
-      { status: 400 }
-    );
+  const validStatuses = ["active", "trial", "suspended", "setup"] as const;
+  const status = validStatuses.find((s) => s === body.status);
+  if (!status) {
+    return validationError({
+      status: `Bitte wählen Sie einen gültigen Status (${validStatuses.join(", ")}).`,
+    });
   }
 
   const [before] = await db
@@ -31,13 +34,11 @@ export async function PATCH(
 
   const [updated] = await db
     .update(restaurants)
-    .set({ status: body.status, updatedAt: new Date() })
+    .set({ status, updatedAt: new Date() })
     .where(eq(restaurants.id, id))
     .returning();
 
-  if (!updated) {
-    return notFound("Restaurant not found");
-  }
+  if (!updated) return apiError("NOT_FOUND", { error: "Restaurant nicht gefunden" });
 
   await recordEvent(ctx, {
     action: "platform.restaurant.status",

@@ -9,6 +9,7 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { sendPasswordResetEmail, sendUserInviteEmail } from "@/lib/email";
 import { appBaseUrl, generateSecureToken, hashToken } from "@/lib/security";
 import { revokeAccountTokens } from "@/lib/permissions/team";
+import { isUuid } from "@/lib/api-errors";
 import {
   BUILT_IN_ROLES,
   BUILT_IN_ROLE_KEYS,
@@ -227,6 +228,11 @@ export async function loadManagedUser(
   id: string,
   mode: "read" | "write" = "write",
 ): Promise<[ManagedUser, null] | [null, Response]> {
+  // An id that cannot be one is answered like a missing account, not with
+  // the database's error.
+  if (!isUuid(id)) {
+    return [null, Response.json({ error: "Nutzer nicht gefunden", code: "NOT_FOUND" }, { status: 404 })];
+  }
   const [target] = await db
     .select({
       id: users.id,
@@ -241,7 +247,7 @@ export async function loadManagedUser(
     .limit(1);
 
   if (!target || !canViewUser(scope, target)) {
-    return [null, Response.json({ error: "Nutzer nicht gefunden" }, { status: 404 })];
+    return [null, Response.json({ error: "Nutzer nicht gefunden", code: "NOT_FOUND" }, { status: 404 })];
   }
   if (mode === "write" && !canManageUser(scope, target)) {
     return [
@@ -260,6 +266,7 @@ export async function restaurantInScope(
   scope: PlatformScope,
   restaurantId: string,
 ): Promise<{ id: string; name: string; orgId: string | null } | null> {
+  if (!isUuid(restaurantId)) return null;
   const [r] = await db
     .select({ id: restaurants.id, name: restaurants.name, orgId: restaurants.orgId })
     .from(restaurants)
@@ -276,6 +283,7 @@ export async function organisationInScope(
   orgId: string,
 ): Promise<boolean> {
   if (scope.orgId !== null) return orgId === scope.orgId;
+  if (!isUuid(orgId)) return false;
   const [o] = await db
     .select({ id: organisations.id })
     .from(organisations)

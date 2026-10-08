@@ -7,8 +7,10 @@ import {
   restaurantStatusEnum,
 } from "@/lib/db/schema";
 import { and, eq, ne } from "drizzle-orm";
-import { authorize, notFound } from "@/lib/permissions/authorize";
+import { authorize } from "@/lib/permissions/authorize";
+import { apiError, isUuid, readJson, validationError, type ApiErrorCode } from "@/lib/api-errors";
 import { zodFieldErrors } from "@/lib/validations";
+import { isPlatzeoHost } from "@/lib/platform/own-hosts";
 import { isReservedSlug } from "@/app/api/signup/reserved-slugs";
 import { recordSlugChange, slugHeldByRedirect } from "@/lib/slug-redirects";
 import { RestaurantLimitError, assertRestaurantLimit } from "@/lib/billing/gate";
@@ -114,15 +116,18 @@ const restaurantUpdateSchema = z.object({
 });
 
 function badRequest(error: string, errors?: Record<string, string>): Response {
-  return Response.json({ error, ...(errors ? { errors } : {}) }, { status: 400 });
+  return validationError(errors ?? {}, { error });
 }
 
-function conflict(error: string): Response {
-  return Response.json({ error }, { status: 409 });
+function conflict(code: ApiErrorCode, error: string, field: string): Response {
+  return apiError(code, { error, errors: { [field]: error } });
 }
 
+const NOT_FOUND = "Restaurant nicht gefunden";
 const SLUG_TAKEN = "Diese Web-Adresse ist bereits vergeben";
 const DOMAIN_TAKEN = "Diese Domain wird bereits von einem anderen Restaurant verwendet.";
+const DOMAIN_RESERVED =
+  "Diese Domain gehört zu Platzeo und kann nicht als eigene Domain eingetragen werden. Die Adresse unter platzeo.de ergibt sich aus der Web-Adresse des Restaurants.";
 
 /** Name of the unique index a failed write ran into, or null for other errors. */
 function violatedUniqueIndex(err: unknown): string | null {
@@ -143,6 +148,7 @@ export async function GET(
   if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
+  if (!isUuid(id)) return apiError("NOT_FOUND", { error: NOT_FOUND });
 
   const [row] = await db
     .select({
@@ -159,9 +165,7 @@ export async function GET(
     )
     .limit(1);
 
-  if (!row) {
-    return notFound("Restaurant not found");
-  }
+  if (!row) return apiError("NOT_FOUND", { error: NOT_FOUND });
 
   return Response.json({ ...row.restaurant, orgName: row.orgName });
 }
@@ -174,13 +178,10 @@ export async function PUT(
   if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
+  if (!isUuid(id)) return apiError("NOT_FOUND", { error: NOT_FOUND });
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return badRequest("Ungültige Anfrage");
-  }
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
 
   const parsed = restaurantUpdateSchema.safeParse(body);
   if (!parsed.success) {
@@ -195,13 +196,31 @@ export async function PUT(
       slug: restaurants.slug,
       customDomain: restaurants.customDomain,
       orgId: restaurants.orgId,
+      plan: restaurants.plan,
     })
     .from(restaurants)
     .where(eq(restaurants.id, id))
     .limit(1);
 
-  if (!current) {
-    return notFound("Restaurant not found");
+  if (!current) return apiError("NOT_FOUND", { error: NOT_FOUND });
+
+  // The plan that counts is the organisation's (limits, quota, price). The
+  // copy on the restaurant can only be brought in line with it, so nobody
+  // "upgrades" one restaurant here and wonders why nothing changes.
+  if (data.plan !== undefined && data.plan !== current.plan) {
+    const orgId = data.orgId !== undefined ? data.orgId : current.orgId;
+    if (orgId) {
+      const [org] = await db
+        .select({ plan: organisations.plan })
+        .from(organisations)
+        .where(eq(organisations.id, orgId))
+        .limit(1);
+      if (org && org.plan !== data.plan) {
+        return apiError("PLAN_BELONGS_TO_ORGANISATION", {
+          errors: { plan: "Der Tarif wird an der Organisation geändert." },
+        });
+      }
+    }
   }
 
   const updates: Partial<typeof restaurants.$inferInsert> = { updatedAt: new Date() };
@@ -239,19 +258,29 @@ export async function PUT(
       .where(and(eq(restaurants.slug, slug.data), ne(restaurants.id, current.id)))
       .limit(1);
     // An old address of another restaurant that still redirects is taken too.
-    if (taken || (await slugHeldByRedirect(slug.data, current.id))) return conflict(SLUG_TAKEN);
+    if (taken || (await slugHeldByRedirect(slug.data, current.id))) {
+      return conflict("SLUG_TAKEN", SLUG_TAKEN, "slug");
+    }
     updates.slug = slug.data;
   }
 
   if (data.customDomain !== undefined) {
     const customDomain = data.customDomain || null;
     if (customDomain !== null && customDomain !== current.customDomain) {
+      // Platzeo's own names (and everything below them) are served by the
+      // app itself; as a custom domain they would shadow another tenant.
+      if (isPlatzeoHost(customDomain)) {
+        return apiError("DOMAIN_RESERVED", {
+          error: DOMAIN_RESERVED,
+          errors: { customDomain: DOMAIN_RESERVED },
+        });
+      }
       const [taken] = await db
         .select({ id: restaurants.id })
         .from(restaurants)
         .where(and(eq(restaurants.customDomain, customDomain), ne(restaurants.id, current.id)))
         .limit(1);
-      if (taken) return conflict(DOMAIN_TAKEN);
+      if (taken) return conflict("DOMAIN_TAKEN", DOMAIN_TAKEN, "customDomain");
     }
     updates.customDomain = customDomain;
   }
@@ -351,14 +380,14 @@ export async function PUT(
     }
     // Two requests raced for the same slug or domain.
     const index = violatedUniqueIndex(err);
-    if (index === "restaurants_custom_domain_idx") return conflict(DOMAIN_TAKEN);
-    if (index !== null) return conflict(SLUG_TAKEN);
+    if (index === "restaurants_custom_domain_idx") {
+      return conflict("DOMAIN_TAKEN", DOMAIN_TAKEN, "customDomain");
+    }
+    if (index !== null) return conflict("SLUG_TAKEN", SLUG_TAKEN, "slug");
     throw err;
   }
 
-  if (!updated) {
-    return notFound("Restaurant not found");
-  }
+  if (!updated) return apiError("NOT_FOUND", { error: NOT_FOUND });
 
   return Response.json(updated);
 }

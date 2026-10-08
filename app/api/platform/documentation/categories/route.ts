@@ -3,6 +3,10 @@ import { db } from "@/lib/db";
 import { docCategories } from "@/lib/db/schema";
 import { asc } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
+import { apiError, isUniqueViolation, readJson, validationError } from "@/lib/api-errors";
+
+const SLUG_FORMAT = "Der Slug darf nur Kleinbuchstaben, Zahlen und Bindestriche enthalten.";
+const SLUG_TAKEN = "Dieser Slug ist bereits vergeben.";
 
 export async function GET() {
   const ctx = await authorize("platform.docs.read");
@@ -20,17 +24,18 @@ export async function POST(request: NextRequest) {
   const ctx = await authorize("platform.docs.manage");
   if (ctx instanceof Response) return ctx;
 
-  const body = await request.json();
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
   const slug = String(body.slug ?? "").trim().toLowerCase();
   const title = String(body.title ?? "").trim();
   if (!slug || !title) {
-    return Response.json({ error: "slug und title sind Pflicht" }, { status: 400 });
+    return validationError({
+      ...(slug ? {} : { slug: "Bitte geben Sie einen Slug an." }),
+      ...(title ? {} : { title: "Bitte geben Sie einen Titel an." }),
+    });
   }
   if (!/^[a-z0-9-]+$/.test(slug)) {
-    return Response.json(
-      { error: "slug darf nur Kleinbuchstaben, Zahlen und Bindestriche enthalten" },
-      { status: 400 },
-    );
+    return validationError({ slug: SLUG_FORMAT });
   }
 
   try {
@@ -41,16 +46,16 @@ export async function POST(request: NextRequest) {
         title,
         description: String(body.description ?? ""),
         icon: String(body.icon ?? "BookOpen"),
-        sortOrder: Number.isFinite(body.sortOrder) ? Number(body.sortOrder) : 0,
+        sortOrder: typeof body.sortOrder === "number" && Number.isInteger(body.sortOrder) && Math.abs(body.sortOrder) <= 32_767 ? body.sortOrder : 0,
         published: body.published !== false,
       })
       .returning();
     return Response.json(row, { status: 201 });
   } catch (e) {
-    const msg = (e as Error).message ?? "";
-    if (msg.includes("doc_categories_slug_idx")) {
-      return Response.json({ error: "Slug bereits vergeben" }, { status: 409 });
+    if (isUniqueViolation(e)) {
+      return apiError("SLUG_TAKEN", { error: SLUG_TAKEN, errors: { slug: SLUG_TAKEN } });
     }
-    return Response.json({ error: "Fehler beim Anlegen" }, { status: 500 });
+    console.error("[platform/documentation] could not create the category:", e);
+    return apiError("INTERNAL_ERROR");
   }
 }
