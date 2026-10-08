@@ -58,7 +58,10 @@ migrations to `platzeo_test` and rebuild when a file in `app`, `components`,
 minutes). `TEST_NO_BUILD=1` or `--no-build` skips that when only tests
 changed; the server then runs the older build, and the sweep over the admin
 and platform routes skips routes that are on disk but not in that build. The build type-checks the whole project, so a type error anywhere
-fails the build, and with it both suites.
+fails the build, and with it both suites. The build runs with
+`PLATZEO_TEST_BUILD=1`; `next.config.ts` could use that to skip the type
+check for this build and leave type errors to `npm run typecheck`. It does
+not do so yet.
 
 ```
 npm run test:server             # build if needed and start
