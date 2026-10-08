@@ -5,6 +5,7 @@ import { Check, Loader2, Plus, X, Copy, ClipboardCheck, ExternalLink, Monitor, S
 import { AdminHeader } from "@/components/admin/header";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
+import { NumberInput } from "@/components/ui/number-input";
 import { Modal } from "@/components/ui/modal";
 import { FileUpload } from "@/components/ui/file-upload";
 import { api, ApiError } from "@/lib/api";
@@ -109,15 +110,6 @@ const PREVIEW_DONE_VARIANTS: { id: BookingPreviewDoneVariant; label: string }[] 
 // not saved yet: any field may be missing.
 type RestaurantDraft = Partial<AdminRestaurant>;
 
-// Clamp the Eckenradius input: "" keeps the previous value, anything else is
-// parsed and clamped to 0…24 so NaN can never reach the save payload.
-function parseCornerRadius(raw: string, previous: number): number {
-  if (raw.trim() === "") return previous;
-  const n = Number(raw);
-  if (!Number.isFinite(n)) return previous;
-  return Math.max(0, Math.min(24, Math.round(n)));
-}
-
 /** A sentence the owner can act on, whatever the server or the network said. */
 function readableError(err: unknown, fallback: string): string {
   if (err instanceof ApiError) {
@@ -157,6 +149,11 @@ export default function BookingPagePage() {
   const save = useAsyncAction();
   // Messages per setting, from the check before saving or from the server.
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  // Why the text in "Eckenradius" is no number the page can use, or null.
+  // The field keeps what was typed; nothing is saved meanwhile.
+  const [radiusProblem, setRadiusProblem] = useState<string | null>(null);
+  // Counted up by "Verwerfen", so that the field drops a refused text too.
+  const [discards, setDiscards] = useState(0);
 
   // Single pending-edits buffer. Every input is controlled via effective = {...restaurant, ...edits}.
   // This makes the preview update on every keystroke without touching the server.
@@ -245,6 +242,11 @@ export default function BookingPagePage() {
       if (!only || only.includes(k)) data[k] = v;
     }
     const keys = Object.keys(data);
+    if (radiusProblem && (!only || only.includes("cornerRadius"))) {
+      showFieldErrors({ cornerRadius: radiusProblem });
+      save.setError("Bitte prüfen Sie die markierten Angaben.");
+      return;
+    }
     if (keys.length === 0) return;
 
     // The same schema the server uses, so a refusal shows up at the field
@@ -276,6 +278,7 @@ export default function BookingPagePage() {
   function discardEdits() {
     setEdits({});
     setFieldErrors({});
+    setDiscards((n) => n + 1);
     save.clearError();
   }
 
@@ -660,14 +663,15 @@ export default function BookingPagePage() {
                   </p>
                 </div>
 
-                <Input
+                <NumberInput
+                  key={discards}
                   label="Eckenradius (px)"
-                  type="number"
                   value={r.cornerRadius ?? 8}
                   min={0}
                   max={24}
-                  step={1}
-                  onChange={e => setField("cornerRadius", parseCornerRadius(e.target.value, r.cornerRadius ?? 8))}
+                  required
+                  onChange={(n) => setField("cornerRadius", n)}
+                  onProblem={setRadiusProblem}
                   error={fieldErrors.cornerRadius}
                 />
 
