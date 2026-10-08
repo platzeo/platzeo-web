@@ -6,7 +6,11 @@ import { isUniqueViolation } from "@/lib/account";
 import { RestaurantLimitError, assertRestaurantLimit } from "@/lib/billing/gate";
 import { BILLING_PAGE_PATH } from "@/lib/billing/urls";
 import { initial, recordEvent } from "@/lib/events";
-import { addRestaurantSchema, fieldErrors } from "@/lib/organisation/restaurant-input";
+// The German sentences for what the validator says by itself ("Invalid
+// input: expected string, received undefined"); messages the schema names
+// are kept.
+import { fieldErrors } from "@/lib/api-errors";
+import { addRestaurantSchema } from "@/lib/organisation/restaurant-input";
 import { NEW_RESTAURANT } from "@/lib/organisation/setup";
 import { authorize, forbidden, notFound } from "@/lib/permissions/authorize";
 import { writeSelection } from "@/lib/permissions/selection";

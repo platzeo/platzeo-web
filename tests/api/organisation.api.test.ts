@@ -143,6 +143,15 @@ describe("adding a restaurant", () => {
       expect(res.json<{ errors: Record<string, string> }>().errors[field], JSON.stringify(override)).toBeTruthy();
     }
     expect((await request(ADD, { method: "POST", jar, json: {} })).status).toBe(400);
+    // PL-018 / S2PB-03: values of the wrong type are answered in German too,
+    // not with the validator's own "Invalid input: expected string, …".
+    for (const body of [{}, { name: 5, slug: uniqueSlug("typ") }, input({ phone: 5 }), null, [], "text"]) {
+      const res = await request(ADD, { method: "POST", jar, json: body });
+      expect(res.status, JSON.stringify(body)).toBe(400);
+      expect(res.json<{ code: string }>().code).toBe("INVALID");
+      expect(res.body, JSON.stringify(body)).not.toMatch(/Invalid input|expected |received |Required|Too small|Too big/);
+      expect(res.json<{ error: string }>().error.length).toBeGreaterThan(5);
+    }
     expect(await restaurantsOf(org.id)).toHaveLength(1);
   });
 
