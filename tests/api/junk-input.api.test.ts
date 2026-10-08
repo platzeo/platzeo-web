@@ -141,6 +141,97 @@ describe("text that is no text in a body", () => {
   });
 });
 
+// S2CI-2 and the rest of S2CF-04: a route's `request.json()` parses a body
+// whatever its Content-Type says. The same junk sent as a form, as text or
+// without a type was stored as U+FFFD, or answered 500 from the database.
+describe("junk in a body that is not declared as JSON", () => {
+  const TYPES: [string, Record<string, string>][] = [
+    ["form", { "content-type": "application/x-www-form-urlencoded" }],
+    ["text/plain", { "content-type": "text/plain;charset=UTF-8" }],
+    ["no type", {}],
+    ["multipart that is none", { "content-type": "multipart/form-data; boundary=x" }],
+    ["octet-stream", { "content-type": "application/octet-stream" }],
+  ];
+
+  it("is refused like the same body declared as JSON, on public and on admin routes", async () => {
+    const slug = home.restaurant.slug;
+    const ownerJar = await login(home.owner.email, DEFAULT_PASSWORD);
+    const guest = `"lastName":"Getarnt","email":"getarnt@platzeo-test.example","phone":"+49 30 5550009"`;
+    // One body with a lone surrogate and one with a NUL escape per route.
+    const routes: [string, string, string, (junk: string) => string, boolean][] = [
+      ["reserve", "POST", `/api/booking/${slug}/reserve`, (j) => `{"date":"${day}","time":"12:30","partySize":2,"firstName":"a${j}b",${guest}}`, false],
+      ["sign-up", "POST", `/api/booking/${slug}/events/weinabend/signup`, (j) => `{"partySize":2,"firstName":"a${j}b",${guest}}`, false],
+      ["activity", "POST", `/api/booking/${slug}/resources/book`, (j) => `{"resourceId":"00000000-0000-4000-8000-000000000000","date":"${day}","time":"18:00","durationMinutes":60,"partySize":2,"firstName":"a${j}b",${guest}}`, false],
+      ["tags", "POST", "/api/admin/tags", (j) => `{"name":"a${j}b"}`, true],
+      ["roles", "POST", "/api/admin/roles", (j) => `{"name":"a${j}b","permissions":["reservations.read"]}`, true],
+      ["restaurant", "PUT", "/api/admin/restaurant", (j) => `{"description":"a${j}b"}`, true],
+      ["oauth token", "POST", "/api/oauth/token", (j) => `{"grant_type":"refresh_token","client_id":"wordpress-plugin","refresh_token":"plz_rt_${j}"}`, false],
+    ];
+    const wrong: string[] = [];
+    for (const [what, method, path, body, admin] of routes) {
+      for (const [junkName, junk] of [["surrogate", "\\ud800"], ["NUL", "\\u0000"]]) {
+        for (const [typeName, headers] of TYPES) {
+          // The token endpoint reads a form as a form: such a body is one
+          // odd field name to it and it refuses in its own words (below).
+          if (path.startsWith("/api/oauth/") && typeName === "form") continue;
+          const res = await request(path, { method, body: body(junk), headers, jar: admin ? ownerJar : undefined });
+          const answer = res.status === 400 ? (JSON.parse(res.body) as { code?: string; error?: string }) : {};
+          const refused = path.startsWith("/api/oauth/") ? answer.error === "invalid_request" : answer.code === "INVALID_JSON";
+          if (!refused) wrong.push(`${what}, ${junkName}, ${typeName} -> ${res.status} ${res.body.slice(0, 80)}`);
+        }
+      }
+    }
+    // Bytes that are not UTF-8, as a form.
+    const raw = Buffer.concat([Buffer.from(`{"date":"${day}","time":"12:30","partySize":2,${guest},"firstName":"a`), Buffer.from([0xff]), Buffer.from('b"}')]);
+    const bytes = await request(`/api/booking/${slug}/reserve`, { method: "POST", body: raw, headers: TYPES[0][1] });
+    if (bytes.status !== 400) wrong.push(`reserve, byte FF, form -> ${bytes.status}`);
+    expect(wrong).toEqual([]);
+
+    expect((await db.select().from(schema.guests)).filter((g) => g.lastName === "Getarnt")).toEqual([]);
+    expect((await db.select().from(schema.customRoles)).filter((r) => r.name.startsWith("a"))).toEqual([]);
+    const [restaurant] = await db.select({ description: schema.restaurants.description }).from(schema.restaurants);
+    expect(restaurant.description ?? "").not.toContain("�");
+  });
+
+  it("leaves a real form, a real upload and a clean body of any type alone", async () => {
+    const slug = home.restaurant.slug;
+    const ownerJar = await login(home.owner.email, DEFAULT_PASSWORD);
+    // A clean JSON body sent as text is taken as before.
+    const clean = await request(`/api/booking/${slug}/reserve`, {
+      method: "POST",
+      headers: { "content-type": "text/plain;charset=UTF-8" },
+      body: JSON.stringify({ date: addDaysStr(day, 3), time: "12:00", partySize: 2, firstName: "Klara", lastName: "Klartext", email: "klara.klartext@platzeo-test.example", phone: "+49 30 5550010" }),
+    });
+    expect(clean.status, clean.body).toBe(201);
+    // A multipart body is binary and is the upload route's to judge.
+    const boundary = "----platzeotest";
+    const upload = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="x.png"\r\nContent-Type: image/png\r\n\r\n`),
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0xff, 0x00, 0xed, 0xa0, 0x80]),
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const uploaded = await request("/api/admin/upload", {
+      method: "POST",
+      jar: ownerJar,
+      body: upload,
+      headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+    });
+    expect(uploaded.body).not.toContain("INVALID_JSON");
+    expect(uploaded.status).toBeLessThan(500);
+    // The token endpoint reads a form as a form and answers in its own words.
+    const token = await request("/api/oauth/token", { form: { grant_type: "refresh_token", client_id: "wordpress-plugin", refresh_token: "plz_rt_nichts" } });
+    expect(token.status).toBe(400);
+    expect(token.json<{ error: string }>().error).toBe("invalid_grant");
+    // JSON sent to it as a form is no JSON to it: nothing is looked up.
+    const odd = await request("/api/oauth/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: '{"grant_type":"refresh_token","client_id":"wordpress-plugin","refresh_token":"plz_rt_\\u0000"}',
+    });
+    expect([odd.status, odd.json<{ error: string }>().error]).toEqual([400, "unsupported_grant_type"]);
+  });
+});
+
 // S2CF-01: `a%00b.localhost` was taken for the restaurant "a<NUL>b": 404,
 // but only after a query the database refused, with a stack in the log.
 describe("a Host header that is no host name", () => {

@@ -348,9 +348,13 @@ function leaveForRootHost(target: string): NextResponse {
  * before a route sees it. Next buffers the body for the proxy, the route
  * reads it again.
  *
- * Not judged here: bodies that are not JSON (uploads are binary; the forms
- * of the OAuth routes check themselves) and the payment provider's signed
- * events, which are only read after their signature has been checked.
+ * What the body is decides, not what its Content-Type says (S2CI-2): a
+ * route's request.json() parses a body sent as text/plain, as a form or
+ * without a type all the same. Not judged here: a multipart body that is
+ * one (uploads are binary), the forms of the sign-in and OAuth routes,
+ * which read them as forms and check themselves, and the payment
+ * provider's signed events, which are only read after their signature has
+ * been checked.
  */
 const NUL_IN_JSON = /\u0000|(?<!\\)(?:\\\\)*\\u0000/;
 const BODY_CHECK_LIMIT = 1024 * 1024;
@@ -359,6 +363,20 @@ const BODY_CHECK_LIMIT = 1024 * 1024;
 // with such an escape in it is parsed here to see whether the half stands
 // alone; an emoji written as two escapes is fine.
 const SURROGATE_ESCAPE = /\\u[dD][89a-fA-F][0-9a-fA-F]{2}/;
+
+// Routes that read a body declared as a form with formData().
+const FORM_ROUTES = ["/api/oauth/", "/api/auth/callback/", "/api/auth/signin", "/api/auth/signout"];
+
+/** True for a body no route takes for JSON: a form where one is read, a real multipart body. */
+function readAsForm(pathname: string, contentType: string, bytes: ArrayBuffer): boolean {
+  if (/^application\/x-www-form-urlencoded\b/i.test(contentType)) {
+    return !/json/i.test(contentType) && FORM_ROUTES.some((prefix) => pathname.startsWith(prefix));
+  }
+  if (!/^multipart\//i.test(contentType)) return false;
+  // A multipart body starts with its boundary line; JSON never starts so.
+  const head = new Uint8Array(bytes.slice(0, 2));
+  return head.length === 2 && head[0] === 0x2d && head[1] === 0x2d;
+}
 
 function illFormedJson(bytes: ArrayBuffer, text: string): boolean {
   try {
@@ -379,7 +397,6 @@ async function unusableBody(req: NextRequest): Promise<NextResponse | null> {
   const { pathname } = req.nextUrl;
   if (!pathname.startsWith("/api/") || pathname === "/api/billing/webhook") return null;
   if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") return null;
-  if (!/\bjson\b/i.test(req.headers.get("content-type") ?? "")) return null;
   const length = Number(req.headers.get("content-length") ?? "0");
   if (!req.body || length > BODY_CHECK_LIMIT) return null;
   let text: string;
@@ -392,6 +409,7 @@ async function unusableBody(req: NextRequest): Promise<NextResponse | null> {
   } catch {
     return null;
   }
+  if (readAsForm(pathname, (req.headers.get("content-type") ?? "").trim(), bytes)) return null;
   if (!NUL_IN_JSON.test(text) && !illFormedJson(bytes, text)) return null;
   // The OAuth endpoints answer in the words of RFC 6749, also here.
   if (pathname.startsWith("/api/oauth/")) {
