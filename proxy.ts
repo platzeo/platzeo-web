@@ -247,6 +247,27 @@ function isMachineRequest(req: NextRequest): boolean {
 }
 
 /**
+ * A Host header that is no host name: `a%00b.localhost` used to be taken
+ * for the restaurant "a<NUL>b", looked up, and the database's refusal was
+ * written into the log with a stack on every request (S2CF-01). Letters,
+ * digits, dot, hyphen and underscore, a port, or an address in brackets;
+ * everything else is refused before anything is looked up.
+ */
+const HOST_HEADER = /^(?:[A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$/;
+
+function unusableHost(req: NextRequest): NextResponse | null {
+  const host = req.headers.get("host");
+  if (!host || HOST_HEADER.test(host)) return null;
+  if (req.nextUrl.pathname.startsWith("/api/")) {
+    return NextResponse.json(
+      { error: "Diese Adresse ist ungültig.", code: "INVALID_PATH" },
+      { status: 400, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+  return new NextResponse("Bad Request", { status: 400, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+}
+
+/**
  * A path no route can answer: a NUL byte (the database refuses it with an
  * error, which reached the caller as a 500) or a percent-escape that does
  * not decode. Refused here, once, for pages and API alike.
@@ -404,6 +425,9 @@ const ROOT_FILE = /^\/[^/]+\.[a-z0-9]+$/i;
 export default async function middleware(req: NextRequest) {
   const hostname = req.headers.get("host") || "";
   const { pathname } = req.nextUrl;
+
+  const badHost = unusableHost(req);
+  if (badHost) return badHost;
 
   const unusable = unusablePath(req);
   if (unusable) return unusable;

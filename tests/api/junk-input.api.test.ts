@@ -12,7 +12,7 @@ import { apiKeyRequest, login } from "../helpers/auth";
 import { db, resetDb, schema } from "../helpers/db";
 import { DEFAULT_PASSWORD, createApiKey, createOwnedRestaurant, type OwnedRestaurant } from "../helpers/fixtures";
 import { request, tenantRequest } from "../helpers/http";
-import { WEB_DIR } from "../../scripts/test-env.mjs";
+import { TEST_ORIGIN, WEB_DIR } from "../../scripts/test-env.mjs";
 
 let home: OwnedRestaurant;
 let key: string;
@@ -138,6 +138,28 @@ describe("text that is no text in a body", () => {
     expect(escaped.status, escaped.body).toBe(201);
     const stored = (await db.select().from(schema.guests)).filter((g) => g.lastName === "Ganz").map((g) => g.firstName).sort();
     expect(stored).toEqual(["Emil \u{1F600}", "Emma \u{1F600}"]);
+  });
+});
+
+// S2CF-01: `a%00b.localhost` was taken for the restaurant "a<NUL>b": 404,
+// but only after a query the database refused, with a stack in the log.
+describe("a Host header that is no host name", () => {
+  it("is a 400 before anything is looked up, for pages and for the API", async () => {
+    const port = new URL(TEST_ORIGIN).port;
+    for (const host of [`a%00b.localhost:${port}`, `a%2Fb.localhost:${port}`, `a b.localhost:${port}`, `a"<b.localhost:${port}`]) {
+      for (const path of ["/", "/manage?token=x", "/embed"]) {
+        const page = await request(path, { host });
+        expect(page.status, `${host} ${path}`).toBe(400);
+        expect(page.body).toBe("Bad Request");
+      }
+      const api = await request("/api/booking/x", { host });
+      expect(api.status, host).toBe(400);
+      expect(api.json<{ code: string }>().code).toBe("INVALID_PATH");
+    }
+    // A restaurant's host, an unknown restaurant's host and the root host answer as before.
+    expect((await tenantRequest(home.restaurant.slug, "/")).status).toBe(200);
+    expect((await request("/", { host: `gibt-es-nicht.localhost:${port}` })).status).toBe(404);
+    expect((await request("/api/booking/" + home.restaurant.slug)).status).toBe(200);
   });
 });
 
