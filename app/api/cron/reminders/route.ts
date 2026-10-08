@@ -17,8 +17,9 @@ import { releaseReservationQuota } from "@/lib/billing/quota";
 /**
  * GET /api/cron/reminders
  *
- * Authenticated with `Authorization: Bearer <CRON_SECRET>` (the `?token=`
- * query parameter is still accepted as a fallback for existing crontabs).
+ * Authenticated with `Authorization: Bearer <CRON_SECRET>` and nothing else.
+ * The secret is not accepted in the query string: a URL ends up in access
+ * logs, in the process list and in the mail cron sends about a failed run.
  *
  * Job 1 – reminder emails for tomorrow's reservations.
  * Job 2 – cancel reservations whose email verification expired unanswered.
@@ -29,9 +30,7 @@ export async function GET(request: Request) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
   const authHeader = request.headers.get("authorization") ?? "";
-  const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-  const queryToken = new URL(request.url).searchParams.get("token") ?? "";
-  const presented = bearer || queryToken;
+  const presented = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
 
   if (!presented || !safeEqual(presented, secret)) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });

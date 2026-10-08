@@ -78,6 +78,10 @@ Reservation reminders are triggered every 15 minutes from the server's root cron
 
 (`CRON_SECRET` must be defined in the crontab environment or inlined.)
 
+The secret is accepted in the `Authorization` header only. A line that still
+calls `.../api/cron/reminders?token=<secret>` gets 401 and has to be replaced
+by the one above; every cron route answers `{"error":"Unauthorized"}` to it.
+
 Billing jobs (trial, payment and usage mails, due downgrades; nightly reconcile with Stripe, ledger check, pruning of the Stripe event log):
 
 ```
@@ -86,6 +90,15 @@ Billing jobs (trial, payment and usage mails, due downgrades; nightly reconcile 
 ```
 
 Both can run as often as you like; every mail goes out once.
+
+Outboxes and retention (push notifications for the staff app, retries of customer webhooks; nightly: audit log, realtime events, push rows, webhook outbox and delivery log, rate-limit windows, loyalty idempotency keys):
+
+```
+* * * * * curl -fsS -m 55 -H "Authorization: Bearer $CRON_SECRET" https://platzeo.de/api/cron/events
+41 3 * * * curl -fsS -H "Authorization: Bearer $CRON_SECRET" "https://platzeo.de/api/cron/events?job=prune"
+```
+
+The first line is what sends a webhook retry after a restart; without it a failed webhook is only retried while the process that sent it is still running. Without the second line the tables `rate_limits`, `loyalty_idempotency_keys`, `webhook_outbox` and `webhook_deliveries` only grow.
 
 ---
 
