@@ -7,7 +7,6 @@ import { eventSignupUpdateSchema } from "@/lib/validations";
 import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import { bookingLock } from "@/lib/availability";
 import { dateStrInTz } from "@/lib/dates";
-import { sendEventSignupConfirmedEmail } from "@/lib/email";
 import { sendEventSignupCancelledByRestaurantEmail } from "@/lib/email/event-notices";
 import { recordEvent, diff, touched, shortGuestName } from "@/lib/events";
 import {
@@ -16,6 +15,7 @@ import {
   mailableAddress,
   restaurantForMail,
   seatUsage,
+  sendSignupConfirmation,
   signupNotFound,
 } from "../../../_lib/shared";
 
@@ -124,30 +124,29 @@ export async function PUT(
   const { before, updated } = result;
 
   let guestNotified = false;
-  const to = mailableAddress(updated.email);
   const statusChanged = before.status !== updated.status;
-  if (to && statusChanged && data.notifyGuest !== false && updated.status !== "pending") {
-    const restaurant = await restaurantForMail(ctx.restaurantId);
-    const mail = {
-      to,
-      guestName: `${updated.firstName} ${updated.lastName}`.trim(),
-      restaurantName: restaurant?.name ?? "",
-      restaurantPhone: restaurant?.phone || "",
-      eventTitle: event.title,
-      eventStartsAt: event.startsAt,
-      partySize: updated.partySize,
-      lang: restaurant?.bookingLanguage,
-    };
-    try {
-      if (updated.status === "confirmed") {
-        await sendEventSignupConfirmedEmail(mail);
-        guestNotified = true;
-      } else {
-        guestNotified = await sendEventSignupCancelledByRestaurantEmail(mail);
+  if (statusChanged && data.notifyGuest !== false) {
+    if (updated.status === "confirmed") {
+      guestNotified = await sendSignupConfirmation(ctx.restaurantId, event, updated);
+    } else if (updated.status === "cancelled") {
+      const to = mailableAddress(updated.email);
+      if (to) {
+        const restaurant = await restaurantForMail(ctx.restaurantId);
+        guestNotified = await sendEventSignupCancelledByRestaurantEmail({
+          to,
+          guestName: `${updated.firstName} ${updated.lastName}`.trim(),
+          restaurantName: restaurant?.name ?? "",
+          restaurantPhone: restaurant?.phone,
+          eventTitle: event.title,
+          eventStartsAt: event.startsAt,
+          partySize: updated.partySize,
+          lang: restaurant?.bookingLanguage,
+        }).catch((err) => {
+          // The change stands; the answer says that no mail went out.
+          console.error("event signup status mail failed", err);
+          return false;
+        });
       }
-    } catch (err) {
-      // The change stands; the answer says that no mail went out.
-      console.error("event signup status mail failed", err);
     }
   }
 

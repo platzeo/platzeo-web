@@ -6,6 +6,9 @@ import { EVENT_SLUG_TAKEN_MESSAGE, suggestEventSlug } from "@/lib/event-rules";
 import { zonedParts } from "@/lib/dates";
 import { isPlaceholderEmail } from "@/lib/guest-placeholder";
 import type { Tx } from "@/lib/events";
+import { sendEventSignupConfirmedEmail } from "@/lib/email";
+import { eventSignupManageUrl } from "@/lib/manage-links";
+import { formatRestaurantAddress } from "@/lib/restaurant-address";
 
 type Queryable = Database | Tx;
 
@@ -46,7 +49,10 @@ export async function restaurantForMail(restaurantId: string) {
   const [row] = await db
     .select({
       name: restaurants.name,
+      slug: restaurants.slug,
       phone: restaurants.phone,
+      address: restaurants.address,
+      city: restaurants.city,
       bookingLanguage: restaurants.bookingLanguage,
     })
     .from(restaurants)
@@ -60,6 +66,41 @@ export function mailableAddress(email: string | null | undefined): string | null
   const address = (email ?? "").trim();
   if (!address || !address.includes("@") || isPlaceholderEmail(address)) return null;
   return address;
+}
+
+/**
+ * The confirmation a guest gets for a sign-up, the same one the booking page
+ * sends: event, date, persons, price, the restaurant's address and the link
+ * to look at the sign-up and cancel it. Resolves to whether a mail went out
+ * (none without an address; a failure is logged and does not undo the change).
+ */
+export async function sendSignupConfirmation(
+  restaurantId: string,
+  event: Pick<typeof events.$inferSelect, "title" | "startsAt" | "signupPriceCents">,
+  signup: Pick<typeof eventSignups.$inferSelect, "id" | "email" | "firstName" | "lastName" | "partySize">,
+): Promise<boolean> {
+  const to = mailableAddress(signup.email);
+  if (!to) return false;
+  const restaurant = await restaurantForMail(restaurantId);
+  try {
+    await sendEventSignupConfirmedEmail({
+      to,
+      guestName: `${signup.firstName} ${signup.lastName}`.trim(),
+      restaurantName: restaurant?.name ?? "",
+      restaurantPhone: restaurant?.phone || "",
+      restaurantAddress: formatRestaurantAddress(restaurant?.address, restaurant?.city),
+      eventTitle: event.title,
+      eventStartsAt: event.startsAt,
+      partySize: signup.partySize,
+      priceCents: event.signupPriceCents,
+      manageUrl: restaurant ? eventSignupManageUrl(restaurant.slug, signup.id) : null,
+      lang: restaurant?.bookingLanguage,
+    });
+    return true;
+  } catch (err) {
+    console.error("event signup mail failed", err);
+    return false;
+  }
 }
 
 /**

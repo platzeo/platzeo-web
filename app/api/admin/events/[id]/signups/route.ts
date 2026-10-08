@@ -7,15 +7,8 @@ import { eventStaffSignupSchema } from "@/lib/validations";
 import { apiError, readJson, validationError } from "@/lib/api-errors";
 import { bookingLock } from "@/lib/availability";
 import { dateStrInTz } from "@/lib/dates";
-import { sendEventSignupConfirmedEmail } from "@/lib/email";
 import { recordEvent, initial, shortGuestName } from "@/lib/events";
-import {
-  eventNotFound,
-  loadEvent,
-  mailableAddress,
-  restaurantForMail,
-  seatUsage,
-} from "../../_lib/shared";
+import { eventNotFound, loadEvent, seatUsage, sendSignupConfirmation } from "../../_lib/shared";
 
 export async function GET(
   _request: NextRequest,
@@ -138,27 +131,8 @@ export async function POST(
     throw err;
   }
 
-  let guestNotified = false;
-  const to = mailableAddress(signup.email);
-  if (to && data.notifyGuest !== false) {
-    const restaurant = await restaurantForMail(ctx.restaurantId);
-    try {
-      await sendEventSignupConfirmedEmail({
-        to,
-        guestName: `${signup.firstName} ${signup.lastName}`,
-        restaurantName: restaurant?.name ?? "",
-        restaurantPhone: restaurant?.phone || "",
-        eventTitle: event.title,
-        eventStartsAt: event.startsAt,
-        partySize: signup.partySize,
-        lang: restaurant?.bookingLanguage,
-      });
-      guestNotified = true;
-    } catch (err) {
-      // The sign-up stands; the answer says that no mail went out.
-      console.error("event signup mail failed", err);
-    }
-  }
+  const guestNotified =
+    data.notifyGuest !== false && (await sendSignupConfirmation(ctx.restaurantId, event, signup));
 
   return Response.json({ ...signup, guestNotified }, { status: 201 });
 }
