@@ -46,12 +46,19 @@ import { dateStrInTz, dayOfWeekStr, minuteOfDayInTz } from "@/lib/dates";
 import { devicePermissions, membershipPermissions } from "@/lib/permissions/access";
 import { sanitizePermissions } from "@/lib/permissions/catalogue";
 import { dayPlanWindowAt } from "@/lib/permissions/day-plan";
-import { STAFF_APP_CLIENT_ID } from "@/lib/permissions/identity";
 import type { PushKind } from "../record";
 import { PREFERENCE_FOR_KIND, pushContent, type PushPayload } from "./content";
 import { isWithinOpeningHours } from "./hours";
 import { preferencesOfRow } from "./tokens";
 import { getTransport, type PushTransport } from "./transport";
+
+/**
+ * Client id of staff-app sessions in `oauth_tokens`. The same value as
+ * STAFF_APP_CLIENT_ID in lib/permissions/identity.ts; not imported from
+ * there because that file pulls in the session library, and this one is
+ * loaded wherever an event is recorded (cron, webhooks, scripts).
+ */
+const STAFF_APP_CLIENT_ID = "staff-app";
 
 /** A notification that could not be sent within this time is dropped. */
 export const PUSH_MAX_AGE_MS = 15 * 60_000;

@@ -14,7 +14,7 @@
  * Without PUSH_TRANSPORT: FCM when the three FCM variables are set; otherwise
  * nothing is sent ("off") in production and the fake is used elsewhere.
  */
-import { JWT } from "google-auth-library";
+import type { JWT } from "google-auth-library";
 
 export type PushMessage = {
   token: string;
@@ -122,7 +122,12 @@ export function createFcmTransport(config: FcmConfig, deps: FcmDeps = {}): PushT
   const getAccessToken =
     deps.getAccessToken ??
     (async () => {
-      jwt ??= new JWT({ email: config.clientEmail, key: config.privateKey, scopes: [FCM_SCOPE] });
+      if (!jwt) {
+        // Loaded on the first real send only: every route that records an
+        // event imports this file, and most processes never send.
+        const { JWT: Client } = await import("google-auth-library");
+        jwt = new Client({ email: config.clientEmail, key: config.privateKey, scopes: [FCM_SCOPE] });
+      }
       const { token } = await jwt.getAccessToken();
       if (!token) throw new Error("no access token for FCM");
       return token;

@@ -31,6 +31,8 @@ import { resolveActor, type EventBy, type ResolvedActor } from "./actor";
 import { ACTIONS, REALTIME_TOPICS, type AuditAction } from "./catalogue";
 import type { Change } from "./diff";
 import { EVENTS_CHANNEL, type NotifyPayload } from "./channel";
+import { scheduleDrain } from "./push/drain";
+import { ensureListening, onPushQueued } from "./realtime";
 
 export type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
@@ -217,13 +219,8 @@ export async function recordEvent(by: EventBy, event: EventInput, tx?: Tx): Prom
     // there is no stream to serve, and a listening connection would keep the
     // worker alive. The drain is called by the tests themselves.
     if (notified && !process.env.VITEST) {
-      // Make sure this process hears its own notifications: it is what drains
-      // the push outbox right after commit. Loaded lazily: scripts and tests
-      // that never record an event never open a listening connection.
-      const [{ ensureListening, onPushQueued }, { scheduleDrain }] = await Promise.all([
-        import("./realtime"),
-        import("./push/drain"),
-      ]);
+      // Make sure this process hears its own notifications: that is what
+      // drains the push outbox right after commit.
       onPushQueued(scheduleDrain);
       void ensureListening();
     }

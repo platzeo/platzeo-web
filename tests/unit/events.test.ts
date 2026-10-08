@@ -73,6 +73,16 @@ describe("catalogue", () => {
   });
 });
 
+describe("the pipeline module", () => {
+  it("loads outside the web framework", async () => {
+    // Cron jobs, webhooks and the billing tests call recordEvent() in plain
+    // Node. It must not pull in the session library, which only loads
+    // inside Next.
+    const record = await import("@/lib/events/record");
+    expect(typeof record.recordEvent).toBe("function");
+  });
+});
+
 describe("diff", () => {
   it("reports only what differs, with before and after", () => {
     expect(

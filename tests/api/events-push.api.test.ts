@@ -183,6 +183,21 @@ describe("new reservation", () => {
     expect(JSON.stringify(rows)).not.toMatch(/push-guest|platzeo-test\.example|Sabine/);
   });
 
+  it("is sent by the server process itself right after the change, without the cron", async () => {
+    const reservation = await createReservation({ jar: hostJar }, { time: "20:00" });
+    // No call to the cron route here: the process that took the write hears
+    // its own NOTIFY and drains.
+    let status = "";
+    for (let i = 0; i < 50 && status !== "done"; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      status = (await outboxFor(reservation.id))[0]?.status ?? "";
+    }
+    expect(status).toBe("done");
+    const [row] = await outboxFor(reservation.id);
+    const rows = await db.select().from(schema.pushDeliveries).where(eq(schema.pushDeliveries.outboxId, row.id));
+    expect(of(rows, tablet)).toMatchObject({ status: "sent" });
+  });
+
   it("exactly once per device, however often the outbox is drained", async () => {
     const reservation = await createReservation({ jar: hostJar }, { time: "12:30" });
     const first = await deliveriesFor(reservation.id);
