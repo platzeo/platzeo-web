@@ -810,6 +810,26 @@ describe("events the handler cannot apply", () => {
     expect(await eventRow(evt.id)).toMatchObject({ status: "failed" });
   });
 
+  it("ignores the subscription of another product in the same Stripe account, without an alert", async () => {
+    // The account is shared (Stripe test pass): such an event is not a
+    // failure of ours and must not raise an alert for every delivery.
+    await clearInbox(ALERT_EMAIL);
+    const foreign = subscription({ customer: stripeId("cus"), unknownPrice: true });
+    for (const type of ["customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted"]) {
+      const evt = event(type, foreign);
+      expect(await deliver(evt)).toEqual({ status: 200, body: { received: true, ignored: true } });
+      expect(await eventRow(evt.id)).toMatchObject({ status: "ignored", payload: null });
+    }
+    expect(await mailsTo(ALERT_EMAIL)).toEqual([]);
+
+    // Started by our checkout (it names an organisation): still a failure worth a look.
+    const ours = event(
+      "customer.subscription.created",
+      subscription({ orgId: "11111111-2222-4333-8444-555555555556", customer: stripeId("cus"), unknownPrice: true }),
+    );
+    expect(await deliver(ours)).toEqual({ status: 200, body: { received: true, failed: true } });
+  });
+
   it("records a subscription with an unknown price as failed and leaves the organisation as it was", async () => {
     const org = await createOrg({ plan: "pro" });
     const evt = event(

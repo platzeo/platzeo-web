@@ -424,6 +424,12 @@ async function handleSubscription(
   const snap = snapshotOf(sub);
   const org = await findOrgForSubscription(tx, snap);
   if (!org) {
+    // The Stripe account is shared with other products. A subscription that
+    // belongs to no organisation, was not started by our checkout (no
+    // `metadata.orgId`) and carries none of our prices is not ours.
+    if (!snap.orgId && !snap.plan && !snap.hasLoyalty) {
+      return ignored("subscription of another product: no organisation and none of our prices");
+    }
     throw new PermanentBillingError(
       `no organisation for subscription ${snap.id} (customer ${snap.customerId ?? "unknown"})`,
     );
