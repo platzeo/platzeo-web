@@ -28,6 +28,12 @@ export async function GET(request: NextRequest) {
   const { from, to, start: fromDate, end: toExclusive, days } = range;
   const transactionDay = restaurantDaySql(loyaltyTransactions.createdAt);
 
+  // Who holds which card is guest data: names need `guests.read`, and the
+  // e-mail address needs what the card list asks for it (`loyalty.export`).
+  // Everybody else gets the figures and no list of card holders.
+  const showGuests = ctx.can("guests.read");
+  const showContact = showGuests && ctx.can("loyalty.export");
+
   const [program] = await db
     .select()
     .from(loyaltyPrograms)
@@ -112,27 +118,29 @@ export async function GET(request: NextRequest) {
       .orderBy(transactionDay),
 
     // Top 10 guests by current balance
-    db
-      .select({
-        cardId: loyaltyCards.id,
-        cardNumber: loyaltyCards.cardNumber,
-        firstName: guests.firstName,
-        lastName: guests.lastName,
-        email: guests.email,
-        points: loyaltyCards.pointsBalance,
-        stamps: loyaltyCards.stampCount,
-        redeemed: loyaltyCards.redeemedCount,
-        lastUsedAt: loyaltyCards.lastUsedAt,
-      })
-      .from(loyaltyCards)
-      .innerJoin(guests, eq(loyaltyCards.guestId, guests.id))
-      .where(eq(loyaltyCards.programId, program.id))
-      .orderBy(
-        program.mode === "points"
-          ? desc(loyaltyCards.pointsBalance)
-          : desc(loyaltyCards.stampCount),
-      )
-      .limit(10),
+    showGuests
+      ? db
+          .select({
+            cardId: loyaltyCards.id,
+            cardNumber: loyaltyCards.cardNumber,
+            firstName: guests.firstName,
+            lastName: guests.lastName,
+            email: guests.email,
+            points: loyaltyCards.pointsBalance,
+            stamps: loyaltyCards.stampCount,
+            redeemed: loyaltyCards.redeemedCount,
+            lastUsedAt: loyaltyCards.lastUsedAt,
+          })
+          .from(loyaltyCards)
+          .innerJoin(guests, eq(loyaltyCards.guestId, guests.id))
+          .where(eq(loyaltyCards.programId, program.id))
+          .orderBy(
+            program.mode === "points"
+              ? desc(loyaltyCards.pointsBalance)
+              : desc(loyaltyCards.stampCount),
+          )
+          .limit(10)
+      : Promise.resolve([]),
 
     // Rewards configured for this program
     db
@@ -238,13 +246,16 @@ export async function GET(request: NextRequest) {
     topGuests: topGuestsRows.map((r) => ({
       cardId: r.cardId,
       cardNumber: r.cardNumber,
-      name: [r.firstName, r.lastName].filter(Boolean).join(" ") || r.email || "—",
-      email: r.email,
+      // A card holder without a name is shown by the address only to those
+      // who may see addresses.
+      name: [r.firstName, r.lastName].filter(Boolean).join(" ") || (showContact ? r.email : null) || "—",
+      email: showContact ? r.email : null,
       points: r.points,
       stamps: r.stamps,
       redeemed: r.redeemed,
       lastUsedAt: r.lastUsedAt,
     })),
+    guestsHidden: !showGuests,
     rewards: rewardRows,
     rewardRedemptions: rewardCounts,
   });

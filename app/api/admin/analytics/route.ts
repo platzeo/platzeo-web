@@ -30,6 +30,10 @@ export async function GET(request: NextRequest) {
     sql`${reservations.status} NOT IN ('cancelled', 'no_show')`
   );
 
+  // The page is open to roles that count but do not know the guests (the
+  // accountant): they get the figures and no names.
+  const showGuests = ctx.can("guests.read");
+
   const [
     totalsRow,
     daily,
@@ -133,20 +137,22 @@ export async function GET(request: NextRequest) {
       .from(reservations)
       .where(countedWhere),
 
-    db
-      .select({
-        guestId: reservations.guestId,
-        firstName: guests.firstName,
-        lastName: guests.lastName,
-        visits: sql<number>`count(*)::int`,
-        covers: sql<number>`coalesce(sum(${reservations.partySize})::int, 0)`,
-      })
-      .from(reservations)
-      .innerJoin(guests, eq(reservations.guestId, guests.id))
-      .where(countedWhere)
-      .groupBy(reservations.guestId, guests.firstName, guests.lastName)
-      .orderBy(desc(sql`count(*)`))
-      .limit(10),
+    showGuests
+      ? db
+          .select({
+            guestId: reservations.guestId,
+            firstName: guests.firstName,
+            lastName: guests.lastName,
+            visits: sql<number>`count(*)::int`,
+            covers: sql<number>`coalesce(sum(${reservations.partySize})::int, 0)`,
+          })
+          .from(reservations)
+          .innerJoin(guests, eq(reservations.guestId, guests.id))
+          .where(countedWhere)
+          .groupBy(reservations.guestId, guests.firstName, guests.lastName)
+          .orderBy(desc(sql`count(*)`))
+          .limit(10)
+      : Promise.resolve([]),
 
     db
       .select({
@@ -207,5 +213,6 @@ export async function GET(request: NextRequest) {
     occasions: occasionRows,
     partySizes: partySizeRow,
     topGuests,
+    guestsHidden: !showGuests,
   });
 }

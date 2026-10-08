@@ -9,9 +9,12 @@ import { NextRequest } from "next/server";
 
 const fake = await vi.hoisted(async () => (await import("../helpers/fake-db")).fakeDb());
 
+/** Permissions the signed-in role does not hold in a test. */
+const access = vi.hoisted(() => ({ denied: new Set<string>() }));
+
 vi.mock("@/lib/db", () => ({ db: fake.db }));
 vi.mock("@/lib/permissions/authorize", () => ({
-  authorize: async () => ({ restaurantId: "restaurant-1", can: () => true }),
+  authorize: async () => ({ restaurantId: "restaurant-1", can: (p: string) => !access.denied.has(p) }),
 }));
 
 import { GET as analytics } from "@/app/api/admin/analytics/route";
@@ -41,6 +44,7 @@ async function inProcessTz<T>(tz: string, fn: () => Promise<T>): Promise<T> {
 
 beforeEach(() => {
   fake.reset();
+  access.denied.clear();
   vi.useFakeTimers();
   // 8 October 2026, 00:30 in Berlin. The UTC date is still 7 October.
   vi.setSystemTime(utc("2026-10-07T22:30:00"));
@@ -88,6 +92,132 @@ describe("GET /api/admin/analytics", () => {
     expect(renderSql(leadTime!.avgHours).sql).toContain(
       `(("reservations"."date" + "reservations"."time") at time zone 'Europe/Berlin') - "reservations"."created_at"`,
     );
+  });
+});
+
+describe("the range of all three routes", () => {
+  const routes = { analytics, funnel, loyalty };
+  const totalsRow = [{ total: 0, booked: 0, cancelled: 0, noShow: 0, completed: 0, covers: 0, avgParty: 0 }];
+
+  it("answers a single day with one entry for that day", async () => {
+    for (const [name, route] of Object.entries(routes)) {
+      fake.reset();
+      // The loyalty route asks for the programme first, the others for totals.
+      if (name === "loyalty") fake.answer([{ id: "program-1", mode: "stamps" }]);
+      if (name === "analytics") fake.answer(totalsRow);
+      const res = await route(get("/api/admin/x?from=2026-10-08&to=2026-10-08"));
+      const body = await res.json();
+      expect(res.status, name).toBe(200);
+      expect(body.daily.map((d: { date: string }) => d.date), name).toEqual(["2026-10-08"]);
+    }
+  });
+
+  it("refuses a malformed day, a backwards range and more than 366 days", async () => {
+    const cases: [string, string][] = [
+      ["?from=gestern&to=2026-10-08", "ANALYTICS_DATE_INVALID"],
+      ["?from=2026-02-30&to=2026-03-01", "ANALYTICS_DATE_INVALID"],
+      ["?from=2026-10-08&to=2026-10-05", "ANALYTICS_RANGE_REVERSED"],
+      ["?from=2000-01-01&to=2100-01-01", "ANALYTICS_RANGE_TOO_LONG"],
+      ["?from=2025-10-07&to=2026-10-08", "ANALYTICS_RANGE_TOO_LONG"],
+    ];
+    for (const [name, route] of Object.entries(routes)) {
+      for (const [query, code] of cases) {
+        fake.reset();
+        const res = await route(get(`/api/admin/x${query}`));
+        const body = await res.json();
+        expect(res.status, `${name} ${query}`).toBe(400);
+        expect(body.code, `${name} ${query}`).toBe(code);
+        // A German sentence, and no query was made for the refused range.
+        expect(body.error, `${name} ${query}`).toMatch(/Zeitraum/);
+        expect(fake.calls("select"), `${name} ${query}`).toHaveLength(0);
+      }
+    }
+  });
+
+  it("answers exactly 366 days", async () => {
+    fake.answer(totalsRow);
+    const res = await analytics(get("/api/admin/analytics?from=2025-10-08&to=2026-10-08"));
+    expect(res.status).toBe(200);
+    expect((await res.json()).daily).toHaveLength(366);
+  });
+});
+
+describe("guest names need guest access", () => {
+  const totals = [{ total: 2, booked: 2, cancelled: 0, noShow: 0, completed: 0, covers: 5, avgParty: 2.5 }];
+  const guestRow = { guestId: "guest-1", firstName: "Jürgen", lastName: "Weißmüller", visits: 7, covers: 22 };
+
+  it("lists the top guests for a role that may read guests", async () => {
+    // Totals, daily, sources, statuses, hours, weekdays, occasions, lead time, top guests.
+    fake.answer(totals, [], [], [], [], [], [], [{ avgHours: 12 }], [guestRow]);
+    const body = await (await analytics(get("/api/admin/analytics"))).json();
+    expect(body.guestsHidden).toBe(false);
+    expect(body.topGuests).toEqual([guestRow]);
+  });
+
+  it("sends figures only without guests.read and does not even ask for the names", async () => {
+    access.denied.add("guests.read");
+    // No answer queued for the names: the query is not made.
+    fake.answer(totals, [], [], [], [], [], [], [{ avgHours: 12 }]);
+    const body = await (await analytics(get("/api/admin/analytics"))).json();
+    expect(body.guestsHidden).toBe(true);
+    expect(body.topGuests).toEqual([]);
+    expect(body.totals.covers).toBe(5);
+    expect(JSON.stringify(body)).not.toContain("Weißmüller");
+    const asked = fake.calls("select").map((c) => c.args[0] as Record<string, unknown> | undefined);
+    expect(asked.some((fields) => fields && "lastName" in fields)).toBe(false);
+  });
+
+  const program = [{ id: "program-1", mode: "stamps" }];
+  const cardTotals = [{ total: 1, active: 1, blocked: 0, expired: 0, totalPoints: 0, totalStamps: 3, totalRedeemed: 0 }];
+  const holder = {
+    cardId: "card-1",
+    cardNumber: "GASH88-0002-2Q14",
+    firstName: "Max",
+    lastName: "Mustermann",
+    email: "max.mustermann@example.com",
+    points: 0,
+    stamps: 10,
+    redeemed: 0,
+    lastUsedAt: null,
+  };
+  // Programme, card totals, new cards, transactions, daily, card holders.
+  const loyaltyAnswers = () => fake.answer(program, cardTotals, [{ count: 1 }], [], [], [holder]);
+
+  it("shows the card holders with their address to a role with guests.read and loyalty.export", async () => {
+    loyaltyAnswers();
+    const body = await (await loyalty(get("/api/admin/analytics/loyalty"))).json();
+    expect(body.guestsHidden).toBe(false);
+    expect(body.topGuests).toHaveLength(1);
+    expect(body.topGuests[0]).toMatchObject({ name: "Max Mustermann", email: "max.mustermann@example.com" });
+  });
+
+  it("shows names but no address without loyalty.export", async () => {
+    access.denied.add("loyalty.export");
+    loyaltyAnswers();
+    const body = await (await loyalty(get("/api/admin/analytics/loyalty"))).json();
+    expect(body.guestsHidden).toBe(false);
+    expect(body.topGuests[0]).toMatchObject({ name: "Max Mustermann", email: null });
+    expect(JSON.stringify(body)).not.toContain("@example.com");
+  });
+
+  it("does not fall back to the address for a card holder without a name", async () => {
+    access.denied.add("loyalty.export");
+    fake.answer(program, cardTotals, [{ count: 1 }], [], [], [{ ...holder, firstName: "", lastName: "" }]);
+    const body = await (await loyalty(get("/api/admin/analytics/loyalty"))).json();
+    expect(body.topGuests[0].name).toBe("—");
+    expect(JSON.stringify(body)).not.toContain("@example.com");
+  });
+
+  it("leaves the card holders out without guests.read, whatever else the role holds", async () => {
+    access.denied.add("guests.read");
+    // No answer queued for the card holders: the query is not made.
+    fake.answer(program, cardTotals, [{ count: 1 }], [], []);
+    const body = await (await loyalty(get("/api/admin/analytics/loyalty"))).json();
+    expect(body.guestsHidden).toBe(true);
+    expect(body.topGuests).toEqual([]);
+    expect(body.cards.total).toBe(1);
+    const asked = fake.calls("select").map((c) => c.args[0] as Record<string, unknown> | undefined);
+    expect(asked.some((fields) => fields && "email" in fields)).toBe(false);
   });
 });
 
