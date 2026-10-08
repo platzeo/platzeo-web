@@ -19,9 +19,10 @@ export const metadata = marketingMetadata({
 const features = [
   "4 Gutenberg-Blöcke mit Vorschau im Editor",
   "4 Shortcodes für den Classic Editor",
-  "Verbindung per OAuth-Login oder API-Schlüssel aus dem platzeo-Dashboard",
-  "Übernahme Ihrer Primärfarbe, Light/Dark/Auto-Theme",
-  "Natives Buchungsformular ohne iframe, mobile-optimiert",
+  "Verbindung per OAuth-Login oder API-Schlüssel aus dem platzeo-Dashboard, je Verbindung ein Restaurant",
+  "Farben, Theme und Sprache wie im Dashboard eingestellt, auf Wunsch je Website oder je Block anders",
+  "Buchungsformular als iFrame Ihrer Buchungsseite oder nativ im HTML Ihrer Seite",
+  "Aktivitäten und Veranstaltungen unter dem Formular (Attribut sections, nur im iFrame)",
   "Individuelle Formularfelder und Newsletter-Opt-in aus Ihrem Dashboard",
   "Deutsch und Englisch",
   "Open Source, GPL-2.0-or-later",
@@ -30,24 +31,26 @@ const features = [
 // The version of public/platzeo-reservations.zip, as its plugin header says
 // (wordpress-plugin/platzeo-reservations/platzeo-reservations.php). Change
 // both lines when a new zip is put into public/.
-const PLUGIN_VERSION = "1.3.0";
+const PLUGIN_VERSION = "1.3.1";
 const PLUGIN_REQUIREMENTS = "WordPress 6.3 bis 7.1, PHP ab 8.0";
 
 const blocks = [
   {
     name: "Buchungsformular",
     shortcode: "[platzeo]",
-    description: "Das komplette Reservierungsformular direkt auf Ihrer Seite.",
+    description:
+      "Das komplette Reservierungsformular direkt auf Ihrer Seite. Als iFrame sieht es aus wie Ihre Buchungsseite; nativ übernimmt es die Schrift Ihrer Website, aber weder eigenes CSS noch die Schrift aus dem Dashboard.",
   },
   {
     name: "Buchungs-Button",
     shortcode: "[platzeo_button]",
-    description: "Ein Button, der das Formular in einem Overlay öffnet.",
+    description: "Ein Button, der das Formular in einem Overlay öffnet. Er braucht keine Verbindung.",
   },
   {
     name: "Verfügbarkeit",
     shortcode: "[platzeo_availability]",
-    description: "Die nächsten freien Termine zum Anklicken.",
+    description:
+      "Die nächsten freien Termine zum Anklicken. Ein Klick führt zum Formular auf der Seite oder öffnet es im Overlay.",
   },
   {
     name: "Restaurant-Info",
@@ -70,7 +73,7 @@ const steps = [
   {
     title: "Restaurant verbinden",
     description:
-      "Gehen Sie zu Einstellungen → platzeo Reservations und klicken Sie auf „Mit platzeo verbinden“ (Login per OAuth). Oder erstellen Sie im platzeo-Dashboard unter Einstellungen → API-Schlüssel einen Schlüssel und fügen Sie ihn ein. Anschließend wählen Sie Ihr Standard-Restaurant.",
+      "Gehen Sie zu Einstellungen → platzeo Reservations und klicken Sie auf „Mit platzeo verbinden“ (Login per OAuth). Oder erstellen Sie im platzeo-Dashboard unter Einstellungen → API-Schlüssel einen Schlüssel und fügen Sie ihn ein. Verbinden können Inhaberinnen, Inhaber und die Restaurantleitung. Eine Verbindung gilt für genau ein Restaurant; es wird als Standard-Restaurant eingetragen. Theme, Sprache, Primärfarbe und Kompakt-Modus stellen Sie dort für alle Blöcke und Shortcodes ein. Ohne Angabe gilt, was im platzeo-Dashboard steht.",
   },
   {
     title: "Einbauen",
