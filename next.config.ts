@@ -63,6 +63,12 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: __dirname,
   },
+  // The test build (scripts/test-env.mjs) must not fail because a file that
+  // is being edited does not type-check: `npm test` runs `tsc --noEmit` as its
+  // own stage and reports that separately. Every other build still checks.
+  typescript: {
+    ignoreBuildErrors: process.env.PLATZEO_TEST_BUILD === "1",
+  },
   async headers() {
     return [
       {
