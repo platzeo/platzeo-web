@@ -39,11 +39,16 @@ describe("sitemap pages", () => {
   it("lists nothing that robots.txt keeps crawlers out of", () => {
     const disallowed: readonly string[] = ROBOTS_DISALLOW;
     for (const path of SITEMAP_PAGES as readonly string[]) {
+      // A rule of robots.txt is a plain prefix: "/api" also covers
+      // "/api-referenz" (VG-11), "/api/" does not.
       expect(
-        disallowed.some((prefix) => path === prefix || path.startsWith(`${prefix}/`)),
+        disallowed.some((prefix) => path.startsWith(prefix)),
         path,
       ).toBe(false);
     }
+    expect(SITEMAP_PAGES).toContain("/api-referenz");
+    expect(disallowed).toContain("/api/");
+    expect(disallowed).not.toContain("/api");
   });
 
   it("leaves out the forms, the private areas and the restaurants' pages", () => {

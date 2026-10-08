@@ -52,7 +52,9 @@ export const ROBOTS_DISALLOW = [
   "/admin",
   "/platform",
   "/my",
-  "/api",
+  // With the slash: robots.txt matches by prefix, and "/api" also kept
+  // crawlers out of /api-referenz, a page the sitemap lists.
+  "/api/",
   "/login",
   "/signup",
   "/invite",
