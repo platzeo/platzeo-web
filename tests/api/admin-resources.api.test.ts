@@ -454,6 +454,54 @@ describe("staff enter a booking", () => {
     expect(json(elsewhere).errors.resourceId).toBeTruthy();
   });
 
+  // AR-06 / VG-07: seconds were stored as sent and then blocked the next slot.
+  it("refuses a start or an end with seconds, with a sentence at the field", async () => {
+    const start = at(11, "18:00");
+    const withSeconds = (d: Date, seconds: number) => new Date(d.getTime() + seconds * 1000).toISOString();
+    const lateStart = await enter({ startsAt: withSeconds(start, 25) });
+    expect(lateStart.status, lateStart.body).toBe(400);
+    expect(json(lateStart).errors).toEqual({ startsAt: expect.stringMatching(/ohne Sekunden/) });
+    const lateEnd = await enter({
+      startsAt: start.toISOString(),
+      endsAt: withSeconds(at(11, "19:00"), 25),
+      durationMinutes: undefined,
+    });
+    expect(lateEnd.status, lateEnd.body).toBe(400);
+    expect(json(lateEnd).errors).toEqual({ endsAt: expect.stringMatching(/ohne Sekunden/) });
+    expect(
+      await db.select().from(schema.resourceBookings).where(and(eq(schema.resourceBookings.resourceId, res.id), eq(schema.resourceBookings.startsAt, start))),
+    ).toHaveLength(0);
+    // To the minute it goes through, with any length.
+    const exact = await enter({ startsAt: start.toISOString(), endsAt: at(11, "19:20").toISOString(), durationMinutes: undefined });
+    expect(exact.status, exact.body).toBe(201);
+  });
+
+  // LG-08: the booking page offers no activity while an event takes the
+  // whole house. Staff may enter one, and are told.
+  it("warns about an event that takes the whole house", async () => {
+    const [event] = await db
+      .insert(schema.events)
+      .values({
+        restaurantId,
+        title: "Firmenfeier",
+        slug: `firmenfeier-${Date.now()}`,
+        startsAt: at(12, "18:00"),
+        endsAt: at(12, "22:00"),
+        blockEnabled: true,
+        blockWholeHouse: true,
+      })
+      .returning();
+    const during = await enter({ startsAt: `${dayIn(12)}T19:00` });
+    expect(during.status, during.body).toBe(201);
+    expect(json(during).warnings).toEqual([
+      { code: "EVENT_WHOLE_HOUSE", message: expect.stringMatching(/Veranstaltung.*ganze Haus/) },
+    ]);
+    // Before it starts there is nothing to say.
+    const before = await enter({ startsAt: `${dayIn(12)}T16:00` });
+    expect(json(before).warnings).toEqual([]);
+    await db.delete(schema.events).where(eq(schema.events.id, event.id));
+  });
+
   it("books an activity that is not offered online", async () => {
     const internal = await activity({ isOnlineBookable: false });
     expect((await enter({ resourceId: internal.id, startsAt: `${dayIn(10)}T19:00` })).status).toBe(201);
@@ -673,6 +721,37 @@ describe("the public booking routes", () => {
   });
 
   // AR-06: the page offers 60, 90 and 120 minutes for this activity.
+  // AR-06 / VG-07: an end 25 seconds off an offered length was rounded,
+  // stored with its seconds, and the next slot was offered and then refused.
+  it("refuse a start or an end that is not a whole minute", async () => {
+    const start = at(5, "17:00");
+    const send = (startsAt: Date, endsAt: Date) =>
+      tenantRequest(slug, `/api/booking/${slug}/resources/book`, {
+        method: "POST",
+        json: {
+          resourceId: res.id,
+          startsAt: startsAt.toISOString(),
+          endsAt: endsAt.toISOString(),
+          partySize: 2,
+          firstName: "Ada",
+          lastName: "Online",
+          email: uniqueEmail("ada"),
+        },
+      });
+    const end = new Date(start.getTime() + 60 * 60_000);
+    for (const [from, to, label] of [
+      [start, new Date(end.getTime() + 25_000), "end with seconds"],
+      [new Date(start.getTime() + 25_000), new Date(end.getTime() + 25_000), "both with seconds"],
+      [start, new Date(end.getTime() + 500), "end with milliseconds"],
+    ] as const) {
+      const refused = await send(from, to);
+      expect([refused.status, json(refused).code], label).toEqual([400, "RESOURCE_INVALID_RANGE"]);
+    }
+    expect((await send(start, end)).status).toBe(201);
+    // The slot after it is offered and can be taken (two units, no buffer).
+    expect((await send(end, new Date(end.getTime() + 60 * 60_000))).status).toBe(201);
+  });
+
   it("refuse a duration between two that the booking page offers", async () => {
     const refused = await book(at(4, "18:00"), 75);
     expect([refused.status, json(refused).code]).toEqual([400, "RESOURCE_DURATION_NOT_OFFERED"]);

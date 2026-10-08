@@ -33,6 +33,7 @@ import {
 } from "@/lib/resource-admin";
 import { computeResourcePriceCents } from "@/lib/resource-pricing";
 import { matchesSearch, parseSearch } from "@/lib/search";
+import { inHouseBlock, loadHouseBlocks } from "@/lib/resource-event-blocks";
 
 const STATUSES: readonly string[] = resourceBookingStatusEnum.enumValues;
 type Status = (typeof resourceBookingStatusEnum.enumValues)[number];
@@ -283,8 +284,9 @@ function nameOnlyGuestEmail(firstName: string, lastName: string): string {
  * Refused: more persons than the activity allows (400), an activity that is
  * switched off (409 RESOURCE_INACTIVE), no free unit in that time (409
  * RESOURCE_FULL; `force: true` enters it anyway). A time outside the opening
- * hours or off the booking grid is accepted and reported in `warnings`:
- * staff may know better than the booking page.
+ * hours, off the booking grid or during an event that takes the whole house
+ * is accepted and reported in `warnings`: staff may know better than the
+ * booking page.
  *
  * With an e-mail address the guest gets the booking confirmation, unless
  * `notifyGuest` is false. `guestNotified` says whether it went out.
@@ -442,6 +444,18 @@ export async function POST(request: NextRequest) {
     if (problem) warnings.push({ code: problem.toUpperCase(), message: BOOKING_TIME_WARNINGS[problem] });
   } catch (err) {
     console.error("checking the opening hours of a resource booking failed", err);
+  }
+  // An event that takes the whole house: the booking page offers no
+  // activity in that time. Staff may know better, and are told (LG-08).
+  try {
+    if (inHouseBlock(await loadHouseBlocks(restaurantId, startsAt, endsAt), startsAt, endsAt)) {
+      warnings.push({
+        code: "EVENT_WHOLE_HOUSE",
+        message: "In dieser Zeit findet eine Veranstaltung statt, die das ganze Haus belegt.",
+      });
+    }
+  } catch (err) {
+    console.error("checking the events around a resource booking failed", err);
   }
 
   let guestNotified = false;

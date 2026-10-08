@@ -8,8 +8,8 @@
  * that blocks only some tables leaves the activities open. Published or
  * not makes no difference, as for tables.
  *
- * Staff can still enter an activity booking for such a time by hand; this
- * is the rule of the public routes only.
+ * Staff can still enter an activity booking for such a time by hand; the
+ * staff route answers with a warning (`EVENT_WHOLE_HOUSE`) instead.
  */
 import { and, eq, gt, lt } from "drizzle-orm";
 import { db } from "@/lib/db";
