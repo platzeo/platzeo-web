@@ -159,6 +159,8 @@ export function AccountSettings() {
   async function resendPendingEmail() {
     setPendingBusy(true);
     setProfileError(null);
+    // The "Gespeichert" of the save before is over: one message at a time.
+    setProfileSuccess(false);
     try {
       const sent = await api.account.resendEmailChange();
       setPendingEmail(sent?.pendingEmail ?? null);
@@ -173,6 +175,7 @@ export function AccountSettings() {
   async function cancelPendingEmail() {
     setPendingBusy(true);
     setProfileError(null);
+    setProfileSuccess(false);
     try {
       let res: Response;
       try {
@@ -356,7 +359,7 @@ export function AccountSettings() {
                   <X className="w-3 h-3" /> {profileError}
                 </span>
               )}
-              {profileSuccess && (
+              {profileSuccess && !profileError && (
                 <span className="text-xs text-[var(--color-status-confirmed)] flex items-center gap-1">
                   <Check className="w-3 h-3" /> Gespeichert
                 </span>
