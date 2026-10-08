@@ -148,6 +148,12 @@ const COPY = {
       title: "Anmeldung best&auml;tigt",
       intro: (title: string, r: string) =>
         `Ihre Anmeldung f&uuml;r <strong style="color:${TEXT_PRIMARY};">${h(title)}</strong> bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> ist best&auml;tigt.`,
+      // The same address signed up again: nothing was changed.
+      repeatedTitle: "Sie sind bereits angemeldet",
+      repeatedIntro: (title: string, r: string) =>
+        `f&uuml;r <strong style="color:${TEXT_PRIMARY};">${h(title)}</strong> bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> liegt mit dieser E-Mail-Adresse bereits eine Anmeldung vor. Sie gilt unver&auml;ndert weiter; eine zweite wurde nicht angelegt.`,
+      repeatedChange:
+        "Wenn Sie die Personenzahl &auml;ndern m&ouml;chten, stornieren Sie die Anmeldung &uuml;ber den Link und melden Sie sich neu an.",
       contact: "Bei Fragen erreichen Sie",
       button: "Anmeldung verwalten",
       manageHint: "Hier k&ouml;nnen Sie Ihre Anmeldung einsehen oder stornieren.",
@@ -287,6 +293,11 @@ const COPY = {
       title: "Sign-up confirmed",
       intro: (title: string, r: string) =>
         `your sign-up for <strong style="color:${TEXT_PRIMARY};">${h(title)}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> is confirmed.`,
+      repeatedTitle: "You are already signed up",
+      repeatedIntro: (title: string, r: string) =>
+        `there already is a sign-up for <strong style="color:${TEXT_PRIMARY};">${h(title)}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> with this email address. It stands as it is; no second one was made.`,
+      repeatedChange:
+        "To change the number of guests, cancel the sign-up via the link and sign up again.",
       contact: "For questions, please contact",
       button: "Manage sign-up",
       manageHint: "View or cancel your sign-up here.",
@@ -1010,6 +1021,8 @@ export function eventSignupConfirmedHtml(data: {
   restaurantAddress?: string;
   /** Link to look at the sign-up and cancel it. */
   manageUrl?: string | null;
+  /** The address was signed up already: the mail shows what stands (S2GU-02). */
+  repeated?: boolean;
 }): string {
   const lang: EmailLang = data.lang === "en" ? "en" : "de";
   const c = copy(lang);
@@ -1032,9 +1045,10 @@ export function eventSignupConfirmedHtml(data: {
     : "";
   return layout(`
     ${kicker(c.event.kicker)}
-    ${headline(c.event.title)}
+    ${headline(data.repeated ? c.event.repeatedTitle : c.event.title)}
     ${paragraph(c.greeting(data.guestName))}
-    ${paragraph(c.event.intro(data.eventTitle, data.restaurantName))}
+    ${paragraph(data.repeated ? c.event.repeatedIntro(data.eventTitle, data.restaurantName) : c.event.intro(data.eventTitle, data.restaurantName))}
+    ${data.repeated && data.manageUrl ? paragraph(c.event.repeatedChange) : ""}
     ${detailTable(rows.map(([label, value], i) => detailRow(label, value, i === rows.length - 1)).join("\n      "))}
     ${manage}
     ${phoneLine}

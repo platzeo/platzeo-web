@@ -140,7 +140,7 @@ export async function POST(
 
       // One sign-up per address and event. A second one changes nothing and
       // is answered like the first, so nobody learns from the answer who is
-      // coming; the address gets the confirmation with its link again.
+      // coming. The address gets a mail that says what stands (see below).
       const [existing] = await tx
         .select()
         .from(eventSignups)
@@ -216,8 +216,14 @@ export async function POST(
     throw err;
   }
 
+  // A repeated sign-up: the mail tells the address that the first one stands
+  // unchanged (the answer below cannot, it must not tell a stranger who is
+  // coming). At most one such mail per sign-up and hour: every repeat used
+  // to send one, so anyone could fill a guest's inbox (S2GU-02).
+  const sendMail = !repeated || (await rateLimitDb(`event-signup:again:${signup.id}`, 1, 3_600_000)).ok;
+
   // Best-effort confirmation email — failures should not break the signup.
-  void sendEventSignupConfirmedEmail({
+  if (sendMail) void sendEventSignupConfirmedEmail({
     to: signup.email,
     guestName: `${signup.firstName} ${signup.lastName}`,
     restaurantName: restaurant.name,
@@ -234,6 +240,7 @@ export async function POST(
     // in the one the sign-up was made in.
     manageUrl: withGuestLang(eventSignupManageUrl(slug, signup.id), { lang: formLang ?? signup.lang }),
     lang: formLang ?? guestLangOf(signup, restaurant.bookingLanguage),
+    repeated,
   }).catch((err) => {
     console.error("event signup mail failed", err);
   });
@@ -242,7 +249,8 @@ export async function POST(
     {
       success: true,
       // What the caller sent. A repeated sign-up gets the same shape and
-      // nothing that is stored for the address.
+      // nothing that is stored for the address; what is stored stands in
+      // the mail, which only the address reads.
       signup: {
         id: repeated ? null : signup.id,
         firstName: data.firstName,

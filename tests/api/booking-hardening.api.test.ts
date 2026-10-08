@@ -578,6 +578,15 @@ describe("verification and self-service links", () => {
     expect(again.status, again.body).toBe(200);
     expect(again.body).not.toContain("Vera");
     expect(await seats()).toBe(2);
+    // S2GU-02: the answer cannot say so, the mail does: the first sign-up
+    // stands with its two persons. One such mail, however often it is tried.
+    const told = await waitForMail({ to: email, subject: "Sie sind bereits angemeldet" });
+    expect(told.html).toMatch(/gilt unver(ä|&auml;)ndert weiter/);
+    expect(told.html).toMatch(/Personen[\s\S]{0,200}>\s*2\s*</);
+    expect((await signup({ email, partySize: 3 })).status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect((await mailsTo(email)).filter((m) => m.subject.startsWith("Sie sind bereits angemeldet"))).toHaveLength(1);
+    expect(await seats()).toBe(2);
 
     // G-38: eight seats are left; a party of six fits, the next one does not.
     expect((await signup({ partySize: 6 })).status).toBe(200);

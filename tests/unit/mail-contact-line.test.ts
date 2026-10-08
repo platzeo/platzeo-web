@@ -118,3 +118,34 @@ describe("contact line of a guest mail", () => {
     expect(answerable).toContain("erreichen Sie Neue Stube mit einer Antwort auf diese E-Mail.");
   });
 });
+
+describe("the mail for a second sign-up of the same address (S2GU-02)", () => {
+  const data = {
+    lang: "de" as const,
+    guestName: "Vera Wein",
+    restaurantName: "Neue Stube",
+    restaurantPhone: "",
+    eventTitle: "Weinabend",
+    date: "Freitag, 16. Oktober 2026",
+    time: "19:00",
+    partySize: 1,
+    manageUrl: "https://neue-stube.platzeo.example/manage?event_token=abc",
+  };
+
+  it("says that the first sign-up stands and how to change it", () => {
+    const mail = text(eventSignupConfirmedHtml({ ...data, repeated: true }));
+    expect(mail).toContain("Sie sind bereits angemeldet");
+    expect(mail).toContain("Sie gilt unverändert weiter; eine zweite wurde nicht angelegt.");
+    expect(mail).toContain("stornieren Sie die Anmeldung über den Link und melden Sie sich neu an");
+    expect(mail).not.toContain("ist bestätigt");
+    const en = text(eventSignupConfirmedHtml({ ...data, lang: "en", repeated: true }));
+    expect(en).toContain("You are already signed up");
+    expect(en).toContain("It stands as it is; no second one was made.");
+  });
+
+  it("leaves the first confirmation as it was", () => {
+    const mail = text(eventSignupConfirmedHtml(data));
+    expect(mail).toContain("Anmeldung bestätigt");
+    expect(mail).not.toContain("bereits");
+  });
+});

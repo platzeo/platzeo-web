@@ -72,6 +72,7 @@ const SUBJECTS = {
     verification: (r: string) => `Reservierung bestätigen – ${r}`,
     magicLink: "Ihr Anmeldelink – platzeo",
     eventSignup: (title: string) => `Anmeldung bestätigt – ${title}`,
+    eventSignupRepeated: (title: string) => `Sie sind bereits angemeldet – ${title}`,
     eventCancelled: (title: string) => `Anmeldung storniert – ${title}`,
     resourcePending: (name: string) => `Anfrage eingegangen – ${name}`,
     resourceConfirmed: (name: string) => `Buchung bestätigt – ${name}`,
@@ -89,6 +90,7 @@ const SUBJECTS = {
     verification: (r: string) => `Please confirm your reservation – ${r}`,
     magicLink: "Your sign-in link – platzeo",
     eventSignup: (title: string) => `Sign-up confirmed – ${title}`,
+    eventSignupRepeated: (title: string) => `You are already signed up – ${title}`,
     eventCancelled: (title: string) => `Sign-up cancelled – ${title}`,
     resourcePending: (name: string) => `Request received – ${name}`,
     resourceConfirmed: (name: string) => `Booking confirmed – ${name}`,
@@ -369,6 +371,8 @@ export async function sendEventSignupConfirmedEmail(params: {
   manageUrl?: string | null;
   restaurantEmail?: string | null;
   lang?: EmailLang | string | null;
+  /** The address signed up a second time: the mail says that the first sign-up stands. */
+  repeated?: boolean;
 }) {
   const lang = emailLang(params.lang);
   const date = dateStrInTz(params.eventStartsAt);
@@ -380,7 +384,7 @@ export async function sendEventSignupConfirmedEmail(params: {
   const time = withEnd ? `${start}–${timeStrInTz(ends)}` : start;
   await sendMail({
     to: params.to,
-    subject: SUBJECTS[lang].eventSignup(params.eventTitle),
+    subject: (params.repeated ? SUBJECTS[lang].eventSignupRepeated : SUBJECTS[lang].eventSignup)(params.eventTitle),
     html: await withRestaurantBrand(eventSignupConfirmedHtml({
       lang,
       guestName: params.guestName,
@@ -394,6 +398,7 @@ export async function sendEventSignupConfirmedEmail(params: {
       priceCents: params.priceCents,
       restaurantAddress: params.restaurantAddress,
       manageUrl: params.manageUrl,
+      repeated: params.repeated,
     }), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,

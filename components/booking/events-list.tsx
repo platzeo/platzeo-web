@@ -60,9 +60,11 @@ const STRINGS = {
     notes: "Notiz (optional)",
     submit: "Anmeldung absenden",
     signupFailed: "Die Anmeldung hat nicht geklappt. Bitte versuchen Sie es erneut.",
+    // True for a second sign-up of the same address too: the form cannot
+    // know of the first one, the mail says what is entered (S2GU-02).
     doneTitle: "Anmeldung bestätigt",
     doneText:
-      "Sie erhalten gleich eine Bestätigung per E-Mail. Über den Link darin können Sie Ihre Anmeldung ansehen und stornieren.",
+      "Sie erhalten gleich eine E-Mail mit dem, was für Sie eingetragen ist. Über den Link darin können Sie Ihre Anmeldung ansehen und stornieren.",
     close: "Schließen",
   },
   en: {
@@ -89,7 +91,7 @@ const STRINGS = {
     signupFailed: "The sign-up did not go through. Please try again.",
     doneTitle: "Sign-up confirmed",
     doneText:
-      "You will receive a confirmation by email shortly. The link in it lets you view and cancel your sign-up.",
+      "You will receive an email shortly with what is entered for you. The link in it lets you view and cancel your sign-up.",
     close: "Close",
   },
 } as const;
