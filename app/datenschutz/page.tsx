@@ -2,6 +2,7 @@ import {
   MarketingPageShell,
   PageHeader,
 } from "@/components/marketing/page-shell";
+import { GUEST_RETENTION_MONTHS } from "@/lib/guests/retention-period";
 
 export const metadata = {
   title: "Datenschutz - platzeo.de",
@@ -196,10 +197,14 @@ const sections = [
           (Einwilligung für optionale Angaben wie Allergien). Die Daten werden
           vom Restaurant so lange gespeichert, wie es für die Durchführung der
           Reservierung, die Gästehistorie und die Abrechnung erforderlich ist.
-          Die konkreten Löschfristen legt der jeweilige Restaurantbetreiber als
-          Verantwortlicher fest; Standard auf der Plattform ist 24 Monate ab
-          dem letzten Besuch, sofern das Restaurant keine abweichende
-          Einstellung vornimmt.
+          Die Plattform anonymisiert Gästedaten automatisch{" "}
+          {GUEST_RETENTION_MONTHS} Monate nach dem letzten Besuch oder der
+          letzten Buchung: Name, E-Mail-Adresse, Telefonnummer und Notizen
+          werden entfernt, die Reservierung selbst (Datum, Uhrzeit,
+          Personenzahl) bleibt ohne Personenbezug für die Statistik des
+          Restaurants erhalten. Ausgenommen sind Gäste mit einer aktiven
+          Treuekarte oder einem Gästekonto, solange Karte oder Konto bestehen.
+          Auf Wunsch löscht das Restaurant die Daten eines Gastes früher.
         </p>
       </>
     ),
@@ -411,8 +416,9 @@ const sections = [
             Rechnungen und Zahlungsbelege: 10 Jahre (§ 147 Abs. 3 AO)
           </li>
           <li>
-            Gäste-Reservierungen: gemäß Einstellung des Restaurants, Standard
-            24 Monate nach letztem Besuch
+            Gästedaten zu Reservierungen: {GUEST_RETENTION_MONTHS} Monate nach
+            dem letzten Besuch oder der letzten Buchung, danach anonymisiert
+            (mit aktiver Treuekarte oder Gästekonto: solange diese bestehen)
           </li>
           <li>Support-Kommunikation: bis zu 24 Monate nach Abschluss</li>
           <li>

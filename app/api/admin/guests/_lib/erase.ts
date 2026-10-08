@@ -2,6 +2,10 @@
  * Deleting a guest (DELETE /api/admin/guests/[id]): the answer to a request
  * for erasure under data protection law.
  *
+ * The anonymisation itself is `anonymiseGuest` in lib/guests/anonymise.ts,
+ * which the nightly retention job uses as well; this file decides whether
+ * the guest may go and writes the audit entry.
+ *
  * The reservations have to stay, the statistics count them, and
  * `reservations.guest_id` cascades. So the person is taken out of them
  * instead: one transaction
@@ -26,34 +30,15 @@
  */
 import { and, eq, gt, gte, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import {
-  auditLog,
-  bookingVerifications,
-  eventSignups,
-  events,
-  guests,
-  loyaltyCards,
-  loyaltyPrograms,
-  pushOutbox,
-  reservationManageTokens,
-  reservations,
-  resourceBookingManageTokens,
-  resourceBookings,
-  webhookDeliveries,
-  webhooks,
-} from "@/lib/db/schema";
+import { eventSignups, events, guests, reservations, resourceBookings } from "@/lib/db/schema";
 import { todayStr } from "@/lib/dates";
 import { recordEvent } from "@/lib/events";
-import {
-  DELETED_GUEST_EMAIL,
-  DELETED_GUEST_FIRST_NAME,
-  DELETED_GUEST_LAST_NAME,
-  isPlaceholderEmail,
-  isSharedGuestEmail,
-} from "@/lib/guest-placeholder";
+import { isSharedGuestEmail } from "@/lib/guest-placeholder";
+import { anonymiseGuest } from "@/lib/guests/anonymise";
+import { signupsOfGuest } from "@/lib/guests/signups";
 import type { RestaurantContext } from "@/lib/permissions/authorize";
 import type { OpenBookings } from "./erase-text";
-import { isUuid, signupsOfGuest } from "./export-data";
+import { isUuid } from "./export-data";
 
 export type EraseResult =
   | {
@@ -108,7 +93,6 @@ export async function eraseGuest(ctx: RestaurantContext, guestId: string): Promi
       );
 
     const signupFilter = signupsOfGuest(guest);
-    const restaurantEvents = tx.select({ id: events.id }).from(events).where(eq(events.restaurantId, restaurantId));
     const [openSignups] = signupFilter
       ? await tx
           .select({ n: sql<number>`count(*)::int` })
@@ -131,130 +115,9 @@ export async function eraseGuest(ctx: RestaurantContext, guestId: string): Promi
       };
     }
 
-    // ── The stand-in row ───────────────────────────────────────────
-    await tx
-      .insert(guests)
-      .values({
-        restaurantId,
-        firstName: DELETED_GUEST_FIRST_NAME,
-        lastName: DELETED_GUEST_LAST_NAME,
-        email: DELETED_GUEST_EMAIL,
-        phone: "",
-      })
-      .onConflictDoNothing({ target: [guests.restaurantId, guests.email] });
-    const [standIn] = await tx
-      .select({ id: guests.id })
-      .from(guests)
-      .where(and(eq(guests.restaurantId, restaurantId), eq(guests.email, DELETED_GUEST_EMAIL)))
-      .limit(1);
-
-    // ── Reservations ───────────────────────────────────────────────
-    const moved = await tx
-      .update(reservations)
-      .set({ guestId: standIn.id, notes: null, occasion: null, customFields: null, updatedAt: now })
-      .where(and(eq(reservations.guestId, guest.id), eq(reservations.restaurantId, restaurantId)))
-      .returning({ id: reservations.id });
-    const reservationIds = moved.map((r) => r.id);
-    if (reservationIds.length > 0) {
-      await tx.delete(reservationManageTokens).where(inArray(reservationManageTokens.reservationId, reservationIds));
-      await tx.delete(bookingVerifications).where(inArray(bookingVerifications.reservationId, reservationIds));
-      // Queued and sent notifications carry the guest's name.
-      await tx
-        .delete(pushOutbox)
-        .where(and(eq(pushOutbox.restaurantId, restaurantId), inArray(pushOutbox.reservationId, reservationIds)));
-    }
-
-    // ── Loyalty cards (history, wallet registrations and idempotency
-    //    keys go with them) ─────────────────────────────────────────
-    const cards = await tx
-      .select({ id: loyaltyCards.id })
-      .from(loyaltyCards)
-      .innerJoin(loyaltyPrograms, eq(loyaltyCards.programId, loyaltyPrograms.id))
-      .where(and(eq(loyaltyCards.guestId, guest.id), eq(loyaltyPrograms.restaurantId, restaurantId)));
-    const cardIds = cards.map((c) => c.id);
-    if (cardIds.length > 0) await tx.delete(loyaltyCards).where(inArray(loyaltyCards.id, cardIds));
-
-    // ── Activity bookings ──────────────────────────────────────────
-    const movedBookings = await tx
-      .update(resourceBookings)
-      .set({ guestId: standIn.id, notes: null, updatedAt: now })
-      .where(and(eq(resourceBookings.guestId, guest.id), eq(resourceBookings.restaurantId, restaurantId)))
-      .returning({ id: resourceBookings.id });
-    const bookingIds = movedBookings.map((b) => b.id);
-    if (bookingIds.length > 0) {
-      await tx.delete(resourceBookingManageTokens).where(inArray(resourceBookingManageTokens.bookingId, bookingIds));
-    }
-
-    // ── Event signups ──────────────────────────────────────────────
-    const blanked = signupFilter
-      ? await tx
-          .update(eventSignups)
-          .set({
-            firstName: DELETED_GUEST_FIRST_NAME,
-            lastName: DELETED_GUEST_LAST_NAME,
-            email: DELETED_GUEST_EMAIL,
-            phone: "",
-            notes: null,
-            guestAccountId: null,
-            updatedAt: now,
-          })
-          .where(and(inArray(eventSignups.eventId, restaurantEvents), signupFilter))
-          .returning({ id: eventSignups.id })
-      : [];
-    const signupIds = blanked.map((s) => s.id);
-
-    // ── Audit log ──────────────────────────────────────────────────
-    // Entries about this guest name them ("A. Müller, 12.10. 19:00 Uhr").
-    // The log is append-only, the database refuses to rewrite an entry, so
-    // they are deleted, as the nightly job would do after twelve months. The
-    // entry written below says how many went.
-    const named = (type: string, ids: string[]) =>
-      ids.length > 0 ? and(eq(auditLog.entityType, type), inArray(auditLog.entityId, ids)) : undefined;
-    const removedEntries = await tx
-      .delete(auditLog)
-      .where(
-        and(
-          eq(auditLog.restaurantId, restaurantId),
-          or(
-            named("guest", [guest.id]),
-            named("reservation", reservationIds),
-            named("loyalty_card", cardIds),
-            named("resource_booking", bookingIds),
-            named("event_signup", signupIds),
-            and(eq(auditLog.actorKind, "guest"), eq(auditLog.actorId, guest.id)),
-          ),
-        ),
-      )
-      .returning({ id: auditLog.id });
-
-    // ── Webhook delivery log: payloads that name the guest ─────────
-    const mentions = [sql`strpos(${webhookDeliveries.requestBody}, ${guest.id}) > 0`];
-    if (!isPlaceholderEmail(guest.email)) {
-      mentions.push(sql`strpos(lower(${webhookDeliveries.requestBody}), ${guest.email.toLowerCase()}) > 0`);
-    }
-    await tx
-      .update(webhookDeliveries)
-      .set({ requestBody: null, responseBody: null })
-      .where(
-        and(
-          inArray(
-            webhookDeliveries.webhookId,
-            tx.select({ id: webhooks.id }).from(webhooks).where(eq(webhooks.restaurantId, restaurantId)),
-          ),
-          or(...mentions),
-        ),
-      );
-
-    // ── The guest ──────────────────────────────────────────────────
-    await tx.delete(guests).where(and(eq(guests.id, guest.id), eq(guests.restaurantId, restaurantId)));
-
-    const counts = {
-      reservations: reservationIds.length,
-      loyaltyCards: cardIds.length,
-      resourceBookings: bookingIds.length,
-      eventSignups: signupIds.length,
-      auditEntries: removedEntries.length,
-    };
+    // ── Take the person out of everything (shared with the nightly
+    //    retention job, lib/guests/retention.ts) ───────────────────
+    const counts = await anonymiseGuest(tx, guest, now);
     // Who deleted, and how much went with it. No name: that is the point.
     await recordEvent(
       ctx,
@@ -262,7 +125,7 @@ export async function eraseGuest(ctx: RestaurantContext, guestId: string): Promi
       tx,
     );
     // Open reservation lists still show the name; make them load again.
-    if (reservationIds.length > 0) {
+    if (counts.reservations > 0) {
       await recordEvent(ctx, { action: "reservation.updated", audit: false, realtime: { date: null } }, tx);
     }
     return { outcome: "deleted", counts };

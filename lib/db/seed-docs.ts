@@ -16,6 +16,8 @@ import {
   TRIAL_DAYS,
   TRIAL_REMINDER_DAYS,
 } from "../billing/plans";
+// Relative import of a module without imports of its own, like the plans.
+import { GUEST_RETENTION_MONTHS } from "../guests/retention-period";
 import {
   GRACE_BY_PLAN,
   LOYALTY_PRICE,
@@ -1174,15 +1176,18 @@ Unter [/my](/my) loggen sich Gäste ein und können:
 
 ## Restaurant-Perspektive
 
-Unter **Gäste → Detail → Mehr** erreichen Sie:
+Im Profil eines Gastes unter **Gäste** finden Sie:
 
-- Export (JSON-Download)
-- Anonymisieren (entfernt personenbezogene Felder, erhält Statistik)
-- Hart löschen (DSGVO-Anfrage, entfernt auch Historie – unwiderruflich)
+- **Daten exportieren**: alles, was Ihr Restaurant über den Gast gespeichert hat, als Datei (JSON oder CSV).
+- **Gast löschen**: entfernt Name, E-Mail, Telefon, Notizen und die Treuekarte des Gastes. Die Reservierungen bleiben ohne Personenbezug für Ihre Statistik erhalten. Das lässt sich nicht rückgängig machen. Solange der Gast noch eine offene Reservierung oder Buchung hat, ist das Löschen gesperrt.
 
 ## Aufbewahrung
 
-Reservierungen werden 36 Monate aufbewahrt (Nachweispflicht), danach automatisch anonymisiert.`,
+platzeo anonymisiert Gästedaten automatisch ${GUEST_RETENTION_MONTHS} Monate nach dem letzten Besuch oder der letzten Buchung. Als Besuch oder Buchung zählen Reservierungen, Anmeldungen zu Veranstaltungen, Buchungen von Aktivitäten und jede Nutzung der Treuekarte.
+
+Dabei werden Name, E-Mail, Telefon, Notizen, der Anlass und die Antworten auf Zusatzfelder entfernt. Die Reservierungen selbst (Datum, Uhrzeit, Personenzahl, Status) bleiben ohne Personenbezug für Ihre Statistik erhalten.
+
+Ausgenommen sind Gäste mit einer aktiven Treuekarte oder einem verknüpften Gästekonto: Ihre Daten bleiben, solange Karte oder Konto bestehen. Die Prüfung läuft jede Nacht. platzeo hält dabei nur fest, wie viele Gäste anonymisiert wurden, nie wer.`,
       },
       {
         slug: "zwei-faktor",

@@ -131,6 +131,7 @@ export const ACTIONS = {
   "guest.updated": a("guests", "Gast geändert", "guest"),
   "guest.exported": a("guests", "Gästedaten exportiert"),
   "guest.deleted": a("guests", "Gast gelöscht (Daten anonymisiert)", "guest"),
+  "guest.retention": a("guests", "Gästedaten nach Ablauf der Aufbewahrungsfrist anonymisiert"),
 
   // Events
   "event.created": a("events", "Veranstaltung angelegt", "event"),

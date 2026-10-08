@@ -1,0 +1,222 @@
+/**
+ * Taking a person out of a restaurant's data. One function for both ways
+ * this happens:
+ *
+ *  - an owner deletes a guest on request (DELETE /api/admin/guests/[id],
+ *    app/api/admin/guests/_lib/erase.ts);
+ *  - the nightly job anonymises guests whose last visit is 36 months back
+ *    (lib/guests/retention.ts, decision B20).
+ *
+ * The reservations have to stay, the statistics count them, and
+ * `reservations.guest_id` cascades. So the person is taken out of them
+ * instead:
+ *  - the guest's reservations and activity bookings point at the shared row
+ *    "Gelöschter Gast" of the restaurant, and what staff or the guest wrote
+ *    into them (notes, occasion, answers to custom fields) is cleared,
+ *  - the links that let the guest manage them are deleted,
+ *  - the loyalty cards are deleted with their history,
+ *  - name, address, phone and notes on event signups are blanked (the head
+ *    count of the event stays),
+ *  - what names the guest in the audit log and the push outbox is deleted,
+ *    and webhook deliveries that carried the guest are emptied,
+ *  - the guest row is deleted.
+ *
+ * A guest account (/my) is the guest's own and may be used at other
+ * restaurants: it is never deleted here, only no longer linked.
+ *
+ * What this function does NOT do, because the two callers differ in it:
+ * deciding whether the guest may go (open bookings, an active loyalty card,
+ * a linked account), locking the guest row, and writing the audit entry.
+ */
+import { and, eq, inArray, or, sql } from "drizzle-orm";
+import type { Database } from "@/lib/db";
+import {
+  auditLog,
+  bookingVerifications,
+  eventSignups,
+  events,
+  guests,
+  loyaltyCards,
+  loyaltyPrograms,
+  pushOutbox,
+  reservationManageTokens,
+  reservations,
+  resourceBookingManageTokens,
+  resourceBookings,
+  webhookDeliveries,
+  webhooks,
+} from "@/lib/db/schema";
+import {
+  DELETED_GUEST_EMAIL,
+  DELETED_GUEST_FIRST_NAME,
+  DELETED_GUEST_LAST_NAME,
+  isPlaceholderEmail,
+} from "@/lib/guest-placeholder";
+import { signupsOfGuest } from "./signups";
+
+type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+/** What went with the guest. Numbers only: no name ever leaves this function. */
+export type AnonymisedCounts = {
+  reservations: number;
+  loyaltyCards: number;
+  resourceBookings: number;
+  eventSignups: number;
+  auditEntries: number;
+};
+
+export const NO_COUNTS: AnonymisedCounts = {
+  reservations: 0,
+  loyaltyCards: 0,
+  resourceBookings: 0,
+  eventSignups: 0,
+  auditEntries: 0,
+};
+
+/** The part of a guest row the anonymisation needs. */
+export type GuestToAnonymise = {
+  id: string;
+  restaurantId: string;
+  email: string;
+  accountId: string | null;
+};
+
+/**
+ * Anonymise one guest inside the caller's transaction. The caller has locked
+ * the guest row (`FOR UPDATE`) and decided that the guest may go. The shared
+ * rows (walk-ins, "Gelöschter Gast") must never be passed in.
+ */
+export async function anonymiseGuest(
+  tx: Tx,
+  guest: GuestToAnonymise,
+  now: Date = new Date(),
+): Promise<AnonymisedCounts> {
+  const restaurantId = guest.restaurantId;
+
+  // ── The stand-in row ───────────────────────────────────────────
+  await tx
+    .insert(guests)
+    .values({
+      restaurantId,
+      firstName: DELETED_GUEST_FIRST_NAME,
+      lastName: DELETED_GUEST_LAST_NAME,
+      email: DELETED_GUEST_EMAIL,
+      phone: "",
+    })
+    .onConflictDoNothing({ target: [guests.restaurantId, guests.email] });
+  const [standIn] = await tx
+    .select({ id: guests.id })
+    .from(guests)
+    .where(and(eq(guests.restaurantId, restaurantId), eq(guests.email, DELETED_GUEST_EMAIL)))
+    .limit(1);
+
+  // ── Reservations ───────────────────────────────────────────────
+  const moved = await tx
+    .update(reservations)
+    .set({ guestId: standIn.id, notes: null, occasion: null, customFields: null, updatedAt: now })
+    .where(and(eq(reservations.guestId, guest.id), eq(reservations.restaurantId, restaurantId)))
+    .returning({ id: reservations.id });
+  const reservationIds = moved.map((r) => r.id);
+  if (reservationIds.length > 0) {
+    await tx.delete(reservationManageTokens).where(inArray(reservationManageTokens.reservationId, reservationIds));
+    await tx.delete(bookingVerifications).where(inArray(bookingVerifications.reservationId, reservationIds));
+    // Queued and sent notifications carry the guest's name.
+    await tx
+      .delete(pushOutbox)
+      .where(and(eq(pushOutbox.restaurantId, restaurantId), inArray(pushOutbox.reservationId, reservationIds)));
+  }
+
+  // ── Loyalty cards (history, wallet registrations and idempotency
+  //    keys go with them) ─────────────────────────────────────────
+  const cards = await tx
+    .select({ id: loyaltyCards.id })
+    .from(loyaltyCards)
+    .innerJoin(loyaltyPrograms, eq(loyaltyCards.programId, loyaltyPrograms.id))
+    .where(and(eq(loyaltyCards.guestId, guest.id), eq(loyaltyPrograms.restaurantId, restaurantId)));
+  const cardIds = cards.map((c) => c.id);
+  if (cardIds.length > 0) await tx.delete(loyaltyCards).where(inArray(loyaltyCards.id, cardIds));
+
+  // ── Activity bookings ──────────────────────────────────────────
+  const movedBookings = await tx
+    .update(resourceBookings)
+    .set({ guestId: standIn.id, notes: null, updatedAt: now })
+    .where(and(eq(resourceBookings.guestId, guest.id), eq(resourceBookings.restaurantId, restaurantId)))
+    .returning({ id: resourceBookings.id });
+  const bookingIds = movedBookings.map((b) => b.id);
+  if (bookingIds.length > 0) {
+    await tx.delete(resourceBookingManageTokens).where(inArray(resourceBookingManageTokens.bookingId, bookingIds));
+  }
+
+  // ── Event signups ──────────────────────────────────────────────
+  const signupFilter = signupsOfGuest(guest);
+  const restaurantEvents = tx.select({ id: events.id }).from(events).where(eq(events.restaurantId, restaurantId));
+  const blanked = signupFilter
+    ? await tx
+        .update(eventSignups)
+        .set({
+          firstName: DELETED_GUEST_FIRST_NAME,
+          lastName: DELETED_GUEST_LAST_NAME,
+          email: DELETED_GUEST_EMAIL,
+          phone: "",
+          notes: null,
+          guestAccountId: null,
+          updatedAt: now,
+        })
+        .where(and(inArray(eventSignups.eventId, restaurantEvents), signupFilter))
+        .returning({ id: eventSignups.id })
+    : [];
+  const signupIds = blanked.map((s) => s.id);
+
+  // ── Audit log ──────────────────────────────────────────────────
+  // Entries about this guest name them ("A. Müller, 12.10. 19:00 Uhr").
+  // The log is append-only, the database refuses to rewrite an entry, so
+  // they are deleted, as the nightly job would do after twelve months. The
+  // entry the caller writes says how many went.
+  const named = (type: string, ids: string[]) =>
+    ids.length > 0 ? and(eq(auditLog.entityType, type), inArray(auditLog.entityId, ids)) : undefined;
+  const removedEntries = await tx
+    .delete(auditLog)
+    .where(
+      and(
+        eq(auditLog.restaurantId, restaurantId),
+        or(
+          named("guest", [guest.id]),
+          named("reservation", reservationIds),
+          named("loyalty_card", cardIds),
+          named("resource_booking", bookingIds),
+          named("event_signup", signupIds),
+          and(eq(auditLog.actorKind, "guest"), eq(auditLog.actorId, guest.id)),
+        ),
+      ),
+    )
+    .returning({ id: auditLog.id });
+
+  // ── Webhook delivery log: payloads that name the guest ─────────
+  const mentions = [sql`strpos(${webhookDeliveries.requestBody}, ${guest.id}) > 0`];
+  if (!isPlaceholderEmail(guest.email)) {
+    mentions.push(sql`strpos(lower(${webhookDeliveries.requestBody}), ${guest.email.toLowerCase()}) > 0`);
+  }
+  await tx
+    .update(webhookDeliveries)
+    .set({ requestBody: null, responseBody: null })
+    .where(
+      and(
+        inArray(
+          webhookDeliveries.webhookId,
+          tx.select({ id: webhooks.id }).from(webhooks).where(eq(webhooks.restaurantId, restaurantId)),
+        ),
+        or(...mentions),
+      ),
+    );
+
+  // ── The guest ──────────────────────────────────────────────────
+  await tx.delete(guests).where(and(eq(guests.id, guest.id), eq(guests.restaurantId, restaurantId)));
+
+  return {
+    reservations: reservationIds.length,
+    loyaltyCards: cardIds.length,
+    resourceBookings: bookingIds.length,
+    eventSignups: signupIds.length,
+    auditEntries: removedEntries.length,
+  };
+}

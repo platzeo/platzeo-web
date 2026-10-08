@@ -9,7 +9,7 @@
  *    the account is.
  * Every query is limited to the restaurant.
  */
-import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   eventSignups,
@@ -24,7 +24,8 @@ import {
   restaurants,
   tables,
 } from "@/lib/db/schema";
-import { isPlaceholderEmail, isSharedGuestEmail } from "@/lib/guest-placeholder";
+import { isSharedGuestEmail } from "@/lib/guest-placeholder";
+import { signupsOfGuest } from "@/lib/guests/signups";
 import type { GuestExport } from "./export-format";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -34,18 +35,9 @@ export function isUuid(value: string): boolean {
   return UUID.test(value);
 }
 
-/**
- * The signups of a person in this restaurant's events: same address, or made
- * from the same guest account. A placeholder address matches nothing.
- */
-export function signupsOfGuest(guest: { email: string; accountId: string | null }) {
-  const byEmail = isPlaceholderEmail(guest.email)
-    ? undefined
-    : sql`lower(${eventSignups.email}) = ${guest.email.trim().toLowerCase()}`;
-  const byAccount = guest.accountId ? eq(eventSignups.guestAccountId, guest.accountId) : undefined;
-  if (!byEmail && !byAccount) return null;
-  return byEmail && byAccount ? or(byEmail, byAccount)! : (byEmail ?? byAccount)!;
-}
+// Which signups belong to a guest is shared with the anonymisation
+// (lib/guests/anonymise.ts).
+export { signupsOfGuest };
 
 /** null: no such guest in this restaurant (or the row is not a person). */
 export async function loadGuestExport(restaurantId: string, guestId: string): Promise<GuestExport | null> {

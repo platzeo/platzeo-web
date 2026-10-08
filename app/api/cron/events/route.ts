@@ -1,6 +1,7 @@
 import { pruneRateLimits } from "@/lib/api-rate-limit";
 import { drainPushOutbox } from "@/lib/events/push/drain";
 import { pruneEvents } from "@/lib/events/retention";
+import { runGuestRetention } from "@/lib/guests/retention";
 import { safeEqual } from "@/lib/security";
 import { pruneIdempotencyKeys } from "@/lib/loyalty/idempotency";
 import { drainWebhookOutbox, pruneWebhooks } from "@/lib/webhooks";
@@ -15,7 +16,8 @@ import { drainWebhookOutbox, pruneWebhooks } from "@/lib/webhooks";
  * it (a process that died, a notification that has to be retried).
  *
  * prune (nightly): deletes audit entries, realtime events and push rows that
- * are past their retention (lib/events/retention.ts).
+ * are past their retention (lib/events/retention.ts), and anonymises guests
+ * 36 months after their last visit or booking (lib/guests/retention.ts).
  *
  * Both are safe to call as often as you like.
  */
@@ -32,7 +34,9 @@ async function eventsJob(request: Request): Promise<Response> {
 
   const job = new URL(request.url).searchParams.get("job") ?? "push";
   if (job === "prune") {
-    return Response.json({ job, ...(await pruneEvents()) });
+    // Guests first: the entry this writes is younger than anything pruned.
+    const guestRetention = await runGuestRetention();
+    return Response.json({ job, ...(await pruneEvents()), guestRetention });
   }
   if (job !== "push") {
     return Response.json({ error: "Unknown job" }, { status: 400 });
