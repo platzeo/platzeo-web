@@ -180,10 +180,6 @@ export async function PATCH(
     needed.add("reservations.cancel");
   } else if (data.status !== undefined) {
     needed.add("reservations.status");
-    // Bringing a cancelled reservation back is the cancel decision reversed.
-    if (existing.status === "cancelled") {
-      needed.add("reservations.cancel");
-    }
   }
   if (
     data.notes !== undefined ||
