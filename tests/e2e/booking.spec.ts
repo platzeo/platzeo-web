@@ -133,7 +133,7 @@ knownBug("TT-019", "the manage page shows the time without seconds", async ({ pa
 // The font name from the design settings is written into a <style> element
 // without escaping, and the settings API accepts any string up to 50
 // characters. The page's CSP allows inline scripts, so the markup runs.
-knownBug("TT-003", "markup in a restaurant's font setting does not run as script on its booking page", async ({ page }) => {
+test("markup in a restaurant's font setting does not run as script on its booking page", async ({ page }) => {
   const home = await createOwnedRestaurant();
   const jar = await login(home.owner.email, home.owner.password);
   const saved = await request("/api/admin/restaurant", {

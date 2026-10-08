@@ -10,9 +10,16 @@ const FONT_HREFS: Record<string, string> = {
   "Space Grotesk": "https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap",
 };
 
+/** The fonts the design settings offer. Nothing else is ever written to a page. */
+export const BOOKING_FONTS = Object.keys(FONT_HREFS) as readonly string[];
+
+export function isBookingFont(value: unknown): value is string {
+  return typeof value === "string" && Object.hasOwn(FONT_HREFS, value);
+}
+
 export function getFontHref(fontFamily: string | null | undefined): string | null {
-  if (!fontFamily) return null;
-  return FONT_HREFS[fontFamily] ?? null;
+  if (!isBookingFont(fontFamily)) return null;
+  return FONT_HREFS[fontFamily];
 }
 
 export const CUSTOM_CSS_MAX_LENGTH = 20_000;
@@ -54,14 +61,21 @@ export function sanitizeCustomCss(css: string | null | undefined): string {
 
   // Check against a comment-stripped copy so `@im/**/port`-style splitting
   // cannot hide a banned token; the original text is what gets returned.
-  const stripped = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  // Comments are found the way a browser finds them: a `/*` inside a string
+  // is text, not a comment. A regex strip got that wrong and let
+  // `content: "/*"; } body { … } .x { content: "*/"` hide the closing brace.
+  const scanned = scanCss(css);
+  if (!scanned) return "";
+  const { stripped, structure } = scanned;
 
   for (const re of BANNED_CSS_PATTERNS) {
     if (re.test(stripped)) return "";
   }
 
   for (const match of stripped.matchAll(CSS_URL_RE)) {
-    const target = match[2].trim();
+    // Browsers drop tabs and line breaks inside a URL, so `java<tab>script:`
+    // is a scheme too.
+    const target = match[2].replace(/[\t\n\r\f]/g, "").trim();
     if (!URL_SCHEME_RE.test(target)) continue; // relative / same-origin path
     if (/^https?:\/\//i.test(target)) continue;
     if (/^data:image\//i.test(target)) continue;
@@ -70,8 +84,9 @@ export function sanitizeCustomCss(css: string | null | undefined): string {
 
   // Braces must balance and the depth may never drop below zero, otherwise a
   // stray `}` would close the `.scope { … }` wrapper and let rules leak out.
+  // Counted without string contents: a brace inside a string is harmless.
   let depth = 0;
-  for (const ch of stripped) {
+  for (const ch of structure) {
     if (ch === "{") depth++;
     else if (ch === "}") {
       depth--;
@@ -81,6 +96,44 @@ export function sanitizeCustomCss(css: string | null | undefined): string {
   if (depth !== 0) return "";
 
   return css;
+}
+
+/**
+ * Splits CSS into comments, strings and the rest. Returns the text without
+ * comments (`stripped`) and the text without comments and string contents
+ * (`structure`), or null when a string or comment is not closed.
+ */
+function scanCss(css: string): { stripped: string; structure: string } | null {
+  let stripped = "";
+  let structure = "";
+  let i = 0;
+  while (i < css.length) {
+    const ch = css[i];
+    if (ch === "/" && css[i + 1] === "*") {
+      const end = css.indexOf("*/", i + 2);
+      if (end === -1) return null;
+      i = end + 2;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      let j = i + 1;
+      // Backslashes are banned outright, so there are no escaped quotes. A
+      // line break ends a CSS string with an error in the browser; refuse it.
+      while (j < css.length && css[j] !== ch) {
+        if (css[j] === "\n" || css[j] === "\r" || css[j] === "\f") return null;
+        j++;
+      }
+      if (j >= css.length) return null;
+      stripped += css.slice(i, j + 1);
+      structure += ch + ch;
+      i = j + 1;
+      continue;
+    }
+    stripped += ch;
+    structure += ch;
+    i++;
+  }
+  return { stripped, structure };
 }
 
 // Light-mode surface vars. These mirror the `@theme` defaults in
@@ -297,7 +350,10 @@ export function buildScopedBookingCss({
     parts.push(`.${scope} { ${decls} }`);
   }
 
-  if (fontFamily) {
+  // Only a font from the list is written out. This string goes into a
+  // <style> element verbatim; a stored value such as `x"}</style><script>…`
+  // used to end up in the page as markup.
+  if (isBookingFont(fontFamily)) {
     const safeFamily = JSON.stringify(fontFamily);
     parts.push(
       `.${scope} { font-family: ${safeFamily}, system-ui, sans-serif; }`,

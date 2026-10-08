@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CUSTOM_CSS_MAX_LENGTH, sanitizeCustomCss } from "@/lib/booking-styling";
+import { CUSTOM_CSS_MAX_LENGTH, isBookingFont, sanitizeCustomCss } from "@/lib/booking-styling";
 
 // ── Reusable field schemas ──────────────────────────────────────────
 
@@ -259,7 +259,7 @@ export const restaurantUpdateSchema = z.object({
   deactivationMessage: z.string().nullable().optional(),
   // Design & Layout
   themeMode: z.enum(["light", "dark", "auto"]).optional(),
-  fontFamily: z.string().optional(),
+  fontFamily: z.string().refine(isBookingFont, { message: "Unbekannte Schriftart" }).optional(),
   cornerRadius: z.number().int().min(0).max(24).optional(),
   buttonStyle: z.enum(["filled", "outlined", "soft"]).optional(),
   heroStyle: z.enum(["gradient", "fullwidth", "compact", "sidebyside"]).optional(),

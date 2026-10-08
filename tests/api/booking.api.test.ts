@@ -206,7 +206,7 @@ describe("guest booking through the public API", () => {
 describe("booking page settings", () => {
   // The font name is written into a <style> element on the public booking
   // page. The settings API accepts any string for it.
-  knownBug("TT-003", "a font name set by a restaurant cannot inject markup into its booking page", async () => {
+  it("a font name set by a restaurant cannot inject markup into its booking page", async () => {
     const home = await createOwnedRestaurant();
     const jar = await login(home.owner.email, home.owner.password);
     const marker = "</style><script>window.__tt003=1</script>";

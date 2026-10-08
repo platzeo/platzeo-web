@@ -16,7 +16,6 @@ import {
   normalizeThemeMode,
   sanitizeCustomCss,
 } from "@/lib/booking-styling";
-import { knownBug } from "../helpers/known-bug";
 
 describe("getFontHref", () => {
   it("returns a Google Fonts stylesheet for the offered fonts", () => {
@@ -35,7 +34,7 @@ describe("getFontHref", () => {
 
   // The lookup table is a plain object, so names of Object.prototype members
   // come back as functions instead of null.
-  knownBug("TT-004", "returns null for names that exist on Object.prototype", () => {
+  it("returns null for names that exist on Object.prototype", () => {
     expect(getFontHref("toString")).toBeNull();
     expect(getFontHref("constructor")).toBeNull();
   });
@@ -141,7 +140,7 @@ describe("sanitizeCustomCss", () => {
   // A string may contain `/*`. The check strips "comments" before counting
   // braces, the browser does not see a comment there, so the hidden `}`
   // closes the scope wrapper and the rule after it applies to the whole page.
-  knownBug("TT-001", "rejects a closing brace hidden behind a comment opener inside a string", () => {
+  it("rejects a closing brace hidden behind a comment opener inside a string", () => {
     const escaping = 'content: "/*"; } body { display: none } .x { content: "*/";';
     expect(sanitizeCustomCss(escaping)).toBe("");
   });
@@ -150,7 +149,7 @@ describe("sanitizeCustomCss", () => {
   // `java<TAB>script:` is a javascript: URL although it has no "scheme" for
   // the check. Not exploitable in current browsers; the documented rule
   // ("no scheme other than http(s) or data:image") is still not met.
-  knownBug("TT-002", "rejects a url() scheme that is split by a tab", () => {
+  it("rejects a url() scheme that is split by a tab", () => {
     expect(sanitizeCustomCss("p{background:url('java\tscript:alert(1)')}")).toBe("");
   });
 });
@@ -339,7 +338,7 @@ describe("buildScopedBookingCss", () => {
   // The stylesheet is injected with dangerouslySetInnerHTML into a <style>
   // element. The font name comes from restaurant settings, where the update
   // schema accepts any string, and JSON.stringify does not escape `<`.
-  knownBug("TT-003", "never lets a font name close the style element", () => {
+  it("never lets a font name close the style element", () => {
     const css = buildScopedBookingCss({
       scope: "s",
       fontFamily: 'x"; } </style><script>alert(1)</script>',

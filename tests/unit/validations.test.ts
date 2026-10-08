@@ -333,7 +333,7 @@ describe("restaurant settings", () => {
 
   // The font name ends up inside a <style> element on the public booking
   // page (see the buildScopedBookingCss test). Any string is accepted here.
-  knownBug("TT-003", "accepts only the fonts the design settings offer", () => {
+  it("accepts only the fonts the design settings offer", () => {
     expect(ok(restaurantUpdateSchema, { fontFamily: "Playfair Display" })).toBe(true);
     expect(ok(restaurantUpdateSchema, { fontFamily: 'x"}</style><script>alert(1)</script>' })).toBe(false);
   });
