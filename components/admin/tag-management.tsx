@@ -5,6 +5,8 @@ import { Plus, Pencil, Trash2, Check, X, Tag as TagIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { useAdminStore } from "@/lib/store";
+import { useAccess } from "@/components/access-provider";
+import { adminErrorMessage } from "@/lib/admin-errors";
 
 interface TagManagementProps {
   variant?: "card" | "flush";
@@ -12,6 +14,8 @@ interface TagManagementProps {
 
 export function TagManagement({ variant = "card" }: TagManagementProps) {
   const { tags, tables, createTag, updateTag, deleteTag } = useAdminStore();
+  // Tags belong to table management; without it the list is for reading.
+  const canManage = useAccess().can("tables.manage");
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -55,8 +59,8 @@ export function TagManagement({ variant = "card" }: TagManagementProps) {
         await createTag({ name });
       }
       cancelForm();
-    } catch (err: any) {
-      setFormError(err?.message || "Fehler beim Speichern");
+    } catch (err) {
+      setFormError(adminErrorMessage(err, "Der Tag konnte nicht gespeichert werden. Bitte versuchen Sie es erneut."));
     } finally {
       setSaving(false);
     }
@@ -87,13 +91,15 @@ export function TagManagement({ variant = "card" }: TagManagementProps) {
             {tags.length} {tags.length === 1 ? "Tag" : "Tags"}
           </p>
         </div>
-        <button
-          onClick={startCreate}
-          className="flex items-center gap-1.5 px-2.5 h-7 rounded-md text-xs text-[var(--color-primary)] bg-[var(--color-primary)]/10 hover:bg-[var(--color-primary)]/20 transition-colors"
-        >
-          <Plus className="w-3 h-3" />
-          Tag
-        </button>
+        {canManage && (
+          <button
+            onClick={startCreate}
+            className="flex items-center gap-1.5 px-2.5 h-7 pointer-coarse:h-11 pointer-coarse:px-3.5 rounded-md text-xs text-[var(--color-primary)] bg-[var(--color-primary)]/10 hover:bg-[var(--color-primary)]/20 transition-colors"
+          >
+            <Plus className="w-3 h-3" />
+            Tag
+          </button>
+        )}
       </div>
 
       {creating && (
@@ -117,12 +123,14 @@ export function TagManagement({ variant = "card" }: TagManagementProps) {
             <p className="text-xs text-[var(--color-on-surface-variant)]">
               Noch keine Tags angelegt
             </p>
-            <button
-              onClick={startCreate}
-              className="text-xs text-[var(--color-primary)] font-medium hover:underline"
-            >
-              Ersten Tag anlegen
-            </button>
+            {canManage && (
+              <button
+                onClick={startCreate}
+                className="text-xs pointer-coarse:min-h-11 text-[var(--color-primary)] font-medium hover:underline"
+              >
+                Ersten Tag anlegen
+              </button>
+            )}
           </li>
         )}
         {tags.map((tag) => {
@@ -156,22 +164,26 @@ export function TagManagement({ variant = "card" }: TagManagementProps) {
                     </p>
                   </div>
 
-                  <div className="flex items-center opacity-0 group-hover:opacity-100 transition-opacity">
+                  {canManage && (
+                  <div className="flex items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100 transition-opacity">
                     <button
                       onClick={() => startEdit(tag.id, tag.name)}
-                      className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
+                      aria-label={`${tag.name} umbenennen`}
+                      className="w-7 h-7 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
                       title="Umbenennen"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </button>
                     <button
                       onClick={() => handleDelete(tag.id)}
-                      className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-error)] hover:bg-[var(--color-error-container)]"
+                      className="w-7 h-7 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-error)] hover:bg-[var(--color-error-container)]"
                       title="Löschen"
+                      aria-label={`${tag.name} löschen`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
+                  )}
                 </>
               )}
             </li>
@@ -225,19 +237,19 @@ function TagInlineForm({
             if (e.key === "Enter") onSave();
             if (e.key === "Escape") onCancel();
           }}
-          className="flex-1 h-7 px-2 rounded-md text-sm bg-[var(--color-surface-container-lowest)] border border-[var(--color-outline-variant)] focus:border-[var(--color-primary)] focus:outline-none"
+          className="flex-1 min-w-0 h-7 pointer-coarse:h-11 px-2 rounded-md text-sm pointer-coarse:text-base bg-[var(--color-surface-container-lowest)] border border-[var(--color-outline-variant)] focus:border-[var(--color-primary)] focus:outline-none"
         />
         <button
           onClick={onSave}
           disabled={saving}
-          className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 disabled:opacity-50"
+          className="w-7 h-7 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 disabled:opacity-50"
           title="Speichern"
         >
           <Check className="w-3.5 h-3.5" />
         </button>
         <button
           onClick={onCancel}
-          className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
+          className="w-7 h-7 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
           title="Abbrechen"
         >
           <X className="w-3.5 h-3.5" />

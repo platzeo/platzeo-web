@@ -5,6 +5,8 @@ import { Plus, Pencil, Trash2, Globe, Eye, EyeOff, Check, X, LayoutDashboard } f
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { useAdminStore } from "@/lib/store";
+import { useAccess } from "@/components/access-provider";
+import { adminErrorMessage } from "@/lib/admin-errors";
 import { cn } from "@/lib/utils";
 
 interface AreaManagementProps {
@@ -12,7 +14,9 @@ interface AreaManagementProps {
 }
 
 export function AreaManagement({ variant = "card" }: AreaManagementProps) {
-  const { areas, tables, createArea, updateArea, deleteArea } = useAdminStore();
+  const { areas, tables, createArea, updateArea, deleteArea, showNotice } = useAdminStore();
+  // Areas belong to table management; without it the list is for reading.
+  const canManage = useAccess().can("tables.manage");
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -55,8 +59,8 @@ export function AreaManagement({ variant = "card" }: AreaManagementProps) {
         await createArea({ name: formName.trim() });
       }
       cancelForm();
-    } catch {
-      setFormError("Fehler beim Speichern");
+    } catch (err) {
+      setFormError(adminErrorMessage(err, "Der Bereich konnte nicht gespeichert werden. Bitte versuchen Sie es erneut."));
     } finally {
       setSaving(false);
     }
@@ -67,7 +71,11 @@ export function AreaManagement({ variant = "card" }: AreaManagementProps) {
     field: "isActive" | "isOnlineBookable",
     current: boolean,
   ) {
-    await updateArea(id, { [field]: !current });
+    try {
+      await updateArea(id, { [field]: !current });
+    } catch (err) {
+      showNotice({ text: adminErrorMessage(err), tone: "error" });
+    }
   }
 
   async function handleDelete(id: string) {
@@ -100,13 +108,15 @@ export function AreaManagement({ variant = "card" }: AreaManagementProps) {
             {areas.length} {areas.length === 1 ? "Bereich" : "Bereiche"} · {tables.length} Tische
           </p>
         </div>
-        <button
-          onClick={startCreate}
-          className="flex items-center gap-1.5 px-2.5 h-7 rounded-md text-xs text-[var(--color-primary)] bg-[var(--color-primary)]/10 hover:bg-[var(--color-primary)]/20 transition-colors"
-        >
-          <Plus className="w-3 h-3" />
-          Bereich
-        </button>
+        {canManage && (
+          <button
+            onClick={startCreate}
+            className="flex items-center gap-1.5 px-2.5 h-7 pointer-coarse:h-11 pointer-coarse:px-3.5 rounded-md text-xs text-[var(--color-primary)] bg-[var(--color-primary)]/10 hover:bg-[var(--color-primary)]/20 transition-colors"
+          >
+            <Plus className="w-3 h-3" />
+            Bereich
+          </button>
+        )}
       </div>
 
       {creating && (
@@ -130,12 +140,14 @@ export function AreaManagement({ variant = "card" }: AreaManagementProps) {
             <p className="text-xs text-[var(--color-on-surface-variant)]">
               Noch keine Bereiche angelegt
             </p>
-            <button
-              onClick={startCreate}
-              className="text-xs text-[var(--color-primary)] font-medium hover:underline"
-            >
-              Ersten Bereich anlegen
-            </button>
+            {canManage && (
+              <button
+                onClick={startCreate}
+                className="text-xs pointer-coarse:min-h-11 text-[var(--color-primary)] font-medium hover:underline"
+              >
+                Ersten Bereich anlegen
+              </button>
+            )}
           </li>
         )}
         {areas.map((area) => {
@@ -171,8 +183,11 @@ export function AreaManagement({ variant = "card" }: AreaManagementProps) {
 
                   <button
                     onClick={() => handleToggle(area.id, "isActive", area.isActive)}
+                    disabled={!canManage}
+                    aria-label={`${area.name}: ${area.isActive ? "aktiv" : "inaktiv"}`}
+                    aria-pressed={area.isActive}
                     className={cn(
-                      "w-7 h-7 rounded-md flex items-center justify-center transition-colors",
+                      "w-7 h-7 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center transition-colors disabled:pointer-events-none",
                       area.isActive
                         ? "text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10"
                         : "text-[var(--color-outline)] opacity-60 hover:opacity-100 hover:bg-[var(--color-surface-container)]",
@@ -186,8 +201,11 @@ export function AreaManagement({ variant = "card" }: AreaManagementProps) {
                     onClick={() =>
                       handleToggle(area.id, "isOnlineBookable", area.isOnlineBookable)
                     }
+                    disabled={!canManage}
+                    aria-label={`${area.name}: ${area.isOnlineBookable ? "online buchbar" : "nicht online buchbar"}`}
+                    aria-pressed={area.isOnlineBookable}
                     className={cn(
-                      "w-7 h-7 rounded-md flex items-center justify-center transition-colors",
+                      "w-7 h-7 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center transition-colors disabled:pointer-events-none",
                       area.isOnlineBookable
                         ? "text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10"
                         : "text-[var(--color-outline)] opacity-60 hover:opacity-100 hover:bg-[var(--color-surface-container)]",
@@ -197,22 +215,26 @@ export function AreaManagement({ variant = "card" }: AreaManagementProps) {
                     <Globe className="w-3.5 h-3.5" />
                   </button>
 
-                  <div className="flex items-center opacity-0 group-hover:opacity-100 transition-opacity">
+                  {canManage && (
+                  <div className="flex items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100 transition-opacity">
                     <button
                       onClick={() => startEdit(area.id, area.name)}
-                      className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
+                      aria-label={`${area.name} umbenennen`}
+                      className="w-7 h-7 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
                       title="Umbenennen"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </button>
                     <button
                       onClick={() => handleDelete(area.id)}
-                      className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-error)] hover:bg-[var(--color-error-container)]"
+                      className="w-7 h-7 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-error)] hover:bg-[var(--color-error-container)]"
                       title={count > 0 ? "Bereich hat noch Tische" : "Löschen"}
+                      aria-label={`${area.name} löschen`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
+                  )}
                 </>
               )}
             </li>
@@ -266,19 +288,19 @@ function AreaInlineForm({
             if (e.key === "Enter") onSave();
             if (e.key === "Escape") onCancel();
           }}
-          className="flex-1 h-7 px-2 rounded-md text-sm bg-[var(--color-surface-container-lowest)] border border-[var(--color-outline-variant)] focus:border-[var(--color-primary)] focus:outline-none"
+          className="flex-1 min-w-0 h-7 pointer-coarse:h-11 px-2 rounded-md text-sm pointer-coarse:text-base bg-[var(--color-surface-container-lowest)] border border-[var(--color-outline-variant)] focus:border-[var(--color-primary)] focus:outline-none"
         />
         <button
           onClick={onSave}
           disabled={saving}
-          className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 disabled:opacity-50"
+          className="w-7 h-7 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 disabled:opacity-50"
           title="Speichern"
         >
           <Check className="w-3.5 h-3.5" />
         </button>
         <button
           onClick={onCancel}
-          className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
+          className="w-7 h-7 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
           title="Abbrechen"
         >
           <X className="w-3.5 h-3.5" />

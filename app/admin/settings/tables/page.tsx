@@ -11,7 +11,10 @@ import { TableModal } from "@/components/admin/table-modal";
 import { AreaManagement } from "@/components/admin/area-management";
 import { TagManagement } from "@/components/admin/tag-management";
 import { FloorPlanView } from "@/components/admin/floor-plan";
+import { useAccess } from "@/components/access-provider";
 import { useAdminStore } from "@/lib/store";
+import { ApiError } from "@/lib/api";
+import { adminErrorMessage } from "@/lib/admin-errors";
 import { cn } from "@/lib/utils";
 
 type ViewMode = "list" | "floorplan";
@@ -25,8 +28,14 @@ export default function TableEditorPage() {
     openTableForm,
     openDeleteTable,
     closeModal,
-    deleteTable,
   } = useAdminStore();
+
+  // The page opens for somebody who may manage tables or edit the plan
+  // (lib/permissions/navigation.ts). Each half is offered only to who may
+  // use it; the server checks the same on every request.
+  const { can } = useAccess();
+  const canManage = can("tables.manage");
+  const canEditPlan = can("floorplan.edit");
 
   const tagNameById: Record<string, string> = Object.fromEntries(
     tags.map((t) => [t.id, t.name]),
@@ -80,41 +89,55 @@ export default function TableEditorPage() {
                 <span className="hidden sm:inline">Liste</span>
               </button>
             </div>
-            <Button size="sm" variant="primary" onClick={() => openTableForm()}>
-              <Plus className="w-3.5 h-3.5" />
-              Tisch
-            </Button>
+            {canManage && (
+              <Button size="sm" variant="primary" onClick={() => openTableForm()}>
+                <Plus className="w-3.5 h-3.5" />
+                Tisch
+              </Button>
+            )}
           </div>
         }
       />
 
-      <div className="px-4 sm:px-8 pt-3">
+      <div className="px-4 sm:px-8 pt-3 flex flex-wrap items-center gap-x-4 gap-y-1">
         <Link
           href="/admin/settings"
-          className="inline-flex items-center gap-1 text-xs text-[var(--color-on-surface-variant)] hover:text-[var(--color-primary)] transition-colors"
+          className="inline-flex items-center gap-1 pointer-coarse:min-h-11 text-xs text-[var(--color-on-surface-variant)] hover:text-[var(--color-primary)] transition-colors"
         >
           <ChevronLeft className="w-3 h-3" />
           Einstellungen
         </Link>
+        {(!canManage || !canEditPlan) && (
+          <p className="text-xs text-[var(--color-on-surface-variant)]">
+            {!canManage && !canEditPlan
+              ? "Ihre Rolle darf Tische und Raumplan ansehen, aber nicht ändern."
+              : !canManage
+                ? "Ihre Rolle darf den Raumplan bearbeiten. Tische, Bereiche und Tags anlegen oder ändern darf sie nicht."
+                : "Ihre Rolle darf Tische, Bereiche und Tags verwalten. Den Raumplan (Positionen, Wände) ändern darf sie nicht."}
+          </p>
+        )}
       </div>
 
       <main className="flex-1 px-4 sm:px-8 py-4 sm:py-6 flex flex-col gap-4 sm:gap-6">
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-6 items-start">
+        {/* Areas and tags stand next to the plan only where it keeps enough
+            room for itself; on a tablet they follow below it. */}
+        <div className="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-6 items-start">
           <div className="min-w-0">
             {viewMode === "floorplan" ? (
               <FloorPlanView
-                onEditTable={openTableForm}
-                onAddTable={() => openTableForm()}
+                onEditTable={canManage ? openTableForm : undefined}
+                onAddTable={canManage ? () => openTableForm() : undefined}
+                onDeleteTable={canManage ? (t) => openDeleteTable(t.id, t.name) : undefined}
               />
             ) : (
               <div className="flex flex-col gap-4">
-                <div className="flex items-center gap-1.5 flex-wrap">
+                <div className="flex items-center gap-1.5 flex-wrap pointer-coarse:gap-y-2.5">
                   {areaFilters.map((area) => (
                     <button
                       key={area}
                       onClick={() => setSelectedArea(area)}
                       className={cn(
-                        "px-3 h-7 rounded-full text-xs font-bold uppercase tracking-[0.04em] transition-colors",
+                        "relative px-3 h-7 pointer-coarse:h-9 pointer-coarse:px-4 pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1 rounded-full text-xs font-bold uppercase tracking-[0.04em] transition-colors",
                         selectedArea === area
                           ? "bg-[var(--color-primary)] text-white"
                           : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]"
@@ -131,30 +154,38 @@ export default function TableEditorPage() {
                     return (
                       <div
                         key={table.id}
-                        className="bg-[var(--color-surface-container-lowest)] rounded-lg border border-[var(--color-surface-container)] p-4 cursor-pointer relative hover:border-[var(--color-outline-variant)] transition-colors group"
-                        onClick={() => openTableForm(table)}
-                        title="Klicken zum Bearbeiten"
+                        className={cn(
+                          "bg-[var(--color-surface-container-lowest)] rounded-lg border border-[var(--color-surface-container)] p-4 relative transition-colors group",
+                          canManage && "cursor-pointer hover:border-[var(--color-outline-variant)]",
+                        )}
+                        onClick={canManage ? () => openTableForm(table) : undefined}
+                        title={canManage ? "Klicken zum Bearbeiten" : undefined}
                       >
-                        <div className="absolute top-2.5 right-2.5 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openTableForm(table);
-                            }}
-                            className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)]"
-                          >
-                            <Pencil className="w-3 h-3" />
-                          </button>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openDeleteTable(table.id, table.name);
-                            }}
-                            className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-error)] hover:bg-[var(--color-error-container)]"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        </div>
+                        {/* Shown on hover with a mouse, always for a finger. */}
+                        {canManage && (
+                          <div className="absolute top-2.5 right-2.5 pointer-coarse:top-1 pointer-coarse:right-1 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100 transition-opacity">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openTableForm(table);
+                              }}
+                              aria-label={`${table.name} bearbeiten`}
+                              className="w-7 h-7 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)]"
+                            >
+                              <Pencil className="w-3 h-3 pointer-coarse:w-4 pointer-coarse:h-4" />
+                            </button>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openDeleteTable(table.id, table.name);
+                              }}
+                              aria-label={`${table.name} löschen`}
+                              className="w-7 h-7 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-error)] hover:bg-[var(--color-error-container)]"
+                            >
+                              <Trash2 className="w-3 h-3 pointer-coarse:w-4 pointer-coarse:h-4" />
+                            </button>
+                          </div>
+                        )}
 
                         <div className="flex items-start gap-3">
                           <div className="w-9 h-9 rounded-md bg-[var(--color-surface-container-low)] flex items-center justify-center flex-shrink-0">
@@ -164,7 +195,7 @@ export default function TableEditorPage() {
                               <Armchair className="w-4 h-4 text-[var(--color-on-surface-variant)]" />
                             )}
                           </div>
-                          <div className="min-w-0 flex-1">
+                          <div className={cn("min-w-0 flex-1", canManage && "pointer-coarse:pr-20")}>
                             <p className="font-display text-sm font-semibold text-[var(--color-on-surface)] leading-tight truncate">
                               {table.name}
                             </p>
@@ -197,19 +228,21 @@ export default function TableEditorPage() {
                     );
                   })}
 
-                  <button
-                    onClick={() => openTableForm()}
-                    className="rounded-lg p-4 border-2 border-dashed border-[var(--color-outline-variant)] flex flex-col items-center justify-center gap-1.5 text-[var(--color-on-surface-variant)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition-colors min-h-[104px]"
-                  >
-                    <Plus className="w-5 h-5" />
-                    <span className="text-xs font-bold uppercase tracking-[0.05em]">Neuer Tisch</span>
-                  </button>
+                  {canManage && (
+                    <button
+                      onClick={() => openTableForm()}
+                      className="rounded-lg p-4 border-2 border-dashed border-[var(--color-outline-variant)] flex flex-col items-center justify-center gap-1.5 text-[var(--color-on-surface-variant)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition-colors min-h-[104px]"
+                    >
+                      <Plus className="w-5 h-5" />
+                      <span className="text-xs font-bold uppercase tracking-[0.05em]">Neuer Tisch</span>
+                    </button>
+                  )}
                 </div>
               </div>
             )}
           </div>
 
-          <aside className="lg:sticky lg:top-4 flex flex-col gap-4">
+          <aside className="xl:sticky xl:top-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 gap-4 items-start">
             <AreaManagement />
             <TagManagement />
           </aside>
@@ -222,35 +255,147 @@ export default function TableEditorPage() {
         table={modal.type === "table-form" ? modal.table : undefined}
       />
 
-      <Modal
-        open={modal.type === "delete-table"}
-        onClose={closeModal}
-        title="Tisch löschen"
-      >
-        <p className="text-sm text-[var(--color-on-surface)]">
-          Möchten Sie den Tisch{" "}
-          <strong>
-            {modal.type === "delete-table" ? modal.tableName : ""}
-          </strong>{" "}
-          wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.
-        </p>
-        <div className="flex justify-end gap-2 mt-5">
-          <Button size="sm" variant="ghost" onClick={closeModal}>
+      {modal.type === "delete-table" && (
+        <DeleteTableDialog
+          key={modal.tableId}
+          tableId={modal.tableId}
+          tableName={modal.tableName}
+          onClose={closeModal}
+        />
+      )}
+    </div>
+  );
+}
+
+// ── Delete a table ───────────────────────────────────────────────────
+// The server refuses while reservations from today on still use the table
+// (409, `TABLE_HAS_RESERVATIONS`) and names them. They are listed here, and
+// deleting anyway is a second, explicit step.
+
+type AffectedReservation = {
+  id: string;
+  date: string;
+  time: string;
+  partySize: number;
+  status: string;
+  guestName: string;
+};
+
+const RESERVATION_STATUS_LABELS: Record<string, string> = {
+  pending: "angefragt",
+  confirmed: "bestätigt",
+  seated: "am Tisch",
+};
+
+/** "2026-10-08" → "Do., 08.10." (a calendar date, no time zone involved). */
+function shortDate(date: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  if (!y || !m || !d) return date;
+  return new Intl.DateTimeFormat("de-DE", {
+    weekday: "short",
+    day: "2-digit",
+    month: "2-digit",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(y, m - 1, d, 12)));
+}
+
+function DeleteTableDialog({
+  tableId,
+  tableName,
+  onClose,
+}: {
+  tableId: string;
+  tableName: string;
+  onClose: () => void;
+}) {
+  const { deleteTable } = useAdminStore();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState<{
+    message: string;
+    reservations: AffectedReservation[];
+  } | null>(null);
+
+  async function run(force: boolean) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      // Closes the dialog when it worked.
+      await deleteTable(tableId, force ? { force: true } : undefined);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "TABLE_HAS_RESERVATIONS") {
+        const list: unknown = err.body.reservations;
+        setBlocked({
+          message: err.message,
+          reservations: Array.isArray(list) ? (list as AffectedReservation[]) : [],
+        });
+      } else {
+        setError(adminErrorMessage(err, "Der Tisch konnte nicht gelöscht werden. Bitte versuchen Sie es erneut."));
+      }
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Tisch löschen"
+      footer={
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button size="sm" variant="ghost" onClick={onClose} className="pointer-coarse:h-11">
             Abbrechen
           </Button>
           <Button
             size="sm"
             variant="destructive"
-            onClick={() => {
-              if (modal.type === "delete-table") {
-                deleteTable(modal.tableId);
-              }
-            }}
+            disabled={busy}
+            onClick={() => run(blocked !== null)}
+            className="pointer-coarse:h-11"
           >
-            Löschen
+            {busy ? "Löschen…" : blocked ? "Trotzdem löschen" : "Löschen"}
           </Button>
         </div>
-      </Modal>
-    </div>
+      }
+    >
+      {blocked ? (
+        <div className="flex flex-col gap-3 text-sm text-[var(--color-on-surface)]">
+          <p>
+            <strong>{tableName}</strong> wurde nicht gelöscht. {blocked.message}
+          </p>
+          {blocked.reservations.length > 0 && (
+            <ul className="flex flex-col divide-y divide-[var(--color-surface-container)] border-y border-[var(--color-surface-container)]">
+              {blocked.reservations.map((r) => (
+                <li key={r.id} className="py-2 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                  <span className="tabular-nums font-medium whitespace-nowrap">
+                    {shortDate(r.date)} · {r.time} Uhr
+                  </span>
+                  <span className="flex-1 min-w-[8rem] break-words">
+                    {r.guestName || "Ohne Namen"}, {r.partySize} {r.partySize === 1 ? "Person" : "Personen"}
+                  </span>
+                  <span className="text-xs text-[var(--color-on-surface-variant)]">
+                    {RESERVATION_STATUS_LABELS[r.status] ?? r.status}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="text-[var(--color-on-surface-variant)]">
+            Wenn Sie den Tisch trotzdem löschen, bleiben diese Reservierungen bestehen, haben
+            aber keinen Tisch mehr. Weisen Sie ihnen danach in der Reservierung einen anderen
+            Tisch zu. Das Löschen kann nicht rückgängig gemacht werden.
+          </p>
+        </div>
+      ) : (
+        <p className="text-sm text-[var(--color-on-surface)]">
+          Möchten Sie den Tisch <strong>{tableName}</strong> wirklich löschen? Diese Aktion kann
+          nicht rückgängig gemacht werden.
+        </p>
+      )}
+      <p role={error ? "alert" : undefined} className="min-h-4 mt-3 text-xs leading-4 text-[var(--color-error)]">
+        {error}
+      </p>
+    </Modal>
   );
 }

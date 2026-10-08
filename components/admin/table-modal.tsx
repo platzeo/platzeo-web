@@ -1,11 +1,14 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef } from "react";
-import { Plus, Search, X, BookmarkPlus, Bookmark } from "lucide-react";
+import { useState, useEffect, useId, useMemo, useRef } from "react";
+import { Plus, Search, X, BookmarkPlus, Bookmark, Check } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Input, Select } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useAdminStore } from "@/lib/store";
+import { useAccess } from "@/components/access-provider";
+import { ApiError } from "@/lib/api";
+import { adminErrorMessage } from "@/lib/admin-errors";
 import type { Table, SeatLayout, TablePreset } from "@/lib/types";
 import { tableSchema, zodFieldErrors } from "@/lib/validations";
 import { cn } from "@/lib/utils";
@@ -174,7 +177,8 @@ function EdgeInput({
       <button
         type="button"
         onClick={() => onChange(Math.max(0, value - 1))}
-        className="w-6 h-6 rounded flex items-center justify-center bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)] text-sm font-bold transition-colors"
+        aria-label={`${label}: ein Platz weniger`}
+        className="w-6 h-6 pointer-coarse:w-11 pointer-coarse:h-11 rounded flex items-center justify-center bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)] text-sm font-bold transition-colors"
       >
         -
       </button>
@@ -184,11 +188,25 @@ function EdgeInput({
       <button
         type="button"
         onClick={() => onChange(Math.min(20, value + 1))}
-        className="w-6 h-6 rounded flex items-center justify-center bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)] text-sm font-bold transition-colors"
+        aria-label={`${label}: ein Platz mehr`}
+        className="w-6 h-6 pointer-coarse:w-11 pointer-coarse:h-11 rounded flex items-center justify-center bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)] text-sm font-bold transition-colors"
       >
         +
       </button>
     </div>
+  );
+}
+
+// ── Error line of a field ────────────────────────────────────────────
+// The line is always there, empty or not. An error that appears or goes
+// away when a field loses the focus then moves nothing, and the button the
+// pointer is on its way to stays where it was.
+
+function FieldError({ id, message }: { id?: string; message?: string }) {
+  return (
+    <p id={id} role={message ? "alert" : undefined} className="min-h-4 text-xs leading-4 text-[var(--color-error)]">
+      {message}
+    </p>
   );
 }
 
@@ -212,6 +230,12 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
     saveTablePreset,
     deleteTablePreset,
   } = useAdminStore();
+  // Presets are part of the floor plan (`floorplan.edit`); using one is not.
+  const { can } = useAccess();
+  const canEditPresets = can("floorplan.edit");
+  const formId = useId();
+  const capacityErrorId = useId();
+  const nameErrorId = useId();
 
   const [name, setName] = useState("");
   const [areaId, setAreaId] = useState("");
@@ -234,7 +258,14 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
   const [combiSeatsLost, setCombiSeatsLost] = useState<Record<string, number>>({});
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // What the server said when it refused the whole form.
+  const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // "Als Vorlage speichern": the name is typed into a field of the form.
+  const [presetName, setPresetName] = useState<string | null>(null);
+  const [presetToDelete, setPresetToDelete] = useState<string | null>(null);
+  // The form as it was opened, to know whether something was typed.
+  const [pristine, setPristine] = useState<string | null>(null);
   // Which saved preset the current form was last filled from (for highlight).
   const [appliedPresetId, setAppliedPresetId] = useState<string | null>(null);
 
@@ -296,8 +327,20 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
       setSelectedTagIds([]);
     }
     setErrors({});
+    setFormError(null);
+    setPresetName(null);
+    setPresetToDelete(null);
+    setPristine(null);
     setAppliedPresetId(null);
   }, [open, table, areas]);
+
+  // Unsaved input: closing by Escape or a click next to the dialog asks first.
+  const snapshot = JSON.stringify([
+    name, areaId, minCapacity, maxCapacity, isOnlineBookable, isCombinable, shape, size,
+    floorWidth, floorHeight, useSeatLayout ? seatLayout : null, combinableWith, combiSeatsLost, selectedTagIds,
+  ]);
+  if (open && pristine === null) setPristine(snapshot);
+  const dirty = open && pristine !== null && pristine !== snapshot;
 
   function validateField(field: string) {
     const data = {
@@ -319,6 +362,30 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
         setErrors((e) => { const n = { ...e }; delete n[field]; return n; });
       }
     }
+  }
+
+  // Min and max depend on each other: both are checked when either is left.
+  function validateCapacity() {
+    const result = tableSchema.safeParse({
+      name: name.trim() || "x",
+      areaId: areaId || null,
+      minCapacity,
+      maxCapacity,
+      isOnlineBookable,
+      isCombinable,
+    });
+    setErrors((e) => {
+      const next = { ...e };
+      delete next.minCapacity;
+      delete next.maxCapacity;
+      if (!result.success) {
+        for (const issue of result.error.issues) {
+          const key = issue.path[0];
+          if ((key === "minCapacity" || key === "maxCapacity") && !next[key]) next[key] = issue.message;
+        }
+      }
+      return next;
+    });
   }
 
   function validate(): boolean {
@@ -363,14 +430,24 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
     };
 
     setSaving(true);
+    setFormError(null);
     try {
       if (table) {
         await updateTable(table.id, data);
       } else {
         await createTable(data);
       }
-    } catch {
-      setErrors({ name: "Fehler beim Speichern" });
+    } catch (err) {
+      // The server names the field when it can (a name that is taken, a
+      // capacity that does not fit); anything else stands next to the button.
+      const fields = err instanceof ApiError ? err.fieldErrors : undefined;
+      const known = fields
+        ? Object.fromEntries(
+            Object.entries(fields).filter(([key]) => key === "name" || key === "minCapacity" || key === "maxCapacity"),
+          )
+        : {};
+      if (Object.keys(known).length > 0) setErrors(known);
+      else setFormError(adminErrorMessage(err, "Der Tisch konnte nicht gespeichert werden. Bitte versuchen Sie es erneut."));
     } finally {
       setSaving(false);
     }
@@ -397,12 +474,16 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
   }
 
   // Capture the current form's shape/dimensions/seats as a reusable preset.
+  // The name is asked for in the form itself (Enter saves, Escape cancels).
+  function startPresetName() {
+    setPresetToDelete(null);
+    setPresetName(name.trim() || `${maxCapacity}er ${shape === "round" ? "rund" : "eckig"}`);
+  }
+
   async function handleSaveAsPreset() {
-    const suggested = name.trim() || `${maxCapacity}er ${shape === "round" ? "rund" : "eckig"}`;
-    const presetName = window.prompt("Name der Vorlage:", suggested);
-    if (presetName == null) return;
-    const trimmed = presetName.trim();
+    const trimmed = (presetName ?? "").trim();
     if (!trimmed) return;
+    setPresetName(null);
     const preset: TablePreset = {
       id: crypto.randomUUID(),
       name: trimmed.slice(0, 60),
@@ -443,28 +524,93 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
       onClose={onClose}
       title={table ? "Tisch bearbeiten" : "Neuer Tisch"}
       className="max-w-3xl"
+      dirty={dirty}
+      footer={
+        // Outside the scrolling form: nothing the form does moves these.
+        <div className="flex items-center justify-end gap-2">
+          <p role={formError ? "alert" : undefined} className="flex-1 min-w-0 text-xs leading-4 text-[var(--color-error)]">
+            {formError}
+          </p>
+          <Button type="button" variant="ghost" size="sm" onClick={onClose} className="pointer-coarse:h-11">
+            Abbrechen
+          </Button>
+          <Button type="submit" form={formId} size="sm" disabled={saving} className="pointer-coarse:h-11">
+            {saving ? "Speichern…" : table ? "Speichern" : "Erstellen"}
+          </Button>
+        </div>
+      }
     >
-      <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+      <form id={formId} onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
         {/* ── Saved table presets ─────────────────────────────────── */}
         <div className="rounded-lg bg-[var(--color-surface-container)] px-3 py-2.5">
           <div className="flex items-center justify-between gap-2 mb-2">
             <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
               Vorlagen
             </p>
-            <button
-              type="button"
-              onClick={handleSaveAsPreset}
-              className="flex items-center gap-1 text-[11px] font-medium text-[var(--color-primary)] hover:underline"
-              title="Aktuelle Maße & Sitzplätze als Vorlage speichern"
-            >
-              <BookmarkPlus className="w-3.5 h-3.5" />
-              Als Vorlage speichern
-            </button>
+            {canEditPresets && presetName === null && (
+              <button
+                type="button"
+                onClick={startPresetName}
+                className="flex items-center gap-1 text-[11px] pointer-coarse:text-xs pointer-coarse:min-h-11 font-medium text-[var(--color-primary)] hover:underline"
+                title="Aktuelle Maße & Sitzplätze als Vorlage speichern"
+              >
+                <BookmarkPlus className="w-3.5 h-3.5" />
+                Als Vorlage speichern
+              </button>
+            )}
           </div>
+          {presetName !== null && (
+            <div className="flex items-center gap-1 mb-2">
+              <input
+                type="text"
+                value={presetName}
+                maxLength={60}
+                autoFocus
+                aria-label="Name der Vorlage"
+                placeholder="Name der Vorlage"
+                enterKeyHint="done"
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={(e) => setPresetName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    // Not the table form: only the preset is saved.
+                    e.preventDefault();
+                    handleSaveAsPreset();
+                  } else if (e.key === "Escape") {
+                    // Not the dialog either: only this field closes.
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.nativeEvent.stopImmediatePropagation();
+                    setPresetName(null);
+                  }
+                }}
+                className="flex-1 min-w-0 h-8 pointer-coarse:h-11 px-2 rounded-md text-sm pointer-coarse:text-base bg-[var(--color-surface-container-lowest)] border border-[var(--color-outline-variant)] focus:border-[var(--color-primary)] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={handleSaveAsPreset}
+                disabled={presetName.trim() === ""}
+                title="Vorlage speichern"
+                aria-label="Vorlage speichern"
+                className="w-8 h-8 pointer-coarse:w-11 pointer-coarse:h-11 flex-shrink-0 rounded-md flex items-center justify-center text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 disabled:opacity-40"
+              >
+                <Check className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setPresetName(null)}
+                title="Abbrechen"
+                aria-label="Abbrechen"
+                className="w-8 h-8 pointer-coarse:w-11 pointer-coarse:h-11 flex-shrink-0 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
           {tablePresets.length === 0 ? (
             <p className="text-[11px] text-[var(--color-on-surface-variant)]">
-              Noch keine Vorlagen. Stelle Form, Größe und Sitzplätze ein und
-              speichere sie, um sie für weitere Tische wiederzuverwenden.
+              Noch keine Vorlagen. Stellen Sie Form, Größe und Sitzplätze ein
+              und speichern Sie sie, um sie für weitere Tische zu verwenden.
             </p>
           ) : (
             <div className="flex flex-wrap gap-1.5">
@@ -486,8 +632,8 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
                     <button
                       type="button"
                       onClick={() => applyPreset(p)}
-                      className="flex items-center gap-1.5 pl-2.5 pr-1.5 py-1"
-                      title={`Vorlage „${p.name}" anwenden`}
+                      className="flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 pointer-coarse:min-h-11"
+                      title={`Vorlage „${p.name}“ anwenden`}
                     >
                       <Bookmark className="w-3 h-3 flex-shrink-0" />
                       <span className="font-medium">{p.name}</span>
@@ -495,23 +641,43 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
                         {p.shape === "round" ? "rund" : "eckig"} · {seats}P
                       </span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (window.confirm(`Vorlage „${p.name}" löschen?`)) {
-                          deleteTablePreset(p.id);
-                          if (appliedPresetId === p.id) setAppliedPresetId(null);
-                        }
-                      }}
-                      className={cn(
-                        "flex items-center justify-center w-5 h-5 mr-1 rounded-full",
-                        active ? "hover:bg-white/20" : "hover:bg-[var(--color-error-container)]",
-                      )}
-                      title="Vorlage löschen"
-                      aria-label={`Vorlage ${p.name} löschen`}
-                    >
-                      <X className="w-2.5 h-2.5" />
-                    </button>
+                    {canEditPresets && presetToDelete !== p.id && (
+                      <button
+                        type="button"
+                        onClick={() => setPresetToDelete(p.id)}
+                        className={cn(
+                          "flex items-center justify-center w-5 h-5 pointer-coarse:w-11 pointer-coarse:h-11 mr-1 rounded-full",
+                          active ? "hover:bg-white/20" : "hover:bg-[var(--color-error-container)]",
+                        )}
+                        title="Vorlage löschen"
+                        aria-label={`Vorlage ${p.name} löschen`}
+                      >
+                        <X className="w-2.5 h-2.5 pointer-coarse:w-4 pointer-coarse:h-4" />
+                      </button>
+                    )}
+                    {/* Second step in place of a browser dialog. */}
+                    {canEditPresets && presetToDelete === p.id && (
+                      <span className="flex items-center gap-1 pr-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            deleteTablePreset(p.id);
+                            if (appliedPresetId === p.id) setAppliedPresetId(null);
+                            setPresetToDelete(null);
+                          }}
+                          className="px-2 py-0.5 pointer-coarse:min-h-11 rounded-full font-medium underline underline-offset-2"
+                        >
+                          Löschen
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPresetToDelete(null)}
+                          className="px-2 py-0.5 pointer-coarse:min-h-11 rounded-full"
+                        >
+                          Behalten
+                        </button>
+                      </span>
+                    )}
                   </span>
                 );
               })}
@@ -523,15 +689,20 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* ── Left column: basic info ─────────────────────────────── */}
           <div className="flex flex-col gap-4">
-            <Input
-              label="Name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              onBlur={() => validateField("name")}
-              placeholder="z.B. Tisch 1"
-              error={errors.name}
-              autoFocus
-            />
+            <div className="flex flex-col gap-1">
+              <Input
+                label="Name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                onBlur={() => validateField("name")}
+                placeholder="z.B. Tisch 1"
+                aria-invalid={errors.name ? true : undefined}
+                aria-describedby={nameErrorId}
+                className={errors.name ? "border-b-[var(--color-error)]" : undefined}
+                autoFocus
+              />
+              <FieldError id={nameErrorId} message={errors.name} />
+            </div>
 
             <Select
               label="Bereich"
@@ -540,23 +711,34 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
               options={areaOptions}
             />
 
-            <div className="grid grid-cols-2 gap-4">
-              <Input
-                label="Min. Personen"
-                type="number"
-                min={1}
-                value={minCapacity}
-                onChange={(e) => setMinCapacity(Number(e.target.value))}
-              />
-              <Input
-                label="Max. Personen"
-                type="number"
-                min={1}
-                value={maxCapacity}
-                onChange={(e) => setMaxCapacity(Number(e.target.value))}
-                onBlur={() => validateField("maxCapacity")}
-                error={errors.maxCapacity}
-              />
+            <div className="flex flex-col gap-1">
+              <div className="grid grid-cols-2 gap-4">
+                <Input
+                  label="Min. Personen"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  value={minCapacity || ""}
+                  onChange={(e) => setMinCapacity(Number(e.target.value))}
+                  onBlur={validateCapacity}
+                  aria-invalid={errors.minCapacity ? true : undefined}
+                  aria-describedby={capacityErrorId}
+                  className={errors.minCapacity ? "border-b-[var(--color-error)]" : undefined}
+                />
+                <Input
+                  label="Max. Personen"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  value={maxCapacity || ""}
+                  onChange={(e) => setMaxCapacity(Number(e.target.value))}
+                  onBlur={validateCapacity}
+                  aria-invalid={errors.maxCapacity ? true : undefined}
+                  aria-describedby={capacityErrorId}
+                  className={errors.maxCapacity ? "border-b-[var(--color-error)]" : undefined}
+                />
+              </div>
+              <FieldError id={capacityErrorId} message={errors.minCapacity ?? errors.maxCapacity} />
             </div>
 
             {/* Shape selector */}
@@ -657,7 +839,8 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
                                   const v = Math.max(0, Math.min(20, Number(e.target.value) || 0));
                                   setCombiSeatsLost((sl) => ({ ...sl, [t.id]: v }));
                                 }}
-                                className="w-14 h-6 rounded bg-[var(--color-surface-container-high)] border border-[var(--color-outline-variant)]/30 text-center text-xs text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary)]"
+                                aria-label={`Plätze, die mit ${t.name} wegfallen`}
+                                className="w-14 h-6 pointer-coarse:h-11 pointer-coarse:text-base rounded bg-[var(--color-surface-container-high)] border border-[var(--color-outline-variant)]/30 text-center text-xs text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary)]"
                               />
                             </div>
                           )}
@@ -853,15 +1036,6 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
           </div>
         </div>
 
-        {/* Footer */}
-        <div className="flex justify-end gap-2 pt-2 border-t border-[var(--color-surface-container)]">
-          <Button type="button" variant="ghost" size="sm" onClick={onClose}>
-            Abbrechen
-          </Button>
-          <Button type="submit" size="sm" disabled={saving}>
-            {saving ? "Speichern…" : table ? "Speichern" : "Erstellen"}
-          </Button>
-        </div>
       </form>
     </Modal>
   );
@@ -947,7 +1121,7 @@ function TagPicker({
               <button
                 type="button"
                 onClick={() => removeTag(t.id)}
-                className="hover:bg-[var(--color-primary)]/20 rounded-full w-3.5 h-3.5 flex items-center justify-center"
+                className="relative hover:bg-[var(--color-primary)]/20 rounded-full w-3.5 h-3.5 flex items-center justify-center pointer-coarse:after:absolute pointer-coarse:after:-inset-3.5 pointer-coarse:after:content-['']"
                 aria-label={`${t.name} entfernen`}
               >
                 <X className="w-2.5 h-2.5" />
@@ -958,7 +1132,7 @@ function TagPicker({
       )}
 
       <div className="relative" ref={boxRef}>
-        <div className="flex items-center gap-2 h-9 px-3 rounded-md bg-[var(--color-surface-container)] border border-transparent focus-within:border-[var(--color-primary)] transition-colors">
+        <div className="flex items-center gap-2 h-9 pointer-coarse:h-11 px-3 rounded-md bg-[var(--color-surface-container)] border border-transparent focus-within:border-[var(--color-primary)] transition-colors">
           <Search className="w-3.5 h-3.5 text-[var(--color-on-surface-variant)] flex-shrink-0" />
           <input
             type="text"
@@ -987,7 +1161,7 @@ function TagPicker({
                 ? "Neuen Tag eingeben…"
                 : "Tag suchen oder neu anlegen…"
             }
-            className="flex-1 h-full bg-transparent text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-on-surface-variant)] focus:outline-none"
+            className="flex-1 h-full bg-transparent text-sm pointer-coarse:text-base text-[var(--color-on-surface)] placeholder:text-[var(--color-on-surface-variant)] focus:outline-none"
           />
         </div>
 
@@ -1004,7 +1178,7 @@ function TagPicker({
                   e.preventDefault();
                   addTag(t.id);
                 }}
-                className="w-full text-left px-3 py-1.5 text-sm text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)] transition-colors"
+                className="w-full text-left px-3 py-1.5 pointer-coarse:py-3 text-sm text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)] transition-colors"
               >
                 {t.name}
               </button>
@@ -1017,11 +1191,11 @@ function TagPicker({
                   e.preventDefault();
                   handleCreate();
                 }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 text-sm text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 transition-colors disabled:opacity-50 border-t border-[var(--color-surface-container)]"
+                className="w-full flex items-center gap-2 px-3 py-1.5 pointer-coarse:py-3 text-sm text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 transition-colors disabled:opacity-50 border-t border-[var(--color-surface-container)]"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span className="truncate">
-                  Tag „{query.trim()}" anlegen
+                  Tag „{query.trim()}“ anlegen
                 </span>
               </button>
             )}
