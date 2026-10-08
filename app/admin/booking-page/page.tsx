@@ -196,6 +196,17 @@ export default function BookingPagePage() {
     if (window.matchMedia("(max-width: 639px)").matches) setPreviewWidth("mobile");
   }, []);
 
+  // The preview sheet is a dialog: Escape closes it, like the other dialogs
+  // of the admin. It used to close only through its button.
+  useEffect(() => {
+    if (wide || !previewOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPreviewOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [wide, previewOpen]);
+
   function setField(key: string, value: unknown) {
     setEdits((e) => ({ ...e, [key]: value }));
     setFieldErrors((errs) => {
@@ -381,7 +392,7 @@ export default function BookingPagePage() {
             href={bookingUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 h-10 lg:h-7 px-2 rounded-md text-xs font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container)] transition-colors"
+            className="inline-flex items-center gap-1 h-10 lg:pointer-fine:h-7 px-2 rounded-md text-xs font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container)] transition-colors"
           >
             <ExternalLink className="w-3.5 h-3.5" />
             Live-Seite öffnen
@@ -1516,9 +1527,11 @@ function SegmentedControl<T extends string>({
             aria-checked={active}
             title={label}
             onClick={() => onChange(id)}
-            // 40 px high where fingers are used, compact from `lg` up.
+            // 40 px high where fingers are used: on small screens and on
+            // every touch screen, also a landscape tablet (1180 px). Compact
+            // only from `lg` up with a mouse.
             className={cn(
-              "inline-flex items-center gap-1 h-10 lg:h-7 px-3 lg:px-2 rounded text-xs font-medium transition-colors cursor-pointer",
+              "inline-flex items-center gap-1 h-10 lg:pointer-fine:h-7 px-3 lg:pointer-fine:px-2 rounded text-xs font-medium transition-colors cursor-pointer",
               active
                 ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
                 : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
