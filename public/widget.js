@@ -45,6 +45,7 @@
   var scriptUrl = document.createElement("a");
   scriptUrl.href = currentScript && currentScript.src ? currentScript.src : window.location.href;
   var scriptProto = scriptUrl.protocol || "https:";
+  var scriptPort = scriptUrl.port || "";
   var scriptHost = (scriptUrl.hostname || window.location.hostname).toLowerCase();
   var isLocal = scriptHost === "localhost" || scriptHost === "127.0.0.1";
   var rootHost = (function () {
@@ -53,21 +54,31 @@
     }
     return scriptHost.replace(/^www\./, "");
   })();
-  var allowedRoots = KNOWN_ROOTS.slice();
-  if (allowedRoots.indexOf(rootHost) < 0) allowedRoots.push(rootHost);
 
   function endsWith(str, suffix) {
     return str.length >= suffix.length && str.indexOf(suffix, str.length - suffix.length) !== -1;
   }
 
+  // Whose messages are trusted. Two cases:
+  //  1. The site this script was loaded from: same scheme and port, and its
+  //     host or a restaurant subdomain of it. A script from
+  //     https://platzeo.de trusts https://<slug>.platzeo.de; one from
+  //     http://localhost:3000 trusts http://<slug>.localhost:3000. A plain
+  //     http page can therefore never speak for the https site.
+  //  2. The known production sites, over https and the default port only
+  //     (a frame from <slug>.platzeo.rbm.systems next to a script from
+  //     platzeo.de, and the other way round).
   function isAllowedOrigin(origin) {
-    var m = /^(https?):\/\/([^/:]+)(?::\d+)?$/.exec(String(origin || ""));
+    var m = /^(https?):\/\/([^/:]+)(?::(\d+))?$/.exec(String(origin || ""));
     if (!m) return false;
+    var proto = m[1] + ":";
     var host = m[2].toLowerCase();
-    if (isLocal && host === scriptHost) return true;
-    if (m[1] !== "https") return false;
-    for (var i = 0; i < allowedRoots.length; i++) {
-      if (host === allowedRoots[i] || endsWith(host, "." + allowedRoots[i])) return true;
+    var port = m[3] || "";
+    if (proto === scriptProto && port === scriptPort &&
+        (host === scriptHost || host === rootHost || endsWith(host, "." + rootHost))) return true;
+    if (proto !== "https:" || port) return false;
+    for (var i = 0; i < KNOWN_ROOTS.length; i++) {
+      if (host === KNOWN_ROOTS[i] || endsWith(host, "." + KNOWN_ROOTS[i])) return true;
     }
     return false;
   }
