@@ -14,6 +14,25 @@ import { escapeHtml } from "@/lib/security";
 
 export type WalletName = "Apple Wallet" | "Google Wallet";
 
+/** The restaurant's theme, as far as this page follows it. */
+type PageTheme = "light" | "dark" | "auto";
+
+function pageTheme(themeMode: string | null | undefined): PageTheme {
+  return themeMode === "dark" || themeMode === "auto" ? themeMode : "light";
+}
+
+// The page a guest comes from (the card page) is dark at a restaurant with a
+// dark theme; a white page in between is a flash in a dim room. Neutral
+// colours: the restaurant's own palette is not loaded here.
+const DARK_CSS =
+  "html,body{background:#121416;color:#e2e3e6;}p{color:#c3c7cf;}a.btn{background:#e2e3e6;color:#121416;}";
+
+function themeCss(theme: PageTheme): string {
+  if (theme === "dark") return DARK_CSS;
+  if (theme === "auto") return `@media (prefers-color-scheme: dark){${DARK_CSS}}`;
+  return "";
+}
+
 export function walletMessagePage(opts: {
   status: number;
   lang: string | null | undefined;
@@ -21,8 +40,11 @@ export function walletMessagePage(opts: {
   message: string;
   /** Address of the guest's card page, when the card exists. */
   cardUrl?: string;
+  /** `restaurants.theme_mode`; light when not given. */
+  themeMode?: string | null;
 }): Response {
   const t = getLoyaltyStrings(opts.lang);
+  const theme = pageTheme(opts.themeMode);
   const link = opts.cardUrl
     ? `<p><a class="btn" href="${escapeHtml(opts.cardUrl)}">${escapeHtml(t.walletBackToCard)}</a></p>`
     : "";
@@ -32,6 +54,7 @@ export function walletMessagePage(opts: {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="${theme === "auto" ? "light dark" : theme}">
 <title>${escapeHtml(opts.title)}</title>
 <style>
   html,body{margin:0;padding:0;background:#f7f9fb;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#191c1e;}
@@ -39,6 +62,7 @@ export function walletMessagePage(opts: {
   h1{margin:0 0 12px;font-size:22px;font-weight:600;line-height:1.3;}
   p{margin:0 0 16px;font-size:16px;line-height:1.6;color:#43474e;}
   a.btn{display:inline-block;margin-top:8px;padding:12px 22px;background:#14422b;color:#fff;text-decoration:none;border-radius:6px;font-size:15px;font-weight:600;}
+  ${themeCss(theme)}
 </style>
 </head>
 <body>
@@ -90,7 +114,11 @@ export function walletRefusal(opts: {
   configured: boolean;
   slug: string;
   lang: string;
-  row: { card: { id: string; status: string; expiresAt: Date | null } } | null;
+  row: {
+    card: { id: string; status: string; expiresAt: Date | null };
+    /** Present on what `loadWalletCard` returns; gives the page its theme. */
+    restaurant?: { themeMode: string | null };
+  } | null;
 }): Response | null {
   const t: LoyaltyGuestStrings = getLoyaltyStrings(opts.lang);
   if (!opts.row) {
@@ -102,6 +130,7 @@ export function walletRefusal(opts: {
     });
   }
   const cardUrl = cardPageUrl(opts.slug, opts.row.card.id);
+  const themeMode = opts.row.restaurant?.themeMode;
   // A blocked card, and one whose date has passed whatever its status says.
   if (effectiveCardStatus(opts.row.card) !== "active") {
     return walletMessagePage({
@@ -110,6 +139,7 @@ export function walletRefusal(opts: {
       title: t.walletCardInactiveTitle,
       message: t.walletCardInactiveBody(opts.wallet),
       cardUrl,
+      themeMode,
     });
   }
   if (!opts.configured) {
@@ -119,6 +149,7 @@ export function walletRefusal(opts: {
       title: t.walletUnavailableTitle(opts.wallet),
       message: t.walletUnavailableBody(opts.wallet),
       cardUrl,
+      themeMode,
     });
   }
   return null;
