@@ -16,7 +16,7 @@ export const authPageClass =
 
 // A long German word may break instead of leaving the column.
 export const authHeadingClass =
-  "hyphens-auto text-[2rem] font-extrabold leading-[1.08] tracking-[-0.028em] text-[var(--color-on-surface)] [overflow-wrap:anywhere] sm:text-[2.25rem]";
+  "hyphens-auto text-[2rem] font-extrabold leading-[1.08] tracking-[-0.028em] text-[var(--color-on-surface)] [overflow-wrap:anywhere] [hyphenate-limit-chars:10_4_4] [-webkit-hyphenate-limit-before:4] [-webkit-hyphenate-limit-after:4] sm:text-[2.25rem]";
 
 export const authLinkClass =
   "inline-flex min-h-11 items-center font-medium text-[var(--color-primary)] underline underline-offset-4 transition-opacity hover:opacity-75";

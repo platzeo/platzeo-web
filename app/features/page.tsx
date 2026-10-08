@@ -79,9 +79,9 @@ const groups = [
         description: `Vom Einzelrestaurant bis zu ${MAX_RESTAURANTS} Standorten, je nach Tarif. Mehrere Standorte mit Rollen verwalten.`,
       },
       {
-        title: "Webhooks und REST API",
+        title: "Webhooks und REST-API",
         description:
-          "Echtzeit-Events per Webhook und eine REST API, über die eigene Integrationen Restaurantdaten und freie Zeiten abrufen.",
+          "Echtzeit-Events per Webhook und eine REST-API, über die eigene Integrationen Restaurantdaten und freie Zeiten abrufen.",
       },
       {
         title: "DSGVO und Hosting in Deutschland",

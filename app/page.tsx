@@ -322,7 +322,7 @@ const integrations = [
     description: "Treuekarten per Save-Link für Android-Geräte",
   },
   {
-    name: "REST API",
+    name: "REST-API",
     description: "Restaurantdaten und freie Zeiten für eigene Integrationen",
   },
   {
@@ -409,7 +409,7 @@ function Pricing() {
           <p className="max-w-[640px]">
             Immer dabei: eigene Buchungsseite mit visuellem Editor,
             E-Mail-Bestätigungen, WordPress-Plugin, Grundriss-Editor, Webhooks
-            und REST API.
+            und REST-API.
           </p>
           <p className="max-w-[640px]">
             Dazu buchbar: das Treueprogramm für {LOYALTY_PRICE} im Monat und

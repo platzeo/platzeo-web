@@ -42,7 +42,7 @@ export default async function ArticlePage({
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           Dokumentation, {article.category.title}
         </Link>
-        <h1 className="mt-3 hyphens-auto text-[clamp(1.875rem,8.4vw,2.5rem)] font-extrabold leading-[1.06] tracking-[-0.03em] text-[var(--color-on-surface)] [overflow-wrap:anywhere] sm:text-5xl lg:mt-4 lg:text-[clamp(2.75rem,4vw,3.75rem)]">
+        <h1 className="mt-3 hyphens-auto text-[clamp(1.875rem,8.4vw,2.5rem)] font-extrabold leading-[1.06] tracking-[-0.03em] text-[var(--color-on-surface)] [overflow-wrap:anywhere] [hyphenate-limit-chars:10_4_4] [-webkit-hyphenate-limit-before:4] [-webkit-hyphenate-limit-after:4] sm:text-5xl lg:mt-4 lg:text-[clamp(2.75rem,4vw,3.75rem)]">
           {article.title}
         </h1>
         {article.summary && (

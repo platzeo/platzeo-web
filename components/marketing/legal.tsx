@@ -19,7 +19,7 @@ export function LegalSections({ sections }: { sections: LegalSection[] }) {
           key={title}
           className="grid grid-cols-1 items-start gap-x-8 gap-y-3 lg:grid-cols-3"
         >
-          <h2 className="hyphens-auto text-[1.375rem] font-extrabold leading-tight tracking-[-0.018em] text-[var(--color-on-surface)] [overflow-wrap:anywhere] lg:text-2xl">
+          <h2 className="hyphens-auto text-[1.375rem] font-extrabold leading-tight tracking-[-0.018em] text-[var(--color-on-surface)] [overflow-wrap:anywhere] [hyphenate-limit-chars:10_4_4] [-webkit-hyphenate-limit-before:4] [-webkit-hyphenate-limit-after:4] lg:text-2xl">
             {title}
           </h2>
           <div className="min-w-0 max-w-[720px] text-base leading-[1.65] [overflow-wrap:anywhere] lg:col-span-2">

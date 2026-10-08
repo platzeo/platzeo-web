@@ -117,7 +117,7 @@ export function PageHeader({
     <section className="marketing-gutter pb-14 pt-12 lg:pb-24 lg:pt-24">
       {/* Long German words may break (soft hyphens in the title, automatic
           hyphenation as a fallback), so the heading never widens the page. */}
-      <h1 className="hyphens-auto text-[clamp(2rem,9.6vw,2.75rem)] font-extrabold leading-[1.04] tracking-[-0.032em] text-[var(--color-on-surface)] [overflow-wrap:anywhere] sm:text-5xl lg:text-[clamp(3.25rem,4.9vw,4.5rem)] lg:leading-none">
+      <h1 className="hyphens-auto text-[clamp(2rem,9.6vw,2.75rem)] font-extrabold leading-[1.04] tracking-[-0.032em] text-[var(--color-on-surface)] [overflow-wrap:anywhere] [hyphenate-limit-chars:10_4_4] [-webkit-hyphenate-limit-before:4] [-webkit-hyphenate-limit-after:4] sm:text-5xl lg:text-[clamp(3.25rem,4.9vw,4.5rem)] lg:leading-none">
         {title}
       </h1>
       {(subtitle || action) && (

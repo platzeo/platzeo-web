@@ -10,7 +10,7 @@ import { marketingMetadata } from "@/components/marketing/site";
 export const metadata = marketingMetadata({
   title: "Integrationen: WordPress, Widget, Wallet, API | platzeo.de",
   description:
-    "So kommt platzeo.de auf Ihre Website und zu Ihren Gästen: WordPress-Plugin, JavaScript-Widget, iFrame, Apple Wallet, Google Wallet, Webhooks und REST API.",
+    "So kommt platzeo.de auf Ihre Website und zu Ihren Gästen: WordPress-Plugin, JavaScript-Widget, iFrame, Apple Wallet, Google Wallet, Webhooks und REST-API.",
   path: "/integrationen",
 });
 
@@ -55,7 +55,7 @@ const integrations: {
     link: { href: "/api-referenz#webhooks", label: "Zu den Webhooks" },
   },
   {
-    name: "REST API",
+    name: "REST-API",
     description:
       "Eine lesende API für Restaurantdaten und freie Zeiten, mit API-Schlüssel oder OAuth.",
     link: { href: "/api-referenz", label: "Zur API-Referenz" },
