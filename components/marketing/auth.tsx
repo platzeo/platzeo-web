@@ -13,8 +13,9 @@ import { cn } from "@/lib/utils";
 export const authPageClass =
   "flex min-h-screen flex-col bg-[var(--color-surface-container-lowest)] font-display text-[var(--color-on-surface-variant)]";
 
+// A long German word may break instead of leaving the column.
 export const authHeadingClass =
-  "text-[2rem] font-extrabold leading-[1.08] tracking-[-0.028em] text-[var(--color-on-surface)] sm:text-[2.25rem]";
+  "hyphens-auto text-[2rem] font-extrabold leading-[1.08] tracking-[-0.028em] text-[var(--color-on-surface)] [overflow-wrap:anywhere] sm:text-[2.25rem]";
 
 export const authLinkClass =
   "inline-flex min-h-11 items-center font-medium text-[var(--color-primary)] underline underline-offset-4 transition-opacity hover:opacity-75";

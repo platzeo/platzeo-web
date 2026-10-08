@@ -87,7 +87,8 @@ const STEP_META: Record<1 | 2 | 3, { title: string; subtitle: string }> = {
     subtitle: "Wie heißt Ihr Betrieb? Die Adresse lässt sich später noch ändern.",
   },
   3: {
-    title: "Buchungseinstellungen.",
+    // Soft hyphen: on a phone the word is wider than the column.
+    title: "Buchungs\u00adeinstellungen.",
     subtitle: "Diese Einstellungen können jederzeit im Dashboard angepasst werden.",
   },
 };

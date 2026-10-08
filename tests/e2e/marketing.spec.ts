@@ -450,7 +450,8 @@ test("signup names the terms and the privacy notice before an account is created
 
   await page.getByLabel("Name des Restaurants").fill("Trattoria Testa");
   await page.getByRole("button", { name: /Weiter zu den Einstellungen/ }).click();
-  await expect(page.getByRole("heading", { name: "Buchungseinstellungen." })).toBeFocused();
+  // The heading carries a soft hyphen, so it can break on a phone.
+  await expect(page.getByRole("heading", { name: /^Buchungs\u00ad?einstellungen\.$/ })).toBeFocused();
   await expect(page.getByText(/Mit der Registrierung akzeptieren Sie unsere AGB/)).toBeVisible();
   // The controls of the last step say what they are and what is chosen.
   await expect(page.getByRole("button", { name: "Sofortbestätigung" })).toHaveAttribute("aria-pressed", "true");
