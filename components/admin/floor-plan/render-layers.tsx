@@ -11,11 +11,13 @@ import {
   getTableDims,
   getResourceDims,
 } from "./table-dims";
-import { polygonCentroid, pointsBounds, DEFAULT_LABEL_FONT_SIZE } from "./geometry";
+import { polygonCentroid, pointsBounds, pointBelow, labelClearOf, DEFAULT_LABEL_FONT_SIZE } from "./geometry";
+import type { Footprint } from "./geometry";
 import type { Selection } from "./types";
 import { pickAreaColor, formatMeters } from "./types";
 import type { TableTimer } from "./table-timer";
 import { isOvertime, timerBadgeText, timerTitle } from "./table-timer";
+import { tokenTextLayout, subTextWidth } from "./token-layout";
 
 // ── Grid (SVG <pattern>, scales with zoom, tiles infinitely) ──────────
 // The viewBox is updated imperatively by the canvas during pan/zoom (via
@@ -425,6 +427,15 @@ type TableLayerProps = {
 
 export const TableLayer = forwardRef<HTMLDivElement, TableLayerProps>(
   function TableLayer({ tables, zoom, panX, panY, selection, showSeats, activeAreaId, tableTimers, live = false }, ref) {
+    // Where the tables stand: a timer written below its table has to keep
+    // clear of the others.
+    const footprints = useMemo(
+      () =>
+        tables
+          .filter((t) => t.posX != null && t.posY != null)
+          .map((t) => ({ id: t.id, x: t.posX!, y: t.posY!, ...getTableDims(t), rotation: t.rotation })),
+      [tables],
+    );
     return (
       <div
         ref={ref}
@@ -454,6 +465,7 @@ export const TableLayer = forwardRef<HTMLDivElement, TableLayerProps>(
               dim={dim}
               timer={tableTimers?.get(table.id) ?? null}
               live={live}
+              others={footprints}
             />
           );
         })}
@@ -472,6 +484,7 @@ function TableToken({
   dim,
   timer,
   live,
+  others,
 }: {
   table: Table;
   zoom: number;
@@ -482,6 +495,8 @@ function TableToken({
   dim: boolean;
   timer: TableTimer | null;
   live: boolean;
+  /** All tables on the plan (this one among them). */
+  others: (Footprint & { id: string })[];
 }) {
   const colors = STATUS_COLORS[table.status];
   const isRound = table.shape === "round";
@@ -489,8 +504,21 @@ function TableToken({
   const wPx = w * zoom;
   const hPx = h * zoom;
   const pxPerUnit = zoom;
-  const fontSize = Math.max(9, Math.min(wPx, hPx) * 0.18);
-  const subSize = Math.max(8, fontSize * 0.78);
+  // The name, and what fits with it at this size: the seats, or the minutes
+  // of the timer. The minutes take the place of the seats, so they are there
+  // at every zoom: inside while both lines fit, below the table otherwise.
+  // A party that has overstayed gets them larger and in the error colour, on
+  // a table whose border says the same.
+  const overtime = isOvertime(timer);
+  const subText = timer ? timerBadgeText(timer) : `${table.minCapacity}–${table.maxCapacity}P`;
+  const text = tokenTextLayout({
+    wPx,
+    hPx,
+    round: isRound,
+    subLength: subText.length,
+    timer: timer ? (overtime ? "overtime" : "running") : "none",
+  });
+  const fontSize = text.nameSize;
   const dotSize = Math.max(4, fontSize * 0.55);
 
   // ── Live timer ring (drains/fills over the slot) ──────────────────
@@ -501,7 +529,7 @@ function TableToken({
         ? "var(--color-status-seated)"
         : "var(--color-status-pending)"
     : "";
-  const ringW = Math.max(2, Math.min(wPx, hPx) * 0.05);
+  const ringW = text.ringWidth;
   const ringInset = ringW / 2 + 1;
   // The ring fills up as the slot elapses (full = time's up / arrival due).
   const elapsedPct = timer
@@ -510,19 +538,30 @@ function TableToken({
   const cx = wPx / 2;
   const cy = hPx / 2;
   const ringR = Math.min(wPx, hPx) / 2 - ringInset;
-  // The minutes take the place of the seat count under the name, so they
-  // are there at every zoom. A party that has overstayed gets them larger
-  // and in the error colour, on a table whose border says the same.
-  const overtime = isOvertime(timer);
-  const timerSize = overtime ? Math.max(10, fontSize) : Math.max(9, subSize);
-  // A table under 22 px (a two-seater on a phone at fit zoom) has room for
-  // its name only: the seat count is left out, the minutes stand below it.
+  // What only the editor shows (the size letter) needs a table of 22 px.
   const tiny = Math.min(wPx, hPx) < 22;
 
   const seats = useMemo(
     () => (showSeats ? getSeatPositions(table, wPx, hPx) : []),
     [showSeats, table, wPx, hPx],
   );
+  // Minutes below the table stand clear of the chairs on that side. Where
+  // the next table (or its chairs) is in the way, they are left out: the
+  // name stays, and the border still says that the time is over.
+  const belowTop = Math.max(hPx + 3, ...seats.filter((s) => s.y > hPx).map((s) => s.y + 6));
+  const subPlace =
+    timer &&
+    text.sub === "below" &&
+    !labelClearOf(
+      pointBelow({ x: table.posX!, y: table.posY!, w, h, rotation: table.rotation }, (belowTop - hPx + text.subSize / 2) / zoom),
+      subTextWidth(subText.length, text.subSize) / zoom,
+      text.subSize / zoom,
+      table.rotation ?? 0,
+      others.filter((o) => o.id !== table.id),
+      (showSeats ? 10 : 2) / zoom,
+    )
+      ? "none"
+      : text.sub;
 
   return (
     <div
@@ -565,7 +604,7 @@ function TableToken({
             : "var(--shadow-ambient)",
         }}
       >
-        {timer && (
+        {timer && text.ring && (
           <svg
             className="absolute inset-0 pointer-events-none"
             width={wPx}
@@ -613,24 +652,36 @@ function TableToken({
         >
           {table.name}
         </p>
-        {timer ? (
+        {timer && subPlace !== "none" && (
           <p
             className={cn(
               "text-center leading-none font-bold tabular-nums whitespace-nowrap",
-              tiny ? "absolute left-1/2 top-full -translate-x-1/2 mt-1" : "mt-0.5",
+              subPlace === "below" && "absolute left-1/2 -translate-x-1/2",
             )}
-            style={{ fontSize: timerSize, color: timerAccent }}
+            style={
+              subPlace === "below"
+                ? {
+                    fontSize: text.subSize,
+                    color: timerAccent,
+                    // Measured from inside the border.
+                    top: belowTop - 2,
+                    // Keeps the figures readable on grid lines and walls.
+                    textShadow: "0 0 2px var(--color-surface-dim), 0 0 2px var(--color-surface-dim), 0 0 3px var(--color-surface-dim)",
+                  }
+                : { fontSize: text.subSize, color: timerAccent, marginTop: text.gap }
+            }
             title={timerTitle(timer)}
             data-timer={overtime ? "overtime" : timer.kind}
           >
-            {timerBadgeText(timer)}
+            {subText}
           </p>
-        ) : tiny ? null : (
+        )}
+        {!timer && subPlace === "inside" && (
           <p
-            className="text-[var(--color-on-surface-variant)] text-center leading-none mt-0.5"
-            style={{ fontSize: subSize }}
+            className="text-[var(--color-on-surface-variant)] text-center leading-none"
+            style={{ fontSize: text.subSize, marginTop: text.gap }}
           >
-            {table.minCapacity}–{table.maxCapacity}P
+            {subText}
           </p>
         )}
         {/* The border and the fill carry the status too; on a table under
