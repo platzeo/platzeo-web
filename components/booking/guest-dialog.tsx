@@ -8,6 +8,12 @@
 // button that opened it. The browser's Back button closes it as well: the
 // component that opens the dialog ties it to the history (history-depth.ts).
 //
+// A dialog with several steps names the one it shows (`step`). The button
+// that led to the next step is removed with its step, and the browser then
+// puts the focus on the page behind the dialog: Escape did nothing there and
+// a screen reader was left outside. So the focus goes back to the panel on
+// every step, and Escape is also heard on the document.
+//
 // In the embed (`inline`) it is part of the page instead. The frame on the
 // restaurant's website is as tall as its content and does not scroll, so a
 // layer over "the whole screen" would cover the whole frame and put the
@@ -36,6 +42,14 @@ interface GuestDialogProps {
   backLabel?: string;
   /** Embed: part of the page, not a layer over it. */
   inline?: boolean;
+  /** Which step the dialog shows; a change brings the focus back to the panel. */
+  step?: string;
+  /**
+   * Where the focus goes on closing when the element that opened the dialog
+   * is gone: the embed hides its list while the form is open and draws it
+   * again afterwards, so the button is a new element.
+   */
+  restoreFocus?: () => HTMLElement | null;
   children: ReactNode;
 }
 
@@ -47,10 +61,19 @@ export function GuestDialog({
   onBack,
   backLabel,
   inline = false,
+  step,
+  restoreFocus,
   children,
 }: GuestDialogProps) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
+  // The newest callbacks, for effects that must not run again when they change.
+  const onCloseRef = useRef(onClose);
+  const restoreFocusRef = useRef(restoreFocus);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+    restoreFocusRef.current = restoreFocus;
+  });
 
   // Focus goes into the dialog and back to where it came from.
   useEffect(() => {
@@ -59,8 +82,42 @@ export function GuestDialog({
     panel?.focus({ preventScroll: !inline });
     if (inline) panel?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     return () => {
-      if (opener && document.contains(opener)) opener.focus({ preventScroll: true });
+      const target = opener && document.contains(opener) ? opener : (restoreFocusRef.current?.() ?? null);
+      target?.focus({ preventScroll: true });
     };
+  }, [inline]);
+
+  // A new step: the control that had the focus is gone, so the panel takes
+  // it again (it is labelled by the title) and shows its top.
+  const shownStep = useRef(step);
+  useEffect(() => {
+    if (shownStep.current === step) return;
+    shownStep.current = step;
+    const panel = panelRef.current;
+    if (!panel) return;
+    // In the embed the guest may be somewhere else on the page by now.
+    const current = document.activeElement;
+    if (inline && current && current !== document.body && !panel.contains(current)) return;
+    panel.focus({ preventScroll: !inline });
+    if (inline) panel.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    else panel.scrollTop = 0;
+  }, [step, inline]);
+
+  // Escape with the focus outside the panel (lost to the page, or never
+  // inside). The panel's own handler below has the keys pressed inside it.
+  useEffect(() => {
+    function onDocumentKey(e: KeyboardEvent) {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const panel = panelRef.current;
+      const current = document.activeElement;
+      if (panel && current && panel.contains(current)) return;
+      // In the embed the form is part of the page: Escape in another control
+      // of the page (the table form above) is not meant for it.
+      if (inline && current && current !== document.body) return;
+      onCloseRef.current();
+    }
+    document.addEventListener("keydown", onDocumentKey);
+    return () => document.removeEventListener("keydown", onDocumentKey);
   }, [inline]);
 
   // The page behind a layer must not scroll under the guest's finger.

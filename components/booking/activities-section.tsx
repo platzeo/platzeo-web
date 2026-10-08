@@ -229,6 +229,9 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, embe
   const [form, setForm] = useState(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // The card that opened the form, to give the focus back to it: in the
+  // embed the list is drawn again when the form closes.
+  const sectionRef = useRef<HTMLElement>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -416,7 +419,7 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, embe
   };
 
   return (
-    <section className="max-w-xl mx-auto pt-10">
+    <section ref={sectionRef} className="max-w-xl mx-auto pt-10">
       {/* A container of its own, so the side padding follows the width of
           the page like the form card does (also in the admin preview). The
           dialog stays outside: containment would pin its fixed layer here. */}
@@ -451,6 +454,7 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, embe
                     <button
                       key={r.id}
                       type="button"
+                      data-activity-id={r.id}
                       onClick={() => chooseResource(r)}
                       className="text-left bg-[var(--color-surface-container-lowest)] rounded-xl overflow-hidden flex flex-col hover:shadow-lg transition-shadow"
                       style={{ boxShadow: "var(--shadow-ambient)" }}
@@ -500,6 +504,10 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, embe
           onBack={step === "form" ? () => setStep("configure") : null}
           backLabel={t.back}
           inline={embedded}
+          step={step}
+          restoreFocus={() =>
+            sectionRef.current?.querySelector<HTMLElement>(`[data-activity-id="${selected.id}"]`) ?? null
+          }
         >
           {step === "configure" && (
             <div className="space-y-4">

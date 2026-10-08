@@ -2,8 +2,14 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, useCallback } from "react";
 import { CalendarClock, Users, Loader2, Check } from "lucide-react";
-import { DEFAULT_TIMEZONE, dateStrInTz } from "@/lib/dates";
 import { translateBookingError } from "@/lib/booking-i18n";
+import { ownImagePath } from "@/lib/own-image";
+import {
+  EVENT_CLOCK,
+  eventPriceLine,
+  formatEventInstant,
+  formatEventRange,
+} from "@/components/booking/event-format";
 import { DIALOG_INPUT_CLASS, DIALOG_LABEL_CLASS, GuestDialog } from "@/components/booking/guest-dialog";
 import { useHistoryDepth } from "@/components/booking/history-depth";
 
@@ -36,11 +42,6 @@ const STRINGS = {
     seatsFree: (n: number) => (n === 1 ? "1 Platz frei" : `${n} Plätze frei`),
     soldOut: "Ausgebucht",
     signUp: "Anmelden",
-    perPerson: (price: string) => `${price} pro Person`,
-    payOnSite: (price: string) => `${price} pro Person, zahlbar vor Ort`,
-    range: (date: string, from: string, to: string) => `${date}, ${from} bis ${to} Uhr`,
-    rangeDays: (date: string, from: string, endDate: string, to: string) =>
-      `${date}, ${from} Uhr bis ${endDate}, ${to} Uhr`,
     signupUntil: (when: string, time: string) => `Anmeldung bis ${when}, ${time} Uhr`,
     closed: {
       deadline: (day: string) => `Anmeldeschluss war am ${day}`,
@@ -70,11 +71,6 @@ const STRINGS = {
     seatsFree: (n: number) => (n === 1 ? "1 seat left" : `${n} seats left`),
     soldOut: "Sold out",
     signUp: "Sign up",
-    perPerson: (price: string) => `${price} per person`,
-    payOnSite: (price: string) => `${price} per person, payable on site`,
-    range: (date: string, from: string, to: string) => `${date}, ${from} to ${to}`,
-    rangeDays: (date: string, from: string, endDate: string, to: string) =>
-      `${date}, ${from} to ${endDate}, ${to}`,
     signupUntil: (when: string, time: string) => `Sign up by ${when}, ${time}`,
     closed: {
       deadline: (day: string) => `Sign-up closed on ${day}`,
@@ -103,41 +99,9 @@ const STRINGS = {
 
 type Strings = (typeof STRINGS)[EventsListLang];
 
-function localeFor(lang: EventsListLang): string {
-  return lang === "en" ? "en-GB" : "de-DE";
-}
-
-// An event takes place on the restaurant's clock; a guest in another time
-// zone must not see it shifted to their own.
-function fmt(iso: string, lang: EventsListLang, options: Intl.DateTimeFormatOptions): string {
-  return new Intl.DateTimeFormat(localeFor(lang), { timeZone: DEFAULT_TIMEZONE, ...options }).format(new Date(iso));
-}
-
-const LONG_DATE: Intl.DateTimeFormatOptions = { weekday: "long", day: "numeric", month: "long", year: "numeric" };
-const CLOCK: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
-
-/** "Samstag, 17. Oktober 2026, 19:00 bis 23:00 Uhr" */
-export function formatEventRange(startsAt: string, endsAt: string, lang: EventsListLang): string {
-  const t = STRINGS[lang];
-  const date = fmt(startsAt, lang, LONG_DATE);
-  const from = fmt(startsAt, lang, CLOCK);
-  const to = fmt(endsAt, lang, CLOCK);
-  const start = new Date(startsAt);
-  const end = new Date(endsAt);
-  const sameDay = dateStrInTz(start) === dateStrInTz(end);
-  // An evening that ends after midnight is still that evening.
-  const sameNight = !sameDay && end.getTime() - start.getTime() <= 18 * 3_600_000 && to <= "06:00";
-  if (sameDay || sameNight) return t.range(date, from, to);
-  return t.rangeDays(date, from, fmt(endsAt, lang, { weekday: "long", day: "numeric", month: "long" }), to);
-}
-
-function formatPrice(cents: number | null, lang: EventsListLang): string | null {
-  if (cents == null || cents === 0) return null;
-  return new Intl.NumberFormat(localeFor(lang), {
-    style: "currency",
-    currency: "EUR",
-  }).format(cents / 100);
-}
+// Dates, times and prices: components/booking/event-format.ts.
+const fmt = formatEventInstant;
+const CLOCK = EVENT_CLOCK;
 
 /** What stands in place of the sign-up button when nobody can sign up. */
 function closedText(ev: PublicEvent, lang: EventsListLang): string | null {
@@ -225,6 +189,10 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, embedded = 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  // The button that opened the form, to give the focus back to it: in the
+  // embed the list is drawn again when the form closes.
+  const sectionRef = useRef<HTMLElement>(null);
+  const openedId = useRef<string | null>(null);
 
   const reload = useCallback(async () => {
     try {
@@ -258,6 +226,7 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, embedded = 
   const close = () => setActive(null);
 
   function openEvent(ev: PublicEvent) {
+    openedId.current = ev.id;
     setActive(ev);
     setDone(false);
     setErrorMsg(null);
@@ -296,7 +265,7 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, embedded = 
   if (loading) return null;
   if (events.length === 0) return null;
 
-  const activePrice = active ? formatPrice(active.signupPriceCents, resolvedLang) : null;
+  const activePrice = active ? eventPriceLine(active.signupPriceCents, resolvedLang, "commitment") : null;
   const activeDeadline = active ? deadlineText(active, resolvedLang) : null;
   // One sign-up is one party: as many as are left, and no more than the
   // restaurant takes online (the sign-up route refuses more).
@@ -306,7 +275,7 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, embedded = 
   const privacyHref = typeof privacyUrl === "string" && /^https?:\/\/\S+$/i.test(privacyUrl.trim()) ? privacyUrl.trim() : null;
 
   return (
-    <section className="max-w-xl mx-auto pt-10">
+    <section ref={sectionRef} className="max-w-xl mx-auto pt-10">
       {/* A container of its own, so the side padding follows the width of
           the page like the form card does (also in the admin preview). The
           dialog stays outside: containment would pin its fixed layer here. */}
@@ -318,7 +287,9 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, embedded = 
       {!(embedded && active) && (
       <div className="space-y-3">
         {events.map((ev) => {
-          const price = formatPrice(ev.signupPriceCents, resolvedLang);
+          const price = eventPriceLine(ev.signupPriceCents, resolvedLang, "card");
+          // Only a picture this app serves itself (V2G-604).
+          const image = ownImagePath(ev.imageUrl);
           const closed = closedText(ev, resolvedLang);
           const deadline = deadlineText(ev, resolvedLang);
           // Free seats only while somebody can still take one.
@@ -332,10 +303,10 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, embedded = 
               className="bg-[var(--color-surface-container-lowest)] rounded-xl overflow-hidden flex flex-col sm:flex-row"
               style={{ boxShadow: "var(--shadow-ambient)" }}
             >
-              {ev.imageUrl && (
+              {image && (
                 <div
                   className="sm:w-40 h-32 sm:h-auto bg-cover bg-center flex-shrink-0"
-                  style={{ backgroundImage: `url(${ev.imageUrl})` }}
+                  style={{ backgroundImage: `url(${image})` }}
                 />
               )}
               <div className="p-5 flex-1 min-w-0">
@@ -351,7 +322,7 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, embedded = 
                   <div className="flex items-end justify-between gap-3 mt-3">
                     <div className="text-sm text-[var(--color-on-surface-variant)] min-w-0">
                       {price && (
-                        <p className="font-medium text-[var(--color-on-surface)]">{t.perPerson(price)}</p>
+                        <p className="font-medium text-[var(--color-on-surface)]">{price}</p>
                       )}
                       {seats && (
                         <p className="flex items-center gap-1.5">
@@ -365,6 +336,7 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, embedded = 
                     {ev.signupOpen && (
                       <button
                         type="button"
+                        data-event-id={ev.id}
                         onClick={() => openEvent(ev)}
                         className="text-sm font-medium px-4 min-h-11 flex-shrink-0 rounded-md bg-[var(--color-primary)] primary-edge text-[var(--color-on-primary)] cursor-pointer"
                       >
@@ -389,7 +361,7 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, embedded = 
           subtitle={
             <>
               <p>{formatEventRange(active.startsAt, active.endsAt, resolvedLang)}</p>
-              {activePrice && <p>{t.payOnSite(activePrice)}</p>}
+              {activePrice && <p>{activePrice}</p>}
               {!done && active.seatsRemaining != null && active.seatsRemaining > 0 && (
                 <p>{t.seatsFree(active.seatsRemaining)}</p>
               )}
@@ -399,6 +371,12 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, embedded = 
           closeLabel={t.close}
           onClose={close}
           inline={embedded}
+          step={done ? "done" : "form"}
+          restoreFocus={() =>
+            openedId.current
+              ? (sectionRef.current?.querySelector<HTMLElement>(`[data-event-id="${openedId.current}"]`) ?? null)
+              : null
+          }
         >
           {done ? (
             <div className="text-center py-6" role="status">
