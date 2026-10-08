@@ -11,6 +11,7 @@ import { eq, and, gte, lt, sql, desc } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { requestedAnalyticsRange, restaurantDaySql } from "@/lib/analytics/range";
 import { apiError } from "@/lib/api-errors";
+import { effectiveStatusSql } from "@/lib/loyalty/card-list";
 
 export async function GET(request: NextRequest) {
   const ctx = await authorize("analytics.read");
@@ -27,6 +28,9 @@ export async function GET(request: NextRequest) {
   if ("error" in range) return apiError(range.error);
   const { from, to, start: fromDate, end: toExclusive, days } = range;
   const transactionDay = restaurantDaySql(loyaltyTransactions.createdAt);
+  // The status the card list shows: nothing flips the stored status when a
+  // card's date passes, so a card past its date counts as expired here too.
+  const cardStatus = effectiveStatusSql(new Date());
 
   // Who holds which card is guest data: names need `guests.read`, and the
   // e-mail address needs what the card list asks for it (`loyalty.export`).
@@ -66,9 +70,9 @@ export async function GET(request: NextRequest) {
     db
       .select({
         total: sql<number>`count(*)::int`,
-        active: sql<number>`count(*) filter (where ${loyaltyCards.status} = 'active')::int`,
-        blocked: sql<number>`count(*) filter (where ${loyaltyCards.status} = 'blocked')::int`,
-        expired: sql<number>`count(*) filter (where ${loyaltyCards.status} = 'expired')::int`,
+        active: sql<number>`(count(*) filter (where ${cardStatus} = 'active'))::int`,
+        blocked: sql<number>`(count(*) filter (where ${cardStatus} = 'blocked'))::int`,
+        expired: sql<number>`(count(*) filter (where ${cardStatus} = 'expired'))::int`,
         totalPoints: sql<number>`coalesce(sum(${loyaltyCards.pointsBalance}), 0)::int`,
         totalStamps: sql<number>`coalesce(sum(${loyaltyCards.stampCount}), 0)::int`,
         totalRedeemed: sql<number>`coalesce(sum(${loyaltyCards.redeemedCount}), 0)::int`,
