@@ -16,6 +16,8 @@
  *   node scripts/local.mjs psql      interactive psql in the container
  *   node scripts/local.mjs staff-link <slug> [--user <email>] [--device <name|id>] [--minutes <n>]
  *                                    mint a staff-app login token and print the deep link
+ *   node scripts/local.mjs check-world [--base <url>] [--skip-sweep]
+ *                                    log in as every seeded user and load every booking page
  *
  * Add `--db platzeo_test` to migrate / drift / seed / psql / staff-link to
  * target the test database instead of platzeo_local.
@@ -158,6 +160,12 @@ switch (task) {
       env: { DATABASE_URL: hostUrl(database) },
     });
     break;
+  case "check-world":
+    // The database is only asked which roles exist; everything else goes over HTTP.
+    run(process.execPath, [join(WEB_DIR, "node_modules", "tsx", "dist", "cli.mjs"), "scripts/check-world.ts", ...taskArgs], {
+      env: { DATABASE_URL: hostUrl(database) },
+    });
+    break;
   case "dev": {
     // `--hostname localhost` keeps proxy.ts rewrites for <slug>.localhost
     // internal, the same way production binds to localhost. Webpack, because
@@ -173,6 +181,6 @@ switch (task) {
   }
   default:
     fail(
-      "Usage: node scripts/local.mjs <up|down|migrate|drift|seed|reset|testdb|dev|psql|staff-link> [--db platzeo_test]",
+      "Usage: node scripts/local.mjs <up|down|migrate|drift|seed|reset|testdb|dev|psql|staff-link|check-world> [--db platzeo_test]",
     );
 }
