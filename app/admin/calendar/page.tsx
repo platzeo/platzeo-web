@@ -6,7 +6,7 @@ import { WeekCalendar } from "@/components/admin/week-calendar";
 import { DayCalendar } from "@/components/admin/day-calendar";
 import { MonthCalendar } from "@/components/admin/month-calendar";
 import { OccupancyCalendar } from "@/components/admin/occupancy-calendar";
-import { Segmented } from "@/components/admin/calendar-parts";
+import { ClosuresLoadHint, ClosuresProvider, Segmented } from "@/components/admin/calendar-parts";
 import { useAccess } from "@/components/access-provider";
 import { todayAsLocalDate } from "@/lib/dates";
 
@@ -35,6 +35,7 @@ export default function CalendarPage() {
   }
 
   return (
+    <ClosuresProvider>
     <div className="flex-1 flex flex-col overflow-hidden">
       <AdminHeader
         title="Kalender"
@@ -65,6 +66,7 @@ export default function CalendarPage() {
               Sie sehen den Tagesplan: nur die Reservierungen von heute.
             </p>
           )}
+          <ClosuresLoadHint />
         </div>
         <div role="tabpanel" aria-label={VIEWS.find((v) => v.value === view)?.label} className="flex-1 min-h-0 flex flex-col">
           {view === "day" && (
@@ -86,5 +88,6 @@ export default function CalendarPage() {
         </div>
       </main>
     </div>
+    </ClosuresProvider>
   );
 }

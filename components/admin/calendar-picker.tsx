@@ -23,6 +23,11 @@ export function CalendarPicker({ selectedDate, onSelect }: CalendarPickerProps) 
     parseInt(selectedDate.slice(5, 7), 10)
   );
   const [dots, setDots] = useState<Record<string, number>>({});
+  // The month whose counts did not arrive ("2026-10"), and a counter that
+  // asks for them again.
+  const [failedMonth, setFailedMonth] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [asking, setAsking] = useState(false);
 
   // Keep view in sync when selectedDate jumps to a different month (e.g. "Heute" button)
   useEffect(() => {
@@ -38,12 +43,21 @@ export function CalendarPicker({ selectedDate, onSelect }: CalendarPickerProps) 
   // Fetch reservation counts for the visible month
   useEffect(() => {
     let cancelled = false;
+    const month = `${viewYear}-${String(viewMonth).padStart(2, "0")}`;
+    setAsking(true);
     api.admin
       .getReservationSummary(viewYear, viewMonth)
-      .then((data) => { if (!cancelled) setDots(data ?? {}); })
-      .catch(() => {});
+      .then((data) => {
+        if (cancelled) return;
+        setDots(data ?? {});
+        setFailedMonth(null);
+      })
+      // A month without dots would read as a month without reservations.
+      .catch(() => { if (!cancelled) setFailedMonth(month); })
+      .finally(() => { if (!cancelled) setAsking(false); });
     return () => { cancelled = true; };
-  }, [viewYear, viewMonth]);
+  }, [viewYear, viewMonth, attempt]);
+  const summaryFailed = failedMonth === `${viewYear}-${String(viewMonth).padStart(2, "0")}`;
 
   function prevMonth() {
     if (viewMonth === 1) { setViewYear((y) => y - 1); setViewMonth(12); }
@@ -157,6 +171,22 @@ export function CalendarPicker({ selectedDate, onSelect }: CalendarPickerProps) 
           );
         })}
       </div>
+
+      {summaryFailed && (
+        <div role="alert" data-testid="picker-summary-error" className="mt-3 text-xs text-[var(--color-on-surface)]">
+          <p>
+            Welche Tage Reservierungen haben, konnte nicht geladen werden. Die Punkte fehlen deshalb in diesem Monat.
+          </p>
+          <button
+            type="button"
+            disabled={asking}
+            onClick={() => setAttempt((n) => n + 1)}
+            className="mt-1 min-h-8 [@media(pointer:coarse)]:min-h-11 text-sm font-medium text-[var(--color-primary)] hover:underline disabled:opacity-60"
+          >
+            Erneut versuchen
+          </button>
+        </div>
+      )}
 
       {/* Heute shortcut */}
       <div className="mt-3 pt-3 border-t border-[var(--color-surface-container)]">

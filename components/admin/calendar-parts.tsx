@@ -5,7 +5,7 @@
  * the arrows and "Heute", the segmented switch, and the time grid of one day.
  * The rules for the axis and for placing entries are in lib/calendar-layout.ts.
  */
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { minuteOfDayInTz } from "@/lib/dates";
@@ -81,8 +81,9 @@ export function isDrawn(r: { status: ReservationStatus }): boolean {
  * The closed days the restaurant entered ("Geschlossene Tage"), for marking
  * them in the calendar. The route lists the ones that are not over yet and
  * asks for `settings.read`; a role without it gets an empty list and no
- * request is made. A failed request leaves the calendar as it is: the days
- * are then simply not marked.
+ * request is made. A request that fails before any list arrived is reported
+ * (`failed`): unmarked days would read as "open". A failed refresh keeps
+ * the list that is on screen.
  */
 /**
  * Shown instead of a view whose reservations did not load. Without it the
@@ -105,26 +106,101 @@ export function CalendarLoadError({ message, onRetry }: { message: string; onRet
   );
 }
 
-export function useClosures(): CalendarClosure[] {
+export interface ClosuresState {
+  closures: CalendarClosure[];
+  /** No list has arrived and the last request failed. */
+  failed: boolean;
+  retrying: boolean;
+  retry: () => void;
+}
+
+function useClosuresLoader(enabled: boolean): ClosuresState {
   const { can } = useAccess();
-  const allowed = can("settings.read");
+  const allowed = enabled && can("settings.read");
   // Somebody adding or removing a closed day arrives as a settings event.
   const tick = useRealtimeTick(["settings"]);
   const [closures, setClosures] = useState<CalendarClosure[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const loadedRef = useRef(false);
   useEffect(() => {
     if (!allowed) return;
     let cancelled = false;
     fetch("/api/admin/shifts/closures", { credentials: "include" })
-      .then((res) => (res.ok ? res.json() : []))
-      .then((rows: unknown) => {
-        if (!cancelled && Array.isArray(rows)) setClosures(rows as CalendarClosure[]);
+      .then((res) => {
+        if (!res.ok) throw new Error(String(res.status));
+        return res.json();
       })
-      .catch(() => {});
+      .then((rows: unknown) => {
+        if (cancelled) return;
+        if (!Array.isArray(rows)) throw new Error("shape");
+        loadedRef.current = true;
+        setClosures(rows as CalendarClosure[]);
+        setFailed(false);
+      })
+      .catch(() => {
+        if (!cancelled && !loadedRef.current) setFailed(true);
+      })
+      .finally(() => {
+        if (!cancelled) setRetrying(false);
+      });
     return () => {
       cancelled = true;
     };
-  }, [allowed, tick]);
-  return closures;
+  }, [allowed, tick, attempt]);
+  const retry = useCallback(() => {
+    setRetrying(true);
+    setAttempt((n) => n + 1);
+  }, []);
+  return { closures, failed, retrying, retry };
+}
+
+const ClosuresContext = createContext<ClosuresState | null>(null);
+
+/**
+ * Loads the closed days once for the calendar page, so that the page can say
+ * when they did not load and the views below it mark the same days.
+ */
+export function ClosuresProvider({ children }: { children: ReactNode }) {
+  const state = useClosuresLoader(true);
+  return <ClosuresContext.Provider value={state}>{children}</ClosuresContext.Provider>;
+}
+
+/** The closed days and whether they loaded; inside a `ClosuresProvider` the shared ones. */
+export function useClosuresState(): ClosuresState {
+  const shared = useContext(ClosuresContext);
+  const own = useClosuresLoader(shared === null);
+  return shared ?? own;
+}
+
+export function useClosures(): CalendarClosure[] {
+  return useClosuresState().closures;
+}
+
+/** One line for the calendar page while the closed days are unknown. */
+export function ClosuresLoadHint() {
+  const { failed, retrying, retry } = useClosuresState();
+  if (!failed) return null;
+  return (
+    <div
+      role="alert"
+      data-testid="closures-error"
+      className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--color-on-surface)]"
+    >
+      <p className="min-w-0">
+        Die geschlossenen Tage konnten nicht geladen werden. Im Kalender sind sie deshalb nicht markiert.
+      </p>
+      <button
+        type="button"
+        disabled={retrying}
+        onClick={retry}
+        className="min-h-9 [@media(pointer:coarse)]:min-h-11 font-medium text-[var(--color-primary)] hover:underline disabled:opacity-60"
+      >
+        Erneut versuchen
+      </button>
+    </div>
+  );
 }
 
 /* ── Controls ─────────────────────────────────────────────────────── */
