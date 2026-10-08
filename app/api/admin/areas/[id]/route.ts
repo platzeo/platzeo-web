@@ -5,6 +5,7 @@ import { eq, and, count } from "drizzle-orm";
 import { z } from "zod";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { zodFieldErrors } from "@/lib/validations";
+import { recordEvent, diff } from "@/lib/events";
 
 // Same rules as POST /api/admin/areas, every field optional.
 const areaUpdateSchema = z.object({
@@ -55,6 +56,13 @@ export async function PUT(
     return Response.json({ error: "Keine Änderungen angegeben" }, { status: 400 });
   }
 
+  // The row as it was, for the audit diff.
+  const [before] = await db
+    .select()
+    .from(areas)
+    .where(and(eq(areas.id, id), eq(areas.restaurantId, ctx.restaurantId)))
+    .limit(1);
+
   const [updated] = await db
     .update(areas)
     .set(updates)
@@ -62,6 +70,12 @@ export async function PUT(
     .returning();
 
   if (!updated) return notFound("Area not found");
+
+  await recordEvent(ctx, {
+    action: "area.updated",
+    entity: { type: "area", id: updated.id, label: updated.name },
+    changes: diff(before, updated, Object.keys(updates)),
+  });
 
   return Response.json(updated);
 }
@@ -103,6 +117,11 @@ export async function DELETE(
     .returning();
 
   if (!deleted) return notFound("Area not found");
+
+  await recordEvent(ctx, {
+    action: "area.deleted",
+    entity: { type: "area", id: deleted.id, label: deleted.name },
+  });
 
   return Response.json({ success: true });
 }

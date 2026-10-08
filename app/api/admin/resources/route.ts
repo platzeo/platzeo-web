@@ -5,6 +5,7 @@ import { and, eq, gt, inArray } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { belongsToRestaurant } from "@/lib/permissions/ownership";
 import { resourceSchema, zodFieldErrors } from "@/lib/validations";
+import { recordEvent, initial } from "@/lib/events";
 import { dateStrInTz, zonedDayRange } from "@/lib/dates";
 
 type FloorStatus = "free" | "reserved" | "occupied" | "maintenance";
@@ -118,6 +119,12 @@ export async function POST(request: NextRequest) {
       sortOrder: data.sortOrder ?? 0,
     })
     .returning();
+
+  await recordEvent(ctx, {
+    action: "resource.created",
+    entity: { type: "resource", id: created.id, label: created.name },
+    changes: initial(created, ["quantity", "maxPartySize", "priceMode", "priceCents"]),
+  });
 
   return Response.json(created, { status: 201 });
 }

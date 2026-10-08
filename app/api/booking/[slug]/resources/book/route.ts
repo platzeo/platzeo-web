@@ -23,7 +23,7 @@ import {
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { computeResourcePriceCents } from "@/lib/resource-pricing";
 import { sendResourceBookingConfirmedEmail } from "@/lib/email";
-import { dateStrInTz } from "@/lib/dates";
+import { dateStrInTz, timeStrInTz } from "@/lib/dates";
 import {
   BookingConflictError,
   bookingLock,
@@ -38,6 +38,8 @@ import {
   type BookingErrorParams,
 } from "@/lib/booking-errors";
 import { loadBookingGate } from "@/lib/billing/gate";
+import { recordEvent, initial, shortGuestName } from "@/lib/events";
+import { shortDate } from "@/lib/events/diff";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -288,6 +290,23 @@ export async function POST(
         bookingId: booking.id,
         token: hashToken(manageToken),
       });
+
+      await recordEvent(
+        { guest: { id: guest.id, firstName: guest.firstName, lastName: guest.lastName } },
+        {
+          action: "resource.booking.created",
+          restaurantId: restaurant.id,
+          organisationId: restaurant.orgId,
+          entity: {
+            type: "resource_booking",
+            id: booking.id,
+            label: `${shortGuestName(guest)}, ${resource.name}, ${shortDate(dateStrInTz(startsAt))} ${timeStrInTz(startsAt)} Uhr`,
+          },
+          changes: initial(booking, ["status", "partySize"]),
+          realtime: { date: dateStrInTz(startsAt) },
+        },
+        tx,
+      );
 
       return { booking, guest };
     });

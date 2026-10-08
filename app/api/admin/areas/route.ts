@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { authorize } from "@/lib/permissions/authorize";
 import { zodFieldErrors } from "@/lib/validations";
+import { recordEvent } from "@/lib/events";
 
 const areaCreateSchema = z.object({
   name: z
@@ -61,6 +62,11 @@ export async function POST(request: NextRequest) {
       color: data.color ?? null,
     })
     .returning();
+
+  await recordEvent(ctx, {
+    action: "area.created",
+    entity: { type: "area", id: area.id, label: area.name },
+  });
 
   return Response.json(area, { status: 201 });
 }

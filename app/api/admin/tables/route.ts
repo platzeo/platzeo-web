@@ -5,6 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { belongsToRestaurant } from "@/lib/permissions/ownership";
 import { tableSchema, zodFieldErrors } from "@/lib/validations";
+import { recordEvent, initial } from "@/lib/events";
 
 export async function GET() {
   const ctx = await authorize("tables.read");
@@ -94,6 +95,12 @@ export async function POST(request: NextRequest) {
       combiSeatsLost: data.combiSeatsLost ?? {},
     })
     .returning();
+
+  await recordEvent(ctx, {
+    action: "table.created",
+    entity: { type: "table", id: table.id, label: table.name },
+    changes: initial(table, ["minCapacity", "maxCapacity"]),
+  });
 
   return Response.json(table, { status: 201 });
 }

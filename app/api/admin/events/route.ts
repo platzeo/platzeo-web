@@ -5,6 +5,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { belongsToRestaurant } from "@/lib/permissions/ownership";
 import { eventCreateSchema, zodFieldErrors } from "@/lib/validations";
+import { recordEvent, initial } from "@/lib/events";
 
 export async function GET() {
   const ctx = await authorize("events.read");
@@ -79,6 +80,21 @@ export async function POST(request: NextRequest) {
       blockedTableIds: data.blockedTableIds ?? [],
     })
     .returning();
+
+  await recordEvent(ctx, {
+    action: "event.created",
+    entity: { type: "event", id: created.id, label: created.title },
+    changes: initial(created, [
+      "startsAt",
+      "endsAt",
+      "published",
+      "signupEnabled",
+      "signupCapacity",
+      "signupPriceCents",
+      "blockEnabled",
+      "blockWholeHouse",
+    ]),
+  });
 
   return Response.json(created, { status: 201 });
 }

@@ -3,6 +3,8 @@ import { db } from "@/lib/db";
 import { resources, resourceOpeningHours } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
+import { recordEvent } from "@/lib/events";
+import { hoursChanges } from "@/lib/events/hours";
 import {
   resourceOpeningHoursUpdateSchema,
   zodFieldErrors,
@@ -10,7 +12,7 @@ import {
 
 async function ensureOwned(id: string, restaurantId: string) {
   const [row] = await db
-    .select({ id: resources.id })
+    .select({ id: resources.id, name: resources.name })
     .from(resources)
     .where(and(eq(resources.id, id), eq(resources.restaurantId, restaurantId)))
     .limit(1);
@@ -57,6 +59,12 @@ export async function PUT(
     );
   }
 
+  // The hours as they were, for the audit entry.
+  const before = await db
+    .select()
+    .from(resourceOpeningHours)
+    .where(eq(resourceOpeningHours.resourceId, id));
+
   // Replace strategy: delete then insert. Small set, simple.
   await db
     .delete(resourceOpeningHours)
@@ -73,6 +81,12 @@ export async function PUT(
       })),
     );
   }
+
+  await recordEvent(ctx, {
+    action: "resource.hours.updated",
+    entity: { type: "resource", id: owned.id, label: owned.name },
+    changes: hoursChanges(before, parsed.data.hours),
+  });
 
   const rows = await db
     .select()

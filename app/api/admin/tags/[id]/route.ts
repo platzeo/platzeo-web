@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { tags, tables } from "@/lib/db/schema";
 import { eq, and, ne } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
+import { recordEvent, diff } from "@/lib/events";
 
 export async function PUT(
   request: NextRequest,
@@ -46,6 +47,13 @@ export async function PUT(
     updates.sortOrder = body.sortOrder;
   }
 
+  // The row as it was, for the audit diff.
+  const [before] = await db
+    .select()
+    .from(tags)
+    .where(and(eq(tags.id, id), eq(tags.restaurantId, ctx.restaurantId)))
+    .limit(1);
+
   const [updated] = await db
     .update(tags)
     .set(updates)
@@ -55,6 +63,12 @@ export async function PUT(
   if (!updated) {
     return notFound("Tag not found");
   }
+
+  await recordEvent(ctx, {
+    action: "tag.updated",
+    entity: { type: "tag", id: updated.id, label: updated.name },
+    changes: diff(before, updated, Object.keys(updates)),
+  });
 
   return Response.json(updated);
 }
@@ -76,6 +90,11 @@ export async function DELETE(
   if (!deleted) {
     return notFound("Tag not found");
   }
+
+  await recordEvent(ctx, {
+    action: "tag.deleted",
+    entity: { type: "tag", id: deleted.id, label: deleted.name },
+  });
 
   // Remove the deleted tag ID from any tables that reference it
   const affected = await db

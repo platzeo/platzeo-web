@@ -4,6 +4,7 @@ import { resourceCategories } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { resourceCategorySchema, zodFieldErrors } from "@/lib/validations";
+import { recordEvent } from "@/lib/events";
 
 export async function GET() {
   const ctx = await authorize("resources.read");
@@ -45,6 +46,11 @@ export async function POST(request: NextRequest) {
       isActive: parsed.data.isActive ?? true,
     })
     .returning();
+
+  await recordEvent(ctx, {
+    action: "resource.category.created",
+    entity: { type: "resource_category", id: created.id, label: created.name },
+  });
 
   return Response.json(created, { status: 201 });
 }

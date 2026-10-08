@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { tags } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
+import { recordEvent } from "@/lib/events";
 
 export async function GET() {
   const ctx = await authorize("tables.read");
@@ -48,6 +49,11 @@ export async function POST(request: NextRequest) {
       sortOrder: body.sortOrder ?? 0,
     })
     .returning();
+
+  await recordEvent(ctx, {
+    action: "tag.created",
+    entity: { type: "tag", id: tag.id, label: tag.name },
+  });
 
   return Response.json(tag, { status: 201 });
 }

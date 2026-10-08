@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { resourceCategories } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
+import { recordEvent, diff, touched } from "@/lib/events";
 import {
   resourceCategoryUpdateSchema,
   zodFieldErrors,
@@ -41,6 +42,18 @@ export async function PUT(
     if (sent.has(k) && parsed.data[k] !== undefined) updates[k] = parsed.data[k];
   }
 
+  // The row as it was, for the audit diff.
+  const [before] = await db
+    .select()
+    .from(resourceCategories)
+    .where(
+      and(
+        eq(resourceCategories.id, id),
+        eq(resourceCategories.restaurantId, restaurantId),
+      ),
+    )
+    .limit(1);
+
   const [updated] = await db
     .update(resourceCategories)
     .set(updates)
@@ -53,6 +66,16 @@ export async function PUT(
     .returning();
 
   if (!updated) return notFound("Not found");
+
+  await recordEvent(ctx, {
+    action: "resource.category.updated",
+    entity: { type: "resource_category", id: updated.id, label: updated.name },
+    changes: [
+      ...diff(before, updated, ["name", "slug", "icon", "sortOrder", "isActive"]),
+      ...touched(before, updated, ["description"]),
+    ],
+  });
+
   return Response.json(updated);
 }
 
@@ -76,5 +99,11 @@ export async function DELETE(
     .returning();
 
   if (!deleted) return notFound("Not found");
+
+  await recordEvent(ctx, {
+    action: "resource.category.deleted",
+    entity: { type: "resource_category", id: deleted.id, label: deleted.name },
+  });
+
   return Response.json({ success: true });
 }

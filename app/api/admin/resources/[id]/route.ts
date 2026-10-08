@@ -1,10 +1,11 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { resources, resourceCategories, resourceOpeningHours } from "@/lib/db/schema";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { belongsToRestaurant } from "@/lib/permissions/ownership";
 import { resourceUpdateSchema, zodFieldErrors } from "@/lib/validations";
+import { recordEvent, change, diff, touched, type Change } from "@/lib/events";
 
 const UPDATABLE_FIELDS = [
   "categoryId",
@@ -45,6 +46,39 @@ const FLOOR_PLAN_FIELDS: ReadonlySet<string> = new Set([
   "floorWidth",
   "floorHeight",
 ]);
+
+// Audit entry: these only as "changed" (a long text, an image path, the
+// placement on the plan), every other field with its values.
+const AUDIT_WITHOUT_VALUES: ReadonlySet<string> = new Set([
+  "description",
+  "imageUrl",
+  ...FLOOR_PLAN_FIELDS,
+]);
+
+/** The category by name instead of by id. */
+async function categoryChange(
+  restaurantId: string,
+  from: string | null,
+  to: string | null,
+): Promise<Change[]> {
+  if (from === to) return [];
+  try {
+    const rows = await db
+      .select({ id: resourceCategories.id, name: resourceCategories.name })
+      .from(resourceCategories)
+      .where(
+        and(
+          eq(resourceCategories.restaurantId, restaurantId),
+          inArray(resourceCategories.id, [from, to].filter((v): v is string => !!v)),
+        ),
+      );
+    const name = (v: string | null) =>
+      v ? (rows.find((c) => c.id === v)?.name ?? "Kategorie") : null;
+    return change("category", name(from), name(to));
+  } catch {
+    return touched({ category: from }, { category: to }, ["category"]);
+  }
+}
 
 export async function GET(
   _request: NextRequest,
@@ -116,6 +150,13 @@ export async function PUT(
     return Response.json({ error: "Kategorie nicht gefunden" }, { status: 400 });
   }
 
+  // The row as it was, for the audit diff.
+  const [before] = await db
+    .select()
+    .from(resources)
+    .where(and(eq(resources.id, id), eq(resources.restaurantId, restaurantId)))
+    .limit(1);
+
   const [updated] = await db
     .update(resources)
     .set(updates)
@@ -123,6 +164,25 @@ export async function PUT(
     .returning();
 
   if (!updated) return notFound("Not found");
+
+  // A body with only the placement (dragging on the plan) ends up as
+  // "changed" entries without values, like a moved table.
+  await recordEvent(ctx, {
+    action: "resource.updated",
+    entity: { type: "resource", id: updated.id, label: updated.name },
+    changes: [
+      ...diff(
+        before,
+        updated,
+        changed.filter((f) => !AUDIT_WITHOUT_VALUES.has(f) && f !== "categoryId"),
+      ),
+      ...(changed.includes("categoryId")
+        ? await categoryChange(restaurantId, before?.categoryId ?? null, updated.categoryId)
+        : []),
+      ...touched(before, updated, changed.filter((f) => AUDIT_WITHOUT_VALUES.has(f))),
+    ],
+  });
+
   return Response.json(updated);
 }
 
@@ -141,5 +201,11 @@ export async function DELETE(
     .returning();
 
   if (!deleted) return notFound("Not found");
+
+  await recordEvent(ctx, {
+    action: "resource.deleted",
+    entity: { type: "resource", id: deleted.id, label: deleted.name },
+  });
+
   return Response.json({ success: true });
 }

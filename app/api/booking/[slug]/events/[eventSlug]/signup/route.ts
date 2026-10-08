@@ -10,6 +10,7 @@ import { dateStrInTz } from "@/lib/dates";
 import { BookingConflictError, bookingLock } from "@/lib/availability";
 import { bookingErrorResponse, resolveBookingLang } from "@/lib/booking-errors";
 import { loadBookingGate } from "@/lib/billing/gate";
+import { recordEvent, initial, shortGuestName } from "@/lib/events";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -135,6 +136,21 @@ export async function POST(
           status: "confirmed",
         })
         .returning();
+      await recordEvent(
+        { guest: { firstName: row.firstName, lastName: row.lastName } },
+        {
+          action: "event.signup.created",
+          restaurantId: restaurant.id,
+          organisationId: restaurant.orgId,
+          entity: {
+            type: "event_signup",
+            id: row.id,
+            label: `${shortGuestName(row)}, ${event.title}`,
+          },
+          changes: initial(row, ["partySize", "status"]),
+        },
+        tx,
+      );
       return row;
     });
   } catch (err) {

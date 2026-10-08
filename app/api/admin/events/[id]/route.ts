@@ -5,6 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { belongsToRestaurant } from "@/lib/permissions/ownership";
 import { eventUpdateSchema, zodFieldErrors } from "@/lib/validations";
+import { recordEvent, diff, touched } from "@/lib/events";
 
 export async function GET(
   _request: NextRequest,
@@ -91,6 +92,13 @@ export async function PUT(
     );
   }
 
+  // The row as it was, for the audit diff.
+  const [before] = await db
+    .select()
+    .from(events)
+    .where(and(eq(events.id, id), eq(events.restaurantId, ctx.restaurantId)))
+    .limit(1);
+
   const [updated] = await db
     .update(events)
     .set(updates)
@@ -98,6 +106,29 @@ export async function PUT(
     .returning();
 
   if (!updated) return notFound("Not found");
+
+  await recordEvent(ctx, {
+    action: "event.updated",
+    entity: { type: "event", id: updated.id, label: updated.title },
+    changes: [
+      ...diff(before, updated, [
+        "title",
+        "slug",
+        "startsAt",
+        "endsAt",
+        "published",
+        "signupEnabled",
+        "signupCapacity",
+        "signupClosesAt",
+        "signupPriceCents",
+        "blockEnabled",
+        "blockWholeHouse",
+      ]),
+      // A long text, an image path and a list of table ids: changed, no values.
+      ...touched(before, updated, ["description", "imageUrl", "blockedTableIds"]),
+    ],
+  });
+
   return Response.json(updated);
 }
 
@@ -115,5 +146,11 @@ export async function DELETE(
     .returning();
 
   if (!deleted) return notFound("Not found");
+
+  await recordEvent(ctx, {
+    action: "event.deleted",
+    entity: { type: "event", id: deleted.id, label: deleted.title },
+  });
+
   return Response.json({ success: true });
 }
