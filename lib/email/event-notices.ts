@@ -7,6 +7,7 @@
  * guest mail.
  */
 import { sendMail } from "./transport";
+import { withRestaurantBrand } from "./brand";
 import { dateStrInTz, timeStrInTz } from "@/lib/dates";
 import { escapeHtml } from "@/lib/security";
 import {
@@ -141,7 +142,7 @@ export async function sendEventSignupCancelledByRestaurantEmail(params: EventNot
   return sendMail({
     to: params.to,
     subject: COPY[lang].signupCancelled.subject(params.eventTitle),
-    html: noticeHtml("signupCancelled", params, lang),
+    html: await withRestaurantBrand(noticeHtml("signupCancelled", params, lang), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
   });
@@ -153,7 +154,7 @@ export async function sendEventCancelledEmail(params: EventNoticeParams): Promis
   return sendMail({
     to: params.to,
     subject: COPY[lang].eventCancelled.subject(params.eventTitle),
-    html: noticeHtml("eventCancelled", params, lang),
+    html: await withRestaurantBrand(noticeHtml("eventCancelled", params, lang), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
   });

@@ -1,0 +1,149 @@
+// The restaurant's own look in the mails its guests get.
+//
+// Guest mails (confirmation, reminder, cancellation, event and activity
+// mails, the loyalty card) come from a restaurant, but looked like platzeo:
+// platzeo's logo on top, platzeo's green for the headline, the button and
+// the links. Here the rendered mail is given the restaurant's colour and,
+// when it has one a mail client can show, its logo with its name.
+//
+// The templates are not touched: they render the platzeo look, and
+// `applyMailBrand` swaps the two things that carry the brand. Whenever
+// something is missing or does not match (no restaurant found, no usable
+// logo, a colour that is no colour) that part keeps the platzeo look, so a
+// mail is never sent half-styled.
+
+import { contrastRatio, isValidHex, mixHex } from "@/lib/booking-styling";
+import { escapeHtml, escapeUrl } from "@/lib/security";
+
+export interface MailBrand {
+  /** Restaurant name, shown next to the logo. */
+  name: string;
+  /** As stored: a path of this app ("/uploads/…") or an https address. */
+  logoUrl?: string | null;
+  /** `#rrggbb` as stored. */
+  primaryColor?: string | null;
+}
+
+/** The green of the platzeo look in the templates (`BRAND_GREEN`). */
+export const PLATZEO_MAIL_GREEN = "#14422b";
+const WHITE = "#ffffff";
+/** WCAG AA for normal text; also what white button text needs on the colour. */
+const MIN_CONTRAST = 4.5;
+
+/**
+ * The restaurant's colour as it is used in a mail: for the headline and the
+ * links on white, and under the white text of the button. Both need 4.5:1
+ * against white, so a colour that is too light is darkened step by step
+ * until it has that (a yellow becomes an olive brown, white a mid grey).
+ * `null` for anything that is not `#rrggbb`.
+ */
+export function mailAccentColor(primary: string | null | undefined): string | null {
+  if (!isValidHex(primary)) return null;
+  const colour = primary.toLowerCase();
+  if (contrastRatio(colour, WHITE) >= MIN_CONTRAST) return colour;
+  for (let share = 0.95; share >= 0; share -= 0.05) {
+    const darker = mixHex(colour, "#000000", share);
+    if (contrastRatio(darker, WHITE) >= MIN_CONTRAST) return darker;
+  }
+  return "#000000";
+}
+
+/**
+ * Absolute address of a logo a mail client can show, or `null`.
+ *
+ * Not SVG: Gmail, Outlook and most webmailers do not show SVG images. PNG,
+ * JPEG, GIF and WebP are let through. Uploaded logos are stored as WebP,
+ * which Gmail, Apple Mail and Outlook on the web show; the classic Outlook
+ * for Windows does not, and shows the restaurant's name (the alt text)
+ * in its place.
+ */
+export function mailLogoUrl(logoUrl: string | null | undefined, baseUrl: string): string | null {
+  const raw = (logoUrl ?? "").trim();
+  if (!raw) return null;
+  let url: URL;
+  try {
+    url = raw.startsWith("/") && !raw.startsWith("//") ? new URL(raw, baseUrl) : new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && !(raw.startsWith("/") && url.protocol === "http:")) return null;
+  if (!/\.(png|jpe?g|gif|webp)$/i.test(url.pathname)) return null;
+  return url.toString();
+}
+
+// The header of the platzeo look, as `header()` in templates.ts renders it:
+// a link around the PNG word mark.
+const PLATZEO_HEADER = /<a href="[^"]*"[^>]*>\s*<img src="[^"]*\/logos\/platzeo-header\.png"[^>]*\/>\s*<\/a>/;
+
+function brandHeader(name: string, logo: string, accent: string): string {
+  // A table, so Outlook keeps logo and name on one line. The name is text,
+  // not alt text: while images are blocked, the header still says who writes.
+  return `<table cellpadding="0" cellspacing="0" role="presentation"><tr>
+    <td style="padding-right:12px;vertical-align:middle;">
+      <img src="${escapeUrl(logo)}" alt="" height="44" style="display:block;border:0;outline:none;height:44px;width:auto;max-width:160px;border-radius:6px;" />
+    </td>
+    <td style="vertical-align:middle;font-size:18px;font-weight:600;line-height:1.3;color:${accent};overflow-wrap:anywhere;">${escapeHtml(name)}</td>
+  </tr></table>`;
+}
+
+/**
+ * The rendered mail with the restaurant's colour and logo. `baseUrl` is the
+ * address of this app (logos stored as a path are loaded from it).
+ */
+export function applyMailBrand(html: string, brand: MailBrand | null | undefined, baseUrl: string): string {
+  if (!brand) return html;
+  let out = html;
+  const accent = mailAccentColor(brand.primaryColor) ?? PLATZEO_MAIL_GREEN;
+  if (accent !== PLATZEO_MAIL_GREEN) {
+    out = out.replace(new RegExp(PLATZEO_MAIL_GREEN, "gi"), accent);
+  }
+  const logo = mailLogoUrl(brand.logoUrl, baseUrl);
+  const name = brand.name.trim();
+  if (logo && name) {
+    out = out.replace(PLATZEO_HEADER, () => brandHeader(name, logo, accent));
+  }
+  return out;
+}
+
+/**
+ * The brand of the restaurant a mail is sent for.
+ *
+ * The functions that send guest mails are called with the restaurant's name
+ * and its e-mail address, not with its id, so the restaurant is looked up
+ * by the two. Exactly one match is used; none or several (two branches
+ * with the same name and address) keep the platzeo look. Never throws: a
+ * mail must not fail over its colours.
+ */
+export async function loadMailBrand(
+  restaurantName: string | null | undefined,
+  restaurantEmail: string | null | undefined,
+): Promise<MailBrand | null> {
+  const name = (restaurantName ?? "").trim();
+  const email = (restaurantEmail ?? "").trim();
+  if (!name || !email) return null;
+  try {
+    const [{ db }, { restaurants }, { and, eq }] = await Promise.all([
+      import("@/lib/db"),
+      import("@/lib/db/schema"),
+      import("drizzle-orm"),
+    ]);
+    const rows = await db
+      .select({ name: restaurants.name, logoUrl: restaurants.logoUrl, primaryColor: restaurants.primaryColor })
+      .from(restaurants)
+      .where(and(eq(restaurants.name, name), eq(restaurants.email, email)))
+      .limit(2);
+    return rows.length === 1 ? rows[0] : null;
+  } catch (err) {
+    console.error("[email] brand lookup failed:", err);
+    return null;
+  }
+}
+
+/** `html` in the look of the restaurant with this name and address. */
+export async function withRestaurantBrand(
+  html: string,
+  restaurant: { restaurantName?: string | null; restaurantEmail?: string | null },
+): Promise<string> {
+  const brand = await loadMailBrand(restaurant.restaurantName, restaurant.restaurantEmail);
+  return applyMailBrand(html, brand, process.env.NEXT_PUBLIC_APP_URL || "https://platzeo.de");
+}

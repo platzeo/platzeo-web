@@ -9,6 +9,7 @@
 import { dateStrInTz, timeStrInTz } from "@/lib/dates";
 import { escapeHtml as h } from "@/lib/security";
 import { sendMail } from "./transport";
+import { withRestaurantBrand } from "./brand";
 import {
   BORDER_COLOR,
   BRAND_GREEN,
@@ -109,7 +110,7 @@ export async function sendResourceBookingCancelledByRestaurantEmail(
     return await sendMail({
       to: params.to,
       subject: COPY[lang].subject(params.resourceName),
-      html: resourceBookingCancelledByRestaurantHtml(params),
+      html: await withRestaurantBrand(resourceBookingCancelledByRestaurantHtml(params), params),
       fromName: params.restaurantName,
       replyTo: params.restaurantEmail,
     });

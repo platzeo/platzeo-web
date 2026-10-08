@@ -1,4 +1,5 @@
 import { sendMail } from "./transport";
+import { withRestaurantBrand } from "./brand";
 import { dateStrInTz, timeStrInTz } from "@/lib/dates";
 import { getLoyaltyStrings } from "@/lib/loyalty/guest-i18n";
 import {
@@ -63,7 +64,7 @@ const SUBJECTS = {
     changed: (r: string) => `Reservierung geändert – ${r}`,
     reminder: (r: string) => `Erinnerung: Reservierung morgen – ${r}`,
     verification: (r: string) => `Reservierung bestätigen – ${r}`,
-    magicLink: "Dein Anmeldelink – platzeo",
+    magicLink: "Ihr Anmeldelink – platzeo",
     eventSignup: (title: string) => `Anmeldung bestätigt – ${title}`,
     eventCancelled: (title: string) => `Anmeldung storniert – ${title}`,
     resourcePending: (name: string) => `Anfrage eingegangen – ${name}`,
@@ -127,7 +128,7 @@ export async function sendBookingConfirmedEmail(params: SendReservationEmailPara
   await sendMail({
     to: params.guestEmail,
     subject: SUBJECTS[data.lang].confirmed(params.restaurantName),
-    html: bookingConfirmedHtml(data),
+    html: await withRestaurantBrand(bookingConfirmedHtml(data), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
   });
@@ -138,7 +139,7 @@ export async function sendBookingPendingEmail(params: SendReservationEmailParams
   await sendMail({
     to: params.guestEmail,
     subject: SUBJECTS[data.lang].pending(params.restaurantName),
-    html: bookingPendingHtml(data),
+    html: await withRestaurantBrand(bookingPendingHtml(data), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
   });
@@ -149,7 +150,7 @@ export async function sendBookingCancelledEmail(params: SendReservationEmailPara
   await sendMail({
     to: params.guestEmail,
     subject: SUBJECTS[data.lang].cancelled(params.restaurantName),
-    html: bookingCancelledHtml(data),
+    html: await withRestaurantBrand(bookingCancelledHtml(data), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
   });
@@ -161,7 +162,7 @@ export async function sendBookingDeclinedEmail(params: SendReservationEmailParam
   await sendMail({
     to: params.guestEmail,
     subject: SUBJECTS[data.lang].declined(params.restaurantName),
-    html: bookingDeclinedHtml(data),
+    html: await withRestaurantBrand(bookingDeclinedHtml(data), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
   });
@@ -175,11 +176,11 @@ export async function sendBookingChangedEmail(
   await sendMail({
     to: params.guestEmail,
     subject: SUBJECTS[data.lang].changed(params.restaurantName),
-    html: bookingChangedHtml({
+    html: await withRestaurantBrand(bookingChangedHtml({
       ...data,
       previousDate: formatEmailDate(params.previousDate, data.lang),
       previousTime: shortTime(params.previousTime),
-    }),
+    }), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
   });
@@ -190,7 +191,7 @@ export async function sendBookingReminderEmail(params: SendReservationEmailParam
   await sendMail({
     to: params.guestEmail,
     subject: SUBJECTS[data.lang].reminder(params.restaurantName),
-    html: bookingReminderHtml(data),
+    html: await withRestaurantBrand(bookingReminderHtml(data), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
   });
@@ -242,7 +243,7 @@ export async function sendBookingVerificationEmail(params: {
   await sendMail({
     to: params.guestEmail,
     subject: SUBJECTS[lang].verification(params.restaurantName),
-    html: bookingVerificationHtml({
+    html: await withRestaurantBrand(bookingVerificationHtml({
       lang,
       guestName: params.guestName,
       restaurantName: params.restaurantName,
@@ -252,7 +253,7 @@ export async function sendBookingVerificationEmail(params: {
       partySize: params.partySize,
       restaurantAddress: params.restaurantAddress,
       restaurantPhone: params.restaurantPhone,
-    }),
+    }), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
   });
@@ -320,7 +321,7 @@ export async function sendEventSignupConfirmedEmail(params: {
   await sendMail({
     to: params.to,
     subject: SUBJECTS[lang].eventSignup(params.eventTitle),
-    html: eventSignupConfirmedHtml({
+    html: await withRestaurantBrand(eventSignupConfirmedHtml({
       lang,
       guestName: params.guestName,
       restaurantName: params.restaurantName,
@@ -332,7 +333,7 @@ export async function sendEventSignupConfirmedEmail(params: {
       priceCents: params.priceCents,
       restaurantAddress: params.restaurantAddress,
       manageUrl: params.manageUrl,
-    }),
+    }), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
   });
@@ -358,7 +359,7 @@ export async function sendEventSignupCancelledEmail(params: MailLangParam & {
   await sendMail({
     to: params.to,
     subject: SUBJECTS[mailLang].eventCancelled(params.eventTitle),
-    html: eventSignupCancelledHtml({
+    html: await withRestaurantBrand(eventSignupCancelledHtml({
       lang: mailLang,
       guestName: params.guestName,
       restaurantName: params.restaurantName,
@@ -367,7 +368,7 @@ export async function sendEventSignupCancelledEmail(params: MailLangParam & {
       date: formatEmailDate(dateStrInTz(params.eventStartsAt), mailLang),
       time: timeStrInTz(params.eventStartsAt),
       partySize: params.partySize,
-    }),
+    }), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
   });
@@ -388,7 +389,7 @@ export async function sendResourceBookingCancelledEmail(params: MailLangParam & 
   await sendMail({
     to: params.to,
     subject: SUBJECTS[mailLang].resourceCancelled(params.resourceName),
-    html: resourceBookingCancelledHtml({
+    html: await withRestaurantBrand(resourceBookingCancelledHtml({
       lang: mailLang,
       guestName: params.guestName,
       restaurantName: params.restaurantName,
@@ -398,7 +399,7 @@ export async function sendResourceBookingCancelledEmail(params: MailLangParam & 
       time: timeStrInTz(params.startsAt),
       endTime: timeStrInTz(params.endsAt),
       partySize: params.partySize,
-    }),
+    }), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
   });
@@ -429,7 +430,7 @@ export async function sendResourceBookingConfirmedEmail(params: {
   await sendMail({
     to: params.to,
     subject,
-    html: resourceBookingConfirmedHtml({
+    html: await withRestaurantBrand(resourceBookingConfirmedHtml({
       lang,
       guestName: params.guestName,
       restaurantName: params.restaurantName,
@@ -442,7 +443,7 @@ export async function sendResourceBookingConfirmedEmail(params: {
       priceCents: params.priceCents,
       manageUrl: params.manageUrl,
       pending: !!params.pending,
-    }),
+    }), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
   });
@@ -471,7 +472,7 @@ export async function sendLoyaltyCardIssuedEmail(params: {
   await sendMail({
     to: params.email,
     subject: getLoyaltyStrings(lang).mailSubject(params.restaurantName),
-    html: guestLoyaltyCardIssuedHtml({
+    html: await withRestaurantBrand(guestLoyaltyCardIssuedHtml({
       lang,
       firstName: params.firstName,
       restaurantName: params.restaurantName,
@@ -485,7 +486,7 @@ export async function sendLoyaltyCardIssuedEmail(params: {
       selfSignup: params.selfSignup,
       blocked: params.blocked,
       createAccountUrl: params.createAccountUrl,
-    }),
+    }), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
   });
