@@ -213,8 +213,7 @@ export function BookingsTab({
     ];
     // The route accepts a booking that comes back into a whole-house event
     // and says so; show it as after entering a booking (S2LV-1).
-    const warnings = (result as { warnings?: { message: string }[] }).warnings ?? [];
-    for (const w of warnings) parts.push(`Hinweis: ${w.message}`);
+    for (const w of result.warnings ?? []) parts.push(`Hinweis: ${w.message}`);
     showNotice({ text: parts.join(" ") });
     refresh();
   }

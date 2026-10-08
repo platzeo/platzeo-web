@@ -203,7 +203,11 @@ export type CreatedResourceBooking = ResourceBookingListItem & {
 };
 
 /** Answer of PATCH /api/admin/resource-bookings/[id]. */
-export type UpdatedResourceBooking = ResourceBookingRow & { guestNotified: boolean };
+export type UpdatedResourceBooking = ResourceBookingRow & {
+  guestNotified: boolean;
+  /** `EVENT_WHOLE_HOUSE`: the booking now stands in a time an event takes the whole house. */
+  warnings: { code: string; message: string }[];
+};
 
 // ── Events ──────────────────────────────────────────────────────────
 
