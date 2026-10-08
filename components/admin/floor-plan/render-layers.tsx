@@ -140,7 +140,7 @@ export function AreaShapeLayer({
                 fill={color}
                 opacity={0.7}
               >
-                {area.name.toUpperCase()}
+                {area.name}
               </text>
             )}
           </g>

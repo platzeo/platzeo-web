@@ -392,7 +392,7 @@ export function TablePicker({
                 <>
                   <div className="px-3 pt-2 pb-1 flex items-center gap-1.5">
                     <Star className="w-3 h-3 text-[var(--color-primary)]" />
-                    <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--color-primary)]">
+                    <span className="text-xs font-semibold text-[var(--color-primary)]">
                       Empfohlen
                     </span>
                   </div>
@@ -412,7 +412,7 @@ export function TablePicker({
               {!loading && other.length > 0 && (
                 <>
                   <div className={cn("px-3 pt-2 pb-1", recommended.length > 0 && "border-t border-[var(--color-surface-container)] mt-1")}>
-                    <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--color-outline)]">
+                    <span className="text-xs font-semibold text-[var(--color-on-surface-variant)]">
                       {recommended.length > 0 ? "Weitere Tische" : "Verfügbare Tische"}
                     </span>
                   </div>
@@ -432,7 +432,7 @@ export function TablePicker({
               {!loading && availableCombos.length > 0 && (
                 <>
                   <div className="px-3 pt-3 pb-1 border-t border-[var(--color-surface-container)] mt-1">
-                    <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--color-outline)]">
+                    <span className="text-xs font-semibold text-[var(--color-on-surface-variant)]">
                       Kombinationen
                     </span>
                   </div>

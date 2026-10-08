@@ -84,7 +84,7 @@ export function TagManagement({ variant = "card" }: TagManagementProps) {
     <div className={container}>
       <div className="flex items-center justify-between px-4 pt-4 pb-2">
         <div>
-          <h3 className="font-display text-sm font-semibold text-[var(--color-on-surface)] uppercase tracking-[0.05em]">
+          <h3 className="font-display text-sm font-semibold text-[var(--color-on-surface)]">
             Tags
           </h3>
           <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">

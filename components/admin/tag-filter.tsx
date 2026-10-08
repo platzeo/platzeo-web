@@ -61,8 +61,8 @@ export function TagFilter({
     <div className="flex flex-col gap-1" ref={ref}>
       <label
         className={cn(
-          "font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] flex items-center gap-1.5",
-          compact ? "text-[10px]" : "text-xs",
+          "font-semibold text-[var(--color-on-surface-variant)] flex items-center gap-1.5",
+          compact ? "text-xs" : "text-sm",
         )}
       >
         <TagIcon className="w-3 h-3" />

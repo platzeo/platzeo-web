@@ -218,7 +218,7 @@ export function TableInfoPanel({ table, onClose }: Props) {
 
           {/* Details */}
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
+            <p className="text-sm font-semibold text-[var(--color-on-surface)] mb-2">
               Details
             </p>
             <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2 text-sm">
@@ -262,7 +262,7 @@ export function TableInfoPanel({ table, onClose }: Props) {
           {/* Status actions */}
           {canSetStatus && (
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
+            <p className="text-sm font-semibold text-[var(--color-on-surface)] mb-2">
               Status ändern
             </p>
             <div className="grid grid-cols-2 gap-2">
@@ -316,7 +316,7 @@ export function TableInfoPanel({ table, onClose }: Props) {
           {/* Quick actions */}
           {(canCreate || (canSetStatus && table.status !== "free" && !unknown)) && (
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
+            <p className="text-sm font-semibold text-[var(--color-on-surface)] mb-2">
               Schnellaktionen
             </p>
             <div className="flex flex-col gap-2">
