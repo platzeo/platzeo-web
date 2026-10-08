@@ -66,18 +66,6 @@ const ALLOWED: Allowed[] = [
     on: 'inDays(9, "10:00")',
     reason: "seed: writes the same mail key the subscription sync would have written (see lib/billing/subscription.ts)",
   },
-  {
-    file: "app/api/v1/restaurant/[slug]/availability/route.ts",
-    on: "checkDate",
-    reason: "WRONG, known: the v1 availability route builds its days from the server's clock and zone. The route is being rewritten on top of lib/availability.ts; remove this entry with it",
-    leaving: true,
-  },
-  {
-    file: "app/api/v1/restaurant/[slug]/availability/route.ts",
-    on: "now",
-    reason: "WRONG, known: same route, compares a day with the UTC day of now. Remove this entry with the rewrite",
-    leaving: true,
-  },
 ];
 
 // `.toISOString()` followed by `.split("T")`, `.slice(0, 10)`, `.substring(0, 10)` or `.substr(0, 10)`.
