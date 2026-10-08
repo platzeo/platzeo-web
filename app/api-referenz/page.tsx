@@ -315,8 +315,11 @@ const iframeSnippet = `<iframe
 <script async src="https://platzeo.de/widget.js"></script>`;
 
 const eventsSnippet = `document.addEventListener("platzeo:booking-confirmed", (e) => {
-  // e.detail = { id, slug, step: "done" }
-  gtag("event", "reservation", { restaurant: e.detail.slug });
+  // e.detail = { id, slug, step: "done", status }
+  // status: "confirmed" | "pending" | "unverified"
+  if (e.detail.status === "confirmed") {
+    gtag("event", "reservation", { restaurant: e.detail.slug });
+  }
 });
 document.addEventListener("platzeo:step-changed", (e) => {
   // e.detail.step: "datetime" | "guest" | "confirm" | "done"
@@ -871,6 +874,17 @@ export default function ApiRefPage() {
                 Formulars mit <code className={inlineCode}>datetime</code> und danach bei jedem
                 Schritt. Nimmt das Restaurant gerade keine Online-Buchungen an, gibt es kein
                 Formular und kein Event.
+              </p>
+              <p className={bodyText}>
+                <code className={inlineCode}>platzeo:booking-confirmed</code> kommt, sobald der
+                Gast das Formular abgeschickt hat, auch wenn die Reservierung noch nicht fest
+                ist. <code className={inlineCode}>detail.status</code> sagt, was der Gast jetzt
+                hat: <code className={inlineCode}>confirmed</code> ist eine bestätigte
+                Reservierung, <code className={inlineCode}>pending</code> eine Anfrage, die das
+                Restaurant noch annehmen muss, und bei{" "}
+                <code className={inlineCode}>unverified</code> muss der Gast erst seine
+                E-Mail-Adresse bestätigen. Soll Ihre Statistik nur feste Buchungen zählen, werten
+                Sie <code className={inlineCode}>confirmed</code> aus.
               </p>
             </div>
 

@@ -45,7 +45,7 @@ function post(id: string, type: string, extra?: Record<string, unknown>) {
  *   platzeo:ready              { lang, title }   once, first
  *   platzeo:resize             { height }
  *   platzeo:step-changed       { step }
- *   platzeo:booking-confirmed
+ *   platzeo:booking-confirmed  { status }        confirmed | pending | unverified
  */
 export function EmbedBridge({ widgetId, hasForm = true, lang, title }: EmbedBridgeProps) {
   // Height of the content, reported whenever it changes.
@@ -144,8 +144,9 @@ export function EmbedBridge({ widgetId, hasForm = true, lang, title }: EmbedBrid
     const pageLang = lang ?? (document.documentElement.lang === "en" ? "en" : "de");
     post(id, "platzeo:ready", { lang: pageLang, title: title ?? document.title });
 
-    function handleBookingConfirmed() {
-      post(id, "platzeo:booking-confirmed");
+    function handleBookingConfirmed(e: Event) {
+      const status = (e as CustomEvent).detail?.status;
+      post(id, "platzeo:booking-confirmed", { status: typeof status === "string" ? status : "confirmed" });
     }
 
     function handleStepChanged(e: Event) {

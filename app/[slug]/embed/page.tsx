@@ -34,7 +34,7 @@ import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
  * sent by ./embed-bridge.tsx):
  *   {type:"platzeo:ready", id, lang, title}   once, before the others
  *   {type:"platzeo:resize", id, height}
- *   {type:"platzeo:booking-confirmed", id}
+ *   {type:"platzeo:booking-confirmed", id, status}   status ∈ confirmed|pending|unverified
  *   {type:"platzeo:step-changed", id, step}   step ∈ datetime|guest|confirm|done;
  *                                             none while booking is closed
  * The loader https://platzeo.de/widget.js auto-resizes any

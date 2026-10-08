@@ -49,7 +49,13 @@
  *
  * Events (CustomEvent on document, e.detail = { id, slug, step }):
  *   "platzeo:step-changed"       step is "datetime" | "guest" | "confirm" | "done"
- *   "platzeo:booking-confirmed"  step is "done"
+ *   "platzeo:booking-confirmed"  the form was sent. step is "done", and
+ *                                e.detail.status says what the guest has now:
+ *                                "confirmed"   a confirmed booking
+ *                                "pending"     a request the restaurant still
+ *                                              has to accept
+ *                                "unverified"  the guest still has to confirm
+ *                                              the e-mail address
  *
  * A Content-Security-Policy of the host page has to allow this script
  * (script-src https://platzeo.de) and the frame (frame-src
@@ -504,8 +510,11 @@
   } catch (e) { /* not supported */ }
 
   // ── Messages from the embed ───────────────────────────────────────────
-  function emit(name, entry, step) {
+  var STATUSES = ["confirmed", "pending", "unverified"];
+
+  function emit(name, entry, step, status) {
     var detail = { id: entry.id, slug: entry.slug, step: step };
+    if (status) detail.status = status;
     var ev;
     try { ev = new CustomEvent(name, { detail: detail }); }
     catch (e) { ev = document.createEvent("CustomEvent"); ev.initCustomEvent(name, true, false, detail); }
@@ -598,7 +607,8 @@
       if (entry.stepSeen) scrollToTop(entry);
       entry.stepSeen = true;
     } else if (d.type === "platzeo:booking-confirmed") {
-      emit("platzeo:booking-confirmed", entry, "done");
+      // An embed from before the status existed sends none.
+      emit("platzeo:booking-confirmed", entry, "done", STATUSES.indexOf(d.status) !== -1 ? d.status : "");
     }
   });
 

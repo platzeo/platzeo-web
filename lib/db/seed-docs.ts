@@ -775,7 +775,8 @@ Beispiel: \`https://ihr-slug.platzeo.de/embed?lang=en&theme=dark&compact=1\`
 
 \`\`\`
 document.addEventListener("platzeo:booking-confirmed", (e) => {
-  // e.detail = { id: "reservierung", slug: "ihr-slug", step: "done" }
+  // e.detail = { id: "reservierung", slug: "ihr-slug", step: "done", status: "confirmed" }
+  // status: "confirmed" | "pending" | "unverified"
 });
 
 document.addEventListener("platzeo:step-changed", (e) => {
@@ -784,6 +785,14 @@ document.addEventListener("platzeo:step-changed", (e) => {
 \`\`\`
 
 \`platzeo:step-changed\` kommt beim Laden des Formulars mit \`datetime\` und danach bei jedem Schritt. Nimmt Ihr Restaurant gerade keine Online-Buchungen an, zeigt der iFrame einen Hinweis statt des Formulars und löst kein Event aus.
+
+\`platzeo:booking-confirmed\` kommt, sobald der Gast das Formular abgeschickt hat, auch wenn die Reservierung noch nicht fest ist. \`status\` sagt, was der Gast jetzt hat:
+
+- \`confirmed\` – eine bestätigte Reservierung
+- \`pending\` – eine Anfrage, die Sie noch annehmen müssen
+- \`unverified\` – der Gast muss erst seine E-Mail-Adresse bestätigen
+
+Soll Ihre Statistik nur feste Buchungen zählen, werten Sie \`status === "confirmed"\` aus.
 
 Der Zurück-Button des Browsers führt im Formular einen Schritt zurück. Ist die Buchung abgeschickt, führt er wieder zur vorherigen Seite.
 
@@ -893,7 +902,8 @@ Das Widget löst auf \`document\` zwei Events aus – z. B. für Analytics oder 
 
 \`\`\`
 document.addEventListener("platzeo:booking-confirmed", (e) => {
-  // e.detail = { id: "reservierung", slug: "ihr-slug", step: "done" }
+  // e.detail = { id: "reservierung", slug: "ihr-slug", step: "done", status: "confirmed" }
+  // status: "confirmed" | "pending" | "unverified"
 });
 
 document.addEventListener("platzeo:step-changed", (e) => {
@@ -903,6 +913,14 @@ document.addEventListener("platzeo:step-changed", (e) => {
 \`\`\`
 
 \`platzeo:step-changed\` kommt beim Laden des Formulars mit \`datetime\` und danach bei jedem Schritt. Nimmt Ihr Restaurant gerade keine Online-Buchungen an, zeigt das Widget einen Hinweis statt des Formulars und löst kein Event aus.
+
+\`platzeo:booking-confirmed\` kommt, sobald der Gast das Formular abgeschickt hat, auch wenn die Reservierung noch nicht fest ist. \`status\` sagt, was der Gast jetzt hat:
+
+- \`confirmed\` – eine bestätigte Reservierung
+- \`pending\` – eine Anfrage, die Sie noch annehmen müssen
+- \`unverified\` – der Gast muss erst seine E-Mail-Adresse bestätigen
+
+Soll Ihre Statistik nur feste Buchungen zählen, werten Sie \`status === "confirmed"\` aus.
 
 Der Zurück-Button des Browsers führt im Formular einen Schritt zurück. Ist die Buchung abgeschickt, führt er wieder zur vorherigen Seite.
 

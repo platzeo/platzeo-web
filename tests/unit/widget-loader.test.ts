@@ -366,16 +366,27 @@ describe("widget.js: messages of the frame", () => {
     for (const step of ["datetime", "guest", "confirm"]) {
       page.message(frame, { type: "platzeo:step-changed", id: "reservierung", step });
     }
-    page.message(frame, { type: "platzeo:booking-confirmed", id: "reservierung" });
+    page.message(frame, { type: "platzeo:booking-confirmed", id: "reservierung", status: "confirmed" });
     page.message(frame, { type: "platzeo:step-changed", id: "reservierung", step: "done" });
     const detail = (step: string) => ({ id: "reservierung", slug: "cafe-morgenrot", step });
     expect(page.events).toEqual([
       { name: "platzeo:step-changed", detail: detail("datetime") },
       { name: "platzeo:step-changed", detail: detail("guest") },
       { name: "platzeo:step-changed", detail: detail("confirm") },
-      { name: "platzeo:booking-confirmed", detail: detail("done") },
+      { name: "platzeo:booking-confirmed", detail: { ...detail("done"), status: "confirmed" } },
       { name: "platzeo:step-changed", detail: detail("done") },
     ]);
+  });
+
+  // V2G-102: the event fires for every form that was sent. The status says
+  // whether that is a booking, a request or an unconfirmed address.
+  it("says with the booking event what the guest has now", () => {
+    const { page, frame } = mounted();
+    for (const status of ["confirmed", "pending", "unverified", "paid", 7, undefined]) {
+      page.message(frame, { type: "platzeo:booking-confirmed", id: "platzeo-1", status });
+    }
+    expect(page.events.map((e) => e.detail.status)).toEqual(["confirmed", "pending", "unverified", undefined, undefined, undefined]);
+    expect(page.events.every((e) => e.name === "platzeo:booking-confirmed" && e.detail.step === "done")).toBe(true);
   });
 
   it("ignores messages from another window or another site", () => {

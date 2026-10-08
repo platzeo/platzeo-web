@@ -136,7 +136,7 @@ export function widgetPage(options: WidgetPageOptions = {}) {
   const body = html.appendChild(new FakeElement("body", tree));
 
   const warnings: string[] = [];
-  const events: { name: string; detail: { id: string; slug: string; step: unknown } }[] = [];
+  const events: { name: string; detail: { id: string; slug: string; step: unknown; status?: unknown } }[] = [];
   const documentListeners: Record<string, Handler[]> = {};
   const windowListeners: Record<string, Handler[]> = {};
 
@@ -160,7 +160,7 @@ export function widgetPage(options: WidgetPageOptions = {}) {
     addEventListener: (name: string, fn: Handler) => {
       (documentListeners[name] ??= []).push(fn);
     },
-    dispatchEvent: (event: { type: string; detail: { id: string; slug: string; step: unknown } }) => {
+    dispatchEvent: (event: { type: string; detail: { id: string; slug: string; step: unknown; status?: unknown } }) => {
       events.push({ name: event.type, detail: event.detail });
       return true;
     },
