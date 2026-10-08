@@ -4,6 +4,8 @@ import { shifts } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { shiftsUpdateSchema, zodFieldErrors } from "@/lib/validations";
+import { recordEvent } from "@/lib/events";
+import { hoursChanges } from "@/lib/events/hours";
 
 export async function GET() {
   const ctx = await authorize("settings.read");
@@ -43,9 +45,23 @@ export async function PUT(request: NextRequest) {
 
   // Delete all existing shifts and insert new ones in a transaction
   const result = await db.transaction(async (tx) => {
+    // The hours as they were, for the audit entry.
+    const before = await tx
+      .select()
+      .from(shifts)
+      .where(eq(shifts.restaurantId, ctx.restaurantId));
+    const entity = { type: "restaurant", id: ctx.restaurantId, label: ctx.restaurant.name };
+
     await tx.delete(shifts).where(eq(shifts.restaurantId, ctx.restaurantId));
 
-    if (parsed.data.shifts.length === 0) return [];
+    if (parsed.data.shifts.length === 0) {
+      await recordEvent(
+        ctx,
+        { action: "settings.hours.updated", entity, changes: hoursChanges(before, []) },
+        tx,
+      );
+      return [];
+    }
 
     const values = parsed.data.shifts.map(
       (s: {
@@ -66,7 +82,13 @@ export async function PUT(request: NextRequest) {
       })
     );
 
-    return tx.insert(shifts).values(values).returning();
+    const inserted = await tx.insert(shifts).values(values).returning();
+    await recordEvent(
+      ctx,
+      { action: "settings.hours.updated", entity, changes: hoursChanges(before, inserted) },
+      tx,
+    );
+    return inserted;
   });
 
   // Normalize time values (strip seconds if present)

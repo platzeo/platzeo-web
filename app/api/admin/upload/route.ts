@@ -3,7 +3,8 @@ import { db } from "@/lib/db";
 import { restaurants } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
-import { mkdir, unlink } from "fs/promises";
+import { recordEvent } from "@/lib/events";
+import { mkdir, unlink, writeFile } from "fs/promises";
 import path from "path";
 import sharp from "sharp";
 
@@ -25,6 +26,13 @@ const FIELD_BY_TYPE: Record<ImageType, "logoUrl" | "heroImageUrl" | "ogImageUrl"
   logo: "logoUrl",
   hero: "heroImageUrl",
   og: "ogImageUrl",
+};
+
+// How the audit log names the image: the words the booking-page editor uses.
+const IMAGE_LABEL: Record<ImageType, string> = {
+  logo: "Logo",
+  hero: "Hero-Bild",
+  og: "Vorschaubild",
 };
 
 function isImageType(t: string | null): t is ImageType {
@@ -104,6 +112,14 @@ export async function POST(request: NextRequest) {
     .where(eq(restaurants.id, ctx.restaurantId))
     .returning();
 
+  if (updated) {
+    await recordEvent(ctx, {
+      action: "settings.image.uploaded",
+      entity: { type: "restaurant", id: ctx.restaurantId, label: IMAGE_LABEL[type] },
+      meta: { image: type },
+    });
+  }
+
   return Response.json({
     url,
     restaurant: restaurantForCaller(updated, ctx.can("billing.read")),
@@ -141,6 +157,14 @@ export async function DELETE(request: NextRequest) {
     .set({ [field]: null, updatedAt: new Date() })
     .where(eq(restaurants.id, ctx.restaurantId))
     .returning();
+
+  if (updated) {
+    await recordEvent(ctx, {
+      action: "settings.image.removed",
+      entity: { type: "restaurant", id: ctx.restaurantId, label: IMAGE_LABEL[type] },
+      meta: { image: type },
+    });
+  }
 
   return Response.json({
     restaurant: restaurantForCaller(updated, ctx.can("billing.read")),

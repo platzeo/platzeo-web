@@ -20,6 +20,8 @@ import {
 } from "@/lib/security";
 import { createTrialOrganisation } from "@/lib/billing/organisation";
 import { isPlanId, type PlanId } from "@/lib/billing/plans";
+import { change, recordEvent } from "@/lib/events";
+import { planLabel } from "@/lib/events/billing";
 import { isReservedSlug, SLUG_MAX_LENGTH, SLUG_MIN_LENGTH } from "./reserved-slugs";
 
 // Length limits follow the column sizes, so nothing reaches the database
@@ -204,6 +206,25 @@ export async function POST(request: NextRequest) {
         purpose: "invite",
         expiresAt: new Date(Date.now() + 72 * HOUR_MS),
       });
+
+      await recordEvent(
+        {
+          user: {
+            id: user.id,
+            firstName: data.firstName,
+            lastName: data.lastName,
+            email: data.email,
+          },
+        },
+        {
+          action: "signup.completed",
+          restaurantId: restaurant.id,
+          organisationId: org.id,
+          entity: { type: "restaurant", id: restaurant.id, label: data.restaurantName },
+          changes: [...change("slug", null, data.slug), ...change("plan", null, planLabel(org.plan))],
+        },
+        tx,
+      );
 
       return { restaurantId: restaurant.id, userId: user.id, firstName: user.firstName };
     });

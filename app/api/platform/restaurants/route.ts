@@ -26,6 +26,8 @@ import {
 import { RestaurantLimitError, assertRestaurantLimit } from "@/lib/billing/gate";
 import { createTrialOrganisation } from "@/lib/billing/organisation";
 import { isReservedSlug } from "@/app/api/signup/reserved-slugs";
+import { change, initial, recordEvent, touched } from "@/lib/events";
+import { planLabel } from "@/lib/events/billing";
 
 // With org.restaurants.read the caller sees only the restaurants of their
 // own organisation.
@@ -222,6 +224,25 @@ export async function POST(request: NextRequest) {
           .values({ userId: owner.userId, restaurantId: restaurant.id, role: OWNER_ROLE })
           .onConflictDoNothing();
       }
+      await recordEvent(
+        ctx,
+        {
+          action: "platform.restaurant.created",
+          restaurantId: restaurant.id,
+          organisationId: orgId,
+          entity: { type: "restaurant", id: restaurant.id, label: restaurant.name },
+          changes: [
+            ...initial(restaurant, ["slug", "status"]),
+            ...change("plan", null, planLabel(restaurant.plan)),
+            ...touched({}, restaurant, ["ownerEmail"]),
+          ],
+          meta: {
+            newOrganisation: !data.orgId,
+            owner: owner ? (owner.created ? "invited" : "attached") : "none",
+          },
+        },
+        tx,
+      );
       return { restaurant, owner };
     });
   } catch (err) {
