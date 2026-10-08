@@ -61,7 +61,8 @@ SMTP_USER=noreply@platzeo.de
 SMTP_FROM=noreply@platzeo.de
 SMTP_PASS=<pass>
 CRON_SECRET=<secret>
-STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET / STRIPE_PRICE_*
+STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET / STRIPE_PRICE_* / STRIPE_PORTAL_CONFIGURATION
+BILLING_ALERT_EMAIL=<address for failed webhook events and disputes>
 LOYALTY_SHORT_HASH_SECRET, APPLE_WALLET_*, GOOGLE_WALLET_*
 ```
 
@@ -76,6 +77,15 @@ Reservation reminders are triggered every 15 minutes from the server's root cron
 ```
 
 (`CRON_SECRET` must be defined in the crontab environment or inlined.)
+
+Billing jobs (trial, payment and usage mails, due downgrades; nightly reconcile with Stripe, ledger check, pruning of the Stripe event log):
+
+```
+7 * * * * curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://platzeo.de/api/cron/billing
+23 3 * * * curl -fsS -H "Authorization: Bearer $CRON_SECRET" "https://platzeo.de/api/cron/billing?job=nightly"
+```
+
+Both can run as often as you like; every mail goes out once.
 
 ---
 
