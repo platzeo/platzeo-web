@@ -16,12 +16,14 @@
 import { DEFAULT_TIMEZONE, zonedParts } from "@/lib/dates";
 
 /**
- * How long the delivery log is kept, in days, or null while nothing deletes
- * old entries. The page says so under the log. Has to follow
+ * How long the delivery log is kept, in days (the nightly prune of
+ * /api/cron/events deletes older entries), or null if nothing deleted them.
+ * The page says so under the log. Has to follow
  * `WEBHOOK_DELIVERY_RETENTION_DAYS` in lib/webhooks.ts, which cannot be
- * imported into a client component (it loads the database).
+ * imported into a client component (it loads the database);
+ * tests/unit/webhook-input.test.ts fails when the two differ.
  */
-export const DELIVERY_LOG_RETENTION_DAYS: number | null = null;
+export const DELIVERY_LOG_RETENTION_DAYS: number | null = 30;
 
 /** What one entry stores of the request and of the answer (lib/webhooks.ts). */
 export const DELIVERY_LOG_REQUEST_CHARS = 8000;

@@ -21,6 +21,8 @@ import {
   withMaskedSecret,
 } from "@/app/api/admin/webhooks/_lib/input";
 import { API_ERRORS } from "@/lib/api-errors";
+import { WEBHOOK_DELIVERY_RETENTION_DAYS } from "@/lib/webhooks";
+import { DELIVERY_LOG_RETENTION_DAYS } from "@/lib/webhook-delivery-text";
 
 const VALID = { name: "Kasse", url: "https://hooks.example.com/platzeo", events: ["reservation.created"] };
 
@@ -172,5 +174,13 @@ describe("parseWebhookInput", () => {
     const { body } = await refused({ url: "https://localhost/x" }, "update");
     expect(body.code).toBe("WEBHOOK_URL_NOT_PUBLIC");
     expect((await refused({ name: "   " }, "update")).body.errors.name).toBe("Bitte geben Sie einen Namen ein.");
+  });
+});
+
+describe("what the page says about the delivery log", () => {
+  it("names the retention the nightly prune applies", () => {
+    // The page cannot import lib/webhooks.ts (it loads the database), so it
+    // has the number a second time.
+    expect(DELIVERY_LOG_RETENTION_DAYS).toBe(WEBHOOK_DELIVERY_RETENTION_DAYS);
   });
 });
