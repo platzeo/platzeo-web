@@ -900,10 +900,11 @@ export function BookingForm({
         <div className="space-y-6">
           {/* Party size */}
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">
+            <p id={`${uid}-party-label`} className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">
               {t.persons}
             </p>
             <PartySizePicker
+              labelledBy={`${uid}-party-label`}
               variant={guestCountStyle ?? "buttons"}
               value={booking.partySize}
               max={maxPartySize}
@@ -1015,10 +1016,11 @@ export function BookingForm({
                 </div>
               ) : (
                 <>
-                  <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">
+                  <p id={`${uid}-time-label`} className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">
                     {t.time}
                   </p>
                   <TimeSlotPicker
+                    labelledBy={`${uid}-time-label`}
                     variant={timeSlotStyle ?? "buttons"}
                     slots={slots.filter((s) => s.available).map((s) => s.time)}
                     value={booking.time}
@@ -1431,7 +1433,10 @@ function PartySizePicker({
   max,
   onChange,
   t,
+  labelledBy,
 }: {
+  /** The heading above the picker: it names the select and the groups. */
+  labelledBy: string;
   variant: "buttons" | "dropdown" | "stepper";
   value: number;
   max: number;
@@ -1441,6 +1446,7 @@ function PartySizePicker({
   if (variant === "dropdown") {
     return (
       <select
+        aria-labelledby={labelledBy}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
         className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent appearance-none cursor-pointer"
@@ -1456,7 +1462,7 @@ function PartySizePicker({
 
   if (variant === "stepper") {
     return (
-      <div className="inline-flex items-center gap-3 bg-[var(--color-surface-container)] rounded-md px-3 py-1.5">
+      <div role="group" aria-labelledby={labelledBy} className="inline-flex items-center gap-3 bg-[var(--color-surface-container)] rounded-md px-3 py-1.5">
         <button
           type="button"
           aria-label={t.fewerPersons}
@@ -1484,7 +1490,7 @@ function PartySizePicker({
 
   // default: buttons
   return (
-    <div className="flex items-center gap-2 flex-wrap">
+    <div role="group" aria-labelledby={labelledBy} className="flex items-center gap-2 flex-wrap">
       {Array.from({ length: max }, (_, i) => i + 1).map((n) => (
         <button
           key={n}
@@ -1513,7 +1519,9 @@ function TimeSlotPicker({
   value,
   onChange,
   t,
+  labelledBy,
 }: {
+  labelledBy: string;
   variant: "buttons" | "dropdown" | "list";
   slots: string[];
   value: string;
@@ -1525,6 +1533,7 @@ function TimeSlotPicker({
   if (variant === "dropdown") {
     return (
       <select
+        aria-labelledby={labelledBy}
         value={value}
         onChange={(e) => { if (e.target.value) onChange(e.target.value); }}
         className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent appearance-none cursor-pointer"
@@ -1541,7 +1550,7 @@ function TimeSlotPicker({
 
   if (variant === "list") {
     return (
-      <div className="flex flex-col gap-2">
+      <div role="group" aria-labelledby={labelledBy} className="flex flex-col gap-2">
         {slots.map((time) => (
           <button
             key={time}
@@ -1564,7 +1573,7 @@ function TimeSlotPicker({
 
   // default: buttons
   return (
-    <div className="flex flex-wrap gap-2">
+    <div role="group" aria-labelledby={labelledBy} className="flex flex-wrap gap-2">
       {slots.map((time) => (
         <button
           key={time}
