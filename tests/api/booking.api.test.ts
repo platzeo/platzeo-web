@@ -117,11 +117,12 @@ describe("guest booking through the public API", () => {
     expect((await reserve("gibt-es-nicht", guest())).status).toBe(404);
   });
 
-  it("refuses bookings for a paused booking page, a suspended restaurant and an expired trial", async () => {
+  // Trial, subscription and quota close online booking through the billing
+  // gate of the organisation; tests/api/billing-quota.api.test.ts covers those.
+  it("refuses bookings for a switched-off booking page and a suspended restaurant", async () => {
     const paused = await createBookableRestaurant({ bookingPageActive: false });
     const suspended = await createBookableRestaurant({ status: "suspended" });
-    const expired = await createBookableRestaurant({ status: "trial", trialEndsAt: new Date(Date.now() - 60_000) });
-    for (const { restaurant } of [paused, suspended, expired]) {
+    for (const { restaurant } of [paused, suspended]) {
       const res = await reserve(restaurant.slug, guest());
       expect(res.status, restaurant.status).toBe(403);
       expect(res.json<{ code: string }>().code).toBe("BOOKING_DISABLED");

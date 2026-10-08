@@ -1,4 +1,4 @@
-import { uniqueEmail, uniqueSlug } from "../helpers/env";
+import { tenantUrl, uniqueEmail, uniqueSlug } from "../helpers/env";
 import { mailLink, toTestUrl, waitForMail } from "../helpers/mailpit";
 import { expect, expectNoHorizontalOverflow, knownBug, test, type Page } from "./fixtures";
 
@@ -69,21 +69,35 @@ test("the form keeps the owner on step 1 until name and address are valid", asyn
   await expect(page.getByPlaceholder("Bella Italia Mitte")).toHaveCount(0);
 });
 
-test("an address that is already registered sends the owner back to step 1", async ({ page }) => {
+// Signup does not reveal whether an address has an account: the second
+// attempt ends on the same screen, creates nothing and mails the owner.
+test("signing up again with a registered address looks the same and tells the owner by mail", async ({ page }) => {
   const email = uniqueEmail("twice");
   await signUp(page, email, uniqueSlug("erste"));
+
+  const second = uniqueSlug("zweite");
+  await signUp(page, email, second);
+  await waitForMail({ to: email, subject: "Sie haben bereits ein platzeo-Konto" });
+
+  const response = await page.goto(tenantUrl(second));
+  expect(response?.status()).toBe(404);
+});
+
+test("a slug that is taken sends the owner back to step 2", async ({ page }) => {
+  const slug = uniqueSlug("vergeben");
+  await signUp(page, uniqueEmail("first"), slug);
 
   await page.goto("/signup");
   await page.getByPlaceholder("Maria", { exact: true }).fill("Maria");
   await page.getByPlaceholder("Müller", { exact: true }).fill("Müller");
-  await page.getByPlaceholder("maria@restaurant.de").fill(email);
+  await page.getByPlaceholder("maria@restaurant.de").fill(uniqueEmail("second"));
   await page.getByRole("button", { name: "Weiter", exact: true }).click();
   await page.getByPlaceholder("Bella Italia Mitte").fill("Zweites Lokal");
-  await page.getByPlaceholder("bella-italia-mitte").fill(uniqueSlug("zweite"));
+  await page.getByPlaceholder("bella-italia-mitte").fill(slug);
   await page.getByRole("button", { name: /Einstellungen überspringen/ }).click();
 
-  await expect(page.getByText("Diese E-Mail wird bereits verwendet.")).toBeVisible();
-  await expect(page.getByPlaceholder("maria@restaurant.de")).toHaveValue(email);
+  await expect(page.getByText("Dieser URL-Slug ist bereits vergeben.")).toBeVisible();
+  await expect(page.getByPlaceholder("bella-italia-mitte")).toHaveValue(slug);
 });
 
 // After signup nothing forwards anywhere: the account has no password yet

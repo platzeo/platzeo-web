@@ -172,15 +172,24 @@ export async function createOwnedRestaurant(
 
 // ─── Token-based access ─────────────────────────────────────────────
 
+/** The scopes the admin UI gives a new API key. */
+export const DEFAULT_API_KEY_SCOPES = ["api.restaurants.read", "api.availability.read"];
+
 /**
  * A public API key (`X-API-Key`) for a restaurant, as the admin UI would
- * issue it. Returns the plain key; only its hash is stored.
+ * issue it. Returns the plain key; only its hash is stored. Pass `scopes`
+ * (permission keys from lib/permissions/catalogue.ts) to model a narrower or
+ * wider key; `[]` is a key that may do nothing.
  */
-export async function createApiKey(userId: string, restaurantId: string): Promise<string> {
+export async function createApiKey(
+  userId: string,
+  restaurantId: string,
+  scopes: string[] = DEFAULT_API_KEY_SCOPES,
+): Promise<string> {
   const key = `plz_live_${token(24)}`;
   await db
     .insert(schema.apiKeys)
-    .values({ userId, restaurantId, key: sha256(key), name: "Test key" });
+    .values({ userId, restaurantId, key: sha256(key), name: "Test key", scopes });
   return key;
 }
 

@@ -137,6 +137,9 @@ describe("ways to authenticate", () => {
     expect(res.status, res.body).toBe(200);
     expect(res.json<{ slug: string }[]>().map((r) => r.slug)).toEqual([home.restaurant.slug]);
 
+    const withoutScopes = await createApiKey(home.owner.user.id, home.restaurant.id, []);
+    expect((await apiKeyRequest(withoutScopes, "/api/v1/restaurants")).status).toBe(403);
+
     expect((await apiKeyRequest(`${key}x`, "/api/v1/restaurants")).status).toBe(401);
     expect((await request("/api/v1/restaurants")).status).toBe(401);
     expect((await apiKeyRequest(key, "/api/admin/restaurant")).status).toBe(401);
