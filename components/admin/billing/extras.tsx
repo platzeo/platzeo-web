@@ -25,8 +25,8 @@ import {
 } from "./shared";
 
 const cellHead =
-  "px-3 py-2 text-left text-xs font-medium text-[var(--color-on-surface-variant)] first:pl-0 last:pr-0";
-const cell = "px-3 py-2 text-sm text-[var(--color-on-surface)] first:pl-0 last:pr-0";
+  "px-2 py-2 text-left text-xs font-medium text-[var(--color-on-surface-variant)] sm:px-3";
+const cell = "px-2 py-2 text-sm text-[var(--color-on-surface)] sm:px-3";
 
 // ── Reservation packs ────────────────────────────────────────────────
 
@@ -135,7 +135,7 @@ export function PacksSection({
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.id} className="odd:bg-[var(--color-surface-container-low)]">
-                    <td className={`${cell} whitespace-nowrap pl-2 first:pl-2`}>{formatDate(row.createdAt)}</td>
+                    <td className={`${cell} whitespace-nowrap`}>{formatDate(row.createdAt)}</td>
                     <td className={cell}>
                       {ledgerReasonLabel(row.reason)}
                       {row.reason === "admin" && row.note ? `: ${row.note}` : ""}
@@ -143,7 +143,7 @@ export function PacksSection({
                     <td className={`${cell} text-right tabular-nums`}>
                       {row.delta > 0 ? `+${row.delta}` : `−${Math.abs(row.delta)}`}
                     </td>
-                    <td className={`${cell} pr-2 text-right tabular-nums last:pr-2`}>{row.balanceAfter}</td>
+                    <td className={`${cell} text-right tabular-nums`}>{row.balanceAfter}</td>
                   </tr>
                 ))}
               </tbody>
@@ -323,7 +323,7 @@ export function PaymentSection({
                     const link = inv.status === "open" ? inv.hostedUrl ?? inv.pdfUrl : inv.pdfUrl ?? inv.hostedUrl;
                     return (
                       <tr key={inv.id} className="odd:bg-[var(--color-surface-container-low)]">
-                        <td className={`${cell} whitespace-nowrap pl-2 first:pl-2`}>{formatDate(inv.createdAt)}</td>
+                        <td className={`${cell} whitespace-nowrap`}>{formatDate(inv.createdAt)}</td>
                         <td className={cell}>{inv.number ?? "–"}</td>
                         <td className={`${cell} whitespace-nowrap text-right tabular-nums`}>
                           {formatAmount(inv.totalCents, inv.currency)}
@@ -334,7 +334,7 @@ export function PaymentSection({
                             ? ` (${formatAmount(inv.amountDueCents, inv.currency)})`
                             : ""}
                         </td>
-                        <td className={`${cell} pr-2 text-right last:pr-2`}>
+                        <td className={`${cell} text-right`}>
                           {link && (
                             <a
                               href={link}

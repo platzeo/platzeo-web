@@ -38,6 +38,8 @@ const section = (page: Page, id: string) => page.locator(`section#${id}`);
 async function evidence(page: Page, name: string): Promise<void> {
   const dir = process.env.BILLING_SHOTS;
   if (!dir) return;
+  // Always after the overflow check: unrolling the page widens a phone's
+  // layout viewport, and that outlasts the style.
   // The admin scrolls inside a column; let it grow so the shot shows all of it.
   const style = await page.addStyleTag({
     content: ".h-screen{height:auto!important;min-height:100vh}.overflow-y-auto{overflow:visible!important}",
@@ -84,8 +86,8 @@ test("trial: end date, what happens then, and choosing a plan without Stripe", a
     "Die Zahlungsabwicklung ist derzeit nicht verfügbar. Bitte versuchen Sie es später erneut.",
   );
 
-  await evidence(page, "trial");
   await expectNoHorizontalOverflow(page);
+  await evidence(page, "trial");
   expect(unexpected(issues, [503])).toEqual([]);
 });
 
@@ -120,8 +122,8 @@ test("active: plan and price, next charge, usage against the quota, cancel in tw
   await cancel.getByRole("button", { name: `Zum ${berlinDate(renews)} kündigen` }).click();
   await expect(cancel.getByRole("alert")).toContainText("Die Zahlungsabwicklung ist derzeit nicht verfügbar");
 
-  await evidence(page, "active");
   await expectNoHorizontalOverflow(page);
+  await evidence(page, "active");
   expect(unexpected(issues, [503])).toEqual([]);
 });
 
@@ -177,8 +179,8 @@ test("upgrade shows the prorated amount first, downgrade the date and the restau
 
   // Nothing was changed for real: the stub answered.
   expect((await orgRow(org.id)).plan).toBe("pro");
-  await evidence(page, "downgrade-preview");
   await expectNoHorizontalOverflow(page);
+  await evidence(page, "downgrade-preview");
   expect(unexpected(issues)).toEqual([]);
 });
 
@@ -204,8 +206,8 @@ test("pending downgrade: the owner chooses which restaurant stays online", async
   // This route needs no Stripe: the choice is stored.
   expect((await orgRow(org.id)).pendingKeepRestaurants).toEqual([restaurants[1].restaurant.id]);
 
-  await evidence(page, "pending-downgrade");
   await expectNoHorizontalOverflow(page);
+  await evidence(page, "pending-downgrade");
   expect(unexpected(issues)).toEqual([]);
 });
 
@@ -227,8 +229,8 @@ test("past due: the date online booking pauses, on the page and in the notice", 
   await expect(notice).toHaveAttribute("data-billing-notice", "past_due");
   await expect(notice).toContainText(`wird die Online-Reservierung am ${berlinDate(inDays(9))} pausiert`);
   await expect(notice).toHaveCount(1);
-  await evidence(page, "past-due-notice");
   await expectNoHorizontalOverflow(page);
+  await evidence(page, "past-due-notice");
   await notice.getByRole("link", { name: "Zur Abrechnung" }).click();
   await expect(page).toHaveURL(/\/admin\/billing$/);
   expect(unexpected(issues)).toEqual([]);
@@ -249,8 +251,8 @@ test("paused after the trial: why, what guests see, and what staff without billi
   await expect(plan).toContainText("alle Daten bleiben erhalten");
   await expect(plan).toContainText(`noch bis ${berlinDate(inDays(4))} Reservierungen von Hand eintragen`);
   await expect(section(page, "plans").getByRole("button", { name: "Starter buchen" })).toBeVisible();
-  await evidence(page, "paused");
   await expectNoHorizontalOverflow(page);
+  await evidence(page, "paused");
 
   await page.goto("/admin/settings");
   await expect(page.locator("[data-billing-notice]")).toContainText("Die Testphase ist abgelaufen: Die Online-Reservierung ist pausiert.");
@@ -286,8 +288,8 @@ test("cancelled to the period end: the date, and taking the cancellation back", 
 
   await plan.getByRole("button", { name: "Kündigung zurücknehmen" }).click();
   await expect(plan.getByRole("alert")).toContainText("Die Zahlungsabwicklung ist derzeit nicht verfügbar");
-  await evidence(page, "cancelling");
   await expectNoHorizontalOverflow(page);
+  await evidence(page, "cancelling");
   expect(unexpected(issues, [503])).toEqual([]);
 });
 
@@ -311,8 +313,8 @@ test("ended subscription: data and pack credits are kept, a new plan can be book
   await expect(section(page, "packs")).toContainText("Guthaben: 20 Reservierungen");
   await expect(section(page, "packs")).toContainText("Pakete können Sie kaufen, sobald ein Abonnement läuft.");
   await expect(section(page, "plans").getByRole("button", { name: "Starter buchen" })).toBeVisible();
-  await evidence(page, "ended");
   await expectNoHorizontalOverflow(page);
+  await evidence(page, "ended");
   expect(unexpected(issues)).toEqual([]);
 });
 
@@ -332,8 +334,8 @@ test("exempt: no charge, no limit, nothing to buy", async ({ page, context, issu
   await page.goto("/admin/settings");
   await expect(page.getByRole("heading", { name: "Einstellungen", level: 1 })).toBeVisible();
   await expect(page.locator("[data-billing-notice]")).toHaveCount(0);
-  await evidence(page, "exempt");
   await expectNoHorizontalOverflow(page);
+  await evidence(page, "exempt");
   expect(unexpected(issues)).toEqual([]);
 });
 
@@ -352,8 +354,8 @@ test("quota used up: grace with what guests see afterwards, then the stop", asyn
   await expect(packs.getByRole("combobox")).toContainText("3 Pakete: 150 Reservierungen, 30 €");
   await packs.getByRole("button", { name: "Weiter zur Zahlung" }).click();
   await expect(packs.getByRole("alert")).toContainText("Die Zahlungsabwicklung ist derzeit nicht verfügbar");
-  await evidence(page, "grace");
   await expectNoHorizontalOverflow(page);
+  await evidence(page, "grace");
 
   await page.goto("/admin/settings");
   await expect(page.locator("[data-billing-notice]")).toHaveAttribute("data-billing-notice", "quota_grace");
@@ -390,8 +392,8 @@ test("pack credits: balance, use this month and the ledger", async ({ page, cont
   await expect(table.getByRole("row")).toHaveCount(16);
   await expect(table).toContainText("Paket gekauft");
   await expect(table.getByRole("row").last()).toContainText("+50");
-  await evidence(page, "packs");
   await expectNoHorizontalOverflow(page);
+  await evidence(page, "packs");
 
   await page.goto("/admin/settings");
   await expect(page.locator("[data-billing-notice]")).toHaveAttribute("data-billing-notice", "quota_100");
@@ -413,8 +415,8 @@ test("a restaurant over the plan limit is named as offline", async ({ page, cont
     "Online-Reservierung pausiert, weil der Tarif nur 1 Restaurant umfasst",
   );
   await expect(list).toContainText("kommen mit einem höheren Tarif sofort zurück");
-  await evidence(page, "over-limit");
   await expectNoHorizontalOverflow(page);
+  await evidence(page, "over-limit");
   expect(unexpected(issues)).toEqual([]);
 });
 
@@ -455,8 +457,8 @@ test("invoices: a clear message without Stripe, the list with it (Stripe answer 
   await expect(paid).toContainText("12,90 €");
   await expect(paid.getByRole("link", { name: /PDF/ })).toHaveAttribute("href", "https://pay.stripe.com/invoice/in_1/pdf");
   await expect(section(page, "payment")).toContainText("Ältere Rechnungen finden Sie im Kundenportal.");
-  await evidence(page, "invoices");
   await expectNoHorizontalOverflow(page);
+  await evidence(page, "invoices");
   expect(unexpected(issues, [503])).toEqual([]);
 });
 
@@ -525,13 +527,13 @@ test("accounting reads the page; a manager has neither the entry nor the page", 
   await expect(section(page, "plan")).toContainText("8 € pro Monat");
   await expect(section(page, "usage")).toContainText("12 von 50");
   await expect(section(page, "packs")).toContainText("Guthaben: 50 Reservierungen");
-  await expect(section(page, "payment").getByRole("heading", { name: "Rechnungen" })).toBeVisible();
+  await expect(section(page, "payment").getByRole("heading", { name: "Rechnungen", exact: true })).toBeVisible();
   // Not one control that changes anything.
   await expect(section(page, "cancel")).toHaveCount(0);
   await expect(page.getByRole("main").getByRole("button")).toHaveCount(0);
   await expect(page.getByRole("main").getByRole("combobox")).toHaveCount(0);
-  await evidence(page, "accountant");
   await expectNoHorizontalOverflow(page);
+  await evidence(page, "accountant");
   expect(unexpected(issues)).toEqual([]);
 
   const other = await browser.newContext({ viewport: page.viewportSize() ?? undefined, locale: "de-DE" });
