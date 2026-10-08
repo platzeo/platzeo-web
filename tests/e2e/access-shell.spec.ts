@@ -100,9 +100,13 @@ async function world() {
 /** On a phone the sidebar is behind the menu button. */
 async function openSidebar(page: Page) {
   if ((page.viewportSize()?.width ?? 1440) >= 768) return;
-  const menu = page.locator("header button").first();
-  await menu.click();
-  await expect(page.getByRole("button", { name: "Menü schließen" })).toBeVisible();
+  // A page that has just switched restaurants renders once more and closes a
+  // menu opened too early, so open it until it stays open.
+  await expect(async () => {
+    const open = page.getByRole("button", { name: "Menü öffnen" });
+    if (await open.isVisible()) await open.click();
+    await expect(page.getByRole("button", { name: "Menü schließen" })).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 15000 });
 }
 
 function sidebar(page: Page) {
@@ -287,11 +291,14 @@ test("an organisation owner: no restaurant chosen, then inside one with owner ri
   // The page offers the organisation's restaurants.
   await page.getByRole("button", { name: new RegExp(restaurant.name) }).click();
   await page.waitForURL(/\/admin\/dashboard$/);
+  // The address is the same as before the choice: wait until the page of the
+  // restaurant has replaced the empty one before opening the menu.
+  await expect(page.getByRole("heading", { name: "Kein Restaurant ausgewählt" })).toBeHidden();
+  await page.waitForLoadState("networkidle");
   await openSidebar(page);
   await expect(page.getByTestId("sidebar-role")).toContainText("Organisationsinhaber");
   await expect(page.getByTestId("sidebar-role")).toContainText("Inhaberrechte über Ihre Organisation");
-  const offered = await navLabels(page);
-  for (const label of ALL_NAV) expect(offered).toContain(label);
+  await expect.poll(() => navLabels(page)).toEqual(expect.arrayContaining([...ALL_NAV]));
   await snap(page, "orgowner-inside");
 
   await page.goto("/admin/settings?tab=account");
