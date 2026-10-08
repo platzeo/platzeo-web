@@ -16,14 +16,29 @@ import {
   Trash2,
   ChevronRight,
   History,
+  SlidersHorizontal,
   X,
 } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { Button } from "@/components/ui/button";
+import { useAccess } from "@/components/access-provider";
+import { DeviceAccessChooser, deviceScopeLabel } from "@/components/admin/access/device-access";
+import { PermissionSummary } from "@/components/admin/access/permission-picker";
+import { accessRequest } from "@/components/admin/access/request";
+import type { TeamData } from "@/components/admin/access/team-page";
+import { sanitizePermissions, type Permission } from "@/lib/permissions/catalogue";
+import {
+  DEVICE_NEVER,
+  DEVICE_PERMISSION_LIST,
+  effectiveDevicePermissions,
+} from "@/lib/permissions/describe";
 
+/** A team member as this page needs it; from GET /api/admin/team. */
 interface TeamMember {
   userId: string;
   role: string;
+  roleLabel: string;
+  customRole: { id: string; name: string } | null;
   firstName: string;
   lastName: string;
   email: string;
@@ -37,6 +52,9 @@ interface Device {
   model: string;
   appVersion: string;
   fingerprint: string;
+  /** The set the device is limited to; null: everything its person's role allows on a device. */
+  permissions: unknown;
+  roleLabel: string;
   locked: boolean;
   lockedReason: string | null;
   lastSeenAt: string | null;
@@ -63,14 +81,22 @@ interface SessionRow {
   active: boolean;
 }
 
-const ROLE_LABELS: Record<string, string> = {
-  platform_admin: "Platform Admin",
-  org_owner: "Organisation",
-  restaurant_owner: "Inhaber",
-  manager: "Manager",
-  host: "Gastgeber",
-  viewer: "Nur Lesen",
-};
+/** The stored set of a device as the pickers need it. */
+function storedSet(device: Device): Permission[] | null {
+  return device.permissions === null || device.permissions === undefined
+    ? null
+    : sanitizePermissions(device.permissions);
+}
+
+/** Visible keyboard focus on the page's own controls. */
+const FOCUS_RING =
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-surface-container-low)]";
+
+const ERROR_FALLBACK = "Das hat nicht funktioniert. Bitte versuchen Sie es erneut.";
+
+function messageOf(err: unknown): string {
+  return err instanceof Error && err.message ? err.message : ERROR_FALLBACK;
+}
 
 function relativeTime(iso: string | null): string {
   if (!iso) return "Noch nie";
@@ -86,7 +112,19 @@ function relativeTime(iso: string | null): string {
 }
 
 export default function StaffAppPage() {
+  const { can, overview } = useAccess();
+  const mayPair = can("devices.pair");
+  const mayManage = can("devices.manage");
+  // Roles with their permissions, to show what a device ends up with.
+  const [team, setTeam] = useState<TeamData | null>(null);
   const [members, setMembers] = useState<TeamMember[]>([]);
+  // The member a new device is being set up for, and the device whose set is edited.
+  const [pairingFor, setPairingFor] = useState<string | null>(null);
+  const [editingAccess, setEditingAccess] = useState<string | null>(null);
+  const [accessSaving, setAccessSaving] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
   const [devices, setDevices] = useState<Device[]>([]);
   // `loading` = first load only (full spinner); `refreshing` = silent
   // background refetch after a mutation (list + selection stay put).
@@ -187,12 +225,34 @@ export default function StaffAppPage() {
     if (initial) setLoading(true);
     else setRefreshing(true);
     try {
-      const [teamRes, devicesRes] = await Promise.all([
-        fetch("/api/admin/staff-app/team", { credentials: "include" }),
+      const [teamData, devicesRes] = await Promise.all([
+        // The full team list: it carries each role's permissions, which the
+        // device summaries and the guard rails below need.
+        can("staff.read") ? accessRequest<TeamData>("/api/admin/team").catch(() => null) : null,
         fetch("/api/admin/staff-app/devices", { credentials: "include" }),
       ]);
-      if (teamRes.ok) setMembers((await teamRes.json()).members);
-      if (devicesRes.ok) setDevices((await devicesRes.json()).devices);
+      const deviceRows: Device[] = devicesRes.ok ? (await devicesRes.json()).devices : [];
+      if (devicesRes.ok) setDevices(deviceRows);
+      if (teamData) {
+        setTeam(teamData);
+        setMembers(teamData.members);
+      } else if (devicesRes.ok) {
+        // Without access to the team list: the people who have a device.
+        const seen = new Map<string, TeamMember>();
+        for (const d of deviceRows) {
+          if (seen.has(d.userId)) continue;
+          seen.set(d.userId, {
+            userId: d.userId,
+            role: d.userRole,
+            roleLabel: d.roleLabel,
+            customRole: null,
+            firstName: d.firstName,
+            lastName: d.lastName,
+            email: d.email,
+          });
+        }
+        setMembers([...seen.values()]);
+      }
       loadedRef.current = true;
     } finally {
       if (initial) setLoading(false);
@@ -200,29 +260,64 @@ export default function StaffAppPage() {
     }
   }
 
-  async function generateQr(userId: string) {
+  // What the new device was set up with, for "Neu generieren".
+  const lastPairing = useRef<Permission[] | null>(null);
+
+  async function generateQr(userId: string, permissions: Permission[] | null) {
+    lastPairing.current = permissions;
     setGenerating(true);
     setSelectedUser(userId);
     setReauthDevice(null);
     setQrData(null);
     setScanSuccess(null);
+    setActionError(null);
+    setNotice(null);
     try {
-      const res = await fetch("/api/admin/staff-app/generate", {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId }),
+      const data = await accessRequest<QrData>("/api/admin/staff-app/generate", {
+        json: { userId, permissions },
       });
-      if (!res.ok) throw new Error();
-      const data: QrData = await res.json();
+      setPairingFor(null);
       setQrData(data);
       setQrIssuedAt(Date.now());
       setTimeLeft(Math.floor((new Date(data.expiresAt).getTime() - Date.now()) / 1000));
-    } catch {
-      alert("Fehler beim Generieren des QR-Codes");
+    } catch (err) {
+      setActionError(messageOf(err));
     } finally {
       setGenerating(false);
     }
+  }
+
+  /** Change what a paired device may do (decision R8). */
+  async function saveDeviceAccess(device: Device, permissions: Permission[] | null) {
+    setAccessSaving(true);
+    setActionError(null);
+    try {
+      await accessRequest(`/api/admin/staff-app/devices/${device.id}`, {
+        method: "PATCH",
+        json: { permissions },
+      });
+      setEditingAccess(null);
+      setNotice(
+        `${device.name || "Das Gerät"} arbeitet ab der nächsten Anfrage mit dem Umfang „${deviceScopeLabel(permissions)}“.`,
+      );
+      await load();
+    } catch (err) {
+      setActionError(messageOf(err));
+    } finally {
+      setAccessSaving(false);
+    }
+  }
+
+  function selectMember(userId: string) {
+    setSelectedUser(userId);
+    setPairingFor(null);
+    setEditingAccess(null);
+    setActionError(null);
+    setNotice(null);
+    // On a phone the details are below the list.
+    window.setTimeout(() => {
+      if (window.innerWidth < 1024) detailRef.current?.scrollIntoView({ block: "start" });
+    }, 0);
   }
 
   async function reauthenticateDevice(device: Device) {
@@ -241,21 +336,20 @@ export default function StaffAppPage() {
     setReauthDevice(device);
     setQrData(null);
     setScanSuccess(null);
+    setPairingFor(null);
+    setEditingAccess(null);
+    setActionError(null);
+    setNotice(null);
     try {
-      const res = await fetch("/api/admin/staff-app/generate", {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ deviceId: device.id }),
+      const data = await accessRequest<QrData>("/api/admin/staff-app/generate", {
+        json: { deviceId: device.id },
       });
-      if (!res.ok) throw new Error();
-      const data: QrData = await res.json();
       setQrData(data);
       setQrIssuedAt(Date.now());
       setTimeLeft(Math.floor((new Date(data.expiresAt).getTime() - Date.now()) / 1000));
-    } catch {
+    } catch (err) {
       setReauthDevice(null);
-      alert("Fehler beim Generieren des QR-Codes");
+      setActionError(messageOf(err));
     } finally {
       setGenerating(false);
     }
@@ -352,29 +446,52 @@ export default function StaffAppPage() {
   const selectedMember = members.find((m) => m.userId === selectedUser);
   const selectedDevices = selectedUser ? devicesByUser.get(selectedUser) ?? [] : [];
 
+  // What the selected person's role holds here; null when the team list
+  // (and with it the roles) is not open to the signed-in person.
+  const selectedRolePermissions: Permission[] | null = useMemo(() => {
+    if (!team || !selectedMember) return null;
+    if (selectedMember.customRole) {
+      return team.customRoles.find((r) => r.id === selectedMember.customRole!.id)?.permissions ?? [];
+    }
+    return team.roles.find((r) => r.key === selectedMember.role)?.permissions ?? [];
+  }, [team, selectedMember]);
+
+  // Nobody pairs a device for somebody who holds more than they do: the
+  // device would lend them those rights. The server refuses it too.
+  const aboveMe =
+    selectedRolePermissions !== null &&
+    selectedRolePermissions.some((p) => !overview.permissions.includes(p));
+  const selectedName = selectedMember
+    ? `${selectedMember.firstName} ${selectedMember.lastName}`.trim()
+    : "";
+
   return (
     <>
-      <AdminHeader title="Staff App" subtitle="Benutzer, Geräte und Sitzungen verwalten" />
+      <AdminHeader title="Staff App" subtitle="Geräte des Teams und was sie dürfen" />
 
-      <div className="p-6 space-y-6 max-w-6xl">
-        <div className="bg-[var(--color-surface-container-low)] rounded-xl p-6 flex gap-4 items-start">
-          <div className="w-10 h-10 rounded-lg bg-[var(--color-primary)] flex items-center justify-center shrink-0">
+      <div className="p-4 sm:p-6 space-y-6 max-w-6xl">
+        <div className="bg-[var(--color-surface-container-low)] rounded-xl p-5 sm:p-6 flex gap-4 items-start">
+          <div className="w-10 h-10 rounded-lg bg-[var(--color-primary)] hidden sm:flex items-center justify-center shrink-0">
             <Smartphone className="w-5 h-5 text-[var(--color-on-primary)]" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h3 className="font-semibold text-[var(--color-on-surface)] mb-1">
               Staff App verwalten
             </h3>
-            <p className="text-sm text-[var(--color-on-surface-variant)]">
-              Wählen Sie einen Mitarbeiter, um dessen Geräte zu sehen, einzelne Geräte zu
-              sperren, Sitzungen einzusehen oder ein neues Tablet per QR-Code anzumelden.
+            <p className="text-sm leading-relaxed text-[var(--color-on-surface-variant)] max-w-3xl">
+              Wählen Sie eine Person, um ihre Geräte zu sehen, ein Tablet oder Handy per QR-Code
+              anzumelden und festzulegen, was es darf. Ein Gerät arbeitet immer mit der Rolle der
+              Person, für die es gekoppelt ist, und kann nie mehr als sie.
+            </p>
+            <p className="mt-2 text-sm leading-relaxed text-[var(--color-on-surface-variant)] max-w-3xl">
+              {DEVICE_NEVER}
             </p>
           </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-6">
           {/* Team list */}
-          <div className="bg-[var(--color-surface-container-low)] rounded-xl p-4">
+          <div className="bg-[var(--color-surface-container-low)] rounded-xl p-4 self-start">
             <h3 className="font-semibold text-[var(--color-on-surface)] mb-3 px-2 flex items-center gap-2">
               Team
               {refreshing && (
@@ -387,7 +504,7 @@ export default function StaffAppPage() {
               </div>
             ) : members.length === 0 ? (
               <p className="text-sm text-[var(--color-on-surface-variant)] p-3">
-                Keine Mitarbeiter. Laden Sie zuerst Teammitglieder ein.
+                Noch niemand im Team. Laden Sie zuerst unter Einstellungen, Team jemanden ein.
               </p>
             ) : (
               <div className="space-y-1">
@@ -398,14 +515,15 @@ export default function StaffAppPage() {
                   return (
                     <button
                       key={m.userId}
-                      onClick={() => setSelectedUser(m.userId)}
-                      className={`w-full flex items-center gap-3 p-2.5 rounded-lg text-left cursor-pointer transition-colors ${
+                      onClick={() => selectMember(m.userId)}
+                      aria-pressed={active}
+                      className={`w-full flex items-center gap-3 p-2.5 rounded-lg text-left cursor-pointer transition-colors ${FOCUS_RING} ${
                         active
                           ? "bg-[var(--color-primary-container)] text-[var(--color-on-primary-container)]"
                           : "hover:bg-[var(--color-surface-container)] text-[var(--color-on-surface)]"
                       }`}
                     >
-                      <div className="w-9 h-9 rounded-full bg-[var(--color-surface-container-highest)] flex items-center justify-center shrink-0">
+                      <div className="w-9 h-9 rounded-full bg-[var(--color-surface-container-highest)] text-[var(--color-on-surface)] flex items-center justify-center shrink-0">
                         <span className="text-sm font-medium">
                           {m.firstName[0]}
                           {m.lastName[0]}
@@ -415,8 +533,8 @@ export default function StaffAppPage() {
                         <div className="font-medium text-sm truncate">
                           {m.firstName} {m.lastName}
                         </div>
-                        <div className="text-xs opacity-60">
-                          {ROLE_LABELS[m.role] ?? m.role}
+                        <div className="text-xs opacity-75 truncate">
+                          {m.roleLabel}
                           {count > 0 && (
                             <>
                               {" · "}
@@ -435,33 +553,101 @@ export default function StaffAppPage() {
           </div>
 
           {/* Right pane */}
-          <div className="space-y-6 min-w-0">
+          <div className="space-y-6 min-w-0 scroll-mt-4" ref={detailRef}>
             {!selectedMember ? (
               <div className="bg-[var(--color-surface-container-low)] rounded-xl p-12 flex flex-col items-center text-center gap-3 text-[var(--color-on-surface-variant)]">
                 <Smartphone className="w-10 h-10 opacity-30" />
-                <p className="text-sm">
-                  Wählen Sie links einen Mitarbeiter.
-                </p>
+                <p className="text-sm">Wählen Sie eine Person aus dem Team.</p>
               </div>
             ) : (
               <>
-                <div className="bg-[var(--color-surface-container-low)] rounded-xl p-6">
+                <div className="bg-[var(--color-surface-container-low)] rounded-xl p-5 sm:p-6">
                   <div className="flex items-start justify-between gap-4 flex-wrap">
-                    <div>
-                      <h3 className="font-semibold text-[var(--color-on-surface)]">
-                        {selectedMember.firstName} {selectedMember.lastName}
+                    <div className="min-w-0">
+                      <h3 className="font-semibold text-[var(--color-on-surface)] break-words">
+                        {selectedName}
                       </h3>
-                      <p className="text-sm text-[var(--color-on-surface-variant)]">
-                        {selectedMember.email} · {ROLE_LABELS[selectedMember.role] ?? selectedMember.role}
+                      <p className="text-sm text-[var(--color-on-surface-variant)] break-all">
+                        {selectedMember.email}
+                      </p>
+                      <p className="text-sm text-[var(--color-on-surface-variant)] break-words">
+                        Rolle in diesem Restaurant: {selectedMember.roleLabel}
                       </p>
                     </div>
-                    <Button onClick={() => generateQr(selectedMember.userId)} disabled={generating}>
-                      <QrCode className="w-4 h-4" />
-                      Neues Gerät anmelden
-                    </Button>
+                    {mayPair && !aboveMe && selectedRolePermissions !== null && pairingFor !== selectedMember.userId && (
+                      <Button
+                        className={FOCUS_RING}
+                        onClick={() => {
+                          setQrData(null);
+                          setReauthDevice(null);
+                          setScanSuccess(null);
+                          setActionError(null);
+                          setNotice(null);
+                          setEditingAccess(null);
+                          setPairingFor(selectedMember.userId);
+                        }}
+                        disabled={generating}
+                      >
+                        <QrCode className="w-4 h-4" />
+                        Neues Gerät anmelden
+                      </Button>
+                    )}
                   </div>
 
-                  {(generating || qrData || scanSuccess) && (
+                  {mayPair && aboveMe && (
+                    <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+                      {selectedName} hat in diesem Restaurant mehr Rechte als Sie. Ein Gerät für
+                      diese Person kann nur koppeln, wer mindestens dieselben Rechte hat.
+                    </p>
+                  )}
+                  {!mayPair && (
+                    <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+                      Sie können die Geräte ansehen. Neue Geräte koppelt, wer in diesem Restaurant
+                      Geräte koppeln darf.
+                    </p>
+                  )}
+
+                  {notice && (
+                    <p
+                      role="status"
+                      className="mt-4 pl-4 text-sm leading-relaxed text-[var(--color-on-surface)]"
+                      style={{ borderLeft: "4px solid var(--color-primary)" }}
+                    >
+                      {notice}
+                    </p>
+                  )}
+                  {actionError && !pairingFor && !editingAccess && (
+                    <p role="alert" className="mt-4 text-sm leading-relaxed text-[var(--color-error)]">
+                      {actionError}
+                    </p>
+                  )}
+
+                  {pairingFor === selectedMember.userId && selectedRolePermissions !== null && (
+                    <div className="mt-6 pt-6 border-t border-[var(--color-outline-variant)]">
+                      <h4 className="text-sm font-semibold text-[var(--color-on-surface)]">
+                        Neues Gerät für {selectedName}
+                      </h4>
+                      <div className="mt-3">
+                        <DeviceAccessChooser
+                          personName={selectedName}
+                          roleLabel={selectedMember.roleLabel}
+                          rolePermissions={selectedRolePermissions}
+                          heldPermissions={overview.permissions}
+                          submitLabel="QR-Code erzeugen"
+                          pendingLabel="Code wird erzeugt …"
+                          pending={generating}
+                          error={actionError}
+                          onSubmit={(permissions) => generateQr(selectedMember.userId, permissions)}
+                          onCancel={() => {
+                            setPairingFor(null);
+                            setActionError(null);
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {!pairingFor && (generating || qrData || scanSuccess) && (
                     <div className="mt-6 pt-6 border-t border-[var(--color-outline-variant)]">
                       {scanSuccess ? (
                         <div className="flex items-start gap-3 rounded-xl bg-[var(--color-primary)] text-[var(--color-on-primary)] p-4">
@@ -494,7 +680,7 @@ export default function StaffAppPage() {
                             {qrImage ? (
                               <img
                                 src={qrImage}
-                                alt="Login QR Code"
+                                alt="QR-Code für die Anmeldung in der Staff App"
                                 width={200}
                                 height={200}
                                 className="block"
@@ -505,19 +691,20 @@ export default function StaffAppPage() {
                               </div>
                             )}
                           </div>
-                          <div className="space-y-3 text-sm">
+                          <div className="space-y-3 text-sm min-w-0">
                             {reauthDevice ? (
                               <p className="text-[var(--color-on-surface-variant)]">
                                 Neuanmeldung für{" "}
                                 <span className="font-medium text-[var(--color-on-surface)]">
                                   {reauthDevice.name || "Unbenanntes Gerät"}
                                 </span>
-                                . Bestehende Berechtigungen bleiben erhalten, aktive
-                                Sitzungen werden beim Scan beendet.
+                                . Was das Gerät darf ({deviceScopeLabel(storedSet(reauthDevice))}),
+                                bleibt erhalten; aktive Sitzungen werden beim Scan beendet.
                               </p>
                             ) : (
                               <p className="text-[var(--color-on-surface-variant)]">
-                                In der Staff App „Mit QR-Code anmelden" wählen und scannen.
+                                In der Staff App „Mit QR-Code anmelden“ wählen und scannen. Das
+                                Gerät bekommt den Umfang „{deviceScopeLabel(lastPairing.current)}“.
                               </p>
                             )}
                             <div
@@ -530,18 +717,19 @@ export default function StaffAppPage() {
                               Gültig noch {Math.floor(timeLeft / 60)}:
                               {String(timeLeft % 60).padStart(2, "0")}
                             </div>
-                            <div className="flex gap-2">
-                              <Button variant="secondary" size="sm" onClick={copyToken}>
+                            <div className="flex gap-2 flex-wrap">
+                              <Button variant="secondary" size="sm" onClick={copyToken} className={FOCUS_RING}>
                                 {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                                 {copied ? "Kopiert" : "Link kopieren"}
                               </Button>
                               <Button
                                 variant="secondary"
                                 size="sm"
+                                className={FOCUS_RING}
                                 onClick={() =>
                                   reauthDevice
                                     ? reauthenticateDevice(reauthDevice)
-                                    : generateQr(selectedMember.userId)
+                                    : generateQr(selectedMember.userId, lastPairing.current)
                                 }
                               >
                                 <RefreshCw className="w-4 h-4" />
@@ -550,6 +738,7 @@ export default function StaffAppPage() {
                               <Button
                                 variant="secondary"
                                 size="sm"
+                                className={FOCUS_RING}
                                 onClick={() => {
                                   setQrData(null);
                                   setReauthDevice(null);
@@ -566,43 +755,36 @@ export default function StaffAppPage() {
                   )}
                 </div>
 
-                <div className="bg-[var(--color-surface-container-low)] rounded-xl p-6">
-                  <h3 className="font-semibold text-[var(--color-on-surface)] mb-4">
+                <div className="bg-[var(--color-surface-container-low)] rounded-xl p-5 sm:p-6">
+                  <h3 className="font-semibold text-[var(--color-on-surface)]">
                     Geräte ({selectedDevices.length})
                   </h3>
 
                   {selectedDevices.length === 0 ? (
                     <p className="text-sm text-[var(--color-on-surface-variant)] py-4">
-                      Noch keine Geräte angemeldet. Generieren Sie oben einen QR-Code.
+                      Für {selectedName} ist noch kein Gerät angemeldet.
                     </p>
                   ) : (
-                    <div className="space-y-3">
-                      {selectedDevices.map((d) => (
-                        <div
-                          key={d.id}
-                          className={`rounded-xl p-4 border ${
-                            d.locked
-                              ? "border-[var(--color-error)] bg-[var(--color-error-container)]/30"
-                              : "border-[var(--color-outline-variant)] bg-[var(--color-surface-container)]"
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-4 flex-wrap">
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span className="font-medium text-[var(--color-on-surface)]">
-                                  {d.name || "Unbenanntes Gerät"}
-                                </span>
-                                {d.locked && (
-                                  <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--color-error)] text-[var(--color-on-error)]">
-                                    Gesperrt
-                                  </span>
-                                )}
-                                {!d.locked && d.activeSessions > 0 && (
-                                  <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--color-primary-container)] text-[var(--color-on-primary-container)]">
-                                    Aktiv
-                                  </span>
-                                )}
-                              </div>
+                    <ul className="mt-2">
+                      {selectedDevices.map((d) => {
+                        const stored = storedSet(d);
+                        const effective =
+                          selectedRolePermissions !== null
+                            ? effectiveDevicePermissions(selectedRolePermissions, stored)
+                            : null;
+                        const deviceName = d.name || "Unbenanntes Gerät";
+                        return (
+                          <li
+                            key={d.id}
+                            className="border-t border-[var(--color-outline-variant)]/40 py-4 first:border-t-0"
+                          >
+                            <div
+                              className={d.locked ? "pl-4" : undefined}
+                              style={d.locked ? { borderLeft: "4px solid var(--color-error)" } : undefined}
+                            >
+                              <p className="font-medium text-[var(--color-on-surface)] break-words">
+                                {deviceName}
+                              </p>
                               <div className="text-xs text-[var(--color-on-surface-variant)] mt-1 space-y-0.5">
                                 <div>
                                   {[d.platform, d.model, d.appVersion && `v${d.appVersion}`]
@@ -610,9 +792,13 @@ export default function StaffAppPage() {
                                     .join(" · ") || "Keine Geräteinfo"}
                                 </div>
                                 <div>
-                                  Zuletzt aktiv: {relativeTime(d.lastSeenAt)} ·{" "}
-                                  {d.activeSessions} aktive Sitzung
-                                  {d.activeSessions === 1 ? "" : "en"}
+                                  {d.locked
+                                    ? "Gesperrt"
+                                    : d.activeSessions > 0
+                                      ? "Angemeldet"
+                                      : "Nicht angemeldet"}
+                                  {" · "}zuletzt aktiv: {relativeTime(d.lastSeenAt)} · {d.activeSessions} aktive
+                                  Sitzung{d.activeSessions === 1 ? "" : "en"}
                                 </div>
                                 {d.locked && d.lockedReason && (
                                   <div className="text-[var(--color-error)]">
@@ -620,57 +806,136 @@ export default function StaffAppPage() {
                                   </div>
                                 )}
                               </div>
-                            </div>
-                            <div className="flex gap-2 flex-wrap">
-                              <Button size="sm" variant="secondary" onClick={() => openSessions(d)}>
-                                <History className="w-4 h-4" />
-                                Sitzungen
-                              </Button>
-                              {!d.locked && (
-                                <Button
-                                  size="sm"
-                                  variant="secondary"
-                                  onClick={() => reauthenticateDevice(d)}
-                                  disabled={generating}
-                                >
-                                  <QrCode className="w-4 h-4" />
-                                  Neu anmelden
-                                </Button>
+
+                              <p className="mt-3 text-sm leading-relaxed text-[var(--color-on-surface)] break-words">
+                                Umfang: <span className="font-medium">{deviceScopeLabel(stored)}</span>. Das
+                                Gerät arbeitet mit der Rolle {d.roleLabel || selectedMember.roleLabel} von{" "}
+                                {selectedName}.
+                              </p>
+                              {effective !== null && effective.length === 0 && (
+                                <p className="mt-1 text-sm leading-relaxed text-[var(--color-status-pending)]">
+                                  Zurzeit kann dieses Gerät nichts: Die Rolle erlaubt nichts von dem,
+                                  was für das Gerät ausgewählt ist.
+                                </p>
                               )}
-                              <Button size="sm" variant="secondary" onClick={() => renameDevice(d)}>
-                                Umbenennen
-                              </Button>
-                              {d.activeSessions > 0 && !d.locked && (
-                                <Button size="sm" variant="secondary" onClick={() => revokeSessions(d)}>
-                                  <LogOut className="w-4 h-4" />
-                                  Abmelden
-                                </Button>
+                              {effective !== null && effective.length > 0 && (
+                                <details className="group mt-1">
+                                  <summary
+                                    className={`inline-flex cursor-pointer list-none items-center gap-1.5 rounded-[4px] px-1.5 py-1 -mx-1.5 text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container)] [&::-webkit-details-marker]:hidden ${FOCUS_RING}`}
+                                  >
+                                    <span aria-hidden className="inline-block transition-transform group-open:rotate-90">
+                                      ›
+                                    </span>
+                                    Was dieses Gerät kann
+                                  </summary>
+                                  <PermissionSummary
+                                    permissions={effective}
+                                    universe={DEVICE_PERMISSION_LIST}
+                                    className="mt-3 pl-1 sm:pl-4"
+                                  />
+                                </details>
                               )}
-                              <Button
-                                size="sm"
-                                variant={d.locked ? "secondary" : "secondary"}
-                                onClick={() => toggleLock(d)}
-                              >
-                                {d.locked ? (
-                                  <>
-                                    <Unlock className="w-4 h-4" />
-                                    Entsperren
-                                  </>
-                                ) : (
-                                  <>
-                                    <Lock className="w-4 h-4" />
-                                    Sperren
-                                  </>
-                                )}
-                              </Button>
-                              <Button size="sm" variant="secondary" onClick={() => removeDevice(d)}>
-                                <Trash2 className="w-4 h-4" />
-                              </Button>
+
+                              {editingAccess === d.id && selectedRolePermissions !== null ? (
+                                <div className="mt-4 rounded-lg bg-[var(--color-surface-container-lowest)] px-4 py-5 sm:px-6">
+                                  <h4 className="text-sm font-semibold text-[var(--color-on-surface)] break-words">
+                                    Rechte von {deviceName} ändern
+                                  </h4>
+                                  <div className="mt-3">
+                                    <DeviceAccessChooser
+                                      personName={selectedName}
+                                      roleLabel={selectedMember.roleLabel}
+                                      rolePermissions={selectedRolePermissions}
+                                      heldPermissions={overview.permissions}
+                                      initial={stored}
+                                      submitLabel="Rechte speichern"
+                                      pendingLabel="Wird gespeichert …"
+                                      pending={accessSaving}
+                                      error={actionError}
+                                      onSubmit={(permissions) => saveDeviceAccess(d, permissions)}
+                                      onCancel={() => {
+                                        setEditingAccess(null);
+                                        setActionError(null);
+                                      }}
+                                    />
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="mt-3 flex gap-2 flex-wrap">
+                                  {mayManage && !aboveMe && selectedRolePermissions !== null && (
+                                    <Button
+                                      size="sm"
+                                      variant="secondary"
+                                      className={FOCUS_RING}
+                                      onClick={() => {
+                                        setPairingFor(null);
+                                        setActionError(null);
+                                        setNotice(null);
+                                        setEditingAccess(d.id);
+                                      }}
+                                    >
+                                      <SlidersHorizontal className="w-4 h-4" />
+                                      Rechte ändern
+                                    </Button>
+                                  )}
+                                  <Button size="sm" variant="secondary" className={FOCUS_RING} onClick={() => openSessions(d)}>
+                                    <History className="w-4 h-4" />
+                                    Sitzungen
+                                  </Button>
+                                  {mayPair && !aboveMe && !d.locked && (
+                                    <Button
+                                      size="sm"
+                                      variant="secondary"
+                                      className={FOCUS_RING}
+                                      onClick={() => reauthenticateDevice(d)}
+                                      disabled={generating}
+                                    >
+                                      <QrCode className="w-4 h-4" />
+                                      Neu anmelden
+                                    </Button>
+                                  )}
+                                  {mayManage && (
+                                    <>
+                                      <Button size="sm" variant="secondary" className={FOCUS_RING} onClick={() => renameDevice(d)}>
+                                        Umbenennen
+                                      </Button>
+                                      {d.activeSessions > 0 && !d.locked && (
+                                        <Button size="sm" variant="secondary" className={FOCUS_RING} onClick={() => revokeSessions(d)}>
+                                          <LogOut className="w-4 h-4" />
+                                          Abmelden
+                                        </Button>
+                                      )}
+                                      <Button size="sm" variant="secondary" className={FOCUS_RING} onClick={() => toggleLock(d)}>
+                                        {d.locked ? (
+                                          <>
+                                            <Unlock className="w-4 h-4" />
+                                            Entsperren
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Lock className="w-4 h-4" />
+                                            Sperren
+                                          </>
+                                        )}
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant="secondary"
+                                        className={FOCUS_RING}
+                                        onClick={() => removeDevice(d)}
+                                        aria-label={`${deviceName} entfernen`}
+                                      >
+                                        <Trash2 className="w-4 h-4" />
+                                      </Button>
+                                    </>
+                                  )}
+                                </div>
+                              )}
                             </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
                   )}
                 </div>
               </>
