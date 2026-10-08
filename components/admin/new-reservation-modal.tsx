@@ -734,7 +734,7 @@ export function NewReservationModal() {
           </div>
 
           {/* Search */}
-          <div className="flex items-center gap-2 px-2.5 py-1.5 pointer-coarse:min-h-11 rounded-md bg-[var(--color-surface-container)] mb-3">
+          <div className="flex items-center gap-2 px-2.5 py-1.5 pointer-coarse:py-0 pointer-coarse:min-h-11 rounded-md bg-[var(--color-surface-container)] mb-3">
             <Search className="w-3.5 h-3.5 text-[var(--color-outline)] flex-shrink-0" />
             <input
               ref={searchRef}
@@ -743,7 +743,7 @@ export function NewReservationModal() {
               onChange={(e) => setTableSearch(e.target.value)}
               placeholder="Suchen…"
               aria-label="Tisch suchen"
-              className="flex-1 min-w-0 pointer-coarse:self-stretch pointer-coarse:min-h-8 text-base pointer-fine:text-xs bg-transparent outline-none text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)]"
+              className="flex-1 min-w-0 pointer-coarse:self-stretch pointer-coarse:min-h-11 text-base pointer-fine:text-xs bg-transparent outline-none text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)]"
             />
             {tableSearch && (
               <button type="button" onClick={() => setTableSearch("")} aria-label="Suche leeren" className="p-0.5 pointer-coarse:w-11 pointer-coarse:h-11 pointer-coarse:-my-2 pointer-coarse:-mr-2 flex items-center justify-center">
