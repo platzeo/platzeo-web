@@ -15,6 +15,8 @@ import {
 } from "@/lib/guest-auth";
 import { GUEST_PASSWORD_MAX, GUEST_PASSWORD_MIN } from "@/lib/guest-account-texts";
 import { recordEvent, shortGuestName } from "@/lib/events";
+import { sendGuestPasswordChangedEmail } from "@/lib/email/account-mails";
+import { appBaseUrl } from "@/lib/security";
 import { refuseForeignOrigin } from "@/lib/guest-origin";
 
 const schema = z.object({
@@ -68,6 +70,8 @@ export async function POST(req: Request) {
       passwordHash: guestAccounts.passwordHash,
       firstName: guestAccounts.firstName,
       lastName: guestAccounts.lastName,
+      email: guestAccounts.email,
+      locale: guestAccounts.locale,
     })
     .from(guestAccounts)
     .where(eq(guestAccounts.id, user.id))
@@ -107,6 +111,15 @@ export async function POST(req: Request) {
       summary: "Passwort des Gästekontos geändert",
     },
   );
+
+  // The owner of the address learns of it, whoever sat at the keyboard.
+  // Not awaited: the change stands whether or not the mail goes out.
+  sendGuestPasswordChangedEmail({
+    email: account.email,
+    firstName: account.firstName,
+    lang: account.locale,
+    resetUrl: `${appBaseUrl()}/my/forgot-password`,
+  }).catch((err) => console.error("[guest password] notice failed:", err));
 
   // Sign this browser in again.
   const cookieStore = await cookies();

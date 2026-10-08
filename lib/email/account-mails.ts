@@ -2,7 +2,8 @@
  * Mails about a staff account: the invitation into a restaurant's team and
  * the mails around a changed login address.
  *
- * German only, like the admin. They use the layout and building blocks of
+ * German only, like the admin; the two notices to a guest at the end are in
+ * the language of the guest's account. They use the layout and building blocks of
  * the other templates. Each `…Html` function is pure (facts in, HTML out);
  * the `send…` functions resolve to whether the mail went out.
  */
@@ -194,6 +195,161 @@ export async function sendEmailChangeTakenEmail(data: {
     to: data.email,
     subject: "Ihre E-Mail-Adresse wurde für ein anderes platzeo-Konto angegeben",
     html: emailChangeTakenHtml(data),
+    fromName: "platzeo",
+  });
+}
+
+// ── Guest account: notices after a change the guest cannot take back ──
+
+type GuestNoticeLang = "de" | "en";
+
+const guestNoticeLang = (lang: string | null | undefined): GuestNoticeLang => (lang === "en" ? "en" : "de");
+
+/** The line of the mail for the reader who did not do it themselves. */
+const SUPPORT_ADDRESS = "support@platzeo.de";
+
+const GUEST_NOTICE_FOOTER: Record<GuestNoticeLang, string> = {
+  de: "Sie erhalten diese E-Mail, weil sich an Ihrem G&auml;stekonto bei platzeo etwas ge&auml;ndert hat.",
+  en: "You are receiving this email because something changed in your platzeo guest account.",
+};
+
+export type GuestPasswordChangedMail = {
+  email: string;
+  firstName: string;
+  lang?: string | null;
+  /** The page where a new password can be asked for (/my/forgot-password). */
+  resetUrl: string;
+  /** True when the password was set with a link from a reset mail. */
+  byResetLink?: boolean;
+};
+
+export function guestPasswordChangedSubject(lang: string | null | undefined): string {
+  return guestNoticeLang(lang) === "en"
+    ? "Your platzeo password was changed"
+    : "Ihr Passwort bei platzeo wurde geändert";
+}
+
+/**
+ * To the guest after the password of the account was changed, in the
+ * settings or with a reset link. Whoever changed it is signed in; the mail
+ * is for the owner of the address in case that was somebody else.
+ */
+export function guestPasswordChangedHtml(data: Omit<GuestPasswordChangedMail, "email">): string {
+  const lang = guestNoticeLang(data.lang);
+  const t =
+    lang === "en"
+      ? {
+          title: "Your password was changed",
+          hello: `Hello ${h(data.firstName)},`,
+          what: data.byResetLink
+            ? "the password of your platzeo guest account was just set anew with a link from a reset email."
+            : "the password of your platzeo guest account was just changed in the account settings.",
+          effect: "Every other device was signed out. If this was you, there is nothing more to do.",
+          notYou:
+            "If this was not you, set a new password right away. That signs out everybody else. Your email account may be affected too: please change its password as well.",
+          button: "Set a new password",
+        }
+      : {
+          title: "Ihr Passwort wurde ge&auml;ndert",
+          hello: `Guten Tag ${h(data.firstName)},`,
+          what: data.byResetLink
+            ? "das Passwort Ihres G&auml;stekontos bei platzeo wurde soeben &uuml;ber einen Link aus einer E-Mail zum Zur&uuml;cksetzen neu festgelegt."
+            : "das Passwort Ihres G&auml;stekontos bei platzeo wurde soeben in den Kontoeinstellungen ge&auml;ndert.",
+          effect: "Alle anderen Ger&auml;te wurden abgemeldet. Wenn Sie das waren, m&uuml;ssen Sie nichts weiter tun.",
+          notYou:
+            "Wenn Sie das nicht waren, legen Sie bitte gleich ein neues Passwort fest. Damit werden alle anderen abgemeldet. M&ouml;glicherweise ist auch Ihr E-Mail-Postfach betroffen: &Auml;ndern Sie bitte auch dessen Passwort.",
+          button: "Neues Passwort festlegen",
+        };
+  return layout(
+    `
+    ${headline(t.title)}
+    ${paragraph(t.hello)}
+    ${paragraph(t.what)}
+    ${paragraph(t.effect)}
+    ${primaryButton(data.resetUrl, t.button)}
+    ${small(t.notYou)}
+    ${linkFallback(data.resetUrl, lang)}
+  `,
+    "platform",
+    lang,
+    GUEST_NOTICE_FOOTER[lang],
+  );
+}
+
+export async function sendGuestPasswordChangedEmail(data: GuestPasswordChangedMail): Promise<boolean> {
+  return sendMail({
+    to: data.email,
+    subject: guestPasswordChangedSubject(data.lang),
+    html: guestPasswordChangedHtml(data),
+    fromName: "platzeo",
+  });
+}
+
+export type GuestAccountDeletedMail = {
+  email: string;
+  firstName: string;
+  lang?: string | null;
+  /** How many loyalty cards were deleted with the account (0: they were kept). */
+  cardsDeleted: number;
+};
+
+export function guestAccountDeletedSubject(lang: string | null | undefined): string {
+  return guestNoticeLang(lang) === "en"
+    ? "Your platzeo guest account was deleted"
+    : "Ihr Gästekonto bei platzeo wurde gelöscht";
+}
+
+/**
+ * To the guest after the account was deleted. It says what is gone and what
+ * stays where, as the settings page did before the guest confirmed, and has
+ * no link: there is no account left to open.
+ */
+export function guestAccountDeletedHtml(data: Omit<GuestAccountDeletedMail, "email">): string {
+  const lang = guestNoticeLang(data.lang);
+  const t =
+    lang === "en"
+      ? {
+          title: "Your guest account was deleted",
+          hello: `Hello ${h(data.firstName)},`,
+          what: "your platzeo guest account was just deleted, and you were signed out on every device.",
+          cards:
+            data.cardsDeleted > 0
+              ? "Your loyalty cards were deleted with it, as you chose. Their balance is gone."
+              : "Your loyalty cards stay valid. You still reach each one through the link in the email you got for that card.",
+          rest: "Reservations stay with the restaurants and are deleted there after the usual periods. Each restaurant deletes your data sooner if you ask it to.",
+          notYou: `If this was not you, please write to ${SUPPORT_ADDRESS}.`,
+        }
+      : {
+          title: "Ihr G&auml;stekonto wurde gel&ouml;scht",
+          hello: `Guten Tag ${h(data.firstName)},`,
+          what: "Ihr G&auml;stekonto bei platzeo wurde soeben gel&ouml;scht, und Sie wurden auf allen Ger&auml;ten abgemeldet.",
+          cards:
+            data.cardsDeleted > 0
+              ? "Ihre Treuekarten wurden wie gew&uuml;nscht mit gel&ouml;scht. Das Guthaben darauf ist verfallen."
+              : "Ihre Treuekarten bleiben g&uuml;ltig. Sie erreichen jede weiter &uuml;ber den Link aus der E-Mail zur Karte.",
+          rest: "Reservierungen bleiben bei den Restaurants gespeichert und werden dort nach den &uuml;blichen Fristen gel&ouml;scht. Auf Wunsch l&ouml;scht jedes Restaurant Ihre Daten fr&uuml;her.",
+          notYou: `Wenn Sie das nicht waren, schreiben Sie bitte an ${SUPPORT_ADDRESS}.`,
+        };
+  return layout(
+    `
+    ${headline(t.title)}
+    ${paragraph(t.hello)}
+    ${paragraph(t.what)}
+    ${paragraph(t.cards)}
+    ${paragraph(t.rest)}
+    ${small(t.notYou)}
+  `,
+    "platform",
+    lang,
+    GUEST_NOTICE_FOOTER[lang],
+  );
+}
+
+export async function sendGuestAccountDeletedEmail(data: GuestAccountDeletedMail): Promise<boolean> {
+  return sendMail({
+    to: data.email,
+    subject: guestAccountDeletedSubject(data.lang),
+    html: guestAccountDeletedHtml(data),
     fromName: "platzeo",
   });
 }

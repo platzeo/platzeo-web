@@ -15,7 +15,8 @@ import {
 } from "@/lib/guest-auth";
 import { GUEST_PASSWORD_MAX, GUEST_PASSWORD_MIN } from "@/lib/guest-account-texts";
 import { recordEvent, shortGuestName } from "@/lib/events";
-import { clientIp } from "@/lib/security";
+import { appBaseUrl, clientIp } from "@/lib/security";
+import { sendGuestPasswordChangedEmail } from "@/lib/email/account-mails";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { refuseForeignOrigin } from "@/lib/guest-origin";
 
@@ -71,7 +72,13 @@ export async function POST(request: NextRequest) {
   await setGuestPassword(accountId, passwordHash);
 
   const [account] = await db
-    .select({ id: guestAccounts.id, firstName: guestAccounts.firstName, lastName: guestAccounts.lastName })
+    .select({
+      id: guestAccounts.id,
+      firstName: guestAccounts.firstName,
+      lastName: guestAccounts.lastName,
+      email: guestAccounts.email,
+      locale: guestAccounts.locale,
+    })
     .from(guestAccounts)
     .where(eq(guestAccounts.id, accountId))
     .limit(1);
@@ -86,6 +93,18 @@ export async function POST(request: NextRequest) {
       summary: "Passwort des Gästekontos zurückgesetzt",
     },
   );
+
+  // The owner of the address learns of it: a reset link can be opened by
+  // whoever reads the mailbox. Not awaited.
+  if (account) {
+    sendGuestPasswordChangedEmail({
+      email: account.email,
+      firstName: account.firstName,
+      lang: account.locale,
+      resetUrl: `${appBaseUrl()}/my/forgot-password`,
+      byResetLink: true,
+    }).catch((err) => console.error("[guest reset-password] notice failed:", err));
+  }
 
   const cookieStore = await cookies();
   const sessionToken = await createGuestSession(accountId, request.headers.get("user-agent") ?? undefined);
