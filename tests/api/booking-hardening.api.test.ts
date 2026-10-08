@@ -571,13 +571,31 @@ describe("verification and self-service links", () => {
     expect([spaces.status, code(spaces)]).toEqual([400, "VALIDATION_FAILED"]);
 
     const email = uniqueEmail("wein");
+    const firstAt = Date.now();
     const first = await signup({ email });
+    const firstTook = Date.now() - firstAt;
     expect(first.status, first.body).toBe(200);
     // The same address again: answered like the first, nothing added.
+    const againAt = Date.now();
     const again = await signup({ email, partySize: 4, firstName: "Jemand", lastName: "Anders" });
+    const againTook = Date.now() - againAt;
     expect(again.status, again.body).toBe(200);
     expect(again.body).not.toContain("Vera");
     expect(await seats()).toBe(2);
+    // S2CD-1: nothing in the answer tells the repeat from a first sign-up.
+    // It used to say `id: null`; both carry a uuid now, the same fields and
+    // the same headers, and neither comes back before the route's floor.
+    type Answer = { success: boolean; signup: Record<string, unknown> };
+    const shape = (res: typeof first) => ({
+      keys: Object.keys(res.json<Answer>().signup),
+      id: /^[0-9a-f-]{36}$/.test(String(res.json<Answer>().signup.id)),
+      headers: Object.keys(res.headers).filter((h) => h !== "date").sort(),
+    });
+    expect(shape(again)).toEqual(shape(first));
+    expect(shape(again).id).toBe(true);
+    expect(again.json<Answer>().signup).toMatchObject({ firstName: "Jemand", lastName: "Anders", partySize: 4, status: "confirmed" });
+    expect(firstTook).toBeGreaterThanOrEqual(240);
+    expect(againTook).toBeGreaterThanOrEqual(240);
     // S2GU-02: the answer cannot say so, the mail does: the first sign-up
     // stands with its two persons. One such mail, however often it is tried.
     const told = await waitForMail({ to: email, subject: "Sie sind bereits angemeldet" });
@@ -593,6 +611,12 @@ describe("verification and self-service links", () => {
     const tooMany = await signup({ partySize: 3 });
     expect([tooMany.status, code(tooMany)]).toEqual([409, "EVENT_NOT_ENOUGH_SEATS"]);
     expect(tooMany.json<{ params: unknown }>().params).toEqual({ seats: 2 });
+    // S2CD-1: an address that is on the list is told what a stranger is
+    // told, also when the event has no room (it used to get a 200 there).
+    const listed = await signup({ email, partySize: 3 });
+    expect([listed.status, listed.body]).toEqual([409, tooMany.body]);
+    expect((await signup({ email, partySize: 2 })).status).toBe(200);
+    expect(await seats()).toBe(8);
 
     const mail = await waitForMail({ to: email, subject: "Anmeldung bestätigt" });
     expect(mail.html).toContain("49,00");

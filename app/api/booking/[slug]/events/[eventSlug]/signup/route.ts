@@ -23,6 +23,19 @@ const CORS = {
   "Access-Control-Allow-Headers": "Content-Type",
 };
 
+/**
+ * No answer that depends on the list of an event leaves sooner than this. A
+ * repeated sign-up writes nothing and would otherwise come back a few
+ * milliseconds earlier than a first one, which tells as much as a different
+ * body (S2CD-1).
+ */
+const ANSWER_FLOOR_MS = 250;
+
+async function notBefore(startedAt: number) {
+  const rest = ANSWER_FLOOR_MS - (Date.now() - startedAt);
+  if (rest > 0) await new Promise((resolve) => setTimeout(resolve, rest));
+}
+
 export async function OPTIONS() {
   return new Response(null, { status: 204, headers: CORS });
 }
@@ -128,8 +141,12 @@ export async function POST(
     );
   }
 
+  const startedAt = Date.now();
   let signup: typeof eventSignups.$inferSelect;
   let repeated = false;
+  // What a first sign-up of this size would be told now. A repeated one gets
+  // the same answer, so a full event does not tell who is on its list.
+  let conflict: BookingConflictError | null = null;
   try {
     signup = await db.transaction(async (tx) => {
       // Serialise signups per event so the capacity check + insert cannot
@@ -139,8 +156,9 @@ export async function POST(
       );
 
       // One sign-up per address and event. A second one changes nothing and
-      // is answered like the first, so nobody learns from the answer who is
-      // coming. The address gets a mail that says what stands (see below).
+      // is answered like a first one would be at this moment, in status,
+      // body and time, so nobody learns from the answer who is coming. The
+      // address gets a mail that says what stands (see below).
       const [existing] = await tx
         .select()
         .from(eventSignups)
@@ -152,10 +170,6 @@ export async function POST(
           ),
         )
         .limit(1);
-      if (existing) {
-        repeated = true;
-        return existing;
-      }
 
       if (event.signupCapacity != null) {
         const [{ count }] = await tx
@@ -171,12 +185,17 @@ export async function POST(
           );
         const seats = event.signupCapacity - count;
         if (seats <= 0) {
-          throw BookingConflictError.code("EVENT_SOLD_OUT", lang);
-        }
-        if (partySize > seats) {
-          throw BookingConflictError.code("EVENT_NOT_ENOUGH_SEATS", lang, { seats });
+          conflict = BookingConflictError.code("EVENT_SOLD_OUT", lang);
+        } else if (partySize > seats) {
+          conflict = BookingConflictError.code("EVENT_NOT_ENOUGH_SEATS", lang, { seats });
         }
       }
+
+      if (existing) {
+        repeated = true;
+        return existing;
+      }
+      if (conflict) throw conflict;
 
       const [row] = await tx
         .insert(eventSignups)
@@ -211,6 +230,7 @@ export async function POST(
     });
   } catch (err) {
     if (err instanceof BookingConflictError) {
+      await notBefore(startedAt);
       return bookingErrorResponse(err.code, err.status, lang, err.params, CORS);
     }
     throw err;
@@ -219,40 +239,51 @@ export async function POST(
   // A repeated sign-up: the mail tells the address that the first one stands
   // unchanged (the answer below cannot, it must not tell a stranger who is
   // coming). At most one such mail per sign-up and hour: every repeat used
-  // to send one, so anyone could fill a guest's inbox (S2GU-02).
-  const sendMail = !repeated || (await rateLimitDb(`event-signup:again:${signup.id}`, 1, 3_600_000)).ok;
-
-  // Best-effort confirmation email — failures should not break the signup.
-  if (sendMail) void sendEventSignupConfirmedEmail({
-    to: signup.email,
-    guestName: `${signup.firstName} ${signup.lastName}`,
-    restaurantName: restaurant.name,
-    restaurantPhone: restaurant.phone || "",
-    restaurantId: restaurant.id,
-    restaurantEmail: restaurant.email,
-    restaurantAddress: formatRestaurantAddress(restaurant.address, restaurant.city),
-    eventTitle: event.title,
-    eventStartsAt: event.startsAt,
-    eventEndsAt: event.endsAt,
-    partySize: signup.partySize,
-    priceCents: event.signupPriceCents,
-    // A repeated sign-up is answered in the language of this request, else
-    // in the one the sign-up was made in.
-    manageUrl: withGuestLang(eventSignupManageUrl(slug, signup.id), { lang: formLang ?? signup.lang }),
-    lang: formLang ?? guestLangOf(signup, restaurant.bookingLanguage),
-    repeated,
-  }).catch((err) => {
+  // to send one, so anyone could fill a guest's inbox (S2GU-02). Nothing of
+  // this is awaited: the answer must not wait for what only a repeat does.
+  void (async () => {
+    if (repeated && !(await rateLimitDb(`event-signup:again:${signup.id}`, 1, 3_600_000)).ok) return;
+    // Best-effort confirmation email: failures should not break the signup.
+    await sendEventSignupConfirmedEmail({
+      to: signup.email,
+      guestName: `${signup.firstName} ${signup.lastName}`,
+      restaurantName: restaurant.name,
+      restaurantPhone: restaurant.phone || "",
+      restaurantId: restaurant.id,
+      restaurantEmail: restaurant.email,
+      restaurantAddress: formatRestaurantAddress(restaurant.address, restaurant.city),
+      eventTitle: event.title,
+      eventStartsAt: event.startsAt,
+      eventEndsAt: event.endsAt,
+      partySize: signup.partySize,
+      priceCents: event.signupPriceCents,
+      // A repeated sign-up is answered in the language of this request, else
+      // in the one the sign-up was made in.
+      manageUrl: withGuestLang(eventSignupManageUrl(slug, signup.id), { lang: formLang ?? signup.lang }),
+      lang: formLang ?? guestLangOf(signup, restaurant.bookingLanguage),
+      repeated,
+    });
+  })().catch((err) => {
     console.error("event signup mail failed", err);
   });
+
+  await notBefore(startedAt);
+  // A repeat on an event that has no room for this party: what a stranger
+  // would be told. The mail above says that the sign-up stands.
+  const full = conflict as BookingConflictError | null;
+  if (full) return bookingErrorResponse(full.code, full.status, lang, full.params, CORS);
 
   return Response.json(
     {
       success: true,
-      // What the caller sent. A repeated sign-up gets the same shape and
-      // nothing that is stored for the address; what is stored stands in
-      // the mail, which only the address reads.
+      // What the caller sent, and the id of the sign-up that stands for the
+      // address: a random uuid in both cases, which opens nothing without a
+      // staff login (the manage link is signed and only in the mail). A
+      // repeat used to answer `id: null` and told so who was on the list
+      // (S2CD-1). Party size and names stored for the address stay in the
+      // mail, which only the address reads.
       signup: {
-        id: repeated ? null : signup.id,
+        id: signup.id,
         firstName: data.firstName,
         lastName: data.lastName,
         partySize,
