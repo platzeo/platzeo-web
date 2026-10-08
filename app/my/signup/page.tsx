@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { safeRedirectTarget } from "@/lib/safe-redirect";
 
 interface Form {
   firstName: string;
@@ -17,7 +18,10 @@ interface Form {
 function SignupForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const next = searchParams.get("next") || "/my";
+  // Guest pages only: an outside URL in ?next= must not become the redirect.
+  // Paths only, so any origin does for resolving; this also renders the same
+  // on the server and in the browser.
+  const next = safeRedirectTarget(searchParams.get("next"), "https://platzeo.invalid", { pathPrefix: "/my" }) ?? "/my";
 
   const [form, setForm] = useState<Form>({
     firstName: "",

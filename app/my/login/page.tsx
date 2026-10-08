@@ -6,11 +6,15 @@ import Link from "next/link";
 import { ChevronLeft, Mail, KeyRound } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { safeRedirectTarget } from "@/lib/safe-redirect";
 
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const next = searchParams.get("next") || "/my";
+  // Guest pages only: an outside URL in ?next= must not become the redirect.
+  // Paths only, so any origin does for resolving; this also renders the same
+  // on the server and in the browser.
+  const next = safeRedirectTarget(searchParams.get("next"), "https://platzeo.invalid", { pathPrefix: "/my" }) ?? "/my";
 
   const [step, setStep] = useState<"email" | "password">("email");
   const [email, setEmail] = useState("");
@@ -38,7 +42,12 @@ function LoginForm() {
         body: JSON.stringify({ email, password }),
       });
       if (!res.ok) {
-        setError("Ungültige E-Mail oder Passwort.");
+        const data = await res.json().catch(() => null);
+        setError(
+          data?.error === "email_not_verified"
+            ? "Bitte bestätige zuerst deine E-Mail-Adresse. Wir haben dir den Link dafür gerade noch einmal geschickt."
+            : "Ungültige E-Mail oder Passwort.",
+        );
         setLoading(false);
         return;
       }

@@ -7,32 +7,12 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { loginSchema, zodFieldErrors } from "@/lib/validations";
 import { isAboveRestaurantRole } from "@/lib/permissions/roles";
+import { safeRedirectTarget } from "@/lib/safe-redirect";
 
-// Accept only same-origin absolute URLs or relative paths for callbackUrl.
-// Anything else is dropped to avoid open-redirect phishing.
+// Where to go after login. Only our own site: see lib/safe-redirect.ts for
+// why this parses the value instead of looking at the raw string.
 function safeClientCallback(raw: string | null): string | null {
-  if (!raw) return null;
-  const s = raw.trim();
-  if (!s) return null;
-  if (s.startsWith("//")) return null;
-  if (s.startsWith("/") && !s.startsWith("/\\")) return s;
-  try {
-    const target = new URL(s, window.location.origin);
-    if (target.origin === window.location.origin) {
-      return target.toString();
-    }
-    const baseHost = window.location.host.toLowerCase();
-    const suffix = baseHost.startsWith("www.") ? baseHost.slice(4) : baseHost;
-    const th = target.host.toLowerCase();
-    if (th === suffix || th.endsWith("." + suffix)) {
-      if (target.protocol === "https:" || target.protocol === "http:") {
-        return target.toString();
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return null;
+  return safeRedirectTarget(raw, window.location.origin, { allowSiblingHosts: true });
 }
 
 function LoginForm() {

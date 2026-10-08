@@ -40,6 +40,9 @@ export const ADMIN_SETTINGS_TABS: Readonly<Record<string, readonly Permission[]>
   hours: ["settings.hours"],
   booking: ["settings.booking_rules"],
   tables: ["tables.manage", "floorplan.edit"],
+  team: ["staff.read"],
+  roles: ["staff.read", "roles.manage"],
+  apikeys: ["apikeys.read"],
   account: [],
 };
 
@@ -59,6 +62,10 @@ export const PLATFORM_NAV: readonly NavEntry[] = [
 
 /** Pages below a nav entry that need more than the entry itself. */
 const DEEPER: readonly NavEntry[] = [
+  { href: "/admin/settings/tables", label: "Tische & Raumplan", anyOf: ADMIN_SETTINGS_TABS.tables },
+  { href: "/admin/settings/team", label: "Team", anyOf: ADMIN_SETTINGS_TABS.team },
+  { href: "/admin/settings/roles", label: "Rollen", anyOf: ADMIN_SETTINGS_TABS.roles },
+  { href: "/admin/settings/api-keys", label: "API-Schlüssel", anyOf: ADMIN_SETTINGS_TABS.apikeys },
   { href: "/platform/restaurants/new", label: "Restaurant anlegen", anyOf: ["platform.restaurants.create"] },
 ];
 

@@ -3,11 +3,11 @@
 import { Suspense, use, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { safeRedirectTarget } from "@/lib/safe-redirect";
 
 function safeNext(next: string | null): string {
-  if (!next) return "/my";
-  if (next.startsWith("/my")) return next;
-  return "/my";
+  // Paths only, so any origin does for resolving.
+  return safeRedirectTarget(next, "https://platzeo.invalid", { pathPrefix: "/my" }) ?? "/my";
 }
 
 function MagicRunner({ token }: { token: string }) {
