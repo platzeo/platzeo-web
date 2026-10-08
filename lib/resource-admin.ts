@@ -156,6 +156,8 @@ export interface RestaurantForMail {
   name: string;
   slug: string;
   phone: string | null;
+  /** The restaurant's own address: an answer to a guest mail goes there. */
+  email: string | null;
   bookingLanguage: string | null;
 }
 
@@ -165,6 +167,7 @@ export async function loadRestaurantForMail(restaurantId: string): Promise<Resta
       name: restaurants.name,
       slug: restaurants.slug,
       phone: restaurants.phone,
+      email: restaurants.email,
       bookingLanguage: restaurants.bookingLanguage,
     })
     .from(restaurants)
@@ -214,6 +217,7 @@ export async function sendBookingConfirmedMail(
         pending: false,
       }),
       fromName: restaurant.name,
+      replyTo: restaurant.email,
     });
   } catch (err) {
     console.error("resource booking confirmation mail failed", err);
@@ -234,6 +238,7 @@ export async function sendBookingCancelledMail(
     guestName: `${guest.firstName} ${guest.lastName}`.trim(),
     restaurantName: restaurant.name,
     restaurantPhone: restaurant.phone,
+    restaurantEmail: restaurant.email,
     resourceName,
     startsAt: booking.startsAt,
     endsAt: booking.endsAt,

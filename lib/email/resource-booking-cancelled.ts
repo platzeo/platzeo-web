@@ -57,6 +57,8 @@ export interface ResourceBookingCancelledMail {
   restaurantName: string;
   /** Shown as the way to ask back; left out when the restaurant has none. */
   restaurantPhone?: string | null;
+  /** The restaurant's own address: an answer to the mail goes there. */
+  restaurantEmail?: string | null;
   resourceName: string;
   startsAt: Date;
   endsAt: Date;
@@ -93,7 +95,7 @@ export function resourceBookingCancelledByRestaurantHtml(data: ResourceBookingCa
     </div>
     ${contact}
   `,
-    "reservation",
+    "activity",
     lang,
   );
 }
@@ -109,6 +111,7 @@ export async function sendResourceBookingCancelledByRestaurantEmail(
       subject: COPY[lang].subject(params.resourceName),
       html: resourceBookingCancelledByRestaurantHtml(params),
       fromName: params.restaurantName,
+      replyTo: params.restaurantEmail,
     });
   } catch (err) {
     console.error("resource booking cancellation mail failed", err);

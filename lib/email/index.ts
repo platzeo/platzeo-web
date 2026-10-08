@@ -38,6 +38,8 @@ export interface SendReservationEmailParams {
   restaurantName: string;
   restaurantAddress: string;
   restaurantPhone: string;
+  /** The restaurant's own address: an answer to the mail goes there. */
+  restaurantEmail?: string | null;
   date: string; // YYYY-MM-DD
   time: string; // HH:MM
   partySize: number;
@@ -127,6 +129,7 @@ export async function sendBookingConfirmedEmail(params: SendReservationEmailPara
     subject: SUBJECTS[data.lang].confirmed(params.restaurantName),
     html: bookingConfirmedHtml(data),
     fromName: params.restaurantName,
+    replyTo: params.restaurantEmail,
   });
 }
 
@@ -137,6 +140,7 @@ export async function sendBookingPendingEmail(params: SendReservationEmailParams
     subject: SUBJECTS[data.lang].pending(params.restaurantName),
     html: bookingPendingHtml(data),
     fromName: params.restaurantName,
+    replyTo: params.restaurantEmail,
   });
 }
 
@@ -147,6 +151,7 @@ export async function sendBookingCancelledEmail(params: SendReservationEmailPara
     subject: SUBJECTS[data.lang].cancelled(params.restaurantName),
     html: bookingCancelledHtml(data),
     fromName: params.restaurantName,
+    replyTo: params.restaurantEmail,
   });
 }
 
@@ -158,6 +163,7 @@ export async function sendBookingDeclinedEmail(params: SendReservationEmailParam
     subject: SUBJECTS[data.lang].declined(params.restaurantName),
     html: bookingDeclinedHtml(data),
     fromName: params.restaurantName,
+    replyTo: params.restaurantEmail,
   });
 }
 
@@ -175,6 +181,7 @@ export async function sendBookingChangedEmail(
       previousTime: shortTime(params.previousTime),
     }),
     fromName: params.restaurantName,
+    replyTo: params.restaurantEmail,
   });
 }
 
@@ -185,6 +192,7 @@ export async function sendBookingReminderEmail(params: SendReservationEmailParam
     subject: SUBJECTS[data.lang].reminder(params.restaurantName),
     html: bookingReminderHtml(data),
     fromName: params.restaurantName,
+    replyTo: params.restaurantEmail,
   });
 }
 
@@ -227,6 +235,7 @@ export async function sendBookingVerificationEmail(params: {
   /** One line; shown so the guest knows which restaurant this is about. */
   restaurantAddress?: string;
   restaurantPhone?: string;
+  restaurantEmail?: string | null;
   lang?: EmailLang | string | null;
 }) {
   const lang = emailLang(params.lang);
@@ -245,6 +254,7 @@ export async function sendBookingVerificationEmail(params: {
       restaurantPhone: params.restaurantPhone,
     }),
     fromName: params.restaurantName,
+    replyTo: params.restaurantEmail,
   });
 }
 
@@ -301,6 +311,7 @@ export async function sendEventSignupConfirmedEmail(params: {
   restaurantAddress?: string;
   /** Link to look at the sign-up and cancel it. */
   manageUrl?: string | null;
+  restaurantEmail?: string | null;
   lang?: EmailLang | string | null;
 }) {
   const lang = emailLang(params.lang);
@@ -323,11 +334,15 @@ export async function sendEventSignupConfirmedEmail(params: {
       manageUrl: params.manageUrl,
     }),
     fromName: params.restaurantName,
+    replyTo: params.restaurantEmail,
   });
 }
 
-/** The language a caller passes: the restaurant's booking language, or nothing. */
-type MailLangParam = { lang?: EmailLang | string | null };
+/**
+ * What every guest mail of a restaurant takes besides its content: the
+ * restaurant's booking language, and its own address for answers.
+ */
+type MailLangParam = { lang?: EmailLang | string | null; restaurantEmail?: string | null };
 
 /** The guest cancelled an event sign-up through the manage link. */
 export async function sendEventSignupCancelledEmail(params: MailLangParam & {
@@ -354,6 +369,7 @@ export async function sendEventSignupCancelledEmail(params: MailLangParam & {
       partySize: params.partySize,
     }),
     fromName: params.restaurantName,
+    replyTo: params.restaurantEmail,
   });
 }
 
@@ -384,6 +400,7 @@ export async function sendResourceBookingCancelledEmail(params: MailLangParam & 
       partySize: params.partySize,
     }),
     fromName: params.restaurantName,
+    replyTo: params.restaurantEmail,
   });
 }
 
@@ -399,6 +416,7 @@ export async function sendResourceBookingConfirmedEmail(params: {
   priceCents: number;
   manageUrl: string;
   pending?: boolean;
+  restaurantEmail?: string | null;
   lang?: EmailLang | string | null;
 }) {
   const lang = emailLang(params.lang);
@@ -426,6 +444,7 @@ export async function sendResourceBookingConfirmedEmail(params: {
       pending: !!params.pending,
     }),
     fromName: params.restaurantName,
+    replyTo: params.restaurantEmail,
   });
 }
 
@@ -444,6 +463,8 @@ export async function sendLoyaltyCardIssuedEmail(params: {
   selfSignup?: boolean;
   blocked?: boolean;
   createAccountUrl?: string;
+  /** The restaurant's own address: an answer to the mail goes there. */
+  restaurantEmail?: string | null;
   lang?: EmailLang | string | null;
 }) {
   const lang = emailLang(params.lang);
@@ -466,5 +487,6 @@ export async function sendLoyaltyCardIssuedEmail(params: {
       createAccountUrl: params.createAccountUrl,
     }),
     fromName: params.restaurantName,
+    replyTo: params.restaurantEmail,
   });
 }

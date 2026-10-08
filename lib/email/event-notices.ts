@@ -76,6 +76,8 @@ export interface EventNoticeParams {
   guestName: string;
   restaurantName: string;
   restaurantPhone?: string | null;
+  /** The restaurant's own address: an answer to the mail goes there. */
+  restaurantEmail?: string | null;
   eventTitle: string;
   eventStartsAt: Date;
   partySize: number;
@@ -124,7 +126,7 @@ function noticeHtml(kind: "signupCancelled" | "eventCancelled", params: EventNot
     ])}
     ${contact}
   `,
-    "reservation",
+    "event",
     lang,
   );
 }
@@ -141,6 +143,7 @@ export async function sendEventSignupCancelledByRestaurantEmail(params: EventNot
     subject: COPY[lang].signupCancelled.subject(params.eventTitle),
     html: noticeHtml("signupCancelled", params, lang),
     fromName: params.restaurantName,
+    replyTo: params.restaurantEmail,
   });
 }
 
@@ -152,5 +155,6 @@ export async function sendEventCancelledEmail(params: EventNoticeParams): Promis
     subject: COPY[lang].eventCancelled.subject(params.eventTitle),
     html: noticeHtml("eventCancelled", params, lang),
     fromName: params.restaurantName,
+    replyTo: params.restaurantEmail,
   });
 }

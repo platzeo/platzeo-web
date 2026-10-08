@@ -341,6 +341,7 @@ export async function POST(
     guestName: `${guest.firstName} ${guest.lastName}`,
     restaurantName: restaurant.name,
     restaurantPhone: restaurant.phone || "",
+    restaurantEmail: restaurant.email,
     resourceName: resource.name,
     startsAt,
     endsAt,

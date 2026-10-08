@@ -227,6 +227,7 @@ export async function GET(
       restaurantName: restaurant.name,
       restaurantAddress: formatRestaurantAddress(restaurant.address, restaurant.city),
       restaurantPhone: restaurant.phone || "",
+      restaurantEmail: restaurant.email,
       date: reservation.date,
       time: reservation.time,
       partySize: reservation.partySize,

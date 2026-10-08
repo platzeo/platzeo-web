@@ -498,6 +498,7 @@ export async function PATCH(
         restaurantName: restaurant.name,
         restaurantAddress: `${restaurant.address || ""}, ${restaurant.city || ""}`.replace(/^, |, $/g, ""),
         restaurantPhone: restaurant.phone || "",
+        restaurantEmail: restaurant.email,
         date: updated.date,
         time: updated.time,
         partySize: updated.partySize,

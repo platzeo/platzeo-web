@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
 import { isPlaceholderEmail } from "@/lib/guest-placeholder";
+import { htmlToText } from "./text";
 
 function createTransporter() {
   const host = process.env.SMTP_HOST;
@@ -27,21 +28,41 @@ function createTransporter() {
 }
 
 interface SendMailOptions {
-  to: string;
+  /** One address, or several that all get the same mail. */
+  to: string | readonly string[];
   subject: string;
   html: string;
   fromName?: string;
+  /**
+   * Where an answer to this mail should go. The sender address is a
+   * no-reply mailbox; a guest who answers a confirmation means the
+   * restaurant. Ignored when it is not an e-mail address.
+   */
+  replyTo?: string | null;
+  /** The text part. Derived from the HTML when left out. */
+  text?: string;
+}
+
+/** Loose on purpose: this only keeps junk out of a header. */
+function isAddress(value: string | null | undefined): value is string {
+  return !!value && /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/.test(value.trim());
 }
 
 export async function sendMail({
-  to,
+  to: recipients,
   subject,
   html,
   fromName,
+  replyTo,
+  text,
 }: SendMailOptions): Promise<boolean> {
   // A guest without an e-mail address is stored with a placeholder
   // (lib/guest-placeholder.ts). Nothing is ever sent there.
-  if (isPlaceholderEmail(to)) return false;
+  const list = (typeof recipients === "string" ? [recipients] : [...recipients]).filter(
+    (address) => !!address && !isPlaceholderEmail(address),
+  );
+  if (list.length === 0) return false;
+  const to = list.join(", ");
 
   const transporter = createTransporter();
   if (!transporter) {
@@ -49,12 +70,21 @@ export async function sendMail({
     return false;
   }
 
-  const from = fromName
-    ? `"${fromName}" <${process.env.SMTP_FROM || process.env.SMTP_USER}>`
-    : process.env.SMTP_FROM || process.env.SMTP_USER;
+  // As an object, so the mail library quotes the name: a restaurant called
+  // `Zum "Löwen"` or `Müller, Schmidt & Co.` used to break the header.
+  const address = process.env.SMTP_FROM || process.env.SMTP_USER || "";
+  const from = fromName ? { name: fromName, address } : address;
 
   try {
-    const info = await transporter.sendMail({ from, to, subject, html });
+    const info = await transporter.sendMail({
+      from,
+      to: list,
+      subject,
+      html,
+      // Every mail goes out as text and HTML (multipart/alternative).
+      text: text ?? htmlToText(html),
+      ...(isAddress(replyTo) ? { replyTo: replyTo.trim() } : {}),
+    });
     console.log("[email] Sent to", to, "messageId:", info.messageId);
     return true;
   } catch (error) {

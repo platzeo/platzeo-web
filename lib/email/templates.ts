@@ -49,6 +49,10 @@ const COPY = {
     },
     footerReservation:
       "Sie erhalten diese E-Mail, weil eine Reservierung in Ihrem Namen erstellt wurde. Bei Fragen zu Ihrer Reservierung wenden Sie sich bitte direkt an das Restaurant.",
+    footerEvent:
+      "Sie erhalten diese E-Mail, weil eine Anmeldung zu einer Veranstaltung in Ihrem Namen erstellt wurde. Bei Fragen zu Ihrer Anmeldung wenden Sie sich bitte direkt an das Restaurant.",
+    footerActivity:
+      "Sie erhalten diese E-Mail, weil eine Buchung in Ihrem Namen erstellt wurde. Bei Fragen zu Ihrer Buchung wenden Sie sich bitte direkt an das Restaurant.",
     footerPlatform: "Sie erhalten diese E-Mail als registrierter Nutzer von platzeo.",
     footerService: "ein Service der Rath &amp; Blume GbR",
     footerBranch: "Zweigstelle",
@@ -164,6 +168,10 @@ const COPY = {
     },
     footerReservation:
       "You are receiving this email because a reservation was made in your name. If you have questions about your reservation, please contact the restaurant directly.",
+    footerEvent:
+      "You are receiving this email because a sign-up for an event was made in your name. If you have questions about your sign-up, please contact the restaurant directly.",
+    footerActivity:
+      "You are receiving this email because a booking was made in your name. If you have questions about your booking, please contact the restaurant directly.",
     footerPlatform: "You are receiving this email as a registered platzeo user.",
     footerService: "a service of Rath &amp; Blume GbR",
     footerBranch: "Branch office",
@@ -312,17 +320,32 @@ function baseUrl(): string {
 }
 
 function header(): string {
-  const logoUrl = `${baseUrl()}/logos/platzeo-header.svg`;
+  // A PNG, not the SVG: Gmail, Outlook and most webmailers do not show SVG
+  // images. Rendered at twice the size it is shown at. While images are
+  // blocked the alt text stands in, set like the word mark.
+  const logoUrl = `${baseUrl()}/logos/platzeo-header.png`;
   return `<tr><td class="pz-pad" style="padding:28px 40px;background-color:#ffffff;border-bottom:1px solid ${BORDER_COLOR};">
   <a href="${u(baseUrl())}" style="text-decoration:none;display:inline-block;">
-    <img src="${u(logoUrl)}" alt="platzeo" height="34" style="display:block;border:0;outline:none;height:34px;" />
+    <img src="${u(logoUrl)}" alt="platzeo" width="131" height="34" style="display:block;border:0;outline:none;width:131px;height:34px;font-size:22px;font-weight:600;color:${BRAND_GREEN};" />
   </a>
 </td></tr>`;
 }
 
-function footer(context: "reservation" | "platform", lang: EmailLang, note?: string): string {
+/**
+ * What a mail is about; it decides the first sentence of the footer ("Sie
+ * erhalten diese E-Mail, weil …").
+ */
+export type MailContext = "reservation" | "event" | "activity" | "platform";
+
+function footer(context: MailContext, lang: EmailLang, note?: string): string {
   const c = copy(lang);
-  const contextNote = note ?? (context === "reservation" ? c.footerReservation : c.footerPlatform);
+  const byContext: Record<MailContext, string> = {
+    reservation: c.footerReservation,
+    event: c.footerEvent,
+    activity: c.footerActivity,
+    platform: c.footerPlatform,
+  };
+  const contextNote = note ?? byContext[context];
 
   return `<tr><td class="pz-pad" style="padding:24px 40px;background-color:${SURFACE};border-top:1px solid ${BORDER_COLOR};">
   <p style="margin:0 0 12px;font-size:12px;color:${TEXT_MUTED};line-height:1.6;">
@@ -348,7 +371,7 @@ function footer(context: "reservation" | "platform", lang: EmailLang, note?: str
 
 function layout(
   body: string,
-  context: "reservation" | "platform" = "reservation",
+  context: MailContext = "reservation",
   lang: EmailLang = "de",
   /** Replaces the first footer sentence, for mails that are neither (already escaped HTML). */
   footerNote?: string,
@@ -850,7 +873,7 @@ export function eventSignupConfirmedHtml(data: {
     ${detailTable(rows.map(([label, value], i) => detailRow(label, value, i === rows.length - 1)).join("\n      "))}
     ${manage}
     ${phoneLine}
-  `, "reservation", lang);
+  `, "event", lang);
 }
 
 /** The language field every guest mail takes. */
@@ -879,7 +902,7 @@ export function eventSignupCancelledHtml(data: GuestMailLang & {
       ${detailRow(c.labels.dateTime, `${h(data.date)}, ${timeLabel(data.time, lang)}`)}
       ${detailRow(c.labels.persons, h(data.partySize), true)}`)}
     ${phoneLine}
-  `, "reservation", lang);
+  `, "event", lang);
 }
 
 /** The guest cancelled an activity booking through the manage link. */
@@ -906,7 +929,7 @@ export function resourceBookingCancelledHtml(data: GuestMailLang & {
       ${detailRow(c.labels.dateTime, `${h(data.date)}, ${timeLabel(`${data.time}–${data.endTime}`, lang)}`)}
       ${detailRow(c.labels.persons, h(data.partySize), true)}`)}
     ${phoneLine}
-  `, "reservation", lang);
+  `, "activity", lang);
 }
 
 export function resourceBookingConfirmedHtml(data: {
@@ -944,7 +967,7 @@ export function resourceBookingConfirmedHtml(data: {
       ${c.resource.manageHint}
     </p>
     ${phoneLine}
-  `, "reservation", lang);
+  `, "activity", lang);
 }
 
 export { formatDateDE, layout };

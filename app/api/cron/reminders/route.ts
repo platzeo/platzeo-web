@@ -139,6 +139,7 @@ async function sendReminders(): Promise<{ sent: number; failed: number; total: n
         restaurantName: restaurant.name,
         restaurantAddress: `${restaurant.address || ""}, ${restaurant.city || ""}`.replace(/^, |, $/g, ""),
         restaurantPhone: restaurant.phone || "",
+        restaurantEmail: restaurant.email,
         date: reservation.date,
         time: reservation.time,
         partySize: reservation.partySize,

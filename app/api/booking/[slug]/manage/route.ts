@@ -68,6 +68,7 @@ const RESTAURANT_COLUMNS = {
   address: restaurants.address,
   city: restaurants.city,
   phone: restaurants.phone,
+  email: restaurants.email,
   primaryColor: restaurants.primaryColor,
   logoUrl: restaurants.logoUrl,
   heroImageUrl: restaurants.heroImageUrl,
@@ -95,10 +96,12 @@ async function loadRestaurant(restaurantId: string, slug: string) {
 }
 
 function publicRestaurant(restaurant: NonNullable<RestaurantRow>) {
-  // Internal ids stay on the server.
-  const { id: _id, orgId: _orgId, ...rest } = restaurant;
+  // Internal ids stay on the server, and so does the restaurant's e-mail
+  // address: it is only read for the Reply-To of the mails sent from here.
+  const { id: _id, orgId: _orgId, email: _email, ...rest } = restaurant;
   void _id;
   void _orgId;
+  void _email;
   return rest;
 }
 
@@ -447,6 +450,7 @@ export async function POST(
       restaurantName: restaurant.name,
       restaurantAddress: formatRestaurantAddress(restaurant.address, restaurant.city),
       restaurantPhone: restaurant.phone || "",
+      restaurantEmail: restaurant.email,
       date: reservation.date,
       time: reservation.time,
       partySize: reservation.partySize,
@@ -534,6 +538,7 @@ async function cancelResourceBooking(slug: string, token: string): Promise<Respo
       guestName: `${guest.firstName} ${guest.lastName}`,
       restaurantName: restaurant.name,
       restaurantPhone: restaurant.phone || "",
+      restaurantEmail: restaurant.email,
       resourceName: resource.name,
       startsAt: booking.startsAt,
       endsAt: booking.endsAt,
@@ -595,6 +600,7 @@ async function cancelEventSignup(slug: string, token: string): Promise<Response>
     guestName: `${signup.firstName} ${signup.lastName}`,
     restaurantName: restaurant.name,
     restaurantPhone: restaurant.phone || "",
+    restaurantEmail: restaurant.email,
     eventTitle: event.title,
     eventStartsAt: event.startsAt,
     partySize: signup.partySize,
