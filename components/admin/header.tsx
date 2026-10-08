@@ -5,6 +5,7 @@ import { Bell, Plus, Menu, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NotificationPanel } from "@/components/admin/notification-panel";
 import { useAdminStore } from "@/lib/store";
+import { useAccess } from "@/components/access-provider";
 import { formatDate } from "@/lib/utils";
 import { todayAsLocalDate } from "@/lib/dates";
 
@@ -24,16 +25,21 @@ export function AdminHeader({ title, subtitle, action }: AdminHeaderProps) {
 
   return (
     <>
-      <header className="flex items-center justify-between px-4 sm:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
-        <div className="flex items-center gap-3">
+      {/* Title on the left, actions and the bell on the right. When they do
+          not fit side by side, the right part moves to a second line and its
+          contents wrap, so nothing is pushed out of the viewport. */}
+      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 sm:px-8 py-3 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-[1_1_9rem]">
           <button
+            type="button"
             onClick={() => setSidebarOpen(true)}
-            className="w-9 h-9 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] transition-colors md:hidden"
+            aria-label="Menü öffnen"
+            className="w-11 h-11 -ml-2 flex-shrink-0 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] transition-colors md:hidden"
           >
             <Menu className="w-5 h-5" />
           </button>
-          <div>
-            <h1 className="font-display text-lg sm:text-xl font-semibold text-[var(--color-on-surface)] leading-tight">
+          <div className="min-w-0">
+            <h1 className="font-display text-lg sm:text-xl font-semibold text-[var(--color-on-surface)] leading-tight truncate">
               {title}
             </h1>
             {subtitle ? (
@@ -45,11 +51,17 @@ export function AdminHeader({ title, subtitle, action }: AdminHeaderProps) {
             )}
           </div>
         </div>
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3 min-w-0 max-w-full ml-auto [&>div]:flex-wrap [&>div]:justify-end [&>div]:min-w-0">
           {action}
           <button
+            type="button"
             onClick={() => setNotificationsOpen(true)}
-            className="relative w-9 h-9 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] transition-colors cursor-pointer"
+            aria-label={
+              pendingCount > 0
+                ? `Benachrichtigungen, ${pendingCount} offene ${pendingCount === 1 ? "Anfrage" : "Anfragen"}`
+                : "Benachrichtigungen"
+            }
+            className="relative w-11 h-11 md:w-9 md:h-9 flex-shrink-0 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] transition-colors cursor-pointer"
           >
             <Bell className="w-4 h-4" />
             {pendingCount > 0 && (
@@ -69,20 +81,26 @@ export function AdminHeader({ title, subtitle, action }: AdminHeaderProps) {
   );
 }
 
+/** Hidden for roles that may not enter reservations. */
 export function QuickAddButton({ label = "Reservierung" }: { label?: string }) {
   const { openNewReservation } = useAdminStore();
+  const { can } = useAccess();
+  if (!can("reservations.create")) return null;
   return (
-    <Button size="sm" variant="primary" onClick={openNewReservation}>
+    <Button size="sm" variant="primary" onClick={openNewReservation} aria-label="Neue Reservierung" className="max-md:h-11 max-md:min-w-11">
       <Plus className="w-3.5 h-3.5" />
       <span className="hidden sm:inline">{label}</span>
     </Button>
   );
 }
 
+/** Hidden for roles that may not enter reservations. */
 export function QuickWalkInButton({ label = "Walk-in" }: { label?: string }) {
   const { openNewWalkin } = useAdminStore();
+  const { can } = useAccess();
+  if (!can("reservations.create")) return null;
   return (
-    <Button size="sm" variant="secondary" onClick={openNewWalkin}>
+    <Button size="sm" variant="secondary" onClick={openNewWalkin} aria-label="Walk-in platzieren" className="max-md:h-11 max-md:min-w-11">
       <UserPlus className="w-3.5 h-3.5" />
       <span className="hidden sm:inline">{label}</span>
     </Button>

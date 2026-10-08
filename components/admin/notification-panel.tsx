@@ -5,6 +5,7 @@ import { Drawer } from "@/components/ui/drawer";
 import { StatusRibbon } from "@/components/ui/status-ribbon";
 import { useAdminStore } from "@/lib/store";
 import type { Reservation } from "@/lib/types";
+import { germanDayMonth, guestName } from "@/components/admin/reservation-format";
 
 interface NotificationPanelProps {
   open: boolean;
@@ -32,20 +33,25 @@ const statusIcon: Record<string, typeof CalendarDays> = {
 };
 
 const statusMessage: Record<string, (r: Reservation) => string> = {
-  pending: (r) => `${r.guest.firstName} ${r.guest.lastName} möchte am ${r.date} um ${r.time} reservieren (${r.partySize} Pers.)`,
-  confirmed: (r) => `Reservierung von ${r.guest.firstName} ${r.guest.lastName} bestätigt – ${r.date}, ${r.time}`,
-  seated: (r) => `${r.guest.firstName} ${r.guest.lastName} ist eingetroffen`,
-  cancelled: (r) => `Reservierung von ${r.guest.firstName} ${r.guest.lastName} storniert`,
-  no_show: (r) => `${r.guest.firstName} ${r.guest.lastName} ist nicht erschienen`,
-  completed: (r) => `Besuch von ${r.guest.firstName} ${r.guest.lastName} abgeschlossen`,
+  pending: (r) => `${guestName(r)} möchte am ${germanDayMonth(r.date)} um ${r.time} Uhr reservieren (${r.partySize} Pers.)`,
+  confirmed: (r) => `Reservierung von ${guestName(r)} bestätigt: ${germanDayMonth(r.date)}, ${r.time} Uhr`,
+  seated: (r) => `${guestName(r)} ist eingetroffen`,
+  cancelled: (r) => `Reservierung von ${guestName(r)} storniert`,
+  no_show: (r) => `${guestName(r)} ist nicht erschienen`,
+  completed: (r) => `Besuch von ${guestName(r)} abgeschlossen`,
 };
+
+/** A request is as old as its creation; everything else as its last change. */
+function activityTime(r: Reservation): string {
+  return r.status === "pending" ? r.createdAt : r.updatedAt || r.createdAt;
+}
 
 export function NotificationPanel({ open, onClose }: NotificationPanelProps) {
   const { reservations, openReservationDetail } = useAdminStore();
 
   const pending = reservations.filter((r) => r.status === "pending");
   const recent = [...reservations]
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .sort((a, b) => new Date(activityTime(b)).getTime() - new Date(activityTime(a)).getTime())
     .slice(0, 15);
 
   const handleClick = (id: string) => {
@@ -58,7 +64,7 @@ export function NotificationPanel({ open, onClose }: NotificationPanelProps) {
       {/* Pending requests */}
       {pending.length > 0 && (
         <div className="mb-6">
-          <h3 className="text-xs font-semibold text-[var(--color-on-surface-variant)] uppercase tracking-wider mb-3">
+          <h3 className="text-sm font-semibold text-[var(--color-on-surface)] mb-3">
             Offene Anfragen ({pending.length})
           </h3>
           <div className="space-y-2">
@@ -90,8 +96,8 @@ export function NotificationPanel({ open, onClose }: NotificationPanelProps) {
 
       {/* Recent activity */}
       <div>
-        <h3 className="text-xs font-semibold text-[var(--color-on-surface-variant)] uppercase tracking-wider mb-3">
-          Letzte Aktivität
+        <h3 className="text-sm font-semibold text-[var(--color-on-surface)] mb-3">
+          Letzte Aktivität heute
         </h3>
         {recent.length === 0 ? (
           <p className="text-sm text-[var(--color-on-surface-variant)] py-8 text-center">
@@ -116,7 +122,7 @@ export function NotificationPanel({ open, onClose }: NotificationPanelProps) {
                     </p>
                     <div className="flex items-center gap-2 mt-0.5">
                       <p className="text-xs text-[var(--color-on-surface-variant)]">
-                        {timeAgo(r.createdAt)}
+                        {timeAgo(activityTime(r))}
                       </p>
                       <StatusRibbon status={r.status} />
                     </div>
