@@ -113,6 +113,8 @@ export async function loadPublicRestaurant(slug: string) {
     openingHours[day] = { open: false, shifts: [] };
   }
   for (const shift of restaurantShifts) {
+    // A paused shift offers no slots; a day with only paused shifts is closed.
+    if (!shift.isActive) continue;
     const dayName = DAY_NAMES[shift.dayOfWeek];
     openingHours[dayName].open = true;
     openingHours[dayName].shifts.push(shift);

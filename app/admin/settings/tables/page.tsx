@@ -47,31 +47,37 @@ export default function TableEditorPage() {
         title="Tische & Raumplan"
         subtitle={`${tables.length} Tische · ${areas.length} Bereiche`}
         action={
-          <div className="flex items-center gap-2">
+          // On a phone the two view buttons show their icon only: with their
+          // words the row was wider than the screen and "+ Tisch" was cut off.
+          <div className="flex items-center gap-2 flex-shrink-0">
             <div className="flex items-center rounded-lg bg-[var(--color-surface-container)] p-0.5">
               <button
                 onClick={() => setViewMode("floorplan")}
+                aria-label="Raumplan"
+                aria-pressed={viewMode === "floorplan"}
                 className={cn(
-                  "flex items-center gap-1.5 px-3 h-7 rounded-md text-xs font-bold uppercase tracking-[0.04em] transition-colors",
+                  "flex items-center gap-1.5 px-3 h-9 sm:h-7 rounded-md text-xs font-medium transition-colors",
                   viewMode === "floorplan"
                     ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
                     : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
                 )}
               >
-                <Map className="w-3 h-3" />
-                Raumplan
+                <Map className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
+                <span className="hidden sm:inline">Raumplan</span>
               </button>
               <button
                 onClick={() => setViewMode("list")}
+                aria-label="Liste"
+                aria-pressed={viewMode === "list"}
                 className={cn(
-                  "flex items-center gap-1.5 px-3 h-7 rounded-md text-xs font-bold uppercase tracking-[0.04em] transition-colors",
+                  "flex items-center gap-1.5 px-3 h-9 sm:h-7 rounded-md text-xs font-medium transition-colors",
                   viewMode === "list"
                     ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
                     : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
                 )}
               >
-                <LayoutGrid className="w-3 h-3" />
-                Liste
+                <LayoutGrid className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
+                <span className="hidden sm:inline">Liste</span>
               </button>
             </div>
             <Button size="sm" variant="primary" onClick={() => openTableForm()}>

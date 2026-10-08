@@ -73,7 +73,9 @@ export function SettingsNav({
       <nav
         ref={nav}
         aria-label="Bereiche der Einstellungen"
-        className="flex md:flex-col gap-0.5 overflow-x-auto py-2 md:py-0 md:space-y-0.5"
+        // On a phone the row scrolls sideways. The fade on its right edge
+        // shows that it goes on; the padding lets the last entry leave it.
+        className="flex md:flex-col gap-0.5 overflow-x-auto py-2 md:py-0 md:space-y-0.5 pr-10 md:pr-0 [mask-image:linear-gradient(to_right,black_calc(100%_-_2.5rem),transparent)] md:[mask-image:none]"
       >
         {visible.map((section) => {
           const current = section.id === active;
