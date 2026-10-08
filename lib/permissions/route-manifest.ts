@@ -12,6 +12,7 @@
  * It also feeds the generated report (.full-pass/reports/permission-matrix.md).
  */
 import type { Permission } from "./catalogue";
+import { STREAM_PERMISSIONS } from "@/lib/events/catalogue";
 
 export type RouteAccess =
   /** authorize(key) or authorize([keys]): allowed with any of them. */
@@ -207,6 +208,9 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p("POST", `${A}/staff-app/generate`, "devices.pair"),
   ...other("GET", `${A}/staff-app/session`, "device"),
   ...p("GET", `${A}/staff-app/team`, "staff.read"),
+
+  // Event stream: open to whoever may read at least one topic it carries.
+  ...p("GET", `${A}/stream`, STREAM_PERMISSIONS),
 
   ...p("GET", `${A}/tables`, "tables.read"),
   ...p("POST", `${A}/tables`, "tables.manage"),
