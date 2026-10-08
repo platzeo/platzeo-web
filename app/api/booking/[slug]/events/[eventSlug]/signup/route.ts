@@ -213,6 +213,7 @@ export async function POST(
     restaurantAddress: formatRestaurantAddress(restaurant.address, restaurant.city),
     eventTitle: event.title,
     eventStartsAt: event.startsAt,
+    eventEndsAt: event.endsAt,
     partySize: signup.partySize,
     priceCents: event.signupPriceCents,
     manageUrl: eventSignupManageUrl(slug, signup.id),

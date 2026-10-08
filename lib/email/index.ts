@@ -306,6 +306,8 @@ export async function sendEventSignupConfirmedEmail(params: {
   restaurantPhone: string;
   eventTitle: string;
   eventStartsAt: Date;
+  /** When the event ends; shown as "19:00–23:00" when given (AC-224). */
+  eventEndsAt?: Date | null;
   partySize: number;
   /** Price per person in cents, when the event has one. */
   priceCents?: number | null;
@@ -317,7 +319,12 @@ export async function sendEventSignupConfirmedEmail(params: {
 }) {
   const lang = emailLang(params.lang);
   const date = dateStrInTz(params.eventStartsAt);
-  const time = timeStrInTz(params.eventStartsAt);
+  const start = timeStrInTz(params.eventStartsAt);
+  // The end only as a time of day: an event that ends more than a day
+  // later would read as shorter than it is.
+  const ends = params.eventEndsAt;
+  const withEnd = !!ends && ends > params.eventStartsAt && ends.getTime() - params.eventStartsAt.getTime() < 24 * 3_600_000;
+  const time = withEnd ? `${start}–${timeStrInTz(ends)}` : start;
   await sendMail({
     to: params.to,
     subject: SUBJECTS[lang].eventSignup(params.eventTitle),
