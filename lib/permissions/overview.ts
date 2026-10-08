@@ -38,6 +38,8 @@ export type AccessOverview = {
     status: string;
     /** Locked by the platform: every restaurant call answers 403 TENANT_LOCKED. */
     locked: boolean;
+    /** False for a stand-alone restaurant: it has no billing state to ask for. */
+    hasOrganisation: boolean;
   } | null;
   /**
    * "active": `restaurant` is set. "none": nothing chosen and no membership.
@@ -153,6 +155,7 @@ export async function overviewFor(
           slug: access.restaurant.slug,
           status: access.restaurant.status,
           locked: tenantLocked(access.restaurant) && !bypassesLock(access.via),
+          hasOrganisation: access.restaurant.orgId !== null,
         }
       : null,
     restaurantState,

@@ -24,6 +24,9 @@ export function BillingNotice() {
   const pathname = usePathname() ?? "";
   const { overview } = useAccess();
   const restaurantId = overview.restaurant?.id ?? null;
+  // A restaurant without an organisation has no billing state; asking anyway
+  // answers 409 on every page and fills the console with failed requests.
+  const hasOrganisation = overview.restaurant?.hasOrganisation ?? false;
   const [payload, setPayload] = useState<BillingSummaryPayload | BillingOverviewPayload | null>(null);
 
   const onBillingPage = pathname === BILLING_PATH;
@@ -31,6 +34,7 @@ export function BillingNotice() {
   useEffect(() => {
     // The billing page says all of this itself, in more detail.
     if (onBillingPage) return;
+    if (!hasOrganisation) return;
     let cancelled = false;
     const load = async () => {
       try {
@@ -54,9 +58,9 @@ export function BillingNotice() {
     };
     // Reload when the person moves on: an action on the billing page may
     // have changed the state.
-  }, [restaurantId, pathname, onBillingPage]);
+  }, [restaurantId, hasOrganisation, pathname, onBillingPage]);
 
-  if (!payload || onBillingPage) return null;
+  if (!payload || onBillingPage || !hasOrganisation) return null;
   const notice = billingNotice(payload, { restaurantId });
   if (!notice) return null;
 
