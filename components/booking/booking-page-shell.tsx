@@ -369,10 +369,12 @@ export function BookingPageShell({
           )}
 
           {loyaltyHref && !inactive && (
-            <p className="text-sm text-center text-[var(--color-on-surface-variant)] pt-6">
+            // The link is 44 px high for a finger; the text stays where it
+            // was (12 px of the old padding are now inside the link).
+            <p className="text-sm text-center text-[var(--color-on-surface-variant)] pt-3">
               <a
                 href={loyaltyHref}
-                className="underline underline-offset-2 hover:text-[var(--color-on-surface)]"
+                className="inline-flex min-h-11 items-center underline underline-offset-2 hover:text-[var(--color-on-surface)]"
               >
                 {t.loyaltyLink}
               </a>
