@@ -13,6 +13,7 @@ import { offeredDurations } from "@/lib/resource-slots";
 import { translateBookingError } from "@/lib/booking-i18n";
 import { DIALOG_INPUT_CLASS, DIALOG_LABEL_CLASS, GuestDialog } from "@/components/booking/guest-dialog";
 import { useHistoryDepth } from "@/components/booking/history-depth";
+import { PrivacyNote } from "@/components/booking/privacy-note";
 
 interface PublicCategory {
   id: string;
@@ -88,8 +89,6 @@ const STRINGS = {
     bookingFailed: "Die Buchung hat nicht geklappt. Bitte versuchen Sie es erneut.",
     submit: "Buchung absenden",
     submitRequest: "Anfrage absenden",
-    privacyNote: "Ihre Angaben erhält das Restaurant, um Ihre Buchung zu bearbeiten.",
-    privacy: "Datenschutz",
     requestSent: "Anfrage gesendet",
     bookingConfirmed: "Buchung bestätigt",
     confirmationEmail:
@@ -130,8 +129,6 @@ const STRINGS = {
     bookingFailed: "The booking did not go through. Please try again.",
     submit: "Submit booking",
     submitRequest: "Send request",
-    privacyNote: "Your details go to the restaurant to handle your booking.",
-    privacy: "Privacy policy",
     requestSent: "Request sent",
     bookingConfirmed: "Booking confirmed",
     confirmationEmail:
@@ -152,6 +149,8 @@ interface Props {
   lang?: ActivitiesLang;
   /** The restaurant's privacy policy, linked under the booking form. */
   privacyUrl?: string | null;
+  /** Named in that sentence as the one who gets the details. */
+  restaurantName?: string | null;
   /** Inside the embed: the booking form opens in the page, not on top of it. */
   embedded?: boolean;
   /** Seamless embed: no side padding, like the form above. */
@@ -201,7 +200,7 @@ function shortDay(instant: Date, lang: ActivitiesLang): string {
 
 const EMPTY_FORM = { firstName: "", lastName: "", email: "", phone: "", notes: "" };
 
-export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, embedded = false, seamless = false }: Props) {
+export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, restaurantName, embedded = false, seamless = false }: Props) {
   const resolvedLang: ActivitiesLang = lang === "en" ? "en" : "de";
   const t = STRINGS[resolvedLang];
   const locale = localeFor(resolvedLang);
@@ -392,8 +391,6 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, embe
 
   const sameNight = slots.filter((s) => !s.nextDay);
   const afterMidnight = slots.filter((s) => s.nextDay);
-  const privacyHref =
-    typeof privacyUrl === "string" && /^https?:\/\/\S+$/i.test(privacyUrl.trim()) ? privacyUrl.trim() : null;
 
   const slotButton = (s: Slot) => {
     const isSelected = slot !== null && s.time === slot.time && !!s.nextDay === !!slot.nextDay;
@@ -758,22 +755,7 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, embe
                 {submitting && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
                 {selected.confirmationMode === "request" ? t.submitRequest : t.submit}
               </button>
-              <p className="text-xs text-[var(--color-on-surface-variant)]">
-                {t.privacyNote}
-                {privacyHref && (
-                  <>
-                    {" "}
-                    <a
-                      href={privacyHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="underline hover:text-[var(--color-on-surface)]"
-                    >
-                      {t.privacy}
-                    </a>
-                  </>
-                )}
-              </p>
+              <PrivacyNote lang={lang} purpose="booking" restaurantName={restaurantName} privacyUrl={privacyUrl} />
             </form>
           )}
 

@@ -23,6 +23,7 @@ import {
   type IdentifiedCustomField,
 } from "@/lib/booking-fields";
 import { historyDepth, useHistoryDepth } from "@/components/booking/history-depth";
+import { PrivacyNote } from "@/components/booking/privacy-note";
 
 type TrackEvent =
   | "view"
@@ -248,6 +249,10 @@ export interface BookingFormProps {
   language?: string | null;
   termsEnabled?: boolean;
   termsUrl?: string | null;
+  /** For the privacy sentence under the contact fields: who gets the details. */
+  restaurantName?: string | null;
+  /** The restaurant's privacy policy; without one the sentence names Platzeo's. */
+  privacyUrl?: string | null;
   newsletterEnabled?: boolean;
   newsletterLabel?: string | null;
   guestCountStyle?: "buttons" | "dropdown" | "stepper" | null;
@@ -301,6 +306,8 @@ export function BookingForm({
   language,
   termsEnabled = false,
   termsUrl,
+  restaurantName,
+  privacyUrl,
   newsletterEnabled = false,
   newsletterLabel,
   guestCountStyle = "buttons",
@@ -1269,6 +1276,8 @@ export function BookingForm({
               )}
             </div>
           )}
+
+          <PrivacyNote lang={lang} purpose="reservation" restaurantName={restaurantName} privacyUrl={privacyUrl} />
 
           <div className="flex gap-3 pt-2">
             <Button type="button" variant="secondary" size="lg" onClick={() => setStep("datetime")} className="px-4">

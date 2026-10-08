@@ -90,10 +90,10 @@ export default async function EmbedPage({ params, searchParams }: Props) {
       langOverride={opts.lang}
     >
       {opts.activities && (
-        <ActivitiesSection slug={slug} lang={lang} privacyUrl={r.privacyUrl} embedded seamless={opts.seamless} />
+        <ActivitiesSection slug={slug} lang={lang} privacyUrl={r.privacyUrl} restaurantName={r.name} embedded seamless={opts.seamless} />
       )}
       {opts.events && (
-        <EventsList slug={slug} lang={lang} privacyUrl={r.privacyUrl} embedded seamless={opts.seamless} />
+        <EventsList slug={slug} lang={lang} privacyUrl={r.privacyUrl} restaurantName={r.name} embedded seamless={opts.seamless} />
       )}
       <EmbedBridge
         widgetId={opts.widgetId}

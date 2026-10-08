@@ -433,8 +433,8 @@ export default function BookingPagePage() {
         mode="preview"
         formProps={{ previewMode: true, previewStep, previewDoneVariant }}
       >
-        <ActivitiesSection slug={slug} />
-        <EventsList slug={slug} />
+        <ActivitiesSection slug={slug} privacyUrl={r.privacyUrl} restaurantName={r.name} />
+        <EventsList slug={slug} privacyUrl={r.privacyUrl} restaurantName={r.name} />
       </BookingPageShell>
     </PreviewFrame>
   );
@@ -826,8 +826,19 @@ export default function BookingPagePage() {
                     error={fieldErrors.privacyUrl}
                   />
                   <p className="text-xs text-[var(--color-on-surface-variant)]">
-                    Die Links erscheinen im Footer der Buchungsseite und des Embeds. Bitte die vollständige Adresse mit <code>https://</code> eintragen. Leer lassen, um sie auszublenden.
+                    Die Links erscheinen im Footer der Buchungsseite und des Embeds, der Datenschutz-Link zusätzlich unter den Formularen. Bitte die vollständige Adresse mit <code>https://</code> eintragen.
                   </p>
+                  {(!r.impressumUrl || !r.privacyUrl) && (
+                    <p className="text-sm text-[var(--color-on-surface)]">
+                      {!r.impressumUrl && !r.privacyUrl
+                        ? "Impressum und Datenschutzerklärung sind noch nicht verlinkt."
+                        : !r.impressumUrl
+                          ? "Das Impressum ist noch nicht verlinkt."
+                          : "Die Datenschutzerklärung ist noch nicht verlinkt."}{" "}
+                      Die Buchungsseite ist Ihr Angebot: Für beides sind Sie als Betreiber verantwortlich.
+                      {!r.privacyUrl && " Solange der Datenschutz-Link fehlt, nennen die Formulare Ihr Restaurant als Empfänger der Angaben und verweisen auf die Datenschutzhinweise von Platzeo."}
+                    </p>
+                  )}
                 </div>
 
                 <Select

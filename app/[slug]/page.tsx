@@ -70,8 +70,8 @@ export default async function LandingPage({ params }: Props) {
 
   return (
     <BookingPageShell restaurant={{ ...r, email: await closedPanelEmail(r) }} slug={slug} scope={SCOPE} mode="page" loyaltyHref={loyaltyHref}>
-      <ActivitiesSection slug={slug} lang={lang} privacyUrl={r.privacyUrl} />
-      <EventsList slug={slug} lang={lang} privacyUrl={r.privacyUrl} />
+      <ActivitiesSection slug={slug} lang={lang} privacyUrl={r.privacyUrl} restaurantName={r.name} />
+      <EventsList slug={slug} lang={lang} privacyUrl={r.privacyUrl} restaurantName={r.name} />
     </BookingPageShell>
   );
 }

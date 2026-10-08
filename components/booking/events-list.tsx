@@ -12,6 +12,7 @@ import {
 } from "@/components/booking/event-format";
 import { DIALOG_INPUT_CLASS, DIALOG_LABEL_CLASS, GuestDialog } from "@/components/booking/guest-dialog";
 import { useHistoryDepth } from "@/components/booking/history-depth";
+import { PrivacyNote } from "@/components/booking/privacy-note";
 
 type SignupClosedReason = "paused" | "started" | "deadline" | "full";
 
@@ -59,8 +60,6 @@ const STRINGS = {
     notes: "Notiz (optional)",
     submit: "Anmeldung absenden",
     signupFailed: "Die Anmeldung hat nicht geklappt. Bitte versuchen Sie es erneut.",
-    privacyNote: "Ihre Angaben erhält das Restaurant, um Ihre Anmeldung zu bearbeiten.",
-    privacy: "Datenschutz",
     doneTitle: "Anmeldung bestätigt",
     doneText:
       "Sie erhalten gleich eine Bestätigung per E-Mail. Über den Link darin können Sie Ihre Anmeldung ansehen und stornieren.",
@@ -88,8 +87,6 @@ const STRINGS = {
     notes: "Note (optional)",
     submit: "Submit sign-up",
     signupFailed: "The sign-up did not go through. Please try again.",
-    privacyNote: "Your details go to the restaurant to handle your sign-up.",
-    privacy: "Privacy policy",
     doneTitle: "Sign-up confirmed",
     doneText:
       "You will receive a confirmation by email shortly. The link in it lets you view and cancel your sign-up.",
@@ -168,6 +165,8 @@ interface Props {
   lang?: EventsListLang;
   /** The restaurant's privacy policy, linked under the sign-up form. */
   privacyUrl?: string | null;
+  /** Named in that sentence as the one who gets the details. */
+  restaurantName?: string | null;
   /** Inside the embed: the sign-up form opens in the page, not on top of it. */
   embedded?: boolean;
   /** Seamless embed: no side padding, like the form above. */
@@ -176,7 +175,7 @@ interface Props {
 
 const EMPTY_FORM = { firstName: "", lastName: "", email: "", phone: "", partySize: 1, notes: "" };
 
-export function EventsList({ slug, heading, lang = "de", privacyUrl, embedded = false, seamless = false }: Props) {
+export function EventsList({ slug, heading, lang = "de", privacyUrl, restaurantName, embedded = false, seamless = false }: Props) {
   const resolvedLang: EventsListLang = lang === "en" ? "en" : "de";
   const t = STRINGS[resolvedLang];
   const resolvedHeading = heading ?? t.heading;
@@ -272,7 +271,6 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, embedded = 
   const partyMax = active
     ? Math.max(1, Math.min(active.seatsRemaining ?? Infinity, maxPartySize ?? Infinity))
     : 1;
-  const privacyHref = typeof privacyUrl === "string" && /^https?:\/\/\S+$/i.test(privacyUrl.trim()) ? privacyUrl.trim() : null;
 
   return (
     <section ref={sectionRef} className="max-w-xl mx-auto pt-10">
@@ -516,22 +514,7 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, embedded = 
                 {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
                 {t.submit}
               </button>
-              <p className="text-xs text-[var(--color-on-surface-variant)]">
-                {t.privacyNote}
-                {privacyHref && (
-                  <>
-                    {" "}
-                    <a
-                      href={privacyHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="underline hover:text-[var(--color-on-surface)]"
-                    >
-                      {t.privacy}
-                    </a>
-                  </>
-                )}
-              </p>
+              <PrivacyNote lang={lang} purpose="signup" restaurantName={restaurantName} privacyUrl={privacyUrl} />
             </form>
           )}
         </GuestDialog>

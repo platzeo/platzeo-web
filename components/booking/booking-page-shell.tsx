@@ -113,6 +113,8 @@ export function bookingFormPropsFor(
     language,
     termsEnabled: r.termsEnabled ?? false,
     termsUrl: r.termsUrl ?? null,
+    restaurantName: r.name ?? null,
+    privacyUrl: r.privacyUrl ?? null,
     newsletterEnabled: r.newsletterEnabled ?? false,
     newsletterLabel: r.newsletterLabel ?? null,
     guestCountStyle:
