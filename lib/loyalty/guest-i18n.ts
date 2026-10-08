@@ -152,6 +152,8 @@ export interface LoyaltyGuestStrings {
     expired: string;
     notFoundTitle: string;
     notFoundBody: string;
+    pageNotFoundTitle: string;
+    pageNotFoundBody: string;
     loginTitle: string;
     loginSubtitle: string;
     next: string;
@@ -350,6 +352,9 @@ const DE: LoyaltyGuestStrings = {
     expired: "Abgelaufen",
     notFoundTitle: "Karte nicht gefunden",
     notFoundBody: "Diese Karte gibt es nicht, oder sie gehört zu einem anderen Konto.",
+    pageNotFoundTitle: "Diese Seite gibt es nicht",
+    pageNotFoundBody:
+      "Unter dieser Adresse ist in Ihrem Konto nichts zu finden. Eine Karte, die hier fehlt, wurde gelöscht oder gehört zu einem anderen Konto.",
     loginTitle: "Anmelden",
     loginSubtitle: "Alle Ihre Treuekarten an einem Ort",
     next: "Weiter",
@@ -544,6 +549,9 @@ const EN: LoyaltyGuestStrings = {
     expired: "Expired",
     notFoundTitle: "Card not found",
     notFoundBody: "This card does not exist, or it belongs to another account.",
+    pageNotFoundTitle: "This page does not exist",
+    pageNotFoundBody:
+      "There is nothing at this address in your account. A card that is missing here was deleted or belongs to another account.",
     loginTitle: "Sign in",
     loginSubtitle: "All your loyalty cards in one place",
     next: "Continue",
