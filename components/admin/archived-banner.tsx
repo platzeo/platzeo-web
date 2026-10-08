@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import Link from "next/link";
 import { useAccess } from "@/components/access-provider";
 
@@ -10,11 +10,19 @@ import { useAccess } from "@/components/access-provider";
  * "archived" means, what can still be done (looking after the bookings that
  * exist), and the way back for those who may restore it. A person who holds
  * nothing that works there sees components/admin/no-restaurant.tsx instead.
+ *
+ * It sits above every page, so on a phone it is two or three lines: that the
+ * restaurant is archived and what is left to do. The rest (what guests see,
+ * reminders, the way back) opens with "Mehr dazu"; from 640 px on it is all
+ * there at once (finding S2CA-3: it took 235 px of a 844 px screen).
  */
 export function ArchivedBanner() {
   const { overview, can, canAccount } = useAccess();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ text: string; billing: boolean } | null>(null);
+  // Phone widths only: the long part is folded away until it is asked for.
+  const [more, setMore] = useState(false);
+  const moreId = useId();
 
   const restaurant = overview.restaurant;
   if (!restaurant || restaurant.archived !== "read_only") return null;
@@ -65,15 +73,26 @@ export function ArchivedBanner() {
       style={{ borderLeft: "4px solid var(--color-status-pending)" }}
     >
       <p>
-        <span className="font-semibold">{restaurant.name} ist archiviert.</span> Gäste können online nicht
-        buchen, und neue Buchungen lassen sich nicht eintragen. Bestehende Buchungen bleiben gültig: Die Gäste
-        werden am Vortag erinnert und können über ihren Link stornieren.{" "}
+        <span className="font-semibold">{restaurant.name} ist archiviert.</span>{" "}
         {mayCare
-          ? "Sie können diese Buchungen weiterhin bestätigen, ändern und absagen; alles andere lässt sich nur ansehen."
-          : "Sie können alles ansehen, was Ihre Rolle zeigt, aber nichts ändern."}
+          ? "Bestehende Buchungen können Sie noch bestätigen, ändern und absagen, alles andere nur ansehen."
+          : "Sie können alles ansehen, was Ihre Rolle zeigt, aber nichts ändern."}{" "}
+        <span id={moreId} className={more ? undefined : "max-sm:hidden"}>
+          Gäste können online nicht buchen, und neue Buchungen lassen sich nicht eintragen. Bestehende Buchungen
+          bleiben gültig: Die Gäste werden am Vortag erinnert und können über ihren Link stornieren.{" "}
+        </span>
+        <button
+          type="button"
+          aria-expanded={more}
+          aria-controls={moreId}
+          onClick={() => setMore((open) => !open)}
+          className="cursor-pointer py-1 font-medium text-[var(--color-primary)] underline underline-offset-2 sm:hidden"
+        >
+          {more ? "Weniger" : "Mehr dazu"}
+        </button>
       </p>
       {mayRestore ? (
-        <p className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1">
+        <p className={`mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 ${more ? "" : "max-sm:hidden"}`}>
           <button
             type="button"
             onClick={restore}
@@ -87,7 +106,7 @@ export function ArchivedBanner() {
           </span>
         </p>
       ) : (
-        <p className="mt-1.5 text-[var(--color-on-surface-variant)]">
+        <p className={`mt-1.5 text-[var(--color-on-surface-variant)] ${more ? "" : "max-sm:hidden"}`}>
           Wiederherstellen kann es die Inhaberin oder der Inhaber Ihrer Organisation.
         </p>
       )}
