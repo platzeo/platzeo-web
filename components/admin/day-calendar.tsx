@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { localDateStr, cn } from "@/lib/utils";
 import { minuteOfDayInTz, todayAsLocalDate, todayStr as restaurantToday } from "@/lib/dates";
 import { useAdminStore } from "@/lib/store";
+import { useRealtimeTick } from "@/lib/realtime-client";
 import type { ReservationStatus } from "@/lib/types";
 
 /* ── Types ────────────────────────────────────────────────────────── */
@@ -172,9 +173,16 @@ export function DayCalendar({ date, onDateChange }: DayCalendarProps) {
   // Today and the time line follow the restaurant's clock, not the browser's.
   const todayStr = restaurantToday();
 
+  // Changes made elsewhere (another browser, the staff app, a guest) arrive
+  // as realtime events; the view then reloads without the loading state.
+  const realtimeTick = useRealtimeTick(["reservation"]);
+  const shownRange = useRef("");
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    if (shownRange.current !== `${dateStr}|${dateStr}`) {
+      shownRange.current = `${dateStr}|${dateStr}`;
+      setLoading(true);
+    }
     api.admin
       .getWeekReservations(dateStr, dateStr)
       .then((data) => {
@@ -189,7 +197,7 @@ export function DayCalendar({ date, onDateChange }: DayCalendarProps) {
     return () => {
       cancelled = true;
     };
-  }, [dateStr]);
+  }, [dateStr, realtimeTick]);
 
   function prevDay() {
     onDateChange(addDays(date, -1));

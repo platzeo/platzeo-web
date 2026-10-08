@@ -6,6 +6,7 @@ import { AdminHeader, QuickAddButton, QuickWalkInButton } from "@/components/adm
 import { StatusRibbon, StatusDot } from "@/components/ui/status-ribbon";
 import { Badge } from "@/components/ui/badge";
 import { useAdminStore } from "@/lib/store";
+import { useRealtimeTick } from "@/lib/realtime-client";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { restaurantOrigin } from "@/lib/restaurant-url";
@@ -138,13 +139,16 @@ export default function DashboardPage() {
     setSelectedDate(todayStr());
   }, [setSelectedDate]);
 
+  // Reloads when a reservation changes anywhere (realtime), or every 30 s
+  // while the event stream is down.
+  const realtimeTick = useRealtimeTick(["reservation"]);
   useEffect(() => {
     let cancelled = false;
     api.admin.getUpcomingReservations(10).then((data) => {
       if (!cancelled) setUpcomingReservations(data || []);
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, []);
+  }, [realtimeTick]);
 
   const active = reservations.filter(
     (r) => r.status !== "cancelled" && r.status !== "no_show",

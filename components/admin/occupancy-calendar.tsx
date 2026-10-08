@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { localDateStr, cn } from "@/lib/utils";
 import { daysBetweenStr, todayAsLocalDate, todayStr as restaurantToday } from "@/lib/dates";
 import { useAdminStore } from "@/lib/store";
+import { useRealtimeTick } from "@/lib/realtime-client";
 import type { ReservationStatus } from "@/lib/types";
 
 interface OccReservation {
@@ -127,9 +128,16 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
   // The restaurant's today, not the browser's.
   const todayStr = restaurantToday();
 
+  // Changes made elsewhere (another browser, the staff app, a guest) arrive
+  // as realtime events; the view then reloads without the loading state.
+  const realtimeTick = useRealtimeTick(["reservation"]);
+  const shownRange = useRef("");
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    if (shownRange.current !== `${fromStr}|${toStr}`) {
+      shownRange.current = `${fromStr}|${toStr}`;
+      setLoading(true);
+    }
     Promise.all([
       api.admin.getWeekReservations(fromStr, toStr),
       api.admin.getTables(),
@@ -147,7 +155,7 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
     return () => {
       cancelled = true;
     };
-  }, [fromStr, toStr]);
+  }, [fromStr, toStr, realtimeTick]);
 
   const dayOfWeek = (date.getDay() + 6) % 7;
 

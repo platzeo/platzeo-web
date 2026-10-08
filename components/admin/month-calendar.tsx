@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { localDateStr, cn } from "@/lib/utils";
 import { todayAsLocalDate, todayStr as restaurantToday } from "@/lib/dates";
 import { useAdminStore } from "@/lib/store";
+import { useRealtimeTick } from "@/lib/realtime-client";
 import type { ReservationStatus } from "@/lib/types";
 
 /* ── Types ────────────────────────────────────────────────────────── */
@@ -75,9 +76,16 @@ export function MonthCalendar({
   const from = localDateStr(firstVisibleDate);
   const to = localDateStr(lastVisibleDate);
 
+  // Changes made elsewhere (another browser, the staff app, a guest) arrive
+  // as realtime events; the view then reloads without the loading state.
+  const realtimeTick = useRealtimeTick(["reservation"]);
+  const shownRange = useRef("");
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    if (shownRange.current !== `${from}|${to}`) {
+      shownRange.current = `${from}|${to}`;
+      setLoading(true);
+    }
     api.admin
       .getWeekReservations(from, to)
       .then((data) => {
@@ -91,7 +99,7 @@ export function MonthCalendar({
     return () => {
       cancelled = true;
     };
-  }, [from, to]);
+  }, [from, to, realtimeTick]);
 
   // Group reservations by date
   const resByDate = useMemo(() => {

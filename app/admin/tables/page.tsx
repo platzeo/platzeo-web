@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { FloorPlanView } from "@/components/admin/floor-plan";
 import { TableInfoPanel } from "@/components/admin/table-info-panel";
 import { useAdminStore } from "@/lib/store";
+import { useRealtimeStatus } from "@/lib/realtime-client";
 import type { Table, TableStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -113,8 +114,11 @@ export default function TablesPage() {
     : null;
   const setInfoTable = (t: Table | null) => setInfoTableId(t ? t.id : null);
 
-  // Poll table + activity state every 10s while the page is visible
+  // Changes arrive over the event stream (lib/store.tsx). Only while it is
+  // down: poll table + activity state every 10s while the page is visible.
+  const realtime = useRealtimeStatus();
   useEffect(() => {
+    if (realtime === "live") return;
     const tick = () => {
       if (typeof document !== "undefined" && document.hidden) return;
       refetchTables();
@@ -122,7 +126,7 @@ export default function TablesPage() {
     };
     const id = window.setInterval(tick, 10_000);
     return () => window.clearInterval(id);
-  }, [refetchTables, refetchResources]);
+  }, [refetchTables, refetchResources, realtime]);
 
   const filteredTables = tables.filter(
     (t) => selectedArea === "all" || t.area === selectedArea

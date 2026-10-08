@@ -23,6 +23,7 @@ import { api } from "./api";
 import { useAccess } from "@/components/access-provider";
 import { todayStr } from "./dates";
 import { migrateFloorPlanElements } from "./floor-plan-migrate";
+import { useRealtime } from "./realtime-client";
 
 /* ── Modal state ─────────────────────────────────────────────────── */
 export type ModalState =
@@ -442,6 +443,27 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       /* silent */
     }
   }, []);
+
+  // ── Realtime: somebody else changed something ─────────────────────
+  // Another browser, the staff app or a guest on the booking page. The event
+  // names what changed; the store refetches it. While the stream is down the
+  // day's reservations are polled instead (the tables page polls tables).
+  useRealtime(["reservation"], () => void refetchReservations(), {
+    enabled: can("reservations.read"),
+  });
+  useRealtime(
+    ["table"],
+    (change) => {
+      void refetchTables();
+      if (!change || change.action.startsWith("area.")) void refetchAreas();
+      if (!change || change.action.startsWith("tag.")) void refetchTags();
+    },
+    { enabled: can("tables.read"), pollMs: 0 },
+  );
+  useRealtime(["resource"], () => void refetchResources(), {
+    enabled: can("resources.read"),
+    pollMs: 0,
+  });
 
   // ── Modal actions ────────────────────────────────────────────────
   const openNewReservation = useCallback(
