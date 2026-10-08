@@ -90,7 +90,7 @@ export function WalkInModal() {
     return () => { cancelled = true; };
   }, [open, today, time, partySize]);
 
-  const { recommended, recommendedCombos, fallback } = useMemo(() => {
+  const { recommended, recommendedCombos, fallback, larger } = useMemo(() => {
     const availTables = tables.filter((t) => t.status !== "maintenance" && !t.isBooked);
     const availCombos = combinations.filter((c) => !c.isBooked);
 
@@ -125,8 +125,15 @@ export function WalkInModal() {
         return a.maxCapacity - b.maxCapacity;
       });
 
-    return { recommended: rec, recommendedCombos: recC, fallback: fb };
-  }, [tables, combinations, requiredTagIds]);
+    // Free tables that are meant for more people than this party. Offered
+    // only when nothing fits: better a table for four than sending two
+    // guests away (AO2-05).
+    const big = availTables
+      .filter((t) => !t.fitsPartySize && t.minCapacity > displayedPartySize && !t.hasWarning)
+      .sort((a, b) => a.minCapacity - b.minCapacity || a.name.localeCompare(b.name, "de"));
+
+    return { recommended: rec, recommendedCombos: recC, fallback: fb, larger: big };
+  }, [tables, combinations, requiredTagIds, displayedPartySize]);
 
   const hasTagRequirement = requiredTagIds.length > 0;
   const noTagMatch = hasTagRequirement && recommended.length + recommendedCombos.length === 0 && fallback.length > 0;
@@ -317,11 +324,34 @@ export function WalkInModal() {
             </div>
           )}
 
-          {!showInitialLoading && !hasAnyFit && !loading && (
+          {!showInitialLoading && !hasAnyFit && !loading && others(larger).length === 0 && (
             <div className="py-8 text-center">
               <p className="text-sm text-[var(--color-on-surface-variant)]">
                 Gerade ist kein passender Tisch frei.
               </p>
+            </div>
+          )}
+
+          {!showInitialLoading && !hasAnyFit && !loading && others(larger).length > 0 && (
+            <div>
+              <p className="text-sm text-[var(--color-on-surface-variant)] mb-3">
+                Gerade ist kein passender Tisch frei. Diese größeren Tische sind frei:
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {others(larger).map((t) => (
+                  <TableCard
+                    key={t.id}
+                    name={t.name}
+                    area={t.area}
+                    capacity={formatCap(t.minCapacity, t.maxCapacity)}
+                    hint="Größer als nötig"
+                    warning
+                    busy={submitting === t.id}
+                    disabled={!!submitting}
+                    onClick={() => seat(t.id, [t.id])}
+                  />
+                ))}
+              </div>
             </div>
           )}
 
