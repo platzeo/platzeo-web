@@ -111,7 +111,15 @@ const mainDomainMiddleware = auth((req) => {
   }
 
   if (pathname.startsWith("/admin")) {
-    if (!isLoggedIn) return NextResponse.redirect(new URL("/login", req.url));
+    if (!isLoggedIn) {
+      const login = new URL("/login", req.url);
+      // A link from a mail to the restaurant (app/admin/open) is followed
+      // again after the login; the login page only accepts our own paths.
+      if (pathname === "/admin/open") {
+        login.searchParams.set("callbackUrl", `${pathname}${req.nextUrl.search}`);
+      }
+      return NextResponse.redirect(login);
+    }
     return NextResponse.next();
   }
 

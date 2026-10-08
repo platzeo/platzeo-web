@@ -1,3 +1,13 @@
+import type { NotificationSettings } from "@/lib/events/mail/kinds";
+
+/** Answer of /api/admin/settings/notifications. */
+export type NotificationSettingsAnswer = {
+  settings: NotificationSettings;
+  maxRecipients: number;
+  /** Where the mails go while no address is chosen. */
+  fallback: { source: "settings" | "restaurant" | "owners" | "none"; addresses: string[] };
+};
+
 export class ApiError extends Error {
   status: number;
   /** Machine-readable error code from the server (e.g. a BookingErrorCode), if any. */
@@ -89,6 +99,12 @@ export const api = {
     getRestaurant: () => request<any>("/api/admin/restaurant"),
     updateRestaurant: (data: Record<string, unknown>) =>
       request<any>("/api/admin/restaurant", {
+        method: "PUT",
+        body: JSON.stringify(data),
+      }),
+    getNotificationSettings: () => request<NotificationSettingsAnswer>("/api/admin/settings/notifications"),
+    updateNotificationSettings: (data: Partial<NotificationSettings>) =>
+      request<NotificationSettingsAnswer>("/api/admin/settings/notifications", {
         method: "PUT",
         body: JSON.stringify(data),
       }),

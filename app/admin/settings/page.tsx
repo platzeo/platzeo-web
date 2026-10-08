@@ -8,6 +8,7 @@ import { OpeningHoursEditor } from "@/components/admin/opening-hours-editor";
 import { api } from "@/lib/api";
 import { ProfileForm } from "./profile-form";
 import { BookingRulesForm } from "./booking-rules-form";
+import { NotificationsForm } from "./notifications-form";
 import { useAccess } from "@/components/access-provider";
 import { ADMIN_SETTINGS_TABS } from "@/lib/permissions/navigation";
 import {
@@ -145,6 +146,9 @@ export default function SettingsPage() {
           {activeTab === "booking" && (
             <BookingRulesForm restaurant={r} onSaved={setRestaurant} />
           )}
+
+          {/* ── E-mail to the restaurant about online bookings ── */}
+          {activeTab === "notifications" && <NotificationsForm />}
 
           {/* ── Own account (name, login e-mail, password) ── */}
           {activeTab === "account" && <AccountSettings />}

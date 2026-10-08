@@ -172,6 +172,7 @@ export const ACTIONS = {
   "settings.booking_rules.updated": a("settings", "Buchungsregeln geändert", "settings"),
   "settings.booking_page.updated": a("settings", "Buchungsseite geändert", "settings"),
   "settings.hours.updated": a("settings", "Öffnungszeiten geändert", "settings"),
+  "settings.notifications.updated": a("settings", "E-Mail-Benachrichtigungen geändert", "settings"),
   "settings.image.uploaded": a("settings", "Bild hochgeladen", "settings"),
   "settings.image.removed": a("settings", "Bild entfernt", "settings"),
 

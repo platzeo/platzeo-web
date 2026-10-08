@@ -30,6 +30,7 @@ import { buildWorld } from "./seed/build";
 import { emptyManifest, emptyRows, TABLES, type Ctx, type Rows, type TableKey } from "./seed/context";
 import { databaseUserRoles } from "./seed/db-facts";
 import { requireLocalDatabase } from "./seed/guard";
+import { seedNotifications } from "./seed/notifications";
 import { seedOrganisationOwners } from "./seed/organisation";
 import { seedRoles } from "./seed/roles";
 import { renderLogins } from "./seed/logins-doc";
@@ -160,6 +161,7 @@ async function main() {
   seedOrganisationOwners(ctx);
   seedRoles(ctx);
   seedAudit(ctx);
+  seedNotifications(ctx);
   const uncovered = coverageGaps(ctx.rows, ctx.availableRoles);
 
   const existing = await client<{ name: string }[]>`

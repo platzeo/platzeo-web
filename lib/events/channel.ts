@@ -24,4 +24,6 @@ export type NotifyPayload = {
   c?: { u?: string; d?: string; all?: boolean };
   /** Id of a push_outbox row that is ready to be sent. */
   o?: number;
+  /** Id of a restaurant_mail_outbox row that is ready to be sent. */
+  m?: number;
 };

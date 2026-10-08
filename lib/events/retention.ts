@@ -24,6 +24,7 @@ import { and, inArray, like, lt, notLike, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { auditLog, realtimeEvents } from "@/lib/db/schema";
 import { AREA_RETENTION, type AuditArea, type RetentionClass } from "./catalogue";
+import { pruneRestaurantMail } from "./mail/drain";
 import { prunePush, PUSH_RETENTION_DAYS } from "./push/drain";
 
 export const RETENTION_DAYS: Record<RetentionClass, number> = {
@@ -48,6 +49,8 @@ export type PruneReport = {
   auditBusiness: number;
   realtime: number;
   push: number;
+  /** Rows of the mail outbox to restaurants, sent or given up, after 30 days. */
+  restaurantMail: number;
 };
 
 async function deleteCount(query: Promise<unknown>): Promise<number> {
@@ -92,5 +95,6 @@ export async function pruneEvents(now: Date = new Date()): Promise<PruneReport> 
       ),
   );
   const push = await prunePush(now);
-  return { auditGuest, auditSignin, auditBusiness, realtime, push };
+  const restaurantMail = await pruneRestaurantMail(now);
+  return { auditGuest, auditSignin, auditBusiness, realtime, push, restaurantMail };
 }

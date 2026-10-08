@@ -61,6 +61,8 @@ export const TABLES = {
   auditLog: s.auditLog,
   staffPushTokens: s.staffPushTokens,
   staffPushPreferences: s.staffPushPreferences,
+  // Which mails a restaurant gets about online bookings (seed/notifications.ts).
+  restaurantNotificationSettings: s.restaurantNotificationSettings,
 } as const;
 
 export type TableKey = keyof typeof TABLES;

@@ -15,12 +15,20 @@
  *    "arrived" status; seating the guest is the check-in (the webhook event
  *    for it is labelled "Gast eingecheckt"). A walk-in that is entered as
  *    already seated counts as an arrival, not as a new reservation.
+ *
+ * Mail to the restaurant (lib/events/mail), decided here as well. Only for
+ * what a guest did online, never for what staff enter:
+ *  - a new booking: "request" while it waits for the restaurant, otherwise
+ *    "confirmed". As with push, a booking that still waits for its e-mail
+ *    confirmation causes nothing until the guest confirms the address.
+ *  - a cancellation or a change through the manage link.
  */
 import { eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { guests, tables, type reservations } from "@/lib/db/schema";
 import type { EventBy } from "./actor";
 import { change, diff, shortDate, shortGuestName, shortTime, type Change } from "./diff";
+import type { MailRequest } from "./mail/kinds";
 import { recordEvent, type EventInput, type PushRequest, type Tx } from "./record";
 
 type Reservation = typeof reservations.$inferSelect;
@@ -76,6 +84,14 @@ function pushFor(kind: PushRequest["kind"], r: Reservation, guest: GuestName | n
   };
 }
 
+/** The mail a new online booking causes, by what state it is in. null: none. */
+function bookingMail(by: EventBy, r: Reservation): MailRequest | null {
+  if (!("guest" in by)) return null;
+  if (r.status === "pending") return { kind: "reservation.request", entityId: r.id };
+  if (r.status === "confirmed") return { kind: "reservation.confirmed", entityId: r.id };
+  return null;
+}
+
 function base(r: Reservation, guest: GuestName | null): Pick<EventInput, "restaurantId" | "entity" | "realtime" | "meta"> {
   return {
     restaurantId: r.restaurantId,
@@ -113,6 +129,7 @@ export async function recordReservationCreated(
         push: input.awaitingVerification
           ? null
           : pushFor(r.status === "seated" ? "reservation.arrived" : "reservation.created", r, guest),
+        mail: input.awaitingVerification ? null : bookingMail(by, r),
       },
       tx,
     );
@@ -153,6 +170,7 @@ export async function recordReservationChanged(
     const common = base(after, guest);
     const label = common.entity!.label!;
     const statusChanged = before.status !== after.status;
+    const byGuest = "guest" in by;
 
     let event: EventInput;
     if (statusChanged && after.status === "cancelled") {
@@ -169,6 +187,7 @@ export async function recordReservationChanged(
             summary: `Reservierung storniert: ${label}`,
             changes,
             push: pushFor("reservation.cancelled", after, guest),
+            mail: byGuest ? { kind: "reservation.cancelled", entityId: after.id } : null,
           };
     } else if (statusChanged) {
       event = {
@@ -177,9 +196,29 @@ export async function recordReservationChanged(
         summary: `${STATUS_SUMMARY[after.status] ?? "Status geändert"}: ${label}`,
         changes,
         push: after.status === "seated" ? pushFor("reservation.arrived", after, guest) : null,
+        mail: null,
       };
     } else {
-      event = { ...common, action: "reservation.updated", changes };
+      // A guest moved the reservation or changed the party: the restaurant
+      // is told once per new state. (Notes alone are not worth a mail.)
+      const moved =
+        before.date !== after.date || before.time !== after.time || before.partySize !== after.partySize;
+      event = {
+        ...common,
+        action: "reservation.updated",
+        changes,
+        mail:
+          byGuest && moved
+            ? {
+                kind: "reservation.changed",
+                entityId: after.id,
+                dedupe: `${after.date}T${shortTime(after.time)}x${after.partySize}`,
+                payload: {
+                  previous: { date: before.date, time: shortTime(before.time), partySize: before.partySize },
+                },
+              }
+            : null,
+      };
     }
     await recordEvent(by, event, tx);
   } catch (err) {
@@ -207,6 +246,7 @@ export async function recordReservationVerified(
         ...(statusChange.length > 0 ? { changes: statusChange } : {}),
         // Now the restaurant hears about the booking.
         push: pushFor("reservation.created", input.after, guest),
+        mail: bookingMail(by, input.after),
       },
       tx,
     );

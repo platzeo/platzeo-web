@@ -1,4 +1,5 @@
 import { pruneRateLimits } from "@/lib/api-rate-limit";
+import { drainRestaurantMail } from "@/lib/events/mail/drain";
 import { drainPushOutbox } from "@/lib/events/push/drain";
 import { pruneEvents } from "@/lib/events/retention";
 import { runGuestRetention } from "@/lib/guests/retention";
@@ -53,6 +54,10 @@ async function eventsJob(request: Request): Promise<Response> {
  * (`webhooks` in the answer). The first attempt of a delivery is made by the
  * process that handled the change; the retries of a failed one are sent from
  * here, which is what lets them survive a restart (lib/webhooks.ts).
+ * And the mails to restaurants about what guests did online (`mail` in the
+ * answer): what the process could not send right away, what has to be
+ * retried, and in the morning the summary of the day for the restaurants
+ * that asked for one (lib/events/mail/drain.ts).
  *
  * prune, nightly: also deletes settled webhook deliveries and the webhook
  * delivery log past their retention (lib/webhooks.ts), rate-limit windows
@@ -75,8 +80,10 @@ export async function GET(request: Request) {
       idempotencyKeys: await attempt("idempotency keys", () => pruneIdempotencyKeys()),
     });
   }
-  // The drain catches its own errors.
-  return Response.json({ ...report, webhooks: await drainWebhookOutbox() });
+  // The drains catch their own errors.
+  const webhooks = await drainWebhookOutbox();
+  const mail = await drainRestaurantMail({ summaries: true });
+  return Response.json({ ...report, webhooks, mail });
 }
 
 /** The result, or null and a log line when it failed. */

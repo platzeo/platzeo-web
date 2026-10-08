@@ -2258,3 +2258,75 @@ export const restaurantClosures = pgTable(
     check("restaurant_closures_range", sql`${t.endDate} >= ${t.startDate}`),
   ],
 );
+
+// ─── Notifications to the restaurant by e-mail ────────────────────
+//
+// What a restaurant is told by mail when a guest books, cancels or signs up
+// online (lib/events/mail). No settings row means the defaults.
+
+export type NewReservationMailMode = "each" | "daily" | "off";
+
+export const restaurantNotificationSettings = pgTable(
+  "restaurant_notification_settings",
+  {
+    restaurantId: uuid("restaurant_id")
+      .primaryKey()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    /** Up to three addresses. Empty: the restaurant's address, else its owners. */
+    recipients: jsonb("recipients").$type<string[]>().notNull().default([]),
+    /** A request that needs confirming. */
+    newRequest: boolean("new_request").notNull().default(true),
+    /** each | daily (one summary in the morning) | off */
+    newReservation: varchar("new_reservation", { length: 8 })
+      .$type<NewReservationMailMode>()
+      .notNull()
+      .default("each"),
+    /** A guest cancelled or changed through the link in their mail. */
+    guestCancellation: boolean("guest_cancellation").notNull().default(true),
+    eventSignup: boolean("event_signup").notNull().default(true),
+    activityBooking: boolean("activity_booking").notNull().default(true),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check(
+      "restaurant_notification_settings_new_reservation_check",
+      sql`${t.newReservation} IN ('each', 'daily', 'off')`,
+    ),
+  ],
+);
+
+// One row per mail to a restaurant that is due. Written by the event
+// pipeline in the transaction of the guest's action, sent after commit
+// (lib/events/mail/drain.ts). The unique key makes each mail go out once.
+
+export const restaurantMailOutbox = pgTable(
+  "restaurant_mail_outbox",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    /** See RestaurantMailKind in lib/events/mail/kinds.ts. */
+    kind: varchar("kind", { length: 40 }).notNull(),
+    /** The reservation, sign-up or activity booking; null for the summary. */
+    entityId: uuid("entity_id"),
+    dedupeKey: varchar("dedupe_key", { length: 160 }).notNull(),
+    /** Ids and dates only; names and contact data are read when the mail is sent. */
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
+    /** pending | sent | skipped | failed | expired */
+    status: varchar("status", { length: 16 }).notNull().default("pending"),
+    /** Why nothing was sent: setting, locked, no_recipient, outdated, gone, empty */
+    reason: varchar("reason", { length: 64 }),
+    recipientCount: smallint("recipient_count"),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    processedAt: timestamp("processed_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("restaurant_mail_outbox_dedupe_idx").on(t.restaurantId, t.dedupeKey),
+    index("restaurant_mail_outbox_pending_idx").on(t.nextAttemptAt).where(sql`${t.status} = 'pending'`),
+    index("restaurant_mail_outbox_created_idx").on(t.createdAt),
+  ],
+);

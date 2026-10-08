@@ -17,6 +17,7 @@ export const SETTINGS_SECTIONS = [
   { id: "profile", label: "Profil" },
   { id: "hours", label: "Öffnungszeiten" },
   { id: "booking", label: "Buchungseinstellungen" },
+  { id: "notifications", label: "Benachrichtigungen" },
   { id: "tables", label: "Tische & Raumplan", href: "/admin/settings/tables", leaves: true },
   { id: "team", label: "Team", href: "/admin/settings/team" },
   { id: "roles", label: "Rollen", href: "/admin/settings/roles" },

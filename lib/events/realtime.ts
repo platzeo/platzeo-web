@@ -53,6 +53,8 @@ type Hub = {
   /** How often the listening connection was (re)established. */
   connects: number;
   onPush: Array<() => void>;
+  /** Absent on a hub that an older copy of this module created. */
+  onMail?: Array<() => void>;
   /** Liveness check of the listening connection, see watch(). */
   key: string;
   watchdog: ReturnType<typeof setInterval> | null;
@@ -72,6 +74,7 @@ function hub(): Hub {
     sql: null,
     connects: 0,
     onPush: [],
+    onMail: [],
     key: Math.random().toString(36).slice(2),
     watchdog: null,
     pingSent: 0,
@@ -143,6 +146,7 @@ function deliver(payload: NotifyPayload): void {
   }
 
   if (payload.o) for (const fn of h.onPush) fn();
+  if (payload.m) for (const fn of h.onMail ?? []) fn();
 }
 
 function onNotify(raw: string): void {
@@ -207,6 +211,7 @@ function listen(h: Hub, url: string): Promise<void> {
       }
       // Whatever was queued while nobody listened.
       for (const fn of h.onPush) fn();
+      for (const fn of h.onMail ?? []) fn();
     })
     .then(() => undefined);
 }
@@ -276,6 +281,11 @@ export function onPushQueued(fn: () => void): void {
   const h = hub();
   // One drain hook per process, also after a hot reload of the module.
   h.onPush = [fn];
+}
+
+/** Called with every notification that announces a mail to a restaurant. */
+export function onMailQueued(fn: () => void): void {
+  hub().onMail = [fn];
 }
 
 // ── Subscriptions ─────────────────────────────────────────────────

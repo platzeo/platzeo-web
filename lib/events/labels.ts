@@ -66,6 +66,14 @@ export const FIELD_LABELS: Record<string, string> = {
   capacityUnit: "Kapazität zählt in",
   tableWarningMinutes: "Tischwarnung (Minuten)",
 
+  // E-mail notifications to the restaurant
+  recipients: "Empfänger",
+  newRequest: "E-Mail bei neuer Anfrage",
+  newReservation: "E-Mail bei neuer Reservierung",
+  guestCancellation: "E-Mail bei Stornierung durch den Gast",
+  eventSignup: "E-Mail bei Anmeldung zu einer Veranstaltung",
+  activityBooking: "E-Mail bei Buchung einer Aktivität",
+
   // Booking page
   primaryColor: "Primärfarbe",
   logoUrl: "Logo",
@@ -270,6 +278,9 @@ const KEY_VALUES: Record<string, string> = {
   points: "Punkte",
   covers: "Personen",
   tables: "Tische",
+  each: "Jede einzeln",
+  daily: "Als Übersicht am Morgen",
+  off: "Aus",
 };
 
 export function fieldLabel(field: string): string {

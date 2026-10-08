@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Search, Loader2, UserPlus, X } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { CalendarPicker } from "@/components/admin/calendar-picker";
@@ -67,6 +67,32 @@ export default function ReservationsPage() {
   const [searchError, setSearchError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [searchRun, setSearchRun] = useState(0);
+
+  // A link from a mail to the restaurant (/admin/open) names a day and a
+  // reservation: show that day and open the reservation once it is loaded.
+  const linked = useRef<{ date: string | null; reservationId: string | null } | null>(null);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const date = params.get("date");
+    const reservationId = params.get("reservation");
+    if (!date && !reservationId) return;
+    linked.current = { date: date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null, reservationId };
+    if (linked.current.date) setSelectedDate(linked.current.date);
+    // The address has done its job; a reload should not open the dialog again.
+    window.history.replaceState(null, "", "/admin/reservations");
+    // Only on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    const wanted = linked.current;
+    if (!wanted?.reservationId || !reservationsLoaded) return;
+    if (wanted.date && wanted.date !== selectedDate) return;
+    // Right after the day changed the list still holds the old day for a
+    // moment, so the link is kept until the reservation shows up.
+    if (!reservations.some((r) => r.id === wanted.reservationId)) return;
+    linked.current = null;
+    openReservationDetail(wanted.reservationId);
+  }, [reservations, reservationsLoaded, selectedDate, openReservationDetail]);
 
   const selectedDateObj = new Date(selectedDate + "T00:00:00");
   const query = useMemo(() => parseSearch(search), [search]);

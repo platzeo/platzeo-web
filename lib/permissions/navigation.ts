@@ -40,6 +40,7 @@ export const ADMIN_SETTINGS_TABS: Readonly<Record<string, readonly Permission[]>
   profile: ["settings.profile"],
   hours: ["settings.hours"],
   booking: ["settings.booking_rules"],
+  notifications: ["settings.profile"],
   tables: ["tables.manage", "floorplan.edit"],
   team: ["staff.read"],
   roles: ["staff.read", "roles.manage"],

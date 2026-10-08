@@ -7,10 +7,12 @@
  *     changes: diff(before, after, ["name", "minCapacity", "maxCapacity"]),
  *   });
  *
- * One call does three things:
+ * One call does four things:
  *  (a) writes the audit entry (who, what, when, the diff),
  *  (b) publishes a realtime event for the admin and the staff app,
- *  (c) queues push notifications, for the few events that notify devices.
+ *  (c) queues push notifications, for the few events that notify devices,
+ *  (d) queues the mail to the restaurant, for what a guest did online
+ *      (lib/events/mail).
  *
  * Rules it keeps:
  *  - It never throws and never makes the caller's action fail. Whatever goes
@@ -19,20 +21,29 @@
  *    the realtime row and the push outbox row are then written in that
  *    transaction (inside a savepoint, so a failure here does not abort it).
  *    Without one they are written in a transaction of their own.
- *  - Realtime and push happen after commit. Both ride on one Postgres NOTIFY,
+ *  - Realtime, push and mail happen after commit. All ride on one Postgres NOTIFY,
  *    which the database delivers on commit and drops on rollback, so there
  *    is nothing to schedule and nothing to undo.
  *  - An update that changed nothing (`changes: []`) records nothing.
  */
 import { eq, sql } from "drizzle-orm";
 import { db, type Database } from "@/lib/db";
-import { apiKeys, auditLog, pushOutbox, realtimeEvents, restaurants } from "@/lib/db/schema";
+import {
+  apiKeys,
+  auditLog,
+  pushOutbox,
+  realtimeEvents,
+  restaurantMailOutbox,
+  restaurants,
+} from "@/lib/db/schema";
 import { resolveActor, type EventBy, type ResolvedActor } from "./actor";
 import { ACTIONS, REALTIME_TOPICS, type AuditAction } from "./catalogue";
 import type { Change } from "./diff";
 import { EVENTS_CHANNEL, type NotifyPayload } from "./channel";
+import { mailDedupeKey, mailForEvent, type MailRequest } from "./mail/kinds";
+import { scheduleMailDrain } from "./mail/schedule";
 import { scheduleDrain } from "./push/drain";
-import { ensureListening, onPushQueued } from "./realtime";
+import { ensureListening, onMailQueued, onPushQueued } from "./realtime";
 
 export type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
@@ -62,6 +73,12 @@ export type EventInput = {
   /** false: no realtime event. An object adds what subscribers filter on. */
   realtime?: false | { date?: string | null };
   push?: PushRequest | null;
+  /**
+   * The mail this event causes for the restaurant. Left out: decided from
+   * the action and the actor (a guest's sign-up or activity booking).
+   * null: none.
+   */
+  mail?: MailRequest | null;
   /**
    * The change affects what somebody may see or do: their open streams are
    * closed, so they reconnect and are authorised afresh.
@@ -123,7 +140,8 @@ async function write(conn: Database | Tx, by: EventBy, event: EventInput): Promi
   const publish = topic !== undefined && event.realtime !== false;
   const close = event.reauthorize;
   const push = event.push ?? null;
-  if (!publish && !close && !push) return false;
+  const mail = event.mail !== undefined ? event.mail : mailForEvent(event, actor.kind);
+  if (!publish && !close && !push && !mail) return false;
 
   // Realtime is per restaurant. An event of an organisation (its billing
   // state, mostly) goes to every restaurant of it.
@@ -191,7 +209,24 @@ async function write(conn: Database | Tx, by: EventBy, event: EventInput): Promi
       payload.o = row.id;
     }
 
-    if (payload.i || payload.c || payload.o) {
+    // So is a mail. The key lets each mail exist once: a second event about
+    // the same thing (a repeated request, a retry) adds nothing.
+    if (mail && restaurantId) {
+      const [row] = await conn
+        .insert(restaurantMailOutbox)
+        .values({
+          restaurantId,
+          kind: mail.kind,
+          entityId: mail.entityId,
+          dedupeKey: mailDedupeKey(mail),
+          payload: mail.payload ?? {},
+        })
+        .onConflictDoNothing({ target: [restaurantMailOutbox.restaurantId, restaurantMailOutbox.dedupeKey] })
+        .returning({ id: restaurantMailOutbox.id });
+      if (row) payload.m = row.id;
+    }
+
+    if (payload.i || payload.c || payload.o || payload.m) {
       await notify(payload);
       notified = true;
     }
@@ -220,8 +255,9 @@ export async function recordEvent(by: EventBy, event: EventInput, tx?: Tx): Prom
     // worker alive. The drain is called by the tests themselves.
     if (notified && !process.env.VITEST) {
       // Make sure this process hears its own notifications: that is what
-      // drains the push outbox right after commit.
+      // drains the push outbox and the mail outbox right after commit.
       onPushQueued(scheduleDrain);
+      onMailQueued(scheduleMailDrain);
       void ensureListening();
     }
   } catch (err) {
