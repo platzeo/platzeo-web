@@ -62,7 +62,13 @@ const PLATFORM_AREA_ROLES = new Set(["platform_admin", "platform_support", "org_
 // Guest-account session cookie used for /my. Must mirror
 // lib/guest-auth.ts GUEST_SESSION_COOKIE.
 const GUEST_SESSION_COOKIE = "platzeo_guest_session";
-const MY_PUBLIC_PREFIXES = ["/my/login", "/my/signup", "/my/magic"];
+const MY_PUBLIC_PREFIXES = [
+  "/my/login",
+  "/my/signup",
+  "/my/magic",
+  "/my/forgot-password",
+  "/my/reset-password",
+];
 
 // Auth-wrapped handler - only used for main domain requests
 const mainDomainMiddleware = auth((req) => {
@@ -126,7 +132,8 @@ const mainDomainMiddleware = auth((req) => {
 
   if (pathname === "/login" && isLoggedIn) {
     if (worksAbovePlatform) {
-      return NextResponse.redirect(new URL("/platform/overview", req.url));
+      // app/platform/page.tsx picks the start page for the account.
+      return NextResponse.redirect(new URL("/platform", req.url));
     }
     return NextResponse.redirect(new URL("/admin/dashboard", req.url));
   }
@@ -214,6 +221,15 @@ export default function middleware(req: NextRequest) {
 
     url.pathname = `/${slug}${pathname === "/" ? "" : pathname}`;
     return NextResponse.rewrite(url);
+  }
+
+  // The login routes set and clear the login cookies themselves. Passed
+  // through auth() as well, each of their answers carried the wrapper's
+  // cookies next to the route's own: two different CSRF cookies on a first
+  // request, and after a login the old session next to the new one. Which
+  // of the two a client kept was a matter of order.
+  if (pathname.startsWith("/api/auth/")) {
+    return NextResponse.next();
   }
 
   // Main domain - auth-protected routes

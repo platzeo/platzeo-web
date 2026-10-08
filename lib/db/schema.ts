@@ -713,6 +713,28 @@ export const passwordResetTokensRelations = relations(passwordResetTokens, ({ on
   }),
 }));
 
+// ─── Revoked Sessions (migration 0053) ────────────────────────────
+// A browser session is a JWT; logging out writes its id (`sid`) here and
+// lib/auth.ts refuses it from then on. A row is kept for as long as a copy
+// of the token could still be valid. Ending ALL sessions of an account is
+// `users.sessionVersion`, not this table.
+
+export const revokedSessions = pgTable(
+  "revoked_sessions",
+  {
+    sid: varchar("sid", { length: 64 }).primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("revoked_sessions_user_idx").on(t.userId),
+    index("revoked_sessions_expires_idx").on(t.expiresAt),
+  ]
+);
+
 // ─── Reservation Manage Tokens ──────────────────────────────────
 
 export const reservationManageTokens = pgTable(

@@ -2,9 +2,9 @@ import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
-import { users, userRestaurants } from "@/lib/db/schema";
-import { createHmac, timingSafeEqual } from "crypto";
-import { asc, eq } from "drizzle-orm";
+import { revokedSessions, users, userRestaurants } from "@/lib/db/schema";
+import { createHmac, randomUUID, timingSafeEqual } from "crypto";
+import { asc, eq, lt, sql } from "drizzle-orm";
 import { clientIp, isClientAddressKnown, rateLimit } from "@/lib/security";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { COOKIE_DOMAIN, COOKIE_SECURE } from "@/lib/cookie-scope";
@@ -46,11 +46,16 @@ declare module "next-auth/jwt" {
     lastName: string;
     restaurantId: string | null;
     sessionVersion?: number;
+    /** Id of this one session; a logout revokes it (table revoked_sessions). */
+    sid?: string;
     freshUntil?: number;
   }
 }
 
 const JWT_FRESHNESS_MS = 5 * 60 * 1000;
+
+/** How long a browser session lasts without being used, in seconds. */
+const SESSION_MAX_AGE_S = 30 * 24 * 60 * 60;
 
 /**
  * What the session carries, and what it does not:
@@ -86,6 +91,79 @@ function provenSessionVersion(userId: string, payload: unknown): number | null {
   const a = Buffer.from(proof);
   const b = Buffer.from(expected);
   return a.length === b.length && timingSafeEqual(a, b) ? sessionVersion : null;
+}
+
+type SessionState = {
+  role: string;
+  firstName: string;
+  lastName: string;
+  sessionVersion: number;
+  revoked: boolean;
+};
+
+/**
+ * What the database says about a session: the account's current role, name
+ * and session version, and whether this session was logged out. null: the
+ * account is gone. "unknown": the database could not be asked.
+ */
+async function sessionState(userId: string, sid: string): Promise<SessionState | null | "unknown"> {
+  const account = {
+    role: users.role,
+    firstName: users.firstName,
+    lastName: users.lastName,
+    sessionVersion: users.sessionVersion,
+  };
+  try {
+    const [row] = await db
+      .select({
+        ...account,
+        revoked: sql<boolean>`exists (select 1 from ${revokedSessions} where ${revokedSessions.sid} = ${sid})`,
+      })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    return row ?? null;
+  } catch (err) {
+    console.error("[auth] session check failed:", err);
+  }
+  // Without the table (the build runs before migration 0053) the account is
+  // still checked, so a password change keeps ending sessions.
+  try {
+    const [row] = await db.select(account).from(users).where(eq(users.id, userId)).limit(1);
+    return row ? { ...row, revoked: false } : null;
+  } catch {
+    return "unknown";
+  }
+}
+
+/**
+ * Logout: remember the session's id as revoked for as long as a copy of its
+ * token could still be valid. A session from before ids existed has none;
+ * for it every session of the account ends, as after a password change.
+ */
+async function endSession(token: { id?: string; sid?: string } | null | undefined): Promise<void> {
+  if (!token?.id) return;
+  try {
+    if (typeof token.sid === "string" && token.sid.length > 0 && token.sid.length <= 64) {
+      await db
+        .insert(revokedSessions)
+        .values({
+          sid: token.sid,
+          userId: token.id,
+          expiresAt: new Date(Date.now() + SESSION_MAX_AGE_S * 1000),
+        })
+        .onConflictDoNothing();
+      // Rows nobody can need any more. Logouts are rare enough to do this here.
+      await db.delete(revokedSessions).where(lt(revokedSessions.expiresAt, new Date()));
+    } else {
+      await db
+        .update(users)
+        .set({ sessionVersion: sql`${users.sessionVersion} + 1` })
+        .where(eq(users.id, token.id));
+    }
+  } catch (err) {
+    console.error("[auth] could not end the session on the server:", err);
+  }
 }
 
 async function defaultRestaurantId(userId: string): Promise<string | null> {
@@ -132,6 +210,7 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
   },
   session: {
     strategy: "jwt",
+    maxAge: SESSION_MAX_AGE_S,
   },
   providers: [
     Credentials({
@@ -236,44 +315,52 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
   ],
   callbacks: {
     async jwt({ token, user, trigger, session }) {
-      const proven = trigger === "update" && token.id ? provenSessionVersion(token.id, session) : null;
-      if (proven !== null) {
-        // The signed-in person just changed their own password: this session
-        // moves on to the new version, all the others are left behind.
-        token.sessionVersion = proven;
-      } else if (user) {
+      if (user) {
+        // Sign-in.
         token.id = user.id!;
         token.role = user.role;
         token.firstName = user.firstName;
         token.lastName = user.lastName;
         token.restaurantId = user.restaurantId;
         token.sessionVersion = user.sessionVersion;
+        token.sid = randomUUID();
         token.freshUntil = Date.now() + JWT_FRESHNESS_MS;
-      } else if (
-        token.id &&
-        (!token.freshUntil || token.freshUntil < Date.now())
+        return token;
+      }
+
+      // A cookie with nobody behind it. Returning null deletes it.
+      if (!token.id) return null;
+
+      // The signed-in person just changed their own password: this session
+      // moves on to the new version, all the others are left behind.
+      const proven = trigger === "update" ? provenSessionVersion(token.id, session) : null;
+      if (proven !== null) token.sessionVersion = proven;
+
+      // Sessions from before logouts were recorded carry no id yet. They get
+      // one the first time a page request passes proxy.ts, which stores the
+      // token again.
+      if (!token.sid) token.sid = randomUUID();
+
+      // Checked on every request, so a logout, a password change or a deleted
+      // account ends the session at once, for pages (proxy.ts) and API calls
+      // alike. One indexed read.
+      const state = await sessionState(token.id, token.sid);
+      // The database did not answer: decide nothing. Every route needs the
+      // database itself, and deleting everybody's cookie over a hiccup would
+      // sign the whole team out.
+      if (state === "unknown") return token;
+      if (
+        state === null ||
+        state.revoked ||
+        state.sessionVersion !== (token.sessionVersion ?? 0)
       ) {
-        // Re-sync role/restaurantId from the DB periodically so a revoked
-        // admin cannot keep operating as one until the JWT naturally expires.
-        const [fresh] = await db
-          .select({
-            id: users.id,
-            role: users.role,
-            firstName: users.firstName,
-            lastName: users.lastName,
-            sessionVersion: users.sessionVersion,
-          })
-          .from(users)
-          .where(eq(users.id, token.id))
-          .limit(1);
-        if (!fresh) return {} as typeof token;
-        // The password was changed or reset since this session was issued.
-        // API calls notice at once (lib/permissions/identity.ts); this ends
-        // the page session as well.
-        if (fresh.sessionVersion !== (token.sessionVersion ?? 0)) return {} as typeof token;
-        token.role = fresh.role;
-        token.firstName = fresh.firstName;
-        token.lastName = fresh.lastName;
+        return null;
+      }
+      // Role and name follow the account, so a changed role applies at once.
+      token.role = state.role;
+      token.firstName = state.firstName;
+      token.lastName = state.lastName;
+      if (!token.freshUntil || token.freshUntil < Date.now()) {
         token.restaurantId = await defaultRestaurantId(token.id);
         token.freshUntil = Date.now() + JWT_FRESHNESS_MS;
       }
@@ -290,7 +377,11 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
     },
   },
   events: {
-    async signOut() {
+    async signOut(message) {
+      // End this session on the server. Deleting the cookie alone left every
+      // copy of it valid until it expired.
+      await endSession("token" in message ? message.token : null);
+
       // Forget the chosen restaurant and any platform entry, so the next
       // person on this browser starts from their own default.
       try {
