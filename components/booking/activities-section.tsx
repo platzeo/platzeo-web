@@ -264,8 +264,14 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
     return buckets;
   }, [resources]);
 
+  // Only the answer to the newest question counts: the times of the day the
+  // dialog opened with used to arrive after those of the day just chosen,
+  // and were shown under it.
+  const slotsRequest = useRef(0);
   const fetchSlots = useCallback(async () => {
     if (!selected) return;
+    const request = ++slotsRequest.current;
+    const newest = () => slotsRequest.current === request;
     setSlotsLoading(true);
     setSlotsError(null);
     try {
@@ -274,6 +280,7 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
       const url = `/api/booking/${slug}/resources/${selected.id}/slots?date=${date}&partySize=${partySize}&durationMinutes=${duration}&pastMidnight=1`;
       const res = await fetch(url, { cache: "no-store" });
       const data = await res.json();
+      if (!newest()) return;
       if (!res.ok) {
         setSlots([]);
         setSlotsError(data && (data.code || data.error) ? translateBookingError(data, resolvedLang) : t.noSlotsAvailable);
@@ -282,11 +289,12 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
         setEventBlocked(data.eventBlocked === true);
       }
     } catch {
+      if (!newest()) return;
       setSlots([]);
       setEventBlocked(false);
       setSlotsError(t.connectionError);
     } finally {
-      setSlotsLoading(false);
+      if (newest()) setSlotsLoading(false);
     }
   }, [selected, slug, date, partySize, duration, t, resolvedLang]);
 
