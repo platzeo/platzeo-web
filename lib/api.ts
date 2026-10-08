@@ -291,7 +291,8 @@ export const api = {
   },
   account: {
     get: () => request<any>("/api/platform/settings"),
-    update: (data: { firstName?: string; lastName?: string; email?: string }) =>
+    // Changing the login e-mail needs `currentPassword`.
+    update: (data: { firstName?: string; lastName?: string; email?: string; currentPassword?: string }) =>
       request<any>("/api/platform/settings", {
         method: "PUT",
         body: JSON.stringify(data),

@@ -6,6 +6,7 @@ import { Check, KeyRound, Loader2, Shield, User, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
+import { useOptionalAccess } from "@/components/access-provider";
 
 export const ROLE_LABELS: Record<string, string> = {
   platform_admin: "Platform Admin",
@@ -25,6 +26,10 @@ export function AccountSettings() {
   const user = session?.user;
 
   const [profile, setProfile] = useState({ firstName: "", lastName: "", email: "" });
+  // The address the account has right now. Changing it needs the password.
+  const [savedEmail, setSavedEmail] = useState("");
+  const [emailPassword, setEmailPassword] = useState("");
+  const access = useOptionalAccess();
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileSuccess, setProfileSuccess] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -43,6 +48,7 @@ export function AccountSettings() {
         lastName: user.lastName || "",
         email: user.email || "",
       });
+      setSavedEmail(user.email || "");
     }
   }, [user]);
 
@@ -57,6 +63,7 @@ export function AccountSettings() {
           lastName: me.lastName || "",
           email: me.email || "",
         });
+        setSavedEmail(me.email || "");
       })
       .catch(() => {});
     return () => { cancelled = true; };
@@ -67,8 +74,13 @@ export function AccountSettings() {
     setProfileError(null);
     setProfileSuccess(false);
     try {
-      await api.account.update(profile);
+      const emailChanges = profile.email.trim().toLowerCase() !== savedEmail.trim().toLowerCase();
+      await api.account.update(emailChanges ? { ...profile, currentPassword: emailPassword } : profile);
       await updateSession();
+      if (emailChanges) {
+        setSavedEmail(profile.email.trim().toLowerCase());
+        setEmailPassword("");
+      }
       setProfileSuccess(true);
       setTimeout(() => setProfileSuccess(false), 3000);
     } catch (err: any) {
@@ -137,13 +149,31 @@ export function AccountSettings() {
             onChange={(e) => setProfile((p) => ({ ...p, email: e.target.value }))}
             autoComplete="email"
           />
+          {profile.email.trim().toLowerCase() !== savedEmail.trim().toLowerCase() && savedEmail !== "" && (
+            <div className="space-y-1.5">
+              <Input
+                label="Aktuelles Passwort"
+                type="password"
+                value={emailPassword}
+                onChange={(e) => setEmailPassword(e.target.value)}
+                autoComplete="current-password"
+              />
+              <p className="text-xs text-[var(--color-on-surface-variant)]">
+                Mit der E-Mail-Adresse melden Sie sich an. Bitte bestätigen Sie die Änderung mit Ihrem Passwort.
+              </p>
+            </div>
+          )}
           <div className="flex items-center justify-between gap-3 pt-2 border-t border-[var(--color-surface-container-low)]">
             <div className="flex items-center gap-1.5">
               <Shield className="w-3.5 h-3.5 text-[var(--color-on-surface-variant)]" />
               <span className="text-xs text-[var(--color-on-surface-variant)]">
                 Rolle:{" "}
                 <span className="font-semibold text-[var(--color-on-surface)]">
-                  {ROLE_LABELS[user?.role ?? ""] ?? user?.role ?? "-"}
+                  {access?.overview.roleLabel ??
+                    access?.overview.user.accountRoleLabel ??
+                    ROLE_LABELS[user?.role ?? ""] ??
+                    user?.role ??
+                    "-"}
                 </span>
               </span>
             </div>
