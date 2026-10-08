@@ -64,7 +64,7 @@ export async function GET(request: NextRequest) {
     dailyRows,
     topGuestsRows,
     rewardRows,
-    rewardCounts,
+    redemptionRows,
   ] = await Promise.all([
     // Total/active/blocked/expired card counts (lifetime)
     db
@@ -160,10 +160,13 @@ export async function GET(request: NextRequest) {
       .where(eq(loyaltyRewards.programId, program.id))
       .orderBy(loyaltyRewards.sortOrder),
 
-    // Redemption counts per reward (parsed from transaction note ~ reward title)
+    // Redemptions in the range, by the reward the ledger row points at and
+    // by its note; `redemptionsByReward` below turns them into one row per
+    // reward.
     db
       .select({
-        title: sql<string>`coalesce(${loyaltyTransactions.note}, '(unbenannt)')`,
+        rewardId: loyaltyTransactions.rewardId,
+        note: loyaltyTransactions.note,
         count: sql<number>`count(*)::int`,
       })
       .from(loyaltyTransactions)
@@ -176,9 +179,7 @@ export async function GET(request: NextRequest) {
           lt(loyaltyTransactions.createdAt, toExclusive),
         ),
       )
-      .groupBy(sql`coalesce(${loyaltyTransactions.note}, '(unbenannt)')`)
-      .orderBy(desc(sql`count(*)`))
-      .limit(8),
+      .groupBy(loyaltyTransactions.rewardId, loyaltyTransactions.note),
   ]);
 
   const cardTotals = cardTotalsRow[0] ?? {
@@ -261,6 +262,50 @@ export async function GET(request: NextRequest) {
     })),
     guestsHidden: !showGuests,
     rewards: rewardRows,
-    rewardRedemptions: rewardCounts,
+    rewardRedemptions: redemptionsByReward(
+      redemptionRows,
+      rewardRows,
+      program.rewardTitle?.trim() || "Belohnung",
+    ).slice(0, 8),
   });
+}
+
+/**
+ * "Top-Belohnungen": one row per reward, under the title the reward has
+ * today (finding S2AP-3; the list used to group by the ledger's note, so a
+ * renamed reward was two rewards).
+ *
+ *  - A ledger row that points at a reward counts for that reward.
+ *  - A row without one is the programme's main reward, which has no row in
+ *    `loyalty_rewards`. The exception is a row from before the ledger knew
+ *    its reward (migration 0051): if its note is the title of exactly one
+ *    reward, it counts for that one, as the redemption limits count it.
+ *
+ * Deleting a reward clears the pointer of its ledger rows, so redemptions of
+ * a deleted reward are counted with the main reward.
+ */
+function redemptionsByReward(
+  rows: { rewardId: string | null; note: string | null; count: number }[],
+  rewards: { id: string; title: string }[],
+  mainTitle: string,
+): { title: string; count: number }[] {
+  const byId = new Map(rewards.map((r) => [r.id, r]));
+  const idsByTitle = new Map<string, string[]>();
+  for (const r of rewards) idsByTitle.set(r.title, [...(idsByTitle.get(r.title) ?? []), r.id]);
+
+  const MAIN = "main";
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    let key = MAIN;
+    if (row.rewardId && byId.has(row.rewardId)) {
+      key = row.rewardId;
+    } else if (!row.rewardId && row.note && row.note !== mainTitle) {
+      const named = idsByTitle.get(row.note);
+      if (named?.length === 1) key = named[0];
+    }
+    counts.set(key, (counts.get(key) ?? 0) + row.count);
+  }
+  return [...counts]
+    .map(([key, count]) => ({ title: key === MAIN ? mainTitle : byId.get(key)!.title, count }))
+    .sort((a, b) => b.count - a.count || a.title.localeCompare(b.title, "de"));
 }
