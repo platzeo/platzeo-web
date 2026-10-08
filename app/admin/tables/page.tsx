@@ -9,6 +9,7 @@ import { adminErrorMessage } from "@/lib/admin-errors";
 import { todayStr } from "@/lib/dates";
 import { FloorPlanView } from "@/components/admin/floor-plan";
 import { TableInfoPanel } from "@/components/admin/table-info-panel";
+import { ResourceInfoPanel } from "@/components/admin/resource-info-panel";
 import { useAdminStore } from "@/lib/store";
 import { useRealtimeStatus } from "@/lib/realtime-client";
 import type { Table, TableStatus } from "@/lib/types";
@@ -122,7 +123,7 @@ function StatusDropdown({
 }
 
 export default function TablesPage() {
-  const { tables, areas, tags, refetchTables, refetchResources, setSelectedDate } = useAdminStore();
+  const { tables, areas, tags, resources, refetchTables, refetchResources, setSelectedDate } = useAdminStore();
   const { canAny } = useAccess();
   const canManage = canAny(["tables.manage", "floorplan.edit"]);
 
@@ -142,6 +143,9 @@ export default function TablesPage() {
     ? tables.find((t) => t.id === infoTableId) ?? null
     : null;
   const setInfoTable = (t: Table | null) => setInfoTableId(t ? t.id : null);
+  // An activity tapped on the plan: who has booked it today.
+  const [infoResourceId, setInfoResourceId] = useState<string | null>(null);
+  const infoResource = infoResourceId ? resources.find((r) => r.id === infoResourceId) ?? null : null;
 
   // Changes arrive over the event stream (lib/store.tsx). Only while it is
   // down: poll table + activity state every 10s while the page is visible.
@@ -243,7 +247,12 @@ export default function TablesPage() {
         </div>
 
         {viewMode === "floorplan" && (
-          <FloorPlanView readOnly onSelectTable={setInfoTable} selectedTableId={infoTableId} />
+          <FloorPlanView
+            readOnly
+            onSelectTable={setInfoTable}
+            onSelectResource={(r) => setInfoResourceId(r ? r.id : null)}
+            selectedTableId={infoTableId}
+          />
         )}
 
         {viewMode === "list" && (
@@ -353,6 +362,7 @@ export default function TablesPage() {
       </main>
 
       <TableInfoPanel table={infoTable} onClose={() => setInfoTable(null)} />
+      <ResourceInfoPanel resource={infoResource} onClose={() => setInfoResourceId(null)} />
     </div>
   );
 }
