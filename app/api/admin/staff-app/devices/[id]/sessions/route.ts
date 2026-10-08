@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { staffDevices, oauthTokens } from "@/lib/db/schema";
 import { eq, and, desc } from "drizzle-orm";
-import { requireRestaurantAuth, STAFF_ADMIN_ROLES } from "@/lib/api-auth";
+import { authorize, notFound } from "@/lib/permissions/authorize";
 
 /**
  * GET /api/admin/staff-app/devices/[id]/sessions
@@ -11,23 +11,19 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [currentUser, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-
-  if (!STAFF_ADMIN_ROLES.has(currentUser.role)) {
-    return Response.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const ctx = await authorize("devices.read");
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
 
   const [device] = await db
     .select()
     .from(staffDevices)
-    .where(and(eq(staffDevices.id, id), eq(staffDevices.restaurantId, restaurantId)))
+    .where(and(eq(staffDevices.id, id), eq(staffDevices.restaurantId, ctx.restaurantId)))
     .limit(1);
 
   if (!device) {
-    return Response.json({ error: "Device not found" }, { status: 404 });
+    return notFound("Device not found");
   }
 
   const sessions = await db
@@ -59,23 +55,19 @@ export async function DELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const [currentUser, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-
-  if (!STAFF_ADMIN_ROLES.has(currentUser.role)) {
-    return Response.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const ctx = await authorize("devices.manage");
+  if (ctx instanceof Response) return ctx;
 
   const { id } = await params;
 
   const [device] = await db
     .select()
     .from(staffDevices)
-    .where(and(eq(staffDevices.id, id), eq(staffDevices.restaurantId, restaurantId)))
+    .where(and(eq(staffDevices.id, id), eq(staffDevices.restaurantId, ctx.restaurantId)))
     .limit(1);
 
   if (!device) {
-    return Response.json({ error: "Device not found" }, { status: 404 });
+    return notFound("Device not found");
   }
 
   await db

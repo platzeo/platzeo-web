@@ -1,43 +1,110 @@
 import { randomBytes } from "crypto";
 import { db } from "@/lib/db";
-import { staffLoginTokens, staffDevices, userRestaurants } from "@/lib/db/schema";
+import { staffLoginTokens, staffDevices } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
-import { requireRestaurantAuth, STAFF_ADMIN_ROLES } from "@/lib/api-auth";
 import { hashToken } from "@/lib/security";
+import { authorize, notFound } from "@/lib/permissions/authorize";
+import { devicePermissions, isUuid, membershipPermissions } from "@/lib/permissions/access";
+import {
+  DEVICE_PERMISSIONS,
+  isPermission,
+  sanitizePermissions,
+  type Permission,
+} from "@/lib/permissions/catalogue";
+import {
+  canManageMember,
+  cannotManageMember,
+  grantCheck,
+  loadMember,
+} from "@/lib/permissions/team";
+
+/**
+ * Reads the optional per-device permission set from a body (decision R8).
+ * `undefined`: not sent. `null`: no limit beyond the person's role.
+ * A list: exactly these, each of which must be something a device may hold.
+ */
+function parseDevicePermissions(
+  input: unknown,
+): { ok: true; value: Permission[] | null | undefined } | { ok: false; response: Response } {
+  if (input === undefined) return { ok: true, value: undefined };
+  if (input === null) return { ok: true, value: null };
+  if (!Array.isArray(input)) {
+    return {
+      ok: false,
+      response: Response.json({ error: "permissions muss eine Liste sein" }, { status: 400 }),
+    };
+  }
+  const unknown = input.filter((p) => !isPermission(p));
+  if (unknown.length > 0) {
+    return {
+      ok: false,
+      response: Response.json(
+        { error: "Unbekannte Berechtigung", code: "UNKNOWN_PERMISSION", unknown },
+        { status: 400 },
+      ),
+    };
+  }
+  const notForDevices = (input as Permission[]).filter((p) => !DEVICE_PERMISSIONS.has(p));
+  if (notForDevices.length > 0) {
+    return {
+      ok: false,
+      response: Response.json(
+        {
+          error: "Diese Berechtigungen können einem Gerät nicht gegeben werden.",
+          code: "NOT_A_DEVICE_PERMISSION",
+          notForDevices,
+        },
+        { status: 400 },
+      ),
+    };
+  }
+  return { ok: true, value: [...new Set(input as Permission[])].sort() };
+}
 
 /**
  * POST /api/admin/staff-app/generate
- * Generate a QR login token for the staff app.
- * Body: { userId: string } to onboard a new device for a user,
- *       or { deviceId: string } to re-authenticate an existing device
- *       (keeps the staffDevices row — and any permissions bound to it).
- * Only restaurant owners/managers can generate these tokens.
+ * Create a QR login for the staff app.
+ * Body: { userId, permissions? } to pair a new device for a team member,
+ *       or { deviceId, permissions? } to pair an existing device again
+ *       (the device row and its permission set are kept).
+ *
+ * `permissions` is the set the device is limited to: a list of permission
+ * keys, or null for "everything the person's role allows on a device".
+ *
+ * Guard rails: only a browser session can call this (a device cannot mint
+ * logins), and only for a team member who holds no more than the caller.
+ * Otherwise pairing would be a way to borrow somebody else's rights.
  */
 export async function POST(request: Request) {
-  const [currentUser, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("devices.pair");
+  if (ctx instanceof Response) return ctx;
 
-  if (!STAFF_ADMIN_ROLES.has(currentUser.role)) {
-    return Response.json({ error: "Forbidden" }, { status: 403 });
-  }
-
-  const body = await request.json();
-  const targetDeviceId = typeof body.deviceId === "string" ? body.deviceId : null;
-  let targetUserId = typeof body.userId === "string" ? body.userId : null;
+  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  const targetDeviceId = typeof body?.deviceId === "string" ? body.deviceId : null;
+  let targetUserId = typeof body?.userId === "string" ? body.userId : null;
 
   if (!targetDeviceId && !targetUserId) {
     return Response.json({ error: "userId or deviceId is required" }, { status: 400 });
   }
+  const wanted = parseDevicePermissions(body?.permissions);
+  if (!wanted.ok) return wanted.response;
+
+  // The set the device ends up with. Pairing an existing device again without
+  // naming a set keeps the one it has.
+  let deviceSet: Permission[] | null = wanted.value ?? null;
 
   if (targetDeviceId) {
-    const [device] = await db
-      .select()
-      .from(staffDevices)
-      .where(and(eq(staffDevices.id, targetDeviceId), eq(staffDevices.restaurantId, restaurantId)))
-      .limit(1);
+    const [device] = isUuid(targetDeviceId)
+      ? await db
+          .select()
+          .from(staffDevices)
+          .where(and(eq(staffDevices.id, targetDeviceId), eq(staffDevices.restaurantId, ctx.restaurantId)))
+          .limit(1)
+      : [];
 
-    if (!device) {
-      return Response.json({ error: "Device not found" }, { status: 404 });
+    if (!device) return notFound("Device not found");
+    if (wanted.value === undefined) {
+      deviceSet = device.permissions === null ? null : sanitizePermissions(device.permissions);
     }
     if (device.lockedAt) {
       return Response.json(
@@ -46,21 +113,20 @@ export async function POST(request: Request) {
       );
     }
     targetUserId = device.userId;
-  } else {
-    const membership = await db
-      .select()
-      .from(userRestaurants)
-      .where(
-        and(
-          eq(userRestaurants.userId, targetUserId!),
-          eq(userRestaurants.restaurantId, restaurantId)
-        )
-      )
-      .limit(1);
+  }
 
-    if (membership.length === 0) {
-      return Response.json({ error: "User not found in this restaurant" }, { status: 404 });
-    }
+  // The person must be a member of THIS restaurant. Anybody else, including
+  // members of other restaurants, is "not found".
+  const member = await loadMember(ctx.restaurantId, targetUserId!);
+  if (!member) return notFound("User not found in this restaurant");
+
+  // No login for somebody who holds more than the caller.
+  if (!canManageMember(ctx.permissions, member)) return cannotManageMember();
+
+  // And no device set beyond what the caller holds.
+  if (wanted.value) {
+    const denied = grantCheck(ctx.permissions, wanted.value);
+    if (denied) return denied;
   }
 
   const token = randomBytes(32).toString("hex");
@@ -69,16 +135,24 @@ export async function POST(request: Request) {
   await db.insert(staffLoginTokens).values({
     token: hashToken(token),
     userId: targetUserId!,
-    restaurantId,
-    createdBy: currentUser.id,
+    restaurantId: ctx.restaurantId,
+    createdBy: ctx.user.id,
     deviceId: targetDeviceId,
+    permissions: deviceSet,
     expiresAt,
   });
+
+  // What the device will be able to do, for the confirmation screen.
+  const effective = [
+    ...devicePermissions(membershipPermissions(member), deviceSet),
+  ].sort();
 
   return Response.json({
     token,
     expiresAt: expiresAt.toISOString(),
     qrValue: `platzeo-staff://login?token=${token}`,
     deviceId: targetDeviceId,
+    permissions: deviceSet,
+    effectivePermissions: effective,
   });
 }

@@ -2,7 +2,6 @@ import { db } from "@/lib/db";
 import {
   staffLoginTokens,
   users,
-  userRestaurants,
   restaurants,
   staffDevices,
   oauthTokens,
@@ -10,11 +9,19 @@ import {
 } from "@/lib/db/schema";
 import { eq, and, isNull, gt } from "drizzle-orm";
 import { hashToken, rateLimit, clientIp, generateSecureToken } from "@/lib/security";
+import { devicePermissions, membershipPermissions } from "@/lib/permissions/access";
+import { sanitizePermissions } from "@/lib/permissions/catalogue";
+import { roleLabel } from "@/lib/permissions/roles";
+import { loadMember } from "@/lib/permissions/team";
 
 /**
  * POST /api/admin/staff-app/exchange
  * Exchange a QR login token for a long-lived staff session bound to a device.
  * Body: { token, device: { fingerprint, name?, platform?, appVersion?, model? } }
+ *
+ * No login is needed: the one-time token is the credential. The device gets
+ * the permission set that was chosen when the QR code was made, and the
+ * answer lists what it may do (`permissions`).
  */
 export async function POST(request: Request) {
   // Rate-limit QR-code exchanges per IP to make brute-forcing the 64-char
@@ -61,10 +68,16 @@ export async function POST(request: Request) {
     return Response.json({ error: "Invalid or expired token" }, { status: 401 });
   }
 
-  await db
+  // Claim the token in one statement, so two tablets scanning the same code
+  // at the same moment cannot both get a session.
+  const [claimed] = await db
     .update(staffLoginTokens)
     .set({ usedAt: new Date() })
-    .where(eq(staffLoginTokens.id, loginToken.id));
+    .where(and(eq(staffLoginTokens.id, loginToken.id), isNull(staffLoginTokens.usedAt)))
+    .returning({ id: staffLoginTokens.id });
+  if (!claimed) {
+    return Response.json({ error: "Invalid or expired token" }, { status: 401 });
+  }
 
   const [user] = await db
     .select({
@@ -82,16 +95,18 @@ export async function POST(request: Request) {
     return Response.json({ error: "User not found" }, { status: 404 });
   }
 
-  const [membership] = await db
-    .select({ role: userRestaurants.role })
-    .from(userRestaurants)
-    .where(
-      and(
-        eq(userRestaurants.userId, loginToken.userId),
-        eq(userRestaurants.restaurantId, loginToken.restaurantId)
-      )
-    )
-    .limit(1);
+  // A device only ever acts for a member of its restaurant. If the person
+  // was removed between making the QR code and scanning it, there is nothing
+  // to sign in to.
+  const membership = await loadMember(loginToken.restaurantId, loginToken.userId);
+  if (!membership) {
+    return Response.json(
+      { error: "Diese Person gehört nicht mehr zum Team des Restaurants." },
+      { status: 403 }
+    );
+  }
+  const deviceSet =
+    loginToken.permissions === null ? null : sanitizePermissions(loginToken.permissions);
 
   const [restaurant] = await db
     .select({ name: restaurants.name })
@@ -173,6 +188,7 @@ export async function POST(request: Request) {
         platform: platform || target.platform,
         appVersion: appVersion || target.appVersion,
         model: model || target.model,
+        permissions: deviceSet,
         lastSeenAt: now,
       })
       .where(eq(staffDevices.id, target.id))
@@ -210,6 +226,7 @@ export async function POST(request: Request) {
           platform,
           appVersion,
           model,
+          permissions: deviceSet,
           lastSeenAt: now,
         })
         .returning();
@@ -222,6 +239,7 @@ export async function POST(request: Request) {
           platform: platform || existingDevice.platform,
           appVersion: appVersion || existingDevice.appVersion,
           model: model || existingDevice.model,
+          permissions: deviceSet,
           lastSeenAt: now,
         })
         .where(eq(staffDevices.id, existingDevice.id));
@@ -270,8 +288,15 @@ export async function POST(request: Request) {
       email: user.email,
       firstName: user.firstName,
       lastName: user.lastName,
-      role: membership?.role ?? user.role,
+      // The role in THIS restaurant; "custom" for a custom role.
+      role: membership.customRoleId ? "custom" : membership.role,
     },
+    roleLabel: membership.customRoleId
+      ? (membership.customRoleName ?? "")
+      : roleLabel(membership.role),
+    // What this device may do. The app hides everything else; the server
+    // checks every request anyway.
+    permissions: [...devicePermissions(membershipPermissions(membership), deviceSet)].sort(),
     restaurant: {
       id: loginToken.restaurantId,
       name: restaurant?.name ?? "",

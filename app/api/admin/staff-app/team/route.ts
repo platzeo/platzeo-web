@@ -1,19 +1,17 @@
 import { db } from "@/lib/db";
 import { users, userRestaurants } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
-import { requireRestaurantAuth, STAFF_ADMIN_ROLES } from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
 
 /**
  * GET /api/admin/staff-app/team
- * List all team members for the current restaurant.
+ * The team members a device can be paired for. Kept for the Staff App page;
+ * the full team list with roles and guard rails is GET /api/admin/team.
  */
 export async function GET() {
-  const [currentUser, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-
-  if (!STAFF_ADMIN_ROLES.has(currentUser.role)) {
-    return Response.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const ctx = await authorize("staff.read");
+  if (ctx instanceof Response) return ctx;
+  const restaurantId = ctx.restaurantId;
 
   const members = await db
     .select({

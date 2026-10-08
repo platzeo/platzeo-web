@@ -1,7 +1,8 @@
 import { db } from "@/lib/db";
-import { staffDevices, oauthTokens, users } from "@/lib/db/schema";
+import { staffDevices, oauthTokens, users, userRestaurants, customRoles } from "@/lib/db/schema";
 import { eq, and, isNull, gt, desc, sql } from "drizzle-orm";
-import { requireRestaurantAuth, STAFF_ADMIN_ROLES } from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
+import { roleLabel } from "@/lib/permissions/roles";
 
 /**
  * GET /api/admin/staff-app/devices
@@ -9,12 +10,8 @@ import { requireRestaurantAuth, STAFF_ADMIN_ROLES } from "@/lib/api-auth";
  * Each device includes its current active session count + last-seen timestamps.
  */
 export async function GET() {
-  const [currentUser, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-
-  if (!STAFF_ADMIN_ROLES.has(currentUser.role)) {
-    return Response.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const ctx = await authorize("devices.read");
+  if (ctx instanceof Response) return ctx;
 
   const devices = await db
     .select({
@@ -25,6 +22,7 @@ export async function GET() {
       model: staffDevices.model,
       appVersion: staffDevices.appVersion,
       fingerprint: staffDevices.fingerprint,
+      permissions: staffDevices.permissions,
       lockedAt: staffDevices.lockedAt,
       lockedReason: staffDevices.lockedReason,
       lastSeenAt: staffDevices.lastSeenAt,
@@ -32,11 +30,28 @@ export async function GET() {
       firstName: users.firstName,
       lastName: users.lastName,
       email: users.email,
-      userRole: users.role,
+      // The role in this restaurant, which is what the device acts with.
+      userRole: userRestaurants.role,
+      customRoleId: customRoles.id,
+      customRoleName: customRoles.name,
     })
     .from(staffDevices)
     .innerJoin(users, eq(users.id, staffDevices.userId))
-    .where(eq(staffDevices.restaurantId, restaurantId))
+    .leftJoin(
+      userRestaurants,
+      and(
+        eq(userRestaurants.userId, staffDevices.userId),
+        eq(userRestaurants.restaurantId, staffDevices.restaurantId),
+      ),
+    )
+    .leftJoin(
+      customRoles,
+      and(
+        eq(customRoles.id, userRestaurants.customRoleId),
+        eq(customRoles.restaurantId, userRestaurants.restaurantId),
+      ),
+    )
+    .where(eq(staffDevices.restaurantId, ctx.restaurantId))
     .orderBy(desc(staffDevices.lastSeenAt));
 
   const now = new Date();
@@ -46,8 +61,10 @@ export async function GET() {
       count: sql<number>`count(*)::int`,
     })
     .from(oauthTokens)
+    .innerJoin(staffDevices, eq(staffDevices.id, oauthTokens.deviceId))
     .where(
       and(
+        eq(staffDevices.restaurantId, ctx.restaurantId),
         eq(oauthTokens.clientId, "staff-app"),
         isNull(oauthTokens.revokedAt),
         gt(oauthTokens.expiresAt, now)
@@ -63,6 +80,8 @@ export async function GET() {
   return Response.json({
     devices: devices.map((d) => ({
       ...d,
+      userRole: d.customRoleId ? "custom" : d.userRole,
+      roleLabel: d.customRoleId ? (d.customRoleName ?? "") : roleLabel(d.userRole),
       activeSessions: activeByDevice.get(d.id) ?? 0,
       locked: !!d.lockedAt,
     })),
