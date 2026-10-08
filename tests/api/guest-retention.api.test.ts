@@ -144,6 +144,10 @@ describe("the retention period", () => {
     expect(retention.retentionSummary(0)).toBe("Aufbewahrungsfrist geprüft: keine Gästedaten älter als 36 Monate");
     expect(retention.retentionSummary(1)).toBe("1 Gast nach 36 Monaten ohne Besuch anonymisiert");
     expect(retention.retentionSummary(1234)).toBe("1.234 Gäste nach 36 Monaten ohne Besuch anonymisiert");
+    expect(retention.retentionSummary(0, 1)).toBe("1 Anmeldung zu einer Veranstaltung nach 36 Monaten ohne Besuch anonymisiert");
+    expect(retention.retentionSummary(2, 3)).toBe(
+      "2 Gäste und 3 Anmeldungen zu Veranstaltungen nach 36 Monaten ohne Besuch anonymisiert",
+    );
   });
 });
 
@@ -351,6 +355,75 @@ describe("one run", () => {
     const run = await retention.runGuestRetention(NOW);
     expect(run).toMatchObject({ guests: 1, loyaltyCards: 1 });
     expect(await guestRow(cardHolder.id)).toBeUndefined();
+  });
+});
+
+describe("event signups of people who never booked a table", () => {
+  it("are blanked 36 months after the event, and the head count stays", async () => {
+    await resetDb();
+    home = await createBookableRestaurant();
+    const r = home.restaurant.id;
+    const [old] = await db
+      .insert(schema.events)
+      .values({ restaurantId: r, title: "Sommerfest 2022", slug: uniqueSlug("event"), startsAt: monthsAgo(40), endsAt: new Date(monthsAgo(40).getTime() + 3 * 3600_000) })
+      .returning();
+    const [recent] = await db
+      .insert(schema.events)
+      .values({ restaurantId: r, title: "Weinabend", slug: uniqueSlug("event"), startsAt: monthsAgo(2), endsAt: new Date(monthsAgo(2).getTime() + 3 * 3600_000) })
+      .returning();
+    const signup = async (eventId: string, overrides: Partial<typeof schema.eventSignups.$inferInsert> = {}) =>
+      (
+        await db
+          .insert(schema.eventSignups)
+          .values({
+            eventId,
+            firstName: "Sieglinde",
+            lastName: "Sommer",
+            email: uniqueEmail("sieglinde"),
+            phone: "+49 151 5550999",
+            notes: "kommt mit Hund",
+            partySize: 3,
+            createdAt: monthsAgo(41),
+            ...overrides,
+          })
+          .returning()
+      )[0];
+
+    const gone = await signup(old.id);
+    const atRecentEvent = await signup(recent.id);
+    const [account] = await db
+      .insert(schema.guestAccounts)
+      .values({ email: uniqueEmail("konto"), firstName: "Karl", lastName: "Konto" })
+      .returning();
+    const fromAccount = await signup(old.id, { guestAccountId: account.id });
+    // Belongs to a guest who came back two months ago: follows the guest.
+    const regular = await guest(r, 48);
+    await reservation(regular, 2);
+    const ofRegular = await signup(old.id, { email: regular.email });
+
+    const mark = await auditMark();
+    const run = await retention.runGuestRetention(NOW);
+    expect(run).toMatchObject({ guests: 0, signupsWithoutGuest: 1, more: false });
+
+    const row = async (id: string) => (await db.select().from(schema.eventSignups).where(eq(schema.eventSignups.id, id)))[0];
+    expect(await row(gone.id)).toMatchObject({
+      firstName: "Gelöschter Gast",
+      lastName: "",
+      email: DELETED_GUEST_EMAIL,
+      phone: "",
+      notes: null,
+      partySize: 3,
+      eventId: old.id,
+    });
+    for (const kept of [atRecentEvent, fromAccount, ofRegular]) {
+      expect(await row(kept.id)).toMatchObject({ lastName: "Sommer", email: kept.email, notes: "kommt mit Hund" });
+    }
+
+    const [entry] = (await auditSince(mark)).filter((e) => e.action === "guest.retention");
+    expect(entry.summary).toBe("1 Anmeldung zu einer Veranstaltung nach 36 Monaten ohne Besuch anonymisiert");
+    expect(JSON.stringify(entry)).not.toContain("Sieglinde");
+
+    expect(await retention.runGuestRetention(NOW)).toMatchObject({ guests: 0, signupsWithoutGuest: 0 });
   });
 });
 

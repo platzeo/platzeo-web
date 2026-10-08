@@ -12,20 +12,25 @@
  * Kept, whatever their age:
  *  - guests with an active loyalty card (the card is a running relation the
  *    guest entered into; a blocked or expired card does not keep them),
- *  - guests linked to a guest account (/my): the person can delete that
- *    account themselves,
+ *  - guests linked to a guest account (/my): the account is the person's
+ *    own and keeps their history together,
  *  - the shared rows (walk-ins, "Gelöschter Gast"), which are nobody.
  *
  * What "anonymised" means is in lib/guests/anonymise.ts, the same function
  * an owner's manual delete uses: the reservations stay for the statistics
  * and point at "Gelöschter Gast", everything personal goes.
  *
+ * Somebody who only ever signed up for an event has no guest row: a signup
+ * carries its own name and address. Those signups are blanked in a second
+ * step, 36 months after the event, unless they were made from a guest
+ * account. The head count of the event stays.
+ *
  * The job works guest by guest, each in a transaction of its own, in batches
  * ordered by id. It can be stopped at any point and started again; a second
  * run finds nothing the first one finished. One run handles a bounded number
  * of guests, the next night takes the rest.
  */
-import { and, asc, eq, gt, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   eventSignups,
@@ -38,7 +43,12 @@ import {
 } from "@/lib/db/schema";
 import { dateStrInTz } from "@/lib/dates";
 import { recordEvent } from "@/lib/events";
-import { DELETED_GUEST_EMAIL, WALKIN_GUEST_EMAIL } from "@/lib/guest-placeholder";
+import {
+  DELETED_GUEST_EMAIL,
+  DELETED_GUEST_FIRST_NAME,
+  DELETED_GUEST_LAST_NAME,
+  WALKIN_GUEST_EMAIL,
+} from "@/lib/guest-placeholder";
 import { anonymiseGuest, NO_COUNTS, type AnonymisedCounts } from "./anonymise";
 import { GUEST_RETENTION_MONTHS } from "./retention-period";
 
@@ -113,6 +123,8 @@ export type RetentionReport = AnonymisedCounts & {
   guests: number;
   /** Restaurants those guests belonged to. */
   restaurants: number;
+  /** Event signups blanked that belonged to no guest row. */
+  signupsWithoutGuest: number;
   /** Guests the run could not anonymise; they are tried again next time. */
   failed: number;
   /** The run stopped at its limit; more guests are waiting. */
@@ -129,6 +141,57 @@ export type RetentionOptions = {
 function errorCode(err: unknown): string {
   const e = err as { code?: string; cause?: { code?: string } } | null;
   return e?.code ?? e?.cause?.code ?? "unknown";
+}
+
+/**
+ * Blank the event signups of people without a guest row, once the event and
+ * the signup are past the cutoff. Signups made from a guest account are
+ * kept while the account exists; signups of somebody who also has a guest
+ * row follow that guest.
+ */
+async function anonymiseSignupsWithoutGuest(
+  cutoff: RetentionCutoff,
+  now: Date,
+  batchSize: number,
+  budget: number,
+): Promise<{ count: number; more: boolean }> {
+  const at = sql`${cutoff.at.toISOString()}::timestamptz`;
+  let count = 0;
+  for (;;) {
+    const limit = Math.min(batchSize, budget - count);
+    if (limit <= 0) return { count, more: true };
+    const due = db
+      .select({ id: eventSignups.id })
+      .from(eventSignups)
+      .innerJoin(events, eq(events.id, eventSignups.eventId))
+      .where(
+        sql`${events.endsAt} < ${at}
+          AND ${eventSignups.createdAt} < ${at}
+          AND ${eventSignups.guestAccountId} IS NULL
+          AND ${eventSignups.email} <> ${DELETED_GUEST_EMAIL}
+          AND NOT EXISTS (
+            SELECT 1 FROM ${guests}
+            WHERE ${guests.restaurantId} = ${events.restaurantId}
+              AND lower(${guests.email}) = lower(${eventSignups.email})
+          )`,
+      )
+      .orderBy(asc(eventSignups.id))
+      .limit(limit);
+    const blanked = await db
+      .update(eventSignups)
+      .set({
+        firstName: DELETED_GUEST_FIRST_NAME,
+        lastName: DELETED_GUEST_LAST_NAME,
+        email: DELETED_GUEST_EMAIL,
+        phone: "",
+        notes: null,
+        updatedAt: now,
+      })
+      .where(inArray(eventSignups.id, due))
+      .returning({ id: eventSignups.id });
+    count += blanked.length;
+    if (blanked.length < limit) return { count, more: false };
+  }
 }
 
 /**
@@ -205,12 +268,16 @@ export async function runGuestRetention(
     if (batch.length < limit) break;
   }
 
+  // After the guests: a signup whose guest row just went is blanked already.
+  const signups = await anonymiseSignupsWithoutGuest(cutoff, now, batchSize, maxPerRun);
+
   const report: RetentionReport = {
     guests: anonymised,
     restaurants: restaurantIds.size,
+    signupsWithoutGuest: signups.count,
     ...totals,
     failed,
-    more,
+    more: more || signups.more,
     cutoff: cutoff.day,
   };
 
@@ -221,7 +288,7 @@ export async function runGuestRetention(
       action: "guest.retention",
       restaurantId: null,
       organisationId: null,
-      summary: retentionSummary(anonymised),
+      summary: retentionSummary(anonymised, signups.count),
       meta: { ...report, retentionMonths: GUEST_RETENTION_MONTHS },
     },
   );
@@ -230,10 +297,15 @@ export async function runGuestRetention(
 }
 
 /** The line of the audit entry. Pure. */
-export function retentionSummary(count: number): string {
-  if (count === 0) {
+export function retentionSummary(guestCount: number, signupCount = 0): string {
+  if (guestCount === 0 && signupCount === 0) {
     return `Aufbewahrungsfrist geprüft: keine Gästedaten älter als ${GUEST_RETENTION_MONTHS} Monate`;
   }
-  const who = count === 1 ? "1 Gast" : `${new Intl.NumberFormat("de-DE").format(count)} Gäste`;
-  return `${who} nach ${GUEST_RETENTION_MONTHS} Monaten ohne Besuch anonymisiert`;
+  const n = (value: number) => new Intl.NumberFormat("de-DE").format(value);
+  const parts: string[] = [];
+  if (guestCount > 0) parts.push(guestCount === 1 ? "1 Gast" : `${n(guestCount)} Gäste`);
+  if (signupCount > 0) {
+    parts.push(signupCount === 1 ? "1 Anmeldung zu einer Veranstaltung" : `${n(signupCount)} Anmeldungen zu Veranstaltungen`);
+  }
+  return `${parts.join(" und ")} nach ${GUEST_RETENTION_MONTHS} Monaten ohne Besuch anonymisiert`;
 }
