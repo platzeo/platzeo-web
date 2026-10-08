@@ -1061,8 +1061,9 @@ export function FloorPlanView({
     <div className="flex flex-col gap-3">
       {/* Area tabs (also acts as a 'focus' filter — non-active tables dim) */}
       {/* One row that scrolls sideways on a phone, so the areas do not push
-          the plan off the screen. */}
-      <div className="flex items-center gap-1.5 flex-wrap max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:-mx-4 max-sm:px-4 pointer-coarse:gap-y-2.5">
+          the plan off the screen. A row that scrolls cuts off what stands
+          out of it: the 4 px of padding keep the buttons' 44 px to hit. */}
+      <div className="flex items-center gap-1.5 flex-wrap max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:-mx-4 max-sm:px-4 max-sm:py-1 max-sm:-my-1 pointer-coarse:gap-y-2.5">
         {areaOptions.map((a) => (
           <button
             key={a.id}
