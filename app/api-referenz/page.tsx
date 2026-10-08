@@ -93,14 +93,18 @@ const apiEndpoints: ApiEndpoint[] = [
     scope: "api.availability.read",
     details: [
       "Parameter count: wie viele Zeiten Sie möchten, 1 bis 10. Ohne Angabe sind es 3.",
+      "Parameter partySize: für wie viele Personen. Ohne Angabe sind es 2.",
+      "Die Antwort enthält genau die Zeiten, die auch die Buchungsseite für die nächsten sieben Tage anbietet.",
       "Jeder Eintrag hat date (JJJJ-MM-TT), time (HH:MM) und maxGuests, die größte Personenzahl, für die zu dieser Zeit noch ein Tisch frei ist. Ist nichts frei, ist slots leer.",
+      "bookingOpen ist false, wenn das Restaurant gerade keine Online-Reservierungen annimmt. slots ist dann leer.",
     ],
     response: `{
   "slots": [
     { "date": "2026-10-09", "time": "18:00", "maxGuests": 6 },
     { "date": "2026-10-09", "time": "18:30", "maxGuests": 6 },
     { "date": "2026-10-09", "time": "19:00", "maxGuests": 4 }
-  ]
+  ],
+  "bookingOpen": true
 }`,
   },
 ];
