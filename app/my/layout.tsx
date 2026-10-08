@@ -4,6 +4,7 @@ import { getGuestSession } from "@/lib/guest-auth";
 import { getLoyaltyStrings } from "@/lib/loyalty/guest-i18n";
 import { LogoutButton } from "./_components/logout-button";
 import { BottomNav } from "./_components/bottom-nav";
+import { ShellSync } from "./_components/shell-sync";
 import { myLang } from "./_lib/lang";
 
 export const dynamic = "force-dynamic";
@@ -32,6 +33,7 @@ export default async function MyLayout({
       {lang !== "de" && (
         <script dangerouslySetInnerHTML={{ __html: `document.documentElement.lang=${JSON.stringify(lang)}` }} />
       )}
+      <ShellSync signedIn={session !== null} />
       <header className="sticky top-0 z-10 bg-[var(--color-surface-container-lowest)]">
         <div className="max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-4">
           <Link href="/my" className="shrink-0">

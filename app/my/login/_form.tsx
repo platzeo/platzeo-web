@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,6 @@ import { MyField, looksLikeEmail } from "../_components/field";
 export function LoginForm({ lang }: { lang: GuestLang }) {
   const s = getLoyaltyStrings(lang);
   const t = s.my;
-  const router = useRouter();
   const searchParams = useSearchParams();
   // Guest pages only: an outside URL in ?next= must not become the redirect.
   // Paths only, so any origin does for resolving; this also renders the same
@@ -61,7 +60,10 @@ export function LoginForm({ lang }: { lang: GuestLang }) {
         setLoading(null);
         return;
       }
-      router.push(next);
+      // A full load, not router.push: the header, the bottom bar and the
+      // language come from the layout, which a client navigation inside /my
+      // keeps as it was rendered for the signed-out visitor.
+      window.location.assign(next);
     } catch {
       setError(s.errConnection);
       setLoading(null);
