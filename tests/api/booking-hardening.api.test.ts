@@ -409,9 +409,11 @@ describe("verification and self-service links", () => {
     const first = await waitForMail({ to: body.email, subject: "Reservierung bestätigen" });
     const token = tokenOf(toTestUrl(mailLink(first, "/verify?token=")));
 
+    // Opening the link only shows the booking; the click on the page (a
+    // POST) confirms. Two clicks at once confirm once.
     const both = await Promise.all([
-      request(`/api/booking/${slug}/verify?token=${encodeURIComponent(token)}`),
-      request(`/api/booking/${slug}/verify?token=${encodeURIComponent(token)}`),
+      request(`/api/booking/${slug}/verify`, { json: { token } }),
+      request(`/api/booking/${slug}/verify`, { json: { token } }),
     ]);
     expect(both.map((r) => r.json<{ valid: boolean }>().valid).sort()).toEqual([false, true]);
 

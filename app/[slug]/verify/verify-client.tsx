@@ -1,8 +1,10 @@
 "use client";
 
-// Client half of /[slug]/verify: calls the (single-use) verify endpoint once
-// per token and renders the result. Styled purely via the booking CSS
-// variables the server page sets, so the restaurant's theme applies.
+// Client half of /[slug]/verify. Opening the page only looks the booking up
+// (GET); the guest confirms it with one click (POST). Mail scanners and link
+// previews open links as well, and opening alone must not confirm anything.
+// Styled purely via the booking CSS variables the server page sets, so the
+// restaurant's theme applies.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Check, Clock, Loader2, X } from "lucide-react";
@@ -14,12 +16,15 @@ interface VerifyClientProps {
   lang: BookingLang;
 }
 
-/** Body of GET /api/booking/[slug]/verify. Failures carry a BookingErrorCode
- *  in `code` plus a localised message in `error` (and, for older responses,
+/** Body of GET and POST /api/booking/[slug]/verify. The GET answers
+ *  `status: "awaiting_confirmation"` with the booking; the POST answers the
+ *  status the reservation has now. Failures carry a BookingErrorCode in
+ *  `code` plus a localised message in `error` (and, for older responses,
  *  `message`). */
 interface VerifyResult {
   valid: boolean;
   status?: string;
+  reservation?: { date: string; time: string; partySize: number };
   code?: string;
   error?: string;
   message?: string;
@@ -29,7 +34,13 @@ type Failure = "TOKEN_EXPIRED" | "ALREADY_VERIFIED" | "ALREADY_CANCELLED" | "TOK
 
 const STRINGS = {
   de: {
-    verifying: "Reservierung wird bestätigt…",
+    verifying: "Reservierung wird geladen…",
+    confirmTitle: "Reservierung bestätigen",
+    confirmBody: "Bitte bestätigen Sie Ihre Reservierung mit einem Klick.",
+    confirmButton: "Jetzt bestätigen",
+    confirming: "Wird bestätigt…",
+    persons: (n: number) => (n === 1 ? "1 Person" : `${n} Personen`),
+    at: (time: string) => `${time} Uhr`,
     noTokenTitle: "Ungültiger Link",
     noTokenBody: "Kein Bestätigungstoken angegeben.",
     emailConfirmed: "E-Mail bestätigt!",
@@ -59,12 +70,18 @@ const STRINGS = {
       },
       NETWORK: {
         title: "Verbindung fehlgeschlagen",
-        body: "Die Bestätigung konnte nicht geprüft werden. Bitte laden Sie die Seite erneut.",
+        body: "Die Reservierung konnte nicht geladen oder bestätigt werden. Bitte laden Sie die Seite erneut.",
       },
     } satisfies Record<Failure, { title: string; body: string }>,
   },
   en: {
-    verifying: "Confirming your reservation…",
+    verifying: "Loading your reservation…",
+    confirmTitle: "Confirm your reservation",
+    confirmBody: "Please confirm your reservation with one click.",
+    confirmButton: "Confirm now",
+    confirming: "Confirming…",
+    persons: (n: number) => (n === 1 ? "1 guest" : `${n} guests`),
+    at: (time: string) => time,
     noTokenTitle: "Invalid link",
     noTokenBody: "No confirmation token was provided.",
     emailConfirmed: "E-mail confirmed!",
@@ -94,7 +111,7 @@ const STRINGS = {
       },
       NETWORK: {
         title: "Connection failed",
-        body: "The confirmation could not be checked. Please reload the page.",
+        body: "The reservation could not be loaded or confirmed. Please reload the page.",
       },
     } satisfies Record<Failure, { title: string; body: string }>,
   },
@@ -132,6 +149,19 @@ function failureFor(result: VerifyResult | null): Failure {
   return "TOKEN_INVALID";
 }
 
+/** "2026-10-16" → "Freitag, 16. Oktober 2026" / "Friday, 16 October 2026". */
+function longDate(date: string, lang: BookingLang): string {
+  const [year, month, day] = date.split("-").map(Number);
+  if (!year || !month || !day) return date;
+  return new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "de-DE", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(year, month - 1, day)));
+}
+
 const cardClass =
   "max-w-md mx-auto bg-[var(--color-surface-container-lowest)] rounded-xl p-8 text-center";
 const cardStyle = { boxShadow: "var(--shadow-ambient)" } as const;
@@ -149,20 +179,35 @@ export function VerifyClient({ slug, token, lang }: VerifyClientProps) {
 
   const [loading, setLoading] = useState(!!token);
   const [result, setResult] = useState<VerifyResult | null>(null);
-  // The verify endpoint consumes the token, so make sure a token is only ever
-  // requested once per mount (React strict mode re-runs effects in dev).
+  const [confirming, setConfirming] = useState(false);
+  // One look per token and mount (React strict mode re-runs effects in dev).
   const requestedFor = useRef<string | null>(null);
 
   useEffect(() => {
     if (!token || requestedFor.current === token) return;
     requestedFor.current = token;
 
+    // Looks only: this request changes nothing.
     fetch(`/api/booking/${slug}/verify?token=${encodeURIComponent(token)}`)
       .then((res) => res.json())
       .then((data: VerifyResult) => setResult(data))
       .catch(() => setResult({ valid: false, code: "NETWORK" }))
       .finally(() => setLoading(false));
   }, [slug, token]);
+
+  function confirm() {
+    if (!token || confirming) return;
+    setConfirming(true);
+    fetch(`/api/booking/${slug}/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+    })
+      .then((res) => res.json())
+      .then((data: VerifyResult) => setResult(data))
+      .catch(() => setResult({ valid: false, code: "NETWORK" }))
+      .finally(() => setConfirming(false));
+  }
 
   if (loading) {
     return (
@@ -184,6 +229,35 @@ export function VerifyClient({ slug, token, lang }: VerifyClientProps) {
             {s.noTokenTitle}
           </h2>
           <p className="text-sm text-[var(--color-on-surface-variant)]">{s.noTokenBody}</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (result?.valid && result.status === "awaiting_confirmation") {
+    const r = result.reservation;
+    return (
+      <div className="max-w-xl mx-auto px-6 py-10">
+        <div className={cardClass} style={cardStyle}>
+          <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)] mb-2">
+            {s.confirmTitle}
+          </h2>
+          {r && (
+            <p className="text-base font-medium text-[var(--color-on-surface)] mb-2">
+              {longDate(r.date, lang)}
+              <br />
+              {s.at(r.time)}, {s.persons(r.partySize)}
+            </p>
+          )}
+          <p className="text-sm text-[var(--color-on-surface-variant)]">{s.confirmBody}</p>
+          <button
+            type="button"
+            onClick={confirm}
+            disabled={confirming}
+            className={`${ctaClass} mt-6 min-h-11 cursor-pointer disabled:opacity-70 disabled:cursor-wait`}
+          >
+            {confirming ? s.confirming : s.confirmButton}
+          </button>
         </div>
       </div>
     );

@@ -108,8 +108,8 @@ const COPY = {
       kicker: "Best&auml;tigung erforderlich",
       title: "Bitte best&auml;tigen Sie Ihre Reservierung",
       intro: (r: string) =>
-        `um Ihre Reservierung bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> abzuschlie&szlig;en, best&auml;tigen Sie bitte Ihre E-Mail-Adresse.`,
-      button: "Reservierung bestätigen",
+        `um Ihre Reservierung bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> abzuschlie&szlig;en, &ouml;ffnen Sie bitte die folgende Seite und best&auml;tigen Sie die Reservierung dort mit einem Klick. Damit ist auch Ihre E-Mail-Adresse best&auml;tigt.`,
+      button: "Zur Bestätigung",
       validity:
         "Dieser Link ist <strong>30 Minuten</strong> g&uuml;ltig. Ohne Best&auml;tigung wird Ihre Reservierung automatisch storniert.",
     },
@@ -227,8 +227,8 @@ const COPY = {
       kicker: "Confirmation required",
       title: "Please confirm your reservation",
       intro: (r: string) =>
-        `to complete your reservation at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>, please confirm your email address.`,
-      button: "Confirm reservation",
+        `to complete your reservation at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>, please open the page below and confirm the reservation there with one click. This also confirms your email address.`,
+      button: "Go to confirmation",
       validity:
         "This link is valid for <strong>30 minutes</strong>. Without confirmation your reservation will be cancelled automatically.",
     },
@@ -478,9 +478,9 @@ function manageBlock(manageUrl: string | undefined, lang: EmailLang): string {
 }
 
 function linkFallback(url: string, lang: EmailLang): string {
-  return `<p style="margin:16px 0 0;padding-top:16px;border-top:1px solid ${BORDER_COLOR};font-size:12px;color:${TEXT_MUTED};line-height:1.6;word-break:break-all;">
+  return `<p style="margin:16px 0 0;padding-top:16px;border-top:1px solid ${BORDER_COLOR};font-size:12px;color:${TEXT_MUTED};line-height:1.6;">
       ${copy(lang).linkFallback}<br>
-      <span style="color:${TEXT_SECONDARY};">${h(url)}</span>
+      <span style="color:${TEXT_SECONDARY};word-break:break-all;">${h(url)}</span>
     </p>`;
 }
 
@@ -978,6 +978,9 @@ export {
   paragraph,
   primaryButton,
   linkFallback,
+  detailRow,
+  detailTable,
+  telHref,
   BRAND_GREEN,
   TEXT_PRIMARY,
   TEXT_SECONDARY,

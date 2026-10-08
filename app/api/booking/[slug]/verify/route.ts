@@ -11,7 +11,8 @@ import {
   sendBookingConfirmedEmail,
   sendBookingPendingEmail,
 } from "@/lib/email";
-import { hashToken } from "@/lib/security";
+import { clientIp, hashToken } from "@/lib/security";
+import { rateLimitDb } from "@/lib/api-rate-limit";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { recordReservationChanged, recordReservationVerified } from "@/lib/events";
 import { isRequestMode } from "@/lib/availability";
@@ -58,12 +59,53 @@ async function langForSlug(slug: string): Promise<BookingLang> {
   return resolveBookingLang(row?.bookingLanguage);
 }
 
+/**
+ * GET  /api/booking/[slug]/verify?token=…   look at the booking the link is for
+ * POST /api/booking/[slug]/verify { token }  confirm it
+ *
+ * Opening the link used to confirm the reservation. Mail scanners and link
+ * previews open links too, so a reservation could be confirmed without the
+ * guest ever seeing the mail. Now the GET only answers what the link is for
+ * (`status: "awaiting_confirmation"` with date, time and party size) and the
+ * page asks for one click, which sends the POST.
+ *
+ * Both answer the same failures. A link that has run out cancels its
+ * reservation on either call, as the cron does anyway.
+ */
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ slug: string }> }
 ) {
   const { slug } = await params;
-  const token = request.nextUrl.searchParams.get("token");
+  return verify(request, slug, request.nextUrl.searchParams.get("token"), false);
+}
+
+export async function POST(
+  request: NextRequest,
+  { params }: { params: Promise<{ slug: string }> }
+) {
+  const { slug } = await params;
+  let token: unknown = null;
+  try {
+    const body: unknown = await request.json();
+    if (body && typeof body === "object" && !Array.isArray(body)) token = (body as { token?: unknown }).token;
+  } catch {
+    return bookingErrorResponse("INVALID_JSON", 400, await langForSlug(slug), undefined, undefined, {
+      valid: false,
+    });
+  }
+  return verify(request, slug, typeof token === "string" ? token : null, true);
+}
+
+async function verify(request: NextRequest, slug: string, token: string | null, confirm: boolean) {
+  // The token is 32 random bytes; the limit only keeps the route from being
+  // used to hammer the database.
+  const rl = await rateLimitDb(`verify:${clientIp(request)}`, 30, 60_000);
+  if (!rl.ok) {
+    return bookingErrorResponse("RATE_LIMITED", 429, await langForSlug(slug), undefined, {
+      "Retry-After": String(rl.retryAfter),
+    }, { valid: false });
+  }
 
   if (!token) {
     return bookingErrorResponse("TOKEN_REQUIRED", 400, await langForSlug(slug), undefined, undefined, {
@@ -165,6 +207,20 @@ export async function GET(
     }
 
     return verifyFailure("expired", lang);
+  }
+
+  if (!confirm) {
+    // Looking is all a GET does: the guest sees what they are about to
+    // confirm, and nothing changes.
+    return Response.json({
+      valid: true,
+      status: "awaiting_confirmation",
+      reservation: {
+        date: reservation.date,
+        time: reservation.time.slice(0, 5),
+        partySize: reservation.partySize,
+      },
+    });
   }
 
   // Determine the correct status now that email is verified

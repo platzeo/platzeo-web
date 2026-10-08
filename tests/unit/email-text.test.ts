@@ -81,7 +81,7 @@ describe("htmlToText", () => {
         partySize: 2,
       }),
     );
-    expect(verify).toContain("Confirm reservation: https://hafenkueche.platzeo.de/verify?token=t1");
+    expect(verify).toContain("Go to confirmation: https://hafenkueche.platzeo.de/verify?token=t1");
     expect(verify).toContain("Please confirm your reservation");
   });
 });

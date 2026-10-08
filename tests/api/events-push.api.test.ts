@@ -334,8 +334,17 @@ describe("guests acting online", () => {
 
     const mail = await waitForMail({ to: email });
     const link = new URL(mailLink(mail, /verify\?token=/));
-    const verified = await request(`/api/booking/${strict.restaurant.slug}/verify?token=${encodeURIComponent(link.searchParams.get("token")!)}`);
+    // Opening the link changes nothing (mail scanners do that too) ...
+    const verifyPath = `/api/booking/${strict.restaurant.slug}/verify`;
+    const token = link.searchParams.get("token")!;
+    const looked = await request(`${verifyPath}?token=${encodeURIComponent(token)}`);
+    expect(looked.json()).toMatchObject({ valid: true, status: "awaiting_confirmation" });
+    await drainPush();
+    expect(await outboxFor(reservationId)).toEqual([]);
+    // ... the click on the page confirms.
+    const verified = await request(verifyPath, { json: { token } });
     expect(verified.status, verified.body).toBe(200);
+    expect(verified.json()).toMatchObject({ valid: true, status: "confirmed" });
 
     const rows = await deliveriesFor(reservationId, "reservation.created");
     expect(of(rows, bell)).toMatchObject({ status: "sent", title: "Neue Reservierung" });
