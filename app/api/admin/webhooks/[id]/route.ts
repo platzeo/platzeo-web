@@ -2,7 +2,7 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { webhooks } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
-import { requireRestaurantAuth, requireRole, STAFF_ADMIN_ROLES } from "@/lib/api-auth";
+import { authorize, notFound } from "@/lib/permissions/authorize";
 import { WEBHOOK_EVENTS, type WebhookEvent } from "@/lib/webhooks";
 import { isPublicHttpUrl } from "@/lib/security";
 import { z } from "zod";
@@ -34,17 +34,17 @@ export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("webhooks.read");
+  if (ctx instanceof Response) return ctx;
   const { id } = await params;
 
   const [hook] = await db
     .select()
     .from(webhooks)
-    .where(and(eq(webhooks.id, id), eq(webhooks.restaurantId, restaurantId)))
+    .where(and(eq(webhooks.id, id), eq(webhooks.restaurantId, ctx.restaurantId)))
     .limit(1);
 
-  if (!hook) return Response.json({ error: "Webhook not found" }, { status: 404 });
+  if (!hook) return notFound("Webhook not found");
 
   return Response.json({ ...hook, secret: maskSecret(hook.secret) });
 }
@@ -53,10 +53,8 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("webhooks.manage");
+  if (ctx instanceof Response) return ctx;
   const { id } = await params;
 
   let body: unknown;
@@ -83,10 +81,10 @@ export async function PATCH(
   const [updated] = await db
     .update(webhooks)
     .set(updates)
-    .where(and(eq(webhooks.id, id), eq(webhooks.restaurantId, restaurantId)))
+    .where(and(eq(webhooks.id, id), eq(webhooks.restaurantId, ctx.restaurantId)))
     .returning();
 
-  if (!updated) return Response.json({ error: "Webhook not found" }, { status: 404 });
+  if (!updated) return notFound("Webhook not found");
 
   return Response.json({ ...updated, secret: maskSecret(updated.secret) });
 }
@@ -95,18 +93,16 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("webhooks.manage");
+  if (ctx instanceof Response) return ctx;
   const { id } = await params;
 
   const [deleted] = await db
     .delete(webhooks)
-    .where(and(eq(webhooks.id, id), eq(webhooks.restaurantId, restaurantId)))
+    .where(and(eq(webhooks.id, id), eq(webhooks.restaurantId, ctx.restaurantId)))
     .returning({ id: webhooks.id });
 
-  if (!deleted) return Response.json({ error: "Webhook not found" }, { status: 404 });
+  if (!deleted) return notFound("Webhook not found");
 
   return Response.json({ success: true, id: deleted.id });
 }

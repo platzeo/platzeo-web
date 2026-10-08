@@ -2,7 +2,7 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { webhooks } from "@/lib/db/schema";
 import { desc, eq } from "drizzle-orm";
-import { requireRestaurantAuth, requireRole, STAFF_ADMIN_ROLES } from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
 import {
   WEBHOOK_EVENTS,
   generateWebhookSecret,
@@ -34,13 +34,13 @@ const webhookCreateSchema = z.object({
 });
 
 export async function GET() {
-  const [, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
+  const ctx = await authorize("webhooks.read");
+  if (ctx instanceof Response) return ctx;
 
   const rows = await db
     .select()
     .from(webhooks)
-    .where(eq(webhooks.restaurantId, restaurantId))
+    .where(eq(webhooks.restaurantId, ctx.restaurantId))
     .orderBy(desc(webhooks.createdAt));
 
   return Response.json(
@@ -52,10 +52,8 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("webhooks.manage");
+  if (ctx instanceof Response) return ctx;
 
   let body: unknown;
   try {
@@ -75,7 +73,7 @@ export async function POST(request: NextRequest) {
   const [created] = await db
     .insert(webhooks)
     .values({
-      restaurantId,
+      restaurantId: ctx.restaurantId,
       name: parsed.data.name,
       url: parsed.data.url,
       description: parsed.data.description ?? null,

@@ -2,26 +2,24 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { webhooks } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
-import { requireRestaurantAuth, requireRole, STAFF_ADMIN_ROLES } from "@/lib/api-auth";
+import { authorize, notFound } from "@/lib/permissions/authorize";
 import { deliverTest, WEBHOOK_EVENTS, type WebhookEvent } from "@/lib/webhooks";
 
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth();
-  if (errorRes) return errorRes;
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
+  const ctx = await authorize("webhooks.manage");
+  if (ctx instanceof Response) return ctx;
   const { id } = await params;
 
   const [hook] = await db
     .select()
     .from(webhooks)
-    .where(and(eq(webhooks.id, id), eq(webhooks.restaurantId, restaurantId)))
+    .where(and(eq(webhooks.id, id), eq(webhooks.restaurantId, ctx.restaurantId)))
     .limit(1);
 
-  if (!hook) return Response.json({ error: "Webhook not found" }, { status: 404 });
+  if (!hook) return notFound("Webhook not found");
 
   let event: WebhookEvent = "reservation.created";
   try {
