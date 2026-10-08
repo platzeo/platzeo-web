@@ -114,10 +114,10 @@ test("three locations: side by side on a wide screen, stacked on a narrow one", 
   // The numbers as text.
   const a = location(page, first.slug);
   await expect(a.getByRole("heading", { name: first.name })).toBeVisible();
-  await expect(a.locator("dl")).toHaveText(/Reservierungen\s*4\s*Gäste\s*14\s*Offene Anfragen\s*1/);
+  await expect(a.locator("dl")).toHaveText(/Reservierungen\s*4\s*Gäste\s*14\s*Offene Anfragen, ab heute\s*1/);
   await expect(a).toContainText("2 bestätigt, 1 angefragt, 1 am Tisch. Nicht mitgezählt: 1 storniert.");
   await expect(a).toContainText("Buchungsseite geöffnet");
-  await expect(location(page, second.slug).locator("dl")).toHaveText(/Reservierungen\s*1\s*Gäste\s*2\s*Offene Anfragen\s*0/);
+  await expect(location(page, second.slug).locator("dl")).toHaveText(/Reservierungen\s*1\s*Gäste\s*2\s*Offene Anfragen, ab heute\s*0/);
   const c = location(page, third.slug);
   await expect(c).toContainText("Heute keine Reservierungen.");
   await expect(c).toContainText("Buchungsseite geschlossen: im Restaurant abgeschaltet");
@@ -244,7 +244,7 @@ test("one restaurant: a useful page, not half a comparison", async ({ page, cont
   await expect(page.getByRole("heading", { name: "Ihr Restaurant heute" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Standorte heute" })).toHaveCount(0);
   await expect(locations(page)).toHaveCount(1);
-  await expect(locations(page).locator("dl")).toHaveText(/Reservierungen\s*2\s*Gäste\s*6\s*Offene Anfragen\s*1/);
+  await expect(locations(page).locator("dl")).toHaveText(/Reservierungen\s*2\s*Gäste\s*6\s*Offene Anfragen, ab heute\s*1/);
   await expect(page.getByText("Gäste heute im Vergleich")).toHaveCount(0);
   await expect(plan(page)).toContainText("1 von 2 Restaurants des Tarifs genutzt.");
   await expect(plan(page)).not.toContainText("alle Standorte");

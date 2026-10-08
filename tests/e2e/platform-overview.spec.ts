@@ -325,10 +325,11 @@ test("billing: a platform admin exempts an organisation, sets the trial end, adj
   await row.getByLabel("Guthaben ändern um").fill("50");
   await row.getByRole("button", { name: "Guthaben ändern" }).click();
   await expect(row.getByRole("alert")).toHaveText("Bitte geben Sie einen Grund an.");
-  await row.getByLabel("Grund (steht im Verlauf)").fill("Kulanz nach Störung");
+  // The label says who reads the reason: the owner, in the credit ledger (PL-015).
+  await row.getByLabel("Grund (die Inhaberin oder der Inhaber liest ihn im Verlauf des Guthabens)").fill("Kulanz nach Störung");
   await row.getByRole("button", { name: "Guthaben ändern" }).click();
   await expect(dialog(page)).toContainText("von 0 auf 50 Reservierungen (+50)");
-  await expect(dialog(page)).toContainText("Grund: Kulanz nach Störung");
+  await expect(dialog(page)).toContainText("„Anpassung durch Platzeo: Kulanz nach Störung“");
   await evidence(page, "switch-5-credits-confirm");
   await dialog(page).getByRole("button", { name: "Guthaben ändern" }).click();
   await expect(page.getByRole("status")).toHaveText(`Das Paketguthaben von ${name} wurde geändert.`);

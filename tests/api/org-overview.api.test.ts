@@ -631,7 +631,8 @@ describe("the seed world against plain SQL", () => {
       (select count(*)::int from reservations x where x.restaurant_id = r.id and x.date >= ${today}
          and x.status = 'pending') as open_requests
     from restaurants r join organisations o on o.id = r.org_id
-    where o.name = ${orgName}
+    -- Archived restaurants are no locations: the overview lists them apart.
+    where o.name = ${orgName} and r.status <> 'archived'
     order by r.created_at, r.id`;
 
   async function check(email: string, orgName: string) {

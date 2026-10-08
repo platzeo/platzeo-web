@@ -421,19 +421,29 @@ describe("a platform with every billing state", () => {
   });
 
   describe("switches and the numbers", () => {
-    it("an exempt organisation leaves the MRR and comes back with the exemption gone", async () => {
-      const patch = (exempt: boolean) =>
-        request(`/api/platform/organisations/${ids["pro-loyalty"]}/billing`, { method: "PATCH", jar: admin, json: { exempt } });
-      expect((await patch(true)).status).toBe(200);
+    it("an organisation with a running subscription cannot be exempted; one on its trial can, and comes back", async () => {
+      const patch = (org: string, exempt: boolean) =>
+        request(`/api/platform/organisations/${ids[org]}/billing`, { method: "PATCH", jar: admin, json: { exempt } });
+      // The owner would read "keine Kosten" while the subscription keeps
+      // charging (PL-012): refused, and the MRR stays what it is.
+      const refused = await patch("pro-loyalty", true);
+      expect(refused.status).toBe(409);
+      expect(refused.json<{ code: string }>().code).toBe("EXEMPT_NEEDS_NO_SUBSCRIPTION");
       let o = await overviewOf(admin);
-      expect(o.mrr.cents).toBe(11_000);
-      expect(o.exempt.map((x) => x.orgId).sort()).toEqual([ids.exempt, ids["pro-loyalty"]].sort());
+      expect(o.mrr.cents).toBe(14_300);
+      expect(o.exempt.map((x) => x.orgId)).toEqual([ids.exempt]);
+
+      expect((await patch("trial-later", true)).status).toBe(200);
+      o = await overviewOf(admin);
+      expect(o.mrr.cents).toBe(14_300);
+      expect(o.exempt.map((x) => x.orgId).sort()).toEqual([ids.exempt, ids["trial-later"]].sort());
       // Exempt wins over the restaurant's lock? No: the platform lock stays.
       expect(o.health.find((r) => r.id === restaurants.locked)!.booking.reasons).toEqual(["platform_lock"]);
 
-      expect((await patch(false)).status).toBe(200);
+      expect((await patch("trial-later", false)).status).toBe(200);
       o = await overviewOf(admin);
       expect(o.mrr.cents).toBe(14_300);
+      expect(o.exempt.map((x) => x.orgId)).toEqual([ids.exempt]);
     });
 
     it("platform support cannot change billing", async () => {
@@ -538,7 +548,8 @@ describe("the seed world", () => {
     expect(house("grillhaus-feuerstelle").booking).toMatchObject({ open: false, reasons: ["platform_lock"] });
     expect(house("biergarten-am-see").booking).toMatchObject({ open: false, reasons: ["restaurant_off"] });
     expect(house("imbiss-zur-post").booking).toMatchObject({ open: false, reasons: ["paused"] });
-    expect(house("zum-loewen")).toMatchObject({ orgId: null, booking: { open: true } });
+    // In setup: nothing to book, and the platform says so (it said "offen", PL-004).
+    expect(house("zum-loewen")).toMatchObject({ orgId: null, booking: { open: false, reasons: ["setup"] } });
     expect(house("alte-muehle").lastReservationAt).not.toBeNull();
     expect(house("alte-muehle").lastStaffLoginAt).not.toBeNull();
     expect(o.overLimit.map((r) => r.slug)).toEqual(["kleine-stube"]);

@@ -24,10 +24,20 @@ const SITE_PAGES = [
 ];
 
 /** Forms and one-time links: one column, no site navigation. */
-const ACCOUNT_PAGES = ["/login", "/signup", "/forgot-password", "/reset-password?token=abc", "/invite"];
+const ACCOUNT_PAGES = [
+  "/login",
+  "/signup",
+  "/forgot-password",
+  "/reset-password?token=abc",
+  "/invite",
+  // A team invitation and the confirmation of a changed login address: the
+  // same shell, opened from a mail (finding LA-10).
+  "/invite/team?token=abc",
+  "/invite/email?token=abc",
+];
 
 /** Account pages that must not show up in a search result. */
-const NOINDEX_PAGES = ["/login", "/forgot-password", "/reset-password", "/invite"];
+const NOINDEX_PAGES = ["/login", "/forgot-password", "/reset-password", "/invite", "/invite/team", "/invite/email"];
 
 const PAGES = [...SITE_PAGES, ...ACCOUNT_PAGES];
 

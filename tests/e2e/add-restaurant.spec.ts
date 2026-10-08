@@ -215,16 +215,22 @@ test("the platform lists an organisation without an owner and lets an admin assi
   await loginAs(context, admin.email, admin.password);
 
   await page.goto("/platform/organisations");
-  await page.getByPlaceholder("Suchen…").fill(org.name);
+  await page.getByRole("searchbox", { name: "Organisationen suchen" }).fill(org.name);
   const card = page.locator("main").getByText(org.name).first();
   await expect(card).toBeVisible();
   await expect(page.getByTestId("org-no-owner")).toHaveText("Kein Organisationsinhaber");
   await snap(page, "platform-no-owner");
 
-  await card.click();
+  await page.getByRole("button", { name: `${org.name} öffnen` }).click();
   const section = page.getByTestId("org-owner-section");
   await expect(section).toContainText("Kein Organisationsinhaber.");
-  await section.getByLabel("Inhaber zuweisen").selectOption({ value: world.owner.user.id });
+  // Choosing a person changes nothing yet (PL-028): the button does, and the
+  // sentence under it says what the person gets.
+  await section.getByLabel("Inhaber eintragen").selectOption({ value: world.owner.user.id });
+  await expect(section).toContainText("erhält damit Inhaberrechte in allen Restaurants dieser Organisation");
+  const [untouched] = await db.select().from(schema.users).where(eq(schema.users.id, world.owner.user.id));
+  expect(untouched.role).not.toBe("org_owner");
+  await section.getByRole("button", { name: "Als Inhaber eintragen" }).click();
   await expect(section).toContainText(world.owner.email);
   await expect(section).not.toContainText("Kein Organisationsinhaber.");
   await snap(page, "platform-owner-assigned");
