@@ -87,8 +87,9 @@ function PlanFull({ limit, data }: { limit: Limit; data: OrganisationOverviewDat
             {busy ? "Wird geöffnet …" : "Zur Abrechnung"}
           </Button>
         )}
-        <Link href="/platform/overview" className="text-sm text-[var(--color-primary)] hover:underline">
-          Zurück zur Übersicht
+        {/* /platform picks the start page: the overview, or the one restaurant. */}
+        <Link href="/platform" className="text-sm text-[var(--color-primary)] hover:underline">
+          Zurück
         </Link>
       </div>
     </div>
@@ -293,7 +294,7 @@ export function AddRestaurant() {
                   />
                   <p
                     id="add-restaurant-slug-hint"
-                    className="mt-1.5 text-xs leading-relaxed text-[var(--color-on-surface-variant)] break-all"
+                    className="mt-1.5 text-xs leading-relaxed text-[var(--color-on-surface-variant)] [overflow-wrap:anywhere]"
                   >
                     Ihre Buchungsseite: {form.slug || "ihr-restaurant"}.platzeo.de. Kleinbuchstaben,
                     Ziffern und Bindestriche.
@@ -339,7 +340,7 @@ export function AddRestaurant() {
                 <Button type="submit" disabled={saving}>
                   {saving ? "Wird angelegt …" : "Restaurant anlegen"}
                 </Button>
-                <Link href="/platform/overview" className="text-sm text-[var(--color-primary)] hover:underline">
+                <Link href="/platform" className="text-sm text-[var(--color-primary)] hover:underline">
                   Abbrechen
                 </Link>
               </div>

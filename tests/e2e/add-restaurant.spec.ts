@@ -143,7 +143,11 @@ test("adding a second restaurant on Pro: form, first steps, going live", async (
   await expect(page.getByRole("list", { name: "Ihre Restaurants" }).getByRole("button")).toHaveCount(2);
   await expect(sidebar(page).getByRole("link", { name: "Restaurant hinzufügen" })).toBeVisible();
   await snap(page, "two-restaurants-switcher");
-  expect(issues.all()).toEqual([]);
+  // The two refused addresses above (409 taken, 400 reserved) are the only
+  // failed requests; the browser reports each on the console.
+  expect(issues.pageErrors).toEqual([]);
+  expect(issues.all().filter((issue) => !/status of (409|400)/.test(issue))).toEqual([]);
+  expect(issues.all()).toHaveLength(2);
 });
 
 test("at the plan's limit the page explains it and leads to billing", async ({ page, context, issues }) => {
