@@ -3,7 +3,8 @@ import { db } from "@/lib/db";
 import { events, eventSignups, restaurants } from "@/lib/db/schema";
 import { and, eq, sql } from "drizzle-orm";
 import { eventSignupSchema, zodFieldErrors } from "@/lib/validations";
-import { clientIp, rateLimit } from "@/lib/security";
+import { clientIp } from "@/lib/security";
+import { rateLimitDb } from "@/lib/api-rate-limit";
 import { sendEventSignupConfirmedEmail } from "@/lib/email";
 import { dateStrInTz } from "@/lib/dates";
 import { BookingConflictError, bookingLock } from "@/lib/availability";
@@ -27,7 +28,7 @@ export async function POST(
   const { slug, eventSlug } = await params;
 
   const ip = clientIp(request);
-  const rl = rateLimit(`event-signup:ip:${ip}`, 10, 60_000);
+  const rl = await rateLimitDb(`event-signup:ip:${ip}`, 10, 60_000);
   if (!rl.ok) {
     return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
       ...CORS,

@@ -3,7 +3,8 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { restaurants, bookingEvents } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
-import { clientIp, rateLimit } from "@/lib/security";
+import { clientIp } from "@/lib/security";
+import { rateLimitDb } from "@/lib/api-rate-limit";
 import { bookingErrorResponse } from "@/lib/booking-errors";
 
 const CORS = {
@@ -55,14 +56,14 @@ export async function POST(
   // Cap each session and each restaurant; events are cheap but a runaway
   // page could spam. Window aligns with `/reserve`.
   const ip = clientIp(request);
-  const rlIp = rateLimit(`track:ip:${ip}`, 120, 60_000);
+  const rlIp = await rateLimitDb(`track:ip:${ip}`, 120, 60_000);
   if (!rlIp.ok) {
     return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
       ...CORS,
       "Retry-After": String(rlIp.retryAfter),
     });
   }
-  const rlSlug = rateLimit(`track:slug:${slug}`, 600, 60_000);
+  const rlSlug = await rateLimitDb(`track:slug:${slug}`, 600, 60_000);
   if (!rlSlug.ok) {
     return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
       ...CORS,

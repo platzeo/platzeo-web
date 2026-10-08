@@ -19,8 +19,8 @@ import {
   clientIp,
   generateSecureToken,
   hashToken,
-  rateLimit,
 } from "@/lib/security";
+import { rateLimitDb } from "@/lib/api-rate-limit";
 import { computeResourcePriceCents } from "@/lib/resource-pricing";
 import { sendResourceBookingConfirmedEmail } from "@/lib/email";
 import { dateStrInTz } from "@/lib/dates";
@@ -62,7 +62,7 @@ export async function POST(
   const { slug } = await params;
 
   const ip = clientIp(request);
-  const rl = rateLimit(`resource-book:ip:${ip}`, 10, 60_000);
+  const rl = await rateLimitDb(`resource-book:ip:${ip}`, 10, 60_000);
   if (!rl.ok) {
     return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
       ...CORS,

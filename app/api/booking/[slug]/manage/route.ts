@@ -11,7 +11,8 @@ import { eq, and, inArray } from "drizzle-orm";
 import { sendBookingCancelledEmail } from "@/lib/email";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { recordReservationChanged } from "@/lib/events";
-import { clientIp, hashToken, rateLimit } from "@/lib/security";
+import { clientIp, hashToken } from "@/lib/security";
+import { rateLimitDb } from "@/lib/api-rate-limit";
 import { bookingErrorResponse, resolveBookingLang } from "@/lib/booking-errors";
 import { releaseReservationQuota } from "@/lib/billing/quota";
 
@@ -44,7 +45,7 @@ export async function GET(
   }
 
   const ip = clientIp(request);
-  const rl = rateLimit(`manage:get:${ip}`, 30, 60_000);
+  const rl = await rateLimitDb(`manage:get:${ip}`, 30, 60_000);
   if (!rl.ok) {
     return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
       "Retry-After": String(rl.retryAfter),
@@ -167,7 +168,7 @@ export async function POST(
   }
 
   const ip = clientIp(request);
-  const rl = rateLimit(`manage:cancel:${ip}`, 10, 60_000);
+  const rl = await rateLimitDb(`manage:cancel:${ip}`, 10, 60_000);
   if (!rl.ok) {
     return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
       "Retry-After": String(rl.retryAfter),

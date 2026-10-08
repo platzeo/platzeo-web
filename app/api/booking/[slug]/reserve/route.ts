@@ -25,8 +25,8 @@ import {
   clientIp,
   generateSecureToken,
   hashToken,
-  rateLimit,
 } from "@/lib/security";
+import { rateLimitDb } from "@/lib/api-rate-limit";
 import { addDaysStr, zonedMidnight } from "@/lib/dates";
 import {
   BookingConflictError,
@@ -64,14 +64,14 @@ export async function POST(
 
   // Throttle unauthenticated booking creation to curb DB/email floods.
   const ip = clientIp(request);
-  const rlIp = rateLimit(`reserve:ip:${ip}`, 10, 60_000);
+  const rlIp = await rateLimitDb(`reserve:ip:${ip}`, 10, 60_000);
   if (!rlIp.ok) {
     return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
       ...CORS,
       "Retry-After": String(rlIp.retryAfter),
     });
   }
-  const rlSlug = rateLimit(`reserve:slug:${slug}`, 60, 60_000);
+  const rlSlug = await rateLimitDb(`reserve:slug:${slug}`, 60, 60_000);
   if (!rlSlug.ok) {
     return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
       ...CORS,
