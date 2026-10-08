@@ -122,6 +122,12 @@ const COPY = {
       intro: (title: string, r: string) =>
         `Ihre Anmeldung f&uuml;r <strong style="color:${TEXT_PRIMARY};">${h(title)}</strong> bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> ist eingegangen.`,
       contact: "Bei Fragen erreichen Sie",
+      button: "Anmeldung verwalten",
+      manageHint: "Hier k&ouml;nnen Sie Ihre Anmeldung einsehen oder stornieren.",
+      cancelledTitle: "Ihre Anmeldung wurde storniert",
+      cancelledIntro: (title: string, r: string) =>
+        `Ihre Anmeldung f&uuml;r <strong style="color:${TEXT_PRIMARY};">${h(title)}</strong> bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> wurde storniert.`,
+      priceLabel: "Preis pro Person (vor Ort zahlbar)",
     },
     resource: {
       kickerPending: "Anfrage",
@@ -134,6 +140,10 @@ const COPY = {
         `Ihre Buchung von <strong style="color:${TEXT_PRIMARY};">${h(res)}</strong> bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> ist best&auml;tigt.`,
       button: "Buchung verwalten",
       contact: "Bei Fragen erreichen Sie",
+      manageHint: "Hier k&ouml;nnen Sie Ihre Buchung einsehen oder stornieren.",
+      cancelledTitle: "Ihre Buchung wurde storniert",
+      cancelledIntro: (res: string, r: string) =>
+        `Ihre Buchung von <strong style="color:${TEXT_PRIMARY};">${h(res)}</strong> bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> wurde storniert.`,
     },
   },
   en: {
@@ -227,6 +237,12 @@ const COPY = {
       intro: (title: string, r: string) =>
         `your sign-up for <strong style="color:${TEXT_PRIMARY};">${h(title)}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> has been received.`,
       contact: "For questions, please contact",
+      button: "Manage sign-up",
+      manageHint: "View or cancel your sign-up here.",
+      cancelledTitle: "Your sign-up has been cancelled",
+      cancelledIntro: (title: string, r: string) =>
+        `your sign-up for <strong style="color:${TEXT_PRIMARY};">${h(title)}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> has been cancelled.`,
+      priceLabel: "Price per person (payable on site)",
     },
     resource: {
       kickerPending: "Request",
@@ -239,6 +255,10 @@ const COPY = {
         `your booking of <strong style="color:${TEXT_PRIMARY};">${h(res)}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> is confirmed.`,
       button: "Manage booking",
       contact: "For questions, please contact",
+      manageHint: "View or cancel your booking here.",
+      cancelledTitle: "Your booking has been cancelled",
+      cancelledIntro: (res: string, r: string) =>
+        `your booking of <strong style="color:${TEXT_PRIMARY};">${h(res)}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> has been cancelled.`,
     },
   },
 } as const;
@@ -292,7 +312,7 @@ function baseUrl(): string {
 
 function header(): string {
   const logoUrl = `${baseUrl()}/logos/platzeo-header.svg`;
-  return `<tr><td style="padding:28px 40px;background-color:#ffffff;border-bottom:1px solid ${BORDER_COLOR};">
+  return `<tr><td class="pz-pad" style="padding:28px 40px;background-color:#ffffff;border-bottom:1px solid ${BORDER_COLOR};">
   <a href="${u(baseUrl())}" style="text-decoration:none;display:inline-block;">
     <img src="${u(logoUrl)}" alt="platzeo" height="34" style="display:block;border:0;outline:none;height:34px;" />
   </a>
@@ -303,7 +323,7 @@ function footer(context: "reservation" | "platform", lang: EmailLang): string {
   const c = copy(lang);
   const contextNote = context === "reservation" ? c.footerReservation : c.footerPlatform;
 
-  return `<tr><td style="padding:24px 40px;background-color:${SURFACE};border-top:1px solid ${BORDER_COLOR};">
+  return `<tr><td class="pz-pad" style="padding:24px 40px;background-color:${SURFACE};border-top:1px solid ${BORDER_COLOR};">
   <p style="margin:0 0 12px;font-size:12px;color:${TEXT_MUTED};line-height:1.6;">
     ${contextNote}
   </p>
@@ -337,17 +357,25 @@ function layout(
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="color-scheme" content="light">
 <meta name="supported-color-schemes" content="light">
+<style>
+  @media only screen and (max-width: 620px) {
+    .pz-outer { padding: 0 !important; }
+    .pz-pad { padding-left: 20px !important; padding-right: 20px !important; }
+  }
+</style>
 </head>
 <body style="margin:0;padding:0;background-color:#eceae4;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background-color:#eceae4;padding:32px 0;">
+<table class="pz-outer" width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background-color:#eceae4;padding:32px 0;">
 <tr><td align="center">
-<table width="600" cellpadding="0" cellspacing="0" role="presentation" style="background-color:#ffffff;border-radius:10px;overflow:hidden;max-width:100%;box-shadow:0 1px 3px rgba(0,0,0,0.04);">
+<!--[if mso]><table width="600" cellpadding="0" cellspacing="0" role="presentation"><tr><td><![endif]-->
+<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="width:100%;max-width:600px;background-color:#ffffff;border-radius:10px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,0.04);">
 ${header()}
-<tr><td style="padding:36px 40px;background-color:#ffffff;">
+<tr><td class="pz-pad" style="padding:36px 40px;background-color:#ffffff;overflow-wrap:anywhere;">
   ${body}
 </td></tr>
 ${footer(context, lang)}
 </table>
+<!--[if mso]></td></tr></table><![endif]-->
 </td></tr>
 </table>
 </body>
@@ -357,7 +385,7 @@ ${footer(context, lang)}
 // ─── Building blocks ────────────────────────────────────────────────
 
 function detailRow(label: string, value: string, last = false): string {
-  return `<p style="margin:0 0 6px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:0.5px;">${label}</p>
+  return `<p style="margin:0 0 6px;font-size:13px;color:${TEXT_MUTED};">${label}</p>
   <p style="margin:0 0 ${last ? 0 : 18}px;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};">${value}</p>`;
 }
 
@@ -378,7 +406,7 @@ function extraDetailRows(data: Pick<ReservationEmailData, "lang" | "occasion" | 
   const notes = data.notes?.trim();
   if (notes) {
     rows.push(
-      `<p style="margin:0 0 6px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:0.5px;">${L.notes}</p>
+      `<p style="margin:0 0 6px;font-size:13px;color:${TEXT_MUTED};">${L.notes}</p>
   <p style="margin:0 0 18px;font-size:15px;color:${TEXT_SECONDARY};line-height:1.5;white-space:pre-line;">${h(notes)}</p>`,
     );
   }
@@ -398,7 +426,7 @@ function detailsBlock(data: ReservationEmailData): string {
     detailRow(L.dateTime, `${h(data.date)}, ${timeLabel(data.time, data.lang)}`),
     detailRow(L.persons, h(data.partySize)),
     extraDetailRows(data),
-    `<p style="margin:0 0 6px;font-size:13px;color:${TEXT_MUTED};text-transform:uppercase;letter-spacing:0.5px;">${L.address}</p>
+    `<p style="margin:0 0 6px;font-size:13px;color:${TEXT_MUTED};">${L.address}</p>
   <p style="margin:0;font-size:15px;color:${TEXT_SECONDARY};line-height:1.5;">${h(data.restaurantAddress)}</p>`,
   ].filter(Boolean);
   return detailTable(rows.join("\n  "));
@@ -430,21 +458,34 @@ function linkFallback(url: string, lang: EmailLang): string {
     </p>`;
 }
 
+/** `tel:` link for a number as people write it ("+49 69 1234560"). */
+function telHref(phone: string): string {
+  const digits = phone.replace(/[^0-9+]/g, "").replace(/(?!^)\+/g, "");
+  return digits ? `tel:${digits}` : "#";
+}
+
 function restaurantContactLine(
   data: Pick<ReservationEmailData, "lang" | "restaurantName" | "restaurantPhone">,
   intro: string,
 ): string {
   const hasPhone = !!data.restaurantPhone;
   const phoneLink = hasPhone
-    ? ` ${copy(data.lang).contactAt} <a href="tel:${h(data.restaurantPhone)}" style="color:${BRAND_GREEN};text-decoration:none;font-weight:600;">${h(data.restaurantPhone)}</a>`
+    ? ` ${copy(data.lang).contactAt} <a href="${telHref(data.restaurantPhone)}" style="color:${BRAND_GREEN};text-decoration:none;font-weight:600;white-space:nowrap;">${h(data.restaurantPhone)}</a>`
     : "";
   return `<p style="margin:24px 0 0;padding-top:20px;border-top:1px solid ${BORDER_COLOR};font-size:14px;color:${TEXT_SECONDARY};line-height:1.6;">
   ${intro} <strong>${h(data.restaurantName)}</strong>${phoneLink}.
 </p>`;
 }
 
+/**
+ * Used to print a small line in capitals above the headline ("BESTÄTIGUNG").
+ * The headline says the same thing, so nothing is printed any more; the
+ * calls stay where they are.
+ */
 function kicker(text: string, color: string = TEXT_MUTED): string {
-  return `<p style="margin:0 0 8px;font-size:13px;color:${color};text-transform:uppercase;letter-spacing:1px;font-weight:600;">${text}</p>`;
+  void text;
+  void color;
+  return "";
 }
 
 function headline(text: string, color: string = BRAND_GREEN): string {
@@ -546,21 +587,32 @@ export function bookingVerificationHtml(data: {
   date: string;
   time: string;
   partySize: number;
+  restaurantAddress?: string;
+  restaurantPhone?: string;
 }): string {
   const lang: EmailLang = data.lang === "en" ? "en" : "de";
   const c = copy(lang);
+  const address = data.restaurantAddress?.trim();
+  const contact = data.restaurantPhone
+    ? restaurantContactLine(
+        { lang, restaurantName: data.restaurantName, restaurantPhone: data.restaurantPhone },
+        c.confirmed.contact,
+      )
+    : "";
   return layout(`
     ${kicker(c.verification.kicker)}
     ${headline(c.verification.title)}
     ${paragraph(c.greeting(data.guestName))}
     ${paragraph(c.verification.intro(data.restaurantName))}
     ${detailTable(`${detailRow(c.labels.dateTime, `${h(data.date)}, ${timeLabel(data.time, lang)}`)}
-      ${detailRow(c.labels.persons, h(data.partySize), true)}`)}
+      ${detailRow(c.labels.persons, h(data.partySize), !address)}
+      ${address ? detailRow(c.labels.address, h(address), true) : ""}`)}
     ${primaryButton(data.verifyUrl, c.verification.button)}
     <p style="margin:16px 0 0;font-size:14px;color:${TEXT_MUTED};line-height:1.6;">
       ${c.verification.validity}
     </p>
     ${linkFallback(data.verifyUrl, lang)}
+    ${contact}
   `, "reservation", lang);
 }
 
@@ -715,6 +767,53 @@ export function eventSignupConfirmedHtml(data: {
   date: string;
   time: string;
   partySize: number;
+  /** Price per person in cents, when the event has one. */
+  priceCents?: number | null;
+  restaurantAddress?: string;
+  /** Link to look at the sign-up and cancel it. */
+  manageUrl?: string | null;
+}): string {
+  const lang: EmailLang = data.lang === "en" ? "en" : "de";
+  const c = copy(lang);
+  const phoneLine = data.restaurantPhone
+    ? restaurantContactLine({ lang, restaurantName: data.restaurantName, restaurantPhone: data.restaurantPhone }, c.event.contact)
+    : "";
+  const rows = [
+    [c.labels.event, h(data.eventTitle)],
+    [c.labels.dateTime, `${h(data.date)}, ${timeLabel(data.time, lang)}`],
+    [c.labels.persons, h(data.partySize)],
+    ...(data.priceCents && data.priceCents > 0 ? [[c.event.priceLabel, h(formatPrice(data.priceCents, lang))]] : []),
+    ...(data.restaurantAddress?.trim() ? [[c.labels.address, h(data.restaurantAddress.trim())]] : []),
+  ];
+  const manage = data.manageUrl
+    ? `${primaryButton(data.manageUrl, c.event.button)}
+<p style="margin:0;font-size:13px;color:${TEXT_MUTED};line-height:1.5;text-align:center;">
+  ${c.event.manageHint}
+</p>`
+    : "";
+  return layout(`
+    ${kicker(c.event.kicker)}
+    ${headline(c.event.title)}
+    ${paragraph(c.greeting(data.guestName))}
+    ${paragraph(c.event.intro(data.eventTitle, data.restaurantName))}
+    ${detailTable(rows.map(([label, value], i) => detailRow(label, value, i === rows.length - 1)).join("\n      "))}
+    ${manage}
+    ${phoneLine}
+  `, "reservation", lang);
+}
+
+/** The language field every guest mail takes. */
+type GuestMailLang = { lang?: EmailLang };
+
+/** The guest cancelled an event sign-up through the manage link. */
+export function eventSignupCancelledHtml(data: GuestMailLang & {
+  guestName: string;
+  restaurantName: string;
+  restaurantPhone: string;
+  eventTitle: string;
+  date: string;
+  time: string;
+  partySize: number;
 }): string {
   const lang: EmailLang = data.lang === "en" ? "en" : "de";
   const c = copy(lang);
@@ -722,10 +821,9 @@ export function eventSignupConfirmedHtml(data: {
     ? restaurantContactLine({ lang, restaurantName: data.restaurantName, restaurantPhone: data.restaurantPhone }, c.event.contact)
     : "";
   return layout(`
-    ${kicker(c.event.kicker)}
-    ${headline(c.event.title)}
+    ${headline(c.event.cancelledTitle, TEXT_PRIMARY)}
     ${paragraph(c.greeting(data.guestName))}
-    ${paragraph(c.event.intro(data.eventTitle, data.restaurantName))}
+    ${paragraph(c.event.cancelledIntro(data.eventTitle, data.restaurantName))}
     ${detailTable(`${detailRow(c.labels.event, h(data.eventTitle))}
       ${detailRow(c.labels.dateTime, `${h(data.date)}, ${timeLabel(data.time, lang)}`)}
       ${detailRow(c.labels.persons, h(data.partySize), true)}`)}
@@ -764,6 +862,9 @@ export function resourceBookingConfirmedHtml(data: {
       ${detailRow(c.labels.persons, h(data.partySize), !priceRow)}
       ${priceRow}`)}
     ${primaryButton(data.manageUrl, c.resource.button)}
+    <p style="margin:0;font-size:13px;color:${TEXT_MUTED};line-height:1.5;text-align:center;">
+      ${c.resource.manageHint}
+    </p>
     ${phoneLine}
   `, "reservation", lang);
 }

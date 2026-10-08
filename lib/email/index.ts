@@ -14,7 +14,9 @@ import {
   guestMagicLinkHtml,
   guestLoyaltyCardIssuedHtml,
   eventSignupConfirmedHtml,
+  eventSignupCancelledHtml,
   resourceBookingConfirmedHtml,
+  resourceBookingCancelledHtml,
   formatEmailDate,
   type EmailLang,
   type ReservationEmailData,
@@ -216,6 +218,9 @@ export async function sendBookingVerificationEmail(params: {
   date: string;
   time: string;
   partySize: number;
+  /** One line; shown so the guest knows which restaurant this is about. */
+  restaurantAddress?: string;
+  restaurantPhone?: string;
   lang?: EmailLang | string | null;
 }) {
   const lang = emailLang(params.lang);
@@ -228,8 +233,10 @@ export async function sendBookingVerificationEmail(params: {
       restaurantName: params.restaurantName,
       verifyUrl: params.verifyUrl,
       date: formatEmailDate(params.date, lang),
-      time: params.time,
+      time: shortTime(params.time),
       partySize: params.partySize,
+      restaurantAddress: params.restaurantAddress,
+      restaurantPhone: params.restaurantPhone,
     }),
     fromName: params.restaurantName,
   });
@@ -275,6 +282,11 @@ export async function sendEventSignupConfirmedEmail(params: {
   eventTitle: string;
   eventStartsAt: Date;
   partySize: number;
+  /** Price per person in cents, when the event has one. */
+  priceCents?: number | null;
+  restaurantAddress?: string;
+  /** Link to look at the sign-up and cancel it. */
+  manageUrl?: string | null;
   lang?: EmailLang | string | null;
 }) {
   const lang = emailLang(params.lang);
@@ -291,6 +303,70 @@ export async function sendEventSignupConfirmedEmail(params: {
       eventTitle: params.eventTitle,
       date: formatEmailDate(date, lang),
       time,
+      partySize: params.partySize,
+      priceCents: params.priceCents,
+      restaurantAddress: params.restaurantAddress,
+      manageUrl: params.manageUrl,
+    }),
+    fromName: params.restaurantName,
+  });
+}
+
+/** The language a caller passes: the restaurant's booking language, or nothing. */
+type MailLangParam = { lang?: EmailLang | string | null };
+
+/** The guest cancelled an event sign-up through the manage link. */
+export async function sendEventSignupCancelledEmail(params: MailLangParam & {
+  to: string;
+  guestName: string;
+  restaurantName: string;
+  restaurantPhone: string;
+  eventTitle: string;
+  eventStartsAt: Date;
+  partySize: number;
+}) {
+  const mailLang = emailLang(params.lang);
+  await sendMail({
+    to: params.to,
+    subject: SUBJECTS[mailLang].eventCancelled(params.eventTitle),
+    html: eventSignupCancelledHtml({
+      lang: mailLang,
+      guestName: params.guestName,
+      restaurantName: params.restaurantName,
+      restaurantPhone: params.restaurantPhone,
+      eventTitle: params.eventTitle,
+      date: formatEmailDate(dateStrInTz(params.eventStartsAt), mailLang),
+      time: timeStrInTz(params.eventStartsAt),
+      partySize: params.partySize,
+    }),
+    fromName: params.restaurantName,
+  });
+}
+
+/** The guest cancelled an activity booking through the manage link. */
+export async function sendResourceBookingCancelledEmail(params: MailLangParam & {
+  to: string;
+  guestName: string;
+  restaurantName: string;
+  restaurantPhone: string;
+  resourceName: string;
+  startsAt: Date;
+  endsAt: Date;
+  partySize: number;
+}) {
+  const mailLang = emailLang(params.lang);
+  await sendMail({
+    to: params.to,
+    subject: SUBJECTS[mailLang].resourceCancelled(params.resourceName),
+    html: resourceBookingCancelledHtml({
+      lang: mailLang,
+      guestName: params.guestName,
+      restaurantName: params.restaurantName,
+      restaurantPhone: params.restaurantPhone,
+      resourceName: params.resourceName,
+      date: formatEmailDate(dateStrInTz(params.startsAt), mailLang),
+      time: timeStrInTz(params.startsAt),
+      endTime: timeStrInTz(params.endsAt),
       partySize: params.partySize,
     }),
     fromName: params.restaurantName,
