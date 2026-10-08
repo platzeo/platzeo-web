@@ -149,10 +149,13 @@ describe("creating and changing an event", () => {
     expect(bad.status, bad.body).toBe(400);
     expect(bad.json<Refusal>().errors).toEqual({ startsAt: "Bitte ein gültiges Datum mit Uhrzeit eingeben." });
 
-    // End before the stored start.
+    // End before the stored start. The stored deadline then lies after the
+    // end too, and both fields are named.
     const reversed = await request(`/api/admin/events/${ev.id}`, { method: "PUT", jar: owner, json: { endsAt: inDays(5) } });
     expect(reversed.status, reversed.body).toBe(400);
-    expect(Object.keys(reversed.json<Refusal>().errors ?? {})).toEqual(["endsAt"]);
+    expect(Object.keys(reversed.json<Refusal>().errors ?? {})).toEqual(["endsAt", "signupClosesAt"]);
+    const [unchanged] = await db.select().from(schema.events).where(eq(schema.events.id, ev.id));
+    expect(unchanged.endsAt.toISOString()).toBe(new Date(ev.endsAt).toISOString());
 
     // A deadline after the end of the event.
     const late = await request(`/api/admin/events/${ev.id}`, { method: "PUT", jar: owner, json: { signupClosesAt: inDays(12) } });
