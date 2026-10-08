@@ -284,7 +284,9 @@ export function TableInfoPanel({ table, onClose }: Props) {
               Schnellaktionen
             </p>
             <div className="flex flex-col gap-2">
-              {canCreate && (
+              {/* Only at a free table: the server refuses a walk-in where a
+                  party sits or the table is marked by hand. */}
+              {canCreate && table.status === "free" && (
                 <QuickAction
                   icon={<UserCheck className="w-4 h-4" />}
                   label={`Walk-in an ${table.name} platzieren`}

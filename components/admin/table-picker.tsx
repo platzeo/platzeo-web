@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { Search, AlertTriangle, X, Clock, Link2, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { tableFit, tableFitNote } from "@/lib/table-fit";
 
 export interface TableAvailability {
   id: string;
@@ -54,11 +55,6 @@ interface TablePickerProps {
   emptyLabel?: string;
 }
 
-/** A table is "oversized" when it can seat the party but wastes capacity */
-function isOversized(maxCapacity: number, partySize: number): boolean {
-  if (partySize <= 0) return false;
-  return maxCapacity > partySize + 1;
-}
 
 export function TablePicker({
   value,
@@ -151,12 +147,12 @@ export function TablePicker({
       return true;
     });
 
-    // Recommended: fits party size AND is right-sized (not oversized), no warning
+    // Recommended: the party is inside the table's own range, no warning
     const rec: TableAvailability[] = [];
     const oth: TableAvailability[] = [];
 
     for (const t of available) {
-      if (t.fitsPartySize && !isOversized(t.maxCapacity, partySize) && !t.hasWarning) {
+      if (t.fitsPartySize && !t.hasWarning) {
         rec.push(t);
       } else {
         oth.push(t);
@@ -166,7 +162,7 @@ export function TablePicker({
     // Sort recommended: smallest capacity first (best fit)
     rec.sort((a, b) => a.maxCapacity - b.maxCapacity || a.name.localeCompare(b.name, "de"));
 
-    // Sort other: warning tables first (still usable), then oversized, then doesn't fit
+    // Sort other: warning tables first (still usable), then too large, then too small
     oth.sort((a, b) => {
       const sa = singleScore(a);
       const sb = singleScore(b);
@@ -194,15 +190,17 @@ export function TablePicker({
   }, [tables, combinations, search, partySize]);
 
   function singleScore(t: TableAvailability): number {
-    if (!t.fitsPartySize) return 3;
-    if (isOversized(t.maxCapacity, partySize)) return 2;
+    const fit = tableFit(t.minCapacity, t.maxCapacity, partySize);
+    if (fit === "too_small") return 3;
+    if (fit === "too_large") return 2;
     if (t.hasWarning) return 1;
     return 0;
   }
 
   function comboScore(c: CombinationGroup): number {
-    if (!c.fitsPartySize) return 3;
-    if (isOversized(c.combinedMaxCapacity, partySize)) return 2;
+    const fit = tableFit(c.combinedMinCapacity, c.combinedMaxCapacity, partySize);
+    if (fit === "too_small") return 3;
+    if (fit === "too_large") return 2;
     if (c.hasWarning) return 1;
     return 0;
   }
@@ -442,7 +440,8 @@ export function TablePicker({
                       isComboSelected &&
                       combinedTableIds.length === c.tableIds.length &&
                       c.tableIds.every((id) => combinedTableIds.includes(id));
-                    const oversized = isOversized(c.combinedMaxCapacity, partySize);
+                    const fit = tableFit(c.combinedMinCapacity, c.combinedMaxCapacity, partySize);
+                    const fitNote = tableFitNote(fit, partySize);
                     return (
                       <button
                         key={comboKey}
@@ -466,15 +465,15 @@ export function TablePicker({
                             )}
                           </span>
 
-                          {/* Combined capacity badge */}
+                          {/* Combined capacity */}
                           <span
                             className={cn(
-                              "text-xs px-1.5 py-0.5 rounded-full flex-shrink-0",
-                              !c.fitsPartySize
-                                ? "bg-[var(--color-error-container)] text-[var(--color-error)]"
-                                : oversized
-                                  ? "bg-[var(--color-warning-container,#fff3cd)] text-[var(--color-warning,#7a5d00)]"
-                                  : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)]",
+                              "text-xs flex-shrink-0",
+                              fit === "too_small"
+                                ? "text-[var(--color-error)]"
+                                : fit === "too_large"
+                                  ? "text-[var(--color-warning,#7a5d00)]"
+                                  : "text-[var(--color-on-surface-variant)]",
                             )}
                           >
                             {c.combinedMinCapacity === c.combinedMaxCapacity
@@ -486,7 +485,7 @@ export function TablePicker({
                           {c.hasWarning && (
                             <AlertTriangle className="w-3.5 h-3.5 text-[var(--color-warning,#e6a700)] flex-shrink-0" />
                           )}
-                          {!c.hasWarning && c.fitsPartySize && !oversized && (
+                          {!c.hasWarning && fit === "fits" && (
                             <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-status-confirmed,#2e7d32)] flex-shrink-0" />
                           )}
                         </div>
@@ -496,9 +495,14 @@ export function TablePicker({
                             Nächste Res. um {c.warningTime}
                           </p>
                         )}
-                        {oversized && c.fitsPartySize && !c.hasWarning && (
-                          <p className="text-xs text-[var(--color-warning,#7a5d00)] mt-0.5 ml-5">
-                            Überdimensioniert für {partySize}P
+                        {fitNote && !c.hasWarning && (
+                          <p
+                            className={cn(
+                              "text-xs mt-0.5 ml-5",
+                              fit === "too_small" ? "text-[var(--color-error)]" : "text-[var(--color-warning,#7a5d00)]",
+                            )}
+                          >
+                            {fitNote}
                           </p>
                         )}
                       </button>
@@ -526,7 +530,8 @@ function TableRow({
   isSelected: boolean;
   onSelect: () => void;
 }) {
-  const oversized = t.fitsPartySize && isOversized(t.maxCapacity, partySize);
+  const fit = tableFit(t.minCapacity, t.maxCapacity, partySize);
+  const fitNote = tableFitNote(fit, partySize);
 
   return (
     <button
@@ -545,15 +550,15 @@ function TableRow({
           )}
         </span>
 
-        {/* Capacity badge */}
+        {/* Capacity */}
         <span
           className={cn(
-            "text-xs px-1.5 py-0.5 rounded-full flex-shrink-0",
-            !t.fitsPartySize
-              ? "bg-[var(--color-error-container)] text-[var(--color-error)]"
-              : oversized
-                ? "bg-[var(--color-warning-container,#fff3cd)] text-[var(--color-warning,#7a5d00)]"
-                : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)]",
+            "text-xs flex-shrink-0",
+            fit === "too_small"
+              ? "text-[var(--color-error)]"
+              : fit === "too_large"
+                ? "text-[var(--color-warning,#7a5d00)]"
+                : "text-[var(--color-on-surface-variant)]",
           )}
         >
           {t.minCapacity === t.maxCapacity
@@ -565,7 +570,7 @@ function TableRow({
         {t.hasWarning && (
           <AlertTriangle className="w-3.5 h-3.5 text-[var(--color-warning,#e6a700)] flex-shrink-0" />
         )}
-        {!t.hasWarning && t.fitsPartySize && !oversized && (
+        {!t.hasWarning && fit === "fits" && (
           <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-status-confirmed,#2e7d32)] flex-shrink-0" />
         )}
       </div>
@@ -576,14 +581,14 @@ function TableRow({
           Nächste Res. um {t.warningTime} ({t.warningPartySize}P)
         </p>
       )}
-      {oversized && !t.hasWarning && (
-        <p className="text-xs text-[var(--color-warning,#7a5d00)] mt-0.5">
-          Überdimensioniert für {partySize}P
-        </p>
-      )}
-      {!t.fitsPartySize && (
-        <p className="text-xs text-[var(--color-error)] mt-0.5">
-          Passt nicht für {partySize}P
+      {fitNote && !t.hasWarning && (
+        <p
+          className={cn(
+            "text-xs mt-0.5",
+            fit === "too_small" ? "text-[var(--color-error)]" : "text-[var(--color-warning,#7a5d00)]",
+          )}
+        >
+          {fitNote}
         </p>
       )}
     </button>

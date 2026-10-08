@@ -17,11 +17,6 @@ function currentTimeHHMM(): string {
   return timeStrInTz(new Date());
 }
 
-function isOversized(maxCapacity: number, partySize: number): boolean {
-  if (partySize <= 0) return false;
-  return maxCapacity > partySize + 1;
-}
-
 export function WalkInModal() {
   const { modal, closeModal, addReservation, restaurant, showNotice } = useAdminStore();
   const open = modal.type === "new-reservation" && !!modal.walkIn;
@@ -95,7 +90,6 @@ export function WalkInModal() {
     const rec = availTables
       .filter((t) =>
         t.fitsPartySize &&
-        !isOversized(t.maxCapacity, displayedPartySize) &&
         !t.hasWarning &&
         matchesTags(t.tags || []),
       )
@@ -104,13 +98,12 @@ export function WalkInModal() {
     const recC = availCombos
       .filter((c) =>
         c.fitsPartySize &&
-        !isOversized(c.combinedMaxCapacity, displayedPartySize) &&
         !c.hasWarning &&
         matchesTags(c.tags || []),
       )
       .sort((a, b) => a.combinedMaxCapacity - b.combinedMaxCapacity);
 
-    // Fallback: tables that fit (even if oversized / warning / missing required tags).
+    // Fallback: tables that fit, with a reservation coming up or without the required tags.
     // Sort so tag-matching ones still appear first before tag-missing ones.
     const fb = availTables
       .filter((t) => t.fitsPartySize && !rec.includes(t))
@@ -350,7 +343,6 @@ export function WalkInModal() {
                 );
               })}
               {others(fallback).map((t) => {
-                const oversized = isOversized(t.maxCapacity, displayedPartySize);
                 const tagMiss =
                   hasTagRequirement &&
                   !requiredTagIds.every((id) => (t.tags || []).includes(id));
@@ -365,9 +357,7 @@ export function WalkInModal() {
                         ? "Ohne gewählte Tags"
                         : t.hasWarning
                           ? `Folge-Res. ${t.warningTime}`
-                          : oversized
-                            ? `Groß für ${displayedPartySize}P`
-                            : undefined
+                          : undefined
                     }
                     warning={t.hasWarning || tagMiss}
                     busy={submitting === t.id}

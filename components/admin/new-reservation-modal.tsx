@@ -23,6 +23,7 @@ import {
 import { cn } from "@/lib/utils";
 import { OCCASIONS, germanDate } from "@/components/admin/reservation-format";
 import { revealFirstInvalid } from "@/components/admin/error-line";
+import { tableFit, tableFitNote } from "@/lib/table-fit";
 
 import type { TableAvailability, CombinationGroup } from "./table-picker";
 import { TagFilter } from "./tag-filter";
@@ -59,11 +60,6 @@ function emptyForm(today: string, time: string, tableId = "") {
     notes: "",
     status: "confirmed" as ReservationStatus,
   };
-}
-
-function isOversized(maxCapacity: number, partySize: number): boolean {
-  if (partySize <= 0) return false;
-  return maxCapacity > partySize + 1;
 }
 
 type KnownGuest = {
@@ -323,7 +319,7 @@ export function NewReservationModal() {
 
     for (const t of available) {
       const tagOk = matchesTags(t.tags || []);
-      const fitsWell = t.fitsPartySize && !isOversized(t.maxCapacity, form.partySize) && !t.hasWarning;
+      const fitsWell = t.fitsPartySize && !t.hasWarning;
       if (tagOk && fitsWell) {
         rec.push(t);
       } else {
@@ -350,7 +346,7 @@ export function NewReservationModal() {
 
     for (const c of availCombos) {
       const tagOk = matchesTags(c.tags || []);
-      const fitsWell = c.fitsPartySize && !isOversized(c.combinedMaxCapacity, form.partySize) && !c.hasWarning;
+      const fitsWell = c.fitsPartySize && !c.hasWarning;
       if (tagOk && fitsWell) {
         recC.push(c);
       } else {
@@ -374,8 +370,9 @@ export function NewReservationModal() {
     // win over tag-missing ones.
     const tagMiss = required.length > 0 && !required.every((id) => (t.tags || []).includes(id));
     let s = tagMiss ? 4 : 0;
-    if (!t.fitsPartySize) s += 3;
-    else if (isOversized(t.maxCapacity, form.partySize)) s += 2;
+    const fit = tableFit(t.minCapacity, t.maxCapacity, form.partySize);
+    if (fit === "too_small") s += 3;
+    else if (fit === "too_large") s += 2;
     else if (t.hasWarning) s += 1;
     return s;
   }
@@ -383,8 +380,9 @@ export function NewReservationModal() {
   function scoreComboWithTags(c: CombinationGroup, required: string[]): number {
     const tagMiss = required.length > 0 && !required.every((id) => (c.tags || []).includes(id));
     let s = tagMiss ? 4 : 0;
-    if (!c.fitsPartySize) s += 3;
-    else if (isOversized(c.combinedMaxCapacity, form.partySize)) s += 2;
+    const fit = tableFit(c.combinedMinCapacity, c.combinedMaxCapacity, form.partySize);
+    if (fit === "too_small") s += 3;
+    else if (fit === "too_large") s += 2;
     else if (c.hasWarning) s += 1;
     return s;
   }
@@ -629,8 +627,9 @@ export function NewReservationModal() {
             </div>
           )}
 
-          {/* Source, Status, Occasion - compact */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          {/* Source and status side by side, the occasion on its own line:
+              three columns cut "Kein besonderer Anlass" off. */}
+          <div className="grid grid-cols-2 gap-3">
             <Select
               label="Kanal"
               id="new-reservation-source"
@@ -647,7 +646,7 @@ export function NewReservationModal() {
               options={STATUS_OPTIONS}
               className="min-h-11 text-base pointer-fine:text-sm"
             />
-            <div className="col-span-2 sm:col-span-1">
+            <div className="col-span-2">
               <Select
                 label="Anlass"
                 id="new-reservation-occasion"
@@ -884,7 +883,7 @@ export function NewReservationModal() {
                   {hasRecommended ? "Weitere" : "Verfügbar"}
                 </SectionLabel>
                 {other.map((t) => {
-                  const oversized = t.fitsPartySize && isOversized(t.maxCapacity, form.partySize);
+                  const fit = tableFit(t.minCapacity, t.maxCapacity, form.partySize);
                   return (
                     <TableOption
                       key={t.id}
@@ -893,15 +892,11 @@ export function NewReservationModal() {
                       label={t.name}
                       sublabel={t.area}
                       capacity={formatCapacity(t)}
-                      indicator={t.hasWarning ? "warning" : oversized ? "yellow" : !t.fitsPartySize ? "red" : "green"}
+                      indicator={t.hasWarning ? "warning" : fit === "too_large" ? "yellow" : fit === "too_small" ? "red" : "green"}
                       hint={
                         t.hasWarning
                           ? `Res. ${t.warningTime} (${t.warningPartySize}P)`
-                          : oversized
-                            ? `Groß für ${form.partySize}P`
-                            : !t.fitsPartySize
-                              ? `Passt nicht`
-                              : undefined
+                          : tableFitNote(fit, form.partySize) ?? undefined
                       }
                     />
                   );
@@ -921,7 +916,7 @@ export function NewReservationModal() {
                     isComboSelected &&
                     form.combinedTableIds.length === c.tableIds.length &&
                     c.tableIds.every((id: string) => form.combinedTableIds.includes(id));
-                  const oversized = isOversized(c.combinedMaxCapacity, form.partySize);
+                  const fit = tableFit(c.combinedMinCapacity, c.combinedMaxCapacity, form.partySize);
                   return (
                     <TableOption
                       key={comboKey}
@@ -935,13 +930,11 @@ export function NewReservationModal() {
                           ? `${c.combinedMaxCapacity}P`
                           : `${c.combinedMinCapacity}–${c.combinedMaxCapacity}P`
                       }
-                      indicator={c.hasWarning ? "warning" : oversized ? "yellow" : !c.fitsPartySize ? "red" : "green"}
+                      indicator={c.hasWarning ? "warning" : fit === "too_large" ? "yellow" : fit === "too_small" ? "red" : "green"}
                       hint={
                         c.hasWarning
                           ? `Res. ${c.warningTime}`
-                          : oversized
-                            ? `Groß für ${form.partySize}P`
-                            : undefined
+                          : tableFitNote(fit, form.partySize) ?? undefined
                       }
                     />
                   );
