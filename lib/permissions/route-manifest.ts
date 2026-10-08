@@ -322,6 +322,7 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
 
   ...other("GET", `${P}/settings`, "self"),
   ...other("PUT", `${P}/settings`, "self"),
+  ...other("POST", `${P}/settings/email-change`, "self"),
   ...other("DELETE", `${P}/settings/email-change`, "self"),
   ...other("POST", `${P}/settings/password`, "self"),
 

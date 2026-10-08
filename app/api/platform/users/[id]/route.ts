@@ -2,7 +2,7 @@ import { type NextRequest } from "next/server";
 import { API_ERRORS, apiError, fieldErrors, validationError } from "@/lib/api-errors";
 import { db } from "@/lib/db";
 import { users, organisations } from "@/lib/db/schema";
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { restaurants } from "@/lib/db/schema";
 import { authorize } from "@/lib/permissions/authorize";
 import { isAboveRestaurantRole } from "@/lib/permissions/roles";
@@ -17,6 +17,8 @@ import { personName } from "@/lib/events/actor";
 import { organisationName } from "@/lib/events/billing";
 import { restaurantsWhereLastOwner } from "@/lib/permissions/team";
 import { userUpdateApiSchema } from "@/lib/validations";
+import { rateLimitDb } from "@/lib/api-rate-limit";
+import { pendingEmailChange, requestEmailChange } from "@/lib/email-change";
 import {
   isLastPlatformAdmin,
   isUniqueViolation,
@@ -54,9 +56,31 @@ export async function GET(
     .limit(1);
 
   const accountLevel = accountLevelOf(row.role);
-  return Response.json({ ...row, accountLevel, accountLevelLabel: accountLevelLabel(accountLevel) });
+  return Response.json({
+    ...row,
+    accountLevel,
+    accountLevelLabel: accountLevelLabel(accountLevel),
+    // A new login address that waits for the person's confirmation.
+    pendingEmail: await pendingEmailChange(target.id),
+  });
 }
 
+/**
+ * PUT /api/platform/users/[id] - name, organisation, role above the
+ * restaurants, and a new login address.
+ *
+ * Nobody changes somebody else's login address directly (V2M-A3). An
+ * `email` that differs from the account's starts the same confirmed change
+ * the person would start in their own account (lib/email-change.ts): a link
+ * goes to the new address and takes effect when the person confirms it, the
+ * old address is told who asked and can undo it for seven days. Until then
+ * the answer carries the old address and `pendingEmail`. The answer is the
+ * same whether or not the new address belongs to another account, so the
+ * route does not tell which addresses are registered. Platform staff go the
+ * same way; for a person who lost mailbox and password that is the reset
+ * path: staff start the change, the person confirms it from the new mailbox
+ * and then sets a password through "Passwort vergessen".
+ */
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -90,19 +114,23 @@ export async function PUT(
   if (data.firstName !== undefined) updates.firstName = data.firstName;
   if (data.lastName !== undefined) updates.lastName = data.lastName;
 
-  if (data.email !== undefined && data.email !== target.email) {
-    const [clash] = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(and(eq(users.email, data.email), ne(users.id, id)))
-      .limit(1);
-    if (clash) {
-      return Response.json(
-        { error: "Diese E-Mail-Adresse wird bereits verwendet", code: "EMAIL_TAKEN" },
-        { status: 409 }
-      );
+  const newEmail = data.email !== undefined && data.email !== target.email ? data.email : null;
+  if (newEmail) {
+    // The own address is changed in the own account, where it needs the
+    // password; this route must not be a way around that.
+    if (target.id === scope.user.id) {
+      return apiError("OWN_ACCOUNT", {
+        error: "Ihre eigene Anmelde-Adresse ändern Sie unter „Mein Konto“. Dort bestätigen Sie die Änderung mit Ihrem Passwort.",
+        errors: { email: "Bitte ändern Sie Ihre eigene Adresse unter „Mein Konto“." },
+      });
     }
-    updates.email = data.email;
+    const attempts = await rateLimitDb(`platform-email-change:${scope.user.id}`, 20, 60 * 60 * 1000);
+    if (!attempts.ok) {
+      return apiError("RATE_LIMITED", { error: "Zu viele Versuche. Bitte versuchen Sie es später erneut." });
+    }
+    // Refused before anything is saved, the name included.
+    const waiting = await pendingEmailChange(target.id);
+    if (waiting) return apiError("EMAIL_CHANGE_PENDING", { pendingEmail: waiting });
   }
 
   if (data.orgId !== undefined) {
@@ -206,7 +234,30 @@ export async function PUT(
     }
     if (!updated) return Response.json(updated);
     const accountLevel = accountLevelOf(updated.role);
-    return Response.json({ ...updated, accountLevel, accountLevelLabel: accountLevelLabel(accountLevel) });
+    const answer = { ...updated, accountLevel, accountLevelLabel: accountLevelLabel(accountLevel) };
+    if (!newEmail) return Response.json({ ...answer, pendingEmail: await pendingEmailChange(updated.id) });
+
+    const started = await requestEmailChange(
+      { id: updated.id, email: updated.email, firstName: updated.firstName },
+      newEmail,
+      new Date(),
+      { name: personName(scope.user) },
+    );
+    if (!started.ok) return apiError("EMAIL_CHANGE_PENDING", { pendingEmail: started.pending });
+    // The entry says that a change was asked for and by whom, never to
+    // which address.
+    await recordEvent(scope, {
+      action: "account.email_change.requested",
+      restaurantId: null,
+      organisationId: updated.orgId,
+      entity: { type: "user", id: updated.id, label: personName(updated) },
+    });
+    return Response.json({
+      ...answer,
+      pendingEmail: started.pending,
+      emailChangeRequested: true,
+      mailed: started.mailed,
+    });
   } catch (err) {
     if (isUniqueViolation(err)) {
       return Response.json(

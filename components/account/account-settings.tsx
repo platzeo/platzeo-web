@@ -59,6 +59,10 @@ export function AccountSettings() {
   // A new address that still waits for the link sent to it to be confirmed.
   const [pendingEmail, setPendingEmail] = useState<{ newEmail: string; expiresAt: string } | null>(null);
   const [pendingBusy, setPendingBusy] = useState(false);
+  // What happened to the mail with the link: "failed" when the server could
+  // not send it (the change is stored, but nobody got a link), "resent"
+  // after the person asked for it again.
+  const [pendingMail, setPendingMail] = useState<"sent" | "failed" | "resent">("sent");
   const access = useOptionalAccess();
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileSuccess, setProfileSuccess] = useState(false);
@@ -133,6 +137,7 @@ export function AccountSettings() {
         // The login stays the old address until the link sent to the new
         // one is confirmed, so the field goes back to what is on file.
         setPendingEmail(saved?.pendingEmail ?? null);
+        setPendingMail(saved?.mailed === false ? "failed" : "sent");
         setProfile((p) => ({ ...p, email: savedEmail }));
         setEmailPassword("");
       }
@@ -144,6 +149,20 @@ export function AccountSettings() {
       setProfileError(err instanceof Error ? err.message : "Speichern fehlgeschlagen");
     } finally {
       setProfileLoading(false);
+    }
+  }
+
+  async function resendPendingEmail() {
+    setPendingBusy(true);
+    setProfileError(null);
+    try {
+      const sent = await api.account.resendEmailChange();
+      setPendingEmail(sent?.pendingEmail ?? null);
+      setPendingMail(sent?.mailed === false ? "failed" : "resent");
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : "Die E-Mail konnte nicht gesendet werden.");
+    } finally {
+      setPendingBusy(false);
     }
   }
 
@@ -257,24 +276,49 @@ export function AccountSettings() {
               role="status"
             >
               <p className="font-semibold text-[var(--color-on-surface)]">
-                Neue Adresse wartet auf Bestätigung
+                {pendingMail === "failed"
+                  ? "Die E-Mail mit dem Bestätigungs-Link konnte nicht gesendet werden"
+                  : "Neue Adresse wartet auf Bestätigung"}
               </p>
-              <p className="mt-1">
-                Wir haben einen Link an{" "}
-                <span className="font-semibold text-[var(--color-on-surface)] [overflow-wrap:anywhere]">
-                  {pendingEmail.newEmail}
-                </span>{" "}
-                gesendet. Er gilt 24 Stunden. Bis Sie ihn bestätigt haben, melden Sie sich weiter mit{" "}
-                <span className="[overflow-wrap:anywhere]">{savedEmail}</span> an.
-              </p>
-              <button
-                type="button"
-                onClick={cancelPendingEmail}
-                disabled={pendingBusy}
-                className="mt-1 -mx-1.5 cursor-pointer rounded-[4px] px-1.5 py-1 text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)] disabled:cursor-default disabled:opacity-50"
-              >
-                {pendingBusy ? "Wird abgebrochen …" : "Änderung abbrechen"}
-              </button>
+              {pendingMail === "failed" ? (
+                <p className="mt-1" data-testid="pending-email-failed">
+                  Die neue Adresse{" "}
+                  <span className="font-semibold text-[var(--color-on-surface)] [overflow-wrap:anywhere]">
+                    {pendingEmail.newEmail}
+                  </span>{" "}
+                  ist vorgemerkt, aber es ist noch kein Link dorthin unterwegs. Senden Sie die E-Mail bitte
+                  erneut. Bis die Adresse bestätigt ist, melden Sie sich weiter mit{" "}
+                  <span className="[overflow-wrap:anywhere]">{savedEmail}</span> an.
+                </p>
+              ) : (
+                <p className="mt-1">
+                  {pendingMail === "resent" ? "Wir haben den Link erneut an" : "Wir haben einen Link an"}{" "}
+                  <span className="font-semibold text-[var(--color-on-surface)] [overflow-wrap:anywhere]">
+                    {pendingEmail.newEmail}
+                  </span>{" "}
+                  gesendet.{pendingMail === "resent" ? " Der Link aus der früheren E-Mail gilt nicht mehr." : ""} Er
+                  gilt 24 Stunden. Bis Sie ihn bestätigt haben, melden Sie sich weiter mit{" "}
+                  <span className="[overflow-wrap:anywhere]">{savedEmail}</span> an.
+                </p>
+              )}
+              <div className="mt-1 flex flex-wrap gap-x-4">
+                <button
+                  type="button"
+                  onClick={resendPendingEmail}
+                  disabled={pendingBusy}
+                  className="-mx-1.5 cursor-pointer rounded-[4px] px-1.5 py-1 text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)] disabled:cursor-default disabled:opacity-50"
+                >
+                  E-Mail erneut senden
+                </button>
+                <button
+                  type="button"
+                  onClick={cancelPendingEmail}
+                  disabled={pendingBusy}
+                  className="-mx-1.5 cursor-pointer rounded-[4px] px-1.5 py-1 text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)] disabled:cursor-default disabled:opacity-50"
+                >
+                  Änderung abbrechen
+                </button>
+              </div>
             </div>
           )}
 

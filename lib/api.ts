@@ -419,6 +419,11 @@ export const api = {
         method: "PUT",
         body: JSON.stringify(data),
       }),
+    // Sends the mails of the waiting e-mail change again.
+    resendEmailChange: () =>
+      request<Pick<UpdatedAccount, "pendingEmail" | "mailed">>("/api/platform/settings/email-change", {
+        method: "POST",
+      }),
     changePassword: (currentPassword: string, newPassword: string) =>
       request<{ success: true }>("/api/platform/settings/password", {
         method: "POST",

@@ -127,25 +127,57 @@ describe("changing the login address", () => {
     expect((await request("/api/platform/settings/email-change", { method: "DELETE", jar })).status).toBe(404);
   });
 
-  it("a newer request replaces the older one, and an expired link does nothing", async () => {
+  it("refuses a second change while one waits, and an expired link does nothing", async () => {
     const { user, jar } = await person();
     const first = uniqueEmail("erste");
     const second = uniqueEmail("zweite");
     expect((await put(jar, { email: first, currentPassword: user.password })).status).toBe(200);
-    expect((await put(jar, { email: second, currentPassword: user.password })).status).toBe(200);
+    const refused = await put(jar, { email: second, currentPassword: user.password, firstName: "Petra" });
+    expect(refused.status, refused.body).toBe(409);
+    expect(json(refused)).toMatchObject({ code: "EMAIL_CHANGE_PENDING", pendingEmail: { newEmail: first } });
+    // Nothing of the refused request was saved or sent.
+    expect(json(await account(jar))).toMatchObject({ firstName: "Paula", email: user.email, pendingEmail: { newEmail: first } });
+    await expectNoMail(second, 500);
     const firstToken = tokenOf(mailLink(await waitForMail({ to: first, subject: "neue Anmelde-Adresse" }), "/invite/email"));
-    const secondToken = tokenOf(mailLink(await waitForMail({ to: second, subject: "neue Anmelde-Adresse" }), "/invite/email"));
-    expect((await useLink(firstToken)).status).toBe(409);
-    expect(json(await account(jar))).toMatchObject({ email: user.email, pendingEmail: { newEmail: second } });
 
     await db
       .update(schema.emailChangeRequests)
       .set({ expiresAt: new Date(Date.now() - 60_000) })
-      .where(eq(schema.emailChangeRequests.confirmToken, sha256(secondToken)));
-    expect(json(await linkState(secondToken))).toMatchObject({ kind: "confirm", state: "expired" });
-    expect((await useLink(secondToken)).status).toBe(410);
+      .where(eq(schema.emailChangeRequests.confirmToken, sha256(firstToken)));
+    expect(json(await linkState(firstToken))).toMatchObject({ kind: "confirm", state: "expired" });
+    expect((await useLink(firstToken)).status).toBe(410);
     expect((await userByEmail(user.email))?.id).toBe(user.user.id);
     expect(json(await account(jar))).toMatchObject({ pendingEmail: null });
+    // A change whose link ran out does not block the next one.
+    expect((await put(jar, { email: second, currentPassword: user.password })).status).toBe(200);
+    expect(json(await account(jar))).toMatchObject({ pendingEmail: { newEmail: second } });
+  });
+
+  it("sends the mails of a waiting change again; the earlier links stop working", async () => {
+    const { user, jar } = await person();
+    const next = uniqueEmail("nochmal");
+    const resend = () => request("/api/platform/settings/email-change", { method: "POST", jar });
+    expect((await resend()).status).toBe(404);
+    expect((await put(jar, { email: next, currentPassword: user.password })).status).toBe(200);
+    const firstMail = await waitForMail({ to: next, subject: "neue Anmelde-Adresse" });
+    const firstToken = tokenOf(mailLink(firstMail, "/invite/email"));
+
+    const again = await resend();
+    expect(again.status, again.body).toBe(200);
+    expect(json(again)).toMatchObject({ mailed: true, pendingEmail: { newEmail: next } });
+    let tokens: string[] = [];
+    for (let i = 0; i < 40 && tokens.length < 2; i++) {
+      tokens = (await mailsTo(next))
+        .filter((m) => m.subject.includes("neue Anmelde-Adresse"))
+        .map((m) => tokenOf(mailLink(m, "/invite/email")));
+      if (tokens.length < 2) await new Promise((r) => setTimeout(r, 250));
+    }
+    expect(tokens.length).toBe(2);
+    const secondToken = tokens.find((t) => t !== firstToken)!;
+    expect(json(await linkState(firstToken))).toMatchObject({ state: "invalid" });
+    expect((await useLink(secondToken)).status).toBe(200);
+    expect((await userByEmail(next))?.id).toBe(user.user.id);
+    expect((await request("/api/platform/settings/email-change", { method: "POST" })).status).toBe(401);
   });
 
   it("answers the same for an address that belongs to another account, and never takes effect", async () => {
@@ -236,6 +268,183 @@ describe("changing the login address", () => {
     expect(json(await linkState(lateObject))).toMatchObject({ kind: "object", state: "expired" });
     expect((await useLink(lateObject)).status).toBe(410);
     expect((await tryLogin(late.user.email, late.user.password)).ok).toBe(true);
+  });
+
+  // V2M-A2: whoever knows the password can change the address twice; the
+  // link sent to the address the account had first must still win.
+  async function changedTwice() {
+    // Not `useLink` in here: the hooks lint rule takes that name for a React hook.
+    const press = (token: string) => request("/api/auth/email-change", { method: "POST", json: { token } });
+    const { user, jar } = await person();
+    const x1 = uniqueEmail("zwischen");
+    const x2 = uniqueEmail("ende");
+    expect((await put(jar, { email: x1, currentPassword: user.password })).status).toBe(200);
+    const confirm1 = tokenOf(mailLink(await waitForMail({ to: x1, subject: "neue Anmelde-Adresse" }), "/invite/email"));
+    const object1 = tokenOf(mailLink(await waitForMail({ to: user.email, subject: "soll geändert werden" }), "/invite/email"));
+    expect((await press(confirm1)).status).toBe(200);
+    // Same session, same password: the second change.
+    expect((await put(jar, { email: x2, currentPassword: user.password })).status).toBe(200);
+    const confirm2 = tokenOf(mailLink(await waitForMail({ to: x2, subject: "neue Anmelde-Adresse" }), "/invite/email"));
+    const object2 = tokenOf(mailLink(await waitForMail({ to: x1, subject: "soll geändert werden" }), "/invite/email"));
+    expect((await press(confirm2)).status).toBe(200);
+    expect((await userByEmail(x2))?.id).toBe(user.user.id);
+    return { user, jar, x1, x2, object1, object2 };
+  }
+
+  it("after two changes in a row the link to the original address still wins", async () => {
+    const { user, jar, x1, x2, object1, object2 } = await changedTwice();
+    expect(json(await linkState(object1))).toMatchObject({
+      kind: "object",
+      state: "open",
+      oldEmail: user.email,
+      changed: true,
+      changedAgain: true,
+    });
+
+    const mark = await auditMark();
+    const objected = await useLink(object1);
+    expect(objected.status, objected.body).toBe(200);
+    expect(json(objected)).toMatchObject({ kind: "object", state: "secured", reverted: true, loginEmail: user.email });
+    expect((await auditSince(mark)).map((e) => e.action)).toEqual(["account.email_change.objected"]);
+
+    // The original address is the login again, both later addresses are
+    // free, every session is over, the password is dead everywhere, and the
+    // link for a new one went to the restored address only.
+    expect((await userByEmail(user.email))?.id).toBe(user.user.id);
+    expect(await userByEmail(x1)).toBeNull();
+    expect(await userByEmail(x2)).toBeNull();
+    expect((await request("/api/admin/team", { jar })).status).toBe(401);
+    for (const address of [user.email, x1, x2]) {
+      expect((await tryLogin(address, user.password)).ok, address).toBe(false);
+    }
+    const reset = await waitForMail({ to: user.email, subject: "Passwort" });
+    expect(mailLink(reset, "/reset-password")).toMatch(/token=/);
+    expect((await mailsTo(x1)).some((m) => m.subject.includes("Passwort"))).toBe(false);
+    expect((await mailsTo(x2)).some((m) => m.subject.includes("Passwort"))).toBe(false);
+
+    // The link of the second change (it went to the address in between) is
+    // dead with it: it must not take the account back.
+    expect(json(await linkState(object2))).toMatchObject({ kind: "object", state: "done" });
+    expect((await useLink(object2)).status).toBe(409);
+    expect((await userByEmail(user.email))?.id).toBe(user.user.id);
+    // Used once: the page says so and nothing more changes.
+    expect(json(await linkState(object1))).toMatchObject({ kind: "object", state: "done" });
+    expect((await useLink(object1)).status).toBe(409);
+  });
+
+  it("the other order: the second change is undone first, the original address can still take the account back", async () => {
+    const { user, x1, x2, object1, object2 } = await changedTwice();
+
+    const undone = await useLink(object2);
+    expect(undone.status, undone.body).toBe(200);
+    expect(json(undone)).toMatchObject({ state: "secured", reverted: true, loginEmail: x1 });
+    expect((await userByEmail(x1))?.id).toBe(user.user.id);
+    expect(await userByEmail(x2)).toBeNull();
+
+    expect(json(await linkState(object1))).toMatchObject({ kind: "object", state: "open", changed: true, changedAgain: false });
+    const original = await useLink(object1);
+    expect(original.status, original.body).toBe(200);
+    expect(json(original)).toMatchObject({ state: "secured", reverted: true, loginEmail: user.email });
+    expect((await userByEmail(user.email))?.id).toBe(user.user.id);
+    expect(await userByEmail(x1)).toBeNull();
+    expect((await tryLogin(user.email, user.password)).ok).toBe(false);
+  });
+
+  it("a change that was cancelled can still be objected to, and a later change goes with it", async () => {
+    const { user, jar } = await person();
+    const x1 = uniqueEmail("abgebrochen");
+    const x2 = uniqueEmail("danach");
+    expect((await put(jar, { email: x1, currentPassword: user.password })).status).toBe(200);
+    const object1 = tokenOf(mailLink(await waitForMail({ to: user.email, subject: "soll geändert werden" }), "/invite/email"));
+    expect((await request("/api/platform/settings/email-change", { method: "DELETE", jar })).status).toBe(200);
+    expect((await put(jar, { email: x2, currentPassword: user.password })).status).toBe(200);
+    const confirm2 = tokenOf(mailLink(await waitForMail({ to: x2, subject: "neue Anmelde-Adresse" }), "/invite/email"));
+    expect((await useLink(confirm2)).status).toBe(200);
+    expect((await userByEmail(x2))?.id).toBe(user.user.id);
+
+    expect(json(await linkState(object1))).toMatchObject({ kind: "object", state: "open", changed: true, changedAgain: true });
+    const objected = await useLink(object1);
+    expect(objected.status, objected.body).toBe(200);
+    expect(json(objected)).toMatchObject({ state: "secured", reverted: true, loginEmail: user.email });
+    expect((await userByEmail(user.email))?.id).toBe(user.user.id);
+    expect(await userByEmail(x2)).toBeNull();
+    expect((await request("/api/admin/team", { jar })).status).toBe(401);
+    expect((await tryLogin(x2, user.password)).ok).toBe(false);
+  });
+
+  it("an address an account moved away from cannot be taken by another account while the way back is open", async () => {
+    const { user, jar } = await person();
+    const next = uniqueEmail("umzug");
+    expect((await put(jar, { email: next, currentPassword: user.password })).status).toBe(200);
+    const confirmToken = tokenOf(mailLink(await waitForMail({ to: next, subject: "neue Anmelde-Adresse" }), "/invite/email"));
+    const objectToken = tokenOf(mailLink(await waitForMail({ to: user.email, subject: "soll geändert werden" }), "/invite/email"));
+    expect((await useLink(confirmToken)).status).toBe(200);
+
+    // Somebody else asks for the address that just became free: same answer
+    // as for any address, no confirmation link, the address is told.
+    const other = await person();
+    const asked = await put(other.jar, { email: user.email, currentPassword: other.user.password });
+    expect(asked.status, asked.body).toBe(200);
+    const told = await waitForMail({ to: user.email, subject: "für ein anderes platzeo-Konto angegeben" });
+    expect(told.links.some((l) => l.includes("/invite/email"))).toBe(false);
+    expect(await userByEmail(user.email)).toBeNull();
+
+    expect((await useLink(objectToken)).status).toBe(200);
+    expect((await userByEmail(user.email))?.id).toBe(user.user.id);
+  });
+
+  // V2M-A3: the platform page changes nobody's login address directly.
+  it("an organisation owner starts the same confirmed change for a member and learns nothing about other accounts", async () => {
+    const { user } = await person();
+    forgetLogins();
+    const owner = await login(world.orgOwner.email, world.orgOwner.password);
+    const change = (email: string) =>
+      request(`/api/platform/users/${user.user.id}`, { method: "PUT", jar: owner, json: { email } });
+
+    // An address of an unrelated organisation and a free one answer alike.
+    const taken = await change(world.foreignOwner.email);
+    expect(taken.status, taken.body).toBe(200);
+    const own = await login(user.email, user.password);
+    expect((await request("/api/platform/settings/email-change", { method: "DELETE", jar: own })).status).toBe(200);
+    const next = uniqueEmail("vom-inhaber");
+    const mark = await auditMark();
+    const free = await change(next);
+    expect(free.status, free.body).toBe(200);
+    const shape = (res: TestResponse) => {
+      const body = json<Record<string, unknown>>(res);
+      return { keys: Object.keys(body).sort(), email: body.email, requested: body.emailChangeRequested, mailed: body.mailed };
+    };
+    expect(shape(taken)).toEqual(shape(free));
+    expect(json(free)).toMatchObject({ email: user.email, emailChangeRequested: true, pendingEmail: { newEmail: next } });
+    expect((await auditSince(mark)).map((e) => e.action)).toContain("account.email_change.requested");
+    expect((await userByEmail(world.foreignOwner.email))?.id).toBe(world.foreignOwner.user.id);
+
+    // Nothing changed; both addresses got their mail, naming who asked.
+    expect((await userByEmail(user.email))?.id).toBe(user.user.id);
+    expect(await userByEmail(next)).toBeNull();
+    expect((await tryLogin(user.email, user.password)).ok).toBe(true);
+    const confirmMail = await waitForMail({ to: next, subject: "neue Anmelde-Adresse" });
+    expect(confirmMail.html).toContain(world.orgOwner.user.firstName);
+    const notices = (await mailsTo(user.email)).filter((m) => m.subject.includes("soll geändert werden"));
+    expect(notices.length).toBe(2);
+    // A second change while one waits is refused here too.
+    expect((await change(uniqueEmail("noch-eine"))).status).toBe(409);
+    const detail = await request(`/api/platform/users/${user.user.id}`, { jar: owner });
+    expect(json(detail)).toMatchObject({ email: user.email, pendingEmail: { newEmail: next } });
+
+    // Only the confirmation of the person makes it the login.
+    expect((await useLink(tokenOf(mailLink(confirmMail, "/invite/email")))).status).toBe(200);
+    expect((await userByEmail(next))?.id).toBe(user.user.id);
+
+    // The own address cannot be changed on this route (no password is asked
+    // here): an organisation owner does not manage their own account there.
+    const self = await request(`/api/platform/users/${world.orgOwner.user.id}`, {
+      method: "PUT",
+      jar: owner,
+      json: { email: uniqueEmail("selbst") },
+    });
+    expect(self.status).toBe(403);
+    expect((await userByEmail(world.orgOwner.email))?.id).toBe(world.orgOwner.user.id);
   });
 
   it("a staff-app device cannot start a change, and junk gets a 4xx", async () => {

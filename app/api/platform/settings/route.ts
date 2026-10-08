@@ -56,6 +56,11 @@ export async function GET() {
  * The answer is the same whether or not the new address already belongs to
  * another account; such a change simply never gets confirmed.
  *
+ * While one change waits for its confirmation a second one is refused with
+ * 409 EMAIL_CHANGE_PENDING (the person cancels the first one with
+ * DELETE /api/platform/settings/email-change): the old address can undo a
+ * change for seven days, and a chain of changes must not get around that.
+ *
  * A paired staff-app device cannot call this at all: `authorize("self")`
  * refuses device tokens.
  */
@@ -96,6 +101,9 @@ export async function PUT(request: NextRequest) {
         errors: { currentPassword: "Aktuelles Passwort ist falsch" },
       });
     }
+    // Refused before anything is saved, the name included.
+    const waiting = await pendingEmailChange(user.id);
+    if (waiting) return apiError("EMAIL_CHANGE_PENDING", { pendingEmail: waiting });
   }
 
   const [updated] = await db
@@ -119,10 +127,13 @@ export async function PUT(request: NextRequest) {
     return Response.json({ ...updated, pendingEmail: await pendingEmailChange(user.id) });
   }
 
-  const { pending, mailed } = await requestEmailChange(
+  const started = await requestEmailChange(
     { id: updated.id, email: updated.email, firstName: updated.firstName },
     newEmail,
   );
+  // Another request of the same account got in between.
+  if (!started.ok) return apiError("EMAIL_CHANGE_PENDING", { pendingEmail: started.pending });
+  const { pending, mailed } = started;
   // The entry says that a change was asked for, never to which address.
   await recordEvent(ctx, {
     action: "account.email_change.requested",

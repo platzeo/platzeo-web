@@ -82,6 +82,7 @@ export const API_ERRORS = {
   // ── The own account (app/api/platform/settings) ───────────────────
   PASSWORD_REQUIRED: { status: 400, error: "Bitte geben Sie Ihr aktuelles Passwort ein, um die E-Mail-Adresse zu ändern." },
   PASSWORD_WRONG: { status: 400, error: "Aktuelles Passwort ist falsch" },
+  EMAIL_CHANGE_PENDING: { status: 409, error: "Für dieses Konto wartet bereits eine neue Anmelde-Adresse auf ihre Bestätigung. Brechen Sie diese Änderung zuerst ab, bevor Sie eine andere Adresse eintragen." },
 
   // ── Settings, uploads, restaurant ─────────────────────────────────
   UPLOAD_REFUSED: { status: 400, error: "Diese Datei kann nicht hochgeladen werden." },

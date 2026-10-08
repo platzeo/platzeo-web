@@ -30,7 +30,17 @@ function Loading() {
 /** What GET /api/auth/email-change says about the link. */
 type MailLink =
   | { kind: "confirm"; state: "pending" | "expired" | "confirmed" | "cancelled" | "reverted"; newEmail: string }
-  | { kind: "object"; state: "open" | "expired" | "done"; newEmail: string; changed: boolean };
+  | {
+      kind: "object";
+      state: "open" | "expired" | "done";
+      newEmail: string;
+      /** The address the notice went to; the link puts it back. */
+      oldEmail?: string;
+      /** The account signs in with another address by now. */
+      changed: boolean;
+      /** ... and not with the one this notice named: it was changed again. */
+      changedAgain?: boolean;
+    };
 
 type View =
   | { kind: "loading" }
@@ -112,9 +122,9 @@ function EmailChange() {
           } else {
             setView({
               kind: "message",
-              title: "Diese Änderung wurde bereits verworfen",
-              body: "Die Anmelde-Adresse wurde nicht geändert oder ist wieder die bisherige. Sie müssen nichts weiter tun.",
-              action: "login",
+              title: "Dieser Link wurde bereits verwendet",
+              body: "Über diesen Link wurde die Änderung schon verworfen und das Konto gesichert: Die Sitzungen wurden beendet und das Passwort ersetzt. Ein neues Passwort legen Sie über den Link fest, den wir dabei gesendet haben, oder über „Passwort vergessen“.",
+              action: "forgot",
             });
           }
         } else {
@@ -166,6 +176,24 @@ function EmailChange() {
       }
       if (link.kind === "confirm" && typeof data.state === "string" && data.state !== "taken") {
         setView(closedConfirm(data.state === "gone" ? "cancelled" : data.state, link.newEmail));
+        return;
+      }
+      if (link.kind === "object" && data.state === "address_taken") {
+        setView({
+          kind: "message",
+          title: "Das Konto ist gesichert, die Adresse konnte nicht wiederhergestellt werden",
+          body: data.error,
+          action: "none",
+        });
+        return;
+      }
+      if (link.kind === "object" && (data.state === "gone" || data.state === "done")) {
+        setView({
+          kind: "message",
+          title: "Dieser Link gilt nicht mehr",
+          body: "Der Link wurde bereits verwendet oder ist abgelaufen. An Ihrem Konto wurde jetzt nichts geändert. Wenn Sie Ihr Konto nicht mehr erreichen, setzen Sie Ihr Passwort über „Passwort vergessen“ neu oder schreiben Sie an support@platzeo.de.",
+          action: "forgot",
+        });
         return;
       }
       setError(data.error || "Das hat nicht geklappt. Bitte versuchen Sie es erneut.");
@@ -250,9 +278,11 @@ function EmailChange() {
     <AuthShell
       title="Das war ich nicht"
       intro={
-        link.changed
-          ? `Die Anmelde-Adresse Ihres platzeo-Kontos wurde auf ${link.newEmail} geändert. Wenn Sie das nicht waren, machen Sie die Änderung hier rückgängig.`
-          : `Für Ihr platzeo-Konto wurde ${link.newEmail} als neue Anmelde-Adresse angefordert. Wenn Sie das nicht waren, verwerfen Sie die Änderung hier.`
+        link.changedAgain
+          ? `Die Anmelde-Adresse Ihres platzeo-Kontos wurde auf ${link.newEmail} geändert und danach noch einmal. Wenn Sie das nicht waren, machen Sie hier alle Änderungen rückgängig.`
+          : link.changed
+            ? `Die Anmelde-Adresse Ihres platzeo-Kontos wurde auf ${link.newEmail} geändert. Wenn Sie das nicht waren, machen Sie die Änderung hier rückgängig.`
+            : `Für Ihr platzeo-Konto wurde ${link.newEmail} als neue Anmelde-Adresse angefordert. Wenn Sie das nicht waren, verwerfen Sie die Änderung hier.`
       }
     >
       <div className="space-y-6">
@@ -261,7 +291,9 @@ function EmailChange() {
           <ul className="mt-2 list-disc space-y-1 pl-5">
             <li>
               {link.changed
-                ? "Ihre bisherige Adresse ist wieder die Anmelde-Adresse."
+                ? link.oldEmail
+                  ? `${link.oldEmail} ist wieder die Anmelde-Adresse.`
+                  : "Ihre bisherige Adresse ist wieder die Anmelde-Adresse."
                 : "Die Änderung wird verworfen. Ihre Anmelde-Adresse bleibt, wie sie ist."}
             </li>
             <li>Alle Sitzungen werden beendet, auch in der Staff App.</li>

@@ -11,12 +11,14 @@ import { confirmEmailChange, findEmailLink, objectToEmailChange } from "@/lib/em
  *  - the link sent to the NEW address ("confirm"): pressing the button on the
  *    page makes the new address the login;
  *  - the link sent to the OLD address ("object"): "that was not me" discards
- *    the change and secures the account.
+ *    the change and every change made after it, puts that address back and
+ *    secures the account. It works until it was used or seven days passed,
+ *    whatever happened to the change in between (lib/email-change.ts).
  *
  * Opening a link (GET) changes nothing: mail scanners follow links. Only the
  * POST the page sends after a click does.
  *
- *   GET  ?token=…      { kind, state, newEmail?, oldEmail? }
+ *   GET  ?token=…      { kind, state, newEmail, oldEmail?, changed?, changedAgain? }
  *   POST { token }     carries the link's own action out
  */
 
@@ -26,6 +28,8 @@ const MESSAGES = {
   expired: "Dieser Link ist abgelaufen.",
   gone: "Diese Änderung ist nicht mehr offen.",
   taken: "Diese Adresse kann nicht als Anmelde-Adresse verwendet werden. Bitte wählen Sie in Ihrem Konto eine andere.",
+  address_taken:
+    "Ihre bisherige Adresse gehört inzwischen zu einem anderen Konto und konnte nicht wiederhergestellt werden. Das Konto ist gesichert: Alle Sitzungen wurden beendet und das Passwort gilt nicht mehr. Bitte schreiben Sie an support@platzeo.de.",
 } as const;
 
 function refused(state: keyof typeof MESSAGES, status: number): Response {
@@ -46,7 +50,10 @@ export async function GET(request: Request) {
     kind: link.kind,
     state: link.state,
     newEmail: link.request.newEmail,
-    ...(link.kind === "object" ? { changed: link.request.status === "confirmed" } : {}),
+    // The notice went to the old address, so its holder knows it already.
+    ...(link.kind === "object"
+      ? { oldEmail: link.request.oldEmail, changed: link.changed, changedAgain: link.changedAgain }
+      : {}),
   });
 }
 
@@ -96,7 +103,7 @@ export async function POST(request: Request) {
     );
   }
   const result = await objectToEmailChange(link.request);
-  if (!result.ok) return refused("gone", 409);
+  if (!result.ok && result.reason === "gone") return refused("gone", 409);
   await recordEvent(
     { user: result.user, via: "email_link" },
     {
@@ -104,11 +111,12 @@ export async function POST(request: Request) {
       restaurantId: null,
       organisationId: result.user.orgId,
       entity: { type: "user", id: result.user.id, label: personName(result.user) },
-      meta: { reverted: result.reverted },
+      meta: { reverted: result.ok && result.reverted, ...(result.ok ? {} : { addressTaken: true }) },
       // Their sessions ended: open streams close and are authorised afresh.
       reauthorize: { userId: result.user.id },
     },
   );
+  if (!result.ok) return refused("address_taken", 409);
   return Response.json({
     kind: "object",
     state: "secured",

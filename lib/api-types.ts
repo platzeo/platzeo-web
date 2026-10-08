@@ -344,6 +344,7 @@ export type OwnAccount = Pick<
 export type UpdatedAccount = OwnAccount & {
   /** A link went to the new address; the login changes when it is opened. */
   emailChangeRequested?: true;
+  /** false: the mail with the link could not be sent; the change waits all the same. */
   mailed?: boolean;
 };
 
