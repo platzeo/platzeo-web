@@ -197,3 +197,21 @@ export function fromDateTimeLocalValue(value: string, tz: string = DEFAULT_TIMEZ
   if (!m || !isDateStr(m[1]) || Number(m[2]) > 23 || Number(m[3]) > 59) return null;
   return zonedDateTime(m[1], `${m[2]}:${m[3]}`, tz);
 }
+
+/**
+ * ISO 8601 week ("KW") of a YYYY-MM-DD day and the year that week belongs
+ * to. Weeks start on Monday and week 1 is the one with the year's first
+ * Thursday, so 29 December 2025 is in week 1 of 2026 and 1 January 2027 in
+ * week 53 of 2026. Pure date arithmetic, no TZ.
+ */
+export function isoWeekStr(dateStr: string): { week: number; year: number } {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  // The Thursday of the week decides which year the week belongs to.
+  const thursday = new Date(Date.UTC(y, m - 1, d));
+  thursday.setUTCDate(thursday.getUTCDate() + 3 - ((thursday.getUTCDay() + 6) % 7));
+  const year = thursday.getUTCFullYear();
+  const firstThursday = new Date(Date.UTC(year, 0, 4));
+  firstThursday.setUTCDate(firstThursday.getUTCDate() + 3 - ((firstThursday.getUTCDay() + 6) % 7));
+  const week = 1 + Math.round((thursday.getTime() - firstThursday.getTime()) / (7 * 86_400_000));
+  return { week, year };
+}

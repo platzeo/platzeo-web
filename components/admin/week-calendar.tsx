@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { localDateStr, cn } from "@/lib/utils";
-import { minuteOfDayInTz, todayAsLocalDate, todayStr as restaurantToday } from "@/lib/dates";
+import { isoWeekStr, minuteOfDayInTz, todayAsLocalDate, todayStr as restaurantToday } from "@/lib/dates";
 import { useAdminStore } from "@/lib/store";
 import type { ReservationStatus } from "@/lib/types";
 
@@ -291,14 +291,9 @@ export function WeekCalendar({ date, onDateChange }: WeekCalendarProps = {}) {
     const d = weekDates[0];
     const monthName = new Intl.DateTimeFormat("de-DE", { month: "long" }).format(d);
     const year = d.getFullYear();
-    // ISO week number
-    const jan4 = new Date(d.getFullYear(), 0, 4);
-    const dayOfYear = Math.floor(
-      (d.getTime() - new Date(d.getFullYear(), 0, 1).getTime()) / 86400000,
-    );
-    const weekNum = Math.ceil(
-      ((d.getTime() - jan4.getTime()) / 86400000 + jan4.getDay() + 1) / 7,
-    );
+    // ISO week number of the Monday shown. The old formula was one week low
+    // in every year whose 4 January is a Sunday (2026) and wrong around New Year.
+    const weekNum = isoWeekStr(localDateStr(d)).week;
     return `${monthName} ${year} - KW ${weekNum}`;
   }, [weekDates]);
 

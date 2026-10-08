@@ -10,6 +10,7 @@ import {
   eachDayStr,
   fromDateTimeLocalValue,
   isDateStr,
+  isoWeekStr,
   timeStrInTz,
   toDateTimeLocalValue,
   todayAsLocalDate,
@@ -158,6 +159,57 @@ describe("zonedDayRange", () => {
       expect(inProcessTz(tz, () => zonedDayRange("2026-10-25").end.toISOString()), tz).toBe(
         "2026-10-25T23:00:00.000Z",
       );
+    }
+  });
+});
+
+describe("isoWeekStr", () => {
+  it("gives the calendar week of ordinary days", () => {
+    expect(isoWeekStr("2026-10-05")).toEqual({ week: 41, year: 2026 }); // Monday
+    expect(isoWeekStr("2026-10-08")).toEqual({ week: 41, year: 2026 }); // Thursday
+    expect(isoWeekStr("2026-10-11")).toEqual({ week: 41, year: 2026 }); // Sunday
+    expect(isoWeekStr("2026-10-12")).toEqual({ week: 42, year: 2026 });
+    expect(isoWeekStr("2025-10-06")).toEqual({ week: 41, year: 2025 });
+  });
+
+  it("is right in 2026, whose 4 January is a Sunday", () => {
+    // The week calendar's old formula was one week low all through such a year.
+    expect(isoWeekStr("2026-01-01")).toEqual({ week: 1, year: 2026 });
+    expect(isoWeekStr("2026-01-04")).toEqual({ week: 1, year: 2026 });
+    expect(isoWeekStr("2026-01-05")).toEqual({ week: 2, year: 2026 });
+    expect(isoWeekStr("2026-03-30")).toEqual({ week: 14, year: 2026 });
+  });
+
+  it("assigns the days around New Year to the week's own year", () => {
+    expect(isoWeekStr("2024-12-30")).toEqual({ week: 1, year: 2025 });
+    expect(isoWeekStr("2025-12-28")).toEqual({ week: 52, year: 2025 });
+    expect(isoWeekStr("2025-12-29")).toEqual({ week: 1, year: 2026 });
+    expect(isoWeekStr("2026-12-28")).toEqual({ week: 53, year: 2026 });
+    expect(isoWeekStr("2027-01-03")).toEqual({ week: 53, year: 2026 });
+    expect(isoWeekStr("2027-01-04")).toEqual({ week: 1, year: 2027 });
+    expect(isoWeekStr("2021-01-03")).toEqual({ week: 53, year: 2020 });
+  });
+
+  it("counts every Monday of 2026 and 2027 one up from the week before", () => {
+    let previous = isoWeekStr("2025-12-29");
+    for (let monday = "2026-01-05"; monday <= "2027-12-27"; monday = addDaysStr(monday, 7)) {
+      const current = isoWeekStr(monday);
+      const expected =
+        current.year === previous.year ? { week: previous.week + 1, year: previous.year } : { week: 1, year: previous.year + 1 };
+      expect(current, monday).toEqual(expected);
+      previous = current;
+    }
+    expect(previous).toEqual({ week: 52, year: 2027 });
+  });
+
+  it("does not move at the clock changes or with the process zone", () => {
+    for (const tz of PROCESS_ZONES) {
+      inProcessTz(tz, () => {
+        expect(isoWeekStr("2026-03-29"), tz).toEqual({ week: 13, year: 2026 }); // Sunday
+        expect(isoWeekStr("2026-03-30"), tz).toEqual({ week: 14, year: 2026 }); // Monday
+        expect(isoWeekStr("2026-10-25"), tz).toEqual({ week: 43, year: 2026 }); // Sunday
+        expect(isoWeekStr("2026-10-26"), tz).toEqual({ week: 44, year: 2026 }); // Monday
+      });
     }
   });
 });
