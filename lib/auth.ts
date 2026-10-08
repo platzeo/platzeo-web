@@ -321,8 +321,10 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
           .limit(1);
 
         if (!user) {
-          if (!heldUp) return null;
+          // Compare against a decoy in both cases, so that an address without
+          // an account takes as long to refuse as one with (S2LO-3).
           await bcrypt.compare(password, await decoyPasswordHash());
+          if (!heldUp) return null;
           throw new ConfirmLoginByMail();
         }
 

@@ -129,6 +129,9 @@ export async function POST(request: NextRequest) {
   }
 
   if (!account || !account.passwordHash) {
+    // Compare against a decoy, so that an address without an account (or
+    // without a password) takes as long to refuse as a wrong password (S2LO-3).
+    await bcrypt.compare(parsed.data.password, await decoyPasswordHash());
     return Response.json({ error: "invalid_credentials" }, { status: 401 });
   }
 
