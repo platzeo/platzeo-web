@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSession, signOut } from "next-auth/react";
@@ -23,6 +23,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useAccess } from "@/components/access-provider";
 import { PLATFORM_NAV, mayOpen } from "@/lib/permissions/navigation";
+import { NAVIGATION_HELD_EVENT } from "@/lib/use-unsaved-changes";
 
 // Entries, labels and the permission each needs come from
 // lib/permissions/navigation.ts; this file only adds the icons.
@@ -48,6 +49,15 @@ export function PlatformSidebar() {
     (entry) => ({ ...entry, icon: NAV_ICONS[entry.href] ?? Store }),
   );
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // A form with unsaved changes holds a click on a link back and asks first.
+  // The link's own handler never runs then: close the menu here, or it stays
+  // open over the question and the form (S2PP-2).
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const close = () => setSidebarOpen(false);
+    window.addEventListener(NAVIGATION_HELD_EVENT, close);
+    return () => window.removeEventListener(NAVIGATION_HELD_EVENT, close);
+  }, [sidebarOpen]);
 
   return (
     <>

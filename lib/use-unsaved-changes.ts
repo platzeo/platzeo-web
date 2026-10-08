@@ -13,6 +13,13 @@ import { useRouter } from "next/navigation";
  * `pendingHref`; the page shows its own question and then calls `leave()` or
  * `stay()`.
  */
+/**
+ * Sent on `window` when a click on a link was held back. The link's own click
+ * handler does not run then, so a menu that closes itself on a click stayed
+ * open behind the question (S2PP-2). The menus listen for this and close.
+ */
+export const NAVIGATION_HELD_EVENT = "platzeo:navigation-held";
+
 export function useUnsavedChanges(dirty: boolean) {
   const router = useRouter();
   const [pendingHref, setPendingHref] = useState<string | null>(null);
@@ -48,6 +55,7 @@ export function useUnsavedChanges(dirty: boolean) {
       if (url.pathname === here.pathname && url.search === here.search) return; // #anchor
       e.preventDefault();
       e.stopPropagation();
+      window.dispatchEvent(new Event(NAVIGATION_HELD_EVENT));
       setPendingHref(url.pathname + url.search + url.hash);
     }
 

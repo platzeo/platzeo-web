@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { useAdminStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { NAVIGATION_HELD_EVENT } from "@/lib/use-unsaved-changes";
 import { useAccess } from "@/components/access-provider";
 import { RestaurantSwitcher } from "@/components/admin/restaurant-switcher";
 import { useRoleContext } from "@/components/admin/access/role-context";
@@ -126,9 +127,14 @@ export function Sidebar() {
         first.focus();
       }
     };
+    // A form with unsaved changes holds a click on a link back and asks
+    // first; the link's own handler never runs then, so the menu closes here.
+    const onHeld = () => setSidebarOpen(false);
     document.addEventListener("keydown", onKey);
+    window.addEventListener(NAVIGATION_HELD_EVENT, onHeld);
     return () => {
       document.removeEventListener("keydown", onKey);
+      window.removeEventListener(NAVIGATION_HELD_EVENT, onHeld);
       previous?.focus?.({ preventScroll: true });
     };
   }, [sidebarOpen, setSidebarOpen]);
