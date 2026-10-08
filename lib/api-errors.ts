@@ -57,6 +57,14 @@ export const API_ERRORS = {
   // ── Settings, uploads, restaurant ─────────────────────────────────
 
   // ── Platform (app/api/platform) ───────────────────────────────────
+  PLAN_FOLLOWS_SUBSCRIPTION: { status: 409, error: "Diese Organisation hat ein laufendes Abonnement. Der Tarif folgt dem Abonnement und wird auf der Abrechnungsseite der Organisation gewechselt." },
+  PLAN_BELONGS_TO_ORGANISATION: { status: 409, error: "Der Tarif gehört zur Organisation des Restaurants und wird dort geändert." },
+  ORGANISATION_HAS_RESTAURANTS: { status: 409, error: "Die Organisation hat noch Restaurants. Bitte verschieben oder löschen Sie zuerst alle Restaurants." },
+  ORGANISATION_HAS_SUBSCRIPTION: { status: 409, error: "Die Organisation hat ein laufendes Abonnement. Bitte beenden Sie zuerst das Abonnement." },
+  RESTAURANT_LIMIT_REACHED: { status: 409, error: "Der Tarif der Organisation umfasst kein weiteres Restaurant." },
+  DOMAIN_TAKEN: { status: 409, error: "Diese Domain wird bereits von einem anderen Restaurant verwendet." },
+  DOMAIN_RESERVED: { status: 400, error: "Diese Domain gehört zu Platzeo und kann nicht als eigene Domain eingetragen werden." },
+  DOC_CATEGORY_HAS_ARTICLES: { status: 409, error: "Die Kategorie enthält noch Artikel. Bitte verschieben oder löschen Sie diese zuerst." },
 } as const satisfies Record<string, ErrorDef>;
 
 export type ApiErrorCode = keyof typeof API_ERRORS;
