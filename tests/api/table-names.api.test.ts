@@ -16,7 +16,9 @@ let home: OwnedRestaurant;
 let other: OwnedRestaurant;
 let owner: CookieJar;
 
-const TAKEN = "Es gibt bereits einen Tisch mit dem Namen „T1“. Bitte wählen Sie einen anderen Namen.";
+/** The sentence names the table as it was typed. */
+const taken = (name: string) =>
+  `Es gibt bereits einen Tisch mit dem Namen „${name.trim()}“. Bitte wählen Sie einen anderen Namen.`;
 const newTable = (name: string) => ({ name, areaId: null, minCapacity: 2, maxCapacity: 4 });
 const namesOf = async (restaurantId: string) =>
   (await db.select({ name: schema.tables.name }).from(schema.tables).where(eq(schema.tables.restaurantId, restaurantId)))
@@ -39,8 +41,8 @@ describe("POST /api/admin/tables", () => {
     expect(res.status, res.body).toBe(409);
     const body = res.json<Refusal>();
     expect(body.code).toBe("TABLE_NAME_TAKEN");
-    expect(body.error).toBe(TAKEN);
-    expect(body.errors).toEqual({ name: TAKEN });
+    expect(body.error).toBe(taken(name));
+    expect(body.errors).toEqual({ name: taken(name) });
     expect(await namesOf(home.restaurant.id)).toEqual(["T1", "T2", "T3"]);
   });
 
