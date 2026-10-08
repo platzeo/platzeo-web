@@ -250,6 +250,8 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p("POST", `${A}/team`, "staff.manage"),
   ...p(["PATCH", "DELETE"], `${A}/team/[userId]`, "staff.manage"),
   ...p("POST", `${A}/team/[userId]/resend-invite`, "staff.manage"),
+  ...p("DELETE", `${A}/team/invitations/[id]`, "staff.manage"),
+  ...p("POST", `${A}/team/invitations/[id]/resend`, "staff.manage"),
 
   ...p(["POST", "DELETE"], `${A}/upload`, "settings.booking_page"),
 

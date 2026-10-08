@@ -1,6 +1,4 @@
-import bcrypt from "bcryptjs";
-import crypto from "crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import {
@@ -10,7 +8,6 @@ import {
   userRestaurants,
   users,
 } from "@/lib/db/schema";
-import { findUserByEmail, isUniqueViolation, sendInviteToUser } from "@/lib/account";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { authorize } from "@/lib/permissions/authorize";
 import { apiError, validationError } from "@/lib/api-errors";
@@ -28,11 +25,22 @@ import {
   permissionsOfChoice,
   resolveRoleChoice,
 } from "@/lib/permissions/team";
+import {
+  createInvitation,
+  invitationPermissions,
+  invitationRoleLabel,
+  invitationState,
+  isMemberAddress,
+  listInvitations,
+  mailInvitation,
+  pruneInvitations,
+} from "@/lib/team-invitations";
 
 /**
  * GET /api/admin/team
- * The people who work in the active restaurant, with their role there, and
- * the roles the caller may hand out.
+ * The people who work in the active restaurant, with their role there, the
+ * invitations that are open, expired or declined, and the roles the caller
+ * may hand out.
  */
 export async function GET() {
   const ctx = await authorize("staff.read");
@@ -107,9 +115,39 @@ export async function GET() {
     };
   });
 
+  // Old answers and long-dead links are not kept (they name people who may
+  // never have had anything to do with the restaurant).
+  await pruneInvitations(ctx.restaurantId).catch(() => undefined);
+  const invitationRows = await listInvitations(ctx.restaurantId);
+  const inviterIds = [...new Set(invitationRows.map((i) => i.invitedBy).filter((id): id is string => !!id))];
+  const inviters = inviterIds.length
+    ? await db
+        .select({ id: users.id, firstName: users.firstName, lastName: users.lastName, email: users.email })
+        .from(users)
+        .where(inArray(users.id, inviterIds))
+    : [];
+  const inviterName = new Map(inviters.map((u) => [u.id, personName(u)]));
+  const invitations = invitationRows.map((i) => ({
+    id: i.id,
+    firstName: i.firstName,
+    lastName: i.lastName,
+    email: i.email,
+    role: i.customRoleId ? "custom" : i.role,
+    roleLabel: invitationRoleLabel(i),
+    customRole: i.customRoleId ? { id: i.customRoleId, name: i.customRoleName ?? "" } : null,
+    // "pending", "expired" or "declined".
+    state: invitationState(i),
+    sentAt: i.sentAt,
+    expiresAt: i.expiresAt,
+    respondedAt: i.respondedAt,
+    invitedBy: i.invitedBy ? (inviterName.get(i.invitedBy) ?? null) : null,
+    manageable: mayManage && missingFrom(invitationPermissions(i), ctx.permissions).length === 0,
+  }));
+
   const custom = await listCustomRoles(ctx.restaurantId);
   return Response.json({
     members,
+    invitations,
     roles: describeAssignableRoles(ctx.permissions),
     customRoles: custom.map((c) => ({
       id: c.id,
@@ -138,18 +176,17 @@ const inviteSchema = z.object({
 
 /**
  * POST /api/admin/team   { firstName, lastName, email, role | customRoleId }
- * Add somebody to the active restaurant. A new address gets an account and an
- * invitation mail; an address that already has an account is attached with
- * the chosen role. The caller can only hand out a role whose permissions they
- * hold themselves.
+ * Invite somebody into the active restaurant. Always the same: a pending
+ * invitation and one mail, whether or not the address has an account. The
+ * membership (and, without an account, the account) exists once the person
+ * has accepted (app/api/auth/team-invitation). The caller can only offer a
+ * role whose permissions they hold themselves.
  */
 export async function POST(request: Request) {
   const ctx = await authorize("staff.manage");
   if (ctx instanceof Response) return ctx;
 
-  // Adding somebody tells the caller whether an address has an account
-  // (the person then shows up in the team). Keep that from being used to
-  // probe addresses in bulk.
+  // Every invitation mails a stranger; keep that from being done in bulk.
   const limit = await rateLimitDb(`team-invite:${ctx.user.id}`, 30, 60 * 60 * 1000);
   if (!limit.ok) {
     return apiError("RATE_LIMITED", {
@@ -175,93 +212,50 @@ export async function POST(request: Request) {
   if (denied) return denied;
 
   const columns = membershipColumns(choice);
-  // The role as the audit entry names it.
+  // The role as the audit entry and the mail name it.
   const roleName = choice.kind === "custom" ? choice.name : roleLabel(choice.role);
-  const existing = await findUserByEmail(data.email);
 
-  if (existing) {
-    const [already] = await db
-      .select({ userId: userRestaurants.userId })
-      .from(userRestaurants)
-      .where(
-        and(
-          eq(userRestaurants.userId, existing.id),
-          eq(userRestaurants.restaurantId, ctx.restaurantId),
-        ),
-      )
-      .limit(1);
-    if (already) {
-      return Response.json(
-        { error: "Diese Person gehört bereits zum Team.", code: "ALREADY_MEMBER" },
-        { status: 409 },
-      );
-    }
-    const [added] = await db
-      .insert(userRestaurants)
-      .values({ userId: existing.id, restaurantId: ctx.restaurantId, ...columns })
-      .onConflictDoNothing()
-      .returning({ userId: userRestaurants.userId });
-    // Nothing is recorded when a parallel request added the person first.
-    if (added) {
-      await recordEvent(ctx, {
-        action: "team.member.added",
-        entity: { type: "user", id: existing.id, label: personName(existing) },
-        changes: change("role", null, roleName),
-      });
-    }
-    // The name on file stays; the caller only supplied it for a new account.
-    return Response.json(
-      { userId: existing.id, email: existing.email, created: false, emailSent: false },
-      { status: 201 },
-    );
+  // The team list shows every member with their address, so this tells the
+  // caller nothing new. Whether the address has an account anywhere else is
+  // never looked at here.
+  if (await isMemberAddress(ctx.restaurantId, data.email)) {
+    return apiError("ALREADY_MEMBER");
   }
 
-  // The real password is set through the invitation link.
-  const placeholderHash = await bcrypt.hash(crypto.randomUUID(), 12);
-  let created: { id: string; email: string; firstName: string };
-  try {
-    created = await db.transaction(async (tx) => {
-      const [user] = await tx
-        .insert(users)
-        .values({
-          firstName: data.firstName,
-          lastName: data.lastName,
-          email: data.email,
-          passwordHash: placeholderHash,
-          // The account role only matters above the restaurant. It mirrors
-          // the first membership so older screens show something sensible.
-          role: columns.role,
-          orgId: ctx.organisationId,
-        })
-        .returning({ id: users.id, email: users.email, firstName: users.firstName });
-      await tx
-        .insert(userRestaurants)
-        .values({ userId: user.id, restaurantId: ctx.restaurantId, ...columns });
-      await recordEvent(
-        ctx,
-        {
-          action: "team.member.added",
-          entity: { type: "user", id: user.id, label: `${data.firstName} ${data.lastName}` },
-          changes: change("role", null, roleName),
-          meta: { invited: true },
-        },
-        tx,
-      );
-      return user;
+  const invitation = await db.transaction(async (tx) => {
+    const created = await createInvitation(tx, {
+      restaurantId: ctx.restaurantId,
+      email: data.email,
+      firstName: data.firstName,
+      lastName: data.lastName,
+      role: columns.role,
+      customRoleId: columns.customRoleId,
+      invitedBy: ctx.user.id,
     });
-  } catch (err) {
-    if (isUniqueViolation(err)) {
-      return Response.json(
-        { error: "Diese Person gehört bereits zum Team.", code: "ALREADY_MEMBER" },
-        { status: 409 },
-      );
-    }
-    throw err;
-  }
+    if (!created) return null;
+    await recordEvent(
+      ctx,
+      {
+        action: "team.invitation.sent",
+        entity: { type: "invitation", id: created.id, label: `${data.firstName} ${data.lastName}` },
+        changes: change("role", null, roleName),
+      },
+      tx,
+    );
+    return created;
+  });
+  if (!invitation) return apiError("ALREADY_INVITED");
 
-  const emailSent = await sendInviteToUser(created);
+  const emailSent = await mailInvitation({
+    email: data.email,
+    firstName: data.firstName,
+    restaurantName: ctx.restaurant.name,
+    roleName,
+    inviterName: personName(ctx.user),
+    url: invitation.url,
+  });
   return Response.json(
-    { userId: created.id, email: created.email, created: true, emailSent },
+    { invitationId: invitation.id, email: data.email, expiresAt: invitation.expiresAt, emailSent },
     { status: 201 },
   );
 }

@@ -116,13 +116,16 @@ describe("limits that are counted in the database", () => {
     expect(invited.status, invited.body).toBeLessThan(300);
     expect(await limitRow(`team-invite:${owner.id}`)).toMatchObject({ count: 1 });
 
-    const [member] = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, email));
+    // An invitation, not an account: sending it again is counted per invitation.
+    const invitationId = invited.json<{ invitationId: string }>().invitationId;
     const statuses: number[] = [];
     for (let i = 0; i < 4; i++) {
-      statuses.push((await request(`/api/admin/team/${member.id}/resend-invite`, { method: "POST", jar: ownerJar })).status);
+      statuses.push(
+        (await request(`/api/admin/team/invitations/${invitationId}/resend`, { method: "POST", jar: ownerJar })).status,
+      );
     }
     expect(statuses).toEqual([200, 200, 200, 429]);
-    expect(await limitRow(`team-reinvite:${member.id}`)).toMatchObject({ count: 4 });
+    expect(await limitRow(`team-reinvite:${invitationId}`)).toMatchObject({ count: 4 });
   });
 
   it("changing the own password and the own login address", async () => {

@@ -34,8 +34,26 @@ export type TeamMember = {
   manageable: boolean;
 };
 
+/** An invitation that was not accepted (yet): open, run out or declined. */
+export type TeamInvitation = {
+  id: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  role: string;
+  roleLabel: string;
+  customRole: { id: string; name: string } | null;
+  state: "pending" | "expired" | "declined";
+  sentAt: string;
+  expiresAt: string;
+  respondedAt: string | null;
+  invitedBy: string | null;
+  manageable: boolean;
+};
+
 export type TeamData = {
   members: TeamMember[];
+  invitations: TeamInvitation[];
   roles: BuiltInRoleOption[];
   customRoles: CustomRoleOption[];
 };
@@ -47,12 +65,32 @@ function fullName(m: Pick<TeamMember, "firstName" | "lastName">): string {
   return `${m.firstName} ${m.lastName}`.trim();
 }
 
+const DAY_TIME = new Intl.DateTimeFormat("de-DE", {
+  weekday: "short",
+  day: "2-digit",
+  month: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Europe/Berlin",
+});
+
+/** "Sa., 11.10., 14:32 Uhr" */
+function dayTime(iso: string | null): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? "" : `${DAY_TIME.format(date)} Uhr`;
+}
+
 function devicesText(count: number): string {
   if (count === 0) return "kein Gerät";
   return count === 1 ? "1 Gerät" : `${count} Geräte`;
 }
 
-type Open = { userId: string; what: "role" | "remove" } | { userId: null; what: "invite" } | null;
+type Open =
+  | { userId: string; what: "role" | "remove" }
+  | { userId: null; what: "invite" }
+  | { userId: null; what: "withdraw"; invitationId: string }
+  | null;
 
 export function TeamPage() {
   const { can, overview } = useAccess();
@@ -170,7 +208,7 @@ export function TeamPage() {
             {data.members.length === 0 && (
               <Muted className="mt-8">
                 In diesem Restaurant ist noch niemand im Team.
-                {mayManage ? " Laden Sie die erste Person ein." : ""}
+                {mayManage && data.invitations.length === 0 ? " Laden Sie die erste Person ein." : ""}
               </Muted>
             )}
             <ul className="mt-8" aria-label="Teammitglieder">
@@ -183,7 +221,7 @@ export function TeamPage() {
                   lastOwner={owners.length === 1 && owners[0].userId === member.userId}
                   showDevicesLink={can("devices.read")}
                   restaurantName={restaurantName}
-                  open={open?.userId === member.userId ? open.what : null}
+                  open={open && open.userId === member.userId ? open.what : null}
                   onOpen={(what) => {
                     setMessage(null);
                     setOpen(what ? { userId: member.userId, what } : null);
@@ -197,10 +235,194 @@ export function TeamPage() {
                 />
               ))}
             </ul>
+
+            {data.invitations.length > 0 && (
+              <section className="mt-12" aria-labelledby="team-invitations">
+                <SectionTitle id="team-invitations">Einladungen</SectionTitle>
+                <Muted className="mt-1 max-w-xl">
+                  Eingeladene Personen gehören erst zum Team, wenn sie die Einladung angenommen haben. Der
+                  Link in der E-Mail gilt 72 Stunden.
+                </Muted>
+                <ul className="mt-4" aria-label="Einladungen">
+                  {data.invitations.map((invitation) => (
+                    <InvitationRow
+                      key={invitation.id}
+                      invitation={invitation}
+                      mayManage={mayManage}
+                      asking={open?.what === "withdraw" && open.invitationId === invitation.id}
+                      onAsk={(ask) => {
+                        setMessage(null);
+                        setOpen(ask ? { userId: null, what: "withdraw", invitationId: invitation.id } : null);
+                      }}
+                      onDone={async (text) => {
+                        closePanel();
+                        setMessage({ tone: "neutral", text });
+                        await load();
+                      }}
+                    />
+                  ))}
+                </ul>
+              </section>
+            )}
           </>
         )}
       </div>
     </SettingsShell>
+  );
+}
+
+// ── One invitation ───────────────────────────────────────────────────
+
+function InvitationRow({
+  invitation,
+  mayManage,
+  asking,
+  onAsk,
+  onDone,
+}: {
+  invitation: TeamInvitation;
+  mayManage: boolean;
+  asking: boolean;
+  onAsk: (ask: boolean) => void;
+  onDone: (text: string) => Promise<void>;
+}) {
+  const name = fullName(invitation);
+  const resend = useAccessAction();
+  const withdraw = useAccessAction();
+  const withdrawButton = useRef<HTMLButtonElement>(null);
+  const declined = invitation.state === "declined";
+
+  let status: { text: string; color: string };
+  if (invitation.state === "pending") {
+    status = {
+      text: `Einladung offen, gültig bis ${dayTime(invitation.expiresAt)}.`,
+      color: "var(--color-status-pending)",
+    };
+  } else if (invitation.state === "expired") {
+    status = {
+      text: `Einladung abgelaufen am ${dayTime(invitation.expiresAt)}. Der Link aus der E-Mail gilt nicht mehr.`,
+      color: "var(--color-error)",
+    };
+  } else {
+    status = {
+      text: `Einladung abgelehnt${invitation.respondedAt ? ` am ${dayTime(invitation.respondedAt)}` : ""}.`,
+      color: "var(--color-error)",
+    };
+  }
+
+  // Why this row has no buttons, said before the server would refuse.
+  const fixed =
+    mayManage && !invitation.manageable
+      ? "Die Rolle dieser Einladung hat mehr Rechte als Sie. Sie können die Einladung nicht ändern."
+      : null;
+  const actions = mayManage && invitation.manageable;
+  const sent = dayTime(invitation.sentAt);
+
+  return (
+    <li className="border-t border-[var(--color-surface-container)] py-4 first:border-t-0">
+      <div className="grid grid-cols-1 gap-x-6 gap-y-2 md:grid-cols-[minmax(0,5fr)_minmax(0,3fr)_minmax(0,2fr)]">
+        <div className="min-w-0">
+          <p className="break-words text-sm font-semibold text-[var(--color-on-surface)]">{name}</p>
+          <p className="break-all text-sm text-[var(--color-on-surface-variant)]">{invitation.email}</p>
+          <p className="mt-1 text-sm" style={{ color: status.color }}>
+            {status.text}
+          </p>
+        </div>
+        <div className="min-w-0">
+          <p className="break-words text-sm text-[var(--color-on-surface)]">
+            <span className="md:sr-only">Rolle: </span>
+            {invitation.roleLabel}
+          </p>
+          {invitation.customRole && (
+            <p className="text-xs text-[var(--color-on-surface-variant)]">Eigene Rolle</p>
+          )}
+        </div>
+        <div className="min-w-0 break-words text-sm text-[var(--color-on-surface-variant)]">
+          {invitation.invitedBy ? `Eingeladen von ${invitation.invitedBy}` : "Eingeladen"}
+          {sent ? `, gesendet ${sent}` : ""}
+        </div>
+      </div>
+
+      {fixed && (
+        <p className="mt-2 max-w-2xl text-xs leading-relaxed text-[var(--color-on-surface-variant)]">{fixed}</p>
+      )}
+
+      {actions && !asking && (
+        <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1">
+          <TextAction
+            disabled={resend.pending}
+            aria-label={`Einladung an ${name} erneut senden`}
+            onClick={async () => {
+              const ok = await resend.run(() =>
+                accessRequest(`/api/admin/team/invitations/${invitation.id}/resend`, { method: "POST" }),
+              );
+              if (ok !== undefined) {
+                await onDone(
+                  `Die Einladung wurde erneut an ${invitation.email} gesendet. Der neue Link gilt 72 Stunden, der alte nicht mehr.`,
+                );
+              }
+            }}
+          >
+            {resend.pending ? "Wird gesendet …" : declined ? "Erneut einladen" : "Erneut senden"}
+          </TextAction>
+          <TextAction
+            ref={withdrawButton}
+            destructive
+            aria-label={declined ? `Einladung an ${name} aus der Liste entfernen` : `Einladung an ${name} zurückziehen`}
+            onClick={() => onAsk(true)}
+          >
+            {declined ? "Entfernen" : "Zurückziehen"}
+          </TextAction>
+        </div>
+      )}
+      <InlineError message={resend.error} className="mt-2" />
+
+      {asking && actions && (
+        <InlinePanel
+          title={declined ? `Einladung an ${name} entfernen?` : `Einladung an ${name} zurückziehen?`}
+          className="mt-3"
+        >
+          <p className="max-w-2xl text-sm leading-relaxed text-[var(--color-on-surface)]">
+            {declined
+              ? "Der Eintrag verschwindet aus dieser Liste. Sie können die Person später neu einladen."
+              : "Der Link aus der E-Mail funktioniert danach nicht mehr. Wer ihn öffnet, liest, dass die Einladung zurückgezogen wurde. Es wird kein Zugang angelegt."}
+          </p>
+          <InlineError message={withdraw.error} className="mt-3" />
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button
+              variant="destructive"
+              disabled={withdraw.pending}
+              className={FOCUS}
+              onClick={async () => {
+                const ok = await withdraw.run(() =>
+                  accessRequest(`/api/admin/team/invitations/${invitation.id}`, { method: "DELETE" }),
+                );
+                if (ok !== undefined) {
+                  await onDone(
+                    declined
+                      ? `Die Einladung an ${invitation.email} wurde aus der Liste entfernt.`
+                      : `Die Einladung an ${invitation.email} wurde zurückgezogen.`,
+                  );
+                }
+              }}
+            >
+              {withdraw.pending ? "Einen Moment …" : declined ? "Aus der Liste entfernen" : "Einladung zurückziehen"}
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={withdraw.pending}
+              className={FOCUS}
+              onClick={() => {
+                onAsk(false);
+                window.setTimeout(() => withdrawButton.current?.focus(), 0);
+              }}
+            >
+              Abbrechen
+            </Button>
+          </div>
+        </InlinePanel>
+      )}
+    </li>
   );
 }
 
@@ -267,13 +489,13 @@ function MemberRow({
           <p className="break-all text-sm text-[var(--color-on-surface-variant)]">{member.email}</p>
           {member.pendingInvite && !member.inviteExpired && (
             <p className="mt-1 text-sm text-[var(--color-status-pending)]">
-              Einladung offen: Die Person hat noch kein Passwort festgelegt.
+              Konto noch nicht aktiviert: Die Person hat noch kein Passwort festgelegt.
             </p>
           )}
           {member.inviteExpired && (
             <p className="mt-1 text-sm text-[var(--color-error)]">
-              Einladung abgelaufen: Der Link aus der E-Mail gilt nicht mehr. Bitte senden Sie die
-              Einladung erneut.
+              Konto noch nicht aktiviert, und der Link aus der E-Mail gilt nicht mehr. Bitte senden Sie
+              ihn erneut.
             </p>
           )}
         </div>
@@ -310,17 +532,17 @@ function MemberRow({
           {member.pendingInvite && (
             <TextAction
               disabled={resend.pending}
-              aria-label={`Einladung an ${name} erneut senden`}
+              aria-label={`Link zum Aktivieren erneut an ${name} senden`}
               onClick={async () => {
                 const ok = await resend.run(() =>
                   accessRequest(`/api/admin/team/${member.userId}/resend-invite`, { method: "POST" }),
                 );
                 if (ok !== undefined) {
-                  onMessage(`Die Einladung wurde erneut an ${member.email} gesendet.`);
+                  onMessage(`Der Link zum Aktivieren des Kontos wurde erneut an ${member.email} gesendet.`);
                 }
               }}
             >
-              {resend.pending ? "Wird gesendet …" : "Einladung erneut senden"}
+              {resend.pending ? "Wird gesendet …" : "Link zum Aktivieren erneut senden"}
             </TextAction>
           )}
           <TextAction
@@ -474,7 +696,7 @@ function RemoveMember({
 
 // ── Invite ───────────────────────────────────────────────────────────
 
-type InviteResult = { userId: string; email: string; created: boolean; emailSent: boolean };
+type InviteResult = { invitationId: string; email: string; expiresAt: string; emailSent: boolean };
 
 function InviteForm({
   data,
@@ -531,20 +753,17 @@ function InviteForm({
             }),
           );
           if (!result) return;
-          if (!result.created) {
+          // The same answer for every address: whether it has a Platzeo
+          // account is the invited person's business, not the inviter's.
+          if (result.emailSent) {
             await onDone({
               tone: "neutral",
-              text: `${email} hat bereits ein Platzeo-Konto und gehört jetzt zum Team von ${restaurantName}. Es wurde keine Einladung gesendet; die Person meldet sich mit ihrem bisherigen Passwort an.`,
-            });
-          } else if (result.emailSent) {
-            await onDone({
-              tone: "neutral",
-              text: `Die Einladung wurde an ${email} gesendet. Über den Link in der E-Mail legt die Person ihr Passwort fest.`,
+              text: `Die Einladung wurde an ${email} gesendet. Die Person gehört zum Team von ${restaurantName}, sobald sie die Einladung über den Link in der E-Mail angenommen hat. Der Link gilt 72 Stunden.`,
             });
           } else {
             await onDone({
               tone: "warning",
-              text: `Das Konto für ${email} wurde angelegt, aber die Einladung konnte nicht gesendet werden. Bitte senden Sie sie in der Liste erneut.`,
+              text: `Die Einladung für ${email} ist angelegt, aber die E-Mail konnte nicht gesendet werden. Bitte senden Sie sie unter „Einladungen“ erneut.`,
             });
           }
         }}
@@ -573,7 +792,7 @@ function InviteForm({
             value={form.email}
             onChange={(e) => change("email", e.target.value)}
             error={errors.email}
-            hint="An diese Adresse geht der Link, mit dem die Person ihr Passwort festlegt."
+            hint="An diese Adresse geht die Einladung. Die Person nimmt sie über den Link in der E-Mail an oder lehnt sie ab."
             autoComplete="off"
             maxLength={254}
           />

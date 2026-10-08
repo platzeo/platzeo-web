@@ -19,6 +19,7 @@ import { TEST_DATABASE_URL, uniqueEmail } from "../helpers/env";
 import { CRON_SECRET, auditMark, auditOf, auditSince, secretsIn, type AuditRow } from "../helpers/events";
 import { createOwnedRestaurant, createUser, DEFAULT_PASSWORD } from "../helpers/fixtures";
 import { request, type CookieJar } from "../helpers/http";
+import { mailLink, waitForMail } from "../helpers/mailpit";
 import {
   buildRolesWorld,
   createScopedApiKey,
@@ -380,13 +381,32 @@ describe("team, devices, keys: recorded without their secrets", () => {
     ).toEqual([]);
   });
 
-  it("team: added, role changed, removed", async () => {
+  it("team: invited, accepted, role changed, removed", async () => {
     const email = uniqueEmail("neu-im-team");
-    const added = await entriesOf(() =>
+    const invitedEntries = await entriesOf(() =>
       request("/api/admin/team", { jar: owner, json: { firstName: "Nora", lastName: "Neu", email, role: "host" } }),
     );
-    expect(added.map((e) => e.action)).toEqual(["team.member.added"]);
-    expect(added[0]).toMatchObject({ area: "team", entityType: "user", entityLabel: "Nora Neu" });
+    expect(invitedEntries.map((e) => e.action)).toEqual(["team.invitation.sent"]);
+    expect(invitedEntries[0]).toMatchObject({ area: "team", entityType: "invitation", entityLabel: "Nora Neu" });
+    expect(invitedEntries[0].changes).toEqual([{ field: "role", from: null, to: "Empfang" }]);
+
+    // The person accepts through the link of the mail; only then is there a member.
+    const invitation = await waitForMail({ to: email, subject: "Einladung ins Team" });
+    const token = new URL(mailLink(invitation, "/invite/team")).searchParams.get("token")!;
+    const added = await entriesOf(() =>
+      request("/api/auth/team-invitation", {
+        method: "POST",
+        json: { token, action: "accept", password: "Ein-gutes-Passwort-2026" },
+      }),
+    );
+    expect(added.map((e) => e.action)).toEqual(["team.invitation.accepted"]);
+    expect(added[0]).toMatchObject({
+      area: "team",
+      entityType: "user",
+      entityLabel: "Nora Neu",
+      actorName: "Nora Neu",
+      restaurantId: a1,
+    });
     const userId = added[0].entityId!;
 
     const changed = await entriesOf(() =>
@@ -397,7 +417,7 @@ describe("team, devices, keys: recorded without their secrets", () => {
 
     const removed = await entriesOf(() => request(`/api/admin/team/${userId}`, { jar: owner, method: "DELETE" }));
     expect(removed.map((e) => e.action)).toEqual(["team.member.removed"]);
-    expect(secretsIn([...added, ...changed, ...removed], [email])).toEqual([]);
+    expect(secretsIn([...invitedEntries, ...added, ...changed, ...removed], [email, token])).toEqual([]);
   });
 
   it("device: locked with the reason, by whom", async () => {

@@ -74,6 +74,13 @@ export const API_ERRORS = {
   DEVICE_LOCKED: { status: 403, error: "Dieses Gerät wurde gesperrt. Bitte wenden Sie sich an Ihre Restaurantleitung." },
   LOGIN_CODE_INVALID: { status: 401, error: "Dieser Code ist abgelaufen oder wurde bereits verwendet. Bitte erzeugen Sie einen neuen QR-Code." },
   NOT_A_MEMBER: { status: 403, error: "Diese Person gehört nicht mehr zum Team des Restaurants." },
+  ALREADY_MEMBER: { status: 409, error: "Diese Person gehört bereits zum Team." },
+  ALREADY_INVITED: { status: 409, error: "Für diese Adresse gibt es bereits eine Einladung. Sie können sie in der Liste erneut senden oder zurückziehen." },
+  INVITATION_CLOSED: { status: 409, error: "Diese Einladung ist nicht mehr offen. Bitte laden Sie die Seite neu." },
+
+  // ── The own account (app/api/platform/settings) ───────────────────
+  PASSWORD_REQUIRED: { status: 400, error: "Bitte geben Sie Ihr aktuelles Passwort ein, um die E-Mail-Adresse zu ändern." },
+  PASSWORD_WRONG: { status: 400, error: "Aktuelles Passwort ist falsch" },
 
   // ── Settings, uploads, restaurant ─────────────────────────────────
   UPLOAD_REFUSED: { status: 400, error: "Diese Datei kann nicht hochgeladen werden." },
