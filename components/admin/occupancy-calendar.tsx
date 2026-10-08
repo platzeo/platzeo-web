@@ -37,6 +37,13 @@ const RANGES: { value: OccRange; label: string }[] = [
   { value: "month", label: "Monat" },
 ];
 
+/**
+ * Row for reservations that have no table yet: a request for a party larger
+ * than any single table, or a staff entry without one. They used to be
+ * missing from this view altogether.
+ */
+const NO_TABLE_ROW = "__no-table__";
+
 /** Every table a reservation holds: one, or all of a combination. */
 function tablesOf(r: OccReservation): string[] {
   if (r.tableIds && r.tableIds.length > 0) return r.tableIds;
@@ -191,8 +198,10 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
   const resByTable = useMemo(() => {
     const map = new Map<string, OccReservation[]>();
     for (const r of rangeRes) {
-      // A party at combined tables takes every one of them.
-      for (const tableId of tablesOf(r)) {
+      // A party at combined tables takes every one of them; one without a
+      // table goes into a row of its own.
+      const held = tablesOf(r);
+      for (const tableId of held.length > 0 ? held : [NO_TABLE_ROW]) {
         const list = map.get(tableId) || [];
         list.push(r);
         map.set(tableId, list);
@@ -459,7 +468,10 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
 
                   {/* Rows */}
                   <div className="space-y-1.5">
-                    {sortedTables.map((t) => {
+                    {[
+                      ...(resByTable.has(NO_TABLE_ROW) ? [{ id: NO_TABLE_ROW, name: "Ohne Tisch" }] : []),
+                      ...sortedTables,
+                    ].map((t) => {
                       const list = resByTable.get(t.id) || [];
                       return (
                         <div
