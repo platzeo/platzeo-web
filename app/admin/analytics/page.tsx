@@ -413,6 +413,7 @@ function DualLineChart({
   const primaryPts = primaryCoords.map((c) => `${c.x},${c.y}`).join(" ");
   const secondaryPts = secondaryCoords.map((c) => `${c.x},${c.y}`).join(" ");
   const hover = frame.hover !== null ? data[frame.hover] : null;
+  const singleDay = data.length === 1;
 
   return (
     <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
@@ -421,13 +422,30 @@ function DualLineChart({
           {title}
         </h2>
         <div className="flex items-center gap-3 text-xs">
-          {/* The key shows the lines as they are drawn: solid and dashed. */}
+          {/* The key shows the marks as they are drawn: a solid and a dashed
+              line, or, for a single day, a dot and a ring around it. */}
           <span className="flex items-center gap-1.5 text-[var(--color-on-surface-variant)]">
-            <span aria-hidden="true" className="w-4 border-t-2 border-[var(--color-primary)]" />
+            <span
+              aria-hidden="true"
+              data-key="primary"
+              className={
+                singleDay
+                  ? "w-2 h-2 rounded-full bg-[var(--color-primary)]"
+                  : "w-4 border-t-2 border-[var(--color-primary)]"
+              }
+            />
             {primaryLabel}
           </span>
           <span className="flex items-center gap-1.5 text-[var(--color-on-surface-variant)]">
-            <span aria-hidden="true" className="w-4 border-t-2 border-dashed border-[var(--color-status-confirmed)]" />
+            <span
+              aria-hidden="true"
+              data-key="secondary"
+              className={
+                singleDay
+                  ? "w-3 h-3 rounded-full border-2 border-[var(--color-status-confirmed)]"
+                  : "w-4 border-t-2 border-dashed border-[var(--color-status-confirmed)]"
+              }
+            />
             {secondaryLabel}
           </span>
         </div>
@@ -468,8 +486,19 @@ function DualLineChart({
                 {primaryCoords.map((c) => (
                   <circle key={`p${c.x}`} cx={c.x} cy={c.y} r={3.5} fill="var(--color-primary)" />
                 ))}
+                {/* A ring, not a second dot: two dots of the same size look
+                    alike, and at the same value one would hide the other. */}
                 {secondaryCoords.map((c) => (
-                  <circle key={`s${c.x}`} cx={c.x} cy={c.y} r={3.5} fill="var(--color-status-confirmed)" />
+                  <circle
+                    key={`s${c.x}`}
+                    data-series="secondary"
+                    cx={c.x}
+                    cy={c.y}
+                    r={6.5}
+                    fill="none"
+                    stroke="var(--color-status-confirmed)"
+                    strokeWidth={2}
+                  />
                 ))}
               </>
             )}
