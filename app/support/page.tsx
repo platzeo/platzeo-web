@@ -1,160 +1,119 @@
 import Link from "next/link";
-import { Mail, MessageCircle, BookOpen, LifeBuoy } from "lucide-react";
 import {
+  ArrowLink,
+  Item,
   MarketingPageShell,
   PageHeader,
+  Section,
+  textLinkClass,
 } from "@/components/marketing/page-shell";
+import { marketingMetadata } from "@/components/marketing/site";
+import { getPublishedDocTree } from "@/lib/docs";
 import { PLANS } from "@/lib/billing/plans";
 
-export const metadata = {
-  title: "Support - platzeo.de",
+export const metadata = marketingMetadata({
+  title: "Support: Hilfe und Kontakt | platzeo.de",
   description:
-    "Kontakt, Hilfe und Dokumentation für platzeo.de. Wir sind für Sie da.",
-};
+    "So erreichen Sie den Support von platzeo.de: per E-Mail, über die Dokumentation und über die Statusseite.",
+  path: "/support",
+});
+
+// The topics link to help articles, which platform admins can rename or
+// unpublish, so the page looks up what is published on every request.
+export const dynamic = "force-dynamic";
 
 const channels = [
   {
-    icon: Mail,
     title: "E-Mail",
-    description: "Antwort in der Regel innerhalb von 24 Stunden (Mo-Fr).",
+    description: "Antwort in der Regel innerhalb von 24 Stunden (Mo–Fr).",
     href: "mailto:support@platzeo.de",
     cta: "support@platzeo.de",
   },
   {
-    icon: MessageCircle,
-    title: "Live-Chat",
-    description:
-      "Direkter Chat mit unserem Support-Team - in Kürze verfügbar.",
-    href: "#",
-    cta: "Coming Soon",
-    disabled: true,
-  },
-  {
-    icon: BookOpen,
     title: "Dokumentation",
     description: "Die häufigsten Fragen finden Sie in unserer Hilfe.",
     href: "/dokumentation",
     cta: "Zur Dokumentation",
   },
   {
-    icon: LifeBuoy,
     title: "Status",
-    description: "Aktueller Systemstatus und aktuelle Vorfälle im Überblick.",
+    description: "Prüft live, ob platzeo.de gerade erreichbar ist.",
     href: "/status",
     cta: "Status prüfen",
   },
 ];
 
-const topics = [
-  "Mein Restaurant ist nicht erreichbar",
-  "Wie ändere ich meinen Tarif?",
-  "E-Mails an Gäste kommen nicht an",
-  "WordPress-Plugin zeigt leere Seite",
-  "Ich kann mich nicht einloggen",
-  "Wie exportiere ich meine Daten?",
+// Each topic leads to the help article that answers it (`article`, a slug of
+// lib/db/seed-docs.ts) or straight to the page that solves it (`href`).
+const topics: { title: string; article?: string; href?: string }[] = [
+  { title: "Mein Restaurant ist nicht erreichbar", article: "buchungsseite-aktivieren" },
+  { title: "Wie ändere ich meinen Tarif?", article: "billing" },
+  { title: "Wie binde ich die Buchung in meine Website ein?", article: "js-widget" },
+  { title: "WordPress-Plugin zeigt leere Seite", article: "wordpress-plugin" },
+  { title: "Ich kann mich nicht einloggen", href: "/forgot-password" },
+  { title: "Wie exportiere ich meine Daten?", article: "dsgvo-export-loeschung" },
 ];
 
-export default function SupportPage() {
+/** Slugs of the published help articles; empty when they cannot be read. */
+async function publishedArticles(): Promise<Set<string>> {
+  try {
+    const tree = await getPublishedDocTree();
+    return new Set(tree.flatMap((category) => category.articles.map((a) => a.slug)));
+  } catch (err) {
+    console.error("[support] could not load the help articles:", err);
+    return new Set();
+  }
+}
+
+export default async function SupportPage() {
+  const published = await publishedArticles();
+  // A topic whose article is not published falls back to the help index.
+  const topicHref = (t: (typeof topics)[number]) =>
+    t.href ?? (t.article && published.has(t.article) ? `/dokumentation/${t.article}` : "/dokumentation");
+
   return (
     <MarketingPageShell>
       <PageHeader
         title="Wir helfen gern"
-        subtitle="Vier Wege, um schnell eine Antwort zu bekommen. Wählen Sie, was für Sie am besten passt."
+        subtitle="Drei Wege, um schnell eine Antwort zu bekommen. Wählen Sie, was für Sie am besten passt."
       />
 
-      <section className="bg-[var(--color-surface-container-lowest)] py-16">
-        <div className="max-w-5xl mx-auto px-6">
-          <div className="grid md:grid-cols-2 gap-6">
-            {channels.map(({ icon: Icon, title, description, href, cta, disabled }) => {
-              const content = (
-                <>
-                  <Icon className="w-5 h-5 text-[var(--color-primary)]" />
-                  <div>
-                    <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-1">
-                      {title}
-                    </h2>
-                    <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">
-                      {description}
-                    </p>
-                  </div>
-                  {disabled ? (
-                    <span className="inline-block text-[10px] font-bold uppercase tracking-[0.08em] px-2 py-0.5 rounded-full bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)]">
-                      {cta}
-                    </span>
-                  ) : (
-                    <span className="text-sm font-medium text-[var(--color-primary)] group-hover:underline underline-offset-4">
-                      {cta} →
-                    </span>
-                  )}
-                </>
-              );
-
-              if (disabled) {
-                return (
-                  <div
-                    key={title}
-                    className="bg-[var(--color-surface-container-low)] rounded-md p-6 space-y-4 opacity-60 cursor-not-allowed"
-                  >
-                    {content}
-                  </div>
-                );
-              }
-
-              return (
-                <Link
-                  key={title}
-                  href={href}
-                  className="group bg-[var(--color-surface-container-low)] rounded-md p-6 space-y-4 hover:bg-[var(--color-surface-container)] transition-colors"
-                >
-                  {content}
-                </Link>
-              );
-            })}
-          </div>
-        </div>
+      <section className="marketing-gutter grid grid-cols-1 gap-x-8 gap-y-10 pb-[72px] sm:grid-cols-3 lg:pb-32">
+        {channels.map(({ title, description, href, cta }) => (
+          <Item key={title} title={title} as="h2">
+            <p>{description}</p>
+            <ArrowLink href={href} className="break-all">
+              {cta}
+            </ArrowLink>
+          </Item>
+        ))}
       </section>
 
-      <section className="bg-[var(--color-surface-container-low)] py-16">
-        <div className="max-w-3xl mx-auto px-6">
-          <h2 className="font-display text-2xl font-bold text-[var(--color-on-surface)] mb-6">
-            Häufige Themen
-          </h2>
-          <div className="bg-[var(--color-surface-container-lowest)] rounded-md divide-y divide-[var(--color-outline-variant)]/15">
-            {topics.map((t) => (
+      <Section tinted title="Häufige Themen">
+        <ul className="flex flex-col">
+          {topics.map((t) => (
+            <li key={t.title}>
               <Link
-                key={t}
-                href="/dokumentation"
-                className="flex items-center justify-between px-5 py-4 hover:bg-[var(--color-surface-container-low)] transition-colors"
+                href={topicHref(t)}
+                className="flex min-h-12 items-center py-1.5 text-lg font-bold text-[var(--color-on-surface)] underline decoration-[var(--color-outline-variant)] underline-offset-[6px] transition-colors hover:text-[var(--color-primary)] hover:decoration-[var(--color-primary)]"
               >
-                <span className="text-sm text-[var(--color-on-surface)]">
-                  {t}
-                </span>
-                <span className="text-sm text-[var(--color-outline)]">→</span>
+                {t.title}
               </Link>
-            ))}
-          </div>
-        </div>
-      </section>
+            </li>
+          ))}
+        </ul>
+      </Section>
 
-      <section className="bg-[var(--color-surface-container-lowest)] py-16">
-        <div className="max-w-3xl mx-auto px-6 text-center space-y-3">
-          <h2 className="font-display text-xl font-bold text-[var(--color-on-surface)]">
-            Priorisierter Support im {PLANS.kette.name}-Tarif
-          </h2>
-          <p className="text-sm text-[var(--color-on-surface-variant)]">
-            Anfragen von Kunden im {PLANS.kette.name}-Tarif beantworten wir
-            bevorzugt. Schreiben Sie uns von der E-Mail-Adresse Ihres Kontos
-            an{" "}
-            <a
-              href="mailto:support@platzeo.de"
-              className="text-[var(--color-primary)] underline underline-offset-2"
-            >
-              support@platzeo.de
-            </a>
-            .
-          </p>
-        </div>
-      </section>
+      <Section title={`Priorisierter Support im ${PLANS.kette.name}-Tarif`} className="pt-16 lg:pt-28">
+        <p className="max-w-[640px] lg:text-lg">
+          Anfragen von Kunden im {PLANS.kette.name}-Tarif beantworten wir
+          bevorzugt. Schreiben Sie uns von der E-Mail-Adresse Ihres Kontos an{" "}
+          <a href="mailto:support@platzeo.de" className={textLinkClass}>
+            support@platzeo.de
+          </a>
+          .
+        </p>
+      </Section>
     </MarketingPageShell>
   );
 }
