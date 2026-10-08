@@ -147,8 +147,11 @@ export async function POST(request: Request) {
     const done = await db.transaction(async (tx) => {
       if (!(await answerInvitation(tx, invitation.id, "declined", null))) return false;
       await recordEvent(
-        // No account acted here, only the holder of the link.
-        account ? { user: account, via: "invitation" } : { guest: { ...invitee } },
+        // No account acted here, only the holder of the link. The entry is
+        // the same whether or not the address has an account, and carries
+        // the name the inviter typed: the restaurant learns that its
+        // invitation was declined and nothing about an account (V2M-A1).
+        { guest: { ...invitee } },
         {
           action: "team.invitation.declined",
           ...scope,

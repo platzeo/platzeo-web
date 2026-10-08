@@ -289,21 +289,45 @@ describe("the invited person", () => {
   });
 
   it("can decline with the link alone; nothing is created and the restaurant sees it", async () => {
-    const person = await createUser({ role: "host", orgId: world.orgB.id });
+    const person = await createUser({ role: "host", orgId: world.orgB.id, firstName: "Katja", lastName: "Kennt" });
     const fresh = uniqueEmail("nein-danke");
+    const entries: Array<Record<string, unknown>> = [];
     for (const email of [person.email, fresh]) {
       const { token, id } = await invited(email);
       const mark = await auditMark();
       const declined = await answer({ token, action: "decline" });
       expect(declined.status, declined.body).toBe(200);
       expect(json(declined)).toMatchObject({ state: "declined" });
-      expect((await auditSince(mark)).map((e) => e.action)).toEqual(["team.invitation.declined"]);
+      const written = await auditSince(mark);
+      expect(written.map((e) => e.action)).toEqual(["team.invitation.declined"]);
+      expect(written[0].entityId).toBe(id);
+      // Neither the address nor the account behind it is in the entry.
+      expect(secretsIn(written, [email, token, "Katja", "Kennt", person.user.id])).toEqual([]);
+      // What may differ between the two entries: their own id and time, and
+      // the invitation they are about.
+      const { id: _id, createdAt: _at, entityId: _entity, ...rest } = written[0] as Record<string, unknown>;
+      void [_id, _at, _entity];
+      entries.push(rest);
       expect(json(await look(token))).toMatchObject({ state: "declined" });
       expect((await answer({ token, action: "accept", password: "Ein-gutes-Passwort-2026" })).status).toBe(409);
       expect((await team()).invitations.find((i) => i.id === id)).toMatchObject({ state: "declined" });
     }
     expect(await userByEmail(fresh)).toBeNull();
     expect(await membership(person.user.id)).toBeNull();
+
+    // The activity log does not tell whether the address has an account,
+    // let alone whose (V2M-A1): field by field the same entry, written in
+    // the name the inviter typed and by nobody's account.
+    expect(entries[0]).toEqual(entries[1]);
+    expect(entries[0]).toMatchObject({
+      actorKind: "guest",
+      actorId: null,
+      actorUserId: null,
+      actorName: "I. Eingeladen",
+      actorVia: null,
+      entityType: "invitation",
+      entityLabel: "Ina Eingeladen",
+    });
   });
 
   it("gets a plain answer for an unknown, a missing and a used link", async () => {
