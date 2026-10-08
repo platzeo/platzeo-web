@@ -3,6 +3,25 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { sql } from "drizzle-orm";
 import * as schema from "./schema";
+import {
+  LOYALTY_REDEEM_GRACE_DAYS,
+  PAST_DUE_GRACE_DAYS,
+  PLAN_LIST,
+  QUOTA_WARNING_SHARE,
+  RESERVATION_PACK,
+  STAFF_ENTRY_GRACE_DAYS,
+  TRIAL_DAYS,
+  TRIAL_REMINDER_DAYS,
+} from "../billing/plans";
+import {
+  GRACE_BY_PLAN,
+  LOYALTY_PRICE,
+  PACK_PRICE,
+  UNLIMITED_PLAN,
+  euro,
+  quotaText,
+  restaurantsText,
+} from "../billing/plan-texts";
 
 // Idempotent seed for platzeo.de documentation. Creates one category +
 // article per core feature in the web admin, staff app, and platform.
@@ -47,7 +66,9 @@ Dieser Leitfaden führt Sie vom Erstellen Ihres Accounts bis zur ersten angenomm
 
 ## 1. Registrieren
 
-Gehen Sie auf [/signup](/signup) und legen Sie Ihren Account mit Ihrer E-Mail-Adresse an. Sie erhalten eine Bestätigungsmail mit einem Verifizierungslink.
+Gehen Sie auf [/signup](/signup) und legen Sie Ihren Account mit Ihrer E-Mail-Adresse an. Ein Passwort vergeben Sie dabei noch nicht: Sie erhalten eine E-Mail mit dem Link *Konto aktivieren*. Der Link ist 72 Stunden gültig. Darüber legen Sie Ihr Passwort fest und melden sich danach an.
+
+Mit der Registrierung beginnt die kostenlose Testphase von ${TRIAL_DAYS} Tagen. Sie hat kein Reservierungslimit und enthält das Treueprogramm. Es wird nichts automatisch abgebucht; einen Tarif buchen Sie unter **Abrechnung** (siehe [Abrechnung und Tarife](/dokumentation/billing)).
 
 > Tipp: Nutzen Sie eine Sammel-E-Mail wie \`reservierung@ihr-restaurant.de\`, damit das ganze Team Benachrichtigungen mitliest.
 
@@ -169,7 +190,7 @@ Unter **Buchungsseite → Status** schalten Sie die Seite auf *aktiv* oder *inak
 
 ## Custom Domain
 
-Mit dem Plan *Pro* oder *Kette* können Sie eine eigene Domain wie \`reservierung.ihr-restaurant.de\` verbinden. Der Support unterstützt bei DNS und SSL-Zertifikat.`,
+Eine eigene Domain wie \`reservierung.ihr-restaurant.de\` ist in jedem Tarif möglich. Sie können sie nicht selbst einstellen: Der Support richtet sie auf Anfrage ein und unterstützt bei DNS und SSL-Zertifikat.`,
       },
     ],
   },
@@ -462,6 +483,8 @@ Fügen Sie eigene Felder hinzu: Label, Typ (Text, Auswahl, Checkbox), Pflicht ja
         body: `# Treueprogramm konfigurieren
 
 Unter **Treueprogramm** aktivieren Sie das Loyalty-System. Pro Restaurant gibt es genau ein aktives Programm.
+
+Das Treueprogramm ist in der Testphase enthalten. Danach ist es ein Add-on für ${LOYALTY_PRICE} pro Monat zusätzlich zum Tarif, das die Inhaberin oder der Inhaber unter **Abrechnung** bucht. Was nach einer Kündigung des Add-ons gilt, steht unter [Abrechnung und Tarife](/dokumentation/billing).
 
 ## Modus wählen
 
@@ -940,50 +963,57 @@ POST /api/loyalty/{slug}/stamp
     slug: "plattform",
     title: "Organisation & Rollen",
     description:
-      "Mehrere Restaurants, Nutzer-Rollen, Impersonation und Billing.",
+      "Mehrere Restaurants, Nutzer-Rollen, Impersonation und Abrechnung.",
     icon: "Users",
     articles: [
       {
         slug: "organisationen",
-        title: "Organisationen und Ketten",
+        title: "Organisationen und mehrere Restaurants",
         summary:
           "Mehrere Restaurants unter einem Dach verwalten.",
         body: `# Organisationen
 
-Eine Organisation gruppiert mehrere Restaurants. Sie ist Rechnungs- und Verwaltungseinheit für Ketten.
+Eine Organisation gruppiert Ihre Restaurants. Sie ist die Rechnungseinheit: ein Abonnement, ein gemeinsames Monatskontingent an Online-Reservierungen und ein gemeinsames Paket-Guthaben für alle Restaurants der Organisation.
 
 ## Anlegen
 
-Eine Organisation wird bei der Account-Erstellung automatisch angelegt (Name = Firmenname). Weitere Restaurants können nachträglich unter **Platform → Organisationen → Restaurants hinzufügen** zugeordnet werden.
+Eine Organisation wird bei der Registrierung automatisch angelegt (Name = Name des Restaurants). Weitere Restaurants können Sie nicht selbst anlegen: Schreiben Sie dem Support, er richtet sie in Ihrer Organisation ein, soweit Ihr Tarif es zulässt.
 
-## Pläne
+## Tarife
 
-- **Starter** – 1 Restaurant, alle Features bis auf Custom Domain.
-- **Pro** – unbegrenzte Restaurants pro Organisation, Custom Domain, Webhooks.
-- **Kette** – Pro-Features plus zentrale Analytics und Rollen-Mapping über alle Standorte.
+Alle Tarife enthalten jede Funktion. Sie unterscheiden sich in der Zahl der Restaurants und im Monatskontingent:
+
+${PLAN_LIST.map((p) => `- **${p.name}** – ${euro(p.priceCents)} pro Monat, ${restaurantsText(p)}, ${quotaText(p)}${p.reservationQuota == null ? ", priorisierter Support" : ""}.`).join("\n")}
+
+Das Treueprogramm ist ein Add-on für ${LOYALTY_PRICE} pro Monat. Einzelheiten zu Kontingent, Paketen und Tarifwechsel stehen unter [Abrechnung und Tarife](/dokumentation/billing).
 
 ## Zentrale Rollen
 
-Ein *Org-Owner* hat Zugriff auf alle Restaurants der Organisation. *Restaurant-Owner* sind auf ihr eigenes Haus beschränkt.`,
+Ein *Organisationsinhaber* hat Zugriff auf alle Restaurants der Organisation. *Inhaber* sind auf ihr eigenes Haus beschränkt.`,
       },
       {
         slug: "rollen",
         title: "Nutzer-Rollen",
         summary:
-          "Platform-Admin, Org-Owner, Restaurant-Owner, Manager, Host – wer darf was.",
+          "Organisationsinhaber, Inhaber, Manager, Empfang, Buchhaltung, Service – wer darf was.",
         body: `# Rollen und Rechte
 
-## Rollen-Hierarchie
+## Rollen
 
-1. **Platform-Admin** – Mitarbeiter von platzeo.de mit globalem Zugriff.
-2. **Org-Owner** – alle Restaurants der eigenen Organisation, Billing, Benutzer.
-3. **Restaurant-Owner** – volle Kontrolle über ein Restaurant.
-4. **Manager** – Tischplan, Einstellungen außer Billing und Design.
-5. **Host** – Reservierungen und Tische im Tagesbetrieb, keine Konfiguration.
+- **Plattform-Admin** – Mitarbeiter von platzeo.de mit globalem Zugriff.
+- **Organisationsinhaber** – alle Restaurants der eigenen Organisation, Abrechnung, Benutzer.
+- **Inhaber** – alle Rechte in einem Restaurant, einschließlich Abrechnung, Team und Rollen.
+- **Manager** – führt den Betrieb und richtet das Restaurant ein. Keine Abrechnung.
+- **Empfang** – Reservierungen, Gäste, Tischstatus und Treuekarten im Tagesgeschäft, keine Konfiguration.
+- **Buchhaltung** – sieht Abrechnung, Rechnungen und Auswertungen. Ändert nichts.
+- **Service** – sieht den Tagesplan, ändert Reservierungs- und Tischstatus, stempelt Treuekarten.
+- **Nur ansehen** – sieht den Tagesplan und die Tische, zum Beispiel in der Küche.
+
+Tarif, Zahlungsmittel und Kündigung können nur Inhaber und Organisationsinhaber ändern. Die Rolle Buchhaltung kann die Seite **Abrechnung** lesen.
 
 ## Staff-App-Zugriff
 
-Host-Rolle ist für die Staff-App ausgelegt: minimale Rechte, maximale Geschwindigkeit.
+Die Rolle Empfang ist für die Staff-App ausgelegt: minimale Rechte, maximale Geschwindigkeit.
 
 ## Einladungen
 
@@ -1012,28 +1042,80 @@ Click auf *Impersonation beenden* im Banner oder Logout. Das Cookie wird gelösc
       },
       {
         slug: "billing",
-        title: "Billing und Stripe",
+        title: "Abrechnung und Tarife",
         summary:
-          "Pläne, Zahlungsmittel, Rechnungen und Trial-Verlängerungen.",
-        body: `# Billing
+          "Testphase, Tarife, Kontingent, Reservierungspakete, Rechnungen und Kündigung.",
+        body: `# Abrechnung und Tarife
 
-platzeo.de nutzt Stripe für Abrechnung. Unter **Platform → Billing** (oder **Admin → Einstellungen → Abo**) finden Sie alles.
+Alles zur Abrechnung finden Sie im Admin unter **Abrechnung**. Tarif, Zahlungsmittel und Kündigung können nur Inhaber und Organisationsinhaber ändern; die Rolle Buchhaltung kann die Seite lesen. Abgerechnet wird über Stripe, monatlich im Voraus. Eine jährliche Abrechnung gibt es nicht.
 
-## Trial
+## Testphase
 
-Jeder neue Account startet mit 14 Tagen Trial. Keine Kreditkarte nötig. Am Tag 10 verschickt platzeo eine Erinnerung.
+Jeder neue Account startet mit ${TRIAL_DAYS} Tagen Testphase, ohne Kreditkarte. In dieser Zeit gibt es kein Reservierungslimit, und das Treueprogramm ist enthalten. Die Testphase endet am ${TRIAL_DAYS}. Tag um 23:59 Uhr. Es wird nichts automatisch abgebucht. platzeo erinnert Sie per E-Mail: ${TRIAL_REMINDER_DAYS.filter((d) => d > 0).map((d) => (d === 1 ? "1 Tag" : `${d} Tage`)).join(" und ")} vor dem Ende und am letzten Tag.
 
-## Plan-Upgrade
+Ohne Tarif wird die Online-Reservierung danach pausiert (siehe unten). Einen Tarif können Sie vor oder nach dem Ende der Testphase buchen.
 
-Im Billing-Bereich wählen Sie den gewünschten Plan. Stripe Checkout öffnet sich für die Bezahlmethode. Der Plan wird sofort aktiv, Pro-rata-Abrechnung für den laufenden Monat.
+## Tarife
 
-## Rechnungen
+Alle Tarife enthalten jede Funktion.
 
-PDF-Rechnungen landen in Ihrer Stripe-Billing-Portal-Ansicht. Zugriff: *Einstellungen → Billing → Rechnungen öffnen*.
+${PLAN_LIST.map((p) => `- **${p.name}** – ${euro(p.priceCents)} pro Monat, ${restaurantsText(p)}, ${quotaText(p)}${p.reservationQuota == null ? ", priorisierter Support" : ""}.`).join("\n")}
+
+## Was zum Kontingent zählt
+
+Gezählt werden Reservierungen, die Gäste selbst online vornehmen: über die Buchungsseite, das eingebettete Widget oder das WordPress Plugin. Reservierungen, die Ihr Team einträgt (Telefon, Walk-in), zählen nie, ebenso wenig Anmeldungen zu Veranstaltungen und Buchungen von Aktivitäten.
+
+- Das Kontingent gilt je Kalendermonat nach deutscher Zeit und für alle Restaurants der Organisation zusammen.
+- Maßgeblich ist der Tag, an dem die Reservierung eingeht, nicht der Tag des Besuchs.
+- Wird eine Reservierung vor ihrem Beginn storniert, wird sie wieder gutgeschrieben.
+- Nicht erschienene Gäste (No-Shows) zählen.
+
+## Wenn das Kontingent aufgebraucht ist
+
+1. Zuerst werden Reservierungen aus Ihrem Paket-Guthaben verbraucht.
+2. Danach nimmt die Buchungsseite weitere Online-Reservierungen aus Kulanz kostenlos an (pro Monat: ${GRACE_BY_PLAN}).
+3. Ist auch die Kulanz verbraucht, sehen Gäste bis zum Monatsende statt des Buchungsformulars den Hinweis, dass online derzeit nicht gebucht werden kann, zusammen mit Ihrer Telefonnummer.
+
+Ihr Team kann in jedem Fall weiter Reservierungen eintragen. platzeo informiert Sie per E-Mail, wenn ${Math.round(QUOTA_WARNING_SHARE * 100)} % des Kontingents erreicht sind, wenn es aufgebraucht ist und wenn die Online-Reservierung geschlossen wird. Mit einem Reservierungspaket oder einem höheren Tarif ist sie sofort wieder offen.
+
+## Reservierungspakete
+
+Ein Paket enthält ${RESERVATION_PACK.size} Online-Reservierungen und kostet einmalig ${PACK_PRICE}. Pro Kauf sind bis zu ${RESERVATION_PACK.maxQuantity} Pakete möglich; Voraussetzung ist ein aktives Abonnement. Das Guthaben verfällt nicht und bleibt bei Tarifwechsel, Pause und Kündigung erhalten. Im Tarif ${UNLIMITED_PLAN?.name ?? ""} und in der Testphase wird es nicht verbraucht.
+
+## Treueprogramm
+
+Das Treueprogramm ist in der Testphase enthalten und danach ein Add-on für ${LOYALTY_PRICE} pro Monat. Wenn Sie es kündigen, läuft es bis zum Ende des Abrechnungszeitraums. Danach werden keine neuen Karten, Stempel oder Punkte mehr vergeben. Bestehende Karten und Wallet-Pässe bleiben sichtbar, und verdiente Prämien können noch ${LOYALTY_REDEEM_GRACE_DAYS} Tage eingelöst werden. Es wird nichts gelöscht: Wenn Sie das Add-on wieder buchen, ist alles wie zuvor.
+
+## Tarif wechseln
+
+Den Tarif wechseln Sie auf der Seite **Abrechnung**, nicht im Kundenportal von Stripe.
+
+- **Upgrade** – gilt sofort. Den anteiligen Betrag für den laufenden Abrechnungszeitraum sehen Sie, bevor Sie bestätigen.
+- **Downgrade** – gilt ab dem nächsten Abrechnungszeitraum. Haben Sie dann mehr Restaurants, als der neue Tarif umfasst, wählen Sie, welche online bleiben; ohne Auswahl bleiben die ältesten online. Die übrigen werden pausiert, nicht gelöscht, und sind mit einem Upgrade wieder online.
+
+## Zahlungsmittel und Rechnungen
+
+Zahlungsmittel, Rechnungen und Rechnungsadresse verwalten Sie im Kundenportal von Stripe. Sie öffnen es von der Seite **Abrechnung** aus.
 
 ## Zahlungsprobleme
 
-Fehlgeschlagene Zahlungen lösen automatische Erinnerungen aus. Nach drei Fehlversuchen wird der Account auf *suspended* gesetzt (keine neuen Buchungen, Daten bleiben erhalten).`,
+Schlägt eine Zahlung fehl, behalten Sie ${PAST_DUE_GRACE_DAYS} Tage lang den vollen Umfang. platzeo erinnert Sie in dieser Zeit mehrmals per E-Mail und nennt den Tag, an dem die Online-Reservierung pausiert wird; im Admin erscheint ein Hinweis. Bleibt die Zahlung offen, wird die Online-Reservierung pausiert.
+
+## Kündigen
+
+Die Kündigung wirkt zum Ende des laufenden Abrechnungszeitraums. Bis dahin läuft alles wie gewohnt, und eine E-Mail bestätigt das Enddatum. Danach wird die Online-Reservierung pausiert.
+
+## Was „pausiert“ bedeutet
+
+Pausiert wird die Online-Reservierung, wenn die Testphase ohne Tarif endet, eine Zahlung ${PAST_DUE_GRACE_DAYS} Tage offen bleibt oder ein gekündigtes Abonnement ausläuft.
+
+- Gäste sehen auf der Buchungsseite, im Widget und im WordPress Plugin den Hinweis, dass online derzeit nicht gebucht werden kann, mit Ihrer Telefonnummer. Das gilt auch für Veranstaltungen und Aktivitäten.
+- Admin und Staff-App bleiben nutzbar: Sie können alles einsehen, bestehende Reservierungen bestätigen, platzieren und stornieren und die Abrechnung öffnen.
+- Neue Reservierungen kann Ihr Team noch ${STAFF_ENTRY_GRACE_DAYS} Tage lang von Hand eintragen.
+- Bestehende Reservierungen bleiben gültig; Erinnerungen und Stornolinks für Gäste funktionieren weiter.
+- Es werden keine Daten gelöscht.
+
+Reaktivieren können Sie jederzeit auf der Seite **Abrechnung**. Der Tarif gilt sofort, Daten und Paket-Guthaben sind unverändert da.`,
       },
     ],
   },
@@ -1097,7 +1179,7 @@ Unter **Gäste → Detail → Mehr** erreichen Sie:
 
 ## Aufbewahrung
 
-Reservierungen werden 36 Monate aufbewahrt (Nachweispflicht), danach automatisch anonymisiert. Konfigurierbar für Kette-Kunden.`,
+Reservierungen werden 36 Monate aufbewahrt (Nachweispflicht), danach automatisch anonymisiert.`,
       },
       {
         slug: "zwei-faktor",
