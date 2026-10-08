@@ -5,31 +5,58 @@ import { Check, Copy, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAdminStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { EuroInput, RewardsSection } from "./rewards-section";
-import { Field, NOT_ACTIVE, Note, NumberInput, Section, Toggle, controlCls, num } from "./shared";
+import { RewardsSection } from "./rewards-section";
+import { Field, Note, NumberInput, Section, Toggle, controlCls, num } from "./shared";
 import { fieldErrorsOf, loyaltyError, loyaltyRequest } from "./request";
 import type { CardRow, Program } from "./types";
 
-type Editable = Omit<Program, "id" | "slug" | "active" | "cardSequence" | "meta">;
+/**
+ * Settings the programme stores but nothing reads yet (finding LF-09). They
+ * are not on this screen. The form neither holds nor sends them, so a save
+ * leaves whatever is stored for them as it is; the API still accepts and
+ * returns them.
+ */
+const NOT_IN_FORM = [
+  "earnMode",
+  "pointsPerEuro",
+  "minSpendCents",
+  "birthdayBonus",
+  "rewardAutoRedeem",
+  "signupRequireBirthday",
+  "signupWelcomeMessage",
+  "inactivityMonths",
+  "remindBeforeExpiryDays",
+  "notifyOnReward",
+  "notifyOnEarn",
+  "heroUrl",
+  "passTextColor",
+  "passBackPhone",
+  "passBackWebsite",
+  "passBackInstagram",
+  "passExtraInfo",
+] as const satisfies readonly (keyof Program)[];
+
+type Editable = Omit<Program, "id" | "slug" | "active" | "cardSequence" | "meta" | (typeof NOT_IN_FORM)[number]>;
 
 function editable(program: Program): Editable {
   const { id: _id, slug: _slug, active: _active, cardSequence: _seq, meta: _meta, ...rest } = program;
   void _id; void _slug; void _active; void _seq; void _meta;
-  return rest;
+  const shown: Partial<Program> = { ...rest };
+  for (const key of NOT_IN_FORM) delete shown[key];
+  return shown as Editable;
 }
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
 /** In which section a field lives, so a refused save can open it. */
 const SECTION_OF: Record<string, string> = {
-  mode: "mode", stampsRequired: "mode", pointsPerVisit: "mode", pointsPerEuro: "mode", minSpendCents: "mode", rewardPointsCost: "mode",
+  mode: "mode", stampsRequired: "mode", pointsPerVisit: "mode", rewardPointsCost: "mode",
   unitNameSingular: "names", unitNamePlural: "names",
-  earnMode: "earn", earnCooldownMinutes: "earn", maxEarnPerDay: "earn", welcomeBonus: "earn", birthdayBonus: "earn",
+  earnCooldownMinutes: "earn", maxEarnPerDay: "earn", welcomeBonus: "earn",
   rewardTitle: "reward", rewardDescription: "reward", terms: "reward",
-  signupConsentText: "signup", signupWelcomeMessage: "signup",
-  expiryMonths: "expiry", inactivityMonths: "expiry", remindBeforeExpiryDays: "expiry",
-  primaryColor: "look", passTextColor: "look", logoUrl: "look", heroUrl: "look", cardHeroMessage: "look",
-  passExtraInfo: "wallet",
+  signupConsentText: "signup",
+  expiryMonths: "expiry",
+  primaryColor: "look", logoUrl: "look", cardHeroMessage: "look",
 };
 
 export function ProgramTab({
@@ -90,10 +117,6 @@ export function ProgramTab({
   function localErrors(): Record<string, string> {
     const e: Record<string, string> = {};
     if (p.primaryColor && !HEX.test(p.primaryColor)) e.primaryColor = "Bitte eine Farbe wie #14422b eingeben.";
-    if (p.passTextColor && !HEX.test(p.passTextColor)) e.passTextColor = "Bitte eine Farbe wie #ffffff eingeben.";
-    if (p.pointsPerEuro && !/^\d{1,3}([.,]\d{1,2})?$/.test(p.pointsPerEuro.trim())) {
-      e.pointsPerEuro = "Bitte eine Zahl wie 1 oder 1,5 eingeben (höchstens zwei Nachkommastellen).";
-    }
     if (p.mode === "stamp" && p.welcomeBonus >= p.stampsRequired) {
       e.welcomeBonus = `Der Willkommensbonus muss kleiner sein als die ${num(p.stampsRequired)} Stempel bis zur Belohnung.`;
     }
@@ -124,7 +147,8 @@ export function ProgramTab({
     try {
       const next = await loyaltyRequest<Program>("/api/admin/loyalty/program", {
         method: "PUT",
-        body: { ...p, pointsPerEuro: p.pointsPerEuro ? p.pointsPerEuro.trim().replace(",", ".") : null },
+        // Only what the form shows (see NOT_IN_FORM).
+        body: p,
       });
       setP(editable(next));
       setErrors({});
@@ -158,7 +182,6 @@ export function ProgramTab({
 
   const sectionKey = (key: string) => `${key}:${openSection?.key === key ? openSection.n : 0}`;
   const opened = (key: string, fallback: boolean) => (openSection?.key === key ? true : fallback);
-  const inactive = (text: string) => `${NOT_ACTIVE}. ${text}`;
 
   return (
     <div className="max-w-3xl">
@@ -209,12 +232,6 @@ export function ProgramTab({
               <Field label="Kosten der Belohnung in Punkten" hint="Ab diesem Guthaben kann der Gast die Belohnung einlösen." error={errors.rewardPointsCost}>
                 <NumberInput value={p.rewardPointsCost} onChange={(v) => set("rewardPointsCost", v ?? 0)} emptyValue={0} min={0} max={1_000_000} invalid={!!errors.rewardPointsCost} />
               </Field>
-              <Field label="Punkte pro Euro Umsatz" hint={inactive("Leer lassen, wenn nur Besuche zählen.")} error={errors.pointsPerEuro}>
-                <input inputMode="decimal" placeholder="z. B. 1,5" value={p.pointsPerEuro ?? ""} onChange={(e) => set("pointsPerEuro", e.target.value.trim() || null)} className={controlCls} aria-invalid={!!errors.pointsPerEuro || undefined} />
-              </Field>
-              <Field label="Mindestumsatz in Euro" hint={inactive("Darunter gäbe es keine Punkte.")} error={errors.minSpendCents}>
-                <EuroInput key={saved.minSpendCents} cents={p.minSpendCents} onChange={(c) => set("minSpendCents", c)} disabled={readOnly} />
-              </Field>
             </div>
           )}
         </Section>
@@ -238,12 +255,6 @@ export function ProgramTab({
             }
             checked={p.rewardResetsProgress}
             onChange={(v) => set("rewardResetsProgress", v)}
-          />
-          <Toggle
-            label="Automatisch als eingelöst markieren"
-            description={inactive("Belohnungen löst immer das Team ein.")}
-            checked={p.rewardAutoRedeem}
-            onChange={(v) => set("rewardAutoRedeem", v)}
           />
         </Section>
 
@@ -273,16 +284,6 @@ export function ProgramTab({
               <NumberInput value={p.welcomeBonus} onChange={(v) => set("welcomeBonus", v ?? 0)} emptyValue={0} min={0} max={1000} invalid={!!errors.welcomeBonus} />
             </Field>
           </div>
-          <Field label="Art der Gutschrift" hint={inactive("Gutschriften trägt immer das Team ein.")} error={errors.earnMode}>
-            <select className={controlCls} value={p.earnMode} onChange={(e) => set("earnMode", e.target.value as Program["earnMode"])}>
-              <option value="manual">Das Team trägt die Gutschrift ein</option>
-              <option value="auto_on_reservation">Automatisch bei bestätigter Reservierung</option>
-              <option value="auto_on_completed">Automatisch, wenn der Gast erschienen ist</option>
-            </select>
-          </Field>
-          <Field label="Geburtstagsbonus" hint={inactive("Geburtstage werden noch nicht erfasst.")} error={errors.birthdayBonus} className="max-w-[16rem]">
-            <NumberInput value={p.birthdayBonus} onChange={(v) => set("birthdayBonus", v ?? 0)} emptyValue={0} min={0} max={1000} />
-          </Field>
         </Section>
 
         <Section key={sectionKey("signup")} title="Anmeldung" description="Wie Gäste an eine Karte kommen." defaultOpen={opened("signup", false)}>
@@ -313,76 +314,32 @@ export function ProgramTab({
             checked={p.signupRequirePhone}
             onChange={(v) => set("signupRequirePhone", v)}
           />
-          <Toggle
-            label="Geburtstag abfragen"
-            description={inactive("Der Geburtstag wird nicht abgefragt und nicht gespeichert.")}
-            checked={p.signupRequireBirthday}
-            onChange={(v) => set("signupRequireBirthday", v)}
-          />
           <Field label="Eigener Text zur Einwilligung" hint="Leer: der Standardtext. Gäste bestätigen ihn mit einem Häkchen." error={errors.signupConsentText}>
             <textarea className={controlCls} rows={2} maxLength={2000} value={p.signupConsentText ?? ""} onChange={(e) => set("signupConsentText", e.target.value || null)} />
-          </Field>
-          <Field label="Willkommenstext in der E-Mail" hint={inactive("Die E-Mail zur Karte hat einen festen Text.")} error={errors.signupWelcomeMessage}>
-            <textarea className={controlCls} rows={2} maxLength={2000} value={p.signupWelcomeMessage ?? ""} onChange={(e) => set("signupWelcomeMessage", e.target.value || null)} />
           </Field>
         </Section>
 
         <Section key={sectionKey("expiry")} title="Gültigkeit" description="Wie lange Karten gelten." defaultOpen={opened("expiry", false)}>
-          <div className="grid sm:grid-cols-3 gap-3">
-            <Field label="Gültigkeit in Monaten" hint="Leer: Karten laufen nicht ab. Gilt für neue Karten." error={errors.expiryMonths}>
-              <NumberInput value={p.expiryMonths} onChange={(v) => set("expiryMonths", v && v > 0 ? v : null)} emptyValue={null} min={1} max={240} placeholder="unbegrenzt" invalid={!!errors.expiryMonths} />
-            </Field>
-            <Field label="Ablauf ohne Nutzung (Monate)" hint={inactive("Karten laufen nicht von selbst ab.")} error={errors.inactivityMonths}>
-              <NumberInput value={p.inactivityMonths} onChange={(v) => set("inactivityMonths", v && v > 0 ? v : null)} emptyValue={null} min={1} max={240} placeholder="aus" />
-            </Field>
-            <Field label="Erinnerung vor Ablauf (Tage)" hint={inactive("Es wird keine Erinnerung gesendet.")} error={errors.remindBeforeExpiryDays}>
-              <NumberInput value={p.remindBeforeExpiryDays} onChange={(v) => set("remindBeforeExpiryDays", v ?? 0)} emptyValue={0} min={0} max={365} />
-            </Field>
-          </div>
+          <Field label="Gültigkeit in Monaten" hint="Leer: Karten laufen nicht ab. Gilt für neue Karten." error={errors.expiryMonths} className="max-w-[16rem]">
+            <NumberInput value={p.expiryMonths} onChange={(v) => set("expiryMonths", v && v > 0 ? v : null)} emptyValue={null} min={1} max={240} placeholder="unbegrenzt" invalid={!!errors.expiryMonths} />
+          </Field>
         </Section>
 
         <Section key={sectionKey("look")} title="Erscheinungsbild" description="Farbe und Logo der Karte." defaultOpen={opened("look", false)}>
-          <div className="grid sm:grid-cols-2 gap-3">
+          <div className="sm:max-w-[20rem]">
             <ColorField label="Farbe der Karte" hint="Leer: die Farbe des Restaurants." value={p.primaryColor} fallback="#14422b" error={errors.primaryColor} onChange={(v) => set("primaryColor", v)} />
-            <ColorField
-              label="Textfarbe im Wallet-Pass"
-              hint={inactive("Der Pass wählt die Textfarbe selbst.")}
-              value={p.passTextColor}
-              fallback="#ffffff"
-              error={errors.passTextColor}
-              onChange={(v) => set("passTextColor", v)}
-            />
           </div>
           <Field label="Adresse des Logos" hint="Quadratisch, mindestens 512 × 512 Pixel. Leer: das Logo des Restaurants." error={errors.logoUrl}>
             <input value={p.logoUrl ?? ""} onChange={(e) => set("logoUrl", e.target.value.trim() || null)} placeholder="https://…" className={controlCls} />
           </Field>
-          <Field label="Adresse des Titelbilds" hint={inactive("Die Seiten zeigen das Titelbild der Buchungsseite.")} error={errors.heroUrl}>
-            <input value={p.heroUrl ?? ""} onChange={(e) => set("heroUrl", e.target.value.trim() || null)} placeholder="https://…" className={controlCls} />
-          </Field>
           <Field label="Zeile auf der Karte" hint="Höchstens 120 Zeichen, zum Beispiel „Vielen Dank für Ihre Treue.“" error={errors.cardHeroMessage}>
             <input maxLength={120} value={p.cardHeroMessage ?? ""} onChange={(e) => set("cardHeroMessage", e.target.value || null)} className={controlCls} />
           </Field>
-        </Section>
-
-        <Section
-          key={sectionKey("wallet")}
-          title="Benachrichtigungen und Wallet-Pass"
-          description={`${NOT_ACTIVE}: Diese Angaben werden gespeichert, aber noch nicht angewendet.`}
-          defaultOpen={opened("wallet", false)}
-        >
           {!program.meta.wallet.apple && !program.meta.wallet.google && (
             <p className="text-sm text-[var(--color-on-surface-variant)]">
               Wallet-Pässe sind auf diesem Server nicht eingerichtet. Gäste erhalten ihre Karte als Seite mit QR-Code.
             </p>
           )}
-          <Toggle label="E-Mail, sobald eine Belohnung erreicht ist" checked={p.notifyOnReward} onChange={(v) => set("notifyOnReward", v)} />
-          <Toggle label="E-Mail bei jeder Gutschrift" checked={p.notifyOnEarn} onChange={(v) => set("notifyOnEarn", v)} />
-          <Toggle label="Telefonnummer des Restaurants auf der Rückseite des Passes" checked={p.passBackPhone} onChange={(v) => set("passBackPhone", v)} />
-          <Toggle label="Website auf der Rückseite des Passes" checked={p.passBackWebsite} onChange={(v) => set("passBackWebsite", v)} />
-          <Toggle label="Instagram auf der Rückseite des Passes" checked={p.passBackInstagram} onChange={(v) => set("passBackInstagram", v)} />
-          <Field label="Weiterer Text auf der Rückseite des Passes" error={errors.passExtraInfo}>
-            <textarea className={controlCls} rows={3} maxLength={2000} value={p.passExtraInfo ?? ""} onChange={(e) => set("passExtraInfo", e.target.value || null)} />
-          </Field>
         </Section>
       </fieldset>
 

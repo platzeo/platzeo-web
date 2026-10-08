@@ -32,9 +32,6 @@ export function units(
   return `${num(n)} ${unitLabel(program, n)}`;
 }
 
-/** Marks a setting that is stored but not honoured anywhere yet. */
-export const NOT_ACTIVE = "Noch nicht aktiv";
-
 export const controlCls =
   "w-full min-h-11 border border-[var(--color-outline-variant)] rounded-md px-3 py-2 text-sm bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] disabled:opacity-60";
 

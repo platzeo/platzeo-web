@@ -538,7 +538,7 @@ Das Treueprogramm ist in der Testphase enthalten. Danach ist es ein Add-on für 
 - **Stempelkarte** – Ein Stempel pro Besuch. Nach einer vollen Karte gibt es die Belohnung. Wie viele Stempel dafür nötig sind, legen Sie fest.
 - **Punkte** – Pro Besuch werden Punkte gutgeschrieben. Belohnungen kosten Punkte.
 
-Gutschriften trägt immer Ihr Team ein. Felder, die im Admin mit *Noch nicht aktiv* gekennzeichnet sind (zum Beispiel Punkte pro Euro Umsatz, die automatische Gutschrift oder der Geburtstagsbonus), werden gespeichert, aber noch nicht angewendet.
+Gutschriften trägt immer Ihr Team ein, in der Staff-App oder im Admin.
 
 ## Benennung
 
@@ -570,7 +570,7 @@ Gäste kommen auf zwei Wegen an eine Karte: Ihr Team gibt sie im Reiter *Ausgebe
 
 Jede Treuekarte hat eine eigene Seite mit QR-Code. Den Link dorthin erhält der Gast per E-Mail. Von dieser Seite aus legt er die Karte als signierten Pass in Apple Wallet oder Google Wallet ab.
 
-Steht im Reiter *Programm* der Hinweis, dass Wallet-Pässe nicht eingerichtet sind, erhalten Gäste ihre Karte nur als Seite mit QR-Code.
+Steht im Reiter *Programm* unter *Erscheinungsbild* der Hinweis, dass Wallet-Pässe nicht eingerichtet sind, erhalten Gäste ihre Karte nur als Seite mit QR-Code.
 
 ## Apple Wallet
 
@@ -588,7 +588,7 @@ Unter **Treueprogramm → Programm → Erscheinungsbild** stellen Sie ein:
 - *Adresse des Logos* – erscheint auf der Kartenseite und im Pass für Google Wallet. Leer gilt das Logo des Restaurants. Der Pass für Apple Wallet zeigt den Namen des Restaurants.
 - *Zeile auf der Karte* – ein kurzer Text auf der Kartenseite
 
-Auf der Rückseite des Passes für Apple Wallet stehen die Beschreibung der Belohnung, Ihre Bedingungen sowie Telefon und Adresse des Restaurants. Die Schalter unter *Benachrichtigungen und Wallet-Pass* (E-Mails bei Gutschrift, Website oder Instagram auf der Rückseite) sind noch nicht aktiv.`,
+Auf der Rückseite des Passes für Apple Wallet stehen die Beschreibung der Belohnung, Ihre Bedingungen sowie Telefon und Adresse des Restaurants.`,
       },
       {
         slug: "stempel-buchen",
