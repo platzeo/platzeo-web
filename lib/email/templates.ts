@@ -831,6 +831,33 @@ export function eventSignupCancelledHtml(data: GuestMailLang & {
   `, "reservation", lang);
 }
 
+/** The guest cancelled an activity booking through the manage link. */
+export function resourceBookingCancelledHtml(data: GuestMailLang & {
+  guestName: string;
+  restaurantName: string;
+  restaurantPhone: string;
+  resourceName: string;
+  date: string;
+  time: string;
+  endTime: string;
+  partySize: number;
+}): string {
+  const lang: EmailLang = data.lang === "en" ? "en" : "de";
+  const c = copy(lang);
+  const phoneLine = data.restaurantPhone
+    ? restaurantContactLine({ lang, restaurantName: data.restaurantName, restaurantPhone: data.restaurantPhone }, c.resource.contact)
+    : "";
+  return layout(`
+    ${headline(c.resource.cancelledTitle, TEXT_PRIMARY)}
+    ${paragraph(c.greeting(data.guestName))}
+    ${paragraph(c.resource.cancelledIntro(data.resourceName, data.restaurantName))}
+    ${detailTable(`${detailRow(c.labels.activity, h(data.resourceName))}
+      ${detailRow(c.labels.dateTime, `${h(data.date)}, ${timeLabel(`${data.time}–${data.endTime}`, lang)}`)}
+      ${detailRow(c.labels.persons, h(data.partySize), true)}`)}
+    ${phoneLine}
+  `, "reservation", lang);
+}
+
 export function resourceBookingConfirmedHtml(data: {
   lang?: EmailLang;
   guestName: string;

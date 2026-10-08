@@ -61,8 +61,10 @@ const SUBJECTS = {
     verification: (r: string) => `Reservierung bestätigen – ${r}`,
     magicLink: "Dein Anmeldelink – platzeo",
     eventSignup: (title: string) => `Anmeldung bestätigt – ${title}`,
+    eventCancelled: (title: string) => `Anmeldung storniert – ${title}`,
     resourcePending: (name: string) => `Anfrage eingegangen – ${name}`,
     resourceConfirmed: (name: string) => `Buchung bestätigt – ${name}`,
+    resourceCancelled: (name: string) => `Buchung storniert – ${name}`,
   },
   en: {
     confirmed: (r: string) => `Reservation confirmed – ${r}`,
@@ -74,8 +76,10 @@ const SUBJECTS = {
     verification: (r: string) => `Please confirm your reservation – ${r}`,
     magicLink: "Your sign-in link – platzeo",
     eventSignup: (title: string) => `Sign-up confirmed – ${title}`,
+    eventCancelled: (title: string) => `Sign-up cancelled – ${title}`,
     resourcePending: (name: string) => `Request received – ${name}`,
     resourceConfirmed: (name: string) => `Booking confirmed – ${name}`,
+    resourceCancelled: (name: string) => `Booking cancelled – ${name}`,
   },
 } as const;
 
