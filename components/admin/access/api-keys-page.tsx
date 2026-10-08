@@ -6,10 +6,10 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SettingsShell } from "@/components/admin/settings-nav";
 import { useAccess } from "@/components/access-provider";
-import { API_KEY_PERMISSIONS, RESTAURANT_PERMISSIONS, isPermission, type Permission } from "@/lib/permissions/catalogue";
+import { isPermission, type Permission } from "@/lib/permissions/catalogue";
 import { API_SCOPES_IN_USE, permissionLabel } from "@/lib/permissions/describe";
 import { cn } from "@/lib/utils";
-import { PermissionPicker, PermissionSummary } from "./permission-picker";
+import { PermissionPicker } from "./permission-picker";
 import { accessRequest, useAccessAction } from "./request";
 import {
   CopyButton,
@@ -37,10 +37,12 @@ type ApiKey = {
 
 type CreatedKey = { id: string; name: string; key: string };
 
-/** Everything a key may carry, in catalogue order. */
-const KEY_SCOPES = RESTAURANT_PERMISSIONS.filter((p) => API_KEY_PERMISSIONS.has(p)) as Permission[];
-const IN_USE = KEY_SCOPES.filter((p) => API_SCOPES_IN_USE.includes(p));
-const NOT_YET = KEY_SCOPES.filter((p) => !API_SCOPES_IN_USE.includes(p));
+/**
+ * What a new key can be given: the scopes the public API has endpoints for.
+ * The form used to offer nineteen more under "Weitere Bereiche" that opened
+ * nothing (findings MA-10, RU-09). A key from that time keeps what it has.
+ */
+const IN_USE: Permission[] = [...API_SCOPES_IN_USE];
 
 function scopesOf(key: ApiKey): Permission[] {
   return Array.isArray(key.scopes) ? key.scopes.filter(isPermission) : [];
@@ -237,6 +239,9 @@ function KeyRow({
   const action = useAccessAction();
   const revokeButton = useRef<HTMLButtonElement>(null);
   const scopes = scopesOf(apiKey);
+  // What the key opens today, and how much it carries that opens nothing.
+  const usable = scopes.filter((s) => IN_USE.includes(s));
+  const unused = scopes.length - usable.length;
   const expired = isExpired(apiKey);
   const ended = !!apiKey.revokedAt || expired;
 
@@ -263,29 +268,19 @@ function KeyRow({
       <p className="mt-0.5 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
         {facts.join(" · ")}
       </p>
-      {scopes.length === 0 ? (
+      {usable.length === 0 ? (
         <p className="mt-1 text-sm text-[var(--color-on-surface-variant)]">Darf nichts abrufen.</p>
-      ) : scopes.length <= 3 ? (
-        <p className="mt-1 break-words text-sm leading-relaxed text-[var(--color-on-surface)]">
-          Darf: {scopes.map((s) => permissionLabel(s).replace(/^API: /, "")).join("; ")}
-        </p>
       ) : (
-        <details className="group mt-1">
-          <summary
-            className={cn(
-              "inline-flex cursor-pointer list-none items-center gap-1.5 rounded-[4px] px-1.5 py-1 -mx-1.5 text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)] [&::-webkit-details-marker]:hidden",
-              FOCUS,
-            )}
-          >
-            <span aria-hidden className="inline-block transition-transform group-open:rotate-90">
-              ›
-            </span>
-            Darf {scopes.length} Dinge: anzeigen
-          </summary>
-          <div className="mt-3 pl-1 sm:pl-4">
-            <PermissionSummary permissions={scopes} universe={KEY_SCOPES} />
-          </div>
-        </details>
+        <p className="mt-1 break-words text-sm leading-relaxed text-[var(--color-on-surface)]">
+          Darf: {usable.map((s) => permissionLabel(s).replace(/^API: /, "")).join("; ")}
+        </p>
+      )}
+      {unused > 0 && (
+        <p className="mt-0.5 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+          {unused === 1
+            ? "Trägt außerdem eine Berechtigung, für die es in der API keinen Endpunkt gibt."
+            : `Trägt außerdem ${unused} Berechtigungen, für die es in der API keine Endpunkte gibt.`}
+        </p>
       )}
 
       {mayManage && !ended && !confirming && (
@@ -405,7 +400,6 @@ function CreateKey({
   const [errors, setErrors] = useState<{ name?: string; scopes?: string; expires?: string }>({});
   const action = useAccessAction();
   const min = useMemo(() => tomorrow(), []);
-  const more = NOT_YET.filter((p) => selected.has(p)).length;
 
   return (
     <InlinePanel title="Schlüssel erstellen" className="mt-6">
@@ -466,8 +460,8 @@ function CreateKey({
         <div className="mt-8 max-w-2xl">
           <h4 className="text-sm font-semibold text-[var(--color-on-surface)]">Was darf der Schlüssel?</h4>
           <Muted className="mt-1">
-            Die öffentliche API liefert heute das Restaurantprofil mit Öffnungszeiten und die freien
-            Zeiten. Geben Sie einem Schlüssel nur, was die Anwendung braucht.
+            Die öffentliche API liefert das Restaurantprofil mit Öffnungszeiten und die freien Zeiten.
+            Geben Sie einem Schlüssel nur, was die Anwendung braucht.
           </Muted>
           <div className="mt-4">
             <PermissionPicker
@@ -478,32 +472,6 @@ function CreateKey({
               disabled={action.pending}
             />
           </div>
-          <details className="group mt-4">
-            <summary
-              className={cn(
-                "inline-flex cursor-pointer list-none items-center gap-1.5 rounded-[4px] px-1.5 py-1 -mx-1.5 text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)] [&::-webkit-details-marker]:hidden",
-                FOCUS,
-              )}
-            >
-              <span aria-hidden className="inline-block transition-transform group-open:rotate-90">
-                ›
-              </span>
-              Weitere Bereiche{more > 0 ? ` (${more} ausgewählt)` : ""}
-            </summary>
-            <Muted className="mt-2">
-              Für diese Bereiche gibt es in der öffentlichen API noch keine Endpunkte. Ein Schlüssel
-              kann sie schon tragen und nutzt sie, sobald es die Endpunkte gibt.
-            </Muted>
-            <div className="mt-4">
-              <PermissionPicker
-                universe={NOT_YET}
-                selected={selected}
-                onChange={setSelected}
-                reasonFor={reasonFor}
-                disabled={action.pending}
-              />
-            </div>
-          </details>
         </div>
 
         <InlineError message={errors.scopes ?? action.error} className="mt-4" />

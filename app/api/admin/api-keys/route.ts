@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { apiError, validationError } from "@/lib/api-errors";
 import { API_KEY_PERMISSIONS, isPermission, type Permission } from "@/lib/permissions/catalogue";
+import { API_SCOPES_IN_USE } from "@/lib/permissions/describe";
 import { grantCheck } from "@/lib/permissions/team";
 import { generateSecureToken, hashToken } from "@/lib/security";
 import { recordEvent, initial } from "@/lib/events";
@@ -43,7 +44,8 @@ const DEFAULT_SCOPES: Permission[] = ["api.restaurants.read", "api.availability.
  * POST /api/admin/api-keys   { name, scopes?: string[], expiresAt?: string | null }
  * Create an API key for the active restaurant. The key works for this
  * restaurant only and carries the named scopes (decision R9). A scope must
- * be a permission an API key may hold, and the creator must hold it too.
+ * be a permission an API key may hold, the creator must hold it too, and
+ * the public API must have an endpoint for it (`API_SCOPES_IN_USE`).
  */
 export async function POST(request: NextRequest) {
   const ctx = await authorize("apikeys.manage");
@@ -94,6 +96,20 @@ export async function POST(request: NextRequest) {
   // Nobody hands a key more than they hold themselves.
   const denied = grantCheck(ctx.permissions, scopes);
   if (denied) return denied;
+  // A new key gets only what the public API has endpoints for. Anything
+  // else opened nothing: such a key was listed as "may do seven things" and
+  // answered 403 everywhere (finding MA-10). Keys that exist keep theirs.
+  const withoutEndpoint = scopes.filter((s) => !API_SCOPES_IN_USE.includes(s));
+  if (withoutEndpoint.length > 0) {
+    return Response.json(
+      {
+        error: "Für diese Berechtigungen gibt es in der API keine Endpunkte. Ein Schlüssel kann das Restaurantprofil und die freien Zeiten abrufen.",
+        code: "NOT_AN_API_KEY_PERMISSION",
+        notForKeys: withoutEndpoint,
+      },
+      { status: 400 },
+    );
+  }
 
   let expiresAt: Date | null = null;
   if (body.expiresAt !== undefined && body.expiresAt !== null) {
