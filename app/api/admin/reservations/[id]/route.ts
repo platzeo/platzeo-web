@@ -12,6 +12,7 @@ import {
 } from "@/lib/email";
 import { dispatchWebhook, type WebhookEvent } from "@/lib/webhooks";
 import { zodFieldErrors } from "@/lib/validations";
+import { releaseReservationQuota, restoreReservationQuota } from "@/lib/billing/quota";
 import {
   BookingConflictError,
   bookingLock,
@@ -244,6 +245,17 @@ export async function PATCH(
           and(eq(reservations.id, id), eq(reservations.restaurantId, restaurantId))
         )
         .returning();
+
+      // Billing (decision B4): a reservation that was counted against the
+      // plan gives its unit back when the restaurant cancels or declines it
+      // before it starts, and is counted again when it is restored. Both
+      // calls do nothing for reservations that were never counted (phone,
+      // walk-in) and are safe to repeat.
+      if (row && row.status === "cancelled" && existing.status !== "cancelled") {
+        await releaseReservationQuota(tx, row.id);
+      } else if (row && existing.status === "cancelled" && row.status !== "cancelled") {
+        await restoreReservationQuota(tx, row.id);
+      }
 
       if (row && data.status === "no_show" && existing.status !== "no_show") {
         await tx

@@ -11,7 +11,7 @@ import { sendLoyaltyCardIssuedEmail } from "@/lib/email";
 import { appleWalletUrl, cardPageUrl, googleWalletUrl } from "@/lib/restaurant-url";
 
 export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const ctx = await authorize("loyalty.cards.issue");
+  const ctx = await authorize("loyalty.cards.update");
   if (ctx instanceof Response) return ctx;
   const { restaurantId } = ctx;
   const { id } = await params;

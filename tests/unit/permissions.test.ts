@@ -171,7 +171,7 @@ describe("built-in roles", () => {
   it("takes checkout and portal away from managers (R6)", () => {
     const manager = rolePermissions("manager");
     expect(manager.has("billing.manage")).toBe(false);
-    expect(manager.has("billing.read")).toBe(true);
+    expect(manager.has("billing.read")).toBe(false);
     expect(manager.has("roles.manage")).toBe(false);
     expect(manager.has("staff.manage")).toBe(true);
     expect(manager.has("webhooks.manage")).toBe(true);

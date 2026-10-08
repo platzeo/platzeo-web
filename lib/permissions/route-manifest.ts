@@ -133,7 +133,7 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
     { label: "negative without a type", body: { delta: -1 }, needs: ["loyalty.adjust"] },
   ]),
   ...p("POST", `${A}/loyalty/cards/[id]/redeem`, "loyalty.redeem"),
-  ...p("POST", `${A}/loyalty/cards/[id]/resend-email`, "loyalty.cards.issue"),
+  ...p("POST", `${A}/loyalty/cards/[id]/resend-email`, "loyalty.cards.update"),
   ...p("GET", `${A}/loyalty/program`, "loyalty.read"),
   ...p("PUT", `${A}/loyalty/program`, "loyalty.manage"),
   ...p("GET", `${A}/loyalty/rewards`, "loyalty.read"),
@@ -239,6 +239,7 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
 
   // ── /api/platform ───────────────────────────────────────────────
   ...p("GET", `${P}/billing`, "platform.billing.read"),
+  ...p("POST", `${P}/billing/replay`, "platform.billing.manage"),
 
   ...p("GET", `${P}/documentation`, "platform.docs.read"),
   ...p("GET", `${P}/documentation/articles`, "platform.docs.read"),
@@ -260,9 +261,15 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
     "org.restaurants.enter",
   ]),
 
+  ...p("GET", `${P}/my-organisation`, "org.read"),
   ...p("GET", `${P}/organisations`, ["platform.organisations.read", "org.read"]),
   ...p("POST", `${P}/organisations`, "platform.organisations.manage"),
   ...p(["PUT", "DELETE"], `${P}/organisations/[id]`, "platform.organisations.manage"),
+  ...p("GET", `${P}/organisations/[id]/billing`, "platform.billing.read"),
+  ...p("PATCH", `${P}/organisations/[id]/billing`, "platform.billing.manage"),
+  ...p("POST", `${P}/organisations/[id]/billing/replay`, "platform.billing.manage"),
+
+  ...p("GET", `${P}/overview`, "platform.billing.read"),
 
   ...p("GET", `${P}/restaurants`, PLATFORM_OR_ORG.restaurantsRead),
   ...p("POST", `${P}/restaurants`, "platform.restaurants.create"),

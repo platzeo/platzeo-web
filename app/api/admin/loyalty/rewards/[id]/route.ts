@@ -69,9 +69,12 @@ export async function DELETE(_req: Request, { params }: RouteParams) {
   const { id } = await params;
   const programId = await loadProgramScope(ctx.restaurantId);
 
-  await db
+  const [deleted] = await db
     .delete(loyaltyRewards)
-    .where(and(eq(loyaltyRewards.id, id), eq(loyaltyRewards.programId, programId)));
+    .where(and(eq(loyaltyRewards.id, id), eq(loyaltyRewards.programId, programId)))
+    .returning({ id: loyaltyRewards.id });
 
+  // A reward of another restaurant is answered like one that does not exist.
+  if (!deleted) return notFound("Not found");
   return new Response(null, { status: 204 });
 }

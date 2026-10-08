@@ -6,8 +6,18 @@
  * organisation keeps the admin and the staff app. Only three things close:
  *  - a restaurant locked by the platform: everything, for everybody except
  *    platform staff who entered it;
- *  - new staff-entered reservations, once the pause is older than 7 days;
- *  - loyalty writes when the add-on is not booked (B13).
+ *  - new staff-entered reservations, once the pause is older than 7 days
+ *    (`staffCreateBlockedResponse`, for `reservations.create`);
+ *  - loyalty writes when the add-on is not booked (B13,
+ *    `loyaltyBlockedResponse`): "write" for stamping, corrections, issuing
+ *    cards and programme or reward settings, "redeem" for redemptions.
+ *
+ * Trial end and billing status are not looked at here: a paused or cancelled
+ * organisation keeps its admin and its staff app.
+ *
+ * Because this runs inside authorize() and ctx.require(), every route that
+ * asks for one of these permissions is covered, also ones added later; no
+ * route calls the billing functions for this itself.
  */
 import {
   loyaltyBlockedResponse,

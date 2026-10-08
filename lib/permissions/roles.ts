@@ -36,9 +36,13 @@ function without<P extends Permission>(all: readonly P[], removed: readonly Perm
 
 const OWNER: RestaurantPermission[] = [...RESTAURANT_PERMISSIONS];
 
-// Decision R6: managers lose checkout and portal. Custom roles and the audit
-// log are owner matters; everything else a manager could do before stays.
+// Decision R6: billing is for owners, managers lose checkout and portal, and
+// with the portal the invoices. That a restaurant is paused is told to every
+// member anyway (the summary of GET /api/billing/status). Custom roles and
+// the audit log are owner matters; everything else a manager could do before
+// stays.
 const MANAGER: RestaurantPermission[] = without(OWNER, [
+  "billing.read",
   "billing.manage",
   "roles.manage",
   "audit.read",

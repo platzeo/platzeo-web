@@ -10,6 +10,7 @@ import { and, eq, ne } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { zodFieldErrors } from "@/lib/validations";
 import { isReservedSlug } from "@/app/api/signup/reserved-slugs";
+import { RestaurantLimitError, assertRestaurantLimit } from "@/lib/billing/gate";
 import { z } from "zod";
 
 // A slug becomes a host name (<slug>.platzeo.de): one DNS label.
@@ -250,7 +251,19 @@ export async function PUT(
     updates.customDomain = customDomain;
   }
 
+  // Moving a restaurant into another organisation adds a restaurant there:
+  // that organisation's plan limit applies (checked in the transaction).
+  const joinsOrgId =
+    data.orgId !== undefined && data.orgId !== null && data.orgId !== current.orgId
+      ? data.orgId
+      : null;
   if (data.orgId !== undefined) {
+    // Every restaurant belongs to an organisation (decision B1); one that
+    // has an organisation cannot be taken out of it, only moved.
+    if (data.orgId === null && current.orgId !== null) {
+      const message = "Ein Restaurant braucht eine Organisation. Bitte wählen Sie eine andere, statt sie zu entfernen.";
+      return badRequest(message, { orgId: message });
+    }
     if (data.orgId !== null && data.orgId !== current.orgId) {
       const [org] = await db
         .select({ id: organisations.id })
@@ -267,12 +280,22 @@ export async function PUT(
 
   let updated: typeof restaurants.$inferSelect | undefined;
   try {
-    [updated] = await db
-      .update(restaurants)
-      .set(updates)
-      .where(eq(restaurants.id, current.id))
-      .returning();
+    updated = await db.transaction(async (tx) => {
+      if (joinsOrgId) await assertRestaurantLimit(tx, joinsOrgId);
+      const [row] = await tx
+        .update(restaurants)
+        .set(updates)
+        .where(eq(restaurants.id, current.id))
+        .returning();
+      return row;
+    });
   } catch (err) {
+    if (err instanceof RestaurantLimitError) {
+      return Response.json(
+        { error: err.message, code: err.code, errors: { orgId: err.message } },
+        { status: 409 },
+      );
+    }
     // Two requests raced for the same slug or domain.
     const index = violatedUniqueIndex(err);
     if (index === "restaurants_custom_domain_idx") return conflict(DOMAIN_TAKEN);

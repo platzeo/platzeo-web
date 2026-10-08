@@ -135,6 +135,21 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  // Every restaurant belongs to an organisation (decision B1). Without one
+  // in the request a new one is created on the trial, and that needs an
+  // address to bill.
+  const billingEmail = ownerEmail || normalizeEmail(data.email);
+  if (!data.orgId && !billingEmail) {
+    return Response.json(
+      {
+        error:
+          "Bitte wählen Sie eine Organisation oder geben Sie die E-Mail-Adresse der Inhaberin bzw. des Inhabers an.",
+        errors: { ownerEmail: "E-Mail-Adresse ist erforderlich, wenn keine Organisation gewählt ist" },
+      },
+      { status: 400 }
+    );
+  }
+
   // The real password is set through the invitation link.
   const placeholderHash = ownerEmail ? await bcrypt.hash(crypto.randomUUID(), 12) : "";
 
@@ -142,19 +157,19 @@ export async function POST(request: NextRequest) {
   let result: { restaurant: typeof restaurants.$inferSelect; owner: Owner | null };
   try {
     result = await db.transaction(async (tx) => {
-      let orgId: string | null = data.orgId || null;
-      if (orgId) {
+      let orgId: string;
+      if (data.orgId) {
+        // The plan's restaurant limit applies to platform admins too, unless
+        // the organisation is billing-exempt. Locks the organisation row.
+        orgId = data.orgId;
         await assertRestaurantLimit(tx, orgId);
       } else {
-        const billingEmail = ownerEmail || normalizeEmail(data.email);
-        if (billingEmail) {
-          const org = await createTrialOrganisation(tx, {
-            name: data.name,
-            billingEmail,
-            plan: data.plan,
-          });
-          orgId = org.id;
-        }
+        const org = await createTrialOrganisation(tx, {
+          name: data.name,
+          billingEmail,
+          plan: data.plan,
+        });
+        orgId = org.id;
       }
 
       const [restaurant] = await tx

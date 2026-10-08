@@ -1,71 +1,57 @@
 /**
- * Who may call the billing routes (decision B14): the restaurant owner and
- * the organisation owner, in a browser session. Nobody else may start a
- * checkout, change the plan or open the Stripe portal: not managers, not
- * staff-app tokens, not a platform admin acting for a customer.
+ * Who may call the billing routes (decision B14): whoever holds
+ * `billing.manage` in the active restaurant. Among the built-in roles that is
+ * the restaurant owner and the organisation owner. Managers, staff-app
+ * devices and a platform admin acting inside a customer's restaurant do not
+ * hold it, so they cannot start a checkout, change the plan or open the
+ * Stripe portal. `billing.read` (owner, organisation owner, accountant,
+ * platform staff inside the restaurant) shows amounts, invoices and the
+ * ledger.
  *
- * This is the one place the billing routes touch the auth helpers, so the
- * switch to the permission system (`billing.read` / `billing.manage`) is a
- * change in this file only.
+ * This is the one place the billing routes touch access control. It goes
+ * through `authorize()` like every other route: identity, active restaurant,
+ * the role of the membership there, custom roles and the platform lock are
+ * resolved in lib/permissions.
  */
-import { eq } from "drizzle-orm";
-import { db } from "@/lib/db";
-import { restaurants } from "@/lib/db/schema";
-import {
-  isStaffDeviceIdentity,
-  requireRestaurantAuth,
-  type SessionUser,
-} from "@/lib/api-auth";
+import { authorize } from "@/lib/permissions/authorize";
+import type { RestaurantPermission } from "@/lib/permissions/catalogue";
 import { stripeConfigured } from "@/lib/stripe";
 import { billingErrorResponse } from "./errors";
 
-/** Roles that may manage billing. */
-export const BILLING_MANAGE_ROLES: ReadonlySet<string> = new Set(["restaurant_owner", "org_owner"]);
-/** Roles that may see the full billing overview. Platform admins may look, not act. */
-export const BILLING_READ_ROLES: ReadonlySet<string> = new Set([
-  "restaurant_owner",
-  "org_owner",
-  "platform_admin",
-]);
-
 export interface BillingAuth {
-  user: SessionUser;
+  user: { id: string; email: string; firstName: string; lastName: string };
   restaurantId: string;
   orgId: string;
-  /** May see amounts, invoices and the ledger. */
+  /** May see amounts, invoices and the ledger (`billing.read`). */
   canRead: boolean;
-  /** May change anything. */
+  /** May change anything (`billing.manage`). */
   canManage: boolean;
 }
 
-const forbidden = () => Response.json({ error: "Forbidden" }, { status: 403 });
+const PERMISSION_FOR_MODE: Record<"manage" | "read" | "summary", RestaurantPermission> = {
+  manage: "billing.manage",
+  read: "billing.read",
+  // What every member of a restaurant holds, on a device too: the admin
+  // banner and the staff app need to know that booking is paused.
+  summary: "settings.read",
+};
 
 /**
- * `manage`: owner roles only. `read`: owner roles and platform admins.
- * `summary`: every signed-in member of the restaurant (the admin banner
- * needs to know that booking is paused); the route then leaves out
- * everything that is not theirs to see.
+ * `manage`: needs `billing.manage`. `read`: needs `billing.read`.
+ * `summary`: every member of the restaurant; the route then leaves out
+ * everything `canRead` does not cover.
+ *
+ * Reachable in every billing state: a paused or cancelled organisation must
+ * be able to pay. Only a platform lock keeps a tenant out (403
+ * `TENANT_LOCKED` from the helper).
  */
 export async function requireBillingAuth(
   mode: "manage" | "read" | "summary",
 ): Promise<[BillingAuth, null] | [null, Response]> {
-  // Reachable in every billing state: a paused or cancelled organisation must
-  // be able to pay. Only a platform lock keeps a tenant out.
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth({ allowExpiredTrial: true });
-  if (!user) return [null, errorRes!];
+  const ctx = await authorize(PERMISSION_FOR_MODE[mode]);
+  if (ctx instanceof Response) return [null, ctx];
 
-  const device = isStaffDeviceIdentity(user);
-  const canManage = !device && BILLING_MANAGE_ROLES.has(user.role);
-  const canRead = !device && BILLING_READ_ROLES.has(user.role);
-  if (mode === "manage" && !canManage) return [null, forbidden()];
-  if (mode === "read" && !canRead) return [null, forbidden()];
-
-  const [restaurant] = await db
-    .select({ orgId: restaurants.orgId })
-    .from(restaurants)
-    .where(eq(restaurants.id, restaurantId))
-    .limit(1);
-  if (!restaurant?.orgId) {
+  if (!ctx.organisationId) {
     return [
       null,
       Response.json(
@@ -74,7 +60,21 @@ export async function requireBillingAuth(
       ),
     ];
   }
-  return [{ user, restaurantId, orgId: restaurant.orgId, canRead, canManage }, null];
+  return [
+    {
+      user: {
+        id: ctx.user.id,
+        email: ctx.user.email,
+        firstName: ctx.user.firstName,
+        lastName: ctx.user.lastName,
+      },
+      restaurantId: ctx.restaurantId,
+      orgId: ctx.organisationId,
+      canRead: ctx.can("billing.read"),
+      canManage: ctx.can("billing.manage"),
+    },
+    null,
+  ];
 }
 
 /** 503 when no Stripe key is configured, so a route never throws on `getStripe()`. */
