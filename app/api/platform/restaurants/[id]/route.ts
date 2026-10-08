@@ -30,6 +30,13 @@ const slugSchema = z
     "Die Web-Adresse darf nur Kleinbuchstaben, Zahlen und Bindestriche enthalten.",
   );
 
+/**
+ * Whether requests to a restaurant's own domain reach its booking page.
+ * They do not yet; switch this on together with the field on the platform
+ * page when they do. The checks below it stay for that day.
+ */
+const CUSTOM_DOMAINS_SERVED: boolean = false;
+
 const HOST_NAME = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
 const optionalText = (max: number, label: string) =>
@@ -127,6 +134,9 @@ function conflict(code: ApiErrorCode, error: string, field: string): Response {
 const NOT_FOUND = "Restaurant nicht gefunden";
 const SLUG_TAKEN = "Diese Web-Adresse ist bereits vergeben";
 const DOMAIN_TAKEN = "Diese Domain wird bereits von einem anderen Restaurant verwendet.";
+// The same reason the platform page gives where the field used to be.
+const DOMAIN_NOT_AVAILABLE =
+  "Eine eigene Domain lässt sich zurzeit nicht eintragen: Anfragen an eine eigene Domain werden noch nicht auf die Buchungsseite geleitet. Eine eingetragene Domain können Sie weiterhin entfernen.";
 const DOMAIN_RESERVED =
   "Diese Domain gehört zu Platzeo und kann nicht als eigene Domain eingetragen werden. Die Adresse unter platzeo.de ergibt sich aus der Web-Adresse des Restaurants.";
 
@@ -326,6 +336,19 @@ export async function PUT(
           error: DOMAIN_RESERVED,
           errors: { customDomain: DOMAIN_RESERVED },
         });
+      }
+      // Nothing serves a custom domain yet, so none can be entered (MF-11):
+      // the page has no field for it, and the route must not store what the
+      // page says cannot be stored. The stored value and clearing it pass.
+      if (!CUSTOM_DOMAINS_SERVED) {
+        return Response.json(
+          {
+            error: DOMAIN_NOT_AVAILABLE,
+            code: "CUSTOM_DOMAIN_NOT_AVAILABLE",
+            errors: { customDomain: DOMAIN_NOT_AVAILABLE },
+          },
+          { status: 400 },
+        );
       }
       const [taken] = await db
         .select({ id: restaurants.id })
