@@ -8,7 +8,8 @@
  *   node scripts/local.mjs down      stop the stack (data is kept)
  *   node scripts/local.mjs migrate   apply drizzle/*.sql with scripts/run-migrations.sh
  *   node scripts/local.mjs drift     compare the migrated database with lib/db/schema.ts
- *   node scripts/local.mjs seed      load the test world (lib/db/seed.ts)
+ *   node scripts/local.mjs seed      wipe the app tables and load the test world (lib/db/seed.ts);
+ *                                    with --keep-others only the seed's own rows are replaced
  *   node scripts/local.mjs reset     drop the database, migrate from zero, seed
  *   node scripts/local.mjs testdb    recreate the empty, migrated platzeo_test database
  *   node scripts/local.mjs dev       next dev (webpack) on http://localhost:3000
@@ -18,6 +19,7 @@
  * database instead of platzeo_local.
  */
 import { spawnSync, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -37,6 +39,9 @@ const database = dbFlag >= 0 ? args[dbFlag + 1] : "platzeo_local";
 if (!LOCAL_DATABASES.includes(database)) {
   fail(`--db must be one of: ${LOCAL_DATABASES.join(", ")}`);
 }
+// What a task passes on to its script: everything after the task name,
+// without the --db flag that is handled here.
+const taskArgs = args.slice(1).filter((_, i, rest) => rest[i] !== "--db" && rest[i - 1] !== "--db");
 
 export function hostUrl(db) {
   return `postgres://${DB_USER}:${DB_PASSWORD}@127.0.0.1:${HOST_PORT}/${db}`;
@@ -106,8 +111,13 @@ function drift(db) {
   run("npx", ["tsx", "scripts/check-schema-drift.ts"], { env: { DATABASE_URL: hostUrl(db) } });
 }
 
-function seed(db) {
-  run("npx", ["tsx", "lib/db/seed.ts"], { env: { DATABASE_URL: hostUrl(db), ALLOW_SEED: "1" } });
+function seed(db, seedArgs = []) {
+  // The seed describes itself (every login, key and stable id) in LOGINS.md
+  // next to the other full-pass notes, when that folder exists.
+  const notesDir = join(WEB_DIR, "..", ".full-pass");
+  const env = { DATABASE_URL: hostUrl(db), ALLOW_SEED: "1" };
+  if (existsSync(notesDir)) env.SEED_LOGINS_FILE = join(notesDir, "LOGINS.md");
+  run("npx", ["tsx", "lib/db/seed.ts", ...seedArgs], { env });
 }
 
 switch (task) {
@@ -124,7 +134,7 @@ switch (task) {
     drift(database);
     break;
   case "seed":
-    seed(database);
+    seed(database, taskArgs);
     break;
   case "reset":
     up();
@@ -155,5 +165,7 @@ switch (task) {
     break;
   }
   default:
-    fail("Usage: node scripts/local.mjs <up|down|migrate|drift|seed|reset|testdb|dev|psql> [--db platzeo_test]");
+    fail(
+      "Usage: node scripts/local.mjs <up|down|migrate|drift|seed|reset|testdb|dev|psql> [--db platzeo_test]",
+    );
 }

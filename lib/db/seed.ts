@@ -1,594 +1,282 @@
-import "dotenv/config";
-import { drizzle } from "drizzle-orm/postgres-js";
-import postgres from "postgres";
+/**
+ * Local test world. Wipes every application table and refills it with a
+ * complete, deterministic data set: organisations on every plan, restaurants
+ * in every status, users in every role, two fully configured restaurants and
+ * reservations around today. Details and every login: .full-pass/LOGINS.md
+ * (written by this script when SEED_LOGINS_FILE is set, as local.mjs does).
+ *
+ *   node scripts/local.mjs seed [--db platzeo_test] [--keep-others]
+ *
+ * By default every table the seed fills is truncated first. With
+ * --keep-others only the seed's own rows (and what hangs off them) are
+ * replaced, so rows that somebody else created in the shared database, such
+ * as a restaurant from a signup test, survive the refresh.
+ *
+ * It only runs against the local docker databases (see seed/guard.ts) and
+ * deliberately does not read .env, which points at production.
+ */
+import { spawnSync } from "child_process";
+import { existsSync, mkdirSync, writeFileSync } from "fs";
+import { dirname, join } from "path";
 import bcrypt from "bcryptjs";
-import { randomBytes } from "crypto";
+import { getTableColumns, getTableName, inArray, sql, type SQL } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/postgres-js";
+import type { PgTable } from "drizzle-orm/pg-core";
+import postgres from "postgres";
 import * as schema from "./schema";
+import { buildWorld } from "./seed/build";
+import { emptyManifest, emptyRows, TABLES, type Ctx, type Rows, type TableKey } from "./seed/context";
+import { databaseUserRoles } from "./seed/db-facts";
+import { requireLocalDatabase } from "./seed/guard";
+import { renderLogins } from "./seed/logins-doc";
+import { createClock, uid } from "./seed/util";
+import { GUEST_PASSWORD, STAFF_PASSWORD, userId } from "./seed/world";
 
-async function seed() {
-  // This inserts demo data and creates a platform admin. Never run it by
-  // accident, and never against production without saying so explicitly.
-  if (process.env.ALLOW_SEED !== "1") {
-    console.error(
-      "Refusing to seed: set ALLOW_SEED=1 to confirm (this writes demo data + admin users).",
-    );
-    process.exit(1);
-  }
-  const databaseUrl = process.env.DATABASE_URL ?? "";
-  if (!databaseUrl) {
-    console.error("Refusing to seed: DATABASE_URL is not set.");
-    process.exit(1);
-  }
-  // 127.0.0.1:15432 is the dev SSH tunnel to the prod Postgres (scripts/dev.mjs).
-  const looksLikeProd = /(?:127\.0\.0\.1|localhost):15432|195\.90\.220\.171/.test(databaseUrl);
-  if (looksLikeProd && process.env.ALLOW_SEED_PROD !== "1") {
-    console.error(
-      "Refusing to seed: DATABASE_URL points at the production database (tunnel port 15432 / 195.90.220.171). Set ALLOW_SEED_PROD=1 if you really mean it.",
-    );
-    process.exit(1);
-  }
+// Fixed salt (cost 12, like the app) so the stored hashes are identical
+// between runs. Fine here: the passwords are public test fixtures.
+const BCRYPT_SALT = "$2b$12$platzeoLocalSeedSalt.u";
 
-  const client = postgres(databaseUrl, { max: 1 });
-  const db = drizzle(client, { schema });
+/** Bookkeeping of scripts/run-migrations.sh; never truncated. */
+const KEEP_TABLES = new Set(["_migrations", "__drizzle_migrations"]);
 
-  console.log("Seeding database...");
+// local.mjs runs this from web/. Checked before anything is touched.
+const WEB_DIR = process.cwd();
 
-  // Everything below is one transaction: a failure halfway through leaves
-  // no half-seeded restaurant behind.
-  const { adminPassword, ownerPassword } = await db.transaction(async (tx) => {
+const KEEP_OTHERS = process.argv.includes("--keep-others");
+const DRAFT_DOC_CATEGORY_ID = uid("doc-category", "entwuerfe");
+const DRAFT_DOC_ARTICLE_ID = uid("doc-article", "entwurf");
 
-    // ─── Organisations ──────────────────────────────────────────────
-    const [org1] = await tx
-      .insert(schema.organisations)
-      .values([
-        {
-          name: "Bella Italia GmbH",
-          plan: "kette",
-          billingEmail: "billing@bella-italia.de",
-        },
-        {
-          name: "Asian Fusion Group",
-          plan: "pro",
-          billingEmail: "admin@asian-fusion.de",
-        },
-        {
-          name: "Burgerei Holding",
-          plan: "kette",
-          billingEmail: "finance@burgerei.de",
-        },
-        {
-          name: "Mediterranean Concepts",
-          plan: "pro",
-          billingEmail: "office@med-concepts.de",
-        },
-      ])
-      .returning();
-
-    console.log("  ✓ Organisations");
-
-    // ─── Restaurants ────────────────────────────────────────────────
-    const [restaurant] = await tx
-      .insert(schema.restaurants)
-      .values({
-        orgId: org1.id,
-        slug: "bella-italia-mitte",
-        name: "Bella Italia",
-        description:
-          "Authentische italienische Küche im Herzen von Berlin. Frische Pasta, neapolitanische Pizza und handverlesene Weine.",
-        address: "Unter den Linden 42, 10117 Berlin",
-        city: "Berlin",
-        country: "DE",
-        phone: "+49 30 12345678",
-        email: "reservierung@bella-italia-berlin.de",
-        primaryColor: "#14422b",
-        plan: "kette",
-        status: "active",
-        ownerEmail: "mitte@bella-italia.de",
-        customDomain: "reservieren.bella-italia-mitte.de",
-        minAdvanceHours: 2,
-        maxAdvanceDays: 60,
-        slotIntervalMinutes: 30,
-        defaultTurnoverMinutes: 90,
-        turnoverByPartySize: {
-          "1": 60,
-          "2": 75,
-          "3": 90,
-          "4": 90,
-          "5": 105,
-          "6": 120,
-          "7": 120,
-          "8": 120,
-        },
-        bufferMinutes: 15,
-        maxPartySize: 8,
-        requestModeAbovePartySize: 6,
-        confirmationMode: "instant",
-      })
-      .returning();
-
-    console.log("  ✓ Restaurant: Bella Italia");
-
-    // ─── Areas ──────────────────────────────────────────────────────
-    const [areaInnen, areaTerr, areaPriv] = await tx
-      .insert(schema.areas)
-      .values([
-        {
-          restaurantId: restaurant.id,
-          name: "Innenbereich",
-          sortOrder: 0,
-          isActive: true,
-          isOnlineBookable: true,
-        },
-        {
-          restaurantId: restaurant.id,
-          name: "Terrasse",
-          sortOrder: 1,
-          isActive: true,
-          isOnlineBookable: true,
-        },
-        {
-          restaurantId: restaurant.id,
-          name: "Privatraum",
-          sortOrder: 2,
-          isActive: true,
-          isOnlineBookable: false,
-        },
-      ])
-      .returning();
-
-    console.log("  ✓ Areas");
-
-    // ─── Tags ───────────────────────────────────────────────────────
-    const [tagFenster, tagRollstuhl, tagTerrasse, tagPrivat] = await tx
-      .insert(schema.tags)
-      .values([
-        { restaurantId: restaurant.id, name: "Fensterplatz", sortOrder: 0 },
-        { restaurantId: restaurant.id, name: "Rollstuhlgerecht", sortOrder: 1 },
-        { restaurantId: restaurant.id, name: "Terrasse", sortOrder: 2 },
-        { restaurantId: restaurant.id, name: "Privatraum", sortOrder: 3 },
-      ])
-      .returning();
-
-    console.log("  ✓ Tags");
-
-    // ─── Tables ─────────────────────────────────────────────────────
-    const insertedTables = await tx
-      .insert(schema.tables)
-      .values([
-        {
-          restaurantId: restaurant.id,
-          areaId: areaInnen.id,
-          name: "Tisch 1",
-          minCapacity: 1,
-          maxCapacity: 2,
-          isOnlineBookable: true,
-          isCombinable: false,
-          status: "free" as const,
-          tags: [],
-          sortOrder: 0,
-        },
-        {
-          restaurantId: restaurant.id,
-          areaId: areaInnen.id,
-          name: "Tisch 2",
-          minCapacity: 1,
-          maxCapacity: 2,
-          isOnlineBookable: true,
-          isCombinable: false,
-          status: "free" as const,
-          tags: [],
-          sortOrder: 1,
-        },
-        {
-          restaurantId: restaurant.id,
-          areaId: areaInnen.id,
-          name: "Tisch 3",
-          minCapacity: 2,
-          maxCapacity: 4,
-          isOnlineBookable: true,
-          isCombinable: true,
-          status: "free" as const,
-          tags: [tagFenster.id],
-          sortOrder: 2,
-        },
-        {
-          restaurantId: restaurant.id,
-          areaId: areaInnen.id,
-          name: "Tisch 4",
-          minCapacity: 2,
-          maxCapacity: 4,
-          isOnlineBookable: true,
-          isCombinable: true,
-          status: "free" as const,
-          tags: [],
-          sortOrder: 3,
-        },
-        {
-          restaurantId: restaurant.id,
-          areaId: areaInnen.id,
-          name: "Tisch 5",
-          minCapacity: 4,
-          maxCapacity: 6,
-          isOnlineBookable: true,
-          isCombinable: true,
-          status: "free" as const,
-          tags: [],
-          sortOrder: 4,
-        },
-        {
-          restaurantId: restaurant.id,
-          areaId: areaInnen.id,
-          name: "Tisch 6",
-          minCapacity: 4,
-          maxCapacity: 6,
-          isOnlineBookable: true,
-          isCombinable: false,
-          status: "free" as const,
-          tags: [tagRollstuhl.id],
-          sortOrder: 5,
-        },
-        {
-          restaurantId: restaurant.id,
-          areaId: areaTerr.id,
-          name: "Tisch 7",
-          minCapacity: 2,
-          maxCapacity: 4,
-          isOnlineBookable: true,
-          isCombinable: false,
-          status: "free" as const,
-          tags: [tagTerrasse.id],
-          sortOrder: 6,
-        },
-        {
-          restaurantId: restaurant.id,
-          areaId: areaTerr.id,
-          name: "Tisch 8",
-          minCapacity: 2,
-          maxCapacity: 4,
-          isOnlineBookable: true,
-          isCombinable: false,
-          status: "free" as const,
-          tags: [tagTerrasse.id],
-          sortOrder: 7,
-        },
-        {
-          restaurantId: restaurant.id,
-          areaId: areaTerr.id,
-          name: "Tisch 9",
-          minCapacity: 4,
-          maxCapacity: 8,
-          isOnlineBookable: true,
-          isCombinable: false,
-          status: "free" as const,
-          tags: [tagTerrasse.id],
-          sortOrder: 8,
-        },
-        {
-          restaurantId: restaurant.id,
-          areaId: areaPriv.id,
-          name: "Salon",
-          minCapacity: 8,
-          maxCapacity: 16,
-          isOnlineBookable: false,
-          isCombinable: false,
-          status: "free" as const,
-          tags: [tagPrivat.id],
-          sortOrder: 9,
-        },
-      ])
-      .returning();
-
-    console.log("  ✓ Tables (10)");
-
-    // ─── Shifts (opening hours) ─────────────────────────────────────
-    // dayOfWeek: 0=Monday … 6=Sunday
-    await tx.insert(schema.shifts).values([
-      // Monday closed - no shifts
-      // Tuesday: Abend
-      {
-        restaurantId: restaurant.id,
-        dayOfWeek: 1,
-        name: "Abend",
-        startTime: "18:00",
-        endTime: "22:30",
-        capacity: 60,
-      },
-      // Wednesday: Abend
-      {
-        restaurantId: restaurant.id,
-        dayOfWeek: 2,
-        name: "Abend",
-        startTime: "18:00",
-        endTime: "22:30",
-        capacity: 60,
-      },
-      // Thursday: Mittagstisch + Abend
-      {
-        restaurantId: restaurant.id,
-        dayOfWeek: 3,
-        name: "Mittagstisch",
-        startTime: "12:00",
-        endTime: "14:30",
-        capacity: 40,
-      },
-      {
-        restaurantId: restaurant.id,
-        dayOfWeek: 3,
-        name: "Abend",
-        startTime: "18:00",
-        endTime: "22:30",
-        capacity: 60,
-      },
-      // Friday: Mittagstisch + Abend
-      {
-        restaurantId: restaurant.id,
-        dayOfWeek: 4,
-        name: "Mittagstisch",
-        startTime: "12:00",
-        endTime: "14:30",
-        capacity: 40,
-      },
-      {
-        restaurantId: restaurant.id,
-        dayOfWeek: 4,
-        name: "Abend",
-        startTime: "18:00",
-        endTime: "23:00",
-        capacity: 60,
-      },
-      // Saturday: Mittagstisch + Abend
-      {
-        restaurantId: restaurant.id,
-        dayOfWeek: 5,
-        name: "Mittagstisch",
-        startTime: "12:00",
-        endTime: "15:00",
-        capacity: 50,
-      },
-      {
-        restaurantId: restaurant.id,
-        dayOfWeek: 5,
-        name: "Abend",
-        startTime: "18:00",
-        endTime: "23:00",
-        capacity: 60,
-      },
-      // Sunday: Brunch
-      {
-        restaurantId: restaurant.id,
-        dayOfWeek: 6,
-        name: "Brunch",
-        startTime: "11:30",
-        endTime: "15:00",
-        capacity: 50,
-      },
-    ]);
-
-    console.log("  ✓ Shifts (opening hours)");
-
-    // ─── Guests ─────────────────────────────────────────────────────
-    const guestsData = [
-      {
-        restaurantId: restaurant.id,
-        firstName: "Sophie",
-        lastName: "Müller",
-        email: "s.mueller@email.de",
-        phone: "+49 151 1234567",
-        noShowCount: 0,
-      },
-      {
-        restaurantId: restaurant.id,
-        firstName: "Thomas",
-        lastName: "Schmidt",
-        email: "t.schmidt@email.de",
-        phone: "+49 170 9876543",
-        noShowCount: 0,
-      },
-      {
-        restaurantId: restaurant.id,
-        firstName: "Maria",
-        lastName: "Garcia",
-        email: "m.garcia@email.de",
-        phone: "+49 160 5551234",
-        noShowCount: 0,
-      },
-      {
-        restaurantId: restaurant.id,
-        firstName: "Lukas",
-        lastName: "Weber",
-        email: "l.weber@email.de",
-        phone: "+49 176 7778888",
-        noShowCount: 0,
-      },
-      {
-        restaurantId: restaurant.id,
-        firstName: "Anna",
-        lastName: "Becker",
-        email: "a.becker@email.de",
-        phone: "+49 162 3334444",
-        noShowCount: 1,
-      },
-      {
-        restaurantId: restaurant.id,
-        firstName: "Felix",
-        lastName: "Hoffmann",
-        email: "f.hoffmann@email.de",
-        phone: "+49 157 6667777",
-        noShowCount: 0,
-      },
-      {
-        restaurantId: restaurant.id,
-        firstName: "Julia",
-        lastName: "Braun",
-        email: "j.braun@email.de",
-        phone: "+49 151 2223333",
-        noShowCount: 0,
-      },
-      {
-        restaurantId: restaurant.id,
-        firstName: "Max",
-        lastName: "Schäfer",
-        email: "m.schaefer@email.de",
-        phone: "+49 175 8889999",
-        noShowCount: 0,
-      },
-    ];
-
-    const insertedGuests = await tx
-      .insert(schema.guests)
-      .values(guestsData)
-      .returning();
-
-    console.log("  ✓ Guests (8)");
-
-    // ─── Reservations ───────────────────────────────────────────────
-    const today = new Date().toISOString().split("T")[0];
-
-    await tx.insert(schema.reservations).values([
-      {
-        restaurantId: restaurant.id,
-        guestId: insertedGuests[0].id,
-        tableId: insertedTables[0].id,
-        date: today,
-        time: "18:00",
-        partySize: 2,
-        durationMinutes: 90,
-        status: "seated" as const,
-        source: "online" as const,
-        occasion: "Geburtstag",
-        notes: "Blumen auf dem Tisch bitte",
-      },
-      {
-        restaurantId: restaurant.id,
-        guestId: insertedGuests[1].id,
-        tableId: insertedTables[4].id,
-        date: today,
-        time: "18:30",
-        partySize: 4,
-        durationMinutes: 90,
-        status: "confirmed" as const,
-        source: "google" as const,
-      },
-      {
-        restaurantId: restaurant.id,
-        guestId: insertedGuests[2].id,
-        tableId: insertedTables[4].id,
-        date: today,
-        time: "19:00",
-        partySize: 6,
-        durationMinutes: 120,
-        status: "confirmed" as const,
-        source: "phone" as const,
-        occasion: "Jubiläum",
-      },
-      {
-        restaurantId: restaurant.id,
-        guestId: insertedGuests[3].id,
-        tableId: insertedTables[2].id,
-        date: today,
-        time: "19:30",
-        partySize: 2,
-        durationMinutes: 75,
-        status: "confirmed" as const,
-        source: "online" as const,
-      },
-      {
-        restaurantId: restaurant.id,
-        guestId: insertedGuests[4].id,
-        date: today,
-        time: "20:00",
-        partySize: 3,
-        durationMinutes: 90,
-        status: "pending" as const,
-        source: "online" as const,
-      },
-      {
-        restaurantId: restaurant.id,
-        guestId: insertedGuests[5].id,
-        date: today,
-        time: "20:30",
-        partySize: 8,
-        durationMinutes: 120,
-        status: "confirmed" as const,
-        source: "phone" as const,
-        notes: "Geburtstag - Torte um 22 Uhr bitte bereitstellen",
-      },
-      {
-        restaurantId: restaurant.id,
-        guestId: insertedGuests[6].id,
-        date: today,
-        time: "21:00",
-        partySize: 2,
-        durationMinutes: 75,
-        status: "confirmed" as const,
-        source: "online" as const,
-      },
-      {
-        restaurantId: restaurant.id,
-        guestId: insertedGuests[7].id,
-        tableId: insertedTables[1].id,
-        date: today,
-        time: "18:00",
-        partySize: 1,
-        durationMinutes: 60,
-        status: "cancelled" as const,
-        source: "online" as const,
-      },
-    ]);
-
-    console.log("  ✓ Reservations (8)");
-
-    // ─── Users ──────────────────────────────────────────────────────
-    // Random per-seed passwords (printed once at the end) instead of the old
-    // well-known admin123/owner123.
-    const adminPassword = randomBytes(12).toString("base64url");
-    const ownerPassword = randomBytes(12).toString("base64url");
-    const adminPasswordHash = await bcrypt.hash(adminPassword, 12);
-    const ownerPasswordHash = await bcrypt.hash(ownerPassword, 12);
-
-    const [, ownerUser] = await tx
-      .insert(schema.users)
-      .values([
-        {
-          firstName: "Platform",
-          lastName: "Admin",
-          email: "admin@platzeo.de",
-          passwordHash: adminPasswordHash,
-          role: "platform_admin" as const,
-          orgId: org1.id,
-        },
-        {
-          firstName: "Marco",
-          lastName: "Rossi",
-          email: "marco@bella-italia.de",
-          passwordHash: ownerPasswordHash,
-          role: "restaurant_owner" as const,
-          orgId: org1.id,
-        },
-      ])
-      .returning();
-
-    // Link restaurant owner to Bella Italia
-    await tx.insert(schema.userRestaurants).values({
-      userId: ownerUser.id,
-      restaurantId: restaurant.id,
-      role: "restaurant_owner",
-    });
-
-    console.log("  ✓ Users (platform admin + restaurant owner)");
-
-    return { adminPassword, ownerPassword };
-  }); // seed transaction
-
-  console.log("\nSeed complete!");
-  console.log("\nGenerated credentials (not stored anywhere else - copy them now):");
-  console.log(`  admin@platzeo.de        ${adminPassword}`);
-  console.log(`  marco@bella-italia.de   ${ownerPassword}`);
-  await client.end();
-  process.exit(0);
+function chunk<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
 }
 
-seed().catch((err) => {
+/**
+ * INSERT that names only the columns the seed actually sets. Drizzle's own
+ * insert lists every column of schema.ts, which fails as soon as schema.ts
+ * and the migrated database differ by one column (routine while several
+ * people work on migrations). Values go through the column encoders, so
+ * jsonb, dates and timestamps are stored exactly as the app stores them.
+ */
+function insertStatement(table: PgTable, rows: Record<string, unknown>[]): SQL {
+  const columns = getTableColumns(table);
+  const keys = Object.keys(columns).filter((key) => rows.some((row) => row[key] !== undefined));
+  const unknown = [...new Set(rows.flatMap((row) => Object.keys(row)))].filter((key) => !(key in columns));
+  if (unknown.length > 0) {
+    throw new Error(`${getTableName(table)}: the seed sets columns that schema.ts does not have: ${unknown.join(", ")}`);
+  }
+  const columnList = sql.join(
+    keys.map((key) => sql.identifier(columns[key].name)),
+    sql`, `,
+  );
+  const tuples = rows.map(
+    (row) =>
+      sql`(${sql.join(
+        keys.map((key) => (row[key] === undefined ? sql`default` : sql`${sql.param(row[key], columns[key])}`)),
+        sql`, `,
+      )})`,
+  );
+  return sql`insert into ${table} (${columnList}) values ${sql.join(tuples, sql`, `)}`;
+}
+
+/**
+ * Enum values that no seeded row uses. A warning, not an error: other people
+ * add enum values while this seed exists, and it should still run then.
+ */
+function coverageGaps(rows: Rows, availableRoles: Set<string>): string[] {
+  const checks: [string, readonly string[], (string | null | undefined)[]][] = [
+    ["platform_plan (organisations)", schema.platformPlanEnum.enumValues, rows.organisations.map((r) => r.plan)],
+    ["platform_plan (restaurants)", schema.platformPlanEnum.enumValues, rows.restaurants.map((r) => r.plan)],
+    ["restaurant_status", schema.restaurantStatusEnum.enumValues, rows.restaurants.map((r) => r.status)],
+    ["user_role", [...availableRoles], rows.users.map((r) => r.role)],
+    ["reservation_status", schema.reservationStatusEnum.enumValues, rows.reservations.map((r) => r.status)],
+    ["booking_source", schema.bookingSourceEnum.enumValues, rows.reservations.map((r) => r.source)],
+    ["confirmation_mode", schema.confirmationModeEnum.enumValues, rows.restaurants.map((r) => r.confirmationMode ?? "instant")],
+    ["capacity_unit", schema.capacityUnitEnum.enumValues, rows.restaurants.map((r) => r.capacityUnit ?? "covers")],
+    ["table_shape", schema.tableShapeEnum.enumValues, rows.tables.map((r) => r.shape)],
+    ["table_size", schema.tableSizeEnum.enumValues, rows.tables.map((r) => r.size)],
+    ["loyalty_mode", schema.loyaltyModeEnum.enumValues, rows.loyaltyPrograms.map((r) => r.mode)],
+    ["loyalty_card_status", schema.loyaltyCardStatusEnum.enumValues, rows.loyaltyCards.map((r) => r.status)],
+    ["loyalty_tx_type", schema.loyaltyTxTypeEnum.enumValues, rows.loyaltyTransactions.map((r) => r.type)],
+    ["loyalty_reward_kind", schema.loyaltyRewardKindEnum.enumValues, rows.loyaltyRewards.map((r) => r.kind)],
+    ["loyalty_coupon_type", schema.loyaltyCouponTypeEnum.enumValues, rows.loyaltyRewards.map((r) => r.couponType)],
+    ["event_signup_status", schema.eventSignupStatusEnum.enumValues, rows.eventSignups.map((r) => r.status)],
+    ["resource_price_mode", schema.resourcePriceModeEnum.enumValues, rows.resources.map((r) => r.priceMode)],
+    ["resource_booking_status", schema.resourceBookingStatusEnum.enumValues, rows.resourceBookings.map((r) => r.status)],
+    ["booking_event_type", schema.bookingEventTypeEnum.enumValues, rows.bookingEvents.map((r) => r.event)],
+  ];
+  const gaps: string[] = [];
+  for (const [name, values, used] of checks) {
+    const seen = new Set(used);
+    const missing = values.filter((v) => !seen.has(v));
+    if (missing.length > 0) gaps.push(`${name}: ${missing.join(", ")}`);
+  }
+  return gaps;
+}
+
+/** Runs the documentation seed (lib/db/seed-docs.ts) against the same database. */
+function seedDocs(databaseUrl: string) {
+  const res = spawnSync(process.execPath, [join(WEB_DIR, "node_modules", "tsx", "dist", "cli.mjs"), "lib/db/seed-docs.ts"], {
+    cwd: WEB_DIR,
+    stdio: ["ignore", "ignore", "inherit"],
+    // DATABASE_URL is set explicitly, and dotenv never overrides a variable
+    // that already exists, so the .env that seed-docs.ts loads cannot redirect it.
+    env: { ...process.env, DATABASE_URL: databaseUrl },
+  });
+  if (res.status !== 0) {
+    throw new Error(`seed-docs.ts failed with exit code ${res.status}`);
+  }
+}
+
+async function main() {
+  const { databaseUrl, database } = requireLocalDatabase();
+  if (!existsSync(join(WEB_DIR, "lib", "db", "seed-docs.ts"))) {
+    throw new Error("Run the seed from the web/ directory (node scripts/local.mjs seed).");
+  }
+
+  const client = postgres(databaseUrl, { max: 1, onnotice: () => {} });
+  const db = drizzle(client, { schema });
+
+  const clock = createClock();
+  const ctx: Ctx = {
+    clock,
+    rows: emptyRows(),
+    manifest: emptyManifest(),
+    availableRoles: await databaseUserRoles(client),
+    staffPasswordHash: bcrypt.hashSync(STAFF_PASSWORD, BCRYPT_SALT),
+    guestPasswordHash: bcrypt.hashSync(GUEST_PASSWORD, BCRYPT_SALT),
+    // What the signup and invite routes store until the invitee picks a password.
+    unusablePasswordHash: bcrypt.hashSync(uid("unusable-password"), BCRYPT_SALT),
+  };
+
+  console.log(`Seeding ${database} (Berlin date ${clock.today})${KEEP_OTHERS ? ", keeping rows that are not part of the seed" : ""} …`);
+  buildWorld(ctx);
+  const uncovered = coverageGaps(ctx.rows, ctx.availableRoles);
+
+  const existing = await client<{ name: string }[]>`
+    SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename`;
+  const appTables = existing.map((t) => t.name).filter((name) => !KEEP_TABLES.has(name));
+
+  const keys = Object.keys(TABLES) as TableKey[];
+  const known = new Set<string>(keys.map((key) => getTableName(TABLES[key])));
+  const notMigrated = [...known].filter((name) => !appTables.includes(name));
+  if (notMigrated.length > 0) {
+    throw new Error(`The database lacks tables the seed fills: ${notMigrated.join(", ")}. Run: node scripts/local.mjs migrate`);
+  }
+
+  const ids = <T extends { id?: string }>(rows: T[]) => rows.map((r) => r.id!);
+
+  // One transaction: a failure leaves the previous contents untouched.
+  await db.transaction(async (tx) => {
+    if (KEEP_OTHERS) {
+      // Remove only what a previous seed run created. Everything a restaurant,
+      // user or guest account owns goes with it through ON DELETE CASCADE.
+      await tx.delete(schema.restaurants).where(inArray(schema.restaurants.id, ids(ctx.rows.restaurants)));
+      await tx.delete(schema.users).where(inArray(schema.users.id, ids(ctx.rows.users)));
+      await tx.delete(schema.guestAccounts).where(inArray(schema.guestAccounts.id, ids(ctx.rows.guestAccounts)));
+      await tx.delete(schema.organisations).where(inArray(schema.organisations.id, ids(ctx.rows.organisations)));
+      await tx.delete(schema.oauthClients).where(
+        inArray(
+          schema.oauthClients.clientId,
+          ctx.rows.oauthClients.map((c) => c.clientId),
+        ),
+      );
+      await tx.delete(schema.stripeEvents).where(
+        inArray(
+          schema.stripeEvents.id,
+          ctx.rows.stripeEvents.map((e) => e.id),
+        ),
+      );
+      await tx.delete(schema.docArticles).where(inArray(schema.docArticles.id, [DRAFT_DOC_ARTICLE_ID]));
+      await tx.delete(schema.docCategories).where(inArray(schema.docCategories.id, [DRAFT_DOC_CATEGORY_ID]));
+    } else {
+      // CASCADE also empties tables the seed does not know yet but that hang
+      // off these by foreign key. Tables without such a link (reference data
+      // a migration filled) are left alone.
+      await tx.execute(sql.raw(`TRUNCATE TABLE ${[...known].map((name) => `"${name}"`).join(", ")} RESTART IDENTITY CASCADE`));
+    }
+    for (const key of keys) {
+      const rows = ctx.rows[key] as Record<string, unknown>[];
+      // Stay far below the 65535 bind parameters of one statement.
+      for (const part of chunk(rows, 250)) {
+        await tx.execute(insertStatement(TABLES[key] as PgTable, part));
+      }
+    }
+  });
+
+  seedDocs(databaseUrl);
+
+  // A draft category with a draft article, for the publish/unpublish paths
+  // of the documentation editor. The published content comes from seed-docs.ts.
+  await db.execute(
+    insertStatement(schema.docCategories, [
+      {
+        id: DRAFT_DOC_CATEGORY_ID,
+        slug: "entwuerfe-lokal",
+        title: "Entwürfe (nur lokal)",
+        description: "Unveröffentlichte Kategorie aus dem lokalen Seed.",
+        icon: "FileText",
+        sortOrder: 99,
+        published: false,
+      },
+    ]),
+  );
+  await db.execute(
+    insertStatement(schema.docArticles, [
+      {
+        id: DRAFT_DOC_ARTICLE_ID,
+        categoryId: DRAFT_DOC_CATEGORY_ID,
+        slug: "entwurf-lokal",
+        title: "Unveröffentlichter Entwurf",
+        summary: "Darf auf /dokumentation nicht erscheinen.",
+        body: "# Entwurf\n\nDieser Artikel ist nicht veröffentlicht.",
+        sortOrder: 0,
+        published: false,
+        updatedBy: userId("admin"),
+      },
+    ]),
+  );
+
+  const counts: [string, number][] = [];
+  for (const name of appTables) {
+    const [row] = await client<{ n: number }[]>`SELECT count(*)::int AS n FROM ${client(name)}`;
+    counts.push([name, row.n]);
+  }
+
+  for (const [name, n] of counts) console.log(`  ${name.padEnd(38)} ${String(n).padStart(6)}`);
+  console.log(`  ${"total".padEnd(38)} ${String(counts.reduce((sum, [, n]) => sum + n, 0)).padStart(6)}`);
+
+  // Tables that exist in the database but that this seed has no data for.
+  const unknownTables = counts.filter(([name]) => !known.has(name));
+  if (unknownTables.length > 0) {
+    const list = unknownTables.map(([name, n]) => `${name} (${n} rows)`).join(", ");
+    console.warn(`Not seeded, the seed has no data for these tables yet: ${list}. Add them to TABLES in lib/db/seed/context.ts.`);
+    ctx.manifest.gaps.push(`Tables the seed does not fill: ${list}.`);
+  }
+  if (uncovered.length > 0) {
+    console.warn(`Enum values without a seeded row:\n  ${uncovered.join("\n  ")}`);
+    ctx.manifest.gaps.push(...uncovered.map((gap) => `No seeded row for ${gap}.`));
+  }
+
+  const loginsFile = process.env.SEED_LOGINS_FILE;
+  if (loginsFile) {
+    mkdirSync(dirname(loginsFile), { recursive: true });
+    writeFileSync(loginsFile, renderLogins(ctx.manifest, { today: clock.today, seededAt: clock.now, counts, keptOthers: KEEP_OTHERS }), "utf8");
+    console.log(`Logins and stable ids: ${loginsFile}`);
+  }
+
+  await client.end();
+
+  const empty = counts.filter(([name, n]) => n === 0 && known.has(name)).map(([name]) => name);
+  if (empty.length > 0) {
+    console.error(`Seed finished, but these tables should have rows and are empty: ${empty.join(", ")}`);
+    process.exit(1);
+  }
+  console.log(`Seed complete. Staff password: ${STAFF_PASSWORD} · guest password: ${GUEST_PASSWORD}`);
+}
+
+main().catch((err) => {
   console.error("Seed failed:", err);
   process.exit(1);
 });
