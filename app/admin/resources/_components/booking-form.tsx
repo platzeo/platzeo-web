@@ -134,6 +134,7 @@ export function BookingForm({
     if (!form.lastName.trim()) missing.lastName = "Nachname ist erforderlich";
     if (Object.keys(missing).length > 0) {
       setFieldErrors(missing);
+      setError("Bitte prüfen Sie die markierten Felder.");
       return;
     }
     setSaving(true);
@@ -178,11 +179,29 @@ export function BookingForm({
       dirty={dirty}
       title="Buchung eintragen"
       className="max-w-xl"
+      // The message and the question for a full activity sit above the
+      // buttons, in view wherever the form is scrolled.
+      error={
+        full
+          ? `In dieser Zeit ist ${resource?.name ?? "die Aktivität"} schon ausgebucht. Wenn Sie die Buchung trotzdem eintragen, ist die Aktivität überbucht.`
+          : error
+      }
       footer={
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose} disabled={saving} className={TOUCH}>
             Abbrechen
           </Button>
+          {full && (
+            <>
+              <Button type="button" variant="secondary" className={TOUCH} disabled={saving} onClick={() => setFull(false)}>
+                Zeit ändern
+              </Button>
+              <Button type="button" variant="primary" className={TOUCH} disabled={saving} onClick={() => void save(true)}>
+                {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+                Trotzdem eintragen
+              </Button>
+            </>
+          )}
           {!full && (
             <Button
               type="submit"
@@ -341,42 +360,6 @@ export function BookingForm({
               />
               <span>Bestätigung per E-Mail an den Gast senden</span>
             </label>
-          )}
-
-          {full && (
-            <div
-              role="alert"
-              className="rounded-md bg-[var(--color-error-container)] text-[var(--color-on-error-container)] p-3 text-sm space-y-3"
-            >
-              <p>
-                In dieser Zeit ist {resource?.name ?? "die Aktivität"} schon ausgebucht. Wenn Sie die Buchung trotzdem
-                eintragen, ist die Aktivität überbucht.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Button type="button" size="sm" variant="secondary" className={TOUCH} onClick={() => setFull(false)}>
-                  Zeit ändern
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className={TOUCH}
-                  disabled={saving}
-                  onClick={() => void save(true)}
-                >
-                  {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-                  Trotzdem eintragen
-                </Button>
-              </div>
-            </div>
-          )}
-          {error && (
-            <div
-              role="alert"
-              className="rounded-md bg-[var(--color-error-container)] text-[var(--color-on-error-container)] p-3 text-sm"
-            >
-              {error}
-            </div>
           )}
         </form>
       )}

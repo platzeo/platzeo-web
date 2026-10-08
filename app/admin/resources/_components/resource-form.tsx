@@ -217,6 +217,7 @@ export function ResourceForm({
       dirty={dirty}
       title={resource ? "Aktivität bearbeiten" : "Neue Aktivität"}
       className="max-w-2xl"
+      error={error}
       footer={
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose} disabled={saving} className={TOUCH}>
@@ -571,15 +572,6 @@ export function ResourceForm({
             </label>
           </div>
         </section>
-
-        {error && (
-          <div
-            role="alert"
-            className="mt-4 rounded-md bg-[var(--color-error-container)] text-[var(--color-on-error-container)] p-3 text-sm"
-          >
-            {error}
-          </div>
-        )}
       </form>
     </Modal>
   );
