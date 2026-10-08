@@ -1,8 +1,12 @@
 import { createHmac, randomBytes, timingSafeEqual } from "crypto";
+import { lookup as dnsLookup } from "dns";
+import http from "http";
+import https from "https";
+import { isIP } from "net";
 import { db } from "@/lib/db";
 import { webhooks, webhookDeliveries } from "@/lib/db/schema";
 import { and, eq, sql } from "drizzle-orm";
-import { isPublicHttpUrl } from "@/lib/security";
+import { isAddressAllowed, isPublicHttpUrl } from "@/lib/security";
 
 export const WEBHOOK_EVENTS = [
   "reservation.created",
@@ -57,6 +61,171 @@ export function verifySignature(
   const b = Buffer.from(signature, "hex");
   if (a.length !== b.length) return false;
   return timingSafeEqual(a, b);
+}
+
+// ─── Outgoing request that cannot be steered into the own network ────
+
+/** The target of a server-initiated request is not allowed. `message` is the reason code. */
+export class BlockedDestinationError extends Error {
+  constructor(reason: string) {
+    super(reason);
+    this.name = "BlockedDestinationError";
+  }
+}
+
+export interface ResolvedAddress {
+  address: string;
+  family: number;
+}
+export type HostResolver = (hostname: string) => Promise<ResolvedAddress[]>;
+
+const systemResolver: HostResolver = (hostname) =>
+  new Promise((resolve, reject) => {
+    dnsLookup(hostname, { all: true }, (err, addresses) => {
+      if (err) reject(err);
+      else resolve(addresses.map((a) => ({ address: a.address, family: a.family })));
+    });
+  });
+
+/**
+ * Resolves `hostname` and returns its addresses only if every one of them is
+ * a place a webhook may go. One private record among public ones refuses
+ * the whole name: such a name exists to make the second lookup differ from
+ * the first.
+ */
+export async function resolveAllowedAddresses(
+  hostname: string,
+  resolver: HostResolver = systemResolver,
+  env: Record<string, string | undefined> = process.env,
+): Promise<ResolvedAddress[]> {
+  let addresses: ResolvedAddress[];
+  try {
+    addresses = await resolver(hostname);
+  } catch {
+    throw new BlockedDestinationError("dns_lookup_failed");
+  }
+  if (addresses.length === 0) throw new BlockedDestinationError("dns_lookup_failed");
+  for (const a of addresses) {
+    if (!isAddressAllowed(a.address, env)) throw new BlockedDestinationError("private_ip");
+  }
+  return addresses;
+}
+
+export interface SafeRequestOptions {
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  timeoutMs?: number;
+  /** For tests: how host names are resolved. */
+  resolver?: HostResolver;
+  /** For tests: the environment the development allowance is read from. */
+  env?: Record<string, string | undefined>;
+}
+
+const MAX_RESPONSE_BYTES = 16 * 1024;
+
+/**
+ * One HTTP(S) request to a URL a tenant supplied.
+ *
+ *  - The URL has to pass `isPublicHttpUrl` (scheme, host name, IP literals).
+ *  - The host name is resolved here, every address is checked, and the
+ *    connection is then made to exactly the address that was checked. The
+ *    socket never asks DNS a second time, so a name that answers "public"
+ *    first and "127.0.0.1" a moment later (DNS rebinding) gets nowhere.
+ *  - Redirects are not followed; a 3xx is returned as it is.
+ *  - At most 16 kB of the response are read.
+ *
+ * Throws `BlockedDestinationError` for a refused target, and the usual
+ * network errors otherwise.
+ */
+export async function safeRequest(
+  rawUrl: string,
+  options: SafeRequestOptions = {},
+): Promise<{ status: number; text: string }> {
+  const env = options.env ?? process.env;
+  const check = isPublicHttpUrl(rawUrl, env);
+  if (!check.ok) throw new BlockedDestinationError(check.reason ?? "blocked");
+
+  const url = new URL(rawUrl);
+  const bareHost =
+    url.hostname.startsWith("[") && url.hostname.endsWith("]")
+      ? url.hostname.slice(1, -1)
+      : url.hostname;
+  const pinned: ResolvedAddress = isIP(bareHost)
+    ? { address: bareHost, family: isIP(bareHost) }
+    : (await resolveAllowedAddresses(bareHost, options.resolver, env))[0];
+
+  const transport = url.protocol === "https:" ? https : http;
+  const timeoutMs = options.timeoutMs ?? 10_000;
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      fn();
+    };
+
+    const req = transport.request(
+      {
+        protocol: url.protocol,
+        hostname: bareHost,
+        port: url.port || (url.protocol === "https:" ? 443 : 80),
+        path: `${url.pathname}${url.search}`,
+        method: options.method ?? "POST",
+        headers: {
+          ...(options.headers ?? {}),
+          ...(options.body !== undefined
+            ? { "Content-Length": String(Buffer.byteLength(options.body)) }
+            : {}),
+        },
+        // Hand the socket the address that was checked above.
+        lookup: (_hostname, lookupOptions, callback) => {
+          const cb = callback as unknown as (
+            err: NodeJS.ErrnoException | null,
+            address: string | ResolvedAddress[],
+            family?: number,
+          ) => void;
+          if (typeof lookupOptions === "object" && lookupOptions?.all) cb(null, [pinned]);
+          else cb(null, pinned.address, pinned.family);
+        },
+        agent: false,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        const done = () =>
+          finish(() =>
+            resolve({
+              status: res.statusCode ?? 0,
+              text: Buffer.concat(chunks).toString("utf8"),
+            }),
+          );
+        res.on("data", (chunk: Buffer) => {
+          if (size >= MAX_RESPONSE_BYTES) return;
+          const room = MAX_RESPONSE_BYTES - size;
+          chunks.push(chunk.length > room ? chunk.subarray(0, room) : chunk);
+          size += Math.min(chunk.length, room);
+          if (size >= MAX_RESPONSE_BYTES) {
+            done();
+            res.destroy();
+          }
+        });
+        res.on("end", done);
+        res.on("error", (err) => finish(() => reject(err)));
+      },
+    );
+
+    timer = setTimeout(() => {
+      req.destroy(new Error("timeout"));
+    }, timeoutMs);
+
+    req.on("error", (err) => finish(() => reject(err)));
+    if (options.body !== undefined) req.write(options.body);
+    req.end();
+  });
 }
 
 interface DispatchOptions {
@@ -164,38 +333,23 @@ async function deliverOnce(
   let errorMsg: string | null = null;
   let success = false;
 
-  // Re-check the URL at dispatch time: a hook that was valid at creation
-  // could still resolve to a private address now, and we never want to
-  // issue signed requests at internal networks or cloud metadata.
-  const urlCheck = isPublicHttpUrl(hook.url);
-  if (!urlCheck.ok) {
-    errorMsg = urlCheck.reason ?? "Blocked destination";
-  } else {
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), hook.timeoutMs || 10000);
-      const res = await fetch(hook.url, {
-        method: hook.method || "POST",
-        headers,
-        body,
-        signal: controller.signal,
-        redirect: "manual",
-      }).finally(() => clearTimeout(timeout));
-
-      statusCode = res.status;
-      try {
-        const text = await res.text();
-        responseText = text.slice(0, 2000);
-      } catch {
-        responseText = null;
-      }
-      success = res.ok;
-      if (!success) {
-        errorMsg = `HTTP ${res.status}`;
-      }
-    } catch (err: unknown) {
-      errorMsg = err instanceof Error ? err.message : String(err);
-    }
+  // The target is checked at delivery time, against the address the request
+  // really connects to (safeRequest): a hook that was fine when it was
+  // created can point somewhere else by now, and signed requests must never
+  // reach internal networks or cloud metadata.
+  try {
+    const res = await safeRequest(hook.url, {
+      method: hook.method || "POST",
+      headers,
+      body,
+      timeoutMs: hook.timeoutMs || 10000,
+    });
+    statusCode = res.status;
+    responseText = res.text.slice(0, 2000);
+    success = res.status >= 200 && res.status < 300;
+    if (!success) errorMsg = `HTTP ${res.status}`;
+  } catch (err: unknown) {
+    errorMsg = err instanceof Error ? err.message : String(err);
   }
 
   const durationMs = Date.now() - started;
@@ -289,32 +443,23 @@ export async function deliverTest(
   let errorMsg: string | null = null;
   let success = false;
 
-  const urlCheck = isPublicHttpUrl(hook.url);
-  if (!urlCheck.ok) {
-    errorMsg = urlCheck.reason ?? "Blocked destination";
-  } else {
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), hook.timeoutMs || 10000);
-      const res = await fetch(hook.url, {
-        method: hook.method || "POST",
-        headers,
-        body,
-        signal: controller.signal,
-        redirect: "manual",
-      }).finally(() => clearTimeout(timeout));
-
-      statusCode = res.status;
-      try {
-        responseText = (await res.text()).slice(0, 2000);
-      } catch {
-        responseText = null;
-      }
-      success = res.ok;
-      if (!success) errorMsg = `HTTP ${res.status}`;
-    } catch (err: unknown) {
-      errorMsg = err instanceof Error ? err.message : String(err);
-    }
+  // The target is checked at delivery time, against the address the request
+  // really connects to (safeRequest): a hook that was fine when it was
+  // created can point somewhere else by now, and signed requests must never
+  // reach internal networks or cloud metadata.
+  try {
+    const res = await safeRequest(hook.url, {
+      method: hook.method || "POST",
+      headers,
+      body,
+      timeoutMs: hook.timeoutMs || 10000,
+    });
+    statusCode = res.status;
+    responseText = res.text.slice(0, 2000);
+    success = res.status >= 200 && res.status < 300;
+    if (!success) errorMsg = `HTTP ${res.status}`;
+  } catch (err: unknown) {
+    errorMsg = err instanceof Error ? err.message : String(err);
   }
 
   const durationMs = Date.now() - started;
