@@ -44,7 +44,7 @@ const buttonLinkClass = `${primaryButtonClass} !min-h-12 w-full !text-base`;
 const INVALID: View = {
   kind: "message",
   title: "Dieser Link ist ungültig",
-  body: "Bitte öffnen Sie den Link noch einmal direkt aus der E-Mail. Gibt es mehrere E-Mails, gilt jeweils der Link der E-Mail zu Ihrem letzten Anmeldeversuch.",
+  body: "Bitte öffnen Sie den Link noch einmal direkt aus der E-Mail.",
   action: "login",
 };
 
