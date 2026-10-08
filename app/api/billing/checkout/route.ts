@@ -1,63 +1,35 @@
-import { stripe, PLAN_PRICE_IDS } from "@/lib/stripe";
-import { db } from "@/lib/db";
-import { restaurants } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { precheckSubscriptionCheckout, startSubscriptionCheckout } from "@/lib/billing/checkout";
 import {
-  isStaffDeviceIdentity,
-  requireRestaurantAuth,
-  requireRole,
-  STAFF_ADMIN_ROLES,
-} from "@/lib/api-auth";
+  billingErrorResponse,
+  readJsonObject,
+  requireBillingAuth,
+  stripeUnavailableResponse,
+} from "@/lib/billing/route-auth";
+import { getStripe } from "@/lib/stripe";
 
+/**
+ * POST /api/billing/checkout  { plan: "starter" | "pro" | "kette", loyalty?: boolean }
+ *
+ * Starts Stripe Checkout for a new subscription and answers `{ url }`.
+ * Owners only. Refused with 409 `subscription_exists` when the organisation
+ * already has a subscription: plan changes go through /api/billing/plan.
+ */
 export async function POST(request: Request) {
-  // Expired trials must still reach billing so they can subscribe.
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth({
-    allowExpiredTrial: true,
-  });
-  if (!user) return errorRes!;
-  // Staff-app device tokens never manage billing, regardless of role.
-  if (isStaffDeviceIdentity(user)) {
-    return Response.json({ error: "Forbidden" }, { status: 403 });
+  const [auth, denied] = await requireBillingAuth("manage");
+  if (!auth) return denied;
+  const body = await readJsonObject(request);
+  try {
+    const args = {
+      orgId: auth.orgId,
+      plan: body.plan,
+      loyalty: body.loyalty === true,
+      userEmail: auth.user.email,
+    };
+    await precheckSubscriptionCheckout(args);
+    const unavailable = stripeUnavailableResponse();
+    if (unavailable) return unavailable;
+    return Response.json(await startSubscriptionCheckout(getStripe(), args));
+  } catch (err) {
+    return billingErrorResponse(err);
   }
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
-
-  const body = await request.json();
-  const { plan } = body as { plan: string };
-
-  const priceId = PLAN_PRICE_IDS[plan];
-  if (!priceId) {
-    return Response.json({ error: "Invalid plan" }, { status: 400 });
-  }
-
-  // Fetch restaurant to check for existing Stripe customer
-  const [restaurant] = await db
-    .select()
-    .from(restaurants)
-    .where(eq(restaurants.id, restaurantId))
-    .limit(1);
-
-  if (!restaurant) {
-    return Response.json({ error: "Restaurant not found" }, { status: 404 });
-  }
-
-  // Reuse existing Stripe customer or let Checkout create one
-  const sessionParams: Parameters<typeof stripe.checkout.sessions.create>[0] = {
-    mode: "subscription",
-    line_items: [{ price: priceId, quantity: 1 }],
-    success_url: `${process.env.AUTH_URL}/admin/dashboard?checkout=success`,
-    cancel_url: `${process.env.AUTH_URL}/admin/settings?checkout=cancelled`,
-    client_reference_id: restaurantId,
-    metadata: { restaurantId, plan },
-  };
-
-  if (restaurant.stripeCustomerId) {
-    sessionParams.customer = restaurant.stripeCustomerId;
-  } else {
-    sessionParams.customer_email = restaurant.ownerEmail || user.email;
-  }
-
-  const session = await stripe.checkout.sessions.create(sessionParams);
-
-  return Response.json({ url: session.url });
 }

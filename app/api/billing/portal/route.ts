@@ -1,44 +1,35 @@
-import { stripe } from "@/lib/stripe";
-import { db } from "@/lib/db";
-import { restaurants } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { BillingError, createPortalSession } from "@/lib/billing/checkout";
+import { loadBillingStateForOrg } from "@/lib/billing/state";
 import {
-  isStaffDeviceIdentity,
-  requireRestaurantAuth,
-  requireRole,
-  STAFF_ADMIN_ROLES,
-} from "@/lib/api-auth";
+  billingErrorResponse,
+  requireBillingAuth,
+  stripeUnavailableResponse,
+} from "@/lib/billing/route-auth";
+import { getStripe } from "@/lib/stripe";
 
+/**
+ * POST /api/billing/portal
+ *
+ * Opens the Stripe customer portal (payment method, invoices, billing
+ * address, cancelling) and answers `{ url }`. Owners only, reachable in every
+ * billing state so an open invoice can always be paid.
+ */
 export async function POST() {
-  // Expired trials must still reach billing so they can subscribe.
-  const [user, restaurantId, errorRes] = await requireRestaurantAuth({
-    allowExpiredTrial: true,
-  });
-  if (!user) return errorRes!;
-  // Staff-app device tokens never manage billing, regardless of role.
-  if (isStaffDeviceIdentity(user)) {
-    return Response.json({ error: "Forbidden" }, { status: 403 });
+  const [auth, denied] = await requireBillingAuth("manage");
+  if (!auth) return denied;
+  try {
+    const state = await loadBillingStateForOrg(auth.orgId);
+    if (!state?.stripeCustomerId) {
+      throw new BillingError(
+        "no_customer",
+        "Es gibt noch kein Zahlungskonto. Bitte wählen Sie zuerst einen Tarif.",
+        409,
+      );
+    }
+    const unavailable = stripeUnavailableResponse();
+    if (unavailable) return unavailable;
+    return Response.json(await createPortalSession(getStripe(), { orgId: auth.orgId }));
+  } catch (err) {
+    return billingErrorResponse(err);
   }
-  const forbidden = requireRole(user, STAFF_ADMIN_ROLES);
-  if (forbidden) return forbidden;
-
-  const [restaurant] = await db
-    .select()
-    .from(restaurants)
-    .where(eq(restaurants.id, restaurantId))
-    .limit(1);
-
-  if (!restaurant?.stripeCustomerId) {
-    return Response.json(
-      { error: "No billing account found. Please subscribe to a plan first." },
-      { status: 400 }
-    );
-  }
-
-  const session = await stripe.billingPortal.sessions.create({
-    customer: restaurant.stripeCustomerId,
-    return_url: `${process.env.AUTH_URL}/admin/settings`,
-  });
-
-  return Response.json({ url: session.url });
 }

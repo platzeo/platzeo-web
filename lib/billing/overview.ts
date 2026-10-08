@@ -1,0 +1,150 @@
+/**
+ * What the admin shows about billing: the banner (every member of the
+ * restaurant) and the billing page (owners). Read-only, no Stripe call.
+ */
+import { asc, eq } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { organisations, restaurants } from "@/lib/db/schema";
+import { stripeConfigured } from "@/lib/stripe";
+import { listCreditLedger } from "./credits";
+import { loyaltyAccess, tenantAccess } from "./gate";
+import { LOYALTY_ADDON, PLAN_LIST, RESERVATION_PACK } from "./plans";
+import { countReservationsInPeriod, loadUsage, quotaStatus } from "./quota";
+import { resolveBillingState } from "./state";
+import { billingPeriodFor, billingPeriodResetAt } from "./time";
+
+const iso = (d: Date | null) => (d ? d.toISOString() : null);
+
+/** Banner-level view: no amounts, no Stripe data, no ledger. */
+export async function billingSummary(orgId: string, now: Date = new Date()) {
+  const [org] = await db.select().from(organisations).where(eq(organisations.id, orgId)).limit(1);
+  if (!org) return null;
+  const state = resolveBillingState(org, now);
+  const period = billingPeriodFor(now);
+  const usage = await loadUsage(orgId, period);
+  const quota = quotaStatus(state, usage);
+  const access = tenantAccess(state, now);
+  return {
+    state,
+    period,
+    quota,
+    summary: {
+      /** trialing | active | past_due | paused | cancelled; `exempt` wins over it. */
+      status: state.status,
+      exempt: state.exempt,
+      /** Online booking is closed for the whole organisation. */
+      bookingPaused: !state.serviceActive,
+      pausedReason: state.pausedReason,
+      trialEndsAt: state.status === "trialing" ? iso(state.trialEndsAt) : null,
+      /** While past due: when online booking pauses. */
+      pausesAt: iso(state.pausesAt),
+      access: {
+        level: access.level,
+        staffCreate: access.staffCreate,
+        staffCreateUntil: iso(access.staffCreateUntil),
+      },
+      usage: {
+        metered: quota.metered,
+        /** unmetered | plan | pack | grace | stopped */
+        phase: quota.phase,
+        used: quota.used,
+        quota: quota.quota,
+        resetAt: iso(billingPeriodResetAt(period)),
+      },
+      loyalty: { access: loyaltyAccess(state, now) },
+    },
+  };
+}
+
+/** Everything the billing page needs. Owners and platform admins only. */
+export async function billingOverview(orgId: string, now: Date = new Date()) {
+  const base = await billingSummary(orgId, now);
+  if (!base) return null;
+  const { state, period, quota, summary } = base;
+
+  const [org] = await db
+    .select({
+      name: organisations.name,
+      billingEmail: organisations.billingEmail,
+      keep: organisations.pendingKeepRestaurants,
+    })
+    .from(organisations)
+    .where(eq(organisations.id, orgId))
+    .limit(1);
+  const rows = await db
+    .select({
+      id: restaurants.id,
+      name: restaurants.name,
+      slug: restaurants.slug,
+      overPlanLimit: restaurants.overPlanLimit,
+    })
+    .from(restaurants)
+    .where(eq(restaurants.orgId, orgId))
+    .orderBy(asc(restaurants.createdAt), asc(restaurants.id));
+  const keep = new Set(org?.keep ?? []);
+
+  return {
+    ...summary,
+    organisation: { id: orgId, name: org?.name ?? "", billingEmail: org?.billingEmail ?? "" },
+    foundingPartner: state.foundingPartner,
+    plan: {
+      id: state.plan.id,
+      name: state.plan.name,
+      priceCents: state.plan.priceCents,
+      reservationQuota: state.plan.reservationQuota,
+      graceReservations: state.plan.graceReservations,
+      restaurantLimit: state.plan.restaurantLimit,
+    },
+    /** A downgrade that has not taken effect yet. */
+    pendingPlan: state.pendingPlan
+      ? { id: state.pendingPlan, from: iso(state.pendingPlanFrom) }
+      : null,
+    subscription: {
+      exists: state.hasLiveSubscription,
+      hasCustomer: !!state.stripeCustomerId,
+      currentPeriodEnd: iso(state.currentPeriodEnd),
+      cancelAtPeriodEnd: state.cancelAtPeriodEnd,
+      pastDueSince: iso(state.pastDueSince),
+      pausedAt: iso(state.pausedAt),
+    },
+    usage: {
+      ...summary.usage,
+      period,
+      planLeft: quota.planLeft,
+      packCredits: quota.packCredits,
+      grace: quota.grace,
+      graceUsed: quota.graceUsed,
+      graceLeft: quota.graceLeft,
+      /** Online reservations counted this month, whatever paid for them. */
+      countedThisMonth: await countReservationsInPeriod(orgId, period),
+    },
+    loyalty: {
+      ...summary.loyalty,
+      booked: state.addonLoyalty,
+      endsAt: iso(state.addonLoyaltyEndsAt),
+      endedAt: iso(state.addonLoyaltyEndedAt),
+      priceCents: LOYALTY_ADDON.priceCents,
+    },
+    restaurants: rows.map((r) => ({ ...r, keepOnDowngrade: keep.has(r.id) })),
+    credits: {
+      balance: state.packCredits,
+      ledger: await listCreditLedger(orgId, 50),
+    },
+    catalogue: {
+      plans: PLAN_LIST.map((p) => ({
+        id: p.id,
+        name: p.name,
+        priceCents: p.priceCents,
+        reservationQuota: p.reservationQuota,
+        restaurantLimit: p.restaurantLimit,
+      })),
+      pack: {
+        size: RESERVATION_PACK.size,
+        priceCents: RESERVATION_PACK.priceCents,
+        maxQuantity: RESERVATION_PACK.maxQuantity,
+      },
+    },
+    /** False: checkout, plan change and portal answer 503. */
+    paymentsAvailable: stripeConfigured(),
+  };
+}

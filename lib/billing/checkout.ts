@@ -1,0 +1,548 @@
+/**
+ * Everything the billing page can ask Stripe to do: start a subscription, buy
+ * packs, change plan, book or cancel the loyalty add-on, cancel, take a
+ * cancellation back, open the portal.
+ *
+ * Every function takes the Stripe client as an argument, so tests run them
+ * against a fake and no code path needs the network to be tested. Return
+ * URLs come from `appBaseUrl()` (via urls.ts), never from request headers.
+ *
+ * One customer and one subscription per organisation: a second checkout is
+ * refused here, and a second subscription that appears anyway is not adopted
+ * by the webhook (subscription.ts).
+ *
+ * Written against the Stripe API as typed by the installed SDK. None of it
+ * has run against Stripe yet: there is no test key.
+ */
+import { and, eq, isNull } from "drizzle-orm";
+import type Stripe from "stripe";
+import { db } from "@/lib/db";
+import { organisations, restaurants } from "@/lib/db/schema";
+import {
+  LOYALTY_ADDON,
+  PLANS,
+  RESERVATION_PACK,
+  comparePlans,
+  isPlanId,
+  type PlanId,
+} from "./plans";
+import {
+  LIVE_SUBSCRIPTION_STATUSES,
+  resolveBillingState,
+  type BillingState,
+  type OrganisationRow,
+} from "./state";
+import { priceIdFor } from "./stripe-prices";
+import {
+  applySubscriptionSnapshot,
+  snapshotOf,
+  type BillingEffect,
+  type SubscriptionSnapshot,
+} from "./subscription";
+import { billingPageUrl } from "./urls";
+import { BillingError } from "./errors";
+import { runEffect } from "./webhook";
+
+export { BillingError };
+
+async function loadOrg(orgId: string): Promise<OrganisationRow> {
+  const [org] = await db.select().from(organisations).where(eq(organisations.id, orgId)).limit(1);
+  if (!org) throw new BillingError("org_not_found", "Organisation nicht gefunden.", 404);
+  return org;
+}
+
+function requireLiveSubscription(state: BillingState): string {
+  if (!state.hasLiveSubscription || !state.stripeSubscriptionId) {
+    throw new BillingError(
+      "no_subscription",
+      "Es besteht kein aktives Abonnement. Bitte wählen Sie zuerst einen Tarif.",
+      409,
+    );
+  }
+  return state.stripeSubscriptionId;
+}
+
+/** The time of a Stripe API response on Stripe's clock (its `Date` header), if present. */
+function responseTime(response: unknown): Date | null {
+  const header = (response as { lastResponse?: { headers?: Record<string, string> } })?.lastResponse
+    ?.headers?.date;
+  if (!header) return null;
+  const t = Date.parse(header);
+  return Number.isFinite(t) ? new Date(t) : null;
+}
+
+/**
+ * Write the subscription Stripe just returned into the organisation, so the
+ * billing page shows the new state without waiting for the webhook. Same
+ * code path as the webhook.
+ */
+export async function syncSubscription(
+  orgId: string,
+  subscription: Stripe.Subscription,
+): Promise<SubscriptionSnapshot> {
+  const snap = snapshotOf(subscription);
+  const effects: BillingEffect[] = await db.transaction(async (tx) => {
+    const result = await applySubscriptionSnapshot(tx, {
+      orgId,
+      snap,
+      at: responseTime(subscription),
+      source: "sync",
+    });
+    return result.effects;
+  });
+  await Promise.allSettled(effects.map(runEffect));
+  return snap;
+}
+
+/** Fetch the organisation's subscription from Stripe and apply it (return from checkout, reconcile). */
+export async function refreshSubscription(stripe: Stripe, orgId: string): Promise<boolean> {
+  const org = await loadOrg(orgId);
+  if (!org.stripeSubscriptionId) return false;
+  const subscription = await stripe.subscriptions.retrieve(org.stripeSubscriptionId);
+  await syncSubscription(orgId, subscription);
+  return true;
+}
+
+// ── Customer ─────────────────────────────────────────────────────────
+
+/** The organisation's Stripe customer; created once and stored before any checkout. */
+export async function ensureCustomer(
+  stripe: Stripe,
+  org: OrganisationRow,
+  fallbackEmail?: string,
+): Promise<string> {
+  if (org.stripeCustomerId) return org.stripeCustomerId;
+  const customer = await stripe.customers.create(
+    {
+      name: org.name,
+      email: org.billingEmail || fallbackEmail || undefined,
+      preferred_locales: ["de"],
+      metadata: { orgId: org.id },
+    },
+    // A double click or a retry creates one customer, not two.
+    { idempotencyKey: `platzeo-customer-${org.id}` },
+  );
+  const [stored] = await db
+    .update(organisations)
+    .set({ stripeCustomerId: customer.id, updatedAt: new Date() })
+    .where(and(eq(organisations.id, org.id), isNull(organisations.stripeCustomerId)))
+    .returning({ id: organisations.stripeCustomerId });
+  if (stored?.id) return stored.id;
+  // Someone else stored one in the meantime.
+  const fresh = await loadOrg(org.id);
+  return fresh.stripeCustomerId ?? customer.id;
+}
+
+// ── Subscription checkout ────────────────────────────────────────────
+
+const SUBSCRIPTION_EXISTS = () =>
+  new BillingError(
+    "subscription_exists",
+    "Es besteht bereits ein Abonnement. Den Tarif können Sie auf der Abrechnungsseite ändern.",
+    409,
+  );
+
+/**
+ * The checks of a subscription checkout that need no Stripe call: a known
+ * plan, not exempt, no subscription yet. Routes run this before they look
+ * for a Stripe key, so a refusal is the same with or without one.
+ */
+export async function precheckSubscriptionCheckout(args: {
+  orgId: string;
+  plan: unknown;
+}): Promise<{ org: OrganisationRow; plan: PlanId }> {
+  if (!isPlanId(args.plan)) {
+    throw new BillingError("invalid_plan", "Unbekannter Tarif.");
+  }
+  const org = await loadOrg(args.orgId);
+  const state = resolveBillingState(org);
+  if (state.exempt) {
+    throw new BillingError(
+      "billing_exempt",
+      "Ihr Konto ist kostenlos freigeschaltet. Ein Abonnement ist nicht nötig.",
+      409,
+    );
+  }
+  if (state.hasLiveSubscription) throw SUBSCRIPTION_EXISTS();
+  return { org, plan: args.plan };
+}
+
+/**
+ * Stripe Checkout for a new subscription: the plan, optionally the loyalty
+ * add-on. Refused when the organisation already has a subscription (stored,
+ * or found at Stripe for its customer), which is what used to create a
+ * second, parallel subscription.
+ */
+export async function startSubscriptionCheckout(
+  stripe: Stripe,
+  args: { orgId: string; plan: unknown; loyalty?: boolean; userEmail?: string },
+): Promise<{ url: string }> {
+  const { org, plan } = await precheckSubscriptionCheckout(args);
+
+  const customer = await ensureCustomer(stripe, org, args.userEmail);
+
+  // The webhook may not have arrived yet: ask Stripe as well.
+  const existing = await stripe.subscriptions.list({ customer, status: "all", limit: 20 });
+  if (existing.data.some((s) => (LIVE_SUBSCRIPTION_STATUSES as readonly string[]).includes(s.status))) {
+    throw SUBSCRIPTION_EXISTS();
+  }
+  // One open checkout per organisation: a session left open in another tab
+  // could otherwise be paid as well.
+  const open = await stripe.checkout.sessions.list({ customer, status: "open", limit: 20 });
+  for (const session of open.data) {
+    if (session.mode === "subscription") await stripe.checkout.sessions.expire(session.id);
+  }
+
+  const line_items: { price: string; quantity: number }[] = [
+    { price: await priceIdFor(stripe, PLANS[plan].lookupKey), quantity: 1 },
+  ];
+  if (args.loyalty) {
+    line_items.push({ price: await priceIdFor(stripe, LOYALTY_ADDON.lookupKey), quantity: 1 });
+  }
+  const coupon = org.foundingPartner ? process.env.STRIPE_COUPON_FOUNDING_PARTNER : undefined;
+
+  const session = await stripe.checkout.sessions.create({
+    mode: "subscription",
+    customer,
+    line_items,
+    client_reference_id: org.id,
+    metadata: { kind: "subscription", orgId: org.id, plan },
+    subscription_data: { metadata: { orgId: org.id } },
+    // Company address and VAT id for the invoices (B2B offer).
+    billing_address_collection: "required",
+    tax_id_collection: { enabled: true },
+    customer_update: { name: "auto", address: "auto" },
+    // Automatic tax is deliberately not enabled: whether VAT is charged is an
+    // open decision of the owner (DECISIONS.md, "VAT").
+    locale: "de",
+    ...(coupon ? { discounts: [{ coupon }] } : {}),
+    success_url: billingPageUrl({ checkout: "success" }),
+    cancel_url: billingPageUrl({ checkout: "cancelled" }),
+  });
+  if (!session.url) throw new BillingError("stripe_error", "Stripe hat keine Checkout-Adresse geliefert.", 502);
+  return { url: session.url };
+}
+
+// ── Reservation packs ────────────────────────────────────────────────
+
+/** One-time payment for 1 to 10 packs of 50 reservations (decision B6). */
+export async function startPackCheckout(
+  stripe: Stripe,
+  args: { orgId: string; quantity: unknown },
+): Promise<{ url: string }> {
+  const { org, quantity } = await precheckPackCheckout(args);
+  const customer = await ensureCustomer(stripe, org);
+  const metadata = { kind: "pack", orgId: org.id, quantity: String(quantity) };
+  const session = await stripe.checkout.sessions.create({
+    mode: "payment",
+    customer,
+    line_items: [{ price: await priceIdFor(stripe, RESERVATION_PACK.lookupKey), quantity }],
+    client_reference_id: org.id,
+    metadata,
+    // Copied to the charge, so a refund or dispute finds its purchase.
+    payment_intent_data: { metadata },
+    invoice_creation: { enabled: true },
+    locale: "de",
+    success_url: billingPageUrl({ pack: "success" }),
+    cancel_url: billingPageUrl({ pack: "cancelled" }),
+  });
+  if (!session.url) throw new BillingError("stripe_error", "Stripe hat keine Checkout-Adresse geliefert.", 502);
+  return { url: session.url };
+}
+
+/** The checks of a pack purchase that need no Stripe call. */
+export async function precheckPackCheckout(args: {
+  orgId: string;
+  quantity: unknown;
+}): Promise<{ org: OrganisationRow; quantity: number }> {
+  const quantity = Number(args.quantity);
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > RESERVATION_PACK.maxQuantity) {
+    throw new BillingError(
+      "invalid_quantity",
+      `Bitte wählen Sie 1 bis ${RESERVATION_PACK.maxQuantity} Pakete.`,
+    );
+  }
+  const org = await loadOrg(args.orgId);
+  const state = resolveBillingState(org);
+  if (state.exempt) {
+    throw new BillingError("billing_exempt", "Ihr Konto hat kein Reservierungslimit.", 409);
+  }
+  if (!state.hasLiveSubscription || (state.status !== "active" && state.status !== "past_due")) {
+    throw new BillingError(
+      "no_subscription",
+      "Zusätzliche Reservierungen können Sie mit einem aktiven Abonnement kaufen.",
+      409,
+    );
+  }
+  if (state.plan.reservationQuota == null) {
+    throw new BillingError(
+      "plan_unlimited",
+      `Der Tarif ${state.plan.name} enthält unbegrenzt viele Reservierungen.`,
+      409,
+    );
+  }
+  return { org, quantity };
+}
+
+/**
+ * The check every change to an existing subscription starts with (plan,
+ * add-on, cancel): there is a live subscription. No Stripe call.
+ */
+export async function precheckSubscriptionChange(orgId: string): Promise<BillingState> {
+  const state = resolveBillingState(await loadOrg(orgId));
+  requireLiveSubscription(state);
+  return state;
+}
+
+// ── Plan change (decision B12) ───────────────────────────────────────
+
+export interface PlanChangePreview {
+  kind: "upgrade" | "downgrade" | "same";
+  from: PlanId;
+  to: PlanId;
+  /** Upgrade: charged today, in cents (proration, from Stripe's invoice preview). */
+  dueNowCents: number | null;
+  currency: string;
+  /** Regular monthly amount of the new plan in cents, without add-ons. */
+  nextAmountCents: number;
+  /** Upgrade: next regular charge. Downgrade: the date the new plan applies. */
+  effectiveAt: string | null;
+  /** Downgrade: restaurants now and allowed afterwards. */
+  restaurantCount: number;
+  restaurantLimit: number;
+}
+
+async function currentSubscription(stripe: Stripe, state: BillingState) {
+  const subscription = await stripe.subscriptions.retrieve(requireLiveSubscription(state));
+  const snap = snapshotOf(subscription);
+  if (!snap.planItemId) {
+    throw new BillingError(
+      "stripe_error",
+      "Das Abonnement enthält keinen bekannten Tarif. Bitte wenden Sie sich an den Support.",
+      502,
+    );
+  }
+  return { subscription, snap, planItemId: snap.planItemId };
+}
+
+async function countRestaurants(orgId: string): Promise<number> {
+  return (await db.select({ id: restaurants.id }).from(restaurants).where(eq(restaurants.orgId, orgId)))
+    .length;
+}
+
+/** What a plan change would cost and when it applies. Changes nothing. */
+export async function previewPlanChange(
+  stripe: Stripe,
+  args: { orgId: string; plan: unknown },
+): Promise<PlanChangePreview> {
+  if (!isPlanId(args.plan)) throw new BillingError("invalid_plan", "Unbekannter Tarif.");
+  const to: PlanId = args.plan;
+  const org = await loadOrg(args.orgId);
+  const state = resolveBillingState(org);
+  const { snap, planItemId } = await currentSubscription(stripe, state);
+  // What Stripe bills now; a pending downgrade means Stripe is already on the lower price.
+  const from = state.plan.id;
+  const cmp = comparePlans(from, to);
+  const base: PlanChangePreview = {
+    kind: cmp > 0 ? "upgrade" : cmp < 0 ? "downgrade" : "same",
+    from,
+    to,
+    dueNowCents: null,
+    currency: "eur",
+    nextAmountCents: PLANS[to].priceCents,
+    effectiveAt: snap.periodEnd ? snap.periodEnd.toISOString() : null,
+    restaurantCount: await countRestaurants(org.id),
+    restaurantLimit: PLANS[to].restaurantLimit,
+  };
+  if (cmp <= 0) return base;
+
+  const preview = await stripe.invoices.createPreview({
+    customer: state.stripeCustomerId ?? undefined,
+    subscription: snap.id,
+    subscription_details: {
+      items: [{ id: planItemId, price: await priceIdFor(stripe, PLANS[to].lookupKey) }],
+      proration_behavior: "always_invoice",
+    },
+  });
+  return { ...base, dueNowCents: preview.amount_due, currency: preview.currency };
+}
+
+/**
+ * Change the plan. Upgrade: at once, the difference for the running period is
+ * invoiced and charged immediately; if the charge fails nothing changes.
+ * Downgrade: Stripe bills the lower price from the next period, and the
+ * current plan stays in force until then (`pending_plan`). Choosing the
+ * current plan again takes a scheduled downgrade back.
+ */
+export async function changePlan(
+  stripe: Stripe,
+  args: { orgId: string; plan: unknown; keepRestaurantIds?: unknown },
+): Promise<{ kind: "upgrade" | "downgrade" | "same"; effectiveAt: string | null }> {
+  if (!isPlanId(args.plan)) throw new BillingError("invalid_plan", "Unbekannter Tarif.");
+  const to: PlanId = args.plan;
+  const org = await loadOrg(args.orgId);
+  const state = resolveBillingState(org);
+  if (state.cancelAtPeriodEnd) {
+    throw new BillingError(
+      "subscription_cancelling",
+      "Das Abonnement ist gekündigt. Nehmen Sie zuerst die Kündigung zurück.",
+      409,
+    );
+  }
+  const { snap, planItemId } = await currentSubscription(stripe, state);
+  const from = state.plan.id;
+  const cmp = comparePlans(from, to);
+  // Nothing to do when Stripe already bills this plan and no downgrade is pending.
+  if (cmp === 0 && snap.plan === to && !state.pendingPlan) {
+    return { kind: "same", effectiveAt: null };
+  }
+
+  // With a downgrade pending, Stripe is already on the lower price while the
+  // customer has paid the current plan for this period. Put the current
+  // price back first, so the upgrade is prorated from what was really paid.
+  if (cmp > 0 && snap.plan !== from) {
+    await stripe.subscriptions.update(snap.id, {
+      items: [{ id: planItemId, price: await priceIdFor(stripe, PLANS[from].lookupKey) }],
+      proration_behavior: "none",
+    });
+  }
+
+  const price = await priceIdFor(stripe, PLANS[to].lookupKey);
+  const updated = await stripe.subscriptions.update(snap.id, {
+    items: [{ id: planItemId, price }],
+    ...(cmp > 0
+      ? // Upgrade: invoice the proration now; a failed charge rejects the change.
+        { proration_behavior: "always_invoice", payment_behavior: "error_if_incomplete" }
+      : // Downgrade (or taking one back): no credit, no charge; the new price
+        // applies from the next invoice.
+        { proration_behavior: "none" }),
+  });
+  await syncSubscription(org.id, updated);
+
+  if (cmp < 0) await setDowngradeKeepChoice(org.id, args.keepRestaurantIds);
+  const after = await loadOrg(org.id);
+  return {
+    kind: cmp > 0 ? "upgrade" : cmp < 0 ? "downgrade" : "same",
+    effectiveAt:
+      cmp < 0 && after.pendingPlanFrom ? after.pendingPlanFrom.toISOString() : null,
+  };
+}
+
+/**
+ * Which restaurants stay online when the pending downgrade takes effect.
+ * Ids that do not belong to the organisation are dropped; without a choice
+ * the oldest restaurants stay.
+ */
+export async function setDowngradeKeepChoice(orgId: string, ids: unknown): Promise<string[]> {
+  const wanted = Array.isArray(ids) ? ids.filter((v): v is string => typeof v === "string") : [];
+  const own = new Set(
+    (await db.select({ id: restaurants.id }).from(restaurants).where(eq(restaurants.orgId, orgId))).map(
+      (r) => r.id,
+    ),
+  );
+  const keep = [...new Set(wanted)].filter((id) => own.has(id));
+  await db
+    .update(organisations)
+    .set({ pendingKeepRestaurants: keep.length > 0 ? keep : null, updatedAt: new Date() })
+    .where(eq(organisations.id, orgId));
+  return keep;
+}
+
+// ── Loyalty add-on (decision B13) ────────────────────────────────────
+
+/**
+ * Book or cancel the loyalty add-on. Booking adds the item now, prorated on
+ * the next invoice. Cancelling removes the item without a credit; the add-on
+ * stays usable until the end of the paid period and is then frozen.
+ */
+export async function setLoyaltyAddon(
+  stripe: Stripe,
+  args: { orgId: string; enabled: boolean },
+): Promise<{ enabled: boolean; endsAt: string | null }> {
+  const org = await loadOrg(args.orgId);
+  const state = resolveBillingState(org);
+  const { snap } = await currentSubscription(stripe, state);
+
+  if (args.enabled) {
+    if (!snap.hasLoyalty) {
+      await stripe.subscriptionItems.create({
+        subscription: snap.id,
+        price: await priceIdFor(stripe, LOYALTY_ADDON.lookupKey),
+        quantity: 1,
+        proration_behavior: "create_prorations",
+      });
+    }
+  } else if (snap.loyaltyItemId) {
+    await stripe.subscriptionItems.del(snap.loyaltyItemId, { proration_behavior: "none" });
+  }
+  await syncSubscription(org.id, await stripe.subscriptions.retrieve(snap.id));
+  const after = resolveBillingState(await loadOrg(org.id));
+  return {
+    enabled: after.addonLoyalty && !after.addonLoyaltyEndsAt,
+    endsAt: after.addonLoyaltyEndsAt ? after.addonLoyaltyEndsAt.toISOString() : null,
+  };
+}
+
+// ── Cancel and reactivate (decisions B10, B11) ───────────────────────
+
+/** Cancel at the end of the paid period. Full service until then. */
+export async function cancelSubscription(
+  stripe: Stripe,
+  args: { orgId: string },
+): Promise<{ endsAt: string | null }> {
+  const org = await loadOrg(args.orgId);
+  const subscriptionId = requireLiveSubscription(resolveBillingState(org));
+  const updated = await stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true });
+  const snap = await syncSubscription(org.id, updated);
+  return { endsAt: snap.periodEnd ? snap.periodEnd.toISOString() : null };
+}
+
+/**
+ * Take a cancellation back while the subscription still runs. Once it has
+ * ended (or after a trial) there is nothing to resume: the answer tells the
+ * billing page to start a checkout instead.
+ */
+export async function reactivateSubscription(
+  stripe: Stripe,
+  args: { orgId: string },
+): Promise<{ reactivated: boolean; needsCheckout: boolean }> {
+  const org = await loadOrg(args.orgId);
+  const state = resolveBillingState(org);
+  if (!state.hasLiveSubscription || !state.stripeSubscriptionId) {
+    return { reactivated: false, needsCheckout: true };
+  }
+  const updated = await stripe.subscriptions.update(state.stripeSubscriptionId, {
+    cancel_at_period_end: false,
+  });
+  await syncSubscription(org.id, updated);
+  return { reactivated: true, needsCheckout: false };
+}
+
+// ── Portal (decision B16) ────────────────────────────────────────────
+
+/**
+ * Stripe customer portal: payment method, invoices, billing address,
+ * cancelling. Plan changes happen on our own billing page; the portal
+ * configuration (`STRIPE_PORTAL_CONFIGURATION`) should not offer them.
+ */
+export async function createPortalSession(
+  stripe: Stripe,
+  args: { orgId: string },
+): Promise<{ url: string }> {
+  const org = await loadOrg(args.orgId);
+  if (!org.stripeCustomerId) {
+    throw new BillingError(
+      "no_customer",
+      "Es gibt noch kein Zahlungskonto. Bitte wählen Sie zuerst einen Tarif.",
+      409,
+    );
+  }
+  const configuration = process.env.STRIPE_PORTAL_CONFIGURATION || undefined;
+  const session = await stripe.billingPortal.sessions.create({
+    customer: org.stripeCustomerId,
+    return_url: billingPageUrl(),
+    locale: "de",
+    ...(configuration ? { configuration } : {}),
+  });
+  return { url: session.url };
+}
