@@ -77,6 +77,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [enterError, setEnterError] = useState<string | null>(null);
 
   const [tab, setTab] = useState<Tab>("overview");
   const [editMode, setEditMode] = useState(false);
@@ -426,18 +427,33 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
                 </div>
                 <button
                   onClick={async () => {
-                    await fetch("/api/platform/impersonate", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ restaurantId: id }),
-                    });
-                    window.location.href = "/admin/dashboard";
+                    setEnterError(null);
+                    try {
+                      const res = await fetch("/api/platform/impersonate", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ restaurantId: id }),
+                      });
+                      if (!res.ok) {
+                        const body = await res.json().catch(() => null);
+                        setEnterError(body?.error ?? "Der Restaurant-Admin konnte nicht geöffnet werden.");
+                        return;
+                      }
+                      window.location.href = "/admin/dashboard";
+                    } catch {
+                      setEnterError("Der Restaurant-Admin konnte nicht geöffnet werden.");
+                    }
                   }}
                   className="flex items-center justify-center gap-2 w-full h-9 rounded-lg border-2 border-dashed border-[var(--color-outline-variant)] text-sm text-[var(--color-on-surface-variant)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition-colors"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
                   Restaurant-Admin öffnen
                 </button>
+                {enterError && (
+                  <p role="alert" className="text-sm text-[var(--color-error)]">
+                    {enterError}
+                  </p>
+                )}
               </div>
             </div>
           </div>

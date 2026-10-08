@@ -53,6 +53,12 @@ const SYSTEM_PREFIXES = [
 // Keep in sync with the actual folders under web/app/[slug]/.
 const SLUG_SUBROUTES = ["manage", "embed", "loyalty", "verify"];
 
+// Account roles that work above a single restaurant and therefore land in
+// /platform. Keep in step with the roles of level "platform" and
+// "organisation" in lib/permissions/roles.ts (not imported here to keep the
+// middleware bundle small).
+const PLATFORM_AREA_ROLES = new Set(["platform_admin", "platform_support", "org_owner"]);
+
 // Guest-account session cookie used for /my. Must mirror
 // lib/guest-auth.ts GUEST_SESSION_COOKIE.
 const GUEST_SESSION_COOKIE = "platzeo_guest_session";
@@ -85,11 +91,14 @@ const mainDomainMiddleware = auth((req) => {
   }
 
   const isLoggedIn = !!req.auth;
+  // Account role: only decides which area a signed-in person belongs in.
+  // What they may do there is checked per request in lib/permissions.
   const role = req.auth?.user?.role;
+  const worksAbovePlatform = !!role && PLATFORM_AREA_ROLES.has(role);
 
   if (pathname.startsWith("/platform")) {
     if (!isLoggedIn) return NextResponse.redirect(new URL("/login", req.url));
-    if (role !== "platform_admin" && role !== "org_owner") {
+    if (!worksAbovePlatform) {
       return NextResponse.redirect(new URL("/admin/dashboard", req.url));
     }
     return NextResponse.next();
@@ -116,7 +125,7 @@ const mainDomainMiddleware = auth((req) => {
   }
 
   if (pathname === "/login" && isLoggedIn) {
-    if (role === "platform_admin" || role === "org_owner") {
+    if (worksAbovePlatform) {
       return NextResponse.redirect(new URL("/platform/restaurants", req.url));
     }
     return NextResponse.redirect(new URL("/admin/dashboard", req.url));

@@ -20,6 +20,7 @@ import type {
   Resource,
 } from "./types";
 import { api } from "./api";
+import { useAccess } from "@/components/access-provider";
 import { localDateStr } from "./utils";
 import { migrateFloorPlanElements } from "./floor-plan-migrate";
 
@@ -196,6 +197,7 @@ function mapReservation(
 }
 
 export function AdminProvider({ children }: { children: React.ReactNode }) {
+  const { can } = useAccess();
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [tables, setTables] = useState<Table[]>([]);
   const [resources, setResources] = useState<Resource[]>([]);
@@ -225,12 +227,14 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     let cancelled = false;
     async function init() {
       try {
+        // Only ask for what this person may read; a role without tables or
+        // settings would otherwise turn the whole admin into an error page.
         const [restaurantData, areasData, tagsData, tablesData, resourcesData] = await Promise.all([
-          api.admin.getRestaurant(),
-          api.admin.getAreas(),
-          api.admin.getTags(),
-          api.admin.getTables(),
-          api.admin.listResources().catch(() => [] as any[]),
+          can("settings.read") ? api.admin.getRestaurant() : null,
+          can("tables.read") ? api.admin.getAreas() : [],
+          can("tables.read") ? api.admin.getTags() : [],
+          can("tables.read") ? api.admin.getTables() : [],
+          can("resources.read") ? api.admin.listResources().catch(() => [] as any[]) : [],
         ]);
         if (cancelled) return;
 
@@ -273,12 +277,19 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
+    // The permission list is fixed for the lifetime of the page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // ── Fetch reservations when selectedDate changes ─────────────────
   useEffect(() => {
     let cancelled = false;
     async function fetchRes() {
+      if (!can("reservations.read")) {
+        setReservations([]);
+        setLoading(false);
+        return;
+      }
       setLoading(true);
       setError(null);
       try {
@@ -298,6 +309,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedDate]);
 
   // ── Helpers to refetch after mutations ────────────────────────────

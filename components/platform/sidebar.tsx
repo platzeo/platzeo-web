@@ -17,25 +17,33 @@ import {
   X,
   Menu,
   BookOpen,
+  type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useAccess } from "@/components/access-provider";
+import { PLATFORM_NAV, mayOpen } from "@/lib/permissions/navigation";
 
-// `adminOnly` items are hidden for org owners, whose /platform access is
-// limited to their own restaurants and users.
-const navItems = [
-  { href: "/platform/restaurants",   label: "Restaurants",    icon: Store },
-  { href: "/platform/organisations", label: "Organisationen", icon: Building2,  adminOnly: true },
-  { href: "/platform/users",         label: "Nutzer",         icon: Users },
-  { href: "/platform/billing",       label: "Billing",        icon: CreditCard, adminOnly: true },
-  { href: "/platform/documentation", label: "Dokumentation",  icon: BookOpen,   adminOnly: true },
-  { href: "/platform/settings",      label: "Einstellungen",  icon: Settings },
-];
+// Entries, labels and the permission each needs come from
+// lib/permissions/navigation.ts; this file only adds the icons.
+const NAV_ICONS: Record<string, LucideIcon> = {
+  "/platform/restaurants": Store,
+  "/platform/organisations": Building2,
+  "/platform/users": Users,
+  "/platform/billing": CreditCard,
+  "/platform/documentation": BookOpen,
+  "/platform/settings": Settings,
+};
 
 export function PlatformSidebar() {
   const pathname = usePathname();
   const { data: session } = useSession();
   const user = session?.user;
-  const isPlatformAdmin = user?.role === "platform_admin";
+  const { overview, canAccount } = useAccess();
+  // Platform-wide reach, as opposed to one organisation.
+  const platformWide = canAccount("platform.restaurants.read");
+  const navItems = PLATFORM_NAV.filter((entry) => mayOpen(entry, overview.accountPermissions)).map(
+    (entry) => ({ ...entry, icon: NAV_ICONS[entry.href] ?? Store }),
+  );
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (
@@ -80,7 +88,7 @@ export function PlatformSidebar() {
             </div>
             <div>
               <p className="font-display text-sm font-semibold text-[var(--color-inverse-on-surface)] leading-tight">
-                {isPlatformAdmin ? "Platform Admin" : "Organisation"}
+                {platformWide ? "Plattform" : "Organisation"}
               </p>
               <p className="text-[10px] text-[var(--color-inverse-on-surface-muted)] leading-tight mt-0.5">
                 platzeo.de
@@ -91,7 +99,7 @@ export function PlatformSidebar() {
 
         {/* Navigation */}
         <nav className="flex-1 px-3 py-4 space-y-0.5">
-          {navItems.filter((item) => !item.adminOnly || isPlatformAdmin).map(({ href, label, icon: Icon }) => {
+          {navItems.map(({ href, label, icon: Icon }) => {
             const active = pathname === href || pathname.startsWith(href + "/");
             return (
               <Link
@@ -115,14 +123,18 @@ export function PlatformSidebar() {
 
         {/* Switch to restaurant admin */}
         <div className="px-3 pb-4 space-y-2">
-          <Link
-            href="/admin/dashboard"
-            onClick={() => setSidebarOpen(false)}
-            className="flex items-center gap-2.5 px-3 py-2 rounded-md text-xs text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)] transition-colors"
-          >
-            <ExternalLink className="w-3.5 h-3.5 opacity-60" />
-            Demo Restaurant öffnen
-          </Link>
+          {/* Only for accounts that have a restaurant of their own to go to.
+              Everybody else opens one from the restaurant list. */}
+          {overview.restaurants.length > 0 && (
+            <Link
+              href="/admin/dashboard"
+              onClick={() => setSidebarOpen(false)}
+              className="flex items-center gap-2.5 px-3 py-2 rounded-md text-xs text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)] transition-colors"
+            >
+              <ExternalLink className="w-3.5 h-3.5 opacity-60" />
+              Zum Restaurant-Admin
+            </Link>
+          )}
           <div className="border-t border-white/5 pt-3">
             <div className="flex items-center gap-3 px-3 py-2 rounded-md">
               <div className="w-7 h-7 rounded-full gradient-primary flex items-center justify-center flex-shrink-0">
@@ -135,7 +147,7 @@ export function PlatformSidebar() {
                   {user ? `${user.firstName} ${user.lastName}` : "..."}
                 </p>
                 <p className="text-[10px] text-[var(--color-inverse-on-surface-muted)] truncate">
-                  {user?.role?.replace("_", " ") ?? ""}
+                  {overview.user.accountRoleLabel}
                 </p>
               </div>
               <button

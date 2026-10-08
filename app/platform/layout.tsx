@@ -1,13 +1,27 @@
+import { redirect } from "next/navigation";
 import { PlatformSidebar } from "@/components/platform/sidebar";
+import { AccessProvider } from "@/components/access-provider";
+import { PageGate } from "@/components/page-gate";
 import { SessionProvider } from "@/components/session-provider";
+import { loadAccessOverview } from "@/lib/permissions/overview";
 
-export default function PlatformLayout({ children }: { children: React.ReactNode }) {
+export default async function PlatformLayout({ children }: { children: React.ReactNode }) {
+  const overview = await loadAccessOverview();
+  if (!overview) redirect("/login");
+  // The platform area is for accounts that hold something above the
+  // restaurant: platform staff and organisation owners.
+  if (overview.accountPermissions.length === 0) redirect("/admin/dashboard");
+
   return (
     <SessionProvider>
-      <div className="flex min-h-screen bg-[var(--color-surface)]">
-        <PlatformSidebar />
-        <div className="flex-1 flex flex-col min-w-0 w-full">{children}</div>
-      </div>
+      <AccessProvider overview={overview}>
+        <div className="flex min-h-screen bg-[var(--color-surface)]">
+          <PlatformSidebar />
+          <div className="flex-1 flex flex-col min-w-0 w-full">
+            <PageGate area="platform">{children}</PageGate>
+          </div>
+        </div>
+      </AccessProvider>
     </SessionProvider>
   );
 }

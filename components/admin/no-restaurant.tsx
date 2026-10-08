@@ -1,0 +1,126 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { signOut } from "next-auth/react";
+import type { AccessOverview } from "@/lib/permissions/overview";
+
+/**
+ * Shown instead of the admin when there is no usable active restaurant:
+ * nothing chosen and no membership, the chosen one is no longer available,
+ * or the restaurant is locked. Without this the admin would render its shell
+ * and every request would fail.
+ */
+export function NoRestaurant({ overview }: { overview: AccessOverview }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const locked = overview.restaurant?.locked === true;
+  const lost = overview.restaurantState === "lost";
+  const hasPlatformArea = overview.accountPermissions.length > 0;
+  // A locked restaurant stays in the list so the person sees which one it is;
+  // the others are the ones worth switching to.
+  const choices = overview.restaurants.filter((r) => r.id !== overview.restaurant?.id);
+
+  async function open(restaurantId: string) {
+    setBusy(restaurantId);
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/me/restaurant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ restaurantId }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.error ?? "Das Restaurant konnte nicht geöffnet werden.");
+      }
+      window.location.assign("/admin/dashboard");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Das Restaurant konnte nicht geöffnet werden.");
+      setBusy(null);
+    }
+  }
+
+  const title = locked
+    ? `${overview.restaurant?.name ?? "Dieses Restaurant"} ist gesperrt`
+    : lost
+      ? "Dieses Restaurant ist für Sie nicht mehr verfügbar"
+      : "Kein Restaurant ausgewählt";
+
+  const text = locked
+    ? "Der Zugang zu diesem Restaurant wurde von Platzeo gesperrt. Ihre Daten sind unverändert vorhanden. Bitte wenden Sie sich an den Support, um den Zugang wieder freizuschalten."
+    : lost
+      ? "Ihr Zugang zu dem zuletzt geöffneten Restaurant wurde entfernt, oder das Restaurant gibt es nicht mehr."
+      : hasPlatformArea
+        ? "Ihr Konto ist keinem Restaurant direkt zugeordnet. Öffnen Sie ein Restaurant aus der Übersicht."
+        : "Ihr Konto ist noch keinem Restaurant zugeordnet. Bitten Sie die Inhaberin oder den Inhaber Ihres Restaurants, Sie zum Team hinzuzufügen.";
+
+  return (
+    <main className="min-h-screen bg-[var(--color-surface)] flex items-center justify-center px-6 py-16">
+      <div className="w-full max-w-lg">
+        <h1 className="font-display text-2xl font-semibold text-[var(--color-on-surface)]">{title}</h1>
+        <p className="mt-3 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">{text}</p>
+
+        {choices.length > 0 && (
+          <div className="mt-8">
+            <h2 className="text-sm font-medium text-[var(--color-on-surface)]">
+              {locked || lost ? "Ein anderes Restaurant öffnen" : "Restaurant öffnen"}
+            </h2>
+            <ul className="mt-3 space-y-1">
+              {choices.map((r) => (
+                <li key={r.id}>
+                  <button
+                    type="button"
+                    onClick={() => open(r.id)}
+                    disabled={busy !== null}
+                    className="w-full flex items-baseline justify-between gap-4 rounded-md px-3 py-2.5 text-left text-sm transition-colors hover:bg-[var(--color-surface-container-low)] disabled:opacity-60 cursor-pointer"
+                  >
+                    <span className="font-medium text-[var(--color-on-surface)]">
+                      {r.name}
+                      {r.city ? (
+                        <span className="font-normal text-[var(--color-on-surface-variant)]">, {r.city}</span>
+                      ) : null}
+                    </span>
+                    <span className="text-xs text-[var(--color-on-surface-variant)]">
+                      {busy === r.id ? "Wird geöffnet …" : r.roleLabel}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {error && (
+          <p role="alert" className="mt-4 text-sm text-[var(--color-error)]">
+            {error}
+          </p>
+        )}
+
+        <div className="mt-10 flex flex-wrap items-center gap-x-6 gap-y-3 text-sm">
+          {hasPlatformArea && (
+            <Link
+              href="/platform/restaurants"
+              className="inline-flex h-10 items-center rounded-md gradient-primary px-4 font-medium text-white"
+            >
+              Zur Restaurant-Übersicht
+            </Link>
+          )}
+          {locked && (
+            <a href="mailto:support@platzeo.de" className="text-[var(--color-primary)] hover:underline">
+              support@platzeo.de
+            </a>
+          )}
+          <button
+            type="button"
+            onClick={() => signOut({ callbackUrl: "/login" })}
+            className="text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] cursor-pointer"
+          >
+            Abmelden
+          </button>
+        </div>
+      </div>
+    </main>
+  );
+}

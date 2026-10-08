@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { loginSchema, zodFieldErrors } from "@/lib/validations";
+import { isAboveRestaurantRole } from "@/lib/permissions/roles";
 
 // Accept only same-origin absolute URLs or relative paths for callbackUrl.
 // Anything else is dropped to avoid open-redirect phishing.
@@ -52,7 +53,7 @@ function LoginForm() {
         window.location.href = callbackUrl;
       } else {
         const role = session.user?.role;
-        if (role === "platform_admin" || role === "org_owner") {
+        if (isAboveRestaurantRole(role)) {
           router.push("/platform/restaurants");
         } else {
           router.push("/admin/dashboard");
@@ -113,7 +114,7 @@ function LoginForm() {
     const session = await res.json();
     const role = session?.user?.role;
 
-    if (role === "platform_admin" || role === "org_owner") {
+    if (isAboveRestaurantRole(role)) {
       router.push("/platform/restaurants");
     } else {
       router.push("/admin/dashboard");

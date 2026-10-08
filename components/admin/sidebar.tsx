@@ -21,31 +21,43 @@ import {
   Smartphone,
   PartyPopper,
   Gamepad2,
+  type LucideIcon,
 } from "lucide-react";
 import { useAdminStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { useAccess } from "@/components/access-provider";
+import { RestaurantSwitcher } from "@/components/admin/restaurant-switcher";
+import { ADMIN_NAV, mayOpen } from "@/lib/permissions/navigation";
 
-const navItems = [
-  { href: "/admin/dashboard",     label: "Dashboard",      icon: LayoutDashboard },
-  { href: "/admin/calendar",      label: "Kalender",       icon: Calendar },
-  { href: "/admin/reservations",  label: "Reservierungen", icon: CalendarDays },
-  { href: "/admin/events",        label: "Veranstaltungen", icon: PartyPopper },
-  { href: "/admin/resources",     label: "Aktivitäten",    icon: Gamepad2 },
-  { href: "/admin/tables",        label: "Tische",         icon: Armchair },
-  { href: "/admin/guests",        label: "Gäste",          icon: Users },
-  { href: "/admin/analytics",     label: "Analytics",      icon: BarChart3 },
-  { href: "/admin/booking-page", label: "Buchungsseite",  icon: Palette },
-  { href: "/admin/loyalty",       label: "Treueprogramm",  icon: Gift },
-  { href: "/admin/webhooks",      label: "Webhooks",       icon: Webhook },
-  { href: "/admin/staff-app",    label: "Staff App",      icon: Smartphone },
-  { href: "/admin/settings",      label: "Einstellungen",  icon: Settings },
-];
+// Entries, labels and the permission each needs come from
+// lib/permissions/navigation.ts; this file only adds the icons.
+const NAV_ICONS: Record<string, LucideIcon> = {
+  "/admin/dashboard": LayoutDashboard,
+  "/admin/calendar": Calendar,
+  "/admin/reservations": CalendarDays,
+  "/admin/events": PartyPopper,
+  "/admin/resources": Gamepad2,
+  "/admin/tables": Armchair,
+  "/admin/guests": Users,
+  "/admin/analytics": BarChart3,
+  "/admin/booking-page": Palette,
+  "/admin/loyalty": Gift,
+  "/admin/webhooks": Webhook,
+  "/admin/staff-app": Smartphone,
+  "/admin/settings": Settings,
+};
 
 export function Sidebar() {
   const pathname = usePathname();
   const { data: session } = useSession();
   const user = session?.user;
   const { restaurant, sidebarOpen, setSidebarOpen } = useAdminStore();
+  const { overview } = useAccess();
+  // Only what this person may open in the active restaurant.
+  const navItems = ADMIN_NAV.filter((entry) => mayOpen(entry, overview.permissions)).map((entry) => ({
+    ...entry,
+    icon: NAV_ICONS[entry.href] ?? LayoutDashboard,
+  }));
 
   return (
     <>
@@ -87,7 +99,7 @@ export function Sidebar() {
             </div>
             <div>
               <p className="font-display text-sm font-semibold text-[var(--color-inverse-on-surface)] leading-tight">
-                {restaurant?.name || "Restaurant"}
+                {restaurant?.name || overview.restaurant?.name || "Restaurant"}
               </p>
               <p className="text-[10px] text-[var(--color-inverse-on-surface-muted)] leading-tight mt-0.5">
                 {restaurant?.city || ""}
@@ -95,6 +107,8 @@ export function Sidebar() {
             </div>
           </div>
         </div>
+
+        <RestaurantSwitcher />
 
         {/* Navigation */}
         <nav className="flex-1 min-h-0 overflow-y-auto px-3 py-4 space-y-0.5">
@@ -133,7 +147,7 @@ export function Sidebar() {
                 {user ? `${user.firstName} ${user.lastName}` : "..."}
               </p>
               <p className="text-[10px] text-[var(--color-inverse-on-surface-muted)] truncate">
-                {user?.role?.replace("_", " ") ?? ""}
+                {overview.roleLabel ?? ""}
               </p>
             </div>
             <button

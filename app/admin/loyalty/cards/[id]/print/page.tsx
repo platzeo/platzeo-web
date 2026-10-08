@@ -3,8 +3,7 @@ import { db } from "@/lib/db";
 import { loyaltyCards, loyaltyPrograms, restaurants, guests } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import QRCode from "qrcode";
-import { auth } from "@/lib/auth";
-import { cookies } from "next/headers";
+import { loadAccessOverview } from "@/lib/permissions/overview";
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -12,15 +11,19 @@ interface Props {
 
 export default async function PrintableCardPage({ params }: Props) {
   const { id } = await params;
-  const session = await auth();
-  if (!session?.user) notFound();
-
-  let restaurantId = session.user.restaurantId;
-  if (!restaurantId && session.user.role === "platform_admin") {
-    const cookieStore = await cookies();
-    restaurantId = cookieStore.get("platform_restaurant_override")?.value ?? null;
+  // Same resolution as the API: the active restaurant, the role in it, and
+  // the platform lock. The card carries the QR code and the guest's name, so
+  // it needs the permission the card API needs.
+  const overview = await loadAccessOverview();
+  if (
+    !overview ||
+    !overview.restaurant ||
+    overview.restaurant.locked ||
+    !overview.permissions.includes("loyalty.read")
+  ) {
+    notFound();
   }
-  if (!restaurantId) notFound();
+  const restaurantId = overview.restaurant.id;
 
   const [row] = await db
     .select({

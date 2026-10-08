@@ -12,6 +12,8 @@ import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { restaurantUpdateSchema, zodFieldErrors } from "@/lib/validations";
 import { useAsyncAction } from "@/components/admin/use-async-action";
+import { useAccess } from "@/components/access-provider";
+import { ADMIN_SETTINGS_TABS } from "@/lib/permissions/navigation";
 
 const TABS = [
   { id: "profile",      label: "Profil" },
@@ -35,7 +37,14 @@ interface ShiftRow {
 }
 
 export default function SettingsPage() {
-  const [activeTab, setActiveTab] = useState<Tab>("profile");
+  // Tabs this person may use in the active restaurant. "Mein Konto" is
+  // always there, so the list is never empty.
+  const { canAny } = useAccess();
+  const visibleTabs = TABS.filter(({ id }) => {
+    const needed = ADMIN_SETTINGS_TABS[id] ?? [];
+    return needed.length === 0 || canAny(needed);
+  });
+  const [activeTab, setActiveTab] = useState<Tab>(visibleTabs[0]?.id ?? "account");
   const [restaurant, setRestaurant] = useState<any>(null);
   const [shifts, setShifts] = useState<ShiftRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -135,7 +144,7 @@ export default function SettingsPage() {
         {/* Tab navigation - horizontal scroll on mobile, vertical sidebar on desktop */}
         <aside className="md:w-48 bg-[var(--color-surface-container-low)] md:py-6 px-3 flex-shrink-0 border-b md:border-b-0 md:border-r border-[var(--color-surface-container)]">
           <nav className="flex md:flex-col gap-0.5 overflow-x-auto py-2 md:py-0 md:space-y-0.5">
-            {TABS.map(({ id, label }) => {
+            {visibleTabs.map(({ id, label }) => {
               if (id === "tables") {
                 return (
                   <Link
