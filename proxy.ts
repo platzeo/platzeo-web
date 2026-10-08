@@ -329,6 +329,13 @@ async function unusableBody(req: NextRequest): Promise<NextResponse | null> {
     return null;
   }
   if (!NUL_IN_JSON.test(text)) return null;
+  // The OAuth endpoints answer in the words of RFC 6749, also here.
+  if (pathname.startsWith("/api/oauth/")) {
+    return NextResponse.json(
+      { error: "invalid_request", error_description: "A parameter contains a character that is not allowed" },
+      { status: 400, headers: { "Cache-Control": "no-store", Pragma: "no-cache" } },
+    );
+  }
   return NextResponse.json(
     { error: "Die Anfrage konnte nicht gelesen werden.", code: "INVALID_JSON" },
     { status: 400, headers: { "Cache-Control": "no-store" } },

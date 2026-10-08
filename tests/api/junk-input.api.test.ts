@@ -173,8 +173,10 @@ describe("a NUL character in a JSON body, on every route (VG-06)", () => {
       if (path === "/api/billing/webhook") continue;
       for (const jar of [undefined, ownerJar]) {
         const res = await request(path, { method, json, jar });
-        const code = res.status === 400 ? (JSON.parse(res.body) as { code?: string }).code : undefined;
-        if (code !== "INVALID_JSON") wrong.push(`${method} ${path}${jar ? " (owner)" : ""} -> ${res.status} ${res.body.slice(0, 80)}`);
+        const answer = res.status === 400 ? (JSON.parse(res.body) as { code?: string; error?: string }) : {};
+        // The OAuth endpoints refuse in the words of RFC 6749.
+        const refused = path.startsWith("/api/oauth/") ? answer.error === "invalid_request" : answer.code === "INVALID_JSON";
+        if (!refused) wrong.push(`${method} ${path}${jar ? " (owner)" : ""} -> ${res.status} ${res.body.slice(0, 80)}`);
       }
     }
     expect(wrong).toEqual([]);
