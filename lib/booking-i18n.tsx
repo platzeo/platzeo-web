@@ -103,6 +103,10 @@ export interface BookingStrings {
   previewSampleNotes: string;
   activitiesHeading: string;
   eventsHeading: string;
+  /** The chosen time is taken as a request the restaurant has to accept. */
+  requestNotice: string;
+  /** Label of the last button for such a request. */
+  requestNow: string;
   /** Link under the booking form to the loyalty sign-up page. */
   loyaltyLink: string;
   /** Screen readers: a step of the form that is finished. */
@@ -201,6 +205,9 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     previewSampleNotes: "Fensterplatz, wenn möglich",
     activitiesHeading: "Aktivität reservieren",
     eventsHeading: "Veranstaltungen",
+    requestNotice:
+      "Für diese Reservierung senden Sie eine Anfrage. Das Restaurant prüft sie und bestätigt Ihnen den Tisch per E-Mail.",
+    requestNow: "Anfrage senden",
     loyaltyLink: "Treuekarte anfordern",
     stepDone: "erledigt",
     errors: BOOKING_ERROR_MESSAGES.de,
@@ -294,6 +301,9 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     previewSampleNotes: "Window table, if possible",
     activitiesHeading: "Book an activity",
     eventsHeading: "Events",
+    requestNotice:
+      "For this reservation you send a request. The restaurant will check it and confirm your table by e-mail.",
+    requestNow: "Send request",
     loyaltyLink: "Get a loyalty card",
     stepDone: "done",
     errors: BOOKING_ERROR_MESSAGES.en,

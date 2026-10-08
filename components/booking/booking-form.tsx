@@ -762,6 +762,10 @@ export function BookingForm({
     }
   }
 
+  // The chosen time is one the restaurant takes as a request only (a party
+  // above its threshold): the guest is told before the last tap, not after.
+  const isRequest = !!booking.time && slots.some((s) => s.time === booking.time && s.requestMode);
+
   // Derived step labels (admin overrides → defaults from translation table)
   const stepDateTimeLabel = stepLabels?.step1 || t.stepDateTime;
   const stepContactLabel = stepLabels?.step2 || t.stepContact;
@@ -861,7 +865,10 @@ export function BookingForm({
                     i + 1
                   )}
                 </div>
-                <span className={cn("text-xs text-center leading-tight [overflow-wrap:anywhere]", isActive ? "text-[var(--color-primary-text)] font-medium" : "text-[var(--color-on-surface-variant)]")}>
+                {/* Words stay whole ("Datu / m & / Zeit" in a narrow column of a
+                    website, MA-W17); a column under 320 px names only the
+                    step the guest is on. */}
+                <span className={cn("text-xs text-center leading-tight [overflow-wrap:break-word] hyphens-auto", isActive ? "text-[var(--color-primary-text)] font-medium" : "hidden @xs:block text-[var(--color-on-surface-variant)]")}>
                   {stepLabelList[i]}
                 </span>
               </div>
@@ -917,7 +924,7 @@ export function BookingForm({
                 <button type="button" aria-label={t.prevMonth} disabled={!canPageBack} onClick={() => shiftMonth(-1)} className="w-10 h-10 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors disabled:opacity-30 disabled:pointer-events-none">
                   <ChevronLeft className="w-4 h-4" />
                 </button>
-                <span className="font-display text-sm font-semibold text-[var(--color-on-surface)]">
+                <span className="font-display text-sm font-semibold text-[var(--color-on-surface)] whitespace-nowrap">
                   {t.months[calMonth.month]} {calMonth.year}
                 </span>
                 <button type="button" aria-label={t.nextMonth} disabled={!canPageForward} onClick={() => shiftMonth(1)} className="w-10 h-10 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors disabled:opacity-30 disabled:pointer-events-none">
@@ -1003,6 +1010,11 @@ export function BookingForm({
                     onChange={selectTime}
                     t={t}
                   />
+                  {isRequest && (
+                    <p className="text-sm text-[var(--color-on-surface-variant)] mt-3" role="status">
+                      {t.requestNotice}
+                    </p>
+                  )}
                 </>
               )}
             </div>
@@ -1297,6 +1309,10 @@ export function BookingForm({
             ))}
           </div>
 
+          {isRequest && (
+            <p className="text-sm text-[var(--color-on-surface-variant)]">{t.requestNotice}</p>
+          )}
+
           {submitError && (
             <p className="text-sm text-[var(--color-error)]">{submitError}</p>
           )}
@@ -1311,6 +1327,8 @@ export function BookingForm({
                   <Loader2 className="w-4 h-4 animate-spin" />
                   {t.sending}
                 </span>
+              ) : isRequest ? (
+                t.requestNow
               ) : (
                 t.reserveNow
               )}
