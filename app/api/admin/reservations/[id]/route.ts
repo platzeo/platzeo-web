@@ -22,7 +22,13 @@ import { dispatchWebhook, type WebhookEvent } from "@/lib/webhooks";
 import { zodFieldErrors } from "@/lib/validations";
 import { recordEvent, recordReservationChanged } from "@/lib/events";
 import { releaseReservationQuota, restoreReservationQuota } from "@/lib/billing/quota";
-import { BookingConflictError, bookingLock, timeToMinutes } from "@/lib/availability";
+import {
+  BookingConflictError,
+  adjacentDates,
+  bookingLock,
+  relativeToDate,
+  timeToMinutes,
+} from "@/lib/availability";
 import {
   HOLDING_STATUSES,
   holdsTable,
@@ -296,24 +302,29 @@ export async function PATCH(
           .limit(1);
         const bufferMinutes = restaurantRow?.bufferMinutes ?? 15;
 
-        // Reservations that still hold a table (lib/table-state.ts).
-        const dayReservations = await tx
-          .select({
-            id: reservations.id,
-            tableId: reservations.tableId,
-            combinedTableIds: reservations.combinedTableIds,
-            time: reservations.time,
-            durationMinutes: reservations.durationMinutes,
-          })
-          .from(reservations)
-          .where(
-            and(
-              eq(reservations.restaurantId, restaurantId),
-              eq(reservations.date, nextDate),
-              ne(reservations.id, id),
-              inArray(reservations.status, [...HOLDING_STATUSES]),
+        // Reservations that still hold a table (lib/table-state.ts), also
+        // those of the evening before and the next morning.
+        const dayReservations = relativeToDate(
+          await tx
+            .select({
+              id: reservations.id,
+              date: reservations.date,
+              tableId: reservations.tableId,
+              combinedTableIds: reservations.combinedTableIds,
+              time: reservations.time,
+              durationMinutes: reservations.durationMinutes,
+            })
+            .from(reservations)
+            .where(
+              and(
+                eq(reservations.restaurantId, restaurantId),
+                inArray(reservations.date, adjacentDates(nextDate)),
+                ne(reservations.id, id),
+                inArray(reservations.status, [...HOLDING_STATUSES]),
+              ),
             ),
-          );
+          nextDate,
+        );
 
         const start = timeToMinutes(nextTime);
         const slot = { start, end: start + nextDuration + bufferMinutes };

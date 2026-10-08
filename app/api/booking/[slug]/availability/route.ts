@@ -9,18 +9,25 @@ import {
   reservations,
   events,
 } from "@/lib/db/schema";
-import { eq, and, sql, gte, lte } from "drizzle-orm";
+import { eq, and, sql, gte, lte, inArray } from "drizzle-orm";
 import { addDaysStr, zonedMidnight } from "@/lib/dates";
 import {
+  adjacentDates,
   bookableDateRange,
   computeDaySlots,
   eventBlocksForDate,
   filterOnlineBookableTables,
+  filterOnlineTables,
   getShiftsForDate,
+  isRequestMode,
+  relativeToDate,
   restaurantAcceptsBookings,
 } from "@/lib/availability";
 import { bookingError, bookingErrorResponse, resolveBookingLang } from "@/lib/booking-errors";
 import { loadBookingGate } from "@/lib/billing/gate";
+// Which reservations hold a table, and when a table is not free right now,
+// is one rule for the whole product: lib/table-state.ts.
+import { HOLDING_STATUSES, notFreeRightNow, rightNow } from "@/lib/table-state";
 
 export async function GET(
   request: NextRequest,
@@ -37,11 +44,12 @@ export async function GET(
     return bookingErrorResponse("MISSING_PARAMETERS", 400, "de");
   }
 
-  const year = parseInt(yearStr, 10);
-  const month = parseInt(monthStr, 10); // 1-based
-  const partySize = parseInt(partySizeStr, 10);
+  const whole = (v: string) => (/^\d{1,4}$/.test(v) ? parseInt(v, 10) : NaN);
+  const year = whole(yearStr);
+  const month = whole(monthStr); // 1-based
+  const partySize = whole(partySizeStr);
 
-  if (isNaN(year) || isNaN(month) || month < 1 || month > 12) {
+  if (isNaN(year) || year < 2000 || isNaN(month) || month < 1 || month > 12) {
     return bookingErrorResponse("INVALID_PARAMETERS", 400, "de");
   }
   if (isNaN(partySize) || partySize < 1) {
@@ -93,8 +101,13 @@ export async function GET(
     db.select().from(areas).where(eq(areas.restaurantId, restaurant.id)),
   ]);
   const availableTables = filterOnlineBookableTables(allTables, allAreas, partySize);
+  // A request of a large party needs seats, not one table (see reserve).
+  const requestTables = isRequestMode(restaurant, partySize)
+    ? filterOnlineTables(allTables, allAreas)
+    : undefined;
+  const requestSeats = (requestTables ?? []).reduce((sum, t) => sum + t.maxCapacity, 0);
 
-  if (availableTables.length === 0) {
+  if (availableTables.length === 0 && requestSeats < partySize) {
     return Response.json({ availableDays: [] });
   }
 
@@ -103,16 +116,18 @@ export async function GET(
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const lastOfMonth = `${year}-${String(month).padStart(2, "0")}-${String(daysInMonth).padStart(2, "0")}`;
 
-  // Fetch all non-cancelled reservations for this month
+  // Fetch all non-cancelled reservations for this month, and for the day
+  // before and after it: a party of the last evening of the month before is
+  // still seated on the 1st after midnight.
   const monthReservations = await db
     .select()
     .from(reservations)
     .where(
       and(
         eq(reservations.restaurantId, restaurant.id),
-        sql`${reservations.date} >= ${firstOfMonth}`,
-        sql`${reservations.date} <= ${lastOfMonth}`,
-        sql`${reservations.status} NOT IN ('cancelled', 'no_show')`
+        sql`${reservations.date} >= ${addDaysStr(firstOfMonth, -1)}`,
+        sql`${reservations.date} <= ${addDaysStr(lastOfMonth, 1)}`,
+        inArray(reservations.status, [...HOLDING_STATUSES])
       )
     );
 
@@ -138,7 +153,7 @@ export async function GET(
     .where(
       and(
         eq(events.restaurantId, restaurant.id),
-        eq(events.published, true),
+        // A table block applies whether or not the event is published.
         eq(events.blockEnabled, true),
         lte(events.startsAt, monthEndDate),
         gte(events.endsAt, monthStartDate),
@@ -146,6 +161,7 @@ export async function GET(
     );
 
   const { today, maxDate } = bookableDateRange(restaurant, now);
+  const tableNow = rightNow(now);
   const availableDays: string[] = [];
   // Days the restaurant has closed (holidays) offer nothing.
   const closures = await loadClosures(restaurant.id, firstOfMonth, lastOfMonth);
@@ -166,8 +182,21 @@ export async function GET(
       date: dateStr,
       partySize,
       tables: availableTables,
-      reservations: reservationsByDate[dateStr] || [],
+      reservations: relativeToDate(
+        adjacentDates(dateStr).flatMap((d) => reservationsByDate[d] || []),
+        dateStr,
+      ),
       eventBlocks: eventBlocksForDate(blockingEvents, dateStr),
+      requestTables,
+      alsoBlocked: (table, slot, day) =>
+        notFreeRightNow({
+          table,
+          date: day,
+          slot,
+          bufferMinutes: restaurant.bufferMinutes,
+          turnoverMinutes: restaurant.defaultTurnoverMinutes,
+          now: tableNow,
+        }),
       now,
     });
 

@@ -26,7 +26,11 @@
  *  1. its status is `maintenance`, or
  *  2. a reservation that still holds a table (`pending`, `confirmed` or
  *     `seated`) uses it, alone or as part of a combination, and overlaps the
- *     slot including the turnover buffer. `completed`, `cancelled` and
+ *     slot including the turnover buffer. That includes a reservation of the
+ *     evening before that runs past midnight and one of the next morning
+ *     that a late slot runs into: callers load the reservations of
+ *     `adjacentDates(date)` and pass them through `relativeToDate`
+ *     (lib/availability). `completed`, `cancelled` and
  *     `no_show` reservations hold nothing: when a party has left, the table
  *     can be seated again at once, whatever duration was planned. Or
  *  3. the date is today, the slot reaches into the stretch from now to one
@@ -82,7 +86,10 @@ export type TableBlockInput<R extends ReservationLike> = {
   date: string;
   /** Requested window including the buffer, in minutes of `date`. */
   slot: MinuteInterval;
-  /** Reservations of `date` that hold a table (see HOLDING_STATUSES). */
+  /**
+   * Reservations that hold a table (see HOLDING_STATUSES) on `date`, the day
+   * before and the day after, with their `dayOffset` (`relativeToDate`).
+   */
   dayReservations: R[];
   bufferMinutes: number;
   /** Planned length of a visit; the reach of "right now" (rule 3). */
@@ -93,6 +100,28 @@ export type TableBlockInput<R extends ReservationLike> = {
   /** Tables whose "not free right now" comes from that very reservation. */
   ownTableIds?: ReadonlySet<string> | readonly string[];
 };
+
+/**
+ * Rule 3 on its own: the date is today, the slot reaches into the stretch
+ * from now to one turnover from now, and the table is not free right now.
+ * The public booking routes check reservations and events themselves
+ * (lib/availability) and add this through `alsoBlocked`.
+ */
+export function notFreeRightNow(input: {
+  table: TableNow;
+  date: string;
+  slot: MinuteInterval;
+  bufferMinutes: number;
+  turnoverMinutes: number;
+  now: RightNow;
+}): boolean {
+  const { table, slot, now } = input;
+  if (input.date !== now.today || table.status === "free") return false;
+  return overlaps(slot, {
+    start: now.minutes,
+    end: now.minutes + input.turnoverMinutes + input.bufferMinutes,
+  });
+}
 
 /** Why `table` cannot take the slot, or null when it can. */
 export function tableBlock<R extends ReservationLike>(input: TableBlockInput<R>): TableBlock<R> | null {
@@ -111,11 +140,7 @@ export function tableBlock<R extends ReservationLike>(input: TableBlockInput<R>)
   if (input.date === now.today && table.status !== "free") {
     const own = input.ownTableIds;
     const isOwn = own ? (Array.isArray(own) ? own.includes(table.id) : (own as ReadonlySet<string>).has(table.id)) : false;
-    const nowWindow: MinuteInterval = {
-      start: now.minutes,
-      end: now.minutes + input.turnoverMinutes + input.bufferMinutes,
-    };
-    if (!isOwn && overlaps(slot, nowWindow)) {
+    if (!isOwn && notFreeRightNow({ ...input, slot })) {
       return { reason: table.status === "reserved" ? "reserved_now" : "occupied_now" };
     }
   }

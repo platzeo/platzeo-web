@@ -8,7 +8,13 @@ import {
 } from "@/lib/db/schema";
 import { eq, and, inArray } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
-import { minutesToTime, timeToMinutes } from "@/lib/availability";
+import {
+  MINUTES_PER_DAY,
+  adjacentDates,
+  minutesToTime,
+  relativeToDate,
+  timeToMinutes,
+} from "@/lib/availability";
 import { HOLDING_STATUSES, reservationTableIds, rightNow, tableBlock } from "@/lib/table-state";
 
 /**
@@ -74,25 +80,31 @@ export async function GET(request: NextRequest) {
     .where(eq(tablesSchema.restaurantId, restaurantId))
     .orderBy(tablesSchema.sortOrder, tablesSchema.name);
 
-  // Fetch all active reservations for this date (exclude ones that no longer hold the table)
-  const allDayReservations = await db
-    .select({
-      id: reservations.id,
-      tableId: reservations.tableId,
-      combinedTableIds: reservations.combinedTableIds,
-      time: reservations.time,
-      durationMinutes: reservations.durationMinutes,
-      partySize: reservations.partySize,
-      status: reservations.status,
-    })
-    .from(reservations)
-    .where(
-      and(
-        eq(reservations.restaurantId, restaurantId),
-        eq(reservations.date, date),
-        inArray(reservations.status, [...HOLDING_STATUSES]),
+  // Fetch all active reservations for this date (exclude ones that no longer
+  // hold the table), and those of the evening before and the next morning:
+  // a party that sat down at 23:30 still has its table after midnight.
+  const allDayReservations = relativeToDate(
+    await db
+      .select({
+        id: reservations.id,
+        date: reservations.date,
+        tableId: reservations.tableId,
+        combinedTableIds: reservations.combinedTableIds,
+        time: reservations.time,
+        durationMinutes: reservations.durationMinutes,
+        partySize: reservations.partySize,
+        status: reservations.status,
+      })
+      .from(reservations)
+      .where(
+        and(
+          eq(reservations.restaurantId, restaurantId),
+          inArray(reservations.date, adjacentDates(date)),
+          inArray(reservations.status, [...HOLDING_STATUSES]),
+        ),
       ),
-    );
+    date,
+  );
   const excluded = excludeId ? allDayReservations.find((r) => r.id === excludeId) : undefined;
   const dayReservations = excluded
     ? allDayReservations.filter((r) => r.id !== excluded.id)
@@ -148,7 +160,9 @@ export async function GET(request: NextRequest) {
     if (warningMinutes <= 0) return null;
     const requestedEndNoBuffer = requestedStart + durationMinutes;
     for (const r of dayReservations) {
-      const rStart = timeToMinutes(r.time);
+      // In minutes of the requested date (a reservation of the next morning
+      // starts after 24:00, one of the evening before below zero).
+      const rStart = timeToMinutes(r.time) + r.dayOffset * MINUTES_PER_DAY;
       if (rStart < requestedEnd) continue; // overlaps or before - not a warning
       if (rStart >= requestedEndNoBuffer + warningMinutes) continue; // too far
 

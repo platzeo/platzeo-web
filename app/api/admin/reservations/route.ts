@@ -19,7 +19,9 @@ import { dispatchWebhook } from "@/lib/webhooks";
 import { recordEvent, recordReservationCreated } from "@/lib/events";
 import {
   BookingConflictError,
+  adjacentDates,
   bookingLock,
+  relativeToDate,
   timeToMinutes,
   type MinuteInterval,
 } from "@/lib/availability";
@@ -289,23 +291,29 @@ export async function POST(request: NextRequest) {
       // Reservations that still hold a table on this date (lib/table-state.ts:
       // a completed, cancelled or no-show reservation holds nothing),
       // compared in integer minutes (unwrapped) so a booking that runs past
-      // midnight is handled the same way as in the public booking flow.
-      const dayReservations = await tx
-        .select({
-          id: reservations.id,
-          tableId: reservations.tableId,
-          combinedTableIds: reservations.combinedTableIds,
-          time: reservations.time,
-          durationMinutes: reservations.durationMinutes,
-        })
-        .from(reservations)
-        .where(
-          and(
-            eq(reservations.restaurantId, restaurantId),
-            eq(reservations.date, date),
-            inArray(reservations.status, [...HOLDING_STATUSES]),
+      // midnight is handled the same way as in the public booking flow. The
+      // day before and the day after are read too: a party of the evening
+      // before may still be seated, and a late slot runs into the morning.
+      const dayReservations = relativeToDate(
+        await tx
+          .select({
+            id: reservations.id,
+            date: reservations.date,
+            tableId: reservations.tableId,
+            combinedTableIds: reservations.combinedTableIds,
+            time: reservations.time,
+            durationMinutes: reservations.durationMinutes,
+          })
+          .from(reservations)
+          .where(
+            and(
+              eq(reservations.restaurantId, restaurantId),
+              inArray(reservations.date, adjacentDates(date)),
+              inArray(reservations.status, [...HOLDING_STATUSES]),
+            ),
           ),
-        );
+        date,
+      );
 
       const now = rightNow();
       const blockOf = (table: (typeof allTables)[number]) =>

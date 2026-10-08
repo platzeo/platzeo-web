@@ -17,6 +17,12 @@
  *   to (see `generateSlotMinutes`). Reservations inside those late slots may
  *   *end* after 1440 and are compared unwrapped, so a 23:30 booking correctly
  *   collides with a 00:30 booking that was stored on the same date.
+ * • A reservation is stored under one calendar date but can occupy its table
+ *   on the next one (23:30 for two hours). Conflict checks therefore look at
+ *   the reservations of the day before and the day after as well: load them
+ *   for `adjacentDates(date)` and pass them through `relativeToDate`, which
+ *   gives each row its `dayOffset`. `reservationInterval` adds that offset,
+ *   so yesterday's 23:30 becomes -30..90 and tomorrow's 00:30 1470..1590.
  * • "Today", "day of week" and "minute of day" always come from lib/dates.ts
  *   (restaurant timezone), never from the process-local Date API.
  */
@@ -34,7 +40,6 @@ import {
   dateStrInTz,
   dayOfWeekStr,
   minuteOfDayInTz,
-  todayStr,
   zonedDateTime,
 } from "@/lib/dates";
 import {
@@ -260,6 +265,16 @@ export function notBookableStatus(reason: NotBookableReason): number {
 }
 
 /**
+ * A restaurant in status `setup` exists on the platform but nobody has
+ * configured it yet (no hours, no tables, often no phone number). It offers
+ * nothing to guests: no slots, no events, no activities. Callers that do not
+ * select the status are treated as live.
+ */
+export function restaurantIsLive(restaurant: { status?: string | null }): boolean {
+  return restaurant.status !== "setup";
+}
+
+/**
  * Is the restaurant accepting online bookings at all right now?
  *
  * `gate` is the result of `loadBookingGate` (lib/billing/gate.ts), which
@@ -268,9 +283,10 @@ export function notBookableStatus(reason: NotBookableReason): number {
  * reasons look the same to a guest (`BOOKING_DISABLED`).
  */
 export function restaurantAcceptsBookings(
-  restaurant: Pick<RestaurantBookingConfig, "bookingPageActive">,
+  restaurant: Pick<RestaurantBookingConfig, "bookingPageActive"> & { status?: string | null },
   gate?: OnlineBookingGate | null,
 ): NotBookableReason | null {
+  if (!restaurantIsLive(restaurant)) return "booking_closed";
   if (restaurant.bookingPageActive === false) return "booking_page_inactive";
   if (gate && !gate.open) return "booking_closed";
   return null;
@@ -417,19 +433,28 @@ export function filterOnlineBookableTables<T extends TableLike>(
   allAreas: AreaLike[],
   partySize: number,
 ): T[] {
-  const areaById = new Map(allAreas.map((a) => [a.id, a]));
-  return allTables
-    .filter((t) => {
-      if (t.status === "maintenance") return false;
-      if (!t.isOnlineBookable) return false;
-      if (t.minCapacity > partySize || t.maxCapacity < partySize) return false;
-      if (allAreas.length > 0 && t.areaId) {
-        const area = areaById.get(t.areaId);
-        if (!area || !area.isActive || !area.isOnlineBookable) return false;
-      }
-      return true;
-    })
+  return filterOnlineTables(allTables, allAreas)
+    .filter((t) => t.minCapacity <= partySize && t.maxCapacity >= partySize)
     .sort((a, b) => a.maxCapacity - b.maxCapacity || a.minCapacity - b.minCapacity);
+}
+
+/**
+ * Every table that is offered online at all, whatever its size: not in
+ * maintenance, marked online-bookable, and not in an inactive or phone-only
+ * area. Used for requests of large parties, which staff seat at several
+ * tables (see `freeOnlineSeats`).
+ */
+export function filterOnlineTables<T extends TableLike>(allTables: T[], allAreas: AreaLike[]): T[] {
+  const areaById = new Map(allAreas.map((a) => [a.id, a]));
+  return allTables.filter((t) => {
+    if (t.status === "maintenance") return false;
+    if (!t.isOnlineBookable) return false;
+    if (allAreas.length > 0 && t.areaId) {
+      const area = areaById.get(t.areaId);
+      if (!area || !area.isActive || !area.isOnlineBookable) return false;
+    }
+    return true;
+  });
 }
 
 // ─── Reservations ───────────────────────────────────────────────────
@@ -437,14 +462,54 @@ export function filterOnlineBookableTables<T extends TableLike>(
 export type ReservationLike = Pick<
   typeof reservations.$inferSelect,
   "tableId" | "combinedTableIds" | "time" | "durationMinutes"
-> & { id?: string };
+> & {
+  id?: string;
+  /** Needed for parties without a table only (`freeOnlineSeats`). */
+  partySize?: number;
+  /**
+   * Days between the date being checked and the date the reservation is
+   * stored under: -1 for the evening before, 1 for the next morning. Set by
+   * `relativeToDate`; a row without it counts as the same day.
+   */
+  dayOffset?: number;
+};
 
-/** Occupied window of an existing reservation incl. the turnover buffer. */
+/**
+ * The stored dates whose reservations can occupy a table during a slot of
+ * `date`: the day before (a late party is still seated after midnight), the
+ * day itself and the day after (a late slot of `date` runs into its morning).
+ */
+export function adjacentDates(date: string): [string, string, string] {
+  return [addDaysStr(date, -1), date, addDaysStr(date, 1)];
+}
+
+/**
+ * Reservations of `adjacentDates(date)` with their `dayOffset` relative to
+ * `date`, ready for the conflict helpers below. Rows further away than one
+ * day are dropped: no reservation lasts that long.
+ */
+export function relativeToDate<R extends { date: string }>(
+  rows: readonly R[],
+  date: string,
+): (R & { dayOffset: number })[] {
+  const out: (R & { dayOffset: number })[] = [];
+  for (const row of rows) {
+    const dayOffset = daysBetween(date, row.date);
+    if (dayOffset < -1 || dayOffset > 1) continue;
+    out.push({ ...row, dayOffset });
+  }
+  return out;
+}
+
+/**
+ * Occupied window of an existing reservation incl. the turnover buffer, in
+ * minutes of the date being checked (see `dayOffset`).
+ */
 export function reservationInterval(
-  res: Pick<ReservationLike, "time" | "durationMinutes">,
+  res: Pick<ReservationLike, "time" | "durationMinutes" | "dayOffset">,
   bufferMinutes: number,
 ): MinuteInterval {
-  const start = timeToMinutes(res.time);
+  const start = timeToMinutes(res.time) + (res.dayOffset ?? 0) * MINUTES_PER_DAY;
   return { start, end: start + res.durationMinutes + bufferMinutes };
 }
 
@@ -552,6 +617,13 @@ export function blockedTableIdsForSlot(blocks: EventBlock[], slot: MinuteInterva
 // ─── Assignment ─────────────────────────────────────────────────────
 
 /**
+ * A further reason a table cannot take a slot, decided by the caller. The
+ * public booking routes pass rule 3 of lib/table-state.ts here (the table is
+ * not free right now), so they agree with the admin's table pickers.
+ */
+export type TableBlockedCheck = (table: TableLike, slot: MinuteInterval) => boolean;
+
+/**
  * The first table (in the given order — pass them smallest-first) that is
  * free for `slot`. This is the single-table assignment used by the public
  * reserve endpoint; availability/slots use it with `!== null`.
@@ -563,14 +635,49 @@ export function findFreeTable<T extends TableLike>(
   eventBlocks: EventBlock[],
   bufferMinutes: number,
   excludeReservationId?: string | null,
+  alsoBlocked?: TableBlockedCheck,
 ): T | null {
   if (wholeHouseBlocked(eventBlocks, slot)) return null;
   for (const table of candidateTables) {
+    if (alsoBlocked?.(table, slot)) continue;
     if (tableBlockedByEvent(eventBlocks, table.id, slot)) continue;
     if (tableHasConflict(table.id, slot, dayReservations, bufferMinutes, excludeReservationId)) continue;
     return table;
   }
   return null;
+}
+
+/**
+ * Seats at online tables that are free for `slot`, all tables together.
+ *
+ * A party above the request threshold does not need one table that seats
+ * it: the restaurant decides about a request and pushes tables together.
+ * The request is taken when the free online tables together have enough
+ * seats, and stored without a table.
+ */
+export function freeOnlineSeats<T extends TableLike>(
+  onlineTables: T[],
+  slot: MinuteInterval,
+  dayReservations: ReservationLike[],
+  eventBlocks: EventBlock[],
+  bufferMinutes: number,
+  alsoBlocked?: TableBlockedCheck,
+): number {
+  if (wholeHouseBlocked(eventBlocks, slot)) return 0;
+  let seats = 0;
+  for (const table of onlineTables) {
+    if (alsoBlocked?.(table, slot)) continue;
+    if (tableBlockedByEvent(eventBlocks, table.id, slot)) continue;
+    if (tableHasConflict(table.id, slot, dayReservations, bufferMinutes)) continue;
+    seats += table.maxCapacity;
+  }
+  // Parties that were taken without a table (earlier requests, entries by
+  // staff) sit somewhere too.
+  for (const res of dayReservations) {
+    if (res.tableId || ((res.combinedTableIds as string[] | null) ?? []).length > 0) continue;
+    if (overlaps(slot, reservationInterval(res, bufferMinutes))) seats -= res.partySize ?? 0;
+  }
+  return Math.max(0, seats);
 }
 
 export interface DaySlot {
@@ -590,8 +697,20 @@ export function computeDaySlots(args: {
   date: string;
   partySize: number;
   tables: TableLike[];
+  /**
+   * Reservations that can touch this day, with their `dayOffset`
+   * (`relativeToDate`). Rows without an offset count as the same day.
+   */
   reservations: ReservationLike[];
   eventBlocks: EventBlock[];
+  /**
+   * Request mode for this party size: every online table of the restaurant.
+   * A slot without a single fitting table is still offered while these
+   * tables together have enough free seats (`freeOnlineSeats`).
+   */
+  requestTables?: TableLike[];
+  /** See `TableBlockedCheck`; gets the date of the slot as well. */
+  alsoBlocked?: (table: TableLike, slot: MinuteInterval, date: string) => boolean;
   now?: Date;
   tz?: string;
 }): DaySlot[] {
@@ -610,8 +729,15 @@ export function computeDaySlots(args: {
         start: slotMinutes,
         end: slotMinutes + durationMinutes + bufferMinutes,
       };
+      const blocked: TableBlockedCheck | undefined = args.alsoBlocked
+        ? (table, s) => args.alsoBlocked!(table, s, args.date)
+        : undefined;
       const available =
-        findFreeTable(args.tables, slot, args.reservations, args.eventBlocks, bufferMinutes) !== null;
+        findFreeTable(args.tables, slot, args.reservations, args.eventBlocks, bufferMinutes, null, blocked) !==
+          null ||
+        (args.requestTables !== undefined &&
+          freeOnlineSeats(args.requestTables, slot, args.reservations, args.eventBlocks, bufferMinutes, blocked) >=
+            args.partySize);
       out.push({ time: minutesToTime(slotMinutes), slotMinutes, available });
     }
   }
@@ -683,6 +809,46 @@ export function countResourceConflicts(
   return n;
 }
 
+/** Opening window of a resource on one day, unwrapped minutes. */
+export interface ResourceWindow {
+  startMin: number;
+  endMin: number;
+}
+
+/** Overlapping or touching windows become one. */
+export function mergeResourceWindows(input: ResourceWindow[]): ResourceWindow[] {
+  if (input.length === 0) return [];
+  const sorted = input.map((w) => ({ ...w })).sort((a, b) => a.startMin - b.startMin);
+  const out: ResourceWindow[] = [sorted[0]];
+  for (let i = 1; i < sorted.length; i++) {
+    const last = out[out.length - 1];
+    const cur = sorted[i];
+    if (cur.startMin <= last.endMin) last.endMin = Math.max(last.endMin, cur.endMin);
+    else out.push(cur);
+  }
+  return out;
+}
+
+/**
+ * Start minutes a resource offers on a day for a booking of
+ * `durationMinutes`: on the slot grid of each window, ending inside it, and
+ * never at 24:00 or later (same rule as `generateSlotMinutes`). The slots
+ * route lists exactly these, the book route accepts exactly these.
+ */
+export function resourceStartMinutes(
+  windows: ResourceWindow[],
+  durationMinutes: number,
+  slotIntervalMinutes: number,
+): number[] {
+  const interval = Math.max(5, slotIntervalMinutes || 30);
+  const seen = new Set<number>();
+  for (const w of mergeResourceWindows(windows)) {
+    const lastStart = Math.min(w.endMin - durationMinutes, MINUTES_PER_DAY - 1);
+    for (let m = w.startMin; m <= lastStart; m += interval) seen.add(m);
+  }
+  return [...seen].sort((a, b) => a - b);
+}
+
 /**
  * Advance-window check shared by resource slots + book.
  * `startsAt` must be at least `minAdvanceHours` away and on a day no later
@@ -695,7 +861,7 @@ export function checkResourceAdvance(
   tz?: string,
 ): "too_soon" | "too_far_ahead" | "date_past" | null {
   const startDate = dateStrInTz(startsAt, tz);
-  const today = todayStr(tz);
+  const today = dateStrInTz(now, tz);
   if (startDate < today) return "date_past";
   if (startDate > addDaysStr(today, resource.maxAdvanceDays)) return "too_far_ahead";
   if (startsAt.getTime() < now.getTime() + resource.minAdvanceHours * 3_600_000) return "too_soon";

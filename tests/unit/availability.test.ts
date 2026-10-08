@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   BookingConflictError,
   MINUTES_PER_DAY,
+  adjacentDates,
   blockedTableIdsForSlot,
   bookableDateRange,
   bufferedOverlap,
@@ -13,20 +14,26 @@ import {
   daysBetween,
   eventBlocksForDate,
   filterOnlineBookableTables,
+  filterOnlineTables,
   findFreeTable,
+  freeOnlineSeats,
   generateSlotMinutes,
   getShiftsForDate,
   instantToMinutes,
   isRequestMode,
   minutesToTime,
   notBookableStatus,
+  mergeResourceWindows,
   overlaps,
+  relativeToDate,
   reservationInterval,
   reservationUsesTable,
   resolveBookableSlot,
   resourceBlockConflicts,
   resourceBookingConflicts,
+  resourceStartMinutes,
   restaurantAcceptsBookings,
+  restaurantIsLive,
   shiftDayOfWeek,
   shiftWindow,
   slotInstant,
@@ -43,7 +50,6 @@ import {
   type ShiftLike,
   type TableLike,
 } from "@/lib/availability";
-import { knownBug } from "../helpers/known-bug";
 
 // ─── Builders ───────────────────────────────────────────────────────
 
@@ -587,6 +593,81 @@ describe("reservation conflicts", () => {
   });
 });
 
+// TT-012: a reservation is stored under one date and can hold its table on
+// the next. The day before and the day after take part in every check.
+describe("reservations of the neighbouring days", () => {
+  const stored = (date: string, time: string, durationMinutes = 120) => ({
+    date,
+    ...reservation("t1", time, durationMinutes),
+  });
+
+  it("names the day before, the day and the day after, also across a month", () => {
+    expect(adjacentDates("2026-07-03")).toEqual(["2026-07-02", "2026-07-03", "2026-07-04"]);
+    expect(adjacentDates("2026-03-01")).toEqual(["2026-02-28", "2026-03-01", "2026-03-02"]);
+    expect(adjacentDates("2026-12-31")).toEqual(["2026-12-30", "2026-12-31", "2027-01-01"]);
+  });
+
+  it("gives each row its distance in days and drops rows further away", () => {
+    const rows = [
+      stored("2026-07-02", "23:30"),
+      stored("2026-07-03", "19:00"),
+      stored("2026-07-04", "00:30"),
+      stored("2026-07-05", "00:30"),
+      stored("2026-07-01", "23:30"),
+    ];
+    expect(relativeToDate(rows, "2026-07-03").map((r) => r.dayOffset)).toEqual([-1, 0, 1]);
+  });
+
+  it("puts the evening before in front of midnight and the next morning after it", () => {
+    const [evening, morning] = relativeToDate(
+      [stored("2026-07-02", "23:30"), stored("2026-07-04", "00:30")],
+      "2026-07-03",
+    );
+    expect(reservationInterval(evening, 0)).toEqual({ start: -30, end: 90 });
+    expect(reservationInterval(morning, 15)).toEqual({ start: 1470, end: 1605 });
+  });
+
+  it("keeps the table of a party that sat down at 23:30 the evening before", () => {
+    const existing = relativeToDate([stored("2026-07-02", "23:30")], "2026-07-03");
+    // 00:30 on the 3rd: the party sits until 01:30.
+    expect(tableHasConflict("t1", { start: 30, end: 150 }, existing, 0)).toBe(true);
+    expect(tableHasConflict("t1", { start: 90, end: 210 }, existing, 0)).toBe(false);
+    // With 15 minutes to turn the table, 01:30 is still too early.
+    expect(tableHasConflict("t1", { start: 90, end: 210 }, existing, 15)).toBe(true);
+    expect(tableHasConflict("t2", { start: 30, end: 150 }, existing, 0)).toBe(false);
+  });
+
+  it("does not seat a late party into a booking of the next morning", () => {
+    const existing = relativeToDate([stored("2026-07-04", "00:30")], "2026-07-03");
+    // 23:30 on the 3rd for two hours runs until 01:30 on the 4th.
+    expect(tableHasConflict("t1", { start: 1410, end: 1530 }, existing, 0)).toBe(true);
+    // 22:00 for two hours ends at midnight, before the morning booking.
+    expect(tableHasConflict("t1", { start: 1320, end: 1440 }, existing, 0)).toBe(false);
+  });
+
+  it("is seen by the slots of the day", () => {
+    const slots = computeDaySlots({
+      restaurant: restaurant({ minAdvanceHours: 0, bufferMinutes: 0, defaultTurnoverMinutes: 120 }),
+      dayShifts: [shift(4, "00:00", "03:00")],
+      date: "2026-07-03",
+      partySize: 2,
+      tables: [table("t1", 1, 4)],
+      reservations: relativeToDate([stored("2026-07-02", "23:30")], "2026-07-03"),
+      eventBlocks: [],
+      now: NOW,
+    });
+    expect(slots.map((s) => `${s.time} ${s.available}`)).toEqual([
+      "00:00 false",
+      "00:30 false",
+      "01:00 false",
+    ]);
+  });
+
+  it("treats rows without an offset as the same day, as before", () => {
+    expect(reservationInterval(reservation("t1", "19:00", 90), 0)).toEqual({ start: 1140, end: 1230 });
+  });
+});
+
 // ─── Event blocks ───────────────────────────────────────────────────
 
 describe("eventBlocksForDate", () => {
@@ -821,13 +902,108 @@ describe("checkResourceAdvance", () => {
     expect(checkResourceAdvance(resource, utc("2026-07-31T21:30:00"), NOW)).toBeNull();
   });
 
-  // `today` is taken from the system clock instead of the `now` argument, so
-  // the two halves of the check can disagree. Harmless while every caller
-  // passes the real time.
-  knownBug("TT-005", "derives 'today' from the now argument", () => {
+  // TT-005: `today` used to come from the system clock while the lead time
+  // came from `now`, so the two halves of the check could disagree.
+  it("derives 'today' from the now argument", () => {
     vi.useFakeTimers();
     vi.setSystemTime(utc("2030-01-01T00:00:00"));
     expect(checkResourceAdvance(resource, utc("2026-07-01T12:00:00"), NOW)).toBeNull();
+  });
+});
+
+describe("resource opening windows", () => {
+  it("merges windows that overlap or touch", () => {
+    expect(
+      mergeResourceWindows([
+        { startMin: 900, endMin: 1200 },
+        { startMin: 600, endMin: 720 },
+        { startMin: 720, endMin: 840 },
+      ]),
+    ).toEqual([
+      { startMin: 600, endMin: 840 },
+      { startMin: 900, endMin: 1200 },
+    ]);
+    expect(mergeResourceWindows([])).toEqual([]);
+  });
+
+  it("offers the starts on the grid that end inside a window", () => {
+    const windows = [{ startMin: 660, endMin: 840 }];
+    expect(resourceStartMinutes(windows, 60, 30)).toEqual([660, 690, 720, 750, 780]);
+    expect(resourceStartMinutes(windows, 180, 30)).toEqual([660]);
+    expect(resourceStartMinutes(windows, 240, 30)).toEqual([]);
+    expect(resourceStartMinutes([], 60, 30)).toEqual([]);
+  });
+
+  it("never starts at 24:00 or later and never off the grid", () => {
+    const late = [{ startMin: 1320, endMin: 1560 }];
+    expect(resourceStartMinutes(late, 60, 60)).toEqual([1320, 1380]);
+    expect(resourceStartMinutes([{ startMin: 660, endMin: 840 }], 60, 30)).not.toContain(667);
+  });
+});
+
+// G-10: a party above the request threshold can be larger than every table.
+describe("requests of large parties", () => {
+  const tables = [table("t1", 1, 4), table("t2", 1, 4), table("t3", 2, 4)];
+  const slot = { start: 1080, end: 1200 };
+
+  it("lists every online table whatever its size", () => {
+    const all = [
+      ...tables,
+      table("phone", 1, 4, { isOnlineBookable: false }),
+      table("broken", 1, 4, { status: "maintenance" }),
+    ];
+    expect(filterOnlineTables(all, []).map((t) => t.id)).toEqual(["t1", "t2", "t3"]);
+    expect(filterOnlineBookableTables(all, [], 9)).toEqual([]);
+  });
+
+  it("counts the seats of the tables that are free for the slot", () => {
+    expect(freeOnlineSeats(tables, slot, [], [], 0)).toBe(12);
+    expect(freeOnlineSeats(tables, slot, [reservation("t1", "18:00", 120)], [], 0)).toBe(8);
+    expect(freeOnlineSeats(tables, slot, [reservation("t1", "20:00", 120)], [], 0)).toBe(12);
+  });
+
+  it("counts parties that were taken without a table", () => {
+    const waiting = reservation(null, "18:00", 120, { partySize: 9 });
+    expect(freeOnlineSeats(tables, slot, [waiting], [], 0)).toBe(3);
+    expect(freeOnlineSeats(tables, slot, [waiting, { ...waiting }], [], 0)).toBe(0);
+  });
+
+  it("offers nothing while the whole house is blocked", () => {
+    const block = { start: 1000, end: 1300, wholeHouse: true, tableIds: new Set<string>() };
+    expect(freeOnlineSeats(tables, slot, [], [block], 0)).toBe(0);
+  });
+
+  it("leaves out tables the caller says are taken right now", () => {
+    expect(freeOnlineSeats(tables, slot, [], [], 0, (t) => t.id === "t2")).toBe(8);
+    expect(findFreeTable(tables, slot, [], [], 0, null, (t) => t.id === "t1")?.id).toBe("t2");
+  });
+
+  it("offers a slot to a request when no single table fits but the seats are there", () => {
+    const args = {
+      restaurant: restaurant({ minAdvanceHours: 0, maxPartySize: 12, requestModeAbovePartySize: 4 }),
+      dayShifts: [shift(4, "18:00", "20:00")],
+      date: "2026-07-03",
+      partySize: 9,
+      tables: filterOnlineBookableTables(tables, [], 9),
+      reservations: [],
+      eventBlocks: [],
+      now: NOW,
+    };
+    expect(computeDaySlots(args).every((s) => !s.available)).toBe(true);
+    expect(computeDaySlots({ ...args, requestTables: tables }).every((s) => s.available)).toBe(true);
+    expect(
+      computeDaySlots({ ...args, partySize: 13, requestTables: tables }).every((s) => !s.available),
+    ).toBe(true);
+  });
+});
+
+describe("a restaurant that is not set up yet", () => {
+  it("is not live and takes no bookings", () => {
+    expect(restaurantIsLive({ status: "setup" })).toBe(false);
+    expect(restaurantIsLive({ status: "active" })).toBe(true);
+    expect(restaurantIsLive({})).toBe(true);
+    expect(restaurantAcceptsBookings({ bookingPageActive: true, status: "setup" })).toBe("booking_closed");
+    expect(restaurantAcceptsBookings({ bookingPageActive: true, status: "trial" })).toBeNull();
   });
 });
 

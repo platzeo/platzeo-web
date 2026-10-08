@@ -9,16 +9,19 @@ import {
   reservations,
   events,
 } from "@/lib/db/schema";
-import { eq, and, sql, gte, lte } from "drizzle-orm";
-import { addDaysStr, zonedMidnight } from "@/lib/dates";
+import { eq, and, gte, lte, inArray } from "drizzle-orm";
+import { addDaysStr, isDateStr, zonedMidnight } from "@/lib/dates";
 import {
   NOT_BOOKABLE_CODES,
+  adjacentDates,
   checkDateBookable,
   computeDaySlots,
   eventBlocksForDate,
   filterOnlineBookableTables,
+  filterOnlineTables,
   getShiftsForDate,
   isRequestMode,
+  relativeToDate,
   restaurantAcceptsBookings,
   shiftDayOfWeek,
   turnoverMinutesFor,
@@ -29,6 +32,9 @@ import {
   resolveBookingLang,
 } from "@/lib/booking-errors";
 import { loadBookingGate } from "@/lib/billing/gate";
+// Which reservations hold a table, and when a table is not free right now,
+// is one rule for the whole product: lib/table-state.ts.
+import { HOLDING_STATUSES, notFreeRightNow, rightNow } from "@/lib/table-state";
 
 export async function GET(
   request: NextRequest,
@@ -43,11 +49,12 @@ export async function GET(
     // date and partySize query parameters are required
     return bookingErrorResponse("MISSING_PARAMETERS", 400, "de");
   }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+  // A real calendar day: "2026-10-32" has the right shape and no weekday.
+  if (!isDateStr(date)) {
     return bookingErrorResponse("INVALID_DATE", 400, "de");
   }
 
-  const partySize = parseInt(partySizeStr, 10);
+  const partySize = /^\d{1,4}$/.test(partySizeStr) ? parseInt(partySizeStr, 10) : NaN;
   if (isNaN(partySize) || partySize < 1) {
     return bookingErrorResponse("INVALID_PARTY_SIZE", 400, "de");
   }
@@ -125,23 +132,32 @@ export async function GET(
     db.select().from(areas).where(eq(areas.restaurantId, restaurant.id)),
   ]);
   const availableTables = filterOnlineBookableTables(allTables, allAreas, partySize);
+  // A request of a large party needs seats, not one table (see reserve).
+  const requestMode = isRequestMode(restaurant, partySize);
+  const requestTables = requestMode ? filterOnlineTables(allTables, allAreas) : undefined;
+  const requestSeats = (requestTables ?? []).reduce((sum, t) => sum + t.maxCapacity, 0);
 
-  if (availableTables.length === 0) {
+  if (availableTables.length === 0 && requestSeats < partySize) {
     const { error: message, code } = bookingError("NO_TABLES_FOR_PARTY_SIZE", lang);
     return Response.json({ slots: [], message, code });
   }
 
-  // Fetch existing reservations for this date (non-cancelled)
-  const existingReservations = await db
-    .select()
-    .from(reservations)
-    .where(
-      and(
-        eq(reservations.restaurantId, restaurant.id),
-        eq(reservations.date, date),
-        sql`${reservations.status} NOT IN ('cancelled', 'no_show')`
-      )
-    );
+  // Reservations that hold a table on this date: those of the day itself,
+  // of the evening before (still seated after midnight) and of the next
+  // morning (a late slot runs into it).
+  const existingReservations = relativeToDate(
+    await db
+      .select()
+      .from(reservations)
+      .where(
+        and(
+          eq(reservations.restaurantId, restaurant.id),
+          inArray(reservations.date, adjacentDates(date)),
+          inArray(reservations.status, [...HOLDING_STATUSES])
+        )
+      ),
+    date,
+  );
 
   // Published events that block tables and touch this day (or the next
   // morning, for slots that run past midnight)
@@ -158,7 +174,7 @@ export async function GET(
     .where(
       and(
         eq(events.restaurantId, restaurant.id),
-        eq(events.published, true),
+        // A table block applies whether or not the event is published.
         eq(events.blockEnabled, true),
         lte(events.startsAt, dayEnd),
         gte(events.endsAt, dayStart),
@@ -166,7 +182,7 @@ export async function GET(
     );
 
   const durationMinutes = turnoverMinutesFor(restaurant, partySize);
-  const requestMode = isRequestMode(restaurant, partySize);
+  const tableNow = rightNow(now);
 
   const daySlots = computeDaySlots({
     restaurant,
@@ -176,6 +192,16 @@ export async function GET(
     tables: availableTables,
     reservations: existingReservations,
     eventBlocks: eventBlocksForDate(blockingEvents, date),
+    requestTables,
+    alsoBlocked: (table, slot, day) =>
+      notFreeRightNow({
+        table,
+        date: day,
+        slot,
+        bufferMinutes: restaurant.bufferMinutes,
+        turnoverMinutes: restaurant.defaultTurnoverMinutes,
+        now: tableNow,
+      }),
     now,
   });
 
