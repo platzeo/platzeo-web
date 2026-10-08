@@ -6,7 +6,9 @@
 
 export const LOCAL_DB_HOSTS = ["127.0.0.1", "localhost"] as const;
 export const LOCAL_DB_PORT = "54329";
-export const LOCAL_DB_NAMES = ["platzeo_local", "platzeo_test"] as const;
+// platzeo_local: dev server. platzeo_test: automated tests. platzeo_audit: a
+// stable copy of the world for manual and scripted walkthroughs.
+export const LOCAL_DB_NAMES = ["platzeo_local", "platzeo_test", "platzeo_audit"] as const;
 
 export type LocalDatabaseCheck =
   | { ok: true; database: string }

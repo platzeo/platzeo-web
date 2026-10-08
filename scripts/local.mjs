@@ -11,6 +11,7 @@
  *   node scripts/local.mjs seed      wipe the app tables and load the test world (lib/db/seed.ts);
  *                                    with --keep-others only the seed's own rows are replaced
  *   node scripts/local.mjs reset     drop the database, migrate from zero, seed
+ *   node scripts/local.mjs fresh --db <name>   drop, migrate and seed one database
  *   node scripts/local.mjs testdb    recreate the empty, migrated platzeo_test database
  *   node scripts/local.mjs dev       next dev (webpack) on http://localhost:3000
  *   node scripts/local.mjs psql      interactive psql in the container
@@ -34,7 +35,7 @@ const DB_USER = "platzeo";
 const DB_PASSWORD = "platzeo";
 const HOST_PORT = 54329;
 // Only these names are ever created, dropped or seeded.
-const LOCAL_DATABASES = ["platzeo_local", "platzeo_test"];
+const LOCAL_DATABASES = ["platzeo_local", "platzeo_test", "platzeo_audit"];
 
 const args = process.argv.slice(2);
 const task = args[0];
@@ -151,6 +152,13 @@ switch (task) {
     up();
     recreate("platzeo_test");
     migrate("platzeo_test");
+    break;
+  case "fresh":
+    // Drop, migrate from zero and seed the database named by --db.
+    up();
+    recreate(database);
+    migrate(database);
+    seed(database);
     break;
   case "psql":
     run("docker", ["exec", "-it", DB_CONTAINER, "psql", "-U", DB_USER, "-d", database]);
