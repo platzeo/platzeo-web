@@ -58,7 +58,6 @@ export default function SupportPage() {
   return (
     <MarketingPageShell>
       <PageHeader
-        eyebrow="Support"
         title="Wir helfen gern"
         subtitle="Vier Wege, um schnell eine Antwort zu bekommen. Wählen Sie, was für Sie am besten passt."
       />

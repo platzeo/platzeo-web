@@ -14,8 +14,8 @@ const columns = [
     heading: "Ressourcen",
     links: [
       { label: "Dokumentation", href: "/dokumentation" },
-      { label: "API Referenz", href: "/api-referenz" },
-      { label: "WordPress Plugin", href: "/wordpress-plugin" },
+      { label: "API-Referenz", href: "/api-referenz" },
+      { label: "WordPress-Plugin", href: "/wordpress-plugin" },
       { label: "Support", href: "/support" },
     ],
   },
@@ -33,7 +33,7 @@ export function MarketingFooter() {
     <footer className="marketing-gutter bg-[var(--color-inverse-surface)] pb-7 pt-14 font-display text-base text-[var(--color-inverse-on-surface-muted)] lg:pt-[72px]">
       <div className="grid grid-cols-2 gap-x-5 gap-y-9 lg:grid-cols-3 lg:gap-x-8">
         <div className="col-span-2 flex flex-col items-start gap-3.5 lg:col-span-1 lg:gap-[18px]">
-          <Link href="/" className="flex items-center">
+          <Link href="/" aria-label="platzeo Startseite" className="flex min-h-11 items-center">
             <img
               src="/logos/platzeo-header.svg"
               alt="platzeo"
@@ -46,7 +46,7 @@ export function MarketingFooter() {
         </div>
 
         {columns.map(({ heading, links }) => (
-          <div key={heading} className="flex flex-col items-start">
+          <nav key={heading} aria-label={heading} className="flex flex-col items-start">
             <p className="mb-1.5 font-bold text-[var(--color-inverse-on-surface)]">
               {heading}
             </p>
@@ -54,12 +54,12 @@ export function MarketingFooter() {
               <Link
                 key={link.href}
                 href={link.href}
-                className="py-2 transition-colors hover:text-[var(--color-inverse-on-surface)]"
+                className="flex min-h-11 items-center transition-colors hover:text-[var(--color-inverse-on-surface)]"
               >
                 {link.label}
               </Link>
             ))}
-          </div>
+          </nav>
         ))}
       </div>
 
@@ -75,7 +75,7 @@ export function MarketingFooter() {
             <Link
               key={link.href}
               href={link.href}
-              className="py-3 transition-colors hover:text-[var(--color-inverse-on-surface)]"
+              className="flex min-h-11 items-center transition-colors hover:text-[var(--color-inverse-on-surface)]"
             >
               {link.label}
             </Link>

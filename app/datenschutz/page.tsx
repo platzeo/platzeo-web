@@ -553,7 +553,6 @@ export default function DatenschutzPage() {
   return (
     <MarketingPageShell>
       <PageHeader
-        eyebrow="Datenschutz"
         title="Datenschutzerklärung"
         subtitle="Wie wir mit Ihren Daten umgehen - kurz, klar und DSGVO-konform."
       />

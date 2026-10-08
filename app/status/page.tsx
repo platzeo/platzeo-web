@@ -13,7 +13,6 @@ export default function StatusPage() {
   return (
     <MarketingPageShell>
       <PageHeader
-        eyebrow="Status"
         title="Demnächst verfügbar"
         subtitle="Unsere öffentliche Statusseite mit Live-Übersicht aller Dienste und Vorfälle ist in Vorbereitung."
       />

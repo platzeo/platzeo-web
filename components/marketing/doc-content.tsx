@@ -137,7 +137,7 @@ function renderInline(text: string): React.ReactNode[] {
       out.push(
         <code
           key={key}
-          className="px-1.5 py-0.5 rounded-sm bg-[var(--color-surface-container-high)] text-[0.9em] font-mono"
+          className="rounded bg-[var(--color-surface-container-low)] px-1.5 py-0.5 font-mono text-[0.875em] text-[var(--color-on-surface)]"
         >
           {tok.slice(1, -1)}
         </code>,
@@ -155,7 +155,7 @@ function renderInline(text: string): React.ReactNode[] {
               href={href}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-[var(--color-primary)] hover:underline"
+              className="font-medium text-[var(--color-primary)] underline underline-offset-4 transition-opacity hover:opacity-75"
             >
               {label}
             </a>
@@ -163,7 +163,7 @@ function renderInline(text: string): React.ReactNode[] {
             <Link
               key={key}
               href={href}
-              className="text-[var(--color-primary)] hover:underline"
+              className="font-medium text-[var(--color-primary)] underline underline-offset-4 transition-opacity hover:opacity-75"
             >
               {label}
             </Link>
@@ -183,80 +183,68 @@ function renderInline(text: string): React.ReactNode[] {
   return out;
 }
 
-export function DocContent({ source }: { source: string }) {
+/**
+ * The article page shows the article's title as the page's h1, so headings
+ * inside the text start one level lower: `#` becomes h2, `##` h3, `###` h4.
+ */
+export function DocContent({ source, title }: { source: string; title?: string }) {
   const blocks = parseBlocks(source);
+  // Most articles open with their own title as a heading. The page has just
+  // shown it, so it is not repeated.
+  const plain = (text: string) => text.toLowerCase().replace(/[^a-z0-9äöüß]+/g, "");
+  if (title && blocks[0]?.kind === "h" && plain(blocks[0].text) === plain(title)) blocks.shift();
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 [overflow-wrap:anywhere]">
       {blocks.map((b, i) => {
         switch (b.kind) {
           case "h":
             if (b.level === 1)
               return (
-                <h1
-                  key={i}
-                  className="font-display text-3xl font-bold text-[var(--color-on-surface)] mt-8 first:mt-0"
-                >
-                  {renderInline(b.text)}
-                </h1>
-              );
-            if (b.level === 2)
-              return (
                 <h2
                   key={i}
-                  className="font-display text-2xl font-bold text-[var(--color-on-surface)] mt-8 first:mt-0"
+                  className="pt-6 text-[1.75rem] font-extrabold leading-[1.15] tracking-[-0.022em] text-[var(--color-on-surface)] first:pt-0 lg:text-[2rem]"
                 >
                   {renderInline(b.text)}
                 </h2>
               );
+            if (b.level === 2)
+              return (
+                <h3
+                  key={i}
+                  className="pt-5 text-xl font-bold leading-tight tracking-[-0.01em] text-[var(--color-primary)] first:pt-0 lg:text-[1.375rem]"
+                >
+                  {renderInline(b.text)}
+                </h3>
+              );
             return (
-              <h3
+              <h4
                 key={i}
-                className="font-display text-lg font-semibold text-[var(--color-on-surface)] mt-6 first:mt-0"
+                className="pt-3 text-lg font-bold leading-snug text-[var(--color-on-surface)] first:pt-0"
               >
                 {renderInline(b.text)}
-              </h3>
+              </h4>
             );
           case "p":
-            return (
-              <p
-                key={i}
-                className="text-[var(--color-on-surface-variant)] leading-relaxed"
-              >
-                {renderInline(b.text)}
-              </p>
-            );
+            return <p key={i}>{renderInline(b.text)}</p>;
           case "ul":
             return (
-              <ul key={i} className="list-disc pl-6 space-y-1.5">
+              <ul key={i} className="list-disc space-y-1.5 pl-6 marker:text-[var(--color-outline-variant)]">
                 {b.items.map((it, j) => (
-                  <li
-                    key={j}
-                    className="text-[var(--color-on-surface-variant)] leading-relaxed"
-                  >
-                    {renderInline(it)}
-                  </li>
+                  <li key={j}>{renderInline(it)}</li>
                 ))}
               </ul>
             );
           case "ol":
             return (
-              <ol key={i} className="list-decimal pl-6 space-y-1.5">
+              <ol key={i} className="list-decimal space-y-1.5 pl-6">
                 {b.items.map((it, j) => (
-                  <li
-                    key={j}
-                    className="text-[var(--color-on-surface-variant)] leading-relaxed"
-                  >
-                    {renderInline(it)}
-                  </li>
+                  <li key={j}>{renderInline(it)}</li>
                 ))}
               </ol>
             );
           case "quote":
             return (
-              <blockquote
-                key={i}
-                className="pl-4 border-l-2 border-[var(--color-primary)]/40 italic text-[var(--color-on-surface-variant)]"
-              >
+              <blockquote key={i} className="pl-5 font-medium text-[var(--color-on-surface)]">
                 {renderInline(b.text)}
               </blockquote>
             );
@@ -264,7 +252,7 @@ export function DocContent({ source }: { source: string }) {
             return (
               <pre
                 key={i}
-                className="bg-[var(--color-surface-container-high)] rounded-md p-4 overflow-x-auto text-sm font-mono text-[var(--color-on-surface)]"
+                className="overflow-x-auto rounded-md bg-[var(--color-inverse-surface)] p-4 font-mono text-sm leading-relaxed text-[var(--color-inverse-on-surface)] [overflow-wrap:normal]"
               >
                 <code>{b.text}</code>
               </pre>

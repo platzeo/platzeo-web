@@ -21,10 +21,13 @@ import { NETWORK_ERROR_MESSAGE, billingErrorMessage } from "@/lib/billing/page-t
 export function PricingButton({
   plan,
   highlighted,
+  className,
   children,
 }: {
   plan: string;
   highlighted: boolean;
+  /** Replaces the default look of the button (the pricing page sets its own). */
+  className?: string;
   children: React.ReactNode;
 }) {
   const [loading, setLoading] = useState(false);
@@ -70,10 +73,13 @@ export function PricingButton({
         data-plan={plan}
         onClick={handleClick}
         disabled={loading}
-        className={`w-full h-11 rounded-md text-sm font-medium transition-colors ${
-          highlighted
-            ? "bg-white text-[var(--color-primary)] hover:bg-white/90"
-            : "bg-[var(--color-surface-container)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-high)]"
+        className={`${
+          className ??
+          `w-full h-11 rounded-md text-sm font-medium transition-colors ${
+            highlighted
+              ? "bg-white text-[var(--color-primary)] hover:bg-white/90"
+              : "bg-[var(--color-surface-container)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-high)]"
+          }`
         } disabled:opacity-60`}
       >
         {loading ? "Einen Moment …" : children}

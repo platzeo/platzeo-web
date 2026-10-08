@@ -2,6 +2,8 @@ import {
   MarketingPageShell,
   PageHeader,
 } from "@/components/marketing/page-shell";
+import { LegalSections } from "@/components/marketing/legal";
+import { marketingMetadata } from "@/components/marketing/site";
 import {
   LOYALTY_REDEEM_GRACE_DAYS,
   PAST_DUE_GRACE_DAYS,
@@ -13,11 +15,12 @@ import { GRACE_BY_PLAN, PLAN_NAMES } from "@/lib/billing/plan-texts";
 // Plan names and every number about quota, packs and deadlines come from
 // lib/billing/plans.ts, so the terms cannot drift from what the product does.
 
-export const metadata = {
-  title: "AGB - platzeo.de",
+export const metadata = marketingMetadata({
+  title: "AGB | platzeo.de",
   description:
     "Allgemeine Geschäftsbedingungen für die Nutzung der platzeo.de Plattform.",
-};
+  path: "/agb",
+});
 
 const sections = [
   {
@@ -588,23 +591,12 @@ const sections = [
           kommt. Entsprechendes gilt für Regelungslücken.
         </p>
         <p className="mt-3">
-          Die Europäische Kommission stellt eine Plattform zur
-          Online-Streitbeilegung bereit
-          ({" "}
-          <a
-            href="https://ec.europa.eu/consumers/odr"
-            className="text-[var(--color-primary)] underline underline-offset-2"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            ec.europa.eu/consumers/odr
-          </a>
-          ). Der Anbieter ist nicht bereit und nicht verpflichtet, an
+          Der Anbieter ist nicht bereit und nicht verpflichtet, an
           Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle
           teilzunehmen; das Angebot richtet sich ausschließlich an
           Unternehmer.
         </p>
-        <p className="mt-3 text-xs text-[var(--color-outline)]">
+        <p className="mt-3 text-[0.9375rem]">
           Stand: 17. April 2026
         </p>
       </>
@@ -616,27 +608,12 @@ export default function AgbPage() {
   return (
     <MarketingPageShell>
       <PageHeader
-        eyebrow="AGB"
         // Soft hyphen: the long word may break on a phone instead of
         // pushing the page wider than the screen (finding TT-018).
-        title={"Allgemeine Geschäfts­bedingungen"}
+        title={"Allgemeine Geschäfts\u00adbedingungen"}
         subtitle="Die Spielregeln für die Nutzung der platzeo.de Plattform."
       />
-
-      <section className="bg-[var(--color-surface-container-lowest)] py-16">
-        <div className="max-w-3xl mx-auto px-6 space-y-10">
-          {sections.map(({ title, body }) => (
-            <div key={title}>
-              <h2 className="font-display text-xl font-bold text-[var(--color-on-surface)] mb-3">
-                {title}
-              </h2>
-              <div className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">
-                {body}
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
+      <LegalSections sections={sections} />
     </MarketingPageShell>
   );
 }

@@ -1,28 +1,42 @@
-import Link from "next/link";
+import { primaryButtonClass, textLinkClass } from "@/components/marketing/page-shell";
+import { rootOrigin } from "@/lib/restaurant-url";
 
 export const metadata = {
-  title: "Seite nicht gefunden - platzeo.de",
+  title: "Seite nicht gefunden | platzeo.de",
+  robots: { index: false, follow: false },
 };
 
+/*
+ * Also shown on a restaurant's subdomain (unknown or reserved host name), so
+ * it carries no site navigation and every link names the main site in full:
+ * a relative link would stay on the subdomain.
+ */
 export default function NotFound() {
+  const home = rootOrigin();
+
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-[var(--color-surface)] px-6 text-center">
-      <p className="text-xs font-bold uppercase tracking-[0.08em] text-[var(--color-primary)] mb-4">
-        404
-      </p>
-      <h1 className="font-display text-3xl md:text-4xl font-bold text-[var(--color-on-surface)] mb-3">
+    <main className="marketing-gutter flex min-h-screen flex-col justify-center bg-[var(--color-surface-container-lowest)] py-16 font-display text-[1.0625rem] leading-[1.6] text-[var(--color-on-surface-variant)]">
+      <a href={`${home}/`} aria-label="platzeo Startseite" className="mb-10 flex min-h-11 items-center self-start">
+        <img src="/logos/platzeo-header.svg" alt="platzeo" className="h-9 w-auto" />
+      </a>
+      <h1 className="text-[clamp(2rem,9.6vw,2.75rem)] font-extrabold leading-[1.04] tracking-[-0.032em] text-[var(--color-on-surface)] sm:text-5xl lg:text-[clamp(3.25rem,4.9vw,4.5rem)] lg:leading-none">
         Diese Seite gibt es nicht
       </h1>
-      <p className="text-[var(--color-on-surface-variant)] max-w-md mb-8 leading-relaxed">
-        Die Adresse existiert nicht oder das Restaurant ist auf platzeo.de nicht
-        verfügbar. Vielleicht ist ein Tippfehler in der URL.
+      <p className="mt-5 max-w-[640px] text-lg leading-normal lg:mt-8 lg:text-xl lg:leading-[1.55]">
+        Die Adresse existiert nicht, oder das Restaurant ist auf platzeo.de
+        nicht verfügbar. Vielleicht ist ein Tippfehler in der Adresse.
       </p>
-      <Link
-        href="https://platzeo.de/"
-        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-[var(--color-primary)] text-[var(--color-on-primary)] text-sm font-medium hover:opacity-90 transition-opacity"
-      >
-        Zur Startseite
-      </Link>
-    </div>
+      <div className="mt-8 flex flex-col items-start gap-3">
+        <a href={`${home}/`} className={primaryButtonClass}>
+          Zur Startseite
+        </a>
+        <p>
+          Sie suchen Hilfe?{" "}
+          <a href={`${home}/support`} className={`${textLinkClass} inline-flex min-h-11 items-center`}>
+            Zum Support
+          </a>
+        </p>
+      </div>
+    </main>
   );
 }

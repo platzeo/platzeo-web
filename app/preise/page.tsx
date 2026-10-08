@@ -1,10 +1,16 @@
-import Link from "next/link";
-import { Check, ArrowRight, Gift, Plus } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { PricingButton } from "@/components/pricing-button";
 import {
+  ArrowLink,
+  Item,
+  ItemGrid,
   MarketingPageShell,
   PageHeader,
+  Section,
+  TrialButton,
+  itemHeadingClass,
 } from "@/components/marketing/page-shell";
+import { marketingMetadata } from "@/components/marketing/site";
 import {
   LOYALTY_ADDON,
   LOYALTY_REDEEM_GRACE_DAYS,
@@ -28,41 +34,37 @@ import {
   restaurantsText,
 } from "@/lib/billing/plan-texts";
 
-export const metadata = {
-  title: "Preise - platzeo.de",
-  description: `Transparente Preise für jede Restaurantgröße. ${TRIAL_DAYS} Tage kostenlos testen.`,
-};
+export const metadata = marketingMetadata({
+  title: "Preise: drei Tarife, alle Funktionen | platzeo.de",
+  description: `Starter, Pro und Max: alle Funktionen in jedem Tarif, monatlich kündbar. ${TRIAL_DAYS} Tage kostenlos testen, ohne Kreditkarte.`,
+  path: "/preise",
+});
 
+// What every plan includes. Only things that exist: there is no SMS, and
+// Reserve with Google is not built.
 const sharedFeatures = [
   "Eigene Buchungsseite mit visuellem Editor",
-  "E-Mail Bestätigungen",
-  "WordPress Plugin",
-  "Reserve with Google (Coming Soon)",
+  "E-Mail-Bestätigungen",
+  "WordPress-Plugin",
   "Grundriss-Editor",
-  "Webhook API",
-  "iFrame Embed",
+  "Webhooks und REST API",
+  "iFrame-Embed und JavaScript-Widget",
 ];
 
 // Names, prices, quotas and restaurant limits come from lib/billing/plans.ts.
 // Only what is marketing and nothing else lives here.
-const planCopy: Record<
-  PlanId,
-  { description: string; prioritySupport: boolean; highlighted: boolean }
-> = {
+const planCopy: Record<PlanId, { description: string; prioritySupport: boolean }> = {
   starter: {
     description: "Für kleine Restaurants mit überschaubarem Aufkommen.",
     prioritySupport: false,
-    highlighted: false,
   },
   pro: {
     description: "Für wachsende Gastronomen.",
     prioritySupport: false,
-    highlighted: true,
   },
   kette: {
     description: "Für stark frequentierte Betriebe.",
     prioritySupport: true,
-    highlighted: false,
   },
 };
 
@@ -72,7 +74,6 @@ const plans = PLAN_LIST.map((plan) => ({
   price: euroAmount(plan.priceCents),
   restaurants: restaurantsText(plan),
   reservations: capitalise(quotaText(plan, "/ Monat")),
-  cta: "Kostenlos testen",
   ...planCopy[plan.id],
 }));
 
@@ -85,11 +86,11 @@ const faqs = [
   },
   {
     q: "Wie finde ich den passenden Tarif?",
-    a: `In der ${TRIAL_DAYS}-tägigen Testphase gibt es keine Reservierungsgrenze - Sie können die Plattform uneingeschränkt ausprobieren und sehen am Ende, welches Kontingent zu Ihrem tatsächlichen Aufkommen passt.`,
+    a: `In der ${TRIAL_DAYS}-tägigen Testphase gibt es keine Reservierungsgrenze. Sie können die Plattform uneingeschränkt ausprobieren und sehen am Ende, welches Kontingent zu Ihrem tatsächlichen Aufkommen passt.`,
   },
   {
     q: "Welche Reservierungen zählen zum Kontingent?",
-    a: "Gezählt werden Reservierungen, die Ihre Gäste selbst online vornehmen: über Ihre Buchungsseite, das eingebettete Widget oder das WordPress Plugin. Reservierungen, die Ihr Team einträgt (Telefon, Walk-in), zählen nie, ebenso wenig Anmeldungen zu Veranstaltungen und Buchungen von Aktivitäten. Das Kontingent gilt je Kalendermonat nach deutscher Zeit und für alle Restaurants Ihres Kontos zusammen. Maßgeblich ist der Tag, an dem die Reservierung eingeht, nicht der Tag des Besuchs. Wird eine Reservierung vor ihrem Beginn storniert, wird sie wieder gutgeschrieben. Nicht erschienene Gäste (No-Shows) zählen.",
+    a: "Gezählt werden Reservierungen, die Ihre Gäste selbst online vornehmen: über Ihre Buchungsseite, das eingebettete Widget oder das WordPress-Plugin. Reservierungen, die Ihr Team einträgt (Telefon, Walk-in), zählen nie, ebenso wenig Anmeldungen zu Veranstaltungen und Buchungen von Aktivitäten. Das Kontingent gilt je Kalendermonat nach deutscher Zeit und für alle Restaurants Ihres Kontos zusammen. Maßgeblich ist der Tag, an dem die Reservierung eingeht, nicht der Tag des Besuchs. Wird eine Reservierung vor ihrem Beginn storniert, wird sie wieder gutgeschrieben. Nicht erschienene Gäste (No-Shows) zählen.",
   },
   {
     q: "Was passiert, wenn mein monatliches Kontingent erschöpft ist?",
@@ -133,258 +134,117 @@ export default function PreisePage() {
   return (
     <MarketingPageShell>
       <PageHeader
-        eyebrow="Preise"
         title="Einfache, faire Preisgestaltung"
         subtitle="Alle Funktionen in jedem Tarif. Sie wählen nur, wie viele Reservierungen Sie pro Monat benötigen."
       />
 
-      <section className="bg-[var(--color-surface-container-lowest)] py-16">
-        <div className="marketing-gutter">
-          <div className="mb-10 rounded-md border border-[var(--color-primary)]/20 bg-[var(--color-primary)]/5 px-5 py-4 text-center">
-            <p className="text-sm text-[var(--color-on-surface)]">
-              <span className="font-semibold">
-                {TRIAL_DAYS} Tage kostenlos testen - ohne Reservierungslimit.
-              </span>{" "}
-              <span className="text-[var(--color-on-surface-variant)]">
-                Probieren Sie die Plattform uneingeschränkt aus und finden Sie
-                heraus, welcher Tarif am besten zu Ihnen passt.
-              </span>
-            </p>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
-            {plans.map(
-              ({
-                id,
-                name,
-                price,
-                restaurants,
-                reservations,
-                description,
-                prioritySupport,
-                cta,
-                highlighted,
-              }) => (
-                <div
-                  key={id}
-                  className={`rounded-md p-8 space-y-6 relative ${
-                    highlighted
-                      ? "gradient-primary text-white"
-                      : "bg-[var(--color-surface-container-low)]"
-                  }`}
-                >
-                  {highlighted && (
-                    <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-[var(--color-tertiary)] text-white text-[10px] font-bold uppercase tracking-[0.08em] px-3 py-1 rounded-full">
-                      Beliebteste Wahl
-                    </div>
-                  )}
-                  <div>
-                    <p
-                      className={`text-xs font-bold uppercase tracking-[0.08em] ${
-                        highlighted
-                          ? "text-white/70"
-                          : "text-[var(--color-on-surface-variant)]"
-                      }`}
-                    >
-                      {name}
-                    </p>
-                    <div className="flex items-baseline gap-1 mt-2">
-                      <span
-                        className={`font-display text-4xl font-bold ${
-                          highlighted
-                            ? "text-white"
-                            : "text-[var(--color-on-surface)]"
-                        }`}
-                      >
-                        €{price}
-                      </span>
-                      <span
-                        className={`text-sm ${
-                          highlighted
-                            ? "text-white/70"
-                            : "text-[var(--color-on-surface-variant)]"
-                        }`}
-                      >
-                        / Monat
-                      </span>
-                    </div>
-                    <p
-                      className={`text-sm mt-1 ${
-                        highlighted
-                          ? "text-white/70"
-                          : "text-[var(--color-on-surface-variant)]"
-                      }`}
-                    >
-                      {description}
-                    </p>
-                  </div>
-
-                  <div
-                    className={`rounded-md px-3 py-2 space-y-1 text-sm font-semibold ${
-                      highlighted
-                        ? "bg-white/15 text-white"
-                        : "bg-[var(--color-surface-container)] text-[var(--color-on-surface)]"
-                    }`}
-                  >
-                    <div>{restaurants}</div>
-                    <div
-                      className={
-                        highlighted
-                          ? "text-white/80 font-medium"
-                          : "text-[var(--color-on-surface-variant)] font-medium"
-                      }
-                    >
-                      {reservations}
-                    </div>
-                  </div>
-
-                  <ul className="space-y-2.5">
-                    {sharedFeatures.map((f) => (
-                      <li key={f} className="flex items-start gap-2.5 text-sm">
-                        <Check
-                          className={`w-4 h-4 flex-shrink-0 mt-0.5 ${
-                            highlighted
-                              ? "text-white/80"
-                              : "text-[var(--color-primary)]"
-                          }`}
-                        />
-                        <span
-                          className={
-                            highlighted
-                              ? "text-white/90"
-                              : "text-[var(--color-on-surface-variant)]"
-                          }
-                        >
-                          {f}
-                        </span>
-                      </li>
-                    ))}
-                    {prioritySupport && (
-                      <li className="flex items-start gap-2.5 text-sm">
-                        <Check
-                          className={`w-4 h-4 flex-shrink-0 mt-0.5 ${
-                            highlighted
-                              ? "text-white/80"
-                              : "text-[var(--color-primary)]"
-                          }`}
-                        />
-                        <span
-                          className={`font-semibold ${
-                            highlighted
-                              ? "text-white"
-                              : "text-[var(--color-on-surface)]"
-                          }`}
-                        >
-                          Priorisierter Support
-                        </span>
-                      </li>
-                    )}
-                  </ul>
-
-                  <PricingButton plan={id} highlighted={highlighted}>
-                    {cta}
-                  </PricingButton>
-                </div>
-              ),
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* ── Add-ons ─────────────────────────────────────────────── */}
-      <section className="bg-[var(--color-surface-container-lowest)] pb-20">
-        <div className="marketing-gutter">
-          <div className="text-center mb-10 space-y-2">
-            <p className="text-xs font-bold uppercase tracking-[0.08em] text-[var(--color-primary)]">
-              Add-ons
-            </p>
-            <h2 className="font-display text-3xl font-bold text-[var(--color-on-surface)]">
-              Erweitern Sie Ihren Tarif
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="bg-[var(--color-surface-container-low)] rounded-md p-8 space-y-4">
-              <div className="flex items-start gap-3">
-                <Gift className="w-5 h-5 text-[var(--color-primary)] mt-1" />
-                <div>
-                  <h3 className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
-                    {LOYALTY_ADDON.name}
-                  </h3>
-                  <p className="text-sm text-[var(--color-on-surface-variant)] mt-1">
-                    Stempelkarten oder Punktesystem mit Apple & Google Wallet.
-                    Verfügbar für alle Tarife, in der Testphase enthalten.
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-baseline gap-1 pl-8">
-                <span className="font-display text-3xl font-bold text-[var(--color-on-surface)]">
-                  +€{euroAmount(LOYALTY_ADDON.priceCents)}
-                </span>
-                <span className="text-sm text-[var(--color-on-surface-variant)]">
-                  / Monat
-                </span>
-              </div>
-            </div>
-
-            <div className="bg-[var(--color-surface-container-low)] rounded-md p-8 space-y-4">
-              <div className="flex items-start gap-3">
-                <Plus className="w-5 h-5 text-[var(--color-primary)] mt-1" />
-                <div>
-                  <h3 className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
-                    Zusätzliche Reservierungen
-                  </h3>
-                  <p className="text-sm text-[var(--color-on-surface-variant)] mt-1">
-                    Einmalkauf, ohne Ablauf, bis zu{" "}
-                    {RESERVATION_PACK.maxQuantity} Pakete pro Kauf. Ihr
-                    monatliches Kontingent wird immer zuerst verbraucht -
-                    nachgekaufte Reservierungen bleiben erhalten.
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-baseline gap-1 pl-8">
-                <span className="font-display text-3xl font-bold text-[var(--color-on-surface)]">
-                  €{euroAmount(RESERVATION_PACK.priceCents)}
-                </span>
-                <span className="text-sm text-[var(--color-on-surface-variant)]">
-                  / {RESERVATION_PACK.size} Reservierungen
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="bg-[var(--color-surface-container-low)] py-20">
-        <div className="max-w-3xl mx-auto px-6">
-          <h2 className="font-display text-3xl font-bold text-[var(--color-on-surface)] mb-10 text-center">
-            Häufige Fragen
-          </h2>
-          <div className="space-y-6">
-            {faqs.map(({ q, a }) => (
-              <div
-                key={q}
-                className="pb-6 border-b border-[var(--color-outline-variant)]/20"
-              >
-                <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] mb-2">
-                  {q}
-                </h3>
-                <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">
-                  {a}
+      {/* Plans: three thirds, no cards */}
+      <section className="marketing-gutter flex flex-col gap-12 pb-[72px] lg:gap-16 lg:pb-32">
+        <div className="grid grid-cols-1 gap-x-8 gap-y-12 sm:grid-cols-3">
+          {plans.map(
+            ({ id, name, price, restaurants, reservations, description, prioritySupport }) => (
+              <div key={id} className="flex flex-col items-start gap-1 lg:gap-1.5">
+                <h2 className="text-[1.1875rem] font-bold text-[var(--color-primary)] lg:text-xl">
+                  {name}
+                </h2>
+                <p className="text-[4rem] font-extrabold leading-none tracking-[-0.045em] text-[var(--color-on-surface)] lg:text-[5.25rem]">
+                  {price}&nbsp;€
                 </p>
+                <p className="mt-1.5">
+                  pro Monat
+                  <br />
+                  {restaurants}
+                  <br />
+                  {reservations}
+                  {prioritySupport && (
+                    <>
+                      <br />
+                      Priorisierter Support
+                    </>
+                  )}
+                </p>
+                <p className="mt-2 max-w-[320px]">{description}</p>
+                <PricingButton
+                  plan={id}
+                  highlighted={false}
+                  className="group mt-1 inline-flex min-h-12 items-center gap-2.5 text-left text-lg font-bold text-[var(--color-primary)]"
+                >
+                  {name} wählen
+                  <ArrowRight
+                    className="h-5 w-5 flex-shrink-0 transition-transform group-hover:translate-x-0.5"
+                    aria-hidden="true"
+                  />
+                </PricingButton>
               </div>
-            ))}
+            ),
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 items-start gap-x-8 gap-y-8 lg:grid-cols-3">
+          <div className="flex flex-col gap-3 lg:col-span-2">
+            <h2 className={itemHeadingClass}>In jedem Tarif enthalten</h2>
+            <ul className="grid max-w-[720px] grid-cols-1 gap-x-8 gap-y-1.5 sm:grid-cols-2">
+              {sharedFeatures.map((f) => (
+                <li key={f}>{f}</li>
+              ))}
+            </ul>
           </div>
-          <div className="text-center mt-10">
-            <Link
-              href="/support"
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--color-primary)] hover:opacity-80 transition-opacity"
-            >
-              Weitere Frage stellen
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
+          <div className="flex flex-col gap-3 lg:items-start">
+            <TrialButton />
+            <p className="text-center text-[0.9375rem] lg:text-left">
+              Ohne Reservierungslimit. Probieren Sie die Plattform
+              uneingeschränkt aus und finden Sie heraus, welcher Tarif am
+              besten zu Ihnen passt.
+            </p>
           </div>
         </div>
       </section>
+
+      {/* Add-ons */}
+      <Section title="Erweitern Sie Ihren Tarif">
+        <ItemGrid>
+          <Item title={LOYALTY_ADDON.name}>
+            <p className="text-[2.5rem] font-extrabold leading-none tracking-[-0.035em] text-[var(--color-on-surface)]">
+              {euroAmount(LOYALTY_ADDON.priceCents)}&nbsp;€
+            </p>
+            <p>
+              pro Monat zusätzlich zum Tarif. Stempelkarten oder Punktesystem
+              mit Apple Wallet und Google Wallet. Verfügbar für alle Tarife, in
+              der Testphase enthalten.
+            </p>
+          </Item>
+          <Item title="Zusätzliche Reservierungen">
+            <p className="text-[2.5rem] font-extrabold leading-none tracking-[-0.035em] text-[var(--color-on-surface)]">
+              {euroAmount(RESERVATION_PACK.priceCents)}&nbsp;€
+            </p>
+            <p>
+              pro {RESERVATION_PACK.size} Reservierungen. Einmalkauf, ohne
+              Ablauf, bis zu {RESERVATION_PACK.maxQuantity} Pakete pro Kauf.
+              Ihr monatliches Kontingent wird immer zuerst verbraucht,
+              nachgekaufte Reservierungen bleiben erhalten.
+            </p>
+          </Item>
+        </ItemGrid>
+      </Section>
+
+      {/* Questions */}
+      <Section
+        tinted
+        sticky
+        title="Häufige Fragen"
+        intro={<ArrowLink href="/support">Weitere Frage stellen</ArrowLink>}
+      >
+        <div className="flex max-w-[720px] flex-col gap-9">
+          {faqs.map(({ q, a }) => (
+            <div key={q} className="flex flex-col gap-2">
+              <h3 className="text-xl font-bold leading-snug tracking-[-0.01em] text-[var(--color-on-surface)]">
+                {q}
+              </h3>
+              <p>{a}</p>
+            </div>
+          ))}
+        </div>
+      </Section>
     </MarketingPageShell>
   );
 }

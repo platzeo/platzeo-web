@@ -1,15 +1,21 @@
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
 import {
+  ArrowLink,
   MarketingPageShell,
   PageHeader,
+  Section,
+  headingClass,
+  itemHeadingClass,
+  textLinkClass,
 } from "@/components/marketing/page-shell";
+import { marketingMetadata } from "@/components/marketing/site";
 
-export const metadata = {
-  title: "API Referenz - platzeo.de",
+export const metadata = marketingMetadata({
+  title: "API-Referenz: API, OAuth, Webhooks, Widget | platzeo.de",
   description:
     "Die lesende API von Platzeo, die Anmeldung per OAuth, ausgehende Webhooks und das Buchungs-Widget.",
-};
+  path: "/api-referenz",
+});
 
 // Everything on this page is read off the code: app/api/v1/**,
 // lib/permissions/{authorize,identity,oauth-scopes}.ts, app/api/oauth/**,
@@ -256,34 +262,42 @@ const widgetAttributes: { attr: string; values: string; description: string }[] 
   { attr: "data-min-height", values: "px", description: "Mindesthöhe des iFrames, Standard 560." },
 ];
 
+/*
+ * Layout (DESIGN.md §7): every part of the reference is a section on the
+ * three-column grid. Its first child, the heading with a short introduction,
+ * sits on the first column; everything after it on the other two. Lists are
+ * rows separated by whitespace, without boxes or dividers; only code is set
+ * on a dark block.
+ */
+const apiSection =
+  "marketing-gutter grid scroll-mt-24 grid-cols-1 items-start gap-x-8 gap-y-6 pb-[72px] lg:grid-cols-3 lg:pb-32 [&>*]:min-w-0 lg:[&>*]:col-span-2 lg:[&>*]:col-start-2 lg:[&>*:first-child]:col-span-1 lg:[&>*:first-child]:col-start-1";
 const inlineCode =
-  "text-xs bg-[var(--color-surface-container)] px-1.5 py-0.5 rounded";
+  "rounded bg-[var(--color-surface-container-low)] px-1.5 py-0.5 font-mono text-[0.875em] text-[var(--color-on-surface)] [overflow-wrap:anywhere]";
 const codeBlock =
-  "bg-[var(--color-inverse-surface)] text-[var(--color-inverse-on-surface)] rounded-sm p-4 text-sm font-mono overflow-x-auto";
-const rowList =
-  "bg-[var(--color-surface-container-low)] rounded-md divide-y divide-[var(--color-outline-variant)]/15";
-const sectionTitle =
-  "font-display text-2xl font-bold text-[var(--color-on-surface)] mb-2";
-const sectionText = "text-sm text-[var(--color-on-surface-variant)] max-w-2xl";
-const subTitle = "font-semibold text-[var(--color-on-surface)]";
-const bodyText = "text-sm text-[var(--color-on-surface-variant)]";
+  "overflow-x-auto rounded-md bg-[var(--color-inverse-surface)] p-4 font-mono text-sm leading-relaxed text-[var(--color-inverse-on-surface)]";
+const rowList = "flex max-w-[784px] flex-col gap-4";
+const row = "flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-6";
+const rowKey =
+  "flex-shrink-0 font-mono text-[0.9375rem] font-medium text-[var(--color-on-surface)] [overflow-wrap:anywhere] sm:w-60";
+const methodText = "font-mono text-[0.9375rem] font-bold text-[var(--color-on-surface-variant)]";
+const sectionTitle = headingClass;
+const sectionText = "mt-3.5 lg:mt-[18px]";
+const subTitle = itemHeadingClass;
+const bodyText = "max-w-[720px]";
+const blockClass = "flex flex-col gap-3";
 
 function EndpointRows({ endpoints }: { endpoints: Endpoint[] }) {
   return (
-    <div className={rowList}>
+    <div className="flex max-w-[784px] flex-col gap-6">
       {endpoints.map((e) => (
-        <div key={`${e.method}-${e.path}`} className="flex items-start gap-4 px-5 py-4">
-          <span className="w-10 flex-shrink-0 text-xs font-mono font-semibold text-[var(--color-outline)] mt-0.5">
-            {e.method}
-          </span>
-          <div className="flex-1 min-w-0">
-            <code className="text-sm font-mono text-[var(--color-on-surface)] break-all">
+        <div key={`${e.method}-${e.path}`} className="flex flex-col gap-1">
+          <p className="flex flex-wrap items-baseline gap-x-3">
+            <span className={methodText}>{e.method}</span>
+            <code className="font-mono text-[0.9375rem] font-medium text-[var(--color-on-surface)] [overflow-wrap:anywhere]">
               {e.path}
             </code>
-            <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
-              {e.description}
-            </p>
-          </div>
+          </p>
+          <p>{e.description}</p>
         </div>
       ))}
     </div>
@@ -298,12 +312,8 @@ export default function ApiRefPage() {
         subtitle="Was Sie heute anbinden können: eine lesende API für Restaurantdaten und freie Zeiten, die Anmeldung per OAuth, ausgehende Webhooks und das Buchungs-Widget."
       />
 
-      <section className="bg-[var(--color-surface-container-lowest)] py-16">
-        <div className="max-w-4xl mx-auto px-6 space-y-14">
-          <div className="bg-[var(--color-surface-container-low)] rounded-md p-6 space-y-4">
-            <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
-              Basis-URL
-            </h2>
+          <div className={apiSection}>
+            <h2 className={sectionTitle}>Basis-URL</h2>
             <pre className={codeBlock}>https://platzeo.de/api/v1</pre>
             <p className={bodyText}>
               Die API liest nur. Sie hat drei Endpunkte, und jede Anfrage gilt für genau ein
@@ -312,14 +322,14 @@ export default function ApiRefPage() {
             </p>
           </div>
 
-          <div id="authentifizierung" className="scroll-mt-24 space-y-5">
+          <div id="authentifizierung" className={apiSection}>
             <div>
               <h2 className={sectionTitle}>Authentifizierung</h2>
               <p className={sectionText}>
                 Jede Anfrage braucht einen API-Schlüssel oder ein OAuth-Zugriffstoken.
               </p>
             </div>
-            <div className="space-y-3">
+            <div className={blockClass}>
               <h3 className={subTitle}>API-Schlüssel</h3>
               <p className={bodyText}>
                 Senden Sie den Schlüssel im Header{" "}
@@ -327,10 +337,7 @@ export default function ApiRefPage() {
                 <code className={inlineCode}>Authorization</code> wird er nicht angenommen.
                 Schlüssel beginnen mit <code className={inlineCode}>plz_live_</code> und
                 werden im Admin unter{" "}
-                <Link
-                  href="/admin/settings/api-keys"
-                  className="text-[var(--color-primary)] underline underline-offset-2"
-                >
+                <Link href="/admin/settings/api-keys" className={textLinkClass}>
                   Einstellungen, API-Schlüssel
                 </Link>{" "}
                 erstellt. Ein Schlüssel gehört zu genau einem Restaurant, trägt die
@@ -340,11 +347,11 @@ export default function ApiRefPage() {
               </p>
               <pre className={codeBlock}>{authExample}</pre>
             </div>
-            <div className="space-y-3">
+            <div className={blockClass}>
               <h3 className={subTitle}>OAuth-Zugriffstoken</h3>
               <p className={bodyText}>
                 Ein Token aus dem{" "}
-                <a href="#oauth" className="text-[var(--color-primary)] underline underline-offset-2">
+                <a href="#oauth" className={textLinkClass}>
                   OAuth-Ablauf
                 </a>{" "}
                 senden Sie als{" "}
@@ -354,25 +361,21 @@ export default function ApiRefPage() {
             </div>
           </div>
 
-          <div id="berechtigungen" className="scroll-mt-24">
+          <div id="berechtigungen" className={apiSection}>
             <h2 className={sectionTitle}>Berechtigungen</h2>
-            <p className={`${sectionText} mb-5`}>
+            <p className={bodyText}>
               Die API prüft zwei Berechtigungen. Ein Schlüssel braucht die des Endpunkts,
               den er aufruft.
             </p>
             <div className={rowList}>
               {scopes.map((s) => (
-                <div key={s.scope} className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-4 px-5 py-3">
-                  <code className="text-sm font-mono text-[var(--color-on-surface)] sm:w-56 flex-shrink-0">
-                    {s.scope}
-                  </code>
-                  <p className="text-xs text-[var(--color-on-surface-variant)] sm:mt-0.5">
-                    {s.description}
-                  </p>
+                <div key={s.scope} className={row}>
+                  <code className={rowKey}>{s.scope}</code>
+                  <p>{s.description}</p>
                 </div>
               ))}
             </div>
-            <p className={`${bodyText} mt-4`}>
+            <p className={bodyText}>
               Bei OAuth heißt der Zugriffsumfang <code className={inlineCode}>restaurants</code>{" "}
               und steht für beide Berechtigungen. Der Umfang{" "}
               <code className={inlineCode}>reservations</code> lässt sich ebenfalls anfragen,
@@ -381,15 +384,13 @@ export default function ApiRefPage() {
             </p>
           </div>
 
-          <div id="endpunkte" className="scroll-mt-24 space-y-10">
+          <div id="endpunkte" className={apiSection}>
             <h2 className={sectionTitle}>Endpunkte</h2>
             {apiEndpoints.map((e) => (
-              <div key={e.path} className="space-y-3">
-                <h3 className="flex items-baseline gap-3">
-                  <span className="text-xs font-mono font-semibold text-[var(--color-outline)]">
-                    {e.method}
-                  </span>
-                  <code className="text-sm font-mono text-[var(--color-on-surface)] break-all">
+              <div key={e.path} className={`${blockClass} pb-4`}>
+                <h3 className="flex flex-wrap items-baseline gap-x-3">
+                  <span className={methodText}>{e.method}</span>
+                  <code className="font-mono text-lg font-bold text-[var(--color-primary)] [overflow-wrap:anywhere]">
                     {e.path}
                   </code>
                 </h3>
@@ -411,9 +412,9 @@ export default function ApiRefPage() {
             </p>
           </div>
 
-          <div id="fehler" className="scroll-mt-24">
+          <div id="fehler" className={apiSection}>
             <h2 className={sectionTitle}>Fehler und Limit</h2>
-            <p className={`${sectionText} mb-5`}>
+            <p className={bodyText}>
               Fehler kommen als JSON mit dem Feld <code className={inlineCode}>error</code>{" "}
               und meist einem <code className={inlineCode}>code</code>. Das Limit liegt bei
               100 Anfragen pro Minute je API-Schlüssel, bei OAuth je Person.
@@ -422,22 +423,20 @@ export default function ApiRefPage() {
               {errors.map((e) => (
                 <div
                   key={`${e.status}-${e.code}`}
-                  className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-4 px-5 py-3"
+                  className={row}
                 >
-                  <code className="text-sm font-mono text-[var(--color-on-surface)] sm:w-56 flex-shrink-0">
+                  <code className={rowKey}>
                     {e.status}
                     {e.code ? ` ${e.code}` : ""}
                   </code>
-                  <p className="text-xs text-[var(--color-on-surface-variant)] sm:mt-0.5">
-                    {e.description}
-                  </p>
+                  <p>{e.description}</p>
                 </div>
               ))}
             </div>
-            <pre className={`${codeBlock} mt-5`}>{errorExample}</pre>
+            <pre className={codeBlock}>{errorExample}</pre>
           </div>
 
-          <div id="oauth" className="scroll-mt-24 space-y-5">
+          <div id="oauth" className={apiSection}>
             <div>
               <h2 className={sectionTitle}>OAuth 2.0</h2>
               <p className={sectionText}>
@@ -473,7 +472,7 @@ export default function ApiRefPage() {
             </p>
           </div>
 
-          <div id="webhooks" className="scroll-mt-24 space-y-5">
+          <div id="webhooks" className={apiSection}>
             <div>
               <h2 className={sectionTitle}>Webhooks</h2>
               <p className={sectionText}>
@@ -485,17 +484,13 @@ export default function ApiRefPage() {
             </div>
             <div className={rowList}>
               {webhookEvents.map((e) => (
-                <div key={e.event} className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-4 px-5 py-3">
-                  <code className="text-sm font-mono text-[var(--color-on-surface)] sm:w-56 flex-shrink-0">
-                    {e.event}
-                  </code>
-                  <p className="text-xs text-[var(--color-on-surface-variant)] sm:mt-0.5">
-                    {e.description}
-                  </p>
+                <div key={e.event} className={row}>
+                  <code className={rowKey}>{e.event}</code>
+                  <p>{e.description}</p>
                 </div>
               ))}
             </div>
-            <div className="space-y-3">
+            <div className={blockClass}>
               <h3 className={subTitle}>Anfrage</h3>
               <pre className={codeBlock}>{webhookExample}</pre>
               <p className={bodyText}>
@@ -508,7 +503,7 @@ export default function ApiRefPage() {
                 wählen.
               </p>
             </div>
-            <div className="space-y-3">
+            <div className={blockClass}>
               <h3 className={subTitle}>Signatur</h3>
               <p className={bodyText}>
                 Jeder Webhook hat ein Secret, das mit{" "}
@@ -520,7 +515,7 @@ export default function ApiRefPage() {
                 ankommt.
               </p>
             </div>
-            <div className="space-y-3">
+            <div className={blockClass}>
               <h3 className={subTitle}>Zustellung</h3>
               <p className={bodyText}>
                 Als zugestellt gilt eine Antwort mit Status 2xx innerhalb des Zeitlimits (10
@@ -544,9 +539,9 @@ export default function ApiRefPage() {
             </div>
           </div>
 
-          <div id="buchung" className="scroll-mt-24">
+          <div id="buchung" className={apiSection}>
             <h2 className={sectionTitle}>Buchungs-Endpunkte</h2>
-            <p className={sectionText}>
+            <p className={bodyText}>
               Die Buchungsseite, das Widget und das WordPress-Plugin sprechen mit Endpunkten
               unter <code className={inlineCode}>/api/booking/{"{slug}"}/</code>. Sie gehören
               zum Buchungsformular, sind hier nicht beschrieben und können sich jederzeit
@@ -554,112 +549,95 @@ export default function ApiRefPage() {
             </p>
           </div>
 
-          <div id="embed" className="scroll-mt-24 space-y-8">
+          <div id="embed" className={apiSection}>
             <div>
-              <h2 className="font-display text-2xl font-bold text-[var(--color-on-surface)] mb-2">
-                Widget &amp; Embed
-              </h2>
-              <p className="text-sm text-[var(--color-on-surface-variant)] max-w-2xl">
-                Die Buchungsseite auf der eigenen Website: <code className="text-xs bg-[var(--color-surface-container)] px-1.5 py-0.5 rounded">widget.js</code>{" "}
+              <h2 className={sectionTitle}>Widget und Embed</h2>
+              <p className={sectionText}>
+                Die Buchungsseite auf der eigenen Website: <code className={inlineCode}>widget.js</code>{" "}
                 lädt Ihre Buchungsseite als iFrame, passt die Höhe automatisch an und meldet Buchungen
                 als Events. Design, Formularfelder und Texte kommen aus dem Admin unter{" "}
-                <em>Buchungsseite</em> - es gibt nur eine Implementierung.
+                <em>Buchungsseite</em>. Es gibt nur eine Implementierung.
               </p>
             </div>
 
-            <div className="space-y-3">
-              <h3 className="font-semibold text-[var(--color-on-surface)]">Snippet</h3>
-              <pre className="bg-[var(--color-inverse-surface)] text-[var(--color-inverse-on-surface)] rounded-sm p-4 text-sm font-mono overflow-x-auto">
+            <div className={blockClass}>
+              <h3 className={subTitle}>Snippet</h3>
+              <pre className={codeBlock}>
                 {widgetSnippet}
               </pre>
-              <p className="text-sm text-[var(--color-on-surface-variant)]">
+              <p className={bodyText}>
                 Der Container wird durch ein iFrame von{" "}
-                <code className="text-xs bg-[var(--color-surface-container)] px-1.5 py-0.5 rounded">https://ihr-slug.platzeo.de/embed</code>{" "}
+                <code className={inlineCode}>https://ihr-slug.platzeo.de/embed</code>{" "}
                 ersetzt. Bis zum ersten Laden zeigt der Loader ein kurzes „Lädt…“.
               </p>
             </div>
 
-            <div className="space-y-3">
-              <h3 className="font-semibold text-[var(--color-on-surface)]">Optionen</h3>
-              <pre className="bg-[var(--color-inverse-surface)] text-[var(--color-inverse-on-surface)] rounded-sm p-4 text-sm font-mono overflow-x-auto">
+            <div className={blockClass}>
+              <h3 className={subTitle}>Optionen</h3>
+              <pre className={codeBlock}>
                 {widgetOptionsSnippet}
               </pre>
-              <div className="bg-[var(--color-surface-container-low)] rounded-md divide-y divide-[var(--color-outline-variant)]/15">
+              <div className={`${rowList} py-2`}>
                 {widgetAttributes.map((a) => (
-                  <div key={a.attr} className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-4 px-5 py-3">
-                    <code className="text-sm font-mono text-[var(--color-on-surface)] sm:w-48 flex-shrink-0">
-                      {a.attr}
-                    </code>
-                    <span className="text-xs text-[var(--color-outline)] sm:w-32 flex-shrink-0 sm:mt-0.5">
-                      {a.values}
-                    </span>
-                    <p className="text-xs text-[var(--color-on-surface-variant)] sm:mt-0.5">
+                  <div key={a.attr} className={row}>
+                    <code className={rowKey}>{a.attr}</code>
+                    <p>
+                      <span className="font-medium text-[var(--color-on-surface)]">{a.values}.</span>{" "}
                       {a.description}
                     </p>
                   </div>
                 ))}
               </div>
-              <p className="text-sm text-[var(--color-on-surface-variant)]">
+              <p className={bodyText}>
                 Für Single-Page-Apps:{" "}
-                <code className="text-xs bg-[var(--color-surface-container)] px-1.5 py-0.5 rounded">
+                <code className={inlineCode}>
                   Platzeo.mount(element, &quot;ihr-slug&quot;, {"{ theme, primary, lang, compact, seamless, id, minHeight }"})
                 </code>{" "}
                 und{" "}
-                <code className="text-xs bg-[var(--color-surface-container)] px-1.5 py-0.5 rounded">Platzeo.refresh()</code>{" "}
+                <code className={inlineCode}>Platzeo.refresh()</code>{" "}
                 für nachträglich eingefügte Container.
               </p>
             </div>
 
-            <div className="space-y-3">
-              <h3 className="font-semibold text-[var(--color-on-surface)]">Eigenes iFrame</h3>
-              <p className="text-sm text-[var(--color-on-surface-variant)]">
+            <div className={blockClass}>
+              <h3 className={subTitle}>Eigenes iFrame</h3>
+              <p className={bodyText}>
                 Sie können das iFrame auch selbst setzen. Die URL-Parameter{" "}
-                <code className="text-xs bg-[var(--color-surface-container)] px-1.5 py-0.5 rounded">theme</code>,{" "}
-                <code className="text-xs bg-[var(--color-surface-container)] px-1.5 py-0.5 rounded">primary</code> (Hex ohne #),{" "}
-                <code className="text-xs bg-[var(--color-surface-container)] px-1.5 py-0.5 rounded">lang</code>,{" "}
-                <code className="text-xs bg-[var(--color-surface-container)] px-1.5 py-0.5 rounded">compact=1</code>,{" "}
-                <code className="text-xs bg-[var(--color-surface-container)] px-1.5 py-0.5 rounded">seamless=1</code> und{" "}
-                <code className="text-xs bg-[var(--color-surface-container)] px-1.5 py-0.5 rounded">id</code>{" "}
+                <code className={inlineCode}>theme</code>,{" "}
+                <code className={inlineCode}>primary</code> (Hex ohne #),{" "}
+                <code className={inlineCode}>lang</code>,{" "}
+                <code className={inlineCode}>compact=1</code>,{" "}
+                <code className={inlineCode}>seamless=1</code> und{" "}
+                <code className={inlineCode}>id</code>{" "}
                 entsprechen den Data-Attributen. Mit{" "}
-                <code className="text-xs bg-[var(--color-surface-container)] px-1.5 py-0.5 rounded">data-platzeo-embed</code>{" "}
+                <code className={inlineCode}>data-platzeo-embed</code>{" "}
                 übernimmt widget.js die automatische Höhe.
               </p>
-              <pre className="bg-[var(--color-inverse-surface)] text-[var(--color-inverse-on-surface)] rounded-sm p-4 text-sm font-mono overflow-x-auto">
+              <pre className={codeBlock}>
                 {iframeSnippet}
               </pre>
             </div>
 
-            <div className="space-y-3">
-              <h3 className="font-semibold text-[var(--color-on-surface)]">Events</h3>
-              <p className="text-sm text-[var(--color-on-surface-variant)]">
-                widget.js löst auf <code className="text-xs bg-[var(--color-surface-container)] px-1.5 py-0.5 rounded">document</code>{" "}
-                zwei Events aus - z. B. für Analytics oder um ein Overlay zu schließen:
+            <div className={blockClass}>
+              <h3 className={subTitle}>Events</h3>
+              <p className={bodyText}>
+                widget.js löst auf <code className={inlineCode}>document</code>{" "}
+                zwei Events aus, zum Beispiel für Analytics oder um ein Overlay zu schließen:
               </p>
-              <pre className="bg-[var(--color-inverse-surface)] text-[var(--color-inverse-on-surface)] rounded-sm p-4 text-sm font-mono overflow-x-auto">
+              <pre className={codeBlock}>
                 {eventsSnippet}
               </pre>
             </div>
           </div>
-        </div>
-      </section>
 
-      <section className="bg-[var(--color-surface-container-low)] py-16">
-        <div className="max-w-3xl mx-auto px-6 text-center space-y-4">
-          <h2 className="font-display text-2xl font-bold text-[var(--color-on-surface)]">
-            Fehlt Ihnen etwas?
-          </h2>
-          <p className="text-[var(--color-on-surface-variant)]">
+      <Section tinted title="Fehlt Ihnen etwas?">
+        <div className="flex flex-col items-start gap-3">
+          <p className="max-w-[640px] lg:text-lg">
             Die API ist klein. Schreiben Sie uns, was Sie für Ihre Anbindung brauchen.
           </p>
-          <Link
-            href="/support"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--color-primary)] hover:opacity-80 transition-opacity"
-          >
-            Zum Support
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
+          <ArrowLink href="/support">Zum Support</ArrowLink>
         </div>
-      </section>
+      </Section>
     </MarketingPageShell>
   );
 }

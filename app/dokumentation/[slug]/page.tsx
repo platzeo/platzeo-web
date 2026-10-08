@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ArrowRight } from "lucide-react";
-import { MarketingPageShell } from "@/components/marketing/page-shell";
+import { ArrowLeft } from "lucide-react";
+import { ArrowLink, MarketingPageShell, Section } from "@/components/marketing/page-shell";
 import { DocContent } from "@/components/marketing/doc-content";
-import { DocIcon } from "@/components/marketing/doc-icon";
+import { marketingMetadata } from "@/components/marketing/site";
 import { getPublishedArticleBySlug } from "@/lib/docs";
 
 export const dynamic = "force-dynamic";
@@ -15,11 +15,12 @@ export async function generateMetadata({
 }) {
   const { slug } = await params;
   const article = await getPublishedArticleBySlug(slug);
-  if (!article) return { title: "Artikel nicht gefunden - platzeo.de" };
-  return {
-    title: `${article.title} - platzeo.de Dokumentation`,
-    description: article.summary ?? undefined,
-  };
+  if (!article) return { title: "Artikel nicht gefunden | platzeo.de", robots: { index: false } };
+  return marketingMetadata({
+    title: `${article.title} | platzeo.de Dokumentation`,
+    description: article.summary ?? `${article.title}: Anleitung in der Dokumentation von platzeo.de.`,
+    path: `/dokumentation/${article.slug}`,
+  });
 }
 
 export default async function ArticlePage({
@@ -33,62 +34,47 @@ export default async function ArticlePage({
 
   return (
     <MarketingPageShell>
-      <section className="bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
-        <div className="max-w-3xl mx-auto px-6 pt-16 pb-10 space-y-4">
-          <Link
-            href="/dokumentation"
-            className="inline-flex items-center gap-1.5 text-xs text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Zurück zur Dokumentation
-          </Link>
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.08em] text-[var(--color-primary)]">
-            <DocIcon name={article.category.icon} className="w-4 h-4" />
-            {article.category.title}
-          </div>
-          <h1 className="font-display text-3xl md:text-4xl font-bold text-[var(--color-on-surface)] leading-[1.15]">
-            {article.title}
-          </h1>
-          {article.summary && (
-            <p className="text-lg text-[var(--color-on-surface-variant)] leading-relaxed">
-              {article.summary}
-            </p>
-          )}
-          <p className="text-xs text-[var(--color-on-surface-variant)] pt-2">
-            Zuletzt aktualisiert:{" "}
-            {new Date(article.updatedAt).toLocaleDateString("de-DE", {
-              year: "numeric",
-              month: "long",
-              day: "numeric",
-            })}
+      <section className="marketing-gutter pb-12 pt-10 lg:pb-20 lg:pt-16">
+        <Link
+          href="/dokumentation"
+          className="inline-flex min-h-11 items-center gap-2 font-medium text-[var(--color-on-surface-variant)] transition-colors hover:text-[var(--color-on-surface)]"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          Dokumentation, {article.category.title}
+        </Link>
+        <h1 className="mt-3 hyphens-auto text-[clamp(1.875rem,8.4vw,2.5rem)] font-extrabold leading-[1.06] tracking-[-0.03em] text-[var(--color-on-surface)] [overflow-wrap:anywhere] sm:text-5xl lg:mt-4 lg:text-[clamp(2.75rem,4vw,3.75rem)]">
+          {article.title}
+        </h1>
+        {article.summary && (
+          <p className="mt-5 max-w-[640px] text-lg leading-normal lg:mt-7 lg:text-xl lg:leading-[1.55]">
+            {article.summary}
           </p>
+        )}
+      </section>
+
+      {/* The article sits on the two wide columns; the first one names when
+          it was last changed. */}
+      <section className="marketing-gutter grid grid-cols-1 items-start gap-x-8 gap-y-6 pb-[72px] lg:grid-cols-3 lg:pb-32">
+        <p className="text-[0.9375rem] lg:sticky lg:top-28">
+          Zuletzt aktualisiert am{" "}
+          {new Date(article.updatedAt).toLocaleDateString("de-DE", {
+            year: "numeric",
+            month: "long",
+            day: "numeric",
+            timeZone: "Europe/Berlin",
+          })}
+        </p>
+        <div className="min-w-0 max-w-[720px] lg:col-span-2">
+          <DocContent source={article.body} title={article.title} />
         </div>
       </section>
 
-      <section className="bg-[var(--color-surface-container-lowest)] py-12">
-        <div className="max-w-3xl mx-auto px-6">
-          <DocContent source={article.body} />
+      <Section tinted title="Noch Fragen?">
+        <div className="flex flex-col items-start gap-1">
+          <ArrowLink href="/dokumentation">Alle Artikel</ArrowLink>
+          <ArrowLink href="/support">Support kontaktieren</ArrowLink>
         </div>
-      </section>
-
-      <section className="bg-[var(--color-surface-container-low)] py-12">
-        <div className="max-w-3xl mx-auto px-6 flex flex-wrap items-center justify-between gap-4">
-          <Link
-            href="/dokumentation"
-            className="inline-flex items-center gap-1.5 text-sm text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Alle Artikel
-          </Link>
-          <Link
-            href="/support"
-            className="inline-flex items-center gap-2 gradient-primary text-white font-medium px-5 h-10 rounded-md hover:opacity-90 transition-opacity text-sm"
-          >
-            Support kontaktieren
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
-        </div>
-      </section>
+      </Section>
     </MarketingPageShell>
   );
 }

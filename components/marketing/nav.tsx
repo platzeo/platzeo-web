@@ -22,7 +22,11 @@ export function MarketingNav({ overlay = false }: { overlay?: boolean }) {
       }
     >
       <div className="marketing-gutter grid h-16 grid-cols-[1fr_auto] items-center gap-x-8 lg:h-20 lg:grid-cols-3">
-        <Link href="/" className="flex items-center justify-self-start">
+        <Link
+          href="/"
+          aria-label="platzeo Startseite"
+          className="flex min-h-11 items-center justify-self-start"
+        >
           <img
             src="/logos/platzeo-header.svg"
             alt="platzeo"
@@ -31,7 +35,7 @@ export function MarketingNav({ overlay = false }: { overlay?: boolean }) {
         </Link>
 
         <div className="hidden items-center justify-between font-medium lg:col-span-2 lg:flex">
-          <nav className="flex items-center gap-8">
+          <nav aria-label="Hauptmenü" className="flex items-center gap-8">
             {navItems.map((item) => (
               <Link
                 key={item.href}
@@ -55,7 +59,7 @@ export function MarketingNav({ overlay = false }: { overlay?: boolean }) {
                 href="/signup"
                 className="flex h-11 items-center rounded-md bg-[var(--color-primary)] px-5 font-bold text-white transition-colors hover:bg-[var(--color-primary-hover)]"
               >
-                Kostenlos starten
+                Kostenlos testen
               </Link>
             )}
           </div>

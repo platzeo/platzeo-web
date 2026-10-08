@@ -1,19 +1,24 @@
 import {
+  Item,
+  ItemGrid,
   MarketingPageShell,
   PageHeader,
+  Section,
 } from "@/components/marketing/page-shell";
+import { marketingMetadata } from "@/components/marketing/site";
 
-export const metadata = {
-  title: "Über uns - platzeo.de",
+export const metadata = marketingMetadata({
+  title: "Über uns: wer hinter platzeo.de steht",
   description:
-    "Warum es platzeo.de gibt, wer dahintersteht und wohin die Reise geht.",
-};
+    "Warum es platzeo.de gibt, wofür wir stehen und wie wir die Reservierungsplattform gemeinsam mit Restaurants entwickeln.",
+  path: "/ueber-uns",
+});
 
 const values = [
   {
     title: "Ehrlichkeit vor Marketing",
     description:
-      "Kein Feature-Theater. Was auf unseren Seiten steht, existiert wirklich - oder ist klar als kommend markiert.",
+      "Kein Feature-Theater. Was auf unseren Seiten steht, existiert wirklich.",
   },
   {
     title: "Gastronomen zuerst",
@@ -36,24 +41,23 @@ export default function UeberUnsPage() {
   return (
     <MarketingPageShell>
       <PageHeader
-        eyebrow="Über uns"
         title="Reservierungen, richtig gemacht"
-        subtitle="platzeo.de ist eine unabhängige Plattform für die deutsche Gastronomie - entwickelt von einem kleinen Team in Deutschland."
+        subtitle="platzeo.de ist eine unabhängige Plattform für die deutsche Gastronomie, entwickelt von einem kleinen Team in Deutschland."
       />
 
-      <section className="bg-[var(--color-surface-container-lowest)] py-16">
-        <div className="max-w-3xl mx-auto px-6 space-y-8 text-[var(--color-on-surface-variant)] leading-relaxed">
+      <Section title="Warum es platzeo.de gibt">
+        <div className="flex max-w-[720px] flex-col gap-5 lg:text-lg">
           <p>
             Die Idee zu platzeo.de entstand aus einer simplen Beobachtung:
             Reservierungssysteme für Restaurants sind entweder teuer und
-            kompliziert - oder kostenlos, aber voller Haken. Wir wollten eine
+            kompliziert oder kostenlos, aber voller Haken. Wir wollten eine
             dritte Option.
           </p>
           <p>
             Unsere Plattform richtet sich an Gastronomen, die ihre Gäste, ihre
             Marke und ihre Daten nicht an einen großen Marketplace abgeben
-            möchten. platzeo.de gehört Ihnen - mit eigener Buchungsseite,
-            eigener Domain und ohne Provisionen pro Reservierung.
+            möchten. platzeo.de gehört Ihnen: mit eigener Buchungsseite,
+            eigener Adresse und ohne Provisionen pro Reservierung.
           </p>
           <p>
             Wir sind ein kleines Team mit Erfahrung in Produktentwicklung,
@@ -63,30 +67,17 @@ export default function UeberUnsPage() {
             einfügt.
           </p>
         </div>
-      </section>
+      </Section>
 
-      <section className="bg-[var(--color-surface-container-low)] py-16">
-        <div className="max-w-5xl mx-auto px-6">
-          <h2 className="font-display text-2xl font-bold text-[var(--color-on-surface)] mb-10 text-center">
-            Wofür wir stehen
-          </h2>
-          <div className="grid md:grid-cols-2 gap-8">
-            {values.map((v) => (
-              <div
-                key={v.title}
-                className="bg-[var(--color-surface-container-lowest)] rounded-md p-6 space-y-2"
-              >
-                <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)]">
-                  {v.title}
-                </h3>
-                <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">
-                  {v.description}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
+      <Section tinted title="Wofür wir stehen">
+        <ItemGrid>
+          {values.map((v) => (
+            <Item key={v.title} title={v.title}>
+              <p>{v.description}</p>
+            </Item>
+          ))}
+        </ItemGrid>
+      </Section>
 
     </MarketingPageShell>
   );
