@@ -1,7 +1,13 @@
 import { type NextRequest } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { reservations, guests, restaurants, tables } from "@/lib/db/schema";
+import {
+  reservations,
+  guests,
+  restaurants,
+  tables,
+  reservationManageTokens,
+} from "@/lib/db/schema";
 import { eq, and, inArray, ne, sql } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import type { RestaurantPermission } from "@/lib/permissions/catalogue";
@@ -9,17 +15,26 @@ import { canSeeReservationDate, guestOnReservation } from "@/lib/permissions/day
 import {
   sendBookingConfirmedEmail,
   sendBookingCancelledEmail,
+  sendBookingDeclinedEmail,
+  sendBookingChangedEmail,
 } from "@/lib/email";
 import { dispatchWebhook, type WebhookEvent } from "@/lib/webhooks";
 import { zodFieldErrors } from "@/lib/validations";
 import { recordEvent, recordReservationChanged } from "@/lib/events";
 import { releaseReservationQuota, restoreReservationQuota } from "@/lib/billing/quota";
+import { BookingConflictError, bookingLock, timeToMinutes } from "@/lib/availability";
 import {
-  BookingConflictError,
-  bookingLock,
-  tableHasConflict,
-  timeToMinutes,
-} from "@/lib/availability";
+  HOLDING_STATUSES,
+  holdsTable,
+  reservationTableIds,
+  rightNow,
+  tableBlock,
+  tableBlockMessage,
+} from "@/lib/table-state";
+import { syncTablesForReservation } from "@/lib/table-sync";
+import { isPlaceholderEmail } from "@/lib/guest-placeholder";
+import { isDateStr } from "@/lib/dates";
+import { appBaseUrl, generateSecureToken, hashToken } from "@/lib/security";
 
 export async function GET(
   _request: NextRequest,
@@ -69,10 +84,39 @@ const RESERVATION_STATUSES = [
   "no_show",
 ] as const;
 
+type ReservationStatus = (typeof RESERVATION_STATUSES)[number];
+
+/**
+ * Which status may follow which. The forward steps are the life of a
+ * reservation; the backward ones exist so a mis-tap can be taken back
+ * (seated by mistake, completed too early, cancelled or marked as no-show
+ * wrongly). Everything else is refused: a completed visit does not become a
+ * request again.
+ */
+const ALLOWED_TRANSITIONS: Record<ReservationStatus, readonly ReservationStatus[]> = {
+  pending: ["confirmed", "cancelled", "seated"],
+  confirmed: ["seated", "cancelled", "no_show", "pending"],
+  seated: ["completed", "confirmed"],
+  completed: ["seated"],
+  cancelled: ["confirmed", "pending"],
+  no_show: ["confirmed", "seated"],
+};
+
+const STATUS_LABEL: Record<ReservationStatus, string> = {
+  pending: "Anfrage",
+  confirmed: "Bestätigt",
+  seated: "Am Tisch",
+  completed: "Abgeschlossen",
+  cancelled: "Storniert",
+  no_show: "No-Show",
+};
+
 const patchSchema = z
   .object({
     status: z.enum(RESERVATION_STATUSES).optional(),
     tableId: z.string().uuid().nullable().optional(),
+    /** With `tableId`: every table of a combination, `tableId` included. */
+    combinedTableIds: z.array(z.string().uuid()).max(8).optional(),
     notes: z.string().max(2000).nullable().optional(),
     time: z
       .string()
@@ -82,10 +126,16 @@ const patchSchema = z
         return h >= 0 && h <= 23 && m >= 0 && m <= 59;
       }, "Stunden 00–23, Minuten 00–59")
       .optional(),
-    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Ungültiges Datumsformat").optional(),
-    partySize: z.number().int().min(1).max(50).optional(),
+    date: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Ungültiges Datumsformat")
+      .refine((v) => isDateStr(v), "Dieses Datum gibt es nicht")
+      .optional(),
+    partySize: z.number().int().min(1).max(200).optional(),
     durationMinutes: z.number().int().min(15).max(24 * 60).optional(),
     occasion: z.string().max(100).nullable().optional(),
+    /** false: no mail to the guest about a changed date or time. */
+    notifyGuest: z.boolean().optional(),
   })
   .strip();
 
@@ -130,6 +180,10 @@ export async function PATCH(
     needed.add("reservations.cancel");
   } else if (data.status !== undefined) {
     needed.add("reservations.status");
+    // Bringing a cancelled reservation back is the cancel decision reversed.
+    if (existing.status === "cancelled") {
+      needed.add("reservations.cancel");
+    }
   }
   if (
     data.notes !== undefined ||
@@ -155,9 +209,31 @@ export async function PATCH(
     if (denied) return denied;
   }
 
+  // A status may only follow one it can follow (see ALLOWED_TRANSITIONS).
+  if (
+    data.status !== undefined &&
+    data.status !== existing.status &&
+    !ALLOWED_TRANSITIONS[existing.status].includes(data.status)
+  ) {
+    return Response.json(
+      {
+        error: `Der Status kann nicht von „${STATUS_LABEL[existing.status]}“ auf „${STATUS_LABEL[data.status]}“ geändert werden`,
+        code: "INVALID_STATUS_CHANGE",
+      },
+      { status: 409 },
+    );
+  }
+
   const updates: Partial<typeof reservations.$inferInsert> = { updatedAt: new Date() };
   if (data.status !== undefined) updates.status = data.status;
-  if (data.tableId !== undefined) updates.tableId = data.tableId;
+  if (data.tableId !== undefined) {
+    updates.tableId = data.tableId;
+    // A new table replaces the whole combination; the old partner tables
+    // would otherwise stay blocked for nobody.
+    const combined = data.tableId ? [...new Set(data.combinedTableIds ?? [])] : [];
+    updates.combinedTableIds =
+      combined.length > 1 && combined.includes(data.tableId as string) ? combined : [];
+  }
   if (data.notes !== undefined) updates.notes = data.notes;
   if (data.time !== undefined) updates.time = data.time.slice(0, 5);
   if (data.date !== undefined) updates.date = data.date;
@@ -165,50 +241,66 @@ export async function PATCH(
   if (data.durationMinutes !== undefined) updates.durationMinutes = data.durationMinutes;
   if (data.occasion !== undefined) updates.occasion = data.occasion;
 
-  // Cross-tenant write guard: a malicious caller must not be able to
-  // assign a reservation to a table that belongs to another restaurant.
-  if (data.tableId) {
-    const [tableOwner] = await db
-      .select({ restaurantId: tables.restaurantId })
-      .from(tables)
-      .where(eq(tables.id, data.tableId))
-      .limit(1);
-    if (!tableOwner || tableOwner.restaurantId !== restaurantId) {
-      return Response.json({ error: "Invalid table" }, { status: 400 });
-    }
-  }
-
   // The resulting slot after this update.
   const nextDate = updates.date ?? existing.date;
   const nextTime = (updates.time ?? existing.time).slice(0, 5);
   const nextDuration = updates.durationMinutes ?? existing.durationMinutes;
-  const nextTableId =
-    updates.tableId !== undefined ? updates.tableId : existing.tableId;
   const nextStatus = updates.status ?? existing.status;
-  const combinedTableIds = (existing.combinedTableIds as string[] | null) ?? [];
+  const existingTableIds = reservationTableIds(existing);
+  const nextTableIds =
+    updates.tableId !== undefined
+      ? reservationTableIds({
+          tableId: updates.tableId ?? null,
+          combinedTableIds: updates.combinedTableIds,
+        })
+      : existingTableIds;
 
+  // Cross-tenant write guard: a malicious caller must not be able to
+  // assign a reservation to a table that belongs to another restaurant.
+  const restaurantTables = await db
+    .select({ id: tables.id, name: tables.name, status: tables.status })
+    .from(tables)
+    .where(eq(tables.restaurantId, restaurantId));
+  const tableById = new Map(restaurantTables.map((t) => [t.id, t]));
+  if (updates.tableId !== undefined && nextTableIds.some((tableId) => !tableById.has(tableId))) {
+    return Response.json({ error: "Invalid table" }, { status: 400 });
+  }
+
+  const sameTables =
+    nextTableIds.length === existingTableIds.length &&
+    nextTableIds.every((tableId) => existingTableIds.includes(tableId));
   const slotChanged =
     nextDate !== existing.date ||
     nextTime !== existing.time.slice(0, 5) ||
     nextDuration !== existing.durationMinutes ||
-    nextTableId !== existing.tableId;
-  const holdsTable =
-    nextTableId != null && nextStatus !== "cancelled" && nextStatus !== "no_show";
-  const needsConflictCheck = slotChanged && holdsTable;
+    !sameTables;
+  // Back from a status that held nothing (cancelled, no-show, completed):
+  // the slot may have been given to somebody else in the meantime.
+  const becameHolding = !holdsTable(existing.status) && holdsTable(nextStatus);
+  const needsConflictCheck =
+    (slotChanged || becameHolding) && holdsTable(nextStatus) && nextTableIds.length > 0;
+  const becomesSeated = nextStatus === "seated" && existing.status !== "seated";
 
   let updated: typeof reservations.$inferSelect | undefined;
+  let tablesChanged = false;
   try {
     updated = await db.transaction(async (tx) => {
-      if (needsConflictCheck) {
+      if (needsConflictCheck || becomesSeated) {
         await tx.execute(bookingLock(restaurantId, nextDate));
+      }
 
+      if (needsConflictCheck) {
         const [restaurantRow] = await tx
-          .select({ bufferMinutes: restaurants.bufferMinutes })
+          .select({
+            bufferMinutes: restaurants.bufferMinutes,
+            defaultTurnoverMinutes: restaurants.defaultTurnoverMinutes,
+          })
           .from(restaurants)
           .where(eq(restaurants.id, restaurantId))
           .limit(1);
         const bufferMinutes = restaurantRow?.bufferMinutes ?? 15;
 
+        // Reservations that still hold a table (lib/table-state.ts).
         const dayReservations = await tx
           .select({
             id: reservations.id,
@@ -223,19 +315,63 @@ export async function PATCH(
               eq(reservations.restaurantId, restaurantId),
               eq(reservations.date, nextDate),
               ne(reservations.id, id),
-              sql`${reservations.status} NOT IN ('cancelled', 'no_show')`,
+              inArray(reservations.status, [...HOLDING_STATUSES]),
             ),
           );
 
         const start = timeToMinutes(nextTime);
         const slot = { start, end: start + nextDuration + bufferMinutes };
-        const tablesToCheck = [
-          ...new Set([nextTableId as string, ...combinedTableIds]),
-        ];
-        for (const checkId of tablesToCheck) {
-          if (tableHasConflict(checkId, slot, dayReservations, bufferMinutes, id)) {
-            throw new BookingConflictError("Tisch ist um diese Uhrzeit bereits belegt");
-          }
+        const now = rightNow();
+        // A party that is seated already is the reason its own tables are
+        // not free right now.
+        const ownTableIds = existing.status === "seated" ? existingTableIds : [];
+        for (const checkId of nextTableIds) {
+          const table = tableById.get(checkId);
+          if (!table) continue;
+          const block = tableBlock({
+            table,
+            date: nextDate,
+            slot,
+            dayReservations,
+            bufferMinutes,
+            turnoverMinutes: restaurantRow?.defaultTurnoverMinutes || 90,
+            now,
+            excludeReservationId: id,
+            ownTableIds,
+          });
+          if (block) throw new BookingConflictError(tableBlockMessage(block, table.name));
+        }
+      }
+
+      // Two parties cannot sit at one table: whoever is seated there has to
+      // be completed (or the guest seated elsewhere) first.
+      if (becomesSeated && nextTableIds.length > 0) {
+        const others = await tx
+          .select({
+            id: reservations.id,
+            tableId: reservations.tableId,
+            combinedTableIds: reservations.combinedTableIds,
+            time: reservations.time,
+            firstName: guests.firstName,
+            lastName: guests.lastName,
+          })
+          .from(reservations)
+          .leftJoin(guests, eq(reservations.guestId, guests.id))
+          .where(
+            and(
+              eq(reservations.restaurantId, restaurantId),
+              eq(reservations.date, nextDate),
+              eq(reservations.status, "seated"),
+              ne(reservations.id, id),
+            ),
+          );
+        for (const other of others) {
+          const shared = reservationTableIds(other).find((tableId) => nextTableIds.includes(tableId));
+          if (!shared) continue;
+          const who = [other.firstName, other.lastName].filter(Boolean).join(" ") || "eine andere Gruppe";
+          throw new BookingConflictError(
+            `An Tisch ${tableById.get(shared)?.name ?? ""} sitzt noch ${who} (seit ${other.time.slice(0, 5)} Uhr). Bitte zuerst abschließen oder einen anderen Tisch wählen.`,
+          );
         }
       }
 
@@ -260,12 +396,23 @@ export async function PATCH(
 
       if (row) await recordReservationChanged(ctx, { before: existing, after: row }, tx);
 
-      if (row && data.status === "no_show" && existing.status !== "no_show") {
+      // The no-show count follows the status: up when a reservation becomes
+      // a no-show, down again when that is taken back.
+      if (row && row.status === "no_show" && existing.status !== "no_show") {
         await tx
           .update(guests)
           .set({ noShowCount: sql`${guests.noShowCount} + 1`, updatedAt: new Date() })
           .where(and(eq(guests.id, row.guestId), eq(guests.restaurantId, restaurantId)));
+      } else if (row && existing.status === "no_show" && row.status !== "no_show") {
+        await tx
+          .update(guests)
+          .set({ noShowCount: sql`greatest(${guests.noShowCount} - 1, 0)`, updatedAt: new Date() })
+          .where(and(eq(guests.id, row.guestId), eq(guests.restaurantId, restaurantId)));
       }
+
+      // Table status follows the seated party (lib/table-state.ts): seating
+      // occupies its tables, ending or moving it frees the ones it left.
+      if (row) tablesChanged = await syncTablesForReservation(tx, restaurantId, existing, row);
 
       return row;
     });
@@ -281,84 +428,94 @@ export async function PATCH(
   }
 
   const statusChanged = data.status !== undefined && data.status !== existing.status;
+  const whenChanged =
+    updated.date !== existing.date || updated.time.slice(0, 5) !== existing.time.slice(0, 5);
 
-  // Send email on status change (skip walkin reservations)
-  if (statusChanged && updated.source !== "walkin") {
-    if (updated.status === "confirmed" || updated.status === "cancelled") {
-      const [guest] = await db
-        .select()
-        .from(guests)
-        .where(eq(guests.id, updated.guestId))
-        .limit(1);
-      const [restaurant] = await db
-        .select()
-        .from(restaurants)
-        .where(eq(restaurants.id, updated.restaurantId))
-        .limit(1);
+  // Mail to the guest. Never for walk-ins or guests without an address.
+  //  - confirmed (from a request, or a cancellation taken back): confirmation
+  //  - a request declined: its own wording, it was never a reservation
+  //  - cancelled: cancellation
+  //  - date or time changed by staff on a reservation that is still ahead:
+  //    the guest is told the new time (decision: they should know), unless
+  //    the caller sends `notifyGuest: false`
+  const statusMail =
+    statusChanged && updated.status === "confirmed" &&
+    (existing.status === "pending" || existing.status === "cancelled")
+      ? "confirmed"
+      : statusChanged && updated.status === "cancelled"
+        ? existing.status === "pending"
+          ? "declined"
+          : "cancelled"
+        : null;
+  const changeMail =
+    !statusMail &&
+    whenChanged &&
+    data.notifyGuest !== false &&
+    (updated.status === "pending" || updated.status === "confirmed");
 
-      if (guest && restaurant) {
-        // Manage tokens are stored hashed at rest, so we can't reconstruct
-        // the raw URL here. The guest received it in the original booking
-        // confirmation email.
-        const emailParams = {
-          guestEmail: guest.email,
-          guestFirstName: guest.firstName,
-          guestLastName: guest.lastName,
-          restaurantName: restaurant.name,
-          restaurantAddress: `${restaurant.address || ""}, ${restaurant.city || ""}`.replace(/^, |, $/g, ""),
-          restaurantPhone: restaurant.phone || "",
-          date: updated.date,
-          time: updated.time,
-          partySize: updated.partySize,
-          lang: restaurant.bookingLanguage,
-          occasion: updated.occasion,
-          notes: updated.notes,
-          customFields: updated.customFields,
-        };
+  let guestNotified: "confirmed" | "declined" | "cancelled" | "changed" | null = null;
+  if ((statusMail || changeMail) && updated.source !== "walkin") {
+    const [guest] = await db
+      .select()
+      .from(guests)
+      .where(eq(guests.id, updated.guestId))
+      .limit(1);
+    const [restaurant] = await db
+      .select()
+      .from(restaurants)
+      .where(eq(restaurants.id, updated.restaurantId))
+      .limit(1);
 
-        if (updated.status === "confirmed") {
-          sendBookingConfirmedEmail(emailParams);
-        } else {
-          sendBookingCancelledEmail(emailParams);
-        }
+    if (guest && restaurant && !isPlaceholderEmail(guest.email)) {
+      // Manage tokens are stored hashed at rest, so the link of the first
+      // mail cannot be rebuilt. A mail that confirms or changes a
+      // reservation gets a fresh one, so the guest can still cancel.
+      let manageUrl: string | undefined;
+      if (statusMail === "confirmed" || changeMail) {
+        const manageToken = generateSecureToken(32);
+        await db.insert(reservationManageTokens).values({
+          reservationId: updated.id,
+          token: hashToken(manageToken),
+        });
+        manageUrl = `${appBaseUrl()}/${restaurant.slug}/manage?token=${encodeURIComponent(manageToken)}`;
+      }
+      const emailParams = {
+        guestEmail: guest.email,
+        guestFirstName: guest.firstName,
+        guestLastName: guest.lastName,
+        restaurantName: restaurant.name,
+        restaurantAddress: `${restaurant.address || ""}, ${restaurant.city || ""}`.replace(/^, |, $/g, ""),
+        restaurantPhone: restaurant.phone || "",
+        date: updated.date,
+        time: updated.time,
+        partySize: updated.partySize,
+        manageUrl,
+        lang: restaurant.bookingLanguage,
+        occasion: updated.occasion,
+        notes: updated.notes,
+        customFields: updated.customFields,
+      };
+
+      guestNotified = statusMail ?? "changed";
+      if (statusMail === "confirmed") {
+        sendBookingConfirmedEmail(emailParams);
+      } else if (statusMail === "declined") {
+        sendBookingDeclinedEmail(emailParams);
+      } else if (statusMail === "cancelled") {
+        sendBookingCancelledEmail(emailParams);
+      } else {
+        sendBookingChangedEmail({
+          ...emailParams,
+          previousDate: existing.date,
+          previousTime: existing.time,
+        });
       }
     }
   }
 
-  // Auto-update table status based on reservation status (skip maintenance tables)
-  if (statusChanged && updated.tableId) {
-    const affectedTableIds = [
-      updated.tableId,
-      ...((updated.combinedTableIds as string[] | null) ?? []),
-    ];
-
-    if (updated.status === "seated") {
-      await db
-        .update(tables)
-        .set({ status: "occupied" })
-        .where(
-          and(
-            eq(tables.restaurantId, restaurantId),
-            inArray(tables.id, affectedTableIds),
-            ne(tables.status, "maintenance"),
-          ),
-        );
-    } else if (
-      updated.status === "completed" ||
-      updated.status === "cancelled" ||
-      updated.status === "no_show"
-    ) {
-      await db
-        .update(tables)
-        .set({ status: "free" })
-        .where(
-          and(
-            eq(tables.restaurantId, restaurantId),
-            inArray(tables.id, affectedTableIds),
-            ne(tables.status, "maintenance"),
-          ),
-        );
-    }
+  if (tablesChanged) {
+    // The tables changed with it: the floor plan of every open client follows.
+    await recordEvent(ctx, { action: "table.status", audit: false });
   }
 
   dispatchWebhook({
@@ -385,8 +542,8 @@ export async function PATCH(
     }
   }
 
-  // The tables changed with it: the floor plan of every open client follows.
-  if (statusChanged && updated.tableId) await recordEvent(ctx, { action: "table.status", audit: false });
-
-  return Response.json(updated);
+  return Response.json({
+    ...updated,
+    guestNotified,
+  });
 }

@@ -5,27 +5,131 @@ import {
   guests,
   tables as tablesSchema,
   restaurants,
+  reservationManageTokens,
 } from "@/lib/db/schema";
-import { eq, and, sql, inArray, getTableColumns } from "drizzle-orm";
-import { authorize } from "@/lib/permissions/authorize";
-import { canSeeReservationDate, guestOnReservation } from "@/lib/permissions/day-plan";
+import { eq, and, sql, inArray, getTableColumns, gt, gte, lte, desc } from "drizzle-orm";
+import { authorize, type RestaurantContext } from "@/lib/permissions/authorize";
+import {
+  canSeeReservationDate,
+  guestOnReservation,
+  reservationWindow,
+} from "@/lib/permissions/day-plan";
 import { adminReservationApiSchema, zodFieldErrors } from "@/lib/validations";
 import { dispatchWebhook } from "@/lib/webhooks";
-import { recordReservationCreated } from "@/lib/events";
+import { recordEvent, recordReservationCreated } from "@/lib/events";
 import {
   BookingConflictError,
   bookingLock,
-  tableHasConflict,
   timeToMinutes,
   type MinuteInterval,
 } from "@/lib/availability";
+import { HOLDING_STATUSES, rightNow, tableBlock, tableBlockMessage } from "@/lib/table-state";
+import { syncTablesForReservation } from "@/lib/table-sync";
+import {
+  WALKIN_GUEST_EMAIL,
+  WALKIN_GUEST_FIRST_NAME,
+  WALKIN_GUEST_LAST_NAME,
+  isPlaceholderEmail,
+  isWalkInEmail,
+  phoneOnlyGuestEmail,
+} from "@/lib/guest-placeholder";
+import { matchesSearch, parseSearch } from "@/lib/search";
+import { todayStr } from "@/lib/dates";
+import { appBaseUrl, generateSecureToken, hashToken } from "@/lib/security";
+import { sendBookingConfirmedEmail, sendBookingPendingEmail } from "@/lib/email";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Two identical entries within this time are one entry sent twice. */
+const DUPLICATE_WINDOW_MS = 15_000;
+
+/** Most rows a search over all days returns. */
+const SEARCH_LIMIT = 60;
+
+/** "2026-10-08" → "08.10.2026" */
+function formatDateDE(date: string): string {
+  const [y, m, d] = date.split("-");
+  return `${d}.${m}.${y}`;
+}
+
+/**
+ * `?q=` finds reservations by guest on any day: upcoming ones first, then
+ * the most recent past ones. Without `reservations.read_all` the search
+ * stays inside the day plan; without `guests.read` only names are matched.
+ */
+async function searchReservations(ctx: RestaurantContext, rawQuery: string) {
+  const query = parseSearch(rawQuery.slice(0, 100));
+  if (query.empty) return Response.json([]);
+  const { restaurantId } = ctx;
+  const withContact = ctx.can("guests.read");
+
+  const people = await db
+    .select({
+      id: guests.id,
+      firstName: guests.firstName,
+      lastName: guests.lastName,
+      email: guests.email,
+      phone: guests.phone,
+    })
+    .from(guests)
+    .where(eq(guests.restaurantId, restaurantId));
+  const guestIds = people
+    .filter((g) =>
+      matchesSearch(
+        query,
+        withContact && !isPlaceholderEmail(g.email)
+          ? [g.firstName, g.lastName, g.email]
+          : [g.firstName, g.lastName],
+        withContact ? g.phone : null,
+      ),
+    )
+    .map((g) => g.id);
+  if (guestIds.length === 0) return Response.json([]);
+
+  const window = reservationWindow(ctx);
+  const today = todayStr();
+  const base = and(
+    eq(reservations.restaurantId, restaurantId),
+    inArray(reservations.guestId, guestIds.slice(0, 500)),
+    ...(window ? [gte(reservations.date, window.from), lte(reservations.date, window.to)] : []),
+  );
+  const columns = { reservation: reservations, guest: guests, table: tablesSchema };
+  const upcoming = await db
+    .select(columns)
+    .from(reservations)
+    .leftJoin(guests, eq(reservations.guestId, guests.id))
+    .leftJoin(tablesSchema, eq(reservations.tableId, tablesSchema.id))
+    .where(and(base, gte(reservations.date, today)))
+    .orderBy(reservations.date, reservations.time)
+    .limit(SEARCH_LIMIT);
+  const past =
+    upcoming.length < SEARCH_LIMIT
+      ? await db
+          .select(columns)
+          .from(reservations)
+          .leftJoin(guests, eq(reservations.guestId, guests.id))
+          .leftJoin(tablesSchema, eq(reservations.tableId, tablesSchema.id))
+          .where(and(base, sql`${reservations.date} < ${today}`))
+          .orderBy(desc(reservations.date), desc(reservations.time))
+          .limit(SEARCH_LIMIT - upcoming.length)
+      : [];
+
+  return Response.json(
+    [...upcoming, ...past].map((r) => ({
+      ...r.reservation,
+      guest: guestOnReservation(ctx, r.guest),
+      table: r.table,
+    })),
+  );
+}
 
 export async function GET(request: NextRequest) {
   const ctx = await authorize("reservations.read");
   if (ctx instanceof Response) return ctx;
   const { restaurantId } = ctx;
+
+  const q = request.nextUrl.searchParams.get("q");
+  if (q !== null) return searchReservations(ctx, q);
 
   const date = request.nextUrl.searchParams.get("date");
   if (!date) {
@@ -80,12 +184,46 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { guestFirstName, guestLastName, date, time, partySize } = parsed.data;
-  const guestEmail = parsed.data.guestEmail.trim().toLowerCase();
+  const { date, time, partySize } = parsed.data;
+  const guestFirstName = parsed.data.guestFirstName.trim();
+  const guestLastName = (parsed.data.guestLastName ?? "").trim();
+  const source = parsed.data.source || "phone";
+  const status = parsed.data.status || "confirmed";
+
+  // Who the guest is. Staff may enter a caller with a name and a phone number
+  // only, and a walk-in is anonymous; see lib/guest-placeholder.ts.
+  const givenEmail = (parsed.data.guestEmail ?? "").trim().toLowerCase();
+  const givenPhone = (parsed.data.guestPhone ?? "").trim();
+  let guestKind: "walkin" | "email" | "phone";
+  let guestEmail: string;
+  if (source === "walkin" && (!givenEmail || isWalkInEmail(givenEmail))) {
+    guestKind = "walkin";
+    guestEmail = WALKIN_GUEST_EMAIL;
+  } else if (givenEmail && !isPlaceholderEmail(givenEmail)) {
+    guestKind = "email";
+    guestEmail = givenEmail;
+  } else {
+    const key = phoneOnlyGuestEmail(givenPhone, guestFirstName, guestLastName);
+    if (!key) {
+      const message = "Bitte geben Sie eine E-Mail-Adresse oder eine Telefonnummer an";
+      return Response.json(
+        { error: message, errors: { guestEmail: message, guestPhone: message } },
+        { status: 400 },
+      );
+    }
+    guestKind = "phone";
+    guestEmail = key;
+  }
 
   // Resolve duration and buffer from restaurant settings if not provided
   const [restaurantRow] = await db
     .select({
+      name: restaurants.name,
+      slug: restaurants.slug,
+      address: restaurants.address,
+      city: restaurants.city,
+      phone: restaurants.phone,
+      bookingLanguage: restaurants.bookingLanguage,
       defaultTurnoverMinutes: restaurants.defaultTurnoverMinutes,
       bufferMinutes: restaurants.bufferMinutes,
       turnoverByPartySize: restaurants.turnoverByPartySize,
@@ -95,11 +233,11 @@ export async function POST(request: NextRequest) {
     .limit(1);
 
   const turnoverByPartySize = restaurantRow?.turnoverByPartySize || {};
+  const defaultTurnover = restaurantRow?.defaultTurnoverMinutes || 90;
   const durationMinutes =
     parsed.data.durationMinutes ||
     turnoverByPartySize[String(partySize)] ||
-    restaurantRow?.defaultTurnoverMinutes ||
-    90;
+    defaultTurnover;
   const bufferMinutes =
     parsed.data.bufferMinutes ?? restaurantRow?.bufferMinutes ?? 15;
 
@@ -115,20 +253,6 @@ export async function POST(request: NextRequest) {
   if (referencedIds.some((id) => !UUID_RE.test(id))) {
     return Response.json({ error: "Invalid table" }, { status: 400 });
   }
-  if (referencedIds.length > 0) {
-    const owned = await db
-      .select({ id: tablesSchema.id })
-      .from(tablesSchema)
-      .where(
-        and(
-          eq(tablesSchema.restaurantId, restaurantId),
-          inArray(tablesSchema.id, referencedIds),
-        ),
-      );
-    if (owned.length !== referencedIds.length) {
-      return Response.json({ error: "Invalid table" }, { status: 400 });
-    }
-  }
 
   const slotStart = timeToMinutes(time);
   const slot: MinuteInterval = {
@@ -136,10 +260,15 @@ export async function POST(request: NextRequest) {
     end: slotStart + durationMinutes + bufferMinutes,
   };
 
+  // The manage link of the confirmation mail; only its hash is stored.
+  const manageToken = generateSecureToken(32);
+
   let created: {
     reservation: typeof reservations.$inferSelect;
     guest: typeof guests.$inferSelect;
     isNewGuest: boolean;
+    duplicate: boolean;
+    tablesChanged: boolean;
   };
 
   try {
@@ -148,9 +277,19 @@ export async function POST(request: NextRequest) {
       // conflict check and the insert are atomic.
       await tx.execute(bookingLock(restaurantId, date));
 
-      // Reservations that still hold a table on this date, compared in
-      // integer minutes (unwrapped) so a booking that runs past midnight is
-      // handled the same way as in the public booking flow.
+      const allTables = await tx
+        .select()
+        .from(tablesSchema)
+        .where(eq(tablesSchema.restaurantId, restaurantId));
+      const tableById = new Map(allTables.map((t) => [t.id, t]));
+      if (referencedIds.some((id) => !tableById.has(id))) {
+        throw new BookingConflictError("Invalid table", 400);
+      }
+
+      // Reservations that still hold a table on this date (lib/table-state.ts:
+      // a completed, cancelled or no-show reservation holds nothing),
+      // compared in integer minutes (unwrapped) so a booking that runs past
+      // midnight is handled the same way as in the public booking flow.
       const dayReservations = await tx
         .select({
           id: reservations.id,
@@ -164,35 +303,39 @@ export async function POST(request: NextRequest) {
           and(
             eq(reservations.restaurantId, restaurantId),
             eq(reservations.date, date),
-            sql`${reservations.status} NOT IN ('cancelled', 'no_show')`,
+            inArray(reservations.status, [...HOLDING_STATUSES]),
           ),
         );
+
+      const now = rightNow();
+      const blockOf = (table: (typeof allTables)[number]) =>
+        tableBlock({
+          table,
+          date,
+          slot,
+          dayReservations,
+          bufferMinutes,
+          turnoverMinutes: defaultTurnover,
+          now,
+        });
 
       let tableId = requestedTableId;
       let combinedTableIds = requestedCombined;
 
       if (tableId) {
-        // Explicit table selected - verify it's free
+        // Explicit table selected: verify it is free.
         // If combined tables were specified, check all of them
         const tablesToCheck =
           combinedTableIds.length > 1 ? combinedTableIds : [tableId];
         for (const checkId of tablesToCheck) {
-          if (tableHasConflict(checkId, slot, dayReservations, bufferMinutes)) {
-            throw new BookingConflictError("Tisch ist um diese Uhrzeit bereits belegt");
-          }
+          const table = tableById.get(checkId)!;
+          const block = blockOf(table);
+          if (block) throw new BookingConflictError(tableBlockMessage(block, table.name));
         }
       } else {
         combinedTableIds = [];
-        // No table selected - auto-assign the smallest fitting available table
-        const allTables = await tx
-          .select()
-          .from(tablesSchema)
-          .where(
-            and(
-              eq(tablesSchema.restaurantId, restaurantId),
-              sql`${tablesSchema.status} != 'maintenance'`,
-            ),
-          );
+        // No table selected: auto-assign the smallest fitting available table
+        const usable = allTables.filter((t) => t.status !== "maintenance");
 
         const hasTagReq = requiredTagIds.length > 0;
         const hasAllTags = (t: (typeof allTables)[number]) => {
@@ -200,7 +343,7 @@ export async function POST(request: NextRequest) {
           return requiredTagIds.every((id) => tableTags.includes(id));
         };
 
-        const capacityMatches = allTables
+        const capacityMatches = usable
           .filter((t) => t.maxCapacity >= partySize && t.minCapacity <= partySize)
           .sort((a, b) => {
             // Prefer tag-matching tables when requiredTagIds is set,
@@ -214,8 +357,8 @@ export async function POST(request: NextRequest) {
           });
 
         if (capacityMatches.length === 0) {
-          const anyTooSmall = allTables.some((t) => t.maxCapacity < partySize);
-          const anyTooLarge = allTables.some((t) => t.minCapacity > partySize);
+          const anyTooSmall = usable.some((t) => t.maxCapacity < partySize);
+          const anyTooLarge = usable.some((t) => t.minCapacity > partySize);
           if (anyTooSmall && !anyTooLarge) {
             throw new BookingConflictError(
               `Kein Tisch verfügbar – alle Tische sind für ${partySize} Personen zu klein`,
@@ -232,7 +375,7 @@ export async function POST(request: NextRequest) {
         }
 
         for (const table of capacityMatches) {
-          if (!tableHasConflict(table.id, slot, dayReservations, bufferMinutes)) {
+          if (!blockOf(table)) {
             tableId = table.id;
             break;
           }
@@ -240,36 +383,78 @@ export async function POST(request: NextRequest) {
 
         if (!tableId) {
           throw new BookingConflictError(
-            `Alle passenden Tische sind am ${date} um ${time} Uhr bereits belegt`,
+            `Alle passenden Tische sind am ${formatDateDE(date)} um ${time.slice(0, 5)} Uhr bereits belegt`,
           );
         }
       }
 
-      // Find or create guest atomically; the form's name/phone win for
-      // existing guests (staff just typed them in).
+      // Find or create the guest atomically. A guest who is already known
+      // keeps the stored name: what staff typed must not rename somebody
+      // with a history and a loyalty card. `updateGuest` says the caller
+      // wants the profile changed to what was entered.
+      const isWalkIn = guestKind === "walkin";
       const [guestRow] = await tx
         .insert(guests)
         .values({
           restaurantId,
-          firstName: guestFirstName,
-          lastName: guestLastName,
+          firstName: isWalkIn ? WALKIN_GUEST_FIRST_NAME : guestFirstName,
+          lastName: isWalkIn ? WALKIN_GUEST_LAST_NAME : guestLastName,
           email: guestEmail,
-          phone: parsed.data.guestPhone || "",
+          phone: isWalkIn ? "" : givenPhone,
         })
         .onConflictDoUpdate({
           target: [guests.restaurantId, guests.email],
-          set: {
-            firstName: guestFirstName,
-            lastName: guestLastName,
-            ...(parsed.data.guestPhone ? { phone: parsed.data.guestPhone } : {}),
-            updatedAt: new Date(),
-          },
+          set: { updatedAt: new Date() },
         })
         .returning({
           ...getTableColumns(guests),
           inserted: sql<boolean>`(xmax = 0)`,
         });
-      const { inserted, ...guest } = guestRow;
+      const { inserted, ...foundGuest } = guestRow;
+      let guest: typeof guests.$inferSelect = foundGuest;
+
+      if (!inserted && !isWalkIn) {
+        const profile: Partial<typeof guests.$inferInsert> = {};
+        if (parsed.data.updateGuest) {
+          if (guestFirstName !== guest.firstName) profile.firstName = guestFirstName;
+          if (guestLastName !== guest.lastName) profile.lastName = guestLastName;
+          if (givenPhone && givenPhone !== guest.phone) profile.phone = givenPhone;
+        } else if (givenPhone && !guest.phone) {
+          // A number for a guest who had none is an addition, not a change.
+          profile.phone = givenPhone;
+        }
+        if (Object.keys(profile).length > 0) {
+          const [changed] = await tx
+            .update(guests)
+            .set({ ...profile, updatedAt: new Date() })
+            .where(and(eq(guests.id, guest.id), eq(guests.restaurantId, restaurantId)))
+            .returning();
+          if (changed) guest = changed;
+        }
+      }
+
+      // A second click on the button, or a request sent twice: the same
+      // guest, slot and party size within a few seconds is the same entry.
+      if (!isWalkIn) {
+        const [twin] = await tx
+          .select()
+          .from(reservations)
+          .where(
+            and(
+              eq(reservations.restaurantId, restaurantId),
+              eq(reservations.guestId, guest.id),
+              eq(reservations.date, date),
+              eq(reservations.time, time),
+              eq(reservations.partySize, partySize),
+              inArray(reservations.status, [...HOLDING_STATUSES]),
+              gt(reservations.createdAt, new Date(Date.now() - DUPLICATE_WINDOW_MS)),
+            ),
+          )
+          .limit(1);
+        if (twin) {
+          return { reservation: twin, guest, isNewGuest: false, duplicate: true, tablesChanged: false };
+        }
+      }
 
       const [reservation] = await tx
         .insert(reservations)
@@ -282,16 +467,26 @@ export async function POST(request: NextRequest) {
           time,
           partySize,
           durationMinutes,
-          status: parsed.data.status || "confirmed",
+          status,
           occasion: parsed.data.occasion || null,
           notes: parsed.data.notes || null,
-          source: parsed.data.source || "phone",
+          source,
         })
         .returning();
 
+      if (guestKind === "email") {
+        await tx.insert(reservationManageTokens).values({
+          reservationId: reservation.id,
+          token: hashToken(manageToken),
+        });
+      }
+
+      // A party entered as seated (a walk-in) occupies its tables.
+      const tablesChanged = await syncTablesForReservation(tx, restaurantId, null, reservation);
+
       await recordReservationCreated(ctx, { reservation, guest }, tx);
 
-      return { reservation, guest, isNewGuest: inserted };
+      return { reservation, guest, isNewGuest: inserted, duplicate: false, tablesChanged };
     });
   } catch (err) {
     if (err instanceof BookingConflictError) {
@@ -302,7 +497,17 @@ export async function POST(request: NextRequest) {
 
   const { reservation, guest, isNewGuest } = created;
 
-  if (isNewGuest) {
+  if (created.duplicate) {
+    return Response.json({ ...reservation, guest, duplicate: true }, { status: 200 });
+  }
+
+  if (created.tablesChanged) {
+    // The tables changed with it: the floor plan of every open client follows.
+    await recordEvent(ctx, { action: "table.status", audit: false });
+  }
+
+  // The shared walk-in row is not a guest anybody signed up as.
+  if (isNewGuest && guestKind !== "walkin") {
     dispatchWebhook({
       restaurantId,
       event: "guest.created",
@@ -315,6 +520,38 @@ export async function POST(request: NextRequest) {
     event: "reservation.created",
     data: { reservation, guest },
   });
+
+  // The guest hears about a reservation staff entered for them, the same way
+  // as about one they made online. Not for walk-ins, not without an address,
+  // and not when the caller opts out (`notifyGuest: false`).
+  if (
+    guestKind === "email" &&
+    source !== "walkin" &&
+    parsed.data.notifyGuest !== false &&
+    (reservation.status === "confirmed" || reservation.status === "pending") &&
+    restaurantRow
+  ) {
+    const emailParams = {
+      guestEmail: guest.email,
+      guestFirstName: guest.firstName,
+      guestLastName: guest.lastName,
+      restaurantName: restaurantRow.name,
+      restaurantAddress: `${restaurantRow.address || ""}, ${restaurantRow.city || ""}`.replace(/^, |, $/g, ""),
+      restaurantPhone: restaurantRow.phone || "",
+      date: reservation.date,
+      time: reservation.time,
+      partySize: reservation.partySize,
+      manageUrl: `${appBaseUrl()}/${restaurantRow.slug}/manage?token=${encodeURIComponent(manageToken)}`,
+      lang: restaurantRow.bookingLanguage,
+      occasion: reservation.occasion,
+      notes: reservation.notes,
+    };
+    if (reservation.status === "confirmed") {
+      sendBookingConfirmedEmail(emailParams);
+    } else {
+      sendBookingPendingEmail(emailParams);
+    }
+  }
 
   return Response.json({ ...reservation, guest }, { status: 201 });
 }

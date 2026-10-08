@@ -140,12 +140,19 @@ describe("public booking request", () => {
 });
 
 describe("booking and guest forms", () => {
-  it("the public form does not require a phone number, the guest and admin forms do", () => {
+  it("the public form does not require a phone number, the guest form does", () => {
     expect(ok(bookingReservationSchema, booking())).toBe(true);
     expect(rejected(guestSchema, { firstName: "A", lastName: "B", email: "a@example.com", phone: "" })).toEqual(["phone"]);
-    expect(
-      rejected(adminReservationSchema, { ...booking(), phone: "", source: "phone", status: "confirmed" }),
-    ).toEqual(["phone"]);
+  });
+
+  // AO-08: a caller is entered with a name and one way to reach them.
+  it("the admin form asks for an e-mail address or a phone number, not for both", () => {
+    const base = { ...booking(), source: "phone", status: "confirmed" };
+    expect(ok(adminReservationSchema, { ...base, phone: "" })).toBe(true);
+    expect(ok(adminReservationSchema, { ...base, email: "", phone: "069 123456" })).toBe(true);
+    expect(rejected(adminReservationSchema, { ...base, email: "", phone: "" }).sort()).toEqual(["email", "phone"]);
+    expect(rejected(adminReservationSchema, { ...base, email: "", phone: "12" }).sort()).toEqual(["email", "phone"]);
+    expect(rejected(adminReservationSchema, { ...base, email: "kein-at", phone: "069 123456" })).toEqual(["email"]);
   });
 
   it("the admin form limits source and status to what staff may set", () => {
@@ -191,6 +198,16 @@ describe("admin reservation API", () => {
         source: "walkin",
       }),
     ).toBe(true);
+  });
+
+  // AO-08, AO-37: no address for a caller with a phone number or a walk-in.
+  it("does not need an e-mail address", () => {
+    const { guestEmail: _unused, ...withoutEmail } = base;
+    void _unused;
+    expect(ok(adminReservationApiSchema, { ...withoutEmail, guestPhone: "069 123456" })).toBe(true);
+    expect(ok(adminReservationApiSchema, { ...base, guestEmail: "" })).toBe(true);
+    expect(rejected(adminReservationApiSchema, { ...base, guestEmail: "kein-at" })).toEqual(["guestEmail"]);
+    expect(rejected(adminReservationApiSchema, { ...base, partySize: 201 })).toEqual(["partySize"]);
   });
 
   it("rejects unknown states and nonsense numbers", () => {

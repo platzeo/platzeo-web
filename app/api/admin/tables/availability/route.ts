@@ -6,19 +6,21 @@ import {
   areas as areasSchema,
   restaurants,
 } from "@/lib/db/schema";
-import { eq, and, sql } from "drizzle-orm";
+import { eq, and, inArray } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
-import {
-  conflictingReservation,
-  minutesToTime,
-  timeToMinutes,
-} from "@/lib/availability";
+import { minutesToTime, timeToMinutes } from "@/lib/availability";
+import { HOLDING_STATUSES, reservationTableIds, rightNow, tableBlock } from "@/lib/table-state";
 
 /**
  * GET /api/admin/tables/availability?date=YYYY-MM-DD&time=HH:MM&partySize=N
  *
  * Returns all tables with their booking status for the given date/time,
  * plus upcoming reservations within the warning window and combination groups.
+ *
+ * "Booked" follows the one rule in lib/table-state.ts, the same one that
+ * creating and changing a reservation enforce, so a picker never offers a
+ * table the server would refuse. `exclude=<reservation id>` leaves that
+ * reservation out: the edit form asks where else it could go.
  */
 export async function GET(request: NextRequest) {
   const ctx = await authorize("tables.read");
@@ -28,6 +30,7 @@ export async function GET(request: NextRequest) {
   const date = request.nextUrl.searchParams.get("date");
   const time = request.nextUrl.searchParams.get("time");
   const partySizeStr = request.nextUrl.searchParams.get("partySize");
+  const excludeId = request.nextUrl.searchParams.get("exclude");
 
   if (!date || !time) {
     return Response.json(
@@ -72,7 +75,7 @@ export async function GET(request: NextRequest) {
     .orderBy(tablesSchema.sortOrder, tablesSchema.name);
 
   // Fetch all active reservations for this date (exclude ones that no longer hold the table)
-  const dayReservations = await db
+  const allDayReservations = await db
     .select({
       id: reservations.id,
       tableId: reservations.tableId,
@@ -87,23 +90,57 @@ export async function GET(request: NextRequest) {
       and(
         eq(reservations.restaurantId, restaurantId),
         eq(reservations.date, date),
-        sql`${reservations.status} NOT IN ('cancelled', 'no_show', 'completed')`,
+        inArray(reservations.status, [...HOLDING_STATUSES]),
       ),
     );
+  const excluded = excludeId ? allDayReservations.find((r) => r.id === excludeId) : undefined;
+  const dayReservations = excluded
+    ? allDayReservations.filter((r) => r.id !== excluded.id)
+    : allDayReservations;
+  // A seated party is the reason its own tables are not free right now.
+  const ownTableIds = excluded?.status === "seated" ? reservationTableIds(excluded) : [];
+  const now = rightNow();
+  const turnoverMinutes = restaurant?.defaultTurnoverMinutes || 90;
 
   // Times are integer minutes since midnight (unwrapped, see lib/availability)
   const requestedStart = timeToMinutes(time);
   const requestedEnd = requestedStart + durationMinutes + bufferMinutes;
   const requestedSlot = { start: requestedStart, end: requestedEnd };
 
-  // Check if a given table ID is occupied at the requested time,
-  // considering both direct tableId and combinedTableIds
+  // Build a map of table ID → table data for combo lookups
+  const tableMap = new Map(allTables.map(({ table }) => [table.id, table]));
+
+  function blockAt(tableId: string, slot: { start: number; end: number }) {
+    const table = tableMap.get(tableId);
+    if (!table) return null;
+    return tableBlock({
+      table,
+      date: date as string,
+      slot,
+      dayReservations,
+      bufferMinutes,
+      turnoverMinutes,
+      now,
+      ownTableIds,
+    });
+  }
+
+  // Is the table taken at the requested time: by a reservation that holds
+  // it (alone or in a combination), or because it is not free right now.
   function isTableOccupied(tableId: string): {
     occupied: boolean;
     reservation: (typeof dayReservations)[number] | null;
+    reason: "booked" | "occupied_now" | "reserved_now" | null;
   } {
-    const hit = conflictingReservation(tableId, requestedSlot, dayReservations, bufferMinutes);
-    return hit ? { occupied: true, reservation: hit } : { occupied: false, reservation: null };
+    const block = blockAt(tableId, requestedSlot);
+    if (!block || block.reason === "maintenance") {
+      return { occupied: false, reservation: null, reason: null };
+    }
+    return {
+      occupied: true,
+      reservation: block.reason === "booked" ? block.reservation : null,
+      reason: block.reason,
+    };
   }
 
   // Check warning: next reservation within X minutes after the new slot ends
@@ -122,12 +159,9 @@ export async function GET(request: NextRequest) {
     return null;
   }
 
-  // Build a map of table ID → table data for combo lookups
-  const tableMap = new Map(allTables.map(({ table }) => [table.id, table]));
-
   // Build result for each table
   const tableResults = allTables.map(({ table, areaName }) => {
-    const { occupied: isBooked, reservation: conflicting } = isTableOccupied(table.id);
+    const { occupied: isBooked, reservation: conflicting, reason } = isTableOccupied(table.id);
     const warningRes = !isBooked ? getWarning(table.id) : null;
 
     return {
@@ -143,6 +177,8 @@ export async function GET(request: NextRequest) {
       combinableWith: table.combinableWith || [],
       tags: (table.tags as string[] | null) || [],
       isBooked,
+      // Why: a reservation holds it, or the table is not free right now.
+      blockedReason: reason,
       bookedTime: conflicting ? conflicting.time.slice(0, 5) : null,
       bookedPartySize: conflicting ? conflicting.partySize : null,
       hasWarning: !!warningRes,
@@ -352,7 +388,7 @@ export async function GET(request: NextRequest) {
     // Helper: check if a table is free at a given start time
     function isTableFreeAt(tableId: string, startMin: number): boolean {
       const probeSlot = { start: startMin, end: startMin + durationMinutes + bufferMinutes };
-      return conflictingReservation(tableId, probeSlot, dayReservations, bufferMinutes) === null;
+      return blockAt(tableId, probeSlot) === null;
     }
 
     for (

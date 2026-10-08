@@ -49,21 +49,32 @@ export const bookingReservationSchema = z.object({
 
 // ── Admin reservation (new reservation modal) ───────────────────────
 
-export const adminReservationSchema = z.object({
-  date: dateField,
-  time: timeField,
-  partySize: z.number().int().min(1, "Mindestens 1 Person"),
-  firstName: z.string().min(1, "Vorname ist erforderlich"),
-  lastName: z.string().min(1, "Nachname ist erforderlich"),
-  email: emailField,
-  phone: phoneField,
-  tableId: z.string().optional(),
-  combinedTableIds: z.array(z.string()).optional(),
-  source: z.enum(["phone", "walkin", "online"]),
-  occasion: z.string().optional(),
-  notes: z.string().optional(),
-  status: z.enum(["pending", "confirmed", "seated"]),
-});
+// Staff can enter a caller with a name and one way to reach them: an e-mail
+// address or a phone number. Only online guests need an address.
+const CONTACT_REQUIRED = "Bitte E-Mail oder Telefonnummer angeben";
+
+export const adminReservationSchema = z
+  .object({
+    date: dateField,
+    time: timeField,
+    partySize: z.number().int().min(1, "Mindestens 1 Person").max(200, "Höchstens 200 Personen"),
+    firstName: z.string().trim().min(1, "Vorname ist erforderlich"),
+    lastName: z.string().trim().min(1, "Nachname ist erforderlich"),
+    email: z.string().trim().email("E-Mail-Adresse ist ungültig").or(z.literal("")),
+    phone: z.string().trim(),
+    tableId: z.string().optional(),
+    combinedTableIds: z.array(z.string()).optional(),
+    source: z.enum(["phone", "walkin", "online"]),
+    occasion: z.string().optional(),
+    notes: z.string().optional(),
+    status: z.enum(["pending", "confirmed", "seated"]),
+  })
+  .superRefine((value, ctx) => {
+    if (!value.email && value.phone.replace(/\D/g, "").length < 5) {
+      ctx.addIssue({ code: "custom", path: ["email"], message: CONTACT_REQUIRED });
+      ctx.addIssue({ code: "custom", path: ["phone"], message: CONTACT_REQUIRED });
+    }
+  });
 
 // ── Server-side booking reserve (API) ───────────────────────────────
 
@@ -94,11 +105,18 @@ export const bookingReserveApiSchema = z.object({
 export const adminReservationApiSchema = z.object({
   date: dateField,
   time: timeField,
-  partySize: z.number().int().min(1),
-  guestEmail: z.string().min(1, "guestEmail is required").email(),
-  guestFirstName: z.string().min(1, "guestFirstName is required"),
-  guestLastName: z.string().min(1, "guestLastName is required"),
-  guestPhone: z.string().optional(),
+  partySize: z.number().int().min(1).max(200),
+  // Optional: a caller may leave a name and a phone number only, and a
+  // walk-in is anonymous (lib/guest-placeholder.ts). The route asks for one
+  // of e-mail and phone unless the source is "walkin".
+  guestEmail: z.string().trim().max(254).email().or(z.literal("")).optional(),
+  guestFirstName: z.string().trim().min(1, "guestFirstName is required").max(100),
+  guestLastName: z.string().trim().max(100).optional(),
+  guestPhone: z.string().max(50).optional(),
+  /** Change the stored profile of a known guest to the name and phone sent. */
+  updateGuest: z.boolean().optional(),
+  /** false: no confirmation mail to the guest. */
+  notifyGuest: z.boolean().optional(),
   tableId: z.string().optional(),
   combinedTableIds: z.array(z.string()).optional(),
   requiredTagIds: z.array(z.string().uuid()).optional(),

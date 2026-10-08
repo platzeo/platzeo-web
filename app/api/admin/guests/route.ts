@@ -6,11 +6,35 @@ import {
   loyaltyPrograms,
 } from "@/lib/db/schema";
 import { and, eq, sql } from "drizzle-orm";
+import { type NextRequest } from "next/server";
 import { authorize } from "@/lib/permissions/authorize";
+import { isPlaceholderEmail } from "@/lib/guest-placeholder";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const ctx = await authorize("guests.read");
   if (ctx instanceof Response) return ctx;
+
+  // `?email=`: the guest with exactly this address, for the reservation
+  // form ("this address belongs to …"). An empty list when there is none.
+  const lookup = request.nextUrl.searchParams.get("email");
+  if (lookup !== null) {
+    const email = lookup.trim().toLowerCase();
+    if (!email || isPlaceholderEmail(email)) return Response.json([]);
+    const found = await db
+      .select({
+        id: guests.id,
+        firstName: guests.firstName,
+        lastName: guests.lastName,
+        email: guests.email,
+        phone: guests.phone,
+        noShowCount: guests.noShowCount,
+        reservationCount: sql<number>`(select count(*)::int from ${reservations} where ${reservations.guestId} = ${guests.id})`,
+      })
+      .from(guests)
+      .where(and(eq(guests.restaurantId, ctx.restaurantId), eq(guests.email, email)))
+      .limit(1);
+    return Response.json(found);
+  }
 
   const result = await db
     .select({
