@@ -9,6 +9,9 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { minuteOfDayInTz } from "@/lib/dates";
+import { useAccess } from "@/components/access-provider";
+import { useRealtimeTick } from "@/lib/realtime-client";
+import type { CalendarClosure } from "@/lib/calendar-closures";
 import {
   layoutDay,
   tableLabel,
@@ -70,6 +73,35 @@ export function guestName(r: { guest: { firstName: string; lastName: string } | 
 /** Cancelled and no-show reservations are not drawn in any calendar view. */
 export function isDrawn(r: { status: ReservationStatus }): boolean {
   return r.status !== "cancelled" && r.status !== "no_show";
+}
+
+/**
+ * The closed days the restaurant entered ("Geschlossene Tage"), for marking
+ * them in the calendar. The route lists the ones that are not over yet and
+ * asks for `settings.read`; a role without it gets an empty list and no
+ * request is made. A failed request leaves the calendar as it is: the days
+ * are then simply not marked.
+ */
+export function useClosures(): CalendarClosure[] {
+  const { can } = useAccess();
+  const allowed = can("settings.read");
+  // Somebody adding or removing a closed day arrives as a settings event.
+  const tick = useRealtimeTick(["settings"]);
+  const [closures, setClosures] = useState<CalendarClosure[]>([]);
+  useEffect(() => {
+    if (!allowed) return;
+    let cancelled = false;
+    fetch("/api/admin/shifts/closures", { credentials: "include" })
+      .then((res) => (res.ok ? res.json() : []))
+      .then((rows: unknown) => {
+        if (!cancelled && Array.isArray(rows)) setClosures(rows as CalendarClosure[]);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [allowed, tick]);
+  return closures;
 }
 
 /* ── Controls ─────────────────────────────────────────────────────── */

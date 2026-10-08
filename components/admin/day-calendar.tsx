@@ -8,6 +8,7 @@ import { todayAsLocalDate, todayStr as restaurantToday } from "@/lib/dates";
 import { useAdminStore } from "@/lib/store";
 import { useRealtimeTick } from "@/lib/realtime-client";
 import { axisRange, laneCount } from "@/lib/calendar-layout";
+import { closedLabel, closureOn, closureReason } from "@/lib/calendar-closures";
 import {
   CalendarNav,
   DayColumn,
@@ -17,6 +18,7 @@ import {
   gridHeight,
   isDrawn,
   placeDay,
+  useClosures,
   useElementWidth,
   useRestaurantMinute,
   type CalendarReservation,
@@ -53,6 +55,8 @@ export function DayCalendar({ date, onDateChange }: DayCalendarProps) {
   const [reservations, setReservations] = useState<CalendarReservation[]>([]);
   const [shifts, setShifts] = useState<CalendarShift[]>([]);
   const [loading, setLoading] = useState(true);
+  // Days entered as closed (a holiday, the company holiday).
+  const closures = useClosures();
 
   const dateStr = localDateStr(date);
   // Today and the time line follow the restaurant's clock, not the browser's.
@@ -107,9 +111,13 @@ export function DayCalendar({ date, onDateChange }: DayCalendarProps) {
   // entered outside the opening hours.
   const axis = useMemo(() => axisRange(shifts, dayRes), [shifts, dayRes]);
 
+  // Closed: the weekly rest day (no shift), or a day entered as closed. On
+  // either no opening hours are drawn; the reservations of the day are.
+  const closure = closureOn(closures, dateStr);
   const dayShifts = useMemo(() => {
+    if (closure) return [];
     return shifts.filter((s) => s.isActive && s.dayOfWeek === dayOfWeek);
-  }, [shifts, dayOfWeek]);
+  }, [shifts, dayOfWeek, closure]);
 
   // Every reservation is drawn. When more start at the same time than fit
   // side by side, the grid becomes wider and scrolls sideways.
@@ -186,8 +194,8 @@ export function DayCalendar({ date, onDateChange }: DayCalendarProps) {
                 >
                   {date.getDate()}
                 </p>
-                <p className="h-4 text-[11px] leading-4 text-[var(--color-on-surface-variant)] mt-0.5">
-                  {dayShifts.length === 0 && <span className="italic">Geschlossen</span>}
+                <p className="min-h-4 text-[11px] leading-4 text-[var(--color-on-surface-variant)] mt-0.5 px-2 break-words">
+                  {dayShifts.length === 0 && <span className="italic">{closedLabel(closureReason(closure))}</span>}
                   {dayShifts.length === 0 && dayRes.length > 0 && " · "}
                   {dayRes.length > 0 &&
                     `${dayRes.length} ${dayRes.length === 1 ? "Reservierung" : "Reservierungen"} · ${guests} ${

@@ -8,6 +8,7 @@ import { isoWeekStr, todayAsLocalDate, todayStr as restaurantToday } from "@/lib
 import { useAdminStore } from "@/lib/store";
 import { useRealtimeTick } from "@/lib/realtime-client";
 import { axisRange } from "@/lib/calendar-layout";
+import { closureOn, closureReason } from "@/lib/calendar-closures";
 import {
   CalendarNav,
   DayColumn,
@@ -16,6 +17,7 @@ import {
   gridHeight,
   isDrawn,
   placeDay,
+  useClosures,
   useElementWidth,
   useRestaurantMinute,
   type CalendarReservation,
@@ -64,6 +66,8 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
   const [reservations, setReservations] = useState<CalendarReservation[]>([]);
   const [shifts, setShifts] = useState<CalendarShift[]>([]);
   const [loading, setLoading] = useState(true);
+  // Days entered as closed (a holiday, the company holiday).
+  const closures = useClosures();
 
   const weekDates = useMemo(
     () => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)),
@@ -206,7 +210,10 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
                 const dateStr = localDateStr(d);
                 const isToday = dateStr === todayStr;
                 const dayOfWeek = (d.getDay() + 6) % 7; // Mon=0
-                const isClosed = !shiftsByDay.has(dayOfWeek);
+                // Closed: the weekly rest day, or a day entered as closed.
+                const closure = closureOn(closures, dateStr);
+                const reason = closureReason(closure);
+                const isClosed = !shiftsByDay.has(dayOfWeek) || !!closure;
                 const count = resByDate.get(dateStr)?.length ?? 0;
                 return (
                   <button
@@ -215,9 +222,10 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
                     onClick={() => onDayClick?.(d)}
                     aria-current={isToday ? "date" : undefined}
                     aria-label={`${dayNameFormat.format(d)}: ${count} ${count === 1 ? "Reservierung" : "Reservierungen"}${
-                      isClosed ? ", geschlossen" : ""
+                      isClosed ? `, geschlossen${reason ? ` (${reason})` : ""}` : ""
                     }. Tag öffnen`}
-                    className="text-center py-2 border-r border-[var(--color-surface-container)] last:border-r-0 hover:bg-[var(--color-surface-container-low)] transition-colors cursor-pointer"
+                    // Top-aligned: a closed day has more lines than its neighbours.
+                    className="flex flex-col justify-start text-center py-2 border-r border-[var(--color-surface-container)] last:border-r-0 hover:bg-[var(--color-surface-container-low)] transition-colors cursor-pointer"
                   >
                     <span
                       className={cn(
@@ -241,12 +249,16 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
                     >
                       {d.getDate()}
                     </span>
-                    <span className="block h-4 text-[11px] leading-4 text-[var(--color-on-surface-variant)] truncate px-1">
-                      {count > 0 ? (
-                        `${count} Res.`
-                      ) : isClosed ? (
-                        <span className="italic">Geschlossen</span>
-                      ) : null}
+                    {/* A closed day keeps its count: staff may have entered
+                        parties, and they are drawn below like any other. */}
+                    <span className="block min-h-4 text-[11px] leading-4 text-[var(--color-on-surface-variant)] px-1">
+                      {count > 0 && <span className="block truncate">{count} Res.</span>}
+                      {isClosed && <span className="block truncate italic">Geschlossen</span>}
+                      {reason && (
+                        <span className="block truncate italic" title={reason}>
+                          {reason}
+                        </span>
+                      )}
                     </span>
                   </button>
                 );
@@ -263,12 +275,14 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
               {weekDates.map((d, dayIdx) => {
                 const dateStr = localDateStr(d);
                 const dayOfWeek = (d.getDay() + 6) % 7;
+                // No opening hours are drawn on a day entered as closed.
+                const dayShifts = closureOn(closures, dateStr) ? [] : shiftsByDay.get(dayOfWeek) || [];
                 return (
                   <DayColumn
                     key={dayIdx}
                     view="week"
                     placed={placeDay("week", resByDate.get(dateStr) || [], columnWidth)}
-                    shifts={shiftsByDay.get(dayOfWeek) || []}
+                    shifts={dayShifts}
                     axis={axis}
                     width={columnWidth}
                     isToday={dateStr === todayStr}

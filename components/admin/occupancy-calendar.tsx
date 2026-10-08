@@ -9,11 +9,13 @@ import { useAdminStore } from "@/lib/store";
 import { useRealtimeTick } from "@/lib/realtime-client";
 import type { ReservationStatus } from "@/lib/types";
 import { axisRange, tableLabel, timeToMinutes } from "@/lib/calendar-layout";
+import { closedLabel, closureOn, closureReason, closureSentence, closuresInRange } from "@/lib/calendar-closures";
 import {
   CalendarNav,
   Segmented,
   guestName,
   isDrawn,
+  useClosures,
   type CalendarReservation,
   type CalendarShift,
 } from "@/components/admin/calendar-parts";
@@ -118,6 +120,8 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [tables, setTables] = useState<OccTable[]>([]);
   const [loading, setLoading] = useState(true);
+  // Days entered as closed (a holiday, the company holiday).
+  const closures = useClosures();
 
   const { rangeStart, rangeEnd, rangeDays } = useMemo(() => {
     if (range === "day") {
@@ -334,6 +338,19 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
     (isToday ? "Heute · " : "") +
     `${rangeRes.length} Reservierungen · ${utilization}% ausgelastet`;
 
+  // What is closed in the shown range, as the other views say it. One day:
+  // the weekly rest day (no shift on that weekday, while the restaurant has
+  // shifts at all) or a day entered as closed, with its reason. Week and
+  // month: the entered closed days that fall into the range.
+  const closedNotes = useMemo(() => {
+    // The same day entered twice is said once.
+    if (range !== "day") return [...new Set(closuresInRange(closures, fromStr, toStr).map(closureSentence))];
+    const closure = closureOn(closures, fromStr);
+    if (closure) return [closedLabel(closureReason(closure))];
+    const active = shifts.filter((s) => s.isActive);
+    return active.length > 0 && !active.some((s) => s.dayOfWeek === dayOfWeek) ? [closedLabel(null)] : [];
+  }, [range, closures, fromStr, toStr, shifts, dayOfWeek]);
+
   // x-axis tick labels
   const ticks = useMemo<{ label: string; leftPct: number; align?: "start" | "end" | "center" }[]>(() => {
     if (range === "day") {
@@ -423,6 +440,11 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
                 <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
                   {summary}
                 </p>
+                {closedNotes.map((note) => (
+                  <p key={note} className="text-xs italic text-[var(--color-on-surface-variant)] mt-0.5 break-words">
+                    {note}
+                  </p>
+                ))}
               </div>
               <div className="flex items-center gap-4 text-xs text-[var(--color-on-surface-variant)]">
                 {(["confirmed", "seated", "pending"] as ReservationStatus[]).map(

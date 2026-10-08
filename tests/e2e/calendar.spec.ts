@@ -242,6 +242,63 @@ test("the closed weekday is marked in the week and in the month", async ({ page,
   await expect(page.getByRole("button", { name: /, geschlossen\. Tag öffnen$/ }).filter({ visible: true })).toHaveCount(rows);
 });
 
+test("a closed day says Geschlossen with its reason and keeps its reservations", async ({ page, context, issues }) => {
+  // Four views and a drawer: more steps than the usual test.
+  test.slow();
+  const home = await calendarWorld([{ time: "19:00", name: "Trotzdem", tables: [0] }]);
+  const restaurantId = home.restaurant.id;
+  const today = todayStr();
+  // Today is closed with a reason; the two days after it without one.
+  const [y, m, d] = today.split("-").map(Number);
+  const dayAfter = (n: number) => new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+  await db.insert(schema.restaurantClosures).values([
+    { restaurantId, startDate: today, endDate: today, note: "Betriebsausflug" },
+    { restaurantId, startDate: dayAfter(1), endDate: dayAfter(2) },
+  ]);
+  // A host reads the closed days like the manager who entered them.
+  const host = await createUser({ role: "host", restaurantId });
+  await loginAs(context, host.email, host.password);
+
+  await openCalendar(page, "Woche");
+  const todayHeader = page.locator('main [aria-current="date"]');
+  await expect(todayHeader).toHaveAccessibleName(/: 1 Reservierung, geschlossen \(Betriebsausflug\)\. Tag öffnen$/);
+  await expect(todayHeader).toContainText("1 Res.");
+  await expect(todayHeader).toContainText("Geschlossen");
+  await expect(todayHeader).toContainText("Betriebsausflug");
+  // The party staff entered for the closed day is drawn like any other.
+  await expect(page.getByRole("button", { name: /^19:00 Trotzdem Test/ })).toBeVisible();
+
+  await showView(page, "Monat");
+  const todayCell = page.locator('main [aria-current="date"]:visible');
+  await expect(todayCell).toHaveAccessibleName(/: 1 Reservierung, geschlossen \(Betriebsausflug\)\. Tag öffnen$/);
+  // The reason is written in the cell of that day, at every width.
+  await expect(page.locator("main").getByText("Betriebsausflug", { exact: true }).filter({ visible: true })).toHaveCount(1);
+
+  await showView(page, "Belegung");
+  await expect(page.getByText("Geschlossen: Betriebsausflug", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /19:00 · Trotzdem Test/ })).toHaveCount(1);
+
+  await showView(page, "Tag");
+  await expect(page.getByText("Geschlossen: Betriebsausflug", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 Reservierung · 2 Personen")).toBeVisible();
+  // Still usable: the entry opens the reservation.
+  await page.getByRole("button", { name: /^19:00 Trotzdem Test/ }).click();
+  const drawer = page.getByRole("dialog").filter({ hasText: "Trotzdem Test" });
+  await expect(drawer).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+
+  // The next day is closed without a reason: the word alone.
+  await page.getByRole("button", { name: "Nächster Tag" }).click();
+  await expect(page.locator("main .animate-spin")).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.locator("main").getByText("Geschlossen", { exact: true })).toBeVisible();
+  await expect(page.locator("main").getByText(/Betriebsausflug/)).toHaveCount(0);
+
+  await expectNoHorizontalOverflow(page);
+  // No failed request and no console error for a role that may not edit the hours.
+  expect(issues.all()).toEqual([]);
+});
+
 test("service gets the day plan and no buttons for what it may not do", async ({ page, context, issues }) => {
   const home = await calendarWorld([{ time: "19:00", name: "Heute", tables: [0] }]);
   const service = await createUser({ role: "service", restaurantId: home.restaurant.id });

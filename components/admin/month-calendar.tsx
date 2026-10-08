@@ -7,11 +7,13 @@ import { localDateStr, cn } from "@/lib/utils";
 import { todayAsLocalDate, todayStr as restaurantToday } from "@/lib/dates";
 import { useAdminStore } from "@/lib/store";
 import { useRealtimeTick } from "@/lib/realtime-client";
+import { closureOn, closureReason } from "@/lib/calendar-closures";
 import {
   CalendarNav,
   guestName,
   isDrawn,
   statusColor,
+  useClosures,
   type CalendarReservation,
   type CalendarShift,
 } from "@/components/admin/calendar-parts";
@@ -38,6 +40,8 @@ export function MonthCalendar({
   // null until the first answer: no day is called closed before the shifts are known.
   const [shifts, setShifts] = useState<CalendarShift[] | null>(null);
   const [loading, setLoading] = useState(true);
+  // Days entered as closed (a holiday, the company holiday).
+  const closures = useClosures();
 
   const year = date.getFullYear();
   const month = date.getMonth(); // 0-based
@@ -201,7 +205,11 @@ export function MonthCalendar({
                     const isToday = cell.dateStr === todayStr;
                     const dayReservations = resByDate.get(cell.dateStr) || [];
                     const count = dayReservations.length;
-                    const isClosed = openWeekdays ? !openWeekdays.has((cell.date.getDay() + 6) % 7) : false;
+                    // Closed: the weekly rest day, or a day entered as closed.
+                    const closure = closureOn(closures, cell.dateStr);
+                    const reason = closureReason(closure);
+                    const isClosed =
+                      !!closure || (openWeekdays ? !openWeekdays.has((cell.date.getDay() + 6) % 7) : false);
                     const dayNumber = cn(
                       "w-6 h-6 rounded-full flex items-center justify-center text-xs font-medium flex-shrink-0 transition-colors",
                       isToday
@@ -212,7 +220,7 @@ export function MonthCalendar({
                     );
                     const describe = `${dayNameFormat.format(cell.date)}: ${count} ${
                       count === 1 ? "Reservierung" : "Reservierungen"
-                    }${isClosed ? ", geschlossen" : ""}`;
+                    }${isClosed ? `, geschlossen${reason ? ` (${reason})` : ""}` : ""}`;
 
                     return (
                       <div
@@ -243,6 +251,11 @@ export function MonthCalendar({
                               Ruhetag
                             </span>
                           )}
+                          {reason && (
+                            <span className="max-w-full truncate text-[9px] leading-none italic text-[var(--color-outline)]">
+                              {reason}
+                            </span>
+                          )}
                         </button>
 
                         {/* Wide cell: the first reservations by name */}
@@ -263,6 +276,14 @@ export function MonthCalendar({
                               </span>
                             )}
                           </div>
+                          {reason && (
+                            <p
+                              className="-mt-0.5 mb-1 text-[9px] leading-tight italic text-[var(--color-outline)] truncate"
+                              title={reason}
+                            >
+                              {reason}
+                            </p>
+                          )}
 
                           {/* Reservation previews */}
                           <div className="flex-1 overflow-hidden flex flex-col gap-px">
