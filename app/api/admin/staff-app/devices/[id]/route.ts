@@ -1,3 +1,4 @@
+import { hasVisibleCharacter } from "@/lib/visible-text";
 import { db } from "@/lib/db";
 import { staffDevices, oauthTokens } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
@@ -108,7 +109,8 @@ export async function PATCH(
   if (body.name !== undefined) {
     // A device without a name cannot be told from the others in the list.
     const name = typeof body.name === "string" ? body.name.trim() : "";
-    if (name === "" || name.length > 100) {
+    // Nor can one whose name shows nothing (zero-width characters, V2M-D7).
+    if (name === "" || name.length > 100 || !hasVisibleCharacter(name)) {
       return validationError({ name: "Bitte geben Sie dem Gerät einen Namen mit höchstens 100 Zeichen." });
     }
     update.name = name;

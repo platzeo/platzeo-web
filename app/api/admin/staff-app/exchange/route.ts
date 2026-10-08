@@ -1,3 +1,4 @@
+import { hasVisibleCharacter } from "@/lib/visible-text";
 import { db } from "@/lib/db";
 import {
   staffLoginTokens,
@@ -31,10 +32,16 @@ const REPEAT_POLL_MS = 250;
 
 const INVALID = () => apiError("LOGIN_CODE_INVALID");
 
-/** A string field of the body: no control characters, cut to the column width. */
+/**
+ * A string field of the body: no control characters, cut to the column
+ * width. A value that shows nothing (only zero-width characters, V2M-D7)
+ * counts as not sent, so a device is never stored under an empty-looking
+ * name or model.
+ */
 function text(value: unknown, max: number): string {
   if (typeof value !== "string") return "";
-  return value.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, max);
+  const cleaned = value.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, max);
+  return hasVisibleCharacter(cleaned) ? cleaned : "";
 }
 
 /**

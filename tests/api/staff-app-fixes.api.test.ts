@@ -249,10 +249,19 @@ describe("managing a device", () => {
   it("a device cannot be renamed to nothing", async () => {
     const device = await pairDevice(world.members.host.user.id, world.a1.restaurant.id);
     const path = `/api/admin/staff-app/devices/${device.deviceId}`;
-    for (const name of ["", "   ", "x".repeat(101), 5]) {
+    // Nothing, blanks, too long, not text, and names that show nothing:
+    // zero-width space, joiner and word joiner, byte-order mark, soft
+    // hyphen, direction mark, Hangul filler (V2M-D7).
+    const invisible = ["​", "‍⁠", "﻿", "­", " ​ ​", "‎", "ㅤ"];
+    for (const name of ["", "   ", "x".repeat(101), 5, ...invisible]) {
       const res = await request(path, { method: "PATCH", jar: owner, json: { name } });
       expect(res.status, JSON.stringify(name)).toBe(400);
       expect(body<{ errors: Record<string, string> }>(res).errors.name).toContain("Namen");
+    }
+    // A joiner inside a real name, an emoji and another script are names.
+    for (const name of ["Tab​let", "\u{1F4F1}", "厨房"]) {
+      const res = await request(path, { method: "PATCH", jar: owner, json: { name } });
+      expect(res.status, JSON.stringify(name)).toBe(200);
     }
     const ok = await request(path, { method: "PATCH", jar: owner, json: { name: "  Tresen  " } });
     expect(ok.status, ok.body).toBe(200);
