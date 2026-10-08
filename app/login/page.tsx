@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { signIn, useSession } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -27,8 +27,14 @@ function LoginForm() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
 
+  // True while the form signs in: the submit handler leads on from there, and
+  // the effect below must not start a second navigation that aborts the
+  // first (AO2-11).
+  const submitting = useRef(false);
+
   // If already authenticated and there's a callbackUrl, redirect immediately
   useEffect(() => {
+    if (submitting.current) return;
     if (status === "authenticated" && session) {
       const callbackUrl = safeClientCallback(searchParams.get("callbackUrl"));
       if (callbackUrl) {
@@ -73,6 +79,7 @@ function LoginForm() {
     }
     setFieldErrors({});
     setLoading(true);
+    submitting.current = true;
 
     const result = await signIn("credentials", {
       email,
@@ -87,6 +94,7 @@ function LoginForm() {
       // sentence has to hold for both.
       setConfirmByMail(true);
       setLoading(false);
+      submitting.current = false;
       return;
     }
 
@@ -103,6 +111,7 @@ function LoginForm() {
             : `Zu viele Anmeldeversuche. Bitte versuchen Sie es in ${minutes} Minuten erneut.`,
       );
       setLoading(false);
+      submitting.current = false;
       return;
     }
 
