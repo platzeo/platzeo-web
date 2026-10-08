@@ -56,10 +56,11 @@ export async function PATCH(
     });
   }
 
+  // Both record the activity entry themselves (lib/platform/lock.ts).
   const result =
     body.status === "suspended"
-      ? await lockRestaurant(ctx, id, reason)
-      : await unlockRestaurant(ctx, id, reason || null);
+      ? await lockRestaurant({ by: ctx, restaurantId: id, reason })
+      : await unlockRestaurant({ by: ctx, restaurantId: id, note: reason || null });
 
   if (!result.ok) {
     // Leaving the archive takes a place in the plan again; that is what

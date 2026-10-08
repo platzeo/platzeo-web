@@ -33,8 +33,16 @@ export type LockResult =
   | { ok: true; restaurant: RestaurantRow; changed: boolean }
   | { ok: false; reason: "not_found" | "archived" };
 
-/** Lock a restaurant. `reason` is shown to its owner. */
-export async function lockRestaurant(by: EventBy, restaurantId: string, reason: string): Promise<LockResult> {
+/** Lock a restaurant. `reason` is shown to its owner; `by` is who locks it, for the activity entry. */
+export async function lockRestaurant({
+  by,
+  restaurantId,
+  reason,
+}: {
+  by: EventBy;
+  restaurantId: string;
+  reason: string;
+}): Promise<LockResult> {
   return db.transaction(async (tx): Promise<LockResult> => {
     const [before] = await tx.select().from(restaurants).where(eq(restaurants.id, restaurantId)).for("update");
     if (!before) return { ok: false, reason: "not_found" };
@@ -69,7 +77,15 @@ export async function lockRestaurant(by: EventBy, restaurantId: string, reason: 
  * Lift a lock. The restaurant returns to the status it had; `note` is the
  * platform's remark for the activity log and may be empty.
  */
-export async function unlockRestaurant(by: EventBy, restaurantId: string, note: string | null): Promise<LockResult> {
+export async function unlockRestaurant({
+  by,
+  restaurantId,
+  note,
+}: {
+  by: EventBy;
+  restaurantId: string;
+  note: string | null;
+}): Promise<LockResult> {
   // Read before the transaction: both only look at committed rows.
   const [info, setup] = await Promise.all([loadLockInfo(restaurantId), loadSetupState(restaurantId)]);
   return db.transaction(async (tx): Promise<LockResult> => {
