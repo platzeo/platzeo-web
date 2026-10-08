@@ -76,7 +76,17 @@ function LoginForm() {
     });
 
     if (result?.error) {
-      setError("Ungültige E-Mail oder Passwort.");
+      // Refused by the rate limit (lib/auth.ts), whatever the password was:
+      // say so, or the person keeps retyping a password that is right.
+      const wait = /^rate_limited_(\d+)$/.exec(result.code ?? "");
+      const minutes = wait ? Number(wait[1]) : 0;
+      setError(
+        !wait
+          ? "Ungültige E-Mail oder Passwort."
+          : minutes <= 1
+            ? "Zu viele Anmeldeversuche. Bitte versuchen Sie es in einer Minute erneut."
+            : `Zu viele Anmeldeversuche. Bitte versuchen Sie es in ${minutes} Minuten erneut.`,
+      );
       setLoading(false);
       return;
     }

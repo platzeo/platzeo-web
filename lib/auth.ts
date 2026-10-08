@@ -1,4 +1,4 @@
-import NextAuth from "next-auth";
+import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
@@ -98,6 +98,21 @@ async function defaultRestaurantId(userId: string): Promise<string | null> {
   return assignment?.restaurantId ?? null;
 }
 
+/**
+ * Thrown by `authorize` when a login is refused by the rate limit, whether
+ * or not the password was right. The login page reads the code and tells the
+ * person to wait; without it the refusal looks like a wrong password. The
+ * limits are counted before the account is looked up, so the code says
+ * nothing about whether the address has an account.
+ */
+class TooManyLoginAttempts extends CredentialsSignin {
+  constructor(retryAfterSeconds: number) {
+    super();
+    // Ends up in the redirect URL: `?error=CredentialsSignin&code=rate_limited_<minutes>`.
+    this.code = `rate_limited_${Math.max(1, Math.ceil(retryAfterSeconds / 60))}`;
+  }
+}
+
 
 export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
   pages: {
@@ -150,7 +165,10 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
           perAddress ? rateLimitDb(`login:pair:${ip}:${email}`, 10, 15 * 60_000) : { ok: true },
           rateLimitDb(`login:account:${email}`, 100, 60 * 60_000),
         ]);
-        if (!rlIp.ok || !rlPair.ok || !rlAccount.ok) return null;
+        if (!rlIp.ok || !rlPair.ok || !rlAccount.ok) {
+          const waits = [rlIp, rlPair, rlAccount].map((r) => ("retryAfter" in r ? Number(r.retryAfter) : 0));
+          throw new TooManyLoginAttempts(Math.max(...waits));
+        }
 
         const [user] = await db
           .select()
