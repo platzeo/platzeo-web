@@ -3,7 +3,19 @@ import { reservations, tables } from "@/lib/db/schema";
 import { eq, and, sql } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { todayStr } from "@/lib/dates";
+import { countOpenRequests } from "@/lib/open-requests";
 
+/**
+ * GET /api/admin/dashboard
+ *
+ * The figures of the day for the staff app's Start screen:
+ *
+ *   date           the restaurant's calendar day
+ *   reservations   today's reservations by status, and their covers
+ *   tables         the tables by status
+ *   openRequests   pending reservations dated today or later, the number the
+ *                  web admin shows (lib/open-requests.ts)
+ */
 export async function GET() {
   const ctx = await authorize("reservations.read");
   if (ctx instanceof Response) return ctx;
@@ -14,7 +26,7 @@ export async function GET() {
   const today = todayStr();
 
   // Run queries in parallel
-  const [reservationStats, tableStats] = await Promise.all([
+  const [reservationStats, tableStats, openRequests] = await Promise.all([
     // Today's reservation stats
     db
       .select({
@@ -46,11 +58,14 @@ export async function GET() {
       })
       .from(tables)
       .where(eq(tables.restaurantId, restaurantId)),
+
+    countOpenRequests(ctx),
   ]);
 
   return Response.json({
     date: today,
     reservations: reservationStats[0],
     tables: tableStats[0],
+    openRequests,
   });
 }

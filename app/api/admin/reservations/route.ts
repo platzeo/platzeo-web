@@ -40,6 +40,7 @@ import {
 } from "@/lib/guest-placeholder";
 import { matchesSearch, parseSearch } from "@/lib/search";
 import { isDateStr, todayStr } from "@/lib/dates";
+import { openRequestsWhere } from "@/lib/open-requests";
 import { appBaseUrl, generateSecureToken, hashToken } from "@/lib/security";
 import { sendBookingConfirmedEmail, sendBookingPendingEmail } from "@/lib/email";
 
@@ -141,24 +142,16 @@ const OPEN_REQUESTS_LIMIT = 500;
  * figure and the request filter of the list all read this one answer, so
  * they cannot disagree, and a request for next week is not overlooked
  * because nobody happened to open that day. Without `reservations.read_all`
- * the answer stays inside the day plan.
+ * the answer stays inside the day plan. The staff app gets the same number
+ * from the dashboard and the upcoming route (lib/open-requests.ts).
  */
 async function openRequests(ctx: RestaurantContext) {
-  const window = reservationWindow(ctx);
-  const today = todayStr();
   const rows = await db
     .select({ reservation: reservations, guest: guests, table: tablesSchema })
     .from(reservations)
     .leftJoin(guests, eq(reservations.guestId, guests.id))
     .leftJoin(tablesSchema, eq(reservations.tableId, tablesSchema.id))
-    .where(
-      and(
-        eq(reservations.restaurantId, ctx.restaurantId),
-        eq(reservations.status, "pending"),
-        gte(reservations.date, today),
-        ...(window ? [gte(reservations.date, window.from), lte(reservations.date, window.to)] : []),
-      ),
-    )
+    .where(openRequestsWhere(ctx))
     .orderBy(reservations.date, reservations.time, reservations.createdAt)
     .limit(OPEN_REQUESTS_LIMIT);
   return Response.json(
