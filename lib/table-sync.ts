@@ -16,8 +16,9 @@ type Conn = Tx | typeof db;
 /**
  * After a reservation was created, changed or ended: occupy the tables a
  * seated reservation uses, free the ones it left. A table stays occupied
- * while another seated party of the same day is still at it, and a table in
- * maintenance or marked `reserved` by hand is left alone.
+ * while another seated party is still at it, on whatever day that visit
+ * began (a walk-in of the evening before still sits there after midnight),
+ * and a table in maintenance or marked `reserved` by hand is left alone.
  *
  * Returns true when a table status changed (the floor plan should refresh).
  */
@@ -59,7 +60,6 @@ export async function syncTablesForReservation(
       .where(
         and(
           eq(reservations.restaurantId, restaurantId),
-          eq(reservations.date, before.date),
           eq(reservations.status, "seated"),
           ne(reservations.id, before.id),
         ),

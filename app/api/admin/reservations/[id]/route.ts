@@ -39,6 +39,7 @@ import {
   tableBlockMessage,
 } from "@/lib/table-state";
 import { syncTablesForReservation } from "@/lib/table-sync";
+import { seatedSinceLabel } from "@/lib/seated-now";
 import { isPlaceholderEmail } from "@/lib/guest-placeholder";
 import { guestLangOf, withGuestLang } from "@/lib/guest-language";
 import { isDateStr } from "@/lib/dates";
@@ -347,11 +348,14 @@ export async function PATCH(
       }
 
       // Two parties cannot sit at one table: whoever is seated there has to
-      // be completed (or the guest seated elsewhere) first.
+      // be completed (or the guest seated elsewhere) first. Whoever is
+      // seated counts, on whatever day that visit began: a walk-in of the
+      // evening before still sits there after midnight (S2VP-10).
       if (becomesSeated && nextTableIds.length > 0) {
         const others = await tx
           .select({
             id: reservations.id,
+            date: reservations.date,
             tableId: reservations.tableId,
             combinedTableIds: reservations.combinedTableIds,
             time: reservations.time,
@@ -363,7 +367,6 @@ export async function PATCH(
           .where(
             and(
               eq(reservations.restaurantId, restaurantId),
-              eq(reservations.date, nextDate),
               eq(reservations.status, "seated"),
               ne(reservations.id, id),
             ),
@@ -373,7 +376,7 @@ export async function PATCH(
           if (!shared) continue;
           const who = [other.firstName, other.lastName].filter(Boolean).join(" ") || "eine andere Gruppe";
           throw new BookingConflictError(
-            `An Tisch ${tableById.get(shared)?.name ?? ""} sitzt noch ${who} (seit ${other.time.slice(0, 5)} Uhr). Bitte zuerst abschließen oder einen anderen Tisch wählen.`,
+            `An Tisch ${tableById.get(shared)?.name ?? ""} sitzt noch ${who} (seit ${seatedSinceLabel(other)}). Bitte zuerst abschließen oder einen anderen Tisch wählen.`,
           );
         }
       }
