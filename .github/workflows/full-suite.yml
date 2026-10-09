@@ -1,0 +1,58 @@
+name: Full suite
+
+# Everything `npm test` runs locally: type check, lint, unit, then the API
+# and browser suites against a production build with Postgres 18 and Mailpit
+# from dev/docker-compose.yml. About half an hour. Nightly, and by hand from
+# the Actions tab.
+
+on:
+  schedule:
+    - cron: "30 1 * * *" # 01:30 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: full-suite
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      CI: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Start Postgres and Mailpit
+        run: node scripts/local.mjs up
+
+      - name: Install the browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Run every suite
+        run: npm test
+
+      - name: Keep the reports of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-output
+          path: |
+            tests/.output/**/*.json
+            tests/.output/server/*.log
+            tests/.output/e2e-results/**/*.png
+            tests/.output/e2e-results/**/error-context.md
+          retention-days: 7
+          if-no-files-found: ignore

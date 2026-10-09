@@ -1,0 +1,140 @@
+name: Deploy
+
+# Deploys master to production. Started by hand only (Actions tab, "Run
+# workflow"); nothing here runs on a push.
+#
+# Same steps as deploy.ps1 on the owner's machine: build here, upload the
+# build with rsync, install production dependencies on the server, apply the
+# SQL migrations, restart the service, wait for the health check.
+#
+# Needs in the repository settings:
+#   secret   DEPLOY_SSH_KEY      private key of the deploy user on the server
+#   secret   DEPLOY_KNOWN_HOSTS  the server's host key lines (ssh-keyscan)
+#   variable DEPLOY_HOST         server address
+#   variable DEPLOY_USER         SSH user (may sudo)
+#
+# What this does NOT do, and deploy day still needs a person for: a dump of
+# the database and a trial of new migrations on a copy before a deploy that
+# changes existing rows (see DEPLOY.md).
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "deploy" to deploy master to production'
+        required: true
+        type: string
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  REMOTE_APP: /opt/platzeo/web
+
+jobs:
+  deploy:
+    if: ${{ inputs.confirm == 'deploy' && github.ref == 'refs/heads/master' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      # Webpack, not Turbopack: Turbopack breaks every route that imports sharp.
+      - name: Build
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+
+      - name: Set up SSH
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+
+      # --delete removes whatever exists only on the server, so every path
+      # that holds server-only state is excluded. Keep this list in step with
+      # deploy.ps1: uploads of restaurants, the staff app's APK, env files.
+      - name: Upload
+        run: |
+          rsync -az --delete \
+            --rsync-path='sudo rsync' \
+            --chown='platzeo:platzeo' \
+            --exclude='.git' \
+            --exclude='.github' \
+            --exclude='node_modules' \
+            --exclude='.next/cache' \
+            --exclude='.next/dev' \
+            --exclude='.env' \
+            --exclude='.env.*' \
+            --exclude='/dev' \
+            --exclude='/tests' \
+            --exclude='/test-results' \
+            --exclude='/playwright-report' \
+            --exclude='/vitest.config.ts' \
+            --exclude='/playwright.config.ts' \
+            --exclude='/scripts/test-*.mjs' \
+            --exclude='public/uploads' \
+            --exclude='public/platzeo-staff*.apk' \
+            -e "ssh -i $HOME/.ssh/deploy_key" \
+            ./ "$DEPLOY_USER@$DEPLOY_HOST:$REMOTE_APP/"
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+
+      - name: Install dependencies on the server
+        run: ssh -i ~/.ssh/deploy_key "$DEPLOY_USER@$DEPLOY_HOST" "sudo -u platzeo bash -c 'cd $REMOTE_APP && HOME=/opt/platzeo npm ci --omit=dev'"
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+
+      - name: Apply SQL migrations
+        run: ssh -i ~/.ssh/deploy_key "$DEPLOY_USER@$DEPLOY_HOST" "sudo -u platzeo bash $REMOTE_APP/scripts/run-migrations.sh"
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+
+      - name: Restart the service
+        run: ssh -i ~/.ssh/deploy_key "$DEPLOY_USER@$DEPLOY_HOST" "sudo systemctl restart platzeo"
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+
+      # The app listens on [::1]:3600. /api/health runs a query through the
+      # app's pool, so a green answer means it boots and reaches Postgres.
+      - name: Wait for the health check
+        run: |
+          ssh -i ~/.ssh/deploy_key "$DEPLOY_USER@$DEPLOY_HOST" '
+            for i in $(seq 1 30); do
+              if curl -fsS --max-time 5 "http://[::1]:3600/api/health" >/dev/null; then echo healthy; exit 0; fi
+              sleep 2
+            done
+            echo "health check timed out"
+            sudo journalctl -u platzeo -n 40 --no-pager
+            exit 1'
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+
+      - name: Remove the key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
