@@ -83,8 +83,9 @@ export async function GET(
     )
     .limit(1);
 
-  // Outside the day plan a reservation is answered like a missing one.
-  if (!row || !canSeeReservationDate(ctx, row.reservation.date)) {
+  // Outside the day plan a reservation is answered like a missing one. A
+  // party that is still seated is part of the present, whatever its date.
+  if (!row || !(row.reservation.status === "seated" || canSeeReservationDate(ctx, row.reservation.date))) {
     return notFound(RESERVATION_NOT_FOUND);
   }
 
@@ -152,8 +153,10 @@ export async function PATCH(
     .from(reservations)
     .where(and(eq(reservations.id, id), eq(reservations.restaurantId, restaurantId)))
     .limit(1);
-  // Outside the day plan a reservation is answered like a missing one.
-  if (!existing || !canSeeReservationDate(ctx, existing.date)) {
+  // Outside the day plan a reservation is answered like a missing one. A
+  // party that is still seated can be completed by whoever works the floor,
+  // also the morning after (lib/seated-now.ts).
+  if (!existing || !(existing.status === "seated" || canSeeReservationDate(ctx, existing.date))) {
     return notFound(RESERVATION_NOT_FOUND);
   }
 

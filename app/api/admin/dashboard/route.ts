@@ -13,6 +13,11 @@ import { countOpenRequests } from "@/lib/open-requests";
  *   date           the restaurant's calendar day
  *   reservations   today's reservations by status, and their covers
  *   tables         the tables by status
+ *   inHouse        every party that is seated right now, whatever date its
+ *                  reservation carries: `parties`, `covers`, and of those
+ *                  parties `fromEarlierDays` (a service that runs past
+ *                  midnight; see lib/seated-now.ts). `reservations.seated`
+ *                  counts today's only.
  *   openRequests   pending reservations dated today or later, the number the
  *                  web admin shows (lib/open-requests.ts)
  */
@@ -26,7 +31,7 @@ export async function GET() {
   const today = todayStr();
 
   // Run queries in parallel
-  const [reservationStats, tableStats, openRequests] = await Promise.all([
+  const [reservationStats, tableStats, seatedStats, openRequests] = await Promise.all([
     // Today's reservation stats
     db
       .select({
@@ -59,6 +64,16 @@ export async function GET() {
       .from(tables)
       .where(eq(tables.restaurantId, restaurantId)),
 
+    // Who is in the house: seated is seated, on whatever day the visit began.
+    db
+      .select({
+        parties: sql<number>`count(*)::int`,
+        covers: sql<number>`coalesce(sum(${reservations.partySize})::int, 0)`,
+        fromEarlierDays: sql<number>`count(*) filter (where ${reservations.date} < ${today}::date)::int`,
+      })
+      .from(reservations)
+      .where(and(eq(reservations.restaurantId, restaurantId), eq(reservations.status, "seated"))),
+
     countOpenRequests(ctx),
   ]);
 
@@ -66,6 +81,7 @@ export async function GET() {
     date: today,
     reservations: reservationStats[0],
     tables: tableStats[0],
+    inHouse: seatedStats[0] ?? { parties: 0, covers: 0, fromEarlierDays: 0 },
     openRequests,
   });
 }

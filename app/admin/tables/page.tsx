@@ -7,7 +7,8 @@ import { AdminHeader, QuickAddButton, QuickWalkInButton } from "@/components/adm
 import { Button } from "@/components/ui/button";
 import { useAccess } from "@/components/access-provider";
 import { adminErrorMessage } from "@/lib/admin-errors";
-import { minuteOfDayInTz, todayStr } from "@/lib/dates";
+import { todayStr } from "@/lib/dates";
+import { overtimeMinutes, seatedNow, seatedSinceLabel } from "@/lib/seated-now";
 import { reservationTableIds } from "@/lib/table-state";
 import { tableFreedNotice } from "@/lib/table-freed-notice";
 import { guestName, personsLabel } from "@/components/admin/reservation-format";
@@ -141,6 +142,7 @@ export default function TablesPage() {
     tags,
     resources,
     reservations,
+    stillSeated,
     reservationsError,
     refetchReservations,
     refetchTables,
@@ -168,13 +170,14 @@ export default function TablesPage() {
 
   // Who sits at a table and for how long over the planned time, for the
   // cards of the list view. Follows the clock of the restaurant.
-  const [nowMinutes, setNowMinutes] = useState(() => minuteOfDayInTz(new Date()));
+  const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const id = window.setInterval(() => setNowMinutes(minuteOfDayInTz(new Date())), 30_000);
+    const id = window.setInterval(() => setNow(new Date()), 30_000);
     return () => window.clearInterval(id);
   }, []);
-  const today = todayStr();
-  const seatedToday = reservations.filter((r) => r.status === "seated" && r.date === today);
+  // Seated is seated: the parties of today and the ones still at their
+  // tables from the evening before (a service that runs past midnight).
+  const seatedParties = seatedNow([...stillSeated, ...reservations], now);
   const [retrying, setRetrying] = useState(false);
   async function retryReservations() {
     if (retrying) return;
@@ -387,14 +390,9 @@ export default function TablesPage() {
             <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
               {filteredTables.map((table) => {
                 const hasCombinable = table.combinableWith.length > 0;
-                const seated = seatedToday
-                  .filter((r) => reservationTableIds(r).includes(table.id))
-                  .sort((a, b) => a.time.localeCompare(b.time));
+                const seated = seatedParties.filter((r) => reservationTableIds(r).includes(table.id));
                 const party = seated[0];
-                const [startH, startM] = party ? party.time.split(":").map(Number) : [0, 0];
-                const over = party
-                  ? Math.max(0, nowMinutes - (startH * 60 + startM + (party.durationMinutes || 90)))
-                  : 0;
+                const over = party ? overtimeMinutes(party, now) : 0;
                 const combinableNames = hasCombinable
                   ? table.combinableWith
                       .map((id) => tables.find((t) => t.id === id)?.name)
@@ -468,7 +466,7 @@ export default function TablesPage() {
 
                     {party && (
                       <p className="text-xs text-[var(--color-on-surface)] break-words">
-                        {guestName(party)}, {personsLabel(party.partySize)}, seit {party.time} Uhr
+                        {guestName(party)}, {personsLabel(party.partySize)}, seit {seatedSinceLabel(party, now)}
                         {seated.length > 1 ? ` (und ${seated.length - 1} weitere)` : ""}
                       </p>
                     )}

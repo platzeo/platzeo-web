@@ -13,6 +13,7 @@ import { DECLINED_LABEL } from "@/lib/reservation-status";
 import {
   SOURCE_LABELS,
   germanDate,
+  germanDayMonth,
   guestName,
   personsLabel,
   tableNames,
@@ -21,7 +22,8 @@ import { useRealtimeTick } from "@/lib/realtime-client";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { restaurantOrigin } from "@/lib/restaurant-url";
-import { minuteOfDayInTz, todayStr, zonedDateTime } from "@/lib/dates";
+import { addDaysStr, todayStr, zonedDateTime } from "@/lib/dates";
+import { overtimeMinutes, seatedNow } from "@/lib/seated-now";
 
 function isLate(date: string, time: string, status: string): boolean {
   if (
@@ -40,36 +42,26 @@ function isLate(date: string, time: string, status: string): boolean {
   return zonedDateTime(date, hhmm).getTime() < Date.now();
 }
 
-/**
- * Minutes a seated party has stayed beyond its planned duration, or 0.
- * Only for today: `nowMinutes` is the restaurant's minute of the day.
- */
-function overtimeMinutes(r: Reservation, nowMinutes: number): number {
-  if (r.status !== "seated" || r.date !== todayStr()) return 0;
-  const [h, m] = r.time.split(":").map(Number);
-  const plannedEnd = h * 60 + m + (r.durationMinutes || 90);
-  return Math.max(0, nowMinutes - plannedEnd);
-}
-
 /** One reservation in the dashboard lists: time, who, what, status. */
 function ReservationRow({
   reservation,
   when,
   whenWidth,
   tables,
-  nowMinutes,
+  now,
   onOpen,
 }: {
   reservation: Reservation;
   when: React.ReactNode;
   whenWidth: string;
   tables: Table[];
-  nowMinutes: number;
+  /** The clock the hints follow; a party of yesterday evening can still be seated. */
+  now: Date;
   onOpen: (id: string) => void;
 }) {
   const table = tableNames(reservation, tables);
   const late = isLate(reservation.date, reservation.time, reservation.status);
-  const over = overtimeMinutes(reservation, nowMinutes);
+  const over = overtimeMinutes(reservation, now);
   return (
     <button
       type="button"
@@ -217,6 +209,7 @@ export default function DashboardPage() {
     error,
     reservationsError,
     reservationsLoaded,
+    stillSeated,
     refetchReservations,
     openRequests,
     openRequestsError,
@@ -231,9 +224,9 @@ export default function DashboardPage() {
   const [upcomingRetrying, setUpcomingRetrying] = useState(false);
 
   // "Verspätet" and the overtime hint follow the clock: look again every minute.
-  const [nowMinutes, setNowMinutes] = useState(() => minuteOfDayInTz(new Date()));
+  const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const id = window.setInterval(() => setNowMinutes(minuteOfDayInTz(new Date())), 30_000);
+    const id = window.setInterval(() => setNow(new Date()), 30_000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -282,7 +275,13 @@ export default function DashboardPage() {
         ? "für heute, warten auf Bestätigung"
         : `${openToday} für heute, ${openLater} für später`;
 
-  const sorted = [...reservations].sort((a, b) => a.time.localeCompare(b.time));
+  // The parties still at their tables from the evening before come first: a
+  // service that runs past midnight has not ended because the date changed.
+  const sorted = [
+    ...seatedNow(stillSeated, now),
+    ...[...reservations].sort((a, b) => a.time.localeCompare(b.time)),
+  ];
+  const yesterday = addDaysStr(todayStr(), -1);
 
   // A day whose list did not arrive is not a day with 0 reservations: the
   // figures say so instead of counting an empty list.
@@ -388,10 +387,19 @@ export default function DashboardPage() {
                   <li key={reservation.id} className="border-b border-[var(--color-surface-container-low)] last:border-0">
                     <ReservationRow
                       reservation={reservation}
-                      when={<span className="font-display text-sm font-semibold text-[var(--color-on-surface)]">{reservation.time}</span>}
+                      when={
+                        <>
+                          <span className="block font-display text-sm font-semibold text-[var(--color-on-surface)]">{reservation.time}</span>
+                          {reservation.date < todayStr() && (
+                            <span className="block text-xs text-[var(--color-on-surface-variant)]">
+                              {reservation.date === yesterday ? "gestern" : germanDayMonth(reservation.date)}
+                            </span>
+                          )}
+                        </>
+                      }
                       whenWidth="w-12"
                       tables={tables}
-                      nowMinutes={nowMinutes}
+                      now={now}
                       onOpen={openReservationDetail}
                     />
                   </li>
@@ -456,7 +464,7 @@ export default function DashboardPage() {
                       }
                       whenWidth="w-[4.75rem]"
                       tables={tables}
-                      nowMinutes={nowMinutes}
+                      now={now}
                       onOpen={openReservationDetail}
                     />
                   </li>

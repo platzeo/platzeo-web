@@ -7,7 +7,7 @@ import {
   restaurants,
   reservationManageTokens,
 } from "@/lib/db/schema";
-import { eq, and, sql, inArray, getTableColumns, gt, gte, lte, desc } from "drizzle-orm";
+import { eq, and, or, sql, inArray, getTableColumns, gt, gte, lt, lte, desc } from "drizzle-orm";
 import { authorize, type RestaurantContext } from "@/lib/permissions/authorize";
 import { withMailFlag } from "@/lib/reservation-guest-mail";
 import { apiError, fieldErrors, readJson, validationError } from "@/lib/api-errors";
@@ -212,6 +212,22 @@ export async function GET(request: NextRequest) {
     return Response.json([]);
   }
 
+  // `include=seated` with today's date: the day's list and, with it, every
+  // party that is still seated from an earlier day. A service that runs past
+  // midnight has guests at its tables whose reservation is dated yesterday;
+  // they are in the house until their visit is completed, at 00:14 and at
+  // 06:10 alike (lib/seated-now.ts). Each row carries its own `date`, so the
+  // caller can tell them apart. For any other day the parameter does
+  // nothing: nobody is seated "still" on a day that is not today.
+  const include = request.nextUrl.searchParams.get("include");
+  if (include !== null && include !== "seated") {
+    return apiError("INVALID_PARAMETER", {
+      error: "Für include ist nur der Wert „seated“ möglich.",
+      parameter: "include",
+    });
+  }
+  const withStillSeated = include === "seated" && date === todayStr();
+
   const rows = await db
     .select({
       reservation: reservations,
@@ -224,10 +240,16 @@ export async function GET(request: NextRequest) {
     .where(
       and(
         eq(reservations.restaurantId, restaurantId),
-        eq(reservations.date, date),
+        withStillSeated
+          ? or(
+              eq(reservations.date, date),
+              and(eq(reservations.status, "seated"), lt(reservations.date, date)),
+            )
+          : eq(reservations.date, date),
       ),
     )
-    .orderBy(reservations.time);
+    // The parties of earlier days first, then the day by time.
+    .orderBy(reservations.date, reservations.time);
 
   const requestKinds = await cancelledRequestsAmong(restaurantId, rows.map((r) => r.reservation));
   const result = rows.map((r) => ({

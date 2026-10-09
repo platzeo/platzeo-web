@@ -31,6 +31,7 @@ import { adminErrorMessage } from "./admin-errors";
 import type { CompletedVisit } from "./table-freed-notice";
 import { useAccess } from "@/components/access-provider";
 import { todayStr } from "./dates";
+import { splitDayList } from "./seated-now";
 import { migrateFloorPlanElements } from "./floor-plan-migrate";
 import { useRealtime } from "./realtime-client";
 
@@ -103,6 +104,13 @@ interface AdminStore {
   reservationsError: string | null;
   /** The reservations of the selected day have been loaded at least once. */
   reservationsLoaded: boolean;
+  /**
+   * Parties that are still seated from an earlier day, while the selected
+   * day is today: guests of a service that runs past midnight. They are not
+   * in `reservations` (that is the day's own list) and they are still at
+   * their tables (lib/seated-now.ts).
+   */
+  stillSeated: Reservation[];
   refetchReservations: () => Promise<void>;
   /**
    * Every request that waits for an answer, for today and every later day,
@@ -280,6 +288,7 @@ export function mapApiReservation(
 export function AdminProvider({ children }: { children: React.ReactNode }) {
   const { can } = useAccess();
   const [reservations, setReservations] = useState<Reservation[]>([]);
+  const [stillSeated, setStillSeated] = useState<Reservation[]>([]);
   const [tables, setTables] = useState<Table[]>([]);
   const [resources, setResources] = useState<Resource[]>([]);
   const [areas, setAreas] = useState<Area[]>([]);
@@ -383,17 +392,23 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       setReservationsError(null);
       setReservationsLoaded(false);
       try {
-        const data = await api.admin.getReservations(selectedDate);
+        const data = await api.admin.getReservations(selectedDate, {
+          withSeated: selectedDate === todayStr(),
+        });
         if (!cancelled) {
-          setReservations(
+          const day = splitDayList(
             (data || []).map((r) => mapReservation(r, areaMapRef.current)),
+            selectedDate,
           );
+          setReservations(day.ofDay);
+          setStillSeated(day.stillSeated);
           setReservationsLoaded(true);
         }
       } catch (err: unknown) {
         // An empty list would look like a day without reservations.
         if (!cancelled) {
           setReservations([]);
+          setStillSeated([]);
           setReservationsError(
             adminErrorMessage(err, "Die Reservierungen konnten nicht geladen werden."),
           );
@@ -436,10 +451,15 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const refetchReservations = useCallback(async () => {
     void refetchOpenRequests();
     try {
-      const data = await api.admin.getReservations(selectedDate);
-      setReservations(
+      const data = await api.admin.getReservations(selectedDate, {
+        withSeated: selectedDate === todayStr(),
+      });
+      const day = splitDayList(
         (data || []).map((r) => mapReservation(r, areaMapRef.current)),
+        selectedDate,
       );
+      setReservations(day.ofDay);
+      setStillSeated(day.stillSeated);
       setReservationsError(null);
       setReservationsLoaded(true);
     } catch {
@@ -877,6 +897,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         error,
         reservationsError,
         reservationsLoaded,
+        stillSeated,
         refetchReservations,
         openRequests,
         openRequestsError,

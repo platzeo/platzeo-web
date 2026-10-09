@@ -21,7 +21,8 @@ import { adminErrorMessage } from "@/lib/admin-errors";
 import { ErrorLine } from "@/components/admin/error-line";
 import type { Table, TableStatus, Reservation } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { minuteOfDayInTz, timeStrInTz, todayStr } from "@/lib/dates";
+import { timeStrInTz } from "@/lib/dates";
+import { overtimeMinutes, seatedNow, seatedSinceLabel } from "@/lib/seated-now";
 import { reservationTableIds } from "@/lib/table-state";
 import { tableFreedNotice } from "@/lib/table-freed-notice";
 import { guestName, personsLabel, tableNames } from "@/components/admin/reservation-format";
@@ -59,6 +60,7 @@ interface Props {
 export function TableInfoPanel({ table, onClose }: Props) {
   const {
     reservations,
+    stillSeated,
     reservationsError,
     reservationsLoaded,
     refetchReservations,
@@ -95,19 +97,24 @@ export function TableInfoPanel({ table, onClose }: Props) {
 
   // Everybody who sits at this table (alone or as part of a combination)
   // and the next party due. The store holds the selected day; the tables
-  // page keeps that on today.
+  // page keeps that on today. A party still seated from the evening before
+  // sits here as well (lib/seated-now.ts): without it "Frei" would close a
+  // visit this panel never named.
   const partition = useMemo(() => {
     if (!table) return { seated: [] as Reservation[], next: null as Reservation | null };
     const now = currentHHMM();
     const forTable = reservations
       .filter((r) => reservationTableIds(r).includes(table.id))
       .sort((a, b) => a.time.localeCompare(b.time));
-    const seated = forTable.filter((r) => r.status === "seated");
+    const seated = seatedNow([
+      ...stillSeated.filter((r) => reservationTableIds(r).includes(table.id)),
+      ...forTable,
+    ]);
     const next = forTable.find(
       (r) => (r.status === "confirmed" || r.status === "pending") && r.time >= now,
     ) ?? null;
     return { seated, next };
-  }, [table, reservations]);
+  }, [table, reservations, stillSeated]);
 
   async function setStatus(status: TableStatus) {
     if (!table || busy) return;
@@ -380,13 +387,6 @@ function DetailRow({
   );
 }
 
-/** Minutes a seated party of today has stayed beyond its planned time. */
-function overtime(reservation: Reservation): number {
-  if (reservation.status !== "seated" || reservation.date !== todayStr()) return 0;
-  const [h, m] = reservation.time.split(":").map(Number);
-  return Math.max(0, minuteOfDayInTz(new Date()) - (h * 60 + m + (reservation.durationMinutes || 90)));
-}
-
 function ReservationRow({
   label,
   reservation,
@@ -401,7 +401,7 @@ function ReservationRow({
   onOpen: () => void;
 }) {
   const name = guestName(reservation);
-  const over = overtime(reservation);
+  const over = overtimeMinutes(reservation);
   const combined = reservation.combinedTableIds.length > 1 ? tableNames(reservation, tables) : "";
   return (
     <button
@@ -425,7 +425,9 @@ function ReservationRow({
       <div className="flex items-center gap-3 mt-1 text-xs text-[var(--color-on-surface-variant)]">
         <span className="inline-flex items-center gap-1">
           <Clock className="w-3 h-3" />
-          {reservation.time}
+          {reservation.status === "seated"
+            ? seatedSinceLabel(reservation).replace(/ Uhr$/, "")
+            : reservation.time}
         </span>
         <span className="inline-flex items-center gap-1">
           <Users className="w-3 h-3" />

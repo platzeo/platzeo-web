@@ -149,8 +149,14 @@ export const api = {
         method: "PUT",
         body: JSON.stringify(data),
       }),
-    getReservations: (date: string) =>
-      request<AdminReservation[]>(`/api/admin/reservations?date=${date}`),
+    /**
+     * The reservations of a day. `withSeated` (for today): also every party
+     * that is still seated from an earlier day (lib/seated-now.ts).
+     */
+    getReservations: (date: string, opts: { withSeated?: boolean } = {}) =>
+      request<AdminReservation[]>(
+        `/api/admin/reservations?date=${date}${opts.withSeated ? "&include=seated" : ""}`,
+      ),
     /** Every open request for today or later, the earliest visit first. */
     getOpenRequests: () => request<AdminReservation[]>("/api/admin/reservations?requests=open"),
     /** Reservations of any day whose guest matches `query`. */
