@@ -68,17 +68,22 @@ export async function ensureLoyaltyProgram(restaurantId: string): Promise<Progra
   if (existing) return existing;
 
   // Two requests can get here together (the page loads programme, cards and
-  // rewards at once). The unique index on the restaurant decides; the loser
-  // reads the winner's row instead of failing with a 500.
-  const [created] = await db
-    .insert(loyaltyPrograms)
-    .values(await newProgramValues(restaurantId))
-    .onConflictDoNothing({ target: loyaltyPrograms.restaurantId })
-    .returning();
-  if (created) return created;
-  const raced = await findLoyaltyProgram(restaurantId);
-  if (!raced) throw new Error("Loyalty programme lookup failed after insert");
-  return raced;
+  // rewards at once). Both rows carry the same restaurant and the same
+  // generated slug, and either unique index may be the one that reports the
+  // clash, so no index is named: the loser reads the winner's row instead of
+  // failing with a 500. A slug taken by another restaurant in the meantime
+  // leaves no row to read; the next round draws a new slug.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const [created] = await db
+      .insert(loyaltyPrograms)
+      .values(await newProgramValues(restaurantId))
+      .onConflictDoNothing()
+      .returning();
+    if (created) return created;
+    const raced = await findLoyaltyProgram(restaurantId);
+    if (raced) return raced;
+  }
+  throw new Error("Loyalty programme lookup failed after insert");
 }
 
 class ProgramPreview extends Error {
@@ -106,7 +111,7 @@ export async function readLoyaltyProgram(restaurantId: string): Promise<ProgramR
       const [row] = await tx
         .insert(loyaltyPrograms)
         .values(values)
-        .onConflictDoNothing({ target: loyaltyPrograms.restaurantId })
+        .onConflictDoNothing()
         .returning();
       // Throwing rolls the insert back; the row travels out with the error.
       if (row) throw new ProgramPreview(row);

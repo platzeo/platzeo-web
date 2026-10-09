@@ -825,10 +825,12 @@ describe("smaller things", () => {
     // The first save by somebody who may creates the row; two at once do not clash.
     const owner = await createUser({ role: "restaurant_owner", restaurantId: restaurant.id });
     const ownerJar = await login(owner.email, owner.password);
-    const saves = await Promise.all([
-      request("/api/admin/loyalty/program", { method: "PUT", jar: ownerJar, json: { rewardTitle: "Ein Kaffee" } }),
-      request("/api/admin/loyalty/program", { method: "PUT", jar: ownerJar, json: { rewardTitle: "Ein Kaffee" } }),
-    ]);
+    // Eight, not two: both unique indexes of the table can report the clash.
+    const saves = await Promise.all(
+      Array.from({ length: 8 }, () =>
+        request("/api/admin/loyalty/program", { method: "PUT", jar: ownerJar, json: { rewardTitle: "Ein Kaffee" } }),
+      ),
+    );
     expect(saves.every((s) => s.status < 500), saves.map((s) => `${s.status} ${s.body}`).join(" | ")).toBe(true);
     expect(await programmes()).toHaveLength(1);
   });
