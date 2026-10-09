@@ -49,6 +49,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-output
+          # tests/.output starts with a dot; without this nothing is uploaded.
+          include-hidden-files: true
           path: |
             tests/.output/**/*.json
             tests/.output/server/*.log

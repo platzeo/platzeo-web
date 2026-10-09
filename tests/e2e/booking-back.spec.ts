@@ -110,9 +110,17 @@ test("the sign-up dialog of an event closes with Escape and with Back, and names
   await expect(closed.getByRole("button")).toHaveCount(0);
   // The long word wraps; the footer ends the page (AC-217, AC-229).
   await expectNoHorizontalOverflow(page);
-  const footerTop = await page.locator("footer").evaluate((el) => el.getBoundingClientRect().top);
-  const lastCardBottom = await closed.evaluate((el) => el.getBoundingClientRect().bottom);
-  expect(footerTop).toBeGreaterThanOrEqual(lastCardBottom);
+  // Both edges are read in one step and the check waits for the page to
+  // settle: two separate reads compared a footer from before a late layout
+  // with a card from after it.
+  await expect
+    .poll(() =>
+      closed.evaluate((card) => {
+        const footer = document.querySelector("footer");
+        return footer ? footer.getBoundingClientRect().top - card.getBoundingClientRect().bottom : -1;
+      }),
+    )
+    .toBeGreaterThanOrEqual(0);
 
   // Escape closes and gives the focus back.
   const signUp = open.getByRole("button", { name: "Anmelden", exact: true });
