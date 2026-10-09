@@ -20,7 +20,7 @@
  *   period end (`pending_plan`). Past due: 14 days of service from the first
  *   failure, kept across further events.
  */
-import { and, eq, gte, inArray } from "drizzle-orm";
+import { and, asc, eq, gte, inArray } from "drizzle-orm";
 import type Stripe from "stripe";
 import { organisations, restaurants, stripeObjects } from "@/lib/db/schema";
 import type { BillingMailContext, BillingMailKind } from "@/lib/email/billing-templates";
@@ -556,6 +556,8 @@ export async function downgradeAppliedEffect(
             .select({ name: restaurants.name })
             .from(restaurants)
             .where(inArray(restaurants.id, [...overRestaurantIds]))
+            // The order the limit was applied in, so the mail reads the same every time.
+            .orderBy(asc(restaurants.createdAt), asc(restaurants.id))
         ).map((r) => r.name)
       : [];
   return {
