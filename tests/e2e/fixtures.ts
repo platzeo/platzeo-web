@@ -60,7 +60,13 @@ const COOKIE_ROUTES = /\/api\/(auth\/(callback|signout)|my\/auth|platform\/imper
 
 async function acceptProductionCookies(route: Route): Promise<void> {
   try {
-    const response = await route.fetch({ maxRedirects: 0 });
+    // The server closes idle connections; a request sent on one that was
+    // just closed fails with ECONNRESET before it reaches the app. Send it
+    // once more on a fresh connection.
+    const response = await route.fetch({ maxRedirects: 0 }).catch((err) => {
+      if (!/ECONNRESET/.test(String(err))) throw err;
+      return route.fetch({ maxRedirects: 0 });
+    });
     const cookies = response
       .headersArray()
       .filter((h) => h.name.toLowerCase() === "set-cookie")
