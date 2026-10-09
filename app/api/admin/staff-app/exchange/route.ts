@@ -17,6 +17,7 @@ import { sanitizePermissions } from "@/lib/permissions/catalogue";
 import { STAFF_TOKEN_PREFIX, deviceIdentity } from "@/lib/permissions/identity";
 import { roleLabel } from "@/lib/permissions/roles";
 import { loadMember } from "@/lib/permissions/team";
+import { tenantLocked } from "@/lib/permissions/tenant";
 import { recordEvent } from "@/lib/events";
 import { API_ERRORS, apiError, validationError } from "@/lib/api-errors";
 
@@ -170,7 +171,12 @@ export async function POST(request: Request) {
     loginToken.permissions === null ? null : sanitizePermissions(loginToken.permissions);
 
   const [restaurant] = await db
-    .select({ name: restaurants.name, orgId: restaurants.orgId })
+    .select({
+      name: restaurants.name,
+      orgId: restaurants.orgId,
+      status: restaurants.status,
+      statusBeforeArchive: restaurants.statusBeforeArchive,
+    })
     .from(restaurants)
     .where(eq(restaurants.id, loginToken.restaurantId))
     .limit(1);
@@ -363,12 +369,28 @@ export async function POST(request: Request) {
     user,
     membership,
     deviceSet,
-    restaurant: { id: loginToken.restaurantId, name: restaurant?.name ?? "" },
+    restaurant: restaurantFields(loginToken.restaurantId, restaurant),
     device: { id: deviceRow.id, name: deviceRow.name },
   });
 }
 
 type Membership = NonNullable<Awaited<ReturnType<typeof loadMember>>>;
+
+/**
+ * The restaurant as the session route describes it. `locked` is the same
+ * flag `GET /api/admin/staff-app/session` sends: with it the app shows its
+ * locked screen at once instead of after its first refused request.
+ */
+function restaurantFields(
+  id: string,
+  row: ({ name: string } & Parameters<typeof tenantLocked>[0]) | undefined,
+) {
+  return {
+    id,
+    name: row?.name ?? "",
+    locked: row ? tenantLocked(row) : false,
+  };
+}
 
 /** The body of a successful exchange; a repeat sends the same. */
 function answer(data: {
@@ -377,7 +399,7 @@ function answer(data: {
   user: { id: string; email: string; firstName: string; lastName: string };
   membership: Membership;
   deviceSet: ReturnType<typeof sanitizePermissions> | null;
-  restaurant: { id: string; name: string };
+  restaurant: { id: string; name: string; locked: boolean };
   device: { id: string; name: string };
 }) {
   const { membership } = data;
@@ -453,7 +475,11 @@ async function repeatedExchange(
   if (!membership) return INVALID();
 
   const [restaurant] = await db
-    .select({ name: restaurants.name })
+    .select({
+      name: restaurants.name,
+      status: restaurants.status,
+      statusBeforeArchive: restaurants.statusBeforeArchive,
+    })
     .from(restaurants)
     .where(eq(restaurants.id, loginToken.restaurantId))
     .limit(1);
@@ -464,7 +490,7 @@ async function repeatedExchange(
     user: identity.user,
     membership,
     deviceSet: identity.devicePermissions,
-    restaurant: { id: loginToken.restaurantId, name: restaurant?.name ?? "" },
+    restaurant: restaurantFields(loginToken.restaurantId, restaurant),
     device: { id: deviceRow.id, name: deviceRow.name },
   });
 }
