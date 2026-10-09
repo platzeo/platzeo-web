@@ -5,7 +5,7 @@ import { markCardUpdatedAndNotify } from "@/lib/loyalty/apns";
 import { cardBalance, mainRewardCost } from "@/lib/loyalty/card-state";
 import { cardFields } from "@/lib/loyalty/card-fields";
 import { REWARD_NOT_FOUND } from "@/lib/loyalty/messages";
-import { unitLabel, unitPlural } from "@/lib/loyalty/units";
+import { formatUnits, unitLabel, unitPlural } from "@/lib/loyalty/units";
 import { LoyaltyWriteError, assertCardUsable, lockCardForUpdate } from "@/lib/loyalty/write-guards";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { recordEvent, change, shortGuestName, type EventBy } from "@/lib/events";
@@ -44,6 +44,13 @@ export interface RewardOption {
   cost: number;
   /** What redeeming takes off a balance that covers it (a full stamp card starts again). */
   deducts: number;
+  /**
+   * What the reward needs and what redeeming does to the balance, as one
+   * German line for staff in the programme's own unit ("Kostet 100
+   * Seemeilen", "Ab 100 Seemeilen, das Guthaben bleibt"). `cost` alone reads
+   * like a price also where nothing is taken.
+   */
+  terms: string;
   couponCode: string | null;
   /** Can be redeemed on this card right now. */
   available: boolean;
@@ -167,6 +174,20 @@ function missingText(program: ProgramForRedeem, balance: number, cost: number): 
   return `${verb} noch ${missing} ${unitLabel(program, missing)} (${balance} von ${cost}).`;
 }
 
+/** The line `RewardOption.terms` carries; the web till prints the same sentences. */
+export function rewardTermsText(
+  program: Pick<ProgramForRedeem, "mode" | "unitNameSingular" | "unitNamePlural">,
+  reward: Pick<RewardOption, "kind" | "cost" | "deducts">,
+): string {
+  if (reward.kind === "threshold") return `Stufe ab ${formatUnits(program, reward.cost)}, kostet nichts`;
+  if (reward.cost <= 0) return "Kostet nichts";
+  if (reward.deducts <= 0) return `Ab ${formatUnits(program, reward.cost)}, das Guthaben bleibt`;
+  if (reward.kind === "main" && program.mode === "stamp") {
+    return `Volle Karte (${formatUnits(program, reward.cost)}), danach beginnt sie neu`;
+  }
+  return `Kostet ${formatUnits(program, reward.cost)}`;
+}
+
 /** Every reward of the programme with what it would do on this card. Main reward first. */
 export async function rewardOptions(
   program: ProgramForRedeem,
@@ -182,6 +203,11 @@ export async function rewardOptions(
     kind: "main",
     cost: mainCost,
     deducts: program.rewardResetsProgress ? mainCost : 0,
+    terms: rewardTermsText(program, {
+      kind: "main",
+      cost: mainCost,
+      deducts: program.rewardResetsProgress ? mainCost : 0,
+    }),
     couponCode: null,
     available: mainCost > 0 && balance >= mainCost,
     reason:
@@ -211,6 +237,7 @@ export async function rewardOptions(
       kind: r.kind,
       cost,
       deducts: r.kind === "threshold" ? 0 : cost,
+      terms: rewardTermsText(program, { kind: r.kind, cost, deducts: r.kind === "threshold" ? 0 : cost }),
       couponCode: r.kind === "coupon" ? r.couponCode : null,
       available: block === null,
       reason: block?.reason ?? null,
