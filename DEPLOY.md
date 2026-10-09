@@ -13,11 +13,16 @@
 
 ## Deploy
 
-One command from the repo root (`platzeo/`):
+Two ways, the same steps:
+
+- From GitHub: the workflow "Deploy" of this repository (Actions tab, "Run workflow", type `deploy`). It is started by hand only and deploys `master`. It signs in with a key of its own, stored as the repository secret `DEPLOY_SSH_KEY`.
+- From the owner's machine, one command from the folder above `web/`:
 
 ```powershell
 .\deploy.ps1
 ```
+
+Neither takes a dump or tries new migrations on a copy first. Do that by hand before a deploy whose migrations change existing rows.
 
 What it does, in order:
 
@@ -74,37 +79,21 @@ LOYALTY_SHORT_HASH_SECRET, APPLE_WALLET_*, GOOGLE_WALLET_*
 
 ### Cron
 
-**Not installed yet.** As of the deploy of 2026-10-08 the server has no cron line for the app and no `CRON_SECRET` in its `.env`. Until both exist there are no reminder mails, no billing jobs, no webhook retries after a restart and no nightly pruning. The Stripe variables in the list above are not set on the server either, so checkout is not configured.
+Installed on 2026-10-09. The scheduled work of the app runs from `/etc/cron.d/platzeo-app` as the user `platzeo`. Each line calls one cron route through `/usr/local/bin/platzeo-cron.sh`, which reads `CRON_SECRET` from `/opt/platzeo/web/.env` and calls the app on the machine itself (`http://[::1]:3600`, with the host name `www.platzeo.de`), not through nginx. The two files are kept in the infrastructure repository (`nginx/platzeo-cron.sh`, `nginx/platzeo-app.cron`); a change there has to be copied to the server by hand.
 
-To set it up: put a long random `CRON_SECRET` into `/opt/platzeo/web/.env`, restart the `platzeo` unit, and add the lines below to the root crontab. `CRON_SECRET` must be defined in the crontab environment or written into the lines.
+| When (server time, UTC) | Route | What it does |
+| --- | --- | --- |
+| every minute | `events?job=push` | push notifications for the staff app, outgoing webhooks and their retries, mails to restaurants |
+| every 15 minutes | `reminders` | reminder mails to guests, open requests, expired confirmations |
+| hourly at :07 | `billing` | trial, payment and usage mails, due downgrades, pauses |
+| 03:23 | `billing?job=nightly` | reconcile with Stripe, ledger check, pruning of the Stripe event log |
+| 03:41 | `events?job=prune` | audit log, realtime events, push rows, webhook outbox and delivery log, rate-limit windows, used-up links, old sessions and tokens, guest retention |
 
-The secret is accepted in the `Authorization` header only. A call with `?token=<secret>` gets 401; every cron route answers `{"error":"Unauthorized"}` to it.
+Every job can run as often as you like; every mail goes out once. The log is `/var/log/platzeo-cron.log`: a run whose counters are all zero writes nothing, a run that did something writes its answer, a failed call writes the error.
 
-Reservation reminders, every 15 minutes:
+The secret is accepted in the `Authorization` header only. A call with `?token=<secret>` gets 401; every cron route answers `{"error":"Unauthorized"}` to it. To call a job by hand: `sudo -u platzeo /usr/local/bin/platzeo-cron.sh "reminders"`.
 
-```
-*/15 * * * * curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://platzeo.de/api/cron/reminders
-```
-
-Billing jobs (trial, payment and usage mails, due downgrades; nightly reconcile with Stripe, ledger check, pruning of the Stripe event log):
-
-```
-7 * * * * curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://platzeo.de/api/cron/billing
-23 3 * * * curl -fsS -H "Authorization: Bearer $CRON_SECRET" "https://platzeo.de/api/cron/billing?job=nightly"
-```
-
-Both can run as often as you like; every mail goes out once.
-
-Outboxes and retention (push notifications for the staff app, retries of customer webhooks; nightly: audit log, realtime events, push rows, webhook outbox and delivery log, rate-limit windows, loyalty idempotency keys):
-
-```
-* * * * * curl -fsS -m 55 -H "Authorization: Bearer $CRON_SECRET" https://platzeo.de/api/cron/events
-41 3 * * * curl -fsS -H "Authorization: Bearer $CRON_SECRET" "https://platzeo.de/api/cron/events?job=prune"
-```
-
-The first line is what sends a webhook retry after a restart; without it a failed webhook is only retried while the process that sent it is still running. Without the second line the tables `rate_limits`, `loyalty_idempotency_keys`, `webhook_outbox` and `webhook_deliveries` only grow.
-
----
+The Stripe variables in the list above are not set on the server, so checkout is not configured.
 
 ## Local dev
 
