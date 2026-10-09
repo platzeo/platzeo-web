@@ -317,7 +317,9 @@ test("export and delete are offered to the roles that may use them", async ({ pa
   await expect(exportGroup()).toHaveCount(0);
   await expect(deleteGroup()).toHaveCount(0);
 
-  // Manager: export, not delete.
+  // Manager: export, not delete. Leave the page first: a late answer to the
+  // previous person's page could write that session cookie back.
+  await page.goto("about:blank");
   await context.clearCookies();
   await openGuests(page, context, h.manager);
   await openGuest(page, "Anna Schmidt");
@@ -326,6 +328,7 @@ test("export and delete are offered to the roles that may use them", async ({ pa
   await expect(deleteGroup()).toHaveCount(0);
 
   // Owner: both.
+  await page.goto("about:blank");
   await context.clearCookies();
   await openGuests(page, context, h.owner);
   await openGuest(page, "Anna Schmidt");
