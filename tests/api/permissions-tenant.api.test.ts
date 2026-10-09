@@ -135,7 +135,8 @@ async function fingerprintOfB(): Promise<string> {
     db.select().from(schema.staffDevices).where(eq(schema.staffDevices.restaurantId, rid)),
     db.select().from(schema.apiKeys).where(eq(schema.apiKeys.restaurantId, rid)),
   ]);
-  return JSON.stringify(rows);
+  // The selects have no ORDER BY; sort, so that only a changed row changes the print.
+  return JSON.stringify(rows.map((table) => table.map((row) => JSON.stringify(row)).sort()));
 }
 
 describe("ids of another restaurant", () => {
