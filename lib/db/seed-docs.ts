@@ -635,7 +635,7 @@ Auf dem Startbildschirm der Staff-App steht die Schaltfläche *QR-Code scannen*.
 
 - Nach dem Scan sehen Sie die Karte mit dem aktuellen Stand an Stempeln oder Punkten.
 - *1 Stempel eintragen* oder *Punkte gutschreiben* – schreibt einen Besuch gut.
-- *Prämie einlösen* – löst die erreichte Belohnung ein.
+- *Einlösen* neben einer Belohnung – löst sie ein. Unter jeder Belohnung steht, was das Einlösen von der Karte nimmt.
 
 Ob ein Gerät gutschreiben und einlösen darf, hängt von der Rolle der Person und dem Umfang des Geräts ab. Die Rolle Service darf scannen und stempeln, aber nicht einlösen.
 
