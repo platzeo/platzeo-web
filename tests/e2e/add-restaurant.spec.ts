@@ -107,8 +107,8 @@ test("adding a second restaurant on Pro: form, first steps, going live", async (
   await expect(guide(page)).toBeVisible();
   await expect(guide(page).getByRole("heading")).toHaveText("Noch 3 Schritte, bis Gäste online reservieren können");
   await expect(guide(page).getByRole("link", { name: "Öffnungszeiten eintragen" })).toHaveAttribute("href", "/admin/settings?tab=hours");
-  await expect(guide(page).getByRole("link", { name: "Mindestens einen Tisch anlegen" })).toHaveAttribute("href", "/admin/settings/tables");
-  await expect(guide(page)).toContainText("Buchungsseite einschalten, sobald Öffnungszeiten und Tische eingetragen sind");
+  await expect(guide(page).getByRole("link", { name: "Mindestens einen Tisch anlegen" })).toHaveAttribute("href", "/admin/settings/tables?new=1");
+  await expect(guide(page)).toContainText("Möglich, sobald Öffnungszeiten und Tische eingetragen sind");
   await expect(guide(page).getByRole("button", { name: "Buchungsseite einschalten" })).toHaveCount(0);
   await openSidebar(page);
   await expect(sidebar(page)).toContainText(name);
@@ -193,7 +193,7 @@ test("a new signup sees the first steps until hours and a table exist", async ({
 
   await page.goto("/admin/dashboard");
   await expect(guide(page).getByRole("heading")).toHaveText("Noch 3 Schritte, bis Gäste online reservieren können");
-  await expect(guide(page).getByRole("listitem")).toHaveCount(3);
+  await expect(guide(page).getByRole("list", { name: "Schritte bis zur Buchungsseite" }).getByRole("listitem")).toHaveCount(3);
   await expectNoHorizontalOverflow(page);
   await snap(page, "signup-first-steps");
 
@@ -203,6 +203,33 @@ test("a new signup sees the first steps until hours and a table exist", async ({
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
   await expect(guide(page)).toHaveCount(0);
+});
+
+test("the first steps lead to the form and tick a step as soon as it is saved", async ({ page, context }) => {
+  const world = await signedUp({ billingStatus: "trialing", trialEndsAt: new Date(Date.now() + 10 * 86_400_000) });
+  const restaurantId = world.restaurants[0].restaurant.id;
+  await db.delete(schema.tables).where(eq(schema.tables.restaurantId, restaurantId));
+  await db.update(schema.restaurants).set({ status: "setup", bookingPageActive: false }).where(eq(schema.restaurants.id, restaurantId));
+  await loginAs(context, world.owner.email, world.owner.password);
+
+  await page.goto("/admin/dashboard");
+  const tablesStep = guide(page).locator('[data-step="tables"]');
+  await expect(tablesStep).toHaveAttribute("data-done", "false");
+
+  // The link opens the form for the first table right away.
+  await guide(page).getByRole("link", { name: "Mindestens einen Tisch anlegen" }).click();
+  const form = page.getByRole("dialog").filter({ hasText: "Neuer Tisch" });
+  await expect(form).toBeVisible();
+  await expect(page).toHaveURL(/\/admin\/settings\/tables$/);
+  await form.getByLabel("Name").fill("T1");
+  await form.getByRole("button", { name: "Erstellen" }).click();
+  await expect(form).toHaveCount(0);
+
+  // Ticked without a reload, and the switch is offered.
+  await expect(tablesStep).toHaveAttribute("data-done", "true");
+  await expect(guide(page)).toContainText("Tische sind angelegt");
+  await expect(guide(page).getByRole("button", { name: "Buchungsseite einschalten" })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
 });
 
 test("the platform lists an organisation without an owner and lets an admin assign one", async ({ page, context }) => {

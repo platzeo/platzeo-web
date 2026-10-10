@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Plus, Pencil, Armchair, Trash2, ChevronLeft, LayoutGrid, Map } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,14 @@ import { cn } from "@/lib/utils";
 type ViewMode = "list" | "floorplan";
 
 export default function TableEditorPage() {
+  return (
+    <Suspense>
+      <TableEditor />
+    </Suspense>
+  );
+}
+
+function TableEditor() {
   const {
     tables,
     areas,
@@ -49,6 +58,17 @@ export default function TableEditorPage() {
   );
 
   const areaFilters = ["all", ...areas.map((a) => a.name)];
+
+  // The first-steps guide links here with ?new=1: the form for the first
+  // table opens at once. The parameter is dropped so a reload does not open
+  // it again.
+  const router = useRouter();
+  const wantsNew = useSearchParams().get("new") === "1";
+  useEffect(() => {
+    if (!wantsNew) return;
+    if (canManage) openTableForm();
+    router.replace("/admin/settings/tables", { scroll: false });
+  }, [wantsNew, canManage, openTableForm, router]);
 
   return (
     <div className="flex-1 flex flex-col">

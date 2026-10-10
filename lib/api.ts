@@ -1,4 +1,5 @@
 import type { NotificationSettings } from "@/lib/events/mail/kinds";
+import { notifyIfSetupWrite } from "@/lib/organisation/setup-events";
 import type {
   AdminReservation,
   AdminRestaurant,
@@ -91,7 +92,11 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
     const body = await parseErrorBody(res);
     throw new ApiError(res.status, body.error || res.statusText, body);
   }
-  return res.json();
+  const data = (await res.json()) as T;
+  // Saved hours, a new table, a changed profile: the first-steps guide ticks
+  // the step right away.
+  notifyIfSetupWrite(url, options?.method);
+  return data;
 }
 
 /** Parse a JSON error body; non-JSON bodies fall back to the status text. */

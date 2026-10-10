@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { Suspense, useState, useEffect, useMemo } from "react";
+import { useSearchParams } from "next/navigation";
 import { Check, Loader2, Plus, X, Copy, ClipboardCheck, ExternalLink, Monitor, Smartphone, Eye } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { Button } from "@/components/ui/button";
@@ -137,6 +138,14 @@ function useWideLayout(): boolean {
 }
 
 export default function BookingPagePage() {
+  return (
+    <Suspense>
+      <BookingPageEditor />
+    </Suspense>
+  );
+}
+
+function BookingPageEditor() {
   const { can } = useAccess();
   // The server checks every save; this only decides what the page offers.
   const canEdit = can("settings.booking_page");
@@ -187,6 +196,27 @@ export default function BookingPagePage() {
     load();
     return () => { cancelled = true; };
   }, []);
+
+  // The first-steps guide links to a tab and a field, e.g.
+  // ?tab=content&field=impressum-url for a missing legal link: the tab opens
+  // and the field gets the cursor once the page has loaded.
+  const params = useSearchParams();
+  const wantedTab = params.get("tab");
+  const wantedField = params.get("field");
+  useEffect(() => {
+    const tab = TABS.find((t) => t.id === wantedTab);
+    if (tab) setActiveTab(tab.id);
+  }, [wantedTab]);
+  useEffect(() => {
+    if (!wantedField || loading) return;
+    const frame = requestAnimationFrame(() => {
+      const field = document.getElementById(wantedField);
+      if (!(field instanceof HTMLElement)) return;
+      field.scrollIntoView({ block: "center" });
+      field.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [wantedField, wantedTab, loading]);
 
   // A phone starts with the phone preview.
   useEffect(() => {

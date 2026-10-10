@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { AuthButton, AuthShell } from "@/components/marketing/auth";
 import { primaryButtonClass } from "@/components/marketing/page-shell";
+import { notifySetupChanged } from "@/lib/organisation/setup-events";
 
 export default function VerifyEmailPage() {
   return (
@@ -47,7 +48,11 @@ function VerifyEmail() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ token }),
     })
-      .then((res) => setState(res.ok ? "done" : res.status === 400 ? "invalid" : "error"))
+      .then((res) => {
+        // The admin is usually open in another tab: its guide ticks the step.
+        if (res.ok) notifySetupChanged();
+        setState(res.ok ? "done" : res.status === 400 ? "invalid" : "error");
+      })
       .catch(() => setState("error"));
   }, [token]);
 

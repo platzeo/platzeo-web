@@ -199,7 +199,10 @@ test("the first-steps guide asks for Impressum and Datenschutz without blocking 
   const guide = page.getByTestId("setup-guide");
   const hint = guide.getByTestId("setup-guide-legal");
   await expect(hint).toContainText("fehlen noch die Links zu Ihrem Impressum und Ihrer Datenschutzerklärung");
-  await expect(hint.getByRole("link", { name: /Buchungsseite/ })).toHaveAttribute("href", "/admin/booking-page");
+  await expect(hint.getByRole("link", { name: /Buchungsseite/ })).toHaveAttribute(
+    "href",
+    "/admin/booking-page?tab=content&field=impressum-url",
+  );
 
   // One of the two entered: the sentence names the other.
   await db

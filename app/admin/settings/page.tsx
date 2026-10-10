@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { Suspense, useState, useEffect } from "react";
+import { useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { AccountSettings } from "@/components/account/account-settings";
@@ -34,6 +35,14 @@ interface ShiftRow {
 }
 
 export default function SettingsPage() {
+  return (
+    <Suspense>
+      <Settings />
+    </Suspense>
+  );
+}
+
+function Settings() {
   // Tabs this person may use in the active restaurant. "Mein Konto" is
   // always there, so the list is never empty.
   const { canAny } = useAccess();
@@ -50,13 +59,14 @@ export default function SettingsPage() {
     ? "Ihr Konto"
     : "Restaurantprofil & Buchungskonfiguration";
 
-  // The pages below this one link back to a tab with ?tab=<id>.
+  // The pages below this one and the first-steps guide link to a tab with
+  // ?tab=<id>. Followed on arrival and whenever such a link is used while the
+  // page is already open; the tab list itself only replaces the address.
+  const wanted = useSearchParams().get("tab");
   useEffect(() => {
-    const wanted = new URLSearchParams(window.location.search).get("tab");
     if (isSettingsTab(wanted) && mayOpenTab(wanted)) setActiveTab(wanted);
-    // Only on arrival: afterwards the tab list decides.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [wanted]);
 
   function selectTab(id: Tab) {
     setActiveTab(id);
