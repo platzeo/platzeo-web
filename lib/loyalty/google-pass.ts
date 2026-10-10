@@ -253,16 +253,35 @@ function buildLoyaltyClassPayload(classId: string, input: GoogleClassInput): Rec
     ],
   };
 
-  if (input.logoUrl) {
-    payload.programLogo = {
-      sourceUri: { uri: input.logoUrl },
-      contentDescription: {
-        defaultValue: { language: "de-DE", value: input.restaurantName },
-      },
-    };
-  }
+  // Google refuses a loyalty class without a logo, so there always is one.
+  payload.programLogo = {
+    sourceUri: { uri: walletLogoUrl(input.logoUrl) },
+    contentDescription: {
+      defaultValue: { language: "de-DE", value: input.restaurantName },
+    },
+  };
 
   return payload;
+}
+
+/**
+ * The logo Google fetches for a class: the restaurant's own when it is a PNG
+ * or JPEG (uploads are stored as paths, so they get the site's address in
+ * front), otherwise the Platzeo icon. Google only fetches https addresses.
+ */
+export function walletLogoUrl(logoUrl: string | null): string {
+  const site = (process.env.AUTH_URL || process.env.NEXT_PUBLIC_APP_URL || "https://www.platzeo.de").replace(/\/+$/, "");
+  const fallback = `${site}/icon-512.png`;
+  const raw = logoUrl?.trim();
+  if (!raw) return fallback;
+  let url: URL;
+  try {
+    url = new URL(raw, `${site}/`);
+  } catch {
+    return fallback;
+  }
+  if (url.protocol !== "https:" || !/\.(png|jpe?g)$/i.test(url.pathname)) return fallback;
+  return url.toString();
 }
 
 function normalizeHex(hex: string): string {
