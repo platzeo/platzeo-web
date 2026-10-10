@@ -551,7 +551,8 @@ const extendedTimeField = z
 // 18:00 and the day then offered no slots.
 export const shiftSchema = z.object({
   dayOfWeek: z.number().int().min(0).max(6),
-  name: z.string().trim().min(1, "Name ist erforderlich").max(100, "Der Name darf höchstens 100 Zeichen lang sein"),
+  // Optional: a restaurant with one service a day has nothing to call it.
+  name: z.string().trim().max(100, "Der Name darf höchstens 100 Zeichen lang sein").default(""),
   startTime: timeField,
   endTime: extendedTimeField,
   capacity: z.number().int().min(1, "Mindestens 1").max(10000, "Höchstens 10000").optional(),

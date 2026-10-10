@@ -562,6 +562,8 @@ describe("shifts", () => {
     expect(ok(shiftSchema, { ...shift, endTime: "47:59" })).toBe(true);
     expect(ok(shiftsUpdateSchema, { shifts: [shift, { ...shift, dayOfWeek: 5 }] })).toBe(true);
     expect(ok(shiftsUpdateSchema, { shifts: [] })).toBe(true);
+    expect(ok(shiftSchema, { ...shift, name: "" })).toBe(true);
+    expect(ok(shiftSchema, { ...shift, name: undefined })).toBe(true);
   });
 
   it("rejects days outside Monday to Sunday and impossible times", () => {
@@ -570,7 +572,6 @@ describe("shifts", () => {
     expect(rejected(shiftSchema, { ...shift, startTime: "24:00" })).toEqual(["startTime"]);
     expect(rejected(shiftSchema, { ...shift, endTime: "48:00" })).toEqual(["endTime"]);
     expect(rejected(shiftSchema, { ...shift, endTime: "22:60" })).toEqual(["endTime"]);
-    expect(rejected(shiftSchema, { ...shift, name: "" })).toEqual(["name"]);
     expect(rejected(shiftSchema, { ...shift, capacity: 0 })).toEqual(["capacity"]);
   });
 

@@ -76,8 +76,7 @@ type ValidationErrors = Record<string, string>;
 function validate(rows: Row[]): ValidationErrors {
   const errors: ValidationErrors = {};
   for (const s of rows) {
-    if (!s.name.trim()) errors[`${s.key}.name`] = "Name ist erforderlich";
-    else if (s.name.trim().length > 100) errors[`${s.key}.name`] = "Höchstens 100 Zeichen";
+    if (s.name.trim().length > 100) errors[`${s.key}.name`] = "Höchstens 100 Zeichen";
     if (!s.startTime) errors[`${s.key}.startTime`] = "Erforderlich";
     if (!s.endTime) errors[`${s.key}.endTime`] = "Erforderlich";
     if (s.startTime && s.endTime) {
@@ -395,7 +394,7 @@ export function OpeningHoursEditor({ initialShifts, onSaved }: OpeningHoursEdito
                           <div className="col-span-3 @xl:col-span-1 min-w-0">
                             <Input
                               id={fid("name")}
-                              label="Bezeichnung"
+                              label="Bezeichnung (optional)"
                               placeholder="z.B. Mittagstisch"
                               maxLength={100}
                               disabled={!canEdit}
