@@ -399,8 +399,19 @@ function footer(context: MailContext, lang: EmailLang, note?: string): string {
     platform: c.footerPlatform,
   };
   const contextNote = note ?? byContext[context];
+  // Guest mails usually carry the restaurant's logo on top
+  // (lib/email/brand.ts), so the badge in the footer is where platzeo shows.
+  // Mails of the platform itself start with the platzeo logo and get none.
+  // A PNG at four times the size, for the same reason as the header.
+  const badge =
+    context === "platform"
+      ? ""
+      : `<a href="${u(baseUrl())}" style="text-decoration:none;display:inline-block;margin:0 0 14px;">
+    <img src="${u(`${baseUrl()}/logos/badge/powered-by-compact-color.png`)}" alt="Powered by platzeo" width="102" height="31" style="display:block;border:0;outline:none;width:102px;height:31px;font-size:12px;color:${TEXT_MUTED};" />
+  </a>`;
 
   return `<tr><td class="pz-pad" style="padding:24px 40px;background-color:${SURFACE};border-top:1px solid ${BORDER_COLOR};">
+  ${badge}
   <p style="margin:0 0 12px;font-size:12px;color:${TEXT_MUTED};line-height:1.6;">
     ${contextNote}
   </p>

@@ -20,6 +20,7 @@ import "@/components/booking/fonts/booking-fonts.css";
 import { getBookingStrings } from "@/lib/booking-i18n";
 import { resolveBookingLang, type BookingLang } from "@/lib/booking-errors";
 import { storedGuestLang } from "@/lib/guest-language";
+import { PoweredByBadge } from "@/components/brand/powered-by-badge";
 import { getPublicRestaurant } from "@/lib/public-restaurant";
 import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
 import { VerifyClient } from "./verify-client";
@@ -154,6 +155,9 @@ export default async function VerifyPage({ params, searchParams }: Props) {
         lang={lang}
         linkLang={storedGuestLang(query.lang)}
       />
+      <footer className="flex justify-center px-4 pb-8 text-[var(--color-on-surface-variant)]">
+        <PoweredByBadge className="h-8" />
+      </footer>
     </div>
   );
 }

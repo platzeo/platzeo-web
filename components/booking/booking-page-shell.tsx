@@ -14,6 +14,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { CalendarX2, MapPin, Phone, UtensilsCrossed } from "lucide-react";
 import { BookingForm, type BookingFormProps } from "@/components/booking/booking-form";
+import { PoweredByBadge } from "@/components/brand/powered-by-badge";
 import {
   buildScopedBookingCss,
   computeBookingVars,
@@ -410,8 +411,8 @@ function isHttpUrl(value: string | null | undefined): value is string {
   return typeof value === "string" && /^https?:\/\/\S+$/i.test(value.trim());
 }
 
-/** Impressum · Datenschutz links (only those that are set) plus a small
- *  "Powered by platzeo" line. Ends the page in every mode. */
+/** Impressum · Datenschutz links (only those that are set) plus the
+ *  "Powered by platzeo" badge. Ends the page in every mode. */
 function LegalFooter({
   impressumUrl,
   privacyUrl,
@@ -430,7 +431,7 @@ function LegalFooter({
 
   return (
     <footer
-      className={`flex flex-col items-center gap-1.5 text-xs text-[var(--color-on-surface-variant)] ${
+      className={`flex flex-col items-center gap-3 text-xs text-[var(--color-on-surface-variant)] ${
         seamless ? "pt-5 pb-1" : "pt-6"
       }`}
     >
@@ -451,14 +452,7 @@ function LegalFooter({
           ))}
         </nav>
       )}
-      <a
-        href="https://platzeo.de"
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-[11px] text-[var(--color-on-surface-variant)] hover:underline"
-      >
-        {t.poweredBy}
-      </a>
+      <PoweredByBadge className="h-8 text-[var(--color-on-surface-variant)]" label={t.poweredBy} />
     </footer>
   );
 }

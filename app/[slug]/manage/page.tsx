@@ -23,6 +23,7 @@ import "@/components/booking/fonts/booking-fonts.css";
 import { getBookingStrings } from "@/lib/booking-i18n";
 import { resolveBookingLang, type BookingLang } from "@/lib/booking-errors";
 import { storedGuestLang } from "@/lib/guest-language";
+import { PoweredByBadge } from "@/components/brand/powered-by-badge";
 import { getPublicRestaurant } from "@/lib/public-restaurant";
 import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
 import { ManageClient, type ManageKind } from "./manage-client";
@@ -194,6 +195,9 @@ export default async function ManageReservationPage({ params, searchParams }: Pr
           phone: r.phone ?? null,
         }}
       />
+      <footer className="flex justify-center px-4 pb-8 text-[var(--color-on-surface-variant)]">
+        <PoweredByBadge className="h-8" />
+      </footer>
     </div>
   );
 }

@@ -1,12 +1,13 @@
 // The frame of the guest-facing loyalty pages (sign-up and card): the
 // restaurant's design settings, language, a compact hero and the footer with
-// the legal links, like the booking, manage and verify pages. Server
-// component; the hero mirrors the `gradient` hero of
+// the legal links and the platzeo badge, like the booking, manage and
+// verify pages. Server component; the hero mirrors the `gradient` hero of
 // components/booking/booking-page-shell.tsx and is copied rather than
 // imported so these pages do not pull the booking form into their bundle.
 
 import type { CSSProperties } from "react";
 import { UtensilsCrossed } from "lucide-react";
+import { PoweredByBadge } from "@/components/brand/powered-by-badge";
 import { buildScopedBookingCss, computeBookingVars } from "@/lib/booking-styling";
 // @font-face rules of the five selectable fonts; the files come from this app.
 import "@/components/booking/fonts/booking-fonts.css";
@@ -126,7 +127,7 @@ export function LoyaltyFrame({
 
       <main className="flex-1 w-full max-w-xl mx-auto px-4 sm:px-6 py-8">{children}</main>
 
-      <footer className="flex flex-col items-center gap-1.5 text-xs text-[var(--color-on-surface-variant)] px-4 pb-8">
+      <footer className="flex flex-col items-center gap-3 text-xs text-[var(--color-on-surface-variant)] px-4 pb-8">
         <nav className="flex flex-wrap items-center justify-center gap-x-2">
           {links.map((l, i) => (
             <span key={l.href} className="flex items-center gap-x-2">
@@ -141,6 +142,7 @@ export function LoyaltyFrame({
             </span>
           ))}
         </nav>
+        <PoweredByBadge className="h-8" />
       </footer>
     </div>
   );

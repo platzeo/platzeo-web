@@ -1002,6 +1002,6 @@ describe("grey text on the booking page", () => {
     const form = readFileSync(path.join(root, "components/booking/booking-form.tsx"), "utf8");
     expect(form).toMatch(/t\.daysShort\.map\(\(d\) => \(\s*<div key=\{d\} className="[^"]*text-\[var\(--color-on-surface-variant\)\]/);
     const shell = readFileSync(path.join(root, "components/booking/booking-page-shell.tsx"), "utf8");
-    expect(shell).toMatch(/className="text-\[11px\] text-\[var\(--color-on-surface-variant\)\] hover:underline"\s*>\s*\{t\.poweredBy\}/);
+    expect(shell).toMatch(/<PoweredByBadge className="[^"]*text-\[var\(--color-on-surface-variant\)\]"/);
   });
 });
