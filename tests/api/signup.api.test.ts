@@ -1,12 +1,11 @@
 import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { PLAN_IDS, TRIAL_DAYS } from "@/lib/billing/plans";
-import { login, sessionOf, tryLogin } from "../helpers/auth";
+import { login, sessionOf, tryLogin, tryProviderLogin } from "../helpers/auth";
 import { db, resetDb, schema } from "../helpers/db";
 import { TEST_ORIGIN, uniqueEmail, uniqueSlug } from "../helpers/env";
 import { auditOf } from "../helpers/events";
-import { createPlatformAdmin } from "../helpers/fixtures";
-import { request, requestUrl, tenantRequest } from "../helpers/http";
+import { request, tenantRequest } from "../helpers/http";
 import { clearInbox, mailLink, toTestUrl, waitForMail, type Mail } from "../helpers/mailpit";
 
 const PASSWORD = "Sicheres-Passwort-2026";
@@ -16,44 +15,32 @@ function signupBody(overrides: Record<string, unknown> = {}) {
     firstName: "Maria",
     lastName: "Müller",
     email: uniqueEmail("signup"),
+    password: PASSWORD,
     restaurantName: "Bella Italia Mitte",
     slug: uniqueSlug("bella"),
     city: "Berlin",
-    confirmationMode: "instant",
-    slotIntervalMinutes: 30,
-    maxPartySize: 8,
     ...overrides,
   };
 }
 
-/** Sign up, read the invite mail and set the password. */
-async function signUpAndActivate(overrides: Record<string, unknown> = {}) {
-  const body = signupBody(overrides);
-  const res = await request("/api/signup", { json: body });
-  expect(res.status, res.body).toBe(201);
-  const mail = await waitForMail({ to: body.email as string, subject: "Konto aktivieren" });
-  const token = new URL(mailLink(mail, "/invite?token=")).searchParams.get("token")!;
-  const accept = await request("/api/auth/accept-invite", { json: { token, password: PASSWORD } });
-  expect(accept.status, accept.body).toBe(200);
-  return { body, token, mail, created: res.json<{ restaurantId: string; userId: string; slug: string }>() };
-}
+type Created = { restaurantId: string; userId: string; slug: string; ticket: string };
 
 beforeAll(async () => {
   await resetDb();
   await clearInbox();
 });
 
-describe("signup to first login", () => {
+describe("signup to a live booking page", () => {
   const body = signupBody();
-  let created: { restaurantId: string; userId: string; slug: string };
-  let invite: Mail;
-  let token: string;
+  let created: Created;
+  let verify: Mail;
 
-  it("creates the restaurant on a 14 day trial with its owner", async () => {
+  it("creates the restaurant on a 14 day trial with its owner, the address not yet confirmed", async () => {
     const res = await request("/api/signup", { json: body });
     expect(res.status, res.body).toBe(201);
     created = res.json();
     expect(created.slug).toBe(body.slug);
+    expect(typeof created.ticket).toBe("string");
 
     const [restaurant] = await db
       .select()
@@ -61,12 +48,15 @@ describe("signup to first login", () => {
       .where(eq(schema.restaurants.id, created.restaurantId));
     // The restaurant starts in setup with its booking page off (decision
     // B21); the trial lives on its organisation and ends at 23:59:59 Berlin
-    // time on day 14.
+    // time on day 14. Booking settings start with their defaults.
     expect(restaurant).toMatchObject({
       name: body.restaurantName,
       status: "setup",
       bookingPageActive: false,
       plan: "starter",
+      confirmationMode: "instant",
+      slotIntervalMinutes: 30,
+      maxPartySize: 8,
     });
     const [org] = await db
       .select()
@@ -93,7 +83,7 @@ describe("signup to first login", () => {
     const [user] = await db.select().from(schema.users).where(eq(schema.users.id, created.userId));
     // Whoever signs up owns the organisation (decision B18) and, by
     // membership, the first restaurant.
-    expect(user).toMatchObject({ email: body.email, role: "org_owner", orgId: org.id });
+    expect(user).toMatchObject({ email: body.email, role: "org_owner", orgId: org.id, emailVerifiedAt: null });
     const memberships = await db
       .select()
       .from(schema.userRestaurants)
@@ -101,45 +91,14 @@ describe("signup to first login", () => {
     expect(memberships).toMatchObject([{ restaurantId: created.restaurantId, role: "restaurant_owner" }]);
   });
 
-  it("sends an invite mail with a link to set the password", async () => {
-    invite = await waitForMail({ to: body.email, subject: "Konto aktivieren" });
-    const link = mailLink(invite, "/invite?token=");
-    expect(toTestUrl(link).startsWith(`${TEST_ORIGIN}/invite?token=`), link).toBe(true);
-    token = new URL(link).searchParams.get("token")!;
-    expect(token.length).toBeGreaterThan(20);
-    expect(invite.html).toContain("Maria");
-    // It is a registration, not an invitation (S2AC-3).
-    expect(invite.subject).toBe("Ihre Registrierung bei platzeo – Konto aktivieren");
-    expect(invite.html).toContain("Registrierung bei platzeo");
-    expect(invite.html).toContain("Bella Italia Mitte");
-    expect(invite.html).not.toContain("Einladung");
+  it("the ticket in the answer signs the owner in, once", async () => {
+    const first = await tryProviderLogin("ticket", { ticket: created.ticket });
+    expect(first.user).toMatchObject({ id: created.userId, email: body.email, role: "org_owner" });
+    expect((await tryProviderLogin("ticket", { ticket: created.ticket })).ok).toBe(false);
+    expect((await tryProviderLogin("ticket", { ticket: "nicht-das-richtige-ticket-0123456789" })).ok).toBe(false);
   });
 
-  it("does not allow a login before the password is set", async () => {
-    for (const password of ["", "password", PASSWORD]) {
-      expect((await tryLogin(body.email, password)).ok).toBe(false);
-    }
-  });
-
-  it("shows the invite page and accepts the token", async () => {
-    const page = await requestUrl(toTestUrl(mailLink(invite, "/invite?token=")));
-    expect(page.status).toBe(200);
-    const check = await request(`/api/auth/accept-invite?token=${encodeURIComponent(token)}`);
-    // The first name for the greeting and nothing else about the account (ddcbe7f).
-    expect(check.json()).toEqual({ valid: true, firstName: "Maria" });
-  });
-
-  it("rejects a password that is too short and keeps the token valid", async () => {
-    const res = await request("/api/auth/accept-invite", { json: { token, password: "kurz" } });
-    expect(res.status).toBe(400);
-    const check = await request(`/api/auth/accept-invite?token=${encodeURIComponent(token)}`);
-    expect(check.json()).toMatchObject({ valid: true });
-  });
-
-  it("sets the password, after which the owner can log in and reach the dashboard", async () => {
-    const accept = await request("/api/auth/accept-invite", { json: { token, password: PASSWORD } });
-    expect(accept.status, accept.body).toBe(200);
-
+  it("the password works at once, and the owner reaches the dashboard", async () => {
     const jar = await login(body.email, PASSWORD);
     expect(await sessionOf(jar)).toMatchObject({
       id: created.userId,
@@ -147,26 +106,23 @@ describe("signup to first login", () => {
       role: "org_owner",
       restaurantId: created.restaurantId,
     });
-
     const dashboard = await request("/admin/dashboard", { jar });
     expect(dashboard.status).toBe(200);
-    expect(dashboard.headers["content-type"]).toContain("text/html");
+    expect(dashboard.body).toContain("Bitte bestätigen Sie Ihre E-Mail-Adresse");
 
     const api = await request("/api/admin/restaurant", { jar });
     expect(api.status).toBe(200);
     expect(api.json<{ slug: string }>().slug).toBe(body.slug);
-  });
-
-  it("the invite link works only once", async () => {
-    const again = await request("/api/auth/accept-invite", { json: { token, password: "Anderes-Passwort-1" } });
-    expect(again.status).toBe(400);
-    const check = await request(`/api/auth/accept-invite?token=${encodeURIComponent(token)}`);
-    expect(check.json()).toMatchObject({ valid: false });
-    expect((await tryLogin(body.email, "Anderes-Passwort-1")).ok).toBe(false);
-  });
-
-  it("rejects a wrong password", async () => {
     expect((await tryLogin(body.email, "Falsches-Passwort-1")).ok).toBe(false);
+  });
+
+  it("sends a mail with a link that confirms the address", async () => {
+    verify = await waitForMail({ to: body.email, subject: "Bitte bestätigen Sie Ihre E-Mail-Adresse" });
+    const link = mailLink(verify, "/invite/verify?token=");
+    expect(toTestUrl(link).startsWith(`${TEST_ORIGIN}/invite/verify?token=`), link).toBe(true);
+    expect(verify.html).toContain("Maria");
+    expect(verify.html).toContain("Bella Italia Mitte");
+    expect(verify.html).toContain("sieben Tagen");
   });
 
   const availability = () => {
@@ -193,6 +149,7 @@ describe("signup to first login", () => {
       hasTables: false,
       bookingPageActive: false,
       complete: false,
+      emailVerified: false,
       steps: [
         { id: "hours", done: false },
         { id: "tables", done: false },
@@ -229,10 +186,43 @@ describe("signup to first login", () => {
     expect(still).toMatchObject({ status: "setup", bookingPageActive: false, maxPartySize: 10 });
   });
 
-  it("goes live from the booking-page editor once both exist, and ends the setup status", async () => {
+  it("refuses to go live while the address is not confirmed", async () => {
     const jar = await login(body.email, PASSWORD);
     await db.insert(schema.tables).values({ restaurantId: created.restaurantId, name: "T1", minCapacity: 1, maxCapacity: 4 });
 
+    for (const res of [
+      await request("/api/admin/restaurant", { method: "PUT", jar, json: { bookingPageActive: true } }),
+      await request("/api/admin/setup", { method: "POST", jar, json: { bookingPageActive: true } }),
+    ]) {
+      expect(res.status, res.body).toBe(409);
+      expect(res.json()).toMatchObject({ code: "EMAIL_UNVERIFIED" });
+    }
+    const [row] = await db.select().from(schema.restaurants).where(eq(schema.restaurants.id, created.restaurantId));
+    expect(row).toMatchObject({ status: "setup", bookingPageActive: false });
+  });
+
+  it("confirms the address with the link from the mail, once", async () => {
+    const token = new URL(mailLink(verify, "/invite/verify?token=")).searchParams.get("token");
+    const page = await request(`/invite/verify?token=${encodeURIComponent(token!)}`);
+    expect(page.status).toBe(200);
+
+    expect((await request("/api/auth/verify-email", { json: { token } })).status).toBe(200);
+    const [user] = await db.select().from(schema.users).where(eq(schema.users.id, created.userId));
+    expect(user.emailVerifiedAt).not.toBeNull();
+    const again = await request("/api/auth/verify-email", { json: { token } });
+    expect(again.status).toBe(400);
+    expect(again.json()).toMatchObject({ code: "INVALID_LINK" });
+
+    const jar = await login(body.email, PASSWORD);
+    expect((await request("/admin/dashboard", { jar })).body).not.toContain("Bitte bestätigen Sie Ihre E-Mail-Adresse");
+    // Nothing to send again any more.
+    const resend = await request("/api/auth/verify-email", { jar, json: {} });
+    expect(resend.status).toBe(409);
+    expect(resend.json()).toMatchObject({ code: "ALREADY_VERIFIED" });
+  });
+
+  it("goes live from the booking-page editor once all is there, and ends the setup status", async () => {
+    const jar = await login(body.email, PASSWORD);
     const live = await request("/api/admin/restaurant", { method: "PUT", jar, json: { bookingPageActive: true } });
     expect(live.status, live.body).toBe(200);
     const [row] = await db.select().from(schema.restaurants).where(eq(schema.restaurants.id, created.restaurantId));
@@ -250,33 +240,29 @@ describe("signup to first login", () => {
   });
 });
 
-// The pricing page sends visitors to /signup?plan=<id>, and the form passes
-// the plan on. It is only noted: every plan starts with the same trial.
-describe("a new activation link (S2AC-3)", () => {
-  it("says that the link is new and names the restaurant, and the old link stops working", async () => {
-    const body = signupBody({ restaurantName: "Trattoria Nuova" });
-    const res = await request("/api/signup", { json: body });
-    expect(res.status, res.body).toBe(201);
-    const first = await waitForMail({ to: body.email, subject: "Konto aktivieren" });
-    const oldToken = new URL(mailLink(first, "/invite?token=")).searchParams.get("token")!;
+describe("the confirmation mail can be sent again from the admin", () => {
+  it("replaces the earlier link, at most three times an hour", async () => {
+    const body = signupBody();
+    expect((await request("/api/signup", { json: body })).status).toBe(201);
+    const first = await waitForMail({ to: body.email, subject: "Bitte bestätigen Sie Ihre E-Mail-Adresse" });
+    const oldToken = new URL(mailLink(first, "/invite/verify?token=")).searchParams.get("token");
 
-    const admin = await createPlatformAdmin();
-    const jar = await login(admin.email, admin.password);
-    const userId = res.json<{ userId: string }>().userId;
-    const again = await request(`/api/platform/users/${userId}/resend-invite`, { method: "POST", jar, json: {} });
-    expect(again.status, again.body).toBe(200);
+    const jar = await login(body.email, PASSWORD);
+    await clearInbox(body.email);
+    expect((await request("/api/auth/verify-email", { jar, json: {} })).status).toBe(200);
+    const second = await waitForMail({ to: body.email, subject: "Bitte bestätigen Sie Ihre E-Mail-Adresse" });
+    const newToken = new URL(mailLink(second, "/invite/verify?token=")).searchParams.get("token");
+    expect(newToken).not.toBe(oldToken);
+    expect((await request("/api/auth/verify-email", { json: { token: oldToken } })).status).toBe(400);
 
-    const mail = await waitForMail({ to: body.email, subject: "Ihr neuer Aktivierungslink für platzeo" });
-    expect(mail.html).toContain("ein neuer Link");
-    expect(mail.html).toContain("Trattoria Nuova");
-    expect(mail.html).not.toContain("Einladung");
-    const token = new URL(mailLink(mail, "/invite?token=")).searchParams.get("token")!;
-    expect(token).not.toBe(oldToken);
-    expect((await request("/api/auth/accept-invite", { json: { token: oldToken, password: PASSWORD } })).status).not.toBe(200);
-    expect((await request("/api/auth/accept-invite", { json: { token, password: PASSWORD } })).status).toBe(200);
+    expect((await request("/api/auth/verify-email", { jar, json: {} })).status).toBe(200);
+    expect((await request("/api/auth/verify-email", { jar, json: {} })).status).toBe(200);
+    expect((await request("/api/auth/verify-email", { jar, json: {} })).status).toBe(429);
   });
 });
 
+// The pricing page sends visitors to /signup?plan=<id>, and the form passes
+// the plan on. It is only noted: every plan starts with the same trial.
 describe("signup with a plan from the pricing page", () => {
   async function organisationOf(restaurantId: string) {
     const [restaurant] = await db
@@ -326,37 +312,34 @@ describe("signup with a plan from the pricing page", () => {
     },
   );
 
-  it("answers a known address the same way when a plan is sent, and leaves its plan alone", async () => {
+  it("refuses a known address when a plan is sent, and leaves its plan alone", async () => {
     const first = signupBody({ plan: "starter" });
     const created = await request("/api/signup", { json: first });
     expect(created.status).toBe(201);
 
     const again = await request("/api/signup", { json: signupBody({ email: first.email, plan: "kette" }) });
-    expect(again.status).toBe(201);
-    expect(Object.keys(again.json<object>()).sort()).toEqual(Object.keys(created.json<object>()).sort());
+    expect(again.status).toBe(409);
     const { org } = await organisationOf(created.json<{ restaurantId: string }>().restaurantId);
     expect(org.plan).toBe("starter");
   });
 });
 
 describe("signup validation", () => {
-  it("refuses a slug that is taken, and does not reveal that an address has an account", async () => {
+  it("refuses an address that has an account and a slug that is taken, and creates nothing", async () => {
     const first = signupBody();
     const created = await request("/api/signup", { json: first });
     expect(created.status).toBe(201);
 
-    // Same answer as for a new address; nothing is created, and the owner of
-    // the address is told by mail.
-    const again = signupBody({ email: first.email });
+    // The new account signs in at once, so a known address cannot get the
+    // answer of a new one: it is refused at its field, with no mail.
+    const again = signupBody({ email: first.email, password: "Anderes-Passwort-1" });
     const sameEmail = await request("/api/signup", { json: again });
-    expect(sameEmail.status).toBe(201);
-    expect(Object.keys(sameEmail.json<object>()).sort()).toEqual(Object.keys(created.json<object>()).sort());
+    expect(sameEmail.status).toBe(409);
+    expect(sameEmail.json()).toMatchObject({ error: "email_taken", errors: { email: expect.any(String) } });
+    expect(sameEmail.json<object>()).not.toHaveProperty("ticket");
     expect(await db.select().from(schema.users).where(eq(schema.users.email, first.email))).toHaveLength(1);
     expect(await db.select().from(schema.restaurants).where(eq(schema.restaurants.slug, again.slug))).toEqual([]);
-    const known = await waitForMail({ to: first.email, subject: "Sie haben bereits ein platzeo-Konto" });
-    // V2A-207: the text part read "Hier setzen Sie es zurück.: http://…".
-    expect(known.text).toMatch(/Passwort vergessen\? Neues Passwort festlegen: http\S+\/forgot-password\S*\s/);
-    expect(known.text).not.toMatch(/\.: http/);
+    expect((await tryLogin(first.email, "Anderes-Passwort-1")).ok).toBe(false);
 
     const sameSlug = await request("/api/signup", { json: signupBody({ slug: first.slug }) });
     expect(sameSlug.status).toBe(409);
@@ -371,6 +354,16 @@ describe("signup validation", () => {
     expect(Object.keys(res.json<{ errors: Record<string, string> }>().errors).sort()).toEqual([
       "email", "firstName", "restaurantName", "slug",
     ]);
+  });
+
+  it("asks for a password of at least eight characters", async () => {
+    for (const password of [undefined, "kurz"]) {
+      const body = signupBody({ password });
+      const res = await request("/api/signup", { json: body });
+      expect(res.status, String(password)).toBe(400);
+      expect(Object.keys(res.json<{ errors: Record<string, string> }>().errors)).toEqual(["password"]);
+      expect(await db.select().from(schema.users).where(eq(schema.users.email, body.email))).toEqual([]);
+    }
   });
 
   it("answers 400 to a body that is not JSON", async () => {
@@ -390,7 +383,7 @@ describe("signup validation", () => {
   it("an owner who signed up with capitals in the address can log in (TT-008)", async () => {
     const email = uniqueEmail("Maria.Gross");
     expect(email).not.toBe(email.toLowerCase());
-    await signUpAndActivate({ email });
+    expect((await request("/api/signup", { json: signupBody({ email }) })).status).toBe(201);
     expect((await tryLogin(email, PASSWORD)).ok).toBe(true);
   });
 

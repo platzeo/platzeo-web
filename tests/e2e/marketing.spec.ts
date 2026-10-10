@@ -442,43 +442,35 @@ test("the privacy page describes what the product does with personal data", asyn
 
 // ── Signup: every refusal is shown, labels belong to their fields ────
 
-async function fillStepOne(page: Page): Promise<void> {
+async function fillPerson(page: Page): Promise<void> {
   await page.goto("/signup");
   await page.getByLabel("Vorname").fill("Maria");
   await page.getByLabel("Nachname").fill("Müller");
   await page.getByLabel("E-Mail-Adresse").fill("maria@platzeo-test.example");
-  await page.getByRole("button", { name: "Weiter", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Ihr Restaurant." })).toBeFocused();
+  await page.getByLabel("Passwort").fill("Sicheres-Passwort-2026");
 }
 
 test("signup names the terms and the privacy notice before an account is created", async ({ page }) => {
-  await fillStepOne(page);
+  await page.goto("/signup");
   const note = page.getByText(/Mit der Registrierung akzeptieren Sie unsere AGB/);
   await expect(note).toBeVisible();
   await expect(note.getByRole("link", { name: "AGB" })).toHaveAttribute("href", "/agb");
   await expect(note.getByRole("link", { name: "Datenschutzerklärung" })).toHaveAttribute("href", "/datenschutz");
-
-  await page.getByLabel("Name des Restaurants").fill("Trattoria Testa");
-  await page.getByRole("button", { name: /Weiter zu den Einstellungen/ }).click();
-  // The heading carries a soft hyphen, so it can break on a phone.
-  await expect(page.getByRole("heading", { name: /^Buchungs\u00ad?einstellungen\.$/ })).toBeFocused();
-  await expect(page.getByText(/Mit der Registrierung akzeptieren Sie unsere AGB/)).toBeVisible();
-  // The controls of the last step say what they are and what is chosen.
-  await expect(page.getByRole("button", { name: "Sofortbestätigung" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("button", { name: "Mehr Personen" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Einen Schritt zurück" })).toBeVisible();
+  // One screen: no steps, no booking settings.
+  await expect(page.getByText(/Schritt \d von/)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Sofortbestätigung" })).toHaveCount(0);
 });
 
-test("signup refuses a reserved address at its field, on the step that asks for it", async ({ page }) => {
-  await fillStepOne(page);
+test("signup refuses a reserved address at its field", async ({ page }) => {
+  await fillPerson(page);
   // The name gives the address "preise", which belongs to the site.
   await page.getByLabel("Name des Restaurants").fill("Preise");
+  await expect(page.getByText("preise.platzeo.de")).toBeVisible();
+  await page.getByRole("button", { name: /Tage-Test starten/ }).click();
   const address = page.getByLabel("Adresse Ihrer Buchungsseite");
   await expect(address).toHaveValue("preise");
-  await page.getByRole("button", { name: /Einstellungen überspringen/ }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Diese Adresse ist reserviert" })).toBeVisible();
   await expect(address).toHaveAttribute("aria-invalid", "true");
-  await expect(page.getByRole("heading", { name: "Ihr Restaurant." })).toBeVisible();
 
   // Typing an address keeps it to what an address can be.
   await address.fill("Mühle Am See");
@@ -486,49 +478,76 @@ test("signup refuses a reserved address at its field, on the step that asks for 
   await expect(page.getByText("muehle-am-see.platzeo.de")).toBeVisible();
 });
 
-test("signup shows a refusal of the server next to the button that was pressed", async ({ page }) => {
-  await fillStepOne(page);
+test("signup shows a refusal of the server next to the button", async ({ page }) => {
+  await fillPerson(page);
   await page.getByLabel("Name des Restaurants").fill("Trattoria Testa");
+  const submit = page.getByRole("button", { name: /Tage-Test starten/ });
 
-  // The hourly limit, answered on the step that skips the settings. This
-  // used to leave the page as it was, without a word.
+  // The hourly limit. This used to leave the page as it was, without a word.
   await page.route("**/api/signup", (route) =>
-    route.fulfill({
-      status: 429,
-      json: { error: "rate_limited", message: "Zu viele Registrierungen. Bitte versuchen Sie es später erneut." },
-    }),
+    route.request().method() === "POST"
+      ? route.fulfill({
+          status: 429,
+          json: { error: "rate_limited", message: "Zu viele Registrierungen. Bitte versuchen Sie es später erneut." },
+        })
+      : route.continue(),
   );
-  await page.getByRole("button", { name: /Einstellungen überspringen/ }).click();
+  await submit.click();
   await expect(page.getByRole("alert").filter({ hasText: "Zu viele Registrierungen" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Ihr Restaurant." })).toBeVisible();
 
-  // A field the server refuses on another step takes the owner there.
+  // A field the server refuses gets the focus.
   await page.unroute("**/api/signup");
   await page.route("**/api/signup", (route) =>
-    route.fulfill({
-      status: 400,
-      json: { error: "Validation failed", message: "Vorname ist zu lang", errors: { firstName: "Vorname ist zu lang" } },
-    }),
+    route.request().method() === "POST"
+      ? route.fulfill({
+          status: 400,
+          json: { error: "Validation failed", message: "Vorname ist zu lang", errors: { firstName: "Vorname ist zu lang" } },
+        })
+      : route.continue(),
   );
-  await page.getByRole("button", { name: /Einstellungen überspringen/ }).click();
+  await submit.click();
   await expect(page.getByRole("alert").filter({ hasText: "Vorname ist zu lang" })).toBeVisible();
   await expect(page.getByLabel("Vorname")).toBeFocused();
 
+  // A known address points to the login.
+  await page.unroute("**/api/signup");
+  await page.route("**/api/signup", (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({
+          status: 409,
+          json: {
+            error: "email_taken",
+            message: "Zu dieser E-Mail-Adresse gibt es bereits ein Konto. Bitte melden Sie sich an.",
+            errors: { email: "Zu dieser E-Mail-Adresse gibt es bereits ein Konto." },
+          },
+        })
+      : route.continue(),
+  );
+  await submit.click();
+  await expect(page.getByLabel("E-Mail-Adresse")).toBeFocused();
+  await expect(page.getByRole("link", { name: "Mit dieser Adresse anmelden" })).toHaveAttribute(
+    "href",
+    "/login?email=maria%40platzeo-test.example",
+  );
+
   // An answer that is no JSON at all (a proxy's error page).
   await page.unroute("**/api/signup");
-  await page.route("**/api/signup", (route) => route.fulfill({ status: 502, body: "Bad Gateway" }));
-  await page.getByRole("button", { name: "Weiter", exact: true }).click();
-  await page.getByRole("button", { name: /Einstellungen überspringen/ }).click();
+  await page.route("**/api/signup", (route) =>
+    route.request().method() === "POST" ? route.fulfill({ status: 502, body: "Bad Gateway" }) : route.continue(),
+  );
+  await submit.click();
   await expect(page.getByRole("alert").filter({ hasText: "Die Registrierung ist fehlgeschlagen" })).toBeVisible();
 });
 
-test("Enter in a signup field goes on to the next step", async ({ page }) => {
+test("Enter in a signup field sends the form and names what is missing", async ({ page }) => {
   await page.goto("/signup");
   await page.getByLabel("Vorname").fill("Maria");
   await page.getByLabel("Nachname").fill("Müller");
   await page.getByLabel("E-Mail-Adresse").fill("maria@platzeo-test.example");
   await page.getByLabel("E-Mail-Adresse").press("Enter");
-  await expect(page.getByRole("heading", { name: "Ihr Restaurant." })).toBeVisible();
+  await expect(page.getByLabel("Passwort")).toBeFocused();
+  await expect(page.getByLabel("Passwort")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByLabel("Name des Restaurants")).toHaveAttribute("aria-invalid", "true");
 });
 
 test("the login page says what it is and offers the ways on", async ({ page }) => {

@@ -4,6 +4,8 @@ import { restaurants } from "@/lib/db/schema";
 import { change, recordEvent } from "@/lib/events";
 import { goLiveColumns, goLiveProblem, loadSetupState } from "@/lib/organisation/setup";
 import { authorize, notFound } from "@/lib/permissions/authorize";
+import { apiError } from "@/lib/api-errors";
+import { isEmailVerified } from "@/lib/sign-in-links";
 
 /**
  * GET /api/admin/setup
@@ -16,7 +18,10 @@ export async function GET() {
 
   const state = await loadSetupState(ctx.restaurantId);
   if (!state) return notFound("Restaurant nicht gefunden");
-  return Response.json(state, { headers: { "Cache-Control": "no-store" } });
+  // Whether the person looking may switch the page on yet: a signup waits
+  // for the confirmation of its address.
+  const emailVerified = await isEmailVerified(ctx.user.id);
+  return Response.json({ ...state, emailVerified }, { headers: { "Cache-Control": "no-store" } });
 }
 
 /**
@@ -49,6 +54,7 @@ export async function POST(request: Request) {
       { status: 409 },
     );
   }
+  if (!(await isEmailVerified(ctx.user.id))) return apiError("EMAIL_UNVERIFIED");
 
   const status = before.status === "setup" ? "active" : before.status;
   if (!before.bookingPageActive || status !== before.status) {
@@ -73,7 +79,7 @@ export async function POST(request: Request) {
   }
 
   return Response.json(
-    { ...before, status, bookingPageActive: true, complete: true, steps: null },
+    { ...before, status, bookingPageActive: true, complete: true, steps: null, emailVerified: true },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

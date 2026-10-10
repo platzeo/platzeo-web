@@ -12,6 +12,7 @@ import {
   authLinkClass,
 } from "@/components/marketing/auth";
 import { primaryButtonClass } from "@/components/marketing/page-shell";
+import { goToStartPage, signInWithTicket } from "@/lib/sign-in-client";
 
 export default function InvitePage() {
   return (
@@ -42,7 +43,7 @@ function Loading() {
  */
 type LinkState = "active" | "replaced" | "expired" | "invalid" | "missing" | "error";
 
-const LINK_SCREENS: Record<LinkState, { title: string; body: string; first: "login" | "forgot" | "reload" }> = {
+const LINK_SCREENS: Record<LinkState, { title: string; body: string; first: "login" | "forgot" | "reload" | "renew" }> = {
   active: {
     title: "Ihr Konto ist bereits aktiv",
     body: "Mit diesem Link wurde das Passwort schon festgelegt. Melden Sie sich mit Ihrer E-Mail-Adresse und Ihrem Passwort an.",
@@ -50,13 +51,13 @@ const LINK_SCREENS: Record<LinkState, { title: string; body: string; first: "log
   },
   replaced: {
     title: "Dieser Link wurde ersetzt",
-    body: "Sie haben inzwischen eine neuere Einladung erhalten. Bitte verwenden Sie den Link aus der neuesten E-Mail. Wenn Sie sie nicht finden, fordern Sie über „Passwort vergessen“ einen neuen Link an.",
-    first: "forgot",
+    body: "Sie haben inzwischen eine neuere Einladung erhalten. Bitte verwenden Sie den Link aus der neuesten E-Mail. Wenn Sie sie nicht finden, senden wir Ihnen einen neuen.",
+    first: "renew",
   },
   expired: {
     title: "Dieser Link ist abgelaufen",
-    body: "Fordern Sie über „Passwort vergessen“ einen neuen Link an. Damit legen Sie Ihr Passwort fest, und Ihr Konto ist aktiv.",
-    first: "forgot",
+    body: "Wir senden Ihnen gern einen neuen Link an dieselbe E-Mail-Adresse. Damit legen Sie Ihr Passwort fest, und Ihr Konto ist aktiv.",
+    first: "renew",
   },
   invalid: {
     title: "Dieser Link ist ungültig",
@@ -93,6 +94,8 @@ function InvitePageInner() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [renew, setRenew] = useState<"idle" | "busy" | "sent">("idle");
+  const [renewError, setRenewError] = useState("");
 
   // Validate token on load
   useEffect(() => {
@@ -157,6 +160,11 @@ function InvitePageInner() {
       }
 
       setSuccess(true);
+      // Straight in with the ticket; only if that fails, the login form.
+      if (await signInWithTicket(data.ticket)) {
+        goToStartPage();
+        return;
+      }
       setTimeout(() => {
         router.push("/login");
       }, 3000);
@@ -165,6 +173,28 @@ function InvitePageInner() {
     } finally {
       setLoading(false);
     }
+  }
+
+  async function renewLink() {
+    setRenew("busy");
+    setRenewError("");
+    try {
+      const res = await fetch("/api/auth/accept-invite/renew", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token }),
+      });
+      if (res.ok) {
+        setRenew("sent");
+        return;
+      }
+      const data = (await res.json().catch(() => null)) as { code?: string; error?: string } | null;
+      if (data?.code === "ALREADY_ACTIVE") setLinkState("active");
+      setRenewError(data?.error ?? "Das hat nicht geklappt. Bitte versuchen Sie es erneut.");
+    } catch {
+      setRenewError("Das hat nicht geklappt. Bitte prüfen Sie Ihre Internetverbindung.");
+    }
+    setRenew("idle");
   }
 
   if (validating) return <Loading />;
@@ -178,6 +208,22 @@ function InvitePageInner() {
           <AuthButton type="button" onClick={() => window.location.reload()}>
             Seite neu laden
           </AuthButton>
+        ) : screen.first === "renew" ? (
+          <div className="space-y-4">
+            {renew === "sent" ? (
+              <AuthMessage tone="info">
+                Ein neuer Link ist unterwegs. Bitte öffnen Sie ihn aus der neuesten E-Mail.
+              </AuthMessage>
+            ) : (
+              <AuthButton type="button" disabled={renew === "busy"} onClick={renewLink}>
+                {renew === "busy" ? "Wird gesendet …" : "Neuen Link senden"}
+              </AuthButton>
+            )}
+            {renewError && <AuthMessage>{renewError}</AuthMessage>}
+            <Link href="/login" className={authLinkClass}>
+              Zur Anmeldung
+            </Link>
+          </div>
         ) : (
           <div className="flex flex-col items-start gap-2">
             <Link
@@ -203,8 +249,7 @@ function InvitePageInner() {
       {success ? (
         <div className="space-y-4">
           <AuthMessage tone="info">
-            Ihr Konto wurde erfolgreich aktiviert! Sie werden in Kürze zur
-            Anmeldung weitergeleitet…
+            Ihr Konto ist aktiviert. Sie werden angemeldet …
           </AuthMessage>
           <Link href="/login" className={authLinkClass}>
             Jetzt anmelden

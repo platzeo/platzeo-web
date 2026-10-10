@@ -1,40 +1,23 @@
 import { eq } from "drizzle-orm";
 import { PLANS, TRIAL_DAYS } from "@/lib/billing/plans";
 import { db, schema } from "../helpers/db";
-import { tenantUrl, uniqueEmail, uniqueSlug } from "../helpers/env";
+import { uniqueEmail, uniqueSlug } from "../helpers/env";
 import { mailLink, toTestUrl, waitForMail } from "../helpers/mailpit";
 import { expect, expectNoHorizontalOverflow, test, type Page } from "./fixtures";
 
 const PASSWORD = "Sicheres-Passwort-2026";
 
-/** The screen after signup: it sends the owner to the mail, nowhere else. */
-const SUCCESS_HEADING = "Bitte prüfen Sie Ihr Postfach";
-
-/** Walk through the three steps of /signup until the account is created. */
+/** Fill the one screen of /signup and send it. */
 async function signUp(page: Page, email: string, slug: string, path = "/signup"): Promise<void> {
   await page.goto(path);
-
-  // Step 1: the person. (The labels of this form are not tied to their
-  // inputs, finding TT-015, so the fields are found by placeholder.)
-  await page.getByPlaceholder("Maria", { exact: true }).fill("Maria");
-  await page.getByPlaceholder("Müller", { exact: true }).fill("Müller");
-  await page.getByPlaceholder("maria@restaurant.de").fill(email);
-  await page.getByRole("button", { name: "Weiter", exact: true }).click();
-
-  // Step 2: the restaurant.
-  await page.getByPlaceholder("Bella Italia Mitte").fill("Trattoria Testa");
-  await page.getByPlaceholder("bella-italia-mitte").fill(slug);
-  await page.getByPlaceholder("Berlin", { exact: true }).fill("Hamburg");
-  await page.getByRole("button", { name: /Weiter zu den Einstellungen/ }).click();
-
-  // Step 3: booking settings, defaults kept.
-  await page.getByRole("button", { name: /14-Tage-Test starten/ }).click();
-  await expect(page.getByRole("heading", { name: SUCCESS_HEADING })).toBeVisible();
-}
-
-/** What the screen after signup shows, as one string. */
-async function successScreenText(page: Page): Promise<string> {
-  return (await page.locator("body").innerText()).replace(/\s+/g, " ").trim();
+  await page.getByLabel("Vorname").fill("Maria");
+  await page.getByLabel("Nachname").fill("Müller");
+  await page.getByLabel("E-Mail-Adresse").fill(email);
+  await page.getByLabel("Passwort").fill(PASSWORD);
+  await page.getByLabel("Name des Restaurants").fill("Trattoria Testa");
+  await page.getByRole("button", { name: "Adresse ändern" }).click();
+  await page.getByLabel("Adresse Ihrer Buchungsseite").fill(slug);
+  await page.getByRole("button", { name: /Tage-Test starten/ }).click();
 }
 
 async function planOfRestaurant(slug: string): Promise<{ restaurant: string; organisation: string }> {
@@ -46,147 +29,84 @@ async function planOfRestaurant(slug: string): Promise<{ restaurant: string; org
   return row;
 }
 
-test("a new owner signs up, sets a password from the invite mail, logs in and reaches the dashboard", async ({
-  page,
-  issues,
-}) => {
+test("a new owner signs up on one screen and lands in the dashboard, signed in", async ({ page, issues }) => {
   const email = uniqueEmail("owner");
   const slug = uniqueSlug("trattoria");
 
+  await page.goto("/signup");
+  await expectNoHorizontalOverflow(page);
   await signUp(page, email, slug);
-  await expectNoHorizontalOverflow(page);
-
-  // The invite mail leads to the page where the password is set.
-  const mail = await waitForMail({ to: email, subject: "Konto aktivieren" });
-  await page.goto(toTestUrl(mailLink(mail, "/invite?token=")));
-  await page.getByLabel("Passwort", { exact: true }).fill(PASSWORD);
-  await page.getByLabel("Passwort bestätigen").fill(PASSWORD);
-  await expectNoHorizontalOverflow(page);
-  await page.getByRole("button", { name: "Konto aktivieren" }).click();
-
-  // The page forwards to the login after a few seconds.
-  await page.waitForURL("**/login", { timeout: 15_000 });
-  await page.getByLabel("E-Mail").fill(email);
-  await page.getByLabel("Passwort").fill(PASSWORD);
-  await page.getByRole("button", { name: "Anmelden" }).click();
 
   await page.waitForURL("**/admin/dashboard", { timeout: 20_000 });
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  // The address waits for its confirmation; the admin works all the same.
+  await expect(page.getByText("Bitte bestätigen Sie Ihre E-Mail-Adresse")).toBeVisible();
   await expectNoHorizontalOverflow(page);
+
+  // The link in the mail confirms it, and the note is gone.
+  const mail = await waitForMail({ to: email, subject: "Bitte bestätigen Sie Ihre E-Mail-Adresse" });
+  await page.goto(toTestUrl(mailLink(mail, "/invite/verify?token=")));
+  await expect(page.getByRole("heading", { name: "E-Mail-Adresse bestätigt" })).toBeVisible();
+  await page.getByRole("link", { name: "Weiter zu platzeo" }).click();
+  await page.waitForURL("**/admin/dashboard", { timeout: 20_000 });
+  await expect(page.getByText("Bitte bestätigen Sie Ihre E-Mail-Adresse")).toHaveCount(0);
   expect(issues.all()).toEqual([]);
 });
 
-test("the form keeps the owner on step 1 until name and address are valid", async ({ page }) => {
+test("the address of the booking page follows the name until it is changed", async ({ page }) => {
   await page.goto("/signup");
-  const next = page.getByRole("button", { name: "Weiter", exact: true });
-  await expect(next).toBeDisabled();
-
-  await page.getByPlaceholder("Maria", { exact: true }).fill("Maria");
-  await page.getByPlaceholder("Müller", { exact: true }).fill("Müller");
-  await page.getByPlaceholder("maria@restaurant.de").fill("keine-adresse");
-  await next.click();
-  await expect(page.getByText("Ungültige E-Mail-Adresse")).toBeVisible();
-  await expect(page.getByPlaceholder("Bella Italia Mitte")).toHaveCount(0);
+  await page.getByLabel("Name des Restaurants").fill("Mühle am See");
+  await expect(page.getByText("muehle-am-see.platzeo.de")).toBeVisible();
+  await expect(page.getByLabel("Adresse Ihrer Buchungsseite")).toHaveCount(0);
+  await page.getByRole("button", { name: "Adresse ändern" }).click();
+  await page.getByLabel("Adresse Ihrer Buchungsseite").fill("muehle");
+  await page.getByLabel("Name des Restaurants").fill("Mühle am Fluss");
+  await expect(page.getByLabel("Adresse Ihrer Buchungsseite")).toHaveValue("muehle");
 });
 
-// Signup does not reveal whether an address has an account: the second
-// attempt ends on the same screen, creates nothing and mails the owner.
-test("signing up again with a registered address looks the same and tells the owner by mail", async ({ page }) => {
+test("an address that has an account is refused at its field and points to the login", async ({ page }) => {
   const email = uniqueEmail("twice");
   await signUp(page, email, uniqueSlug("erste"));
-  const firstScreen = await successScreenText(page);
+  await page.waitForURL("**/admin/dashboard", { timeout: 20_000 });
+  await page.context().clearCookies();
 
   const second = uniqueSlug("zweite");
   await signUp(page, email, second);
-  // Word for word the same screen, and true for both: it speaks of "a new
-  // account" and of a mail, not of an account that was just created.
-  expect(await successScreenText(page)).toBe(firstScreen);
-  expect(firstScreen).not.toMatch(/Konto erstellt|Test läuft/);
-  await waitForMail({ to: email, subject: "Sie haben bereits ein platzeo-Konto" });
-
-  const response = await page.goto(tenantUrl(second));
-  expect(response?.status()).toBe(404);
+  await expect(page.getByText("Zu dieser E-Mail-Adresse gibt es bereits ein Konto.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Mit dieser Adresse anmelden" })).toHaveAttribute(
+    "href",
+    `/login?email=${encodeURIComponent(email)}`,
+  );
+  expect(await db.select().from(schema.restaurants).where(eq(schema.restaurants.slug, second))).toEqual([]);
 });
 
-test("a slug that is taken sends the owner back to step 2", async ({ page }) => {
+test("a slug that is taken is refused at its field", async ({ page }) => {
   const slug = uniqueSlug("vergeben");
   await signUp(page, uniqueEmail("first"), slug);
+  await page.waitForURL("**/admin/dashboard", { timeout: 20_000 });
+  await page.context().clearCookies();
 
-  await page.goto("/signup");
-  await page.getByPlaceholder("Maria", { exact: true }).fill("Maria");
-  await page.getByPlaceholder("Müller", { exact: true }).fill("Müller");
-  await page.getByPlaceholder("maria@restaurant.de").fill(uniqueEmail("second"));
-  await page.getByRole("button", { name: "Weiter", exact: true }).click();
-  await page.getByPlaceholder("Bella Italia Mitte").fill("Zweites Lokal");
-  await page.getByPlaceholder("bella-italia-mitte").fill(slug);
-  await page.getByRole("button", { name: /Einstellungen überspringen/ }).click();
-
+  await signUp(page, uniqueEmail("second"), slug);
   await expect(page.getByText("Diese Adresse ist bereits vergeben. Bitte wählen Sie eine andere.")).toBeVisible();
-  await expect(page.getByPlaceholder("bella-italia-mitte")).toHaveValue(slug);
+  await expect(page.getByLabel("Adresse Ihrer Buchungsseite")).toHaveValue(slug);
 });
 
-// Back on step 2 used to leave the page, Forward returned to an empty step 1
-// and a reload emptied the form (finding M-037).
-test("the wizard keeps its entries across Back, Forward and a reload, and /signup?plan=max names the plan", async ({ page }) => {
+// A reload used to empty the form (finding M-037). The password is never kept.
+test("the form keeps its entries across a reload, and /signup?plan=max names the plan", async ({ page }) => {
   const email = uniqueEmail("entwurf");
-  await page.goto("/preise");
   await page.goto("/signup?plan=max");
   await expect(page.getByText(PLANS.kette.name, { exact: true })).toBeVisible();
-  await page.getByPlaceholder("Maria", { exact: true }).fill("Maria");
-  await page.getByPlaceholder("Müller", { exact: true }).fill("Müller");
-  await page.getByPlaceholder("maria@restaurant.de").fill(email);
-  await page.getByRole("button", { name: "Weiter", exact: true }).click();
-  await page.getByPlaceholder("Bella Italia Mitte").fill("Trattoria Testa");
-  await expect(page.getByPlaceholder("bella-italia-mitte")).toHaveValue("trattoria-testa");
-
-  await page.goBack();
-  await expect(page).toHaveURL(/\/signup\?plan=max$/);
-  await expect(page.getByPlaceholder("maria@restaurant.de")).toHaveValue(email);
-  await page.goForward();
-  await expect(page.getByPlaceholder("Bella Italia Mitte")).toHaveValue("Trattoria Testa");
+  await page.getByLabel("Vorname").fill("Maria");
+  await page.getByLabel("E-Mail-Adresse").fill(email);
+  await page.getByLabel("Passwort").fill(PASSWORD);
+  await page.getByLabel("Name des Restaurants").fill("Trattoria Testa");
 
   await page.reload();
-  await expect(page.getByPlaceholder("Bella Italia Mitte")).toHaveValue("Trattoria Testa");
-  await expect(page.getByPlaceholder("bella-italia-mitte")).toHaveValue("trattoria-testa");
-
-  // From step 1, Back leaves for the page the visitor came from.
-  await page.getByRole("button", { name: "Einen Schritt zurück" }).click();
-  await expect(page.getByPlaceholder("maria@restaurant.de")).toHaveValue(email);
-  await page.goBack();
-  await expect(page).toHaveURL(/\/preise$/);
-});
-
-// After signup nothing forwards anywhere: the account has no password yet
-// and the next step is the link in the invite mail (finding TT-014). The
-// screen used to say "Sie werden zu Ihrem Dashboard weitergeleitet" next to
-// a spinner that never ended.
-test("the screen after signup names the address and sends the owner to the invite mail", async ({
-  page,
-  issues,
-}) => {
-  const email = uniqueEmail("waiting");
-  await signUp(page, email, uniqueSlug("wartet"));
-
-  await expect(page.getByText(email)).toBeVisible();
-  const text = await successScreenText(page);
-  expect(text).toContain("Wir haben eine E-Mail an");
-  expect(text).toContain("72 Stunden");
-  expect(text).toContain(`Die Testphase dauert ${TRIAL_DAYS} Tage`);
-  expect(text).toContain("nichts automatisch abgebucht");
-  // Nothing that does not happen: no redirect, no spinner.
-  expect(text).not.toMatch(/weitergeleitet|Wird geladen|Dashboard/);
-  await page.waitForTimeout(1500);
-  expect(new URL(page.url()).pathname).toBe("/signup");
-
-  // The two ways on that exist.
-  await expect(page.getByRole("link", { name: "Passwort vergessen" })).toHaveAttribute("href", "/forgot-password");
-  await expect(page.getByRole("link", { name: "Zur Anmeldung" })).toHaveAttribute("href", "/login");
-  await expectNoHorizontalOverflow(page);
-  expect(issues.all()).toEqual([]);
-
-  // The mail the screen speaks of exists and carries the link.
-  const mail = await waitForMail({ to: email, subject: "Konto aktivieren" });
-  expect(mailLink(mail, "/invite?token=")).toContain("/invite?token=");
+  await expect(page.getByLabel("Vorname")).toHaveValue("Maria");
+  await expect(page.getByLabel("E-Mail-Adresse")).toHaveValue(email);
+  await expect(page.getByLabel("Name des Restaurants")).toHaveValue("Trattoria Testa");
+  await expect(page.getByText("trattoria-testa.platzeo.de")).toBeVisible();
+  await expect(page.getByLabel("Passwort")).toHaveValue("");
 });
 
 // The pricing page sends visitors here with the plan they clicked.
@@ -198,7 +118,7 @@ test("signup shows the plan chosen on the pricing page and stores it", async ({ 
   const note = page.getByText("Gewählter Tarif:");
   await expect(note).toBeVisible();
   await expect(note).toContainText(plan.name);
-  await expect(note).toContainText(`${plan.priceEur}\u00a0€ pro Monat`);
+  await expect(note).toContainText(`${plan.priceEur} € pro Monat`);
   await expect(note).toContainText(`${plan.reservationQuota} Online-Reservierungen`);
   await expect(page.getByText(/Es wird nichts automatisch abgebucht/)).toBeVisible();
   await expect(page.getByText(/kein Reservierungslimit und enthält das Treueprogramm/)).toBeVisible();
@@ -206,6 +126,7 @@ test("signup shows the plan chosen on the pricing page and stores it", async ({ 
   await expectNoHorizontalOverflow(page);
 
   await signUp(page, uniqueEmail("tarif"), slug, "/signup?plan=pro");
+  await page.waitForURL("**/admin/dashboard", { timeout: 20_000 });
   expect(await planOfRestaurant(slug)).toEqual({ restaurant: "pro", organisation: "pro" });
 });
 
@@ -213,15 +134,36 @@ test("signup without a plan, or with one that does not exist, names no plan and 
   page,
 }) => {
   await page.goto("/signup");
-  await expect(page.getByPlaceholder("Maria", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Vorname")).toBeVisible();
   await expect(page.getByText("Gewählter Tarif:")).toHaveCount(0);
-  await expect(page.getByText(/Es wird nichts automatisch abgebucht/)).toBeVisible();
+  await expect(page.getByText(`Die Testphase dauert ${TRIAL_DAYS} Tage`, { exact: false })).toBeVisible();
 
   const slug = uniqueSlug("ohne");
   await signUp(page, uniqueEmail("ohne"), slug, "/signup?plan=gold");
+  await page.waitForURL("**/admin/dashboard", { timeout: 20_000 });
   expect(await planOfRestaurant(slug)).toEqual({ restaurant: "starter", organisation: "starter" });
 
+  await page.context().clearCookies();
   await page.goto("/signup?plan=gold");
-  await expect(page.getByPlaceholder("Maria", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Vorname")).toBeVisible();
   await expect(page.getByText("Gewählter Tarif:")).toHaveCount(0);
+});
+
+test("the login page signs in with a code from the mail", async ({ page }) => {
+  const email = uniqueEmail("code");
+  await signUp(page, email, uniqueSlug("code"));
+  await page.waitForURL("**/admin/dashboard", { timeout: 20_000 });
+  await page.context().clearCookies();
+
+  await page.goto(`/login?email=${encodeURIComponent(email)}`);
+  await expect(page.getByLabel("E-Mail")).toHaveValue(email);
+  await page.getByRole("button", { name: "Ohne Passwort: Code per E-Mail" }).click();
+  await page.getByRole("button", { name: "Code senden" }).click();
+  const mail = await waitForMail({ to: email, subject: "Ihr Anmeldecode" });
+  const code = /(\d{6})/.exec(mail.subject)![1];
+  await page.getByLabel("Code aus der E-Mail").fill(code);
+  await page.getByRole("button", { name: "Anmelden", exact: true }).click();
+  await page.waitForURL("**/admin/dashboard", { timeout: 20_000 });
+  // The code proved the mailbox: the address counts as confirmed.
+  await expect(page.getByText("Bitte bestätigen Sie Ihre E-Mail-Adresse")).toHaveCount(0);
 });

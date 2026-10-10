@@ -5,6 +5,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { hashToken } from "@/lib/security";
 import { setAccountPassword } from "@/lib/account";
+import { issueLoginTicket, markEmailVerified } from "@/lib/sign-in-links";
 import { recordEvent } from "@/lib/events";
 import { personName } from "@/lib/events/actor";
 
@@ -138,6 +139,8 @@ export async function POST(request: Request) {
   // Stores the hash, burns every other outstanding invite/reset link, and
   // ends every session that was signed in with the old password.
   await setAccountPassword(user.id, passwordHash);
+  // The link came to the mailbox.
+  await markEmailVerified(user.id);
 
   await recordEvent(
     { user },
@@ -149,7 +152,9 @@ export async function POST(request: Request) {
     },
   );
 
-  return Response.json({ message: "Konto erfolgreich aktiviert." });
+  // The page signs in with it, so nobody types the new password twice.
+  const ticket = await issueLoginTicket(user.id);
+  return Response.json({ message: "Konto erfolgreich aktiviert.", ticket });
 }
 
 /**

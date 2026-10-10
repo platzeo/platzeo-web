@@ -1,5 +1,6 @@
 import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
+import Google from "next-auth/providers/google";
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
 import { revokedSessions, users, userRestaurants } from "@/lib/db/schema";
@@ -11,6 +12,8 @@ import { STAFF_LOGIN_SCOPE, requestLoginAddressConfirmation } from "@/lib/login-
 import { COOKIE_DOMAIN, COOKIE_SECURE } from "@/lib/cookie-scope";
 import { personName } from "@/lib/events/actor";
 import { recordEvent } from "@/lib/events/record";
+import { consumeLoginCode, consumeLoginTicket, markEmailVerified } from "@/lib/sign-in-links";
+import { googleSignInEnabled, rememberGoogleIdentity } from "@/lib/google-signup";
 // Type-only import so "next-auth/jwt" is part of the program and the JWT
 // augmentation below is applied (augmentations alone do not load a module).
 import type {} from "next-auth/jwt";
@@ -220,6 +223,58 @@ class ConfirmLoginByMail extends CredentialsSignin {
   }
 }
 
+type AccountRow = typeof users.$inferSelect;
+
+/**
+ * Everything a successful sign-in does, whichever way it came (password,
+ * ticket, login code, Google): note the time, write the audit entry and
+ * build what the session carries.
+ */
+async function signedInAs(user: AccountRow) {
+  // Best-effort: record the login so admins can see account activity.
+  db.update(users)
+    .set({ lastLoginAt: new Date() })
+    .where(eq(users.id, user.id))
+    .catch((err) => console.error("[auth] lastLoginAt update failed:", err));
+
+  await recordEvent(
+    {
+      user: {
+        id: user.id,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        email: user.email,
+      },
+    },
+    {
+      action: "auth.login",
+      restaurantId: null,
+      organisationId: user.orgId,
+      entity: { type: "user", id: user.id, label: personName(user) },
+    },
+  );
+
+  return {
+    id: user.id,
+    email: user.email,
+    role: user.role,
+    firstName: user.firstName,
+    lastName: user.lastName,
+    restaurantId: await defaultRestaurantId(user.id),
+    sessionVersion: user.sessionVersion,
+  };
+}
+
+async function accountByEmail(email: string): Promise<AccountRow | null> {
+  const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+  return user ?? null;
+}
+
+async function accountById(id: string): Promise<AccountRow | null> {
+  const [user] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+  return user ?? null;
+}
+
 /**
  * A password hash nobody knows the password of, made once per process. A
  * held-up login for an address without an account is compared against it, so
@@ -367,44 +422,86 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
         }
         // From here on this address is known for the account for 90 days.
         await rememberLoginAddress(STAFF_LOGIN_SCOPE, email, ip);
-
-        // Best-effort: record the login so admins can see account activity.
-        db.update(users)
-          .set({ lastLoginAt: new Date() })
-          .where(eq(users.id, user.id))
-          .catch((err) => console.error("[auth] lastLoginAt update failed:", err));
-
-        await recordEvent(
-          {
-            user: {
-              id: user.id,
-              firstName: user.firstName,
-              lastName: user.lastName,
-              email: user.email,
-            },
-          },
-          {
-            action: "auth.login",
-            restaurantId: null,
-            organisationId: user.orgId,
-            entity: { type: "user", id: user.id, label: personName(user) },
-          },
-        );
-
-        return {
-          id: user.id,
-          email: user.email,
-          role: user.role,
-          firstName: user.firstName,
-          lastName: user.lastName,
-          restaurantId: await defaultRestaurantId(user.id),
-          sessionVersion: user.sessionVersion,
-        };
+        return signedInAs(user);
       },
     }),
+    // One sign-in right after the person set a password on a page that
+    // checked a link from their mailbox (lib/sign-in-links.ts). Saves typing
+    // the same password into the login form a few seconds later.
+    Credentials({
+      id: "ticket",
+      name: "ticket",
+      credentials: { ticket: { type: "text" } },
+      async authorize(credentials, request) {
+        const ticket = typeof credentials?.ticket === "string" ? credentials.ticket : "";
+        if (!ticket) return null;
+        const ip = request ? clientIp(request) : "unknown";
+        if (isClientAddressKnown(ip)) {
+          const limit = await rateLimitDb(`login-ticket:ip:${ip}`, 30, 15 * 60_000);
+          if (!limit.ok) throw new TooManyLoginAttempts(limit.retryAfter);
+        }
+        const userId = await consumeLoginTicket(ticket);
+        const user = userId ? await accountById(userId) : null;
+        if (!user) return null;
+        await rememberLoginAddress(STAFF_LOGIN_SCOPE, user.email, ip);
+        return signedInAs(user);
+      },
+    }),
+    // "Code per E-Mail": six digits from POST /api/auth/login-code. Five
+    // tries per address in ten minutes, then the person waits; a code
+    // lives ten minutes, so guessing one of a million is hopeless.
+    Credentials({
+      id: "email-code",
+      name: "email-code",
+      credentials: { email: { type: "email" }, code: { type: "text" } },
+      async authorize(credentials, request) {
+        const email = typeof credentials?.email === "string" ? credentials.email.trim().toLowerCase() : "";
+        const code = typeof credentials?.code === "string" ? credentials.code.replace(/\s+/g, "") : "";
+        if (!email || !code) return null;
+        const ip = request ? clientIp(request) : "unknown";
+        if (isClientAddressKnown(ip)) {
+          const rlIp = await rateLimitDb(`login-code:try:ip:${ip}`, 30, 15 * 60_000);
+          if (!rlIp.ok) throw new TooManyLoginAttempts(rlIp.retryAfter);
+        }
+        const rl = await rateLimitDb(`login-code:try:${email}`, 5, 10 * 60_000);
+        if (!rl.ok) throw new TooManyLoginAttempts(rl.retryAfter);
+        const user = await accountByEmail(email);
+        if (!user || !(await consumeLoginCode(user.id, code))) return null;
+        // The code came to the mailbox: the address is confirmed, and this
+        // network is known for the account from now on.
+        await markEmailVerified(user.id);
+        await rememberLoginAddress(STAFF_LOGIN_SCOPE, email, ip);
+        return signedInAs(user);
+      },
+    }),
+    // Only an account that exists signs in with Google, matched by the
+    // address Google confirmed. An unknown address goes on to /signup.
+    ...(googleSignInEnabled() ? [Google] : []),
   ],
   callbacks: {
-    async jwt({ token, user, trigger, session }) {
+    async signIn({ account, profile }) {
+      if (account?.provider !== "google") return true;
+      const email = typeof profile?.email === "string" ? profile.email.trim().toLowerCase() : "";
+      if (!email || profile?.email_verified !== true) return "/login?error=GoogleUnverified";
+      const user = await accountByEmail(email);
+      if (!user) {
+        await rememberGoogleIdentity({
+          email,
+          firstName: typeof profile.given_name === "string" ? profile.given_name : "",
+          lastName: typeof profile.family_name === "string" ? profile.family_name : "",
+        });
+        return "/signup?google=1";
+      }
+      await markEmailVerified(user.id);
+      return true;
+    },
+    async jwt({ token, user, account, trigger, session }) {
+      if (user && account?.provider === "google") {
+        // `user` is Google's idea of the person; the session is our account.
+        const own = user.email ? await accountByEmail(user.email.toLowerCase()) : null;
+        if (!own) return null;
+        user = await signedInAs(own);
+      }
       if (user) {
         // Sign-in.
         token.id = user.id!;

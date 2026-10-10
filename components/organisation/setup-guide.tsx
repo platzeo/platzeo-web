@@ -54,7 +54,9 @@ export function SetupGuide() {
   const { overview, can } = useAccess();
   const restaurantId = overview.restaurant?.id ?? null;
   const maySetUp = can("settings.booking_page");
-  const [state, setState] = useState<SetupState | null>(null);
+  // `emailVerified`: whether the person looking may switch the page on yet
+  // (a signup waits for the confirmation of its address).
+  const [state, setState] = useState<(SetupState & { emailVerified?: boolean }) | null>(null);
   const [hidden, setHidden] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -72,7 +74,7 @@ export function SetupGuide() {
       try {
         const res = await fetch("/api/admin/setup", { credentials: "include", cache: "no-store" });
         if (!res.ok) return;
-        const data = (await res.json()) as SetupState;
+        const data = (await res.json()) as SetupState & { emailVerified?: boolean };
         if (!cancelled) setState(data);
       } catch {
         // The guide is an extra; a failed request must not disturb the page.
@@ -121,6 +123,7 @@ export function SetupGuide() {
 
   const open = steps.filter((s) => !s.done);
   const prerequisitesDone = state.hasHours && state.hasTables;
+  const awaitsEmail = state.emailVerified === false;
 
   async function goLive() {
     if (busy) return;
@@ -178,7 +181,7 @@ export function SetupGuide() {
       <ul className="mt-2 space-y-1.5">
         {steps.map((step) => {
           const text = STEP_TEXT[step.id];
-          const waits = step.id === "bookingPage" && !step.done && !prerequisitesDone;
+          const waits = step.id === "bookingPage" && !step.done && (!prerequisitesDone || awaitsEmail);
           return (
             <li
               key={step.id}
@@ -202,7 +205,12 @@ export function SetupGuide() {
                 <span className="text-[var(--color-on-surface-variant)]">{text.done}</span>
               ) : waits ? (
                 <span className="text-[var(--color-on-surface-variant)]">
-                  {text.open}, sobald Öffnungszeiten und Tische eingetragen sind
+                  {text.open}, sobald{" "}
+                  {!prerequisitesDone && awaitsEmail
+                    ? "Öffnungszeiten und Tische eingetragen sind und Sie Ihre E-Mail-Adresse bestätigt haben"
+                    : awaitsEmail
+                      ? "Sie Ihre E-Mail-Adresse mit dem Link aus unserer E-Mail bestätigt haben"
+                      : "Öffnungszeiten und Tische eingetragen sind"}
                 </span>
               ) : step.id === "bookingPage" ? (
                 <button

@@ -20,7 +20,7 @@ import { db, resetDb, schema } from "../helpers/db";
 import { MAILPIT_URL, uniqueEmail, uniqueSlug } from "../helpers/env";
 import { createOwnedRestaurant, type OwnedRestaurant } from "../helpers/fixtures";
 import { request, tenantRequest, type CookieJar } from "../helpers/http";
-import { clearInbox, mailLink, waitForMail, type Mail } from "../helpers/mailpit";
+import { clearInbox, waitForMail, type Mail } from "../helpers/mailpit";
 import { buildRolesWorld, sessionOf, type RolesWorld } from "../helpers/roles";
 
 const DATE = addDaysStr(todayStr(), 3);
@@ -64,6 +64,7 @@ describe("the restaurant's contact address after sign-up (V2G-601)", () => {
         firstName: "Nora",
         lastName: "Neu",
         email,
+        password: PASSWORD,
         restaurantName: "Stube Neu",
         slug,
         city: "Mainz",
@@ -85,7 +86,7 @@ describe("the restaurant's contact address after sign-up (V2G-601)", () => {
     expect(row.ownerEmail).toBe(email);
   });
 
-  it("shows no address on the public page and the embed before the invitation is opened", async () => {
+  it("shows no address on the public page and the embed before the owner enters one", async () => {
     for (const path of ["/", "/embed", "/embed?lang=en"]) {
       const page = await tenantRequest(slug, path);
       expect(page.status, path).toBe(200);
@@ -97,10 +98,6 @@ describe("the restaurant's contact address after sign-up (V2G-601)", () => {
   });
 
   it("the first-steps guide knows that the contact data is missing, and that it is there once entered", async () => {
-    const mail = await waitForMail({ to: email, subject: "Konto aktivieren" });
-    const token = new URL(mailLink(mail, "/invite?token=")).searchParams.get("token")!;
-    const accept = await request("/api/auth/accept-invite", { json: { token, password: PASSWORD } });
-    expect(accept.status, accept.body).toBe(200);
     owner = await login(email, PASSWORD);
 
     const before = await request("/api/admin/setup", { jar: owner });

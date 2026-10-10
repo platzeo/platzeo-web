@@ -3,19 +3,39 @@
 import { useState } from "react";
 import { Mail, X, RefreshCw } from "lucide-react";
 
+/**
+ * Shown to an account that signed in before confirming its address (a new
+ * signup). The admin works as usual; only the booking page waits for the
+ * confirmation (app/api/admin/setup).
+ */
 export function VerifyEmailBanner({ email }: { email: string }) {
   const [dismissed, setDismissed] = useState(false);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   if (dismissed) return null;
 
   async function resend() {
     setSending(true);
+    setError(null);
     try {
-      await fetch("/api/auth/resend-invite", { method: "POST" });
-      setSent(true);
-      setTimeout(() => setSent(false), 4000);
+      const res = await fetch("/api/auth/verify-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      if (res.ok) {
+        setSent(true);
+      } else if (res.status === 409) {
+        // Confirmed in another tab meanwhile.
+        window.location.reload();
+      } else {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        setError(data?.error ?? "Die E-Mail konnte nicht gesendet werden.");
+      }
+    } catch {
+      setError("Die E-Mail konnte nicht gesendet werden.");
     } finally {
       setSending(false);
     }
@@ -23,18 +43,20 @@ export function VerifyEmailBanner({ email }: { email: string }) {
 
   return (
     <div className="flex items-center gap-3 px-5 py-2.5 bg-[var(--color-surface-container-low)] border-b border-[var(--color-surface-container)] text-sm">
-      <Mail className="w-4 h-4 text-[var(--color-status-pending)] flex-shrink-0" />
+      <Mail className="w-4 h-4 text-[var(--color-status-pending)] flex-shrink-0" aria-hidden />
 
       <p className="flex-1 text-[var(--color-on-surface-variant)]">
-        Bitte bestätigen Sie Ihre E-Mail-Adresse.{" "}
-        <span className="text-[var(--color-on-surface)] font-medium">
-          {email}
-        </span>
-        {" - "}
-        <span className="text-xs text-[var(--color-outline)]">
-          Prüfen Sie Ihren Posteingang und klicken Sie auf den Link, um Ihr
-          Passwort festzulegen.
-        </span>
+        Bitte bestätigen Sie Ihre E-Mail-Adresse{" "}
+        <span className="text-[var(--color-on-surface)] font-medium [overflow-wrap:anywhere]">{email}</span> mit dem
+        Link aus unserer E-Mail. Bis dahin können Sie alles einrichten, nur die Buchungsseite lässt sich noch nicht
+        einschalten.
+        {sent && <span className="text-[var(--color-on-surface)]"> Ein neuer Link ist unterwegs.</span>}
+        {error && (
+          <span role="alert" className="text-[var(--color-error)]">
+            {" "}
+            {error}
+          </span>
+        )}
       </p>
 
       <button
@@ -43,8 +65,8 @@ export function VerifyEmailBanner({ email }: { email: string }) {
         disabled={sending || sent}
         className="flex items-center gap-1.5 text-xs font-medium text-[var(--color-primary)] hover:underline disabled:opacity-60 flex-shrink-0 transition-opacity"
       >
-        <RefreshCw className={`w-3 h-3 ${sending ? "animate-spin" : ""}`} />
-        {sent ? "Gesendet!" : sending ? "Senden…" : "Erneut senden"}
+        <RefreshCw className={`w-3 h-3 ${sending ? "animate-spin" : ""}`} aria-hidden />
+        {sent ? "Gesendet" : sending ? "Senden…" : "Link erneut senden"}
       </button>
 
       <button

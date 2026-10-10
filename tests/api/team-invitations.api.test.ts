@@ -10,7 +10,7 @@
 import { createHash } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
-import { forgetLogins, login, tryLogin } from "../helpers/auth";
+import { forgetLogins, login, tryLogin, tryProviderLogin } from "../helpers/auth";
 import { db, resetDb, schema } from "../helpers/db";
 import { uniqueEmail } from "../helpers/env";
 import { auditMark, auditSince, secretsIn } from "../helpers/events";
@@ -219,6 +219,10 @@ describe("the invited person", () => {
     const accepted = await answer({ token, action: "accept", password: "Ein-gutes-Passwort-2026" });
     expect(accepted.status, accepted.body).toBe(200);
     expect(json(accepted)).toMatchObject({ state: "accepted", created: true, restaurantId: world.a1.restaurant.id });
+    // The page signs the new member in with it, once.
+    const ticket = json<{ ticket: string }>(accepted).ticket;
+    expect((await tryProviderLogin("ticket", { ticket })).ok).toBe(true);
+    expect((await tryProviderLogin("ticket", { ticket })).ok).toBe(false);
 
     const user = (await userByEmail(email))!;
     expect(user).toMatchObject({ firstName: "Ina", lastName: "Eingeladen", role: "service", orgId: world.orgA.id });

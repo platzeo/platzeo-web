@@ -37,6 +37,7 @@ import { resolveBillingState } from "./state";
 import { downgradeAppliedEffect } from "./subscription";
 import { addDays, berlinDate, berlinDaysBetween, billingPeriodFor, formatBerlinDate } from "./time";
 import { runEffect } from "./webhook";
+import { removeUnconfirmedSignups } from "@/lib/organisation/unconfirmed-signups";
 
 const DAY_MS = 86_400_000;
 
@@ -328,6 +329,8 @@ export interface BillingNightlyReport {
   /** `null`: no Stripe key, reconcile skipped. */
   reconciled: number | null;
   reconcileErrors: number;
+  /** Signups that never confirmed their address (lib/organisation/unconfirmed-signups.ts). */
+  unconfirmedSignupsRemoved: number;
 }
 
 /** Stripe events are kept this long. */
@@ -387,5 +390,13 @@ export async function runBillingNightly(
       }
     }
   }
-  return { eventsPruned: pruned.length, ledgerMismatches, reconciled, reconcileErrors };
+  const unconfirmed = await removeUnconfirmedSignups(now);
+
+  return {
+    eventsPruned: pruned.length,
+    ledgerMismatches,
+    reconciled,
+    reconcileErrors,
+    unconfirmedSignupsRemoved: unconfirmed.length,
+  };
 }

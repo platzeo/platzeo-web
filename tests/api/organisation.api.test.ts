@@ -69,7 +69,7 @@ describe("signup", () => {
     const slug = uniqueSlug("neu");
     const res = await request("/api/signup", {
       method: "POST",
-      json: { firstName: "Nora", lastName: "Neu", email, restaurantName: "Neues Haus", slug },
+      json: { firstName: "Nora", lastName: "Neu", email, password: "Neues-Haus-2026", restaurantName: "Neues Haus", slug },
     });
     expect(res.status).toBe(201);
     const { restaurantId, userId } = res.json<{ restaurantId: string; userId: string }>();

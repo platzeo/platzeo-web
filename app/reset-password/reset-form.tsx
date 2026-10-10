@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { AuthButton, AuthField, AuthMessage, AuthShell, authLinkClass } from "@/components/marketing/auth";
+import { goToStartPage, signInWithTicket } from "@/lib/sign-in-client";
 
 /** The form of /reset-password. The page has checked that the link is alive. */
 export function ResetPasswordForm({ token }: { token: string }) {
@@ -50,6 +51,11 @@ export function ResetPasswordForm({ token }: { token: string }) {
       }
 
       setSuccess(true);
+      // Straight in with the ticket; only if that fails, the login form.
+      if (await signInWithTicket(data.ticket)) {
+        goToStartPage();
+        return;
+      }
       setTimeout(() => {
         router.push("/login");
       }, 3000);
@@ -65,8 +71,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
       {success ? (
         <div className="space-y-4">
           <AuthMessage tone="info">
-            Ihr Passwort wurde erfolgreich geändert. Sie werden in Kürze zur
-            Anmeldung weitergeleitet…
+            Ihr Passwort ist geändert. Sie werden angemeldet …
           </AuthMessage>
           <Link href="/login" className={authLinkClass}>
             Jetzt anmelden

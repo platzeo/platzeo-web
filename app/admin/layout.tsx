@@ -17,9 +17,9 @@ import { AccessProvider } from "@/components/access-provider";
 import { PageGate } from "@/components/page-gate";
 import { SessionProvider } from "@/components/session-provider";
 import { db } from "@/lib/db";
-import { passwordResetTokens } from "@/lib/db/schema";
+import { users } from "@/lib/db/schema";
 import { loadAccessOverview } from "@/lib/permissions/overview";
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   // Who is signed in, which restaurant is active and what they may do there.
@@ -42,21 +42,14 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     );
   }
 
-  const [pending] = await db
-    .select({ id: passwordResetTokens.id })
-    .from(passwordResetTokens)
-    .where(
-      and(
-        eq(passwordResetTokens.userId, overview.user.id),
-        // Only a pending *invite* means the account is not activated yet;
-        // an admin-triggered password reset must not show this banner.
-        eq(passwordResetTokens.purpose, "invite"),
-        gt(passwordResetTokens.expiresAt, new Date()),
-        isNull(passwordResetTokens.usedAt)
-      )
-    )
+  // A signup signs in before its address is confirmed (lib/sign-in-links.ts).
+  // Not shown while platform staff look at the restaurant.
+  const [account] = await db
+    .select({ verifiedAt: users.emailVerifiedAt })
+    .from(users)
+    .where(eq(users.id, overview.user.id))
     .limit(1);
-  const needsEmailVerification = !!pending;
+  const needsEmailVerification = !!account && !account.verifiedAt && !overview.entry;
   // Whoever signed up owns the one restaurant of their organisation: to them
   // the admin looks as it did before there were organisations.
   const soleOwner = await isSoleRestaurantOwner(overview);

@@ -10,6 +10,7 @@ import { recordEvent, change } from "@/lib/events";
 import { personName } from "@/lib/events/actor";
 import { authorize } from "@/lib/permissions/authorize";
 import { clientIp } from "@/lib/security";
+import { issueLoginTicket } from "@/lib/sign-in-links";
 import {
   answerInvitation,
   findInvitationByToken,
@@ -253,6 +254,7 @@ export async function POST(request: Request) {
   }
   const passwordHash = await bcrypt.hash(password, 12);
 
+  let createdId: string;
   try {
     const done = await db.transaction(async (tx) => {
       const [user] = await tx
@@ -262,6 +264,8 @@ export async function POST(request: Request) {
           lastName: invitation.lastName,
           email: invitation.email,
           passwordHash,
+          // The invitation link came to this mailbox.
+          emailVerifiedAt: new Date(),
           // The account role only matters above the restaurant. It mirrors
           // the first membership so older screens show something sensible.
           role: invitation.role as (typeof users.$inferInsert)["role"],
@@ -289,9 +293,10 @@ export async function POST(request: Request) {
         },
         tx,
       );
-      return true;
+      return user.id;
     });
     if (!done) return closed("accepted", invitation.restaurantName, 409);
+    createdId = done;
   } catch (err) {
     if (err instanceof InvitationGone) return closed("accepted", invitation.restaurantName, 409);
     // Somebody created an account for the address in the same moment.
@@ -312,6 +317,9 @@ export async function POST(request: Request) {
     created: true,
     restaurantId: invitation.restaurantId,
     restaurantName: invitation.restaurantName,
+    // The page signs in with it, so the new member lands in the restaurant
+    // instead of on the login form.
+    ticket: await issueLoginTicket(createdId),
   });
 }
 

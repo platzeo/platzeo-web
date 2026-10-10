@@ -140,6 +140,7 @@ export function seedBilling(ctx: Ctx) {
       email: def.owner.email,
       passwordHash: ctx.staffPasswordHash,
       role: "restaurant_owner",
+      emailVerifiedAt: createdAt,
       lastLoginAt: clock.at(-1, "08:15"),
       createdAt,
       updatedAt: createdAt,

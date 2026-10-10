@@ -15,7 +15,7 @@ import {
 } from "../helpers/fixtures";
 import { mailLink, toTestUrl, waitForMail } from "../helpers/mailpit";
 import { addMember, createOrganisation, pairDevice } from "../helpers/roles";
-import { expect, expectNoHorizontalOverflow, loginAs, loginThroughForm, test, type Page } from "./fixtures";
+import { expect, expectNoHorizontalOverflow, loginAs, test, type Page } from "./fixtures";
 import { snap } from "./access-snap";
 
 const NEW_PASSWORD = "Neues-Passwort-2026";
@@ -93,9 +93,7 @@ test("the owner invites a person, who accepts with a password and sees what the 
   await theirs.getByLabel("Passwort", { exact: true }).fill(NEW_PASSWORD);
   await theirs.getByLabel("Passwort wiederholen").fill(NEW_PASSWORD);
   await theirs.getByRole("button", { name: "Einladung annehmen" }).click();
-  await expect(theirs.getByRole("heading", { name: /Willkommen im Team von/ })).toBeVisible();
-  await theirs.getByRole("link", { name: "Zur Anmeldung" }).click();
-  await loginThroughForm(theirs, email, NEW_PASSWORD);
+  // Signed in at once and in the restaurant: no login form in between.
   await theirs.waitForURL("**/admin/dashboard");
 
   // Service: the day plan and the tables, nothing else.

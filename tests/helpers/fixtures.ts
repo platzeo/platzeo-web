@@ -139,6 +139,7 @@ export async function createUser(options: CreateUserOptions = {}): Promise<TestU
       passwordHash: await bcrypt.hash(password, 4),
       role,
       orgId: options.orgId,
+      emailVerifiedAt: new Date(),
     })
     .returning();
   if (options.restaurantId) {

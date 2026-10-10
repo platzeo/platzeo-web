@@ -608,6 +608,9 @@ export const users = pgTable(
     // Bumped on every password change or reset; a browser session issued
     // with an older value is rejected (lib/permissions/identity.ts).
     sessionVersion: integer("session_version").notNull().default(0),
+    // When the address was confirmed (link, login code, reset, Google).
+    // A signup signs in before that; it cannot go live until then (0065).
+    emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
     lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -701,7 +704,9 @@ export const passwordResetTokens = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     token: varchar("token", { length: 255 }).notNull(),
-    // "invite" (72h, account activation) or "reset" (1h, forgot password)
+    // "invite" (72h, account activation), "reset" (1h, forgot password),
+    // "verify" (72h, confirm the address), "code" (10 min, login code) or
+    // "login" (2 min, one sign-in right after a password was set)
     purpose: varchar("purpose", { length: 20 }).notNull().default("reset"),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     usedAt: timestamp("used_at", { withTimezone: true }),

@@ -68,6 +68,8 @@ export async function POST(request: Request) {
     .where(
       and(
         eq(passwordResetTokens.userId, user.id),
+        // Reset links only: a login code or a verify link is no reason to refuse one.
+        eq(passwordResetTokens.purpose, "reset"),
         gt(passwordResetTokens.createdAt, oneHourAgo),
         isNull(passwordResetTokens.usedAt)
       )

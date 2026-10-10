@@ -497,16 +497,22 @@ describe("changing the login address", () => {
     expect((await useLink(confirmToken)).status).toBe(200);
     expect(await userByEmail(user.email)).toBeNull();
 
-    // Sign-up: the answer of a known address, a mail to it, nothing created.
+    // Sign-up: the answer of a known address, nothing created.
     const slug = uniqueSlug("gehalten");
     const signup = await request("/api/signup", {
-      json: { firstName: "Fremd", lastName: "Person", email: user.email, restaurantName: "Zum gehaltenen Platz", slug },
+      json: {
+        firstName: "Fremd",
+        lastName: "Person",
+        email: user.email,
+        password: "Fremdes-Passwort-2026",
+        restaurantName: "Zum gehaltenen Platz",
+        slug,
+      },
     });
-    expect(signup.status, signup.body).toBe(201);
-    expect(Object.keys(json(signup)).sort()).toEqual(["restaurantId", "slug", "userId"]);
+    expect(signup.status, signup.body).toBe(409);
+    expect(json(signup)).toMatchObject({ error: "email_taken" });
     expect(await userByEmail(user.email)).toBeNull();
     expect(await db.select().from(schema.restaurants).where(eq(schema.restaurants.slug, slug))).toEqual([]);
-    await waitForMail({ to: user.email, subject: "Sie haben bereits ein platzeo-Konto" });
 
     // A team invitation can be sent (it tells nothing), but setting a
     // password does not create the account; the invitation stays open.

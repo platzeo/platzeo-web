@@ -4,13 +4,14 @@ import { db } from "@/lib/db";
 import { restaurants } from "@/lib/db/schema";
 import { and, eq, ne } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
-import { apiError, validationError } from "@/lib/api-errors";
+import { API_ERRORS, apiError, validationError } from "@/lib/api-errors";
 import { bookingPageOn, goLiveColumns, goLiveProblem, loadSetupState } from "@/lib/organisation/setup";
 import { change } from "@/lib/events";
 import type { RestaurantPermission } from "@/lib/permissions/catalogue";
 import { restaurantUpdateSchema, zodFieldErrors } from "@/lib/validations";
 import { newCustomFieldId } from "@/lib/booking-fields";
 import { isUniqueViolation } from "@/lib/account";
+import { isEmailVerified } from "@/lib/sign-in-links";
 import { recordEvent, diff, touched, type EventInput } from "@/lib/events";
 // One list of names a restaurant may not take, shared with self-signup.
 import { SLUG_MAX_LENGTH, SLUG_MIN_LENGTH, isReservedSlug } from "@/app/api/signup/reserved-slugs";
@@ -257,6 +258,11 @@ export async function PUT(request: NextRequest) {
         errors: { bookingPageActive: message },
         missing: problem.missing,
       });
+    }
+    // A signup that has not confirmed its address cannot publish a page
+    // that guests book on (lib/sign-in-links.ts).
+    if (!(await isEmailVerified(ctx.user.id))) {
+      return apiError("EMAIL_UNVERIFIED", { errors: { bookingPageActive: API_ERRORS.EMAIL_UNVERIFIED.error } });
     }
     Object.assign(updates, goLiveColumns(before.status));
   }

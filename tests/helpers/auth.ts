@@ -36,13 +36,26 @@ export interface LoginResult {
  * callback) and report what happened. Does not throw on wrong credentials.
  */
 export async function tryLogin(email: string, password: string): Promise<LoginResult> {
+  return tryProviderLogin("credentials", { email, password });
+}
+
+/**
+ * The same flow for another sign-in provider of lib/auth.ts: "ticket"
+ * (`{ ticket }`) or "email-code" (`{ email, code }`).
+ */
+export async function tryProviderLogin(
+  provider: "credentials" | "ticket" | "email-code",
+  fields: Record<string, string>,
+  ip?: string,
+): Promise<LoginResult> {
   const jar = new CookieJar();
   const csrf = await request("/api/auth/csrf", { jar });
   const { csrfToken } = csrf.json<{ csrfToken: string }>();
-  const res = await request("/api/auth/callback/credentials", {
+  const res = await request(`/api/auth/callback/${provider}`, {
     jar,
-    form: { csrfToken, email, password, callbackUrl: `${TEST_ORIGIN}/admin/dashboard` },
+    form: { csrfToken, ...fields, callbackUrl: `${TEST_ORIGIN}/admin/dashboard` },
     headers: { origin: TEST_ORIGIN },
+    ip,
   });
   const user = await sessionOf(jar);
   return { ok: user !== null, jar, status: res.status, location: res.location, user };

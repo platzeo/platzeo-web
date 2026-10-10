@@ -13,6 +13,7 @@ import {
   authLinkClass,
 } from "@/components/marketing/auth";
 import { primaryButtonClass } from "@/components/marketing/page-shell";
+import { signInWithTicket } from "@/lib/sign-in-client";
 
 export default function TeamInvitePage() {
   return (
@@ -189,6 +190,16 @@ function TeamInvite() {
         }),
       });
       const data = await res.json().catch(() => ({}));
+      if (res.ok && data.state === "accepted" && data.created === true && typeof data.ticket === "string") {
+        // A new account: sign in with it and open the restaurant, instead of
+        // the login form. Somebody else's session in this browser ends first
+        // (V2M-A5), so nothing of it carries over.
+        if (invitation.signedInAs) await signOut({ redirect: false });
+        if (await signInWithTicket(data.ticket)) {
+          await openRestaurant(data.restaurantId);
+          return;
+        }
+      }
       if (res.ok && data.state === "accepted") {
         setView({
           kind: "joined",

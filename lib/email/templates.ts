@@ -846,22 +846,35 @@ export function passwordResetHtml(data: { firstName: string; resetUrl: string })
   `, "platform");
 }
 
-/** Someone used the signup form with an address that already has an account. */
-export function signupExistingAccountHtml(data: {
-  firstName: string;
-  loginUrl: string;
-  resetUrl: string;
-}): string {
+/**
+ * Confirms the address of an account that signed in before confirming it
+ * (signup). Until then the booking page cannot be switched on, and a signup
+ * that is never confirmed is removed after seven days.
+ */
+export function verifyEmailHtml(data: { firstName: string; verifyUrl: string; restaurantName?: string | null }): string {
+  const restaurant = data.restaurantName?.trim() || null;
+  const forPlace = restaurant ? ` f&uuml;r <strong>${h(restaurant)}</strong>` : "";
   return layout(`
-    ${headline("Sie haben bereits ein Konto")}
+    ${headline("Bitte best&auml;tigen Sie Ihre E-Mail-Adresse")}
     ${paragraph(`Guten Tag ${h(data.firstName)},`)}
-    ${paragraph("f&uuml;r diese E-Mail-Adresse wurde gerade eine Registrierung bei platzeo versucht. Zu der Adresse gibt es bereits ein Konto, deshalb wurde nichts Neues angelegt.")}
-    ${primaryButton(data.loginUrl, "Zur Anmeldung")}
+    ${paragraph(`vielen Dank f&uuml;r Ihre Registrierung bei platzeo. Ihr Konto${forPlace} ist angelegt, und Sie k&ouml;nnen es schon einrichten. Bitte best&auml;tigen Sie noch Ihre E-Mail-Adresse. Erst danach l&auml;sst sich die Buchungsseite f&uuml;r Ihre G&auml;ste einschalten.`)}
+    ${primaryButton(data.verifyUrl, "E-Mail-Adresse best&auml;tigen")}
     <p style="margin:16px 0 0;font-size:14px;color:${TEXT_MUTED};line-height:1.6;">
-      Passwort vergessen? <a href="${u(data.resetUrl)}" style="color:${BRAND_GREEN};">Neues Passwort festlegen</a>
+      Dieser Link ist <strong>72 Stunden</strong> g&uuml;ltig. Eine Registrierung, die nicht innerhalb von sieben Tagen best&auml;tigt wird, l&ouml;schen wir wieder. Wenn Sie sich nicht registriert haben, k&ouml;nnen Sie diese E-Mail ignorieren.
     </p>
-    <p style="margin:8px 0 0;font-size:14px;color:${TEXT_MUTED};line-height:1.6;">
-      Wenn Sie das nicht waren, m&uuml;ssen Sie nichts tun: Ihr Konto ist unver&auml;ndert.
+    ${linkFallback(data.verifyUrl, "de")}
+  `, "platform");
+}
+
+/** The six digits of "Code per E-Mail" on the login page. */
+export function loginCodeHtml(data: { firstName: string; code: string; minutes: number }): string {
+  return layout(`
+    ${headline("Ihr Anmeldecode")}
+    ${paragraph(`Guten Tag ${h(data.firstName)},`)}
+    ${paragraph("geben Sie diesen Code auf der Anmeldeseite von platzeo ein:")}
+    <p style="margin:24px 0;font-size:32px;font-weight:700;letter-spacing:6px;color:${BRAND_GREEN};font-family:monospace;">${h(data.code)}</p>
+    <p style="margin:16px 0 0;font-size:14px;color:${TEXT_MUTED};line-height:1.6;">
+      Der Code ist <strong>${data.minutes} Minuten</strong> g&uuml;ltig und funktioniert einmal. Wenn Sie keinen Code angefordert haben, k&ouml;nnen Sie diese E-Mail ignorieren. Ohne den Code kommt niemand in Ihr Konto.
     </p>
   `, "platform");
 }

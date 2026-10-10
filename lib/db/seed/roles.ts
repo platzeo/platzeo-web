@@ -101,6 +101,7 @@ export function seedRoles(ctx: Ctx) {
     // The account role means nothing inside a restaurant; the membership
     // below decides.
     role: "viewer",
+    emailVerifiedAt: createdAt,
     lastLoginAt: clock.at(-1, "17:05"),
     createdAt,
     updatedAt: createdAt,

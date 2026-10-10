@@ -17,7 +17,8 @@ import {
   userInviteHtml,
   USER_INVITE_SUBJECTS,
   type InviteOccasion,
-  signupExistingAccountHtml,
+  verifyEmailHtml,
+  loginCodeHtml,
   guestPasswordResetHtml,
   guestMagicLinkHtml,
   guestLoyaltyCardIssuedHtml,
@@ -238,17 +239,32 @@ export async function sendBookingExpiredEmail(params: SendReservationEmailParams
   });
 }
 
-/** Sent instead of an invite when the signup form is used with a known address. */
-export async function sendSignupExistingAccountEmail(params: {
+/** The link that confirms the address of a new signup (lib/sign-in-links.ts). */
+export async function sendVerifyEmail(params: {
   email: string;
   firstName: string;
-  loginUrl: string;
-  resetUrl: string;
+  verifyUrl: string;
+  restaurantName?: string | null;
 }): Promise<boolean> {
   return sendMail({
     to: params.email,
-    subject: "Sie haben bereits ein platzeo-Konto",
-    html: signupExistingAccountHtml(params),
+    subject: "Bitte bestätigen Sie Ihre E-Mail-Adresse – platzeo",
+    html: verifyEmailHtml(params),
+    fromName: "platzeo",
+  });
+}
+
+/** "Code per E-Mail" on the login page. */
+export async function sendLoginCodeEmail(params: {
+  email: string;
+  firstName: string;
+  code: string;
+  minutes: number;
+}): Promise<boolean> {
+  return sendMail({
+    to: params.email,
+    subject: `Ihr Anmeldecode für platzeo: ${params.code}`,
+    html: loginCodeHtml(params),
     fromName: "platzeo",
   });
 }

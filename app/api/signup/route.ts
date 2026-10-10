@@ -1,28 +1,20 @@
 import { type NextRequest } from "next/server";
 import { slugHeldByRedirect } from "@/lib/slug-redirects";
 import { db } from "@/lib/db";
-import {
-  restaurants,
-  users,
-  userRestaurants,
-  passwordResetTokens,
-} from "@/lib/db/schema";
+import { restaurants, users, userRestaurants } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { z } from "zod";
 import { rateLimitDb } from "@/lib/api-rate-limit";
-import { SIGNUP_FLOOR_MS, answerFloor } from "@/lib/answer-floor";
 // Turns the validator's own English texts ("Too big: expected number to be
 // <=100") into German sentences; messages the schema names are kept.
 import { fieldErrors } from "@/lib/api-errors";
-import { sendSignupExistingAccountEmail, sendUserInviteEmail } from "@/lib/email";
-import {
-  appBaseUrl,
-  clientIp,
-  generateSecureToken,
-  hashToken,
-} from "@/lib/security";
+import { clientIp } from "@/lib/security";
+import { PASSWORD_MIN_LENGTH } from "@/lib/account";
+import { sendVerificationMail } from "@/lib/email-verification";
+import { forgetGoogleIdentity, googleIdentity } from "@/lib/google-signup";
+import { issueLoginTicket } from "@/lib/sign-in-links";
 import { createTrialOrganisation } from "@/lib/billing/organisation";
 import { isPlanId, type PlanId } from "@/lib/billing/plans";
 import { change, recordEvent } from "@/lib/events";
@@ -43,6 +35,13 @@ const signupSchema = z.object({
     .toLowerCase()
     .max(255, "E-Mail-Adresse ist zu lang")
     .email("Ungültige E-Mail-Adresse"),
+  // Not needed when Google confirmed the address in this browser
+  // (lib/google-signup.ts); the account then signs in with Google or a code.
+  password: z
+    .string()
+    .min(PASSWORD_MIN_LENGTH, "Das Passwort muss mindestens 8 Zeichen lang sein")
+    .max(200, "Das Passwort darf höchstens 200 Zeichen lang sein")
+    .optional(),
   // Name and web address follow the same rules as "add a restaurant".
   restaurantName: restaurantNameSchema,
   slug: restaurantSlugSchema,
@@ -105,9 +104,7 @@ export async function POST(request: NextRequest) {
 
   const data = parsed.data;
 
-  // Slug first: whether a slug is taken is public anyway (every booking page
-  // answers on it), and checking it before the address keeps the answer for
-  // a known address the same as for a new one.
+  // Whether a slug is taken is public anyway: every booking page answers on it.
   const [existingRestaurant] = await db
     .select({ id: restaurants.id })
     .from(restaurants)
@@ -121,39 +118,37 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // From here on a known and a new address do different work: one floor
-  // under both answers (S2CG-1).
-  const hold = answerFloor(SIGNUP_FLOOR_MS);
+  // Google confirmed this address in this browser: no password and no
+  // confirmation mail needed.
+  const google = await googleIdentity();
+  const viaGoogle = google?.email === data.email;
+  if (!viaGoogle && !data.password) {
+    return Response.json(
+      {
+        error: "Validation failed",
+        message: "Bitte legen Sie ein Passwort fest.",
+        errors: { password: "Bitte legen Sie ein Passwort fest." },
+      },
+      { status: 400 },
+    );
+  }
 
-  // Seed the account with an unreachable random password.  The user sets a real
-  // password via the invite email link; there is no auto-login path.
-  // Hashed before the address is looked up, so both outcomes take equally long.
-  const passwordHash = await bcrypt.hash(crypto.randomUUID(), 12);
-
+  // An address with an account, or one kept for an account that moved away
+  // from it less than seven days ago (FA-2), is taken. The new account signs
+  // in at once, so the answer cannot look like a successful signup any more;
+  // it says so plainly and points to the login.
   const [existingUser] = await db
-    .select({ id: users.id, firstName: users.firstName })
+    .select({ id: users.id })
     .from(users)
     .where(eq(users.email, data.email))
     .limit(1);
-  if (existingUser) {
-    const answer = await alreadyRegistered(data.email, existingUser.firstName, data.slug);
-    await hold();
-    return answer;
-  }
-  // An address an account moved away from less than seven days ago is kept
-  // for it: the link "that was not me" puts it back, and it could not if a
-  // new account had taken the address meanwhile (FA-2). Same answer and same
-  // mail as for an address with an account.
-  const held = await addressHeldForUndo(data.email);
-  if (held) {
-    return alreadyRegistered(data.email, held.firstName, data.slug);
-  }
+  if (existingUser || (await addressHeldForUndo(data.email))) return emailTaken();
 
-  const inviteToken = generateSecureToken(32);
+  const passwordHash = await bcrypt.hash(data.password ?? crypto.randomUUID(), 12);
   let created: { restaurantId: string; userId: string; firstName: string };
   try {
-    // Organisation, restaurant, owner, membership and invite token are
-    // created together or not at all.
+    // Organisation, restaurant, owner and membership are created together
+    // or not at all.
     created = await db.transaction(async (tx) => {
       // The organisation is the billing entity. It starts on the 14-day
       // trial, which ends at 23:59 Europe/Berlin on day 14 (decision B7).
@@ -201,6 +196,7 @@ export async function POST(request: NextRequest) {
           lastName: data.lastName,
           email: data.email,
           passwordHash,
+          emailVerifiedAt: viaGoogle ? new Date() : null,
           // Whoever signs up owns the organisation (decision B18): the
           // account role lets them add the restaurants their plan includes.
           // Inside the first restaurant they are its owner by membership.
@@ -212,15 +208,6 @@ export async function POST(request: NextRequest) {
         userId: user.id,
         restaurantId: restaurant.id,
         role: "restaurant_owner",
-      });
-
-      // Invite token (72 h) - used to set the real password via email link.
-      // Stored hashed at rest so a DB read cannot be replayed as a valid link.
-      await tx.insert(passwordResetTokens).values({
-        userId: user.id,
-        token: hashToken(inviteToken),
-        purpose: "invite",
-        expiresAt: new Date(Date.now() + 72 * HOUR_MS),
       });
 
       await recordEvent(
@@ -252,11 +239,7 @@ export async function POST(request: NextRequest) {
         { status: 409 },
       );
     }
-    if (isUniqueViolation(err, "users_email_idx")) {
-      const answer = await alreadyRegistered(data.email, data.firstName, data.slug);
-      await hold();
-      return answer;
-    }
+    if (isUniqueViolation(err, "users_email_idx")) return emailTaken();
     console.error("[signup] failed:", err);
     return Response.json(
       { error: "signup_failed", message: "Die Registrierung ist fehlgeschlagen. Bitte versuchen Sie es erneut." },
@@ -264,49 +247,45 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const inviteUrl = `${appBaseUrl()}/invite?token=${encodeURIComponent(inviteToken)}`;
-  sendUserInviteEmail({
-    email: data.email,
-    firstName: created.firstName,
-    inviteUrl,
-    restaurantName: data.restaurantName,
-    occasion: "signup",
-  }).catch((err) =>
-    console.error("[signup] Failed to send invite email:", err),
-  );
-
-  await hold();
+  if (viaGoogle) {
+    await forgetGoogleIdentity();
+  } else {
+    // The owner works in the admin straight away; the booking page waits
+    // for this link (app/api/admin/setup).
+    void sendVerificationMail(
+      { id: created.userId, email: data.email, firstName: created.firstName },
+      data.restaurantName,
+    );
+  }
 
   return Response.json(
     {
       restaurantId: created.restaurantId,
       userId: created.userId,
       slug: data.slug,
+      // The page signs in with it (lib/sign-in-links.ts).
+      ticket: await issueLoginTicket(created.userId),
     },
     { status: 201 },
   );
 }
 
-/**
- * The address already has an account. The answer looks like a successful
- * signup, so the form cannot be used to find out who is a customer; nothing
- * is created, and the owner of the address gets a mail that says so. The ids
- * in the answer are random: a signup client has no use for them, they only
- * keep the two answers the same shape.
- */
-async function alreadyRegistered(email: string, firstName: string, slug: string): Promise<Response> {
-  // At most one such mail per address and hour, so the form cannot be used
-  // to flood someone's inbox.
-  if ((await rateLimitDb(`signup:known:${email}`, 1, HOUR_MS)).ok) {
-    sendSignupExistingAccountEmail({
-      email,
-      firstName,
-      loginUrl: `${appBaseUrl()}/login`,
-      resetUrl: `${appBaseUrl()}/forgot-password`,
-    }).catch((err) => console.error("[signup] Failed to send existing-account email:", err));
-  }
+function emailTaken(): Response {
   return Response.json(
-    { restaurantId: crypto.randomUUID(), userId: crypto.randomUUID(), slug },
-    { status: 201 },
+    {
+      error: "email_taken",
+      message: "Zu dieser E-Mail-Adresse gibt es bereits ein Konto. Bitte melden Sie sich an.",
+      errors: { email: "Zu dieser E-Mail-Adresse gibt es bereits ein Konto." },
+    },
+    { status: 409 },
   );
+}
+
+/**
+ * GET /api/signup
+ * The name and address Google confirmed in this browser, for the form
+ * (lib/google-signup.ts); null without.
+ */
+export async function GET() {
+  return Response.json({ google: await googleIdentity() }, { headers: { "Cache-Control": "no-store" } });
 }

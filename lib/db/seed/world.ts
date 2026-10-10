@@ -791,6 +791,8 @@ export function seedUsers(ctx: Ctx) {
       email: u.email.toLowerCase(),
       passwordHash: hasPassword ? ctx.staffPasswordHash : ctx.unusablePasswordHash,
       role: u.role,
+      // Accounts that never set a password still wait for their activation link.
+      emailVerifiedAt: hasPassword ? createdAt : null,
       lastLoginAt: u.lastLoginDaysAgo === undefined ? null : clock.at(-u.lastLoginDaysAgo, "08:15"),
       createdAt,
       updatedAt: createdAt,

@@ -179,12 +179,15 @@ describe("every way a restaurant comes into being goes live the same way", () =>
   it("signed up", async () => {
     const email = uniqueEmail("signup");
     const slug = uniqueSlug("signup");
+    const password = "Signup-Passwort-2026";
     const res = await request("/api/signup", {
-      json: { firstName: "Sina", lastName: "Signup", email, restaurantName: "Haus Signup", slug, city: "Kassel" },
+      json: { firstName: "Sina", lastName: "Signup", email, password, restaurantName: "Haus Signup", slug, city: "Kassel" },
     });
     expect(res.status, res.body).toBe(201);
-    const password = "Signup-Passwort-2026";
-    await activate(email, password);
+    // The address is confirmed by the link in the mail before the page can go live.
+    const mail = await waitForMail({ to: email, subject: "E-Mail-Adresse" });
+    const token = new URL(toTestUrl(mailLink(mail, "/invite/verify?token="))).searchParams.get("token");
+    expect((await request("/api/auth/verify-email", { json: { token } })).status).toBe(200);
     await goLiveAsOwner(await login(email, password), slug, "signup");
   });
 
@@ -899,7 +902,7 @@ describe("smaller things", () => {
 
   it("answers a signup with a value out of range in German", async () => {
     const res = await request("/api/signup", {
-      json: { firstName: "A", lastName: "B", email: uniqueEmail("s"), restaurantName: "Haus", slug: uniqueSlug("s"), maxPartySize: 99999 },
+      json: { firstName: "A", lastName: "B", email: uniqueEmail("s"), password: "Haus-Passwort-1", restaurantName: "Haus", slug: uniqueSlug("s"), maxPartySize: 99999 },
     });
     expect(res.status).toBe(400);
     const body = json<{ message: string; errors: Record<string, string> }>(res);
