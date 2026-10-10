@@ -961,7 +961,7 @@ Wenn Sie den iFrame selbst schreiben möchten, ergänzen Sie \`data-platzeo-embe
           "Vier Gutenberg-Blöcke und vier Shortcodes für Ihre WordPress-Website.",
         body: `# WordPress-Plugin
 
-Das Plugin *platzeo Reservations* ergänzt WordPress um vier Gutenberg-Blöcke und vier Shortcodes. Die aktuelle Version ist 1.3.1. Sie braucht WordPress ab 6.3 und PHP ab 8.0.
+Das Plugin *platzeo Reservations* ergänzt WordPress um vier Gutenberg-Blöcke und vier Shortcodes. Die aktuelle Version ist 1.3.2. Sie braucht WordPress ab 6.3 und PHP ab 8.0.
 
 ## Installation
 
