@@ -10,6 +10,7 @@ import {
 import { eq, and, or, sql, inArray, getTableColumns, gt, gte, lt, lte, desc } from "drizzle-orm";
 import { authorize, type RestaurantContext } from "@/lib/permissions/authorize";
 import { withMailFlag } from "@/lib/reservation-guest-mail";
+import { createdMoments } from "@/lib/reservation-moments";
 import { apiError, fieldErrors, readJson, validationError } from "@/lib/api-errors";
 import {
   canSeeReservationDate,
@@ -560,6 +561,8 @@ export async function POST(request: NextRequest) {
           partySize,
           durationMinutes,
           status,
+          // A walk-in entered seated sits down now (lib/reservation-moments.ts).
+          ...createdMoments(status),
           occasion: parsed.data.occasion || null,
           notes: parsed.data.notes || null,
           source,

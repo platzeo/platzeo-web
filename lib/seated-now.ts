@@ -16,9 +16,25 @@
  *
  * Client-safe: lib/dates only.
  */
-import { DEFAULT_TIMEZONE, addDaysStr, dateStrInTz, zonedDateTime } from "@/lib/dates";
+import { DEFAULT_TIMEZONE, addDaysStr, dateStrInTz, timeStrInTz, zonedDateTime } from "@/lib/dates";
 
 type Dated = { date: string; status: string };
+
+/**
+ * When the party sat down (`seatedAt`, recorded since migration 0067), as
+ * the restaurant's day and "HH:MM". Without it (a party seated before the
+ * column, or a row that does not carry it) the reserved date and time.
+ */
+export function seatedMoment(
+  r: { date: string; time: string; seatedAt?: Date | string | null },
+  tz: string = DEFAULT_TIMEZONE,
+): { date: string; time: string } {
+  if (r.seatedAt) {
+    const at = r.seatedAt instanceof Date ? r.seatedAt : new Date(r.seatedAt);
+    if (!Number.isNaN(at.getTime())) return { date: dateStrInTz(at, tz), time: timeStrInTz(at, tz) };
+  }
+  return { date: r.date, time: (r.time || "00:00").slice(0, 5) };
+}
 
 /**
  * Split the answer of `?date=<day>&include=seated` into the day's own rows
@@ -60,16 +76,17 @@ export function minutesSince(
 }
 
 /**
- * Minutes a seated party has stayed beyond its planned duration, or 0. Also
- * right for a party of yesterday evening that is still there after midnight.
+ * Minutes a seated party has stayed beyond its planned duration, or 0,
+ * counted from when it sat down (`seatedMoment`). Also right for a party of
+ * yesterday evening that is still there after midnight.
  */
 export function overtimeMinutes(
-  r: { date: string; time: string; status: string; durationMinutes?: number | null },
+  r: { date: string; time: string; status: string; durationMinutes?: number | null; seatedAt?: Date | string | null },
   now: Date = new Date(),
   tz: string = DEFAULT_TIMEZONE,
 ): number {
   if (r.status !== "seated") return 0;
-  return Math.max(0, minutesSince(r, now, tz) - (r.durationMinutes || 90));
+  return Math.max(0, minutesSince(seatedMoment(r, tz), now, tz) - (r.durationMinutes || 90));
 }
 
 /**
@@ -77,14 +94,15 @@ export function overtimeMinutes(
  * Uhr" for the evening before, "07.10. 22:30 Uhr" for anything older.
  */
 export function seatedSinceLabel(
-  r: { date: string; time: string },
+  r: { date: string; time: string; seatedAt?: Date | string | null },
   now: Date = new Date(),
   tz: string = DEFAULT_TIMEZONE,
 ): string {
   const today = dateStrInTz(now, tz);
-  const time = `${(r.time || "").slice(0, 5)} Uhr`;
-  if (r.date === today) return time;
-  if (r.date === addDaysStr(today, -1)) return `gestern ${time}`;
-  const [, month, day] = r.date.split("-");
+  const since = seatedMoment(r, tz);
+  const time = `${since.time} Uhr`;
+  if (since.date === today) return time;
+  if (since.date === addDaysStr(today, -1)) return `gestern ${time}`;
+  const [, month, day] = since.date.split("-");
   return `${day}.${month}. ${time}`;
 }

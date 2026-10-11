@@ -122,7 +122,16 @@ export async function restoreRestaurant(
       const status = back === "active" || back === "trial" || back === "setup" || back === "suspended" ? back : "active";
       const [restaurant] = await tx
         .update(restaurants)
-        .set({ status, archivedAt: null, statusBeforeArchive: null, updatedAt: new Date() })
+        .set({
+          status,
+          archivedAt: null,
+          statusBeforeArchive: null,
+          // A restaurant archived out of a lock gets the lock back with its
+          // reason (lock_reason and the rest stay through the archive); any
+          // other leaves no lock behind.
+          ...(status === "suspended" ? {} : { lockReason: null, statusBeforeLock: null, lockedAt: null }),
+          updatedAt: new Date(),
+        })
         .where(eq(restaurants.id, restaurantId))
         .returning();
       await options.inTransaction?.(tx, restaurant);

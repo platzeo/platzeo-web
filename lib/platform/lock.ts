@@ -10,10 +10,12 @@
  * (`statusAfterUnlock`): a restaurant that was still being set up returns
  * to setup and goes live through the first-steps guide like any other.
  *
- * The reason and the earlier status are kept in the activity entry of the
- * lock (`audit_log.meta`), which is where they are read from. That entry is
- * kept for 24 months (lib/events/retention.ts); for a lock older than that
- * the page shows its general text and the facts decide the status.
+ * The reason, the earlier status and the moment are kept on the restaurant
+ * (`lock_reason`, `status_before_lock`, `locked_at`) for as long as the lock
+ * lasts, also through the archive, and in the activity entry of the lock.
+ * For a lock older than the columns (migration 0067) the entry is read; it
+ * is kept for 24 months (lib/events/retention.ts), and without it the page
+ * shows its general text and the facts decide the status.
  */
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
@@ -49,9 +51,16 @@ export async function lockRestaurant({
     if (before.status === "archived") return { ok: false, reason: "archived" };
     if (before.status === "suspended") return { ok: true, restaurant: before, changed: false };
 
+    const now = new Date();
     const [updated] = await tx
       .update(restaurants)
-      .set({ status: "suspended", updatedAt: new Date() })
+      .set({
+        status: "suspended",
+        lockReason: reason,
+        statusBeforeLock: before.status,
+        lockedAt: now,
+        updatedAt: now,
+      })
       .where(eq(restaurants.id, restaurantId))
       .returning();
     await recordEvent(
@@ -97,7 +106,7 @@ export async function unlockRestaurant({
     const status = statusAfterUnlock(info?.statusBefore, setup ?? { hasHours: false, hasTables: false });
     const [updated] = await tx
       .update(restaurants)
-      .set({ status, updatedAt: new Date() })
+      .set({ status, lockReason: null, statusBeforeLock: null, lockedAt: null, updatedAt: new Date() })
       .where(eq(restaurants.id, restaurantId))
       .returning();
     await recordEvent(

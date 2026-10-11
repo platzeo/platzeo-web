@@ -4,13 +4,16 @@
  * sets and lifts the lock) so the access overview can ask for the reason
  * without pulling in the event pipeline.
  *
- * The facts live in the activity entry of the lock (`audit_log.meta`). That
- * entry is kept for 24 months (lib/events/retention.ts); for a lock older
- * than that there is no reason on record.
+ * The facts live on the restaurant (`lock_reason`, `status_before_lock`,
+ * `locked_at`, since migration 0067). A lock set before that and not found in
+ * the activity log by the migration has empty columns: for it the activity
+ * entry of the lock (`audit_log.meta`) is read, as before. That entry is kept
+ * for 24 months (lib/events/retention.ts); for a lock older than that there
+ * is no reason on record.
  */
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { auditLog } from "@/lib/db/schema";
+import { auditLog, restaurants } from "@/lib/db/schema";
 
 export const LOCK_ACTION = "platform.restaurant.status";
 
@@ -22,8 +25,29 @@ export type LockInfo = {
   statusBefore: string | null;
 };
 
-/** The entry of the newest lock; null when none is on record. */
+/** The current lock as the restaurant's columns hold it, else the newest lock entry; null when none is on record. */
 export async function loadLockInfo(restaurantId: string): Promise<LockInfo | null> {
+  const [own] = await db
+    .select({
+      lockReason: restaurants.lockReason,
+      statusBeforeLock: restaurants.statusBeforeLock,
+      lockedAt: restaurants.lockedAt,
+    })
+    .from(restaurants)
+    .where(eq(restaurants.id, restaurantId))
+    .limit(1);
+  if (own?.lockedAt) {
+    return {
+      reason: own.lockReason?.trim() ? own.lockReason : null,
+      lockedAt: own.lockedAt,
+      statusBefore: own.statusBeforeLock,
+    };
+  }
+  return loadLockInfoFromLog(restaurantId);
+}
+
+/** The entry of the newest lock in the activity log; null when none is on record. */
+async function loadLockInfoFromLog(restaurantId: string): Promise<LockInfo | null> {
   const [row] = await db
     .select({ createdAt: auditLog.createdAt, meta: auditLog.meta })
     .from(auditLog)

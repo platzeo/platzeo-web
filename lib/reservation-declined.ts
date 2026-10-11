@@ -12,14 +12,19 @@
  * nobody ever said yes to them either, so their way back leads to an open
  * request and not to a confirmed reservation (finding V2A-404).
  *
+ * Since migration 0067 a request the restaurant declines carries the moment
+ * in `reservations.declined_at` (lib/reservation-moments.ts), which outlives
+ * the log. A declined request with that column is declined, whatever the log
+ * says. Older rows have it empty and are read from the log as before.
+ *
  * Entries about reservations are kept for twelve months (lib/events/
  * retention.ts), and a reservation cancelled before the log existed has no
  * entry. Both read as "cancelled", which is what the admin showed for every
  * declined request before.
  */
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { auditLog } from "@/lib/db/schema";
+import { auditLog, reservations } from "@/lib/db/schema";
 
 type Conn = Pick<typeof db, "select">;
 
@@ -56,6 +61,22 @@ async function cancelledRequestEndings(
   const kinds = new Map<string, CancelledRequestEnding>();
   if (reservationIds.length === 0) return kinds;
 
+  // Declined since the column exists: no need to ask the log.
+  const declined = await conn
+    .select({ id: reservations.id })
+    .from(reservations)
+    .where(
+      and(
+        eq(reservations.restaurantId, restaurantId),
+        inArray(reservations.id, reservationIds),
+        eq(reservations.status, "cancelled"),
+        isNotNull(reservations.declinedAt),
+      ),
+    );
+  for (const row of declined) kinds.set(row.id, "declined");
+  const fromLog = reservationIds.filter((id) => !kinds.has(id));
+  if (fromLog.length === 0) return kinds;
+
   // Newest first; the first entry seen per reservation is the one that set
   // its current status.
   const rows = await conn
@@ -70,7 +91,7 @@ async function cancelledRequestEndings(
       and(
         eq(auditLog.restaurantId, restaurantId),
         eq(auditLog.entityType, "reservation"),
-        inArray(auditLog.entityId, reservationIds),
+        inArray(auditLog.entityId, fromLog),
         inArray(auditLog.action, STATUS_ACTIONS),
       ),
     )
@@ -78,7 +99,7 @@ async function cancelledRequestEndings(
 
   const seen = new Set<string>();
   for (const row of rows) {
-    if (!row.entityId || seen.has(row.entityId)) continue;
+    if (!row.entityId || seen.has(row.entityId) || kinds.has(row.entityId)) continue;
     const statusChange = (row.changes ?? []).find((c) => c.field === "status");
     // An entry without a status change (a moved table logged under the same
     // action) says nothing about the status: look at the next older one.

@@ -273,4 +273,8 @@ export interface Reservation {
   createdAt: string;
   /** When the reservation last changed (status, time, table …). */
   updatedAt: string;
+  /** When the party sat down; null for parties seated before it was recorded (0067). */
+  seatedAt?: string | null;
+  /** When the visit was completed; null where it was not recorded (0067). */
+  completedAt?: string | null;
 }

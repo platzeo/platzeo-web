@@ -122,7 +122,7 @@ export async function completeSeatedAtTable(
   for (const before of seated) {
     const [after] = await conn
       .update(reservations)
-      .set({ status: "completed", updatedAt: new Date() })
+      .set({ status: "completed", completedAt: new Date(), updatedAt: new Date() })
       .where(
         and(
           eq(reservations.id, before.id),

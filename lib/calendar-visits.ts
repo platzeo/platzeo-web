@@ -6,12 +6,13 @@
  * minutes freed its table after twenty minutes, and the next party sat down
  * there. Drawn at their planned lengths the two lie over each other.
  *
- * There is no column for the moment a visit was completed. `updatedAt` is set
- * when the status changes, so for a completed visit it is that moment unless
- * somebody edited the reservation afterwards. That is why the rules here are
- * careful with it: it only counts on the day of the visit (or in the first
- * hours of the next one), and whatever it says, a visit ends before the next
- * party at the same table starts.
+ * A visit completed since migration 0067 carries the moment in `completedAt`.
+ * For older ones `updatedAt` stands in: it is set when the status changes,
+ * so for a completed visit it is that moment unless somebody edited the
+ * reservation afterwards. The rules here are careful with both: the moment
+ * only counts on the day of the visit (or in the first hours of the next
+ * one), and whatever it says, a visit ends before the next party at the same
+ * table starts.
  *
  * A party that is still seated is drawn as planned, also when it stays
  * longer: stretching it to the current time would lay it over the next
@@ -40,6 +41,8 @@ export interface Visit extends TimedEntry {
   status: string;
   /** When the row last changed: ISO text as the admin API sends it, or a Date. */
   updatedAt?: string | Date | null;
+  /** When the visit was completed (0067); null for visits completed before it was recorded. */
+  completedAt?: string | Date | null;
 }
 
 export interface VisitSpan {
@@ -73,8 +76,9 @@ function minuteOnDay(date: string, clock: RestaurantClock): number | null {
 }
 
 function completedMinute(v: Visit): number | null {
-  if (!v.updatedAt) return null;
-  const at = v.updatedAt instanceof Date ? v.updatedAt : new Date(v.updatedAt);
+  const moment = v.completedAt ?? v.updatedAt;
+  if (!moment) return null;
+  const at = moment instanceof Date ? moment : new Date(moment);
   if (Number.isNaN(at.getTime())) return null;
   return minuteOnDay(v.date, clockAt(at));
 }

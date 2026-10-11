@@ -14,6 +14,7 @@ import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import type { RestaurantPermission } from "@/lib/permissions/catalogue";
 import { canSeeReservationDate, guestOnReservation } from "@/lib/permissions/day-plan";
 import { withMailFlag } from "@/lib/reservation-guest-mail";
+import { statusMoments } from "@/lib/reservation-moments";
 import {
   sendBookingConfirmedEmail,
   sendBookingCancelledEmail,
@@ -226,6 +227,8 @@ export async function PATCH(
 
   const updates: Partial<typeof reservations.$inferInsert> = { updatedAt: new Date() };
   if (data.status !== undefined) updates.status = data.status;
+  // When the party sat down, when the visit ended, when a request was declined (lib/reservation-moments.ts).
+  if (data.status !== undefined) Object.assign(updates, statusMoments(existing, data.status));
   if (data.tableId !== undefined) {
     updates.tableId = data.tableId;
     // A new table replaces the whole combination; the old partner tables

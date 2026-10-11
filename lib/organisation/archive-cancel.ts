@@ -21,7 +21,7 @@
  * `announceCancelledAhead` after it committed, so no guest hears about a
  * cancellation that was rolled back.
  */
-import { and, eq, gt, gte, inArray } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, sql } from "drizzle-orm";
 import {
   eventSignups,
   events,
@@ -124,7 +124,13 @@ export async function cancelBookingsAhead(
     const byId = new Map(ahead.map((row) => [row.reservation.id, row]));
     const rows = await tx
       .update(reservations)
-      .set({ status: "cancelled", updatedAt: now })
+      .set({
+        status: "cancelled",
+        // A request that is cancelled with the restaurant is declined: its
+        // guest gets the declined wording (lib/reservation-moments.ts).
+        declinedAt: sql`case when ${reservations.status} = 'pending' then ${now.toISOString()}::timestamptz end`,
+        updatedAt: now,
+      })
       .where(
         and(
           eq(reservations.restaurantId, restaurantId),

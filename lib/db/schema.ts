@@ -238,6 +238,14 @@ export const restaurants = pgTable(
     archivedAt: timestamp("archived_at", { withTimezone: true }),
     statusBeforeArchive: varchar("status_before_archive", { length: 20 }),
     /**
+     * Set while the platform locks the restaurant (status "suspended", also
+     * when it is archived out of a lock): the reason shown to its owner, the
+     * status it returns to and since when (0067).
+     */
+    lockReason: text("lock_reason"),
+    statusBeforeLock: varchar("status_before_lock", { length: 20 }),
+    lockedAt: timestamp("locked_at", { withTimezone: true }),
+    /**
      * How the first steps are done: "self" in the admin, "assistant" through
      * an AI assistant connected over MCP. Empty until the person chose (0066).
      */
@@ -568,6 +576,16 @@ export const reservations = pgTable(
     // (staff entered it, or an older row): the restaurant's booking language.
     lang: varchar("lang", { length: 5 }),
     reminderSentAt: timestamp("reminder_sent_at", { withTimezone: true }),
+    /**
+     * The moments of a visit (0067). `declinedAt`: the restaurant declined
+     * the request (status "cancelled"); NULL for requests declined before
+     * the column, which are read from the activity log. `seatedAt` and
+     * `completedAt`: when the party sat down and when the visit was
+     * completed; NULL where nobody recorded it (older rows).
+     */
+    declinedAt: timestamp("declined_at", { withTimezone: true }),
+    seatedAt: timestamp("seated_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
