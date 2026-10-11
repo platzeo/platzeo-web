@@ -68,7 +68,7 @@ test("a new restaurant is asked how to set up and waits for the assistant", asyn
   await page.goto("/admin/dashboard");
 
   const choice = guide(page).getByTestId("setup-choice");
-  await expect(choice).toContainText("Wie möchten Sie einrichten?");
+  await expect(choice).toContainText("KI-Assistenten das im Gespräch eintragen");
   await expectNoHorizontalOverflow(page);
   await choice.getByRole("button", { name: "Mit KI-Assistent einrichten" }).click();
 
@@ -87,17 +87,33 @@ test("a new restaurant is asked how to set up and waits for the assistant", asyn
   await db.insert(schema.shifts).values({ restaurantId, dayOfWeek: 2, name: "", startTime: "17:00", endTime: "22:00" });
   await expect(panel).toHaveAttribute("data-connected", "true", { timeout: 15_000 });
   await expect(panel).toContainText("Claude ist mit Platzeo verbunden");
-  await expect(guide(page)).toContainText("Öffnungszeiten sind eingetragen");
+  await expect(guide(page).locator('[data-step="hours"]')).toHaveAttribute("data-done", "true");
+  // The guide moves on to the next step by itself.
+  await expect(guide(page).getByRole("link", { name: "Mindestens einen Tisch anlegen" })).toBeVisible();
   await expectNoHorizontalOverflow(page);
   expect(issues.all()).toEqual([]);
 });
 
-test("choosing to set up oneself keeps the guide as it was", async ({ page, context, issues }) => {
+test("the assistant is a quiet offer under the open step, and going back to the steps hides it", async ({ page, context, issues }) => {
   const world = await freshRestaurant();
   await loginAs(context, world.owner.email, world.owner.password);
   await page.goto("/admin/dashboard");
 
-  await guide(page).getByRole("button", { name: "Selbst einrichten" }).click();
+  // The open step comes first, and its button is the one filled button.
+  const button = guide(page).locator(".gradient-primary");
+  const offer = guide(page).getByTestId("setup-choice");
+  await expect(offer).toBeVisible();
+  await expect(button).toHaveCount(1);
+  await expect(button).toHaveText("Öffnungszeiten eintragen");
+  const buttonBox = (await button.boundingBox())!;
+  expect((await offer.boundingBox())!.y).toBeGreaterThanOrEqual(buttonBox.y + buttonBox.height);
+  // Only where an assistant can help: not on the switch of the booking page.
+  await guide(page).getByRole("button", { name: "Buchungsseite", exact: true }).click();
+  await expect(offer).toHaveCount(0);
+  await guide(page).getByRole("button", { name: "Öffnungszeiten", exact: true }).click();
+
+  await offer.getByRole("button", { name: "Mit KI-Assistent einrichten" }).click();
+  await guide(page).getByRole("button", { name: "Doch selbst einrichten" }).click();
   await expect(guide(page).getByTestId("setup-choice")).toHaveCount(0);
   await expect(guide(page).getByRole("link", { name: "Öffnungszeiten eintragen" })).toBeVisible();
   // Asked once: a reload does not ask again.

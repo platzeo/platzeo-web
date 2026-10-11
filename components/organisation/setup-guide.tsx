@@ -44,10 +44,6 @@ type State = SetupState & {
 // its ticks follow the conversation in the other window.
 const ASSISTANT_POLL_MS = 5000;
 
-// The quiet second choice next to PRIMARY_ACTION.
-const QUIET_ACTION =
-  "inline-flex h-9 items-center justify-center rounded-[6px] bg-[var(--color-surface-container-high)] px-3.5 text-sm font-medium text-[var(--color-on-surface)] hover:opacity-90 active:opacity-80 disabled:opacity-60 cursor-pointer max-sm:h-11 pointer-coarse:h-11";
-
 const STEP_TEXT: Record<GuideStepId, { name: string; open: string; done: string; why: string }> = {
   email: {
     name: "E-Mail-Adresse",
@@ -139,6 +135,8 @@ export function SetupGuide() {
   // The address step stays in the list once it was there, so that it is
   // ticked rather than vanishing when the link from the mail is used.
   const [askedForEmail, setAskedForEmail] = useState(false);
+  // The step opened in the stepper; null follows the step to do next.
+  const [viewing, setViewing] = useState<GuideStepId | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -197,6 +195,8 @@ export function SetupGuide() {
     if (ticked.length > 0) {
       setJustDone((done) => new Set([...done, ...ticked]));
       setAnnouncement(ticked.map((id) => STEP_TEXT[id].done).join(". ") + ".");
+      // A step done: the stepper moves on to the next one.
+      setViewing(null);
     }
     // The banner about the address is drawn by the server layout.
     if (ticked.includes("email")) router.refresh();
@@ -225,6 +225,9 @@ export function SetupGuide() {
   // The step to do next. The switch waits for the others, so while it does,
   // the next one is the first open step that can be done now.
   const current = list.find((s) => !s.done && (s.id !== "bookingPage" || (prerequisitesDone && !awaitsEmail)))?.id;
+  // The one step whose text and button are shown.
+  const shown =
+    list.find((s) => s.id === viewing) ?? list.find((s) => s.id === current) ?? list.find((s) => !s.done) ?? list[0];
 
   async function goLive() {
     if (busy) return;
@@ -339,17 +342,11 @@ export function SetupGuide() {
 
   function action(id: GuideStepId, done: boolean): React.ReactNode {
     const text = STEP_TEXT[id];
-    const isCurrent = id === current;
     if (id === "email") {
       if (done) return null;
       return (
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <button
-            type="button"
-            onClick={resendMail}
-            disabled={mail !== "idle"}
-            className={cn(isCurrent ? PRIMARY_ACTION : cn(LINK, "cursor-pointer text-sm disabled:opacity-60", TOUCH_TARGET))}
-          >
+          <button type="button" onClick={resendMail} disabled={mail !== "idle"} className={PRIMARY_ACTION}>
             {mail === "sending" && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
             {mail === "sent" ? "Link gesendet" : mail === "sending" ? "Wird gesendet …" : "Link erneut senden"}
           </button>
@@ -394,7 +391,7 @@ export function SetupGuide() {
       );
     }
     return (
-      <Link href={href.open} className={isCurrent ? PRIMARY_ACTION : cn(LINK, "text-sm", TOUCH_TARGET)}>
+      <Link href={href.open} className={PRIMARY_ACTION}>
         {text.open}
       </Link>
     );
@@ -408,128 +405,126 @@ export function SetupGuide() {
       data-testid="setup-guide"
       className="flex-shrink-0 border-b border-[var(--color-surface-container)] bg-[var(--color-surface-container-low)] px-4 py-4 sm:px-8"
     >
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1">
-        <div className="min-w-0">
-          <h2 id="setup-guide-heading" className="text-sm font-medium text-[var(--color-on-surface)]">
-            {openCount === 1
-              ? "Noch ein Schritt, bis Gäste online reservieren können"
-              : `Noch ${openCount} Schritte, bis Gäste online reservieren können`}
-          </h2>
-          <p className="text-xs text-[var(--color-on-surface-variant)]">
-            {doneCount} von {list.length} erledigt
-          </p>
-        </div>
-        <div className="flex items-center gap-4">
-          <button
-            type="button"
-            onClick={toggle}
-            aria-expanded={!collapsed}
-            aria-controls="setup-guide-steps"
-            className={cn(
-              "flex cursor-pointer items-center gap-1 text-xs text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]",
-              TOUCH_TARGET,
-            )}
-          >
-            {collapsed ? "Schritte zeigen" : "Einklappen"}
-            <ChevronDown
-              className={cn("h-3.5 w-3.5 transition-transform", !collapsed && "rotate-180")}
-              aria-hidden
-            />
-          </button>
-          <button
-            type="button"
-            onClick={hide}
-            className={cn(
-              "cursor-pointer text-xs text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] hover:underline",
-              TOUCH_TARGET,
-            )}
-          >
-            Ausblenden
-          </button>
-        </div>
-      </div>
-
-      <p aria-live="polite" className="sr-only">
-        {announcement}
-      </p>
-
-      {collapsed ? (
-        // One bar per step: the state of the guide in a single line.
-        <div className="mt-3 flex gap-1.5" aria-hidden>
-          {list.map((step) => (
-            <span
-              key={step.id}
-              className="h-[3px] flex-1 rounded-full transition-colors duration-500"
-              style={{ background: segmentColor(step.done, step.id === current) }}
-            />
-          ))}
-        </div>
-      ) : (
-        <div id="setup-guide-steps">
-          {mayConnect && (
-            <AssistantChoice state={state} onChoose={chooseMethod} />
-          )}
-          <ol
-            aria-label="Schritte bis zur Buchungsseite"
-            className={cn(
-              "mt-4 grid gap-x-6 gap-y-4 sm:grid-cols-2",
-              list.length === 4 ? "xl:grid-cols-4" : "lg:grid-cols-3",
-            )}
-          >
-            {list.map((step) => {
-              const isCurrent = step.id === current;
-              const waits = !step.done && !!waitsFor(step.id);
-              return (
-                <li
-                  key={step.id}
-                  data-step={step.id}
-                  data-done={step.done}
-                  aria-current={isCurrent ? "step" : undefined}
-                  className="flex flex-col gap-1.5 border-l-[3px] pl-3 transition-colors duration-500 sm:border-l-0 sm:border-t-[3px] sm:pl-0 sm:pt-3"
-                  style={{ borderColor: segmentColor(step.done, isCurrent) }}
-                >
-                  <div className="flex items-start gap-2">
-                    <StepIcon done={step.done} current={isCurrent} animate={justDone.has(step.id)} />
-                    <div className="min-w-0">
-                      <p
-                        className={cn(
-                          "text-sm font-medium leading-snug",
-                          waits ? "text-[var(--color-on-surface-variant)]" : "text-[var(--color-on-surface)]",
-                        )}
-                      >
-                        {STEP_TEXT[step.id].name}
-                      </p>
-                      <p className="mt-0.5 text-xs leading-snug text-[var(--color-on-surface-variant)]">
-                        {description(step.id, step.done)}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="pl-6">{action(step.id, step.done)}</div>
-                </li>
-              );
-            })}
-          </ol>
-
-          <Recommended state={state} legalMissing={legalMissing} legalPlural={legalPlural} />
-
-          {error && (
-            <p role="alert" className="mt-3 text-sm text-[var(--color-error)]">
-              {error}
+      {/* A narrow column: on a wide screen the eye goes down one list
+          instead of across three. */}
+      <div className="max-w-3xl">
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-1">
+          <div className="min-w-0">
+            <h2 id="setup-guide-heading" className="text-sm font-medium text-[var(--color-on-surface)]">
+              {openCount === 1
+                ? "Noch ein Schritt, bis Gäste online reservieren können"
+                : `Noch ${openCount} Schritte, bis Gäste online reservieren können`}
+            </h2>
+            <p className="text-xs text-[var(--color-on-surface-variant)]">
+              {doneCount} von {list.length} erledigt
             </p>
-          )}
+          </div>
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={toggle}
+              aria-expanded={!collapsed}
+              aria-controls="setup-guide-steps"
+              className={cn(
+                "flex cursor-pointer items-center gap-1 text-xs text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]",
+                TOUCH_TARGET,
+              )}
+            >
+              {collapsed ? "Schritte zeigen" : "Einklappen"}
+              <ChevronDown
+                className={cn("h-3.5 w-3.5 transition-transform", !collapsed && "rotate-180")}
+                aria-hidden
+              />
+            </button>
+            <button
+              type="button"
+              onClick={hide}
+              className={cn(
+                "cursor-pointer text-xs text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] hover:underline",
+                TOUCH_TARGET,
+              )}
+            >
+              Ausblenden
+            </button>
+          </div>
         </div>
-      )}
+
+        <p aria-live="polite" className="sr-only">
+          {announcement}
+        </p>
+
+        {!collapsed && (
+          <div id="setup-guide-steps">
+            {mayConnect && <AssistantPanel state={state} onChoose={chooseMethod} />}
+            {/* The steps as a row of names; one of them is open below. */}
+            <ol aria-label="Schritte bis zur Buchungsseite" className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 sm:gap-x-3">
+              {list.map((step, index) => {
+                const open = step.id === shown.id;
+                return (
+                  <li
+                    key={step.id}
+                    data-step={step.id}
+                    data-done={step.done}
+                    aria-current={step.id === current ? "step" : undefined}
+                    className="flex items-center gap-3"
+                  >
+                    {index > 0 && <span className="hidden h-px w-8 bg-[var(--color-outline)] opacity-40 sm:block" aria-hidden />}
+                    <button
+                      type="button"
+                      onClick={() => setViewing(step.id)}
+                      aria-pressed={open}
+                      aria-controls="setup-guide-step"
+                      className={cn(
+                        "flex cursor-pointer items-center gap-1.5 text-sm",
+                        open
+                          ? "font-medium text-[var(--color-on-surface)]"
+                          : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]",
+                        TOUCH_TARGET,
+                      )}
+                    >
+                      <StepIcon done={step.done} current={open} animate={justDone.has(step.id)} />
+                      {STEP_TEXT[step.id].name}
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+
+            <div id="setup-guide-step" data-testid="setup-guide-step" className="mt-3 pl-[22px]">
+              <p className="text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+                {description(shown.id, shown.done)}
+              </p>
+              <div className="mt-3">{action(shown.id, shown.done)}</div>
+
+              {error && (
+                <p role="alert" className="mt-3 text-sm text-[var(--color-error)]">
+                  {error}
+                </p>
+              )}
+
+              {/* The assistant fills in hours and tables, so it is offered there. */}
+              {mayConnect && !shown.done && (shown.id === "hours" || shown.id === "tables") && (
+                <AssistantOffer state={state} onChoose={chooseMethod} />
+              )}
+
+              {/* What guests expect on the booking page, asked for where it is switched on. */}
+              {shown.id === "bookingPage" && !shown.done && (
+                <Recommended state={state} legalMissing={legalMissing} legalPlural={legalPlural} />
+              )}
+            </div>
+          </div>
+        )}
+      </div>
     </section>
   );
 }
 
 /**
- * The guide's first question for a restaurant in setup: do the steps here,
- * or let an AI assistant do them in a conversation (MCP server, lib/mcp).
- * Once the assistant is chosen or connected, how to connect it and whether
- * it is. The steps below stay and are ticked as the assistant works.
+ * Once an AI assistant is chosen or connected (MCP server, lib/mcp): how to
+ * connect it and whether it is. Above the steps, which stay and are ticked
+ * as the assistant works.
  */
-function AssistantChoice({
+function AssistantPanel({
   state,
   onChoose,
 }: {
@@ -575,32 +570,30 @@ function AssistantChoice({
     );
   }
 
-  if (chosen === "self" || state.status !== "setup") return null;
-
-  return (
-    <div data-testid="setup-choice" className="mt-4 max-w-2xl">
-      <p className="text-sm font-medium text-[var(--color-on-surface)]">Wie möchten Sie einrichten?</p>
-      <p className="mt-0.5 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
-        Sie können die Schritte selbst erledigen oder Ihren KI-Assistenten (Claude, ChatGPT oder einen anderen, der
-        MCP unterstützt) im Gespräch einrichten lassen. Er fragt nach Öffnungszeiten und Tischen und trägt sie für
-        Sie ein.
-      </p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <button type="button" onClick={() => onChoose("assistant")} className={PRIMARY_ACTION}>
-          Mit KI-Assistent einrichten
-        </button>
-        <button type="button" onClick={() => onChoose("self")} className={QUIET_ACTION}>
-          Selbst einrichten
-        </button>
-      </div>
-    </div>
-  );
+  return null;
 }
 
-function segmentColor(done: boolean, current: boolean): string {
-  if (done) return "var(--color-primary)";
-  if (current) return "color-mix(in srgb, var(--color-primary) 35%, transparent)";
-  return "var(--color-surface-container-high)";
+/**
+ * For a restaurant in setup, under the hours and tables steps: the other way
+ * to do them, in a conversation with an AI assistant. One quiet line, so the
+ * step's button stays the obvious way in; gone once the person chose.
+ */
+function AssistantOffer({
+  state,
+  onChoose,
+}: {
+  state: State;
+  onChoose: (method: "self" | "assistant") => void;
+}) {
+  if (state.assistant || state.setupMethod || state.status !== "setup") return null;
+  return (
+    <p data-testid="setup-choice" className="mt-4 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+      Oder lassen Sie Claude, ChatGPT oder einen anderen KI-Assistenten das im Gespräch eintragen.{" "}
+      <button type="button" onClick={() => onChoose("assistant")} className={cn(LINK, "cursor-pointer")}>
+        Mit KI-Assistent einrichten
+      </button>
+    </p>
+  );
 }
 
 function StepIcon({ done, current, animate }: { done: boolean; current: boolean; animate: boolean }) {
@@ -631,8 +624,8 @@ function StepIcon({ done, current, animate }: { done: boolean; current: boolean;
 
 /**
  * Not steps and never a condition for going live (setup.ts): contact data in
- * the profile and the two legal links of the booking page. Each links to its
- * field and is ticked like a step.
+ * the profile and the two legal links of the booking page. Only what is
+ * missing, each with a link to its field.
  */
 function Recommended({
   state,
@@ -643,67 +636,31 @@ function Recommended({
   legalMissing: string | null;
   legalPlural: boolean;
 }) {
+  if (state.hasContact && !legalMissing) return null;
   // The field to start with: the first of the two links that is missing.
   const legalField = !state.hasImprintLink ? "impressum-url" : "datenschutz-url";
   return (
-    <div className="mt-5 border-t border-[var(--color-surface-container)] pt-3">
-      <p className="text-xs text-[var(--color-on-surface-variant)]">
-        Kein Muss für den Start, aber Gäste erwarten es:
-      </p>
-      <ul className="mt-1.5 space-y-1">
-        <li className="flex items-start gap-2 text-sm leading-snug" data-done={state.hasContact}>
-          <SmallTick done={state.hasContact} />
-          {state.hasContact ? (
-            <span className="text-[var(--color-on-surface-variant)]">
-              Telefon oder E-Mail-Adresse sind im{" "}
-              <Link href="/admin/settings?tab=profile" className="hover:underline">
-                Profil
-              </Link>{" "}
-              eingetragen.
-            </span>
-          ) : (
-            <span className="text-[var(--color-on-surface-variant)]">
-              Gäste können Sie noch nicht erreichen: Im{" "}
-              <Link href="/admin/settings?tab=profile" className={LINK}>
-                Profil
-              </Link>{" "}
-              fehlen Telefonnummer und E-Mail-Adresse Ihres Restaurants.
-            </span>
-          )}
-        </li>
-        <li
-          className="flex items-start gap-2 text-sm leading-snug"
-          data-testid="setup-guide-legal"
-          data-done={!legalMissing}
-        >
-          <SmallTick done={!legalMissing} />
-          {legalMissing ? (
-            <span className="text-[var(--color-on-surface-variant)]">
-              Auf Ihrer Buchungsseite {legalPlural ? "fehlen" : "fehlt"} noch {legalMissing}.{" "}
-              <Link href={`/admin/booking-page?tab=content&field=${legalField}`} className={LINK}>
-                Auf der Buchungsseite eintragen
-              </Link>
-            </span>
-          ) : (
-            <span className="text-[var(--color-on-surface-variant)]">
-              Impressum und Datenschutzerklärung sind auf der{" "}
-              <Link href="/admin/booking-page?tab=content" className="hover:underline">
-                Buchungsseite
-              </Link>{" "}
-              verlinkt.
-            </span>
-          )}
-        </li>
+    <div className="mt-4 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+      <p>Empfohlen, aber kein Muss für den Start:</p>
+      <ul aria-label="Empfohlen" className="mt-1 list-disc space-y-1 pl-5">
+        {!state.hasContact && (
+          <li>
+            Telefonnummer und E-Mail-Adresse, unter denen Gäste Sie erreichen.{" "}
+            <Link href="/admin/settings?tab=profile" className={LINK}>
+              Im Profil eintragen
+            </Link>
+          </li>
+        )}
+        {legalMissing && (
+          <li data-testid="setup-guide-legal">
+            Auf Ihrer Buchungsseite {legalPlural ? "fehlen" : "fehlt"} noch {legalMissing}.{" "}
+            <Link href={`/admin/booking-page?tab=content&field=${legalField}`} className={LINK}>
+              Auf der Buchungsseite eintragen
+            </Link>
+          </li>
+        )}
       </ul>
     </div>
-  );
-}
-
-function SmallTick({ done }: { done: boolean }) {
-  return done ? (
-    <Check className="mt-0.5 h-4 w-4 flex-shrink-0 text-[var(--color-primary)]" aria-hidden />
-  ) : (
-    <Circle className="mt-0.5 h-4 w-4 flex-shrink-0 text-[var(--color-outline)]" aria-hidden />
   );
 }
 

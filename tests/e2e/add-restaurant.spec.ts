@@ -107,7 +107,12 @@ test("adding a second restaurant on Pro: form, first steps, going live", async (
   await expect(guide(page)).toBeVisible();
   await expect(guide(page).getByRole("heading")).toHaveText("Noch 3 Schritte, bis Gäste online reservieren können");
   await expect(guide(page).getByRole("link", { name: "Öffnungszeiten eintragen" })).toHaveAttribute("href", "/admin/settings?tab=hours");
+  // One step is open at a time; the others open from the row of steps.
+  await expect(guide(page).getByRole("link", { name: "Mindestens einen Tisch anlegen" })).toHaveCount(0);
+  await guide(page).getByRole("button", { name: "Tische", exact: true }).click();
   await expect(guide(page).getByRole("link", { name: "Mindestens einen Tisch anlegen" })).toHaveAttribute("href", "/admin/settings/tables?new=1");
+  await expect(guide(page).getByRole("link", { name: "Öffnungszeiten eintragen" })).toHaveCount(0);
+  await guide(page).getByRole("button", { name: "Buchungsseite", exact: true }).click();
   await expect(guide(page)).toContainText("Möglich, sobald Öffnungszeiten und Tische eingetragen sind");
   await expect(guide(page).getByRole("button", { name: "Buchungsseite einschalten" })).toHaveCount(0);
   await openSidebar(page);
@@ -123,8 +128,8 @@ test("adding a second restaurant on Pro: form, first steps, going live", async (
   await db.insert(schema.tables).values({ restaurantId: created.id, name: "T1", minCapacity: 1, maxCapacity: 4 });
   await page.goto("/admin/settings");
   await expect(guide(page).getByRole("heading")).toHaveText("Noch ein Schritt, bis Gäste online reservieren können");
-  await expect(guide(page)).toContainText("Öffnungszeiten sind eingetragen");
-  await expect(guide(page)).toContainText("Tische sind angelegt");
+  await expect(guide(page).locator('[data-step="hours"]')).toHaveAttribute("data-done", "true");
+  await expect(guide(page).locator('[data-step="tables"]')).toHaveAttribute("data-done", "true");
   await snap(page, "new-restaurant-last-step");
   await guide(page).getByRole("button", { name: "Buchungsseite einschalten" }).click();
   await expect(page.getByTestId("setup-guide-done")).toContainText(`${slug}.platzeo.de`);
@@ -227,7 +232,6 @@ test("the first steps lead to the form and tick a step as soon as it is saved", 
 
   // Ticked without a reload, and the switch is offered.
   await expect(tablesStep).toHaveAttribute("data-done", "true");
-  await expect(guide(page)).toContainText("Tische sind angelegt");
   await expect(guide(page).getByRole("button", { name: "Buchungsseite einschalten" })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
