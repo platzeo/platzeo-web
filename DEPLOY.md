@@ -53,9 +53,9 @@ The deploy script never touches `/opt/platzeo/shared/.env`.
 
 The seed is for the local docker databases only. It truncates every application table, so `lib/db/seed/guard.ts` refuses any database that is not `platzeo_local`, `platzeo_test` or `platzeo_audit` on `127.0.0.1:54329`. There is no override: production, the SSH tunnel on port 15432 and every other host are refused, whatever is set.
 
-Run it with `node scripts/local.mjs seed` (or `reset`, which drops the database, migrates from zero and seeds). That script sets `ALLOW_SEED=1` and the local `DATABASE_URL` itself. Do not run `npm run db:seed` directly: it reads `web/.env`, which points at production, and the guard then stops it.
+Run it with `node scripts/local.mjs seed` (or `reset`, which drops the database, migrates from zero and seeds). That script sets `ALLOW_SEED=1` and the local `DATABASE_URL` itself. `npm run db:seed` on its own reads no env file at all, not even `web/.env`: without `ALLOW_SEED=1` and a local `DATABASE_URL` set in the shell the guard refuses it before it connects.
 
-The seeded users have fixed passwords that are meant for local use only. Nothing is generated or printed.
+The seeded users have fixed passwords that are meant for local use only; nothing is generated. The seed prints the staff and the guest password when it finishes, and when a `.full-pass/` folder sits next to `web/`, `local.mjs seed` also has it write every login to `.full-pass/LOGINS.md`.
 
 ---
 
@@ -102,7 +102,7 @@ The Stripe variables in the list above are not set on the server, so checkout is
 
 ## Local dev
 
-Use the local docker stack. It never touches production:
+Use the local docker stack. Its database is always the local one:
 
 ```bash
 cd web
@@ -112,9 +112,9 @@ node scripts/local.mjs seed
 node scripts/local.mjs dev     # next dev (webpack) on http://localhost:3000
 ```
 
-`scripts/local.mjs` has the local database URL built in and does not read it from `.env`.
+`scripts/local.mjs` has the local database URL built in and does not read it from `.env`. Only the database is fixed: `local.mjs dev` starts `next dev`, which takes every other key from the env files, `.env.local` before `.env`. On a checkout without `web/.env.local` that means `web/.env`: the real SMTP account and the live Stripe key, so mails go out to real addresses and checkout reaches Stripe. Before the first `local.mjs dev`, create `web/.env.local` with Mailpit as the mail server (`SMTP_HOST=127.0.0.1`, `SMTP_PORT=1025`) and empty Stripe keys.
 
-**`npm run dev` works on production data.** `scripts/dev.mjs` opens (or reuses) an SSH tunnel `127.0.0.1:15432 → server:5432` and then starts `next dev` with `web/.env`. It is `web/.env` (not `.env.local`) that points `DATABASE_URL` at `127.0.0.1:15432`, and it also holds the real SMTP account and the live Stripe key. Every booking, mail and change made that way is real. Use it only when you mean to work on production.
+**`npm run dev` can work on production data.** `scripts/dev.mjs` opens (or reuses) an SSH tunnel `127.0.0.1:15432 → server:5432` and then starts `next dev` without setting anything itself. `next dev` reads `.env.local` before `.env`, key by key. `web/.env` points `DATABASE_URL` at the tunnel and holds the real SMTP account and the live Stripe key; every key that `.env.local` does not set comes from there. Without `.env.local`, every booking, mail and change made that way is real. Use it only when you mean to work on production, and use `node scripts/local.mjs dev` otherwise.
 
 ---
 
