@@ -291,7 +291,12 @@ export const restaurantUpdateSchema = z.object({
         x: z.number(),
         y: z.number(),
         text: z.string(),
-        fontSize: z.number().min(4).max(72).optional(),
+        // Plan units, as the plan draws them (1 to 4.5, components/admin/
+        // floor-plan/geometry.ts). A value stored under the old 4 to 72 is
+        // held to that range, so a plan that has one can still be saved (S3FL-03).
+        fontSize: z
+          .preprocess((v) => (typeof v === "number" && Number.isFinite(v) ? Math.min(4.5, Math.max(1, v)) : v), z.number().min(1).max(4.5))
+          .optional(),
         rotation: z.number().optional(),
       }),
       // Area shape (polygon, references an Area)

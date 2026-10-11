@@ -160,8 +160,9 @@ export const DEFAULT_LABEL_FONT_SIZE = 2.6;
 
 /**
  * Largest font size a label is drawn with (world units; a table is 7 to 18
- * wide). The API takes 4 to 72, which reads like pixels; a stored 12 drew a
- * word across three tables (AOF-07, R1-12). The staff app limits it the same.
+ * wide). The API took 4 to 72, which reads like pixels; a stored 12 drew a
+ * word across three tables (AOF-07, R1-12). The API now holds a saved value
+ * to 1 to 4.5 as well (S3FL-03). The staff app limits it the same.
  */
 export const MAX_LABEL_FONT_SIZE = 4.5;
 const MIN_LABEL_FONT_SIZE = 1;
