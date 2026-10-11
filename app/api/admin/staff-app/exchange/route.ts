@@ -173,6 +173,7 @@ export async function POST(request: Request) {
   const [restaurant] = await db
     .select({
       name: restaurants.name,
+      primaryColor: restaurants.primaryColor,
       orgId: restaurants.orgId,
       status: restaurants.status,
       statusBeforeArchive: restaurants.statusBeforeArchive,
@@ -383,12 +384,14 @@ type Membership = NonNullable<Awaited<ReturnType<typeof loadMember>>>;
  */
 function restaurantFields(
   id: string,
-  row: ({ name: string } & Parameters<typeof tenantLocked>[0]) | undefined,
+  row: ({ name: string; primaryColor: string | null } & Parameters<typeof tenantLocked>[0]) | undefined,
 ) {
   return {
     id,
     name: row?.name ?? "",
     locked: row ? tenantLocked(row) : false,
+    // The colour the app draws itself in (R2-02), as the session route sends it.
+    primaryColor: row?.primaryColor ?? null,
   };
 }
 
@@ -399,7 +402,7 @@ function answer(data: {
   user: { id: string; email: string; firstName: string; lastName: string };
   membership: Membership;
   deviceSet: ReturnType<typeof sanitizePermissions> | null;
-  restaurant: { id: string; name: string; locked: boolean };
+  restaurant: { id: string; name: string; locked: boolean; primaryColor: string | null };
   device: { id: string; name: string };
 }) {
   const { membership } = data;
@@ -477,6 +480,7 @@ async function repeatedExchange(
   const [restaurant] = await db
     .select({
       name: restaurants.name,
+      primaryColor: restaurants.primaryColor,
       status: restaurants.status,
       statusBeforeArchive: restaurants.statusBeforeArchive,
     })

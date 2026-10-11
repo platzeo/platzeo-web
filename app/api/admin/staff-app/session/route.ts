@@ -118,9 +118,16 @@ export async function GET(request: Request) {
   if (!overview || !overview.restaurant) return ended("removed_from_team");
 
   const now = new Date();
-  await Promise.all([
+  const [, , [look]] = await Promise.all([
     db.update(staffDevices).set({ lastSeenAt: now }).where(eq(staffDevices.id, identity.deviceId)),
     db.update(oauthTokens).set({ lastSeenAt: now }).where(eq(oauthTokens.id, identity.tokenId)),
+    // The restaurant's colour, so the app does not have to read the whole
+    // restaurant (and need settings.read) to draw itself (R2-02).
+    db
+      .select({ primaryColor: restaurants.primaryColor })
+      .from(restaurants)
+      .where(eq(restaurants.id, overview.restaurant.id))
+      .limit(1),
   ]);
 
   return Response.json({
@@ -139,6 +146,8 @@ export async function GET(request: Request) {
       locked: overview.restaurant.locked,
       // Archived by its organisation: no new bookings, see `permissions`.
       archived: overview.restaurant.archived !== null,
+      // "#rrggbb" as set under Einstellungen > Buchungsseite, or null.
+      primaryColor: look?.primaryColor ?? null,
     },
     device: {
       id: identity.deviceId,

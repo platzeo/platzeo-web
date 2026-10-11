@@ -448,7 +448,13 @@ describe("the login exchange says whether the restaurant is locked (S2SA-04)", (
     const res = await exchange(await pairingCode(), fingerprint());
     expect(res.status, res.body).toBe(200);
     const body = res.json<Exchange>();
-    expect(body.restaurant).toEqual({ id: restaurantId, name: world.a1.restaurant.name, locked: false });
+    expect(body.restaurant).toEqual({
+      id: restaurantId,
+      name: world.a1.restaurant.name,
+      locked: false,
+      // The app draws itself in it without reading the restaurant (R2-02).
+      primaryColor: world.a1.restaurant.primaryColor ?? null,
+    });
     const session = await request("/api/admin/staff-app/session", { bearer: body.sessionToken });
     expect(session.json<Json>().restaurant.locked).toBe(false);
   });
