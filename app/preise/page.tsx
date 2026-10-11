@@ -86,7 +86,7 @@ const faqs = [
   },
   {
     q: "Wie finde ich den passenden Tarif?",
-    a: `In der ${TRIAL_DAYS}-tägigen Testphase gibt es keine Reservierungsgrenze. Sie können die Plattform uneingeschränkt ausprobieren und sehen am Ende, welches Kontingent zu Ihrem tatsächlichen Aufkommen passt.`,
+    a: `In der ${TRIAL_DAYS}-tägigen Testphase gibt es keine Reservierungsgrenze. Sie können die Plattform uneingeschränkt ausprobieren und sehen am Ende, welches Kontingent zu Ihrem tatsächlichen Aufkommen passt. Eine erste Einschätzung gibt Ihnen der Tarif-Finder mit fünf kurzen Fragen.`,
   },
   {
     q: "Welche Reservierungen zählen zum Kontingent?",
@@ -136,6 +136,7 @@ export default function PreisePage() {
       <PageHeader
         title="Einfache, faire Preisgestaltung"
         subtitle="Alle Funktionen in jedem Tarif. Sie wählen nur, wie viele Reservierungen Sie pro Monat benötigen."
+        action={<ArrowLink href="/tarif-finder">Welcher Tarif passt zu mir?</ArrowLink>}
       />
 
       {/* Plans: three thirds, no cards */}

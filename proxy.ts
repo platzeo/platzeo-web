@@ -40,6 +40,7 @@ const SYSTEM_PREFIXES = [
   "features",
   "integrationen",
   "preise",
+  "tarif-finder",
   "status",
   "dokumentation",
   "api-referenz",

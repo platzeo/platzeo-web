@@ -13,6 +13,7 @@ export const SITEMAP_PAGES = [
   "/",
   "/features",
   "/preise",
+  "/tarif-finder",
   "/integrationen",
   "/wordpress-plugin",
   "/api-referenz",

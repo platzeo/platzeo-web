@@ -382,6 +382,9 @@ function Pricing() {
         <p className="lg:text-lg">
           Sie wählen nur, wie viele Reservierungen Sie pro Monat benötigen.
         </p>
+        <ArrowLink href="/tarif-finder" className="self-start">
+          Welcher Tarif passt zu mir?
+        </ArrowLink>
       </div>
 
       <div className="grid grid-cols-1 gap-x-8 gap-y-10 sm:grid-cols-3">
