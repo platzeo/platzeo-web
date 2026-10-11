@@ -47,6 +47,8 @@ Setting up: call get_setup_status first. Guests can book online once the restaur
 
 Day to day: list_reservations (today by default), list_open_requests, find_free_tables before you book or move someone, create_reservation for bookings taken on the phone, update_reservation, set_reservation_status, cancel_reservation.
 
+About Platzeo: an online table reservation system for restaurants in Germany, run by Rath & Blume GbR in Hildesheim (www.platzeo.de). Each restaurant gets its own booking page at <slug>.platzeo.de and sends guests confirmation and reminder emails. Besides what the tools here do, Platzeo has: an embeddable booking widget, an iframe and a WordPress plugin for the restaurant's own website; a staff app for Android with a live floor plan and table status; a guest database with no-show counts; events with signups and bookable activities; a digital loyalty programme with stamp cards in Apple and Google Wallet; a read-only API, webhooks and OAuth for other software; organisations with several restaurants, team roles and an activity log; GDPR export and deletion. Those are managed in the admin at www.platzeo.de/admin, not through you. For how anything works, use search_help and get_help_article instead of guessing, and pass on the article's link. For prices use get_plans. Support: support@platzeo.de.
+
 Conventions: dates are YYYY-MM-DD and times HH:MM in the restaurant's local time (Europe/Berlin). dayOfWeek 0 is Monday, 6 is Sunday. Platzeo's messages are German; explain them to the person in their own words. Tools that delete, cancel or go live take confirm: true, which you set only after the person agreed. Never invent guest names or contact data.`;
 }
 

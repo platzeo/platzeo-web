@@ -378,6 +378,72 @@ describe("the tools", () => {
   });
 });
 
+describe("looking things up", () => {
+  const SLUG = `mcp-probe-${randomBytes(4).toString("hex")}`;
+  let token: string;
+
+  beforeAll(async () => {
+    // Only the reservations scope: looking things up needs none.
+    token = await mcpTokenFor(world.members.host, world.a1.restaurant.id, "bookings");
+    const [category] = await db
+      .insert(schema.docCategories)
+      .values({ slug: `${SLUG}-cat`, title: "Probe", published: true })
+      .returning();
+    await db.insert(schema.docArticles).values([
+      {
+        categoryId: category.id,
+        slug: SLUG,
+        title: "Zauberwürfel einrichten",
+        summary: "Wie der Zauberwürfel funktioniert.",
+        body: "# Zauberwürfel\n\nMehr unter [Tische](/dokumentation/tische-bereiche).",
+        published: true,
+      },
+      {
+        categoryId: category.id,
+        slug: `${SLUG}-draft`,
+        title: "Zauberwürfel Entwurf",
+        body: "Noch nicht veröffentlicht.",
+        published: false,
+      },
+    ]);
+  });
+
+  it("is open to every token", async () => {
+    const names = await toolNames(token);
+    for (const name of ["search_help", "get_help_article", "get_plans"]) expect(names, name).toContain(name);
+  });
+
+  it("finds published help articles and reads one with absolute links", async () => {
+    const found = await callTool(token, "search_help", { query: "Zauberwürfel" });
+    expect(found.isError, found.text).toBe(false);
+    const results = (found.data as { results: { slug: string; url: string }[] }).results;
+    expect(results.map((r) => r.slug)).toEqual([SLUG]);
+    expect(results[0].url).toBe(`https://www.platzeo.de/dokumentation/${SLUG}`);
+
+    const article = await callTool(token, "get_help_article", { slug: SLUG });
+    expect(article.isError, article.text).toBe(false);
+    expect((article.data as { body: string }).body).toContain("](https://www.platzeo.de/dokumentation/tische-bereiche)");
+
+    const draft = await callTool(token, "get_help_article", { slug: `${SLUG}-draft` });
+    expect(draft.isError).toBe(true);
+  });
+
+  it("lists the plans as the pricing page has them", async () => {
+    const res = await callTool(token, "get_plans");
+    expect(res.isError, res.text).toBe(false);
+    const plans = (res.data as { plans: { name: string; pricePerMonth: number }[] }).plans;
+    expect(plans.map((p) => p.name)).toEqual(["Starter", "Pro", "Max"]);
+    expect(plans[0].pricePerMonth).toBe(8);
+  });
+
+  it("tells the assistant what Platzeo is and where to look things up", async () => {
+    const init = await rpc(token, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
+    const { instructions } = init.json<{ result: { instructions: string } }>().result;
+    expect(instructions).toContain("search_help");
+    expect(instructions).toContain("get_plans");
+  });
+});
+
 describe("what a token can reach", () => {
   it("lists only the tools the granting person may use", async () => {
     // A host may work with reservations but not change the opening hours.

@@ -10,8 +10,14 @@
  * assistant passes on to the person, are German.
  */
 import { z } from "zod";
+import { and, asc, eq } from "drizzle-orm";
 import type { RestaurantPermission } from "@/lib/permissions/catalogue";
 import { todayStr } from "@/lib/dates";
+import { db } from "@/lib/db";
+import { docArticles, docCategories } from "@/lib/db/schema";
+import { getPublishedArticleBySlug } from "@/lib/docs";
+import { LOYALTY_ADDON, PLAN_LIST, RESERVATION_PACK, TRIAL_DAYS } from "@/lib/billing/plans";
+import { appBaseUrl } from "@/lib/security";
 import { callRoute, handler, type RouteAnswer } from "./call";
 import * as setupRoute from "@/app/api/admin/setup/route";
 import * as restaurantRoute from "@/app/api/admin/restaurant/route";
@@ -38,7 +44,7 @@ export type McpTool = {
   name: string;
   title: string;
   description: string;
-  /** Listed when the token holds any of these. */
+  /** Listed when the token holds any of these; always listed when empty. */
   needs: readonly RestaurantPermission[];
   input: z.ZodObject;
   annotations: Annotations;
@@ -623,9 +629,136 @@ const BOOKINGS: McpTool[] = [
   }),
 ];
 
-export const MCP_TOOLS: readonly McpTool[] = [...SETUP, ...BOOKINGS];
+// ── Looking things up ─────────────────────────────────────────────
+//
+// What anybody may read on www.platzeo.de: the help articles and the
+// plans. Open to every token, whatever its scopes.
+
+const SITE = "https://www.platzeo.de";
+
+/** Lower case words of at least two letters, umlauts kept. */
+function words(text: string): string[] {
+  return text.toLowerCase().split(/[^a-z0-9äöüß]+/).filter((w) => w.length >= 2);
+}
+
+const LOOKUP: McpTool[] = [
+  tool({
+    name: "search_help",
+    title: "Hilfe durchsuchen",
+    description:
+      "Searches Platzeo's help articles (German) for how something works: features, settings, the booking page, the staff app, the loyalty programme, embedding on a website, billing, data protection. Returns the best matches with their slug; read one with get_help_article. Search with German words, e.g. \"Treuekarte\", \"Schließtage\", \"WordPress\".",
+    needs: [],
+    input: z.object({ query: z.string().min(2).max(200) }),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    run: async ({ query }) => {
+      const wanted = words(query);
+      if (wanted.length === 0) return { ok: false, message: "Bitte mit mindestens einem Wort suchen." };
+      const rows = await db
+        .select({
+          slug: docArticles.slug,
+          title: docArticles.title,
+          summary: docArticles.summary,
+          body: docArticles.body,
+          category: docCategories.title,
+        })
+        .from(docArticles)
+        .innerJoin(docCategories, eq(docArticles.categoryId, docCategories.id))
+        .where(and(eq(docArticles.published, true), eq(docCategories.published, true)))
+        .orderBy(asc(docCategories.sortOrder), asc(docArticles.sortOrder));
+      // A word in the title counts most, then in the summary, then in the text.
+      const scored = rows
+        .map((row) => {
+          const title = row.title.toLowerCase();
+          const summary = (row.summary ?? "").toLowerCase();
+          const body = row.body.toLowerCase();
+          let score = 0;
+          for (const w of wanted) {
+            if (title.includes(w)) score += 5;
+            if (summary.includes(w)) score += 3;
+            if (body.includes(w)) score += 1;
+          }
+          return { row, score };
+        })
+        .filter((r) => r.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 6);
+      return {
+        ok: true,
+        data: {
+          query,
+          results: scored.map(({ row }) => ({
+            slug: row.slug,
+            title: row.title,
+            category: row.category,
+            summary: row.summary,
+            url: `${SITE}/dokumentation/${row.slug}`,
+          })),
+          ...(scored.length === 0 ? { hint: `Nothing found. All articles: ${SITE}/dokumentation` } : {}),
+        },
+      };
+    },
+  }),
+  tool({
+    name: "get_help_article",
+    title: "Hilfeartikel lesen",
+    description: "One help article in full (Markdown, German), by the slug from search_help.",
+    needs: [],
+    input: z.object({ slug: z.string().min(1).max(200) }),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    run: async ({ slug }) => {
+      const article = await getPublishedArticleBySlug(slug);
+      if (!article) return { ok: false, message: "Diesen Hilfeartikel gibt es nicht. Mit search_help suchen." };
+      return {
+        ok: true,
+        data: {
+          slug: article.slug,
+          title: article.title,
+          category: article.category.title,
+          url: `${SITE}/dokumentation/${article.slug}`,
+          // Links inside articles are relative to the site.
+          body: article.body.replace(/\]\(\//g, `](${SITE}/`),
+        },
+      };
+    },
+  }),
+  tool({
+    name: "get_plans",
+    title: "Tarife und Preise",
+    description:
+      "Platzeo's plans with monthly prices, online reservations per month and how many restaurants each covers, the free trial, the loyalty add-on and extra reservation packs. Every plan has every feature. For questions about what Platzeo costs.",
+    needs: [],
+    input: z.object({}),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    run: async () => ({
+      ok: true,
+      data: {
+        currency: "EUR",
+        billing: "monthly, cancel any month, no minimum term",
+        trialDays: TRIAL_DAYS,
+        trial: `${TRIAL_DAYS} days free with every feature and no reservation limit. Nothing is charged automatically; a plan is booked under Abrechnung in the admin.`,
+        plans: PLAN_LIST.map((p) => ({
+          name: p.name,
+          pricePerMonth: p.priceEur,
+          onlineReservationsPerMonth: p.reservationQuota ?? "unlimited",
+          restaurants: p.restaurantLimit,
+        })),
+        notes: [
+          "Every plan has every feature. The plans differ only in online reservations per month and in how many restaurants can be online at the same time.",
+          "Only reservations guests make online count (booking page, widget, WordPress plugin), per calendar month and for all restaurants of the account together. Reservations the team enters (phone, walk-in), event signups and activity bookings never count. A reservation cancelled before it starts is credited back.",
+          `Loyalty programme (${LOYALTY_ADDON.name}): add-on for ${LOYALTY_ADDON.priceEur} € per month on top of the plan, included in the trial.`,
+          `Extra reservations: packs of ${RESERVATION_PACK.size} for ${RESERVATION_PACK.priceEur} € once, up to ${RESERVATION_PACK.maxQuantity} at a time. They never expire and are used after the monthly allowance.`,
+        ],
+        pricingPage: `${SITE}/preise`,
+        planFinder: `${SITE}/tarif-finder`,
+        signup: `${appBaseUrl()}/signup`,
+      },
+    }),
+  }),
+];
+
+export const MCP_TOOLS: readonly McpTool[] = [...SETUP, ...BOOKINGS, ...LOOKUP];
 
 /** The tools a holder of these permissions can use. */
 export function toolsFor(permissions: ReadonlySet<string>): McpTool[] {
-  return MCP_TOOLS.filter((t) => t.needs.some((p) => permissions.has(p)));
+  return MCP_TOOLS.filter((t) => t.needs.length === 0 || t.needs.some((p) => permissions.has(p)));
 }
