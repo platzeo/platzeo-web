@@ -50,12 +50,14 @@ describe("computeResourcePriceCents", () => {
     expect(Number.isInteger(price("per_hour", 999, 45))).toBe(true);
   });
 
-  // Finding TT-006 (needs decision): the comment in the source promises
-  // rounding up to 15 minute steps, the code bills the exact minutes. This
-  // pins what the code does today; durations offered to guests are multiples
-  // of the slot interval, so the two only differ for odd durations.
-  it("bills odd durations by the exact minute", () => {
+  // TT-006, decided: exact minutes. A guest never pays for minutes not
+  // booked, so nothing is rounded up to a quarter hour (65 minutes would
+  // otherwise cost 75, 61 minutes 75 as well).
+  it("bills odd durations by the exact minute, never rounded up", () => {
     expect(price("per_hour", 1200, 65)).toBe(1300);
+    expect(price("per_hour", 1200, 61)).toBe(1220);
+    expect(price("per_hour", 1200, 74)).toBe(1480);
+    expect(price("per_hour", 6000, 1)).toBe(100);
   });
 
   it("does not depend on the party size per hour", () => {

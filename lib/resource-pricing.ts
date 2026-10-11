@@ -20,7 +20,9 @@ export function computeResourcePriceCents(args: {
     case "per_person":
       return priceCents * Math.max(1, partySize);
     case "per_hour": {
-      // Round up to nearest 15 min so a 1h 5min booking still costs ~1h.
+      // Exact minutes, no rounding up: the guest never pays for minutes not
+      // booked (1 h 5 min costs 65/60 of the hourly price). Only the cents
+      // are rounded (TT-006).
       const hours = durationMinutes / 60;
       return Math.round(priceCents * hours);
     }
