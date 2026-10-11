@@ -300,19 +300,22 @@ export async function POST(request: NextRequest) {
   const status = parsed.data.status || "confirmed";
 
   // Who the guest is. Staff may enter a caller with a name and a phone number
-  // only, and a walk-in is anonymous; see lib/guest-placeholder.ts.
+  // only; see lib/guest-placeholder.ts. A walk-in without an address or a
+  // phone number is anonymous and shares one row; a walk-in staff typed a
+  // contact for keeps who it is, like a caller (S3CA-1).
   const givenEmail = (parsed.data.guestEmail ?? "").trim().toLowerCase();
   const givenPhone = (parsed.data.guestPhone ?? "").trim();
+  const phoneKey = phoneOnlyGuestEmail(givenPhone, guestFirstName, guestLastName);
   let guestKind: "walkin" | "email" | "phone";
   let guestEmail: string;
-  if (source === "walkin" && (!givenEmail || isWalkInEmail(givenEmail))) {
+  if (source === "walkin" && (!givenEmail || isWalkInEmail(givenEmail)) && !phoneKey) {
     guestKind = "walkin";
     guestEmail = WALKIN_GUEST_EMAIL;
   } else if (givenEmail && !isPlaceholderEmail(givenEmail)) {
     guestKind = "email";
     guestEmail = givenEmail;
   } else {
-    const key = phoneOnlyGuestEmail(givenPhone, guestFirstName, guestLastName);
+    const key = phoneKey;
     if (!key) {
       const message = "Bitte geben Sie eine E-Mail-Adresse oder eine Telefonnummer an";
       return validationError({ guestEmail: message, guestPhone: message }, { error: message });
