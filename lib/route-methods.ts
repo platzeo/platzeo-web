@@ -143,6 +143,7 @@ export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/api/my/auth/magic-link": ["POST"],
   "/api/my/auth/reset-password": ["POST"],
   "/api/my/auth/signup": ["POST"],
+  "/api/my/newsletter": ["DELETE"],
   "/api/oauth/authorize": ["GET", "POST"],
   "/api/oauth/consent": ["GET"],
   "/api/oauth/fonts/[file]": ["GET"],

@@ -8,6 +8,8 @@ import { claimGuestRecords } from "@/app/api/my/_lib/link-records";
 import { DataSection } from "./_data";
 import { SettingsForm } from "./_form";
 import { PasswordSection } from "./_password";
+import { NewsletterSection } from "./_newsletter";
+import { newsletterConsents } from "@/app/api/my/_lib/newsletter";
 
 export default async function SettingsPage() {
   const user = await getGuestSession();
@@ -34,6 +36,17 @@ export default async function SettingsPage() {
 
   const lang = resolveGuestLang(account.locale);
   const t = getLoyaltyStrings(lang).my;
+  const day = new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "de-DE", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    timeZone: "Europe/Berlin",
+  });
+  const consents = (await newsletterConsents(user.id)).map((c) => ({
+    restaurantId: c.restaurantId,
+    restaurantName: c.restaurantName,
+    since: c.since ? day.format(c.since) : null,
+  }));
 
   return (
     <div className="max-w-lg mx-auto px-4 sm:px-6 py-8">
@@ -42,6 +55,7 @@ export default async function SettingsPage() {
       {/* Keyed by language: after a change the form starts again in the new one. */}
       <SettingsForm key={lang} account={{ ...profile, locale: lang }} />
       <PasswordSection lang={lang} email={account.email} hasPassword={passwordHash !== null} />
+      <NewsletterSection lang={lang} consents={consents} />
       <DataSection lang={lang} email={account.email} hasPassword={passwordHash !== null} hasCards={(cards?.n ?? 0) > 0} />
     </div>
   );

@@ -219,6 +219,15 @@ export interface LoyaltyGuestStrings {
     deleteWrongPassword: string;
     deleteFailed: string;
     deletedNotice: string;
+    // ── newsletter consents, withdrawn per restaurant ──
+    newsletterTitle: string;
+    newsletterBody: string;
+    newsletterNone: string;
+    newsletterSince: (date: string) => string;
+    newsletterWithdraw: string;
+    newsletterWithdrawLabel: (restaurant: string) => string;
+    newsletterWithdrawn: (restaurant: string) => string;
+    newsletterFailed: string;
   };
 }
 
@@ -422,6 +431,15 @@ const DE: LoyaltyGuestStrings = {
     deleteWrongPassword: "Das Passwort stimmt nicht.",
     deleteFailed: "Das Konto konnte nicht gelöscht werden. Bitte versuchen Sie es erneut.",
     deletedNotice: "Ihr Konto wurde gelöscht.",
+    newsletterTitle: "Newsletter",
+    newsletterBody:
+      "Bei diesen Restaurants haben Sie bei einer Reservierung dem Newsletter zugestimmt. Mit „Abbestellen“ widerrufen Sie die Zustimmung sofort.",
+    newsletterNone: "Sie haben bei keinem Restaurant dem Newsletter zugestimmt.",
+    newsletterSince: (date) => `Zugestimmt am ${date}`,
+    newsletterWithdraw: "Abbestellen",
+    newsletterWithdrawLabel: (restaurant) => `Newsletter von ${restaurant} abbestellen`,
+    newsletterWithdrawn: (restaurant) => `Der Newsletter von ${restaurant} ist abbestellt.`,
+    newsletterFailed: "Das Abbestellen hat nicht geklappt. Bitte versuchen Sie es erneut.",
   },
 };
 
@@ -615,6 +633,15 @@ const EN: LoyaltyGuestStrings = {
     deleteWrongPassword: "The password is not correct.",
     deleteFailed: "The account could not be deleted. Please try again.",
     deletedNotice: "Your account has been deleted.",
+    newsletterTitle: "Newsletter",
+    newsletterBody:
+      "You agreed to the newsletter of these restaurants when you booked. “Unsubscribe” withdraws your consent at once.",
+    newsletterNone: "You have not agreed to any restaurant's newsletter.",
+    newsletterSince: (date) => `Agreed on ${date}`,
+    newsletterWithdraw: "Unsubscribe",
+    newsletterWithdrawLabel: (restaurant) => `Unsubscribe from the newsletter of ${restaurant}`,
+    newsletterWithdrawn: (restaurant) => `You have unsubscribed from the newsletter of ${restaurant}.`,
+    newsletterFailed: "Unsubscribing did not work. Please try again.",
   },
 };
 
