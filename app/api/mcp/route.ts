@@ -81,6 +81,8 @@ export async function POST(request: Request) {
   return corsJson(answer);
 }
 
+// route-methods: refuses GET, DELETE (both answer 405 here, see below)
+
 /** No event stream: this server never sends anything on its own. */
 export function GET() {
   return new Response(null, { status: 405, headers: { ...CORS_HEADERS, Allow: "POST, OPTIONS" } });

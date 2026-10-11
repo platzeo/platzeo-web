@@ -13,6 +13,12 @@ import { allowedMethods, routeFor } from "@/lib/route-allow";
 const APP_DIR = join(__dirname, "..", "..", "app");
 const HTTP = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"];
 
+/** Methods a route file exports only to refuse them ("// route-methods: refuses GET, DELETE"). */
+function refusedMethods(source: string): Set<string> {
+  const line = source.match(/\/\/\s*route-methods:\s*refuses\s+([A-Z, ]+)/);
+  return new Set(line ? line[1].split(/[\s,]+/).filter(Boolean) : []);
+}
+
 /** Route files and their exported methods, found without the generator. */
 function routesOnDisk(): Map<string, string[]> {
   const out = new Map<string, string[]>();
@@ -26,7 +32,8 @@ function routesOnDisk(): Map<string, string[]> {
       }
       if (!/^route\.[jt]sx?$|^route\.mjs$/.test(entry.name)) continue;
       const source = readFileSync(full, "utf8");
-      const methods = HTTP.filter((m) =>
+      const refused = refusedMethods(source);
+      const methods = HTTP.filter((m) => !refused.has(m)).filter((m) =>
         new RegExp(
           `export\\s+(?:async\\s+)?function\\s+${m}\\b|export\\s+(?:const|let|var)\\s+${m}\\b|export\\s+(?:const|let|var)\\s*\\{[^}]*\\b${m}\\b[^}]*\\}|export\\s*\\{[^}]*\\b${m}\\b[^}]*\\}`,
         ).test(source),
@@ -60,6 +67,8 @@ describe("the method list of the routes", () => {
     expect(ROUTE_METHODS["/api/admin/tables"]).toEqual(["GET", "POST"]);
     expect(ROUTE_METHODS["/api/billing/status"]).toEqual(["GET"]);
     expect(ROUTE_METHODS["/api/auth/[...nextauth]"]).toEqual(["GET", "POST"]);
+    // GET and DELETE exist there only to answer 405 themselves (S3CB-1).
+    expect(ROUTE_METHODS["/api/mcp"]).toEqual(["OPTIONS", "POST"]);
   });
 });
 

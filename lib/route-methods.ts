@@ -130,7 +130,7 @@ export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/api/loyalty/apple-webservice/v1/devices/[deviceLibraryIdentifier]/registrations/[passTypeIdentifier]/[serialNumber]": ["POST", "DELETE"],
   "/api/loyalty/apple-webservice/v1/log": ["POST"],
   "/api/loyalty/apple-webservice/v1/passes/[passTypeIdentifier]/[serialNumber]": ["GET"],
-  "/api/mcp": ["GET", "OPTIONS", "POST", "DELETE"],
+  "/api/mcp": ["OPTIONS", "POST"],
   "/api/mcp/metadata": ["GET", "OPTIONS"],
   "/api/my/account": ["PATCH"],
   "/api/my/account/delete": ["POST"],

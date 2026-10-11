@@ -31,6 +31,10 @@ export function exportedMethods(source) {
   for (const m of source.matchAll(/export\s*\{([^}]*)\}/g)) {
     for (const name of m[1].split(",")) found.add(name.split(/\s+as\s+/).pop().trim());
   }
+  // A method the file exports only to refuse it is not one it has:
+  // "// route-methods: refuses GET, DELETE" names those.
+  const refused = source.match(/\/\/\s*route-methods:\s*refuses\s+([A-Z, ]+)/);
+  for (const name of refused ? refused[1].split(/[\s,]+/) : []) found.delete(name);
   return METHODS.filter((method) => found.has(method));
 }
 
