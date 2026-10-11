@@ -29,8 +29,10 @@ export const CUSTOM_CSS_MAX_LENGTH = 20_000;
 // the style element, pull in remote stylesheets or (in legacy engines) run
 // script is rejected outright. Backslashes are banned too so none of these
 // tokens can be smuggled in via CSS escape sequences (e.g. `\3c` for `<`).
+// `>` is allowed: it is the child combinator (`ul > li`) and cannot end the
+// element without a `<` before it (TT-007).
 const BANNED_CSS_PATTERNS: RegExp[] = [
-  /[<>]/,
+  /</,
   /\\/,
   /<\/style/i,
   /@import\b/i,
@@ -74,7 +76,8 @@ const FOREIGN_ADDRESS =
  * What is wrong with restaurant-supplied custom CSS, as a German sentence for
  * the admin, or null when it is acceptable (empty counts as acceptable).
  * Refuses:
- *   - `<` / `>` (and therefore `</style>`), backslash escapes
+ *   - `<` anywhere, comments included (and therefore `</style>`), and
+ *     backslash escapes. `>` is the child combinator and is fine.
  *   - `@import`, `expression(`, `javascript:` and similar legacy vectors
  *   - every address of another server, however it is written: in `url(…)`
  *     and as a plain string, which `image-set()`, `image()` and `src()` take
@@ -100,7 +103,10 @@ export function customCssProblem(css: string | null | undefined): string | null 
   }
   const { stripped, structure } = scanned;
 
-  if (/[<>]/.test(stripped)) return "Die Zeichen < und > sind im CSS nicht erlaubt.";
+  // Looked for in the text as written, not in the copy without comments:
+  // the HTML parser knows no CSS comments, so `/* </style> */` closes the
+  // style element all the same and whatever follows runs as markup (S3GD-1).
+  if (css.includes("<")) return "Das Zeichen < ist im CSS nicht erlaubt.";
   if (/\\/.test(stripped)) return "Der umgekehrte Schrägstrich ist im CSS nicht erlaubt.";
   if (/@import\b/i.test(stripped) || /@charset\b/i.test(stripped)) {
     return "@import und @charset sind im CSS nicht erlaubt.";

@@ -170,11 +170,24 @@ describe("sanitizeCustomCss", () => {
     expect(sanitizeCustomCss("p{content:'<'}")).toBe("");
   });
 
-  // Documented rule: both angle brackets are refused. That also refuses the
-  // child combinator (`ul > li`), which is ordinary CSS; see finding TT-007.
-  it("rejects both angle brackets, including the child combinator", () => {
-    expect(sanitizeCustomCss("ul > li { margin: 0 }")).toBe("");
+  // TT-007: `>` is the child combinator and is allowed; `<` stays refused,
+  // so nothing can close the style element.
+  it("allows the child combinator and still refuses <", () => {
+    expect(sanitizeCustomCss("ul > li { margin: 0 }")).toBe("ul > li { margin: 0 }");
+    expect(customCssProblem(".a>.b{color:red} .c { & > p { margin: 0 } }")).toBeNull();
     expect(sanitizeCustomCss("ul < li { margin: 0 }")).toBe("");
+    expect(customCssProblem("ul < li { margin: 0 }")).toBe("Das Zeichen < ist im CSS nicht erlaubt.");
+  });
+
+  // S3GD-1: the HTML parser knows no CSS comments. `</style>` inside one
+  // closed the element and what followed ran as markup on the booking page.
+  it("refuses < inside a comment", () => {
+    const css = ".a { color: red; } /* </style><script>alert(1)</script> */";
+    expect(customCssProblem(css)).toBe("Das Zeichen < ist im CSS nicht erlaubt.");
+    expect(sanitizeCustomCss(css)).toBe("");
+    expect(sanitizeCustomCss("p{} /* < */")).toBe("");
+    // A > in a comment is as harmless as one outside it.
+    expect(sanitizeCustomCss("p{} /* a > b */")).toBe("p{} /* a > b */");
   });
 
   it("rejects backslash escapes", () => {
@@ -304,7 +317,7 @@ describe("customCssProblem (what the admin is told on save)", () => {
   it("says in German what is wrong", () => {
     expect(customCssProblem("color: ;;; {{{ nonsense")).toMatch(/schließende Klammer/);
     expect(customCssProblem("} body { display:none } .x {")).toMatch(/ohne passende öffnende/);
-    expect(customCssProblem("ul > li { margin: 0 }")).toMatch(/< und >/);
+    expect(customCssProblem("ul < li { margin: 0 }")).toMatch(/Zeichen < ist/);
     expect(customCssProblem("@import url(x.css);")).toMatch(/@import/);
     expect(customCssProblem("p{content:'\\3c'}")).toMatch(/Schrägstrich/);
     expect(customCssProblem("p{background:url(javascript:alert(1))}")).toMatch(/nicht erlaubte Anweisung/);
