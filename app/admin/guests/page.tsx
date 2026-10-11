@@ -185,6 +185,21 @@ function SectionHeading({ children, id }: { children: React.ReactNode; id?: stri
   );
 }
 
+/**
+ * The guest ticked the newsletter box at an online booking but is not
+ * subscribed: the address is not confirmed (V2A-301). Staff can ask at the
+ * visit.
+ */
+function NewsletterWish({ at }: { at: string | null }) {
+  if (!at) return null;
+  return (
+    <p className="flex items-start gap-2 text-sm text-[var(--color-on-surface-variant)]">
+      <Mail className="w-4 h-4 mt-0.5 flex-shrink-0" aria-hidden />
+      <span>Newsletter bei der Buchung am {dayOf(at)} gewünscht, Adresse nicht bestätigt</span>
+    </p>
+  );
+}
+
 /** A field of the profile for somebody who may look but not change. */
 function ReadOnlyField({ label, value }: { label: string; value: string }) {
   return (
@@ -843,6 +858,7 @@ export default function GuestsPage() {
                     Newsletter abonniert
                   </p>
                 )}
+                <NewsletterWish at={detail.newsletterWishAt} />
                 <Input
                   id="guest-phone"
                   label="Telefon"
@@ -911,6 +927,7 @@ export default function GuestsPage() {
                     Newsletter abonniert
                   </p>
                 )}
+                <NewsletterWish at={detail.newsletterWishAt} />
                 <p className="text-xs text-[var(--color-on-surface-variant)]">
                   Sie können Gästedaten ansehen, aber nicht ändern.
                 </p>

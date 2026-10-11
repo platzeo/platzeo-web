@@ -379,6 +379,8 @@ export async function POST(
             organisationId: restaurant.orgId,
             entity: { type: "guest", id: guest.id, label: shortGuestName(guest) },
             summary: `Newsletter bei der Online-Buchung gewünscht, nicht eingetragen (Adresse nicht bestätigt): ${shortGuestName(guest)}`,
+            // The guest record reads it back for every role (V2A-301).
+            meta: { newsletterWish: true },
             realtime: false,
           },
           tx,

@@ -1,13 +1,14 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import {
+  auditLog,
   guests,
   reservations,
   tables as tablesSchema,
   loyaltyCards,
   loyaltyPrograms,
 } from "@/lib/db/schema";
-import { eq, and, desc, ne } from "drizzle-orm";
+import { eq, and, desc, ne, sql } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { z } from "zod";
 import { dispatchWebhook } from "@/lib/webhooks";
@@ -147,8 +148,33 @@ export async function GET(
       }
     : null;
 
+  // A known guest who ticked the newsletter box at an online booking is not
+  // subscribed (the address is not confirmed); the wish is an entry in the
+  // activity log, which manager and host may not read. The record says it
+  // for everybody who sees the guest (V2A-301). Older entries carry no
+  // marker, only their wording.
+  let newsletterWishAt: string | null = null;
+  if (!guest.marketingConsent) {
+    const [wish] = await db
+      .select({ createdAt: auditLog.createdAt })
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.restaurantId, ctx.restaurantId),
+          eq(auditLog.action, "guest.updated"),
+          eq(auditLog.entityType, "guest"),
+          eq(auditLog.entityId, guest.id),
+          sql`(${auditLog.meta} ->> 'newsletterWish' = 'true' OR ${auditLog.summary} LIKE ${"Newsletter bei der Online-Buchung gewünscht%"})`,
+        ),
+      )
+      .orderBy(desc(auditLog.createdAt))
+      .limit(1);
+    newsletterWishAt = wish ? wish.createdAt.toISOString() : null;
+  }
+
   return Response.json({
     ...guest,
+    newsletterWishAt,
     reservations: guestReservations.map((r) => ({
       ...r.reservation,
       table: r.table,
