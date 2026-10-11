@@ -9,6 +9,7 @@ import { useAccess } from "@/components/access-provider";
 import { addDaysStr } from "@/lib/dates";
 import { TRIAL_DAYS, planOf } from "@/lib/billing/plans";
 import { endOfBerlinDay } from "@/lib/billing/time";
+import { ledgerReasonLabel } from "@/lib/billing/page-texts";
 import type { FailedStripeEvent, PlatformOrganisation } from "@/lib/platform/overview";
 import {
   berlinDay,
@@ -210,7 +211,9 @@ export function OrganisationDetail({
                     {row.delta > 0 ? `+${row.delta}` : row.delta}
                   </span>
                   <span className="min-w-0 break-words">
-                    {LEDGER_REASON[row.reason] ?? row.reason}
+                    {row.delta === 0 && (row.reason === "refund" || row.reason === "dispute")
+                      ? ledgerReasonLabel(row.reason, 0)
+                      : (LEDGER_REASON[row.reason] ?? row.reason)}
                     {row.note && `: ${row.note}`}
                     <span className="text-[var(--color-on-surface-variant)]"> · Stand {row.balanceAfter}</span>
                   </span>

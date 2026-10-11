@@ -10,6 +10,8 @@ import {
   formatAmount,
   formatDate,
   isOverview,
+  ledgerDeltaText,
+  ledgerReasonLabel,
   loyaltyText,
   monthlyTotalCents,
   stateText,
@@ -394,5 +396,21 @@ describe("answers of the billing routes", () => {
     // Never an English server message.
     expect(billingErrorMessage(403, { error: "Forbidden" })).not.toContain("Forbidden");
     expect(billingErrorMessage(400, { error: "Invalid JSON" })).not.toContain("Invalid");
+  });
+});
+
+describe("credit ledger rows", () => {
+  it("say why a refund or dispute on an empty balance took nothing back (S2LV-2)", () => {
+    expect(ledgerReasonLabel("refund", 0)).toBe("Erstattung, Guthaben war bereits verbraucht");
+    expect(ledgerReasonLabel("dispute", 0)).toBe("Rückbuchung, Guthaben war bereits verbraucht");
+    expect(ledgerDeltaText(0)).toBe("0");
+  });
+
+  it("keep the plain label when credits were taken back", () => {
+    expect(ledgerReasonLabel("refund", -5)).toBe("Erstattung");
+    expect(ledgerReasonLabel("dispute", -5)).toBe("Rückbuchung");
+    expect(ledgerReasonLabel("purchase", 10)).toBe("Paket gekauft");
+    expect(ledgerDeltaText(-5)).toBe("−5");
+    expect(ledgerDeltaText(10)).toBe("+10");
   });
 });

@@ -8,6 +8,7 @@ import {
   formatAmount,
   formatDate,
   invoiceStatusLabel,
+  ledgerDeltaText,
   ledgerReasonLabel,
   loyaltyText,
   perMonth,
@@ -137,11 +138,11 @@ export function PacksSection({
                   <tr key={row.id} className="odd:bg-[var(--color-surface-container-low)]">
                     <td className={`${cell} whitespace-nowrap`}>{formatDate(row.createdAt)}</td>
                     <td className={cell}>
-                      {ledgerReasonLabel(row.reason)}
+                      {ledgerReasonLabel(row.reason, row.delta)}
                       {row.reason === "admin" && row.note ? `: ${row.note}` : ""}
                     </td>
                     <td className={`${cell} text-right tabular-nums`}>
-                      {row.delta > 0 ? `+${row.delta}` : `−${Math.abs(row.delta)}`}
+                      {ledgerDeltaText(row.delta)}
                     </td>
                     <td className={`${cell} text-right tabular-nums`}>{row.balanceAfter}</td>
                   </tr>

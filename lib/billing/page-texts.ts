@@ -437,8 +437,25 @@ const LEDGER_REASONS: Record<string, string> = {
   admin: "Anpassung durch Platzeo",
 };
 
-export function ledgerReasonLabel(reason: string): string {
+/**
+ * A refund or dispute that meets an empty balance still writes a row with 0:
+ * the row is what makes a replay of the same Stripe event harmless. It says
+ * why nothing was taken back (S2LV-2).
+ */
+const SPENT_ALREADY: Record<string, string> = {
+  refund: "Erstattung, Guthaben war bereits verbraucht",
+  dispute: "Rückbuchung, Guthaben war bereits verbraucht",
+};
+
+export function ledgerReasonLabel(reason: string, delta?: number): string {
+  if (delta === 0 && SPENT_ALREADY[reason]) return SPENT_ALREADY[reason];
   return LEDGER_REASONS[reason] ?? reason;
+}
+
+/** "+5", "−3", or "0" for a row that changed nothing. */
+export function ledgerDeltaText(delta: number): string {
+  if (delta === 0) return "0";
+  return delta > 0 ? `+${delta}` : `−${Math.abs(delta)}`;
 }
 
 const INVOICE_STATUS: Record<InvoicePayload["status"], string> = {
