@@ -58,9 +58,8 @@ export function mailAccentColor(primary: string | null | undefined): string | nu
  *
  * Not SVG: Gmail, Outlook and most webmailers do not show SVG images. PNG,
  * JPEG, GIF and WebP are let through. Uploaded logos are stored as WebP,
- * which Gmail, Apple Mail and Outlook on the web show; the classic Outlook
- * for Windows does not, and shows the restaurant's name without the
- * picture.
+ * which the classic Outlook for Windows does not show, so an uploaded logo
+ * is loaded as its PNG copy.
  */
 export function mailLogoUrl(logoUrl: string | null | undefined, baseUrl: string): string | null {
   const path = ownImagePath((logoUrl ?? "").trim());
@@ -72,6 +71,10 @@ export function mailLogoUrl(logoUrl: string | null | undefined, baseUrl: string)
     return null;
   }
   if (!/\.(png|jpe?g|gif|webp)$/i.test(url.pathname)) return null;
+  // An uploaded logo is WebP: the mail loads its PNG copy beside it, which
+  // the classic Outlook shows too (LG-05, lib/mail-logo-png.ts). The
+  // version in the query stays, so a replaced logo gets a new address.
+  url.pathname = url.pathname.replace(/^(\/uploads\/[^/]+\/logo)\.webp$/i, "$1.mail.png");
   return url.toString();
 }
 

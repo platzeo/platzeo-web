@@ -4,10 +4,12 @@ import { restaurants } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { apiError, validationError } from "@/lib/api-errors";
+import { isRasterPicture } from "@/lib/picture-upload";
 import { recordEvent } from "@/lib/events";
 import { mkdir, unlink, writeFile } from "fs/promises";
 import path from "path";
 import sharp from "sharp";
+import { MAIL_PNG_SUFFIX, writeMailPng } from "@/lib/mail-logo-png";
 
 // SVG intentionally excluded: SVGs are XML and can carry <script>/<foreignObject>
 // payloads that would execute under our origin when served from /uploads.
@@ -86,6 +88,15 @@ export async function POST(request: NextRequest) {
   await mkdir(uploadDir, { recursive: true });
 
   const buffer = Buffer.from(await file.arrayBuffer());
+  // What the file is, not what the browser says it is: an SVG sent as
+  // image/png reached the image library, which reads SVG (S2LP-2).
+  if (!isRasterPicture(buffer)) {
+    return refuse(
+      /^(?:\uFEFF)?\s*</.test(buffer.subarray(0, 64).toString("utf8"))
+        ? "Nur JPEG, PNG und WebP sind erlaubt."
+        : "Diese Datei lässt sich nicht als Bild lesen. Bitte laden Sie ein JPEG, PNG oder WebP hoch.",
+    );
+  }
   const filename = `${type}.webp`;
   const filePath = path.join(uploadDir, filename);
 
@@ -107,6 +118,15 @@ export async function POST(request: NextRequest) {
   // Written only once the conversion worked, so a broken upload never
   // replaces the image that is there.
   await writeFile(filePath, webp);
+  // Mails show the logo as PNG: the classic Outlook shows no WebP (LG-05).
+  // Overwritten in place, like the WebP, so the address stays the same.
+  if (type === "logo") {
+    try {
+      await writeMailPng(webp, path.join(uploadDir, `${type}${MAIL_PNG_SUFFIX}`));
+    } catch {
+      // The uploads route makes it on first use.
+    }
+  }
 
   // The file name is always the same, so the stored address carries a
   // version. A replaced image then has a new address, which gets it past
@@ -149,7 +169,7 @@ export async function DELETE(request: NextRequest) {
 
   // Try to delete both possible file extensions
   const uploadDir = path.join(process.cwd(), "public", "uploads", ctx.restaurantId);
-  for (const ext of ["webp", "svg"]) {
+  for (const ext of ["webp", "svg", MAIL_PNG_SUFFIX.slice(1)]) {
     try {
       await unlink(path.join(uploadDir, `${type}.${ext}`));
     } catch {

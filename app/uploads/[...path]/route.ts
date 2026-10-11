@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { readFile, stat } from "fs/promises";
 import path from "path";
+import { ensureMailPng, webpForMailPng } from "@/lib/mail-logo-png";
 
 /**
  * GET /uploads/<restaurantId>/<file>
@@ -75,6 +76,18 @@ export async function GET(
 
   if (!contentType) {
     return new NextResponse("Not found", { status: 404 });
+  }
+
+  // The PNG copy of a logo for mails (LG-05): made from the WebP the first
+  // time it is asked for, for logos uploaded before uploads wrote it too.
+  const webpName = webpForMailPng(segments[segments.length - 1] ?? "");
+  if (webpName) {
+    try {
+      const made = await ensureMailPng(path.join(path.dirname(filePath), webpName), filePath);
+      if (!made) return new NextResponse("Not found", { status: 404 });
+    } catch {
+      return new NextResponse("Not found", { status: 404 });
+    }
   }
 
   try {

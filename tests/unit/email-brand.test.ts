@@ -44,8 +44,10 @@ describe("the restaurant's colour in a mail", () => {
 
 describe("the restaurant's logo in a mail", () => {
   it("is an uploaded raster image of this app, with its full address", () => {
-    expect(mailLogoUrl("/uploads/abc/logo.webp", BASE)).toBe("https://platzeo.de/uploads/abc/logo.webp");
-    expect(mailLogoUrl("/uploads/abc/logo.webp?v=17", BASE)).toBe("https://platzeo.de/uploads/abc/logo.webp?v=17");
+    // An uploaded logo is WebP; the mail takes its PNG copy (LG-05).
+    expect(mailLogoUrl("/uploads/abc/logo.webp", BASE)).toBe("https://platzeo.de/uploads/abc/logo.mail.png");
+    expect(mailLogoUrl("/uploads/abc/logo.webp?v=17", BASE)).toBe("https://platzeo.de/uploads/abc/logo.mail.png?v=17");
+    expect(mailLogoUrl("/uploads/abc/logo.png", BASE)).toBe("https://platzeo.de/uploads/abc/logo.png");
     expect(mailLogoUrl("/uploads/abc/logo.jpeg", "http://localhost:3000")).toBe("http://localhost:3000/uploads/abc/logo.jpeg");
     expect(mailLogoUrl("/logos/platzeo-header.png", BASE)).toBe("https://platzeo.de/logos/platzeo-header.png");
   });
@@ -76,7 +78,8 @@ describe("a guest mail in the restaurant's look", () => {
   it("shows the logo with the name when there is one a mail client can show", () => {
     const html = applyMailBrand(mail(), { name: "Hafen & Küche <b>", primaryColor: "#0f4c5c", logoUrl: "/uploads/r1/logo.webp" }, BASE);
     expect(html).not.toContain("/logos/platzeo-header.png");
-    expect(html).toContain('src="https://platzeo.de/uploads/r1/logo.webp"');
+    expect(html).toContain('src="https://platzeo.de/uploads/r1/logo.mail.png"');
+    expect(html).not.toContain("logo.webp");
     expect(html).toContain("Hafen &amp; Küche &lt;b&gt;");
     // The footer still says who runs the service.
     expect(html).toContain("platzeo.de");
