@@ -793,7 +793,12 @@ export function seedUsers(ctx: Ctx) {
       role: u.role,
       // Accounts that never set a password still wait for their activation link.
       emailVerifiedAt: hasPassword ? createdAt : null,
-      lastLoginAt: u.lastLoginDaysAgo === undefined ? null : clock.at(-u.lastLoginDaysAgo, "08:15"),
+      // 08:15 of today lies ahead when the seed runs early in the morning: a
+      // login never lies after the seed's "now".
+      lastLoginAt:
+        u.lastLoginDaysAgo === undefined
+          ? null
+          : new Date(Math.min(clock.at(-u.lastLoginDaysAgo, "08:15").getTime(), clock.now.getTime())),
       createdAt,
       updatedAt: createdAt,
     });
