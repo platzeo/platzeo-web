@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { safeRedirectTarget } from "@/lib/safe-redirect";
 import { hasIllFormedText } from "@/lib/api-errors";
+import { allowedMethods } from "@/lib/route-allow";
+import { PROXY_BODY_LIMIT_BYTES } from "@/lib/body-limit";
 
 // Hostnames that serve the main app (admin/platform/login)
 const ROOT_HOSTNAMES = new Set([
@@ -244,6 +246,27 @@ function publicApiAnswer(req: NextRequest): NextResponse | null {
 }
 
 /**
+ * A method the route of the address does not have (MX-07). Next answers it
+ * with an empty 405 and no Allow header; this one says which methods work,
+ * in the JSON /api/v1 uses. The list comes from the route files
+ * (lib/route-methods.ts, generated, checked by a unit test). Addresses
+ * outside /api only on the root hosts: on a restaurant's host they lead to
+ * its pages, not to these routes.
+ */
+function methodNotAllowed(req: NextRequest, onRootHost: boolean): NextResponse | null {
+  const { pathname } = req.nextUrl;
+  const api = pathname.startsWith("/api/");
+  if (!api && !onRootHost) return null;
+  if (pathname === "/api/v1" || pathname.startsWith("/api/v1/")) return null;
+  const allowed = allowedMethods(pathname);
+  if (!allowed || allowed.includes(req.method)) return null;
+  return NextResponse.json(
+    { error: "Diese Methode wird hier nicht unterstützt.", code: "METHOD_NOT_ALLOWED" },
+    { status: 405, headers: { "Cache-Control": "no-store", Allow: allowed.join(", ") } },
+  );
+}
+
+/**
  * A request that brings its own credential (a staff-app session, an OAuth
  * token, an API key) or goes to an endpoint only programs call. It has no
  * browser session, so it must not be handed login cookies: passed through
@@ -362,7 +385,13 @@ function leaveForRootHost(target: string): NextResponse {
  * been checked.
  */
 const NUL_IN_JSON = /\u0000|(?<!\\)(?:\\\\)*\\u0000/;
-const BODY_CHECK_LIMIT = 1024 * 1024;
+// Every body is checked whole, whatever its size (S2CJ-1: above 1 MB the
+// check used to stop, and the junk reached the database). Next buffers a
+// body for the proxy up to this size and hands a route no more than that
+// (next.config.ts sets the same number), so a larger body could never be
+// read whole by anybody: it is refused with 413. The largest a route takes
+// is a picture of 5 MB as multipart.
+const MAX_BODY_BYTES = PROXY_BODY_LIMIT_BYTES;
 // The same for text that is no text (S2CF-04): bytes that are not UTF-8, and
 // half of a surrogate pair, which JSON can only spell as an escape. A body
 // with such an escape in it is parsed here to see whether the half stands
@@ -398,12 +427,26 @@ function illFormedJson(bytes: ArrayBuffer, text: string): boolean {
   }
 }
 
+function tooLarge(pathname: string): NextResponse {
+  if (pathname.startsWith("/api/oauth/")) {
+    return NextResponse.json(
+      { error: "invalid_request", error_description: "The request body is too large" },
+      { status: 413, headers: { "Cache-Control": "no-store", Pragma: "no-cache" } },
+    );
+  }
+  return NextResponse.json(
+    { error: "Die Anfrage ist zu groß.", code: "PAYLOAD_TOO_LARGE" },
+    { status: 413, headers: { "Cache-Control": "no-store" } },
+  );
+}
+
 async function unusableBody(req: NextRequest): Promise<NextResponse | null> {
   const { pathname } = req.nextUrl;
   if (!pathname.startsWith("/api/") || pathname === "/api/billing/webhook") return null;
   if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") return null;
   const length = Number(req.headers.get("content-length") ?? "0");
-  if (!req.body || length > BODY_CHECK_LIMIT) return null;
+  if (!req.body) return null;
+  if (length > MAX_BODY_BYTES) return tooLarge(pathname);
   let text: string;
   let bytes: ArrayBuffer;
   try {
@@ -414,6 +457,8 @@ async function unusableBody(req: NextRequest): Promise<NextResponse | null> {
   } catch {
     return null;
   }
+  // Sent without a length (chunked) and cut off by Next at the limit.
+  if (bytes.byteLength >= MAX_BODY_BYTES) return tooLarge(pathname);
   if (readAsForm(pathname, (req.headers.get("content-type") ?? "").trim(), bytes)) return null;
   if (!NUL_IN_JSON.test(text) && !illFormedJson(bytes, text)) return null;
   // The OAuth endpoints answer in the words of RFC 6749, also here.
@@ -522,6 +567,9 @@ export default async function middleware(req: NextRequest) {
 
   const fileAnswer = fileRequestAnswer(req);
   if (fileAnswer) return fileAnswer;
+
+  const wrongMethod = methodNotAllowed(req, isRootHost(hostname));
+  if (wrongMethod) return wrongMethod;
 
   const badBody = await unusableBody(req);
   if (badBody) return badBody;

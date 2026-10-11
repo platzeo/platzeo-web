@@ -9,10 +9,18 @@ import type { NextConfig } from "next";
 //    IP address of every guest who opens a booking page or an embed.
 //  - frame-ancestors is the only directive that differs between the normal
 //    app and the embed widget, hence the parameter.
+//  - script-src keeps 'unsafe-inline' (M-042): Next writes the data of every
+//    page into inline scripts, and so do the pages themselves (the language
+//    of the booking pages). Without it a policy needs a nonce per request,
+//    which makes every page dynamic and uncacheable; that was decided
+//    against for now. 'unsafe-eval' is only for the dev server (its hot
+//    reload evaluates code); the production build does not need it.
+const SCRIPT_EVAL = process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'";
+
 function buildCsp(frameAncestors: string): string {
   return (
     "default-src 'self'; " +
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval'; " +
+    `script-src 'self' 'unsafe-inline'${SCRIPT_EVAL}; ` +
     "style-src 'self' 'unsafe-inline'; " +
     "img-src 'self' data: blob: https:; " +
     "font-src 'self' data:; " +
@@ -61,6 +69,14 @@ const EMBED_PATH_EXCLUSION = "embed(?:/|$)|[^/]+/embed(?:/|$)";
 const nextConfig: NextConfig = {
   turbopack: {
     root: __dirname,
+  },
+  // No "X-Powered-By: Next.js" on every answer (M-042).
+  poweredByHeader: false,
+  experimental: {
+    // The largest body Next buffers for proxy.ts and hands on to a route.
+    // Same number as PROXY_BODY_LIMIT_BYTES in lib/body-limit.ts, above
+    // which proxy.ts answers 413 (S2CJ-1); a unit test compares the two.
+    proxyClientMaxBodySize: 10 * 1024 * 1024,
   },
   // The test build (scripts/test-env.mjs) must not fail because a file that
   // is being edited does not type-check: `npm test` runs `tsc --noEmit` as its
