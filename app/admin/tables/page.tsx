@@ -43,6 +43,21 @@ const ALL_STATUSES: TableStatus[] = ["free", "reserved", "occupied", "maintenanc
 
 type ViewMode = "list" | "floorplan";
 
+/**
+ * A landscape tablet or a small laptop (1024 to 1366 wide, under about 860
+ * high): with the plan on screen the status tiles fold into one compact row,
+ * so the plan gets the height and its tables are drawn larger (AO2-01).
+ */
+// Written out in full: Tailwind finds classes only as whole words.
+const COMPACT_TILES = {
+  main: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:gap-3 [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:py-3",
+  row: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:gap-2",
+  tile: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:py-1.5 [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:gap-2",
+  figures: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:flex [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:items-baseline [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:gap-1.5",
+  count: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:text-base",
+  label: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:mt-0",
+} as const;
+
 function StatusDropdown({
   tableId,
   tableName,
@@ -296,9 +311,9 @@ export default function TablesPage() {
           </Button>
         </div>
       ) : (
-      <main className="flex-1 px-4 sm:px-8 py-4 sm:py-6 flex flex-col gap-4 sm:gap-6">
+      <main className={cn("flex-1 px-4 sm:px-8 py-4 sm:py-6 flex flex-col gap-4 sm:gap-6", viewMode === "floorplan" && COMPACT_TILES.main)}>
         {/* Status summary */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className={cn("grid grid-cols-2 sm:grid-cols-4 gap-3", viewMode === "floorplan" && COMPACT_TILES.row)}>
           {ALL_STATUSES.map((s) => {
             const cfg = tableStatusConfig[s];
             const count = tables.filter((t) => t.status === s).length;
@@ -312,15 +327,23 @@ export default function TablesPage() {
             return (
               <div
                 key={s}
-                className="bg-[var(--color-surface-container-lowest)] rounded-lg px-4 py-3 flex items-center gap-3"
+                className={cn(
+                  "bg-[var(--color-surface-container-lowest)] rounded-lg px-4 py-3 flex items-center gap-3",
+                  viewMode === "floorplan" && COMPACT_TILES.tile,
+                )}
                 style={{ boxShadow: "var(--shadow-ambient)" }}
               >
                 <span className={cn("w-2.5 h-2.5 rounded-full flex-shrink-0", cfg.dot)} />
-                <div>
-                  <p className="font-display text-xl font-semibold text-[var(--color-on-surface)] leading-none">
+                <div className={cn("min-w-0", viewMode === "floorplan" && COMPACT_TILES.figures)}>
+                  <p
+                    className={cn(
+                      "font-display text-xl font-semibold text-[var(--color-on-surface)] leading-none",
+                      viewMode === "floorplan" && COMPACT_TILES.count,
+                    )}
+                  >
                     {count}
                   </p>
-                  <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
+                  <p className={cn("text-xs text-[var(--color-on-surface-variant)] mt-0.5", viewMode === "floorplan" && COMPACT_TILES.label)}>
                     {cfg.label}
                     {activities > 0 && (
                       <span data-testid={`tile-activities-${s}`}>
