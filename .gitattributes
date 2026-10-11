@@ -2,3 +2,4 @@
 # as is. core.autocrlf would otherwise check them out with CRLF, which bash
 # rejects.
 *.sh text eol=lf
+*.service text eol=lf
