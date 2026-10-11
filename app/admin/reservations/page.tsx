@@ -41,11 +41,11 @@ const GRID_DAY = "@3xl:grid @3xl:grid-cols-[4.5rem_minmax(0,1fr)_5rem_minmax(4re
 /** The same with room for the date in the first column (search over all days). */
 const GRID_ALL = "@3xl:grid @3xl:grid-cols-[11rem_minmax(0,1fr)_5rem_minmax(4rem,8rem)_8.5rem_5rem] @3xl:gap-x-4";
 
-/** "gestern" or "08.10.": the day a party still at its table sat down. */
+/** "von gestern" or "vom 08.10.": the day of a reservation still at its table. */
 function earlierDayLabel(date: string, day: string): string {
-  if (date === addDaysStr(day, -1)) return "gestern";
+  if (date === addDaysStr(day, -1)) return "von gestern";
   const [, month, dayOfMonth] = date.split("-");
-  return `${dayOfMonth}.${month}.`;
+  return `vom ${dayOfMonth}.${month}.`;
 }
 
 export default function ReservationsPage() {
@@ -435,7 +435,7 @@ export default function ReservationsPage() {
                               </p>
                               <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5 break-words">
                                 {acrossDays && `${germanDate(r.date)} · `}
-                                {earlier && `seit ${earlier} am Tisch · `}
+                                {earlier && `Am Tisch, Reservierung ${earlier} · `}
                                 {r.partySize} Pers. · {table || "kein Tisch"}
                                 {r.occasion ? ` · ${r.occasion}` : ""}
                                 {` · ${SOURCE_LABELS[r.source] ?? r.source}`}
@@ -449,7 +449,7 @@ export default function ReservationsPage() {
                         <span className="hidden @3xl:block font-display text-sm font-semibold text-[var(--color-on-surface)] self-center">
                           {earlier && (
                             <span className="block font-sans text-xs font-normal text-[var(--color-on-surface-variant)]">
-                              seit {earlier}
+                              {earlier}
                             </span>
                           )}
                           {when}

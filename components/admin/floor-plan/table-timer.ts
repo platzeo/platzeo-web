@@ -1,7 +1,7 @@
 import type { Reservation, Table } from "@/lib/types";
 import { dateStrInTz, minuteOfDayInTz } from "@/lib/dates";
 import { reservationTableIds } from "@/lib/table-state";
-import { minutesSince } from "@/lib/seated-now";
+import { minutesSince, seatedMoment } from "@/lib/seated-now";
 
 // ── Live floor-plan countdown ─────────────────────────────────────────
 // Turns the abstract "reserved"/"occupied" status into a concrete, ticking
@@ -71,7 +71,8 @@ export function getTableTimer(
         const start = hhmmToMinutes(r.time);
         if (start == null) return null;
         const total = r.durationMinutes > 0 ? r.durationMinutes : DEFAULT_SLOT_MIN;
-        const elapsed = r.date ? minutesSince(r, now) : nowMin - start;
+        // From when the party sat down where that is known, as "seit … Uhr".
+        const elapsed = r.date ? minutesSince(seatedMoment(r), now) : nowMin - start;
         return { elapsed, total };
       })
       .filter((x): x is { elapsed: number; total: number } => x != null)
