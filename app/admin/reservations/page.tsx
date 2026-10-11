@@ -11,7 +11,7 @@ import { useAccess } from "@/components/access-provider";
 import { api } from "@/lib/api";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { matchesSearch, parseSearch } from "@/lib/search";
-import { todayStr } from "@/lib/dates";
+import { addDaysStr, todayStr } from "@/lib/dates";
 import { formatShortDate, cn } from "@/lib/utils";
 import type { Reservation, ReservationStatus } from "@/lib/types";
 import { DECLINED_LABEL } from "@/lib/reservation-status";
@@ -41,9 +41,17 @@ const GRID_DAY = "@3xl:grid @3xl:grid-cols-[4.5rem_minmax(0,1fr)_5rem_minmax(4re
 /** The same with room for the date in the first column (search over all days). */
 const GRID_ALL = "@3xl:grid @3xl:grid-cols-[11rem_minmax(0,1fr)_5rem_minmax(4rem,8rem)_8.5rem_5rem] @3xl:gap-x-4";
 
+/** "gestern" or "08.10.": the day a party still at its table sat down. */
+function earlierDayLabel(date: string, day: string): string {
+  if (date === addDaysStr(day, -1)) return "gestern";
+  const [, month, dayOfMonth] = date.split("-");
+  return `${dayOfMonth}.${month}.`;
+}
+
 export default function ReservationsPage() {
   const {
     reservations,
+    stillSeated,
     tables,
     areas,
     selectedDate,
@@ -162,7 +170,14 @@ export default function ReservationsPage() {
   // request for next week is found here without knowing its day.
   const allRequests = filterStatus === "pending" && !searchingAllDays;
   const acrossDays = searchingAllDays || allRequests;
-  const source = searchingAllDays ? found ?? [] : allRequests ? openRequests ?? [] : reservations;
+  // Today's list also has the parties that sat down on an earlier day and
+  // are still at their tables (a service past midnight), as the dashboard
+  // and the tables page do. They come first and are marked; the day's count
+  // leaves them out (S2CK-01).
+  const showsToday = selectedDate === todayStr();
+  const earlierSeated = showsToday ? stillSeated : [];
+  const dayRows = earlierSeated.length > 0 ? [...earlierSeated, ...reservations] : reservations;
+  const source = searchingAllDays ? found ?? [] : allRequests ? openRequests ?? [] : dayRows;
   const filtered = source
     .filter((r) => {
       const statusMatch = filterStatus === "all" || r.status === filterStatus;
@@ -173,8 +188,13 @@ export default function ReservationsPage() {
     })
     .sort((a, b) =>
       // Both lists over several days arrive in their order from the server.
-      acrossDays ? 0 : a.time.localeCompare(b.time),
+      // The day: an earlier day's party first, then by time; rows of one
+      // minute keep the server's order (creation, then id).
+      acrossDays ? 0 : a.date === b.date ? a.time.localeCompare(b.time) : a.date.localeCompare(b.date),
     );
+  const ofEarlierDay = (r: Reservation) => !acrossDays && r.date < selectedDate;
+  const filteredOfDay = filtered.filter((r) => !ofEarlierDay(r)).length;
+  const filteredEarlier = filtered.length - filteredOfDay;
 
   const busy = searchingAllDays ? searching : allRequests ? openRequests === null && !openRequestsError : loading;
   const error = searchingAllDays
@@ -391,6 +411,7 @@ export default function ReservationsPage() {
                   const name = guestName(r);
                   const email = guestEmail(r);
                   const table = tableNames(r, tables);
+                  const earlier = ofEarlierDay(r) ? earlierDayLabel(r.date, selectedDate) : null;
                   const when = acrossDays ? `${germanDate(r.date)}, ${r.time}` : r.time;
                   return (
                     <li key={r.id} className="border-b border-[var(--color-surface-container-low)] last:border-0">
@@ -414,6 +435,7 @@ export default function ReservationsPage() {
                               </p>
                               <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5 break-words">
                                 {acrossDays && `${germanDate(r.date)} · `}
+                                {earlier && `seit ${earlier} am Tisch · `}
                                 {r.partySize} Pers. · {table || "kein Tisch"}
                                 {r.occasion ? ` · ${r.occasion}` : ""}
                                 {` · ${SOURCE_LABELS[r.source] ?? r.source}`}
@@ -425,6 +447,11 @@ export default function ReservationsPage() {
 
                         {/* Wide layout */}
                         <span className="hidden @3xl:block font-display text-sm font-semibold text-[var(--color-on-surface)] self-center">
+                          {earlier && (
+                            <span className="block font-sans text-xs font-normal text-[var(--color-on-surface-variant)]">
+                              seit {earlier}
+                            </span>
+                          )}
                           {when}
                         </span>
                         <div className="hidden @3xl:block self-center min-w-0">
@@ -464,7 +491,12 @@ export default function ReservationsPage() {
             <p className="text-xs text-[var(--color-on-surface-variant)] flex-shrink-0 pb-2">
               {allRequests
                 ? `${filtered.length} offene ${filtered.length === 1 ? "Anfrage" : "Anfragen"}`
-                : `${filtered.length} Reservierung${filtered.length !== 1 ? "en" : ""}`}
+                : `${filteredOfDay} Reservierung${filteredOfDay !== 1 ? "en" : ""}`}
+              {!allRequests && filteredEarlier > 0
+                ? filteredEarlier === 1
+                  ? ", dazu 1 Gruppe, die seit einem früheren Tag am Tisch sitzt"
+                  : `, dazu ${filteredEarlier} Gruppen, die seit einem früheren Tag am Tisch sitzen`
+                : ""}
               {searchingAllDays && found && found.length >= 60 ? " (die ersten 60 Treffer)" : ""}
             </p>
           )}
