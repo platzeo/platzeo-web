@@ -19,7 +19,7 @@ const SWITCHES: { key: SwitchKey; title: string; text: string }[] = [
   {
     key: "newRequest",
     title: "Neue Anfragen",
-    text: "Ein Gast fragt online an und wartet auf Ihre Bestätigung. Die E-Mail führt direkt zur Anfrage.",
+    text: "Ein Gast fragt online an und wartet auf Ihre Bestätigung. Die E-Mail führt direkt zur Anfrage. Ist eine Anfrage am Tag vor dem Besuch noch offen, erinnern wir Sie auch dann daran, wenn diese E-Mail ausgeschaltet ist: Dem Gast wurde eine Antwort zugesagt.",
   },
   {
     key: "guestCancellation",

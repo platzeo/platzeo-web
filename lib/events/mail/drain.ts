@@ -370,7 +370,12 @@ async function sendRow(row: OutboxRow, send: MailSender, now: Date, report: Mail
   if (restaurant.status === "suspended") return skip("locked");
 
   const settings = await loadNotificationSettings(row.restaurantId);
-  if (!wantsMail(row.kind as RestaurantMailKind, settings)) return skip("setting");
+  // The day-before nudge about a request nobody answered goes out even when
+  // the request mail is off: the guest was told the restaurant will answer
+  // (MX-05). Without it the request runs out unseen.
+  const unansweredNudge =
+    row.kind === "reservation.request" && (row.payload as { reminder?: unknown } | null)?.reminder === true;
+  if (!unansweredNudge && !wantsMail(row.kind as RestaurantMailKind, settings)) return skip("setting");
 
   const recipients = await resolveRecipients(row.restaurantId, settings, restaurant.email);
   if (recipients.addresses.length === 0) return skip("no_recipient");

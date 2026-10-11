@@ -669,6 +669,40 @@ describe("the mail queue", () => {
     expect(sent).toHaveLength(1);
   });
 
+  it("the day-before nudge about an open request goes out even with the request mail off (MX-05)", async () => {
+    const home = await createOwnedRestaurant({ confirmationMode: "request" });
+    await db
+      .insert(schema.restaurantNotificationSettings)
+      .values({ restaurantId: home.restaurant.id, newRequest: false })
+      .onConflictDoUpdate({ target: schema.restaurantNotificationSettings.restaurantId, set: { newRequest: false } });
+    const res = await reserve(home.restaurant.slug, guest({ lastName: "Wartend" }));
+    expect(res.status, res.body).toBe(201);
+    const reservationId = res.json<{ id: string }>().id;
+    const [routine] = await settled(home.restaurant.id);
+    expect([routine.kind, routine.status, routine.reason]).toEqual(["reservation.request", "skipped", "setting"]);
+
+    // What the reminder job queues the day before the visit (lib/reminders.ts).
+    await db.insert(schema.restaurantMailOutbox).values({
+      restaurantId: home.restaurant.id,
+      kind: "reservation.request",
+      entityId: reservationId,
+      dedupeKey: `reservation.request:${reservationId}:day-before`,
+      payload: { reminder: true },
+    });
+    const sent: string[] = [];
+    await drain.drainRestaurantMail({
+      send: async (mail) => {
+        sent.push(`${mail.to.join(",")} | ${mail.subject}`);
+        return true;
+      },
+    });
+    const nudge = (await outbox(home.restaurant.id)).find((r) => r.dedupeKey.endsWith(":day-before"))!;
+    expect([nudge.status, nudge.reason]).toEqual(["sent", null]);
+    const mine = sent.filter((m) => m.includes("Wartend"));
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toContain(home.restaurant.email!);
+  });
+
   it("gives a mail up after a day, and does not announce what is no longer true", async () => {
     const home = await createOwnedRestaurant({ confirmationMode: "request" });
     const res = await reserve(home.restaurant.slug, guest({ lastName: "Veraltet" }));
