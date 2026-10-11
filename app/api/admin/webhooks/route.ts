@@ -33,6 +33,7 @@ export async function GET() {
             test: webhookDeliveries.test,
             success: webhookDeliveries.success,
             nextAttemptAt: webhookDeliveries.nextAttemptAt,
+            deliveryId: webhookDeliveries.deliveryId,
           })
           .from(webhookDeliveries)
           .where(
@@ -46,9 +47,39 @@ export async function GET() {
   // The newest attempt failed and another one is due: the event is counted
   // only when its last attempt is over, so the card must not call it failed
   // next to "0 fehlgeschlagen" (S2CH-3).
-  const retrying = new Set(
-    newest.filter((d) => !d.test && !d.success && d.nextAttemptAt !== null).map((d) => d.webhookId),
-  );
+  //
+  // The time of the next attempt stays on that row after the attempt was
+  // made. When the attempt ended without a request ("not sent: the webhook
+  // is switched off") the row is still the newest that counts, and a
+  // paused webhook makes no attempt at all. So: another attempt is ahead
+  // only when the webhook is active and its delivery has not been ended
+  // unsent; an attempt that was due while the webhook was paused is over.
+  const waiting = newest.filter((d) => !d.test && !d.success && d.nextAttemptAt !== null);
+  const deliveryIds = waiting.map((d) => d.deliveryId).filter((id): id is string => id !== null);
+  const endedUnsent =
+    deliveryIds.length === 0
+      ? []
+      : await db
+          .select({ deliveryId: webhookDeliveries.deliveryId, error: webhookDeliveries.error })
+          .from(webhookDeliveries)
+          .where(
+            and(
+              inArray(webhookDeliveries.deliveryId, deliveryIds),
+              sql`${webhookDeliveries.error} like 'not sent:%'`,
+            ),
+          );
+  const unsentReason = new Map(endedUnsent.map((d) => [d.deliveryId, d.error ?? ""]));
+  const active = new Map(rows.map((r) => [r.id, r.active]));
+  const retrying = new Set<string>();
+  const stoppedByPause = new Set<string>();
+  for (const d of waiting) {
+    const reason = d.deliveryId ? unsentReason.get(d.deliveryId) : undefined;
+    if (reason === undefined) {
+      (active.get(d.webhookId) ? retrying : stoppedByPause).add(d.webhookId);
+    } else if (reason.includes("switched off")) {
+      stoppedByPause.add(d.webhookId);
+    }
+  }
 
   // Never the secret itself: a read shows a masked hint.
   return Response.json(
@@ -56,6 +87,7 @@ export async function GET() {
       ...withMaskedSecret(row),
       lastDeliveryTest: row.lastTriggeredAt !== null && lastWasTest.get(row.id) === true,
       lastDeliveryRetrying: row.lastTriggeredAt !== null && retrying.has(row.id),
+      lastDeliveryStoppedByPause: row.lastTriggeredAt !== null && stoppedByPause.has(row.id),
     })),
   );
 }

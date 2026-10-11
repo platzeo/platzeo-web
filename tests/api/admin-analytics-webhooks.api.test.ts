@@ -490,6 +490,74 @@ describe("webhooks: the secret", () => {
   });
 });
 
+// S2CH-3: the card said "wird erneut versucht" for good once the webhook
+// was paused while its event waited for the next attempt.
+describe("webhooks: whether another attempt is ahead", () => {
+  type Listed = { id: string; lastDeliveryRetrying: boolean; lastDeliveryStoppedByPause: boolean };
+
+  async function hookWithFailedAttempt(name: string, active: boolean, endedUnsent?: string) {
+    const [hook] = await db
+      .insert(schema.webhooks)
+      .values({
+        restaurantId: world.a1.restaurant.id,
+        name,
+        url: "https://hooks.s3gd.test/x",
+        secret: "whsec_s3gd",
+        events: ["reservation.created"],
+        active,
+        lastTriggeredAt: new Date(Date.now() - 120_000),
+        lastError: "dns_lookup_failed",
+      })
+      .returning();
+    const deliveryId = randomUUID();
+    await db.insert(schema.webhookDeliveries).values({
+      webhookId: hook.id,
+      event: "reservation.created",
+      success: false,
+      attempt: 1,
+      error: "dns_lookup_failed",
+      deliveryId,
+      nextAttemptAt: new Date(Date.now() - 60_000),
+      createdAt: new Date(Date.now() - 120_000),
+    });
+    if (endedUnsent) {
+      await db.insert(schema.webhookDeliveries).values({
+        webhookId: hook.id,
+        event: "reservation.created",
+        success: false,
+        attempt: 2,
+        error: `not sent: ${endedUnsent}`,
+        deliveryId,
+        nextAttemptAt: null,
+        createdAt: new Date(Date.now() - 30_000),
+      });
+    }
+    return hook.id;
+  }
+
+  it("is said only while the webhook is active and the delivery still open", async () => {
+    const waiting = await hookWithFailedAttempt("S3GD wartet", true);
+    const pausedBeforeTheAttempt = await hookWithFailedAttempt("S3GD pausiert", false);
+    const endedWhilePaused = await hookWithFailedAttempt("S3GD beendet", false, "the webhook is switched off");
+    // Switched on again after the delivery was ended: nothing is ahead either.
+    const onAgain = await hookWithFailedAttempt("S3GD wieder an", true, "the webhook is switched off");
+
+    const res = await request("/api/admin/webhooks", { jar: owner });
+    expect(res.status, res.body).toBe(200);
+    const listed = res.json<Listed[]>();
+    const state = (id: string) => {
+      const hook = listed.find((h) => h.id === id);
+      return [hook?.lastDeliveryRetrying, hook?.lastDeliveryStoppedByPause];
+    };
+    expect(state(waiting)).toEqual([true, false]);
+    expect(state(pausedBeforeTheAttempt)).toEqual([false, true]);
+    expect(state(endedWhilePaused)).toEqual([false, true]);
+    expect(state(onAgain)).toEqual([false, true]);
+
+    await db.delete(schema.webhooks).where(inArray(schema.webhooks.id, [waiting, pausedBeforeTheAttempt, endedWhilePaused, onAgain]));
+  });
+});
+
 describe("webhooks: who may do what", () => {
   it("a host does not get the list", async () => {
     const res = await request("/api/admin/webhooks", { jar: host });

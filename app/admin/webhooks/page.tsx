@@ -73,6 +73,8 @@ interface Webhook {
   lastDeliveryTest?: boolean;
   /** The last attempt failed and the event will be sent again: not counted as failed yet. */
   lastDeliveryRetrying?: boolean;
+  /** The last attempt failed and the next one is not made because the webhook is paused. */
+  lastDeliveryStoppedByPause?: boolean;
 }
 
 interface EventOption {
@@ -785,7 +787,9 @@ function WebhookCard({
                     : lastFailed
                       ? hook.lastDeliveryRetrying
                         ? "Letzter Versuch fehlgeschlagen, wird erneut versucht"
-                        : "Zuletzt fehlgeschlagen"
+                        : hook.lastDeliveryStoppedByPause
+                          ? "Letzter Versuch fehlgeschlagen, wegen der Pause kein weiterer Versuch"
+                          : "Zuletzt fehlgeschlagen"
                       : "Zuletzt zugestellt"}
                   {lastResponse && ` (${lastResponse})`}
                 </span>
