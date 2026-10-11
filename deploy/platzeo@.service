@@ -1,0 +1,33 @@
+# /etc/systemd/system/platzeo@.service
+#
+# One slot of the Platzeo web app. The instance name is the port:
+# platzeo@3600 runs /opt/platzeo/slot-3600 on [::1]:3600, platzeo@3601 runs
+# /opt/platzeo/slot-3601 on [::1]:3601. Only one of them is live at a time;
+# scripts/activate-slot.sh starts the new one, moves nginx over and stops the
+# old one. Installed once by deploy/setup-blue-green.sh.
+#
+# --hostname localhost (not 127.0.0.1 or ::1): proxy.ts rewrites restaurant
+# subdomains to req.nextUrl, and with any other bind name every
+# <slug>.platzeo.de page answers 500.
+
+[Unit]
+Description=Platzeo web app (slot %i)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=platzeo
+Group=platzeo
+WorkingDirectory=/opt/platzeo/slot-%i
+Environment=NODE_ENV=production
+Environment=TZ=Europe/Berlin
+Environment=HOME=/opt/platzeo
+Environment=NEXT_TELEMETRY_DISABLED=1
+ExecStart=/usr/bin/node node_modules/next/dist/bin/next start --port %i --hostname localhost
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

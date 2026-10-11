@@ -4,9 +4,9 @@
 
 - **Host:** the colo web VM `web.rath.li` (since 2026-09-19; address, user and key are at the top of `deploy.ps1`). It is shared with other services and also serves `platzeo.rbm.systems`.
 - **SSH:** user `ubuntu`, key only, with `sudo`; the app directory belongs to the service user `platzeo` and is closed to everybody else.
-- **App path:** `/opt/platzeo/web`
-- **Process:** systemd unit `platzeo` (`/etc/systemd/system/platzeo.service`, user `platzeo`). No pm2.
-- **Port:** `3600` on `localhost` (proxied by nginx, `/etc/nginx/sites-available/platzeo`)
+- **App path:** two slots, `/opt/platzeo/slot-3600` and `/opt/platzeo/slot-3601`. One is live; `/opt/platzeo/active-port` names it and `/opt/platzeo/web` links to it. `.env`, `public/uploads` and the staff APKs live in `/opt/platzeo/shared` and each slot links to them.
+- **Process:** systemd template `platzeo@.service` (from `deploy/platzeo@.service`, user `platzeo`), one instance per slot: `platzeo@3600`, `platzeo@3601`. Only the live one runs. No pm2.
+- **Port:** the slot's port on `localhost`. nginx proxies to the upstream `platzeo_app`, which `/etc/nginx/conf.d/platzeo-upstream.conf` points at the live port (site file `/etc/nginx/sites-available/platzeo`)
 - **Database:** PostgreSQL 18 in the docker container `platzeo-db`, port 5432, DB `platzeo`, reachable only from localhost
 
 ---
@@ -27,13 +27,18 @@ Neither takes a dump or tries new migrations on a copy first. Do that by hand be
 What it does, in order:
 
 1. **Local build** – `npm run build` in `web/` (= `next build --webpack`; the server has too little RAM to build, and Turbopack mis-bundles `sharp`). The `.next` artifact is shipped.
-2. **rsync** `web/` → `/opt/platzeo/web/` with `--delete`, excluding `.git`, `node_modules`, `.next/cache`, `.next/dev`, `.env*`, the local-only folders and files (`dev/`, `tests/`, test reports and test configs) and `public/uploads`. The files arrive owned by `platzeo`. Anything on the server that is not excluded and not in the repo is wiped – add an exclude before introducing new on-disk state.
+2. **rsync** `web/` → the slot that is not live (`/opt/platzeo/slot-<port>/`) with `--delete`, excluding `.git`, `node_modules`, `.next/cache`, `.next/dev`, `.env*`, the local-only folders and files (`dev/`, `tests/`, test reports and test configs) and `public/uploads`. The files arrive owned by `platzeo`. Anything on the server that is not excluded and not in the repo is wiped – add an exclude before introducing new on-disk state.
 3. **`npm ci --omit=dev`** on the server, as user `platzeo` (lockfile-exact, production deps only).
 4. **`scripts/run-migrations.sh`**, as user `platzeo` – applies pending SQL migrations (see below).
-5. **`sudo systemctl restart platzeo`**. The unit sets `NODE_ENV=production` and `TZ=Europe/Berlin` and runs `next start --port 3600 --hostname localhost`. The host name must stay `localhost`: `proxy.ts` rewrites restaurant subdomains to it, and with any other bind name every `<slug>.platzeo.de` page answers 500. This is a plain restart, so expect a few seconds of 502 during a deploy.
-6. **Health check** – polls `http://[::1]:3600/api/health` (`localhost` is IPv6 on the VM) (does a `select 1` through the app's DB pool) for up to 60 s and fails the deploy if it never turns green.
+5. **`scripts/activate-slot.sh <port>`**, as root. It starts `platzeo@<port>` and checks it: `/api/health` (a `select 1` through the app's DB pool) for up to 60 s, then the home page, `/login` and the booking page of one live restaurant, all asked for under their public host names. Only when every check passes does it point the nginx upstream at the new port and reload nginx, record the port in `active-port`, move the `web` link, make the new instance the one that starts on boot and stop the old one after 20 s. If a check fails, the new slot is stopped again and the old version stays live. Either way there is no 502 during a deploy. Open event streams on the old process end when it stops; the clients reconnect to the new one.
 
-The deploy script never touches `/opt/platzeo/web/.env`.
+The unit runs `next start --port <port> --hostname localhost` with `NODE_ENV=production` and `TZ=Europe/Berlin`. The host name must stay `localhost`: `proxy.ts` rewrites restaurant subdomains to it, and with any other bind name every `<slug>.platzeo.de` page answers 500.
+
+Migrations (step 4) run while the old version is still live, as before, so they still have to work with the code that is running.
+
+The setup was done once with `deploy/setup-blue-green.sh`, which moved the old single directory into the slots without downtime and keeps a backup of the nginx files it changed under `/root/blue-green-backup-<date>`.
+
+The deploy script never touches `/opt/platzeo/shared/.env`.
 
 ---
 
@@ -42,7 +47,7 @@ The deploy script never touches `/opt/platzeo/web/.env`.
 - Migrations are **hand-written SQL** in `web/drizzle/NNNN_name.sql`. Pick the next free number, write idempotent SQL (`IF NOT EXISTS`, `DO $$ … $$` guards) and keep it in sync with `lib/db/schema.ts`.
 - `scripts/run-migrations.sh` runs each pending file with `psql --single-transaction -v ON_ERROR_STOP=1`, records it in the `_migrations` table as `drizzle:<file>` only after success, and aborts the run on the first failure.
 - **Never** run `drizzle-kit generate`, `push` or `migrate` – the drizzle meta journal is frozen and `db:push` used to hang on interactive prompts over SSH. The `db:migrate` npm script deliberately exits 1.
-- To apply migrations by hand: log in as in `deploy.ps1` and run `sudo -u platzeo bash /opt/platzeo/web/scripts/run-migrations.sh` (only `platzeo` can read `.env`).
+- To apply migrations by hand: log in as in `deploy.ps1` and run `sudo -u platzeo bash /opt/platzeo/web/scripts/run-migrations.sh` (the live slot) (only `platzeo` can read `.env`).
 
 ## Seeding
 
@@ -56,7 +61,7 @@ The seeded users have fixed passwords that are meant for local use only. Nothing
 
 ## Production environment
 
-Stored at `/opt/platzeo/web/.env` on the server – hand-edited, never deployed, never committed. Keys (values live in the access vault):
+Stored at `/opt/platzeo/shared/.env` on the server (each slot links to it) – hand-edited, never deployed, never committed. Keys (values live in the access vault):
 
 ```
 DATABASE_URL=postgresql://platzeo:<pass>@localhost:5432/platzeo
@@ -79,7 +84,7 @@ LOYALTY_SHORT_HASH_SECRET, APPLE_WALLET_*, GOOGLE_WALLET_*
 
 ### Cron
 
-Installed on 2026-10-09. The scheduled work of the app runs from `/etc/cron.d/platzeo-app` as the user `platzeo`. Each line calls one cron route through `/usr/local/bin/platzeo-cron.sh`, which reads `CRON_SECRET` from `/opt/platzeo/web/.env` and calls the app on the machine itself (`http://[::1]:3600`, with the host name `www.platzeo.de`), not through nginx. The two files are kept in the infrastructure repository (`nginx/platzeo-cron.sh`, `nginx/platzeo-app.cron`); a change there has to be copied to the server by hand.
+Installed on 2026-10-09. The scheduled work of the app runs from `/etc/cron.d/platzeo-app` as the user `platzeo`. Each line calls one cron route through `/usr/local/bin/platzeo-cron.sh`, which reads `CRON_SECRET` from `/opt/platzeo/shared/.env` and calls the live slot on the machine itself (`http://[::1]:<active-port>`, with the host name `www.platzeo.de`), not through nginx. The two files are kept in the infrastructure repository (`nginx/platzeo-cron.sh`, `nginx/platzeo-app.cron`); a change there has to be copied to the server by hand.
 
 | When (server time, UTC) | Route | What it does |
 | --- | --- | --- |
@@ -122,7 +127,7 @@ node scripts/local.mjs dev     # next dev (webpack) on http://localhost:3000
 | Cert sync       | `platzeo-cert-sync.sh` (cron on the server) reads the restaurant slugs from the DB, re-issues the cert when the SAN list changed and reloads nginx. New restaurants get HTTPS on the next run. |
 | Mail            | SMTP via Stalwart on `mail.rath.li:587` (STARTTLS) as `noreply@platzeo.de`. |
 | Database        | PostgreSQL 18, docker container `platzeo-db`, port 5432, DB name `platzeo` |
-| Process manager | systemd, unit `platzeo` (`sudo systemctl restart platzeo`, `journalctl -u platzeo`) |
+| Process manager | systemd, template `platzeo@.service`, live instance `platzeo@$(cat /opt/platzeo/active-port)` (`journalctl -u 'platzeo@*'`) |
 
 ### Domains
 

@@ -4,8 +4,11 @@ name: Deploy
 # workflow"); nothing here runs on a push.
 #
 # Same steps as deploy.ps1 on the owner's machine: build here, upload the
-# build with rsync, install production dependencies on the server, apply the
-# SQL migrations, restart the service, wait for the health check.
+# build with rsync into the slot that is not live, install production
+# dependencies there, apply the SQL migrations, then let
+# scripts/activate-slot.sh start the new slot, check it and move nginx over.
+# The old version keeps serving until the new one passes its checks, so a
+# deploy causes no 502, and a build that fails the checks never goes live.
 #
 # Needs in the repository settings:
 #   secret   DEPLOY_SSH_KEY      private key of the deploy user on the server
@@ -33,7 +36,7 @@ permissions:
   contents: read
 
 env:
-  REMOTE_APP: /opt/platzeo/web
+  REMOTE_BASE: /opt/platzeo
 
 jobs:
   deploy:
@@ -71,9 +74,27 @@ jobs:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
 
+      # Two slots, slot-3600 and slot-3601; active-port names the live one.
+      - name: Pick the slot that is not live
+        run: |
+          ACTIVE=$(ssh -i ~/.ssh/deploy_key "$DEPLOY_USER@$DEPLOY_HOST" "sudo cat $REMOTE_BASE/active-port")
+          case "$ACTIVE" in
+            3600) NEW=3601 ;;
+            3601) NEW=3600 ;;
+            *) echo "unexpected active port: '$ACTIVE'"; exit 1 ;;
+          esac
+          echo "live: $ACTIVE, deploying into slot-$NEW"
+          echo "NEW_PORT=$NEW" >> "$GITHUB_ENV"
+          echo "REMOTE_APP=$REMOTE_BASE/slot-$NEW" >> "$GITHUB_ENV"
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+
       # --delete removes whatever exists only on the server, so every path
       # that holds server-only state is excluded. Keep this list in step with
       # deploy.ps1: uploads of restaurants, the staff app's APK, env files.
+      # In a slot these are links into /opt/platzeo/shared; the excludes
+      # keep the links.
       - name: Upload
         run: |
           rsync -az --delete \
@@ -113,24 +134,11 @@ jobs:
           DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
           DEPLOY_USER: ${{ vars.DEPLOY_USER }}
 
-      - name: Restart the service
-        run: ssh -i ~/.ssh/deploy_key "$DEPLOY_USER@$DEPLOY_HOST" "sudo systemctl restart platzeo"
-        env:
-          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
-
-      # The app listens on [::1]:3600. /api/health runs a query through the
-      # app's pool, so a green answer means it boots and reaches Postgres.
-      - name: Wait for the health check
-        run: |
-          ssh -i ~/.ssh/deploy_key "$DEPLOY_USER@$DEPLOY_HOST" '
-            for i in $(seq 1 30); do
-              if curl -fsS --max-time 5 "http://[::1]:3600/api/health" >/dev/null; then echo healthy; exit 0; fi
-              sleep 2
-            done
-            echo "health check timed out"
-            sudo journalctl -u platzeo -n 40 --no-pager
-            exit 1'
+      # Starts the new slot, checks /api/health and a few real pages, then
+      # moves nginx over and stops the old slot. On a failed check the new
+      # slot is stopped and the old one stays live.
+      - name: Switch to the new slot
+        run: ssh -i ~/.ssh/deploy_key "$DEPLOY_USER@$DEPLOY_HOST" "sudo bash $REMOTE_APP/scripts/activate-slot.sh $NEW_PORT"
         env:
           DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
           DEPLOY_USER: ${{ vars.DEPLOY_USER }}
