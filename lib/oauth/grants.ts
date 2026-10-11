@@ -263,6 +263,8 @@ export type ConnectedApplication = {
   host: string | null;
   /** Host and folder of the install, to tell two installs of one host apart. */
   site: string | null;
+  /** An AI assistant connected over the MCP server (lib/mcp). */
+  assistant: boolean;
   /** What it may do, in words. */
   scopes: string[];
   connectedAt: string;
@@ -307,7 +309,10 @@ export async function listConnectedApplications(
     clientId: grant.clientId,
     name: clientName ?? grant.clientId,
     host: siteHostOf(grant.siteOrigin),
-    site: siteLabelOf(grant.siteOrigin, grant.redirectUri),
+    // An assistant is known by its host; its callback path means nothing to
+    // people, and an app on a device has no host at all.
+    site: grant.resource ? siteHostOf(grant.siteOrigin) : siteLabelOf(grant.siteOrigin, grant.redirectUri),
+    assistant: grant.resource !== null,
     scopes: scopeLabels(grant.scope),
     connectedAt: grant.createdAt.toISOString(),
     connectedBy: personName({ id: grant.userId, firstName, lastName, email }),

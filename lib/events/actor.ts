@@ -102,7 +102,9 @@ export function resolveActor(by: EventBy): ResolvedActor {
         kind: "oauth",
         id: by.actor.clientId,
         userId: user?.id ?? null,
-        name: user ? `${by.actor.clientId ?? "Anwendung"} (${personName(user)})` : "Anwendung",
+        name: user
+          ? `${by.actor.clientName ?? by.actor.clientId ?? "Anwendung"} (${personName(user)})`
+          : (by.actor.clientName ?? "Anwendung"),
         via: via === "membership" ? null : via,
         deviceId: null,
         restaurantId,

@@ -18,6 +18,8 @@
  *    branch with `await ctx.require("…")`.
  *    With `{ api: true }` the route is part of the public API and accepts API
  *    keys and OAuth tokens instead of sessions and devices.
+ *    Inside a tool call of the MCP server the caller is the MCP token
+ *    (lib/mcp/context.ts) and nobody else, for routes without `api` too.
  *  - Above the restaurant: `authorize(["platform.users.read", "org.users.read"])`.
  *    Returns a PlatformContext whose `orgId` is null for platform-wide reach
  *    or the caller's organisation, which every query must then filter by.
@@ -28,6 +30,7 @@
  * one permission, it asks `ctx.can()`.
  */
 import { checkRateLimit } from "@/lib/api-rate-limit";
+import { mcpCaller } from "@/lib/mcp/context";
 import {
   PERMISSIONS,
   type OrganisationPermission,
@@ -55,6 +58,8 @@ export type Actor = {
   apiKeyId: string | null;
   /** OAuth client, for OAuth tokens. */
   clientId: string | null;
+  /** Its registered name, for the activity log. */
+  clientName?: string | null;
 };
 
 type ContextBase = {
@@ -149,6 +154,7 @@ function actorOf(identity: Identity): Actor {
     deviceId: identity.kind === "device" ? identity.deviceId : null,
     apiKeyId: identity.kind === "api_key" ? identity.apiKeyId : null,
     clientId: identity.kind === "oauth" ? identity.clientId : null,
+    clientName: identity.kind === "oauth" ? identity.clientName : null,
   };
 }
 
@@ -195,7 +201,9 @@ async function authorizeRestaurant(
   wanted: readonly RestaurantPermission[],
   api: boolean,
 ): Promise<RestaurantContext | ApiContext | Response> {
-  const identity = await resolveIdentity(api ? MACHINES : PEOPLE);
+  // In a tool call of the MCP server the token checked there is the caller,
+  // whatever else the request carries.
+  const identity = mcpCaller() ?? (await resolveIdentity(api ? MACHINES : PEOPLE));
   if (!identity) return unauthenticated();
 
   if (api) {
@@ -256,6 +264,8 @@ async function authorizeRestaurant(
 async function authorizeAbove(
   wanted: readonly AbovePermission[],
 ): Promise<PlatformContext | Response> {
+  // Nothing above the restaurant is open to an OAuth token.
+  if (mcpCaller()) return forbidden(wanted.length === 1 ? wanted[0] : wanted);
   const identity = await resolveIdentity(PEOPLE);
   if (!identity) return unauthenticated();
   // Nothing above the restaurant is ever open to a device (R8).
@@ -278,6 +288,7 @@ async function authorizeAbove(
 }
 
 async function authorizeSelf(): Promise<AccountContext | Response> {
+  if (mcpCaller()) return forbidden();
   const identity = await resolveIdentity(PEOPLE);
   if (!identity) return unauthenticated();
   // Account changes are never open to a device (R8).

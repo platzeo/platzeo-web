@@ -16,7 +16,14 @@ import {
   type OAuthClientLike,
   type RedirectCheck,
 } from "@/lib/oauth-clients";
-import { grantableScopes, parseRequestedScopes, type OAuthScope } from "@/lib/permissions/oauth-scopes";
+import { isMcpResource, mcpResource } from "@/lib/mcp/config";
+import {
+  MCP_DEFAULT_SCOPES,
+  grantableScopes,
+  isMcpOnlyScope,
+  parseRequestedScopes,
+  type OAuthScope,
+} from "@/lib/permissions/oauth-scopes";
 import { forwardPage, htmlResponse, noticePage } from "./pages";
 
 type OkRedirect = Extract<RedirectCheck, { ok: true }>;
@@ -28,6 +35,11 @@ export type AuthorizationRequest = {
   codeChallenge: string;
   /** The scopes a grant will carry: the requested ones that have endpoints. */
   scopes: OAuthScope[];
+  /**
+   * The server the tokens are for (RFC 8707): the MCP server, or null for
+   * the public API. A client that registered itself is always an MCP client.
+   */
+  resource: string | null;
   state: string;
 };
 
@@ -35,6 +47,7 @@ export type OAuthErrorCode =
   | "invalid_request"
   | "invalid_client"
   | "invalid_scope"
+  | "invalid_target"
   | "unsupported_response_type"
   | "access_denied";
 
@@ -125,11 +138,42 @@ export async function readAuthorizationRequest(
     );
   }
 
+  // The server the tokens are for. Only the MCP server can be named; the
+  // public API is what a request without the parameter gets, as before.
+  const resourceParam = get("resource");
+  if (resourceParam && !isMcpResource(resourceParam)) {
+    return fail(
+      "invalid_target",
+      "resource must be the Platzeo MCP server",
+      "Die Anwendung fragt nach einem Zugriff, den es bei Platzeo nicht gibt.",
+      redirect,
+    );
+  }
+  const forMcp = !!resourceParam || client.dynamic;
+
   const requested = parseRequestedScopes(get("scope"));
   if (!requested.ok) {
     return fail(
       "invalid_scope",
       `Unknown scope: ${requested.unknown.join(", ")}`,
+      "Die Anwendung fragt nach einem Zugriff, den es bei Platzeo nicht gibt.",
+      redirect,
+    );
+  }
+  if (forMcp) {
+    // The MCP server knows its own scopes only. A client that names none
+    // of them (or none at all) gets both, and the consent page shows them.
+    const asked = requested.scopes.filter(isMcpOnlyScope);
+    const scopes = asked.length > 0 ? asked : [...MCP_DEFAULT_SCOPES];
+    return {
+      ok: true,
+      request: { client, redirect, redirectUri, codeChallenge, scopes, resource: mcpResource(), state },
+    };
+  }
+  if (requested.scopes.some(isMcpOnlyScope)) {
+    return fail(
+      "invalid_scope",
+      `Only a request for the MCP server (resource) may ask for ${requested.scopes.filter(isMcpOnlyScope).join(", ")}`,
       "Die Anwendung fragt nach einem Zugriff, den es bei Platzeo nicht gibt.",
       redirect,
     );
@@ -152,7 +196,7 @@ export async function readAuthorizationRequest(
     );
   }
 
-  return { ok: true, request: { client, redirect, redirectUri, codeChallenge, scopes, state } };
+  return { ok: true, request: { client, redirect, redirectUri, codeChallenge, scopes, resource: null, state } };
 }
 
 /** The application's callback with an OAuth error, from a validated redirect URI. */

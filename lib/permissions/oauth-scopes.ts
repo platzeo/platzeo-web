@@ -26,10 +26,60 @@ export const OAUTH_SCOPES = {
     permissions: ["reservations.read", "reservations.read_all", "reservations.create"],
     available: false,
   },
+  // The two scopes of the MCP server (lib/mcp). Only a request for the MCP
+  // server as its resource may ask for them (`mcpOnly`), and a request for
+  // the MCP server that names no scope gets both.
+  setup: {
+    label: "Einrichtung",
+    description:
+      "Restaurantdaten, Öffnungszeiten, Schließtage, Bereiche, Tische und Buchungsregeln ansehen und ändern, die Buchungsseite einschalten",
+    permissions: [
+      "settings.read",
+      "settings.profile",
+      "settings.hours",
+      "settings.booking_rules",
+      "settings.booking_page",
+      "tables.read",
+      "tables.manage",
+    ],
+    available: true,
+    mcpOnly: true,
+  },
+  bookings: {
+    label: "Reservierungen",
+    description:
+      "Reservierungen mit Namen und Kontaktdaten der Gäste ansehen, anlegen, bestätigen, ändern und stornieren",
+    permissions: [
+      "reservations.read",
+      "reservations.read_all",
+      "reservations.create",
+      "reservations.status",
+      "reservations.update",
+      "reservations.cancel",
+      "tables.read",
+    ],
+    available: true,
+    mcpOnly: true,
+  },
 } as const satisfies Record<
   string,
-  { label: string; description: string; permissions: readonly Permission[]; available: boolean }
+  {
+    label: string;
+    description: string;
+    permissions: readonly Permission[];
+    available: boolean;
+    mcpOnly?: boolean;
+  }
 >;
+
+/** What a request for the MCP server gets when it names no scope. */
+export const MCP_DEFAULT_SCOPES = ["setup", "bookings"] as const satisfies readonly (keyof typeof OAUTH_SCOPES)[];
+
+/** May only be asked for together with the MCP server as the resource. */
+export function isMcpOnlyScope(name: OAuthScope): boolean {
+  const scope = OAUTH_SCOPES[name];
+  return "mcpOnly" in scope && scope.mcpOnly === true;
+}
 
 export type OAuthScope = keyof typeof OAUTH_SCOPES;
 

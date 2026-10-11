@@ -9,7 +9,7 @@ import { headers } from "next/headers";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { apiKeys, oauthGrants, oauthTokens, staffDevices, users } from "@/lib/db/schema";
+import { apiKeys, oauthClients, oauthGrants, oauthTokens, staffDevices, users } from "@/lib/db/schema";
 import { hashToken } from "@/lib/security";
 import { sanitizePermissions, type Permission } from "./catalogue";
 
@@ -56,8 +56,12 @@ export type Identity =
       user: AccountUser;
       tokenId: string;
       clientId: string;
+      /** Registered name of the application, for the activity log. */
+      clientName: string | null;
       restaurantId: string | null;
       scope: string;
+      /** The server the token is for (RFC 8707); null for the public API. */
+      resource: string | null;
     };
 
 const accountColumns = {
@@ -193,8 +197,11 @@ export async function oauthIdentity(token: string): Promise<Identity | null> {
       scope: oauthTokens.scope,
       restaurantId: oauthTokens.restaurantId,
       grantId: oauthTokens.grantId,
+      resource: oauthTokens.resource,
+      clientName: oauthClients.name,
     })
     .from(oauthTokens)
+    .leftJoin(oauthClients, eq(oauthClients.clientId, oauthTokens.clientId))
     .where(
       and(
         eq(oauthTokens.accessToken, hashToken(token)),
@@ -226,8 +233,10 @@ export async function oauthIdentity(token: string): Promise<Identity | null> {
     user: toAccountUser(account),
     tokenId: row.id,
     clientId: row.clientId,
+    clientName: row.clientName ?? null,
     restaurantId: row.restaurantId,
     scope: row.scope ?? "",
+    resource: row.resource ?? null,
   };
 }
 

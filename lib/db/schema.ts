@@ -237,6 +237,11 @@ export const restaurants = pgTable(
     /** Set while `status` is "archived"; the status it had before is kept for the restore. */
     archivedAt: timestamp("archived_at", { withTimezone: true }),
     statusBeforeArchive: varchar("status_before_archive", { length: 20 }),
+    /**
+     * How the first steps are done: "self" in the admin, "assistant" through
+     * an AI assistant connected over MCP. Empty until the person chose (0066).
+     */
+    setupMethod: varchar("setup_method", { length: 20 }),
     // Design & Layout
     themeMode: varchar("theme_mode", { length: 10 }).default("light"),
     fontFamily: varchar("font_family", { length: 50 }).default("Inter"),
@@ -1055,6 +1060,8 @@ export const oauthClients = pgTable(
     clientId: varchar("client_id", { length: 50 }).notNull(),
     name: varchar("name", { length: 100 }).notNull(),
     redirectUris: jsonb("redirect_uris").$type<string[]>().notNull().default([]),
+    /** Registered by the application itself (RFC 7591), not by us (0066). */
+    dynamic: boolean("dynamic").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -1092,6 +1099,8 @@ export const oauthAuthorizationCodes = pgTable(
     consumedAt: timestamp("consumed_at", { withTimezone: true }),
     // Hash of the consent form's value: a form posted twice finds its row (0064).
     consentKey: varchar("consent_key", { length: 64 }),
+    // The server the tokens are for (RFC 8707), e.g. the MCP server (0066).
+    resource: text("resource"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -1265,6 +1274,8 @@ export const oauthGrants = pgTable(
     // The address the connection was made for; connecting it again replaces
     // this grant. Empty for grants made before migration 0064.
     redirectUri: text("redirect_uri"),
+    // The server the grant's tokens are for (RFC 8707); empty for the API (0066).
+    resource: text("resource"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
@@ -1298,6 +1309,8 @@ export const oauthTokens = pgTable(
     deviceId: uuid("device_id").references(() => staffDevices.id, { onDelete: "cascade" }),
     // OAuth grants: the connection this token belongs to (oauth_grants).
     grantId: uuid("grant_id").references(() => oauthGrants.id, { onDelete: "cascade" }),
+    // The server the token is for (RFC 8707); only that server accepts it (0066).
+    resource: text("resource"),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),

@@ -107,6 +107,10 @@ export type ConsentRestaurant = { id: string; name: string; city: string | null 
 
 export function consentPage(data: {
   clientName: string;
+  /** The application registered itself: the name is its own claim. */
+  nameIsClaimed?: boolean;
+  /** An AI assistant asks for the MCP server, not a website for the API. */
+  assistant?: boolean;
   siteHost: string;
   /** One site among many (the WordPress plugin) or a registered address. */
   anySite: boolean;
@@ -138,6 +142,7 @@ ${data.restaurants
 
   const body = `<h1>${escapeHtml(data.clientName)} verbinden</h1>
 <p class="lead">${data.anySite ? "Die Website" : "Die Anwendung mit der Adresse"} <strong data-testid="oauth-site-host">${escapeHtml(data.siteHost)}</strong> möchte auf ${target} bei Platzeo zugreifen.</p>
+${data.nameIsClaimed ? `<p data-testid="oauth-claimed-name">Den Namen „${escapeHtml(data.clientName)}“ hat die Anwendung selbst angegeben. Verlassen Sie sich auf die Adresse.</p>` : ""}
 <p class="who">Sie sind angemeldet als ${escapeHtml(data.person.name)} (${escapeHtml(data.person.email)}).</p>
 <form action="/api/oauth/authorize" method="POST">
 ${hidden}
@@ -151,7 +156,8 @@ ${data.scopes.map((s) => `<li>${escapeHtml(s.label)}<span>${escapeHtml(s.descrip
 <button type="submit" name="action" value="approve" class="btn btn-primary">Erlauben</button>
 </div>
 </form>
-<p class="fine">Erlauben Sie den Zugriff nur, wenn Sie die Verbindung gerade selbst auf dieser Website gestartet haben. Danach geht es zurück zu ${escapeHtml(data.siteHost)}. Sie können die Verbindung jederzeit in Platzeo unter Einstellungen, „Verbundene Anwendungen“, trennen. Sie endet auch, wenn Sie das Team des Restaurants verlassen oder Ihr Passwort ändern, und nach zwölf Monaten ohne Nutzung.</p>`;
+${data.assistant ? `<p class="fine">Die Anwendung arbeitet in Ihrem Namen und mit Ihren Rechten. Was sie über Platzeo liest, auch Namen und Kontaktdaten Ihrer Gäste, geht an den Anbieter der Anwendung.</p>` : ""}
+<p class="fine">Erlauben Sie den Zugriff nur, wenn Sie die Verbindung gerade selbst ${data.assistant ? "in dieser Anwendung" : "auf dieser Website"} gestartet haben. Danach geht es zurück zu ${escapeHtml(data.siteHost)}. Sie können die Verbindung jederzeit in Platzeo unter Einstellungen, „Verbundene Anwendungen“, trennen. Sie endet auch, wenn Sie das Team des Restaurants verlassen oder Ihr Passwort ändern, und nach zwölf Monaten ohne Nutzung.</p>`;
   return shell("Anwendung verbinden", body);
 }
 

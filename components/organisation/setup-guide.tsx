@@ -10,6 +10,7 @@ import { onSetupChanged } from "@/lib/organisation/setup-events";
 import type { SetupState, SetupStep } from "@/lib/organisation/setup";
 import { restaurantOrigin } from "@/lib/restaurant-url";
 import { cn } from "@/lib/utils";
+import { ASSISTANT_STARTER, AssistantInstructions } from "./assistant-connect";
 
 const HIDDEN_KEY = "platzeo_setup_guide_hidden";
 const COLLAPSED_KEY = "platzeo_setup_guide_collapsed";
@@ -29,7 +30,23 @@ const PRIMARY_ACTION =
 /** The guide's steps: the three of setup.ts, plus the address of a signup. */
 type GuideStepId = SetupStep | "email";
 
-type State = SetupState & { emailVerified?: boolean };
+type State = SetupState & {
+  emailVerified?: boolean;
+  /** The answer to "how do you want to set up?"; null until given. */
+  setupMethod?: "self" | "assistant" | null;
+  /** The AI assistant connected over MCP, if one is. */
+  assistant?: { name: string; connectedAt: string } | null;
+  /** The address of the MCP server, to paste into the assistant. */
+  mcpUrl?: string;
+};
+
+// While an assistant does the setup, the guide asks this often for news, so
+// its ticks follow the conversation in the other window.
+const ASSISTANT_POLL_MS = 5000;
+
+// The quiet second choice next to PRIMARY_ACTION.
+const QUIET_ACTION =
+  "inline-flex h-9 items-center justify-center rounded-[6px] bg-[var(--color-surface-container-high)] px-3.5 text-sm font-medium text-[var(--color-on-surface)] hover:opacity-90 active:opacity-80 disabled:opacity-60 cursor-pointer max-sm:h-11 pointer-coarse:h-11";
 
 const STEP_TEXT: Record<GuideStepId, { name: string; open: string; done: string; why: string }> = {
   email: {
@@ -100,6 +117,8 @@ export function SetupGuide() {
   const { overview, can } = useAccess();
   const restaurantId = overview.restaurant?.id ?? null;
   const maySetUp = can("settings.booking_page");
+  // Connecting an assistant is connecting an application (OAuth).
+  const mayConnect = can("integrations.oauth.authorize");
   // `emailVerified`: whether the person looking may switch the page on yet
   // (a signup waits for the confirmation of its address).
   const [state, setState] = useState<State | null>(null);
@@ -150,6 +169,17 @@ export function SetupGuide() {
       window.removeEventListener("focus", onFocus);
     };
   }, [maySetUp, restaurantId, load]);
+
+  // An assistant at work: ask for news while this tab is in view.
+  const assistantAtWork =
+    !!state?.steps && (state.setupMethod === "assistant" || !!state.assistant) && mayConnect;
+  useEffect(() => {
+    if (!assistantAtWork) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, ASSISTANT_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [assistantAtWork, load]);
 
   // What changed since the last answer: new ticks, and the end of the guide.
   useEffect(() => {
@@ -212,7 +242,8 @@ export function SetupGuide() {
         void load();
         throw new Error(body?.error ?? "Die Buchungsseite konnte nicht eingeschaltet werden.");
       }
-      setState(body);
+      // The answer has the steps; the method and the assistant stay.
+      setState((before) => ({ ...before, ...body }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Die Buchungsseite konnte nicht eingeschaltet werden.");
     } finally {
@@ -245,6 +276,19 @@ export function SetupGuide() {
     } catch {
       setMailError("Die E-Mail konnte nicht gesendet werden.");
       setMail("idle");
+    }
+  }
+
+  async function chooseMethod(method: "self" | "assistant") {
+    setState((before) => (before ? { ...before, setupMethod: method } : before));
+    try {
+      await fetch("/api/admin/setup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ setupMethod: method }),
+      });
+    } catch {
+      // The choice only steers this guide; it is asked again next time.
     }
   }
 
@@ -422,6 +466,9 @@ export function SetupGuide() {
         </div>
       ) : (
         <div id="setup-guide-steps">
+          {mayConnect && (
+            <AssistantChoice state={state} onChoose={chooseMethod} />
+          )}
           <ol
             aria-label="Schritte bis zur Buchungsseite"
             className={cn(
@@ -473,6 +520,80 @@ export function SetupGuide() {
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * The guide's first question for a restaurant in setup: do the steps here,
+ * or let an AI assistant do them in a conversation (MCP server, lib/mcp).
+ * Once the assistant is chosen or connected, how to connect it and whether
+ * it is. The steps below stay and are ticked as the assistant works.
+ */
+function AssistantChoice({
+  state,
+  onChoose,
+}: {
+  state: State;
+  onChoose: (method: "self" | "assistant") => void;
+}) {
+  const assistant = state.assistant ?? null;
+  const chosen = state.setupMethod ?? null;
+
+  if (assistant) {
+    return (
+      <div data-testid="setup-assistant" data-connected="true" className="mt-4 max-w-2xl text-sm leading-relaxed">
+        <p className="flex items-start gap-2 text-[var(--color-on-surface)]">
+          <Check className="mt-0.5 h-4 w-4 flex-shrink-0 text-[var(--color-primary)]" aria-hidden />
+          <span>
+            {assistant.name} ist mit Platzeo verbunden. Schreiben Sie dort zum Beispiel „{ASSISTANT_STARTER}“
+            Die Schritte unten werden abgehakt, sobald sie eingetragen sind.
+          </span>
+        </p>
+      </div>
+    );
+  }
+
+  if (chosen === "assistant") {
+    return (
+      <div data-testid="setup-assistant" data-connected="false" className="mt-4 max-w-2xl">
+        <p className="text-sm font-medium text-[var(--color-on-surface)]">Mit Ihrem KI-Assistenten einrichten</p>
+        {state.mcpUrl && <AssistantInstructions mcpUrl={state.mcpUrl} className="mt-3" />}
+        <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--color-on-surface-variant)]">
+          <span className="inline-flex items-center gap-1.5" role="status">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+            Noch nicht verbunden
+          </span>
+          <button
+            type="button"
+            onClick={() => onChoose("self")}
+            className={cn("cursor-pointer hover:text-[var(--color-on-surface)] hover:underline", TOUCH_TARGET)}
+          >
+            Doch selbst einrichten
+          </button>
+        </p>
+      </div>
+    );
+  }
+
+  if (chosen === "self" || state.status !== "setup") return null;
+
+  return (
+    <div data-testid="setup-choice" className="mt-4 max-w-2xl">
+      <p className="text-sm font-medium text-[var(--color-on-surface)]">Wie möchten Sie einrichten?</p>
+      <p className="mt-0.5 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+        Sie können die Schritte selbst erledigen oder Ihren KI-Assistenten (Claude, ChatGPT oder einen anderen, der
+        MCP unterstützt) im Gespräch einrichten lassen. Er fragt nach Öffnungszeiten und Tischen und trägt sie für
+        Sie ein.
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" onClick={() => onChoose("assistant")} className={PRIMARY_ACTION}>
+          Mit KI-Assistent einrichten
+        </button>
+        <button type="button" onClick={() => onChoose("self")} className={QUIET_ACTION}>
+          Selbst einrichten
+        </button>
+      </div>
+    </div>
   );
 }
 

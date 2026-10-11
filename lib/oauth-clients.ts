@@ -24,6 +24,12 @@ import { appBaseUrl } from "@/lib/security";
  *     `action=platzeo_oauth_callback`. The host is free, which is why the
  *     consent page names it and the code is bound to the exact URI.
  *
+ *  5. A client that registered itself (`dynamic`, RFC 7591: the MCP clients
+ *     of AI assistants) may also name an app of its own on the device: a
+ *     private-use scheme such as `cursor://…` (RFC 8252, 7.1). Never one a
+ *     browser runs or reads (javascript:, data:, file: and the like), and
+ *     still registered character for character as in rule 3.
+ *
  * The stored `redirect_uris` of the WordPress client (older databases hold
  * `["*"]`) are not consulted for rule 4; `"*"` never matches anything.
  */
@@ -37,6 +43,8 @@ export interface OAuthClientLike {
   clientId: string;
   name: string;
   redirectUris: string[];
+  /** Registered by the application itself (rule 5); its name is its own claim. */
+  dynamic: boolean;
 }
 
 export type RedirectCheck =
@@ -63,8 +71,36 @@ function isLoopbackHost(hostname: string): boolean {
   return h === "localhost" || h === "127.0.0.1" || h === "[::1]";
 }
 
+// Schemes no app on a device owns: the browser runs, reads or sends them
+// itself. Rule 5 never lets a client register one of these.
+const NOT_AN_APP_SCHEME = new Set([
+  "http:",
+  "https:",
+  "javascript:",
+  "data:",
+  "file:",
+  "blob:",
+  "about:",
+  "vbscript:",
+  "filesystem:",
+  "view-source:",
+  "chrome:",
+  "ws:",
+  "wss:",
+  "ftp:",
+  "mailto:",
+  "tel:",
+  "sms:",
+  "intent:",
+]);
+
+/** A private-use scheme of an app (rule 5): `cursor:`, `com.example.app:`. */
+function isAppScheme(protocol: string): boolean {
+  return /^[a-z][a-z0-9+.-]*:$/.test(protocol) && !NOT_AN_APP_SCHEME.has(protocol);
+}
+
 export function checkRedirectUri(
-  client: Pick<OAuthClientLike, "clientId" | "redirectUris">,
+  client: Pick<OAuthClientLike, "clientId" | "redirectUris"> & { dynamic?: boolean },
   redirectUri: string,
 ): RedirectCheck {
   let url: URL;
@@ -76,11 +112,13 @@ export function checkRedirectUri(
   if (url.hash || redirectUri.includes("#")) return { ok: false, reason: "has_fragment" };
   if (url.username || url.password) return { ok: false, reason: "has_credentials" };
   const loopback = isLoopbackHost(url.hostname);
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) {
+  const appScheme = client.dynamic === true && isAppScheme(url.protocol);
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback) && !appScheme) {
     return { ok: false, reason: "scheme_not_allowed" };
   }
 
-  const displayHost = url.host;
+  // An app scheme has no host to speak of; the scheme names the app.
+  const displayHost = appScheme ? `${url.protocol}//${url.host}` : url.host;
 
   if (client.clientId === WORDPRESS_CLIENT_ID) {
     // Compare against the string as sent, not a normalised form: a path
@@ -129,6 +167,7 @@ export async function getOAuthClient(clientId: string): Promise<OAuthClientLike 
       clientId: oauthClients.clientId,
       name: oauthClients.name,
       redirectUris: oauthClients.redirectUris,
+      dynamic: oauthClients.dynamic,
     })
     .from(oauthClients)
     .where(eq(oauthClients.clientId, clientId))
@@ -136,7 +175,7 @@ export async function getOAuthClient(clientId: string): Promise<OAuthClientLike 
   if (existing) return existing;
   if (clientId !== WORDPRESS_CLIENT_ID) return null;
   const created = await ensureWordPressClient();
-  return { clientId: created.clientId, name: created.name, redirectUris: created.redirectUris };
+  return { clientId: created.clientId, name: created.name, redirectUris: created.redirectUris, dynamic: false };
 }
 
 /**

@@ -75,20 +75,25 @@ const DEVICE: Flags = { device: true };
 const DEVICE_KEY: Flags = { device: true, apiKey: true };
 const DEVICE_KEY_OAUTH: Flags = { device: true, apiKey: true, oauth: true };
 const KEY_OAUTH: Flags = { apiKey: true, oauth: true };
+// Held through the scopes of the MCP server (oauth-scopes.ts). The public
+// API uses none of these, and an OAuth token reaches the admin routes only
+// inside a call of the MCP server (lib/mcp/context.ts).
+const DEVICE_OAUTH: Flags = { device: true, oauth: true };
+const OAUTH: Flags = { oauth: true };
 
 export const PERMISSIONS = {
   // ── Reservations ────────────────────────────────────────────────
   "reservations.read": def("restaurant", "reservations", "read", "Tagesplan ansehen (Reservierungen von heute)", DEVICE_KEY_OAUTH),
   "reservations.read_all": def("restaurant", "reservations", "read", "Reservierungen aller Tage ansehen", DEVICE_KEY_OAUTH),
   "reservations.create": def("restaurant", "reservations", "write", "Reservierungen und Walk-ins anlegen", DEVICE_KEY_OAUTH),
-  "reservations.status": def("restaurant", "reservations", "write", "Status ändern (bestätigen, platzieren, abschließen, No-Show)", DEVICE_KEY),
-  "reservations.update": def("restaurant", "reservations", "write", "Reservierungen bearbeiten (Zeit, Tisch, Personen, Notizen)", DEVICE_KEY),
-  "reservations.cancel": def("restaurant", "reservations", "write", "Reservierungen stornieren oder ablehnen", DEVICE_KEY),
+  "reservations.status": def("restaurant", "reservations", "write", "Status ändern (bestätigen, platzieren, abschließen, No-Show)", DEVICE_KEY_OAUTH),
+  "reservations.update": def("restaurant", "reservations", "write", "Reservierungen bearbeiten (Zeit, Tisch, Personen, Notizen)", DEVICE_KEY_OAUTH),
+  "reservations.cancel": def("restaurant", "reservations", "write", "Reservierungen stornieren oder ablehnen", DEVICE_KEY_OAUTH),
 
   // ── Tables and floor plan ───────────────────────────────────────
-  "tables.read": def("restaurant", "tables", "read", "Tische, Bereiche und Verfügbarkeit ansehen", DEVICE_KEY),
+  "tables.read": def("restaurant", "tables", "read", "Tische, Bereiche und Verfügbarkeit ansehen", DEVICE_KEY_OAUTH),
   "tables.set_status": def("restaurant", "tables", "write", "Tischstatus ändern (frei, besetzt, reserviert, gesperrt)", DEVICE),
-  "tables.manage": def("restaurant", "tables", "write", "Tische, Bereiche und Tags anlegen, bearbeiten und löschen", DEVICE),
+  "tables.manage": def("restaurant", "tables", "write", "Tische, Bereiche und Tags anlegen, bearbeiten und löschen", DEVICE_OAUTH),
   "floorplan.edit": def("restaurant", "tables", "write", "Raumplan bearbeiten (Positionen, Wände, Vorlagen)", DEVICE),
 
   // ── Guests ──────────────────────────────────────────────────────
@@ -128,11 +133,11 @@ export const PERMISSIONS = {
   "analytics.read": def("restaurant", "analytics", "read", "Auswertungen ansehen", DEVICE_KEY),
 
   // ── Settings ────────────────────────────────────────────────────
-  "settings.read": def("restaurant", "settings", "read", "Restaurantdaten und Öffnungszeiten ansehen", DEVICE_KEY),
-  "settings.profile": def("restaurant", "settings", "write", "Stammdaten ändern (Name, Adresse, Kontakt, Web-Adresse)"),
-  "settings.hours": def("restaurant", "settings", "write", "Öffnungszeiten und Schichten ändern"),
-  "settings.booking_rules": def("restaurant", "settings", "write", "Buchungsregeln ändern (Vorlauf, Intervalle, Bestätigung)"),
-  "settings.booking_page": def("restaurant", "settings", "write", "Buchungsseite gestalten und aktivieren"),
+  "settings.read": def("restaurant", "settings", "read", "Restaurantdaten und Öffnungszeiten ansehen", DEVICE_KEY_OAUTH),
+  "settings.profile": def("restaurant", "settings", "write", "Stammdaten ändern (Name, Adresse, Kontakt, Web-Adresse)", OAUTH),
+  "settings.hours": def("restaurant", "settings", "write", "Öffnungszeiten und Schichten ändern", OAUTH),
+  "settings.booking_rules": def("restaurant", "settings", "write", "Buchungsregeln ändern (Vorlauf, Intervalle, Bestätigung)", OAUTH),
+  "settings.booking_page": def("restaurant", "settings", "write", "Buchungsseite gestalten und aktivieren", OAUTH),
 
   // ── Integrations ────────────────────────────────────────────────
   "webhooks.read": def("restaurant", "integrations", "read", "Webhooks und Zustellprotokoll ansehen"),

@@ -17,7 +17,10 @@
  *  - OAuth authorization codes that were exchanged or ran out;
  *  - rows of `oauth_tokens` (the tokens of connected applications and the
  *    sessions of staff-app devices live there) that were revoked, and rows
- *    without a refresh token that ran out.
+ *    without a refresh token that ran out;
+ *  - OAuth clients that registered themselves (MCP clients, RFC 7591) and
+ *    have no living connection: nobody connected them, or every connection
+ *    ended. Anybody can register one, so they must not pile up.
  *
  * A token row is NOT deleted for being past `expires_at` alone: that date
  * is the end of the access token, an hour after it was issued, and the row
@@ -27,13 +30,14 @@
  * the row. A row without a refresh token (a device session) is over when
  * its date has passed.
  */
-import { and, eq, isNotNull, isNull, lt, ne, or } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   emailChangeRequests,
   guestAuthTokens,
   guestSessions,
   oauthAuthorizationCodes,
+  oauthClients,
   oauthTokens,
   passwordResetTokens,
   staffLoginTokens,
@@ -51,6 +55,7 @@ export type AccountTokenPrune = {
   pairingCodes: number;
   oauthCodes: number;
   oauthTokens: number;
+  oauthClients: number;
 };
 
 export async function pruneAccountTokens(now: Date = new Date()): Promise<AccountTokenPrune> {
@@ -136,6 +141,20 @@ export async function pruneAccountTokens(now: Date = new Date()): Promise<Accoun
     )
     .returning({ id: oauthTokens.id });
 
+  const clients = await db
+    .delete(oauthClients)
+    .where(
+      and(
+        eq(oauthClients.dynamic, true),
+        lt(oauthClients.createdAt, cutoff),
+        // Written out with table names: Drizzle leaves them off the columns
+        // of a fragment, and "client_id" would then be the inner table's.
+        sql`NOT EXISTS (SELECT 1 FROM "oauth_grants" g WHERE g."client_id" = "oauth_clients"."client_id" AND g."revoked_at" IS NULL)`,
+        sql`NOT EXISTS (SELECT 1 FROM "oauth_authorization_codes" c WHERE c."client_id" = "oauth_clients"."client_id" AND c."expires_at" > now())`,
+      ),
+    )
+    .returning({ id: oauthClients.id });
+
   return {
     passwordLinks: passwordLinks.length,
     emailChanges: emailChanges.length,
@@ -145,5 +164,6 @@ export async function pruneAccountTokens(now: Date = new Date()): Promise<Accoun
     pairingCodes: pairingCodes.length,
     oauthCodes: oauthCodes.length,
     oauthTokens: tokens.length,
+    oauthClients: clients.length,
   };
 }

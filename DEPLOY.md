@@ -130,5 +130,7 @@ node scripts/local.mjs dev     # next dev (webpack) on http://localhost:3000
 | ----------------------------- | --------------------------------- |
 | `https://www.platzeo.de`      | Main app (login, admin, platform) |
 | `https://<slug>.platzeo.de`   | Restaurant booking page           |
+| `https://oauth.platzeo.de`    | OAuth pages and token endpoint (`nginx/oauth.platzeo.de.conf`) |
+| `https://mcp.platzeo.de`      | MCP server for AI assistants; proxy.ts maps every path to `/api/mcp`. Needs its SAN in the cert: `platzeo-cert-sync.sh` must list `mcp.platzeo.de` next to `oauth.platzeo.de`. |
 | `https://platzeo.de`          | 301 → `https://www.platzeo.de`    |
 | `https://platzeo.rbm.systems` | 301 → `https://www.platzeo.de`    |

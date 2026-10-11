@@ -42,6 +42,8 @@ export async function GET(request: NextRequest) {
   return htmlResponse(
     consentPage({
       clientName: authorization.client.name,
+      nameIsClaimed: authorization.client.dynamic,
+      assistant: authorization.resource !== null,
       siteHost: authorization.redirect.displayHost,
       anySite: authorization.redirect.anySite,
       person: { name: `${user.firstName} ${user.lastName}`.trim() || user.email, email: user.email },
@@ -56,6 +58,7 @@ export async function GET(request: NextRequest) {
         redirect_uri: authorization.redirectUri,
         code_challenge: authorization.codeChallenge,
         scope: authorization.scopes.join(" "),
+        ...(authorization.resource ? { resource: authorization.resource } : {}),
         state: authorization.state,
         csrf: searchParams.get("csrf") ?? "",
       },

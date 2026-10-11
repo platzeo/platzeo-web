@@ -7,7 +7,8 @@ import {
   hashToken,
   safeEqual,
 } from "@/lib/security";
-import { isValidCodeVerifier } from "@/lib/oauth-clients";
+import { getOAuthClient, isValidCodeVerifier } from "@/lib/oauth-clients";
+import { isMcpResource } from "@/lib/mcp/config";
 import {
   REFRESH_REUSE_GRACE_MS,
   endGrant,
@@ -52,6 +53,15 @@ function computeCodeChallenge(codeVerifier: string): string {
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
     .replace(/=+$/, "");
+}
+
+/**
+ * RFC 8707: a token request may name the server again. It must be the one
+ * the grant is for; a grant for the public API names none.
+ */
+function resourceMismatch(asked: string | undefined, granted: string | null): boolean {
+  if (!asked) return false;
+  return !granted || !isMcpResource(asked);
 }
 
 function generateAccessToken(): string {
@@ -137,6 +147,17 @@ export async function POST(request: Request) {
       return tokenError("invalid_grant", "PKCE verification failed");
     }
 
+    if (resourceMismatch(params.resource, storedCode.resource)) {
+      return tokenError("invalid_target", "resource does not match the authorization");
+    }
+    // A client that registered itself gets a new client id every time it
+    // registers again (a reinstall, another device of the same assistant).
+    // For it "the same site" is the same person, restaurant and redirect URI.
+    const client = await getOAuthClient(storedCode.clientId);
+    const sameClient = client?.dynamic
+      ? eq(oauthGrants.userId, storedCode.userId)
+      : eq(oauthGrants.clientId, storedCode.clientId);
+
     const accessToken = generateAccessToken();
     const refreshToken = generateRefreshToken();
     const expiresAt = new Date(Date.now() + 3600 * 1000);
@@ -157,9 +178,12 @@ export async function POST(request: Request) {
           .set({ revokedAt: now, revokedReason: "replaced" })
           .where(
             and(
-              eq(oauthGrants.clientId, storedCode.clientId),
+              sameClient,
               eq(oauthGrants.restaurantId, storedCode.restaurantId),
               eq(oauthGrants.redirectUri, storedCode.redirectUri),
+              storedCode.resource
+                ? eq(oauthGrants.resource, storedCode.resource)
+                : isNull(oauthGrants.resource),
               isNull(oauthGrants.revokedAt),
             ),
           )
@@ -187,6 +211,7 @@ export async function POST(request: Request) {
             scope: storedCode.scope || null,
             siteOrigin: siteOriginOf(storedCode.redirectUri),
             redirectUri: storedCode.redirectUri,
+            resource: storedCode.resource,
           })
           .returning();
         grantId = grant.id;
@@ -200,6 +225,7 @@ export async function POST(request: Request) {
         scope: storedCode.scope || null,
         restaurantId: storedCode.restaurantId,
         grantId,
+        resource: storedCode.resource,
         expiresAt,
       });
       return { started, replaced };
@@ -225,6 +251,19 @@ export async function POST(request: Request) {
     }
 
     const refreshHash = hashToken(refresh_token);
+
+    // Asked before the token is claimed, so a wrong `resource` does not use
+    // it up. The resource of a token never changes.
+    if (params.resource) {
+      const [held] = await db
+        .select({ resource: oauthTokens.resource })
+        .from(oauthTokens)
+        .where(and(eq(oauthTokens.refreshToken, refreshHash), eq(oauthTokens.clientId, client_id)))
+        .limit(1);
+      if (held && resourceMismatch(params.resource, held.resource)) {
+        return tokenError("invalid_target", "resource does not match the grant");
+      }
+    }
 
     // A refresh token belongs to the client it was issued to and is good
     // for one exchange: the UPDATE claims it, so two requests with the same
@@ -281,6 +320,7 @@ export async function POST(request: Request) {
         scope: tokenRecord.scope,
         restaurantId: tokenRecord.restaurantId,
         grantId,
+        resource: tokenRecord.resource,
         expiresAt: new Date(now.getTime() + 3600 * 1000),
       });
       return { kind: "ok" as const, scope: tokenRecord.scope };

@@ -71,6 +71,7 @@ export async function GET(request: NextRequest) {
   consentUrl.searchParams.set("redirect_uri", authorization.redirectUri);
   consentUrl.searchParams.set("code_challenge", authorization.codeChallenge);
   consentUrl.searchParams.set("scope", authorization.scopes.join(" "));
+  if (authorization.resource) consentUrl.searchParams.set("resource", authorization.resource);
   if (authorization.state) consentUrl.searchParams.set("state", authorization.state);
 
   // Seed a CSRF token in a cookie; the consent form echoes it back.
@@ -188,6 +189,7 @@ export async function POST(request: NextRequest) {
     redirectUri: authorization.redirectUri,
     scope: authorization.scopes.join(" "),
     restaurantId: restaurant.id,
+    resource: authorization.resource,
   };
   const inserted = await db
     .insert(oauthAuthorizationCodes)

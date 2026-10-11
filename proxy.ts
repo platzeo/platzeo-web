@@ -260,6 +260,10 @@ function isMachineRequest(req: NextRequest): boolean {
     pathname === "/api/health" ||
     pathname === "/api/oauth/token" ||
     pathname === "/api/oauth/revoke" ||
+    pathname === "/api/oauth/register" ||
+    pathname === "/api/oauth/metadata" ||
+    pathname === "/api/mcp" ||
+    pathname.startsWith("/api/mcp/") ||
     pathname.startsWith("/api/oauth/fonts/")
   ) {
     return true;
@@ -461,6 +465,38 @@ function fileRequestAnswer(req: NextRequest): NextResponse | null {
 
 const ROOT_FILE = /^\/[^/]+\.[a-z0-9]+$/i;
 
+
+// ── MCP server ────────────────────────────────────────────────────
+//
+// AI assistants connect to https://mcp.platzeo.de (lib/mcp/config.ts). On
+// that host every path is the MCP endpoint. The two metadata documents
+// they look for answer on every host: the authorization server's on the
+// OAuth host (its issuer), the protected resource's on the MCP host, and
+// both on the main host for a local setup where all three are one.
+const MCP_HOST = "mcp.platzeo.de";
+const AUTH_SERVER_METADATA = "/.well-known/oauth-authorization-server";
+const RESOURCE_METADATA = "/.well-known/oauth-protected-resource";
+
+function isAt(pathname: string, path: string): boolean {
+  return pathname === path || pathname.startsWith(`${path}/`);
+}
+
+function mcpRewrite(req: NextRequest): NextResponse | null {
+  const { pathname } = req.nextUrl;
+  const target = isAt(pathname, AUTH_SERVER_METADATA)
+    ? "/api/oauth/metadata"
+    : isAt(pathname, RESOURCE_METADATA)
+      ? "/api/mcp/metadata"
+      : (req.headers.get("host") || "").toLowerCase().split(":")[0] === MCP_HOST && !pathname.startsWith("/api/")
+        ? "/api/mcp"
+        : null;
+  if (!target) return null;
+  const url = req.nextUrl.clone();
+  url.pathname = target;
+  url.search = "";
+  return NextResponse.rewrite(url);
+}
+
 export default async function middleware(req: NextRequest) {
   const hostname = req.headers.get("host") || "";
   const { pathname } = req.nextUrl;
@@ -476,6 +512,10 @@ export default async function middleware(req: NextRequest) {
 
   const badBody = await unusableBody(req);
   if (badBody) return badBody;
+
+  // Before the tenant hosts: mcp.platzeo.de is not a restaurant.
+  const mcp = mcpRewrite(req);
+  if (mcp) return mcp;
 
   const legacyRedirect = legacyHostRedirect(req);
   if (legacyRedirect) return legacyRedirect;

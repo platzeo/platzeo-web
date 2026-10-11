@@ -37,6 +37,7 @@ const SITE_PATHS = [
 const HOST_NAMES = [
   "www",
   "oauth",
+  "mcp",
   "mail",
   "smtp",
   "imap",

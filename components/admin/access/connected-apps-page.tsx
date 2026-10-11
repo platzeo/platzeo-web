@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { SettingsShell } from "@/components/admin/settings-nav";
 import { useAccess } from "@/components/access-provider";
 import { cn } from "@/lib/utils";
+import { AssistantInstructions } from "@/components/organisation/assistant-connect";
 import { accessRequest, useAccessAction } from "./request";
 import { FOCUS, InlineError, InlinePanel, Muted, SectionTitle, Statement, TextAction, formatDay, relativeDay } from "./ui";
 
@@ -17,6 +18,7 @@ type ConnectedApplication = {
   host: string | null;
   /** Host and folder of the install: two installs of one host differ here. */
   site?: string | null;
+  assistant?: boolean;
   scopes: string[];
   connectedAt: string;
   connectedBy: string;
@@ -24,7 +26,7 @@ type ConnectedApplication = {
   endsIfUnusedAt: string;
 };
 
-type Listing = { applications: ConnectedApplication[]; idleDays: number };
+type Listing = { applications: ConnectedApplication[]; idleDays: number; mcpUrl?: string };
 
 /** "platzeo WordPress Plugin auf www.example.de" */
 function title(app: ConnectedApplication): string {
@@ -127,6 +129,18 @@ export function ConnectedAppsPage() {
               ))}
             </ul>
           ))}
+
+        {listing?.mcpUrl && (
+          <section aria-labelledby="assistant-heading" className="mt-12 max-w-xl" data-testid="assistant-section">
+            <SectionTitle id="assistant-heading">KI-Assistent verbinden</SectionTitle>
+            <Muted className="mt-1">
+              Mit Claude, ChatGPT oder einem anderen Assistenten, der MCP unterstützt, können Sie {restaurantName}{" "}
+              im Gespräch einrichten und Reservierungen ansehen, eintragen und ändern. Der Assistent arbeitet mit
+              Ihren Rechten und steht danach oben in der Liste, wo Sie ihn wieder trennen können.
+            </Muted>
+            <AssistantInstructions mcpUrl={listing.mcpUrl} className="mt-4" />
+          </section>
+        )}
       </div>
     </SettingsShell>
   );
@@ -153,7 +167,9 @@ function ApplicationRow({
     <li className="border-t border-[var(--color-surface-container)] py-4 first:border-t-0">
       <p className="break-words text-sm font-semibold text-[var(--color-on-surface)]">{app.name}</p>
       <p className="mt-0.5 break-words text-sm text-[var(--color-on-surface)]">
-        {app.site ?? app.host ?? "Website nicht bekannt (vor Oktober 2026 verbunden)"}
+        {app.assistant
+          ? `KI-Assistent${app.site ? ` über ${app.site}` : ""}`
+          : (app.site ?? app.host ?? "Website nicht bekannt (vor Oktober 2026 verbunden)")}
       </p>
       <p className="mt-0.5 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">{facts.join(" · ")}</p>
       <p className="mt-1 break-words text-sm leading-relaxed text-[var(--color-on-surface)]">

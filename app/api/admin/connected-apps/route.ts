@@ -1,5 +1,6 @@
 import { authorize } from "@/lib/permissions/authorize";
 import { OAUTH_GRANT_IDLE_DAYS, listConnectedApplications } from "@/lib/oauth/grants";
+import { mcpUrl } from "@/lib/mcp/config";
 
 /**
  * GET /api/admin/connected-apps
@@ -16,6 +17,8 @@ export async function GET() {
     {
       applications: await listConnectedApplications(ctx.restaurantId),
       idleDays: OAUTH_GRANT_IDLE_DAYS,
+      // Where an AI assistant connects (the page explains how).
+      mcpUrl: mcpUrl(),
     },
     { headers: { "Cache-Control": "no-store" } },
   );
