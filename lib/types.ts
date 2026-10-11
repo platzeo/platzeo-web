@@ -8,56 +8,6 @@ export type ReservationStatus =
 
 export type TableStatus = "free" | "reserved" | "occupied" | "maintenance";
 
-export interface Restaurant {
-  id: string;
-  slug: string;
-  name: string;
-  description: string;
-  address: string;
-  phone: string;
-  email: string;
-  primaryColor: string;
-  logoUrl?: string;
-  heroImageUrl?: string;
-  openingHours: WeeklyHours;
-  bookingSettings: BookingSettings;
-  // Booking page customization
-  bookingPageActive: boolean;
-  deactivationMessage?: string;
-  // Design & Layout
-  themeMode: string;
-  fontFamily: string;
-  cornerRadius: number;
-  buttonStyle: string;
-  heroStyle: string;
-  customCss?: string;
-  // Content & Text
-  pageTitle?: string;
-  welcomeText?: string;
-  formHeading?: string;
-  stepLabels?: { step1?: string; step2?: string; step3?: string };
-  confirmationMsg?: string;
-  pendingMsg?: string;
-  footerText?: string;
-  bookingLanguage: string;
-  // Form Fields
-  phoneVisible: boolean;
-  notesVisible: boolean;
-  occasionVisible: boolean;
-  occasionOptions?: string[];
-  customFields?: { id?: string; label: string; type: string; required: boolean; options?: string[] }[];
-  termsEnabled: boolean;
-  termsUrl?: string;
-  newsletterEnabled: boolean;
-  newsletterLabel?: string;
-  guestCountStyle: string;
-  timeSlotStyle: string;
-  // Widgets & Social
-  ogTitle?: string;
-  ogDescription?: string;
-  ogImageUrl?: string;
-}
-
 export interface WeeklyHours {
   monday:    DayHours;
   tuesday:   DayHours;
