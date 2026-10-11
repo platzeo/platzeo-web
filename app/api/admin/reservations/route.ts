@@ -107,7 +107,7 @@ async function searchReservations(ctx: RestaurantContext, rawQuery: string) {
     .leftJoin(guests, eq(reservations.guestId, guests.id))
     .leftJoin(tablesSchema, eq(reservations.tableId, tablesSchema.id))
     .where(and(base, gte(reservations.date, today)))
-    .orderBy(reservations.date, reservations.time)
+    .orderBy(reservations.date, reservations.time, reservations.createdAt, reservations.id)
     .limit(SEARCH_LIMIT);
   const past =
     upcoming.length < SEARCH_LIMIT
@@ -117,7 +117,7 @@ async function searchReservations(ctx: RestaurantContext, rawQuery: string) {
           .leftJoin(guests, eq(reservations.guestId, guests.id))
           .leftJoin(tablesSchema, eq(reservations.tableId, tablesSchema.id))
           .where(and(base, sql`${reservations.date} < ${today}`))
-          .orderBy(desc(reservations.date), desc(reservations.time))
+          .orderBy(desc(reservations.date), desc(reservations.time), reservations.createdAt, reservations.id)
           .limit(SEARCH_LIMIT - upcoming.length)
       : [];
 
@@ -153,7 +153,7 @@ async function openRequests(ctx: RestaurantContext) {
     .leftJoin(guests, eq(reservations.guestId, guests.id))
     .leftJoin(tablesSchema, eq(reservations.tableId, tablesSchema.id))
     .where(openRequestsWhere(ctx))
-    .orderBy(reservations.date, reservations.time, reservations.createdAt)
+    .orderBy(reservations.date, reservations.time, reservations.createdAt, reservations.id)
     .limit(OPEN_REQUESTS_LIMIT);
   return Response.json(
     rows.map((r) => ({
@@ -249,8 +249,10 @@ export async function GET(request: NextRequest) {
           : eq(reservations.date, date),
       ),
     )
-    // The parties of earlier days first, then the day by time.
-    .orderBy(reservations.date, reservations.time);
+    // The parties of earlier days first, then the day by time. Creation
+    // time and id break ties, so two parties of one minute keep their order
+    // with and without `include=seated` (the upcoming route does the same).
+    .orderBy(reservations.date, reservations.time, reservations.createdAt, reservations.id);
 
   const requestKinds = await cancelledRequestsAmong(restaurantId, rows.map((r) => r.reservation));
   const result = rows.map((r) => ({

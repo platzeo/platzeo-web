@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
               lte(reservations.date, range.to),
             ),
           )
-          .orderBy(reservations.date, reservations.time)
+          .orderBy(reservations.date, reservations.time, reservations.createdAt, reservations.id)
       : [],
     db
       .select()
