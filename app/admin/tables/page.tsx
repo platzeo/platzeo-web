@@ -255,52 +255,68 @@ export default function TablesPage() {
         title="Tische"
         // Tables that did not load are not "0 Tische".
         subtitle={error ? undefined : `${tables.length} ${tables.length === 1 ? "Tisch" : "Tische"}${areas.length === 0 ? "" : ` in ${areas.length} ${areas.length === 1 ? "Bereich" : "Bereichen"}`}`}
+        // Walk-in and reservation stay beside the title; on a phone the
+        // view switch and "Verwalten" go into one menu, so the header keeps
+        // one row (AR-05).
         action={
           <div className="flex items-center gap-2">
             <QuickWalkInButton />
             <QuickAddButton />
-            <div className="flex items-center rounded-lg bg-[var(--color-surface-container)] p-0.5">
-              <button
-                type="button"
-                aria-pressed={viewMode === "list"}
-                onClick={() => setViewMode("list")}
-                className={cn(
-                  "flex items-center gap-1.5 px-3 h-8 max-md:h-10 pointer-coarse:h-11 rounded-md text-sm font-medium transition-colors",
-                  viewMode === "list"
-                    ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
-                    : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
-                )}
-              >
-                <LayoutGrid className="w-3 h-3" />
-                Liste
-              </button>
-              <button
-                type="button"
-                aria-pressed={viewMode === "floorplan"}
-                onClick={() => setViewMode("floorplan")}
-                className={cn(
-                  "flex items-center gap-1.5 px-3 h-8 max-md:h-10 pointer-coarse:h-11 rounded-md text-sm font-medium transition-colors",
-                  viewMode === "floorplan"
-                    ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
-                    : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
-                )}
-              >
-                <Map className="w-3 h-3" />
-                Raumplan
-              </button>
-            </div>
-            {canManage && (
-              <Link
-                href="/admin/settings/tables"
-                className="flex items-center gap-1.5 px-3 h-9 max-md:h-11 pointer-coarse:h-11 rounded-md text-sm text-[var(--color-on-surface-variant)] bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)]"
-                title="Tische und Raumplan bearbeiten"
-              >
-                <Settings className="w-3.5 h-3.5" />
-                Verwalten
-              </Link>
-            )}
           </div>
         }
+        more={{
+          inline: (
+            <>
+              <div className="flex items-center rounded-lg bg-[var(--color-surface-container)] p-0.5">
+                <button
+                  type="button"
+                  aria-pressed={viewMode === "list"}
+                  onClick={() => setViewMode("list")}
+                  className={cn(
+                    "flex items-center gap-1.5 px-3 h-8 max-md:h-10 pointer-coarse:h-11 rounded-md text-sm font-medium transition-colors",
+                    viewMode === "list"
+                      ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
+                      : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
+                  )}
+                >
+                  <LayoutGrid className="w-3 h-3" />
+                  Liste
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={viewMode === "floorplan"}
+                  onClick={() => setViewMode("floorplan")}
+                  className={cn(
+                    "flex items-center gap-1.5 px-3 h-8 max-md:h-10 pointer-coarse:h-11 rounded-md text-sm font-medium transition-colors",
+                    viewMode === "floorplan"
+                      ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
+                      : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
+                  )}
+                >
+                  <Map className="w-3 h-3" />
+                  Raumplan
+                </button>
+              </div>
+              {canManage && (
+                <Link
+                  href="/admin/settings/tables"
+                  className="flex items-center gap-1.5 px-3 h-9 max-md:h-11 pointer-coarse:h-11 rounded-md text-sm text-[var(--color-on-surface-variant)] bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)]"
+                  title="Tische und Raumplan bearbeiten"
+                >
+                  <Settings className="w-3.5 h-3.5" />
+                  Verwalten
+                </Link>
+              )}
+            </>
+          ),
+          items: [
+            { key: "list", label: "Liste", checked: viewMode === "list", onSelect: () => setViewMode("list") },
+            { key: "floorplan", label: "Raumplan", checked: viewMode === "floorplan", onSelect: () => setViewMode("floorplan") },
+            ...(canManage
+              ? [{ key: "manage", label: "Tische verwalten", icon: Settings, href: "/admin/settings/tables" }]
+              : []),
+          ],
+        }}
       />
 
       {error ? (

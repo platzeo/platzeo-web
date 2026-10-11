@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { Bell, Plus, Menu, UserPlus } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
+import { Bell, Check, MoreHorizontal, Plus, Menu, UserPlus, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NotificationPanel } from "@/components/admin/notification-panel";
 import { useAdminStore } from "@/lib/store";
@@ -9,13 +10,114 @@ import { useAccess } from "@/components/access-provider";
 import { formatDate } from "@/lib/utils";
 import { todayAsLocalDate } from "@/lib/dates";
 
+/** One entry of the overflow menu of the header on a phone. */
+export interface HeaderMenuItem {
+  key: string;
+  label: string;
+  icon?: LucideIcon;
+  /** A link … */
+  href?: string;
+  /** … or an action. */
+  onSelect?: () => void;
+  /** For a choice between views: the one that is shown. */
+  checked?: boolean;
+}
+
 interface AdminHeaderProps {
   title: string;
   subtitle?: string;
+  /** Always beside the title; on a phone keep it to two buttons. */
   action?: React.ReactNode;
+  /**
+   * Further actions: `inline` from md up, the same as `items` in one menu
+   * behind "Weitere Aktionen" on a phone, so the header keeps one row
+   * there (AR-05).
+   */
+  more?: { inline: React.ReactNode; items: HeaderMenuItem[] };
 }
 
-export function AdminHeader({ title, subtitle, action }: AdminHeaderProps) {
+/** The overflow menu of the header on a phone. */
+function HeaderMenu({ items }: { items: HeaderMenuItem[] }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  if (items.length === 0) return null;
+  const row =
+    "flex w-full min-h-11 items-center gap-3 px-3 text-left text-sm text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)] cursor-pointer";
+  return (
+    <div ref={root} className="relative md:hidden">
+      <button
+        type="button"
+        aria-label="Weitere Aktionen"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => setOpen((v) => !v)}
+        className="w-11 h-11 flex-shrink-0 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] transition-colors cursor-pointer"
+      >
+        <MoreHorizontal className="w-5 h-5" />
+      </button>
+      {open && (
+        <div
+          id={menuId}
+          role="menu"
+          className="absolute right-0 top-full z-30 mt-1 min-w-52 rounded-md bg-[var(--color-surface-container-lowest)] py-1"
+          style={{ boxShadow: "0px 12px 32px rgba(25, 28, 30, 0.12)" }}
+        >
+          {items.map((item) => {
+            const Icon = item.checked ? Check : item.icon;
+            const content = (
+              <>
+                <span className="w-4 h-4 flex-shrink-0 flex items-center justify-center" aria-hidden>
+                  {Icon && <Icon className="w-4 h-4 text-[var(--color-on-surface-variant)]" />}
+                </span>
+                {item.label}
+              </>
+            );
+            return item.href ? (
+              <Link key={item.key} href={item.href} role="menuitem" className={row} onClick={() => setOpen(false)}>
+                {content}
+              </Link>
+            ) : (
+              <button
+                key={item.key}
+                type="button"
+                role={item.checked === undefined ? "menuitem" : "menuitemradio"}
+                aria-checked={item.checked}
+                className={row}
+                onClick={() => {
+                  setOpen(false);
+                  item.onSelect?.();
+                }}
+              >
+                {content}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AdminHeader({ title, subtitle, action, more }: AdminHeaderProps) {
   // The restaurant's day, whatever zone the browser (or the server that
   // renders this first) is in.
   const today = todayAsLocalDate();
@@ -30,8 +132,10 @@ export function AdminHeader({ title, subtitle, action }: AdminHeaderProps) {
     <>
       {/* Title on the left, actions and the bell on the right. When they do
           not fit side by side, the right part moves to a second line and its
-          contents wrap, so nothing is pushed out of the viewport. */}
-      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 sm:px-8 py-3 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
+          contents wrap, so nothing is pushed out of the viewport. On a phone
+          the header stays at the top while the page scrolls: the menu
+          button keeps its own row and never lies over the page (PF-03). */}
+      <header className="max-md:sticky max-md:top-0 max-md:z-20 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 sm:px-8 py-3 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-[1_1_9rem]">
           <button
             type="button"
@@ -56,6 +160,8 @@ export function AdminHeader({ title, subtitle, action }: AdminHeaderProps) {
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3 min-w-0 max-w-full ml-auto [&>div]:flex-wrap [&>div]:justify-end [&>div]:min-w-0">
           {action}
+          {more && <div className="hidden md:flex items-center gap-2">{more.inline}</div>}
+          {more && <HeaderMenu items={more.items} />}
           <button
             type="button"
             onClick={() => setNotificationsOpen(true)}
