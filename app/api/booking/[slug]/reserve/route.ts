@@ -13,7 +13,7 @@ import {
   reservationManageTokens,
   events,
 } from "@/lib/db/schema";
-import { eq, and, sql, gte, lte, inArray, getTableColumns } from "drizzle-orm";
+import { eq, and, sql, gte, lte, inArray, isNull, getTableColumns } from "drizzle-orm";
 import {
   sendBookingConfirmedEmail,
   sendBookingPendingEmail,
@@ -58,8 +58,27 @@ import { HOLDING_STATUSES, notFreeRightNow, rightNow } from "@/lib/table-state";
 import { loadBookingGate } from "@/lib/billing/gate";
 import { consumeReservationQuota, type ConsumeResult } from "@/lib/billing/quota";
 import { sendQuotaMailsInBackground } from "@/lib/billing/notify";
+import { newReservationManageUrl } from "@/lib/manage-links";
 
 const CORS = { "Access-Control-Allow-Origin": "*" };
+
+/**
+ * No answer to a booking that got as far as the tables leaves sooner than
+ * this. An exact repeat writes nothing and would otherwise come back sooner
+ * than a first booking, which tells as much as a different body (G-27, as
+ * the event sign-up since S2CD-1).
+ */
+const ANSWER_FLOOR_MS = 300;
+
+async function notBefore(startedAt: number) {
+  const rest = ANSWER_FLOOR_MS - (Date.now() - startedAt);
+  if (rest > 0) await new Promise((resolve) => setTimeout(resolve, rest));
+}
+
+type Repeat = {
+  reservation: typeof reservations.$inferSelect;
+  guest: typeof guests.$inferSelect;
+};
 
 export async function OPTIONS() {
   return new Response(null, {
@@ -248,12 +267,19 @@ export async function POST(
   const manageToken = generateSecureToken(32);
   const verifyToken = needsVerification ? generateSecureToken(32) : null;
 
-  let result: {
-    reservation: typeof reservations.$inferSelect;
-    guest: typeof guests.$inferSelect;
-    isNewGuest: boolean;
-    usage: ConsumeResult;
-  };
+  let result:
+    | {
+        repeat?: undefined;
+        reservation: typeof reservations.$inferSelect;
+        guest: typeof guests.$inferSelect;
+        isNewGuest: boolean;
+        usage: ConsumeResult;
+      }
+    | { repeat: Repeat };
+  // What a first booking of this kind would be told now. An exact repeat
+  // gets the same answer, so a full slot does not tell who has a booking.
+  let conflict: BookingConflictError | null = null;
+  const startedAt = Date.now();
 
   try {
     result = await db.transaction(async (tx) => {
@@ -264,6 +290,33 @@ export async function POST(
       // and read as well (always in the same order: no deadlock).
       const days = adjacentDates(date);
       for (const day of days) await tx.execute(bookingLock(restaurant.id, day));
+
+      // An exact repeat (same address, day, time and party size) of a booking
+      // that is still active creates no second one (G-27). A booking whose
+      // e-mail confirmation ran out is not active any more: it is cancelled
+      // by the next run of the reminder job.
+      const [repeat] = await tx
+        .select({ reservation: reservations, guest: guests })
+        .from(reservations)
+        .innerJoin(guests, eq(guests.id, reservations.guestId))
+        .where(
+          and(
+            eq(reservations.restaurantId, restaurant.id),
+            eq(guests.restaurantId, restaurant.id),
+            eq(guests.email, email),
+            eq(reservations.date, date),
+            eq(reservations.time, time),
+            eq(reservations.partySize, partySize),
+            inArray(reservations.status, ["pending", "confirmed"]),
+            sql`NOT EXISTS (
+              SELECT 1 FROM ${bookingVerifications}
+              WHERE ${bookingVerifications.reservationId} = ${reservations.id}
+                AND ${bookingVerifications.verifiedAt} IS NULL
+                AND ${bookingVerifications.expiresAt} <= ${now.toISOString()}::timestamptz
+            )`,
+          ),
+        )
+        .limit(1);
 
       const existingReservations = relativeToDate(
         await tx
@@ -299,6 +352,10 @@ export async function POST(
       const eventBlocks = eventBlocksForDate(blockingEventsForDay, date);
 
       if (wholeHouseBlocked(eventBlocks, slot)) {
+        if (repeat) {
+          conflict = BookingConflictError.code("EVENT_BLOCKED", lang);
+          return { repeat };
+        }
         throw BookingConflictError.code("EVENT_BLOCKED", lang);
       }
 
@@ -329,8 +386,13 @@ export async function POST(
         freeOnlineSeats(requestTables, slot, existingReservations, eventBlocks, bufferMinutes, alsoBlocked) <
           partySize
       ) {
+        if (repeat) {
+          conflict = BookingConflictError.code("NO_TABLES_AVAILABLE", lang);
+          return { repeat };
+        }
         throw BookingConflictError.code("NO_TABLES_AVAILABLE", lang);
       }
+      if (repeat) return { repeat };
 
       // Find or create guest atomically (unique on restaurantId + email).
       //
@@ -438,9 +500,42 @@ export async function POST(
     });
   } catch (err) {
     if (err instanceof BookingConflictError) {
+      await notBefore(startedAt);
       return bookingErrorResponse(err.code, err.status, lang, err.params, CORS);
     }
     throw err;
+  }
+
+  if (result.repeat) {
+    // Counted like a booking, as a first one would be.
+    await rateLimitDb(slugLimitKey, 60, 60_000);
+    // The address hears again what stands, at most once an hour per
+    // booking. Nothing of this is awaited: the answer must not wait for
+    // what only a repeat does.
+    void resendForRepeat(result.repeat, {
+      slug,
+      restaurant,
+      lang: formLang ?? resolveBookingLang(result.repeat.reservation.lang ?? restaurant.bookingLanguage),
+    }).catch((err) => console.error("repeated booking mail failed", err));
+    await notBefore(startedAt);
+    const blocked = conflict as BookingConflictError | null;
+    if (blocked) return bookingErrorResponse(blocked.code, blocked.status, lang, blocked.params, CORS);
+    // The answer a first booking would get now: its status, the caller's
+    // own data, and the id of the booking that stands (a random uuid that
+    // opens nothing; the manage link is only in the mail).
+    const answer = {
+      id: result.repeat.reservation.id,
+      status,
+      date,
+      time,
+      partySize,
+      durationMinutes,
+      guest: { firstName, lastName, email },
+    };
+    return Response.json(needsVerification ? { ...answer, verificationRequired: true } : answer, {
+      status: 201,
+      headers: CORS,
+    });
   }
 
   const { reservation, guest, isNewGuest, usage } = result;
@@ -510,6 +605,7 @@ export async function POST(
       lang,
     });
 
+    await notBefore(startedAt);
     return Response.json(
       { ...publicReservation, verificationRequired: true },
       { status: 201, headers: CORS }
@@ -542,5 +638,72 @@ export async function POST(
     sendBookingPendingEmail(emailParams);
   }
 
+  await notBefore(startedAt);
   return Response.json(publicReservation, { status: 201, headers: CORS });
 }
+
+/**
+ * The mail for an exact repeat: the one the standing booking got, with a new
+ * link (links are stored hashed and cannot be sent again). A booking still
+ * waiting for its e-mail confirmation gets a new confirmation link, which
+ * replaces the one before; one that waits for the restaurant gets the
+ * request mail; a confirmed one the confirmation. At most one per hour.
+ */
+async function resendForRepeat(
+  repeat: Repeat,
+  ctx: {
+    slug: string;
+    restaurant: typeof restaurants.$inferSelect;
+    lang: ReturnType<typeof resolveBookingLang>;
+  },
+): Promise<void> {
+  const { reservation, guest } = repeat;
+  if (!(await rateLimitDb(`reserve:again:${reservation.id}`, 1, 3_600_000)).ok) return;
+  const { slug, restaurant, lang } = ctx;
+  const base = appBaseUrl();
+  const common = {
+    restaurantName: restaurant.name,
+    restaurantAddress: formatRestaurantAddress(restaurant.address, restaurant.city),
+    restaurantPhone: restaurant.phone || "",
+    restaurantId: restaurant.id,
+    restaurantEmail: restaurant.email,
+    date: reservation.date,
+    time: reservation.time.slice(0, 5),
+    partySize: reservation.partySize,
+    lang,
+  };
+
+  const [open] = await db
+    .select({ id: bookingVerifications.id })
+    .from(bookingVerifications)
+    .where(and(eq(bookingVerifications.reservationId, reservation.id), isNull(bookingVerifications.verifiedAt)))
+    .limit(1);
+  if (open) {
+    const verifyToken = generateSecureToken(32);
+    await db
+      .update(bookingVerifications)
+      .set({ token: hashToken(verifyToken) })
+      .where(and(eq(bookingVerifications.id, open.id), isNull(bookingVerifications.verifiedAt)));
+    await sendBookingVerificationEmail({
+      ...common,
+      guestEmail: guest.email,
+      guestName: `${guest.firstName} ${guest.lastName}`,
+      verifyUrl: withGuestLang(`${base}/${slug}/verify?token=${encodeURIComponent(verifyToken)}`, { lang }),
+    });
+    return;
+  }
+
+  const params = {
+    ...common,
+    guestEmail: guest.email,
+    guestFirstName: guest.firstName,
+    guestLastName: guest.lastName,
+    manageUrl: withGuestLang(await newReservationManageUrl(slug, reservation.id), { lang }),
+    occasion: reservation.occasion,
+    notes: reservation.notes,
+    customFields: reservation.customFields,
+  };
+  if (reservation.status === "confirmed") await sendBookingConfirmedEmail(params);
+  else await sendBookingPendingEmail(params);
+}
+
