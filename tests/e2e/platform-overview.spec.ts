@@ -50,6 +50,12 @@ async function failedEvent(id: string, orgId: string): Promise<void> {
   });
 }
 
+/** Opens every list the overview cuts short ("Alle 36 anzeigen", "3 weitere … anzeigen"). */
+async function showAll(page: Page): Promise<void> {
+  const more = main(page).getByRole("button", { name: / anzeigen$/ });
+  while ((await more.count()) > 0) await more.first().click();
+}
+
 const unique = () => Math.random().toString(36).slice(2, 8);
 
 /**
@@ -92,28 +98,33 @@ test("overview: every section shows the organisations behind its number", async 
   await page.goto("/platform/overview");
   await expect(page.getByRole("heading", { name: "Übersicht", level: 1 })).toBeVisible();
   await expect(section(page, "umsatz")).toBeVisible();
+  await showAll(page);
 
-  // The lead figure and the key figures are links to their sections.
-  await expect(main(page).locator('a[href="#umsatz"]')).toHaveText(/^\d[\d.]* €$/);
-  for (const anchor of ["testphasen", "zahlungen", "anmeldungen", "abgaenge", "restaurants", "tariflimit", "stripe-ereignisse", "freigestellt"]) {
-    await expect(main(page).locator(`a[href="#${anchor}"]`)).toHaveText(/^\d+$/);
-    await expect(section(page, anchor)).toBeVisible();
+  // The key figures lead to the rows behind them: billing filters or a section further down.
+  await expect(main(page).locator('dl a[href="/platform/billing?filter=paying"]')).toHaveText(/^\d[\d.]* €$/);
+  for (const href of ["/platform/billing?filter=trialing", "#anmeldungen", "#abgaenge", "/platform/billing?filter=exempt"]) {
+    await expect(main(page).locator(`dl a[href="${href}"]`)).toHaveText(/^\d+$/);
+  }
+  for (const id of ["zu-tun", "anmeldungen", "abgaenge", "nutzung", "restaurants"]) {
+    await expect(section(page, id)).toBeVisible();
   }
   await expect(main(page)).not.toContainText("NaN");
   await expect(section(page, "umsatz")).toContainText("Reservierungspakete sind Einmalumsätze und kein Teil des MRR");
 
-  await expect(section(page, "testphasen")).toContainText(trialName);
-  await expect(section(page, "testphasen")).toContainText("in 3 Tagen");
-  await expect(section(page, "zahlungen")).toContainText(pastDueName);
+  // What needs a look: the trial about to end and the open payment.
+  const todo = section(page, "zu-tun");
+  await expect(todo.getByRole("row").filter({ hasText: trialName })).toContainText("in 3 Tagen");
+  await expect(todo.getByRole("row").filter({ hasText: pastDueName })).toContainText("Zahlung offen seit");
+  // A page the restaurant switched off itself is nothing to do for the platform.
+  await expect(todo).not.toContainText(payingName);
   await expect(section(page, "anmeldungen")).toContainText(payingName);
   await expect(section(page, "abgaenge")).toContainText(goneName);
   await expect(section(page, "abgaenge")).toContainText("Abonnement beendet");
-  await expect(section(page, "freigestellt")).toContainText(exemptName);
 
-  const usage = section(page, "nutzung").locator("li", { hasText: meteredName });
+  const usage = section(page, "nutzung").getByRole("row").filter({ hasText: meteredName });
   await expect(usage).toContainText("50 von 50 · 4 von 10 Kulanz");
   await expect(usage.getByRole("img")).toBeVisible();
-  await expect(section(page, "nutzung").locator("li", { hasText: exemptName })).toContainText("nicht gezählt (freigestellt");
+  await expect(section(page, "nutzung").getByRole("row").filter({ hasText: exemptName })).toContainText("nicht gezählt (freigestellt");
 
   const house = section(page, "restaurants").getByRole("row").filter({ hasText: payingName });
   await expect(house).toContainText("geschlossen: vom Restaurant abgeschaltet");
@@ -129,7 +140,7 @@ test("overview: every section shows the organisations behind its number", async 
   await expectNoHorizontalOverflow(page);
 
   // A name leads to the organisation on the billing page, opened.
-  await section(page, "testphasen").getByRole("link", { name: trialName }).click();
+  await todo.getByRole("link", { name: trialName }).click();
   await expect(page).toHaveURL(new RegExp(`/platform/billing\\?org=${trial.org.id}`));
   await expect(orgRowOf(page, trial.org.id)).toContainText("Rechnungs-E-Mail");
   await expect(orgRowOf(page, trial.org.id)).toContainText("Testphase endet");
@@ -201,8 +212,9 @@ test("overview: a platform without data reads sensibly", async ({ page, context,
     ],
   };
   await page.reload();
-  await expect(main(page).locator('a[href="#umsatz"]')).toHaveText("0 €");
-  await expect(section(page, "umsatz")).toContainText("Noch kein laufendes Abonnement.");
+  await expect(main(page).locator('dl a[href="/platform/billing?filter=paying"]')).toHaveText("0 €");
+  await expect(section(page, "umsatz")).toHaveCount(0);
+  await expect(section(page, "zu-tun")).toContainText("Nichts offen");
   await expect(section(page, "anmeldungen")).toContainText("keine Organisation dazugekommen");
   await expect(section(page, "abgaenge")).toContainText("keine Kündigung");
   await expect(section(page, "restaurants")).toContainText("noch keine");
@@ -374,7 +386,9 @@ test("billing: platform support sees the data without the switches", async ({ pa
   await expectNoHorizontalOverflow(page);
 
   await page.goto("/platform/overview");
-  await expect(section(page, "stripe-ereignisse")).toContainText(eventId);
+  await expect(section(page, "zu-tun")).toBeVisible();
+  await showAll(page);
+  await expect(section(page, "zu-tun")).toContainText(eventId);
   await expectNoHorizontalOverflow(page);
   expect(issues.all()).toEqual([]);
 
