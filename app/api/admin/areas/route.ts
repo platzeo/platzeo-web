@@ -1,12 +1,12 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { areas } from "@/lib/db/schema";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { authorize } from "@/lib/permissions/authorize";
 import { apiError, readJson, validationError } from "@/lib/api-errors";
 import { recordEvent } from "@/lib/events";
-import { areaNamesLock } from "@/lib/area-names";
+import { areaNamesLock, sameName, takenOnClash } from "@/lib/area-names";
 
 const areaCreateSchema = z.object({
   name: z
@@ -53,7 +53,8 @@ export async function POST(request: NextRequest) {
   // Two areas with one name cannot be told apart in the table form, the
   // floor plan filter or the booking page. Check and write under one lock,
   // so that two requests at the same moment cannot both find the name free.
-  const area = await db.transaction(async (tx) => {
+  // The unique index on the names (0068) answers a clash the check missed.
+  const area = await takenOnClash(() => db.transaction(async (tx) => {
     await tx.execute(areaNamesLock(ctx.restaurantId));
     const [clash] = await tx
       .select({ id: areas.id })
@@ -61,7 +62,7 @@ export async function POST(request: NextRequest) {
       .where(
         and(
           eq(areas.restaurantId, ctx.restaurantId),
-          sql`lower(btrim(${areas.name})) = ${data.name.toLowerCase()}`,
+          sameName(areas.name, data.name),
         ),
       )
       .limit(1);
@@ -78,8 +79,8 @@ export async function POST(request: NextRequest) {
       })
       .returning();
     return created;
-  });
-  if (!area) return apiError("NAME_TAKEN", { error: NAME_TAKEN, errors: { name: NAME_TAKEN } });
+  }));
+  if (!area || area === "taken") return apiError("NAME_TAKEN", { error: NAME_TAKEN, errors: { name: NAME_TAKEN } });
 
   await recordEvent(ctx, {
     action: "area.created",

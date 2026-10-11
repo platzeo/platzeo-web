@@ -1,12 +1,12 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { areas, tables } from "@/lib/db/schema";
-import { and, count, eq, ne, sql } from "drizzle-orm";
+import { and, count, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import { authorize } from "@/lib/permissions/authorize";
 import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import { recordEvent, diff } from "@/lib/events";
-import { areaNamesLock } from "@/lib/area-names";
+import { areaNamesLock, sameName, takenOnClash } from "@/lib/area-names";
 
 // Same rules as POST /api/admin/areas, every field optional.
 const areaUpdateSchema = z.object({
@@ -58,7 +58,8 @@ export async function PUT(
   // A new name is checked and written under the lock of the restaurant's
   // area names (lib/area-names.ts), like a new area.
   const newName = updates.name;
-  const result = await db.transaction(async (tx) => {
+  // The unique index on the names (0068) answers a clash the check missed.
+  const result = await takenOnClash(() => db.transaction(async (tx) => {
     if (newName !== undefined) {
       await tx.execute(areaNamesLock(ctx.restaurantId));
       const [clash] = await tx
@@ -67,7 +68,7 @@ export async function PUT(
         .where(
           and(
             eq(areas.restaurantId, ctx.restaurantId),
-            sql`lower(btrim(${areas.name})) = ${newName.toLowerCase()}`,
+            sameName(areas.name, newName),
             ne(areas.id, id),
           ),
         )
@@ -88,7 +89,7 @@ export async function PUT(
       .where(and(eq(areas.id, id), eq(areas.restaurantId, ctx.restaurantId)))
       .returning();
     return updated ? { before, updated } : null;
-  });
+  }));
 
   if (result === "taken") return apiError("NAME_TAKEN", { error: NAME_TAKEN, errors: { name: NAME_TAKEN } });
   if (!result) return apiError("NOT_FOUND", { error: AREA_NOT_FOUND });

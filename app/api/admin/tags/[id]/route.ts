@@ -1,11 +1,11 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { tags, tables } from "@/lib/db/schema";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import { recordEvent, diff } from "@/lib/events";
-import { tagNamesLock } from "@/lib/area-names";
+import { sameName, tagNamesLock, takenOnClash } from "@/lib/area-names";
 
 const NAME_REQUIRED = "Bitte geben Sie einen Namen ein.";
 const NAME_TOO_LONG = "Der Name darf höchstens 100 Zeichen lang sein.";
@@ -46,7 +46,8 @@ export async function PUT(
 
   // Check of the name and write under one lock, so that a rename and a new
   // tag at the same moment cannot both take one name (S2RA-2).
-  const result = await db.transaction(async (tx) => {
+  // The unique index on the names (0068) answers a clash the check missed.
+  const result = await takenOnClash(() => db.transaction(async (tx) => {
     const newName = updates.name;
     if (newName !== undefined) {
       await tx.execute(tagNamesLock(ctx.restaurantId));
@@ -56,7 +57,7 @@ export async function PUT(
         .where(
           and(
             eq(tags.restaurantId, ctx.restaurantId),
-            sql`lower(btrim(${tags.name})) = ${newName.toLowerCase()}`,
+            sameName(tags.name, newName),
             ne(tags.id, id),
           ),
         )
@@ -77,7 +78,7 @@ export async function PUT(
       .where(and(eq(tags.id, id), eq(tags.restaurantId, ctx.restaurantId)))
       .returning();
     return updated ? { before, updated } : null;
-  });
+  }));
 
   if (result === "taken") {
     return apiError("NAME_TAKEN", { error: NAME_TAKEN, errors: { name: NAME_TAKEN } });

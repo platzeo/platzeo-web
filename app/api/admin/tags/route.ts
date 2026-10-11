@@ -1,11 +1,11 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { tags } from "@/lib/db/schema";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { apiError, readJson, validationError } from "@/lib/api-errors";
 import { recordEvent } from "@/lib/events";
-import { tagNamesLock } from "@/lib/area-names";
+import { sameName, tagNamesLock, takenOnClash } from "@/lib/area-names";
 
 const NAME_REQUIRED = "Bitte geben Sie einen Namen ein.";
 const NAME_TOO_LONG = "Der Name darf höchstens 100 Zeichen lang sein.";
@@ -48,13 +48,14 @@ export async function POST(request: NextRequest) {
   // Check and write under one lock, so that two requests at the same moment
   // cannot both find the name free (S2RA-2).
   const sortOrder = isSortOrder(body.sortOrder) ? body.sortOrder : 0;
-  const tag = await db.transaction(async (tx) => {
+  // The unique index on the names (0068) answers a clash the check missed.
+  const tag = await takenOnClash(() => db.transaction(async (tx) => {
     await tx.execute(tagNamesLock(ctx.restaurantId));
     const [clash] = await tx
       .select({ id: tags.id })
       .from(tags)
       .where(
-        and(eq(tags.restaurantId, ctx.restaurantId), sql`lower(btrim(${tags.name})) = ${name.toLowerCase()}`),
+        and(eq(tags.restaurantId, ctx.restaurantId), sameName(tags.name, name)),
       )
       .limit(1);
     if (clash) return null;
@@ -63,8 +64,8 @@ export async function POST(request: NextRequest) {
       .values({ restaurantId: ctx.restaurantId, name, sortOrder })
       .returning();
     return created;
-  });
-  if (!tag) return apiError("NAME_TAKEN", { error: NAME_TAKEN, errors: { name: NAME_TAKEN } });
+  }));
+  if (!tag || tag === "taken") return apiError("NAME_TAKEN", { error: NAME_TAKEN, errors: { name: NAME_TAKEN } });
 
   await recordEvent(ctx, {
     action: "tag.created",
