@@ -104,7 +104,6 @@ function publicSources(withTerms = false): [string, string][] {
     "wordpress-plugin",
     "support",
     "ueber-uns",
-    "status",
     "datenschutz",
     "impressum",
     "login",
