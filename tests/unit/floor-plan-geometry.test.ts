@@ -11,7 +11,9 @@ import {
   hitTestElement,
   insideFootprint,
   labelClearOf,
+  labelFontSize,
   labelHalfSize,
+  MAX_LABEL_FONT_SIZE,
   pinchViewport,
   pointBelow,
   touchTarget,
@@ -216,8 +218,17 @@ describe("labels", () => {
 
   it("counts a label as large as its text is drawn", () => {
     expect(labelHalfSize(label("Theke")).h).toBeCloseTo(1.56);
-    expect(labelHalfSize(label("Theke", 12)).h).toBeCloseTo(7.2);
+    expect(labelHalfSize(label("Theke", 4)).h).toBeCloseTo(2.4);
     expect(labelHalfSize(label("Mainufer →")).w).toBeGreaterThan(labelHalfSize(label("Theke")).w);
+  });
+
+  it("draws a stored size that reads like pixels at the plan's largest size (AOF-07)", () => {
+    // The API takes 4 to 72; a table is 7 to 18 units wide.
+    expect(labelFontSize(label("Theke", 12))).toBe(MAX_LABEL_FONT_SIZE);
+    expect(labelFontSize(label("Theke", 72))).toBe(MAX_LABEL_FONT_SIZE);
+    expect(labelHalfSize(label("Theke", 12)).h).toBeCloseTo(MAX_LABEL_FONT_SIZE * 0.6);
+    expect(labelFontSize(label("Theke", 3))).toBe(3);
+    expect(labelFontSize(label("Theke"))).toBe(2.6);
   });
 
   it("takes the label's size into the bounds of the plan", () => {

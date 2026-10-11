@@ -158,9 +158,24 @@ export function contentBounds(
 /** Font size of a label without one of its own (world units). */
 export const DEFAULT_LABEL_FONT_SIZE = 2.6;
 
+/**
+ * Largest font size a label is drawn with (world units; a table is 7 to 18
+ * wide). The API takes 4 to 72, which reads like pixels; a stored 12 drew a
+ * word across three tables (AOF-07, R1-12). The staff app limits it the same.
+ */
+export const MAX_LABEL_FONT_SIZE = 4.5;
+const MIN_LABEL_FONT_SIZE = 1;
+
+/** The font size a label is drawn with: its own, kept inside the plan's range. */
+export function labelFontSize(label: { fontSize?: number }): number {
+  const fs = label.fontSize;
+  if (typeof fs !== "number" || !Number.isFinite(fs)) return DEFAULT_LABEL_FONT_SIZE;
+  return Math.min(MAX_LABEL_FONT_SIZE, Math.max(MIN_LABEL_FONT_SIZE, fs));
+}
+
 /** Half the drawn width and height of a label, estimated from its text. */
 export function labelHalfSize(label: { text: string; fontSize?: number }): { w: number; h: number } {
-  const fs = label.fontSize ?? DEFAULT_LABEL_FONT_SIZE;
+  const fs = labelFontSize(label);
   return { w: Math.max(fs, label.text.length * fs * 0.3), h: fs * 0.6 };
 }
 

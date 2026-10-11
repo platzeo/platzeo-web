@@ -11,7 +11,7 @@ import {
   getTableDims,
   getResourceDims,
 } from "./table-dims";
-import { polygonCentroid, pointsBounds, pointBelow, labelClearOf, DEFAULT_LABEL_FONT_SIZE } from "./geometry";
+import { polygonCentroid, pointsBounds, pointBelow, labelClearOf, labelFontSize } from "./geometry";
 import type { Footprint } from "./geometry";
 import type { Selection } from "./types";
 import { pickAreaColor, formatMeters } from "./types";
@@ -348,7 +348,7 @@ export function LabelLayer({
     >
       {labels.map((l) => {
         const isSelected = selection?.kind === "element" && selection.id === l.id;
-        const fs = l.fontSize ?? DEFAULT_LABEL_FONT_SIZE;
+        const fs = labelFontSize(l);
         return (
           <g
             key={l.id}

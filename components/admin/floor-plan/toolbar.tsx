@@ -5,6 +5,7 @@ import {
   MousePointer2,
   Hand,
   Minus,
+  BrickWall,
   DoorOpen,
   Square,
   Type,
@@ -31,7 +32,8 @@ import { zoomToDisplayPercent } from "./types";
 const TOOL_BUTTONS: { tool: Tool; label: string; shortcut: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { tool: "select", label: "Auswahl", shortcut: "V", icon: MousePointer2 },
   { tool: "pan", label: "Verschieben", shortcut: "H", icon: Hand },
-  { tool: "wall", label: "Wand", shortcut: "W", icon: Minus },
+  // Wall and divider had the same icon and only a hover title (AOF-07).
+  { tool: "wall", label: "Wand", shortcut: "W", icon: BrickWall },
   { tool: "divider", label: "Trennlinie", shortcut: "D", icon: Minus },
   // "O" as in opening: R turns the selection (see the selection bar).
   { tool: "door", label: "Tür", shortcut: "O", icon: DoorOpen },
