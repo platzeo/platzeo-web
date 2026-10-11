@@ -3,13 +3,12 @@
 // <title> are applied before the token is checked; VerifyClient performs the
 // (single-use) verification request and shows the result card.
 //
-// The compact hero mirrors the `gradient` hero of components/booking/
-// booking-page-shell.tsx and is copied rather than imported so this page
-// doesn't pull the booking form into its bundle.
+// The hero is CompactHero (components/booking/compact-hero.tsx, also
+// exported by the booking page shell), shared with /manage.
 
 import type { CSSProperties } from "react";
 import type { Metadata } from "next";
-import { MapPin, UtensilsCrossed } from "lucide-react";
+import { CompactHero } from "@/components/booking/compact-hero";
 import {
   buildScopedBookingCss,
   computeBookingVars,
@@ -96,58 +95,14 @@ export default async function VerifyPage({ params, searchParams }: Props) {
       )}
 
       {/* Compact hero — same look as the booking page's `gradient` hero */}
-      <div className="gradient-primary relative overflow-hidden">
-        {r.heroImageUrl ? (
-          <div
-            className="absolute inset-0 bg-cover bg-center"
-            style={{ backgroundImage: `url(${r.heroImageUrl})` }}
-          >
-            <div className="absolute inset-0 bg-black/60" />
-          </div>
-        ) : (
-          <div
-            className="absolute inset-0 opacity-10"
-            style={{
-              backgroundImage:
-                "radial-gradient(circle at 20% 50%, white 1px, transparent 1px), radial-gradient(circle at 80% 20%, white 1px, transparent 1px)",
-              backgroundSize: "60px 60px",
-            }}
-          />
-        )}
-        <div className="relative max-w-xl mx-auto px-6 py-8 text-center">
-          <div className="flex items-center justify-center gap-3 mb-2">
-            <div
-              className="w-9 h-9 rounded-lg flex items-center justify-center overflow-hidden flex-shrink-0"
-              style={{ backgroundColor: "var(--hero-glass-bg)" }}
-            >
-              {r.logoUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={r.logoUrl} alt={r.name ?? title} className="w-full h-full object-cover" />
-              ) : (
-                <UtensilsCrossed className="w-5 h-5" style={{ color: "var(--hero-text)" }} />
-              )}
-            </div>
-            <h1
-              className="font-display text-2xl font-bold leading-tight"
-              style={{ color: "var(--hero-text)" }}
-            >
-              {title}
-            </h1>
-          </div>
-          <p className="text-sm" style={{ color: "var(--hero-text-muted)" }}>
-            {PAGE_LABEL[lang]}
-          </p>
-          {address && (
-            <div
-              className="flex justify-center items-center gap-1.5 text-xs mt-2"
-              style={{ color: "var(--hero-text-faint)" }}
-            >
-              <MapPin className="w-3 h-3 flex-shrink-0" />
-              <span className="truncate">{address}</span>
-            </div>
-          )}
-        </div>
-      </div>
+      <CompactHero
+        title={title}
+        label={PAGE_LABEL[lang]}
+        address={address || null}
+        logoUrl={r.logoUrl ?? null}
+        logoAlt={r.name ?? title}
+        heroImageUrl={r.heroImageUrl ?? null}
+      />
 
       <VerifyClient
         slug={slug}

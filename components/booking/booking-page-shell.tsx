@@ -644,3 +644,8 @@ function Hero({ style, title, welcome, address, logoUrl, heroImageUrl, logoAlt }
     </div>
   );
 }
+
+// The small hero of /manage and /verify (L-12). It lives in a file of its
+// own: those pages import it from there, so their bundle does not take in
+// the booking form this file brings along.
+export { CompactHero } from "@/components/booking/compact-hero";
