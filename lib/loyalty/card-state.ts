@@ -52,6 +52,24 @@ export function mainRewardCost(program: ProgramRuleSource): number {
 }
 
 /**
+ * A row of the reward list that only repeats the main reward: same name
+ * (ignoring case and outer spaces), same cost, not a coupon. Restaurants keep
+ * such a row on purpose (so it carries a limit or a description), but every
+ * list that shows the main reward already names it, so the row is left out
+ * there: on the sign-up page and at the till (V2G-307, S3FL-01).
+ */
+export function mirrorsMainReward(
+  program: ProgramRuleSource & { rewardTitle?: string | null },
+  reward: { kind: string; cost: number; title: string },
+): boolean {
+  const main = program.rewardTitle?.trim().toLowerCase();
+  if (!main) return false;
+  return (
+    reward.kind !== "coupon" && reward.cost === mainRewardCost(program) && reward.title.trim().toLowerCase() === main
+  );
+}
+
+/**
  * What one visit credits: one stamp, or the programme's "Punkte pro Besuch"
  * (at least 1). A credit above this is a correction and needs the permission
  * for corrections.

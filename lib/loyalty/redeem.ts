@@ -2,7 +2,7 @@ import { and, count, eq, isNull, or, sql } from "drizzle-orm";
 import { db, type Database } from "@/lib/db";
 import { guests, loyaltyCards, loyaltyRewards, loyaltyTransactions } from "@/lib/db/schema";
 import { markCardUpdatedAndNotify } from "@/lib/loyalty/apns";
-import { cardBalance, mainRewardCost } from "@/lib/loyalty/card-state";
+import { cardBalance, mainRewardCost, mirrorsMainReward } from "@/lib/loyalty/card-state";
 import { cardFields } from "@/lib/loyalty/card-fields";
 import { REWARD_NOT_FOUND } from "@/lib/loyalty/messages";
 import { formatUnits, formatUnitsDative, unitLabel, unitPlural } from "@/lib/loyalty/units";
@@ -228,6 +228,8 @@ export async function rewardOptions(
   for (const r of rows) {
     // A paused reward is not offered at the till at all.
     if (!r.active) continue;
+    // Nor a row that repeats the main reward, which is already first (S3FL-01).
+    if (mirrorsMainReward(program, r)) continue;
     const block = await rewardBlock(db, program, card, r, now);
     const cost = Math.max(0, r.cost);
     options.push({

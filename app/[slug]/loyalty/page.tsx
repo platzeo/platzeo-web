@@ -6,7 +6,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { LoyaltyFrame, loyaltyPanelClass, loyaltyPanelStyle } from "@/components/loyalty/loyalty-frame";
 import { LoyaltySignupForm } from "@/components/loyalty/loyalty-signup-form";
-import { mainRewardCost } from "@/lib/loyalty/card-state";
+import { mainRewardCost, mirrorsMainReward } from "@/lib/loyalty/card-state";
 import { getLoyaltyStrings, guestUnitNames, resolveGuestLang } from "@/lib/loyalty/guest-i18n";
 import { getGuestProgram } from "@/lib/loyalty/public";
 import { walletAvailability } from "@/lib/loyalty/wallet-config";
@@ -47,10 +47,7 @@ export default async function LoyaltyLandingPage({ params }: Props) {
   // The main reward stands on top of the page. Where the restaurant also
   // keeps it as a row of the reward list, "Weitere Belohnungen" would name it
   // a second time.
-  const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-  const moreRewards = program.rewardTitle
-    ? rewards.filter((reward) => !(reward.kind !== "coupon" && reward.cost === cost && sameText(reward.title, program.rewardTitle)))
-    : rewards;
+  const moreRewards = rewards.filter((reward) => !mirrorsMainReward(program, reward));
   const wallet = walletAvailability();
   const hasWallet = wallet.apple || wallet.google;
   const privacyUrl = typeof r.privacyUrl === "string" && /^https?:\/\//i.test(r.privacyUrl.trim()) ? r.privacyUrl.trim() : null;
