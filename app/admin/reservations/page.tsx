@@ -250,8 +250,9 @@ export default function ReservationsPage() {
 
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
         {/* ── Left: Calendar sidebar (hidden on mobile, shown on lg+) ───────────────────────── */}
-        {/* Wider on touch screens: seven days of 40 px need 280 px. */}
-        <aside className="hidden lg:block w-64 flex-shrink-0 p-5 border-r border-[var(--color-surface-container)] overflow-y-auto [@media(pointer:coarse)]:w-80 [@media(pointer:coarse)]:p-3">
+        {/* Wider on touch screens: seven days of 44 px need 308 px, plus the
+            padding of the aside and the picker (AO2-02). */}
+        <aside className="hidden lg:block w-64 flex-shrink-0 p-5 border-r border-[var(--color-surface-container)] overflow-y-auto [@media(pointer:coarse)]:w-[21.5rem] [@media(pointer:coarse)]:p-3">
           <CalendarPicker
             selectedDate={selectedDate}
             onSelect={setSelectedDate}
