@@ -38,8 +38,10 @@ export interface CalendarReservation {
   tableNames?: string[];
   guest: { firstName: string; lastName: string } | null;
   table: { name: string } | null;
-  /** When the row last changed (ISO); for a completed visit, when it was completed. */
+  /** When the row last changed (ISO); stands in for `completedAt` on older visits. */
   updatedAt?: string | null;
+  /** When the visit was completed (ISO); null for visits completed before it was recorded. */
+  completedAt?: string | null;
 }
 
 export interface CalendarShift {
@@ -436,6 +438,45 @@ export function gridHeight(axis: AxisRange, scale: GridScale): number {
 
 function yOf(minute: number, axis: AxisRange, scale: GridScale): number {
   return GRID_TOP + (minute - axis.startHour * 60) * scale.pxPerMinute;
+}
+
+/**
+ * The minute the time grid opens at (AO2-08): on a range with today in it
+ * the hour before now, otherwise the first opening hour of the shifts given
+ * (those of the day, or of the week). Null when there is nothing to aim at.
+ */
+export function openingMinute(opts: {
+  isToday: boolean;
+  nowMinute: number;
+  shifts: readonly { startTime: string; isActive?: boolean }[];
+}): number | null {
+  if (opts.isToday) return Math.max(0, opts.nowMinute - 60);
+  const starts = opts.shifts.filter((s) => s.isActive !== false).map((s) => timeToMinutes(s.startTime));
+  return starts.length > 0 ? Math.min(...starts) : null;
+}
+
+/**
+ * Scrolls the time grid to `minute` once per `key` (the range shown), as soon
+ * as the grid is drawn (`minute` is null until then). On a touch screen the
+ * grid is twice as tall and opened at its top, hours before the service; a
+ * refresh in the background or the user's own scrolling is left alone.
+ */
+export function useOpenAtMinute(
+  scroller: HTMLElement | null,
+  key: string,
+  minute: number | null,
+  axis: AxisRange,
+  scale: GridScale,
+) {
+  const done = useRef("");
+  useEffect(() => {
+    if (!scroller || minute === null || done.current === key) return;
+    done.current = key;
+    const target = Math.min(Math.max(minute, axis.startHour * 60), axis.endHour * 60);
+    // The sticky header sits above the grid inside the scroller, so the hour
+    // line ends up right below it; GRID_TOP keeps its label whole.
+    scroller.scrollTo({ top: Math.max(0, yOf(target, axis, scale) - GRID_TOP) });
+  }, [scroller, key, minute, axis, scale]);
 }
 
 function hoursOf(axis: AxisRange): number[] {

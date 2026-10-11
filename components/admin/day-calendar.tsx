@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { localDateStr, cn } from "@/lib/utils";
@@ -17,10 +17,12 @@ import {
   TIME_COLUMN,
   gridHeight,
   isDrawn,
+  openingMinute,
   placeDay,
   useClosures,
   useElementWidth,
   useGridScale,
+  useOpenAtMinute,
   useRestaurantMinute,
   type CalendarReservation,
   type CalendarShift,
@@ -62,6 +64,8 @@ export function DayCalendar({ date, onDateChange }: DayCalendarProps) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const loadedRange = useRef("");
+  // The day whose answer is on screen; the grid opens at its hour once.
+  const [shownDate, setShownDate] = useState("");
   // Days entered as closed (a holiday, the company holiday).
   const closures = useClosures();
 
@@ -89,6 +93,7 @@ export function DayCalendar({ date, onDateChange }: DayCalendarProps) {
         setReservations(data.reservations || []);
         setShifts(data.shifts || []);
         loadedRange.current = dateStr;
+        setShownDate(dateStr);
         setLoadError(null);
       })
       .catch((err) => {
@@ -146,6 +151,24 @@ export function DayCalendar({ date, onDateChange }: DayCalendarProps) {
   const needed = laneCount(placed) * DAY_LANE_MIN;
   const gridMinWidth = needed > available ? TIME_COLUMN + needed : undefined;
 
+  // Open at now on today and at the day's first opening hour otherwise.
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  const attachScroller = useCallback(
+    (el: HTMLDivElement | null) => {
+      scrollerRef(el);
+      setScroller(el);
+    },
+    [scrollerRef],
+  );
+  const ready = !loading && !loadError && shownDate === dateStr;
+  useOpenAtMinute(
+    scroller,
+    dateStr,
+    ready ? openingMinute({ isToday, nowMinute, shifts: dayShifts }) : null,
+    axis,
+    scale,
+  );
+
   const { dayLabel, dayLabelShort } = useMemo(() => {
     const long = new Intl.DateTimeFormat("de-DE", {
       weekday: "long",
@@ -179,7 +202,7 @@ export function DayCalendar({ date, onDateChange }: DayCalendarProps) {
 
       {/* ── Calendar grid ───────────────────────────────────────── */}
       <div
-        ref={scrollerRef}
+        ref={attachScroller}
         className="flex-1 min-h-0 overflow-auto rounded-lg bg-[var(--color-surface-container-lowest)]"
         style={{ boxShadow: "var(--shadow-ambient)" }}
       >
@@ -194,7 +217,12 @@ export function DayCalendar({ date, onDateChange }: DayCalendarProps) {
             {/* ── Day header ───────────────────────────────────── */}
             <div className="grid grid-cols-[60px_minmax(0,1fr)] border-b border-[var(--color-surface-container)] sticky top-0 bg-[var(--color-surface-container-lowest)] z-30">
               <div className="sticky left-0 bg-[var(--color-surface-container-lowest)] border-r border-[var(--color-surface-container)]" />
-              <div className="text-center py-2">
+              {/* The day's header stays in the visible part when the grid is
+                  wider than the screen and scrolls sideways (S2CK-03). */}
+              <div
+                className="text-center py-2 sticky"
+                style={{ left: TIME_COLUMN, width: gridMinWidth ? available : undefined }}
+              >
                 <p
                   className={cn(
                     "text-[10px] font-bold uppercase tracking-[0.06em]",

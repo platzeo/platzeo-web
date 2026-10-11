@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { localDateStr, cn } from "@/lib/utils";
@@ -16,10 +16,12 @@ import {
   TIME_COLUMN,
   gridHeight,
   isDrawn,
+  openingMinute,
   placeDay,
   useClosures,
   useElementWidth,
   useGridScale,
+  useOpenAtMinute,
   useRestaurantMinute,
   type CalendarReservation,
   type CalendarShift,
@@ -73,6 +75,8 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const loadedRange = useRef("");
+  // The range whose answer is on screen; the grid opens at its hour once.
+  const [shownFrom, setShownFrom] = useState("");
   // Days entered as closed (a holiday, the company holiday).
   const closures = useClosures();
 
@@ -103,6 +107,7 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
         setReservations(data.reservations || []);
         setShifts(data.shifts || []);
         loadedRange.current = `${from}|${to}`;
+        setShownFrom(from);
         setLoadError(null);
       })
       .catch((err) => {
@@ -175,6 +180,24 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
   const [scrollerRef, scrollerWidth] = useElementWidth<HTMLDivElement>();
   const columnWidth = (Math.max(scrollerWidth, GRID_MIN_WIDTH) - TIME_COLUMN) / 7;
 
+  // Open at now in the current week, at the week's first opening hour otherwise.
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  const attachScroller = useCallback(
+    (el: HTMLDivElement | null) => {
+      scrollerRef(el);
+      setScroller(el);
+    },
+    [scrollerRef],
+  );
+  const ready = !loading && !loadError && shownFrom === from;
+  useOpenAtMinute(
+    scroller,
+    from,
+    ready ? openingMinute({ isToday: todayStr >= from && todayStr <= to, nowMinute, shifts }) : null,
+    axis,
+    scale,
+  );
+
   // Week/month label
   const { weekLabel, weekLabelShort } = useMemo(() => {
     const d = weekDates[0];
@@ -212,7 +235,7 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
 
       {/* ── Calendar grid ───────────────────────────────────────── */}
       <div
-        ref={scrollerRef}
+        ref={attachScroller}
         className="flex-1 min-h-0 overflow-auto rounded-lg bg-[var(--color-surface-container-lowest)]"
         style={{ boxShadow: "var(--shadow-ambient)" }}
       >
