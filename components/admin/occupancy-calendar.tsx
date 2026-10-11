@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { localDateStr, cn } from "@/lib/utils";
@@ -20,7 +20,9 @@ import {
   type CalendarReservation,
   type CalendarShift,
   CalendarLoadError,
+  useElementWidth,
 } from "@/components/admin/calendar-parts";
+import { stackLanes } from "@/lib/occupancy-lanes";
 import { adminErrorMessage } from "@/lib/admin-errors";
 
 type OccReservation = CalendarReservation;
@@ -372,6 +374,12 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
   const HOUR_MIN_WIDTH = 40;
   const trackMinWidth =
     range === "month" ? 900 : range === "day" ? Math.max(640, 88 + (endHour - startHour) * HOUR_MIN_WIDTH) : 640;
+  // The width the bars are drawn in, for telling which marks would cover
+  // each other (stackLanes). Before the first measurement: the least it gets.
+  const [timelineRef, timelineWidth] = useElementWidth<HTMLDivElement>();
+  const trackPx = Math.max(timelineWidth, trackMinWidth) - 88;
+  // In the week and the month a visit is a mark of at least 8 px (min-w-2).
+  const MARK_MIN_PX = range === "day" ? 0 : 8;
 
   const isToday = range === "day" && fromStr === todayStr;
   const summary =
@@ -510,7 +518,7 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
               </div>
             ) : (
               <div className="rounded-lg bg-[var(--color-surface-container-low)] p-3 sm:p-4 overflow-x-auto">
-                <div style={{ minWidth: trackMinWidth }}>
+                <div ref={timelineRef} style={{ minWidth: trackMinWidth }}>
                   {/* X-axis header */}
                   <div className="grid grid-cols-[88px_minmax(0,1fr)] mb-2">
                     <div className="sticky left-0 z-10 bg-[var(--color-surface-container-low)]" />
@@ -538,6 +546,23 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
                     ].map((t) => {
                       const list = resByTable.get(t.id) || [];
                       const spans = spansByTable.get(t.id);
+                      const bars = new Map<string, { leftPct: number; widthPct: number }>();
+                      for (const r of list) {
+                        const span = spans?.get(r.id);
+                        const bar = span ? reservationBar(r, span) : null;
+                        if (bar) bars.set(r.id, bar);
+                      }
+                      // Marks that would cover each other are stacked in lanes:
+                      // parties without a table at the same time, and visits
+                      // close together in the week and the month (AO2-08).
+                      const lanes = stackLanes(
+                        [...bars].map(([id, bar]) => ({
+                          id,
+                          start: (bar.leftPct / 100) * trackPx,
+                          end: ((bar.leftPct + bar.widthPct) / 100) * trackPx,
+                        })),
+                        MARK_MIN_PX,
+                      );
                       return (
                         <div
                           key={t.id}
@@ -549,8 +574,11 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
                           >
                             <span className="truncate">{t.name}</span>
                           </div>
-                          {/* 24 px a row with a mouse, 44 px where a finger does the pointing. */}
-                          <div className="relative isolate overflow-hidden h-6 pointer-coarse:h-11 rounded-sm bg-[var(--color-surface-container)]/60">
+                          {/* 24 px a lane with a mouse, 44 px where a finger does the pointing. */}
+                          <div
+                            className="relative isolate overflow-hidden h-[calc(var(--lanes)*1.5rem)] pointer-coarse:h-[calc(var(--lanes)*2.75rem)] rounded-sm bg-[var(--color-surface-container)]/60"
+                            style={{ "--lanes": lanes.count } as CSSProperties}
+                          >
                             {/* Grid lines */}
                             {gridLines.map((leftPct, i) => (
                               <span
@@ -562,8 +590,9 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
                             {/* Reservations */}
                             {list.map((r) => {
                               const span = spans?.get(r.id);
-                              const bar = span ? reservationBar(r, span) : null;
+                              const bar = bars.get(r.id);
                               if (!span || !bar) return null;
+                              const lane = lanes.laneOf.get(r.id) ?? 0;
                               const tables = tableLabel(r);
                               const combined = tablesOf(r).length > 1;
                               const time = (r.time || "").slice(0, 5);
@@ -599,13 +628,20 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
                                   // screen a narrow one also takes taps 18 px to its left
                                   // and right, underneath every other bar of the row.
                                   className={cn(
-                                    "absolute top-0 bottom-0 rounded-sm transition-opacity hover:opacity-80 cursor-pointer flex items-center",
+                                    "absolute rounded-sm transition-opacity hover:opacity-80 cursor-pointer flex items-center",
+                                    lanes.count === 1 && "top-0 bottom-0",
                                     "pointer-coarse:before:absolute pointer-coarse:before:inset-y-0 pointer-coarse:before:-inset-x-[18px] pointer-coarse:before:-z-10 pointer-coarse:before:content-['']",
                                     range !== "day" && "min-w-2",
                                   )}
                                   style={{
                                     left: `${bar.leftPct}%`,
                                     width: `${bar.widthPct}%`,
+                                    ...(lanes.count > 1
+                                      ? {
+                                          top: `calc(${lane} * 100% / ${lanes.count} + 1px)`,
+                                          height: `calc(100% / ${lanes.count} - 2px)`,
+                                        }
+                                      : {}),
                                     backgroundColor: statusColor[r.status],
                                   }}
                                 >

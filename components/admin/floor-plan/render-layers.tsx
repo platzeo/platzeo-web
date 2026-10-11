@@ -510,10 +510,16 @@ function TableToken({
   // A party that has overstayed gets them larger and in the error colour, on
   // a table whose border says the same.
   const overtime = isOvertime(timer);
+  // The text stays upright on a turned table (AO2-08): it is laid out in the
+  // box as it appears on screen, which a quarter turn makes h wide and w high.
+  const turn = (((table.rotation ?? 0) % 360) + 360) % 360;
+  const sideways = Math.round(turn / 90) % 2 === 1;
+  const visW = sideways ? hPx : wPx;
+  const visH = sideways ? wPx : hPx;
   const subText = timer ? timerBadgeText(timer) : `${table.minCapacity}–${table.maxCapacity}P`;
   const text = tokenTextLayout({
-    wPx,
-    hPx,
+    wPx: visW,
+    hPx: visH,
     round: isRound,
     subLength: subText.length,
     timer: timer ? (overtime ? "overtime" : "running") : "none",
@@ -545,18 +551,32 @@ function TableToken({
     () => (showSeats ? getSeatPositions(table, wPx, hPx) : []),
     [showSeats, table, wPx, hPx],
   );
-  // Minutes below the table stand clear of the chairs on that side. Where
-  // the next table (or its chairs) is in the way, they are left out: the
-  // name stays, and the border still says that the time is over.
-  const belowTop = Math.max(hPx + 3, ...seats.filter((s) => s.y > hPx).map((s) => s.y + 6));
+  // Minutes below the table (below as seen on screen) stand clear of the
+  // chairs on that side. Where the next table (or its chairs) is in the way,
+  // they are left out: the name stays, and the border still says that the
+  // time is over.
+  const turnRad = (turn * Math.PI) / 180;
+  const seatDrops = seats
+    .map((s) => (s.x - wPx / 2) * Math.sin(turnRad) + (s.y - hPx / 2) * Math.cos(turnRad))
+    .filter((dy) => dy > visH / 2 + 0.5);
+  const belowTop = Math.max(visH + 3, ...seatDrops.map((dy) => visH / 2 + dy + 6));
+  const wWorld = sideways ? h : w;
+  const hWorld = sideways ? w : h;
+  const upright: Footprint = {
+    x: table.posX! + w / 2 - wWorld / 2,
+    y: table.posY! + h / 2 - hWorld / 2,
+    w: wWorld,
+    h: hWorld,
+    rotation: 0,
+  };
   const subPlace =
     timer &&
     text.sub === "below" &&
     !labelClearOf(
-      pointBelow({ x: table.posX!, y: table.posY!, w, h, rotation: table.rotation }, (belowTop - hPx + text.subSize / 2) / zoom),
+      pointBelow(upright, (belowTop - visH + text.subSize / 2) / zoom),
       subTextWidth(subText.length, text.subSize) / zoom,
       text.subSize / zoom,
-      table.rotation ?? 0,
+      0,
       others.filter((o) => o.id !== table.id),
       (showSeats ? 10 : 2) / zoom,
     )
@@ -594,11 +614,16 @@ function TableToken({
         )}
         style={{
           backgroundColor: colors.bg,
+          // Overtime keeps the red border; a blocked table gets a neutral
+          // dashed one, so the two no longer look alike (AO2-08).
           borderColor: isSelected
             ? "var(--color-primary)"
             : overtime
               ? "var(--color-error)"
-              : colors.border,
+              : table.status === "maintenance"
+                ? "var(--color-outline)"
+                : colors.border,
+          borderStyle: table.status === "maintenance" && !isSelected && !overtime ? "dashed" : "solid",
           boxShadow: isSelected
             ? "0 0 0 2px var(--color-primary)"
             : "var(--shadow-ambient)",
@@ -646,6 +671,18 @@ function TableToken({
             )}
           </svg>
         )}
+        {/* Upright on screen whatever the turn of the table. */}
+        <div
+          className="absolute flex flex-col items-center justify-center"
+          style={{
+            left: (wPx - 4 - visW) / 2,
+            top: (hPx - 4 - visH) / 2,
+            width: visW,
+            height: visH,
+            transform: turn ? `rotate(${-turn}deg)` : undefined,
+          }}
+          data-token-text
+        >
         <p
           className="font-display font-semibold text-[var(--color-on-surface)] leading-none text-center px-1"
           style={{ fontSize }}
@@ -663,8 +700,8 @@ function TableToken({
                 ? {
                     fontSize: text.subSize,
                     color: timerAccent,
-                    // Measured from inside the border.
-                    top: belowTop - 2,
+                    // Measured from the top of the table as seen on screen.
+                    top: belowTop,
                     // Keeps the figures readable on grid lines and walls.
                     textShadow: "0 0 2px var(--color-surface-dim), 0 0 2px var(--color-surface-dim), 0 0 3px var(--color-surface-dim)",
                   }
@@ -684,6 +721,7 @@ function TableToken({
             {subText}
           </p>
         )}
+        </div>
         {/* The border and the fill carry the status too; on a table under
             26 px the dot would only sit on the name. */}
         {Math.min(wPx, hPx) >= 26 && (
