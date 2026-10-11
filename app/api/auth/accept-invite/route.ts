@@ -152,9 +152,11 @@ export async function POST(request: Request) {
     },
   );
 
-  // The page signs in with it, so nobody types the new password twice.
+  // The page signs in with it, so nobody types the new password twice. The
+  // address is for the login form, should that sign-in fail (M-038): the
+  // caller holds the link from that mailbox and just set the password.
   const ticket = await issueLoginTicket(user.id);
-  return Response.json({ message: "Konto erfolgreich aktiviert.", ticket });
+  return Response.json({ message: "Konto erfolgreich aktiviert.", ticket, email: user.email });
 }
 
 /**

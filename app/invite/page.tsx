@@ -93,6 +93,9 @@ function InvitePageInner() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
+  // The address of the account, once the password is set: the login form is
+  // filled with it if the sign-in with the ticket fails (M-038).
+  const [loginHref, setLoginHref] = useState("/login");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [renew, setRenew] = useState<"idle" | "busy" | "sent">("idle");
   const [renewError, setRenewError] = useState("");
@@ -159,6 +162,8 @@ function InvitePageInner() {
         return;
       }
 
+      const href = typeof data.email === "string" && data.email ? `/login?email=${encodeURIComponent(data.email)}` : "/login";
+      setLoginHref(href);
       setSuccess(true);
       // Straight in with the ticket; only if that fails, the login form.
       if (await signInWithTicket(data.ticket)) {
@@ -166,7 +171,7 @@ function InvitePageInner() {
         return;
       }
       setTimeout(() => {
-        router.push("/login");
+        router.push(href);
       }, 3000);
     } catch {
       setError("Ein Fehler ist aufgetreten. Bitte versuchen Sie es erneut.");
@@ -251,7 +256,7 @@ function InvitePageInner() {
           <AuthMessage tone="info">
             Ihr Konto ist aktiviert. Sie werden angemeldet …
           </AuthMessage>
-          <Link href="/login" className={authLinkClass}>
+          <Link href={loginHref} className={authLinkClass}>
             Jetzt anmelden
           </Link>
         </div>

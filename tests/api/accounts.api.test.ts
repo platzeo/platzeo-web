@@ -368,6 +368,8 @@ describe("activation and reset links", () => {
     const invite = await token(person.user.id, "invite");
     const accept = await request("/api/auth/accept-invite", { json: { token: invite, password: "Erstes-Passwort-2026" } });
     expect(accept.status, accept.body).toBe(200);
+    // For the login form, should the sign-in with the ticket fail (M-038).
+    expect(accept.json<{ email: string }>().email).toBe(person.email.toLowerCase());
     expect((await signIn(person.email, "Erstes-Passwort-2026")).signedIn).toBe(true);
 
     const again = await check(invite);
