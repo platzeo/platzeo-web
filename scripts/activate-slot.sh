@@ -97,7 +97,10 @@ upstream platzeo_app {
     server [::1]:$NEW;
 }
 EOF
-if ! nginx -t -q; then
+# nginx -t warns about other sites on this VM on every run; its output is
+# only shown when the test fails.
+if ! NGINX_TEST=$(nginx -t 2>&1); then
+  echo "$NGINX_TEST" >&2
   echo "  nginx -t failed; the upstream is put back and the old slot stays live" >&2
   mv "$UPSTREAM.prev" "$UPSTREAM"
   systemctl stop "platzeo@$NEW" || true
@@ -115,6 +118,10 @@ if [ -n "$OLD" ]; then
   systemctl disable -q "platzeo@$OLD" || true
   echo "  Letting requests on platzeo@$OLD finish (${DRAIN_SECONDS}s) ..."
   sleep "$DRAIN_SECONDS"
-  systemctl stop "platzeo@$OLD"
+  # next start waits for open event streams before it exits on SIGTERM, so
+  # systemd usually kills it after TimeoutStopSec. nginx no longer sends it
+  # anything by then; the "failed" state that leaves is cleared.
+  systemctl stop "platzeo@$OLD" || true
+  systemctl reset-failed "platzeo@$OLD" 2>/dev/null || true
   echo "  platzeo@$OLD stopped"
 fi
