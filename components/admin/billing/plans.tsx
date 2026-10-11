@@ -301,6 +301,11 @@ function PlanRow({
 }) {
   const isCurrent = current === plan.id;
   const isPending = o.pendingPlan?.id === plan.id;
+  // During the trial no plan is booked, but the organisation is on one: the
+  // one picked on the pricing page at signup, or Starter without a pick. The
+  // sign-up stores no difference, so the label says what is true of both
+  // (BU-011).
+  const isNoted = !current && o.status === "trialing" && o.plan.id === plan.id;
   const action = !current
     ? `${plan.name} buchen`
     : isCurrent
@@ -310,13 +315,19 @@ function PlanRow({
       : isPending
         ? null
         : `Zu ${plan.name} wechseln`;
-  const note = isCurrent ? "Ihr Tarif" : isPending ? `ab ${formatDate(o.pendingPlan?.from)}` : null;
+  const note = isCurrent
+    ? "Ihr Tarif"
+    : isPending
+      ? `ab ${formatDate(o.pendingPlan?.from)}`
+      : isNoted
+        ? "Für Ihre Organisation vorgemerkt"
+        : null;
 
   return (
     <li
       className={cn(
         "rounded-lg px-3 py-3 sm:px-4",
-        (isCurrent || open) && "bg-[var(--color-surface-container-low)]",
+        (isCurrent || isNoted || open) && "bg-[var(--color-surface-container-low)]",
       )}
     >
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
@@ -331,7 +342,7 @@ function PlanRow({
         </div>
         {note && <p className="text-sm font-medium text-[var(--color-primary)]">{note}</p>}
         {canManage && action && !open && (
-          <Button variant="secondary" size="sm" onClick={onOpen}>
+          <Button variant={isNoted ? "primary" : "secondary"} size="sm" onClick={onOpen}>
             {action}
           </Button>
         )}
