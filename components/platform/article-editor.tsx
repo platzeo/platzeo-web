@@ -201,7 +201,7 @@ export function ArticleEditor({
 
   return (
     <div className="flex-1 flex flex-col">
-      <header className="pl-14 pr-4 md:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)] flex items-center justify-between gap-4">
+      <header className="px-4 md:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)] flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
           <Link
             href="/platform/documentation"

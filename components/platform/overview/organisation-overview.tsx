@@ -569,7 +569,7 @@ function Team({
 function Shell({ subtitle, children }: { subtitle?: string; children: React.ReactNode }) {
   return (
     <div className="flex-1 flex flex-col">
-      <header className="pl-16 pr-4 md:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
+      <header className="px-4 md:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
         <h1 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">Übersicht</h1>
         {subtitle && (
           <p className="mt-0.5 text-xs text-[var(--color-on-surface-variant)] break-words">{subtitle}</p>

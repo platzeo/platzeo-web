@@ -220,7 +220,7 @@ export default function NewRestaurantPage() {
 
   return (
     <div className="flex-1 flex flex-col">
-      <header className="flex items-center gap-4 pl-14 pr-4 md:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
+      <header className="flex items-center gap-4 px-4 md:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
         <Link
           href="/platform/restaurants"
           className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"

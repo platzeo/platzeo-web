@@ -461,7 +461,7 @@ export default function UsersPage() {
 
   return (
     <div className="flex-1 flex flex-col min-w-0">
-      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 pl-14 pr-4 md:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 md:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
         <div className="min-w-0">
           <h1 className="font-display text-lg sm:text-xl font-semibold text-[var(--color-on-surface)]">Nutzer</h1>
           <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">

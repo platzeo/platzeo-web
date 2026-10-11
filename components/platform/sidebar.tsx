@@ -15,7 +15,6 @@ import {
   ExternalLink,
   LogOut,
   X,
-  Menu,
   BookOpen,
   History,
   type LucideIcon,
@@ -24,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { useAccess } from "@/components/access-provider";
 import { PLATFORM_NAV, mayOpen } from "@/lib/permissions/navigation";
 import { NAVIGATION_HELD_EVENT } from "@/lib/use-unsaved-changes";
+import { OPEN_PLATFORM_MENU_EVENT } from "@/components/platform/mobile-bar";
 
 // Entries, labels and the permission each needs come from
 // lib/permissions/navigation.ts; this file only adds the icons.
@@ -49,6 +49,13 @@ export function PlatformSidebar() {
     (entry) => ({ ...entry, icon: NAV_ICONS[entry.href] ?? Store }),
   );
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // The menu button lives in the bar at the top of the page on a phone
+  // (components/platform/mobile-bar.tsx).
+  useEffect(() => {
+    const openMenu = () => setSidebarOpen(true);
+    window.addEventListener(OPEN_PLATFORM_MENU_EVENT, openMenu);
+    return () => window.removeEventListener(OPEN_PLATFORM_MENU_EVENT, openMenu);
+  }, []);
   // A form with unsaved changes holds a click on a link back and asks first.
   // The link's own handler never runs then: close the menu here, or it stays
   // open over the question and the form (S2PP-2).
@@ -61,16 +68,6 @@ export function PlatformSidebar() {
 
   return (
     <>
-      {/* Mobile hamburger - rendered as part of the page flow */}
-      <button
-        type="button"
-        aria-label="Menü öffnen"
-        onClick={() => setSidebarOpen(true)}
-        className="fixed top-4 left-4 z-30 w-10 h-10 rounded-md flex items-center justify-center bg-[var(--color-inverse-surface)] text-[var(--color-inverse-on-surface)] shadow-lg md:hidden"
-      >
-        <Menu className="w-5 h-5" />
-      </button>
-
       {/* Mobile backdrop */}
       {sidebarOpen && (
         <div

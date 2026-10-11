@@ -386,7 +386,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
 
   return (
     <div className="flex-1 flex flex-col min-w-0">
-      <header className="pl-14 pr-4 md:px-8 pt-4 sm:pt-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
+      <header className="px-4 md:px-8 pt-4 sm:pt-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
           <div className="flex min-w-0 items-start gap-2">
             <Link
