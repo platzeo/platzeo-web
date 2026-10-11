@@ -21,7 +21,8 @@
  *                                    log in as every seeded user and load every booking page
  *
  * Add `--db platzeo_test` to migrate / drift / seed / psql / staff-link to
- * target the test database instead of platzeo_local.
+ * target the test database instead of platzeo_local. staff-link also takes
+ * the copies platzeo_audit<anything> and s3_<name>.
  */
 import { spawnSync, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -41,8 +42,12 @@ const args = process.argv.slice(2);
 const task = args[0];
 const dbFlag = args.indexOf("--db");
 const database = dbFlag >= 0 ? args[dbFlag + 1] : "platzeo_local";
-if (!LOCAL_DATABASES.includes(database)) {
-  fail(`--db must be one of: ${LOCAL_DATABASES.join(", ")}`);
+// staff-link only adds a login token, so it may also use a copy of the audit
+// world (platzeo_audit2, s3_<name>) in the same local container.
+const SCRATCH_DATABASE = /^(platzeo_audit[a-z0-9_]*|s3_[a-z0-9_]+)$/;
+const scratchAllowed = task === "staff-link" && SCRATCH_DATABASE.test(database ?? "");
+if (!LOCAL_DATABASES.includes(database) && !scratchAllowed) {
+  fail(`--db must be one of: ${LOCAL_DATABASES.join(", ")}${task === "staff-link" ? ", platzeo_audit*, s3_*" : ""}`);
 }
 // What a task passes on to its script: everything after the task name,
 // without the --db flag that is handled here.

@@ -48,8 +48,9 @@ async function main() {
   if (!Number.isFinite(minutes) || minutes <= 0) fail("--minutes must be a positive number");
   if (userEmail && deviceArg) fail("Use either --user or --device: a device token always belongs to the device's user.");
 
-  // Same rule as the seed: local docker databases only.
-  const check = checkLocalDatabaseUrl(process.env.DATABASE_URL, "1");
+  // Local docker databases only, like the seed; copies of the audit world
+  // (platzeo_audit2, s3_<name>) are allowed too because only a token is added.
+  const check = checkLocalDatabaseUrl(process.env.DATABASE_URL, "1", { allowScratch: true });
   if (!check.ok) fail(`Refusing to run: ${check.reason}. Use: node scripts/local.mjs staff-link <slug>`);
 
   const client = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} });
