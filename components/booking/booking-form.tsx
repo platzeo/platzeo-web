@@ -1321,8 +1321,11 @@ export function BookingForm({
             ].map(({ label, value }, i) => (
               // Both sides may wrap, also inside a word: a long field label or
               // an address without spaces used to push the row out of the box.
+              // The label does not shrink below its own width (up to 45%):
+              // next to a long address "E-Mail" broke into single letters
+              // (S2FP-1). Only a label wider than that wraps.
               <div key={`${i}-${label}`} className="flex justify-between gap-4 text-sm">
-                <span className="text-[var(--color-on-surface-variant)] max-w-[45%] [overflow-wrap:anywhere]">{label}</span>
+                <span className="text-[var(--color-on-surface-variant)] shrink-0 max-w-[45%] [overflow-wrap:anywhere]">{label}</span>
                 <span className="text-[var(--color-on-surface)] font-medium text-right min-w-0 [overflow-wrap:anywhere]">{value}</span>
               </div>
             ))}
