@@ -161,6 +161,13 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  async redirects() {
+    return [
+      // The status page lives on its own server (repository
+      // rathlinus/platzeo-status), so it stays up when this app does not.
+      { source: "/status", destination: "https://status.platzeo.de/", permanent: false },
+    ];
+  },
   async rewrites() {
     return [
       // Salvage passes issued before the webServiceURL fix: they baked in

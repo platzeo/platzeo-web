@@ -8,7 +8,7 @@ const columns = [
       { label: "Features", href: "/features" },
       { label: "Integrationen", href: "/integrationen" },
       { label: "Preise", href: "/preise" },
-      { label: "Status", href: "/status" },
+      { label: "Status", href: "https://status.platzeo.de/" },
     ],
   },
   {

@@ -17,7 +17,6 @@ const SITE_PAGES = [
   "/wordpress-plugin",
   "/support",
   "/ueber-uns",
-  "/status",
   "/agb",
   "/datenschutz",
   "/impressum",
@@ -408,15 +407,10 @@ test("home, features and support agree with the plans and with what is built", a
 
 // ── Pages that say what is, not what is planned ──────────────────────
 
-test("the status page reports what the health check answers", async ({ page }) => {
-  await page.goto("/status");
-  await expect(page.getByRole("heading", { name: "platzeo.de ist erreichbar." })).toBeVisible();
-  await expect(page.getByText(/Server und Datenbank haben um \d\d:\d\d Uhr geantwortet/)).toBeVisible();
-
-  // When the check fails, the page says so instead of staying green.
-  await page.route("**/api/health", (route) => route.fulfill({ status: 503, json: { ok: false } }));
-  await page.getByRole("button", { name: "Erneut prüfen" }).click();
-  await expect(page.getByRole("heading", { name: "platzeo.de antwortet gerade nicht." })).toBeVisible();
+test("the old status address sends visitors to status.platzeo.de", async ({ page }) => {
+  const res = await page.request.get("/status", { maxRedirects: 0 });
+  expect(res.status()).toBe(307);
+  expect(res.headers()["location"]).toBe("https://status.platzeo.de/");
 });
 
 test("the privacy page describes what the product does with personal data", async ({ page }) => {

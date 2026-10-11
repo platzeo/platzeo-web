@@ -37,9 +37,9 @@ const channels = [
   },
   {
     title: "Status",
-    description: "Prüft live, ob platzeo.de gerade erreichbar ist.",
-    href: "/status",
-    cta: "Status prüfen",
+    description: "Zeigt, ob Website, Buchungsseiten, API und Mailversand gerade laufen, mit Antwortzeiten und den Störungen der letzten Wochen.",
+    href: "https://status.platzeo.de/",
+    cta: "Zum Systemstatus",
   },
 ];
 

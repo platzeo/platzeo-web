@@ -19,7 +19,6 @@ export const SITEMAP_PAGES = [
   "/api-referenz",
   "/dokumentation",
   "/support",
-  "/status",
   "/ueber-uns",
   // The sign-up form is the page the site sends everybody to: it is meant
   // to be found, unlike the forms for people who already have an account.
