@@ -30,6 +30,9 @@ const guestUpdateSchema = z.object({
   email: z.string().trim().toLowerCase().max(255).optional(),
   phone: z.string().trim().max(50).optional(),
   notes: z.string().max(5000).nullable().optional(),
+  // Withdrawing the newsletter consent on the guest's word (MF-13). Staff
+  // cannot give it: a consent comes from the guest's own tick.
+  marketingConsent: z.literal(false).optional(),
 });
 
 const FIELD_MESSAGES: Record<string, string> = {
@@ -38,6 +41,7 @@ const FIELD_MESSAGES: Record<string, string> = {
   email: "Bitte geben Sie eine gültige E-Mail-Adresse ein.",
   phone: "Die Telefonnummer ist zu lang (höchstens 50 Zeichen).",
   notes: "Die Notiz ist zu lang (höchstens 5000 Zeichen).",
+  marketingConsent: "Der Newsletter kann hier nur abbestellt werden.",
 };
 
 function invalid(field: string, message = FIELD_MESSAGES[field] ?? "Die Angaben sind unvollständig oder ungültig."): Response {
@@ -209,6 +213,7 @@ export async function PUT(
       email: guests.email,
       phone: guests.phone,
       notes: guests.notes,
+      marketingConsent: guests.marketingConsent,
     })
     .from(guests)
     .where(and(eq(guests.id, id), eq(guests.restaurantId, ctx.restaurantId)))
@@ -219,8 +224,12 @@ export async function PUT(
     return notFound("Gast nicht gefunden");
   }
 
-  const { email: givenEmail, ...fields } = parsed.data;
+  const { email: givenEmail, marketingConsent: newsletter, ...fields } = parsed.data;
   const changes: Partial<typeof guests.$inferInsert> = { ...fields };
+  // Withdrawn: the consent goes with its time and sentence (MF-13).
+  if (newsletter === false) {
+    Object.assign(changes, { marketingConsent: false, marketingConsentAt: null, marketingConsentText: null });
+  }
 
   // The address. A guest without one is stored with a placeholder, which the
   // admin shows as empty: an empty field then means "still none".
@@ -295,7 +304,7 @@ export async function PUT(
   await recordEvent(ctx, {
     action: "guest.updated",
     entity: { type: "guest", id: updated.id, label: shortGuestName(updated) },
-    changes: touched(existing, updated, ["firstName", "lastName", "email", "phone", "notes"]),
+    changes: touched(existing, updated, ["firstName", "lastName", "email", "phone", "notes", "marketingConsent"]),
   });
 
   dispatchWebhook({

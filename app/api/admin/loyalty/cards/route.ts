@@ -11,6 +11,7 @@ import {
 } from "@/lib/loyalty/card-list";
 import { unreadableBodyResponse, validationResponse } from "@/lib/loyalty/messages";
 import { loyaltyWriteErrorResponse } from "@/lib/loyalty/write-guards";
+import { STAFF_LOYALTY_CONSENT_TEXT } from "@/lib/consent-text";
 import { z } from "zod";
 
 const LIST_OVERRIDES = {
@@ -136,6 +137,7 @@ export async function POST(req: Request) {
       lastName: parsed.data.lastName,
       phone: parsed.data.phone,
       consent: true, // staff-issued; staff confirms consent on the form
+      consentText: STAFF_LOYALTY_CONSENT_TEXT,
       initialStamps: parsed.data.initialStamps,
       initialPoints: parsed.data.initialPoints,
       expiresAt,

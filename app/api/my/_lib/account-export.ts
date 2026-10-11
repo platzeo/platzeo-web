@@ -106,6 +106,8 @@ function restaurantBlockEn(data: GuestExport) {
       email: displayEmail(g.email),
       phone: g.phone ?? "",
       newsletter: g.marketingConsent,
+      newsletterConsentGivenAt: iso(g.marketingConsentAt),
+      newsletterConsentText: g.marketingConsentText ?? "",
       guestAccount: g.hasAccount,
       createdAt: iso(g.createdAt),
       updatedAt: iso(g.updatedAt),
@@ -133,6 +135,8 @@ function restaurantBlockEn(data: GuestExport) {
       issuedAt: iso(c.issuedAt),
       lastUsedAt: iso(c.lastUsedAt),
       validUntil: iso(c.expiresAt),
+      consentGivenAt: iso(c.consentAt),
+      consentText: c.consentText ?? "",
       bookings: c.transactions.map((t) => ({
         time: iso(t.createdAt),
         type: word(TRANSACTION_TYPE_EN, t.type),

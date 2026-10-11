@@ -8,6 +8,7 @@ import { loyaltyAccessFor } from "@/lib/loyalty/access";
 import { sendCardMail } from "@/lib/loyalty/card-mail";
 import { getLoyaltyStrings, resolveGuestLang } from "@/lib/loyalty/guest-i18n";
 import { issueCard } from "@/lib/loyalty/issuance";
+import { loyaltyConsentText } from "@/lib/consent-text";
 import { z } from "zod";
 
 const bodySchema = z.object({
@@ -79,6 +80,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
       active: loyaltyPrograms.active,
       signupPublic: loyaltyPrograms.signupPublic,
       signupRequirePhone: loyaltyPrograms.signupRequirePhone,
+      signupConsentText: loyaltyPrograms.signupConsentText,
     })
     .from(loyaltyPrograms)
     .where(eq(loyaltyPrograms.restaurantId, restaurant.id))
@@ -115,6 +117,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
       lastName: parsed.data.lastName,
       phone: parsed.data.phone,
       consent: true, // the guest ticked the box themselves
+      // The sentence next to the box, in the page's language (the restaurant's).
+      consentText: loyaltyConsentText(program.signupConsentText, resolveGuestLang(restaurant.bookingLanguage)),
       by: "guest", // records loyalty.card.signup when the card is new
     });
 

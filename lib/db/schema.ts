@@ -527,6 +527,9 @@ export const guests = pgTable(
     phone: varchar("phone", { length: 50 }).default(""),
     notes: text("notes"),
     marketingConsent: boolean("marketing_consent").notNull().default(false),
+    /** When the newsletter consent was given and the sentence shown with it (0069); NULL for older consents. */
+    marketingConsentAt: timestamp("marketing_consent_at", { withTimezone: true }),
+    marketingConsentText: text("marketing_consent_text"),
     noShowCount: integer("no_show_count").notNull().default(0),
     accountId: uuid("account_id").references(() => guestAccounts.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -1687,6 +1690,9 @@ export const loyaltyCards = pgTable(
     appleSerialNumber: varchar("apple_serial_number", { length: 64 }),
     googleObjectId: varchar("google_object_id", { length: 200 }),
     adminNotes: text("admin_notes"),
+    /** When the guest agreed to the card and the sentence agreed to (0069); NULL for older cards. */
+    consentAt: timestamp("consent_at", { withTimezone: true }),
+    consentText: text("consent_text"),
     issuedAt: timestamp("issued_at", { withTimezone: true }).notNull().defaultNow(),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     expiresAt: timestamp("expires_at", { withTimezone: true }),

@@ -137,6 +137,11 @@ export interface IssueCardInput {
    * admin-initiated issuance where the guest didn't personally click submit.
    */
   consent: boolean;
+  /**
+   * The sentence the consent was given to, stored on a new card with the
+   * moment (lib/consent-text.ts, migration 0069).
+   */
+  consentText?: string | null;
   /** Head-start stamps / points to set on the new card. */
   initialStamps?: number;
   initialPoints?: number;
@@ -283,6 +288,8 @@ export async function issueCard(input: IssueCardInput): Promise<IssuedCard> {
         stampCount,
         pointsBalance,
         adminNotes: input.adminNotes ?? null,
+        consentAt: new Date(),
+        consentText: input.consentText ?? null,
       })
       .onConflictDoNothing({ target: [loyaltyCards.programId, loyaltyCards.guestId] })
       .returning();

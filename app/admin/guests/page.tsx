@@ -200,6 +200,70 @@ function NewsletterWish({ at }: { at: string | null }) {
   );
 }
 
+/**
+ * The guest's newsletter consent: when it was given and the sentence next to
+ * the box (MF-13, migration 0069); older consents have neither on record.
+ * With `onWithdraw` staff withdraw it on the guest's word, after a second
+ * click.
+ */
+function NewsletterConsent({
+  at,
+  text,
+  onWithdraw,
+}: {
+  at: string | null;
+  text: string | null;
+  onWithdraw?: () => Promise<void>;
+}) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const moment = at
+    ? `${dayOf(at)}, ${new Date(at).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" })} Uhr`
+    : null;
+  const linkButton =
+    "inline-flex min-h-11 pointer-fine:min-h-0 items-center text-xs font-medium underline underline-offset-2 disabled:opacity-60";
+  return (
+    <div className="flex items-start gap-2 text-sm text-[var(--color-on-surface)]">
+      <Mail className="w-4 h-4 mt-0.5 text-[var(--color-status-confirmed)] flex-shrink-0" aria-hidden />
+      <div className="min-w-0">
+        <p>Newsletter abonniert{moment ? ` am ${moment}` : ""}</p>
+        <p className="text-xs text-[var(--color-on-surface-variant)] break-words">
+          {text ? `Zugestimmt mit dem Satz: „${text}“` : "Wann und mit welchem Satz zugestimmt wurde, ist nicht erfasst."}
+        </p>
+        {onWithdraw &&
+          (asking ? (
+            <p className="flex flex-wrap items-center gap-x-3 text-xs text-[var(--color-on-surface-variant)]">
+              <span>Newsletter für diesen Gast abbestellen?</span>
+              <button
+                type="button"
+                className={cn(linkButton, "text-[var(--color-error)]")}
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await onWithdraw();
+                  } finally {
+                    setBusy(false);
+                    setAsking(false);
+                  }
+                }}
+              >
+                {busy ? "Wird abbestellt…" : "Abbestellen"}
+              </button>
+              <button type="button" className={linkButton} disabled={busy} onClick={() => setAsking(false)}>
+                Abbrechen
+              </button>
+            </p>
+          ) : (
+            <button type="button" className={cn(linkButton, "text-[var(--color-on-surface-variant)]")} onClick={() => setAsking(true)}>
+              Abbestellen
+            </button>
+          ))}
+      </div>
+    </div>
+  );
+}
+
 /** A field of the profile for somebody who may look but not change. */
 function ReadOnlyField({ label, value }: { label: string; value: string }) {
   return (
@@ -411,6 +475,21 @@ export default function GuestsPage() {
     setEditDirty(true);
     setSaveError(null);
   }, []);
+
+  // The guest asked to get no more newsletter: the consent goes, with its
+  // time and sentence (MF-13).
+  async function withdrawNewsletter() {
+    if (!detail) return;
+    try {
+      await api.admin.updateGuest(detail.id, { marketingConsent: false });
+      setDetail((prev) =>
+        prev ? { ...prev, marketingConsent: false, marketingConsentAt: null, marketingConsentText: null } : null,
+      );
+      showNotice({ text: `Newsletter für ${fullName(detail)} abbestellt` });
+    } catch (err) {
+      setSaveError(adminErrorMessage(err, "Der Newsletter konnte nicht abbestellt werden."));
+    }
+  }
 
   async function saveEdit() {
     if (!detail || saving) return;
@@ -853,10 +932,11 @@ export default function GuestsPage() {
                   }}
                 />
                 {detail.marketingConsent && (
-                  <p className="flex items-center gap-2 text-sm text-[var(--color-on-surface)]">
-                    <Mail className="w-4 h-4 text-[var(--color-status-confirmed)] flex-shrink-0" aria-hidden />
-                    Newsletter abonniert
-                  </p>
+                  <NewsletterConsent
+                    at={detail.marketingConsentAt}
+                    text={detail.marketingConsentText}
+                    onWithdraw={withdrawNewsletter}
+                  />
                 )}
                 <NewsletterWish at={detail.newsletterWishAt} />
                 <Input
@@ -922,10 +1002,7 @@ export default function GuestsPage() {
                   <ReadOnlyField label="Notizen" value={detail.notes || ""} />
                 </dl>
                 {detail.marketingConsent && (
-                  <p className="flex items-center gap-2 text-sm text-[var(--color-on-surface)]">
-                    <Mail className="w-4 h-4 text-[var(--color-status-confirmed)] flex-shrink-0" aria-hidden />
-                    Newsletter abonniert
-                  </p>
+                  <NewsletterConsent at={detail.marketingConsentAt} text={detail.marketingConsentText} />
                 )}
                 <NewsletterWish at={detail.newsletterWishAt} />
                 <p className="text-xs text-[var(--color-on-surface-variant)]">

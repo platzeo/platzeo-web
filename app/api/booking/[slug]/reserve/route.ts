@@ -24,6 +24,7 @@ import { withGuestLang } from "@/lib/guest-language";
 import { matchCustomFieldAnswers } from "@/lib/booking-fields";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { recordEvent, recordReservationCreated, shortGuestName } from "@/lib/events";
+import { newsletterConsentText } from "@/lib/consent-text";
 import {
   appBaseUrl,
   clientIp,
@@ -411,6 +412,10 @@ export async function POST(
           email,
           phone,
           marketingConsent,
+          // When, and the sentence next to the box (MF-13, lib/consent-text.ts).
+          ...(marketingConsent
+            ? { marketingConsentAt: new Date(), marketingConsentText: newsletterConsentText(restaurant.newsletterLabel, lang) }
+            : {}),
         })
         .onConflictDoUpdate({
           target: [guests.restaurantId, guests.email],

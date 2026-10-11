@@ -110,6 +110,8 @@ export async function loadGuestExport(restaurantId: string, guestId: string): Pr
       phone: guest.phone,
       notes: guest.notes,
       marketingConsent: guest.marketingConsent,
+      marketingConsentAt: guest.marketingConsentAt,
+      marketingConsentText: guest.marketingConsentText,
       noShowCount: guest.noShowCount,
       hasAccount: guest.accountId !== null,
       createdAt: guest.createdAt,
@@ -142,6 +144,8 @@ export async function loadGuestExport(restaurantId: string, guestId: string): Pr
       issuedAt: card.issuedAt,
       lastUsedAt: card.lastUsedAt,
       expiresAt: card.expiresAt,
+      consentAt: card.consentAt,
+      consentText: card.consentText,
       adminNotes: card.adminNotes,
       transactions: transactionRows
         .filter((t) => t.cardId === card.id)

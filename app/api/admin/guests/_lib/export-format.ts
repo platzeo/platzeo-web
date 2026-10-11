@@ -20,6 +20,9 @@ export type GuestExport = {
     phone: string | null;
     notes: string | null;
     marketingConsent: boolean;
+    /** When the newsletter consent was given and to which sentence (0069); null for older consents. */
+    marketingConsentAt: Date | null;
+    marketingConsentText: string | null;
     noShowCount: number;
     hasAccount: boolean;
     createdAt: Date;
@@ -49,6 +52,9 @@ export type GuestExport = {
     issuedAt: Date;
     lastUsedAt: Date | null;
     expiresAt: Date | null;
+    /** When the guest agreed to the card and to which sentence (0069); null for older cards. */
+    consentAt: Date | null;
+    consentText: string | null;
     adminNotes: string | null;
     transactions: Array<{ createdAt: Date; type: string; delta: number; note: string | null }>;
   }>;
@@ -160,6 +166,8 @@ export function exportAsObject(data: GuestExport) {
       telefon: g.phone ?? "",
       notizen: g.notes ?? "",
       newsletter: g.marketingConsent,
+      newsletterZugestimmtAm: iso(g.marketingConsentAt),
+      newsletterZustimmungstext: g.marketingConsentText ?? "",
       noShows: g.noShowCount,
       gastkonto: g.hasAccount,
       angelegtAm: iso(g.createdAt),
@@ -188,6 +196,8 @@ export function exportAsObject(data: GuestExport) {
       ausgestelltAm: iso(c.issuedAt),
       zuletztGenutztAm: iso(c.lastUsedAt),
       gueltigBis: iso(c.expiresAt),
+      zugestimmtAm: iso(c.consentAt),
+      zustimmungstext: c.consentText ?? "",
       interneNotiz: c.adminNotes ?? "",
       buchungen: c.transactions.map((t) => ({
         zeitpunkt: iso(t.createdAt),
@@ -268,7 +278,7 @@ export function exportAsCsv(data: GuestExport, tz: string = DEFAULT_TIMEZONE): s
     "",
     ...section(
       "Gast",
-      ["Vorname", "Nachname", "E-Mail", "Telefon", "Notizen", "Newsletter", "No-Shows", "Gastkonto", "Angelegt am", "Geändert am"],
+      ["Vorname", "Nachname", "E-Mail", "Telefon", "Notizen", "Newsletter", "Newsletter zugestimmt am", "Newsletter-Zustimmungstext", "No-Shows", "Gastkonto", "Angelegt am", "Geändert am"],
       [[
         g.firstName,
         g.lastName,
@@ -276,6 +286,8 @@ export function exportAsCsv(data: GuestExport, tz: string = DEFAULT_TIMEZONE): s
         g.phone ?? "",
         g.notes ?? "",
         yesNo(g.marketingConsent),
+        when(g.marketingConsentAt),
+        g.marketingConsentText ?? "",
         g.noShowCount,
         yesNo(g.hasAccount),
         when(g.createdAt),
@@ -301,7 +313,7 @@ export function exportAsCsv(data: GuestExport, tz: string = DEFAULT_TIMEZONE): s
     ),
     ...section(
       "Treuekarten",
-      ["Kartennummer", "Status", "Belohnung", "Stempel", "Punkte", "Eingelöst", "Ausgestellt am", "Zuletzt genutzt am", "Gültig bis", "Interne Notiz"],
+      ["Kartennummer", "Status", "Belohnung", "Stempel", "Punkte", "Eingelöst", "Ausgestellt am", "Zuletzt genutzt am", "Gültig bis", "Zugestimmt am", "Zustimmungstext", "Interne Notiz"],
       data.loyaltyCards.map((c) => [
         c.cardNumber,
         word(CARD_STATUS, c.status),
@@ -312,6 +324,8 @@ export function exportAsCsv(data: GuestExport, tz: string = DEFAULT_TIMEZONE): s
         when(c.issuedAt),
         when(c.lastUsedAt),
         when(c.expiresAt),
+        when(c.consentAt),
+        c.consentText ?? "",
         c.adminNotes ?? "",
       ]),
     ),
