@@ -41,6 +41,7 @@ import {
   loyaltyTransactions,
   reservations,
   resourceBookings,
+  restaurants,
 } from "@/lib/db/schema";
 import { dateStrInTz } from "@/lib/dates";
 import { recordEvent } from "@/lib/events";
@@ -145,6 +146,18 @@ export type RetentionOptions = {
   maxPerRun?: number;
 };
 
+function countFor(
+  perRestaurant: Map<string, { guests: number; signups: number }>,
+  restaurantId: string,
+): { guests: number; signups: number } {
+  let entry = perRestaurant.get(restaurantId);
+  if (!entry) {
+    entry = { guests: 0, signups: 0 };
+    perRestaurant.set(restaurantId, entry);
+  }
+  return entry;
+}
+
 function errorCode(err: unknown): string {
   const e = err as { code?: string; cause?: { code?: string } } | null;
   return e?.code ?? e?.cause?.code ?? "unknown";
@@ -161,6 +174,7 @@ async function anonymiseSignupsWithoutGuest(
   now: Date,
   batchSize: number,
   budget: number,
+  perRestaurant: Map<string, { guests: number; signups: number }>,
 ): Promise<{ count: number; more: boolean }> {
   const at = sql`${cutoff.at.toISOString()}::timestamptz`;
   let count = 0;
@@ -195,8 +209,20 @@ async function anonymiseSignupsWithoutGuest(
         updatedAt: now,
       })
       .where(inArray(eventSignups.id, due))
-      .returning({ id: eventSignups.id });
+      .returning({ id: eventSignups.id, eventId: eventSignups.eventId });
     count += blanked.length;
+    if (blanked.length > 0) {
+      const eventIds = [...new Set(blanked.map((b) => b.eventId))];
+      const owners = await db
+        .select({ id: events.id, restaurantId: events.restaurantId })
+        .from(events)
+        .where(inArray(events.id, eventIds));
+      const ownerOf = new Map(owners.map((o) => [o.id, o.restaurantId]));
+      for (const b of blanked) {
+        const restaurantId = ownerOf.get(b.eventId);
+        if (restaurantId) countFor(perRestaurant, restaurantId).signups += 1;
+      }
+    }
     if (blanked.length < limit) return { count, more: false };
   }
 }
@@ -217,6 +243,7 @@ export async function runGuestRetention(
 
   const totals: AnonymisedCounts = { ...NO_COUNTS };
   const restaurantIds = new Set<string>();
+  const perRestaurant = new Map<string, { guests: number; signups: number }>();
   let anonymised = 0;
   let failed = 0;
   let looked = 0;
@@ -262,6 +289,7 @@ export async function runGuestRetention(
         if (!done) continue;
         anonymised += 1;
         restaurantIds.add(done.restaurantId);
+        countFor(perRestaurant, done.restaurantId).guests += 1;
         for (const key of Object.keys(totals) as (keyof AnonymisedCounts)[]) {
           totals[key] += done.counts[key];
         }
@@ -276,7 +304,7 @@ export async function runGuestRetention(
   }
 
   // After the guests: a signup whose guest row just went is blanked already.
-  const signups = await anonymiseSignupsWithoutGuest(cutoff, now, batchSize, maxPerRun);
+  const signups = await anonymiseSignupsWithoutGuest(cutoff, now, batchSize, maxPerRun, perRestaurant);
 
   const report: RetentionReport = {
     guests: anonymised,
@@ -299,6 +327,33 @@ export async function runGuestRetention(
       meta: { ...report, retentionMonths: GUEST_RETENTION_MONTHS },
     },
   );
+
+  // And one in the activity log of every restaurant the run touched, with
+  // that restaurant's counts only (ORG-012).
+  if (perRestaurant.size > 0) {
+    const owners = await db
+      .select({ id: restaurants.id, orgId: restaurants.orgId })
+      .from(restaurants)
+      .where(inArray(restaurants.id, [...perRestaurant.keys()]));
+    const orgOf = new Map(owners.map((o) => [o.id, o.orgId]));
+    for (const [restaurantId, counts] of perRestaurant) {
+      await recordEvent(
+        { system: "cron" },
+        {
+          action: "guest.retention",
+          restaurantId,
+          organisationId: orgOf.get(restaurantId) ?? null,
+          summary: retentionSummary(counts.guests, counts.signups),
+          meta: {
+            guests: counts.guests,
+            signupsWithoutGuest: counts.signups,
+            cutoff: cutoff.day,
+            retentionMonths: GUEST_RETENTION_MONTHS,
+          },
+        },
+      );
+    }
+  }
 
   return report;
 }

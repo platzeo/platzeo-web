@@ -313,7 +313,7 @@ describe("one run", () => {
   });
 
   it("writes one audit entry by the system, with counts and no names", async () => {
-    const entries = (await auditSince(mark)).filter((e) => e.action === "guest.retention");
+    const entries = (await auditSince(mark)).filter((e) => e.action === "guest.retention" && e.restaurantId === null);
     expect(entries).toHaveLength(1);
     const [entry] = entries;
     expect(entry).toMatchObject({
@@ -330,13 +330,32 @@ describe("one run", () => {
 
     // Nothing else was written about the guests, and no entry names one.
     const all = await auditSince(mark);
-    expect(all).toHaveLength(1);
+    expect(all).toHaveLength(3);
     const text = JSON.stringify(all);
     for (const g of [forgotten, neverCame, blockedCard, elsewhere, dayBefore]) {
       expect(text).not.toContain(g.lastName);
       expect(text).not.toContain(g.email);
       expect(text).not.toContain(g.id);
     }
+  });
+
+  it("tells each restaurant in its own activity log how many of its guests went (ORG-012)", async () => {
+    const entries = (await auditSince(mark)).filter((e) => e.action === "guest.retention" && e.restaurantId !== null);
+    expect(entries.map((e) => e.restaurantId).sort()).toEqual([home.restaurant.id, other.restaurant.id].sort());
+    const ofHome = entries.find((e) => e.restaurantId === home.restaurant.id)!;
+    const ofOther = entries.find((e) => e.restaurantId === other.restaurant.id)!;
+    expect(ofHome).toMatchObject({
+      actorKind: "system",
+      actorId: "cron",
+      area: "guests",
+      organisationId: home.restaurant.orgId,
+      summary: "4 Gäste nach 36 Monaten ohne Besuch anonymisiert",
+      entityId: null,
+      entityLabel: null,
+    });
+    expect(ofHome.meta).toMatchObject({ guests: 4, signupsWithoutGuest: 0, retentionMonths: 36 });
+    expect(ofOther).toMatchObject({ summary: "1 Gast nach 36 Monaten ohne Besuch anonymisiert" });
+    expect(ofOther.meta).toMatchObject({ guests: 1 });
   });
 
   it("changes nothing when it runs again", async () => {
@@ -443,9 +462,12 @@ describe("event signups of people who never booked a table", () => {
       expect(await row(kept.id)).toMatchObject({ lastName: "Sommer", email: kept.email, notes: "kommt mit Hund" });
     }
 
-    const [entry] = (await auditSince(mark)).filter((e) => e.action === "guest.retention");
-    expect(entry.summary).toBe("1 Anmeldung zu einer Veranstaltung nach 36 Monaten ohne Besuch anonymisiert");
-    expect(JSON.stringify(entry)).not.toContain("Sieglinde");
+    const entries = (await auditSince(mark)).filter((e) => e.action === "guest.retention");
+    expect(entries.map((e) => e.restaurantId).sort()).toEqual([null, r].sort());
+    for (const entry of entries) {
+      expect(entry.summary).toBe("1 Anmeldung zu einer Veranstaltung nach 36 Monaten ohne Besuch anonymisiert");
+      expect(JSON.stringify(entry)).not.toContain("Sieglinde");
+    }
 
     expect(await retention.runGuestRetention(NOW)).toMatchObject({ guests: 0, signupsWithoutGuest: 0 });
   });
@@ -528,8 +550,9 @@ describe("GET /api/cron/events?job=prune", () => {
     expect(await guestRow(kept.id)).toBeDefined();
     expect(await reservationRow(visit.id)).toMatchObject({ notes: null, partySize: 2 });
 
+    // One for the platform, one in the restaurant's own log (ORG-012).
     const entries = (await auditSince(mark)).filter((e) => e.action === "guest.retention");
-    expect(entries).toHaveLength(1);
+    expect(entries.map((e) => e.restaurantId).sort()).toEqual([null, home.restaurant.id].sort());
     expect(JSON.stringify(entries)).not.toContain("Verjährt");
 
     const again = await request("/api/cron/events?job=prune", { bearer: CRON_SECRET });
