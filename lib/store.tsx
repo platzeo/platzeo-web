@@ -274,6 +274,10 @@ function mapReservation(
     source: apiRes.source,
     createdAt: apiRes.createdAt,
     updatedAt: apiRes.updatedAt ?? apiRes.createdAt,
+    // When the party sat down and left: the timer, "seit … Uhr" and the
+    // occupancy count from these where they are recorded (S3CD-02).
+    seatedAt: apiRes.seatedAt ?? null,
+    completedAt: apiRes.completedAt ?? null,
   };
 }
 
