@@ -22,6 +22,7 @@ import { api, ApiError } from "@/lib/api";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { useAdminStore } from "@/lib/store";
 import { ownImagePath } from "@/lib/own-image";
+import { restaurantImagePath } from "@/lib/restaurant-image";
 import { EventForm } from "./_components/event-form";
 import { SignupsDialog } from "./_components/signups-dialog";
 import {
@@ -51,8 +52,11 @@ const ICON_BUTTON = "w-11 h-11 px-0 pointer-fine:w-9 pointer-fine:h-8";
  * another server (stored before the API refused those) is never fetched:
  * the staff member's browser would call that server (S2BK-2).
  */
-function EventImage({ url }: { url: string | null }) {
-  const usable = ownImagePath(url) !== null;
+function EventImage({ url, restaurantId }: { url: string | null; restaurantId: string }) {
+  // A file of this app, but in another restaurant's folder: not shown
+  // either (S2LP-3). Only a hand-made request before 5abf9b0 stored one.
+  const ofThisApp = ownImagePath(url) !== null;
+  const usable = restaurantImagePath(url, restaurantId) !== null;
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
 
   useEffect(() => {
@@ -79,7 +83,9 @@ function EventImage({ url }: { url: string | null }) {
         <p className="px-3 text-center text-xs">
           {usable
             ? "Das Bild kann nicht geladen werden"
-            : "Das Bild liegt auf einem anderen Server und wird nicht angezeigt. Bitte laden Sie es in der Veranstaltung neu hoch."}
+            : ofThisApp
+              ? "Das Bild gehört zu einem anderen Restaurant und wird nicht angezeigt. Bitte laden Sie es in der Veranstaltung neu hoch."
+              : "Das Bild liegt auf einem anderen Server und wird nicht angezeigt. Bitte laden Sie es in der Veranstaltung neu hoch."}
         </p>
       </div>
     );
@@ -234,7 +240,7 @@ export default function EventsPage() {
         className="bg-[var(--color-surface-container-lowest)] rounded-xl overflow-hidden flex flex-col min-w-0"
         style={{ boxShadow: "var(--shadow-ambient)" }}
       >
-        <EventImage url={ev.imageUrl} />
+        <EventImage url={ev.imageUrl} restaurantId={overview.restaurant?.id ?? ""} />
         <div className="p-5 flex flex-col flex-1 min-w-0">
           <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] [overflow-wrap:anywhere] hyphens-auto">
             {ev.title}

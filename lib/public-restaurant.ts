@@ -5,7 +5,7 @@ import { loyaltyPrograms, restaurants, shifts } from "@/lib/db/schema";
 import { restaurantIsLive } from "@/lib/availability";
 import { loadBookingGate } from "@/lib/billing/gate";
 import { withCustomFieldIds } from "@/lib/booking-fields";
-import { ownImagePath } from "@/lib/own-image";
+import { restaurantImagePath } from "@/lib/restaurant-image";
 
 /**
  * Public, guest-visible view of a restaurant: what the booking page, the
@@ -140,9 +140,9 @@ export async function loadPublicRestaurant(slug: string) {
     // before the API refused it is "no image" for every guest page, the
     // Open Graph tags and the public API: a guest's browser never fetches
     // a restaurant's logo or hero from somewhere else.
-    logoUrl: ownImagePath(restaurant.logoUrl),
-    heroImageUrl: ownImagePath(restaurant.heroImageUrl),
-    ogImageUrl: ownImagePath(restaurant.ogImageUrl),
+    logoUrl: restaurantImagePath(restaurant.logoUrl, restaurant.id),
+    heroImageUrl: restaurantImagePath(restaurant.heroImageUrl, restaurant.id),
+    ogImageUrl: restaurantImagePath(restaurant.ogImageUrl, restaurant.id),
     // Every custom field with its stable id; clients send answers by id.
     customFields: restaurant.customFields ? withCustomFieldIds(restaurant.customFields) : null,
     /** Table reservations can be made online right now. */
@@ -191,6 +191,7 @@ export async function loadPublicLoyaltyProgram(slug: string) {
     .select({
       program: loyaltyPrograms,
       restaurantName: restaurants.name,
+      restaurantId: restaurants.id,
       restaurantLogo: restaurants.logoUrl,
       restaurantPrimaryColor: restaurants.primaryColor,
     })
@@ -209,7 +210,7 @@ export async function loadPublicLoyaltyProgram(slug: string) {
     rewardDescription: row.program.rewardDescription,
     terms: row.program.terms,
     primaryColor: row.program.primaryColor ?? row.restaurantPrimaryColor,
-    logoUrl: row.program.logoUrl ?? ownImagePath(row.restaurantLogo),
+    logoUrl: row.program.logoUrl ?? restaurantImagePath(row.restaurantLogo, row.restaurantId),
     restaurantName: row.restaurantName,
     unitNameSingular: row.program.unitNameSingular,
     unitNamePlural: row.program.unitNamePlural,

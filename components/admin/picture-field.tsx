@@ -12,7 +12,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { isOwnImagePath } from "@/lib/own-image";
+import { useAccess } from "@/components/access-provider";
+import { restaurantImagePath } from "@/lib/restaurant-image";
 
 interface PictureFieldProps {
   label: string;
@@ -33,20 +34,22 @@ export function PictureField({ label, value, onChange, endpoint, error, disabled
   const input = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  // An address from before: a picture on another server. Guests no longer
-  // see it; the form drops it and says so.
+  // An address from before: a picture on another server or in another
+  // restaurant's folder (S2LP-3). Guests no longer see it; the form drops it
+  // and says so.
   const [hadForeign, setHadForeign] = useState(false);
-  const own = isOwnImagePath(value) ? value : null;
+  const restaurantId = useAccess().overview.restaurant?.id ?? "";
+  const own = restaurantImagePath(value, restaurantId);
   const onChangeRef = useRef(onChange);
   useEffect(() => {
     onChangeRef.current = onChange;
   });
   useEffect(() => {
-    if (value && !isOwnImagePath(value)) {
+    if (value && !restaurantImagePath(value, restaurantId)) {
       setHadForeign(true);
       onChangeRef.current(null);
     }
-  }, [value]);
+  }, [value, restaurantId]);
 
   async function upload(file: File) {
     setUploading(true);
@@ -132,7 +135,7 @@ export function PictureField({ label, value, onChange, endpoint, error, disabled
         </p>
       ) : hadForeign && !own ? (
         <p id={`${id}-hint`} className={HINT}>
-          Das bisherige Bild lag auf einem anderen Server und wird Gästen nicht mehr gezeigt. Laden Sie es hier hoch,
+          Das bisherige Bild wurde nicht hier hochgeladen und wird Gästen nicht mehr gezeigt. Laden Sie es hier hoch,
           wenn es wieder erscheinen soll.
         </p>
       ) : (

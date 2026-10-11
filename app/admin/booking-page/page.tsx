@@ -22,7 +22,7 @@ import {
   type IdentifiedCustomField,
 } from "@/lib/booking-fields";
 import { restaurantUpdateSchema, zodFieldErrors } from "@/lib/validations";
-import { ownImagePath } from "@/lib/own-image";
+import { restaurantImagePath } from "@/lib/restaurant-image";
 import { restaurantOrigin, rootOrigin } from "@/lib/restaurant-url";
 import { useAsyncAction } from "@/components/admin/use-async-action";
 import { useAccess } from "@/components/access-provider";
@@ -368,7 +368,10 @@ function BookingPageEditor() {
   const embedCode = `<iframe data-platzeo-embed src="${restaurantOrigin(slug)}/embed?id=platzeo-1" width="100%" height="720" style="border:none;width:100%;display:block;" title="Reservierung"></iframe>\n${widgetScriptTag}`;
   const jsEmbedCode = `<div data-platzeo-booking="${slug}"></div>\n${widgetScriptTag}`;
   const primaryInvalid = typeof r.primaryColor === "string" && r.primaryColor !== "" && !isValidHex(r.primaryColor);
-  const sidebysideWithoutImage = r.heroStyle === "sidebyside" && !ownImagePath(r.heroImageUrl);
+  // Pictures as the booking page shows them: uploads of this restaurant or
+  // pictures the app ships, never another restaurant's upload (S2LP-1).
+  const picture = (value: unknown) => restaurantImagePath(value, r.id ?? "");
+  const sidebysideWithoutImage = r.heroStyle === "sidebyside" && !picture(r.heroImageUrl);
   const customFields: IdentifiedCustomField[] = withCustomFieldIds(r.customFields);
 
   // Every refusal once more next to the save button, which is always in
@@ -630,7 +633,7 @@ function BookingPageEditor() {
                     Logo
                   </p>
                   <FileUpload
-                    currentUrl={ownImagePath(r.logoUrl)}
+                    currentUrl={picture(r.logoUrl)}
                     {...upload("logo")}
                     recommendation="Empfohlen: 200 × 200 px"
                   />
@@ -641,7 +644,7 @@ function BookingPageEditor() {
                     Hero-Bild
                   </p>
                   <FileUpload
-                    currentUrl={ownImagePath(r.heroImageUrl)}
+                    currentUrl={picture(r.heroImageUrl)}
                     {...upload("hero")}
                     recommendation="Empfohlen: 1200 × 600 px"
                   />
@@ -1125,7 +1128,7 @@ function BookingPageEditor() {
                       Vorschaubild
                     </p>
                     <FileUpload
-                      currentUrl={ownImagePath(r.ogImageUrl)}
+                      currentUrl={picture(r.ogImageUrl)}
                       {...upload("og")}
                       recommendation="Empfohlen: 1200 × 630 px"
                     />

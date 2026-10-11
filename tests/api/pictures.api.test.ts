@@ -231,3 +231,86 @@ describe("an address on another server", () => {
     expect(old?.imageUrl).toBeNull();
   });
 });
+
+// S2LP-1 and S2LP-2: logo, hero and share image of the booking page.
+describe("logo, hero and share image", () => {
+  function imageForm(content: Buffer, type: string, kind: "logo" | "hero" | "og") {
+    const boundary = "----platzeo-test-boundary";
+    const body = Buffer.concat([
+      Buffer.from(
+        [
+          `--${boundary}`,
+          'Content-Disposition: form-data; name="type"',
+          "",
+          kind,
+          `--${boundary}`,
+          'Content-Disposition: form-data; name="file"; filename="bild.png"',
+          `Content-Type: ${type}`,
+          "",
+          "",
+        ].join("\r\n"),
+      ),
+      content,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    return { body, headers: { "Content-Type": `multipart/form-data; boundary=${boundary}` } };
+  }
+  const uploadImage = (jar: CookieJar, content: Buffer, type: string, kind: "logo" | "hero" | "og") =>
+    request("/api/admin/upload", { method: "POST", jar, ...imageForm(content, type, kind) });
+
+  afterAll(async () => {
+    for (const id of [world.a1.restaurant.id, world.b1.restaurant.id]) {
+      for (const name of ["logo.webp", "logo.mail.png", "hero.webp", "og.webp"]) {
+        await rm(path.join(process.cwd(), "public", "uploads", id, name), { force: true });
+      }
+    }
+  });
+
+  it("are judged by their content, not by the type they are sent with", async () => {
+    const svg = Buffer.from("<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'><script>alert(1)</script></svg>");
+    for (const kind of ["logo", "hero", "og"] as const) {
+      const res = await uploadImage(owner, svg, "image/png", kind);
+      expect(res.status, res.body).toBe(400);
+      expect(res.json<{ code: string; error: string }>()).toMatchObject({
+        code: "UPLOAD_REFUSED",
+        error: "Nur JPEG, PNG und WebP sind erlaubt.",
+      });
+    }
+    const gif = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
+    expect((await uploadImage(owner, gif, "image/png", "logo")).status).toBe(400);
+    const ok = await uploadImage(owner, png, "image/jpeg", "hero");
+    expect(ok.status, ok.body).toBe(200);
+  });
+
+  it("take an upload of this restaurant or a picture the app ships, not another restaurant's upload", async () => {
+    const theirs = await uploadImage(foreign, png, "image/png", "logo");
+    expect(theirs.status, theirs.body).toBe(200);
+    const [b1] = await db.select().from(schema.restaurants).where(eq(schema.restaurants.id, world.b1.restaurant.id));
+    const foreignLogo = b1.logoUrl!;
+    expect(foreignLogo).toContain(`/uploads/${world.b1.restaurant.id}/logo.webp`);
+
+    const put = (json: Record<string, unknown>) => request("/api/admin/restaurant", { method: "PUT", jar: owner, json });
+    for (const key of ["logoUrl", "heroImageUrl", "ogImageUrl"] as const) {
+      const res = await put({ [key]: foreignLogo });
+      expect(res.status, `${key}: ${res.body}`).toBe(400);
+      expect(res.json<{ errors: Record<string, string> }>().errors).toEqual({ [key]: FOREIGN });
+    }
+    const [a1] = await db.select().from(schema.restaurants).where(eq(schema.restaurants.id, world.a1.restaurant.id));
+    expect([a1.logoUrl, a1.heroImageUrl, a1.ogImageUrl]).not.toContain(foreignLogo);
+
+    // Its own upload and a shipped picture are taken.
+    const own = `/uploads/${world.a1.restaurant.id}/hero.webp?v=abc`;
+    expect((await put({ heroImageUrl: own, logoUrl: "/logos/platzeo-header.png" })).status).toBe(200);
+
+    // A row that holds such an address from before may be saved again
+    // unchanged; guests are not shown it.
+    await db.update(schema.restaurants).set({ logoUrl: foreignLogo }).where(eq(schema.restaurants.id, world.a1.restaurant.id));
+    const same = await put({ logoUrl: foreignLogo, name: a1.name });
+    expect(same.status, same.body).toBe(200);
+    const slug = world.a1.restaurant.slug;
+    const page = await tenantRequest(slug, `/api/booking/${slug}`);
+    expect(page.status).toBe(200);
+    expect(page.body).not.toContain(world.b1.restaurant.id);
+    expect(page.json<{ logoUrl: string | null; heroImageUrl: string | null }>()).toMatchObject({ logoUrl: null, heroImageUrl: own });
+  });
+});

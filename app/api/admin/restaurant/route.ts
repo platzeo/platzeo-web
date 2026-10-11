@@ -16,6 +16,8 @@ import { recordEvent, diff, touched, type EventInput } from "@/lib/events";
 // One list of names a restaurant may not take, shared with self-signup.
 import { SLUG_MAX_LENGTH, SLUG_MIN_LENGTH, isReservedSlug } from "@/app/api/signup/reserved-slugs";
 import { activeRedirectsOf, recordSlugChange, slugHeldByRedirect } from "@/lib/slug-redirects";
+import { mayStorePicture } from "@/lib/restaurant-image";
+import { FOREIGN_IMAGE_MESSAGE } from "@/lib/own-image";
 
 type RestaurantUpdate = z.infer<typeof restaurantUpdateSchema>;
 
@@ -240,6 +242,17 @@ export async function PUT(request: NextRequest) {
     .from(restaurants)
     .where(eq(restaurants.id, ctx.restaurantId))
     .limit(1);
+
+  // Logo, hero and share image: an upload of this restaurant or a picture
+  // the app ships, never another restaurant's upload (S2LP-1). What the row
+  // holds already may be saved again unchanged.
+  const pictureErrors: Record<string, string> = {};
+  for (const key of ["logoUrl", "heroImageUrl", "ogImageUrl"] as const) {
+    const value = parsed.data[key];
+    if (value === undefined) continue;
+    if (!mayStorePicture(value, ctx.restaurantId, before?.[key] ?? null)) pictureErrors[key] = FOREIGN_IMAGE_MESSAGE;
+  }
+  if (Object.keys(pictureErrors).length > 0) return validationError(pictureErrors);
 
   const updates: Record<string, unknown> = { updatedAt: new Date(), ...parsed.data };
 
