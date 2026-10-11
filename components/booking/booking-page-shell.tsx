@@ -574,14 +574,17 @@ function Hero({ style, title, welcome, address, logoUrl, heroImageUrl, logoAlt }
 
   if (style === "fullwidth") {
     // Full-bleed, taller, bigger display title, wider welcome text.
+    // With an image, on a phone narrower than 400 px the image is lower, so
+    // that the form starts in the upper half of a 640 px screen (G-32); it
+    // ended at 423 px there and the form began at 465.
     return (
       <div
         className={`gradient-primary relative overflow-hidden flex items-center ${
-          heroImageUrl ? "min-h-[320px] @3xl:min-h-[420px]" : ""
+          heroImageUrl ? "min-h-[320px] @max-[400px]:min-h-0 @3xl:min-h-[420px]" : ""
         }`}
       >
         <HeroBackground heroImageUrl={heroImageUrl} />
-        <div className="relative w-full py-16 @3xl:py-20">
+        <div className={`relative w-full py-16 @3xl:py-20${heroImageUrl ? " @max-[400px]:py-3" : ""}`}>
           <div className="max-w-3xl mx-auto px-6 text-center">
             <div className="flex justify-center mb-4">
               <HeroLogo logoUrl={logoUrl} alt={logoAlt} sizeClass="w-14 h-14" iconClass="w-7 h-7" />
@@ -641,3 +644,8 @@ function Hero({ style, title, welcome, address, logoUrl, heroImageUrl, logoAlt }
     </div>
   );
 }
+
+// The small hero of /manage and /verify (L-12). It lives in a file of its
+// own: those pages import it from there, so their bundle does not take in
+// the booking form this file brings along.
+export { CompactHero } from "@/components/booking/compact-hero";
