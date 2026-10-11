@@ -1,11 +1,61 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import type { AccessOverview } from "@/lib/permissions/overview";
 
 const SUPPORT_MAIL = "support@platzeo.de";
+
+const BILLING_PATH = "/admin/billing";
+
+/** The part of GET /api/platform/my-organisation used here. */
+type OrganisationPlaces = {
+  locations?: { id: string; locked?: boolean }[];
+  archived?: { id: string }[];
+};
+
+/**
+ * Billing belongs to the organisation, but its page lives in a restaurant's
+ * admin (BU-010). An organisation owner without a membership who opens
+ * /admin/billing has no restaurant chosen: open the billing of the oldest
+ * restaurant that is not locked, as the button in the organisation overview
+ * does (with every restaurant archived, an archived one, for those who may
+ * add restaurants). "none" when there is no such restaurant.
+ */
+function useBillingRedirect(wanted: boolean, mayAdd: boolean): "idle" | "opening" | "none" {
+  const [state, setState] = useState<"idle" | "opening" | "none">(wanted ? "opening" : "idle");
+  useEffect(() => {
+    if (!wanted) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/platform/my-organisation", { credentials: "include", cache: "no-store" });
+        if (!res.ok) throw new Error("no organisation");
+        const data = (await res.json()) as OrganisationPlaces;
+        const target =
+          (data.locations ?? []).find((l) => !l.locked) ?? (mayAdd ? ((data.archived ?? [])[0] ?? null) : null);
+        if (!target) throw new Error("no restaurant");
+        const opened = await fetch("/api/admin/me/restaurant", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ restaurantId: target.id }),
+        });
+        if (!opened.ok) throw new Error("not opened");
+        // A full load: the admin reads the active restaurant on the server.
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+        window.location.assign(BILLING_PATH);
+      } catch {
+        if (!cancelled) setState("none");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [wanted, mayAdd]);
+  return state;
+}
 
 /**
  * Shown instead of the admin when there is no usable active restaurant:
@@ -37,6 +87,13 @@ export function NoRestaurant({ overview }: { overview: AccessOverview }) {
   // the others are the ones worth switching to.
   const choices = overview.restaurants.filter((r) => r.id !== overview.restaurant?.id);
 
+  const pathname = usePathname();
+  const organisationOwner = overview.accountPermissions.includes("org.restaurants.enter");
+  const billing = useBillingRedirect(
+    organisationOwner && overview.restaurantState === "none" && pathname === BILLING_PATH,
+    overview.accountPermissions.includes("org.restaurants.create"),
+  );
+
   async function open(restaurantId: string) {
     setBusy(restaurantId);
     setError(null);
@@ -57,6 +114,48 @@ export function NoRestaurant({ overview }: { overview: AccessOverview }) {
       setError(err instanceof Error ? err.message : "Das Restaurant konnte nicht geöffnet werden.");
       setBusy(null);
     }
+  }
+
+  if (billing === "opening") {
+    return (
+      <main
+        aria-busy="true"
+        className="min-h-screen bg-[var(--color-surface)] flex items-center justify-center px-6 py-16"
+      >
+        <p className="text-sm text-[var(--color-on-surface-variant)]">Die Abrechnung wird geöffnet …</p>
+      </main>
+    );
+  }
+
+  if (billing === "none") {
+    return (
+      <main className="min-h-screen bg-[var(--color-surface)] flex items-center justify-center px-6 py-16">
+        <div className="w-full max-w-lg">
+          <h1 className="font-display text-2xl font-semibold text-[var(--color-on-surface)]">
+            Die Abrechnung kann gerade nicht geöffnet werden
+          </h1>
+          <p className="mt-3 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+            Die Abrechnung Ihrer Organisation öffnet sich in einem ihrer Restaurants. Im Moment gibt es keines, das
+            nicht gesperrt ist. In der Übersicht Ihrer Organisation sehen Sie, wie es um Ihre Restaurants steht.
+          </p>
+          <div className="mt-10 flex flex-wrap items-center gap-x-6 gap-y-3 text-sm">
+            <Link
+              href="/platform/overview"
+              className="inline-flex h-10 items-center rounded-md gradient-primary px-4 font-medium text-white"
+            >
+              Zur Übersicht der Organisation
+            </Link>
+            <button
+              type="button"
+              onClick={() => signOut({ callbackUrl: "/login" })}
+              className="text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] cursor-pointer"
+            >
+              Abmelden
+            </button>
+          </div>
+        </div>
+      </main>
+    );
   }
 
   const title = locked
