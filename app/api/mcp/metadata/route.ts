@@ -1,4 +1,4 @@
-import { mcpResource, oauthIssuer } from "@/lib/mcp/config";
+import { MCP_DOCS_URL, mcpResource, oauthIssuer } from "@/lib/mcp/config";
 import { corsJson, preflight } from "@/lib/mcp/http";
 import { MCP_DEFAULT_SCOPES } from "@/lib/permissions/oauth-scopes";
 
@@ -17,7 +17,7 @@ export function GET() {
       scopes_supported: [...MCP_DEFAULT_SCOPES],
       bearer_methods_supported: ["header"],
       resource_name: "Platzeo",
-      resource_documentation: "https://www.platzeo.de/dokumentation",
+      resource_documentation: MCP_DOCS_URL,
     },
     { headers: { "Cache-Control": "public, max-age=3600" } },
   );

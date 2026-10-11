@@ -476,6 +476,9 @@ const ROOT_FILE = /^\/[^/]+\.[a-z0-9]+$/i;
 const MCP_HOST = "mcp.platzeo.de";
 const AUTH_SERVER_METADATA = "/.well-known/oauth-authorization-server";
 const RESOURCE_METADATA = "/.well-known/oauth-protected-resource";
+// What a person sees who opens the address in a browser. Same as
+// MCP_DOCS_URL in lib/mcp/config.ts, which proxy.ts does not import.
+const MCP_DOCS_URL = "https://www.platzeo.de/dokumentation/ki-assistent";
 
 function isAt(pathname: string, path: string): boolean {
   return pathname === path || pathname.startsWith(`${path}/`);
@@ -483,14 +486,24 @@ function isAt(pathname: string, path: string): boolean {
 
 function mcpRewrite(req: NextRequest): NextResponse | null {
   const { pathname } = req.nextUrl;
+  const onMcpHost = (req.headers.get("host") || "").toLowerCase().split(":")[0] === MCP_HOST;
   const target = isAt(pathname, AUTH_SERVER_METADATA)
     ? "/api/oauth/metadata"
     : isAt(pathname, RESOURCE_METADATA)
       ? "/api/mcp/metadata"
-      : (req.headers.get("host") || "").toLowerCase().split(":")[0] === MCP_HOST && !pathname.startsWith("/api/")
+      : onMcpHost && !pathname.startsWith("/api/")
         ? "/api/mcp"
         : null;
   if (!target) return null;
+  // A client opens its event stream with a GET that accepts
+  // text/event-stream; any other GET is a person with a browser.
+  if (
+    target === "/api/mcp" &&
+    (req.method === "GET" || req.method === "HEAD") &&
+    !(req.headers.get("accept") || "").includes("text/event-stream")
+  ) {
+    return NextResponse.redirect(MCP_DOCS_URL, 302);
+  }
   const url = req.nextUrl.clone();
   url.pathname = target;
   url.search = "";

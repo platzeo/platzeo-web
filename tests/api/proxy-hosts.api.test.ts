@@ -97,6 +97,34 @@ describe("host routing in proxy.ts", () => {
     });
   });
 
+  describe("MCP host", () => {
+    const DOCS = "https://www.platzeo.de/dokumentation/ki-assistent";
+
+    it("sends a browser to the help article", async () => {
+      for (const path of ["/", "/mcp"]) {
+        const page = await request(path, { host: "mcp.platzeo.de", headers: { accept: "text/html" } });
+        expect(page.status, path).toBe(302);
+        expect(page.location, path).toBe(DOCS);
+      }
+      const head = await request("/", { host: "mcp.platzeo.de", method: "HEAD" });
+      expect(head.status).toBe(302);
+    });
+
+    it("leaves MCP clients alone", async () => {
+      const stream = await request("/", {
+        host: "mcp.platzeo.de",
+        headers: { accept: "application/json, text/event-stream" },
+      });
+      expect(stream.status).not.toBe(302);
+      const post = await request("/", { host: "mcp.platzeo.de", json: { jsonrpc: "2.0", id: 1, method: "ping" } });
+      expect(post.status).toBe(401);
+      expect(post.headers["www-authenticate"]).toContain("resource_metadata=");
+      const metadata = await request("/.well-known/oauth-protected-resource", { host: "mcp.platzeo.de" });
+      expect(metadata.status).toBe(200);
+      expect(metadata.json<{ resource_documentation: string }>().resource_documentation).toBe(DOCS);
+    });
+  });
+
   describe("legacy rbm.systems hosts", () => {
     it("redirect page views to platzeo.de", async () => {
       const root = await get("platzeo.rbm.systems", "/preise?x=1");

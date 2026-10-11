@@ -15,6 +15,9 @@ import { appBaseUrl } from "@/lib/security";
 
 export const MCP_HOST = "mcp.platzeo.de";
 
+/** The help article on connecting an assistant. proxy.ts sends browsers there. */
+export const MCP_DOCS_URL = "https://www.platzeo.de/dokumentation/ki-assistent";
+
 /** The address people paste into their assistant. No trailing slash. */
 export function mcpUrl(): string {
   const override = process.env.MCP_PUBLIC_URL;
