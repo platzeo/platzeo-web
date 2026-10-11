@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { PlatzeoLogo } from "@/components/platzeo-logo";
+import { AccountLink } from "./account-link";
 import { MobileMenu } from "./mobile-menu";
 
 const navItems = [
@@ -47,12 +48,7 @@ export function MarketingNav({ overlay = false }: { overlay?: boolean }) {
           </nav>
 
           <div className="flex items-center gap-6">
-            <Link
-              href="/admin"
-              className="py-2.5 transition-opacity hover:opacity-75"
-            >
-              Anmelden
-            </Link>
+            <AccountLink className="py-2.5 transition-opacity hover:opacity-75" />
             {!overlay && (
               <Link
                 href="/signup"

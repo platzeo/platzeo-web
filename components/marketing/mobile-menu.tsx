@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Menu, X } from "lucide-react";
 import { PlatzeoLogo } from "@/components/platzeo-logo";
 import { TRIAL_DAYS } from "@/lib/billing/plans";
+import { AccountLink } from "./account-link";
 
 /** Tailwind's `lg`: from here on the desktop navigation is shown instead. */
 const DESKTOP_QUERY = "(min-width: 1024px)";
@@ -132,13 +133,10 @@ export function MobileMenu({
             >
               {TRIAL_DAYS} Tage kostenlos testen
             </Link>
-            <Link
-              href="/admin"
+            <AccountLink
               onClick={() => setOpen(false)}
               className="flex min-h-12 items-center justify-center text-lg font-medium"
-            >
-              Anmelden
-            </Link>
+            />
           </div>
         </div>
       )}
