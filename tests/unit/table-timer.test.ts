@@ -54,6 +54,30 @@ describe("getTableTimer", () => {
     }
   });
 
+  it("keeps the ring of a party seated since the evening before (S2SS-01)", () => {
+    // 00:14 on 9 October in Berlin (22:14 UTC on the 8th); the party sat
+    // down at 22:30 on the 8th for two hours.
+    const evening = { ...reservation("22:30", "seated"), date: "2026-10-08" } as Reservation;
+    for (const tz of PROCESS_ZONES) {
+      const timer = inProcessTz(tz, () =>
+        getTableTimer(table("occupied"), [evening], new Date("2026-10-08T22:14:00Z")),
+      );
+      expect(timer, tz).toMatchObject({ kind: "occupied", remainingMinutes: 16, totalMinutes: 120 });
+    }
+    // 01:30: an hour over its time.
+    expect(
+      getTableTimer(table("occupied"), [evening], new Date("2026-10-08T23:30:00Z")),
+    ).toMatchObject({ kind: "occupied", remainingMinutes: -60 });
+    // A reservation of the evening before that is not seated draws nothing.
+    expect(
+      getTableTimer(
+        table("reserved"),
+        [{ ...reservation("22:30", "confirmed"), date: "2026-10-08" } as Reservation],
+        new Date("2026-10-08T22:14:00Z"),
+      ),
+    ).toBeNull();
+  });
+
   it("uses the wall clock on the days the clocks change", () => {
     // 29 March, 12:00 CEST (10:00 UTC): lunch at 12:30.
     expect(

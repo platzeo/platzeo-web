@@ -105,6 +105,7 @@ export function FloorPlanView({
     resources,
     areas,
     reservations,
+    stillSeated,
     updateTablePosition,
     updateTable,
     updateResource,
@@ -237,11 +238,12 @@ export function FloorPlanView({
     const map = new Map<string, TableTimer>();
     if (!readOnly) return map;
     for (const t of tables) {
-      const timer = getTableTimer(t, reservations, now);
+      // With the parties still seated from an earlier day (S2SS-01).
+      const timer = getTableTimer(t, [...stillSeated, ...reservations], now);
       if (timer) map.set(t.id, timer);
     }
     return map;
-  }, [readOnly, tables, reservations, now]);
+  }, [readOnly, tables, reservations, stillSeated, now]);
 
   // ── Spacebar = temporary Pan ───────────────────────────────────────
   useEffect(() => {

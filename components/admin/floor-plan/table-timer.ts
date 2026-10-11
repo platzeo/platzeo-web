@@ -1,6 +1,7 @@
 import type { Reservation, Table } from "@/lib/types";
 import { dateStrInTz, minuteOfDayInTz } from "@/lib/dates";
 import { reservationTableIds } from "@/lib/table-state";
+import { minutesSince } from "@/lib/seated-now";
 
 // ── Live floor-plan countdown ─────────────────────────────────────────
 // Turns the abstract "reserved"/"occupied" status into a concrete, ticking
@@ -56,27 +57,28 @@ export function getTableTimer(
   // The list may hold another day (the store keeps the day somebody last
   // looked at), and a party on combined tables sits at every one of them.
   const today = dateStrInTz(now);
-  const forTable = reservations.filter(
-    (r) => (r.date == null || r.date === today) && reservationTableIds(r).includes(table.id),
-  );
+  const atTable = reservations.filter((r) => reservationTableIds(r).includes(table.id));
+  const forTable = atTable.filter((r) => r.date == null || r.date === today);
 
   if (table.status === "occupied") {
-    // Prefer the seated party whose window contains "now"; otherwise the
-    // earliest seated one (covers slight clock drift / early seating).
-    const seated = forTable
-      .filter((r) => SEATED.includes(r.status))
+    // Prefer the seated party whose window contains "now"; otherwise the one
+    // that sits longest (covers slight clock drift / early seating). A party
+    // seated the evening before is still there after midnight: its minutes
+    // count from its own date (S2SS-01), so pass `stillSeated` along.
+    const seated = atTable
+      .filter((r) => SEATED.includes(r.status) && (r.date == null || r.date <= today))
       .map((r) => {
         const start = hhmmToMinutes(r.time);
         if (start == null) return null;
         const total = r.durationMinutes > 0 ? r.durationMinutes : DEFAULT_SLOT_MIN;
-        return { start, end: start + total, total };
+        const elapsed = r.date ? minutesSince(r, now) : nowMin - start;
+        return { elapsed, total };
       })
-      .filter((x): x is { start: number; end: number; total: number } => x != null)
-      .sort((a, b) => a.start - b.start);
+      .filter((x): x is { elapsed: number; total: number } => x != null)
+      .sort((a, b) => b.elapsed - a.elapsed);
     if (seated.length === 0) return null;
-    const current =
-      seated.find((s) => s.start <= nowMin && nowMin < s.end) ?? seated[0];
-    const remaining = current.end - nowMin;
+    const current = seated.find((s) => s.elapsed >= 0 && s.elapsed < s.total) ?? seated[0];
+    const remaining = current.total - current.elapsed;
     return {
       kind: "occupied",
       remainingMinutes: remaining,
