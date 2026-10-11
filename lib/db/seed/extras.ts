@@ -325,7 +325,9 @@ export function seedLoyalty(ctx: Ctx, venues: Map<string, Venue>) {
   reward(muehleProgram, "coupon-expired", { title: "5 € Sommergutschein", description: "Aktion ist abgelaufen.", kind: "coupon", cost: 0, couponCode: "SOMMER5", couponType: "fixed_cents", couponValue: 500, validFrom: clock.at(-120, "00:00"), validUntil: clock.at(-30, "23:59") }, 3);
   reward(muehleProgram, "wein-paused", { title: "Flasche Hauswein (pausiert)", kind: "threshold", cost: 20, active: false }, 4);
 
-  reward(hafenProgram, "dessert", { title: "Dessert nach Wahl", kind: "points_cost", cost: 100, maxPerCard: 99 }, 0);
+  // Not "Dessert nach Wahl": that is the main reward, and two rewards of one
+  // name stood under each other at the till (S2SS-04).
+  reward(hafenProgram, "dessert", { title: "Fischbrötchen aufs Haus", kind: "points_cost", cost: 100, maxPerCard: 99 }, 0);
   reward(hafenProgram, "naturwein", { title: "Flasche Naturwein", description: "Aus der offenen Empfehlung des Hauses.", kind: "points_cost", cost: 250, maxPerCard: 99 }, 1);
   reward(hafenProgram, "coupon-5", { title: "5 € Rabatt", kind: "coupon", cost: 50, couponCode: "HAFEN5", couponType: "fixed_cents", couponValue: 500, maxPerCard: 3 }, 2);
   reward(hafenProgram, "auster", { title: "Eine Auster aufs Haus", kind: "coupon", cost: 0, couponCode: "AUSTER", couponType: "free_item", couponValue: 0, maxRedemptions: 50, validUntil: clock.at(14, "23:59") }, 3);
