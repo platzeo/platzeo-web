@@ -40,7 +40,13 @@ import {
   tableBlockMessage,
 } from "@/lib/table-state";
 import { syncTablesForReservation } from "@/lib/table-sync";
-import { seatedSinceLabel } from "@/lib/seated-now";
+import {
+  blockingParty,
+  partyAtTables,
+  seatedParties,
+  seatedPartyMessage,
+  type SeatedParty,
+} from "../_lib/seated-party";
 import { isPlaceholderEmail } from "@/lib/guest-placeholder";
 import { guestLangOf, withGuestLang } from "@/lib/guest-language";
 import { isDateStr } from "@/lib/dates";
@@ -283,12 +289,17 @@ export async function PATCH(
   const needsConflictCheck =
     (slotChanged || becameHolding) && holdsTable(nextStatus) && nextTableIds.length > 0;
   const becomesSeated = nextStatus === "seated" && existing.status !== "seated";
+  // A party that sits already and is moved to other tables takes them now,
+  // whatever the time of its reservation: the same check as seating it.
+  const takesTablesNow = becomesSeated || (nextStatus === "seated" && !sameTables);
 
   let updated: typeof reservations.$inferSelect | undefined;
   let tablesChanged = false;
   try {
     updated = await db.transaction(async (tx) => {
-      if (needsConflictCheck || becomesSeated) {
+      // Seated parties of any date, read once when a check needs them.
+      let parties: SeatedParty[] | null = null;
+      if (needsConflictCheck || takesTablesNow) {
         // The day and its neighbours: the conflict check reads all three, and
         // the online route locks them in the same order.
         for (const day of adjacentDates(nextDate)) await tx.execute(bookingLock(restaurantId, day));
@@ -349,7 +360,14 @@ export async function PATCH(
             excludeReservationId: id,
             ownTableIds,
           });
-          if (block) throw new BookingConflictError(tableBlockMessage(block, table.name));
+          if (!block) continue;
+          // A party moved onto a table where somebody sits is told who sits
+          // there, not that the time is taken (S2CK-05).
+          parties ??= await seatedParties(tx, restaurantId, id);
+          const party = blockingParty(block, parties, table.id);
+          throw new BookingConflictError(
+            party ? seatedPartyMessage(party, table.name) : tableBlockMessage(block, table.name),
+          );
         }
       }
 
@@ -357,33 +375,11 @@ export async function PATCH(
       // be completed (or the guest seated elsewhere) first. Whoever is
       // seated counts, on whatever day that visit began: a walk-in of the
       // evening before still sits there after midnight (S2VP-10).
-      if (becomesSeated && nextTableIds.length > 0) {
-        const others = await tx
-          .select({
-            id: reservations.id,
-            date: reservations.date,
-            tableId: reservations.tableId,
-            combinedTableIds: reservations.combinedTableIds,
-            time: reservations.time,
-            firstName: guests.firstName,
-            lastName: guests.lastName,
-          })
-          .from(reservations)
-          .leftJoin(guests, eq(reservations.guestId, guests.id))
-          .where(
-            and(
-              eq(reservations.restaurantId, restaurantId),
-              eq(reservations.status, "seated"),
-              ne(reservations.id, id),
-            ),
-          );
-        for (const other of others) {
-          const shared = reservationTableIds(other).find((tableId) => nextTableIds.includes(tableId));
-          if (!shared) continue;
-          const who = [other.firstName, other.lastName].filter(Boolean).join(" ") || "eine andere Gruppe";
-          throw new BookingConflictError(
-            `An Tisch ${tableById.get(shared)?.name ?? ""} sitzt noch ${who} (seit ${seatedSinceLabel(other)}). Bitte zuerst abschließen oder einen anderen Tisch wählen.`,
-          );
+      if (takesTablesNow && nextTableIds.length > 0) {
+        parties ??= await seatedParties(tx, restaurantId, id);
+        const hit = partyAtTables(parties, nextTableIds);
+        if (hit) {
+          throw new BookingConflictError(seatedPartyMessage(hit.party, tableById.get(hit.tableId)?.name));
         }
       }
 

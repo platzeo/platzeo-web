@@ -30,6 +30,12 @@ import {
 } from "@/lib/availability";
 import { HOLDING_STATUSES, rightNow, tableBlock, tableBlockMessage } from "@/lib/table-state";
 import { syncTablesForReservation } from "@/lib/table-sync";
+import {
+  blockingParty,
+  seatedParties,
+  seatedPartyMessage,
+  type SeatedParty,
+} from "./_lib/seated-party";
 import { cancelledRequestKinds } from "@/lib/reservation-declined";
 import {
   WALKIN_GUEST_EMAIL,
@@ -436,10 +442,18 @@ export async function POST(request: NextRequest) {
         // If combined tables were specified, check all of them
         const tablesToCheck =
           combinedTableIds.length > 1 ? combinedTableIds : [tableId];
+        let parties: SeatedParty[] | null = null;
         for (const checkId of tablesToCheck) {
           const table = tableById.get(checkId)!;
           const block = blockOf(table);
-          if (block) throw new BookingConflictError(tableBlockMessage(block, table.name));
+          if (!block) continue;
+          // Name the party that sits there, as seating a reservation does
+          // (S2CK-05); a walk-in at an occupied table is the common case.
+          parties ??= await seatedParties(tx, restaurantId);
+          const party = blockingParty(block, parties, table.id);
+          throw new BookingConflictError(
+            party ? seatedPartyMessage(party, table.name) : tableBlockMessage(block, table.name),
+          );
         }
       } else {
         combinedTableIds = [];
