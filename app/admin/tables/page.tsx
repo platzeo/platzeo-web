@@ -47,10 +47,17 @@ function StatusDropdown({
   tableId,
   tableName,
   currentStatus,
+  freeHint,
 }: {
   tableId: string;
   tableName: string;
   currentStatus: TableStatus;
+  /**
+   * What "Frei" does besides freeing the table, said in the menu before the
+   * tap, as the table's panel says it (S2CK-02): the visit seated there is
+   * completed. Null when nobody sits there.
+   */
+  freeHint?: string | null;
 }) {
   const { updateTableStatus, showNotice } = useAdminStore();
   const { can } = useAccess();
@@ -97,11 +104,12 @@ function StatusDropdown({
       </button>
       {open && (
         <div
-          className="absolute left-0 top-full mt-1 z-20 bg-[var(--color-surface-container-lowest)] rounded-lg py-1 min-w-[140px]"
+          className="absolute left-0 right-0 top-full mt-1 z-20 bg-[var(--color-surface-container-lowest)] rounded-lg py-1 min-w-[140px]"
           style={{ boxShadow: "var(--shadow-ambient), 0 4px 16px rgba(0,0,0,0.12)" }}
         >
           {ALL_STATUSES.map((s) => {
             const sCfg = tableStatusConfig[s];
+            const hint = s === "free" && currentStatus !== "free" ? freeHint : null;
             return (
               <button
                 key={s}
@@ -120,12 +128,18 @@ function StatusDropdown({
                     .catch((err) => showNotice({ tone: "error", text: adminErrorMessage(err) }));
                 }}
                 className={cn(
-                  "w-full flex items-center gap-2 px-3 min-h-11 text-sm hover:bg-[var(--color-surface-container-low)] transition-colors",
+                  "w-full flex items-center gap-2 px-3 min-h-11 text-sm text-left hover:bg-[var(--color-surface-container-low)] transition-colors",
+                  hint && "py-2",
                   s === currentStatus && "bg-[var(--color-surface-container)]"
                 )}
               >
-                <span className={cn("w-2 h-2 rounded-full", sCfg.dot)} />
-                <span className="text-[var(--color-on-surface)]">{sCfg.label}</span>
+                <span className={cn("w-2 h-2 rounded-full flex-shrink-0", hint && "self-start mt-1.5", sCfg.dot)} />
+                <span className="min-w-0">
+                  <span className="block text-[var(--color-on-surface)]">{sCfg.label}</span>
+                  {hint && (
+                    <span className="block text-xs text-[var(--color-on-surface-variant)]">{hint}</span>
+                  )}
+                </span>
               </button>
             );
           })}
@@ -477,7 +491,22 @@ export default function TablesPage() {
                     )}
 
                     <div className="pt-2 border-t border-[var(--color-surface-container)]">
-                      <StatusDropdown tableId={table.id} tableName={table.name} currentStatus={table.status} />
+                      <StatusDropdown
+                        tableId={table.id}
+                        tableName={table.name}
+                        currentStatus={table.status}
+                        freeHint={
+                          party
+                            ? seated.length > 1
+                              ? `Schließt die ${seated.length} Besuche ab, die gerade am Tisch sitzen.`
+                              : guestName(party) === "Walk-in"
+                              ? "Schließt den Walk-in-Besuch ab, der gerade am Tisch sitzt."
+                              : `Schließt den Besuch von ${guestName(party)} ab, der gerade am Tisch sitzt.`
+                            : reservationsError
+                              ? "Schließt auch einen Besuch ab, der hier gerade sitzt. Bitte sehen Sie erst am Tisch nach."
+                              : null
+                        }
+                      />
                     </div>
                   </div>
                 );
