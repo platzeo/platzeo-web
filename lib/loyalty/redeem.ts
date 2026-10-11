@@ -5,7 +5,7 @@ import { markCardUpdatedAndNotify } from "@/lib/loyalty/apns";
 import { cardBalance, mainRewardCost } from "@/lib/loyalty/card-state";
 import { cardFields } from "@/lib/loyalty/card-fields";
 import { REWARD_NOT_FOUND } from "@/lib/loyalty/messages";
-import { formatUnits, unitLabel, unitPlural } from "@/lib/loyalty/units";
+import { formatUnits, formatUnitsDative, unitLabel, unitPlural } from "@/lib/loyalty/units";
 import { LoyaltyWriteError, assertCardUsable, lockCardForUpdate } from "@/lib/loyalty/write-guards";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { recordEvent, change, shortGuestName, type EventBy } from "@/lib/events";
@@ -179,9 +179,9 @@ export function rewardTermsText(
   program: Pick<ProgramForRedeem, "mode" | "unitNameSingular" | "unitNamePlural">,
   reward: Pick<RewardOption, "kind" | "cost" | "deducts">,
 ): string {
-  if (reward.kind === "threshold") return `Stufe ab ${formatUnits(program, reward.cost)}, kostet nichts`;
+  if (reward.kind === "threshold") return `Stufe ab ${formatUnitsDative(program, reward.cost)}, kostet nichts`;
   if (reward.cost <= 0) return "Kostet nichts";
-  if (reward.deducts <= 0) return `Ab ${formatUnits(program, reward.cost)}, das Guthaben bleibt`;
+  if (reward.deducts <= 0) return `Ab ${formatUnitsDative(program, reward.cost)}, das Guthaben bleibt`;
   if (reward.kind === "main" && program.mode === "stamp") {
     return `Volle Karte (${formatUnits(program, reward.cost)}), danach beginnt sie neu`;
   }

@@ -26,3 +26,19 @@ export function unitLabel(p: ProgramUnitSource, count: number): string {
 export function formatUnits(p: ProgramUnitSource, count: number): string {
   return `${count} ${unitLabel(p, count)}`;
 }
+
+/**
+ * The count after "ab" (dative): "ab 1 Punkt", "ab 100 Punkten", "ab 5
+ * Stempeln", "ab 100 Seemeilen". A German plural takes an -n in the dative
+ * unless it ends in -n or -s already ("Seemeilen", "Coins").
+ */
+export function unitLabelDative(p: ProgramUnitSource, count: number): string {
+  if (count === 1) return unitSingular(p);
+  const plural = unitPlural(p);
+  return /[ns]$/i.test(plural) ? plural : `${plural}n`;
+}
+
+/** "1 Punkt", "100 Punkten": the count with its unit after "ab". */
+export function formatUnitsDative(p: ProgramUnitSource, count: number): string {
+  return `${count} ${unitLabelDative(p, count)}`;
+}

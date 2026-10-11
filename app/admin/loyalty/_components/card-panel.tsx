@@ -7,7 +7,7 @@ import { NumberInput } from "@/components/ui/number-input";
 import { useAccess } from "@/components/access-provider";
 import { useAdminStore } from "@/lib/store";
 import { cardProgress, maxCorrection } from "@/lib/loyalty/card-state";
-import { unitLabel, unitPlural } from "@/lib/loyalty/units";
+import { unitLabel, unitLabelDative, unitPlural } from "@/lib/loyalty/units";
 import { Field, StatusText, controlCls, dayLabel, num, units } from "./shared";
 import { idempotencyKey, loyaltyError, loyaltyRequest } from "./request";
 import type { CardView, LoyaltyAccess, RewardOption } from "./types";
@@ -311,9 +311,9 @@ export function CardPanel({
 }
 
 function rewardTerms(r: RewardOption, program: CardView["program"]): string {
-  if (r.kind === "threshold") return `Stufe ab ${units(program, r.cost)}, kostet nichts`;
+  if (r.kind === "threshold") return `Stufe ab ${num(r.cost)} ${unitLabelDative(program, r.cost)}, kostet nichts`;
   if (r.cost <= 0) return "Kostet nichts";
-  if (r.deducts <= 0) return `Ab ${units(program, r.cost)}, das Guthaben bleibt`;
+  if (r.deducts <= 0) return `Ab ${num(r.cost)} ${unitLabelDative(program, r.cost)}, das Guthaben bleibt`;
   if (r.kind === "main" && program.mode === "stamp") return `Volle Karte (${units(program, r.cost)}), danach beginnt sie neu`;
   return `Kostet ${units(program, r.cost)}`;
 }
