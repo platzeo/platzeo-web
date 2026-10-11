@@ -47,23 +47,25 @@ h2{font-size:14px;font-weight:600;margin:28px 0 8px}
 p{margin-top:12px;color:#3f484f}
 p.lead{color:#191c1e;font-size:16px;margin-top:10px;overflow-wrap:anywhere}
 strong{color:#191c1e;font-weight:600}
-.who{font-size:14px;margin-top:20px;overflow-wrap:anywhere}
-ul.plain{list-style:none}
-ul.plain li{padding:6px 0;color:#191c1e}
-ul.plain li span{display:block;font-size:13px;color:#3f484f}
+.note{font-size:13px;margin-top:8px;color:#5c666d}
+.who{font-size:13px;margin-top:28px;color:#5c666d;overflow-wrap:anywhere}
+ul.plain{list-style:none;border-top:1px solid #e3e7eb}
+ul.plain li{padding:12px 0;border-bottom:1px solid #e3e7eb;color:#191c1e;font-weight:500}
+ul.plain li span{display:block;font-size:13px;font-weight:400;color:#5c666d;margin-top:2px}
 fieldset{border:0;margin-top:4px}
 label.choice{display:flex;gap:12px;align-items:flex-start;padding:10px 12px;margin:0 -12px;border-radius:8px;cursor:pointer;color:#191c1e}
 label.choice:hover{background:#eef2f5}
 label.choice input{margin-top:4px;accent-color:#14422b;width:16px;height:16px;flex-shrink:0}
 label.choice span span{display:block;font-size:13px;color:#3f484f}
 .actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:32px}
+.who+.actions{margin-top:12px}
 .btn{flex:1 1 140px;display:inline-block;text-align:center;text-decoration:none;padding:12px 18px;border-radius:6px;font:inherit;font-size:15px;font-weight:500;cursor:pointer;border:0}
 .btn-primary{background:#14422b;color:#fff}
 .btn-primary:hover{background:#0f3321}
 .btn-quiet{background:#e6eaee;color:#191c1e}
 .btn-quiet:hover{background:#dce1e6}
 .btn:focus-visible,label.choice:focus-within,a:focus-visible{outline:2px solid #14422b;outline-offset:2px}
-.fine{font-size:13px;margin-top:28px}
+.fine{font-size:13px;margin-top:28px;color:#5c666d}
 .tech{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:#5c666d;margin-top:24px;overflow-wrap:anywhere}
 a{color:#14422b}
 `;
@@ -141,23 +143,22 @@ ${data.restaurants
   const target = single ? `<strong>${escapeHtml(single.name)}</strong>` : "eines Ihrer Restaurants";
 
   const body = `<h1>${escapeHtml(data.clientName)} verbinden</h1>
-<p class="lead">${data.anySite ? "Die Website" : "Die Anwendung mit der Adresse"} <strong data-testid="oauth-site-host">${escapeHtml(data.siteHost)}</strong> möchte auf ${target} bei Platzeo zugreifen.</p>
-${data.nameIsClaimed ? `<p data-testid="oauth-claimed-name">Den Namen „${escapeHtml(data.clientName)}“ hat die Anwendung selbst angegeben. Verlassen Sie sich auf die Adresse.</p>` : ""}
-<p class="who">Sie sind angemeldet als ${escapeHtml(data.person.name)} (${escapeHtml(data.person.email)}).</p>
+<p class="lead"><strong data-testid="oauth-site-host">${escapeHtml(data.siteHost)}</strong> möchte auf ${target} zugreifen.</p>
+${data.nameIsClaimed ? `<p class="note" data-testid="oauth-claimed-name">Den Namen „${escapeHtml(data.clientName)}“ hat die Anwendung selbst angegeben. Maßgeblich ist die Adresse.</p>` : ""}
 <form action="/api/oauth/authorize" method="POST">
 ${hidden}
 ${where}
-<h2>Die Anwendung darf</h2>
+<h2>Das darf die Anwendung</h2>
 <ul class="plain">
 ${data.scopes.map((s) => `<li>${escapeHtml(s.label)}<span>${escapeHtml(s.description)}</span></li>`).join("\n")}
 </ul>
+<p class="who">Angemeldet als ${escapeHtml(data.person.name)} (${escapeHtml(data.person.email)})</p>
 <div class="actions">
 <button type="submit" name="action" value="deny" class="btn btn-quiet">Ablehnen</button>
 <button type="submit" name="action" value="approve" class="btn btn-primary">Erlauben</button>
 </div>
 </form>
-${data.assistant ? `<p class="fine">Die Anwendung arbeitet in Ihrem Namen und mit Ihren Rechten. Was sie über Platzeo liest, auch Namen und Kontaktdaten Ihrer Gäste, geht an den Anbieter der Anwendung.</p>` : ""}
-<p class="fine">Erlauben Sie den Zugriff nur, wenn Sie die Verbindung gerade selbst ${data.assistant ? "in dieser Anwendung" : "auf dieser Website"} gestartet haben. Danach geht es zurück zu ${escapeHtml(data.siteHost)}. Sie können die Verbindung jederzeit in Platzeo unter Einstellungen, „Verbundene Anwendungen“, trennen. Sie endet auch, wenn Sie das Team des Restaurants verlassen oder Ihr Passwort ändern, und nach zwölf Monaten ohne Nutzung.</p>`;
+<p class="fine">Erlauben Sie das nur, wenn Sie die Verbindung gerade selbst gestartet haben.${data.assistant ? " Die Anwendung handelt mit Ihren Rechten. Was sie liest, auch Daten Ihrer Gäste, geht an ihren Anbieter." : ""} Trennen können Sie jederzeit unter Einstellungen, „Verbundene Anwendungen“.</p>`;
   return shell("Anwendung verbinden", body);
 }
 
