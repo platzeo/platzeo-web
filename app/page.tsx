@@ -437,7 +437,7 @@ function Pricing() {
           <p className="max-w-[640px]">
             Dazu buchbar: das Treueprogramm für {LOYALTY_PRICE} im Monat und
             zusätzliche Reservierungen für {PACK_PRICE} pro{" "}
-            {RESERVATION_PACK.size}, einmalig und ohne Ablauf. Alle Preise
+            {RESERVATION_PACK.size}, einmalig und ohne Ablauf. Alle Preise{" "}
             {VAT_INCLUDED}
           </p>
         </div>
