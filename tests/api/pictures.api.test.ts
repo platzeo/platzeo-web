@@ -22,7 +22,7 @@ let host: CookieJar;
 let foreign: CookieJar;
 let png: Buffer;
 
-const FOREIGN = "Bitte laden Sie das Bild hier hoch. Adressen anderer Server sind nicht erlaubt.";
+const FOREIGN = "Bitte laden Sie das Bild hier hoch. Verwenden lassen sich nur Bilder, die für dieses Restaurant hochgeladen wurden.";
 
 function multipart(content: Buffer, type = "image/png", name = "bild.png") {
   const boundary = "----platzeo-test-boundary";

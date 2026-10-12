@@ -39,6 +39,9 @@ export function ownImagePath(value: unknown): string | null {
   return isOwnImagePath(value) ? value : null;
 }
 
-/** What the admin is told when an address is refused. */
+/**
+ * What the admin is told when an address is refused: one of another server,
+ * or another restaurant's upload on this one (S3CC-2).
+ */
 export const FOREIGN_IMAGE_MESSAGE =
-  "Bitte laden Sie das Bild hier hoch. Adressen anderer Server sind nicht erlaubt.";
+  "Bitte laden Sie das Bild hier hoch. Verwenden lassen sich nur Bilder, die für dieses Restaurant hochgeladen wurden.";

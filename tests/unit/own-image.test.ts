@@ -89,6 +89,9 @@ describe("restaurant settings: logo, hero image and share image", () => {
         }
       }
     }
-    expect(FOREIGN_IMAGE_MESSAGE).toMatch(/Adressen anderer Server sind nicht erlaubt/);
+    // True for an address of another server and for another restaurant's
+    // upload on this one, which is no other server (S3CC-2).
+    expect(FOREIGN_IMAGE_MESSAGE).toMatch(/nur Bilder, die für dieses Restaurant hochgeladen wurden/);
+    expect(FOREIGN_IMAGE_MESSAGE).not.toMatch(/anderer Server/);
   });
 });
