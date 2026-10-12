@@ -102,11 +102,11 @@ export function FileUpload({
             className="w-full h-40 object-cover"
           />
         </div>
-        <div className="absolute top-2 right-2 flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+        <div className="absolute top-2 right-2 flex gap-1.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100 transition-opacity">
           <button
             onClick={() => inputRef.current?.click()}
             disabled={uploading}
-            className="w-8 h-8 rounded-md bg-black/60 text-white flex items-center justify-center hover:bg-black/80 transition-colors cursor-pointer"
+            className="w-8 h-8 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md bg-black/60 text-white flex items-center justify-center hover:bg-black/80 transition-colors cursor-pointer"
             title="Ersetzen"
           >
             <Upload className="w-3.5 h-3.5" />
@@ -114,7 +114,7 @@ export function FileUpload({
           <button
             onClick={handleRemove}
             disabled={uploading}
-            className="w-8 h-8 rounded-md bg-black/60 text-white flex items-center justify-center hover:bg-black/80 transition-colors cursor-pointer"
+            className="w-8 h-8 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md bg-black/60 text-white flex items-center justify-center hover:bg-black/80 transition-colors cursor-pointer"
             title="Entfernen"
           >
             <X className="w-3.5 h-3.5" />

@@ -130,11 +130,15 @@ Where separation is functionally required but a color shift is too subtle, use a
 
 *   **Tertiary:** Ghost style. No background, `primary` text.
 
+*   **Touch:** Where the main pointer is a finger (`pointer: coarse`), every button is at least 44px high with 16px text. With a mouse the sizes above stay.
+
  
 
 ### Inputs & Fields
 
-*   **Style:** Minimalist. Only a bottom border using `outline` (0.5px) when inactive. Upon focus, transition to a `primary` 1.5px bottom border. 
+*   **Style:** Minimalist. Only a bottom border using `outline` (0.5px) when inactive. Upon focus, transition to a `primary` 1.5px bottom border.
+
+*   **Touch:** On a touch screen (`pointer: coarse`) inputs and selects are at least 44px high with 16px text; below 16px iOS zooms into the page when the field gets the focus. With a mouse they stay compact (14px text). 
 
 *   **Error State:** Use `error` text and a `error_container` subtle background fill to highlight the entire field area.
 

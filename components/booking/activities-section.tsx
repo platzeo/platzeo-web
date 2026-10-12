@@ -452,7 +452,7 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
         aria-pressed={isSelected}
         onClick={() => setSlot(s)}
         className={
-          "px-2 min-h-10 rounded-md text-sm font-medium border transition-colors " +
+          "px-2 min-h-10 pointer-coarse:min-h-11 rounded-md text-sm font-medium border transition-colors " +
           (isSelected
             ? "[--selected-ring:1px] border-[var(--color-primary-text)] bg-[var(--color-primary)] text-[var(--color-on-primary)]"
             : s.available
@@ -624,7 +624,7 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
                           setSlot(null);
                         }}
                         className={
-                          "px-3 min-h-10 rounded-md text-sm font-medium border " +
+                          "px-3 min-h-10 pointer-coarse:min-h-11 rounded-md text-sm font-medium border " +
                           (d === duration
                             ? "[--selected-ring:1px] border-[var(--color-primary-text)] bg-[var(--color-primary)] text-[var(--color-on-primary)]"
                             : "border-[var(--color-outline-variant)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)]")

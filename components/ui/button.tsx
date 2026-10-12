@@ -16,7 +16,8 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(
           "inline-flex items-center justify-center font-[var(--font-sans)] font-medium transition-all duration-150 focus-visible:outline-none disabled:opacity-50 disabled:pointer-events-none cursor-pointer",
           // Rounding
           "rounded-[6px]",
-          // Size
+          // Size. A finger needs 44 px; with a mouse the buttons stay compact.
+          "pointer-coarse:min-h-11 pointer-coarse:text-base",
           size === "sm" && "h-8 px-3 text-sm gap-1.5",
           size === "md" && "h-10 px-5 text-sm gap-2",
           size === "lg" && "h-12 px-7 text-base gap-2.5",
