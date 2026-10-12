@@ -43,6 +43,14 @@ async function world(label: string) {
 
 const retry = (scope: ReturnType<Page["locator"]>) => scope.getByRole("button", { name: "Erneut versuchen" });
 
+/** "Raumplan" and "Liste" sit in the header's "Weitere Aktionen" menu on a phone (AR-05). */
+async function showView(page: Page, view: "Raumplan" | "Liste") {
+  const button = page.getByRole("button", { name: view, exact: true });
+  if (await button.isVisible()) return button.click();
+  await page.getByRole("button", { name: "Weitere Aktionen" }).click();
+  await page.getByRole("menuitemradio", { name: view }).click();
+}
+
 test("Tische: without the day's reservations no table is called marked by hand (AO-18)", async ({ page, context }) => {
   const w = await world("tische");
   // A party sits at the table.
@@ -52,8 +60,8 @@ test("Tische: without the day's reservations no table is called marked by hand (
   const day = await failing(page, (url) => url.pathname === "/api/admin/reservations" && url.searchParams.get("date") === today);
 
   await page.goto("/admin/tables");
-  for (const view of ["Raumplan", "Liste"]) {
-    await page.getByRole("button", { name: view, exact: true }).click();
+  for (const view of ["Raumplan", "Liste"] as const) {
+    await showView(page, view);
     const message = page.getByTestId("tables-reservations-error");
     await expect(message).toBeVisible();
     await expect(message).toContainText("Der Server hat einen Fehler gemeldet");
@@ -179,7 +187,7 @@ test("a notice does not stay over the buttons of the next dialog (V2A-503)", asy
   );
 
   await page.goto("/admin/tables");
-  await page.getByRole("button", { name: "Liste", exact: true }).click();
+  await showView(page, "Liste");
   await page.getByRole("button", { name: /^Status: Frei/ }).first().click();
   await page.getByRole("menuitem", { name: "Gesperrt" }).click();
   const closeNotice = page.getByRole("button", { name: "Hinweis schließen" });
