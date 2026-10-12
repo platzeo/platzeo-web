@@ -94,6 +94,7 @@ export const API_ERRORS = {
   PLAN_BELONGS_TO_ORGANISATION: { status: 409, error: "Der Tarif gehört zur Organisation des Restaurants und wird dort geändert." },
   ORGANISATION_HAS_RESTAURANTS: { status: 409, error: "Die Organisation hat noch Restaurants. Bitte verschieben oder löschen Sie zuerst alle Restaurants." },
   ORGANISATION_HAS_SUBSCRIPTION: { status: 409, error: "Die Organisation hat ein laufendes Abonnement. Bitte beenden Sie zuerst das Abonnement." },
+  ORGANISATION_NAME_MISMATCH: { status: 400, error: "Bitte geben Sie zur Bestätigung den Namen der Organisation genau so ein, wie er oben steht." },
   RESTAURANT_LIMIT_REACHED: { status: 409, error: "Der Tarif der Organisation umfasst kein weiteres Restaurant." },
   RESTAURANT_IS_ARCHIVED: { status: 409, error: "Dieses Restaurant ist archiviert. Bitte stellen Sie es zuerst wieder her." },
   RESTAURANT_NOT_ARCHIVED: { status: 409, error: "Dieses Restaurant ist nicht archiviert." },

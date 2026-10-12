@@ -1,9 +1,10 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { organisations, platformPlanEnum, restaurants } from "@/lib/db/schema";
-import { eq, sql } from "drizzle-orm";
+import { organisations, platformPlanEnum } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
-import { apiError, fieldErrors, isUuid, readJson, validationError } from "@/lib/api-errors";
+import { API_ERRORS, apiError, fieldErrors, isUuid, readJson, validationError } from "@/lib/api-errors";
+import { eraseOrganisation } from "@/lib/organisation/erase";
 import { z } from "zod";
 import { change, diff, recordEvent, touched } from "@/lib/events";
 import { planLabel, restaurantsOverLimit } from "@/lib/events/billing";
@@ -129,8 +130,19 @@ export async function PUT(
   return Response.json(result.updated);
 }
 
+/**
+ * DELETE /api/platform/organisations/[id]
+ * Body: `{ confirmName }`, the organisation's name as typed by the admin.
+ *
+ * Deletes the organisation with its restaurants and all their data, and the
+ * accounts that belong to nothing else (lib/organisation/erase.ts): the
+ * tool for a customer's request for deletion (AGB § 18, S3PR-06). Refused
+ * while a Stripe subscription is live (409 ORGANISATION_HAS_SUBSCRIPTION)
+ * and without the exact name (400 ORGANISATION_NAME_MISMATCH). Writes one
+ * platform log entry with counts and no personal data.
+ */
 export async function DELETE(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const ctx = await authorize("platform.organisations.manage");
@@ -139,33 +151,25 @@ export async function DELETE(
   const { id } = await params;
   if (!isUuid(id)) return apiError("NOT_FOUND", { error: ORG_NOT_FOUND });
 
-  // Check if org has restaurants
-  const [{ count }] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(restaurants)
-    .where(eq(restaurants.orgId, id));
+  // An empty body is a missing confirmation, not a broken request.
+  const text = await request.text().catch(() => "");
+  let body: unknown = {};
+  if (text.trim() !== "") {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return apiError("INVALID_JSON");
+    }
+  }
+  const typed = body && typeof body === "object" ? (body as { confirmName?: unknown }).confirmName : undefined;
 
-  if (count > 0) return apiError("ORGANISATION_HAS_RESTAURANTS");
-
-  // Deleting the row would leave a subscription in Stripe that keeps
-  // charging a customer Platzeo no longer knows.
-  const [org] = await db.select().from(organisations).where(eq(organisations.id, id)).limit(1);
-  if (!org) return apiError("NOT_FOUND", { error: ORG_NOT_FOUND });
-  if (hasLiveSubscription(org)) return apiError("ORGANISATION_HAS_SUBSCRIPTION");
-
-  const [deleted] = await db
-    .delete(organisations)
-    .where(eq(organisations.id, id))
-    .returning();
-
-  if (!deleted) return apiError("NOT_FOUND", { error: ORG_NOT_FOUND });
-
-  await recordEvent(ctx, {
-    action: "platform.organisation.deleted",
-    restaurantId: null,
-    organisationId: deleted.id,
-    entity: { type: "organisation", id: deleted.id, label: deleted.name },
-  });
-
-  return Response.json({ success: true });
+  const result = await eraseOrganisation(ctx, id, typed);
+  if (!result.ok) {
+    if (result.reason === "not_found") return apiError("NOT_FOUND", { error: ORG_NOT_FOUND });
+    if (result.reason === "subscription") return apiError("ORGANISATION_HAS_SUBSCRIPTION");
+    return apiError("ORGANISATION_NAME_MISMATCH", {
+      errors: { confirmName: API_ERRORS.ORGANISATION_NAME_MISMATCH.error },
+    });
+  }
+  return Response.json({ success: true, deleted: result.counts });
 }

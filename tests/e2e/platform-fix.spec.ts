@@ -370,7 +370,8 @@ test("organisations: a refusal shows inside the dialog, and nothing is offered t
   await expect(dialog(page).getByTestId("org-plan-follows-subscription")).toContainText("Der Tarif folgt dem Abonnement");
   await expect(dialog(page).getByLabel("Tarif")).toHaveCount(0);
   await expect(dialog(page).getByRole("button", { name: "Entfernen" })).toHaveCount(0);
-  await expect(dialog(page).getByTestId("org-delete-blocked")).toContainText("erst, wenn die Organisation kein Restaurant mehr hat");
+  // Restaurants go along with a deletion (S3PR-06); only the subscription blocks it.
+  await expect(dialog(page).getByTestId("org-delete-blocked")).toContainText("erst, wenn das laufende Abonnement beendet ist");
   await expect(dialog(page).getByRole("button", { name: "Löschen" })).toHaveCount(0);
   await expect(dialog(page).getByRole("link", { name: `Stammhaus ${id}` })).toBeVisible();
   await evidence(page, "org-dialog", true);

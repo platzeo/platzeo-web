@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { useAccess } from "@/components/access-provider";
-import { PLAN_LIST, planName } from "@/lib/billing/plans";
+import { FOUNDING_PARTNER_DISCOUNT, PLAN_LIST, planName } from "@/lib/billing/plans";
 import { matchesSearch } from "@/lib/search";
 import { fmtDate, platformRequest, plural, restaurantStatusText } from "@/components/platform/format";
 import { Cell, Row, Rows } from "@/components/platform/rows";
@@ -24,6 +24,8 @@ type Organisation = {
   countedThisMonth: number;
   periodLabel: string;
   hasLiveSubscription: boolean;
+  /** 30 % off the plan for as long as the subscription runs (S3PR-03). */
+  foundingPartner: boolean;
 };
 
 type Restaurant = { id: string; name: string; city: string | null; status: string; orgId: string | null };
@@ -55,6 +57,7 @@ export default function OrganisationsPage() {
   const mayManage = canAccount("platform.organisations.manage");
   const mayManageUsers = canAccount("platform.users.manage");
   const mayMove = canAccount("platform.restaurants.manage");
+  const mayManageBilling = canAccount("platform.billing.manage");
 
   const [orgs, setOrgs] = useState<Organisation[] | null>(null);
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
@@ -81,6 +84,8 @@ export default function OrganisationsPage() {
   const [ownerChoice, setOwnerChoice] = useState("");
   const [orphanChoice, setOrphanChoice] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteName, setDeleteName] = useState("");
+  const [confirmFounding, setConfirmFounding] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -155,6 +160,8 @@ export default function OrganisationsPage() {
     setOwnerChoice("");
     setOrphanChoice("");
     setConfirmDelete(false);
+    setDeleteName("");
+    setConfirmFounding(false);
     void loadCandidates(org.id);
   }
 
@@ -244,14 +251,17 @@ export default function OrganisationsPage() {
     setBusy("delete");
     setDetailError(null);
     try {
-      await platformRequest(`/api/platform/organisations/${selected.id}`, { method: "DELETE" });
+      // The typed name goes along: the server checks it again (S3PR-06).
+      await platformRequest(`/api/platform/organisations/${selected.id}`, {
+        method: "DELETE",
+        json: { confirmName: deleteName },
+      });
       const name = selected.name;
       setSelectedId(null);
-      setNotice(`${name} ist gelöscht.`);
+      setNotice(`${name} ist mit allen Restaurants und Daten gelöscht.`);
       await load();
     } catch (err) {
       setDetailError(message(err, "Die Organisation konnte nicht gelöscht werden."));
-      setConfirmDelete(false);
     } finally {
       setBusy(null);
     }
@@ -273,8 +283,10 @@ export default function OrganisationsPage() {
   const selectedOwners = selected ? ownersOf(selected.id) : [];
   const freeCandidates = candidates.filter((c) => !selectedOwners.some((u) => u.id === c.userId));
   const chosenOwner = freeCandidates.find((c) => c.userId === ownerChoice) ?? null;
-  // Restaurants cannot be deleted, so an organisation that has one stays.
-  const deletable = !!selected && selectedRestaurants.length === 0 && !selected.hasLiveSubscription;
+  // Deleting takes the restaurants and all their data along (S3PR-06); a
+  // running subscription has to end first.
+  const deletable = !!selected && !selected.hasLiveSubscription;
+  const nameTyped = !!selected && deleteName.trim() !== "" && deleteName.trim() === selected.name.trim();
 
   return (
     <div className="flex-1 flex flex-col min-w-0">
@@ -589,6 +601,70 @@ export default function OrganisationsPage() {
                 ))}
             </section>
 
+            {/* Founding partner (S3PR-03) */}
+            <section data-testid="org-founding-partner" aria-labelledby={`${ids}-founding`} className="space-y-2">
+              <h3 id={`${ids}-founding`} className="font-medium text-[var(--color-on-surface)]">
+                Gründungspartner
+              </h3>
+              <p className="leading-relaxed text-[var(--color-on-surface-variant)]">
+                {selected.foundingPartner
+                  ? `${selected.name} ist Gründungspartner und zahlt ${FOUNDING_PARTNER_DISCOUNT} weniger für den monatlichen Tarif, solange das Abonnement läuft. Treueprogramm und Reservierungspakete kosten den vollen Preis.`
+                  : `Gründungspartner zahlen ${FOUNDING_PARTNER_DISCOUNT} weniger für den monatlichen Tarif, solange ihr Abonnement läuft. Treueprogramm und Reservierungspakete sind ausgenommen.`}
+              </p>
+              {mayManageBilling &&
+                (confirmFounding ? (
+                  <div className="space-y-3">
+                    <p className="leading-relaxed text-[var(--color-on-surface)]" data-testid="org-founding-confirm">
+                      {selected.foundingPartner
+                        ? selected.hasLiveSubscription
+                          ? `Der Rabatt wird vom laufenden Abonnement genommen. Ab der nächsten Rechnung zahlt ${selected.name} den vollen Tarifpreis.`
+                          : `${selected.name} ist danach kein Gründungspartner mehr. Ein später gebuchter Tarif kostet den vollen Preis.`
+                        : selected.hasLiveSubscription
+                          ? `${selected.name} wird Gründungspartner. Das laufende Abonnement erhält den Rabatt von ${FOUNDING_PARTNER_DISCOUNT} ab der nächsten Rechnung; bereits bezahlte Zeit wird nicht erstattet.`
+                          : `${selected.name} wird Gründungspartner. Der Rabatt von ${FOUNDING_PARTNER_DISCOUNT} gilt, sobald die Organisation einen Tarif bucht.`}{" "}
+                      Die Änderung wird im Protokoll vermerkt.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" variant="ghost" onClick={() => setConfirmFounding(false)} disabled={busy !== null} className="max-sm:h-11">
+                        Abbrechen
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant={selected.foundingPartner ? "destructive" : "primary"}
+                        disabled={busy !== null}
+                        className="max-sm:h-11"
+                        onClick={() =>
+                          void act("founding", async () => {
+                            const next = !selected.foundingPartner;
+                            await platformRequest(`/api/platform/organisations/${selected.id}/billing`, {
+                              method: "PATCH",
+                              json: { foundingPartner: next },
+                            });
+                            setConfirmFounding(false);
+                            return next
+                              ? `${selected.name} ist jetzt Gründungspartner.`
+                              : `${selected.name} ist kein Gründungspartner mehr.`;
+                          })
+                        }
+                      >
+                        {busy === "founding" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        {selected.foundingPartner ? "Rabatt entfernen" : "Als Gründungspartner eintragen"}
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setConfirmFounding(true)}
+                    disabled={busy !== null}
+                    className="max-sm:h-11"
+                  >
+                    {selected.foundingPartner ? "Gründungspartner-Rabatt entfernen" : "Als Gründungspartner eintragen"}
+                  </Button>
+                ))}
+            </section>
+
             {/* Restaurants */}
             <section aria-labelledby={`${ids}-restaurants`} className="space-y-2">
               <h3 id={`${ids}-restaurants`} className="font-medium text-[var(--color-on-surface)]">
@@ -664,31 +740,58 @@ export default function OrganisationsPage() {
                 </h3>
                 {!deletable ? (
                   <p className="leading-relaxed text-[var(--color-on-surface-variant)]" data-testid="org-delete-blocked">
-                    {selectedRestaurants.length > 0
-                      ? `Das geht erst, wenn die Organisation kein Restaurant mehr hat. Sie hat ${plural(selectedRestaurants.length, "Restaurant", "Restaurants")}${selected.archivedCount > 0 ? " (archivierte zählen mit)" : ""}; Restaurants werden nicht gelöscht, sondern auf ihrer Seite in eine andere Organisation verschoben.`
-                      : "Das geht erst, wenn das laufende Abonnement beendet ist."}
+                    Das geht erst, wenn das laufende Abonnement beendet ist. Die Inhaberin oder der Inhaber
+                    kündigt es unter „Abrechnung“; gelöscht werden kann die Organisation, sobald es abgelaufen ist.
                   </p>
                 ) : confirmDelete ? (
-                  <div className="space-y-3">
+                  <div className="space-y-3" data-testid="org-delete-confirm">
                     <p className="leading-relaxed text-[var(--color-on-surface)]">
-                      {selected.name} wird endgültig gelöscht, mit ihren Abrechnungsdaten und dem Verlauf des
-                      Paketguthabens. Konten, die zu ihr gehören, bleiben bestehen und gehören danach zu keiner
-                      Organisation. Das lässt sich nicht rückgängig machen.
+                      {selectedRestaurants.length > 0
+                        ? `${selected.name} wird mit ${plural(selectedRestaurants.length, "Restaurant", "Restaurants")} endgültig gelöscht: Gäste, Reservierungen, Treuekarten, Veranstaltungen, Aktivitäten, Einstellungen, Bilder und das Änderungsprotokoll. `
+                        : `${selected.name} wird endgültig gelöscht. `}
+                      Ebenso die Abrechnungsdaten und Konten, die zu nichts anderem gehören. Konten mit einem
+                      Restaurant in einer anderen Organisation bleiben. Das lässt sich nicht rückgängig machen.
                     </p>
+                    <p className="text-xs leading-relaxed text-[var(--color-on-surface-variant)]">
+                      Rechnungen bei Stripe bleiben dort erhalten. Wer die Daten behalten möchte, lädt sie vorher in den
+                      Einstellungen des Restaurants unter „Datenexport“ herunter.
+                    </p>
+                    <Input
+                      label={`Zur Bestätigung den Namen eingeben: ${selected.name}`}
+                      value={deleteName}
+                      onChange={(e) => setDeleteName(e.target.value)}
+                      autoComplete="off"
+                      disabled={busy !== null}
+                    />
                     <div className="flex flex-wrap gap-2">
-                      <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(false)} disabled={busy !== null} className="max-sm:h-11">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setConfirmDelete(false);
+                          setDeleteName("");
+                        }}
+                        disabled={busy !== null}
+                        className="max-sm:h-11"
+                      >
                         Abbrechen
                       </Button>
-                      <Button size="sm" variant="destructive" onClick={remove} disabled={busy !== null} className="max-sm:h-11">
+                      <Button size="sm" variant="destructive" onClick={remove} disabled={busy !== null || !nameTyped} className="max-sm:h-11">
                         {busy === "delete" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                         Endgültig löschen
                       </Button>
                     </div>
                   </div>
                 ) : (
-                  <Button size="sm" variant="destructive" onClick={() => setConfirmDelete(true)} disabled={busy !== null} className="max-sm:h-11">
-                    Löschen
-                  </Button>
+                  <div className="space-y-2">
+                    <p className="leading-relaxed text-[var(--color-on-surface-variant)]">
+                      Löscht die Organisation mit allen Restaurants und deren Daten, etwa wenn die Kundin oder der
+                      Kunde die Löschung verlangt.
+                    </p>
+                    <Button size="sm" variant="destructive" onClick={() => setConfirmDelete(true)} disabled={busy !== null} className="max-sm:h-11">
+                      Löschen
+                    </Button>
+                  </div>
                 )}
               </section>
             )}

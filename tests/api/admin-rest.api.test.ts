@@ -412,7 +412,8 @@ describe("platform: plan, organisation, custom domain", () => {
     expect(res.json<Refusal>().code).toBe("ORGANISATION_HAS_SUBSCRIPTION");
 
     await db.update(schema.organisations).set({ stripeSubscriptionStatus: "canceled" }).where(eq(schema.organisations.id, org.id));
-    const gone = await request(`/api/platform/organisations/${org.id}`, { method: "DELETE", jar: admin });
+    // Deleting needs the typed name since S3PR-06.
+    const gone = await request(`/api/platform/organisations/${org.id}`, { method: "DELETE", jar: admin, json: { confirmName: "Leer mit Abo" } });
     expect(gone.status, gone.body).toBe(200);
   });
 
