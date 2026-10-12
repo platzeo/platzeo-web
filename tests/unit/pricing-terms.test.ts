@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { PLAN_LIST, VAT_INCLUDED, VAT_INCLUDED_SHORT } from "@/lib/billing/plans";
 import { FOUNDING_PARTNER_OFFER } from "@/lib/billing/plan-texts";
 import { grossAmount, perMonth } from "@/lib/billing/page-texts";
+import { explain, recommend } from "@/lib/billing/plan-finder";
 import { BILLING_MAIL_KINDS, buildBillingMail, type BillingMailContext } from "@/lib/email/billing-templates";
 import { LEGAL_TEXTS_DATE, LEGAL_TEXTS_DATE_LABEL, legalDateLabel } from "@/lib/legal-texts-date";
 import { WEB_DIR } from "../../scripts/test-env.mjs";
@@ -91,11 +92,29 @@ describe("prices include VAT", () => {
         seen.push(sentence);
         if (!/VAT_INCLUDED/.test(sentence)) missing.push(`${file.join("/")}: ${sentence}`);
       }
+      // "inkl. USt." ends on a period; the sentence must not add another.
+      if (/\$\{VAT_INCLUDED_SHORT\}\./.test(read(...file))) missing.push(`${file.join("/")}: a period after VAT_INCLUDED_SHORT`);
     }
     // The /preise FAQ (pack and loyalty add-on), the plan finder's pack lines
     // and the help articles: the test means something only if it finds them.
     expect(seen.length).toBeGreaterThan(8);
     expect(missing).toEqual([]);
+  });
+
+  it("the plan finder names VAT with every pack price it advises, without a double period", () => {
+    const lines = new Set<string>();
+    for (const restaurants of [1, 2, 3])
+      for (const normalMonth of [0, 30, 60, 120, 180, 250, 400, 800])
+        for (const busyMonth of [normalMonth, normalMonth * 2])
+          for (const loyalty of [false, true]) {
+            const r = recommend({ restaurants, normalMonth, busyMonth, busyMonths: 2, loyalty });
+            if (r.best) for (const line of explain(r)) lines.add(line);
+          }
+    const priced = [...lines].filter((line) => /\d\s€/.test(line));
+    // Pack lines with and without a bigger plan to point to.
+    expect(priced.filter((line) => line.includes("Paket")).length).toBeGreaterThan(1);
+    expect(priced.filter((line) => !line.includes(VAT_INCLUDED_SHORT) && !line.includes(VAT_INCLUDED))).toEqual([]);
+    expect([...lines].filter((line) => line.includes("USt.."))).toEqual([]);
   });
 
   it("the Stripe setup creates every price with tax behaviour inclusive", () => {

@@ -1374,7 +1374,7 @@ Alle Tarife enthalten jede Funktion. Sie unterscheiden sich in der Zahl der Rest
 
 ${PLAN_LIST.map((p) => `- **${p.name}** – ${euro(p.priceCents)} pro Monat ${VAT_INCLUDED_SHORT}, ${restaurantsText(p)}, ${quotaText(p)}${p.id === PRIORITY_SUPPORT_PLAN ? `, priorisierter Support (Antwort ${SUPPORT_REPLY_PRIORITY})` : ""}.`).join("\n")}
 
-Das Treueprogramm ist ein Add-on für ${LOYALTY_PRICE} pro Monat ${VAT_INCLUDED_SHORT}. Einzelheiten zu Kontingent, Paketen und Tarifwechsel stehen unter [Abrechnung und Tarife](/dokumentation/billing).
+Das Treueprogramm ist ein Add-on für ${LOYALTY_PRICE} pro Monat ${VAT_INCLUDED_SHORT} Einzelheiten zu Kontingent, Paketen und Tarifwechsel stehen unter [Abrechnung und Tarife](/dokumentation/billing).
 
 ## Zentrale Rollen
 
@@ -1487,11 +1487,11 @@ Ihr Team kann in jedem Fall weiter Reservierungen eintragen. platzeo informiert 
 
 ## Reservierungspakete
 
-Ein Paket enthält ${RESERVATION_PACK.size} Online-Reservierungen und kostet einmalig ${PACK_PRICE} ${VAT_INCLUDED_SHORT}. Pro Kauf sind bis zu ${RESERVATION_PACK.maxQuantity} Pakete möglich; Voraussetzung ist ein aktives Abonnement. Das Guthaben verfällt nicht und bleibt bei Tarifwechsel, Pause und Kündigung erhalten. Im Tarif ${UNLIMITED_PLAN?.name ?? ""} und in der Testphase wird es nicht verbraucht.
+Ein Paket enthält ${RESERVATION_PACK.size} Online-Reservierungen und kostet einmalig ${PACK_PRICE} ${VAT_INCLUDED_SHORT} Pro Kauf sind bis zu ${RESERVATION_PACK.maxQuantity} Pakete möglich; Voraussetzung ist ein aktives Abonnement. Das Guthaben verfällt nicht und bleibt bei Tarifwechsel, Pause und Kündigung erhalten. Im Tarif ${UNLIMITED_PLAN?.name ?? ""} und in der Testphase wird es nicht verbraucht.
 
 ## Treueprogramm
 
-Das Treueprogramm ist in der Testphase enthalten und danach ein Add-on für ${LOYALTY_PRICE} pro Monat ${VAT_INCLUDED_SHORT}. Wenn Sie es kündigen, läuft es bis zum Ende des Abrechnungszeitraums. Danach werden keine neuen Karten, Stempel oder Punkte mehr vergeben. Bestehende Karten und Wallet-Pässe bleiben sichtbar, und verdiente Belohnungen können noch ${LOYALTY_REDEEM_GRACE_DAYS} Tage eingelöst werden. Es wird nichts gelöscht: Wenn Sie das Add-on wieder buchen, ist alles wie zuvor.
+Das Treueprogramm ist in der Testphase enthalten und danach ein Add-on für ${LOYALTY_PRICE} pro Monat ${VAT_INCLUDED_SHORT} Wenn Sie es kündigen, läuft es bis zum Ende des Abrechnungszeitraums. Danach werden keine neuen Karten, Stempel oder Punkte mehr vergeben. Bestehende Karten und Wallet-Pässe bleiben sichtbar, und verdiente Belohnungen können noch ${LOYALTY_REDEEM_GRACE_DAYS} Tage eingelöst werden. Es wird nichts gelöscht: Wenn Sie das Add-on wieder buchen, ist alles wie zuvor.
 
 ## Tarif wechseln
 

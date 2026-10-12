@@ -280,7 +280,7 @@ export function explain({ needs, best, ruledOutByRestaurants }: Recommendation):
       (n === 1
         ? `Dazu kaufen Sie jeden Monat 1 Paket mit ${size} Reservierungen für ${price} ${VAT_INCLUDED_SHORT}`
         : `Dazu kaufen Sie jeden Monat ${n} Pakete mit je ${size} Reservierungen für je ${price} ${VAT_INCLUDED_SHORT}`) +
-        (bigger ? ", günstiger als der nächste Tarif." : "."),
+        (bigger ? ", günstiger als der nächste Tarif." : ""),
     );
   } else if (best.packsBusyMonth > 0) {
     const n = best.packsBusyMonth;
