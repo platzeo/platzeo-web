@@ -153,7 +153,7 @@ export function NoRestaurant({ overview }: { overview: AccessOverview }) {
             <button
               type="button"
               onClick={() => signOut({ callbackUrl: "/login" })}
-              className="text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] cursor-pointer"
+              className="inline-flex items-center pointer-coarse:min-h-11 text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] cursor-pointer"
             >
               Abmelden
             </button>
@@ -227,7 +227,7 @@ export function NoRestaurant({ overview }: { overview: AccessOverview }) {
                     type="button"
                     onClick={() => open(r.id)}
                     disabled={busy !== null}
-                    className="w-full flex items-baseline justify-between gap-4 rounded-md px-3 py-2.5 text-left text-sm transition-colors hover:bg-[var(--color-surface-container-low)] disabled:opacity-60 cursor-pointer"
+                    className="w-full flex items-baseline pointer-coarse:items-center pointer-coarse:min-h-11 justify-between gap-4 rounded-md px-3 py-2.5 text-left text-sm transition-colors hover:bg-[var(--color-surface-container-low)] disabled:opacity-60 cursor-pointer"
                   >
                     <span className="font-medium text-[var(--color-on-surface)]">
                       {r.name}
@@ -266,14 +266,14 @@ export function NoRestaurant({ overview }: { overview: AccessOverview }) {
             </a>
           )}
           {locked && (
-            <a href="mailto:support@platzeo.de" className="text-[var(--color-primary)] hover:underline">
+            <a href="mailto:support@platzeo.de" className="inline-flex items-center pointer-coarse:min-h-11 text-[var(--color-primary)] hover:underline">
               support@platzeo.de
             </a>
           )}
           <button
             type="button"
             onClick={() => signOut({ callbackUrl: "/login" })}
-            className="text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] cursor-pointer"
+            className="inline-flex items-center pointer-coarse:min-h-11 text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] cursor-pointer"
           >
             Abmelden
           </button>

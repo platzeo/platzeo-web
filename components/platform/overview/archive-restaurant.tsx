@@ -293,7 +293,7 @@ export function ArchiveAction({
         onClick={ask}
         disabled={disabled}
         aria-label={`Restaurant archivieren: ${restaurant.name}`}
-        className="-mx-1.5 cursor-pointer rounded-[4px] px-1.5 py-1 text-sm text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] hover:text-[var(--color-on-surface)] disabled:cursor-default disabled:opacity-50"
+        className="-mx-1.5 inline-flex items-center pointer-coarse:min-h-11 cursor-pointer rounded-[4px] px-1.5 py-1 text-sm text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] hover:text-[var(--color-on-surface)] disabled:cursor-default disabled:opacity-50"
       >
         Archivieren
       </button>
@@ -479,7 +479,7 @@ export function ArchivedRestaurants({
                   onClick={() => restore(location)}
                   disabled={restoring !== null || busy !== null}
                   aria-label={`Restaurant wiederherstellen: ${location.name}`}
-                  className="-mx-1.5 cursor-pointer rounded-[4px] px-1.5 py-1 text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)] disabled:cursor-default disabled:opacity-50"
+                  className="-mx-1.5 inline-flex items-center pointer-coarse:min-h-11 cursor-pointer rounded-[4px] px-1.5 py-1 text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)] disabled:cursor-default disabled:opacity-50"
                 >
                   {restoring === location.id ? "Wird wiederhergestellt …" : "Wiederherstellen"}
                 </button>
@@ -489,7 +489,7 @@ export function ArchivedRestaurants({
                 onClick={() => onView(location.id)}
                 disabled={restoring !== null || busy !== null}
                 aria-label={`Archiviertes Restaurant ansehen: ${location.name}`}
-                className="-mx-1.5 cursor-pointer rounded-[4px] px-1.5 py-1 text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)] disabled:cursor-default disabled:opacity-50"
+                className="-mx-1.5 inline-flex items-center pointer-coarse:min-h-11 cursor-pointer rounded-[4px] px-1.5 py-1 text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)] disabled:cursor-default disabled:opacity-50"
               >
                 {busy === location.id ? "Wird geöffnet …" : "Ansehen"}
               </button>

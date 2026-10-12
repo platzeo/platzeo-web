@@ -416,6 +416,17 @@ test("no restaurant, a lost restaurant and a locked restaurant each get their ow
   await expect(ownerPage.getByRole("heading", { name: "Zweites Haus ist gesperrt" })).toBeVisible();
   const exportLink = ownerPage.getByRole("link", { name: "Daten exportieren" });
   await expect(exportLink).toHaveAttribute("href", "/api/admin/export");
+  // On a touch screen every action of the page is a full finger high (AO-33, S3CJ-03).
+  if (test.info().project.name !== "desktop") {
+    for (const action of [
+      exportLink,
+      ownerPage.getByRole("link", { name: "support@platzeo.de" }),
+      ownerPage.getByRole("button", { name: "Abmelden" }),
+    ]) {
+      const box = await action.boundingBox();
+      expect(box!.height, `${await action.textContent()} on touch`).toBeGreaterThanOrEqual(43.5);
+    }
+  }
   const download = await ownerPage.request.get("/api/admin/export");
   expect(download.status()).toBe(200);
   await ownerContext.close();
