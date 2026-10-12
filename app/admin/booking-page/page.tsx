@@ -463,7 +463,9 @@ function BookingPageEditor() {
   const previewPage = (
     <PreviewFrame width={previewWidth}>
       <BookingPageShell
-        restaurant={r}
+        // The pictures as the public page shows them: another restaurant's
+        // upload stored in the row is no picture here either (S2LP-1).
+        restaurant={{ ...r, logoUrl: picture(r.logoUrl), heroImageUrl: picture(r.heroImageUrl) }}
         slug={slug}
         scope={PREVIEW_SCOPE}
         mode="preview"
