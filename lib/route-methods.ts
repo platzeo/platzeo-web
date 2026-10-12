@@ -6,7 +6,7 @@ export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/admin/open": ["GET"],
   "/api/[slug]/loyalty/cards": ["POST"],
   "/api/[slug]/loyalty/cards/[id]/apple.pkpass": ["GET"],
-  "/api/[slug]/loyalty/cards/[id]/google-save": ["GET"],
+  "/api/[slug]/loyalty/cards/[id]/google-save": ["GET", "POST"],
   "/api/[slug]/loyalty/program": ["GET"],
   "/api/admin/analytics": ["GET"],
   "/api/admin/analytics/funnel": ["GET"],

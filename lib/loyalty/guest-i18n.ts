@@ -122,6 +122,12 @@ export interface LoyaltyGuestStrings {
   /** The page behind the card mail's Google Wallet link: nothing is sent before the button. */
   walletGoogleConfirmTitle: string;
   walletGoogleConfirmBody: string;
+  /** The button's token was used or had expired; it now carries a fresh one. */
+  walletGoogleTapAgain: string;
+  /** The button could not reach the server. */
+  walletGoogleOffline: string;
+  /** Without JavaScript the button cannot send. */
+  walletGoogleNoScript: string;
 
   // ── card mail ──
   mailSubject: (restaurant: string) => string;
@@ -334,6 +340,9 @@ const DE: LoyaltyGuestStrings = {
   walletGoogleConfirmTitle: "Karte in Google Wallet speichern",
   walletGoogleConfirmBody:
     "Mit „Zu Google Wallet hinzufügen“ übermitteln wir Ihre Karte (Name, Kartennummer, QR-Code und Stand) an Google und leiten Sie zu Google Wallet weiter.",
+  walletGoogleTapAgain: "Der Knopf war abgelaufen. Bitte tippen Sie noch einmal darauf.",
+  walletGoogleOffline: "Die Verbindung ist fehlgeschlagen. Bitte versuchen Sie es noch einmal.",
+  walletGoogleNoScript: "Zum Speichern in Google Wallet braucht diese Seite JavaScript.",
 
   mailSubject: (r) => `Ihre Treuekarte für ${r}`,
   mailTitle: (r) => `Ihre Treuekarte für ${r}`,
@@ -544,6 +553,9 @@ const EN: LoyaltyGuestStrings = {
   walletGoogleConfirmTitle: "Save the card in Google Wallet",
   walletGoogleConfirmBody:
     "When you choose “Add to Google Wallet”, we send your card (name, card number, QR code and balance) to Google and take you to Google Wallet.",
+  walletGoogleTapAgain: "The button had expired. Please tap it once more.",
+  walletGoogleOffline: "The connection failed. Please try again.",
+  walletGoogleNoScript: "Saving to Google Wallet needs JavaScript on this page.",
 
   mailSubject: (r) => `Your loyalty card for ${r}`,
   mailTitle: (r) => `Your loyalty card for ${r}`,

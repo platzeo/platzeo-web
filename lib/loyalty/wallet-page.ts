@@ -43,14 +43,16 @@ export function walletMessagePage(opts: {
   cardUrl?: string;
   /** `restaurants.theme_mode`; light when not given. */
   themeMode?: string | null;
-  /** A main action above the way back to the card: a picture link (the wallet badge). */
-  action?: { href: string; img: string; alt: string; width: number; height: number };
+  /**
+   * A main action above the way back to the card: the Google Wallet badge as
+   * a button that posts `token` to `endpoint` by script and then opens the
+   * address the answer names. Never a link (S3CJ-01).
+   */
+  action?: { endpoint: string; token: string; img: string; alt: string; width: number; height: number };
 }): Response {
   const t = getLoyaltyStrings(opts.lang);
   const theme = pageTheme(opts.themeMode);
-  const action = opts.action
-    ? `<p><a class="badge" href="${escapeHtml(opts.action.href)}"><img src="${escapeHtml(opts.action.img)}" alt="${escapeHtml(opts.action.alt)}" width="${opts.action.width}" height="${opts.action.height}"></a></p>`
-    : "";
+  const action = opts.action ? postButton(opts.action, t) : "";
   const link = opts.cardUrl
     ? `<p><a class="${opts.action ? "back" : "btn"}" href="${escapeHtml(opts.cardUrl)}">${escapeHtml(t.walletBackToCard)}</a></p>`
     : "";
@@ -68,8 +70,9 @@ export function walletMessagePage(opts: {
   h1{margin:0 0 12px;font-size:22px;font-weight:600;line-height:1.3;}
   p{margin:0 0 16px;font-size:16px;line-height:1.6;color:#43474e;}
   a.btn{display:inline-block;margin-top:8px;padding:12px 22px;background:#14422b;color:#fff;text-decoration:none;border-radius:6px;font-size:15px;font-weight:600;}
-  a.badge{display:inline-block;margin-top:8px;}
-  a.badge img{display:block;height:54px;width:auto;}
+  button.badge{display:inline-block;margin:8px 0 0;padding:0;border:0;background:none;cursor:pointer;}
+  button.badge:disabled{opacity:.6;cursor:progress;}
+  button.badge img{display:block;height:54px;width:auto;}
   a.back{display:inline-block;padding:12px 0;color:inherit;font-size:16px;}
   ${themeCss(theme)}
 </style>
@@ -91,6 +94,59 @@ export function walletMessagePage(opts: {
       "X-Robots-Tag": "noindex, nofollow",
     },
   });
+}
+
+/** JSON for a script inside the page: no `<` that could close the script element. */
+function scriptJson(value: unknown): string {
+  return JSON.stringify(value).replace(/</g, "\\u003c");
+}
+
+/**
+ * The Google Wallet badge as a button. A click posts the token to the
+ * route; on success the answer names Google's save address and the page
+ * goes there (a top-level navigation, which `form-action` does not cover).
+ * A used token comes back with a fresh one and a sentence; a refusal names
+ * the page that says why.
+ */
+function postButton(
+  action: NonNullable<Parameters<typeof walletMessagePage>[0]["action"]>,
+  t: LoyaltyGuestStrings,
+): string {
+  const config = scriptJson({
+    endpoint: action.endpoint,
+    token: action.token,
+    tapAgain: t.walletGoogleTapAgain,
+    offline: t.walletGoogleOffline,
+  });
+  return `<p><button type="button" class="badge" id="wallet-save"><img src="${escapeHtml(action.img)}" alt="${escapeHtml(action.alt)}" width="${action.width}" height="${action.height}"></button></p>
+  <p id="wallet-save-note" role="alert" hidden></p>
+  <noscript><p>${escapeHtml(t.walletGoogleNoScript)}</p></noscript>
+  <script>
+  (function () {
+    var c = ${config};
+    var button = document.getElementById("wallet-save");
+    var note = document.getElementById("wallet-save-note");
+    function say(text) { note.textContent = text; note.hidden = false; button.disabled = false; }
+    button.addEventListener("click", function () {
+      if (button.disabled) return;
+      button.disabled = true;
+      note.hidden = true;
+      fetch(c.endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: c.token }),
+        credentials: "same-origin",
+      }).then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (body) {
+          if (res.ok && body.url) { window.location.assign(body.url); return; }
+          if (body.page) { window.location.assign(body.page); return; }
+          if (body.token) { c.token = body.token; say(c.tapAgain); return; }
+          say(body.error || c.offline);
+        });
+      }).catch(function () { say(c.offline); });
+    });
+  })();
+  </script>`;
 }
 
 /** The card a wallet link is about, with what the pass needs. */
@@ -195,18 +251,20 @@ export function walletRefusal(opts: {
 }
 
 /**
- * What a google-save address without a valid token answers (the link in the
- * card mail, or a button tapped a second time): the "Zu Google Wallet
+ * What every GET of a google-save address answers (the link in the card
+ * mail, opened by the guest or by a mail scanner): the "Zu Google Wallet
  * hinzufügen" button and the way back to the card. Nothing has gone to
- * Google; only the button does that (MF-01, S3CI-01). Status 200 so that a
- * mail scanner sees an ordinary page.
+ * Google; only the button's post does that (MF-01, S3CI-01, S3CJ-01).
+ * Status 200 so that a mail scanner sees an ordinary page.
  */
 export function googleSaveConfirmPage(opts: {
   lang: string;
   slug: string;
   cardId: string;
-  /** The button's address, with a fresh token (lib/loyalty/google-save-token.ts). */
-  buttonUrl: string;
+  /** Where the button posts (googleSaveEndpoint). */
+  endpoint: string;
+  /** A fresh token for the button (lib/loyalty/google-save-token.ts). */
+  token: string;
   themeMode?: string | null;
 }): Response {
   const t = getLoyaltyStrings(opts.lang);
@@ -218,7 +276,8 @@ export function googleSaveConfirmPage(opts: {
     cardUrl: cardPageUrl(opts.slug, opts.cardId),
     themeMode: opts.themeMode,
     action: {
-      href: opts.buttonUrl,
+      endpoint: opts.endpoint,
+      token: opts.token,
       img: "/logos/wallet-badges/add-to-google-wallet.svg",
       alt: t.googleAlt,
       width: 195,

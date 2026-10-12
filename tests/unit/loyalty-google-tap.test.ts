@@ -46,7 +46,7 @@ vi.mock("@/lib/api-rate-limit", () => ({
 
 import { issueCard } from "@/lib/loyalty/issuance";
 import { markCardUpdatedAndNotify } from "@/lib/loyalty/apns";
-import { GET as googleSave } from "@/app/api/[slug]/loyalty/cards/[id]/google-save/route";
+import { GET as googleSave, POST as googleSavePost } from "@/app/api/[slug]/loyalty/cards/[id]/google-save/route";
 import { issueGoogleSaveToken } from "@/lib/loyalty/google-save-token";
 
 const KEYS = ["GOOGLE_WALLET_ISSUER_ID", "GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL", "GOOGLE_WALLET_SERVICE_ACCOUNT_KEY"] as const;
@@ -208,50 +208,87 @@ describe("Google Wallet only on the guest's tap (MF-01)", () => {
     );
   }
   const base = "http://hafen.localhost/api/hafes0/loyalty/cards/card-1/google-save";
-  const open = (url: string) => googleSave(new Request(url), { params: Promise.resolve({ slug: "hafes0", id: "card-1" }) });
+  const ctx = () => ({ params: Promise.resolve({ slug: "hafes0", id: "card-1" }) });
+  const open = (url: string) => googleSave(new Request(url), ctx());
+  const tap = (token: unknown) =>
+    googleSavePost(
+      new Request(base, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) }),
+      ctx(),
+    );
+  /** The token the page's button posts, read from the page's script. */
+  const tokenOf = (html: string) => html.match(/"token":"([^"]+)"/)?.[1];
+  /** Every address a crawler could follow on the page. */
+  const linksOf = (html: string) => [...html.matchAll(/(?:href|src|action)="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, "&"));
 
-  it("sends nothing to Google when the link of the card mail is opened, and shows the button (S3CI-01)", async () => {
+  it("sends nothing to Google on any GET, with or without a token, and shows the button (S3CI-01, S3CJ-01)", async () => {
     answerTap();
+    // A GET with a genuine, unused token, as the old button's link carried
+    // it and as a scanner following that link sent it: nothing goes out.
+    const valid = issueGoogleSaveToken("card-1")!;
+    const sent = await open(`${base}?go=${encodeURIComponent(valid)}`);
+    await settle();
+    expect(googleCalls()).toBe(0);
+    expect(sent.status).toBe(200);
+
     // What a mail scanner does with the mailed link: a plain GET.
     const res = await open(base);
+    await settle();
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain("Karte in Google Wallet speichern");
+    // The button is a script-driven button with a token, not a link.
+    expect(html).toMatch(/<button type="button" class="badge"/);
+    const token = tokenOf(html)!;
+    expect(token).toBeTruthy();
+    expect(html).not.toMatch(/<a [^>]*google-save/);
+
+    // A scanner that follows every link and image of that page, and one
+    // that puts the button's token into the address as the old button did.
+    for (const link of linksOf(html)) await open(new URL(link, base).toString());
+    await open(`${base}?go=${encodeURIComponent(token)}&token=${encodeURIComponent(token)}`);
     await settle();
     expect(googleCalls()).toBe(0);
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(google.buildSaveUrl).not.toHaveBeenCalled();
-    expect(res.status).toBe(200);
-    const html = await res.text();
-    expect(html).toContain("Karte in Google Wallet speichern");
-    // The button leads to the same route with a token.
-    const href = html.match(/<a class="badge" href="([^"]+)"/)?.[1].replace(/&amp;/g, "&");
-    expect(href).toMatch(/^\/api\/hafes0\/loyalty\/cards\/card-1\/google-save\?go=/);
-    // A made-up or foreign token sends nothing either.
-    await open(`${base}?go=${encodeURIComponent(`${Date.now() + 60_000}.abc.forged`)}`);
-    const otherCard = issueGoogleSaveToken("card-2")!;
-    await open(`${base}?go=${encodeURIComponent(otherCard)}`);
-    await settle();
-    expect(googleCalls()).toBe(0);
 
-    // The button of that page sends the card.
-    const tapped = await open(`http://hafen.localhost${href}`);
-    expect(tapped.status).toBe(302);
+    // The button of that page posts the token: now the card goes to Google.
+    const tapped = await tap(token);
+    expect(tapped.status).toBe(200);
+    expect(await tapped.json()).toEqual({ url: "https://pay.google.com/gp/v/save/signed-jwt" });
     expect(google.upsertLoyaltyObject).toHaveBeenCalledTimes(1);
   });
 
-  it("sends the card on the tap and answers with Google's save link", async () => {
+  it("sends the card on the tap's post and answers with Google's save address", async () => {
     answerTap();
     const token = issueGoogleSaveToken("card-1")!;
-    const res = await open(`${base}?go=${encodeURIComponent(token)}`);
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("https://pay.google.com/gp/v/save/signed-jwt");
+    const res = await tap(token);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ url: "https://pay.google.com/gp/v/save/signed-jwt" });
     expect(google.upsertLoyaltyClass).toHaveBeenCalledTimes(1);
     expect(google.upsertLoyaltyObject).toHaveBeenCalledTimes(1);
     expect(google.upsertLoyaltyObject.mock.calls[0][0]).toMatchObject({ cardId: "card-1", guestName: "Erika Muster" });
     expect(google.buildSaveUrl).toHaveBeenCalledWith("issuer.card_1", "issuer.platzeo_hafes0");
 
-    // The same button a second time: the page again, nothing more to Google.
-    const again = await open(`${base}?go=${encodeURIComponent(token)}`);
+    // The same token a second time: nothing more to Google, a fresh token back.
+    const again = await tap(token);
     await settle();
-    expect(again.status).toBe(200);
+    expect(again.status).toBe(409);
+    const body = await again.json();
+    expect(body.token).toBeTruthy();
+    expect(body.token).not.toBe(token);
     expect(google.upsertLoyaltyObject).toHaveBeenCalledTimes(1);
+
+    // A made-up token, another card's token and no token send nothing.
+    await tap(`${Date.now() + 60_000}.abc.forged`);
+    await tap(issueGoogleSaveToken("card-2"));
+    await tap(undefined);
+    await settle();
+    expect(google.upsertLoyaltyObject).toHaveBeenCalledTimes(1);
+
+    // The fresh token works once.
+    answerTap();
+    const third = await tap(body.token);
+    expect(third.status).toBe(200);
+    expect(google.upsertLoyaltyObject).toHaveBeenCalledTimes(2);
   });
 });

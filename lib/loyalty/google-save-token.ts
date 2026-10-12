@@ -1,31 +1,27 @@
 /**
- * The token that lets a link send a loyalty card to Google Wallet (S3CI-01).
+ * The token that lets the "Zu Google Wallet hinzufügen" button send a
+ * loyalty card to Google Wallet (S3CI-01, S3CJ-01).
  *
  * MF-01 (owner, 2026-10-12): a card goes to Google only when the guest taps
- * "Zu Google Wallet hinzufügen". The card mail links the google-save route,
- * and mail security scanners open links in incoming mail on their own, so a
- * plain GET of that address must not send anything. It answers a page with
- * the button instead; the button's address carries a token that only a page
- * rendered for the guest hands out (that page and the two card pages), and
- * only a GET with a valid, unused token sends the card and goes on to Google.
+ * the button. The card mail links the google-save route, and mail security
+ * scanners open links in incoming mail on their own, and some follow the
+ * links of the page they land on too. So no GET sends anything: every GET of
+ * the route answers a page with the button. The button is no link: a script
+ * posts the token to the route, which sends the card and answers Google's
+ * save address, and the script then opens that address. A scanner that only
+ * follows links never reaches the send.
  *
- * A link and not a form: the site-wide policy `form-action 'self'`
- * (next.config.ts) also covers the redirect after a form post, so a form
- * could not lead on to Google, and the card page of /my lives on another
- * origin than the route.
- *
- * The token is signed with AUTH_SECRET and names the card, so it is of no use
- * for another card. It is valid for an hour and is used up by its first use
- * (a row in rate_limits, which the nightly prune clears); a second tap on the
- * same button gets the page with a fresh button.
+ * The token is handed out by a page rendered for the guest (that page and
+ * the two card pages), is signed with AUTH_SECRET and names the card, so it
+ * is of no use for another card. It is valid for an hour and is used up by
+ * its first use (a row in rate_limits, which the nightly prune clears); a
+ * post with a used or expired token gets a fresh one back and the guest taps
+ * once more.
  */
 import { createHmac, randomBytes, timingSafeEqual } from "crypto";
 import { rateLimitDb } from "@/lib/api-rate-limit";
-import { googleWalletUrl } from "@/lib/restaurant-url";
 
 export const GOOGLE_SAVE_TOKEN_MS = 60 * 60 * 1000;
-/** The query parameter that carries the token. */
-export const GOOGLE_SAVE_PARAM = "go";
 
 function signature(cardId: string, expiresAt: number, nonce: string): string | null {
   const secret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
@@ -70,14 +66,10 @@ export async function spendGoogleSaveToken(cardId: string, token: string | null 
 }
 
 /**
- * The address of a "Zu Google Wallet hinzufügen" button: the google-save
- * route with a fresh token. Without a secret, the plain route, which answers
- * the page with the button.
+ * Where the button posts its token: the google-save route, as a path, so
+ * that the post stays on the page's own origin (the card page of /my lives
+ * on the root host, the route answers there as well).
  */
-export function googleSaveButtonUrl(slug: string, cardId: string, opts: { relative?: boolean } = {}): string {
-  const token = issueGoogleSaveToken(cardId);
-  const base = opts.relative
-    ? `/api/${slug}/loyalty/cards/${cardId}/google-save`
-    : googleWalletUrl(slug, cardId);
-  return token ? `${base}?${GOOGLE_SAVE_PARAM}=${encodeURIComponent(token)}` : base;
+export function googleSaveEndpoint(slug: string, cardId: string): string {
+  return `/api/${slug}/loyalty/cards/${cardId}/google-save`;
 }

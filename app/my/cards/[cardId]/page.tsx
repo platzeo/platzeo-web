@@ -12,7 +12,8 @@ import { loyaltyAccessFor } from "@/lib/loyalty/access";
 import { cardProgress, effectiveCardStatus, isUuid } from "@/lib/loyalty/card-state";
 import { formatGuestDay, getLoyaltyStrings, guestUnitNames } from "@/lib/loyalty/guest-i18n";
 import { walletAvailability } from "@/lib/loyalty/wallet-config";
-import { googleSaveButtonUrl } from "@/lib/loyalty/google-save-token";
+import { googleSaveEndpoint, issueGoogleSaveToken } from "@/lib/loyalty/google-save-token";
+import { GoogleWalletButton } from "@/components/loyalty/google-wallet-button";
 import { appleWalletUrl } from "@/lib/restaurant-url";
 import { claimGuestRecords } from "@/app/api/my/_lib/link-records";
 import { myLang } from "../../_lib/lang";
@@ -151,16 +152,13 @@ export default async function MyCardDetail({ params }: Props) {
               </a>
             )}
             {wallet.google && (
-              <a href={googleSaveButtonUrl(restaurant.slug, card.id)} className="inline-block">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/logos/wallet-badges/add-to-google-wallet.svg"
-                  alt={strings.googleAlt}
-                  width={195}
-                  height={54}
-                  className="block h-[54px] w-auto"
-                />
-              </a>
+              <GoogleWalletButton
+                endpoint={googleSaveEndpoint(restaurant.slug, card.id)}
+                token={issueGoogleSaveToken(card.id) ?? ""}
+                alt={strings.googleAlt}
+                tapAgain={strings.walletGoogleTapAgain}
+                offline={strings.walletGoogleOffline}
+              />
             )}
           </div>
         </div>
