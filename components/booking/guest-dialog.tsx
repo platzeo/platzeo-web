@@ -26,7 +26,7 @@ import { ArrowLeft, X } from "lucide-react";
 export const DIALOG_LABEL_CLASS =
   "text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-1";
 export const DIALOG_INPUT_CLASS =
-  "w-full text-sm bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary-text)]";
+  "w-full text-sm pointer-coarse:min-h-11 pointer-coarse:text-base bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary-text)]";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -169,7 +169,7 @@ export function GuestDialog({
             type="button"
             onClick={onBack}
             aria-label={backLabel}
-            className="w-10 h-10 -ml-2.5 -mt-2 flex-shrink-0 flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
+            className="w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 -ml-2.5 -mt-2 flex-shrink-0 flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
@@ -193,7 +193,7 @@ export function GuestDialog({
         type="button"
         onClick={onClose}
         aria-label={closeLabel}
-        className="w-10 h-10 -mt-2 -mr-2.5 flex-shrink-0 flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
+        className="w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 -mt-2 -mr-2.5 flex-shrink-0 flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
       >
         <X className="w-4 h-4" />
       </button>

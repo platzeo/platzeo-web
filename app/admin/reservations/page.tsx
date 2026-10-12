@@ -302,7 +302,7 @@ export default function ReservationsPage() {
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Name, E-Mail oder Telefon…"
                   aria-label="Reservierungen durchsuchen"
-                  className="flex-1 min-w-0 self-stretch text-base pointer-fine:text-sm bg-transparent outline-none text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)]"
+                  className="flex-1 min-w-0 self-stretch pointer-coarse:min-h-11 text-base pointer-fine:text-sm bg-transparent outline-none text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)]"
                 />
                 {search && (
                   <button
