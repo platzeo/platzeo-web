@@ -173,9 +173,9 @@ const cardStyle = { boxShadow: "var(--shadow-ambient)" } as const;
 // Primary CTA: `.gradient-primary` so the restaurant's buttonStyle
 // (outlined / soft) and cornerRadius overrides from the scoped CSS apply.
 const ctaClass =
-  "inline-flex items-center justify-center h-10 px-5 rounded-lg text-sm font-medium gradient-primary text-[var(--color-on-primary)] hover:opacity-90 transition-opacity";
+  "inline-flex items-center justify-center h-10 pointer-coarse:h-11 px-5 rounded-lg text-sm font-medium gradient-primary text-[var(--color-on-primary)] hover:opacity-90 transition-opacity";
 const tertiaryClass =
-  "inline-flex items-center justify-center h-10 px-5 rounded-lg text-sm font-medium text-[var(--color-primary-text)] hover:bg-[var(--color-surface-container-low)] transition-colors";
+  "inline-flex items-center justify-center h-10 pointer-coarse:h-11 px-5 rounded-lg text-sm font-medium text-[var(--color-primary-text)] hover:bg-[var(--color-surface-container-low)] transition-colors";
 
 export function VerifyClient({ slug, token, lang, linkLang }: VerifyClientProps) {
   const t = getBookingStrings(lang);

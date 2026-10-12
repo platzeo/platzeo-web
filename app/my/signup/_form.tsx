@@ -83,7 +83,7 @@ export function SignupForm({ lang }: { lang: GuestLang }) {
         </p>
         <p className="text-sm text-[var(--color-on-surface-variant)]">{t.checkMailHint}</p>
         <p className="text-sm">
-          <Link href={loginHref} className="text-[var(--color-primary)] underline">
+          <Link href={loginHref} className="inline-flex items-center pointer-coarse:min-h-11 text-[var(--color-primary)] underline">
             {t.login}
           </Link>
         </p>

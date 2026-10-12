@@ -146,7 +146,7 @@ export function NoRestaurant({ overview }: { overview: AccessOverview }) {
           <div className="mt-10 flex flex-wrap items-center gap-x-6 gap-y-3 text-sm">
             <Link
               href="/platform/overview"
-              className="inline-flex h-10 items-center rounded-md gradient-primary px-4 font-medium text-white"
+              className="inline-flex h-10 pointer-coarse:h-11 items-center rounded-md gradient-primary px-4 font-medium text-white"
             >
               Zur Übersicht der Organisation
             </Link>
@@ -255,13 +255,13 @@ export function NoRestaurant({ overview }: { overview: AccessOverview }) {
           {hasPlatformArea && (
             <Link
               href="/platform/restaurants"
-              className="inline-flex h-10 items-center rounded-md gradient-primary px-4 font-medium text-white"
+              className="inline-flex h-10 pointer-coarse:h-11 items-center rounded-md gradient-primary px-4 font-medium text-white"
             >
               Zur Restaurant-Übersicht
             </Link>
           )}
           {mayExportLocked && (
-            <a href="/api/admin/export" download className="text-[var(--color-primary)] hover:underline">
+            <a href="/api/admin/export" download className="inline-flex items-center pointer-coarse:min-h-11 text-[var(--color-primary)] hover:underline">
               Daten exportieren
             </a>
           )}

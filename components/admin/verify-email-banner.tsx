@@ -63,7 +63,7 @@ export function VerifyEmailBanner({ email }: { email: string }) {
         type="button"
         onClick={resend}
         disabled={sending || sent}
-        className="flex items-center gap-1.5 text-xs font-medium text-[var(--color-primary)] hover:underline disabled:opacity-60 flex-shrink-0 transition-opacity"
+        className="flex items-center gap-1.5 pointer-coarse:min-h-11 text-xs font-medium text-[var(--color-primary)] hover:underline disabled:opacity-60 flex-shrink-0 transition-opacity"
       >
         <RefreshCw className={`w-3 h-3 ${sending ? "animate-spin" : ""}`} aria-hidden />
         {sent ? "Gesendet" : sending ? "Senden…" : "Link erneut senden"}
@@ -72,7 +72,7 @@ export function VerifyEmailBanner({ email }: { email: string }) {
       <button
         type="button"
         onClick={() => setDismissed(true)}
-        className="w-6 h-6 flex items-center justify-center rounded text-[var(--color-outline)] hover:text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container)] transition-colors flex-shrink-0"
+        className="w-6 h-6 pointer-coarse:w-11 pointer-coarse:h-11 flex items-center justify-center rounded text-[var(--color-outline)] hover:text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container)] transition-colors flex-shrink-0"
         aria-label="Schließen"
       >
         <X className="w-3.5 h-3.5" />

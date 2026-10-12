@@ -323,7 +323,7 @@ export function AccountSettings() {
                   type="button"
                   onClick={resendPendingEmail}
                   disabled={pendingBusy}
-                  className="-mx-1.5 cursor-pointer rounded-[4px] px-1.5 py-1 text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)] disabled:cursor-default disabled:opacity-50"
+                  className="-mx-1.5 inline-flex cursor-pointer items-center rounded-[4px] px-1.5 py-1 pointer-coarse:min-h-11 text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)] disabled:cursor-default disabled:opacity-50"
                 >
                   E-Mail erneut senden
                 </button>
@@ -331,7 +331,7 @@ export function AccountSettings() {
                   type="button"
                   onClick={cancelPendingEmail}
                   disabled={pendingBusy}
-                  className="-mx-1.5 cursor-pointer rounded-[4px] px-1.5 py-1 text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)] disabled:cursor-default disabled:opacity-50"
+                  className="-mx-1.5 inline-flex cursor-pointer items-center rounded-[4px] px-1.5 py-1 pointer-coarse:min-h-11 text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)] disabled:cursor-default disabled:opacity-50"
                 >
                   Änderung abbrechen
                 </button>

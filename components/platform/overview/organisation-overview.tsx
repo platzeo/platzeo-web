@@ -458,7 +458,7 @@ function Team({
         >
           Team
         </h2>
-        <Link href="/platform/users" className="text-sm text-[var(--color-primary)] hover:underline">
+        <Link href="/platform/users" className="inline-flex items-center pointer-coarse:min-h-11 text-sm text-[var(--color-primary)] hover:underline">
           Nutzer verwalten
         </Link>
       </div>
@@ -672,7 +672,7 @@ export function OrganisationOverview() {
             </p>
             <Link
               href="/platform/settings"
-              className="mt-8 inline-flex h-10 items-center rounded-md bg-[var(--color-surface-container-high)] px-4 text-sm font-medium text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-highest)]"
+              className="mt-8 inline-flex h-10 pointer-coarse:h-11 items-center rounded-md bg-[var(--color-surface-container-high)] px-4 text-sm font-medium text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-highest)]"
             >
               Zu den Einstellungen
             </Link>
@@ -716,7 +716,7 @@ export function OrganisationOverview() {
               {mayAdd && (
                 <Link
                   href={ADD_RESTAURANT_PATH}
-                  className="mt-6 inline-flex h-10 items-center rounded-[6px] bg-[var(--color-surface-container-high)] px-5 text-sm font-medium text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-highest)]"
+                  className="mt-6 inline-flex h-10 pointer-coarse:h-11 items-center rounded-[6px] bg-[var(--color-surface-container-high)] px-5 text-sm font-medium text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-highest)]"
                 >
                   Restaurant anlegen
                 </Link>
@@ -738,7 +738,7 @@ export function OrganisationOverview() {
                   </p>
                   <Link
                     href={ADD_RESTAURANT_PATH}
-                    className="mt-6 inline-flex h-10 items-center rounded-[6px] gradient-primary px-5 text-sm font-medium text-[var(--color-on-primary)] hover:opacity-90"
+                    className="mt-6 inline-flex h-10 pointer-coarse:h-11 items-center rounded-[6px] gradient-primary px-5 text-sm font-medium text-[var(--color-on-primary)] hover:opacity-90"
                   >
                     Restaurant anlegen
                   </Link>
@@ -764,7 +764,7 @@ export function OrganisationOverview() {
                   {several ? "Standorte heute" : "Ihr Restaurant heute"}
                 </h2>
                 {mayAdd && (
-                  <Link href={ADD_RESTAURANT_PATH} className="text-sm text-[var(--color-primary)] hover:underline">
+                  <Link href={ADD_RESTAURANT_PATH} className="inline-flex items-center pointer-coarse:min-h-11 text-sm text-[var(--color-primary)] hover:underline">
                     Restaurant hinzufügen
                   </Link>
                 )}

@@ -52,7 +52,7 @@ export function PageGate({
         </p>
         <Link
           href={home}
-          className="mt-8 inline-flex h-10 items-center rounded-md gradient-primary px-4 text-sm font-medium text-white"
+          className="mt-8 inline-flex h-10 pointer-coarse:h-11 items-center rounded-md gradient-primary px-4 text-sm font-medium text-white"
         >
           {area === "admin" ? "Zu meinem Bereich" : "Zu den Einstellungen"}
         </Link>

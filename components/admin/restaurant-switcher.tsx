@@ -62,7 +62,7 @@ export function RestaurantSwitcher() {
     <Link
       href={ADD_RESTAURANT_PATH}
       className={cn(
-        "flex items-center gap-2 rounded-md px-3 py-2 text-xs text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)] transition-colors",
+        "flex items-center gap-2 rounded-md px-3 py-2 pointer-coarse:min-h-11 text-xs text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)] transition-colors",
         RING,
       )}
     >

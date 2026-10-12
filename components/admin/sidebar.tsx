@@ -240,7 +240,7 @@ export function Sidebar() {
             <Link
               href={platformWide ? "/platform/restaurants" : "/platform/overview"}
               onClick={() => setSidebarOpen(false)}
-              className="flex items-center gap-2.5 px-3 py-2 rounded-md text-xs text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+              className="flex items-center gap-2.5 px-3 py-2 pointer-coarse:min-h-11 rounded-md text-xs text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
             >
               <Building2 className="w-3.5 h-3.5 opacity-60" />
               {platformWide ? "Zur Plattform" : "Zur Organisation"}

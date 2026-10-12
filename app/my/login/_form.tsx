@@ -237,7 +237,7 @@ export function LoginForm({ lang }: { lang: GuestLang }) {
               {loading === "password" ? t.pleaseWait : t.login}
             </Button>
             <p className="text-sm">
-              <Link href="/my/forgot-password" className="text-[var(--color-primary)] underline">
+              <Link href="/my/forgot-password" className="inline-flex items-center pointer-coarse:min-h-11 text-[var(--color-primary)] underline">
                 {guestResetStrings(lang).forgotLink}
               </Link>
             </p>

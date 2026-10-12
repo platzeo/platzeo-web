@@ -64,7 +64,7 @@ export function MagicRunner({ token, lang }: { token: string; lang: GuestLang })
         <h1 className="text-2xl font-display font-semibold">{t.magicInvalidTitle}</h1>
         <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">{t.magicInvalidBody}</p>
         <p className="text-sm">
-          <Link href="/my/login" className="text-[var(--color-primary)] underline">
+          <Link href="/my/login" className="inline-flex items-center pointer-coarse:min-h-11 text-[var(--color-primary)] underline">
             {t.magicNewLink}
           </Link>
         </p>

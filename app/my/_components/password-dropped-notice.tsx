@@ -25,7 +25,7 @@ export function PasswordDroppedNotice({ text, linkText }: { text: string; linkTe
     >
       <p className="leading-relaxed">{text}</p>
       <p className="mt-2">
-        <Link href="/my/settings#password" className="font-medium text-[var(--color-primary)] underline underline-offset-2">
+        <Link href="/my/settings#password" className="inline-flex items-center pointer-coarse:min-h-11 font-medium text-[var(--color-primary)] underline underline-offset-2">
           {linkText}
         </Link>
       </p>

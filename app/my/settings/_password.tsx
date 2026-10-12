@@ -209,7 +209,7 @@ export function PasswordSection({
           <Button type="submit" size="lg" disabled={busy}>
             {busy ? t.saving : t.changeSave}
           </Button>
-          <Link href="/my/forgot-password" className="text-sm text-[var(--color-primary)] underline">
+          <Link href="/my/forgot-password" className="inline-flex items-center pointer-coarse:min-h-11 text-sm text-[var(--color-primary)] underline">
             {t.forgotLink}
           </Link>
         </div>

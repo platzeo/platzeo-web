@@ -102,7 +102,7 @@ export function ResetPasswordForm({
         <p className="text-sm pt-2">
           {/* A plain link: the page has to load anew to see the session. */}
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-          <a href="/my" className="text-[var(--color-primary)] underline">
+          <a href="/my" className="inline-flex items-center pointer-coarse:min-h-11 text-[var(--color-primary)] underline">
             {t.toAccount}
           </a>
         </p>

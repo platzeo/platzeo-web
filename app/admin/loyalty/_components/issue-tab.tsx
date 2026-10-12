@@ -175,7 +175,7 @@ export function IssueTab({
                 href={`/admin/loyalty/cards/${issued.cardId}/print`}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center justify-center h-10 px-5 text-sm font-medium gap-2 rounded-[6px] bg-[var(--color-surface-container-high)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-highest)]"
+                className="inline-flex items-center justify-center h-10 pointer-coarse:h-11 px-5 text-sm font-medium gap-2 rounded-[6px] bg-[var(--color-surface-container-high)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-highest)]"
               >
                 <Printer className="w-4 h-4" /> Drucken
               </a>

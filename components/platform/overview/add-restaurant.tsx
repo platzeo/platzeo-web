@@ -90,7 +90,7 @@ function PlanFull({ limit, data }: { limit: Limit; data: OrganisationOverviewDat
           </Button>
         )}
         {/* /platform picks the start page: the overview, or the one restaurant. */}
-        <Link href="/platform" className="text-sm text-[var(--color-primary)] hover:underline">
+        <Link href="/platform" className="inline-flex items-center pointer-coarse:min-h-11 text-sm text-[var(--color-primary)] hover:underline">
           Zurück
         </Link>
       </div>
@@ -343,7 +343,7 @@ export function AddRestaurant() {
                 <Button type="submit" disabled={saving}>
                   {saving ? "Wird angelegt …" : "Restaurant anlegen"}
                 </Button>
-                <Link href="/platform" className="text-sm text-[var(--color-primary)] hover:underline">
+                <Link href="/platform" className="inline-flex items-center pointer-coarse:min-h-11 text-sm text-[var(--color-primary)] hover:underline">
                   Abbrechen
                 </Link>
               </div>
