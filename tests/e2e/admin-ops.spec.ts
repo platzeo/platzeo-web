@@ -165,8 +165,11 @@ test("header actions are finger-sized on a touch screen and compact with a mouse
       header.getByRole("button", { name: "Walk-in platzieren" }),
       header.getByRole("button", { name: "Neue Reservierung" }),
       header.getByRole("button", { name: /^Benachrichtigungen/ }),
+      // On a phone the view switch lies in the "Weitere Aktionen" menu (AR-05).
       ...(path === "/admin/tables"
-        ? [header.getByRole("button", { name: "Liste" }), header.getByRole("button", { name: "Raumplan" })]
+        ? testInfo.project.name === "phone"
+          ? [header.getByRole("button", { name: "Weitere Aktionen" })]
+          : [header.getByRole("button", { name: "Liste" }), header.getByRole("button", { name: "Raumplan" })]
         : []),
     ];
     for (const control of controls) {
