@@ -247,8 +247,16 @@ export function ProfileForm({
           </p>
           <p>
             Die bisherige Adresse <span className="break-words">{host(restaurant.slug)}</span> leitet noch {REDIRECT_MONTHS} Monate
-            dorthin weiter. So lange funktionieren Links in bereits versendeten E-Mails, gedruckte QR-Codes und
-            eingebettete Formulare weiter. Danach wird die alte Adresse frei.
+            dorthin weiter. So lange funktionieren Links in bereits versendeten E-Mails (auch die Wallet-Schaltflächen
+            in Treuekarten-Mails), gedruckte QR-Codes und eingebettete Formulare weiter. Danach wird die alte Adresse
+            frei.
+          </p>
+          <p>
+            Treuekarten, die Gäste schon in Apple Wallet oder Google Wallet gespeichert haben, gelten mit demselben
+            QR-Code weiter. Karten in Google Wallet werden wie bisher aktualisiert. Eine Karte in Apple Wallet holt
+            ihre Aktualisierungen über die alte Adresse und wechselt zur neuen, sobald sich auf ihr etwas ändert;
+            ändert sich in den {REDIRECT_MONTHS} Monaten nichts, zeigt sie danach keine neuen Stände mehr an, gilt
+            an der Kasse aber weiter.
           </p>
           <p>
             Bitte tauschen Sie die Adresse in dieser Zeit überall aus, wo Sie sie selbst eingetragen haben: im

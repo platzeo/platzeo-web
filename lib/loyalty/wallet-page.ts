@@ -3,7 +3,8 @@ import { db } from "@/lib/db";
 import { guests, loyaltyCards, loyaltyPrograms, restaurants } from "@/lib/db/schema";
 import { effectiveCardStatus, isUuid } from "@/lib/loyalty/card-state";
 import { getLoyaltyStrings, resolveGuestLang, type LoyaltyGuestStrings } from "@/lib/loyalty/guest-i18n";
-import { cardPageUrl } from "@/lib/restaurant-url";
+import { appleWalletUrl, cardPageUrl, googleWalletUrl } from "@/lib/restaurant-url";
+import { currentSlugFor } from "@/lib/slug-redirects";
 import { escapeHtml } from "@/lib/security";
 
 /**
@@ -109,6 +110,25 @@ export async function loadWalletCard(slug: string, id: string) {
     .where(and(eq(loyaltyCards.id, id), eq(restaurants.id, restaurant.id)))
     .limit(1);
   return { lang, themeMode, row: row ?? null };
+}
+
+/**
+ * A wallet button of a card mail sent before the restaurant changed its
+ * address: the same button under the new address while the old one still
+ * redirects (lib/slug-redirects.ts), temporary like the page redirects. Only
+ * for a slug that is no restaurant's any more; the new address checks the
+ * card as usual. Null when there is nothing to redirect to (ACF-04).
+ */
+export async function walletLinkOfOldSlug(
+  slug: string,
+  id: string,
+  wallet: "apple" | "google",
+): Promise<Response | null> {
+  if (!isUuid(id)) return null;
+  const current = await currentSlugFor(slug);
+  if (!current) return null;
+  const location = wallet === "apple" ? appleWalletUrl(current, id) : googleWalletUrl(current, id);
+  return new Response(null, { status: 307, headers: { Location: location, "Cache-Control": "no-store" } });
 }
 
 /**

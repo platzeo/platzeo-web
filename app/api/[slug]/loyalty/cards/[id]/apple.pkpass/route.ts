@@ -1,6 +1,6 @@
 import { generateApplePass } from "@/lib/loyalty/apple-pass";
 import { isAppleWalletConfigured } from "@/lib/loyalty/wallet-config";
-import { loadWalletCard, walletFailedPage, walletRefusal } from "@/lib/loyalty/wallet-page";
+import { loadWalletCard, walletFailedPage, walletLinkOfOldSlug, walletRefusal } from "@/lib/loyalty/wallet-page";
 import { restaurantOrigin } from "@/lib/restaurant-url";
 
 /**
@@ -21,6 +21,11 @@ export async function GET(
   let themeMode: string | null = null;
   try {
     const loaded = await loadWalletCard(slug, id);
+    // A button of a mail sent before the restaurant's address changed.
+    if (!loaded.row) {
+      const moved = await walletLinkOfOldSlug(slug, id, "apple");
+      if (moved) return moved;
+    }
     lang = loaded.lang;
     themeMode = loaded.themeMode;
     const refusal = walletRefusal({

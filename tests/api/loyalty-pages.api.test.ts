@@ -196,3 +196,46 @@ describe("wallet page when no pass can be made (V2G-307)", () => {
     expect(junk.body).toContain('<meta name="color-scheme" content="dark">');
   });
 });
+
+describe("wallet buttons of mails sent before the address changed (ACF-04)", () => {
+  it("follow the restaurant to its new address while the old one redirects, then answer 404", async () => {
+    const { restaurant, program } = await restaurantWithProgramme();
+    const [guest] = await db
+      .insert(schema.guests)
+      .values({ restaurantId: restaurant.id, firstName: "Uwe", lastName: "Umzug", email: uniqueEmail("umzug"), phone: "" })
+      .returning();
+    const [card] = await db
+      .insert(schema.loyaltyCards)
+      .values({ programId: program.id, guestId: guest.id, cardNumber: `C-${token(3)}`, qrToken: token(24) })
+      .returning();
+    const oldSlug = restaurant.slug;
+    const newSlug = `${oldSlug}-neu`;
+    await db.update(schema.restaurants).set({ slug: newSlug }).where(eq(schema.restaurants.id, restaurant.id));
+    await db.insert(schema.restaurantSlugRedirects).values({
+      oldSlug,
+      restaurantId: restaurant.id,
+      expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+    });
+
+    for (const wallet of ["apple.pkpass", "google-save"]) {
+      const res = await request(`/api/${oldSlug}/loyalty/cards/${card.id}/${wallet}`, { host: tenantHost(oldSlug) });
+      expect(res.status, `${wallet}: ${res.body}`).toBe(307);
+      expect(res.location, wallet).toMatch(
+        new RegExp(`^https?://${newSlug}\.[^/]+/api/${newSlug}/loyalty/cards/${card.id}/${wallet.replace(".", "\.")}$`),
+      );
+      // Under the new address the card is found (no wallet keys here: the page that says so).
+      const there = await request(`/api/${newSlug}/loyalty/cards/${card.id}/${wallet}`, { host: tenantHost(newSlug) });
+      expect(there.body, wallet).not.toContain("nicht gefunden");
+    }
+
+    // Once the old address is free, its buttons answer 404 like its pages.
+    await db
+      .update(schema.restaurantSlugRedirects)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(schema.restaurantSlugRedirects.oldSlug, oldSlug));
+    for (const wallet of ["apple.pkpass", "google-save"]) {
+      const res = await request(`/api/${oldSlug}/loyalty/cards/${card.id}/${wallet}`, { host: tenantHost(oldSlug) });
+      expect(res.status, wallet).toBe(404);
+    }
+  });
+});
