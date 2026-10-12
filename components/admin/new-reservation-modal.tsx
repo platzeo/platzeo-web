@@ -821,7 +821,7 @@ export function NewReservationModal() {
                   <button
                     type="button"
                     onClick={() => set("time", nextAvailableTime!)}
-                    className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--color-primary)]/10 text-[var(--color-primary)] text-xs font-medium hover:bg-[var(--color-primary)]/15 transition-colors"
+                    className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 pointer-coarse:min-h-11 rounded-md bg-[var(--color-primary)]/10 text-[var(--color-primary)] text-xs font-medium hover:bg-[var(--color-primary)]/15 transition-colors"
                   >
                     <Clock className="w-3 h-3" />
                     {nextAvailableTime} Uhr verfügbar
@@ -857,7 +857,7 @@ export function NewReservationModal() {
                 <button
                   type="button"
                   onClick={() => set("time", nextAvailableTime!)}
-                  className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--color-primary)]/10 text-[var(--color-primary)] text-xs font-medium hover:bg-[var(--color-primary)]/15 transition-colors"
+                  className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 pointer-coarse:min-h-11 rounded-md bg-[var(--color-primary)]/10 text-[var(--color-primary)] text-xs font-medium hover:bg-[var(--color-primary)]/15 transition-colors"
                 >
                   <Clock className="w-3 h-3" />
                   {nextAvailableTime} Uhr verfügbar

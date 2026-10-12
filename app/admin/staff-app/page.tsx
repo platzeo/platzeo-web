@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 import { useAccess } from "@/components/access-provider";
 import { DeviceAccessChooser, deviceScopeLabel } from "@/components/admin/access/device-access";
 import { PermissionSummary } from "@/components/admin/access/permission-picker";
@@ -689,7 +690,7 @@ export default function StaffAppPage() {
                           </div>
                           <button
                             onClick={() => setScanSuccess(null)}
-                            className="p-1 rounded-lg hover:bg-white/15"
+                            className="inline-flex shrink-0 items-center justify-center p-1 rounded-lg hover:bg-white/15 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                             aria-label="Schließen"
                           >
                             <X className="w-4 h-4" />
@@ -848,7 +849,7 @@ export default function StaffAppPage() {
                               {effective !== null && effective.length > 0 && (
                                 <details className="group mt-1">
                                   <summary
-                                    className={`inline-flex cursor-pointer list-none items-center gap-1.5 rounded-[4px] px-1.5 py-1 -mx-1.5 text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container)] [&::-webkit-details-marker]:hidden ${FOCUS_RING}`}
+                                    className={`inline-flex cursor-pointer list-none items-center gap-1.5 rounded-[4px] px-1.5 py-1 -mx-1.5 text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container)] pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden ${FOCUS_RING}`}
                                   >
                                     <span aria-hidden className="inline-block transition-transform group-open:rotate-90">
                                       ›
@@ -989,82 +990,67 @@ export default function StaffAppPage() {
         </div>
       </div>
 
-      {/* Sessions modal */}
-      {sessionsOpenFor && (
-        <div
-          className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
-          onClick={() => setSessionsOpenFor(null)}
-        >
-          <div
-            className="bg-[var(--color-surface)] rounded-xl max-w-2xl w-full max-h-[80vh] overflow-hidden flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="p-6 flex items-center justify-between border-b border-[var(--color-outline-variant)]">
-              <div>
-                <h3 className="font-semibold text-[var(--color-on-surface)]">
-                  Sitzungen - {sessionsOpenFor.name || "Unbenanntes Gerät"}
-                </h3>
-                <p className="text-xs text-[var(--color-on-surface-variant)]">
-                  Fingerprint: <code>{sessionsOpenFor.fingerprint.slice(0, 16)}…</code>
-                </p>
+      {/* Sessions of one device: the shared dialog (role, title, named close
+          button of 44 px, Escape, focus in and back), S3CK-03. */}
+      <Modal
+        open={sessionsOpenFor !== null}
+        onClose={() => setSessionsOpenFor(null)}
+        title={sessionsOpenFor ? `Sitzungen – ${sessionsOpenFor.name || "Unbenanntes Gerät"}` : undefined}
+        className="max-w-2xl [&_h2]:min-w-0 [&_h2]:[overflow-wrap:anywhere] [&_h2~button]:shrink-0"
+      >
+        {sessionsOpenFor && (
+          <>
+            <p className="mb-4 text-xs text-[var(--color-on-surface-variant)]">
+              Fingerprint: <code>{sessionsOpenFor.fingerprint.slice(0, 16)}…</code>
+            </p>
+            {sessionRows == null ? (
+              <div className="flex justify-center py-8">
+                <Loader2 className="w-6 h-6 animate-spin text-[var(--color-on-surface-variant)]" />
               </div>
-              <button
-                onClick={() => setSessionsOpenFor(null)}
-                className="p-2 rounded-lg hover:bg-[var(--color-surface-container)]"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="overflow-y-auto p-6">
-              {sessionRows == null ? (
-                <div className="flex justify-center py-8">
-                  <Loader2 className="w-6 h-6 animate-spin text-[var(--color-on-surface-variant)]" />
-                </div>
-              ) : sessionRows.length === 0 ? (
-                <p className="text-sm text-[var(--color-on-surface-variant)]">
-                  Keine Sitzungen.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {sessionRows.map((s) => (
-                    <div
-                      key={s.id}
-                      className="p-3 rounded-lg bg-[var(--color-surface-container-low)] text-sm"
-                    >
-                      <div className="flex items-center justify-between gap-3 flex-wrap">
-                        <div>
-                          <div className="font-medium text-[var(--color-on-surface)]">
-                            Angemeldet: {new Date(s.createdAt).toLocaleString("de-DE")}
-                          </div>
-                          <div className="text-xs text-[var(--color-on-surface-variant)]">
-                            Letzte Aktivität: {relativeTime(s.lastSeenAt)} · Läuft ab:{" "}
-                            {new Date(s.expiresAt).toLocaleDateString("de-DE")}
-                            {s.revokedAt && (
-                              <>
-                                {" "}
-                                · Widerrufen: {new Date(s.revokedAt).toLocaleString("de-DE")}
-                              </>
-                            )}
-                          </div>
+            ) : sessionRows.length === 0 ? (
+              <p className="text-sm text-[var(--color-on-surface-variant)]">
+                Keine Sitzungen.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {sessionRows.map((s) => (
+                  <div
+                    key={s.id}
+                    className="p-3 rounded-lg bg-[var(--color-surface-container-low)] text-sm"
+                  >
+                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                      <div>
+                        <div className="font-medium text-[var(--color-on-surface)]">
+                          Angemeldet: {new Date(s.createdAt).toLocaleString("de-DE")}
                         </div>
-                        <span
-                          className={`text-xs px-2 py-0.5 rounded-full ${
-                            s.active
-                              ? "bg-[var(--color-primary-container)] text-[var(--color-on-primary-container)]"
-                              : "bg-[var(--color-surface-container-highest)] text-[var(--color-on-surface-variant)]"
-                          }`}
-                        >
-                          {s.active ? "Aktiv" : "Beendet"}
-                        </span>
+                        <div className="text-xs text-[var(--color-on-surface-variant)]">
+                          Letzte Aktivität: {relativeTime(s.lastSeenAt)} · Läuft ab:{" "}
+                          {new Date(s.expiresAt).toLocaleDateString("de-DE")}
+                          {s.revokedAt && (
+                            <>
+                              {" "}
+                              · Widerrufen: {new Date(s.revokedAt).toLocaleString("de-DE")}
+                            </>
+                          )}
+                        </div>
                       </div>
+                      <span
+                        className={`text-xs px-2 py-0.5 rounded-full ${
+                          s.active
+                            ? "bg-[var(--color-primary-container)] text-[var(--color-on-primary-container)]"
+                            : "bg-[var(--color-surface-container-highest)] text-[var(--color-on-surface-variant)]"
+                        }`}
+                      >
+                        {s.active ? "Aktiv" : "Beendet"}
+                      </span>
                     </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </Modal>
     </>
   );
 }
