@@ -471,6 +471,21 @@ describe("entering a reservation", () => {
     expect(nothing.json<{ error: string }>().error).toContain("E-Mail-Adresse oder eine Telefonnummer");
   });
 
+  it("refuses a walk-in whose phone number is too short to count instead of dropping the name (S3CG-02)", async () => {
+    const res = await walkIn(T1, { guestFirstName: "Kurt", guestLastName: "Kurz", guestEmail: "", guestPhone: "12-3" });
+    expect(res.status, res.body).toBe(400);
+    const body = res.json<{ error: string; errors: Record<string, string> }>();
+    expect(body.error).toBe("Bitte geben Sie eine E-Mail-Adresse oder eine Telefonnummer an");
+    expect(body.errors.guestPhone).toBe(body.error);
+    // Nobody was seated.
+    expect(await tableStatus(T1)).toBe("free");
+
+    // A walk-in with no contact at all is still the anonymous walk-in.
+    const anonymous = await walkIn(T1, { guestFirstName: "Kurt", guestLastName: "Kurz", guestEmail: "", guestPhone: "  " });
+    expect(anonymous.status, anonymous.body).toBe(201);
+    await patch(anonymous.json<{ id: string }>().id, { status: "completed" });
+  });
+
   it("refuses an empty first name in German (W-119, S2AD-2)", async () => {
     for (const guestFirstName of ["", "   "]) {
       const res = await create({ guestFirstName });

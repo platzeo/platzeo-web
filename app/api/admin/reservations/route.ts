@@ -302,13 +302,14 @@ export async function POST(request: NextRequest) {
   // Who the guest is. Staff may enter a caller with a name and a phone number
   // only; see lib/guest-placeholder.ts. A walk-in without an address or a
   // phone number is anonymous and shares one row; a walk-in staff typed a
-  // contact for keeps who it is, like a caller (S3CA-1).
+  // contact for keeps who it is, like a caller (S3CA-1). A phone number too
+  // short to count is refused as for any reservation, not dropped (S3CG-02).
   const givenEmail = (parsed.data.guestEmail ?? "").trim().toLowerCase();
   const givenPhone = (parsed.data.guestPhone ?? "").trim();
   const phoneKey = phoneOnlyGuestEmail(givenPhone, guestFirstName, guestLastName);
   let guestKind: "walkin" | "email" | "phone";
   let guestEmail: string;
-  if (source === "walkin" && (!givenEmail || isWalkInEmail(givenEmail)) && !phoneKey) {
+  if (source === "walkin" && (!givenEmail || isWalkInEmail(givenEmail)) && !givenPhone) {
     guestKind = "walkin";
     guestEmail = WALKIN_GUEST_EMAIL;
   } else if (givenEmail && !isPlaceholderEmail(givenEmail)) {
