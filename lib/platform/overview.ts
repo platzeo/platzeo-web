@@ -24,7 +24,14 @@ import {
 } from "@/lib/db/schema";
 import { addDaysStr, zonedDateTime } from "@/lib/dates";
 import { bookingGate, type GateClosedReason } from "@/lib/billing/gate";
-import { LOYALTY_ADDON, PLAN_LIST, RESERVATION_PACK, planName, type PlanId } from "@/lib/billing/plans";
+import {
+  LOYALTY_ADDON,
+  PLAN_LIST,
+  RESERVATION_PACK,
+  foundingPartnerPriceCents,
+  planName,
+  type PlanId,
+} from "@/lib/billing/plans";
 import { isMetered, quotaStatus, type QuotaPhase } from "@/lib/billing/quota";
 import {
   orphanBillingState,
@@ -58,6 +65,8 @@ export interface SubscriptionRevenue {
   planCents: number;
   addonCents: number;
   totalCents: number;
+  /** The plan is counted with the founding-partner discount. */
+  foundingPartner: boolean;
 }
 
 /**
@@ -66,15 +75,18 @@ export interface SubscriptionRevenue {
  * Counts: active or past due (as it applies now), with a subscription that
  * exists at Stripe, not exempt. Trials, exempt accounts, paused and cancelled
  * organisations do not count. The amount is the plan's list price plus the
- * loyalty add-on while it is booked. Reservation packs are one-time payments
- * and never part of it.
+ * loyalty add-on while it is booked. A founding partner pays the plan 30 %
+ * less (S3PR-03, the coupon applies to the plan products only), so the plan
+ * counts with that discount and the add-on at its full price (S3B2-01).
+ * Reservation packs are one-time payments and never part of it.
  */
 export function subscriptionRevenue(state: BillingState): SubscriptionRevenue | null {
   if (state.exempt || !state.hasLiveSubscription) return null;
   if (state.status !== "active" && state.status !== "past_due") return null;
-  const planCents = state.plan.priceCents;
+  const foundingPartner = state.foundingPartner;
+  const planCents = foundingPartner ? foundingPartnerPriceCents(state.plan.priceCents) : state.plan.priceCents;
   const addonCents = state.addonLoyalty ? LOYALTY_ADDON.priceCents : 0;
-  return { planCents, addonCents, totalCents: planCents + addonCents };
+  return { planCents, addonCents, totalCents: planCents + addonCents, foundingPartner };
 }
 
 export interface MrrSummary {
@@ -86,15 +98,26 @@ export interface MrrSummary {
   addonCents: number;
   /** Subscriptions that include the loyalty add-on. */
   addonSubscriptions: number;
-  byPlan: { id: PlanId; name: string; priceCents: number; subscriptions: number; cents: number }[];
+  /** Subscriptions whose plan is counted with the founding-partner discount. */
+  foundingPartners: number;
+  /** `priceCents` is the list price; `cents` counts each founding partner's discount. */
+  byPlan: {
+    id: PlanId;
+    name: string;
+    priceCents: number;
+    subscriptions: number;
+    foundingPartners: number;
+    cents: number;
+  }[];
 }
 
-function summariseMrr(states: readonly BillingState[]): MrrSummary {
+export function summariseMrr(states: readonly BillingState[]): MrrSummary {
   const byPlan = PLAN_LIST.map((p) => ({
     id: p.id,
     name: p.name,
     priceCents: p.priceCents,
     subscriptions: 0,
+    foundingPartners: 0,
     cents: 0,
   }));
   const mrr: MrrSummary = {
@@ -103,6 +126,7 @@ function summariseMrr(states: readonly BillingState[]): MrrSummary {
     planCents: 0,
     addonCents: 0,
     addonSubscriptions: 0,
+    foundingPartners: 0,
     byPlan,
   };
   for (const state of states) {
@@ -113,9 +137,11 @@ function summariseMrr(states: readonly BillingState[]): MrrSummary {
     mrr.planCents += revenue.planCents;
     mrr.addonCents += revenue.addonCents;
     if (revenue.addonCents > 0) mrr.addonSubscriptions += 1;
+    if (revenue.foundingPartner) mrr.foundingPartners += 1;
     const plan = byPlan.find((p) => p.id === state.plan.id);
     if (plan) {
       plan.subscriptions += 1;
+      if (revenue.foundingPartner) plan.foundingPartners += 1;
       plan.cents += revenue.planCents;
     }
   }

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { GateClosedReason } from "@/lib/billing/gate";
-import { RESERVATION_PACK } from "@/lib/billing/plans";
+import { FOUNDING_PARTNER_DISCOUNT, RESERVATION_PACK } from "@/lib/billing/plans";
 import type { OrganisationUsage, PlatformOverview as Overview } from "@/lib/platform/overview";
 import {
   churnKindText,
@@ -432,7 +432,11 @@ function Revenue({ data }: { data: Overview }) {
       )}
       <Note>
         Gezählt werden laufende Abonnements, aktiv oder mit offener Zahlung; Testphasen, freigestellte, pausierte
-        und gekündigte Organisationen nicht. Reservierungspakete sind Einmalumsätze und kein Teil des MRR. Im{" "}
+        und gekündigte Organisationen nicht. Der Tarif eines Gründungspartners zählt mit {FOUNDING_PARTNER_DISCOUNT}{" "}
+        Rabatt
+        {mrr.foundingPartners > 0 ? ` (derzeit ${plural(mrr.foundingPartners, "Abonnement", "Abonnements")})` : ""}, das
+        Treueprogramm zum vollen Preis; die Spalte Preis nennt den Listenpreis. Reservierungspakete sind
+        Einmalumsätze und kein Teil des MRR. Im{" "}
         {data.periodLabel}:{" "}
         {packs.purchases === 0
           ? "kein Paket verkauft."

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { isPlanId, planName } from "@/lib/billing/plans";
+import { FOUNDING_PARTNER_DISCOUNT, isPlanId, planName } from "@/lib/billing/plans";
 import type { PlatformBilling, PlatformOrganisation } from "@/lib/platform/overview";
 import { FailedEventItem, OrganisationDetail } from "@/components/platform/billing/organisation-detail";
 import {
@@ -156,7 +156,14 @@ function Billing() {
                   ? "Noch kein laufendes Abonnement."
                   : `${plural(data.mrr.subscriptions, "zahlendes Abonnement", "zahlende Abonnements")}: ${data.mrr.byPlan
                       .filter((p) => p.subscriptions > 0)
-                      .map((p) => `${p.subscriptions} × ${p.name} zu ${fmtEur(p.priceCents)}`)
+                      .map(
+                        (p) =>
+                          `${p.subscriptions} × ${p.name} zu ${fmtEur(p.priceCents)}${
+                            p.foundingPartners > 0
+                              ? ` (davon ${p.foundingPartners} als Gründungspartner ${FOUNDING_PARTNER_DISCOUNT} günstiger)`
+                              : ""
+                          }`,
+                      )
                       .join(", ")}${
                       data.mrr.addonSubscriptions > 0
                         ? `, dazu ${data.mrr.addonSubscriptions} × Treueprogramm (${fmtEur(data.mrr.addonCents)})`
