@@ -295,6 +295,22 @@ describe("deleting an organisation with everything in it", () => {
       actorName: "Test",
       summary: "Gast geändert: Greta Gast-d1",
     });
+    // What the staff member did outside any restaurant, and in the other
+    // organisation's restaurant (an invitation declined there).
+    await db.insert(schema.auditLog).values([
+      { area: "access", action: "auth.login", actorKind: "user", actorUserId: staff.user.id, actorId: staff.user.id, actorName: "Tamara Löschbar", summary: "Angemeldet: Tamara Löschbar" },
+      {
+        restaurantId: other.o1.restaurant.id,
+        organisationId: otherOrg.id,
+        area: "team",
+        action: "team.invitation.declined",
+        actorKind: "user",
+        actorUserId: staff.user.id,
+        actorId: staff.user.id,
+        actorName: "Tamara Löschbar",
+        summary: "Einladung abgelehnt",
+      },
+    ]);
     mkdirSync(uploadDir(), { recursive: true });
     writeFileSync(join(uploadDir(), "logo.webp"), "not really a picture");
   });
@@ -373,6 +389,19 @@ describe("deleting an organisation with everything in it", () => {
     expect(left.has(otherOwner.user.id)).toBe(true);
 
     expect(existsSync(uploadDir())).toBe(false);
+
+    // The staff member's sign-in entry goes with the account; the other
+    // organisation's restaurant keeps its own entry as it was.
+    const signIns = await db
+      .select()
+      .from(schema.auditLog)
+      .where(and(eq(schema.auditLog.actorUserId, staff.user.id), eq(schema.auditLog.action, "auth.login")));
+    expect(signIns).toEqual([]);
+    const declined = await db
+      .select()
+      .from(schema.auditLog)
+      .where(and(eq(schema.auditLog.restaurantId, other.o1.restaurant.id), eq(schema.auditLog.action, "team.invitation.declined")));
+    expect(declined).toHaveLength(1);
 
     // The other organisation: every row as before.
     expect(await footprint(otherIds)).toEqual(otherBefore);

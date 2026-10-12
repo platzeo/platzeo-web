@@ -14,7 +14,9 @@
  *    devices, invitations and memberships;
  *  - the accounts that belonged only to this organisation go: its own users
  *    and members of its restaurants that have no membership left anywhere
- *    and no other organisation. Platform accounts are never deleted;
+ *    and no other organisation. Platform accounts are never deleted. Their
+ *    account-level log entries (sign-ins) go too; an entry in another
+ *    organisation's restaurant stays, as that restaurant's own record;
  *  - the organisation row goes, with its billing periods, usage, credit
  *    ledger and billing notifications;
  *  - one entry is written to the platform log: who deleted which id, and
@@ -129,6 +131,19 @@ export async function eraseOrganisation(
         )
         .returning({ id: users.id });
       deletedUsers = gone.length;
+      const goneIds = gone.map((u) => u.id);
+      if (goneIds.length > 0) {
+        // What these people did outside any restaurant and organisation
+        // (sign-ins, their own account) goes with them. The log is
+        // append-only, so entries are deleted, never rewritten. An entry in
+        // another organisation's restaurant (an invitation they declined
+        // there) is that restaurant's record and stays.
+        await tx
+          .delete(auditLog)
+          .where(
+            and(inArray(auditLog.actorUserId, goneIds), isNull(auditLog.restaurantId), isNull(auditLog.organisationId)),
+          );
+      }
     }
 
     await tx.delete(organisations).where(eq(organisations.id, orgId));
