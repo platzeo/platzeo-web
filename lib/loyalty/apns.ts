@@ -197,8 +197,9 @@ export async function notifyApplePassUpdate(cardId: string): Promise<void> {
 /**
  * Single "after write" hook for loyalty cards: bump updatedAt (the Apple
  * web service uses it as the change tag), push to registered Apple devices
- * and re-sync the Google Wallet object (balance + state). Call after any
- * balance or status change. Never throws.
+ * and re-sync the Google Wallet object (balance + state) of a card the guest
+ * has added to Google Wallet. A card that is not at Google stays away from
+ * it (MF-01). Call after any balance or status change. Never throws.
  */
 export async function markCardUpdatedAndNotify(cardId: string): Promise<void> {
   try {
@@ -211,7 +212,7 @@ export async function markCardUpdatedAndNotify(cardId: string): Promise<void> {
   }
   void notifyApplePassUpdate(cardId);
   if (isGoogleWalletConfigured()) {
-    void syncGoogleWallet(cardId).catch((err) => {
+    void syncGoogleWallet(cardId, { onlyIfSaved: true }).catch((err) => {
       console.error("[loyalty] Google Wallet sync failed:", err);
     });
   }

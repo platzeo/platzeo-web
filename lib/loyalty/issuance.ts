@@ -10,7 +10,7 @@ import {
   restaurants,
 } from "@/lib/db/schema";
 import { cardNumberSuffix, loyaltyQrToken, findUniqueShortHash } from "./short-hash";
-import { isGoogleWalletConfigured, upsertLoyaltyClass, upsertLoyaltyObject } from "./google-pass";
+import { upsertLoyaltyClass, upsertLoyaltyObject } from "./google-pass";
 import { defaultExpiry } from "./expiry";
 import { LoyaltyWriteError } from "./write-guards";
 import { dispatchWebhook } from "@/lib/webhooks";
@@ -350,14 +350,9 @@ export async function issueCard(input: IssueCardInput): Promise<IssuedCard> {
   }
 
   if (created) {
-    // Fire-and-forget Google Wallet upsert. Failures shouldn't block issuance;
-    // a background job can retry later (phase-2 concern).
-    if (isGoogleWalletConfigured()) {
-      void syncGoogleWallet(card.id).catch((err) => {
-        console.error("[loyalty] Google Wallet sync failed:", err);
-      });
-    }
-
+    // Nothing goes to Google here (MF-01): the guest's name and card reach
+    // Google Wallet only when the guest taps "Zu Google Wallet hinzufügen"
+    // (app/api/[slug]/loyalty/cards/[id]/google-save/route.ts).
     dispatchWebhook({
       restaurantId: input.restaurantId,
       event: "loyalty.card.created",
@@ -380,8 +375,19 @@ export async function issueCard(input: IssueCardInput): Promise<IssuedCard> {
 
 /**
  * Push the card to Google Wallet (class + object). Safe to re-run; upserts.
+ *
+ * Only the guest's tap on "Zu Google Wallet hinzufügen" (the google-save
+ * route) may send a card that is not at Google yet. Every other caller
+ * passes `onlyIfSaved`: then a card without a Google object is left alone
+ * and nothing is sent (MF-01), and a card the guest has saved gets its new
+ * balance and state.
+ *
+ * Returns the Google object id, or null when nothing was sent.
  */
-export async function syncGoogleWallet(cardId: string) {
+export async function syncGoogleWallet(
+  cardId: string,
+  opts: { onlyIfSaved?: boolean } = {},
+): Promise<string | null> {
   const row = await db
     .select({
       card: loyaltyCards,
@@ -397,6 +403,7 @@ export async function syncGoogleWallet(cardId: string) {
     .limit(1);
   if (!row.length) throw new Error("Card not found");
   const { card, program, restaurant, guest } = row[0];
+  if (opts.onlyIfSaved && !card.googleObjectId) return null;
 
   const classId =
     program.googleClassId ??
