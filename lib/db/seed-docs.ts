@@ -105,7 +105,9 @@ Dieser Leitfaden führt Sie vom Erstellen Ihres Accounts bis zur ersten angenomm
 
 ## 1. Registrieren
 
-Gehen Sie auf [/signup](/signup) und legen Sie Ihren Account mit Ihrer E-Mail-Adresse an. Ein Passwort vergeben Sie dabei noch nicht: Sie erhalten eine E-Mail mit dem Link *Konto aktivieren*. Der Link ist 72 Stunden gültig. Darüber legen Sie Ihr Passwort fest und melden sich danach an.
+Gehen Sie auf [/signup](/signup). Ein Formular genügt: Ihr Name, Ihre E-Mail-Adresse, ein Passwort mit mindestens 8 Zeichen, der Name des Restaurants und die Adresse Ihrer Buchungsseite. Danach sind Sie angemeldet und im Dashboard.
+
+Zugleich erhalten Sie eine E-Mail mit einem Link, der Ihre E-Mail-Adresse bestätigt. Der Link ist 72 Stunden gültig; einen neuen schicken Ihnen die ersten Schritte im Dashboard mit *Link erneut senden*. Im Admin arbeiten Sie sofort. Nur die Buchungsseite lässt sich erst einschalten, wenn Ihre Adresse bestätigt ist. Eine Registrierung, die nicht innerhalb von sieben Tagen bestätigt wird, löschen wir wieder.
 
 Mit der Registrierung beginnt die kostenlose Testphase von ${TRIAL_DAYS} Tagen. Sie hat kein Reservierungslimit und enthält das Treueprogramm. Es wird nichts automatisch abgebucht; einen Tarif buchen Sie unter **Abrechnung** (siehe [Abrechnung und Tarife](/dokumentation/billing)).
 
@@ -113,7 +115,7 @@ Mit der Registrierung beginnt die kostenlose Testphase von ${TRIAL_DAYS} Tagen. 
 
 ## 2. Restaurant-Grunddaten
 
-Nach der ersten Anmeldung landen Sie im Dashboard des Admins. Die Grunddaten pflegen Sie hier:
+Im Dashboard zeigen die ersten Schritte, was bis zur Buchungsseite noch fehlt. Die Grunddaten pflegen Sie hier:
 
 - **Einstellungen → Profil**: Name, Beschreibung, Adresse, Telefon, E-Mail und die Web-Adresse Ihrer Buchungsseite
 - **Buchungsseite → Design & Layout**: Primärfarbe, Logo und Hero-Bild
@@ -131,9 +133,13 @@ Nach der ersten Anmeldung landen Sie im Dashboard des Admins. Die Grunddaten pfl
 
 Unter **Einstellungen → Tische & Raumplan** legen Sie Bereiche (z. B. *Innen*, *Terrasse*) und Tische mit ihrer Personenzahl an und stellen die Tische auf den Raumplan. Dieselbe Seite erreichen Sie über **Tische → Verwalten**.
 
-## 5. Buchungsseite einschalten
+## 5. Impressum
 
-Ihre öffentliche Buchungsseite liegt unter \`ihr-slug.platzeo.de\`. Am Anfang ist sie ausgeschaltet und nimmt keine Reservierungen an. Einschalten können Sie sie, sobald Öffnungszeiten und mindestens ein Tisch eingetragen sind. Bis dahin zeigt der Admin oben die Schritte, die noch fehlen; der letzte ist *Buchungsseite einschalten*. Denselben Schalter finden Sie oben auf der Seite **Buchungsseite**.
+Gäste müssen sehen können, wer die Buchungsseite anbietet. Unter **Buchungsseite → Inhalte & Texte** tragen Sie entweder im Feld *Impressum-URL* den Link zu Ihrem eigenen Impressum ein oder füllen die Angaben unter *Impressum von Platzeo* aus. Aus diesen Angaben erstellt platzeo Ihr Impressum unter \`ihr-slug.platzeo.de/impressum\` und verlinkt es auf der Buchungsseite. Für die Angaben sind Sie als Betreiber verantwortlich.
+
+## 6. Buchungsseite einschalten
+
+Ihre öffentliche Buchungsseite liegt unter \`ihr-slug.platzeo.de\`. Am Anfang ist sie ausgeschaltet und nimmt keine Reservierungen an. Einschalten können Sie sie, sobald Öffnungszeiten, mindestens ein Tisch und ein Impressum eingetragen sind und Sie Ihre E-Mail-Adresse bestätigt haben. Bis dahin zeigt der Admin oben die Schritte, die noch fehlen; der letzte ist *Buchungsseite einschalten*. Denselben Schalter finden Sie oben auf der Seite **Buchungsseite**.
 
 ## Nächste Schritte
 
@@ -238,7 +244,7 @@ Auf der Seite **Buchungsseite** steht oben ein Schalter. Eingeschaltet steht dan
 
 Der Schalter gilt für Tischreservierungen. Anmeldungen zu Veranstaltungen und Buchungen von Aktivitäten stoppt er nicht.
 
-Jedes neue Restaurant startet mit ausgeschalteter Buchungsseite: nach der Registrierung genauso wie ein Restaurant, das Sie später zu Ihrer Organisation hinzufügen. Einschalten lässt sie sich erst, wenn Öffnungszeiten und mindestens ein Tisch eingetragen sind. Fehlt etwas davon, nennt platzeo es und lässt die Seite ausgeschaltet. Das gilt bei jedem Einschalten, auch nach einer Pause.`,
+Jedes neue Restaurant startet mit ausgeschalteter Buchungsseite: nach der Registrierung genauso wie ein Restaurant, das Sie später zu Ihrer Organisation hinzufügen. Einschalten lässt sie sich erst, wenn Öffnungszeiten, mindestens ein Tisch und ein Impressum eingetragen sind (ein eigener Link oder die Angaben für das Impressum von Platzeo, siehe [Account anlegen](/dokumentation/account-anlegen)). Fehlt etwas davon, nennt platzeo es und lässt die Seite ausgeschaltet. Außerdem muss, wer sie einschaltet, seine E-Mail-Adresse bestätigt haben. Das gilt bei jedem Einschalten, auch nach einer Pause.`,
       },
       {
         slug: "ki-assistent",
