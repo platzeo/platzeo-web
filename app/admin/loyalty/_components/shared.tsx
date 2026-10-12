@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DEFAULT_TIMEZONE } from "@/lib/dates";
-import { unitLabel } from "@/lib/loyalty/units";
+import { unitLabel, unitLabelDative } from "@/lib/loyalty/units";
 import type { CardStatus } from "./types";
 
 /** "31.10.2026": the restaurant's calendar day of an instant. */
@@ -30,6 +30,14 @@ export function units(
   n: number,
 ): string {
   return `${num(n)} ${unitLabel(program, n)}`;
+}
+
+/** After "von" or "ab" (dative): "10 Mühlrädern", "1 Punkt" (S3CE-04). */
+export function unitsDative(
+  program: { mode: "stamp" | "points"; unitNameSingular: string | null; unitNamePlural: string | null },
+  n: number,
+): string {
+  return `${num(n)} ${unitLabelDative(program, n)}`;
 }
 
 export const controlCls =

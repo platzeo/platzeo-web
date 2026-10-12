@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { isDateStr, todayStr, zonedEndOfDay } from "@/lib/dates";
 import { maxCorrection } from "@/lib/loyalty/card-state";
 import { unitPlural } from "@/lib/loyalty/units";
-import { Field, Toggle, controlCls, num, units } from "./shared";
+import { Field, Toggle, controlCls, num, unitsDative } from "./shared";
 import { fieldErrorsOf, loyaltyError, loyaltyRequest } from "./request";
 import type { Program } from "./types";
 
@@ -224,7 +224,7 @@ export function IssueTab({
                 error={balanceProblem ?? errors.initialStamps ?? errors.initialPoints}
                 hint={
                   welcomeBonus > 0
-                    ? `Zusätzlich zum Willkommensbonus von ${units(program, welcomeBonus)}. Höchstens ${num(maxStart)}.`
+                    ? `Zusätzlich zum Willkommensbonus von ${unitsDative(program, welcomeBonus)}. Höchstens ${num(maxStart)}.`
                     : `Höchstens ${num(maxStart)}.`
                 }
               >

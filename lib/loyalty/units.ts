@@ -34,7 +34,14 @@ export function formatUnits(p: ProgramUnitSource, count: number): string {
  */
 export function unitLabelDative(p: ProgramUnitSource, count: number): string {
   if (count === 1) return unitSingular(p);
-  const plural = unitPlural(p);
+  return dativePlural(unitPlural(p));
+}
+
+/**
+ * A German plural in the dative, as after "ab" and "von": "Punkten",
+ * "Stempeln", "Mühlrädern"; "Seemeilen" and "Coins" stay as they are.
+ */
+export function dativePlural(plural: string): string {
   return /[ns]$/i.test(plural) ? plural : `${plural}n`;
 }
 

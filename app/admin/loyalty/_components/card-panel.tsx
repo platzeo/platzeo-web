@@ -173,7 +173,9 @@ export function CardPanel({
           {progress.target > 0 && (
             <span className="text-lg font-normal text-[var(--color-on-surface-variant)]"> von {num(progress.target)}</span>
           )}{" "}
-          <span className="text-lg font-normal">{unitLabel(program, progress.target > 0 ? progress.target : progress.current)}</span>
+          <span className="text-lg font-normal">
+            {progress.target > 0 ? unitLabelDative(program, progress.target) : unitLabel(program, progress.current)}
+          </span>
         </p>
         {progress.target > 0 && (
           <div

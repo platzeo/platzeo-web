@@ -10,7 +10,7 @@ import { cardProgress } from "@/lib/loyalty/card-state";
 import { buildCardsCsv } from "@/lib/loyalty/csv";
 import { unitPlural } from "@/lib/loyalty/units";
 import { CardDialog } from "./card-dialog";
-import { StatusText, controlCls, dayLabel, num, units } from "./shared";
+import { StatusText, controlCls, dayLabel, num, units, unitsDative } from "./shared";
 import { cardListUrl, loyaltyError, loyaltyRequest } from "./request";
 import type { CardCounts, CardList, CardRow, CardStatus, Program } from "./types";
 
@@ -292,7 +292,7 @@ export function CardsTab({
                   <span className="min-w-0 text-right lg:text-left">
                     <span className="block text-sm tabular-nums">
                       {progress.target > 0
-                        ? `${num(progress.current)} von ${units(program, progress.target)}`
+                        ? `${num(progress.current)} von ${unitsDative(program, progress.target)}`
                         : units(program, progress.current)}
                     </span>
                     {progress.target > 0 && (

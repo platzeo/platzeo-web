@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 import { cardProgress } from "@/lib/loyalty/card-state";
 import { CardPanel } from "./card-panel";
-import { StatusText, controlCls, num, units } from "./shared";
+import { StatusText, controlCls, num, units, unitsDative } from "./shared";
 import { cardListUrl, loyaltyError, loyaltyRequest } from "./request";
 import type { CardList, CardRow, CardView, Program } from "./types";
 
@@ -238,7 +238,7 @@ export function RedeemTab({
                   </span>
                   <span className="text-sm tabular-nums">
                     {progress.target > 0
-                      ? `${num(progress.current)} von ${units(program, progress.target)}`
+                      ? `${num(progress.current)} von ${unitsDative(program, progress.target)}`
                       : units(program, progress.current)}
                   </span>
                   <StatusText status={c.effectiveStatus} />

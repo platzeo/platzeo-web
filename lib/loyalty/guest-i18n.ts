@@ -8,6 +8,8 @@
  * read the same table.
  */
 
+import { dativePlural } from "@/lib/loyalty/units";
+
 export type GuestLang = "de" | "en";
 
 export function resolveGuestLang(value: string | null | undefined): GuestLang {
@@ -288,7 +290,8 @@ const DE: LoyaltyGuestStrings = {
   cardPageTitle: (r) => `Treuekarte – ${r}`,
   cardNumber: "Kartennummer",
   balance: (n, units) => `${n} ${plural(n, units)}`,
-  ofTarget: (current, target, units) => `${current} von ${target} ${units.plural}`,
+  // After "von" the unit takes the dative: "8 von 10 Mühlrädern" (S3CE-04).
+  ofTarget: (current, target, units) => `${current} von ${target} ${target === 1 ? units.singular : dativePlural(units.plural)}`,
   rewardReady: "Ihre Belohnung ist bereit",
   rewardReadyHint: "Zeigen Sie die Karte bei Ihrem nächsten Besuch vor, um sie einzulösen.",
   missing: (n, units, reward) => `Noch ${n} ${plural(n, units)} bis: ${reward}`,
