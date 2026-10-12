@@ -22,13 +22,18 @@ export function tagNamesLock(restaurantId: string) {
 }
 
 /**
- * A name as the unique indexes compare it (0068): without case and without
- * surrounding spaces, the same function on both sides. Comparing with a
- * name lowered in JavaScript let a few names through the check that the
- * index then refused (Greek final sigma, for one).
+ * Two names are the same without case and without surrounding spaces, the
+ * same function on both sides. Comparing with a name lowered in JavaScript
+ * let a few names through the check that the index then refused.
+ *
+ * Postgres lowers a capital sigma to "σ" also at the end of a word, so
+ * "ΟΔΟΣ" became "οδοσ" and "οδος" (final "ς") passed as another name
+ * (S3CC-3). The check folds "ς" into "σ" on both sides. The unique indexes
+ * of 0068 keep lower(btrim(name)); they still hold every other clash, and
+ * the routes hold this one under their lock.
  */
 export function sameName(column: AnyColumn, name: string): SQL {
-  return sql`lower(btrim(${column})) = lower(btrim(${name}))`;
+  return sql`translate(lower(btrim(${column})), 'ς', 'σ') = translate(lower(btrim(${name})), 'ς', 'σ')`;
 }
 
 /**
