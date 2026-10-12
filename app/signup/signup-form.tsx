@@ -197,6 +197,9 @@ export function SignupForm({ planId, google }: { planId: PlanId | null; google: 
   const [emailTaken, setEmailTaken] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [restored, setRestored] = useState(false);
+  // The field that gets the focus once it is rendered and the form is no
+  // longer busy (S3CC-1).
+  const pendingFocus = useRef<string | null>(null);
   const done = useRef(false);
   /** Something was typed: a draft restored late must not replace it. */
   const touched = useRef(false);
@@ -261,9 +264,19 @@ export function SignupForm({ planId, google }: { planId: PlanId | null; google: 
     const first = FIELD_ORDER.find((field) => fieldErrors[field]);
     // The address field is folded away until it has something to say.
     if (fieldErrors.slug) setShowSlug(true);
-    // After the slug field is rendered.
-    if (first) setTimeout(() => document.getElementById(`signup-${first}`)?.focus(), 0);
+    if (first) pendingFocus.current = first;
   }
+
+  // A timer of 0 ms ran before the folded address field was rendered and
+  // while the busy form still had its controls disabled, so the focus stayed
+  // on the page (S3CC-1). An effect runs after the render that shows it.
+  useEffect(() => {
+    if (!pendingFocus.current || loading) return;
+    const el = document.getElementById(`signup-${pendingFocus.current}`);
+    if (!el) return;
+    el.focus();
+    pendingFocus.current = null;
+  }, [errors, showSlug, loading]);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
