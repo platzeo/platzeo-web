@@ -147,8 +147,19 @@ test("a reservation outside the opening hours is drawn in the day and the week",
   for (const view of ["Tag", "Woche"]) {
     await openCalendar(page, view);
     const early = page.getByRole("button", { name: /^08:15 Fruehstueck Test/ });
+    // The grid opens at the hour before now on today (AO2-08), so the
+    // breakfast is drawn above it: bring it into view first.
+    await expect(early, `${view}: the early reservation is drawn`).toBeAttached();
+    await early.scrollIntoViewIfNeeded();
     await expect(early, `${view}: the early reservation`).toBeVisible();
-    // The first hour label is on the screen, not cut off by the day header.
+    // At the top of the grid the first hour label is on the screen, not cut
+    // off by the day header.
+    await early.evaluate((el) => {
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        if (p.scrollHeight > p.clientHeight + 1 && getComputedStyle(p).overflowY !== "visible") p.scrollTo(0, 0);
+      }
+      window.scrollTo(0, 0);
+    });
     const label = page.getByText("8 Uhr", { exact: true });
     await expect(label).toBeVisible();
     const header = await page.locator("main .sticky.top-0").first().boundingBox();
