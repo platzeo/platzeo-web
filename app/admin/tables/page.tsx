@@ -475,6 +475,10 @@ export default function TablesPage() {
                     tabIndex={0}
                     onClick={() => setInfoTable(table)}
                     onKeyDown={(e) => {
+                      // Only a key on the card itself: Enter or Space on the
+                      // status button or a menu item inside bubbles up here and
+                      // must do what that button does (S3CE-02).
+                      if (e.target !== e.currentTarget) return;
                       if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
                         setInfoTable(table);
