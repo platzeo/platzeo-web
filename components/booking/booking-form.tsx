@@ -233,6 +233,19 @@ function getFirstDayOfMonth(year: number, month: number) {
   return (new Date(year, month, 1).getDay() + 6) % 7;
 }
 
+/**
+ * A slot the form opens with (the embed's `date`, `time` and `partySize`).
+ * It is kept when it is free: the day when the restaurant has a table for the
+ * party that day, the time when it is offered. Otherwise the form opens on
+ * that day's month with nothing chosen, as the availability and slot fetches
+ * below take back whatever is not free.
+ */
+export interface BookingSelection {
+  date: string;
+  time: string | null;
+  partySize: number | null;
+}
+
 export interface BookingFormProps {
   slug: string;
   maxPartySize: number;
@@ -259,6 +272,8 @@ export interface BookingFormProps {
   timeSlotStyle?: "buttons" | "dropdown" | "list" | null;
   /** How far ahead a guest may book; the calendar stops paging there. */
   maxAdvanceDays?: number | null;
+  /** Open with this slot chosen (see BookingSelection). Not in preview mode. */
+  initialSelection?: BookingSelection | null;
   /** Admin preview: no network, no tracking, no submit. Availability and
    *  slots are mocked and the step is driven by `previewStep`. */
   previewMode?: boolean;
@@ -313,6 +328,7 @@ export function BookingForm({
   guestCountStyle = "buttons",
   timeSlotStyle = "buttons",
   maxAdvanceDays,
+  initialSelection = null,
   previewMode = false,
   previewStep,
   previewDoneVariant = "confirmed",
@@ -339,13 +355,24 @@ export function BookingForm({
   }) : null;
   const previewSeedKey = previewSeed ? JSON.stringify(previewSeed) : "";
 
+  // The slot from the address. A party size the restaurant does not take
+  // online leaves the default size and no time: a time chosen for another
+  // party would look like a booking the guest did not ask for.
+  const selection = !previewMode && initialSelection ? initialSelection : null;
+  const selectionPartyOk =
+    !selection?.partySize || selection.partySize <= Math.max(1, maxPartySize);
+  const selectionPartySize = selection?.partySize && selectionPartyOk ? selection.partySize : 2;
+
   const [step, setStep] = useState<Step>(() => previewSeed?.step ?? "datetime");
   const [booking, setBooking] = useState<BookingState>(() => previewSeed?.booking ?? {
-    date: "", time: "", partySize: 2,
+    date: selection?.date ?? "",
+    time: selection && selectionPartyOk ? selection.time ?? "" : "",
+    partySize: selectionPartySize,
     firstName: "", lastName: "", email: "", phone: "", notes: "", occasion: "",
   });
   const [calMonth, setCalMonth] = useState(() => {
-    // The month the restaurant is in.
+    // The month of the slot from the address, else the month the restaurant is in.
+    if (selection) return { year: Number(selection.date.slice(0, 4)), month: Number(selection.date.slice(5, 7)) - 1 };
     const now = zonedParts();
     return { year: now.year, month: now.month - 1 };
   });
@@ -361,7 +388,7 @@ export function BookingForm({
   const [showNotes, setShowNotes] = useState(() => previewSeed?.showNotes ?? false);
   // The party size the calendar and the times were asked for. It follows the
   // chosen size after a short pause, so tapping "+" four times asks once.
-  const [fetchPartySize, setFetchPartySize] = useState(() => previewSeed?.booking.partySize ?? 2);
+  const [fetchPartySize, setFetchPartySize] = useState(() => previewSeed?.booking.partySize ?? selectionPartySize);
   const [availableDays, setAvailableDays] = useState<Set<string>>(new Set());
   // Loading from the first render on: the server-rendered page has asked for
   // nothing yet, and an empty calendar there used to say "no dates" until the
@@ -417,7 +444,24 @@ export function BookingForm({
   useEffect(() => {
     if (previewMode) return;
     const saved = readSavedForm(slug);
-    if (saved) {
+    if (selection) {
+      // A slot from the address wins over the one the guest had before; the
+      // entries of the guest step come back, and the form starts on step 1.
+      // A day before the restaurant's today or past its booking window is
+      // not taken: the calendar opens on the current month.
+      const lastDay = typeof maxAdvanceDays === "number" && maxAdvanceDays > 0 ? addDaysStr(todayStr(), maxAdvanceDays) : null;
+      if (selection.date < todayStr() || (lastDay && selection.date > lastDay)) {
+        const now = zonedParts();
+        setBooking((b) => ({ ...b, date: "", time: "" }));
+        setCalMonth({ year: now.year, month: now.month - 1 });
+      }
+      if (saved) {
+        const b = saved.booking;
+        setBooking((cur) => ({ ...b, date: cur.date, time: cur.time, partySize: cur.partySize }));
+        setCustomFieldValues(saved.customFieldValues);
+        if (b.notes) setShowNotes(true);
+      }
+    } else if (saved) {
       const b = saved.booking;
       const partySize = Math.min(Math.max(1, b.partySize), Math.max(1, maxPartySize));
       // A day that has passed in the meantime is not brought back.

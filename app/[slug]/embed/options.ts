@@ -11,6 +11,8 @@ import {
   type BookingThemeMode,
 } from "@/lib/booking-styling";
 import type { BookingLang } from "@/lib/booking-i18n";
+import type { BookingSelection } from "@/components/booking/booking-form";
+import { isDateStr } from "@/lib/dates";
 
 export type EmbedSearchParams = { [key: string]: string | string[] | undefined };
 
@@ -23,6 +25,8 @@ export interface EmbedOptions {
   seamless: boolean;
   activities: boolean;
   events: boolean;
+  /** A slot to open with (`date`, `time`, `partySize`); null without `date`. */
+  selection: BookingSelection | null;
 }
 
 /** Longest instance id that is echoed; public/widget.js cuts at the same length. */
@@ -56,6 +60,26 @@ function flag(v: string | string[] | undefined): boolean {
   return s === "1" || s === "true" || s === "yes" || s === "on";
 }
 
+/**
+ * `date=YYYY-MM-DD&time=HH:MM&partySize=4`: the form opens with that slot
+ * chosen, for a link such as a free time on the restaurant's website (the
+ * WordPress plugin's availability chips). Without a real date nothing is
+ * taken; a time or party size that cannot be one is left out. Whether the
+ * slot is free is the form's question (components/booking/booking-form.tsx).
+ */
+export function parseSelection(sp: EmbedSearchParams): BookingSelection | null {
+  const date = word(sp.date);
+  if (!isDateStr(date)) return null;
+  const time = word(sp.time);
+  const party = word(sp.partySize);
+  const partySize = /^\d{1,3}$/.test(party) ? Number(party) : NaN;
+  return {
+    date,
+    time: /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : null,
+    partySize: Number.isInteger(partySize) && partySize >= 1 ? partySize : null,
+  };
+}
+
 export function parseEmbedOptions(sp: EmbedSearchParams): EmbedOptions {
   const theme = word(sp.theme);
   const lang = word(sp.lang);
@@ -68,6 +92,7 @@ export function parseEmbedOptions(sp: EmbedSearchParams): EmbedOptions {
     compact: flag(sp.compact),
     seamless: flag(sp.seamless),
     ...parseSections(first(sp.sections)),
+    selection: parseSelection(sp),
   };
 }
 

@@ -49,6 +49,8 @@ function post(id: string, type: string, extra?: Record<string, unknown>) {
  *   platzeo:resize             { height }
  *   platzeo:step-changed       { step }
  *   platzeo:booking-confirmed  { status }        confirmed | pending | unverified
+ *   platzeo:escape             {}                Escape pressed in the frame and
+ *                                                not used by the form itself
  *
  * and takes one message from it:
  *
@@ -173,6 +175,22 @@ export function EmbedBridge({ widgetId, hasForm = true, lang, title, backdropGue
       window.removeEventListener("platzeo:step-changed", handleStepChanged);
     };
   }, [widgetId, hasForm, lang, title]);
+
+  // Escape inside the frame never reaches the website: an overlay around the
+  // frame (the WordPress plugin's) could not close on it while the guest was
+  // in the form. The frame says so, unless something of its own used the key
+  // (a dialog of the form, an open list).
+  useEffect(() => {
+    if (window.parent === window) return;
+    const id = widgetId ?? idFromAddress();
+    function handleKey(e: KeyboardEvent) {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (document.querySelector('[role="dialog"], [aria-modal="true"], [aria-expanded="true"]')) return;
+      post(id, "platzeo:escape");
+    }
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [widgetId]);
 
   // A seamless frame whose address names no light or dark theme was drawn on
   // a guess. public/widget.js sees the page and says what is behind the

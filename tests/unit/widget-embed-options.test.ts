@@ -14,6 +14,7 @@ describe("embed address: options", () => {
       seamless: false,
       activities: false,
       events: false,
+      selection: null,
     });
   });
 
@@ -27,6 +28,9 @@ describe("embed address: options", () => {
         compact: "1",
         seamless: "true",
         sections: "activities,events",
+        date: "2026-10-27",
+        time: "19:30",
+        partySize: "4",
       }),
     ).toEqual({
       widgetId: "reservierung",
@@ -37,6 +41,7 @@ describe("embed address: options", () => {
       seamless: true,
       activities: true,
       events: true,
+      selection: { date: "2026-10-27", time: "19:30", partySize: 4 },
     });
   });
 
@@ -49,6 +54,17 @@ describe("embed address: options", () => {
   it("ignores values it does not know", () => {
     const opts = parseEmbedOptions({ theme: "sepia", lang: "fr", primary: "#1a4", compact: "0", seamless: "", sections: "menu" });
     expect(opts).toMatchObject({ theme: null, lang: null, primary: null, compact: false, seamless: false, activities: false, events: false });
+  });
+
+  // WP-S5 / S2CF-03: a free time on the website opens the form with it chosen.
+  it("takes a slot only with a real date and leaves out a time or party size that cannot be one", () => {
+    expect(parseEmbedOptions({ date: "2026-10-27" }).selection).toEqual({ date: "2026-10-27", time: null, partySize: null });
+    expect(parseEmbedOptions({ date: "2026-02-30", time: "19:30", partySize: "2" }).selection).toBeNull();
+    expect(parseEmbedOptions({ date: "27.10.2026", time: "19:30" }).selection).toBeNull();
+    expect(parseEmbedOptions({ time: "19:30", partySize: "2" }).selection).toBeNull();
+    expect(parseEmbedOptions({ date: "2026-10-27", time: "24:00", partySize: "0" }).selection).toEqual({ date: "2026-10-27", time: null, partySize: null });
+    expect(parseEmbedOptions({ date: "2026-10-27", time: "7:30", partySize: "2.5" }).selection).toEqual({ date: "2026-10-27", time: null, partySize: null });
+    expect(parseEmbedOptions({ date: ["2026-10-27", "2026-10-28"], time: "00:30", partySize: "12" }).selection).toEqual({ date: "2026-10-27", time: "00:30", partySize: 12 });
   });
 
   // MA-W11: the same trimming and the same length as public/widget.js.

@@ -30,6 +30,11 @@ import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
  *                          The embed shows the table form only unless the
  *                          website asks for more, so nothing appears on a
  *                          restaurant's website that it did not put there.
+ *   date=YYYY-MM-DD        open with this slot chosen, for a link such as "today
+ *   time=HH:MM             19:00" on the restaurant's website. The slot stays
+ *   partySize=<n>          chosen when it is free for that party; otherwise
+ *                          the calendar opens on that day's month with what is
+ *                          not free taken back (components/booking/booking-form.tsx).
  *
  * Defaults: hero shown, light card on the surface background — the iframe
  * matches the admin preview. postMessage (iframe → parent, targetOrigin "*",
@@ -39,6 +44,8 @@ import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
  *   {type:"platzeo:booking-confirmed", id, status}   status ∈ confirmed|pending|unverified
  *   {type:"platzeo:step-changed", id, step}   step ∈ datetime|guest|confirm|done;
  *                                             none while booking is closed
+ *   {type:"platzeo:escape", id}               Escape pressed in the frame and not
+ *                                             used there (an overlay may close)
  * The loader https://platzeo.de/widget.js auto-resizes any
  * <iframe data-platzeo-embed …> based on the resize messages.
  * postMessage (parent → iframe), read by ./embed-bridge.tsx:
@@ -95,6 +102,7 @@ export default async function EmbedPage({ params, searchParams }: Props) {
       themeOverride={theme}
       primaryOverride={usablePrimary(opts.primary, theme ?? normalizeThemeMode(r.themeMode))}
       langOverride={opts.lang}
+      formProps={opts.selection ? { initialSelection: opts.selection } : undefined}
     >
       {opts.activities && (
         <ActivitiesSection slug={slug} lang={lang} privacyUrl={r.privacyUrl} restaurantName={r.name} embedded seamless={look.seamless} />
