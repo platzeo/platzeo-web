@@ -1164,7 +1164,7 @@ function TagPicker({
       )}
 
       <div className="relative" ref={boxRef}>
-        <div className="flex items-center gap-2 h-9 pointer-coarse:h-11 px-3 rounded-md bg-[var(--color-surface-container)] border border-transparent focus-within:border-[var(--color-primary)] transition-colors">
+        <div className="flex items-center gap-2 h-9 pointer-coarse:h-[46px] px-3 rounded-md bg-[var(--color-surface-container)] border border-transparent focus-within:border-[var(--color-primary)] transition-colors">
           <Search className="w-3.5 h-3.5 text-[var(--color-on-surface-variant)] flex-shrink-0" />
           <input
             type="text"

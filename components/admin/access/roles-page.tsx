@@ -249,7 +249,7 @@ function Disclosure({ summary, children }: { summary: string; children: React.Re
     <details className="group mt-2">
       <summary
         className={cn(
-          "inline-flex cursor-pointer list-none items-center gap-1.5 rounded-[4px] px-1.5 py-1 -mx-1.5 text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)] [&::-webkit-details-marker]:hidden",
+          "inline-flex cursor-pointer list-none items-center gap-1.5 rounded-[4px] px-1.5 py-1 pointer-coarse:min-h-11 -mx-1.5 text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)] [&::-webkit-details-marker]:hidden",
           FOCUS,
         )}
       >

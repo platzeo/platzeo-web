@@ -295,7 +295,7 @@ export function TablePicker({
                 onChange("", []);
               }
             }}
-            className="p-0.5 hover:bg-[var(--color-surface-container-high)] rounded cursor-pointer"
+            className="inline-flex items-center justify-center p-0.5 pointer-coarse:p-4 pointer-coarse:-my-4 hover:bg-[var(--color-surface-container-high)] rounded cursor-pointer"
           >
             <X className="w-3 h-3 text-[var(--color-outline)]" />
           </span>

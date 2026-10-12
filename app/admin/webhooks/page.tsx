@@ -548,7 +548,7 @@ const REFERENCE_GROUPS: { title: string; note: string; fields: Record<string, st
 function PayloadReference() {
   return (
     <details className="mt-4 text-xs text-[var(--color-on-surface-variant)]">
-      <summary className="cursor-pointer text-sm font-medium text-[var(--color-primary)] rounded-[4px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]">
+      <summary className="cursor-pointer text-sm pointer-coarse:py-3 font-medium text-[var(--color-primary)] rounded-[4px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]">
         Was ein Ereignis enthält (Version {WEBHOOK_PAYLOAD_VERSION})
       </summary>
       <p className="mt-3 leading-relaxed max-w-3xl">

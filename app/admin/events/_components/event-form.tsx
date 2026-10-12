@@ -302,7 +302,7 @@ export function EventForm({
           </label>
           <textarea
             id="ev-description"
-            className="w-full text-sm bg-transparent border border-[var(--color-outline-variant)] rounded-md p-3 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary)]"
+            className="w-full text-sm pointer-coarse:text-base bg-transparent border border-[var(--color-outline-variant)] rounded-md p-3 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary)]"
             rows={4}
             maxLength={5000}
             value={form.description}

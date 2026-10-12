@@ -155,7 +155,7 @@ export function RestaurantSwitcher() {
         aria-controls={panelId}
         onClick={() => (open ? close() : setOpen(true))}
         className={cn(
-          "w-full flex items-center justify-between gap-2 rounded-md bg-white/10 px-3 h-9 text-sm text-[var(--color-inverse-on-surface)] hover:bg-white/15 cursor-pointer",
+          "w-full flex items-center justify-between gap-2 rounded-md bg-white/10 px-3 h-9 pointer-coarse:h-11 text-sm text-[var(--color-inverse-on-surface)] hover:bg-white/15 cursor-pointer",
           RING,
         )}
       >

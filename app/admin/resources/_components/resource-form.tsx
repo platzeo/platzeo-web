@@ -311,7 +311,7 @@ export function ResourceForm({
               id={`${formId}-description`}
               rows={3}
               maxLength={2000}
-              className="w-full text-sm bg-transparent border border-[var(--color-outline-variant)] rounded-md p-3 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary)]"
+              className="w-full text-sm pointer-coarse:text-base bg-transparent border border-[var(--color-outline-variant)] rounded-md p-3 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary)]"
               value={form.description ?? ""}
               onChange={(e) => set("description", e.target.value)}
             />
