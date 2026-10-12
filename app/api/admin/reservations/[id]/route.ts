@@ -381,6 +381,18 @@ export async function PATCH(
         if (hit) {
           throw new BookingConflictError(seatedPartyMessage(hit.party, tableById.get(hit.tableId)?.name));
         }
+        // Nobody sits at a table it takes, but staff may have marked it by
+        // hand ("Besetzt", "Reserviert") or blocked it: a table taken now
+        // has to be free now, whatever the reserved time of the party
+        // (S3CD-03). Its own tables are not in the way.
+        for (const tableId of nextTableIds) {
+          if (existingTableIds.includes(tableId)) continue;
+          const table = tableById.get(tableId);
+          if (!table || table.status === "free") continue;
+          const reason =
+            table.status === "maintenance" ? "maintenance" : table.status === "reserved" ? "reserved_now" : "occupied_now";
+          throw new BookingConflictError(tableBlockMessage({ reason }, table.name));
+        }
       }
 
       const [row] = await tx
