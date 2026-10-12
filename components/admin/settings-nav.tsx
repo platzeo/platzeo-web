@@ -68,7 +68,7 @@ export function SettingsNav({
     list.scrollLeft = left - (list.clientWidth - current.offsetWidth) / 2;
   }, [active]);
 
-  const base = "whitespace-nowrap text-left px-3 py-2 rounded-md text-sm transition-colors";
+  const base = "flex items-center whitespace-nowrap text-left px-3 py-2 pointer-coarse:min-h-11 rounded-md text-sm transition-colors";
   const on = "bg-[var(--color-surface-container-lowest)] font-medium text-[var(--color-primary)]";
   const off = "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]";
 

@@ -33,6 +33,7 @@ import { EventsList } from "@/components/booking/events-list";
 import type { BookingPreviewStep, BookingPreviewDoneVariant } from "@/components/booking/booking-form";
 import { PreviewFrame, type PreviewWidth } from "./preview-frame";
 import { ImpressumFields, LegalLinksNote } from "@/components/admin/impressum-fields";
+import { Switch } from "@/components/ui/switch";
 
 // Each tab with the settings it holds. One "Speichern" saves every pending
 // edit, whatever tab it was made on; the keys say where an edit or an error
@@ -431,7 +432,7 @@ function BookingPageEditor() {
             href={bookingUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 h-10 lg:pointer-fine:h-7 px-2 rounded-md text-xs font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container)] transition-colors"
+            className="inline-flex items-center gap-1 h-10 pointer-coarse:h-11 lg:pointer-fine:h-7 px-2 rounded-md text-xs font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container)] transition-colors"
           >
             <ExternalLink className="w-3.5 h-3.5" />
             Live-Seite öffnen
@@ -519,7 +520,7 @@ function BookingPageEditor() {
                   onClick={() => setActiveTab(id)}
                   aria-current={activeTab === id ? "page" : undefined}
                   className={cn(
-                    "flex items-center gap-2 whitespace-nowrap text-left px-3 py-2.5 xl:py-2 rounded-md text-sm transition-colors cursor-pointer",
+                    "flex items-center gap-2 whitespace-nowrap text-left px-3 py-2.5 xl:py-2 pointer-coarse:min-h-11 rounded-md text-sm transition-colors cursor-pointer",
                     activeTab === id
                       ? "bg-[var(--color-surface-container-lowest)] font-medium text-[var(--color-primary)]"
                       : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
@@ -588,7 +589,7 @@ function BookingPageEditor() {
                     rows={3}
                     maxLength={BOOKING_TEXT_LIMITS.deactivationMessage}
                     placeholder="z.B. Wir sind derzeit im Urlaub. Ab dem 01.01. sind wir wieder für Sie da."
-                    className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent resize-none"
+                    className="input-underline pointer-coarse:min-h-11 w-full py-2 text-sm pointer-coarse:text-base text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent resize-none"
                   />
                   <FieldError message={fieldErrors.deactivationMessage} />
                 </div>
@@ -741,7 +742,7 @@ function BookingPageEditor() {
                     placeholder="letter-spacing: 0.02em;"
                     spellCheck={false}
                     aria-invalid={fieldErrors.customCss ? true : undefined}
-                    className="input-underline w-full py-2 text-xs font-mono text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent resize-none"
+                    className="input-underline w-full py-2 text-xs pointer-coarse:text-base font-mono text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent resize-none"
                   />
                   <FieldError message={fieldErrors.customCss} />
                 </div>
@@ -1028,7 +1029,7 @@ function BookingPageEditor() {
                       type="text"
                       readOnly
                       value={bookingUrl}
-                      className="input-underline flex-1 min-w-0 py-2 text-sm text-[var(--color-on-surface)] bg-transparent"
+                      className="input-underline pointer-coarse:min-h-11 flex-1 min-w-0 py-2 text-sm pointer-coarse:text-base text-[var(--color-on-surface)] bg-transparent"
                     />
                     <CopyButton copied={copied === "link"} label="Kopieren" onClick={() => copyToClipboard(bookingUrl, "link")} />
                   </div>
@@ -1046,7 +1047,7 @@ function BookingPageEditor() {
                     readOnly
                     value={embedCode}
                     rows={5}
-                    className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent resize-none font-mono text-xs"
+                    className="input-underline pointer-coarse:min-h-11 w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent resize-none font-mono text-xs pointer-coarse:text-base"
                   />
                   <p className="text-xs text-[var(--color-on-surface-variant)] leading-relaxed mt-2">
                     Optionen als URL-Parameter, z.&nbsp;B. <code>/embed?id=platzeo-1&amp;compact=1</code>:
@@ -1080,7 +1081,7 @@ function BookingPageEditor() {
                     readOnly
                     value={jsEmbedCode}
                     rows={3}
-                    className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent resize-none font-mono text-xs"
+                    className="input-underline pointer-coarse:min-h-11 w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent resize-none font-mono text-xs pointer-coarse:text-base"
                   />
                   <div className="mt-2">
                     <CopyButton copied={copied === "jsEmbed"} label="Code kopieren" onClick={() => copyToClipboard(jsEmbedCode, "jsEmbed")} />
@@ -1295,7 +1296,7 @@ function TextArea({
         maxLength={maxLength}
         placeholder={placeholder}
         aria-invalid={error ? true : undefined}
-        className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent resize-none"
+        className="input-underline pointer-coarse:min-h-11 w-full py-2 text-sm pointer-coarse:text-base text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent resize-none"
       />
       <FieldError message={error} />
     </div>
@@ -1331,32 +1332,7 @@ function Toggle({
   disabled?: boolean;
   ariaLabel?: string;
 }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={ariaLabel}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      // The pseudo-element makes the 44 × 24 switch a 44 × 44 touch target.
-      className={cn(
-        "relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-shrink-0 cursor-pointer",
-        "before:absolute before:-inset-y-2.5 before:inset-x-0 before:content-['']",
-        "disabled:opacity-50 disabled:cursor-not-allowed",
-        checked
-          ? "bg-[var(--color-primary)]"
-          : "bg-[var(--color-surface-container-high)]"
-      )}
-    >
-      <span
-        className={cn(
-          "inline-block h-4 w-4 transform rounded-full bg-white transition-transform",
-          checked ? "translate-x-6" : "translate-x-1"
-        )}
-      />
-    </button>
-  );
+  return <Switch checked={checked} onChange={onChange} disabled={disabled} label={ariaLabel ?? ""} />;
 }
 
 function ToggleRow({
@@ -1391,7 +1367,7 @@ function RemoveButton({ label, onClick }: { label: string; onClick: () => void }
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="w-10 h-10 lg:w-8 lg:h-8 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors cursor-pointer flex-shrink-0"
+      className="w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 lg:pointer-fine:w-8 lg:pointer-fine:h-8 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors cursor-pointer flex-shrink-0"
     >
       <X className="w-4 h-4" />
     </button>
@@ -1419,7 +1395,7 @@ function OptionList({
             value={option}
             maxLength={BOOKING_FIELD_LIMITS.optionLength}
             onChange={e => onChange(options.map((o, i) => (i === idx ? e.target.value : o)))}
-            className="input-underline flex-1 min-w-0 py-1.5 text-sm text-[var(--color-on-surface)] bg-transparent"
+            className="input-underline pointer-coarse:min-h-11 flex-1 min-w-0 py-1.5 text-sm pointer-coarse:text-base text-[var(--color-on-surface)] bg-transparent"
           />
           <RemoveButton
             label={`${itemLabel} ${idx + 1} entfernen`}
@@ -1435,7 +1411,7 @@ function OptionList({
         <button
           type="button"
           onClick={() => onChange([...options, ""])}
-          className="flex items-center gap-1.5 min-h-10 lg:min-h-0 text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
+          className="flex items-center gap-1.5 min-h-10 pointer-coarse:min-h-11 lg:pointer-fine:min-h-0 text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
           Option hinzufügen
@@ -1484,7 +1460,7 @@ function CustomFieldsEditor({
               maxLength={BOOKING_FIELD_LIMITS.customFieldLabel}
               placeholder="Feldbezeichnung (z.B. Firmenname)"
               onChange={e => update(field.id, { label: e.target.value })}
-              className="input-underline flex-1 min-w-0 py-1.5 text-sm text-[var(--color-on-surface)] bg-transparent"
+              className="input-underline pointer-coarse:min-h-11 flex-1 min-w-0 py-1.5 text-sm pointer-coarse:text-base text-[var(--color-on-surface)] bg-transparent"
             />
             <RemoveButton label={`Feld ${idx + 1} entfernen`} onClick={() => remove(field.id)} />
           </div>
@@ -1500,7 +1476,7 @@ function CustomFieldsEditor({
               ]}
               className="max-w-[150px]"
             />
-            <label className="flex items-center gap-2 min-h-10 text-sm text-[var(--color-on-surface)] cursor-pointer">
+            <label className="flex items-center gap-2 min-h-10 pointer-coarse:min-h-11 text-sm text-[var(--color-on-surface)] cursor-pointer">
               <input
                 type="checkbox"
                 checked={field.required}
@@ -1530,7 +1506,7 @@ function CustomFieldsEditor({
         <button
           type="button"
           onClick={add}
-          className="flex items-center gap-1.5 min-h-10 lg:min-h-0 text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
+          className="flex items-center gap-1.5 min-h-10 pointer-coarse:min-h-11 lg:pointer-fine:min-h-0 text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
           Feld hinzufügen
@@ -1579,7 +1555,7 @@ function SegmentedControl<T extends string>({
             // every touch screen, also a landscape tablet (1180 px). Compact
             // only from `lg` up with a mouse.
             className={cn(
-              "inline-flex items-center gap-1 h-10 lg:pointer-fine:h-7 px-3 lg:pointer-fine:px-2 rounded text-xs font-medium transition-colors cursor-pointer",
+              "inline-flex items-center gap-1 h-10 pointer-coarse:h-11 lg:pointer-fine:h-7 px-3 lg:pointer-fine:px-2 rounded text-xs font-medium transition-colors cursor-pointer",
               active
                 ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
                 : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"

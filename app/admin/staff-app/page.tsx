@@ -1123,7 +1123,7 @@ function DeviceQuestion({
             value={renameValue}
             maxLength={100}
             onChange={(e) => onRename(e.target.value)}
-            className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent"
+            className="input-underline pointer-coarse:min-h-11 w-full py-2 text-sm pointer-coarse:text-base text-[var(--color-on-surface)] bg-transparent"
           />
           <p className="text-xs leading-relaxed text-[var(--color-on-surface-variant)]">
             Zum Beispiel „Tablet Empfang“. So erkennen Sie das Gerät in dieser Liste wieder.

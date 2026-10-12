@@ -1078,7 +1078,7 @@ export function FloorPlanView({
       {/* Area tabs (also acts as a 'focus' filter — non-active tables dim) */}
       {/* One row that scrolls sideways on a phone, so the areas do not push
           the plan off the screen. A row that scrolls cuts off what stands
-          out of it: the 4 px of padding keep the buttons' 44 px to hit. */}
+          out of it, so the buttons' focus rings get 4 px of padding. */}
       <div className="flex items-center gap-1.5 flex-wrap max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:-mx-4 max-sm:px-4 max-sm:py-1 max-sm:-my-1 pointer-coarse:gap-y-2.5">
         {areaOptions.map((a) => (
           <button
@@ -1088,8 +1088,8 @@ export function FloorPlanView({
             onClick={() => { setSelectedAreaId(a.id); setSelection(null); }}
             className={cn(
               // The same plain filter buttons as above the table list, not
-              // caps pills. For a finger: 36 px to look at, 44 px to hit.
-              "relative flex flex-shrink-0 items-center gap-1.5 px-3 h-8 pointer-coarse:h-9 pointer-coarse:px-4 pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1 rounded-md text-sm font-medium whitespace-nowrap transition-colors",
+              // caps pills. For a finger 44 px high (owner, 2026-10-12).
+              "relative flex flex-shrink-0 items-center gap-1.5 px-3 h-8 pointer-coarse:h-11 pointer-coarse:px-4 rounded-md text-sm font-medium whitespace-nowrap transition-colors",
               selectedAreaId === a.id
                 ? "bg-[var(--color-primary)] text-white"
                 : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]",

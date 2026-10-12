@@ -201,7 +201,7 @@ function Billing() {
                   <select
                     value={filter}
                     onChange={(e) => setFilter(e.target.value as Filter)}
-                    className="input-underline py-1.5 pr-6 text-sm text-[var(--color-on-surface)] bg-transparent cursor-pointer"
+                    className="input-underline pointer-coarse:min-h-11 py-1.5 pr-6 text-sm pointer-coarse:text-base text-[var(--color-on-surface)] bg-transparent cursor-pointer"
                   >
                     {FILTERS.map((f) => (
                       <option key={f.id} value={f.id}>
@@ -215,7 +215,7 @@ function Billing() {
               {plan && (
                 <p className="text-sm text-[var(--color-on-surface-variant)]" data-testid="plan-filter">
                   Nur Organisationen im Tarif {planName(plan)}.{" "}
-                  <button type="button" onClick={clearPlan} className={`${linkClass} cursor-pointer min-h-11 sm:min-h-0`}>
+                  <button type="button" onClick={clearPlan} className={`${linkClass} cursor-pointer min-h-11 sm:pointer-fine:min-h-0`}>
                     Alle Tarife anzeigen
                   </button>
                 </p>
@@ -364,7 +364,7 @@ function OrganisationRow({
           aria-expanded={open}
           aria-controls={`org-detail-${org.id}`}
           aria-label={`Details zu ${org.name}`}
-          className="inline-flex min-h-11 sm:min-h-0 items-center gap-1 text-sm text-[var(--color-primary)] hover:underline underline-offset-2 cursor-pointer"
+          className="inline-flex min-h-11 sm:pointer-fine:min-h-0 items-center gap-1 text-sm text-[var(--color-primary)] hover:underline underline-offset-2 cursor-pointer"
         >
           Details
           <ChevronDown className={cn("w-3.5 h-3.5 transition-transform", open && "rotate-180")} />

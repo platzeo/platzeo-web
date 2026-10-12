@@ -180,7 +180,7 @@ function useCapped<T>(items: T[], cap: number): [T[], React.ReactNode] {
   if (all || items.length <= cap) return [items, null];
   return [
     items.slice(0, cap),
-    <button key="more" type="button" onClick={() => setAll(true)} className={cn(linkClass, "text-sm")}>
+    <button key="more" type="button" onClick={() => setAll(true)} className={cn(linkClass, "text-sm pointer-coarse:min-h-11")}>
       Alle {items.length} anzeigen
     </button>,
   ];
@@ -389,7 +389,7 @@ function Todo({ data }: { data: Overview }) {
                     <button
                       type="button"
                       onClick={() => setOpen((o) => ({ ...o, [group.key]: true }))}
-                      className={cn(linkClass, "text-sm")}
+                      className={cn(linkClass, "text-sm pointer-coarse:min-h-11")}
                     >
                       {plural(hidden, group.more[0], group.more[1])} anzeigen
                     </button>

@@ -603,7 +603,7 @@ export default function GuestsPage() {
         {/* Search + filters */}
         <div className="flex items-center gap-3 flex-wrap">
           <label
-            className="flex items-center gap-2 bg-[var(--color-surface-container-lowest)] rounded-md px-3 h-11 pointer-fine:h-9 border border-[var(--color-surface-container-high)] w-full @xl:w-auto @xl:max-w-sm @xl:flex-1"
+            className="flex items-center gap-2 bg-[var(--color-surface-container-lowest)] rounded-md px-3 h-[46px] pointer-fine:h-9 border border-[var(--color-surface-container-high)] w-full @xl:w-auto @xl:max-w-sm @xl:flex-1"
             style={{ boxShadow: "var(--shadow-ambient)" }}
           >
             <Search className="w-4 h-4 text-[var(--color-outline)] flex-shrink-0" aria-hidden />

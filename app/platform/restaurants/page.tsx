@@ -203,7 +203,7 @@ function Restaurants() {
                       onChange={(e) => setTyped(e.target.value)}
                       placeholder="Name, Adresse, Ort, Organisation"
                       autoComplete="off"
-                      className="input-underline w-full min-h-11 sm:min-h-0 py-2 pl-6 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent"
+                      className="input-underline w-full min-h-11 sm:pointer-fine:min-h-0 py-2 pl-6 text-sm pointer-coarse:text-base text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent"
                     />
                   </form>
                   <label className="flex items-center gap-2 text-sm text-[var(--color-on-surface-variant)]">
@@ -211,7 +211,7 @@ function Restaurants() {
                     <select
                       value={filter}
                       onChange={(e) => go({ filter: e.target.value as RestaurantFilter })}
-                      className="input-underline min-h-11 sm:min-h-0 py-1.5 pr-6 text-sm text-[var(--color-on-surface)] bg-transparent cursor-pointer"
+                      className="input-underline min-h-11 sm:pointer-fine:min-h-0 py-1.5 pr-6 text-sm pointer-coarse:text-base text-[var(--color-on-surface)] bg-transparent cursor-pointer"
                     >
                       {FILTERS.map((f) => (
                         <option key={f.id} value={f.id}>

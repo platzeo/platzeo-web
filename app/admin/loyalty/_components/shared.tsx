@@ -41,7 +41,7 @@ export function unitsDative(
 }
 
 export const controlCls =
-  "w-full min-h-11 border border-[var(--color-outline-variant)] rounded-md px-3 py-2 text-sm bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] disabled:opacity-60 aria-[invalid=true]:border-[var(--color-error)]";
+  "w-full min-h-11 border border-[var(--color-outline-variant)] rounded-md px-3 py-2 text-sm pointer-coarse:text-base bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] disabled:opacity-60 aria-[invalid=true]:border-[var(--color-error)]";
 
 /**
  * A group of settings: a heading with a one-line explanation and its fields

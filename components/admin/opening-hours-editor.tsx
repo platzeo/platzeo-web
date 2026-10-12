@@ -9,6 +9,7 @@ import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useOptionalAccess } from "@/components/access-provider";
 import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
+import { Switch } from "@/components/ui/switch";
 
 const DAY_NAMES = [
   "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag",
@@ -144,7 +145,7 @@ function TimeInput({
         onChange={e => onChange(e.target.value)}
         aria-invalid={error ? true : undefined}
         className={cn(
-          "input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent disabled:opacity-60",
+          "input-underline pointer-coarse:min-h-11 w-full py-2 text-sm pointer-coarse:text-base text-[var(--color-on-surface)] bg-transparent disabled:opacity-60",
           error && "border-b-[var(--color-error)] bg-[var(--color-error-container)]/20 px-2"
         )}
       />
@@ -332,30 +333,13 @@ export function OpeningHoursEditor({ initialShifts, onSaved }: OpeningHoursEdito
             >
               {/* Day header */}
               <div className="flex items-center gap-3 flex-wrap">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={open}
-                  aria-label={`${dayLabel} ${open ? "geöffnet" : "geschlossen"}`}
+                <Switch
+                  checked={open}
+                  onChange={() => toggleDay(dayIndex)}
                   disabled={!canEdit}
-                  onClick={() => toggleDay(dayIndex)}
-                  // The pseudo-element makes the switch a 44 px touch target.
-                  className={cn(
-                    "relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors cursor-pointer",
-                    "before:absolute before:-inset-y-2.5 before:inset-x-0 before:content-['']",
-                    "disabled:opacity-50 disabled:cursor-not-allowed",
-                    open
-                      ? "bg-[var(--color-primary)]"
-                      : "bg-[var(--color-outline-variant)]"
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "inline-block h-4 w-4 transform rounded-full bg-white transition-transform",
-                      open ? "translate-x-6" : "translate-x-1"
-                    )}
-                  />
-                </button>
+                  label={`${dayLabel} ${open ? "geöffnet" : "geschlossen"}`}
+                  offTrackClassName="bg-[var(--color-outline-variant)]"
+                />
                 <span className="text-sm font-medium text-[var(--color-on-surface)]">
                   {dayLabel}
                 </span>
@@ -428,7 +412,7 @@ export function OpeningHoursEditor({ initialShifts, onSaved }: OpeningHoursEdito
                               aria-label={`Schicht ${shift.name.trim() || position + 1} am ${dayLabel} löschen`}
                               title="Schicht löschen"
                               onClick={() => removeShift(key)}
-                              className="mt-5 w-10 h-10 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:text-[var(--color-error)] hover:bg-[var(--color-surface-container-low)] transition-colors cursor-pointer"
+                              className="mt-5 w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:text-[var(--color-error)] hover:bg-[var(--color-surface-container-low)] transition-colors cursor-pointer"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -472,7 +456,7 @@ export function OpeningHoursEditor({ initialShifts, onSaved }: OpeningHoursEdito
                     <button
                       type="button"
                       onClick={() => addShift(dayIndex)}
-                      className="flex items-center gap-1.5 min-h-10 text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
+                      className="flex items-center gap-1.5 min-h-10 pointer-coarse:min-h-11 text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />
                       Schicht hinzufügen
@@ -660,7 +644,7 @@ function ClosedDays({ canEdit }: { canEdit: boolean }) {
                   title="Eintrag löschen"
                   disabled={busy}
                   onClick={() => remove(c.id)}
-                  className="w-10 h-10 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:text-[var(--color-error)] hover:bg-[var(--color-surface-container-low)] transition-colors cursor-pointer flex-shrink-0 disabled:opacity-50"
+                  className="w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:text-[var(--color-error)] hover:bg-[var(--color-surface-container-low)] transition-colors cursor-pointer flex-shrink-0 disabled:opacity-50"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>

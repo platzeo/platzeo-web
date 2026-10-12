@@ -93,7 +93,7 @@ export function TextAction({
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "rounded-[4px] px-1.5 py-1 -mx-1.5 text-sm font-medium cursor-pointer transition-colors disabled:cursor-default disabled:opacity-50",
+        "rounded-[4px] px-1.5 py-1 -mx-1.5 pointer-coarse:min-h-11 text-sm font-medium cursor-pointer transition-colors disabled:cursor-default disabled:opacity-50",
         destructive
           ? "text-[var(--color-error)] hover:bg-[var(--color-error-container)]/40"
           : "text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)]",
@@ -130,7 +130,7 @@ export function Field({
         aria-describedby={cn(hint && hintId, error && errorId) || undefined}
         aria-invalid={error ? true : undefined}
         className={cn(
-          "input-underline w-full min-w-0 py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent",
+          "input-underline pointer-coarse:min-h-11 w-full min-w-0 py-2 text-sm pointer-coarse:text-base text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent",
           error && "border-b-[var(--color-error)]",
         )}
         {...props}

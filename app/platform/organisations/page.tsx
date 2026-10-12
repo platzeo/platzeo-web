@@ -340,7 +340,7 @@ export default function OrganisationsPage() {
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Name, Rechnungs-E-Mail, Tarif"
               autoComplete="off"
-              className="input-underline w-full min-h-11 sm:min-h-0 py-2 pl-6 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent"
+              className="input-underline w-full min-h-11 sm:pointer-fine:min-h-0 py-2 pl-6 text-sm pointer-coarse:text-base text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent"
             />
           </div>
 
@@ -394,7 +394,7 @@ export default function OrganisationsPage() {
                         type="button"
                         onClick={() => open(org)}
                         aria-label={`${org.name} öffnen`}
-                        className="min-h-11 sm:min-h-0 text-sm text-[var(--color-primary)] hover:underline underline-offset-2 cursor-pointer"
+                        className="min-h-11 sm:pointer-fine:min-h-0 text-sm text-[var(--color-primary)] hover:underline underline-offset-2 cursor-pointer"
                       >
                         Öffnen
                       </button>

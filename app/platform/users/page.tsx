@@ -82,9 +82,9 @@ const INVITATION_STATE: Record<string, string> = {
 
 const labelClass = "text-sm font-medium text-[var(--color-on-surface-variant)]";
 const selectClass =
-  "input-underline w-full min-h-11 sm:min-h-0 py-2 pr-6 text-sm text-[var(--color-on-surface)] bg-transparent cursor-pointer disabled:opacity-60";
+  "input-underline w-full min-h-11 sm:pointer-fine:min-h-0 py-2 pr-6 text-sm pointer-coarse:text-base text-[var(--color-on-surface)] bg-transparent cursor-pointer disabled:opacity-60";
 const quietButton =
-  "min-h-11 sm:min-h-0 text-sm hover:underline underline-offset-2 cursor-pointer disabled:opacity-50";
+  "min-h-11 sm:pointer-fine:min-h-0 text-sm hover:underline underline-offset-2 cursor-pointer disabled:opacity-50";
 
 const personLabel = (p: { firstName: string; lastName: string; email: string }) =>
   `${p.firstName} ${p.lastName}`.trim() || p.email;
@@ -530,7 +530,7 @@ export default function UsersPage() {
                     }}
                     placeholder="Name, E-Mail, Organisation, Restaurant"
                     autoComplete="off"
-                    className="input-underline w-full min-h-11 sm:min-h-0 py-2 pl-6 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent"
+                    className="input-underline w-full min-h-11 sm:pointer-fine:min-h-0 py-2 pl-6 text-sm pointer-coarse:text-base text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent"
                   />
                 </div>
                 <label className="flex items-center gap-2 text-sm text-[var(--color-on-surface-variant)]">
@@ -541,7 +541,7 @@ export default function UsersPage() {
                       setLevelFilter(e.target.value as "" | AccountLevel);
                       setPage(1);
                     }}
-                    className="input-underline min-h-11 sm:min-h-0 py-1.5 pr-6 text-sm text-[var(--color-on-surface)] bg-transparent cursor-pointer"
+                    className="input-underline min-h-11 sm:pointer-fine:min-h-0 py-1.5 pr-6 text-sm pointer-coarse:text-base text-[var(--color-on-surface)] bg-transparent cursor-pointer"
                   >
                     <option value="">Alle</option>
                     {levelOptions.map((o) => (
@@ -895,7 +895,7 @@ export default function UsersPage() {
                       type="button"
                       onClick={() => void withdrawEmailChange()}
                       disabled={busy !== null}
-                      className="-mx-1.5 mt-1 min-h-11 sm:min-h-0 cursor-pointer rounded-[4px] px-1.5 py-1 font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)] disabled:cursor-default disabled:opacity-50"
+                      className="-mx-1.5 mt-1 min-h-11 sm:pointer-fine:min-h-0 cursor-pointer rounded-[4px] px-1.5 py-1 font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)] disabled:cursor-default disabled:opacity-50"
                     >
                       {busy === "email-cancel" && <Loader2 className="mr-1.5 inline w-3.5 h-3.5 animate-spin" />}
                       Änderung zurückziehen

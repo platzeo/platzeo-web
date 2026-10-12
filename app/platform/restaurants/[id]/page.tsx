@@ -392,7 +392,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
             <Link
               href="/platform/restaurants"
               aria-label="Zurück zur Restaurantliste"
-              className="-ml-2 w-11 h-11 sm:w-8 sm:h-8 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors flex-shrink-0"
+              className="-ml-2 w-11 h-11 sm:pointer-fine:w-8 sm:pointer-fine:h-8 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors flex-shrink-0"
             >
               <ChevronLeft className="w-4 h-4" />
             </Link>
@@ -750,7 +750,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
                               setRemoveError(null);
                               setRemoving(m);
                             }}
-                            className="min-h-11 sm:min-h-0 text-sm text-[var(--color-error)] hover:underline underline-offset-2 cursor-pointer disabled:opacity-50"
+                            className="min-h-11 sm:pointer-fine:min-h-0 text-sm text-[var(--color-error)] hover:underline underline-offset-2 cursor-pointer disabled:opacity-50"
                           >
                             Entfernen
                           </button>
@@ -789,7 +789,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
                                 type="button"
                                 disabled={busyUser === i.id}
                                 onClick={() => void invitationAction(i, "resend")}
-                                className="min-h-11 sm:min-h-0 text-sm text-[var(--color-primary)] hover:underline underline-offset-2 cursor-pointer disabled:opacity-50"
+                                className="min-h-11 sm:pointer-fine:min-h-0 text-sm text-[var(--color-primary)] hover:underline underline-offset-2 cursor-pointer disabled:opacity-50"
                               >
                                 Erneut senden
                               </button>
@@ -797,7 +797,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
                                 type="button"
                                 disabled={busyUser === i.id}
                                 onClick={() => void invitationAction(i, "withdraw")}
-                                className="min-h-11 sm:min-h-0 text-sm text-[var(--color-error)] hover:underline underline-offset-2 cursor-pointer disabled:opacity-50"
+                                className="min-h-11 sm:pointer-fine:min-h-0 text-sm text-[var(--color-error)] hover:underline underline-offset-2 cursor-pointer disabled:opacity-50"
                               >
                                 {i.state === "declined" ? "Entfernen" : "Zurückziehen"}
                               </button>
@@ -896,7 +896,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
               onChange={(e) => setLockReason(e.target.value)}
               rows={3}
               maxLength={500}
-              className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent resize-y"
+              className="input-underline pointer-coarse:min-h-11 w-full py-2 text-sm pointer-coarse:text-base text-[var(--color-on-surface)] bg-transparent resize-y"
             />
           </div>
         </div>

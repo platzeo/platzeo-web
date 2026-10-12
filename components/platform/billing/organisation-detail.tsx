@@ -49,7 +49,7 @@ const linkClass =
   "text-[var(--color-primary)] underline decoration-[var(--color-outline-variant)] underline-offset-2 hover:decoration-[var(--color-primary)]";
 
 const fieldClass =
-  "input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent";
+  "input-underline pointer-coarse:min-h-11 w-full py-2 text-sm pointer-coarse:text-base text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent";
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (

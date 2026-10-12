@@ -9,13 +9,13 @@ import { parseNumberInput } from "@/lib/number-input";
 import { Modal } from "@/components/ui/modal";
 import { api, ApiError } from "@/lib/api";
 import type { AdminRestaurant } from "@/lib/api-types";
-import { cn } from "@/lib/utils";
 import { BOOKING_RULE_BOUNDS, type BookingRuleKey } from "@/lib/booking-fields";
 import { restaurantUpdateSchema, zodFieldErrors } from "@/lib/validations";
 import { useAsyncAction } from "@/components/admin/use-async-action";
 import { useAccess } from "@/components/access-provider";
 import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
 import { ReadOnlyNote, SaveRow, readableError } from "./save-helpers";
+import { Switch } from "@/components/ui/switch";
 
 interface RulesRestaurant {
   minAdvanceHours: number;
@@ -277,7 +277,7 @@ export function BookingRulesForm({
                   title="Zeile entfernen"
                   disabled={!canEdit}
                   onClick={() => patch({ stays: form.stays.filter((s) => s.key !== row.key) }, "turnoverByPartySize")}
-                  className="w-10 h-10 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors cursor-pointer flex-shrink-0 disabled:opacity-50"
+                  className="w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors cursor-pointer flex-shrink-0 disabled:opacity-50"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -290,7 +290,7 @@ export function BookingRulesForm({
               <button
                 type="button"
                 onClick={() => patch({ stays: [...form.stays, { key: nextRowKey++, size: "", minutes: "" }] })}
-                className="flex items-center gap-1.5 min-h-10 text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
+                className="flex items-center gap-1.5 min-h-10 pointer-coarse:min-h-11 text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Personenzahl hinzufügen
@@ -407,39 +407,3 @@ export function BookingRulesForm({
   );
 }
 
-function Switch({
-  checked,
-  onChange,
-  disabled,
-  label,
-}: {
-  checked: boolean;
-  onChange: (on: boolean) => void;
-  disabled?: boolean;
-  label: string;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      // The pseudo-element makes the 44 × 24 switch a 44 × 44 touch target.
-      className={cn(
-        "relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-shrink-0 cursor-pointer",
-        "before:absolute before:-inset-y-2.5 before:inset-x-0 before:content-['']",
-        "disabled:opacity-50 disabled:cursor-not-allowed",
-        checked ? "bg-[var(--color-primary)]" : "bg-[var(--color-surface-container-high)]",
-      )}
-    >
-      <span
-        className={cn(
-          "inline-block h-4 w-4 transform rounded-full bg-white transition-transform",
-          checked ? "translate-x-6" : "translate-x-1",
-        )}
-      />
-    </button>
-  );
-}

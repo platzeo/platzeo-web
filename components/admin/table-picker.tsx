@@ -268,7 +268,7 @@ export function TablePicker({
           if (!open) setTimeout(() => inputRef.current?.focus(), 50);
         }}
         className={cn(
-          "input-underline w-full min-h-11 py-2 text-sm text-left flex items-center gap-2 bg-transparent",
+          "input-underline w-full min-h-11 py-2 text-sm pointer-coarse:text-base text-left flex items-center gap-2 bg-transparent",
           !value && "text-[var(--color-on-surface-variant)]",
           value && "text-[var(--color-on-surface)]",
         )}

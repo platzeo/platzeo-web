@@ -87,7 +87,8 @@ export function PlatformSidebar() {
         {/* Mobile close button */}
         <button
           onClick={() => setSidebarOpen(false)}
-          className="absolute top-4 right-3 w-8 h-8 rounded-md flex items-center justify-center text-[var(--color-inverse-on-surface-muted)] hover:bg-white/10 md:hidden"
+          aria-label="Menü schließen"
+          className="absolute top-4 right-3 w-8 h-8 pointer-coarse:w-11 pointer-coarse:h-11 pointer-coarse:top-2.5 pointer-coarse:right-1.5 rounded-md flex items-center justify-center text-[var(--color-inverse-on-surface-muted)] hover:bg-white/10 md:hidden"
         >
           <X className="w-5 h-5" />
         </button>
@@ -119,7 +120,7 @@ export function PlatformSidebar() {
                 href={href}
                 onClick={() => setSidebarOpen(false)}
                 className={cn(
-                  "flex items-center gap-3 px-3 py-2.5 rounded-md text-sm transition-all duration-150 group",
+                  "flex items-center gap-3 px-3 py-2.5 pointer-coarse:min-h-11 rounded-md text-sm transition-all duration-150 group",
                   active
                     ? "bg-white/10 text-[var(--color-inverse-on-surface)]"
                     : "text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)]"
@@ -141,7 +142,7 @@ export function PlatformSidebar() {
             <Link
               href="/admin/dashboard"
               onClick={() => setSidebarOpen(false)}
-              className="flex items-center gap-2.5 px-3 py-2 rounded-md text-xs text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)] transition-colors"
+              className="flex items-center gap-2.5 px-3 py-2 pointer-coarse:min-h-11 rounded-md text-xs text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)] transition-colors"
             >
               <ExternalLink className="w-3.5 h-3.5 opacity-60" />
               Zum Restaurant-Admin
@@ -164,8 +165,9 @@ export function PlatformSidebar() {
               </div>
               <button
                 onClick={() => signOut({ callbackUrl: "/login" })}
-                className="p-1.5 rounded-md text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)] transition-colors cursor-pointer"
+                className="p-1.5 pointer-coarse:w-11 pointer-coarse:h-11 pointer-coarse:-mr-2 flex items-center justify-center rounded-md text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)] transition-colors cursor-pointer"
                 title="Abmelden"
+                aria-label="Abmelden"
               >
                 <LogOut className="w-3.5 h-3.5" />
               </button>

@@ -218,7 +218,7 @@ export default function PlatformDocumentationPage() {
           <Link
             href="/dokumentation"
             target="_blank"
-            className="inline-flex items-center gap-1.5 text-xs text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
+            className="inline-flex items-center gap-1.5 pointer-coarse:min-h-11 text-xs text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
           >
             <ExternalLink className="w-3.5 h-3.5" />
             Öffentliche Ansicht
@@ -264,7 +264,7 @@ export default function PlatformDocumentationPage() {
               <div className="px-4 sm:px-6 py-3 border-b border-[var(--color-surface-container)] flex items-center gap-3">
                 <button
                   onClick={() => setOpen((o) => ({ ...o, [cat.id]: !o[cat.id] }))}
-                  className="text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
+                  className="pointer-coarse:w-11 pointer-coarse:h-11 pointer-coarse:-ml-3 inline-flex items-center justify-center text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
                   aria-label={open[cat.id] ? "Einklappen" : "Ausklappen"}
                 >
                   {open[cat.id] ? (
@@ -293,20 +293,20 @@ export default function PlatformDocumentationPage() {
                 <div className="flex items-center gap-1">
                   <Link
                     href={`/platform/documentation/new?categoryId=${cat.id}`}
-                    className="h-8 px-3 inline-flex items-center gap-1.5 text-xs rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] hover:text-[var(--color-on-surface)]"
+                    className="h-8 pointer-coarse:h-11 px-3 inline-flex items-center gap-1.5 text-xs rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] hover:text-[var(--color-on-surface)]"
                   >
                     <FilePlus className="w-3.5 h-3.5" /> Artikel
                   </Link>
                   <button
                     onClick={() => setEditingCat(cat)}
-                    className="h-8 w-8 inline-flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] hover:text-[var(--color-on-surface)]"
+                    className="h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11 inline-flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] hover:text-[var(--color-on-surface)]"
                     title="Kategorie bearbeiten"
                   >
                     <Pencil className="w-3.5 h-3.5" />
                   </button>
                   <button
                     onClick={() => deleteCategory(cat.id)}
-                    className="h-8 w-8 inline-flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-error-container)]/30 hover:text-[var(--color-error)]"
+                    className="h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11 inline-flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-error-container)]/30 hover:text-[var(--color-error)]"
                     title="Kategorie löschen"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -355,7 +355,7 @@ export default function PlatformDocumentationPage() {
                         </div>
                         <button
                           onClick={() => toggleArticlePublished(a)}
-                          className="h-8 w-8 inline-flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] hover:text-[var(--color-on-surface)]"
+                          className="h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11 inline-flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] hover:text-[var(--color-on-surface)]"
                           title={a.published ? "Auf Entwurf setzen" : "Veröffentlichen"}
                         >
                           {a.published ? (
@@ -366,14 +366,14 @@ export default function PlatformDocumentationPage() {
                         </button>
                         <Link
                           href={`/platform/documentation/${a.id}`}
-                          className="h-8 w-8 inline-flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] hover:text-[var(--color-on-surface)]"
+                          className="h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11 inline-flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] hover:text-[var(--color-on-surface)]"
                           title="Artikel bearbeiten"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </Link>
                         <button
                           onClick={() => deleteArticle(a.id)}
-                          className="h-8 w-8 inline-flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-error-container)]/30 hover:text-[var(--color-error)]"
+                          className="h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11 inline-flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-error-container)]/30 hover:text-[var(--color-error)]"
                           title="Artikel löschen"
                         >
                           <Trash2 className="w-3.5 h-3.5" />

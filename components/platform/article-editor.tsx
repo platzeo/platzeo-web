@@ -317,7 +317,7 @@ export function ArticleEditor({
                 value={fields.summary}
                 onChange={(e) => update("summary", e.target.value)}
                 rows={2}
-                className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent resize-y"
+                className="input-underline pointer-coarse:min-h-11 w-full py-2 text-sm pointer-coarse:text-base text-[var(--color-on-surface)] bg-transparent resize-y"
               />
             </div>
 
@@ -330,7 +330,7 @@ export function ArticleEditor({
                   type="button"
                   aria-expanded={showHint}
                   onClick={() => setShowHint((v) => !v)}
-                  className="text-xs text-[var(--color-primary)] underline underline-offset-2 cursor-pointer"
+                  className="pointer-coarse:min-h-11 text-xs text-[var(--color-primary)] underline underline-offset-2 cursor-pointer"
                 >
                   {showHint ? "Syntax-Hilfe ausblenden" : "Syntax-Hilfe"}
                 </button>
@@ -345,7 +345,7 @@ export function ArticleEditor({
                 value={fields.body}
                 onChange={(e) => update("body", e.target.value)}
                 rows={24}
-                className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent font-mono resize-y leading-relaxed"
+                className="input-underline pointer-coarse:min-h-11 w-full py-2 text-sm pointer-coarse:text-base text-[var(--color-on-surface)] bg-transparent font-mono resize-y leading-relaxed"
                 placeholder={MARKDOWN_HINT}
               />
             </div>

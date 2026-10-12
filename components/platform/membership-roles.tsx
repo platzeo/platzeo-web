@@ -110,7 +110,7 @@ export function MembershipRoleSelect({
       onChange={(e) => onChange(e.target.value)}
       className={
         className ??
-        "input-underline min-h-11 sm:min-h-0 max-w-full py-1.5 pr-6 text-sm text-[var(--color-on-surface)] bg-transparent cursor-pointer disabled:opacity-60"
+        "input-underline min-h-11 sm:pointer-fine:min-h-0 max-w-full py-1.5 pr-6 text-sm pointer-coarse:text-base text-[var(--color-on-surface)] bg-transparent cursor-pointer disabled:opacity-60"
       }
     >
       {!known && <option value={value}>{roleValueLabel(value, roles)}</option>}

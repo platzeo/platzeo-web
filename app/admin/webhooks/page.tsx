@@ -1441,7 +1441,7 @@ function WebhookModal({
           </label>
           <textarea
             id="webhook-description"
-            className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent mt-1 resize-none"
+            className="input-underline pointer-coarse:min-h-11 w-full py-2 text-sm pointer-coarse:text-base text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent mt-1 resize-none"
             rows={2}
             maxLength={1000}
             placeholder="Wofür wird dieser Webhook verwendet?"
@@ -1572,7 +1572,7 @@ function WebhookModal({
                 <div key={i} className="flex gap-2 items-center">
                   <input
                     aria-label={`Name von Header ${i + 1}`}
-                    className="input-underline flex-1 min-w-0 py-2 text-xs font-mono bg-transparent"
+                    className="input-underline pointer-coarse:min-h-11 flex-1 min-w-0 py-2 text-xs pointer-coarse:text-base font-mono bg-transparent"
                     placeholder="Authorization"
                     autoCapitalize="none"
                     autoCorrect="off"
@@ -1582,7 +1582,7 @@ function WebhookModal({
                   />
                   <input
                     aria-label={`Wert von Header ${i + 1}`}
-                    className="input-underline flex-1 min-w-0 py-2 text-xs font-mono bg-transparent"
+                    className="input-underline pointer-coarse:min-h-11 flex-1 min-w-0 py-2 text-xs pointer-coarse:text-base font-mono bg-transparent"
                     placeholder="Bearer …"
                     autoCapitalize="none"
                     autoCorrect="off"

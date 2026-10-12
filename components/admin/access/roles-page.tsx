@@ -670,7 +670,7 @@ function RoleEditor({
                 setSelected(new Set(templatePermissions(e.target.value || null)));
                 setErrors((prev) => ({ ...prev, permissions: undefined }));
               }}
-              className="input-underline w-full cursor-pointer bg-transparent py-2 text-sm text-[var(--color-on-surface)]"
+              className="input-underline pointer-coarse:min-h-11 w-full cursor-pointer bg-transparent py-2 text-sm pointer-coarse:text-base text-[var(--color-on-surface)]"
             >
               <option value="">Leer beginnen</option>
               {data.builtIn.map((r) => (

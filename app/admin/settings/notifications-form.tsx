@@ -6,12 +6,12 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { api, ApiError, type NotificationSettingsAnswer } from "@/lib/api";
-import { cn } from "@/lib/utils";
 import type { NewReservationMode, NotificationSettings } from "@/lib/events/mail/kinds";
 import { useAsyncAction } from "@/components/admin/use-async-action";
 import { useAccess } from "@/components/access-provider";
 import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
 import { ReadOnlyNote, SaveRow, readableError } from "./save-helpers";
+import { Switch } from "@/components/ui/switch";
 
 type SwitchKey = "newRequest" | "guestCancellation" | "eventSignup" | "activityBooking";
 
@@ -178,7 +178,7 @@ export function NotificationsForm() {
                   setRecipientError(null);
                   patch({ recipients: form.recipients.filter((_, i) => i !== index) });
                 }}
-                className="w-10 h-10 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors cursor-pointer flex-shrink-0 disabled:opacity-50"
+                className="w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors cursor-pointer flex-shrink-0 disabled:opacity-50"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -200,7 +200,7 @@ export function NotificationsForm() {
             <button
               type="button"
               onClick={() => patch({ recipients: [...form.recipients, ""] })}
-              className="flex items-center gap-1.5 min-h-10 text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
+              className="flex items-center gap-1.5 min-h-10 pointer-coarse:min-h-11 text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               {form.recipients.length === 0 ? "Eigene Adresse angeben" : "Weitere Adresse"}
@@ -297,28 +297,7 @@ function SwitchRow({
         <p className="text-sm font-medium text-[var(--color-on-surface)]">{title}</p>
         <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5 leading-relaxed">{text}</p>
       </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-label={title}
-        disabled={disabled}
-        onClick={() => onChange(!checked)}
-        // The pseudo-element makes the 44 × 24 switch a 44 × 44 touch target.
-        className={cn(
-          "relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-shrink-0 cursor-pointer",
-          "before:absolute before:-inset-y-2.5 before:inset-x-0 before:content-['']",
-          "disabled:opacity-50 disabled:cursor-not-allowed",
-          checked ? "bg-[var(--color-primary)]" : "bg-[var(--color-surface-container-high)]",
-        )}
-      >
-        <span
-          className={cn(
-            "inline-block h-4 w-4 transform rounded-full bg-white transition-transform",
-            checked ? "translate-x-6" : "translate-x-1",
-          )}
-        />
-      </button>
+      <Switch checked={checked} onChange={onChange} disabled={disabled} label={title} />
     </div>
   );
 }

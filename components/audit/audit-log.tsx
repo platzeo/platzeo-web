@@ -76,7 +76,7 @@ function actorLine(entry: Entry): string {
 }
 
 const fieldClass =
-  "input-underline w-full bg-transparent py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)]";
+  "input-underline w-full bg-transparent py-2 text-sm pointer-coarse:min-h-11 pointer-coarse:text-base text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)]";
 const labelClass = "text-xs text-[var(--color-on-surface-variant)]";
 
 export function AuditLog({ scope }: { scope: "restaurant" | "platform" }) {
@@ -303,7 +303,7 @@ export function AuditLog({ scope }: { scope: "restaurant" | "platform" }) {
             <button
               type="button"
               onClick={reset}
-              className="text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
+              className="text-sm pointer-coarse:min-h-11 text-[var(--color-primary)] hover:underline cursor-pointer"
             >
               Filter zurücksetzen
             </button>
@@ -377,7 +377,7 @@ export function AuditLog({ scope }: { scope: "restaurant" | "platform" }) {
                                 type="button"
                                 onClick={() => toggle(entry.id)}
                                 aria-expanded={isOpen}
-                                className="mt-1.5 inline-flex items-center gap-1 text-xs text-[var(--color-primary)] hover:underline cursor-pointer"
+                                className="mt-1.5 inline-flex items-center gap-1 pointer-coarse:min-h-11 text-xs pointer-coarse:text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
                               >
                                 {isOpen
                                   ? "Änderungen ausblenden"
