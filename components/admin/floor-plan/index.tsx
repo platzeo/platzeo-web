@@ -32,6 +32,11 @@ import { LabelEditor } from "./label-editor";
 
 // Height of the canvas: what is left of the window below it, within limits.
 const MIN_CANVAS_HEIGHT = 480;
+// On a tablet held sideways (1024 to 1366 wide, at most 860 high, as the
+// folded status tiles of /admin/tables) the canvas takes what is left, down
+// to this, so the plan and its legend stay inside the window (S3CD-04).
+const MIN_CANVAS_HEIGHT_SHORT = 300;
+const SHORT_LANDSCAPE = "(min-width: 1024px) and (max-width: 1366px) and (max-height: 860px)";
 const MAX_CANVAS_HEIGHT = 1000;
 // Kept free below the canvas: the legend (live plan), and in the editor also
 // the row of tables that are not placed yet.
@@ -464,11 +469,20 @@ export function FloorPlanView({
     const measure = () => {
       const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
       const free = scroller.clientHeight - top - (readOnly ? LIVE_RESERVE : EDITOR_RESERVE);
-      const next = Math.round(Math.max(MIN_CANVAS_HEIGHT, Math.min(MAX_CANVAS_HEIGHT, free)));
+      const least = window.matchMedia(SHORT_LANDSCAPE).matches ? MIN_CANVAS_HEIGHT_SHORT : MIN_CANVAS_HEIGHT;
+      const next = Math.round(Math.max(least, Math.min(MAX_CANVAS_HEIGHT, free)));
       setCanvasHeight((prev) => (prev === next ? prev : next));
     };
     const ro = new ResizeObserver(measure);
     ro.observe(scroller);
+    // What stands above the canvas can change its height after the first
+    // measurement (the header wrapping, the tiles folding, the areas
+    // arriving): every element above it, up to the scroller, is watched too.
+    // None of them depends on the canvas's height, so this settles at once
+    // (S3CD-04).
+    for (let node: Element | null = el; node && node !== scroller; node = node.parentElement) {
+      for (let above = node.previousElementSibling; above; above = above.previousElementSibling) ro.observe(above);
+    }
     return () => ro.disconnect();
     // What stands above the canvas (the row of areas, the tools) moves it.
   }, [readOnly, areas.length, toolRailShown]);
@@ -1128,7 +1142,7 @@ export function FloorPlanView({
             ref={canvasWrapRef}
             data-fp-viewport
             tabIndex={0}
-            className="relative flex flex-none min-h-[480px] outline-none"
+            className="relative flex flex-none min-h-[480px] [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:min-h-[300px] outline-none"
             style={{ height: canvasHeight ?? MIN_CANVAS_HEIGHT }}
             onFocus={() => { canvasFocusedRef.current = true; }}
             onBlur={() => { canvasFocusedRef.current = false; }}
