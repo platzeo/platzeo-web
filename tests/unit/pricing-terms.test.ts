@@ -107,9 +107,13 @@ describe("the offer for new restaurants", () => {
     expect(found).toEqual([]);
   });
 
-  it("is the founding-partner discount, without an amount the code does not define", () => {
+  // The owner fixed the amount on 2026-10-12 (S3PR-03): 30 % off the plan
+  // for as long as the subscription runs, add-on and packs excluded.
+  it("is the founding-partner discount of 30 % for as long as the subscription runs", () => {
     expect(FOUNDING_PARTNER_OFFER).toContain("Gründungspartner");
-    expect(FOUNDING_PARTNER_OFFER).not.toMatch(/\d/);
+    expect(FOUNDING_PARTNER_OFFER).toContain("zahlen 30 % weniger für ihren monatlichen Tarif, solange ihr Abonnement läuft");
+    expect(FOUNDING_PARTNER_OFFER).toContain("Das Treueprogramm und Reservierungspakete sind davon ausgenommen.");
+    expect(FOUNDING_PARTNER_OFFER).not.toMatch(/dauerhaft/);
     expect(read("app", "preise", "page.tsx")).toContain('id="gruendungspartner"');
     expect(read("components", "beta-banner.tsx")).toContain("/preise#gruendungspartner");
   });

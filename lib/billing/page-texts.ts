@@ -6,6 +6,7 @@
  * No imports besides plans.ts: client components use this file.
  */
 import {
+  FOUNDING_PARTNER_DISCOUNT,
   LOYALTY_ADDON,
   LOYALTY_REDEEM_GRACE_DAYS,
   PAST_DUE_GRACE_DAYS,
@@ -14,6 +15,7 @@ import {
   TRIAL_REMINDER_DAYS,
   VAT_INCLUDED_SHORT,
   formatEur,
+  foundingPartnerPriceCents,
   type PlanId,
 } from "./plans";
 
@@ -335,10 +337,35 @@ export function stateText(o: BillingOverviewPayload): StateText {
   }
 }
 
-/** What is charged each month: the plan plus the loyalty add-on. */
+/**
+ * What is charged each month: the plan plus the loyalty add-on. A founding
+ * partner's plan is 30 % cheaper; the add-on is not (S3PR-03).
+ */
 export function monthlyTotalCents(o: BillingOverviewPayload): number {
   const addon = o.loyalty.booked && !o.loyalty.endsAt ? o.loyalty.priceCents : 0;
-  return o.plan.priceCents + addon;
+  const plan = o.foundingPartner ? foundingPartnerPriceCents(o.plan.priceCents) : o.plan.priceCents;
+  return plan + addon;
+}
+
+/**
+ * The founding-partner discount as the owner reads it on the billing page,
+ * or null for everyone else (and for an exempt organisation, which pays
+ * nothing anyway).
+ */
+export function foundingPartnerText(o: BillingOverviewPayload): string | null {
+  if (!o.foundingPartner || o.exempt) return null;
+  const excluded = "Das Treueprogramm und Reservierungspakete sind davon ausgenommen.";
+  if (o.subscription.exists) {
+    return (
+      `Als Gründungspartner zahlen Sie ${FOUNDING_PARTNER_DISCOUNT} weniger für Ihren Tarif, solange Ihr Abonnement läuft: ` +
+      `${formatEur(foundingPartnerPriceCents(o.plan.priceCents))} statt ${formatEur(o.plan.priceCents)} pro Monat ${VAT_INCLUDED_SHORT} ` +
+      excluded
+    );
+  }
+  return (
+    `Als Gründungspartner erhalten Sie ${FOUNDING_PARTNER_DISCOUNT} Rabatt auf Ihren Tarif, solange Ihr Abonnement läuft. ` +
+    `Er wird bei der Buchung abgezogen. ${excluded}`
+  );
 }
 
 /** The usage of the month in one sentence. */

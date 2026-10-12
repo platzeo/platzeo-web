@@ -6,6 +6,7 @@
  * No imports except `./plans`: client components may use this file.
  */
 import {
+  FOUNDING_PARTNER_DISCOUNT,
   LOYALTY_ADDON,
   PLAN_LIST,
   RESERVATION_PACK,
@@ -68,15 +69,11 @@ export const PACK_PRICE = euro(RESERVATION_PACK.priceCents);
 export const LOYALTY_PRICE = euro(LOYALTY_ADDON.priceCents);
 
 /**
- * The founding-partner discount, worded as the code defines it and no
- * further (owner's decision W-020 / M-019, 2026-10-12): an organisation with
- * the `founding_partner` flag gets the Stripe coupon named by
- * STRIPE_COUPON_FOUNDING_PARTNER on its subscription checkout
- * (lib/billing/checkout.ts); the coupon is meant to run "forever"
- * (scripts/stripe-setup.mjs). Packs are bought in a separate checkout without
- * it. The amount is the coupon's and is not fixed in the code, so no text
- * names one.
+ * The founding-partner discount (owner's decisions W-020 / M-019 and
+ * S3PR-03, 2026-10-12): 30 % off the monthly plan for as long as the
+ * subscription runs. A platform admin sets the flag; the Stripe coupon
+ * (scripts/stripe-setup-objects.mjs) applies to the plan products only, so
+ * the loyalty add-on and the packs cost the full price.
  */
-export const FOUNDING_PARTNER_OFFER =
-  "Restaurants, die wir als Gründungspartner aufnehmen, erhalten dauerhaft einen Rabatt auf ihr monatliches Abonnement. Reservierungspakete sind davon ausgenommen.";
+export const FOUNDING_PARTNER_OFFER = `Restaurants, die wir als Gründungspartner aufnehmen, zahlen ${FOUNDING_PARTNER_DISCOUNT} weniger für ihren monatlichen Tarif, solange ihr Abonnement läuft. Das Treueprogramm und Reservierungspakete sind davon ausgenommen.`;
 export const FOUNDING_PARTNER_EMAIL = "hallo@platzeo.de";

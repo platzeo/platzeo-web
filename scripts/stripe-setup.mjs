@@ -2,8 +2,10 @@
 /**
  * Creates what Platzeo needs in a Stripe account: the three plans, the
  * loyalty add-on and the reservation pack, each with a price that carries a
- * fixed lookup key, plus (optionally) a customer portal configuration. Then
- * prints the env lines for the server and the webhook events to subscribe to.
+ * fixed lookup key, the 19 % inclusive VAT rate the invoices show, the
+ * founding-partner coupon, plus (optionally) a customer portal
+ * configuration. Then prints the env lines for the server and the webhook
+ * events to subscribe to.
  *
  *   STRIPE_SECRET_KEY=sk_test_... node scripts/stripe-setup.mjs
  *   STRIPE_SECRET_KEY=sk_test_... node scripts/stripe-setup.mjs --portal
@@ -15,10 +17,12 @@
  *   loaded: web/.env holds the live key.
  * - It refuses to run unless the key starts with sk_test_ (or rk_test_).
  *   A live key needs --live, spelled out.
- * - Safe to run again: products are looked up by a fixed id, prices by
- *   their lookup key and the portal configuration by its metadata. An existing price with the right amount is reused; a
- *   price whose amount differs is NOT changed (Stripe prices are immutable):
- *   the script stops and says what to do.
+ * - Safe to run again: products and the coupon are looked up by a fixed
+ *   id, prices by their lookup key, the tax rate and the portal
+ *   configuration by their metadata. An existing price with the right
+ *   amount is reused; a price whose amount differs is NOT changed (Stripe
+ *   prices are immutable): the script stops and says what to do. The same
+ *   for a coupon with that id and other terms.
  *
  * Options:
  *   --dry-run                 print what would be created, call nothing
@@ -30,11 +34,20 @@
  * (owner's decision M-024, 2026-10-12). Stripe cannot change the tax
  * behaviour of an existing price: an existing price with another tax
  * behaviour stops the script, like a price with another amount.
+ * The tax rate (19 %, inclusive, DE, VAT) changes no amount; it makes Stripe
+ * show the VAT contained in each invoice (owner's decision S3PR-02). The app
+ * uses it once STRIPE_TAX_RATE_ID is set to the id printed below.
+ *
+ * Founding partners (owner's decision S3PR-03): the coupon
+ * "platzeo_founding_partner" takes 30 % off for as long as the subscription
+ * runs ("forever") and applies to the three plan products only, so the
+ * loyalty add-on and the packs stay at full price.
  *
  * The numbers below mirror lib/billing/plans.ts, which mirrors the pricing
  * page. Change all three together.
  */
 import Stripe from "stripe";
+import { COUPON, SETUP_MARK, SetupStop, TAX_RATE, ensureCoupon, ensureTaxRate } from "./stripe-setup-objects.mjs";
 
 const CATALOGUE = [
   {
@@ -181,8 +194,7 @@ async function ensurePrice(stripe, entry, productId) {
   return created.id;
 }
 
-const PORTAL_MARK = "platzeo stripe-setup";
-
+const PORTAL_MARK = SETUP_MARK;
 /** The portal configuration an earlier run created, if it is still active. */
 async function findPortalConfiguration(stripe) {
   for await (const configuration of stripe.billingPortal.configurations.list({ active: true, limit: 100 })) {
@@ -219,6 +231,16 @@ if (dryRun) {
     );
     envLines.push(`${entry.price.env}=<price id>`);
   }
+  console.log(
+    `  would ensure tax rate "${TAX_RATE.displayName}" ${TAX_RATE.percentage} % inclusive (${TAX_RATE.country}, ${TAX_RATE.taxType}), ` +
+      "found again by its metadata; it changes no amount and shows the VAT on the invoices",
+  );
+  envLines.push("STRIPE_TAX_RATE_ID=<txr id>");
+  console.log(
+    `  would ensure coupon ${COUPON.id} ("${COUPON.name}"): ${COUPON.percentOff} % off, duration ${COUPON.duration}, ` +
+      `applies to ${COUPON.products.join(", ")} only (not the add-on, not the pack)`,
+  );
+  envLines.push(`STRIPE_COUPON_FOUNDING_PARTNER=${COUPON.id}`);
   if (withPortal) {
     console.log("  would create a customer portal configuration of its own, unless an earlier run made one (payment method, invoices, billing data, cancel at period end)");
     envLines.push("STRIPE_PORTAL_CONFIGURATION=<bpc id>");
@@ -229,6 +251,17 @@ if (dryRun) {
     const productId = await ensureProduct(stripe, entry);
     const priceId = await ensurePrice(stripe, entry, productId);
     envLines.push(`${entry.price.env}=${priceId}`);
+  }
+  try {
+    const taxRate = await ensureTaxRate(stripe);
+    console.log(`  tax rate ${TAX_RATE.percentage} % inclusive: ${taxRate.created ? "created" : "exists"} (${taxRate.id})`);
+    envLines.push(`STRIPE_TAX_RATE_ID=${taxRate.id}`);
+    const coupon = await ensureCoupon(stripe);
+    console.log(`  coupon ${coupon.id}: ${coupon.created ? "created" : "exists"}`);
+    envLines.push(`STRIPE_COUPON_FOUNDING_PARTNER=${coupon.id}`);
+  } catch (err) {
+    if (err instanceof SetupStop) fail(err.message);
+    throw err;
   }
   if (withPortal) {
     // Our own configuration, never the account's default one: the account
@@ -242,7 +275,9 @@ if (dryRun) {
 
 console.log(`
 Env lines for the server (${mode} mode). The price ids are optional, the app
-also finds the prices by lookup key:
+also finds the prices by lookup key. STRIPE_TAX_RATE_ID is needed for the VAT
+line on the invoices. STRIPE_COUPON_FOUNDING_PARTNER is optional: the app uses
+${COUPON.id} when it is empty.
 
 ${envLines.join("\n")}
 
@@ -251,7 +286,6 @@ Still to set by hand:
 STRIPE_SECRET_KEY=            the secret key of this account
 STRIPE_WEBHOOK_SECRET=        signing secret of the webhook endpoint below (whsec_...)
 BILLING_ALERT_EMAIL=          where failed webhook events and disputes are reported
-STRIPE_COUPON_FOUNDING_PARTNER=   optional: id of a coupon with duration "forever"
 
 Webhook endpoint (Dashboard > Developers > Webhooks):
 

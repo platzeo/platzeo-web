@@ -6,6 +6,7 @@ import { SkipLink } from "@/components/marketing/page-shell";
 import { DEMO_NAME, DEMO_SLUG, marketingMetadata } from "@/components/marketing/site";
 import { restaurantOrigin, rootOrigin } from "@/lib/restaurant-url";
 import {
+  FOUNDING_PARTNER_DISCOUNT,
   PLAN_LIST,
   PRIORITY_SUPPORT_PLAN,
   RESERVATION_PACK,
@@ -138,7 +139,7 @@ function Hero() {
 function FoundingPartners() {
   return (
     <section className="marketing-gutter grid grid-cols-1 items-start gap-x-8 gap-y-3.5 pb-[72px] pt-16 lg:grid-cols-3 lg:pb-[120px] lg:pt-[104px]">
-      <h2 className={headingClass}>Gründungspartner zahlen dauerhaft weniger.</h2>
+      <h2 className={headingClass}>Gründungspartner zahlen {FOUNDING_PARTNER_DISCOUNT} weniger.</h2>
       <div className="flex flex-col items-start gap-3 lg:col-span-2 lg:gap-5">
         <p className="max-w-[640px] lg:text-xl lg:leading-[1.55]">
           platzeo.de ist neu, und wir suchen Restaurants, die es als Erste

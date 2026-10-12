@@ -11,8 +11,8 @@
  * refused here, and a second subscription that appears anyway is not adopted
  * by the webhook (subscription.ts).
  *
- * Written against the Stripe API as typed by the installed SDK. None of it
- * has run against Stripe yet: there is no test key.
+ * Written against the Stripe API as typed by the installed SDK. The VAT
+ * rate and the founding-partner coupon come from tax-and-discount.ts.
  */
 import { and, eq, isNull } from "drizzle-orm";
 import type Stripe from "stripe";
@@ -23,6 +23,7 @@ import {
   PLANS,
   RESERVATION_PACK,
   comparePlans,
+  foundingPartnerPriceCents,
   isPlanId,
   type PlanId,
 } from "./plans";
@@ -43,6 +44,7 @@ import { billingPageUrl } from "./urls";
 import { BillingError } from "./errors";
 import { countsAgainstPlan } from "./gate";
 import { runEffect } from "./webhook";
+import { foundingPartnerCouponId, subscriptionExtras, vatTaxRateId } from "./tax-and-discount";
 
 export { BillingError };
 
@@ -237,7 +239,13 @@ export async function startSubscriptionCheckout(
   if (args.loyalty) {
     line_items.push({ price: await priceIdFor(stripe, LOYALTY_ADDON.lookupKey), quantity: 1 });
   }
-  const coupon = org.foundingPartner ? process.env.STRIPE_COUPON_FOUNDING_PARTNER : undefined;
+  // Founding partners: 30 % off the plan for as long as the subscription
+  // runs; the coupon applies to the plan products only (S3PR-03).
+  const coupon = org.foundingPartner ? foundingPartnerCouponId() : undefined;
+  // Prices are gross, created with tax_behavior "inclusive" (M-024). The
+  // fixed 19 % inclusive rate makes the invoices show the VAT they contain
+  // (S3PR-02); automatic tax stays off.
+  const taxRate = vatTaxRateId();
 
   const session = await stripe.checkout.sessions.create({
     mode: "subscription",
@@ -245,14 +253,14 @@ export async function startSubscriptionCheckout(
     line_items,
     client_reference_id: org.id,
     metadata: { kind: "subscription", orgId: org.id, plan },
-    subscription_data: { metadata: { orgId: org.id } },
+    subscription_data: {
+      metadata: { orgId: org.id },
+      ...(taxRate ? { default_tax_rates: [taxRate] } : {}),
+    },
     // Company address and VAT id for the invoices (B2B offer).
     billing_address_collection: "required",
     tax_id_collection: { enabled: true },
     customer_update: { name: "auto", address: "auto" },
-    // Prices are gross, created with tax_behavior "inclusive" (decision
-    // M-024). Automatic tax and tax rates are not set up here: how the
-    // invoices show the VAT is still open (findings/s3-pricing.md).
     locale: "de",
     ...(coupon ? { discounts: [{ coupon }] } : {}),
     success_url: billingPageUrl({ checkout: "success" }),
@@ -272,10 +280,18 @@ export async function startPackCheckout(
   const { org, quantity } = await precheckPackCheckout(args);
   const customer = await ensureCustomer(stripe, org);
   const metadata = { kind: "pack", orgId: org.id, quantity: String(quantity) };
+  // The same 19 % inclusive rate as the subscription; never a discount.
+  const taxRate = vatTaxRateId();
   const session = await stripe.checkout.sessions.create({
     mode: "payment",
     customer,
-    line_items: [{ price: await priceIdFor(stripe, RESERVATION_PACK.lookupKey), quantity }],
+    line_items: [
+      {
+        price: await priceIdFor(stripe, RESERVATION_PACK.lookupKey),
+        quantity,
+        ...(taxRate ? { tax_rates: [taxRate] } : {}),
+      },
+    ],
     client_reference_id: org.id,
     metadata,
     // Copied to the charge, so a refund or dispute finds its purchase.
@@ -393,7 +409,8 @@ export async function previewPlanChange(
     to,
     dueNowCents: null,
     currency: "eur",
-    nextAmountCents: PLANS[to].priceCents,
+    // A founding partner pays 30 % less for the plan (S3PR-03).
+    nextAmountCents: org.foundingPartner ? foundingPartnerPriceCents(PLANS[to].priceCents) : PLANS[to].priceCents,
     effectiveAt: snap.periodEnd ? snap.periodEnd.toISOString() : null,
     restaurantCount: await countRestaurants(org.id),
     restaurantLimit: PLANS[to].restaurantLimit,
@@ -457,6 +474,9 @@ export async function changePlan(
   const price = await priceIdFor(stripe, PLANS[to].lookupKey);
   const updated = await stripe.subscriptions.update(snap.id, {
     items: [{ id: planItemId, price }],
+    // A subscription from before the tax rate or the founding-partner flag
+    // gets them with its next plan change (S3PR-02, S3PR-03).
+    ...subscriptionExtras(org),
     ...(cmp > 0
       ? // Upgrade: invoice the proration now; a failed charge rejects the change.
         { proration_behavior: "always_invoice", payment_behavior: "error_if_incomplete" }
@@ -571,6 +591,32 @@ export async function setLoyaltyAddon(
     enabled: after.addonLoyalty && !after.addonLoyaltyEndsAt,
     endsAt: after.addonLoyaltyEndsAt ? after.addonLoyaltyEndsAt.toISOString() : null,
   };
+}
+
+// ── Founding-partner discount on a running subscription (S3PR-03) ────
+
+/**
+ * Put the founding-partner coupon on the organisation's running
+ * subscription, or take it off. Called by the platform action that sets or
+ * removes the flag, before the flag is written, so the flag and the
+ * subscription do not disagree: a Stripe refusal leaves both as they were.
+ * The discount counts from the next invoice; nothing is prorated. Without a
+ * live subscription there is nothing to change (checkout applies the
+ * coupon later) and Stripe is not called.
+ */
+export async function setFoundingPartnerDiscount(
+  stripe: Stripe,
+  args: { orgId: string; enabled: boolean },
+): Promise<{ subscriptionChanged: boolean }> {
+  const org = await loadOrg(args.orgId);
+  const state = resolveBillingState(org);
+  if (!state.hasLiveSubscription || !state.stripeSubscriptionId) return { subscriptionChanged: false };
+  const updated = await stripe.subscriptions.update(
+    state.stripeSubscriptionId,
+    args.enabled ? { discounts: [{ coupon: foundingPartnerCouponId() }] } : { discounts: "" },
+  );
+  await syncSubscription(org.id, updated);
+  return { subscriptionChanged: true };
 }
 
 // ── Cancel and reactivate (decisions B10, B11) ───────────────────────

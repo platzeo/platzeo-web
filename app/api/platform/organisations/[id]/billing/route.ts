@@ -11,6 +11,9 @@ import { billingChanges, restaurantsOverLimit } from "@/lib/events/billing";
 import { adjustCredits, listCreditLedger } from "@/lib/billing/credits";
 import { setBillingExempt, setTrialEnd } from "@/lib/billing/organisation";
 import { billingSummary } from "@/lib/billing/overview";
+import { setFoundingPartnerDiscount } from "@/lib/billing/checkout";
+import { billingErrorResponse, stripeUnavailableResponse } from "@/lib/billing/route-auth";
+import { getStripe } from "@/lib/stripe";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -54,6 +57,12 @@ const patchSchema = z
     /** Billing-exempt: no charge, no quota, never paused (decision B15). */
     exempt: z.boolean().optional(),
     /**
+     * Founding partner: 30 % off the plan for as long as the subscription
+     * runs (S3PR-03). A running subscription gets or loses the coupon in
+     * the same request, from its next invoice.
+     */
+    foundingPartner: z.boolean("Bitte geben Sie an, ob die Organisation Gründungspartner ist.").optional(),
+    /**
      * New end of the trial; a trial that already ran out comes back. Only
      * for an organisation that is on its trial. `null` removes a date that
      * was left on an organisation which is not (it has no effect there).
@@ -80,14 +89,21 @@ const patchSchema = z
       })
       .optional(),
   })
-  .refine((d) => d.exempt !== undefined || d.trialEndsAt !== undefined || d.credits !== undefined, {
-    message: "Es wurde nichts geändert.",
-  });
+  .refine(
+    (d) =>
+      d.exempt !== undefined ||
+      d.foundingPartner !== undefined ||
+      d.trialEndsAt !== undefined ||
+      d.credits !== undefined,
+    {
+      message: "Es wurde nichts geändert.",
+    },
+  );
 
 /**
  * PATCH /api/platform/organisations/[id]/billing
- * Body: `{ exempt?, trialEndsAt?, credits?: { delta, note } }`, any
- * combination. The switches a platform admin has over an organisation's
+ * Body: `{ exempt?, foundingPartner?, trialEndsAt?, credits?: { delta, note } }`,
+ * any combination. The switches a platform admin has over an organisation's
  * billing; all of them run in one transaction, and a refusal changes nothing.
  *
  *  - `exempt: true` is refused while the organisation has a running
@@ -101,6 +117,11 @@ const patchSchema = z
  *    more than the balance holds takes what is there.
  *  - Ending the exemption never shortens a trial end that lies further out
  *    than the fresh 14 days.
+ *  - `foundingPartner` changes the running subscription at Stripe first
+ *    (coupon on or off, from the next invoice) and is refused with 503
+ *    `stripe_not_configured` when that cannot be done; a Stripe refusal
+ *    (502) leaves the flag as it was. Without a running subscription only
+ *    the flag changes and the next checkout applies the coupon.
  */
 export async function PATCH(request: Request, { params }: Params) {
   const ctx = await authorize("platform.billing.manage");
@@ -125,6 +146,26 @@ export async function PATCH(request: Request, { params }: Params) {
   }
   const data = parsed.data;
   const trialEndsAt = data.trialEndsAt ? new Date(data.trialEndsAt) : null;
+
+  // The founding-partner coupon on a running subscription: at Stripe first,
+  // so the flag never claims a discount the subscription does not have.
+  let subscriptionChanged = false;
+  if (data.foundingPartner !== undefined) {
+    const [current] = await db.select().from(organisations).where(eq(organisations.id, id)).limit(1);
+    if (!current) return notFound(ORG_NOT_FOUND);
+    if (current.foundingPartner !== data.foundingPartner && resolveBillingState(current).hasLiveSubscription) {
+      const unavailable = stripeUnavailableResponse();
+      if (unavailable) return unavailable;
+      try {
+        ({ subscriptionChanged } = await setFoundingPartnerDiscount(getStripe(), {
+          orgId: id,
+          enabled: data.foundingPartner,
+        }));
+      } catch (err) {
+        return billingErrorResponse(err);
+      }
+    }
+  }
   if (trialEndsAt && trialEndsAt.getTime() <= Date.now()) {
     return Response.json(
       { error: "Das Ende der Testphase muss in der Zukunft liegen.", code: "VALIDATION_FAILED" },
@@ -165,6 +206,12 @@ export async function PATCH(request: Request, { params }: Params) {
     if (data.exempt !== undefined) {
       if (!(await setBillingExempt(tx, id, data.exempt))) return false;
     }
+    if (data.foundingPartner !== undefined && data.foundingPartner !== before.foundingPartner) {
+      await tx
+        .update(organisations)
+        .set({ foundingPartner: data.foundingPartner, updatedAt: new Date() })
+        .where(eq(organisations.id, id));
+    }
     if (trialEndsAt) await setTrialEnd(tx, id, trialEndsAt);
     // A date left over on an organisation that is not on its trial.
     if (data.trialEndsAt === null) {
@@ -199,6 +246,15 @@ export async function PATCH(request: Request, { params }: Params) {
               before: overBefore,
               after: await restaurantsOverLimit(tx, id),
             }),
+            ...change("foundingPartner", before.foundingPartner, after.foundingPartner),
+            // Whether the running subscription got or lost the coupon as well.
+            ...(subscriptionChanged
+              ? change(
+                  "foundingPartnerDiscount",
+                  null,
+                  after.foundingPartner ? "auf das laufende Abonnement gesetzt" : "vom laufenden Abonnement genommen",
+                )
+              : []),
             ...change("packCredits", before.packCredits, after.packCredits),
             // The reason, as the owner reads it in the ledger.
             ...(data.credits && before.packCredits !== after.packCredits

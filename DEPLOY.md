@@ -78,6 +78,8 @@ SMTP_FROM=noreply@platzeo.de
 SMTP_PASS=<pass>
 CRON_SECRET=<secret>
 STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET / STRIPE_PRICE_* / STRIPE_PORTAL_CONFIGURATION
+STRIPE_TAX_RATE_ID=<txr id printed by scripts/stripe-setup.mjs: the 19 % inclusive VAT rate>
+STRIPE_COUPON_FOUNDING_PARTNER=<optional, default platzeo_founding_partner>
 BILLING_ALERT_EMAIL=<address for failed webhook events and disputes>
 LOYALTY_SHORT_HASH_SECRET, APPLE_WALLET_*, GOOGLE_WALLET_*
 ```
@@ -101,6 +103,8 @@ Every job can run as often as you like; every mail goes out once. The log is `/v
 The secret is accepted in the `Authorization` header only. A call with `?token=<secret>` gets 401; every cron route answers `{"error":"Unauthorized"}` to it. To call a job by hand: `sudo -u platzeo /usr/local/bin/platzeo-cron.sh "reminders"`.
 
 The Stripe variables in the list above are not set on the server, so checkout is not configured.
+
+Order when Stripe is set up: run `node scripts/stripe-setup.mjs` against the account first (it creates the prices, the 19 % inclusive tax rate and the founding-partner coupon, and prints the env lines), put the printed lines into the server `.env`, then deploy or restart. Without `STRIPE_TAX_RATE_ID` invoices carry no VAT line and the server logs that once; a founding partner's checkout fails with a Stripe error until the coupon exists. A subscription that was started before the tax rate was set gets it at its next plan change.
 
 ## Local dev
 

@@ -1,5 +1,6 @@
 import { Sparkles, ArrowRight } from "lucide-react";
 import { rootOrigin } from "@/lib/restaurant-url";
+import { FOUNDING_PARTNER_DISCOUNT } from "@/lib/billing/plans";
 
 /**
  * Marketing-only founding-partner promo (owner's decision W-020 / M-019:
@@ -21,8 +22,8 @@ export function BetaBanner() {
         <span>
           <span className="font-semibold">Jetzt Gründungspartner werden:</span>{" "}
           <span className="text-white/90">
-            Gründungspartner erhalten dauerhaft einen Rabatt auf ihr
-            monatliches Abonnement.
+            Gründungspartner zahlen {FOUNDING_PARTNER_DISCOUNT} weniger für ihren
+            Tarif, solange ihr Abonnement läuft.
           </span>
         </span>
         <ArrowRight

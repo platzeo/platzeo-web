@@ -4,7 +4,13 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useAccess } from "@/components/access-provider";
-import { LOYALTY_ADDON, PLANS, type PlanId } from "@/lib/billing/plans";
+import {
+  FOUNDING_PARTNER_DISCOUNT,
+  LOYALTY_ADDON,
+  PLANS,
+  foundingPartnerPriceCents,
+  type PlanId,
+} from "@/lib/billing/plans";
 import {
   formatAmount,
   formatDate,
@@ -372,12 +378,15 @@ function CheckoutPanel({
 }) {
   const [loyalty, setLoyalty] = useState(false);
   const checkout = useBillingAction();
-  const total = plan.priceCents + (loyalty ? LOYALTY_ADDON.priceCents : 0);
+  // A founding partner's plan is 30 % cheaper; the add-on is not (S3PR-03).
+  const planCents = o.foundingPartner ? foundingPartnerPriceCents(plan.priceCents) : plan.priceCents;
+  const total = planCents + (loyalty ? LOYALTY_ADDON.priceCents : 0);
 
   return (
     <div>
       <p className="text-sm leading-relaxed text-[var(--color-on-surface)]">
-        Sie buchen {plan.name} für {perMonth(total)}, monatlich kündbar zum Ende des
+        Sie buchen {plan.name} für {perMonth(total)}
+        {o.foundingPartner && ` mit Ihrem Gründungspartner-Rabatt von ${FOUNDING_PARTNER_DISCOUNT} auf den Tarif`}, monatlich kündbar zum Ende des
         Abrechnungszeitraums. Zahlungsmittel und Rechnungsadresse geben Sie im nächsten Schritt bei
         unserem Zahlungsdienstleister Stripe an.
         {o.status === "trialing" &&

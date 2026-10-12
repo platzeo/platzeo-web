@@ -152,6 +152,23 @@ export const VAT_INCLUDED = `inkl. ${VAT_PERCENT} % USt.`;
 /** The short form inside a sentence. */
 export const VAT_INCLUDED_SHORT = "inkl. USt.";
 
+// ── Founding partners ────────────────────────────────────────────────
+
+/**
+ * Founding partners pay this much less for their monthly plan, for as long
+ * as the subscription runs; the loyalty add-on and reservation packs are
+ * excluded (owner's decision S3PR-03, 2026-10-12). A platform admin sets
+ * the flag; the Stripe coupon is made by scripts/stripe-setup.mjs.
+ */
+export const FOUNDING_PARTNER_PERCENT = 30;
+/** "30 %" with the non-breaking space. */
+export const FOUNDING_PARTNER_DISCOUNT = `${FOUNDING_PARTNER_PERCENT} %`;
+
+/** A plan price after the founding-partner discount, in cents (rounded like Stripe). */
+export function foundingPartnerPriceCents(planPriceCents: number): number {
+  return Math.round((planPriceCents * (100 - FOUNDING_PARTNER_PERCENT)) / 100);
+}
+
 /** The plan with prioritised support (decision BU-020, 2026-10-12). */
 export const PRIORITY_SUPPORT_PLAN: PlanId = "kette";
 /** How fast support answers: on the priority plan, and on every other plan or in the trial. */

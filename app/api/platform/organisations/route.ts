@@ -48,6 +48,8 @@ export async function GET() {
       plan: organisations.plan,
       billingEmail: organisations.billingEmail,
       createdAt: organisations.createdAt,
+      // Founding partner: 30 % off the plan (S3PR-03); the dialog switches it.
+      foundingPartner: organisations.foundingPartner,
       stripeSubscriptionId: organisations.stripeSubscriptionId,
       stripeSubscriptionStatus: organisations.stripeSubscriptionStatus,
       // Online reservations counted against the plan in the current month,

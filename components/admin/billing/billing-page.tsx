@@ -9,6 +9,7 @@ import { isPlanId, type PlanId } from "@/lib/billing/plans";
 import {
   QUOTA_RULES_TEXT,
   formatDate,
+  foundingPartnerText,
   isOverview,
   monthlyTotalCents,
   perMonth,
@@ -206,6 +207,7 @@ function BillingContent({
 }) {
   const canManage = o.canManage;
   const heading = planHeading(o);
+  const foundingPartner = foundingPartnerText(o);
   const state = stateText(o);
   const usage = usageText(o);
   const u = o.usage;
@@ -241,6 +243,14 @@ function BillingContent({
         </p>
         {heading.sub && (
           <p className="mt-1 text-sm text-[var(--color-on-surface-variant)]">{heading.sub}</p>
+        )}
+        {foundingPartner && (
+          <p
+            data-testid="founding-partner-discount"
+            className="mt-3 max-w-prose text-sm leading-relaxed text-[var(--color-on-surface)]"
+          >
+            {foundingPartner}
+          </p>
         )}
         <div className="mt-5">
           <Statement tone={state.tone} headline={state.headline}>
