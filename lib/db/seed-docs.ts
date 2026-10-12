@@ -1029,7 +1029,7 @@ Im Gutenberg-Editor stehen vier Blöcke bereit:
 
 - **platzeo Buchungsformular** – das Reservierungsformular direkt auf der Seite
 - **platzeo Buchungs-Button** – eine Schaltfläche, die das Formular in einem Overlay öffnet. Er funktioniert auch ohne Verbindung.
-- **platzeo Verfügbarkeit** – die nächsten freien Uhrzeiten zum Anklicken. Ein Klick führt zum Formular auf derselben Seite oder öffnet es im Overlay.
+- **platzeo Verfügbarkeit** – die nächsten freien Uhrzeiten zum Anklicken. Ein Klick öffnet das Formular mit diesem Tag und dieser Uhrzeit, auf derselben Seite oder im Overlay.
 - **platzeo Restaurant-Info** – Name, Adresse, Telefon und Öffnungszeiten
 
 ## Shortcodes
@@ -1292,7 +1292,7 @@ Liefert eine Liste mit genau einem Eintrag: Slug, Name, Tarif, Primärfarbe und 
 GET /api/v1/restaurant/{slug}/info
 \`\`\`
 
-Liefert Name, Adresse, Telefon und die Öffnungszeiten je Wochentag. Endet eine Schicht nach Mitternacht, steht dort die Uhrzeit des Folgetags, zum Beispiel \`17:00–01:00\`. Berechtigung: \`api.restaurants.read\`.
+Liefert Name, Adresse, Telefon und die Öffnungszeiten je Wochentag. Endet eine Schicht nach Mitternacht, steht dort die Uhrzeit des Folgetags, zum Beispiel \`17:00–01:00\`. Ein Tag ohne Schicht heißt *Geschlossen*, mit \`?lang=en\` *Closed*; ohne \`lang\` gilt die Sprache Ihrer Buchungsseite. \`cuisine\` ist immer eine leere Liste: Eine Küchenart lässt sich nicht hinterlegen. Berechtigung: \`api.restaurants.read\`.
 
 ## Freie Zeiten
 

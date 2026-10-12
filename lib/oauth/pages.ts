@@ -158,7 +158,7 @@ ${data.scopes.map((s) => `<li>${escapeHtml(s.label)}<span>${escapeHtml(s.descrip
 <button type="submit" name="action" value="approve" class="btn btn-primary">Erlauben</button>
 </div>
 </form>
-<p class="fine">Erlauben Sie das nur, wenn Sie die Verbindung gerade selbst gestartet haben.${data.assistant ? " Die Anwendung handelt mit Ihren Rechten. Was sie liest, auch Daten Ihrer Gäste, geht an ihren Anbieter." : ""} Trennen können Sie jederzeit unter Einstellungen, „Verbundene Anwendungen“.</p>`;
+<p class="fine">Erlauben Sie das nur, wenn Sie die Verbindung gerade selbst gestartet haben.${data.assistant ? " Die Anwendung handelt mit Ihren Rechten. Was sie liest, auch Daten Ihrer Gäste, geht an ihren Anbieter." : ""} Trennen können Sie jederzeit unter Einstellungen → Anwendungen.</p>`;
   return shell("Anwendung verbinden", body);
 }
 

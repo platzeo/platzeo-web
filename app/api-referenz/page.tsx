@@ -81,8 +81,9 @@ const apiEndpoints: ApiEndpoint[] = [
     description: "Name, Adresse, Telefon und Öffnungszeiten.",
     scope: "api.restaurants.read",
     details: [
-      "hours enthält jeden Wochentag als Text: die Zeiten der aktiven Schichten, mehrere durch Komma getrennt, oder „Geschlossen“. Endet eine Schicht nach Mitternacht, steht dort die Uhrzeit des Folgetags, zum Beispiel 17:00–01:00.",
-      "address und phone sind leere Texte, wenn nichts hinterlegt ist. cuisine ist immer eine leere Liste.",
+      "hours enthält jeden Wochentag als Text: die Zeiten der aktiven Schichten, mehrere durch Komma getrennt, oder „Geschlossen“ („Closed“ auf Englisch). Endet eine Schicht nach Mitternacht, steht dort die Uhrzeit des Folgetags, zum Beispiel 17:00–01:00.",
+      "Parameter lang: de oder en, die Sprache der Wörter in der Antwort. Ohne Angabe gilt die Sprache Ihrer Buchungsseite. Ein anderer Wert wird mit 400 INVALID_PARAMETER abgelehnt.",
+      "address und phone sind leere Texte, wenn nichts hinterlegt ist. cuisine ist immer eine leere Liste: Eine Küchenart lässt sich in platzeo nicht hinterlegen. Der Schlüssel bleibt für ältere Versionen des WordPress-Plugins erhalten.",
     ],
     response: `{
   "name": "Ihr Restaurant",
@@ -594,7 +595,7 @@ export default function ApiRefPage() {
               Eine Verbindung endet, wenn Ihre Anwendung sie widerruft, wenn jemand sie im Admin
               unter{" "}
               <Link href="/admin/settings/connected-apps" className={textLinkClass}>
-                Einstellungen, Verbundene Anwendungen
+                Einstellungen → Anwendungen
               </Link>{" "}
               trennt, wenn die Person, die freigegeben hat, das Team des Restaurants verlässt
               oder ihr Passwort ändert, und nach zwölf Monaten ohne Nutzung (kein API-Aufruf und
@@ -858,6 +859,15 @@ export default function ApiRefPage() {
                 entsprechen den Data-Attributen. Mit{" "}
                 <code className={inlineCode}>data-platzeo-embed</code>{" "}
                 übernimmt widget.js die automatische Höhe.
+              </p>
+              <p className={bodyText}>
+                Ein iFrame kann mit einem Termin öffnen, etwa von einem Link „Heute 19:00“ auf
+                Ihrer Seite: <code className={inlineCode}>date</code> (JJJJ-MM-TT),{" "}
+                <code className={inlineCode}>time</code> (HH:MM) und{" "}
+                <code className={inlineCode}>partySize</code> (Personen). Ist der Termin für
+                diese Personenzahl frei, ist er ausgewählt, und der Gast tippt nur noch auf
+                „Weiter“. Ist nur der Tag frei, ist der Tag ausgewählt; sonst öffnet der Kalender
+                im Monat des Tages und nichts ist ausgewählt.
               </p>
               <pre className={codeBlock}>
                 {iframeSnippet}

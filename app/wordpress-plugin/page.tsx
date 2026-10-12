@@ -50,7 +50,7 @@ const blocks = [
     name: "Verfügbarkeit",
     shortcode: "[platzeo_availability]",
     description:
-      "Die nächsten freien Termine zum Anklicken. Ein Klick führt zum Formular auf der Seite oder öffnet es im Overlay.",
+      "Die nächsten freien Termine zum Anklicken. Ein Klick öffnet das Formular mit diesem Termin, auf der Seite oder im Overlay.",
   },
   {
     name: "Restaurant-Info",
