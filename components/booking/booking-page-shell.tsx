@@ -576,7 +576,8 @@ function Hero({ style, title, welcome, address, logoUrl, heroImageUrl, logoAlt }
     // Full-bleed, taller, bigger display title, wider welcome text.
     // With an image, on a phone narrower than 400 px the image is lower, so
     // that the form starts in the upper half of a 640 px screen (G-32); it
-    // ended at 423 px there and the form began at 465.
+    // ended at 423 px there and the form began at 465. Title and welcome
+    // text are one step smaller there, for a long title and welcome text.
     return (
       <div
         className={`gradient-primary relative overflow-hidden flex items-center ${
@@ -590,14 +591,14 @@ function Hero({ style, title, welcome, address, logoUrl, heroImageUrl, logoAlt }
               <HeroLogo logoUrl={logoUrl} alt={logoAlt} sizeClass="w-14 h-14" iconClass="w-7 h-7" />
             </div>
             <h1
-              className="font-display text-3xl @3xl:text-5xl font-bold leading-tight mb-4"
+              className="font-display text-3xl @max-[400px]:text-2xl @3xl:text-5xl font-bold leading-tight mb-4"
               style={{ color: "var(--hero-text)" }}
             >
               {title}
             </h1>
             {welcome && (
               <p
-                className="text-base @3xl:text-lg max-w-lg mx-auto leading-relaxed mb-3"
+                className="text-base @max-[400px]:text-sm @3xl:text-lg max-w-lg mx-auto leading-relaxed mb-3"
                 style={{ color: "var(--hero-text-muted)" }}
               >
                 {welcome}
