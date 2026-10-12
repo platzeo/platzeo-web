@@ -149,6 +149,9 @@ describe("the booking form's sentence stays true with the generated notice", () 
     expect(out).toContain("verarbeitet die Angaben im Auftrag des Restaurants");
     expect(out).toContain(`href="${url}"`);
     expect(out).toContain('data-privacy-note="generated"');
+    // An English guest gets the English notice.
+    const en = renderToStaticMarkup(createElement(PrivacyNote, { lang: "en", purpose: "reservation", restaurantName: "Linde", privacyUrl: url }));
+    expect(en).toContain(`href="${url}?lang=en"`);
   });
 
   it("treats a restaurant's own page as its own policy, whatever its path", () => {

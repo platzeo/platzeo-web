@@ -98,7 +98,7 @@ export function ImpressumFields({
     const id = impressumFieldId(name);
     const shownError = touched.has(name) || error ? problems[name] : undefined;
     return (
-      <div className={name === "legalName" || name === "representative" || name === "street" || name === "authority" ? "sm:col-span-2" : undefined}>
+      <div className={["legalName", "representative", "street", "email", "vatId", "economicId", "authority"].includes(name) ? "sm:col-span-2" : undefined}>
         <Input
           id={id}
           label={IMPRESSUM_LABELS[name]}

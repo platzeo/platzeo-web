@@ -79,7 +79,7 @@ export function PrivacyNote({
       {generated ? (
         <>
           {t.processor}{" "}
-          <a href={generated} target="_blank" rel="noopener noreferrer" className={linkClass}>
+          <a href={lang === "en" ? `${generated}?lang=en` : generated} target="_blank" rel="noopener noreferrer" className={linkClass}>
             {t.generatedLink}
           </a>
         </>
