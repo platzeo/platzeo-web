@@ -191,6 +191,8 @@ export interface LoyaltyGuestStrings {
     magicInvalidBody: string;
     magicNewLink: string;
     magicWorking: string;
+    passwordDropped: string;
+    passwordDroppedLink: string;
     settingsTitle: string;
     settingsSubtitle: string;
     personalData: string;
@@ -402,6 +404,9 @@ const DE: LoyaltyGuestStrings = {
     magicInvalidBody: "Der Anmeldelink ist abgelaufen oder wurde schon verwendet.",
     magicNewLink: "Neuen Link anfordern",
     magicWorking: "Sie werden angemeldet…",
+    passwordDropped:
+      "Ihre E-Mail-Adresse ist bestätigt. Aus Sicherheitsgründen gilt das Passwort, das bei der Registrierung gewählt wurde, nicht mehr. Bitte legen Sie ein neues fest; bis dahin melden Sie sich mit einem Link per E-Mail an.",
+    passwordDroppedLink: "Neues Passwort festlegen",
     settingsTitle: "Einstellungen",
     settingsSubtitle: "Ihre Kontodaten.",
     personalData: "Persönliche Daten",
@@ -604,6 +609,9 @@ const EN: LoyaltyGuestStrings = {
     magicInvalidBody: "The sign-in link has expired or has already been used.",
     magicNewLink: "Request a new link",
     magicWorking: "Signing you in…",
+    passwordDropped:
+      "Your e-mail address is confirmed. For security reasons, the password chosen when the account was created no longer works. Please set a new one; until then, sign in with a link by e-mail.",
+    passwordDroppedLink: "Set a new password",
     settingsTitle: "Settings",
     settingsSubtitle: "Your account details.",
     personalData: "Personal details",

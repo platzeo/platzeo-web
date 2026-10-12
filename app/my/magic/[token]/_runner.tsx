@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { getLoyaltyStrings, type GuestLang } from "@/lib/loyalty/guest-i18n";
 import { safeRedirectTarget } from "@/lib/safe-redirect";
+import { PASSWORD_DROPPED_PARAM } from "../../_lib/password-dropped";
 
 function safeNext(next: string | null): string {
   // Paths only, so any origin does for resolving.
@@ -40,8 +41,14 @@ export function MagicRunner({ token, lang }: { token: string; lang: GuestLang })
           setStatus("error");
           return;
         }
+        // The password chosen at sign-up was dropped (another browser opened
+        // the link): /my says so once and shows how to set one (S2LO-2).
+        const data = (await res.json().catch(() => null)) as { passwordDropped?: boolean } | null;
+        const target = data?.passwordDropped
+          ? `${next}${next.includes("?") ? "&" : "?"}${PASSWORD_DROPPED_PARAM}`
+          : next;
         // Full reload so any server components re-read the new cookie.
-        window.location.href = next;
+        window.location.href = target;
       } catch {
         if (!cancelled) setStatus("error");
       }

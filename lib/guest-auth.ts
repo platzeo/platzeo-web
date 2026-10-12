@@ -204,6 +204,19 @@ export async function consumeAuthToken(
   purpose: "magic" | "verify" | "reset",
   options: { signupProof?: string | null } = {},
 ): Promise<string | null> {
+  return (await consumeAuthTokenFor(token, purpose, options))?.accountId ?? null;
+}
+
+/**
+ * consumeAuthToken, and whether the link dropped the password chosen before
+ * the address was proven (see markEmailProven), so the page it opens can say
+ * so and show how to set one (S2LO-2).
+ */
+export async function consumeAuthTokenFor(
+  token: string,
+  purpose: "magic" | "verify" | "reset",
+  options: { signupProof?: string | null } = {},
+): Promise<{ accountId: string; passwordDropped: boolean } | null> {
   if (!token) return null;
   const now = new Date();
 
@@ -224,8 +237,8 @@ export async function consumeAuthToken(
 
   if (!row) return null;
 
-  await markEmailProven(row.accountId, purpose, now, options.signupProof ?? null);
-  return row.accountId;
+  const passwordDropped = await markEmailProven(row.accountId, purpose, now, options.signupProof ?? null);
+  return { accountId: row.accountId, passwordDropped };
 }
 
 /**
@@ -268,13 +281,15 @@ export async function resetLinkState(token: string): Promise<"dead" | "first" | 
  *   the account. Rows that appear later are attached when a card is issued
  *   and wherever the account's data is read (claimGuestRecords in
  *   app/api/my/_lib/link-records.ts).
+ *
+ * Returns true when it dropped a password.
  */
 async function markEmailProven(
   accountId: string,
   purpose: "magic" | "verify" | "reset",
   now: Date,
   signupProof: string | null,
-): Promise<void> {
+): Promise<boolean> {
   const [account] = await db
     .select({
       email: guestAccounts.email,
@@ -284,8 +299,9 @@ async function markEmailProven(
     .from(guestAccounts)
     .where(eq(guestAccounts.id, accountId))
     .limit(1);
-  if (!account) return;
+  if (!account) return false;
 
+  let dropped = false;
   if (!account.emailVerifiedAt) {
     const provenHere =
       purpose === "verify" &&
@@ -301,9 +317,11 @@ async function markEmailProven(
         ...(dropPassword ? { passwordHash: null } : {}),
       })
       .where(eq(guestAccounts.id, accountId));
+    dropped = dropPassword;
   }
 
   await linkGuestRecordsToAccount(accountId, account.email);
+  return dropped;
 }
 
 /**

@@ -137,7 +137,7 @@ export function PasswordSection({
 
   if (!hasPassword) {
     return (
-      <section className="mt-12" data-testid="my-password">
+      <section id="password" className="mt-12 scroll-mt-20" data-testid="my-password">
         <h2 className="font-semibold">{t.setTitle}</h2>
         {linkSent ? (
           <p role="status" className="text-sm mt-1 break-words">
@@ -161,7 +161,7 @@ export function PasswordSection({
   }
 
   return (
-    <section className="mt-12" data-testid="my-password">
+    <section id="password" className="mt-12 scroll-mt-20" data-testid="my-password">
       <h2 className="font-semibold">{t.changeTitle}</h2>
       <p className="text-sm text-[var(--color-on-surface-variant)] mt-1 mb-4">{t.changeIntro}</p>
       <form onSubmit={change} className="space-y-5" noValidate>

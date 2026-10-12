@@ -137,11 +137,47 @@ describe("sign-up answer for a known and an unknown address (G-35)", () => {
     const token = link.pathname.split("/").pop()!;
     const consumed = await request("/api/my/auth/magic-consume", { jar: again, json: { token, purpose: "verify" } });
     expect(consumed.status, consumed.body).toBe(200);
+    expect(consumed.json()).toMatchObject({ ok: true, passwordDropped: false });
 
     const after = await row(created.id);
     expect(after.emailVerifiedAt).not.toBeNull();
     expect(after.passwordHash).toBe(created.passwordHash);
     const login = await request("/api/my/auth/login", { json: { email, password: "mein-passwort-22" } });
     expect(login.status).toBe(200);
+  });
+});
+
+describe("a confirmation link that drops the chosen password says so (S2LO-2)", () => {
+  const NOTICE = "Aus Sicherheitsgründen gilt das Passwort, das bei der Registrierung gewählt wurde, nicht mehr.";
+
+  it("tells the link's page, and /my shows the notice with the way to set a password once", async () => {
+    const email = uniqueEmail("anderer-browser");
+    expect((await signup(email, "gewaehltes-passwort-7", new CookieJar())).status).toBe(200);
+    const link = new URL(mailLink(await waitForMail({ to: email }), "/my/magic/"));
+    const token = link.pathname.split("/").pop()!;
+
+    // Opened in another browser: no sign-up cookie.
+    const other = new CookieJar();
+    const consumed = await request("/api/my/auth/magic-consume", {
+      jar: other,
+      json: { token, purpose: link.searchParams.get("purpose") ?? undefined },
+    });
+    expect(consumed.status, consumed.body).toBe(200);
+    expect(consumed.json()).toMatchObject({ ok: true, passwordDropped: true });
+    const [created] = await db.select().from(schema.guestAccounts).where(eq(schema.guestAccounts.email, email));
+    expect(created.passwordHash).toBeNull();
+
+    // The link's page sends the guest to /my with the notice.
+    const page = await request("/my?notice=password-dropped", { jar: other });
+    expect(page.status).toBe(200);
+    expect(page.body).toContain(NOTICE);
+    expect(page.body).toContain('href="/my/settings#password"');
+    // Without the parameter (a reload after the page removed it) it is gone.
+    expect((await request("/my", { jar: other })).body).not.toContain(NOTICE);
+
+    // The settings show how to set one.
+    const settings = await request("/my/settings", { jar: other });
+    expect(settings.body).toContain('id="password"');
+    expect(settings.body).toContain("Passwort festlegen");
   });
 });

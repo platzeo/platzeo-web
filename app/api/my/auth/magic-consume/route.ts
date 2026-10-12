@@ -4,7 +4,7 @@ import { z } from "zod";
 import {
   GUEST_SESSION_COOKIE,
   GUEST_SIGNUP_COOKIE,
-  consumeAuthToken,
+  consumeAuthTokenFor,
   createGuestSession,
   guestCookieOptions,
 } from "@/lib/guest-auth";
@@ -51,18 +51,19 @@ export async function POST(request: NextRequest) {
   const signupProof = cookieStore.get(GUEST_SIGNUP_COOKIE)?.value ?? null;
 
   const requestedPurpose = parsed.data.purpose ?? "magic";
-  let accountId = await consumeAuthToken(parsed.data.token, requestedPurpose, {
+  let consumed = await consumeAuthTokenFor(parsed.data.token, requestedPurpose, {
     signupProof,
   });
   // A verify token should also work for first-time log-in.
-  if (!accountId && requestedPurpose === "magic") {
-    accountId = await consumeAuthToken(parsed.data.token, "verify", {
+  if (!consumed && requestedPurpose === "magic") {
+    consumed = await consumeAuthTokenFor(parsed.data.token, "verify", {
       signupProof,
     });
   }
-  if (!accountId) {
+  if (!consumed) {
     return Response.json({ error: "invalid_token" }, { status: 400 });
   }
+  const { accountId, passwordDropped } = consumed;
   if (signupProof) {
     cookieStore.set(GUEST_SIGNUP_COOKIE, "", guestCookieOptions(0));
   }
@@ -87,5 +88,7 @@ export async function POST(request: NextRequest) {
     guestCookieOptions(30 * 24 * 60 * 60),
   );
 
-  return Response.json({ ok: true });
+  // passwordDropped: the password chosen before the address was proven no
+  // longer works; the page says so and shows how to set one (S2LO-2).
+  return Response.json({ ok: true, passwordDropped });
 }

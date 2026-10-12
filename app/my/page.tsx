@@ -9,13 +9,21 @@ import { cardProgress, effectiveCardStatus } from "@/lib/loyalty/card-state";
 import { getLoyaltyStrings, guestUnitNames } from "@/lib/loyalty/guest-i18n";
 import { claimGuestRecords } from "@/app/api/my/_lib/link-records";
 import { myLang } from "./_lib/lang";
+import { PASSWORD_DROPPED_KEY, PASSWORD_DROPPED_VALUE } from "./_lib/password-dropped";
+import { PasswordDroppedNotice } from "./_components/password-dropped-notice";
 
-export default async function MyDashboard() {
+export default async function MyDashboard({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const user = await getGuestSession();
   if (!user) redirect("/my/login?next=/my");
   const lang = await myLang(user.id);
   const strings = getLoyaltyStrings(lang);
   const t = strings.my;
+  // A confirmation link dropped the password chosen at sign-up (S2LO-2).
+  const passwordDropped = (await searchParams)[PASSWORD_DROPPED_KEY] === PASSWORD_DROPPED_VALUE;
 
   // A card issued since the last sign-in is on the list at once.
   await claimGuestRecords(user.id);
@@ -30,6 +38,7 @@ export default async function MyDashboard() {
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8">
+      {passwordDropped && <PasswordDroppedNotice text={t.passwordDropped} linkText={t.passwordDroppedLink} />}
       <h1 className="text-2xl font-display font-semibold mb-1 break-words">{t.hello(user.firstName)}</h1>
       <p className="text-sm text-[var(--color-on-surface-variant)] mb-6">
         {rows.length === 0 ? t.noCardsTitle : t.cardCount(rows.length)}
