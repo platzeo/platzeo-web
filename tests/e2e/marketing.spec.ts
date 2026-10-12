@@ -1,4 +1,5 @@
 import { LOYALTY_ADDON, PLAN_LIST, RESERVATION_PACK, TRIAL_DAYS } from "@/lib/billing/plans";
+import { LEGAL_TEXTS_DATE_LABEL } from "@/lib/legal-texts-date";
 import { LOCAL_DEMO_SLUG as DEMO_SLUG } from "@/components/marketing/site";
 import { TEST_HOST, TEST_ORIGIN } from "../helpers/env";
 import { expect, expectNoHorizontalOverflow, test, type Page } from "./fixtures";
@@ -170,7 +171,7 @@ for (const path of PAGES) {
     const trialButtons = await page.locator('main a[href="/signup"]').allInnerTexts();
     for (const text of trialButtons) {
       expect(text.replace(/\s+/g, " ").trim()).toMatch(
-        new RegExp(`^(${TRIAL_DAYS} Tage kostenlos testen|Als Beta-Tester bewerben|Noch kein Konto\\? ${TRIAL_DAYS} Tage kostenlos testen)$`),
+        new RegExp(`^(${TRIAL_DAYS} Tage kostenlos testen|Noch kein Konto\\? ${TRIAL_DAYS} Tage kostenlos testen)$`),
       );
     }
   });
@@ -344,6 +345,40 @@ test("the pricing page shows every plan with its price, quota and restaurant lim
   expect(text).toContain(`bis zu ${RESERVATION_PACK.maxQuantity} Pakete`);
 });
 
+// Owner's decisions of 2026-10-12: prices include VAT (M-024), Max answers
+// within one working day and the others within three (BU-020), the offer
+// for new restaurants is the founding-partner discount (W-020, M-019).
+test("the pricing page names VAT, support times and the founding-partner discount", async ({ page }) => {
+  const text = await pageText(page, "/preise");
+  for (const plan of PLAN_LIST) {
+    expect(text).toContain(`${plan.name} ${plan.priceEur} € pro Monat, inkl. 19 % USt.`);
+  }
+  expect(text).toContain(`${LOYALTY_ADDON.priceEur} € pro Monat zusätzlich zum Tarif, inkl. 19 % USt.`);
+  expect(text).toContain(`${RESERVATION_PACK.priceEur} € pro ${RESERVATION_PACK.size} Reservierungen, inkl. 19 % USt.`);
+  expect(text).toContain("Alle Preise sind Bruttopreise und enthalten 19 % Umsatzsteuer.");
+  expect(text).toContain("Priorisierter Support: Antwort innerhalb eines Werktags");
+  expect(text.match(/Support: Antwort innerhalb von drei Werktagen/g)).toHaveLength(PLAN_LIST.length - 1);
+  expect(text).toContain("erhalten dauerhaft einen Rabatt auf ihr monatliches Abonnement");
+  expect(text).not.toMatch(/dauerhaft kostenlos|Beta-Tester|lebenslang|Nettopreis|zzgl\.|zuzüglich/i);
+  await expect(page.locator("#gruendungspartner")).toBeVisible();
+});
+
+test("no page promises free use in a beta; the banner leads to the founding-partner offer", async ({ page }) => {
+  for (const path of ["/", "/preise", "/features", "/support", "/ueber-uns"]) {
+    const text = await pageText(page, path);
+    expect(text, path).not.toMatch(/dauerhaft kostenlos|Beta-Tester|lebenslang|in der Beta/i);
+  }
+  const home = await pageText(page, "/");
+  expect(home).toContain("Gründungspartner zahlen dauerhaft weniger.");
+  expect(home).toContain("Alle Preise inkl. 19 % USt.");
+  expect(home).toContain("priorisierter Support, Antwort innerhalb eines Werktags");
+  await page.goto("/preise");
+  await expect(page.getByRole("link", { name: /Jetzt Gründungspartner werden/ })).toHaveAttribute(
+    "href",
+    /\/preise#gruendungspartner$/,
+  );
+});
+
 test("the pricing page says how the subscription behaves and promises nothing that is not built", async ({
   page,
 }) => {
@@ -381,6 +416,26 @@ test("the terms name the plans as they are sold and bill monthly only", async ({
   expect(text).toContain(`Paketen zu je ${RESERVATION_PACK.size} Reservierungen`);
 });
 
+test("the terms say prices include VAT, keep data until the customer asks and carry the shared date", async ({ page }) => {
+  const text = await pageText(page, "/agb");
+  expect(text).toContain("Alle Preise sind Bruttopreise in Euro und enthalten die gesetzliche Umsatzsteuer, derzeit 19 %.");
+  expect(text).not.toMatch(/Nettopreise|zuzüglich/);
+  // § 10 keeps only the pause of online booking (BU-003).
+  expect(text).toContain("ist der Anbieter berechtigt, die Online-Reservierung des Kunden zu pausieren");
+  expect(text).not.toMatch(/sperren|Sperrung/);
+  // § 18 (BU-004).
+  expect(text).toContain("Nach Vertragsende bleiben die Kundendaten gespeichert, bis der Kunde ihre Löschung verlangt.");
+  expect(text).toContain("werden die Kundendaten innerhalb von 30 Tagen aus den produktiven Systemen gelöscht");
+  expect(text).not.toContain("für einen Zeitraum von 30 Tagen");
+  // "Stand" comes from lib/legal-texts-date.ts (BU-005, M-026).
+  expect(text).toContain(`Stand: ${LEGAL_TEXTS_DATE_LABEL}`);
+  expect(text).not.toContain("17. April 2026");
+  const privacy = await pageText(page, "/datenschutz");
+  expect(privacy).toContain(`Stand: ${LEGAL_TEXTS_DATE_LABEL}`);
+  expect(privacy).not.toContain("17. April 2026");
+  expect(privacy).toContain("bis Sie die Löschung verlangen");
+});
+
 test("home, features and support agree with the plans and with what is built", async ({ page }) => {
   const home = await pageText(page, "/");
   for (const plan of PLAN_LIST) {
@@ -402,6 +457,8 @@ test("home, features and support agree with the plans and with what is built", a
 
   const support = await pageText(page, "/support");
   expect(support).toContain("Priorisierter Support im Max-Tarif");
+  expect(support).toContain("Antwort innerhalb von drei Werktagen, im Max-Tarif innerhalb eines Werktags.");
+  expect(support).not.toContain("24 Stunden");
   expect(support).not.toMatch(/Kette|Account Manager|Enterprise|Live-Chat|Coming Soon/);
 });
 

@@ -9,8 +9,10 @@ import {
   PAST_DUE_GRACE_DAYS,
   PLANS,
   RESERVATION_PACK,
+  VAT_PERCENT,
 } from "@/lib/billing/plans";
 import { GRACE_BY_PLAN, PLAN_NAMES } from "@/lib/billing/plan-texts";
+import { LEGAL_TEXTS_DATE_LABEL } from "@/lib/legal-texts-date";
 
 // Plan names and every number about quota, packs and deadlines come from
 // lib/billing/plans.ts, so the terms cannot drift from what the product does.
@@ -271,9 +273,8 @@ const sections = [
         <p>
           Die Nutzung der Plattform ist kostenpflichtig nach den zum
           Zeitpunkt des Vertragsschlusses unter platzeo.de/preise
-          veröffentlichten Preisen. Alle Preise verstehen sich als
-          Nettopreise in Euro zuzüglich der jeweils gesetzlich geltenden
-          Umsatzsteuer.
+          veröffentlichten Preisen. Alle Preise sind Bruttopreise in Euro und
+          enthalten die gesetzliche Umsatzsteuer, derzeit {VAT_PERCENT}&nbsp;%.
         </p>
         <p className="mt-3">
           Die Abrechnung erfolgt monatlich im Voraus. Der Rechnungsbetrag ist mit
@@ -530,14 +531,14 @@ const sections = [
     body: (
       <>
         <p>
-          Nach Vertragsende stellt der Anbieter dem Kunden für einen Zeitraum
-          von 30 Tagen die Möglichkeit zur Verfügung, seine Kundendaten in
-          einem gängigen, maschinenlesbaren Format (CSV bzw. JSON) zu
-          exportieren. Nach Ablauf dieser Frist werden die Kundendaten
-          innerhalb weiterer 30 Tage aus den produktiven Systemen gelöscht.
-          Aus Backups werden die Daten im Rahmen der üblichen
-          Backup-Rotation entfernt. Gesetzliche Aufbewahrungspflichten
-          bleiben unberührt.
+          Nach Vertragsende bleiben die Kundendaten gespeichert, bis der
+          Kunde ihre Löschung verlangt. Bis dahin kann sich der Kunde
+          weiterhin anmelden, seine Kundendaten einsehen und jederzeit erneut
+          einen Tarif buchen (Ziffer&nbsp;17). Verlangt der Kunde in Textform
+          die Löschung, werden die Kundendaten innerhalb von 30 Tagen aus den
+          produktiven Systemen gelöscht. Aus Backups werden die Daten im
+          Rahmen der üblichen Backup-Rotation entfernt. Gesetzliche
+          Aufbewahrungspflichten bleiben unberührt.
         </p>
       </>
     ),
@@ -597,7 +598,7 @@ const sections = [
           Unternehmer.
         </p>
         <p className="mt-3 text-[0.9375rem]">
-          Stand: 17. April 2026
+          Stand: {LEGAL_TEXTS_DATE_LABEL}
         </p>
       </>
     ),

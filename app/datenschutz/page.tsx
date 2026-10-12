@@ -14,6 +14,7 @@ import {
 } from "@/components/marketing/privacy-facts";
 import { marketingMetadata } from "@/components/marketing/site";
 import { GUEST_RETENTION_MONTHS } from "@/lib/guests/retention-period";
+import { LEGAL_TEXTS_DATE_LABEL } from "@/lib/legal-texts-date";
 
 // What this page says about storage periods comes from the constants the
 // code enforces (lib/guests/retention-period.ts, privacy-facts.ts). Every
@@ -213,10 +214,12 @@ const sections: LegalSection[] = [
         <p className="mt-3">
           Rechtsgrundlage ist im Übrigen Art. 6 Abs. 1 lit. b DSGVO
           (Vertragserfüllung und vorvertragliche Maßnahmen). Die Daten werden
-          für die Dauer des Vertragsverhältnisses gespeichert und nach dessen
-          Beendigung unter Berücksichtigung handels- und steuerrechtlicher
-          Aufbewahrungspflichten (§ 147 AO, § 257 HGB: in der Regel 6 bzw. 10
-          Jahre) gelöscht.
+          für die Dauer des Vertragsverhältnisses gespeichert. Nach dessen
+          Beendigung bleiben sie gespeichert, damit Sie Ihr Konto jederzeit
+          wieder nutzen können, bis Sie die Löschung verlangen; dann löschen
+          wir sie innerhalb von 30 Tagen, unter Berücksichtigung handels- und
+          steuerrechtlicher Aufbewahrungspflichten (§ 147 AO, § 257 HGB: in
+          der Regel 6 bzw. 10 Jahre).
         </p>
       </>
     ),
@@ -669,7 +672,8 @@ const sections: LegalSection[] = [
             höchstens etwa ein Tag
           </li>
           <li>
-            Betreiber-Account: Vertragsdauer + gesetzliche
+            Betreiber-Account: Vertragsdauer, danach bis Sie die Löschung
+            verlangen (Löschung dann innerhalb von 30 Tagen) + gesetzliche
             Aufbewahrungspflichten
           </li>
           <li>
@@ -825,7 +829,7 @@ const sections: LegalSection[] = [
           {" "}abrufbar.
         </p>
         <p className="mt-3 text-[0.9375rem]">
-          Stand: 17. April 2026
+          Stand: {LEGAL_TEXTS_DATE_LABEL}
         </p>
       </>
     ),

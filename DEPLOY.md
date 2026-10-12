@@ -24,6 +24,8 @@ Two ways, the same steps:
 
 Neither takes a dump or tries new migrations on a copy first. Do that by hand before a deploy whose migrations change existing rows.
 
+**Legal texts.** If the deploy ships a change to the wording of `/agb` or `/datenschutz`, set `LEGAL_TEXTS_DATE` in `lib/legal-texts-date.ts` to the deploy day (`YYYY-MM-DD`) and commit it before you deploy. Both pages print it as "Stand". A change to the AGB also needs the mail to existing customers six weeks before it takes effect (AGB section 19); the deploy does not send it.
+
 What it does, in order:
 
 1. **Local build** – `npm run build` in `web/` (= `next build --webpack`; the server has too little RAM to build, and Turbopack mis-bundles `sharp`). The `.next` artifact is shipped.
