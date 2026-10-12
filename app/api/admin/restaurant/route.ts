@@ -131,11 +131,9 @@ function slugRefused(message: string): Response {
   return validationError({ slug: message });
 }
 
-// The Stripe ids on the restaurant row are billing data.
-function restaurantForCaller<R extends Record<string, unknown>>(
-  row: R,
-  canReadBilling: boolean,
-): Partial<R> {
+// The restaurant row as the admin sees it. It holds no billing data since
+// migration 0071 (W-101): the Stripe ids are the organisation's.
+function restaurantForCaller<R extends Record<string, unknown>>(row: R): Partial<R> {
   // The booking-page switch as guests experience it: a restaurant in setup
   // is never online, whatever the column says (lib/organisation/setup.ts).
   const shown: Record<string, unknown> = { ...row };
