@@ -6,7 +6,7 @@
  * segment by segment, a folder name before `[param]` before `[...rest]`.
  * Small and free of imports so that the proxy bundle stays small.
  */
-import { ROUTE_METHODS } from "./route-methods";
+import { ROUTE_METHODS, ROUTE_REFUSED } from "./route-methods";
 
 type Segment = { kind: 0 | 1 | 2; name: string };
 
@@ -73,5 +73,22 @@ export function allowedMethods(pathname: string): string[] | null {
   const methods = new Set(ROUTE_METHODS[pattern]);
   if (methods.has("GET")) methods.add("HEAD");
   methods.add("OPTIONS");
+  // A method the route exports only to refuse it is not offered (S3CB-1).
+  for (const refused of ROUTE_REFUSED[pattern] ?? []) {
+    methods.delete(refused);
+    if (refused === "GET") methods.delete("HEAD");
+  }
   return [...methods].sort();
+}
+
+/**
+ * Whether the route of this address answers the method itself, also when it
+ * only refuses it: the proxy then leaves the answer to the route, which may
+ * carry headers of its own (CORS on /api/mcp).
+ */
+export function answeredByRoute(pathname: string, method: string): boolean {
+  const pattern = routeFor(pathname);
+  if (!pattern) return false;
+  const methods = ROUTE_METHODS[pattern] ?? [];
+  return methods.includes(method) || (method === "HEAD" && methods.includes("GET"));
 }

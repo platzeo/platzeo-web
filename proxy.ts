@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { safeRedirectTarget } from "@/lib/safe-redirect";
 import { hasIllFormedText } from "@/lib/api-errors";
-import { allowedMethods } from "@/lib/route-allow";
+import { allowedMethods, answeredByRoute } from "@/lib/route-allow";
 import { PROXY_BODY_LIMIT_BYTES } from "@/lib/body-limit";
 
 // Hostnames that serve the main app (admin/platform/login)
@@ -259,7 +259,7 @@ function methodNotAllowed(req: NextRequest, onRootHost: boolean): NextResponse |
   if (!api && !onRootHost) return null;
   if (pathname === "/api/v1" || pathname.startsWith("/api/v1/")) return null;
   const allowed = allowedMethods(pathname);
-  if (!allowed || allowed.includes(req.method)) return null;
+  if (!allowed || allowed.includes(req.method) || answeredByRoute(pathname, req.method)) return null;
   return NextResponse.json(
     { error: "Diese Methode wird hier nicht unterstützt.", code: "METHOD_NOT_ALLOWED" },
     { status: 405, headers: { "Cache-Control": "no-store", Allow: allowed.join(", ") } },

@@ -130,7 +130,7 @@ export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/api/loyalty/apple-webservice/v1/devices/[deviceLibraryIdentifier]/registrations/[passTypeIdentifier]/[serialNumber]": ["POST", "DELETE"],
   "/api/loyalty/apple-webservice/v1/log": ["POST"],
   "/api/loyalty/apple-webservice/v1/passes/[passTypeIdentifier]/[serialNumber]": ["GET"],
-  "/api/mcp": ["OPTIONS", "POST"],
+  "/api/mcp": ["GET", "OPTIONS", "POST", "DELETE"],
   "/api/mcp/metadata": ["GET", "OPTIONS"],
   "/api/my/account": ["PATCH"],
   "/api/my/account/delete": ["POST"],
@@ -195,4 +195,10 @@ export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/api/v1/restaurant/[slug]/info": ["GET"],
   "/api/v1/restaurants": ["GET"],
   "/uploads/[...path]": ["GET"],
+};
+
+// Methods a route exports only to answer 405 itself: they reach the route,
+// but the Allow header of the proxy's 405 leaves them out.
+export const ROUTE_REFUSED: Readonly<Record<string, readonly string[]>> = {
+  "/api/mcp": ["GET", "DELETE"],
 };

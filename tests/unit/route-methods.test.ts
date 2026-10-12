@@ -7,8 +7,8 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ROUTE_METHODS } from "@/lib/route-methods";
-import { allowedMethods, routeFor } from "@/lib/route-allow";
+import { ROUTE_METHODS, ROUTE_REFUSED } from "@/lib/route-methods";
+import { allowedMethods, answeredByRoute, routeFor } from "@/lib/route-allow";
 
 const APP_DIR = join(__dirname, "..", "..", "app");
 const HTTP = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"];
@@ -20,7 +20,7 @@ function refusedMethods(source: string): Set<string> {
 }
 
 /** Route files and their exported methods, found without the generator. */
-function routesOnDisk(): Map<string, string[]> {
+function routesOnDisk(refusedOut = new Map<string, string[]>()): Map<string, string[]> {
   const out = new Map<string, string[]>();
   const walk = (dir: string, url: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -33,7 +33,8 @@ function routesOnDisk(): Map<string, string[]> {
       if (!/^route\.[jt]sx?$|^route\.mjs$/.test(entry.name)) continue;
       const source = readFileSync(full, "utf8");
       const refused = refusedMethods(source);
-      const methods = HTTP.filter((m) => !refused.has(m)).filter((m) =>
+      if (refused.size > 0) refusedOut.set(url, HTTP.filter((m) => refused.has(m)));
+      const methods = HTTP.filter((m) =>
         new RegExp(
           `export\\s+(?:async\\s+)?function\\s+${m}\\b|export\\s+(?:const|let|var)\\s+${m}\\b|export\\s+(?:const|let|var)\\s*\\{[^}]*\\b${m}\\b[^}]*\\}|export\\s*\\{[^}]*\\b${m}\\b[^}]*\\}`,
         ).test(source),
@@ -67,8 +68,21 @@ describe("the method list of the routes", () => {
     expect(ROUTE_METHODS["/api/admin/tables"]).toEqual(["GET", "POST"]);
     expect(ROUTE_METHODS["/api/billing/status"]).toEqual(["GET"]);
     expect(ROUTE_METHODS["/api/auth/[...nextauth]"]).toEqual(["GET", "POST"]);
-    // GET and DELETE exist there only to answer 405 themselves (S3CB-1).
-    expect(ROUTE_METHODS["/api/mcp"]).toEqual(["OPTIONS", "POST"]);
+    expect(ROUTE_METHODS["/api/mcp"]).toEqual(["GET", "OPTIONS", "POST", "DELETE"]);
+  });
+
+  it("lists the methods a route only refuses, as the route files mark them", () => {
+    const refused = new Map<string, string[]>();
+    routesOnDisk(refused);
+    expect(Object.fromEntries(refused)).toEqual(ROUTE_REFUSED);
+    // GET and DELETE on /api/mcp answer 405 in the route itself, with CORS
+    // headers: the proxy lets them through and leaves them out of Allow
+    // for other methods (S3CB-1, S3CE-01).
+    expect(allowedMethods("/api/mcp")).toEqual(["OPTIONS", "POST"]);
+    expect(answeredByRoute("/api/mcp", "GET")).toBe(true);
+    expect(answeredByRoute("/api/mcp", "DELETE")).toBe(true);
+    expect(answeredByRoute("/api/mcp", "PUT")).toBe(false);
+    expect(answeredByRoute("/api/admin/tables", "HEAD")).toBe(true);
   });
 });
 
