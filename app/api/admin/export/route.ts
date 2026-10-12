@@ -7,13 +7,67 @@ import { rateLimitDb } from "@/lib/api-rate-limit";
 import { todayStr } from "@/lib/dates";
 import { recordEvent } from "@/lib/events";
 import { exportZipName, loadRestaurantExport, restaurantExportFiles } from "@/lib/export/restaurant-export";
-import { accountPermissions } from "@/lib/permissions/access";
-import { authorize, notFound } from "@/lib/permissions/authorize";
+import { mcpCaller } from "@/lib/mcp/context";
+import { accountPermissions, resolveActiveRestaurant } from "@/lib/permissions/access";
+import { authorize, notFound, type RestaurantContext } from "@/lib/permissions/authorize";
+import { sessionIdentity } from "@/lib/permissions/identity";
+import { readSelection } from "@/lib/permissions/selection";
+import { tenantGate, tenantLocked } from "@/lib/permissions/tenant";
 import { buildZip, type ZipEntry } from "@/lib/zip";
 
 /** Five exports per person and hour: enough to retry, too few to scrape. */
 const LIMIT = 5;
 const WINDOW_MS = 60 * 60 * 1000;
+
+/**
+ * A restaurant the platform locked answers every call with 403
+ * TENANT_LOCKED, the export too. Its data is still its owners' (S3B2-03):
+ * the restaurant owner and the organisation owner may take it along. This
+ * returns their context when `refusal` is exactly that lock, and null for
+ * anybody and anything else, so the refusal stands.
+ *
+ * Who counts, decided by what the person holds and how: a signed-in person
+ * (never a device, an API key or an MCP token) who holds `settings.export`
+ * either through the built-in role of the membership (only the restaurant
+ * owner's has it) or as owner of the restaurant's organisation. A custom
+ * role that was given `settings.export` does not count while the lock holds.
+ * Nothing else opens: `require()` keeps answering with the lock.
+ */
+async function lockedOwnerContext(refusal: Response): Promise<RestaurantContext | null> {
+  if (refusal.status !== 403) return null;
+  const code = await refusal
+    .clone()
+    .json()
+    .then((b: { code?: unknown }) => b?.code)
+    .catch(() => null);
+  if (code !== "TENANT_LOCKED" || mcpCaller()) return null;
+
+  const identity = await sessionIdentity();
+  if (!identity || identity.kind !== "session") return null;
+  const resolved = await resolveActiveRestaurant(identity.user, await readSelection(identity.user.id));
+  if (!resolved.ok) return null;
+  const access = resolved.access;
+  if (!tenantLocked(access.restaurant) || !access.permissions.has("settings.export")) return null;
+  const owner =
+    access.via === "organisation" || (access.via === "membership" && access.customRole === null);
+  if (!owner) return null;
+
+  const permissions = access.permissions;
+  return {
+    actor: { kind: "session", userId: identity.user.id, deviceId: null, apiKeyId: null, clientId: null, clientName: null },
+    user: identity.user,
+    permissions,
+    can: (p) => permissions.has(p),
+    restaurantId: access.restaurant.id,
+    restaurant: access.restaurant,
+    organisationId: access.restaurant.orgId,
+    role: access.role,
+    customRole: access.customRole,
+    via: access.via,
+    device: null,
+    require: (p) => tenantGate(access.restaurant, access.via, p, permissions),
+  };
+}
 
 /**
  * GET /api/admin/export                     the active restaurant
@@ -26,14 +80,16 @@ const WINDOW_MS = 60 * 60 * 1000;
  * secrets. Needs `settings.export`, which only the restaurant owner and the
  * organisation owner hold. The organisation scope is for an organisation
  * owner of the restaurant's organisation; it adds one folder per
- * restaurant (archived ones too) and organisation.json.
+ * restaurant (archived ones too) and organisation.json. A restaurant the
+ * platform locked can still be exported by these two (lockedOwnerContext).
  *
  * Rate-limited (429 RATE_LIMITED) and written to each exported restaurant's
  * activity log: who, when, which scope. Never the data itself.
  */
 export async function GET(request: NextRequest) {
-  const ctx = await authorize("settings.export");
-  if (ctx instanceof Response) return ctx;
+  const authorized = await authorize("settings.export");
+  const ctx = authorized instanceof Response ? await lockedOwnerContext(authorized) : authorized;
+  if (!ctx) return authorized as Response;
 
   const scope = request.nextUrl.searchParams.get("scope") ?? "restaurant";
   if (scope !== "restaurant" && scope !== "organisation") {
