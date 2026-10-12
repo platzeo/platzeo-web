@@ -1,4 +1,5 @@
 import { pruneAccountTokens } from "@/lib/account-retention";
+import { pruneBookingEvents } from "@/lib/analytics/booking-events-retention";
 import { pruneRateLimits } from "@/lib/api-rate-limit";
 import { drainRestaurantMail } from "@/lib/events/mail/drain";
 import { drainPushOutbox } from "@/lib/events/push/drain";
@@ -65,8 +66,10 @@ async function eventsJob(request: Request): Promise<Response> {
  * that have ended (lib/api-rate-limit.ts) and loyalty idempotency keys older
  * than a day (lib/loyalty/idempotency.ts), and the links, sessions and
  * requests of accounts that were used up or ran out more than 30 days ago
- * (lib/account-retention.ts). A count of null means that table
- * could not be pruned this time; the others still were.
+ * (lib/account-retention.ts), and the booking form's usage statistics
+ * older than 13 months (lib/analytics/booking-events-retention.ts). A count
+ * of null means that table could not be pruned this time; the others still
+ * were.
  */
 export async function GET(request: Request) {
   const answer = await eventsJob(request);
@@ -82,6 +85,7 @@ export async function GET(request: Request) {
       rateLimits: await attempt("rate limits", () => pruneRateLimits()),
       idempotencyKeys: await attempt("idempotency keys", () => pruneIdempotencyKeys()),
       accountTokens: await attempt("account tokens", () => pruneAccountTokens()),
+      bookingEvents: await attempt("booking events", () => pruneBookingEvents()),
     });
   }
   // The drains catch their own errors.
