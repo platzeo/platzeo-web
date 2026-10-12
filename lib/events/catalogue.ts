@@ -175,6 +175,7 @@ export const ACTIONS = {
   "settings.notifications.updated": a("settings", "E-Mail-Benachrichtigungen geändert", "settings"),
   "settings.image.uploaded": a("settings", "Bild hochgeladen", "settings"),
   "settings.image.removed": a("settings", "Bild entfernt", "settings"),
+  "settings.exported": a("settings", "Alle Daten des Restaurants exportiert"),
 
   // Team and roles
   "team.member.added": a("team", "Teammitglied hinzugefügt", "team"),

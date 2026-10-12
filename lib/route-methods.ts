@@ -24,6 +24,7 @@ export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/api/admin/events/[id]/signups": ["GET", "POST"],
   "/api/admin/events/[id]/signups/[signupId]": ["PUT", "DELETE"],
   "/api/admin/events/image": ["POST"],
+  "/api/admin/export": ["GET"],
   "/api/admin/guests": ["GET"],
   "/api/admin/guests/[id]": ["GET", "PUT", "DELETE"],
   "/api/admin/guests/[id]/export": ["GET"],

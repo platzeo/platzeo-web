@@ -239,6 +239,7 @@ const PHRASES: Record<RestaurantPermission, string> = {
   "settings.hours": "Öffnungszeiten ändern",
   "settings.booking_rules": "Buchungsregeln ändern",
   "settings.booking_page": "Buchungsseite gestalten",
+  "settings.export": "alle Daten exportieren",
   "webhooks.read": "Webhooks ansehen",
   "webhooks.manage": "Webhooks verwalten",
   "apikeys.read": "API-Schlüssel ansehen",

@@ -46,6 +46,7 @@ export const ADMIN_SETTINGS_TABS: Readonly<Record<string, readonly Permission[]>
   roles: ["staff.read", "roles.manage"],
   apikeys: ["apikeys.read"],
   connectedapps: ["integrations.oauth.authorize"],
+  export: ["settings.export"],
   account: [],
 };
 

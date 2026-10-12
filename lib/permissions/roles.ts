@@ -48,6 +48,8 @@ const MANAGER: RestaurantPermission[] = without(OWNER, [
   "roles.manage",
   "audit.read",
   "guests.delete",
+  // The export of all the restaurant's data is the owner's (S3PR-05).
+  "settings.export",
 ]);
 
 // What a host could do before the cut-over, minus decision R5: creating
@@ -115,17 +117,18 @@ const VIEWER: RestaurantPermission[] = ["reservations.read", "tables.read", "set
 // is the file with everything about one guest.
 const PLATFORM_SUPPORT: Permission[] = without(
   [...RESTAURANT_PERMISSIONS, ...PLATFORM_PERMISSIONS].filter((p) => READ_PERMISSIONS.has(p)),
-  ["loyalty.export", "guests.export"],
+  ["loyalty.export", "guests.export", "settings.export"],
 );
 
 const ORG_OWNER: Permission[] = [...RESTAURANT_PERMISSIONS, ...ORGANISATION_PERMISSIONS];
 
 // A platform admin does not need the read-only entry: impersonation covers it.
 // Inside a restaurant a platform admin may see the billing page but not act
-// on it: the contract is the customer's (decision B14).
+// on it: the contract is the customer's (decision B14). The export of all
+// the restaurant's data is for its owner, not for Platzeo (S3PR-05).
 const PLATFORM_ADMIN: Permission[] = without(
   [...RESTAURANT_PERMISSIONS, ...PLATFORM_PERMISSIONS],
-  ["platform.support.enter", "billing.manage"],
+  ["platform.support.enter", "billing.manage", "settings.export"],
 );
 
 export const BUILT_IN_ROLES = {

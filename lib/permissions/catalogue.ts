@@ -138,6 +138,10 @@ export const PERMISSIONS = {
   "settings.hours": def("restaurant", "settings", "write", "Öffnungszeiten und Schichten ändern", OAUTH),
   "settings.booking_rules": def("restaurant", "settings", "write", "Buchungsregeln ändern (Vorlauf, Intervalle, Bestätigung)", OAUTH),
   "settings.booking_page": def("restaurant", "settings", "write", "Buchungsseite gestalten und aktivieren", OAUTH),
+  // Everything of the restaurant as one download (S3PR-05, AGB § 15). The
+  // owner's: people only, no manager, and not the platform's either. "read",
+  // so it still works while the restaurant is paused or after the contract.
+  "settings.export": def("restaurant", "settings", "read", "Alle Daten des Restaurants exportieren"),
 
   // ── Integrations ────────────────────────────────────────────────
   "webhooks.read": def("restaurant", "integrations", "read", "Webhooks und Zustellprotokoll ansehen"),
