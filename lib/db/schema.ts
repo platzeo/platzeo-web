@@ -387,8 +387,9 @@ export const areas = pgTable(
   },
   (t) => [
     index("areas_restaurant_idx").on(t.restaurantId),
-    // One name per area in a restaurant, without case and surrounding spaces (0068).
-    uniqueIndex("areas_restaurant_name_idx").on(t.restaurantId, sql`lower(btrim(${t.name}))`),
+    // One name per area in a restaurant, without case, surrounding spaces and the
+    // difference between final and medial sigma (0068, 0070).
+    uniqueIndex("areas_restaurant_name_fold_idx").on(t.restaurantId, sql`translate(lower(btrim(${t.name})), chr(962), chr(963))`),
   ]
 );
 
@@ -415,8 +416,9 @@ export const tags = pgTable(
   },
   (t) => [
     index("tags_restaurant_idx").on(t.restaurantId),
-    // One name per tag in a restaurant, without case and surrounding spaces (0068).
-    uniqueIndex("tags_restaurant_name_idx").on(t.restaurantId, sql`lower(btrim(${t.name}))`),
+    // One name per tag in a restaurant, without case, surrounding spaces and the
+    // difference between final and medial sigma (0068, 0070).
+    uniqueIndex("tags_restaurant_name_fold_idx").on(t.restaurantId, sql`translate(lower(btrim(${t.name})), chr(962), chr(963))`),
   ]
 );
 
