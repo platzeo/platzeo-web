@@ -23,6 +23,7 @@ import {
   SUPPORT_REPLY_STANDARD,
   TRIAL_DAYS,
   VAT_INCLUDED,
+  VAT_INCLUDED_SHORT,
   VAT_PERCENT,
   type PlanId,
 } from "@/lib/billing/plans";
@@ -109,11 +110,11 @@ const faqs = [
   },
   {
     q: "Wie funktionieren zusätzliche Reservierungen?",
-    a: `Ein Reservierungspaket enthält ${RESERVATION_PACK.size} Online-Reservierungen und kostet einmalig ${PACK_PRICE}. Sie können bis zu ${RESERVATION_PACK.maxQuantity} Pakete auf einmal kaufen; Voraussetzung ist ein aktives Abonnement. Das monatliche Kontingent wird immer zuerst verbraucht. Nachgekaufte Reservierungen verfallen nicht und bleiben auch bei Tarifwechsel, Pause und Kündigung erhalten. Im ${unlimitedName}-Tarif und in der Testphase werden sie nicht verbraucht.`,
+    a: `Ein Reservierungspaket enthält ${RESERVATION_PACK.size} Online-Reservierungen und kostet einmalig ${PACK_PRICE} ${VAT_INCLUDED_SHORT}. Sie können bis zu ${RESERVATION_PACK.maxQuantity} Pakete auf einmal kaufen; Voraussetzung ist ein aktives Abonnement. Das monatliche Kontingent wird immer zuerst verbraucht. Nachgekaufte Reservierungen verfallen nicht und bleiben auch bei Tarifwechsel, Pause und Kündigung erhalten. Im ${unlimitedName}-Tarif und in der Testphase werden sie nicht verbraucht.`,
   },
   {
     q: "Wie funktioniert das Treueprogramm-Add-on?",
-    a: `In der Testphase ist das Treueprogramm enthalten. Danach buchen Sie es für ${LOYALTY_PRICE} pro Monat zusätzlich zu Ihrem Tarif: Stempelkarten oder Punktesysteme inkl. Apple & Google Wallet, verfügbar für alle Tarife. Wenn Sie das Add-on kündigen, läuft es bis zum Ende des Abrechnungszeitraums. Danach werden keine neuen Karten, Stempel oder Punkte mehr vergeben. Bestehende Karten bleiben sichtbar, und bereits verdiente Belohnungen können noch ${LOYALTY_REDEEM_GRACE_DAYS} Tage eingelöst werden. Es wird nichts gelöscht: Wenn Sie das Add-on wieder buchen, ist alles wie zuvor.`,
+    a: `In der Testphase ist das Treueprogramm enthalten. Danach buchen Sie es für ${LOYALTY_PRICE} pro Monat ${VAT_INCLUDED_SHORT} zusätzlich zu Ihrem Tarif: Stempelkarten oder Punktesysteme inkl. Apple & Google Wallet, verfügbar für alle Tarife. Wenn Sie das Add-on kündigen, läuft es bis zum Ende des Abrechnungszeitraums. Danach werden keine neuen Karten, Stempel oder Punkte mehr vergeben. Bestehende Karten bleiben sichtbar, und bereits verdiente Belohnungen können noch ${LOYALTY_REDEEM_GRACE_DAYS} Tage eingelöst werden. Es wird nichts gelöscht: Wenn Sie das Add-on wieder buchen, ist alles wie zuvor.`,
   },
   {
     q: "Wie wird abgerechnet?",

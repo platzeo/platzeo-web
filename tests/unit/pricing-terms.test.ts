@@ -73,6 +73,31 @@ describe("prices include VAT", () => {
     expect(docs).toContain("Alle Preise sind Bruttopreise und enthalten ${VAT_PERCENT} % Umsatzsteuer.");
   });
 
+  it("every price written into a sentence of the site, the plan finder or the help articles names VAT in that sentence", () => {
+    // A price in a template string, up to the end of its sentence (a period
+    // followed by a space or the end of the string, a backtick or a line end).
+    const priced = /\$\{(?:PACK_PRICE|LOYALTY_PRICE|price|euro\([^)]*\))\}(?:[^.`\n]|\.(?=\w))*/g;
+    const files = [
+      ["app", "preise", "page.tsx"],
+      ["app", "features", "page.tsx"],
+      ["app", "page.tsx"],
+      ["lib", "billing", "plan-finder.ts"],
+      ["lib", "db", "seed-docs.ts"],
+    ];
+    const seen: string[] = [];
+    const missing: string[] = [];
+    for (const file of files) {
+      for (const sentence of read(...file).match(priced) ?? []) {
+        seen.push(sentence);
+        if (!/VAT_INCLUDED/.test(sentence)) missing.push(`${file.join("/")}: ${sentence}`);
+      }
+    }
+    // The /preise FAQ (pack and loyalty add-on), the plan finder's pack lines
+    // and the help articles: the test means something only if it finds them.
+    expect(seen.length).toBeGreaterThan(8);
+    expect(missing).toEqual([]);
+  });
+
   it("the Stripe setup creates every price with tax behaviour inclusive", () => {
     const out = execFileSync(process.execPath, [join(WEB_DIR, "scripts", "stripe-setup.mjs"), "--dry-run"], {
       encoding: "utf8",

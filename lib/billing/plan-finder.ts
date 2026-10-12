@@ -278,16 +278,16 @@ export function explain({ needs, best, ruledOutByRestaurants }: Recommendation):
     const n = best.packsNormalMonth;
     lines.push(
       (n === 1
-        ? `Dazu kaufen Sie jeden Monat 1 Paket mit ${size} Reservierungen für ${price}`
-        : `Dazu kaufen Sie jeden Monat ${n} Pakete mit je ${size} Reservierungen für je ${price}`) +
+        ? `Dazu kaufen Sie jeden Monat 1 Paket mit ${size} Reservierungen für ${price} ${VAT_INCLUDED_SHORT}`
+        : `Dazu kaufen Sie jeden Monat ${n} Pakete mit je ${size} Reservierungen für je ${price} ${VAT_INCLUDED_SHORT}`) +
         (bigger ? ", günstiger als der nächste Tarif." : "."),
     );
   } else if (best.packsBusyMonth > 0) {
     const n = best.packsBusyMonth;
     lines.push(
       n === 1
-        ? `In vollen Monaten kaufen Sie 1 Paket mit ${size} Reservierungen für ${price} dazu.`
-        : `In vollen Monaten kaufen Sie ${n} Pakete mit je ${size} Reservierungen für je ${price} dazu.`,
+        ? `In vollen Monaten kaufen Sie 1 Paket mit ${size} Reservierungen für ${price} ${VAT_INCLUDED_SHORT} dazu.`
+        : `In vollen Monaten kaufen Sie ${n} Pakete mit je ${size} Reservierungen für je ${price} ${VAT_INCLUDED_SHORT} dazu.`,
     );
   }
   return lines;
