@@ -45,16 +45,22 @@ describe("the restaurant's colour in a mail", () => {
 describe("the restaurant's logo in a mail", () => {
   it("is an uploaded raster image of this app, with its full address", () => {
     // An uploaded logo is WebP; the mail takes its PNG copy (LG-05).
-    expect(mailLogoUrl("/uploads/abc/logo.webp", BASE)).toBe("https://platzeo.de/uploads/abc/logo.mail.png");
-    expect(mailLogoUrl("/uploads/abc/logo.webp?v=17", BASE)).toBe("https://platzeo.de/uploads/abc/logo.mail.png?v=17");
-    expect(mailLogoUrl("/uploads/abc/logo.png", BASE)).toBe("https://platzeo.de/uploads/abc/logo.png");
-    expect(mailLogoUrl("/uploads/abc/logo.jpeg", "http://localhost:3000")).toBe("http://localhost:3000/uploads/abc/logo.jpeg");
-    expect(mailLogoUrl("/logos/platzeo-header.png", BASE)).toBe("https://platzeo.de/logos/platzeo-header.png");
+    expect(mailLogoUrl("/uploads/abc/logo.webp", BASE, "abc")).toBe("https://platzeo.de/uploads/abc/logo.mail.png");
+    expect(mailLogoUrl("/uploads/abc/logo.webp?v=17", BASE, "abc")).toBe("https://platzeo.de/uploads/abc/logo.mail.png?v=17");
+    expect(mailLogoUrl("/uploads/abc/logo.png", BASE, "abc")).toBe("https://platzeo.de/uploads/abc/logo.png");
+    expect(mailLogoUrl("/uploads/abc/logo.jpeg", "http://localhost:3000", "abc")).toBe("http://localhost:3000/uploads/abc/logo.jpeg");
+    expect(mailLogoUrl("/logos/platzeo-header.png", BASE, "abc")).toBe("https://platzeo.de/logos/platzeo-header.png");
   });
 
   it("is never an SVG, an address of another server or something that is no address", () => {
     for (const value of [null, "", "/logos/platzeo-icon-green.svg", "https://cdn.example/logo.svg", "https://cdn.example/logo.png", "http://cdn.example/logo.png", "//cdn.example/logo.png", "/uploads/../admin/logo.png", "/elsewhere/logo.png", "javascript:alert(1)", "data:image/png;base64,AAAA", "logo"]) {
-      expect(mailLogoUrl(value, BASE), String(value)).toBeNull();
+      expect(mailLogoUrl(value, BASE, "abc"), String(value)).toBeNull();
+    }
+  });
+
+  it("is never an upload of another restaurant, even when the row still holds one (S3CE-03)", () => {
+    for (const value of ["/uploads/other/logo.webp", "/uploads/other/logo.webp?v=3", "/uploads/abcd/logo.png", "/uploads/other/abc/logo.png"]) {
+      expect(mailLogoUrl(value, BASE, "abc"), value).toBeNull();
     }
   });
 });
@@ -68,7 +74,7 @@ describe("a guest mail in the restaurant's look", () => {
   });
 
   it("takes the colour for headline, button and links", () => {
-    const html = applyMailBrand(mail(), { name: "Hafenküche", primaryColor: "#0f4c5c", logoUrl: null }, BASE);
+    const html = applyMailBrand(mail(), { restaurantId: "r1", name: "Hafenküche", primaryColor: "#0f4c5c", logoUrl: null }, BASE);
     expect(html.toLowerCase()).not.toContain(PLATZEO_MAIL_GREEN);
     expect(html).toContain("background-color:#0f4c5c");
     // No logo a mail client can show: the header stays as it is.
@@ -76,7 +82,7 @@ describe("a guest mail in the restaurant's look", () => {
   });
 
   it("shows the logo with the name when there is one a mail client can show", () => {
-    const html = applyMailBrand(mail(), { name: "Hafen & Küche <b>", primaryColor: "#0f4c5c", logoUrl: "/uploads/r1/logo.webp" }, BASE);
+    const html = applyMailBrand(mail(), { restaurantId: "r1", name: "Hafen & Küche <b>", primaryColor: "#0f4c5c", logoUrl: "/uploads/r1/logo.webp" }, BASE);
     expect(html).not.toContain("/logos/platzeo-header.png");
     expect(html).toContain('src="https://platzeo.de/uploads/r1/logo.mail.png"');
     expect(html).not.toContain("logo.webp");
@@ -85,8 +91,14 @@ describe("a guest mail in the restaurant's look", () => {
     expect(html).toContain("platzeo.de");
   });
 
+  it("keeps the platzeo header when the logo is another restaurant's upload (S3CE-03)", () => {
+    const html = applyMailBrand(mail(), { restaurantId: "r1", name: "Hafenküche", primaryColor: null, logoUrl: "/uploads/r2/logo.webp?v=9" }, BASE);
+    expect(html).not.toContain("/uploads/r2/");
+    expect(html).toBe(mail());
+  });
+
   it("keeps the header for an SVG logo and the green for a broken colour", () => {
-    const html = applyMailBrand(mail(), { name: "Alte Mühle", primaryColor: "braun", logoUrl: "/logos/platzeo-icon-green.svg" }, BASE);
+    const html = applyMailBrand(mail(), { restaurantId: "r1", name: "Alte Mühle", primaryColor: "braun", logoUrl: "/logos/platzeo-icon-green.svg" }, BASE);
     expect(html).toBe(mail());
   });
 });

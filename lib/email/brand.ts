@@ -13,10 +13,12 @@
 // mail is never sent half-styled.
 
 import { contrastRatio, isValidHex, mixHex } from "@/lib/booking-styling";
-import { ownImagePath } from "@/lib/own-image";
+import { restaurantImagePath } from "@/lib/restaurant-image";
 import { escapeHtml, escapeUrl } from "@/lib/security";
 
 export interface MailBrand {
+  /** The restaurant's id: an uploaded logo must lie in its own folder. */
+  restaurantId: string;
   /** Restaurant name, shown next to the logo. */
   name: string;
   /** As stored: a path of this app ("/uploads/…"). */
@@ -52,17 +54,23 @@ export function mailAccentColor(primary: string | null | undefined): string | nu
 /**
  * Absolute address of a logo a mail client can show, or `null`.
  *
- * Only an image of this app (an upload, or a picture the app ships): the
- * same rule as on the restaurant's pages (lib/own-image.ts), so a mail never
- * makes a guest's mail client fetch from another server.
+ * Only a picture the app ships or an upload of this restaurant: the same
+ * rule as on the restaurant's pages (lib/restaurant-image.ts), so a mail
+ * never makes a guest's mail client fetch from another server, and a row
+ * saved before the PUT refused it cannot show another restaurant's logo
+ * (S2LP-1, S3CE-03).
  *
  * Not SVG: Gmail, Outlook and most webmailers do not show SVG images. PNG,
  * JPEG, GIF and WebP are let through. Uploaded logos are stored as WebP,
  * which the classic Outlook for Windows does not show, so an uploaded logo
  * is loaded as its PNG copy.
  */
-export function mailLogoUrl(logoUrl: string | null | undefined, baseUrl: string): string | null {
-  const path = ownImagePath((logoUrl ?? "").trim());
+export function mailLogoUrl(
+  logoUrl: string | null | undefined,
+  baseUrl: string,
+  restaurantId: string,
+): string | null {
+  const path = restaurantImagePath((logoUrl ?? "").trim(), restaurantId);
   if (!path) return null;
   let url: URL;
   try {
@@ -104,7 +112,7 @@ export function applyMailBrand(html: string, brand: MailBrand | null | undefined
   if (accent !== PLATZEO_MAIL_GREEN) {
     out = out.replace(new RegExp(PLATZEO_MAIL_GREEN, "gi"), accent);
   }
-  const logo = mailLogoUrl(brand.logoUrl, baseUrl);
+  const logo = mailLogoUrl(brand.logoUrl, baseUrl, brand.restaurantId);
   const name = brand.name.trim();
   if (logo && name) {
     out = out.replace(PLATZEO_HEADER, () => brandHeader(name, logo, accent));
@@ -131,7 +139,7 @@ export async function loadMailBrand(restaurantId: string | null | undefined): Pr
       import("drizzle-orm"),
     ]);
     const [row] = await db
-      .select({ name: restaurants.name, logoUrl: restaurants.logoUrl, primaryColor: restaurants.primaryColor })
+      .select({ restaurantId: restaurants.id, name: restaurants.name, logoUrl: restaurants.logoUrl, primaryColor: restaurants.primaryColor })
       .from(restaurants)
       .where(eq(restaurants.id, id))
       .limit(1);

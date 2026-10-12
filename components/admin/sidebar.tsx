@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { useAdminStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { restaurantImagePath } from "@/lib/restaurant-image";
 import { NAVIGATION_HELD_EVENT } from "@/lib/use-unsaved-changes";
 import { useAccess } from "@/components/access-provider";
 import { RestaurantSwitcher } from "@/components/admin/restaurant-switcher";
@@ -76,6 +77,10 @@ function useBelowMd(): boolean {
 export function Sidebar() {
   const pathname = usePathname();
   const { restaurant, sidebarOpen, setSidebarOpen } = useAdminStore();
+  // Only a shipped picture or an upload of this restaurant: a row saved
+  // before the PUT refused it may still hold another restaurant's upload,
+  // which the booking page does not show either (S2LP-1, S3CE-03).
+  const sidebarLogo = restaurant ? restaurantImagePath(restaurant.logoUrl, restaurant.id) : null;
   const { overview } = useAccess();
   // The layout reads the account from the database on every load. The
   // session token can lag behind a changed name for a while.
@@ -183,10 +188,10 @@ export function Sidebar() {
         <div className="px-5 py-6 border-b border-white/5">
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-md gradient-primary flex items-center justify-center flex-shrink-0 overflow-hidden">
-              {restaurant?.logoUrl ? (
+              {sidebarLogo ? (
                 // An upload, brought to size by the server when it was stored.
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={restaurant.logoUrl} alt={restaurant.name} className="w-full h-full object-cover" />
+                <img src={sidebarLogo} alt={restaurant?.name ?? ""} className="w-full h-full object-cover" />
               ) : (
                 <UtensilsCrossed className="w-4 h-4 text-white" />
               )}
