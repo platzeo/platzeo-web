@@ -12,6 +12,7 @@ import { guests, loyaltyCards } from "@/lib/db/schema";
 import { DEFAULT_TIMEZONE } from "@/lib/dates";
 import { cardBalance, cardProgress, effectiveCardStatus, isUuid } from "@/lib/loyalty/card-state";
 import { formatGuestDay, getLoyaltyStrings, guestUnitNames, resolveGuestLang } from "@/lib/loyalty/guest-i18n";
+import { googleSaveButtonUrl } from "@/lib/loyalty/google-save-token";
 import { getGuestProgram } from "@/lib/loyalty/public";
 import { walletAvailability } from "@/lib/loyalty/wallet-config";
 import { getPublicRestaurant } from "@/lib/public-restaurant";
@@ -175,7 +176,7 @@ export default async function LoyaltyCardPage({ params }: Props) {
                 </a>
               )}
               {wallet.google && (
-                <a href={`/api/${slug}/loyalty/cards/${card.id}/google-save`} className="inline-block">
+                <a href={googleSaveButtonUrl(slug, card.id, { relative: true })} className="inline-block">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src="/logos/wallet-badges/add-to-google-wallet.svg"

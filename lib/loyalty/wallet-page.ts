@@ -43,11 +43,16 @@ export function walletMessagePage(opts: {
   cardUrl?: string;
   /** `restaurants.theme_mode`; light when not given. */
   themeMode?: string | null;
+  /** A main action above the way back to the card: a picture link (the wallet badge). */
+  action?: { href: string; img: string; alt: string; width: number; height: number };
 }): Response {
   const t = getLoyaltyStrings(opts.lang);
   const theme = pageTheme(opts.themeMode);
+  const action = opts.action
+    ? `<p><a class="badge" href="${escapeHtml(opts.action.href)}"><img src="${escapeHtml(opts.action.img)}" alt="${escapeHtml(opts.action.alt)}" width="${opts.action.width}" height="${opts.action.height}"></a></p>`
+    : "";
   const link = opts.cardUrl
-    ? `<p><a class="btn" href="${escapeHtml(opts.cardUrl)}">${escapeHtml(t.walletBackToCard)}</a></p>`
+    ? `<p><a class="${opts.action ? "back" : "btn"}" href="${escapeHtml(opts.cardUrl)}">${escapeHtml(t.walletBackToCard)}</a></p>`
     : "";
   const html = `<!DOCTYPE html>
 <html lang="${t.htmlLang}">
@@ -63,6 +68,9 @@ export function walletMessagePage(opts: {
   h1{margin:0 0 12px;font-size:22px;font-weight:600;line-height:1.3;}
   p{margin:0 0 16px;font-size:16px;line-height:1.6;color:#43474e;}
   a.btn{display:inline-block;margin-top:8px;padding:12px 22px;background:#14422b;color:#fff;text-decoration:none;border-radius:6px;font-size:15px;font-weight:600;}
+  a.badge{display:inline-block;margin-top:8px;}
+  a.badge img{display:block;height:54px;width:auto;}
+  a.back{display:inline-block;padding:12px 0;color:inherit;font-size:16px;}
   ${themeCss(theme)}
 </style>
 </head>
@@ -70,6 +78,7 @@ export function walletMessagePage(opts: {
 <main>
   <h1>${escapeHtml(opts.title)}</h1>
   <p>${escapeHtml(opts.message)}</p>
+  ${action}
   ${link}
 </main>
 </body>
@@ -183,6 +192,39 @@ export function walletRefusal(opts: {
     });
   }
   return null;
+}
+
+/**
+ * What a google-save address without a valid token answers (the link in the
+ * card mail, or a button tapped a second time): the "Zu Google Wallet
+ * hinzufügen" button and the way back to the card. Nothing has gone to
+ * Google; only the button does that (MF-01, S3CI-01). Status 200 so that a
+ * mail scanner sees an ordinary page.
+ */
+export function googleSaveConfirmPage(opts: {
+  lang: string;
+  slug: string;
+  cardId: string;
+  /** The button's address, with a fresh token (lib/loyalty/google-save-token.ts). */
+  buttonUrl: string;
+  themeMode?: string | null;
+}): Response {
+  const t = getLoyaltyStrings(opts.lang);
+  return walletMessagePage({
+    status: 200,
+    lang: opts.lang,
+    title: t.walletGoogleConfirmTitle,
+    message: t.walletGoogleConfirmBody,
+    cardUrl: cardPageUrl(opts.slug, opts.cardId),
+    themeMode: opts.themeMode,
+    action: {
+      href: opts.buttonUrl,
+      img: "/logos/wallet-badges/add-to-google-wallet.svg",
+      alt: t.googleAlt,
+      width: 195,
+      height: 54,
+    },
+  });
 }
 
 export function walletFailedPage(

@@ -119,6 +119,9 @@ export interface LoyaltyGuestStrings {
   walletCardInactiveTitle: string;
   walletCardInactiveBody: (wallet: string) => string;
   walletBackToCard: string;
+  /** The page behind the card mail's Google Wallet link: nothing is sent before the button. */
+  walletGoogleConfirmTitle: string;
+  walletGoogleConfirmBody: string;
 
   // ── card mail ──
   mailSubject: (restaurant: string) => string;
@@ -328,6 +331,9 @@ const DE: LoyaltyGuestStrings = {
   walletCardInactiveBody: (w) =>
     `Diese Treuekarte ist gesperrt oder abgelaufen und kann nicht zu ${w} hinzugefügt werden.`,
   walletBackToCard: "Karte im Browser öffnen",
+  walletGoogleConfirmTitle: "Karte in Google Wallet speichern",
+  walletGoogleConfirmBody:
+    "Mit „Zu Google Wallet hinzufügen“ übermitteln wir Ihre Karte (Name, Kartennummer, QR-Code und Stand) an Google und leiten Sie zu Google Wallet weiter.",
 
   mailSubject: (r) => `Ihre Treuekarte für ${r}`,
   mailTitle: (r) => `Ihre Treuekarte für ${r}`,
@@ -535,6 +541,9 @@ const EN: LoyaltyGuestStrings = {
   walletCardInactiveTitle: "Card no longer active",
   walletCardInactiveBody: (w) => `This loyalty card is blocked or has expired and cannot be added to ${w}.`,
   walletBackToCard: "Open the card in the browser",
+  walletGoogleConfirmTitle: "Save the card in Google Wallet",
+  walletGoogleConfirmBody:
+    "When you choose “Add to Google Wallet”, we send your card (name, card number, QR code and balance) to Google and take you to Google Wallet.",
 
   mailSubject: (r) => `Your loyalty card for ${r}`,
   mailTitle: (r) => `Your loyalty card for ${r}`,

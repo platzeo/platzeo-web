@@ -32,14 +32,25 @@ const walletPage = vi.hoisted(() => ({
   walletRefusal: vi.fn(() => null),
   walletFailedPage: vi.fn(() => new Response("failed", { status: 502 })),
 }));
-vi.mock("@/lib/loyalty/wallet-page", () => walletPage);
+vi.mock("@/lib/loyalty/wallet-page", async (original) => ({ ...(await original<object>()), ...walletPage }));
+
+// The one-time use of a google-save token is a row in rate_limits; here a set.
+const spent = vi.hoisted(() => new Set<string>());
+vi.mock("@/lib/api-rate-limit", () => ({
+  rateLimitDb: vi.fn(async (key: string) => {
+    if (spent.has(key)) return { ok: false, retryAfter: 60 };
+    spent.add(key);
+    return { ok: true, retryAfter: 0 };
+  }),
+}));
 
 import { issueCard } from "@/lib/loyalty/issuance";
 import { markCardUpdatedAndNotify } from "@/lib/loyalty/apns";
 import { GET as googleSave } from "@/app/api/[slug]/loyalty/cards/[id]/google-save/route";
+import { issueGoogleSaveToken } from "@/lib/loyalty/google-save-token";
 
 const KEYS = ["GOOGLE_WALLET_ISSUER_ID", "GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL", "GOOGLE_WALLET_SERVICE_ACCOUNT_KEY"] as const;
-const saved = Object.fromEntries([...KEYS, "APPLE_WALLET_CERT_DIR"].map((k) => [k, process.env[k]]));
+const saved = Object.fromEntries([...KEYS, "APPLE_WALLET_CERT_DIR", "AUTH_SECRET"].map((k) => [k, process.env[k]]));
 const fetchSpy = vi.fn(() => Promise.reject(new Error("no request may leave a unit test")));
 
 const RESTAURANT = "8a0c3c55-7a4e-4c39-9a51-0d0b8a6f6d01";
@@ -115,6 +126,8 @@ beforeEach(() => {
   google.buildSaveUrl.mockResolvedValue("https://pay.google.com/gp/v/save/signed-jwt");
   for (const key of KEYS) process.env[key] = "set-for-the-test";
   delete process.env.APPLE_WALLET_CERT_DIR;
+  process.env.AUTH_SECRET = "secret-for-the-test";
+  spent.clear();
   fetchSpy.mockClear();
   vi.stubGlobal("fetch", fetchSpy);
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -179,7 +192,8 @@ describe("Google Wallet only on the guest's tap (MF-01)", () => {
     expect(google.upsertLoyaltyObject.mock.calls[0][0]).toMatchObject({ cardId: "card-1", stampCount: 3 });
   });
 
-  it("sends the card on the tap and answers with Google's save link", async () => {
+  /** The card the wallet route finds, and the database answers a send to Google reads and writes. */
+  function answerTap() {
     walletPage.loadWalletCard.mockResolvedValue({
       row: { card: card(null), program },
       lang: "de",
@@ -192,14 +206,52 @@ describe("Google Wallet only on the guest's tap (MF-01)", () => {
       [{ googleObjectId: "issuer.card_1" }],
       [{ googleClassId: "issuer.platzeo_hafes0" }],
     );
-    const res = await googleSave(new Request("http://hafen.localhost/api/hafes0/loyalty/cards/card-1/google-save"), {
-      params: Promise.resolve({ slug: "hafes0", id: "card-1" }),
-    });
+  }
+  const base = "http://hafen.localhost/api/hafes0/loyalty/cards/card-1/google-save";
+  const open = (url: string) => googleSave(new Request(url), { params: Promise.resolve({ slug: "hafes0", id: "card-1" }) });
+
+  it("sends nothing to Google when the link of the card mail is opened, and shows the button (S3CI-01)", async () => {
+    answerTap();
+    // What a mail scanner does with the mailed link: a plain GET.
+    const res = await open(base);
+    await settle();
+    expect(googleCalls()).toBe(0);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(google.buildSaveUrl).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain("Karte in Google Wallet speichern");
+    // The button leads to the same route with a token.
+    const href = html.match(/<a class="badge" href="([^"]+)"/)?.[1].replace(/&amp;/g, "&");
+    expect(href).toMatch(/^\/api\/hafes0\/loyalty\/cards\/card-1\/google-save\?go=/);
+    // A made-up or foreign token sends nothing either.
+    await open(`${base}?go=${encodeURIComponent(`${Date.now() + 60_000}.abc.forged`)}`);
+    const otherCard = issueGoogleSaveToken("card-2")!;
+    await open(`${base}?go=${encodeURIComponent(otherCard)}`);
+    await settle();
+    expect(googleCalls()).toBe(0);
+
+    // The button of that page sends the card.
+    const tapped = await open(`http://hafen.localhost${href}`);
+    expect(tapped.status).toBe(302);
+    expect(google.upsertLoyaltyObject).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends the card on the tap and answers with Google's save link", async () => {
+    answerTap();
+    const token = issueGoogleSaveToken("card-1")!;
+    const res = await open(`${base}?go=${encodeURIComponent(token)}`);
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("https://pay.google.com/gp/v/save/signed-jwt");
     expect(google.upsertLoyaltyClass).toHaveBeenCalledTimes(1);
     expect(google.upsertLoyaltyObject).toHaveBeenCalledTimes(1);
     expect(google.upsertLoyaltyObject.mock.calls[0][0]).toMatchObject({ cardId: "card-1", guestName: "Erika Muster" });
     expect(google.buildSaveUrl).toHaveBeenCalledWith("issuer.card_1", "issuer.platzeo_hafes0");
+
+    // The same button a second time: the page again, nothing more to Google.
+    const again = await open(`${base}?go=${encodeURIComponent(token)}`);
+    await settle();
+    expect(again.status).toBe(200);
+    expect(google.upsertLoyaltyObject).toHaveBeenCalledTimes(1);
   });
 });

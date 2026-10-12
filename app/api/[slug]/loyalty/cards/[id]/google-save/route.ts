@@ -4,19 +4,32 @@ import { eq } from "drizzle-orm";
 import { buildSaveUrl } from "@/lib/loyalty/google-pass";
 import { syncGoogleWallet } from "@/lib/loyalty/issuance";
 import { isGoogleWalletConfigured } from "@/lib/loyalty/wallet-config";
-import { loadWalletCard, walletFailedPage, walletLinkOfOldSlug, walletRefusal } from "@/lib/loyalty/wallet-page";
+import { GOOGLE_SAVE_PARAM, googleSaveButtonUrl, spendGoogleSaveToken } from "@/lib/loyalty/google-save-token";
+import {
+  googleSaveConfirmPage,
+  loadWalletCard,
+  walletFailedPage,
+  walletLinkOfOldSlug,
+  walletRefusal,
+} from "@/lib/loyalty/wallet-page";
 
 /**
  * GET /api/[slug]/loyalty/cards/[id]/google-save
  *
- * Redirects to Google's "save to wallet" page for this card. Without Google
- * credentials on this server, for a card that does not exist and for one
- * that is blocked or past its date, the answer is a page that says so
- * (lib/loyalty/wallet-page.ts). The card is looked at first, so an unknown
- * card is "not found" whether or not Google Wallet is set up.
+ * With a valid, unused token (`?go=…`, lib/loyalty/google-save-token.ts),
+ * which only the button on a page rendered for the guest carries: sends the
+ * card to Google Wallet and redirects to Google's "save to wallet" page.
+ * Without one (the link in the card mail, opened by the guest or by a mail
+ * scanner, or a button tapped twice): a page with that button, and nothing
+ * goes to Google (MF-01, S3CI-01).
+ *
+ * Without Google credentials on this server, for a card that does not exist
+ * and for one that is blocked or past its date, the answer is a page that
+ * says so (lib/loyalty/wallet-page.ts). The card is looked at first, so an
+ * unknown card is "not found" whether or not Google Wallet is set up.
  */
 export async function GET(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ slug: string; id: string }> },
 ) {
   const { slug, id } = await params;
@@ -44,6 +57,17 @@ export async function GET(
 
     const { card, program } = loaded.row;
     cardId = card.id;
+
+    const token = new URL(req.url).searchParams.get(GOOGLE_SAVE_PARAM);
+    if (!(await spendGoogleSaveToken(card.id, token))) {
+      return googleSaveConfirmPage({
+        lang,
+        slug,
+        cardId: card.id,
+        buttonUrl: googleSaveButtonUrl(slug, card.id, { relative: true }),
+        themeMode,
+      });
+    }
 
     await syncGoogleWallet(card.id);
 

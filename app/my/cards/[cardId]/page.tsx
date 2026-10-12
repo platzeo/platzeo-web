@@ -12,7 +12,8 @@ import { loyaltyAccessFor } from "@/lib/loyalty/access";
 import { cardProgress, effectiveCardStatus, isUuid } from "@/lib/loyalty/card-state";
 import { formatGuestDay, getLoyaltyStrings, guestUnitNames } from "@/lib/loyalty/guest-i18n";
 import { walletAvailability } from "@/lib/loyalty/wallet-config";
-import { appleWalletUrl, googleWalletUrl } from "@/lib/restaurant-url";
+import { googleSaveButtonUrl } from "@/lib/loyalty/google-save-token";
+import { appleWalletUrl } from "@/lib/restaurant-url";
 import { claimGuestRecords } from "@/app/api/my/_lib/link-records";
 import { myLang } from "../../_lib/lang";
 
@@ -150,7 +151,7 @@ export default async function MyCardDetail({ params }: Props) {
               </a>
             )}
             {wallet.google && (
-              <a href={googleWalletUrl(restaurant.slug, card.id)} className="inline-block">
+              <a href={googleSaveButtonUrl(restaurant.slug, card.id)} className="inline-block">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src="/logos/wallet-badges/add-to-google-wallet.svg"
