@@ -54,11 +54,12 @@ describe("signup to a live booking page", () => {
       name: body.restaurantName,
       status: "setup",
       bookingPageActive: false,
-      plan: "starter",
       confirmationMode: "instant",
       slotIntervalMinutes: 30,
       maxPartySize: 8,
     });
+    // The plan lives on the organisation only (W-101, migration 0071).
+    expect(restaurant).not.toHaveProperty("plan");
     const [org] = await db
       .select()
       .from(schema.organisations)

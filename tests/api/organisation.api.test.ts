@@ -177,9 +177,10 @@ describe("adding a restaurant", () => {
       bookingPageActive: false,
       city: "Mainz",
       address: "Am Markt 2",
-      plan: "pro",
       ownerEmail: owner.email,
     });
+    // The plan lives on the organisation only (W-101, migration 0071).
+    expect(row).not.toHaveProperty("plan");
 
     const [membership] = await db
       .select()
