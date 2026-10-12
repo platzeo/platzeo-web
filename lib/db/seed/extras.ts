@@ -1033,8 +1033,8 @@ export const INTENDED_BILLING: IntendedBilling[] = [
   { org: "starter", plan: "starter", state: "active", countedThisMonth: 50, monthlyQuota: 50, packsPurchased: 0, packCreditsLeft: 0, loyaltyAddon: false, note: "cafe-morgenrot: exactly at the quota with no pack. The next online booking is the first one over." },
   { org: "eiscafe", plan: "starter", state: "active", countedThisMonth: 62, monthlyQuota: 50, packsPurchased: 1, packCreditsLeft: 38, loyaltyAddon: false, note: "eiscafe-venezia: 12 over the quota, covered by one pack of 50, 38 credits left." },
   { org: "other", plan: "pro", state: "active", countedThisMonth: null, monthlyQuota: 200, packsPurchased: 0, packCreditsLeft: 0, loyaltyAddon: false, note: "green-fork has a loyalty programme row (inactive) but no add-on: the case for gating tests." },
-  { org: "bistro", plan: "starter", state: "trialing, ends tomorrow 12:00", countedThisMonth: null, monthlyQuota: 50, packsPurchased: 0, packCreditsLeft: 0, loyaltyAddon: false, note: "bistro-morgenstund: restaurants.trial_ends_at is tomorrow 12:00 Berlin." },
-  { org: "vesuvio", plan: "starter", state: "trial ended three days ago, no subscription", countedThisMonth: null, monthlyQuota: 50, packsPurchased: 0, packCreditsLeft: 0, loyaltyAddon: false, note: "pizzeria-vesuvio: restaurants.trial_ends_at is three days ago 09:00 Berlin." },
+  { org: "bistro", plan: "starter", state: "trialing, ends tomorrow 12:00", countedThisMonth: null, monthlyQuota: 50, packsPurchased: 0, packCreditsLeft: 0, loyaltyAddon: false, note: "bistro-morgenstund: the organisation's trial (organisations.trial_ends_at) ends tomorrow." },
+  { org: "vesuvio", plan: "starter", state: "trial ended three days ago, no subscription", countedThisMonth: null, monthlyQuota: 50, packsPurchased: 0, packCreditsLeft: 0, loyaltyAddon: false, note: "pizzeria-vesuvio: the organisation's trial (organisations.trial_ends_at) ended three days ago." },
   { org: "empty", plan: "starter", state: "no restaurants", countedThisMonth: null, monthlyQuota: 50, packsPurchased: 0, packCreditsLeft: 0, loyaltyAddon: false, note: "Organisation without restaurants or users." },
 ];
 
@@ -1057,7 +1057,7 @@ export function seedSubscriptionExtras(ctx: Ctx) {
     "Monthly reservation counter: not written. cafe-morgenrot has exactly 50 and eiscafe-venezia 62 online reservations created in the current month.",
     "Reservation packs and pack credits: not written. The organisation of eiscafe-venezia is meant to own one pack (50 credits, 38 left).",
     "Loyalty add-on: not written. The organisations of alte-muehle and hafenkueche are meant to have it; the one of green-fork is meant not to have it although a programme row exists.",
-    "restaurants.status still carries trial for bistro-morgenstund and pizzeria-vesuvio together with restaurants.trial_ends_at, which is what the code on this branch read when the seed was written.",
+    "restaurants.status still carries trial for bistro-morgenstund and pizzeria-vesuvio; the trial itself is their organisations' (organisations.trial_ends_at).",
   );
   for (const b of INTENDED_BILLING) {
     ctx.manifest.facts.push({

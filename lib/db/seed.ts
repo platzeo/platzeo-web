@@ -93,7 +93,6 @@ function insertStatement(table: PgTable, rows: Record<string, unknown>[]): SQL {
 function coverageGaps(rows: Rows, availableRoles: Set<string>): string[] {
   const checks: [string, readonly string[], (string | null | undefined)[]][] = [
     ["platform_plan (organisations)", schema.platformPlanEnum.enumValues, rows.organisations.map((r) => r.plan)],
-    ["platform_plan (restaurants)", schema.platformPlanEnum.enumValues, rows.restaurants.map((r) => r.plan)],
     ["restaurant_status", schema.restaurantStatusEnum.enumValues, rows.restaurants.map((r) => r.status)],
     ["user_role", [...availableRoles], rows.users.map((r) => r.role)],
     ["reservation_status", schema.reservationStatusEnum.enumValues, rows.reservations.map((r) => r.status)],

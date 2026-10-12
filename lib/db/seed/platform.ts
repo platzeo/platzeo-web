@@ -109,7 +109,6 @@ export function seedPlatform(ctx: Ctx) {
     orgId: orgId("kette"),
     slug: ARCHIVED_RESTAURANT_KEY,
     name: "Wirtshaus am Dom",
-    plan: "kette",
     status: "archived",
     archivedAt,
     statusBeforeArchive: "active",

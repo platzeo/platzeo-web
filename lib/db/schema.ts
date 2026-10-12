@@ -207,13 +207,12 @@ export const restaurants = pgTable(
     primaryColor: varchar("primary_color", { length: 7 }).default("#14422b"),
     logoUrl: text("logo_url"),
     heroImageUrl: text("hero_image_url"),
-    plan: platformPlanEnum("plan").notNull().default("starter"),
     status: restaurantStatusEnum("status").notNull().default("setup"),
     ownerEmail: varchar("owner_email", { length: 255 }).default(""),
     customDomain: varchar("custom_domain", { length: 255 }),
-    stripeCustomerId: varchar("stripe_customer_id", { length: 255 }),
-    stripeSubscriptionId: varchar("stripe_subscription_id", { length: 255 }),
-    trialEndsAt: timestamp("trial_ends_at", { withTimezone: true }),
+    // plan, stripe_customer_id, stripe_subscription_id and trial_ends_at
+    // were dropped by migration 0071 (W-101): billing lives on the
+    // organisation since 0042.
     // Booking settings (flattened)
     minAdvanceHours: smallint("min_advance_hours").notNull().default(2),
     maxAdvanceDays: smallint("max_advance_days").notNull().default(60),

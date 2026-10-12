@@ -63,7 +63,6 @@ export async function createFullRestaurant(orgId: string, label: string): Promis
       city: "Frankfurt",
       email: uniqueEmail("haus"),
       status: "active",
-      plan: "pro",
     })
     .returning();
   const restaurantId = restaurant.id;

@@ -15,7 +15,7 @@ import { recordSlugChange, slugHeldByRedirect } from "@/lib/slug-redirects";
 import { RestaurantLimitError, assertRestaurantLimit } from "@/lib/billing/gate";
 import { z } from "zod";
 import { change, diff, recordEvent, touched } from "@/lib/events";
-import { organisationName, planLabel } from "@/lib/events/billing";
+import { organisationName } from "@/lib/events/billing";
 import { bookingPageOn, loadSetupState } from "@/lib/organisation/setup";
 import { loadLockInfo } from "@/lib/platform/lock";
 import { loadPlatformRestaurants } from "@/lib/platform/restaurants";
@@ -179,13 +179,9 @@ export async function GET(
 
   if (!row) return apiError("NOT_FOUND", { error: NOT_FOUND });
 
-  // The plan that applies is the organisation's. The copy on the restaurant
-  // row is left out, so no screen shows a plan that is not the real one. The
-  // trial end on the row is a leftover of the same kind: the trial is the
-  // organisation's.
-  const { plan: _planCopy, trialEndsAt: _trialCopy, ...restaurant } = row.restaurant;
-  void _planCopy;
-  void _trialCopy;
+  // The plan and the trial that apply are the organisation's; the
+  // restaurant row has no copy of either since migration 0071 (W-101).
+  const restaurant = row.restaurant;
 
   // The numbers and the booking state as the list and the overview have them.
   const [{ rows }, setup, lock] = await Promise.all([
@@ -238,7 +234,6 @@ export async function PUT(
       slug: restaurants.slug,
       customDomain: restaurants.customDomain,
       orgId: restaurants.orgId,
-      plan: restaurants.plan,
       status: restaurants.status,
     })
     .from(restaurants)
@@ -270,9 +265,11 @@ export async function PUT(
     return badRequest(message, { trialEndsAt: message });
   }
 
-  // The plan that counts is the organisation's (limits, quota, price). The
-  // copy on the restaurant can only be brought in line with it, so nobody
-  // "upgrades" one restaurant here and wonders why nothing changes.
+  // The plan that counts is the organisation's (limits, quota, price); the
+  // restaurant has none of its own (W-101). A plan in the body is refused
+  // when it differs from the organisation's, so nobody "upgrades" one
+  // restaurant here and wonders why nothing changes; the same plan changes
+  // nothing.
   if (data.plan !== undefined) {
     const orgId = data.orgId !== undefined ? data.orgId : current.orgId;
     if (orgId) {
@@ -299,7 +296,6 @@ export async function PUT(
   if (data.phone !== undefined) updates.phone = data.phone;
   if (data.email !== undefined) updates.email = data.email;
   if (data.ownerEmail !== undefined) updates.ownerEmail = data.ownerEmail;
-  if (data.plan !== undefined) updates.plan = data.plan;
   if (data.primaryColor !== undefined) updates.primaryColor = data.primaryColor;
   if (data.logoUrl !== undefined) updates.logoUrl = data.logoUrl;
   if (data.heroImageUrl !== undefined) updates.heroImageUrl = data.heroImageUrl;
@@ -416,7 +412,6 @@ export async function PUT(
             entity: { type: "restaurant", id: row.id, label: row.name },
             changes: [
               ...diff(before, row, ["name", "slug", "customDomain", "city", "country", "primaryColor"]),
-              ...change("plan", planLabel(before.plan), planLabel(row.plan)),
               // The organisation by name, not by id.
               ...(moved
                 ? change(

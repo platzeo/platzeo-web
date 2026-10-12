@@ -74,8 +74,7 @@ const ALTE_MUEHLE_CUSTOM_FIELDS = [
   },
 ];
 
-export function restaurantDefs(ctx: Ctx): RestaurantDef[] {
-  const { clock } = ctx;
+export function restaurantDefs(): RestaurantDef[] {
   return [
     {
       key: "alte-muehle",
@@ -98,8 +97,6 @@ export function restaurantDefs(ctx: Ctx): RestaurantDef[] {
         logoUrl: "/logos/platzeo-icon-green.svg",
         heroImageUrl: "/photos/terrace-1600.webp",
         customDomain: "reservierung.alte-muehle.test",
-        stripeCustomerId: "cus_seed_alte_muehle",
-        stripeSubscriptionId: "sub_seed_alte_muehle",
         minAdvanceHours: 1,
         maxAdvanceDays: 90,
         slotIntervalMinutes: 30,
@@ -216,8 +213,6 @@ export function restaurantDefs(ctx: Ctx): RestaurantDef[] {
         primaryColor: "#0f4c5c",
         logoUrl: "/logos/platzeo-icon-white.svg",
         heroImageUrl: "/photos/pexels-boris-ivas-28180462-18823970.jpg",
-        stripeCustomerId: "cus_seed_hafenkueche",
-        stripeSubscriptionId: "sub_seed_hafenkueche",
         minAdvanceHours: 2,
         maxAdvanceDays: 60,
         slotIntervalMinutes: 15,
@@ -258,7 +253,6 @@ export function restaurantDefs(ctx: Ctx): RestaurantDef[] {
         email: "kontakt@grillhaus-feuerstelle.test",
         ownerEmail: "inhaber@grillhaus-feuerstelle.test",
         primaryColor: "#8c2f1b",
-        stripeCustomerId: "cus_seed_grillhaus",
       },
     },
     {
@@ -283,8 +277,6 @@ export function restaurantDefs(ctx: Ctx): RestaurantDef[] {
         minAdvanceHours: 0,
         maxPartySize: 6,
         fontFamily: "DM Sans",
-        stripeCustomerId: "cus_seed_cafe_morgenrot",
-        stripeSubscriptionId: "sub_seed_cafe_morgenrot",
       },
     },
     {
@@ -317,8 +309,6 @@ export function restaurantDefs(ctx: Ctx): RestaurantDef[] {
         customFields: [{ label: "Dietary requirements", type: "text", required: false }],
         impressumUrl: "https://green-fork.test/imprint",
         privacyUrl: "https://green-fork.test/privacy",
-        stripeCustomerId: "cus_seed_green_fork",
-        stripeSubscriptionId: "sub_seed_green_fork",
       },
     },
     {
@@ -352,7 +342,6 @@ export function restaurantDefs(ctx: Ctx): RestaurantDef[] {
         phone: "+49 6151 5550107",
         email: "inhaber@bistro-morgenstund.test",
         ownerEmail: "inhaber@bistro-morgenstund.test",
-        trialEndsAt: clock.at(1, "12:00"),
         heroStyle: "sidebyside",
         primaryColor: "#b8860b",
       },
@@ -373,7 +362,6 @@ export function restaurantDefs(ctx: Ctx): RestaurantDef[] {
         phone: "+49 6131 5550108",
         email: "inhaber@pizzeria-vesuvio.test",
         ownerEmail: "inhaber@pizzeria-vesuvio.test",
-        trialEndsAt: clock.at(-3, "09:00"),
         primaryColor: "#b22222",
       },
     },
@@ -398,8 +386,6 @@ export function restaurantDefs(ctx: Ctx): RestaurantDef[] {
         bufferMinutes: 0,
         minAdvanceHours: 0,
         maxPartySize: 8,
-        stripeCustomerId: "cus_seed_eiscafe_venezia",
-        stripeSubscriptionId: "sub_seed_eiscafe_venezia",
       },
     },
   ];
@@ -746,7 +732,7 @@ export function seedOrganisations(ctx: Ctx) {
 
 export function seedRestaurants(ctx: Ctx): RestaurantDef[] {
   const { clock, rows } = ctx;
-  const defs = restaurantDefs(ctx);
+  const defs = restaurantDefs();
   for (const def of defs) {
     const createdAt = clock.at(-def.ageDays, "09:30");
     rows.restaurants.push({
@@ -754,7 +740,6 @@ export function seedRestaurants(ctx: Ctx): RestaurantDef[] {
       orgId: def.org ? orgId(def.org) : null,
       slug: def.key,
       name: def.name,
-      plan: def.plan,
       status: def.status,
       country: "DE",
       createdAt,

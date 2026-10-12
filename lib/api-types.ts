@@ -45,9 +45,8 @@ export type Done = { success: true };
 
 type RestaurantRow = Row<typeof restaurants>;
 
-/** The restaurant row of an admin route. The Stripe ids are sent with `billing.read` only. */
-export type RestaurantForCaller = Omit<RestaurantRow, "stripeCustomerId" | "stripeSubscriptionId"> &
-  Partial<Pick<RestaurantRow, "stripeCustomerId" | "stripeSubscriptionId">>;
+/** The restaurant row of an admin route (no billing data on it since migration 0071). */
+export type RestaurantForCaller = RestaurantRow;
 
 /** Answer of GET and PUT /api/admin/restaurant. */
 export type AdminRestaurant = RestaurantForCaller & {

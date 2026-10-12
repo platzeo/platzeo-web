@@ -195,20 +195,21 @@ export async function POST(request: NextRequest) {
   try {
     result = await db.transaction(async (tx) => {
       let orgId: string;
-      let planCopy = data.plan || "starter";
+      // The plan the new restaurant runs on, for the audit entry: the
+      // organisation's (the restaurant row has none, W-101).
+      let plan = data.plan || "starter";
       if (data.orgId) {
         // The plan's restaurant limit applies to platform admins too, unless
         // the organisation is billing-exempt. Locks the organisation row.
         orgId = data.orgId;
         await assertRestaurantLimit(tx, orgId);
-        // The plan belongs to the organisation; the copy on the restaurant
-        // starts in step with it, whatever the request names.
+        // The plan belongs to the organisation, whatever the request names.
         const [org] = await tx
           .select({ plan: organisations.plan })
           .from(organisations)
           .where(eq(organisations.id, orgId))
           .limit(1);
-        if (org) planCopy = org.plan;
+        if (org) plan = org.plan;
       } else {
         const org = await createTrialOrganisation(tx, {
           name: data.name,
@@ -231,7 +232,6 @@ export async function POST(request: NextRequest) {
           phone: data.phone || "",
           email: data.email || "",
           ownerEmail,
-          plan: planCopy,
           ...NEW_RESTAURANT,
           ...(data.slotIntervalMinutes !== undefined && { slotIntervalMinutes: data.slotIntervalMinutes }),
           ...(data.defaultTurnoverMinutes !== undefined && { defaultTurnoverMinutes: data.defaultTurnoverMinutes }),
@@ -281,7 +281,7 @@ export async function POST(request: NextRequest) {
           entity: { type: "restaurant", id: restaurant.id, label: restaurant.name },
           changes: [
             ...initial(restaurant, ["slug", "status"]),
-            ...change("plan", null, planLabel(restaurant.plan)),
+            ...change("plan", null, planLabel(plan)),
             ...touched({}, restaurant, ["ownerEmail"]),
           ],
           meta: {

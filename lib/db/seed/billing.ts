@@ -171,7 +171,6 @@ export function seedBilling(ctx: Ctx) {
         phone: r.phone,
         email: def.owner.email,
         ownerEmail: def.owner.email,
-        plan: def.plan,
         status: "active",
         minAdvanceHours: 0,
         maxPartySize: 8,

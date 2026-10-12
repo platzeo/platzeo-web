@@ -177,8 +177,6 @@ export async function POST(request: NextRequest) {
           // the profile; `ownerEmail` is internal (platform, billing).
           email: "",
           ownerEmail: data.email,
-          // Same value as the organisation, which is the one billing reads.
-          plan: org.plan,
           // Not bookable until opening hours and a table exist and the owner
           // switches the page on from the first-steps guide (decision B21),
           // like a restaurant added later. The trial lives on the

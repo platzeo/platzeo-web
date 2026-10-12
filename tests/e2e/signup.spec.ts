@@ -20,9 +20,10 @@ async function signUp(page: Page, email: string, slug: string, path = "/signup")
   await page.getByRole("button", { name: /Tage-Test starten/ }).click();
 }
 
-async function planOfRestaurant(slug: string): Promise<{ restaurant: string; organisation: string }> {
+/** The plan of the organisation the restaurant belongs to (the restaurant has none of its own). */
+async function planOfRestaurant(slug: string): Promise<{ organisation: string }> {
   const [row] = await db
-    .select({ restaurant: schema.restaurants.plan, organisation: schema.organisations.plan })
+    .select({ organisation: schema.organisations.plan })
     .from(schema.restaurants)
     .innerJoin(schema.organisations, eq(schema.organisations.id, schema.restaurants.orgId))
     .where(eq(schema.restaurants.slug, slug));
@@ -127,7 +128,7 @@ test("signup shows the plan chosen on the pricing page and stores it", async ({ 
 
   await signUp(page, uniqueEmail("tarif"), slug, "/signup?plan=pro");
   await page.waitForURL("**/admin/dashboard", { timeout: 20_000 });
-  expect(await planOfRestaurant(slug)).toEqual({ restaurant: "pro", organisation: "pro" });
+  expect(await planOfRestaurant(slug)).toEqual({ organisation: "pro" });
 });
 
 test("signup without a plan, or with one that does not exist, names no plan and starts as Starter", async ({
@@ -141,7 +142,7 @@ test("signup without a plan, or with one that does not exist, names no plan and 
   const slug = uniqueSlug("ohne");
   await signUp(page, uniqueEmail("ohne"), slug, "/signup?plan=gold");
   await page.waitForURL("**/admin/dashboard", { timeout: 20_000 });
-  expect(await planOfRestaurant(slug)).toEqual({ restaurant: "starter", organisation: "starter" });
+  expect(await planOfRestaurant(slug)).toEqual({ organisation: "starter" });
 
   await page.context().clearCookies();
   await page.goto("/signup?plan=gold");

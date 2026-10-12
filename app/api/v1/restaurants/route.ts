@@ -14,8 +14,7 @@ export async function GET() {
     .select({
       slug: restaurants.slug,
       name: restaurants.name,
-      // The organisation's plan: the column on the restaurant is a copy
-      // that nothing keeps in step.
+      // The organisation's plan: the restaurant has none of its own.
       plan: organisations.plan,
       primaryColor: restaurants.primaryColor,
       themeMode: restaurants.themeMode,

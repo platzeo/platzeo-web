@@ -42,20 +42,6 @@ function isImageType(t: string | null): t is ImageType {
   return t === "logo" || t === "hero" || t === "og";
 }
 
-// Both methods answer with the restaurant row. Its Stripe ids are billing
-// data and only go to callers who may read billing, as in
-// GET /api/admin/restaurant.
-function restaurantForCaller<R extends Record<string, unknown>>(
-  row: R | undefined,
-  canReadBilling: boolean,
-): Partial<R> | undefined {
-  if (!row || canReadBilling) return row;
-  const rest: Record<string, unknown> = { ...row };
-  delete rest.stripeCustomerId;
-  delete rest.stripeSubscriptionId;
-  return rest as Partial<R>;
-}
-
 export async function POST(request: NextRequest) {
   const ctx = await authorize("settings.booking_page");
   if (ctx instanceof Response) return ctx;
@@ -151,7 +137,7 @@ export async function POST(request: NextRequest) {
 
   return Response.json({
     url,
-    restaurant: restaurantForCaller(updated, ctx.can("billing.read")),
+    restaurant: updated,
   });
 }
 
@@ -193,6 +179,6 @@ export async function DELETE(request: NextRequest) {
   }
 
   return Response.json({
-    restaurant: restaurantForCaller(updated, ctx.can("billing.read")),
+    restaurant: updated,
   });
 }

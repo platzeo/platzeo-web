@@ -145,11 +145,7 @@ function restaurantForCaller<R extends Record<string, unknown>>(
       bookingPageActive: row.bookingPageActive as boolean | null,
     });
   }
-  if (canReadBilling) return shown as Partial<R>;
-  const rest: Record<string, unknown> = { ...shown };
-  delete rest.stripeCustomerId;
-  delete rest.stripeSubscriptionId;
-  return rest as Partial<R>;
+  return shown as Partial<R>;
 }
 
 export async function GET() {
@@ -165,7 +161,7 @@ export async function GET() {
   if (!restaurant) return notFound("Restaurant nicht gefunden");
 
   return Response.json({
-    ...restaurantForCaller(restaurant, ctx.can("billing.read")),
+    ...restaurantForCaller(restaurant),
     // Old addresses that still lead here (shown next to the slug field).
     slugRedirects: await activeRedirectsOf(restaurant.id),
   });
@@ -339,7 +335,7 @@ export async function PUT(request: NextRequest) {
   }
 
   return Response.json({
-    ...restaurantForCaller(updated, ctx.can("billing.read")),
+    ...restaurantForCaller(updated),
     slugRedirects: await activeRedirectsOf(updated.id),
   });
 }

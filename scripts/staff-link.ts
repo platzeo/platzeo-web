@@ -58,8 +58,15 @@ async function main() {
 
   try {
     const [restaurant] = await db
-      .select({ id: restaurants.id, name: restaurants.name, status: restaurants.status, trialEndsAt: restaurants.trialEndsAt })
+      .select({
+        id: restaurants.id,
+        name: restaurants.name,
+        status: restaurants.status,
+        // The trial is the organisation's (W-101).
+        pausedReason: schema.organisations.pausedReason,
+      })
       .from(restaurants)
+      .leftJoin(schema.organisations, eq(schema.organisations.id, restaurants.orgId))
       .where(eq(restaurants.slug, slug))
       .limit(1);
     if (!restaurant) fail(`No restaurant with slug "${slug}" in ${check.database}.`);
@@ -132,7 +139,7 @@ async function main() {
     console.log("Open it on the running emulator or device:");
     console.log(`  adb shell am start -a android.intent.action.VIEW -d "${link}"`);
 
-    const trialOver = restaurant.status === "trial" && restaurant.trialEndsAt && restaurant.trialEndsAt.getTime() < Date.now();
+    const trialOver = restaurant.pausedReason === "trial_expired";
     if (restaurant.status === "suspended" || trialOver) {
       console.log("");
       console.log(

@@ -279,14 +279,13 @@ describe("signup with a plan from the pricing page", () => {
   it.each(PLAN_IDS)("stores the plan %s on the organisation and starts the same trial", async (plan) => {
     const res = await request("/api/signup", { json: signupBody({ plan }) });
     expect(res.status, res.body).toBe(201);
-    const { restaurant, org } = await organisationOf(res.json<{ restaurantId: string }>().restaurantId);
+    const { org } = await organisationOf(res.json<{ restaurantId: string }>().restaurantId);
     expect(org).toMatchObject({
       plan,
       billingStatus: "trialing",
       billingExempt: false,
       stripeSubscriptionId: null,
     });
-    expect(restaurant.plan).toBe(plan);
     const trialDays = (org.trialEndsAt!.getTime() - Date.now()) / 86_400_000;
     expect(trialDays).toBeGreaterThan(TRIAL_DAYS);
     expect(trialDays).toBeLessThanOrEqual(TRIAL_DAYS + 1);
@@ -295,9 +294,8 @@ describe("signup with a plan from the pricing page", () => {
   it("starts as Starter when no plan is sent", async () => {
     const res = await request("/api/signup", { json: signupBody() });
     expect(res.status, res.body).toBe(201);
-    const { restaurant, org } = await organisationOf(res.json<{ restaurantId: string }>().restaurantId);
+    const { org } = await organisationOf(res.json<{ restaurantId: string }>().restaurantId);
     expect(org.plan).toBe("starter");
-    expect(restaurant.plan).toBe("starter");
   });
 
   it.each([["a name that is no plan", "gold"], ["the display name instead of the id", "Max"], ["a number", 2], ["null", null]])(

@@ -93,8 +93,6 @@ export async function POST(request: NextRequest) {
           country: "DE",
           phone: data.phone ?? "",
           ownerEmail: ctx.user.email,
-          // Same value as the organisation, which is the one billing reads.
-          plan: org.plan,
           // Not bookable until hours and tables exist and the owner says so.
           ...NEW_RESTAURANT,
         })

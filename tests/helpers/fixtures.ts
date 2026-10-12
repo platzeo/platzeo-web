@@ -48,7 +48,6 @@ export async function createRestaurant(
       city: "Berlin",
       email: uniqueEmail("restaurant"),
       status: "active",
-      plan: "pro",
       ...overrides,
       slug,
     })
