@@ -152,7 +152,7 @@ export type UpdatedReservation = ReservationRow & {
   declined: boolean;
   withdrawn: boolean;
   /** Which mail the guest got about the change, if any. */
-  guestNotified: "confirmed" | "declined" | "cancelled" | "changed" | "reopened" | null;
+  guestNotified: "confirmed" | "declined" | "cancelled" | "changed" | "reopened" | "unconfirmed" | null;
 };
 
 // ── Webhooks ────────────────────────────────────────────────────────

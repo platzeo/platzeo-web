@@ -59,6 +59,7 @@ import {
 } from "@/lib/reservation-status";
 import { cancelledRequestEnding, cancelledRequestKind } from "@/lib/reservation-declined";
 import { sendReservationReopenedEmail } from "@/lib/email/reservation-reopened";
+import { sendNotConfirmedEmail } from "@/lib/email/not-confirmed";
 
 const RESERVATION_NOT_FOUND = "Reservierung nicht gefunden";
 
@@ -587,6 +588,48 @@ export async function PATCH(
     }
   }
 
+  // A "yes" taken back: "Rückgängig" after "Bestätigen" in the admin, the
+  // way back to a request in the staff app, an integration (S2CE-1). The
+  // confirmation mail left when the reservation was confirmed (it is sent
+  // at once, nothing holds it back to be withdrawn), so the guest is told
+  // that it does not hold yet. The rule is here, not in a page, so that
+  // every client follows it.
+  let unconfirmed = false;
+  if (
+    statusChanged &&
+    existing.status === "confirmed" &&
+    updated.status === "pending" &&
+    data.notifyGuest !== false &&
+    updated.source !== "walkin"
+  ) {
+    const [guest] = await db.select().from(guests).where(eq(guests.id, updated.guestId)).limit(1);
+    const [restaurant] = await db
+      .select({
+        name: restaurants.name,
+        phone: restaurants.phone,
+        email: restaurants.email,
+        bookingLanguage: restaurants.bookingLanguage,
+      })
+      .from(restaurants)
+      .where(eq(restaurants.id, updated.restaurantId))
+      .limit(1);
+    if (guest && restaurant && !isPlaceholderEmail(guest.email)) {
+      unconfirmed = await sendNotConfirmedEmail({
+        kind: "reservation",
+        restaurantId: updated.restaurantId,
+        to: guest.email,
+        guestName: `${guest.firstName} ${guest.lastName}`.trim(),
+        restaurantName: restaurant.name,
+        restaurantPhone: restaurant.phone,
+        restaurantEmail: restaurant.email,
+        date: updated.date,
+        time: updated.time.slice(0, 5),
+        partySize: updated.partySize,
+        lang: guestLangOf(updated, restaurant.bookingLanguage),
+      });
+    }
+  }
+
   if (tablesChanged) {
     // The tables changed with it: the floor plan of every open client follows.
     await recordEvent(ctx, { action: "table.status", audit: false });
@@ -621,6 +664,6 @@ export async function PATCH(
     // Cancelled out of a request by the restaurant: a declined request.
     declined: updated.status === "cancelled" && (statusChanged ? existing.status === "pending" : wasDeclined),
     withdrawn: updated.status === "cancelled" && !statusChanged && wasWithdrawn,
-    guestNotified: reopened ? "reopened" : guestNotified,
+    guestNotified: reopened ? "reopened" : unconfirmed ? "unconfirmed" : guestNotified,
   });
 }

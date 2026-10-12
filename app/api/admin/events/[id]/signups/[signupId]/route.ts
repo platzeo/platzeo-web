@@ -10,6 +10,8 @@ import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import { bookingLock } from "@/lib/availability";
 import { dateStrInTz } from "@/lib/dates";
 import { sendEventSignupCancelledByRestaurantEmail } from "@/lib/email/event-notices";
+import { eventTimeRange } from "@/lib/email/event-time";
+import { sendNotConfirmedEmail } from "@/lib/email/not-confirmed";
 import { guestLangOf } from "@/lib/guest-language";
 import { recordEvent, diff, touched, shortGuestName } from "@/lib/events";
 import {
@@ -54,7 +56,8 @@ const updateSchema = eventSignupUpdateSchema.extend({
  * Change the status, the number of persons or the note of a sign-up.
  *
  * The guest is told by mail when staff confirm a sign-up that was not
- * confirmed before, and when staff cancel it; `notifyGuest: false` leaves
+ * confirmed before, when staff cancel it, and when staff set a confirmed
+ * one back to open (the confirmation no longer holds); `notifyGuest: false` leaves
  * the mail out, and a sign-up without an address gets none. The answer says
  * so in `guestNotified`.
  *
@@ -173,6 +176,28 @@ export async function PUT(
           // The change stands; the answer says that no mail went out.
           console.error("event signup status mail failed", err);
           return false;
+        });
+      }
+    } else if (updated.status === "pending" && before.status === "confirmed") {
+      // A confirmation taken back (S2CE-1): the guest holds a mail that says
+      // the sign-up is confirmed. It left at once, so the guest is told that
+      // it does not hold yet.
+      const to = mailableAddress(updated.email);
+      if (to) {
+        const restaurant = await restaurantForMail(ctx.restaurantId);
+        guestNotified = await sendNotConfirmedEmail({
+          kind: "signup",
+          restaurantId: ctx.restaurantId,
+          to,
+          guestName: `${updated.firstName} ${updated.lastName}`.trim(),
+          restaurantName: restaurant?.name ?? "",
+          restaurantPhone: restaurant?.phone,
+          restaurantEmail: restaurant?.email,
+          title: event.title,
+          date: dateStrInTz(event.startsAt),
+          time: eventTimeRange(event.startsAt, event.endsAt),
+          partySize: updated.partySize,
+          lang: guestLangOf(updated, restaurant?.bookingLanguage),
         });
       }
     }

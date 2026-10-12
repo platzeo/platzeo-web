@@ -209,7 +209,9 @@ export function BookingsTab({
           : "Buchung storniert."
         : next === "confirmed" && mailed
           ? `Buchung bestätigt. ${guestName(b.guest)} hat die Bestätigung per E-Mail erhalten.`
-          : `Status geändert: ${STATUS_LABEL[next]}.`,
+          : next === "pending" && mailed
+            ? `Status geändert: ${STATUS_LABEL[next]}. ${guestName(b.guest)} wurde per E-Mail informiert, dass die Buchung noch nicht bestätigt ist.`
+            : `Status geändert: ${STATUS_LABEL[next]}.`,
     ];
     // The route accepts a booking that comes back into a whole-house event
     // and says so; show it as after entering a booking (S2LV-1).

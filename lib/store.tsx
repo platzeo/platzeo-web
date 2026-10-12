@@ -80,7 +80,7 @@ export interface ReservationChanges {
 
 /** What the server says about a change: which mail the guest got, if any. */
 export type ReservationUpdateResult = {
-  guestNotified?: "confirmed" | "declined" | "cancelled" | "changed" | "reopened" | null;
+  guestNotified?: "confirmed" | "declined" | "cancelled" | "changed" | "reopened" | "unconfirmed" | null;
 };
 
 /** A short message at the bottom of the screen, optionally with one action. */

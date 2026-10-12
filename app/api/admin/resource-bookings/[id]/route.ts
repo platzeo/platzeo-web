@@ -7,7 +7,9 @@ import { authorize } from "@/lib/permissions/authorize";
 import { recordEvent, diff, touched } from "@/lib/events";
 import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import { bookingLock } from "@/lib/availability";
-import { dateStrInTz } from "@/lib/dates";
+import { dateStrInTz, timeStrInTz } from "@/lib/dates";
+import { guestLangOf } from "@/lib/guest-language";
+import { sendNotConfirmedEmail } from "@/lib/email/not-confirmed";
 import {
   bookingAuditLabel,
   hasMailAddress,
@@ -59,7 +61,8 @@ const HOLDS_A_UNIT: ReadonlySet<Booking["status"]> = new Set(["pending", "confir
  * - The guest gets a mail when a booking becomes confirmed that they do not
  *   know as confirmed (a request, or a cancelled booking that is on again)
  *   and when a booking that is still to come is cancelled; a request that is
- *   cancelled is told as declined. Nothing is sent for other changes, for a
+ *   cancelled is told as declined. A confirmed booking set back to open is
+ *   told that its confirmation does not hold yet. Nothing is sent for other changes, for a
  *   guest without an address, or with `notifyGuest: false`. `guestNotified`
  *   in the answer says what happened.
  * - A booking that becomes open or confirmed (a request is accepted, a
@@ -158,15 +161,40 @@ export async function PATCH(
   const confirmedNow =
     (before.status === "pending" || before.status === "cancelled") && updated.status === "confirmed";
   const cancelledNow = isComing(before) && updated.status === "cancelled";
-  if (data.notifyGuest !== false && stillToCome && (confirmedNow || cancelledNow) && guest && hasMailAddress(guest)) {
+  // A confirmation taken back (S2CE-1): the guest holds a mail that says the
+  // booking is confirmed. It left at once, so the guest is told that it does
+  // not hold yet.
+  const unconfirmedNow = before.status === "confirmed" && updated.status === "pending";
+  if (
+    data.notifyGuest !== false &&
+    stillToCome &&
+    (confirmedNow || cancelledNow || unconfirmedNow) &&
+    guest &&
+    hasMailAddress(guest)
+  ) {
     const restaurant = await loadRestaurantForMail(restaurantId);
     if (restaurant) {
       const name = resource?.name ?? "Aktivität";
       guestNotified = confirmedNow
         ? await sendBookingConfirmedMail(restaurant, name, updated, guest)
-        : await sendBookingCancelledMail(restaurant, name, updated, guest, {
-            declined: before.status === "pending",
-          });
+        : unconfirmedNow
+          ? await sendNotConfirmedEmail({
+              kind: "activity",
+              restaurantId: restaurant.id,
+              to: guest.email,
+              guestName: `${guest.firstName} ${guest.lastName}`.trim(),
+              restaurantName: restaurant.name,
+              restaurantPhone: restaurant.phone,
+              restaurantEmail: restaurant.email,
+              title: name,
+              date: dateStrInTz(updated.startsAt),
+              time: `${timeStrInTz(updated.startsAt)}–${timeStrInTz(updated.endsAt)}`,
+              partySize: updated.partySize,
+              lang: guestLangOf(updated, restaurant.bookingLanguage),
+            })
+          : await sendBookingCancelledMail(restaurant, name, updated, guest, {
+              declined: before.status === "pending",
+            });
     }
   }
 

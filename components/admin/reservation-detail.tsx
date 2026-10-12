@@ -177,6 +177,8 @@ function mailNote(result: ReservationUpdateResult | undefined, undo = false): st
   switch (result?.guestNotified) {
     case "reopened":
       return " Der Gast wurde per E-Mail informiert, dass die Anfrage wieder offen ist.";
+    case "unconfirmed":
+      return " Der Gast wurde per E-Mail informiert, dass die Reservierung noch nicht bestätigt ist.";
     case "confirmed":
       return undo
         ? " Der Gast hat erneut eine Bestätigung per E-Mail erhalten."

@@ -141,7 +141,7 @@ export function SignupsDialog({
             ? `Anmeldung von ${fullName(s)} storniert.${told}`
             : status === "confirmed"
               ? `Anmeldung von ${fullName(s)} bestätigt.${told}`
-              : `Anmeldung von ${fullName(s)} auf „Offen“ gesetzt.`,
+              : `Anmeldung von ${fullName(s)} auf „Offen“ gesetzt.${told}`,
       });
       await refresh();
     } catch (err) {
