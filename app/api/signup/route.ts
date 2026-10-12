@@ -136,13 +136,15 @@ export async function POST(request: NextRequest) {
   // An address with an account, or one kept for an account that moved away
   // from it less than seven days ago (FA-2), is taken. The new account signs
   // in at once, so the answer cannot look like a successful signup any more;
-  // it says so plainly and points to the login.
+  // it says so plainly and points to the login. Nobody signs in with a held
+  // address, so that answer says only that it cannot be used now (S2CC-4).
   const [existingUser] = await db
     .select({ id: users.id })
     .from(users)
     .where(eq(users.email, data.email))
     .limit(1);
-  if (existingUser || (await addressHeldForUndo(data.email))) return emailTaken();
+  if (existingUser) return emailTaken();
+  if (await addressHeldForUndo(data.email)) return emailUnavailable();
 
   const passwordHash = await bcrypt.hash(data.password ?? crypto.randomUUID(), 12);
   let created: { restaurantId: string; userId: string; firstName: string };
@@ -277,6 +279,18 @@ function emailTaken(): Response {
       message: "Zu dieser E-Mail-Adresse gibt es bereits ein Konto. Bitte melden Sie sich an.",
       errors: { email: "Zu dieser E-Mail-Adresse gibt es bereits ein Konto." },
     },
+    { status: 409 },
+  );
+}
+
+// An address kept for the undo of an address change (FA-2): no account signs
+// in with it, and the answer says no more than the one for a known address.
+const EMAIL_UNAVAILABLE =
+  "Mit dieser E-Mail-Adresse lässt sich im Moment kein Konto anlegen. Bitte versuchen Sie es später noch einmal oder verwenden Sie eine andere Adresse.";
+
+function emailUnavailable(): Response {
+  return Response.json(
+    { error: "email_unavailable", message: EMAIL_UNAVAILABLE, errors: { email: EMAIL_UNAVAILABLE } },
     { status: 409 },
   );
 }

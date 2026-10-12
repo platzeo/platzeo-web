@@ -497,7 +497,8 @@ describe("changing the login address", () => {
     expect((await useLink(confirmToken)).status).toBe(200);
     expect(await userByEmail(user.email)).toBeNull();
 
-    // Sign-up: the answer of a known address, nothing created.
+    // Sign-up: refused, nothing created. Nobody can sign in with the held
+    // address, so the answer does not send its holder to the login (S2CC-4).
     const slug = uniqueSlug("gehalten");
     const signup = await request("/api/signup", {
       json: {
@@ -510,7 +511,14 @@ describe("changing the login address", () => {
       },
     });
     expect(signup.status, signup.body).toBe(409);
-    expect(json(signup)).toMatchObject({ error: "email_taken" });
+    expect(json(signup)).toMatchObject({
+      error: "email_unavailable",
+      message:
+        "Mit dieser E-Mail-Adresse lässt sich im Moment kein Konto anlegen. Bitte versuchen Sie es später noch einmal oder verwenden Sie eine andere Adresse.",
+      errors: { email: expect.stringContaining("im Moment kein Konto anlegen") },
+    });
+    expect(signup.body).not.toContain("anmelden");
+    expect(signup.body).not.toContain("bereits ein Konto");
     expect(await userByEmail(user.email)).toBeNull();
     expect(await db.select().from(schema.restaurants).where(eq(schema.restaurants.slug, slug))).toEqual([]);
 
