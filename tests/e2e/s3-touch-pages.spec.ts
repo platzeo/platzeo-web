@@ -9,15 +9,20 @@
 // area buttons, team and roles, and the platform pages with their menu; and
 // the guest pages (S3R5-01): the booking page with all its steps, the event
 // text, the embed, the manage page, the loyalty pages and /my.
+// Further: the admin dialogs and drawers with their disclosures and the
+// restaurant switcher (AO-33), and stand-alone links (S3CJ-03, links in
+// running text and names or figures in tables stay as they are).
 //
 // The "phone" and "tablet" projects emulate touch (pointer: coarse),
 // "desktop" has a mouse.
+import { createHash, randomBytes } from "crypto";
+import { eq } from "drizzle-orm";
 import { addDaysStr, todayStr, zonedDateTime } from "@/lib/dates";
 import { db, schema } from "../helpers/db";
 import { tenantUrl, uniqueEmail } from "../helpers/env";
-import { createBookableRestaurant, createOwnedRestaurant, createPlatformAdmin } from "../helpers/fixtures";
+import { createBookableRestaurant, createOwnedRestaurant, createPlatformAdmin, createUser } from "../helpers/fixtures";
 import { mailLink, toTestUrl, waitForMail } from "../helpers/mailpit";
-import { createFullRestaurant, createOrganisation } from "../helpers/roles";
+import { addMember, createFullRestaurant, createOrganisation, pairDevice } from "../helpers/roles";
 import { expect, loginAs, test, type Page } from "./fixtures";
 
 type Control = { n: string; h: number; fs: number };
@@ -273,5 +278,166 @@ test("the guest pages are finger-sized on touch and compact with a mouse, and th
     await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
     await look("/my/login");
     expect(problems).toEqual([]);
+  }
+});
+
+/** As tooSmall, plus every visible `summary` (a disclosure is a button too). */
+async function tooSmallInDialogs(page: Page): Promise<string[]> {
+  const problems = await tooSmall(page);
+  const summaries = await page.locator("summary").evaluateAll((all) =>
+    all
+      .filter((el) => el.getBoundingClientRect().height > 0 && !el.closest("[hidden], [aria-hidden='true'], [inert]"))
+      .map((el) => ({ n: (el.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 40), h: el.getBoundingClientRect().height })),
+  );
+  return [...problems, ...summaries.filter((x) => x.h < 43.5).map((x) => `summary ${x.n}: ${Math.round(x.h)} px`)];
+}
+
+/** Clicks a header action; on a phone it may sit in the "Weitere Aktionen" menu. */
+async function headerAction(page: Page, name: string) {
+  const direct = page.getByRole("button", { name, exact: true }).filter({ visible: true });
+  if (await direct.count()) {
+    await direct.first().click();
+    return;
+  }
+  await page.getByRole("button", { name: "Weitere Aktionen" }).click();
+  await page.getByRole("menuitem", { name }).click();
+}
+
+type Found = ReturnType<Page["locator"]>;
+
+/** Height and text size of the first visible match. */
+async function size(locator: Found): Promise<{ h: number; fs: number }> {
+  const first = locator.filter({ visible: true }).first();
+  await expect(first).toBeVisible();
+  return first.evaluate((el) => ({ h: el.getBoundingClientRect().height, fs: parseFloat(getComputedStyle(el).fontSize) }));
+}
+
+test("the admin dialogs and drawers, their disclosures and the restaurant switcher are finger-sized on touch (AO-33)", async ({ page, context }, testInfo) => {
+  test.setTimeout(180_000);
+  const touch = testInfo.project.name !== "desktop";
+  const org = await createOrganisation("Wirtshaus Dialog GmbH");
+  const home = await createFullRestaurant(org.id, "dialog");
+  const second = await createFullRestaurant(org.id, "dialog2");
+  const owner = await createUser({ role: "org_owner", orgId: org.id });
+  await addMember(owner.user.id, home.restaurant.id, "restaurant_owner");
+  await addMember(owner.user.id, second.restaurant.id, "restaurant_owner");
+  await loginAs(context, owner.email, owner.password);
+
+  const views: [string, string, (() => Promise<void>)?][] = [
+    ["new table", "/admin/settings/tables", () => page.getByRole("button", { name: "Neuer Tisch", exact: true }).filter({ visible: true }).first().click()],
+    ["new event", "/admin/events", () => headerAction(page, "Neue Veranstaltung")],
+    ["new activity", "/admin/resources", () => headerAction(page, "Aktivität anlegen")],
+    ["new reservation", "/admin/reservations", () => headerAction(page, "Neue Reservierung")],
+    ["guest drawer", "/admin/guests", () => page.locator("button[data-guest-row]").filter({ visible: true }).first().click()],
+    ["roles", "/admin/settings/roles"],
+    ["new role", "/admin/settings/roles", () => page.getByRole("button", { name: "Eigene Rolle anlegen" }).click()],
+    ["webhooks", "/admin/webhooks"],
+    ["new webhook", "/admin/webhooks", () => headerAction(page, "Neuer Webhook")],
+    ["new API key", "/admin/settings/api-keys", () => page.getByRole("button", { name: "Schlüssel erstellen" }).click()],
+    ["invite", "/admin/settings/team", () => page.getByRole("button", { name: "Person einladen" }).click()],
+  ];
+
+  if (touch) {
+    const problems: string[] = [];
+    for (const [label, path, open] of views) {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+      await page.waitForLoadState("networkidle").catch(() => {});
+      if (open) {
+        await open();
+        await page.waitForTimeout(500);
+      }
+      for (const small of await tooSmallInDialogs(page)) problems.push(`${label}: ${small}`);
+    }
+    // The restaurant switcher, in the sidebar or in the phone's menu.
+    await page.goto("/admin/dashboard");
+    const switcher = page.getByRole("button", { name: "Restaurant wechseln" });
+    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+    if (!(await switcher.isVisible())) await page.getByRole("button", { name: "Menü öffnen" }).click();
+    const h = (await size(switcher)).h;
+    if (h < 43.5) problems.push(`switcher: ${Math.round(h)} px`);
+    expect(problems).toEqual([]);
+    return;
+  }
+
+  // With a mouse: as compact as before.
+  await page.goto("/admin/dashboard");
+  expect((await size(page.getByRole("button", { name: "Restaurant wechseln" }))).h).toBe(36);
+  await page.goto("/admin/events");
+  await headerAction(page, "Neue Veranstaltung");
+  expect((await size(page.locator("#ev-description"))).fs).toBe(14);
+  await page.goto("/admin/settings/roles");
+  expect((await size(page.locator("summary"))).h).toBeLessThan(40);
+  await page.goto("/admin/webhooks");
+  expect((await size(page.locator("summary"))).h).toBeLessThan(40);
+});
+
+test("stand-alone links are finger-sized on touch and stay as they were with a mouse (S3CJ-03)", async ({ page, context }, testInfo) => {
+  test.setTimeout(150_000);
+  const touch = testInfo.project.name !== "desktop";
+  const org = await createOrganisation("Wirtshaus Link GmbH");
+  const home = await createFullRestaurant(org.id, "link");
+  await db.update(schema.restaurants).set({ phone: "+49 69 1234560" }).where(eq(schema.restaurants.id, home.restaurant.id));
+  const owner = await createUser({ role: "org_owner", orgId: org.id });
+  await addMember(owner.user.id, home.restaurant.id, "restaurant_owner");
+  await pairDevice(owner.user.id, home.restaurant.id);
+  // A booking in a few days with a manage link.
+  const [booking] = await db
+    .insert(schema.reservations)
+    .values({ restaurantId: home.restaurant.id, guestId: home.guest.id, date: addDaysStr(todayStr(), 5), time: "19:00", partySize: 2, status: "confirmed" })
+    .returning();
+  const token = randomBytes(24).toString("base64url");
+  await db.insert(schema.reservationManageTokens).values({ reservationId: booking.id, token: createHash("sha256").update(token).digest("hex") });
+  const [category] = await db.insert(schema.docCategories).values({ slug: `s3r7-${randomBytes(4).toString("hex")}`, title: "Prüfkategorie" }).returning();
+  const [article] = await db
+    .insert(schema.docArticles)
+    .values({ categoryId: category.id, slug: `s3r7-${randomBytes(4).toString("hex")}`, title: "Prüfartikel", body: "Text", published: true })
+    .returning();
+  const manage = tenantUrl(home.restaurant.slug, `/manage?token=${token}`);
+
+  // [name, address, link, text must be 16 px on touch]
+  const owners: [string, string, Found, boolean?][] = [
+    ["team devices", "/admin/settings/team", page.getByRole("link", { name: "1 Gerät" })],
+    ["manage phone", manage, page.getByRole("link", { name: "+49 69 1234560" })],
+    ["manage another booking", manage, page.getByRole("link", { name: "Weitere Reservierung" })],
+    ["manage bad link", tenantUrl(home.restaurant.slug, "/manage?token=nope"), page.getByRole("link", { name: "Zur Buchungsseite" })],
+    ["/my forgot back", "/my/forgot-password", page.getByRole("link", { name: "Zurück zur Anmeldung" })],
+    ["/my logo", "/my/login", page.locator("header a[href='/my']")],
+  ];
+  const admin = await createPlatformAdmin();
+  const platform: [string, string, Found, boolean?][] = [
+    ["editor back", `/platform/documentation/${article.id}`, page.getByRole("link", { name: "Zurück zur Dokumentation" })],
+    ["editor preview", `/platform/documentation/${article.id}`, page.getByRole("link", { name: "Vorschau" }), true],
+    ["billing overview", "/platform/billing", page.getByRole("link", { name: /Zur Übersicht mit Testphasen/ })],
+    ["new restaurant back", "/platform/restaurants/new", page.locator("header a[href='/platform/restaurants']")],
+  ];
+
+  const problems: string[] = [];
+  const measured: Record<string, { h: number; fs: number }> = {};
+  const run = async (list: [string, string, Found, boolean?][]) => {
+    for (const [name, path, link, text16] of list) {
+      await page.goto(path);
+      const s = await size(link);
+      measured[name] = s;
+      if (s.h < 43.5) problems.push(`${name}: ${Math.round(s.h)} px`);
+      if (text16 && s.fs < 16) problems.push(`${name}: ${s.fs} px text`);
+    }
+  };
+  await loginAs(context, owner.email, owner.password);
+  await run(owners);
+  await context.clearCookies();
+  await loginAs(context, admin.email, admin.password);
+  await run(platform);
+
+  if (touch) {
+    expect(problems).toEqual([]);
+    return;
+  }
+  // With a mouse nothing grows: the arrows keep 32 px, the links their line.
+  expect(measured["editor back"].h).toBe(32);
+  expect(measured["new restaurant back"].h).toBe(32);
+  expect(measured["editor preview"].fs).toBe(12);
+  for (const [name, s] of Object.entries(measured)) {
+    if (!name.endsWith("back") || name === "/my forgot back") expect(s.h, name).toBeLessThan(30);
   }
 });
