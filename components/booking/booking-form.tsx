@@ -15,6 +15,7 @@ import {
   type BookingLang,
 } from "@/lib/booking-i18n";
 import { addDaysStr, todayStr, zonedParts } from "@/lib/dates";
+import { selectionDayInWindow } from "@/lib/booking-selection";
 import {
   BOOKING_FIELD_LIMITS,
   answerableCustomFields,
@@ -358,6 +359,11 @@ export function BookingForm({
   // The slot from the address. A party size the restaurant does not take
   // online leaves the default size and no time: a time chosen for another
   // party would look like a booking the guest did not ask for.
+  // A day before today or past the booking window is dropped here, before
+  // the first request: the form never asks for slots of it (S3CF-02).
+  const [selectionDayOk] = useState(
+    () => !!initialSelection && selectionDayInWindow(initialSelection.date, maxAdvanceDays),
+  );
   const selection = !previewMode && initialSelection ? initialSelection : null;
   const selectionPartyOk =
     !selection?.partySize || selection.partySize <= Math.max(1, maxPartySize);
@@ -365,14 +371,14 @@ export function BookingForm({
 
   const [step, setStep] = useState<Step>(() => previewSeed?.step ?? "datetime");
   const [booking, setBooking] = useState<BookingState>(() => previewSeed?.booking ?? {
-    date: selection?.date ?? "",
-    time: selection && selectionPartyOk ? selection.time ?? "" : "",
+    date: selection && selectionDayOk ? selection.date : "",
+    time: selection && selectionDayOk && selectionPartyOk ? selection.time ?? "" : "",
     partySize: selectionPartySize,
     firstName: "", lastName: "", email: "", phone: "", notes: "", occasion: "",
   });
   const [calMonth, setCalMonth] = useState(() => {
     // The month of the slot from the address, else the month the restaurant is in.
-    if (selection) return { year: Number(selection.date.slice(0, 4)), month: Number(selection.date.slice(5, 7)) - 1 };
+    if (selection && selectionDayOk) return { year: Number(selection.date.slice(0, 4)), month: Number(selection.date.slice(5, 7)) - 1 };
     const now = zonedParts();
     return { year: now.year, month: now.month - 1 };
   });
@@ -447,14 +453,7 @@ export function BookingForm({
     if (selection) {
       // A slot from the address wins over the one the guest had before; the
       // entries of the guest step come back, and the form starts on step 1.
-      // A day before the restaurant's today or past its booking window is
-      // not taken: the calendar opens on the current month.
-      const lastDay = typeof maxAdvanceDays === "number" && maxAdvanceDays > 0 ? addDaysStr(todayStr(), maxAdvanceDays) : null;
-      if (selection.date < todayStr() || (lastDay && selection.date > lastDay)) {
-        const now = zonedParts();
-        setBooking((b) => ({ ...b, date: "", time: "" }));
-        setCalMonth({ year: now.year, month: now.month - 1 });
-      }
+      // A day outside the booking window was not taken (selectionDayOk).
       if (saved) {
         const b = saved.booking;
         setBooking((cur) => ({ ...b, date: cur.date, time: cur.time, partySize: cur.partySize }));
