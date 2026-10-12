@@ -15,6 +15,7 @@ import { uniqueEmail, uniqueSlug } from "../helpers/env";
 import { auditOf } from "../helpers/events";
 import { createBookableRestaurant, createPlatformAdmin, createRestaurant, createUser, type TestUser } from "../helpers/fixtures";
 import { request, tenantRequest, type CookieJar } from "../helpers/http";
+import { giveImpressum } from "../helpers/impressum";
 
 type Org = typeof schema.organisations.$inferSelect;
 
@@ -299,6 +300,7 @@ describe("first steps of a new restaurant", () => {
       steps: [
         { id: "hours", done: false },
         { id: "tables", done: false },
+        { id: "imprint", done: false }, // M-015: an Impressum is a step
         { id: "bookingPage", done: false },
       ],
     });
@@ -309,12 +311,12 @@ describe("first steps of a new restaurant", () => {
 
     const none = await request("/api/admin/setup", { method: "POST", jar, json: { bookingPageActive: true } });
     expect(none.status).toBe(409);
-    expect(none.json()).toMatchObject({ code: "SETUP_INCOMPLETE", missing: ["hours", "tables"] });
+    expect(none.json()).toMatchObject({ code: "SETUP_INCOMPLETE", missing: ["hours", "tables", "imprint"] });
 
     await db.insert(schema.shifts).values({ restaurantId: added.id, dayOfWeek: 0, name: "Abend", startTime: "17:00", endTime: "22:00" });
     const noTable = await request("/api/admin/setup", { method: "POST", jar, json: { bookingPageActive: true } });
     expect(noTable.status).toBe(409);
-    expect(noTable.json()).toMatchObject({ missing: ["tables"] });
+    expect(noTable.json()).toMatchObject({ missing: ["tables", "imprint"] });
 
     const [row] = await db.select().from(schema.restaurants).where(eq(schema.restaurants.id, added.id));
     expect(row).toMatchObject({ status: "setup", bookingPageActive: false });
@@ -322,6 +324,7 @@ describe("first steps of a new restaurant", () => {
 
   it("goes live once both exist, and records it once", async () => {
     await db.insert(schema.tables).values({ restaurantId: added.id, name: "T1", minCapacity: 1, maxCapacity: 4 });
+    await giveImpressum(added.id);
 
     const ready = await request("/api/admin/setup", { jar });
     expect(ready.json()).toMatchObject({
@@ -330,6 +333,7 @@ describe("first steps of a new restaurant", () => {
       steps: [
         { id: "hours", done: true },
         { id: "tables", done: true },
+        { id: "imprint", done: true }, // M-015: the Impressum facts are there
         { id: "bookingPage", done: false },
       ],
     });
@@ -364,6 +368,7 @@ describe("first steps of a new restaurant", () => {
 
   it("is read by every member and switched by those who may change the booking page", async () => {
     const place = await createBookableRestaurant({ orgId: org.id, status: "setup", bookingPageActive: false });
+    await giveImpressum(place.restaurant.id);
     const host = await sessionOf(await createUser({ role: "host", restaurantId: place.restaurant.id }));
     const manager = await sessionOf(await createUser({ role: "manager", restaurantId: place.restaurant.id }));
 

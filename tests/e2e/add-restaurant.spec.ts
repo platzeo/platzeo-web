@@ -13,6 +13,7 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "../helpers/db";
 import { uniqueSlug } from "../helpers/env";
 import { createPlatformAdmin, type TestUser } from "../helpers/fixtures";
+import { giveImpressum } from "../helpers/impressum";
 import { billingWorld, type BillingWorld } from "./billing-world";
 import { expect, expectNoHorizontalOverflow, loginAs, loginThroughForm, test, type Page } from "./fixtures";
 
@@ -105,7 +106,7 @@ test("adding a second restaurant on Pro: form, first steps, going live", async (
   // The owner is taken into the new restaurant and told what is left to do.
   await page.waitForURL(/\/admin\/dashboard$/);
   await expect(guide(page)).toBeVisible();
-  await expect(guide(page).getByRole("heading")).toHaveText("Noch 3 Schritte, bis Gäste online reservieren können");
+  await expect(guide(page).getByRole("heading")).toHaveText("Noch 4 Schritte, bis Gäste online reservieren können"); // M-015: plus the Impressum
   await expect(guide(page).getByRole("link", { name: "Öffnungszeiten eintragen" })).toHaveAttribute("href", "/admin/settings?tab=hours");
   // One step is open at a time; the others open from the row of steps.
   await expect(guide(page).getByRole("link", { name: "Mindestens einen Tisch anlegen" })).toHaveCount(0);
@@ -113,7 +114,7 @@ test("adding a second restaurant on Pro: form, first steps, going live", async (
   await expect(guide(page).getByRole("link", { name: "Mindestens einen Tisch anlegen" })).toHaveAttribute("href", "/admin/settings/tables?new=1");
   await expect(guide(page).getByRole("link", { name: "Öffnungszeiten eintragen" })).toHaveCount(0);
   await guide(page).getByRole("button", { name: "Buchungsseite", exact: true }).click();
-  await expect(guide(page)).toContainText("Möglich, sobald Öffnungszeiten und Tische eingetragen sind");
+  await expect(guide(page)).toContainText("Möglich, sobald Öffnungszeiten, Tische und ein Impressum eingetragen sind");
   await expect(guide(page).getByRole("button", { name: "Buchungsseite einschalten" })).toHaveCount(0);
   await openSidebar(page);
   await expect(sidebar(page)).toContainText(name);
@@ -123,13 +124,15 @@ test("adding a second restaurant on Pro: form, first steps, going live", async (
   const [created] = await db.select().from(schema.restaurants).where(eq(schema.restaurants.slug, slug));
   expect(created).toMatchObject({ orgId: world.org.id, status: "setup", bookingPageActive: false, city: "Mainz" });
 
-  // Hours and a table exist: the last step becomes a button.
+  // Hours, a table and an Impressum exist: the last step becomes a button.
   await db.insert(schema.shifts).values({ restaurantId: created.id, dayOfWeek: 4, name: "Abend", startTime: "17:00", endTime: "22:00" });
   await db.insert(schema.tables).values({ restaurantId: created.id, name: "T1", minCapacity: 1, maxCapacity: 4 });
+  await giveImpressum(created.id);
   await page.goto("/admin/settings");
   await expect(guide(page).getByRole("heading")).toHaveText("Noch ein Schritt, bis Gäste online reservieren können");
   await expect(guide(page).locator('[data-step="hours"]')).toHaveAttribute("data-done", "true");
   await expect(guide(page).locator('[data-step="tables"]')).toHaveAttribute("data-done", "true");
+  await expect(guide(page).locator('[data-step="imprint"]')).toHaveAttribute("data-done", "true");
   await snap(page, "new-restaurant-last-step");
   await guide(page).getByRole("button", { name: "Buchungsseite einschalten" }).click();
   await expect(page.getByTestId("setup-guide-done")).toContainText(`${slug}.platzeo.de`);
@@ -197,8 +200,8 @@ test("a new signup sees the first steps until hours and a table exist", async ({
   await loginAs(context, world.owner.email, world.owner.password);
 
   await page.goto("/admin/dashboard");
-  await expect(guide(page).getByRole("heading")).toHaveText("Noch 3 Schritte, bis Gäste online reservieren können");
-  await expect(guide(page).getByRole("list", { name: "Schritte bis zur Buchungsseite" }).getByRole("listitem")).toHaveCount(3);
+  await expect(guide(page).getByRole("heading")).toHaveText("Noch 4 Schritte, bis Gäste online reservieren können"); // M-015: plus the Impressum
+  await expect(guide(page).getByRole("list", { name: "Schritte bis zur Buchungsseite" }).getByRole("listitem")).toHaveCount(4); // M-015: plus the Impressum
   await expectNoHorizontalOverflow(page);
   await snap(page, "signup-first-steps");
 
@@ -215,6 +218,7 @@ test("the first steps lead to the form and tick a step as soon as it is saved", 
   const restaurantId = world.restaurants[0].restaurant.id;
   await db.delete(schema.tables).where(eq(schema.tables.restaurantId, restaurantId));
   await db.update(schema.restaurants).set({ status: "setup", bookingPageActive: false }).where(eq(schema.restaurants.id, restaurantId));
+  await giveImpressum(restaurantId); // M-015: only the table is left
   await loginAs(context, world.owner.email, world.owner.password);
 
   await page.goto("/admin/dashboard");

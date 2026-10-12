@@ -13,6 +13,7 @@ import { z } from "zod";
 import { customCssProblem, isBookingFont } from "@/lib/booking-styling";
 import { FOREIGN_IMAGE_MESSAGE, isOwnImagePath } from "@/lib/own-image";
 import { signupDeadlineError } from "@/lib/event-signup-deadline";
+import { impressumSchema } from "@/lib/legal/impressum";
 import {
   EVENT_CAPACITY_MESSAGE,
   EVENT_DATE_MESSAGE,
@@ -380,6 +381,8 @@ export const restaurantUpdateSchema = z.object({
   // Legal footer (booking page + embed)
   impressumUrl: z.string().max(2048).regex(/^https?:\/\/\S+$/i, URL_NEEDS_SCHEME).or(z.literal("")).nullable().optional(),
   privacyUrl: z.string().max(2048).regex(/^https?:\/\/\S+$/i, URL_NEEDS_SCHEME).or(z.literal("")).nullable().optional(),
+  // Facts of the generated Impressum (lib/legal/impressum.ts); null clears them.
+  impressum: impressumSchema.nullable().optional(),
   newsletterEnabled: z.boolean().optional(),
   newsletterLabel: boundedText("Das Newsletter-Label", BOOKING_TEXT_LIMITS.newsletterLabel),
   guestCountStyle: z.enum(["buttons", "dropdown", "stepper"]).optional(),

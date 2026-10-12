@@ -8,6 +8,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { restaurants, shifts, tables } from "@/lib/db/schema";
+import { hasImprint } from "@/lib/legal/impressum";
 
 export type SetupState = {
   /** Lifecycle status of the restaurant row. */
@@ -32,6 +33,13 @@ export type SetupState = {
    */
   hasImprintLink: boolean;
   hasPrivacyLink: boolean;
+  /**
+   * Guests can open an Impressum: the restaurant's own link, or the one
+   * Platzeo generates once its facts are complete (M-015). Going live needs
+   * it (owner's decision of 2026-10-12); a restaurant that is live without
+   * one stays live and the admin asks for it.
+   */
+  hasImprint: boolean;
   bookingPageActive: boolean;
   /** Nothing left to do: the guide is not shown. */
   complete: boolean;
@@ -39,7 +47,7 @@ export type SetupState = {
   steps: Array<{ id: SetupStep; done: boolean }> | null;
 };
 
-export type SetupStep = "hours" | "tables" | "bookingPage";
+export type SetupStep = "hours" | "tables" | "imprint" | "bookingPage";
 
 /**
  * How every restaurant starts, whichever way it comes into being (signup,
@@ -85,57 +93,69 @@ export function statusAfterUnlock(
   state: Pick<SetupState, "hasHours" | "hasTables">,
 ): "active" | "trial" | "setup" {
   if (before === "active" || before === "trial" || before === "setup") return before;
-  return goLiveProblem(state) ? "setup" : "active";
+  // Hours and tables only: a lifted lock never waits for an Impressum.
+  return goLiveProblem({ hasHours: state.hasHours, hasTables: state.hasTables }) ? "setup" : "active";
 }
 
 /** The steps still open, in the order they are worked through. Pure. */
 export function openSetupSteps(
-  state: Pick<SetupState, "hasHours" | "hasTables" | "bookingPageActive">,
+  state: Pick<SetupState, "hasHours" | "hasTables" | "bookingPageActive"> & { hasImprint?: boolean },
 ): SetupStep[] {
   const open: SetupStep[] = [];
   if (!state.hasHours) open.push("hours");
   if (!state.hasTables) open.push("tables");
+  if (state.hasImprint === false) open.push("imprint");
   if (!state.bookingPageActive) open.push("bookingPage");
   return open;
 }
 
 /**
  * The steps the first-steps guide lists, or null when there is nothing to
- * show. A restaurant in setup has three steps. Any other restaurant is only
- * reminded of hours and tables: its booking page may be off on purpose
- * (a seasonal break), and that is not something to nag about. Pure.
+ * show. A restaurant in setup has four steps (the Impressum is one, M-015).
+ * Any other restaurant is only reminded of hours and tables: its booking
+ * page may be off on purpose (a seasonal break), and that is not something
+ * to nag about; a missing Impressum is asked for by a notice of its own.
+ * Pure.
  */
 export function guideSteps(
-  state: Pick<SetupState, "status" | "hasHours" | "hasTables" | "bookingPageActive">,
+  state: Pick<SetupState, "status" | "hasHours" | "hasTables" | "bookingPageActive"> & { hasImprint?: boolean },
 ): Array<{ id: SetupStep; done: boolean }> | null {
   const steps: Array<{ id: SetupStep; done: boolean }> = [
     { id: "hours", done: state.hasHours },
     { id: "tables", done: state.hasTables },
   ];
-  if (state.status === "setup") steps.push({ id: "bookingPage", done: state.bookingPageActive });
+  if (state.status === "setup") {
+    if (state.hasImprint !== undefined) steps.push({ id: "imprint", done: state.hasImprint });
+    steps.push({ id: "bookingPage", done: state.bookingPageActive });
+  }
   return steps.some((step) => !step.done) ? steps : null;
 }
 
 const STEP_NAMES: Record<Exclude<SetupStep, "bookingPage">, string> = {
   hours: "Öffnungszeiten",
   tables: "mindestens ein Tisch",
+  imprint: "ein Impressum (ein eigener Link oder die vollständigen Angaben für das Impressum von Platzeo)",
 };
 
 /**
  * Why the booking page cannot be switched on yet, or null when it can. One
  * rule for the last step of the first-steps guide and for the switch in the
  * booking-page editor: without opening hours or without a table the page
- * would show guests a calendar with no free time at all (decisions B19, B21).
- * Pure.
+ * would show guests a calendar with no free time at all (decisions B19, B21),
+ * and without an Impressum it would be a business offer without the
+ * provider's name (M-015, owner's decision of 2026-10-12). `hasImprint` is
+ * left out where only hours and tables count (lifting a lock). Pure.
  */
 export function goLiveProblem(
-  state: Pick<SetupState, "hasHours" | "hasTables">,
+  state: Pick<SetupState, "hasHours" | "hasTables"> & { hasImprint?: boolean },
 ): { missing: Array<Exclude<SetupStep, "bookingPage">>; message: string } | null {
   const missing: Array<Exclude<SetupStep, "bookingPage">> = [];
   if (!state.hasHours) missing.push("hours");
   if (!state.hasTables) missing.push("tables");
+  if (state.hasImprint === false) missing.push("imprint");
   if (missing.length === 0) return null;
-  const names = missing.map((step) => STEP_NAMES[step]).join(" und ");
+  const parts = missing.map((step) => STEP_NAMES[step]);
+  const names = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} und ${parts[parts.length - 1]}` : parts[0];
   return {
     missing,
     message: `Vor dem Einschalten ${missing.length === 1 ? "fehlt" : "fehlen"} noch: ${names}.`,
@@ -162,13 +182,16 @@ export async function loadSetupState(restaurantId: string): Promise<SetupState |
       hasContact: sql<boolean>`(btrim(coalesce(${restaurants.phone}, '')) <> '' or btrim(coalesce(${restaurants.email}, '')) <> '')`,
       hasImprintLink: sql<boolean>`(btrim(coalesce(${restaurants.impressumUrl}, '')) <> '')`,
       hasPrivacyLink: sql<boolean>`(btrim(coalesce(${restaurants.privacyUrl}, '')) <> '')`,
+      impressumUrl: restaurants.impressumUrl,
+      impressum: restaurants.impressum,
     })
     .from(restaurants)
     .where(and(eq(restaurants.id, restaurantId)))
     .limit(1);
   if (!row) return null;
+  const { impressumUrl, impressum, ...facts } = row;
   // The switch as it applies (see `bookingPageOn`).
-  const state = { ...row, bookingPageActive: bookingPageOn(row) };
+  const state = { ...facts, hasImprint: hasImprint({ impressumUrl, impressum }), bookingPageActive: bookingPageOn(row) };
   const steps = guideSteps(state);
   return { ...state, complete: steps === null, steps };
 }

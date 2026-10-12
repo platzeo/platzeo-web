@@ -18,6 +18,7 @@ import { SLUG_MAX_LENGTH, SLUG_MIN_LENGTH, isReservedSlug } from "@/app/api/sign
 import { activeRedirectsOf, recordSlugChange, slugHeldByRedirect } from "@/lib/slug-redirects";
 import { mayStorePicture } from "@/lib/restaurant-image";
 import { FOREIGN_IMAGE_MESSAGE } from "@/lib/own-image";
+import { compactImpressum, hasImprint } from "@/lib/legal/impressum";
 
 type RestaurantUpdate = z.infer<typeof restaurantUpdateSchema>;
 
@@ -79,6 +80,8 @@ const PERMISSION_BY_FIELD: Record<keyof RestaurantUpdate, RestaurantPermission> 
   // Legal links shown on the booking page; its editor saves them.
   impressumUrl: "settings.booking_page",
   privacyUrl: "settings.booking_page",
+  // The facts of the generated Impressum, saved by the same editor (M-015).
+  impressum: "settings.booking_page",
   newsletterEnabled: "settings.booking_page",
   newsletterLabel: "settings.booking_page",
   guestCountStyle: "settings.booking_page",
@@ -120,6 +123,7 @@ const AUDIT_WITHOUT_VALUES: ReadonlySet<string> = new Set<keyof RestaurantUpdate
   "ogDescription",
   "floorPlanElements",
   "tablePresets",
+  "impressum",
 ]);
 
 function slugTaken(): Response {
@@ -249,6 +253,8 @@ export async function PUT(request: NextRequest) {
   if (Object.keys(pictureErrors).length > 0) return validationError(pictureErrors);
 
   const updates: Record<string, unknown> = { updatedAt: new Date(), ...parsed.data };
+  // Empty fields are not stored; an emptied form clears the column.
+  if (parsed.data.impressum !== undefined) updates.impressum = compactImpressum(parsed.data.impressum);
 
   // Switching the booking page on is the same step as the last one of the
   // first-steps guide (POST /api/admin/setup), whichever screen it comes
@@ -257,7 +263,12 @@ export async function PUT(request: NextRequest) {
   const goesLive = parsed.data.bookingPageActive === true && !!before && !bookingPageOn(before);
   if (goesLive) {
     const setup = await loadSetupState(ctx.restaurantId);
-    const problem = setup ? goLiveProblem(setup) : null;
+    // An Impressum saved in the same request counts (M-015).
+    const imprint = hasImprint({
+      impressumUrl: parsed.data.impressumUrl !== undefined ? parsed.data.impressumUrl : before.impressumUrl,
+      impressum: parsed.data.impressum !== undefined ? updates.impressum : before.impressum,
+    });
+    const problem = setup ? goLiveProblem({ ...setup, hasImprint: imprint }) : null;
     if (problem) {
       const message = `${problem.message} Bitte holen Sie das zuerst nach und schalten Sie die Buchungsseite dann ein.`;
       return apiError("SETUP_INCOMPLETE", {

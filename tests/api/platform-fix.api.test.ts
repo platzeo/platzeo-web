@@ -25,6 +25,7 @@ import { uniqueEmail, uniqueSlug } from "../helpers/env";
 import { auditMark, auditSince } from "../helpers/events";
 import { createPlatformAdmin, createRestaurant, createUser, type TestUser } from "../helpers/fixtures";
 import { request, tenantRequest, type CookieJar, type TestResponse } from "../helpers/http";
+import { COMPLETE_IMPRESSUM } from "../helpers/impressum";
 import { mailLink, toTestUrl, waitForMail } from "../helpers/mailpit";
 import { enterRestaurant } from "../helpers/roles";
 
@@ -75,6 +76,7 @@ async function goLiveAsOwner(jar: CookieJar, slug: string, label: string) {
   expect(guide.steps, label).toEqual([
     { id: "hours", done: false },
     { id: "tables", done: false },
+    { id: "imprint", done: false }, // M-015: an Impressum is a step
     { id: "bookingPage", done: false },
   ]);
   // The booking-page editor reads the switch from here: off.
@@ -100,6 +102,8 @@ async function goLiveAsOwner(jar: CookieJar, slug: string, label: string) {
   // Hours and a table alone change nothing for guests.
   expect(await rowBySlug(slug), label).toMatchObject({ status: "setup", bookingPageActive: false });
   expect((await guestBooks(slug)).status, label).toBe(403);
+  // M-015: going live needs an Impressum, saved the way the editor saves it.
+  expect((await request("/api/admin/restaurant", { method: "PUT", jar, json: { impressum: COMPLETE_IMPRESSUM } })).status, label).toBe(200);
 
   const live = await request("/api/admin/setup", { method: "POST", jar, json: { bookingPageActive: true } });
   expect(live.status, label + live.body).toBe(200);
@@ -256,7 +260,7 @@ describe("every way a restaurant comes into being goes live the same way", () =>
     await db.insert(schema.shifts).values({ restaurantId: legacy.id, dayOfWeek: 0, name: "Abend", startTime: "17:00", endTime: "22:00" });
     await db.insert(schema.tables).values({ restaurantId: legacy.id, name: "T1", minCapacity: 2, maxCapacity: 4 });
     // The editor's switch is the same step as the guide's.
-    const on = await request("/api/admin/restaurant", { method: "PUT", jar, json: { bookingPageActive: true } });
+    const on = await request("/api/admin/restaurant", { method: "PUT", jar, json: { bookingPageActive: true, impressumUrl: "https://alt.example/impressum" } });
     expect(on.status, on.body).toBe(200);
     expect(await row(legacy.id)).toMatchObject({ status: "active", bookingPageActive: true });
   });

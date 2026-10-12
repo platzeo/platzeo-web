@@ -27,7 +27,7 @@ const LINK = "font-medium text-[var(--color-primary)] hover:underline";
 const PRIMARY_ACTION =
   "gradient-primary inline-flex h-9 items-center justify-center gap-1.5 rounded-[6px] px-3.5 text-sm font-medium text-[var(--color-on-primary)] hover:opacity-90 active:opacity-80 disabled:opacity-60 cursor-pointer max-sm:h-11 pointer-coarse:h-11";
 
-/** The guide's steps: the three of setup.ts, plus the address of a signup. */
+/** The guide's steps: the four of setup.ts, plus the address of a signup. */
 type GuideStepId = SetupStep | "email";
 
 type State = SetupState & {
@@ -63,6 +63,12 @@ const STEP_TEXT: Record<GuideStepId, { name: string; open: string; done: string;
     done: "Tische sind angelegt",
     why: "Reservierungen werden Ihren Tischen zugeordnet. Für den Anfang genügt einer.",
   },
+  imprint: {
+    name: "Impressum",
+    open: "Impressum eintragen",
+    done: "Ein Impressum ist eingetragen",
+    why: "Gäste müssen sehen können, wer die Buchungsseite anbietet. Tragen Sie den Link zu Ihrem eigenen Impressum ein oder die Angaben, aus denen Platzeo Ihr Impressum erstellt.",
+  },
   bookingPage: {
     name: "Buchungsseite",
     open: "Buchungsseite einschalten",
@@ -76,6 +82,7 @@ const STEP_TEXT: Record<GuideStepId, { name: string; open: string; done: string;
 const STEP_HREF: Record<Exclude<GuideStepId, "email">, { open: string; done: string }> = {
   hours: { open: "/admin/settings?tab=hours", done: "/admin/settings?tab=hours" },
   tables: { open: "/admin/settings/tables?new=1", done: "/admin/settings/tables" },
+  imprint: { open: "/admin/booking-page?tab=content&field=impressum-legal-name", done: "/admin/booking-page?tab=content&field=impressum-url" },
   bookingPage: { open: "/admin/booking-page", done: "/admin/booking-page" },
 };
 
@@ -191,6 +198,7 @@ export function SetupGuide() {
     if (before.emailVerified === false && state.emailVerified !== false) ticked.push("email");
     if (!before.hasHours && state.hasHours) ticked.push("hours");
     if (!before.hasTables && state.hasTables) ticked.push("tables");
+    if (!before.hasImprint && state.hasImprint) ticked.push("imprint");
     if (!before.bookingPageActive && state.bookingPageActive) ticked.push("bookingPage");
     if (ticked.length > 0) {
       setJustDone((done) => new Set([...done, ...ticked]));
@@ -210,8 +218,12 @@ export function SetupGuide() {
 
   if (finished) return <Finished state={finished} />;
 
+  // A restaurant that went live before an Impressum was needed stays live;
+  // it is asked for one here (M-015). Not hidden with the guide.
+  const imprintNotice =
+    state && (state.status === "active" || state.status === "trial") && !state.hasImprint ? <ImprintNotice /> : null;
   const steps = state?.steps ?? null;
-  if (!state || !steps || hidden) return null;
+  if (!state || !steps || hidden) return imprintNotice;
 
   const awaitsEmail = state.emailVerified === false;
   const list: Array<{ id: GuideStepId; done: boolean }> = [
@@ -219,9 +231,11 @@ export function SetupGuide() {
     ...steps,
   ];
   const openCount = list.filter((s) => !s.done).length;
-  const prerequisitesDone = state.hasHours && state.hasTables;
-  const legalMissing = missingLegalLinks(state);
-  const legalPlural = !state.hasImprintLink && !state.hasPrivacyLink;
+  // The Impressum is a step of its own for a restaurant in setup only.
+  const imprintDone = state.hasImprint || state.status !== "setup";
+  const prerequisitesDone = state.hasHours && state.hasTables && imprintDone;
+  const legalMissing = missingLegalLinks({ hasImprintLink: state.hasImprint, hasPrivacyLink: state.hasPrivacyLink });
+  const legalPlural = !state.hasImprint && !state.hasPrivacyLink;
   // The step to do next. The switch waits for the others, so while it does,
   // the next one is the first open step that can be done now.
   const current = list.find((s) => !s.done && (s.id !== "bookingPage" || (prerequisitesDone && !awaitsEmail)))?.id;
@@ -309,10 +323,10 @@ export function SetupGuide() {
   function waitsFor(id: GuideStepId): string | null {
     if (id !== "bookingPage") return null;
     if (!prerequisitesDone && awaitsEmail) {
-      return "Möglich, sobald Öffnungszeiten und Tische eingetragen sind und Sie Ihre E-Mail-Adresse bestätigt haben.";
+      return "Möglich, sobald Öffnungszeiten, Tische und ein Impressum eingetragen sind und Sie Ihre E-Mail-Adresse bestätigt haben.";
     }
     if (awaitsEmail) return "Möglich, sobald Sie Ihre E-Mail-Adresse mit dem Link aus unserer E-Mail bestätigt haben.";
-    if (!prerequisitesDone) return "Möglich, sobald Öffnungszeiten und Tische eingetragen sind.";
+    if (!prerequisitesDone) return "Möglich, sobald Öffnungszeiten, Tische und ein Impressum eingetragen sind.";
     return null;
   }
 
@@ -400,6 +414,8 @@ export function SetupGuide() {
   const doneCount = list.length - openCount;
 
   return (
+    <>
+    {imprintNotice}
     <section
       aria-labelledby="setup-guide-heading"
       data-testid="setup-guide"
@@ -516,6 +532,31 @@ export function SetupGuide() {
         )}
       </div>
     </section>
+    </>
+  );
+}
+
+/**
+ * For a restaurant that is in operation without an Impressum (it went live
+ * before one was needed, or the link and the facts were removed since): it
+ * stays online, and this asks for the Impressum above every admin page.
+ */
+function ImprintNotice() {
+  return (
+    <div
+      role="status"
+      data-testid="imprint-notice"
+      className="flex-shrink-0 border-b border-[var(--color-surface-container)] bg-[var(--color-surface-container-low)] px-4 py-3 text-sm leading-snug text-[var(--color-on-surface)] sm:px-8"
+    >
+      <p className="max-w-3xl">
+        Ihre Buchungsseite hat noch kein Impressum. Gäste müssen sehen können, wer die Seite anbietet: Tragen Sie den
+        Link zu Ihrem eigenen Impressum ein oder die Angaben, aus denen Platzeo es erstellt. Ohne Impressum lässt sich
+        die Buchungsseite nicht wieder einschalten, wenn sie einmal ausgeschaltet ist.{" "}
+        <Link href="/admin/booking-page?tab=content&field=impressum-legal-name" className={LINK}>
+          Impressum eintragen
+        </Link>
+      </p>
+    </div>
   );
 }
 
@@ -637,8 +678,8 @@ function Recommended({
   legalPlural: boolean;
 }) {
   if (state.hasContact && !legalMissing) return null;
-  // The field to start with: the first of the two links that is missing.
-  const legalField = !state.hasImprintLink ? "impressum-url" : "datenschutz-url";
+  // The field to start with: the first of the two that is missing.
+  const legalField = !state.hasImprint ? "impressum-url" : "datenschutz-url";
   return (
     <div className="mt-4 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
       <p>Empfohlen, aber kein Muss für den Start:</p>
@@ -666,8 +707,8 @@ function Recommended({
 
 /** Shown once the last step is done, until the person moves on. */
 function Finished({ state }: { state: State }) {
-  const legalMissing = missingLegalLinks(state);
-  const legalPlural = !state.hasImprintLink && !state.hasPrivacyLink;
+  const legalMissing = missingLegalLinks({ hasImprintLink: state.hasImprint, hasPrivacyLink: state.hasPrivacyLink });
+  const legalPlural = !state.hasImprint && !state.hasPrivacyLink;
   return (
     <div
       role="status"
@@ -702,7 +743,7 @@ function Finished({ state }: { state: State }) {
             {" "}
             Auf der Seite {legalPlural ? "fehlen" : "fehlt"} noch {legalMissing}:{" "}
             <Link
-              href={`/admin/booking-page?tab=content&field=${!state.hasImprintLink ? "impressum-url" : "datenschutz-url"}`}
+              href={`/admin/booking-page?tab=content&field=${!state.hasImprint ? "impressum-url" : "datenschutz-url"}`}
               className={LINK}
             >
               unter Buchungsseite, „Inhalte &amp; Texte“ eintragen

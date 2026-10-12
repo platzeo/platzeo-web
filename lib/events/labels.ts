@@ -104,6 +104,7 @@ export const FIELD_LABELS: Record<string, string> = {
   termsUrl: "AGB-Link",
   impressumUrl: "Impressum-Link",
   privacyUrl: "Datenschutz-Link",
+  impressum: "Angaben für das Impressum",
   newsletterEnabled: "Newsletter-Abfrage",
   newsletterLabel: "Newsletter-Text",
   guestCountStyle: "Auswahl Personenzahl",

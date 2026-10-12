@@ -190,7 +190,7 @@ test("a notice does not stay over the buttons of the next dialog (V2A-503)", asy
   await expect(closeNotice).toHaveCount(0);
 });
 
-test("the first-steps guide asks for Impressum and Datenschutz without blocking the switch (S2GP-1)", async ({ page, context }) => {
+test("the first-steps guide asks for an Impressum before the switch and for Datenschutz without blocking it (S2GP-1, M-015)", async ({ page, context }) => {
   const org = await createOrganisation("Wirtshaus Neu GmbH");
   const home = await createOwnedRestaurant({ orgId: org.id, status: "setup", bookingPageActive: false });
   await loginAs(context, home.owner.email, home.owner.password);
@@ -198,13 +198,15 @@ test("the first-steps guide asks for Impressum and Datenschutz without blocking 
   await page.goto("/admin/dashboard");
   const guide = page.getByTestId("setup-guide");
   const hint = guide.getByTestId("setup-guide-legal");
-  await expect(hint).toContainText("fehlen noch die Links zu Ihrem Impressum und Ihrer Datenschutzerklärung");
-  await expect(hint.getByRole("link", { name: /Buchungsseite/ })).toHaveAttribute(
+  // M-015: the Impressum is a step of its own, the one to do next.
+  await expect(guide.locator('[data-step="imprint"]')).toHaveAttribute("data-done", "false");
+  await expect(guide.getByRole("link", { name: "Impressum eintragen" })).toHaveAttribute(
     "href",
-    "/admin/booking-page?tab=content&field=impressum-url",
+    "/admin/booking-page?tab=content&field=impressum-legal-name",
   );
+  await expect(guide.getByRole("button", { name: "Buchungsseite einschalten" })).toHaveCount(0);
 
-  // One of the two entered: the sentence names the other.
+  // The Impressum link entered: the step is done, the sentence names the other link.
   await db
     .update(schema.restaurants)
     .set({ impressumUrl: "https://wirtshaus.example/impressum" })

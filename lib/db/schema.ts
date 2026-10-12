@@ -20,6 +20,7 @@ import {
   check,
 } from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
+import type { ImpressumData } from "../legal/impressum";
 
 // ─── Enums ──────────────────────────────────────────────────────────
 
@@ -277,6 +278,9 @@ export const restaurants = pgTable(
     // Legal footer (booking page + embed)
     impressumUrl: text("impressum_url"),
     privacyUrl: text("privacy_url"),
+    // Facts of the Impressum Platzeo generates when impressumUrl is empty
+    // (lib/legal/impressum.ts, migration 0072).
+    impressum: jsonb("impressum").$type<ImpressumData>(),
     newsletterEnabled: boolean("newsletter_enabled").notNull().default(false),
     newsletterLabel: text("newsletter_label"),
     guestCountStyle: varchar("guest_count_style", { length: 10 }).default("buttons"),

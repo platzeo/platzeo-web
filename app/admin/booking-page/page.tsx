@@ -32,6 +32,7 @@ import { ActivitiesSection } from "@/components/booking/activities-section";
 import { EventsList } from "@/components/booking/events-list";
 import type { BookingPreviewStep, BookingPreviewDoneVariant } from "@/components/booking/booking-form";
 import { PreviewFrame, type PreviewWidth } from "./preview-frame";
+import { ImpressumFields, LegalLinksNote } from "@/components/admin/impressum-fields";
 
 // Each tab with the settings it holds. One "Speichern" saves every pending
 // edit, whatever tab it was made on; the keys say where an edit or an error
@@ -45,7 +46,7 @@ const TABS = [
   {
     id: "content",
     label: "Inhalte & Texte",
-    keys: ["pageTitle", "welcomeText", "formHeading", "stepLabels", "confirmationMsg", "pendingMsg", "footerText", "impressumUrl", "privacyUrl", "bookingLanguage"],
+    keys: ["pageTitle", "welcomeText", "formHeading", "stepLabels", "confirmationMsg", "pendingMsg", "footerText", "impressumUrl", "privacyUrl", "impressum", "bookingLanguage"],
   },
   {
     id: "fields",
@@ -80,6 +81,7 @@ const FIELD_LABELS: Record<string, string> = {
   footerText: "Footer-Text",
   impressumUrl: "Impressum-URL",
   privacyUrl: "Datenschutz-URL",
+  impressum: "Angaben für das Impressum",
   bookingLanguage: "Sprache",
   occasionOptions: "Anlass-Optionen",
   termsUrl: "AGB-URL",
@@ -867,17 +869,8 @@ function BookingPageEditor() {
                   <p className="text-xs text-[var(--color-on-surface-variant)]">
                     Die Links erscheinen im Footer der Buchungsseite und des Embeds, der Datenschutz-Link zusätzlich unter den Formularen. Bitte die vollständige Adresse mit <code>https://</code> eintragen.
                   </p>
-                  {(!r.impressumUrl || !r.privacyUrl) && (
-                    <p className="text-sm text-[var(--color-on-surface)]">
-                      {!r.impressumUrl && !r.privacyUrl
-                        ? "Impressum und Datenschutzerklärung sind noch nicht verlinkt."
-                        : !r.impressumUrl
-                          ? "Das Impressum ist noch nicht verlinkt."
-                          : "Die Datenschutzerklärung ist noch nicht verlinkt."}{" "}
-                      Die Buchungsseite ist Ihr Angebot: Für beides sind Sie als Betreiber verantwortlich.
-                      {!r.privacyUrl && " Solange der Datenschutz-Link fehlt, nennen die Formulare Ihr Restaurant als Empfänger der Angaben und verweisen auf die Datenschutzhinweise von Platzeo."}
-                    </p>
-                  )}
+                  <LegalLinksNote draft={r} />
+                  <ImpressumFields draft={r} saved={restaurant} onChange={(impressum) => setField("impressum", impressum)} error={fieldErrors.impressum} />
                 </div>
 
                 <Select

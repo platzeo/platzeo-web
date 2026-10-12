@@ -6,7 +6,14 @@
 // its guests are told that Platzeo runs the form on the restaurant's behalf
 // and are given Platzeo's notice, which describes exactly this processing.
 // Nothing here speaks for the restaurant beyond those two facts.
+//
+// A third case exists only while the generated privacy notice is switched
+// on (lib/legal/links.ts, off until the owner approves its text): a
+// restaurant without its own link gets the notice Platzeo generates for it.
+// The sentence then still says that Platzeo processes on the restaurant's
+// behalf, and links that notice instead of Platzeo's own.
 import { rootOrigin } from "@/lib/restaurant-url";
+import { isGeneratedPrivacyUrl } from "@/lib/legal/links";
 
 export type PrivacyNotePurpose = "reservation" | "signup" | "booking";
 
@@ -21,6 +28,7 @@ const TEXT = {
     privacy: "Datenschutz",
     processor: "Platzeo stellt dieses Formular bereit und verarbeitet die Angaben im Auftrag des Restaurants:",
     processorLink: "Datenschutzhinweise von Platzeo",
+    generatedLink: "Datenschutzhinweise",
   },
   en: {
     fallbackName: "the restaurant",
@@ -32,6 +40,7 @@ const TEXT = {
     privacy: "Privacy policy",
     processor: "Platzeo provides this form and processes your details on the restaurant's behalf:",
     processorLink: "Platzeo's privacy notice (in German)",
+    generatedLink: "Privacy notice",
   },
 } as const;
 
@@ -55,12 +64,26 @@ export function PrivacyNote({
 }) {
   const t = TEXT[lang === "en" ? "en" : "de"];
   const name = restaurantName?.trim() || t.fallbackName;
-  const own = usablePrivacyUrl(privacyUrl);
+  const link = usablePrivacyUrl(privacyUrl);
+  // The notice Platzeo generated for the restaurant is not the restaurant's
+  // own policy: the sentence keeps saying who runs the form.
+  const generated = link && isGeneratedPrivacyUrl(link) ? link : null;
+  const own = generated ? null : link;
   const linkClass = "underline hover:text-[var(--color-on-surface)]";
   return (
-    <p className={`${className} [overflow-wrap:anywhere]`} data-privacy-note={own ? "restaurant" : "platzeo"}>
+    <p
+      className={`${className} [overflow-wrap:anywhere]`}
+      data-privacy-note={own ? "restaurant" : generated ? "generated" : "platzeo"}
+    >
       {t.note[purpose](name)}{" "}
-      {own ? (
+      {generated ? (
+        <>
+          {t.processor}{" "}
+          <a href={generated} target="_blank" rel="noopener noreferrer" className={linkClass}>
+            {t.generatedLink}
+          </a>
+        </>
+      ) : own ? (
         <a href={own} target="_blank" rel="noopener noreferrer" className={linkClass}>
           {t.privacy}
         </a>

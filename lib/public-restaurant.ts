@@ -6,6 +6,7 @@ import { restaurantIsLive } from "@/lib/availability";
 import { loadBookingGate } from "@/lib/billing/gate";
 import { withCustomFieldIds } from "@/lib/booking-fields";
 import { restaurantImagePath } from "@/lib/restaurant-image";
+import { guestLegalLinks } from "@/lib/legal/links";
 
 /**
  * Public, guest-visible view of a restaurant: what the booking page, the
@@ -83,6 +84,8 @@ export async function loadPublicRestaurant(slug: string) {
       ogTitle: restaurants.ogTitle,
       ogDescription: restaurants.ogDescription,
       ogImageUrl: restaurants.ogImageUrl,
+      // Only for the legal links below (M-015); never part of the payload.
+      impressum: restaurants.impressum,
       // Only for the booking gate below; never part of the public payload.
       status: restaurants.status,
       overPlanLimit: restaurants.overPlanLimit,
@@ -98,9 +101,10 @@ export async function loadPublicRestaurant(slug: string) {
   // ended subscription, the restaurant limit, a used-up quota). The reason is
   // deliberately not part of the payload.
   const gate = await loadBookingGate(restaurant);
-  const { status: _status, overPlanLimit: _overPlanLimit, ...publicFields } = restaurant;
+  const { status: _status, overPlanLimit: _overPlanLimit, impressum: _impressum, ...publicFields } = restaurant;
   void _status;
   void _overPlanLimit;
+  void _impressum;
   const ownSwitchOff = restaurant.bookingPageActive === false;
   // A restaurant nobody has set up yet offers nothing, whatever the gate
   // says: it has no hours and no tables, and the form would only tell the
@@ -136,6 +140,10 @@ export async function loadPublicRestaurant(slug: string) {
 
   return {
     ...publicFields,
+    // The restaurant's own Impressum and privacy links, else the pages
+    // Platzeo generates for it where they exist (lib/legal/links.ts). Every
+    // guest page and the embed read the two links from here.
+    ...guestLegalLinks(restaurant),
     // Images of this app only. An address of another server that was stored
     // before the API refused it is "no image" for every guest page, the
     // Open Graph tags and the public API: a guest's browser never fetches

@@ -7,6 +7,7 @@ import { TEST_ORIGIN, uniqueEmail, uniqueSlug } from "../helpers/env";
 import { auditOf } from "../helpers/events";
 import { request, tenantRequest } from "../helpers/http";
 import { clearInbox, mailLink, toTestUrl, waitForMail, type Mail } from "../helpers/mailpit";
+import { giveImpressum } from "../helpers/impressum";
 
 const PASSWORD = "Sicheres-Passwort-2026";
 
@@ -153,6 +154,7 @@ describe("signup to a live booking page", () => {
       steps: [
         { id: "hours", done: false },
         { id: "tables", done: false },
+        { id: "imprint", done: false }, // M-015: an Impressum is a step
         { id: "bookingPage", done: false },
       ],
     });
@@ -163,8 +165,8 @@ describe("signup to a live booking page", () => {
       await request("/api/admin/setup", { method: "POST", jar, json: { bookingPageActive: true } }),
     ]) {
       expect(res.status, res.body).toBe(409);
-      expect(res.json()).toMatchObject({ code: "SETUP_INCOMPLETE", missing: ["hours", "tables"] });
-      expect(res.json<{ error: string }>().error).toContain("Öffnungszeiten und mindestens ein Tisch");
+      expect(res.json()).toMatchObject({ code: "SETUP_INCOMPLETE", missing: ["hours", "tables", "imprint"] });
+      expect(res.json<{ error: string }>().error).toContain("Öffnungszeiten, mindestens ein Tisch und ein Impressum");
     }
 
     await db.insert(schema.shifts).values({
@@ -176,8 +178,8 @@ describe("signup to a live booking page", () => {
     });
     const oneLeft = await request("/api/admin/restaurant", { method: "PUT", jar, json: { bookingPageActive: true } });
     expect(oneLeft.status, oneLeft.body).toBe(409);
-    expect(oneLeft.json()).toMatchObject({ code: "SETUP_INCOMPLETE", missing: ["tables"] });
-    expect(oneLeft.json<{ errors: Record<string, string> }>().errors.bookingPageActive).toContain("fehlt noch: mindestens ein Tisch");
+    expect(oneLeft.json()).toMatchObject({ code: "SETUP_INCOMPLETE", missing: ["tables", "imprint"] });
+    expect(oneLeft.json<{ errors: Record<string, string> }>().errors.bookingPageActive).toContain("fehlen noch: mindestens ein Tisch und ein Impressum");
 
     // Other settings are saved as before while the page is off.
     const other = await request("/api/admin/restaurant", { method: "PUT", jar, json: { maxPartySize: 10 } });
@@ -189,6 +191,7 @@ describe("signup to a live booking page", () => {
   it("refuses to go live while the address is not confirmed", async () => {
     const jar = await login(body.email, PASSWORD);
     await db.insert(schema.tables).values({ restaurantId: created.restaurantId, name: "T1", minCapacity: 1, maxCapacity: 4 });
+    await giveImpressum(created.restaurantId);
 
     for (const res of [
       await request("/api/admin/restaurant", { method: "PUT", jar, json: { bookingPageActive: true } }),
