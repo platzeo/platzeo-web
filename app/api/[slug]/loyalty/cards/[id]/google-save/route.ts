@@ -80,11 +80,15 @@ export async function GET(_req: Request, { params }: Params) {
  * used or expired token: 409 and a fresh `token`, so the next tap works.
  * When the card cannot go to Google at all (unknown, blocked, no
  * credentials): `{ page }`, the GET address, whose page says why. When the
- * send fails: 502 and a sentence in `error`.
+ * send fails: 502, a sentence in `error` and a fresh `token`, because the
+ * failed send used up the one posted and the sentence invites another tap
+ * (S3CK-02).
  */
 export async function POST(req: Request, { params }: Params) {
   const { slug, id } = await params;
   let lang = "de";
+  // Set once the posted token is spent: a failed send answers a fresh one.
+  let spentFor: string | null = null;
   try {
     const loaded = await loadWalletCard(slug, id);
     lang = loaded.lang;
@@ -116,6 +120,7 @@ export async function POST(req: Request, { params }: Params) {
         { status: 409, headers: NO_STORE },
       );
     }
+    spentFor = card.id;
 
     await syncGoogleWallet(card.id);
 
@@ -131,21 +136,27 @@ export async function POST(req: Request, { params }: Params) {
       .limit(1);
 
     if (!fresh?.googleObjectId || !freshProgram?.googleClassId) {
-      return sendFailed(lang);
+      return sendFailed(lang, spentFor);
     }
 
     const url = await buildSaveUrl(fresh.googleObjectId, freshProgram.googleClassId);
     return Response.json({ url }, { headers: NO_STORE });
   } catch (err) {
     console.error("[google-save] failed:", err);
-    return sendFailed(lang);
+    return sendFailed(lang, spentFor);
   }
 }
 
-function sendFailed(lang: string): Response {
+/**
+ * 502 with a sentence. When the post's token was used up before the send
+ * failed, the answer carries a fresh one, so the guest's next tap tries
+ * again instead of being told the button had expired.
+ */
+function sendFailed(lang: string, cardId: string | null): Response {
   const t = getLoyaltyStrings(lang);
+  const token = cardId ? issueGoogleSaveToken(cardId) : null;
   return Response.json(
-    { error: `${t.walletFailedTitle("Google Wallet")}. ${t.walletFailedBody}` },
+    { error: `${t.walletFailedTitle("Google Wallet")}. ${t.walletFailedBody}`, ...(token ? { token } : {}) },
     { status: 502, headers: NO_STORE },
   );
 }

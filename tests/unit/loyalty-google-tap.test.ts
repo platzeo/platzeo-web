@@ -291,4 +291,30 @@ describe("Google Wallet only on the guest's tap (MF-01)", () => {
     expect(third.status).toBe(200);
     expect(google.upsertLoyaltyObject).toHaveBeenCalledTimes(2);
   });
+
+  it("lets the next tap retry at once after Google failed (S3CK-02)", async () => {
+    answerTap();
+    google.upsertLoyaltyObject.mockRejectedValueOnce(new Error("Google answered 500"));
+    const token = issueGoogleSaveToken("card-1")!;
+    const failed = await tap(token);
+    expect(failed.status).toBe(502);
+    const body = await failed.json();
+    expect(body.error).toMatch(/konnte nicht erstellt werden/);
+    // The failed send used up the posted token; the answer brings a new one.
+    expect(typeof body.token).toBe("string");
+    expect(body.token).not.toBe(token);
+    expect(google.upsertLoyaltyObject).toHaveBeenCalledTimes(1);
+
+    // The next tap posts that token and tries again, instead of a 409.
+    fake.reset();
+    answerTap();
+    const retried = await tap(body.token);
+    expect(retried.status).toBe(200);
+    expect(await retried.json()).toEqual({ url: "https://pay.google.com/gp/v/save/signed-jwt" });
+    expect(google.upsertLoyaltyObject).toHaveBeenCalledTimes(2);
+
+    // Both button scripts keep a token that comes with an error.
+    const page = await (await open(base)).text();
+    expect(page).toMatch(/if \(body\.token\) c\.token = body\.token;\s*say\(body\.error/);
+  });
 });

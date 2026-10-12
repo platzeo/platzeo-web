@@ -47,12 +47,10 @@ export function GoogleWalletButton({
         window.location.assign(body.page);
         return;
       }
-      if (body.token) {
-        setToken(body.token);
-        setNote(tapAgain);
-      } else {
-        setNote(body.error || offline);
-      }
+      // 409 (used token) and 502 (failed send) both carry a fresh token,
+      // so the next tap goes through (S3CK-02).
+      if (body.token) setToken(body.token);
+      setNote(body.error || (body.token ? tapAgain : offline));
     } catch {
       setNote(offline);
     }

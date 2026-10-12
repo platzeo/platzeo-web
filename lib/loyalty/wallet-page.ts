@@ -140,8 +140,10 @@ function postButton(
         return res.json().catch(function () { return {}; }).then(function (body) {
           if (res.ok && body.url) { window.location.assign(body.url); return; }
           if (body.page) { window.location.assign(body.page); return; }
-          if (body.token) { c.token = body.token; say(c.tapAgain); return; }
-          say(body.error || c.offline);
+          // 409 (used token) and 502 (failed send) both carry a fresh token,
+          // so the next tap goes through (S3CK-02).
+          if (body.token) c.token = body.token;
+          say(body.error || (body.token ? c.tapAgain : c.offline));
         });
       }).catch(function () { say(c.offline); });
     });
