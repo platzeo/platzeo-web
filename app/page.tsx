@@ -5,8 +5,17 @@ import { MarketingFooter } from "@/components/marketing/footer";
 import { SkipLink } from "@/components/marketing/page-shell";
 import { DEMO_NAME, DEMO_SLUG, marketingMetadata } from "@/components/marketing/site";
 import { restaurantOrigin, rootOrigin } from "@/lib/restaurant-url";
-import { PLAN_LIST, RESERVATION_PACK, TRIAL_DAYS } from "@/lib/billing/plans";
 import {
+  PLAN_LIST,
+  PRIORITY_SUPPORT_PLAN,
+  RESERVATION_PACK,
+  SUPPORT_REPLY_PRIORITY,
+  TRIAL_DAYS,
+  VAT_INCLUDED,
+} from "@/lib/billing/plans";
+import {
+  FOUNDING_PARTNER_EMAIL,
+  FOUNDING_PARTNER_OFFER,
   LOYALTY_PRICE,
   MAX_RESTAURANTS,
   PACK_PRICE,
@@ -123,18 +132,22 @@ function Hero() {
   );
 }
 
-/* ─── Beta ─────────────────────────────────────────────────────── */
-function Beta() {
+/* ─── Founding partners ────────────────────────────────────────── */
+// The offer for new restaurants is the founding-partner discount (owner's
+// decision W-020 / M-019). The wording lives in lib/billing/plan-texts.ts.
+function FoundingPartners() {
   return (
     <section className="marketing-gutter grid grid-cols-1 items-start gap-x-8 gap-y-3.5 pb-[72px] pt-16 lg:grid-cols-3 lg:pb-[120px] lg:pt-[104px]">
-      <h2 className={headingClass}>In der Beta dauerhaft kostenlos.</h2>
+      <h2 className={headingClass}>Gründungspartner zahlen dauerhaft weniger.</h2>
       <div className="flex flex-col items-start gap-3 lg:col-span-2 lg:gap-5">
         <p className="max-w-[640px] lg:text-xl lg:leading-[1.55]">
-          platzeo.de ist in der Beta-Phase. Wir suchen Restaurants, die es als
-          Erste einsetzen. Beta-Tester nutzen die gesamte Software dauerhaft
-          kostenlos und gestalten mit, was als Nächstes gebaut wird.
+          platzeo.de ist neu, und wir suchen Restaurants, die es als Erste
+          einsetzen und mitgestalten, was als Nächstes gebaut wird.{" "}
+          {FOUNDING_PARTNER_OFFER}
         </p>
-        <ArrowLink href="/signup">Als Beta-Tester bewerben</ArrowLink>
+        <ArrowLink href={`mailto:${FOUNDING_PARTNER_EMAIL}?subject=Gr%C3%BCndungspartner`}>
+          Als Gründungspartner bewerben
+        </ArrowLink>
       </div>
     </section>
   );
@@ -367,11 +380,12 @@ const plans = PLAN_LIST.map((plan) => ({
   name: plan.name,
   price: euroAmount(plan.priceCents),
   restaurants: restaurantsText(plan),
-  // Prioritised support is what the plan without a quota adds.
-  reservations:
-    plan.reservationQuota == null
-      ? `${quotaText(plan)}, priorisierter Support`
-      : quotaText(plan),
+  reservations: quotaText(plan),
+  // Prioritised support: an answer within one working day (BU-020).
+  support:
+    plan.id === PRIORITY_SUPPORT_PLAN
+      ? `priorisierter Support, Antwort ${SUPPORT_REPLY_PRIORITY}`
+      : null,
 }));
 
 function Pricing() {
@@ -388,7 +402,7 @@ function Pricing() {
       </div>
 
       <div className="grid grid-cols-1 gap-x-8 gap-y-10 sm:grid-cols-3">
-        {plans.map(({ name, price, restaurants, reservations }) => (
+        {plans.map(({ name, price, restaurants, reservations, support }) => (
           <div key={name} className="flex flex-col gap-1 lg:gap-1.5">
             <h3 className="text-[1.1875rem] font-bold text-[var(--color-primary)] lg:text-xl">
               {name}
@@ -397,11 +411,17 @@ function Pricing() {
               {price}&nbsp;€
             </p>
             <p className="mt-1.5">
-              pro Monat
+              pro Monat, {VAT_INCLUDED}
               <br />
               {restaurants}
               <br />
               {reservations}
+              {support && (
+                <>
+                  <br />
+                  {support}
+                </>
+              )}
             </p>
           </div>
         ))}
@@ -417,7 +437,8 @@ function Pricing() {
           <p className="max-w-[640px]">
             Dazu buchbar: das Treueprogramm für {LOYALTY_PRICE} im Monat und
             zusätzliche Reservierungen für {PACK_PRICE} pro{" "}
-            {RESERVATION_PACK.size}, einmalig und ohne Ablauf.
+            {RESERVATION_PACK.size}, einmalig und ohne Ablauf. Alle Preise
+            {VAT_INCLUDED}
           </p>
         </div>
         <div className="flex flex-col gap-3 lg:items-start">
@@ -488,7 +509,7 @@ export default function HomePage() {
       <MarketingNav overlay />
       <main id="inhalt" tabIndex={-1} className="outline-none">
         <Hero />
-        <Beta />
+        <FoundingPartners />
         <BookingPage />
         <Features />
         <HowItWorks />

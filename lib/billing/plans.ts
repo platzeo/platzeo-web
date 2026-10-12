@@ -1,6 +1,7 @@
 /**
  * The plans, in one place. `app/preise/page.tsx` is the spec; every number a
- * page, a mail or a check needs about a plan comes from here.
+ * page, a mail or a check needs about a plan comes from here. Prices are
+ * gross (VAT included, see VAT_INCLUDED).
  *
  * No imports on purpose: client components may use this file.
  */
@@ -137,6 +138,25 @@ export const RESERVATION_PACK = {
   lookupKey: "pack_reservations_50",
   priceEnv: "STRIPE_PRICE_PACK_RESERVATIONS",
 } as const;
+
+// ── VAT and support ──────────────────────────────────────────────────
+
+/**
+ * Every price above is a gross price: it includes German VAT (owner's
+ * decision M-024, 2026-10-12). Stripe prices are created with
+ * tax_behavior "inclusive" (scripts/stripe-setup.mjs).
+ */
+export const VAT_PERCENT = 19;
+/** "inkl. 19 % USt." (non-breaking space before the per cent sign). */
+export const VAT_INCLUDED = `inkl. ${VAT_PERCENT} % USt.`;
+/** The short form inside a sentence. */
+export const VAT_INCLUDED_SHORT = "inkl. USt.";
+
+/** The plan with prioritised support (decision BU-020, 2026-10-12). */
+export const PRIORITY_SUPPORT_PLAN: PlanId = "kette";
+/** How fast support answers: on the priority plan, and on every other plan or in the trial. */
+export const SUPPORT_REPLY_PRIORITY = "innerhalb eines Werktags";
+export const SUPPORT_REPLY_STANDARD = "innerhalb von drei Werktagen";
 
 /** "8 €" / "8,50 €" for German UI and mails. */
 export function formatEur(cents: number): string {

@@ -8,6 +8,12 @@ import {
 } from "@/components/marketing/page-shell";
 import { marketingMetadata } from "@/components/marketing/site";
 import { getPublishedDocTree } from "@/lib/docs";
+import {
+  PLANS,
+  PRIORITY_SUPPORT_PLAN,
+  SUPPORT_REPLY_PRIORITY,
+  SUPPORT_REPLY_STANDARD,
+} from "@/lib/billing/plans";
 
 export const metadata = marketingMetadata({
   title: "Dokumentation: Hilfe und Anleitungen | platzeo.de",
@@ -63,8 +69,9 @@ export default async function DokumentationPage() {
       <Section tinted title="Ihre Frage ist nicht dabei?">
         <div className="flex flex-col items-start gap-3">
           <p className="max-w-[640px] lg:text-lg">
-            Schreiben Sie unserem Support. Er antwortet in der Regel innerhalb
-            von 24 Stunden (Mo–Fr).
+            Schreiben Sie unserem Support. Er antwortet{" "}
+            {SUPPORT_REPLY_STANDARD}, im {PLANS[PRIORITY_SUPPORT_PLAN].name}-Tarif{" "}
+            {SUPPORT_REPLY_PRIORITY}.
           </p>
           <ArrowLink href="/support">Support kontaktieren</ArrowLink>
         </div>

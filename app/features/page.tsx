@@ -8,6 +8,7 @@ import {
 } from "@/components/marketing/page-shell";
 import { marketingMetadata } from "@/components/marketing/site";
 import { LOYALTY_PRICE, MAX_RESTAURANTS } from "@/lib/billing/plan-texts";
+import { VAT_INCLUDED_SHORT } from "@/lib/billing/plans";
 
 export const metadata = marketingMetadata({
   title: "Funktionen: Reservierungen, Tische, Buchungsseite | platzeo.de",
@@ -62,7 +63,7 @@ const groups = [
     items: [
       {
         title: "Stempelkarten oder Punkte",
-        description: `Pro Restaurant konfigurierbar, mit Belohnungen beim Erreichen von Meilensteinen. In der Testphase enthalten, danach als Add-on für ${LOYALTY_PRICE} im Monat.`,
+        description: `Pro Restaurant konfigurierbar, mit Belohnungen beim Erreichen von Meilensteinen. In der Testphase enthalten, danach als Add-on für ${LOYALTY_PRICE} im Monat ${VAT_INCLUDED_SHORT}`,
       },
       {
         title: "Apple Wallet und Google Wallet",

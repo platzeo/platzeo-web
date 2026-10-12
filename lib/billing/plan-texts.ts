@@ -66,3 +66,17 @@ export const GRACE_BY_PLAN = METERED_PLANS.map((p) => `${p.name} ${p.graceReserv
 /** "10 €" for one pack and "5 €" for the loyalty add-on. */
 export const PACK_PRICE = euro(RESERVATION_PACK.priceCents);
 export const LOYALTY_PRICE = euro(LOYALTY_ADDON.priceCents);
+
+/**
+ * The founding-partner discount, worded as the code defines it and no
+ * further (owner's decision W-020 / M-019, 2026-10-12): an organisation with
+ * the `founding_partner` flag gets the Stripe coupon named by
+ * STRIPE_COUPON_FOUNDING_PARTNER on its subscription checkout
+ * (lib/billing/checkout.ts); the coupon is meant to run "forever"
+ * (scripts/stripe-setup.mjs). Packs are bought in a separate checkout without
+ * it. The amount is the coupon's and is not fixed in the code, so no text
+ * names one.
+ */
+export const FOUNDING_PARTNER_OFFER =
+  "Restaurants, die wir als Gründungspartner aufnehmen, erhalten dauerhaft einen Rabatt auf ihr monatliches Abonnement. Reservierungspakete sind davon ausgenommen.";
+export const FOUNDING_PARTNER_EMAIL = "hallo@platzeo.de";

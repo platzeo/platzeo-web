@@ -2,7 +2,10 @@ import { Sparkles, ArrowRight } from "lucide-react";
 import { rootOrigin } from "@/lib/restaurant-url";
 
 /**
- * Marketing-only beta promo. Rendered by MarketingPageShell and the home
+ * Marketing-only founding-partner promo (owner's decision W-020 / M-019:
+ * the founding-partner discount is the offer for new restaurants; no free
+ * beta). It links to the explanation on the pricing page. Rendered by
+ * MarketingPageShell and the home
  * page, NOT from the root layout: on tenant subdomains usePathname() is "/"
  * so a pathname-based opt-out cannot tell a restaurant booking page (or the
  * embed iframe) apart from the marketing home page.
@@ -11,15 +14,15 @@ export function BetaBanner() {
   return (
     <div className="bg-[var(--color-primary)] font-display text-white">
       <a
-        href={`${rootOrigin()}/signup`}
+        href={`${rootOrigin()}/preise#gruendungspartner`}
         className="marketing-gutter group flex min-h-11 items-center justify-center gap-2 py-2.5 text-center text-[0.8125rem] leading-snug transition-opacity hover:opacity-90 md:text-sm"
       >
         <Sparkles className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
         <span>
           <span className="font-semibold">Jetzt Gründungspartner werden:</span>{" "}
           <span className="text-white/90">
-            Wer platzeo.de in der Beta nutzt, erhält lebenslang einen
-            reduzierten Preis – garantiert, auch nach dem offiziellen Launch.
+            Gründungspartner erhalten dauerhaft einen Rabatt auf ihr
+            monatliches Abonnement.
           </span>
         </span>
         <ArrowRight

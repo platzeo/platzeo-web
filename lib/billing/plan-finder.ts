@@ -15,6 +15,7 @@ import {
   LOYALTY_ADDON,
   PLAN_LIST,
   RESERVATION_PACK,
+  VAT_INCLUDED_SHORT,
   type PlanDefinition,
 } from "./plans";
 
@@ -115,7 +116,7 @@ export const QUESTIONS: readonly FinderQuestion[] = [
   {
     id: "treue",
     title: "Möchten Sie Stammgäste mit einer digitalen Stempelkarte belohnen?",
-    hint: `Das ${LOYALTY_ADDON.name} mit Apple Wallet und Google Wallet kostet ${euro(LOYALTY_ADDON.priceCents)} im Monat zusätzlich, in jedem Tarif.`,
+    hint: `Das ${LOYALTY_ADDON.name} mit Apple Wallet und Google Wallet kostet ${euro(LOYALTY_ADDON.priceCents)} im Monat ${VAT_INCLUDED_SHORT} zusätzlich, in jedem Tarif.`,
     options: [
       { id: "ja", label: "Ja", short: `mit ${LOYALTY_ADDON.name}` },
       { id: "nein", label: "Nein, vorerst nicht", short: `ohne ${LOYALTY_ADDON.name}` },

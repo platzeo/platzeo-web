@@ -12,6 +12,7 @@ import {
   PLANS,
   QUOTA_WARNING_SHARE,
   TRIAL_REMINDER_DAYS,
+  VAT_INCLUDED_SHORT,
   formatEur,
   type PlanId,
 } from "./plans";
@@ -205,9 +206,14 @@ function inDaysPhrase(days: number): string {
   return `in ${days} Tagen`;
 }
 
-/** "28 € pro Monat" */
+/** "28 € pro Monat inkl. USt.": every price is gross (decision M-024). */
 export function perMonth(cents: number): string {
-  return `${formatEur(cents)} pro Monat`;
+  return `${formatEur(cents)} pro Monat ${VAT_INCLUDED_SHORT}`;
+}
+
+/** "10 € inkl. USt." for a one-time amount. */
+export function grossAmount(cents: number): string {
+  return `${formatEur(cents)} ${VAT_INCLUDED_SHORT}`;
 }
 
 export function reservationsPhrase(quota: number | null): string {

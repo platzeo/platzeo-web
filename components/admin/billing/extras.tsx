@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { LOYALTY_ADDON, LOYALTY_REDEEM_GRACE_DAYS, formatEur } from "@/lib/billing/plans";
+import { LOYALTY_ADDON, LOYALTY_REDEEM_GRACE_DAYS } from "@/lib/billing/plans";
 import {
   STRIPE_UNAVAILABLE_NOTE,
   formatAmount,
   formatDate,
+  grossAmount,
   invoiceStatusLabel,
   ledgerDeltaText,
   ledgerReasonLabel,
@@ -76,7 +77,7 @@ export function PacksSection({
         )}
       </p>
       <Muted className="mt-2">
-        Ein Paket enthält {pack.size} Online-Reservierungen und kostet {formatEur(pack.priceCents)},
+        Ein Paket enthält {pack.size} Online-Reservierungen und kostet {grossAmount(pack.priceCents)},
         einmalig. Das Guthaben verfällt nicht und wird erst genutzt, wenn das Monatskontingent
         aufgebraucht ist.
       </Muted>
@@ -94,7 +95,7 @@ export function PacksSection({
               {Array.from({ length: pack.maxQuantity }, (_, i) => i + 1).map((n) => (
                 <option key={n} value={n}>
                   {n} {n === 1 ? "Paket" : "Pakete"}: {n * pack.size} Reservierungen,{" "}
-                  {formatEur(n * pack.priceCents)}
+                  {grossAmount(n * pack.priceCents)}
                 </option>
               ))}
             </select>

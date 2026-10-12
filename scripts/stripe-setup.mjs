@@ -24,10 +24,12 @@
  *   --dry-run                 print what would be created, call nothing
  *   --live                    allow a live key
  *   --portal                  also create a customer portal configuration
- *   --tax-behavior=<value>    exclusive | inclusive | unspecified (default).
- *                             Whether VAT is charged is an open decision; leave
- *                             this alone until it is made. It cannot be changed
- *                             on a price afterwards.
+ *
+ * VAT: every price is created with tax_behavior "inclusive". The amounts are
+ * gross prices that include German VAT (19 %), as the pricing page says
+ * (owner's decision M-024, 2026-10-12). Stripe cannot change the tax
+ * behaviour of an existing price: an existing price with another tax
+ * behaviour stops the script, like a price with another amount.
  *
  * The numbers below mirror lib/billing/plans.ts, which mirrors the pricing
  * page. Change all three together.
@@ -86,15 +88,16 @@ const option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.split("="
 const dryRun = flag("dry-run");
 const allowLive = flag("live");
 const withPortal = flag("portal");
-const taxBehavior = option("tax-behavior") ?? "unspecified";
+// Gross prices (decision M-024). Not an option on purpose.
+const TAX_BEHAVIOR = "inclusive";
 
 function fail(message) {
   console.error(`\n${message}\n`);
   process.exit(1);
 }
 
-if (!["exclusive", "inclusive", "unspecified"].includes(taxBehavior)) {
-  fail("--tax-behavior must be exclusive, inclusive or unspecified.");
+if (option("tax-behavior") !== undefined) {
+  fail(`--tax-behavior is gone: prices are always created with tax behaviour "${TAX_BEHAVIOR}" (VAT included).`);
 }
 
 const key = (process.env.STRIPE_SECRET_KEY ?? "").trim();
@@ -117,7 +120,7 @@ if (!dryRun) {
 }
 
 const mode = dryRun ? "dry run" : isLiveKey ? "LIVE" : "test";
-console.log(`Platzeo Stripe setup (${mode} mode, tax behaviour: ${taxBehavior})\n`);
+console.log(`Platzeo Stripe setup (${mode} mode, tax behaviour: ${TAX_BEHAVIOR}, prices include 19 % VAT)\n`);
 
 const eur = (cents) => `${(cents / 100).toFixed(2)} EUR`;
 
@@ -145,6 +148,14 @@ async function ensurePrice(stripe, entry, productId) {
   if (existing) {
     const sameAmount = existing.unit_amount === amount && existing.currency === "eur";
     const sameKind = recurring ? existing.recurring?.interval === "month" : !existing.recurring;
+    if (existing.tax_behavior !== TAX_BEHAVIOR) {
+      fail(
+        `Price with lookup key ${lookupKey} exists (${existing.id}) with tax behaviour ` +
+          `"${existing.tax_behavior ?? "unspecified"}", not "${TAX_BEHAVIOR}".\n` +
+          "The tax behaviour of a price cannot be changed. Create the new price by hand with the same lookup key,\n" +
+          `tax behaviour "${TAX_BEHAVIOR}" and "transfer lookup key" ticked, migrate the subscriptions, then run this script again.`,
+      );
+    }
     if (!sameAmount || !sameKind) {
       fail(
         `Price with lookup key ${lookupKey} exists (${existing.id}) but differs from the catalogue ` +
@@ -164,7 +175,7 @@ async function ensurePrice(stripe, entry, productId) {
     nickname: entry.product.name,
     metadata: entry.metadata,
     ...(recurring ? { recurring: { interval: "month" } } : {}),
-    ...(taxBehavior === "unspecified" ? {} : { tax_behavior: taxBehavior }),
+    tax_behavior: TAX_BEHAVIOR,
   });
   console.log(`  price ${lookupKey}: created (${created.id})`);
   return created.id;
@@ -203,7 +214,8 @@ if (dryRun) {
   for (const entry of CATALOGUE) {
     console.log(
       `  would ensure product ${entry.product.id} ("${entry.product.name}") and price ` +
-        `${entry.price.lookupKey}: ${eur(entry.price.amount)} ${entry.price.recurring ? "per month" : "one-time"}`,
+        `${entry.price.lookupKey}: ${eur(entry.price.amount)} ${entry.price.recurring ? "per month" : "one-time"}, ` +
+        `tax behaviour ${TAX_BEHAVIOR} (VAT included)`,
     );
     envLines.push(`${entry.price.env}=<price id>`);
   }

@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { ArrowLeft, ArrowRight, Check, X } from "lucide-react";
 import { PlatzeoLogo } from "@/components/platzeo-logo";
-import { LOYALTY_ADDON, RESERVATION_PACK, TRIAL_DAYS } from "@/lib/billing/plans";
+import { LOYALTY_ADDON, RESERVATION_PACK, TRIAL_DAYS, VAT_INCLUDED } from "@/lib/billing/plans";
 import { euro } from "@/lib/billing/plan-texts";
 import {
   QUESTIONS,
@@ -325,7 +325,7 @@ function Result({
           <span className="text-[2.5rem] font-extrabold leading-none tracking-[-0.045em] text-[var(--color-on-surface)] lg:text-[4rem]">
             {euro(best.normalMonthCents)}
           </span>
-          <span>im Monat</span>
+          <span>im Monat, {VAT_INCLUDED}</span>
         </p>
         <dl className="grid grid-cols-[1fr_auto] gap-x-6 text-[0.9375rem]">
           <dt>Tarif {plan.name}</dt>

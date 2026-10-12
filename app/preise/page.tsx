@@ -16,12 +16,19 @@ import {
   LOYALTY_REDEEM_GRACE_DAYS,
   PAST_DUE_GRACE_DAYS,
   PLAN_LIST,
+  PRIORITY_SUPPORT_PLAN,
   RESERVATION_PACK,
   STAFF_ENTRY_GRACE_DAYS,
+  SUPPORT_REPLY_PRIORITY,
+  SUPPORT_REPLY_STANDARD,
   TRIAL_DAYS,
+  VAT_INCLUDED,
+  VAT_PERCENT,
   type PlanId,
 } from "@/lib/billing/plans";
 import {
+  FOUNDING_PARTNER_EMAIL,
+  FOUNDING_PARTNER_OFFER,
   GRACE_BY_PLAN,
   LOYALTY_PRICE,
   PACK_PRICE,
@@ -53,20 +60,23 @@ const sharedFeatures = [
 
 // Names, prices, quotas and restaurant limits come from lib/billing/plans.ts.
 // Only what is marketing and nothing else lives here.
-const planCopy: Record<PlanId, { description: string; prioritySupport: boolean }> = {
+const planCopy: Record<PlanId, { description: string }> = {
   starter: {
     description: "Für kleine Restaurants mit überschaubarem Aufkommen.",
-    prioritySupport: false,
   },
   pro: {
     description: "Für wachsende Gastronomen.",
-    prioritySupport: false,
   },
   kette: {
     description: "Für stark frequentierte Betriebe.",
-    prioritySupport: true,
   },
 };
+
+// Support reply times per plan (owner's decision BU-020).
+const supportLine = (id: PlanId) =>
+  id === PRIORITY_SUPPORT_PLAN
+    ? `Priorisierter Support: Antwort ${SUPPORT_REPLY_PRIORITY}`
+    : `Support: Antwort ${SUPPORT_REPLY_STANDARD}`;
 
 const plans = PLAN_LIST.map((plan) => ({
   id: plan.id,
@@ -74,6 +84,7 @@ const plans = PLAN_LIST.map((plan) => ({
   price: euroAmount(plan.priceCents),
   restaurants: restaurantsText(plan),
   reservations: capitalise(quotaText(plan, "/ Monat")),
+  support: supportLine(plan.id),
   ...planCopy[plan.id],
 }));
 
@@ -82,7 +93,7 @@ const unlimitedName = UNLIMITED_PLAN?.name ?? "";
 const faqs = [
   {
     q: "Was sind die Unterschiede zwischen den Paketen?",
-    a: `Alle Pakete enthalten jede Funktion. Sie unterscheiden sich in der Anzahl der Restaurants (${RESTAURANT_LIMITS}) und im monatlichen Kontingent an Online-Reservierungen (${QUOTAS}). Der ${unlimitedName}-Tarif enthält zusätzlich priorisierten Support.`,
+    a: `Alle Pakete enthalten jede Funktion. Sie unterscheiden sich in der Anzahl der Restaurants (${RESTAURANT_LIMITS}) und im monatlichen Kontingent an Online-Reservierungen (${QUOTAS}). Der ${unlimitedName}-Tarif enthält zusätzlich priorisierten Support: Wir antworten ${SUPPORT_REPLY_PRIORITY}, in den anderen Tarifen ${SUPPORT_REPLY_STANDARD}.`,
   },
   {
     q: "Wie finde ich den passenden Tarif?",
@@ -106,7 +117,7 @@ const faqs = [
   },
   {
     q: "Wie wird abgerechnet?",
-    a: "Monatlich im Voraus über den Zahlungsdienstleister Stripe. Eine jährliche Abrechnung gibt es nicht. Tarif, Treueprogramm und Reservierungspakete buchen Sie nach der Anmeldung auf der Seite „Abrechnung“. Zahlungsmittel, Rechnungen und Rechnungsadresse verwalten Sie von dort aus im Kundenportal von Stripe.",
+    a: `Monatlich im Voraus über den Zahlungsdienstleister Stripe. Alle Preise sind Bruttopreise und enthalten ${VAT_PERCENT} % Umsatzsteuer. Eine jährliche Abrechnung gibt es nicht. Tarif, Treueprogramm und Reservierungspakete buchen Sie nach der Anmeldung auf der Seite „Abrechnung“. Zahlungsmittel, Rechnungen und Rechnungsadresse verwalten Sie von dort aus im Kundenportal von Stripe.`,
   },
   {
     q: "Kann ich jederzeit kündigen?",
@@ -143,7 +154,7 @@ export default function PreisePage() {
       <section className="marketing-gutter flex flex-col gap-12 pb-[72px] lg:gap-16 lg:pb-32">
         <div className="grid grid-cols-1 gap-x-8 gap-y-12 sm:grid-cols-3">
           {plans.map(
-            ({ id, name, price, restaurants, reservations, description, prioritySupport }) => (
+            ({ id, name, price, restaurants, reservations, support, description }) => (
               <div key={id} className="flex flex-col items-start gap-1 lg:gap-1.5">
                 <h2 className="text-[1.1875rem] font-bold text-[var(--color-primary)] lg:text-xl">
                   {name}
@@ -152,17 +163,13 @@ export default function PreisePage() {
                   {price}&nbsp;€
                 </p>
                 <p className="mt-1.5">
-                  pro Monat
+                  pro Monat, {VAT_INCLUDED}
                   <br />
                   {restaurants}
                   <br />
                   {reservations}
-                  {prioritySupport && (
-                    <>
-                      <br />
-                      Priorisierter Support
-                    </>
-                  )}
+                  <br />
+                  {support}
                 </p>
                 <p className="mt-2 max-w-[320px]">{description}</p>
                 <PricingButton
@@ -209,7 +216,8 @@ export default function PreisePage() {
               {euroAmount(LOYALTY_ADDON.priceCents)}&nbsp;€
             </p>
             <p>
-              pro Monat zusätzlich zum Tarif. Stempelkarten oder Punktesystem
+              pro Monat zusätzlich zum Tarif, {VAT_INCLUDED}{" "}
+              Stempelkarten oder Punktesystem
               mit Apple Wallet und Google Wallet. Verfügbar für alle Tarife, in
               der Testphase enthalten.
             </p>
@@ -219,13 +227,28 @@ export default function PreisePage() {
               {euroAmount(RESERVATION_PACK.priceCents)}&nbsp;€
             </p>
             <p>
-              pro {RESERVATION_PACK.size} Reservierungen. Einmalkauf, ohne
+              pro {RESERVATION_PACK.size} Reservierungen, {VAT_INCLUDED}{" "}
+              Einmalkauf, ohne
               Ablauf, bis zu {RESERVATION_PACK.maxQuantity} Pakete pro Kauf.
               Ihr monatliches Kontingent wird immer zuerst verbraucht,
               nachgekaufte Reservierungen bleiben erhalten.
             </p>
           </Item>
         </ItemGrid>
+      </Section>
+
+      {/* Founding partners: the offer for new restaurants (W-020, M-019) */}
+      <Section id="gruendungspartner" title="Gründungspartner">
+        <div className="flex max-w-[720px] flex-col items-start gap-3">
+          <p className="lg:text-lg">
+            platzeo.de ist neu, und wir suchen Restaurants, die es als Erste
+            einsetzen. {FOUNDING_PARTNER_OFFER} Schreiben Sie uns, wenn Sie
+            Gründungspartner werden möchten.
+          </p>
+          <ArrowLink href={`mailto:${FOUNDING_PARTNER_EMAIL}?subject=Gr%C3%BCndungspartner`}>
+            {FOUNDING_PARTNER_EMAIL}
+          </ArrowLink>
+        </div>
       </Section>
 
       {/* Questions */}

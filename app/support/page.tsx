@@ -9,7 +9,14 @@ import {
 } from "@/components/marketing/page-shell";
 import { marketingMetadata } from "@/components/marketing/site";
 import { getPublishedDocTree } from "@/lib/docs";
-import { PLANS } from "@/lib/billing/plans";
+import {
+  PLANS,
+  PRIORITY_SUPPORT_PLAN,
+  SUPPORT_REPLY_PRIORITY,
+  SUPPORT_REPLY_STANDARD,
+} from "@/lib/billing/plans";
+
+const priorityPlan = PLANS[PRIORITY_SUPPORT_PLAN].name;
 
 export const metadata = marketingMetadata({
   title: "Support: Hilfe und Kontakt | platzeo.de",
@@ -25,7 +32,8 @@ export const dynamic = "force-dynamic";
 const channels = [
   {
     title: "E-Mail",
-    description: "Antwort in der Regel innerhalb von 24 Stunden (Mo–Fr).",
+    // Reply times per plan: owner's decision BU-020.
+    description: `Antwort ${SUPPORT_REPLY_STANDARD}, im ${priorityPlan}-Tarif ${SUPPORT_REPLY_PRIORITY}.`,
     href: "mailto:support@platzeo.de",
     cta: "support@platzeo.de",
   },
@@ -104,10 +112,12 @@ export default async function SupportPage() {
         </ul>
       </Section>
 
-      <Section title={`Priorisierter Support im ${PLANS.kette.name}-Tarif`} className="pt-16 lg:pt-28">
+      <Section title={`Priorisierter Support im ${priorityPlan}-Tarif`} className="pt-16 lg:pt-28">
         <p className="max-w-[640px] lg:text-lg">
-          Anfragen von Kunden im {PLANS.kette.name}-Tarif beantworten wir
-          bevorzugt. Schreiben Sie uns von der E-Mail-Adresse Ihres Kontos an{" "}
+          Anfragen von Kunden im {priorityPlan}-Tarif beantworten wir
+          {" "}{SUPPORT_REPLY_PRIORITY}, in den anderen Tarifen{" "}
+          {SUPPORT_REPLY_STANDARD}. Schreiben Sie uns von der E-Mail-Adresse
+          Ihres Kontos an{" "}
           <a href="mailto:support@platzeo.de" className={textLinkClass}>
             support@platzeo.de
           </a>

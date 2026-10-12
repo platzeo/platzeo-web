@@ -15,7 +15,7 @@ import {
 import { GoogleButton, OrDivider } from "@/components/marketing/google-button";
 import { SkipLink } from "@/components/marketing/page-shell";
 import { PlatzeoLogo } from "@/components/platzeo-logo";
-import { PLANS, TRIAL_DAYS, type PlanId } from "@/lib/billing/plans";
+import { PLANS, TRIAL_DAYS, VAT_INCLUDED_SHORT, type PlanId } from "@/lib/billing/plans";
 import { euro, quotaText, restaurantsText } from "@/lib/billing/plan-texts";
 import {
   restaurantNameSchema,
@@ -381,7 +381,7 @@ export function SignupForm({ planId, google }: { planId: PlanId | null; google: 
                 <p>
                   Gewählter Tarif:{" "}
                   <strong className="font-bold text-[var(--color-on-surface)]">{chosenPlan.name}</strong>,{" "}
-                  {euro(chosenPlan.priceCents)} pro Monat, {restaurantsText(chosenPlan)}, {quotaText(chosenPlan)}.{" "}
+                  {euro(chosenPlan.priceCents)} pro Monat {VAT_INCLUDED_SHORT}, {restaurantsText(chosenPlan)}, {quotaText(chosenPlan)}.{" "}
                   <Link href="/preise" className="font-medium text-[var(--color-primary)] underline underline-offset-2">
                     Anderen Tarif wählen
                   </Link>

@@ -250,8 +250,9 @@ export async function startSubscriptionCheckout(
     billing_address_collection: "required",
     tax_id_collection: { enabled: true },
     customer_update: { name: "auto", address: "auto" },
-    // Automatic tax is deliberately not enabled: whether VAT is charged is an
-    // open decision of the owner (DECISIONS.md, "VAT").
+    // Prices are gross, created with tax_behavior "inclusive" (decision
+    // M-024). Automatic tax and tax rates are not set up here: how the
+    // invoices show the VAT is still open (findings/s3-pricing.md).
     locale: "de",
     ...(coupon ? { discounts: [{ coupon }] } : {}),
     success_url: billingPageUrl({ checkout: "success" }),

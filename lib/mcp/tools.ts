@@ -15,7 +15,7 @@ import { todayStr } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { docArticles, docCategories } from "@/lib/db/schema";
 import { getPublishedArticleBySlug } from "@/lib/docs";
-import { LOYALTY_ADDON, PLAN_LIST, RESERVATION_PACK, TRIAL_DAYS } from "@/lib/billing/plans";
+import { LOYALTY_ADDON, PLAN_LIST, RESERVATION_PACK, TRIAL_DAYS, VAT_PERCENT } from "@/lib/billing/plans";
 import { appBaseUrl } from "@/lib/security";
 import { callRoute, handler } from "./call";
 import { answer, confirmField, dateField, list, pick, timeField, tool, uuidField, type McpTool, type Row } from "./kit";
@@ -108,13 +108,13 @@ const SETUP: McpTool[] = [
     name: "get_setup_status",
     title: "Einrichtung: Stand",
     description:
-      "What the restaurant still needs before guests can book online: opening hours (hasHours), at least one table (hasTables), the booking page switched on (bookingPageActive), and whether the owner's email address is confirmed (emailVerified, required to go live). Also hints that do not block going live: contact data and the links to imprint and privacy policy. Call this first.",
+      "What the restaurant still needs before guests can book online: opening hours (hasHours), at least one table (hasTables), an imprint (hasImprint: a link to the restaurant's own imprint, or the facts for the imprint Platzeo generates, entered by the owner in the admin under Buchungsseite; required to go live), the booking page switched on (bookingPageActive), and whether the owner's email address is confirmed (emailVerified, required to go live). Also hints that do not block going live: contact data and the link to a privacy policy. Call this first.",
     needs: ["settings.read"],
     input: z.object({}),
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: async () =>
       answer(await callRoute(handler(setupRoute.GET), { method: "GET", path: "/api/admin/setup" }), (data) => ({
-        ...pick(data, ["status", "slug", "hasHours", "hasTables", "hasContact", "hasImprintLink", "hasPrivacyLink", "bookingPageActive", "complete", "steps", "emailVerified"]),
+        ...pick(data, ["status", "slug", "hasHours", "hasTables", "hasContact", "hasImprintLink", "hasImprint", "hasPrivacyLink", "bookingPageActive", "complete", "steps", "emailVerified"]),
         bookingPageUrl: `https://${(data as Row).slug}.platzeo.de`,
         today: todayStr(),
       })),
@@ -345,7 +345,7 @@ const SETUP: McpTool[] = [
     name: "go_live",
     title: "Buchungsseite einschalten",
     description:
-      "Switches the booking page on: from then on guests can book online at <slug>.platzeo.de. Needs opening hours, at least one table and a confirmed email address of the owner (see get_setup_status). Summarise the setup for the person and ask before calling.",
+      "Switches the booking page on: from then on guests can book online at <slug>.platzeo.de. Needs opening hours, at least one table, an imprint and a confirmed email address of the owner (see get_setup_status). Summarise the setup for the person and ask before calling.",
     needs: ["settings.booking_page"],
     input: z.object({ confirm: confirmField }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -680,6 +680,7 @@ const LOOKUP: McpTool[] = [
       ok: true,
       data: {
         currency: "EUR",
+        vat: `Every price includes German VAT (${VAT_PERCENT} %).`,
         billing: "monthly, cancel any month, no minimum term",
         trialDays: TRIAL_DAYS,
         trial: `${TRIAL_DAYS} days free with every feature and no reservation limit. Nothing is charged automatically; a plan is booked under Abrechnung in the admin.`,

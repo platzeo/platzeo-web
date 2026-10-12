@@ -73,12 +73,12 @@ test("trial: end date, what happens then, and choosing a plan without Stripe", a
   // The three plans with the numbers of lib/billing/plans.ts.
   const plans = section(page, "plans");
   await expect(plans.getByRole("heading", { name: "Tarif wählen" })).toBeVisible();
-  await expect(plans).toContainText("8 € pro Monat");
+  await expect(plans).toContainText("8 € pro Monat inkl. USt.");
   await expect(plans).toContainText("200 Online-Reservierungen pro Monat, 2 Restaurants");
   await expect(plans).toContainText("unbegrenzt viele Online-Reservierungen, 3 Restaurants");
 
   await plans.getByRole("button", { name: "Pro buchen" }).click();
-  await expect(plans).toContainText("Sie buchen Pro für 28 € pro Monat");
+  await expect(plans).toContainText("Sie buchen Pro für 28 € pro Monat inkl. USt.,");
   await plans.getByLabel(/Treueprogramm dazubuchen/).check();
   await expect(plans).toContainText("Sie buchen Pro für 33 € pro Monat");
   await plans.getByRole("button", { name: "Weiter zur Zahlung" }).click();
@@ -102,7 +102,7 @@ test("active: plan and price, next charge, usage against the quota, cancel in tw
 
   const plan = section(page, "plan");
   await expect(plan.getByText("Starter", { exact: true })).toBeVisible();
-  await expect(plan).toContainText("13 € pro Monat, einschließlich Treueprogramm");
+  await expect(plan).toContainText("13 € pro Monat inkl. USt., Treueprogramm inbegriffen");
   await expect(plan).toContainText(`Die nächste Abbuchung ist am ${berlinDate(renews)}.`);
 
   const usage = section(page, "usage");

@@ -7,7 +7,14 @@
  * so the texts can be read and changed in one place.
  */
 import { escapeHtml } from "@/lib/security";
-import { LOYALTY_ADDON, PLAN_LIST, RESERVATION_PACK, formatEur } from "@/lib/billing/plans";
+import {
+  LOYALTY_ADDON,
+  PLAN_LIST,
+  RESERVATION_PACK,
+  VAT_INCLUDED,
+  VAT_INCLUDED_SHORT,
+  formatEur,
+} from "@/lib/billing/plans";
 import {
   BORDER_COLOR,
   SURFACE,
@@ -110,10 +117,12 @@ export interface BillingMailContext {
   detail?: string;
 }
 
-const PLAN_PRICE_LINE = `${PLAN_LIST.map((p) => `${p.name} ${formatEur(p.priceCents)}`).join(", ")} pro Monat. Monatlich kündbar.`;
+const PLAN_PRICE_LINE = `${PLAN_LIST.map((p) => `${p.name} ${formatEur(p.priceCents)}`).join(", ")} pro Monat, ${VAT_INCLUDED} Monatlich kündbar.`;
 const LOYALTY_PRICE = formatEur(LOYALTY_ADDON.priceCents);
-/** "einem Paket von 50 zusätzlichen Reservierungen für 10 €" */
-const PACK_OFFER = `einem Paket von ${RESERVATION_PACK.size} zusätzlichen Reservierungen für ${formatEur(RESERVATION_PACK.priceCents)}`;
+/** "einem Paket von 50 zusätzlichen Reservierungen für 10 € inkl. USt." */
+const PACK_OFFER = `einem Paket von ${RESERVATION_PACK.size} zusätzlichen Reservierungen für ${formatEur(RESERVATION_PACK.priceCents)} ${VAT_INCLUDED_SHORT}`;
+/** Every price in these mails is gross (decision M-024). */
+const PER_MONTH = `pro Monat ${VAT_INCLUDED_SHORT}`;
 
 const PAUSE_EXPLAINED =
   "Solange die Online-Reservierung pausiert ist, sehen Ihre Gäste auf der Buchungsseite, im Widget und im WordPress-Plugin einen Hinweis mit Ihrer Telefonnummer. Bestehende Reservierungen bleiben gültig, Ihre Gäste erhalten weiter ihre Erinnerungen, und Sie können sich wie gewohnt anmelden. Es werden keine Daten gelöscht.";
@@ -172,8 +181,8 @@ export const BILLING_MAILS = {
       "Rechnungen und Zahlungsbelege erhalten Sie von unserem Zahlungsdienstleister Stripe. Sie finden sie jederzeit auf der Abrechnungsseite.",
     ],
     facts: [
-      ["Tarif", `${c.planName}, ${c.planPrice} pro Monat`],
-      ...(c.withLoyalty ? ([["Zusatzmodul", `Treueprogramm, ${LOYALTY_PRICE} pro Monat`]] as [string, string][]) : []),
+      ["Tarif", `${c.planName}, ${c.planPrice} ${PER_MONTH}`],
+      ...(c.withLoyalty ? ([["Zusatzmodul", `Treueprogramm, ${LOYALTY_PRICE} ${PER_MONTH}`]] as [string, string][]) : []),
       ...(c.date ? ([["Nächste Abbuchung", c.date]] as [string, string][]) : []),
     ],
     button: { label: "Abrechnung öffnen", url: c.billingUrl },
@@ -186,7 +195,7 @@ export const BILLING_MAILS = {
       "Für den laufenden Abrechnungszeitraum wurde der Unterschied anteilig berechnet. Die Rechnung dazu finden Sie auf der Abrechnungsseite.",
     ],
     facts: [
-      ["Neuer Tarif", `${c.planName}, ${c.planPrice} pro Monat`],
+      ["Neuer Tarif", `${c.planName}, ${c.planPrice} ${PER_MONTH}`],
       ...(c.date ? ([["Nächste reguläre Abbuchung", c.date]] as [string, string][]) : []),
     ],
     button: { label: "Abrechnung öffnen", url: c.billingUrl },
@@ -195,7 +204,7 @@ export const BILLING_MAILS = {
     subject: `Tarifwechsel zum ${c.date} vorgemerkt`,
     title: "Ihr Tarifwechsel ist vorgemerkt",
     paragraphs: [
-      `ab dem ${c.date} gilt für ${c.orgName} der Tarif ${c.planName} (${c.planPrice} pro Monat). Bis dahin bleibt der Tarif ${c.oldPlanName} mit allen Leistungen aktiv.`,
+      `ab dem ${c.date} gilt für ${c.orgName} der Tarif ${c.planName} (${c.planPrice} ${PER_MONTH}). Bis dahin bleibt der Tarif ${c.oldPlanName} mit allen Leistungen aktiv.`,
       ...(c.restaurantCount != null && c.restaurantLimit != null && c.restaurantCount > c.restaurantLimit
         ? [
             `Der Tarif ${c.planName} umfasst ${restaurantsWord(c.restaurantLimit)}, Sie haben ${restaurantsWord(c.restaurantCount)}. Auf der Abrechnungsseite können Sie festlegen, welche online bleiben. Ohne Auswahl bleiben die ältesten online. Die übrigen werden pausiert, nicht gelöscht, und sind mit einem höheren Tarif sofort wieder da.`,
@@ -216,7 +225,7 @@ export const BILLING_MAILS = {
           ]
         : []),
     ],
-    facts: [["Tarif", `${c.planName}, ${c.planPrice} pro Monat`]],
+    facts: [["Tarif", `${c.planName}, ${c.planPrice} ${PER_MONTH}`]],
     button: { label: "Abrechnung öffnen", url: c.billingUrl },
   }),
   cancellation_scheduled: (c) => ({
@@ -355,7 +364,7 @@ export const BILLING_MAILS = {
     subject: "Treueprogramm aktiviert",
     title: "Das Treueprogramm ist aktiv",
     paragraphs: [
-      `das Zusatzmodul Treueprogramm ist für ${c.orgName} gebucht (${LOYALTY_PRICE} pro Monat, zusätzlich zu Ihrem Tarif).`,
+      `das Zusatzmodul Treueprogramm ist für ${c.orgName} gebucht (${LOYALTY_PRICE} ${PER_MONTH}, zusätzlich zu Ihrem Tarif).`,
       "Sie können jetzt Treuekarten ausgeben, Stempel oder Punkte vergeben und Belohnungen einlösen. Karten und Guthaben aus einer früheren Nutzung sind wieder da.",
     ],
     button: { label: "Abrechnung öffnen", url: c.billingUrl },

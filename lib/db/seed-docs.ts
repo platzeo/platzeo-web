@@ -9,12 +9,18 @@ import { LOCAL_DB_NAMES, LOCAL_DB_PORT, checkLocalDatabaseUrl } from "./seed/gua
 import {
   LOYALTY_REDEEM_GRACE_DAYS,
   PAST_DUE_GRACE_DAYS,
+  PLANS,
   PLAN_LIST,
+  PRIORITY_SUPPORT_PLAN,
   QUOTA_WARNING_SHARE,
   RESERVATION_PACK,
   STAFF_ENTRY_GRACE_DAYS,
+  SUPPORT_REPLY_PRIORITY,
+  SUPPORT_REPLY_STANDARD,
   TRIAL_DAYS,
   TRIAL_REMINDER_DAYS,
+  VAT_INCLUDED_SHORT,
+  VAT_PERCENT,
 } from "../billing/plans";
 // Relative import of a module without imports of its own, like the plans.
 import { GUEST_RETENTION_MONTHS } from "../guests/retention-period";
@@ -35,6 +41,8 @@ function fieldList(fields: Record<string, string>): string {
     .join("\n");
 }
 import {
+  FOUNDING_PARTNER_EMAIL,
+  FOUNDING_PARTNER_OFFER,
   GRACE_BY_PLAN,
   LOYALTY_PRICE,
   PACK_PRICE,
@@ -606,7 +614,7 @@ Sie können bis zu drei eigene Felder hinzufügen: Bezeichnung, Art (*Textfeld* 
 
 Unter **Treueprogramm** richten Sie Ihr Treueprogramm ein und schalten es ein oder aus. Pro Restaurant gibt es genau ein Programm. Die Einstellungen stehen im Reiter *Programm*.
 
-Das Treueprogramm ist in der Testphase enthalten. Danach ist es ein Add-on für ${LOYALTY_PRICE} pro Monat zusätzlich zum Tarif, das die Inhaberin oder der Inhaber unter **Abrechnung** bucht. Was nach einer Kündigung des Add-ons gilt, steht unter [Abrechnung und Tarife](/dokumentation/billing).
+Das Treueprogramm ist in der Testphase enthalten. Danach ist es ein Add-on für ${LOYALTY_PRICE} pro Monat ${VAT_INCLUDED_SHORT} zusätzlich zum Tarif, das die Inhaberin oder der Inhaber unter **Abrechnung** bucht. Was nach einer Kündigung des Add-ons gilt, steht unter [Abrechnung und Tarife](/dokumentation/billing).
 
 ## Belohnungsart wählen
 
@@ -1364,9 +1372,9 @@ Neue Buchungen lassen sich in einem archivierten Restaurant nicht eintragen, und
 
 Alle Tarife enthalten jede Funktion. Sie unterscheiden sich in der Zahl der Restaurants und im Monatskontingent:
 
-${PLAN_LIST.map((p) => `- **${p.name}** – ${euro(p.priceCents)} pro Monat, ${restaurantsText(p)}, ${quotaText(p)}${p.reservationQuota == null ? ", priorisierter Support" : ""}.`).join("\n")}
+${PLAN_LIST.map((p) => `- **${p.name}** – ${euro(p.priceCents)} pro Monat ${VAT_INCLUDED_SHORT}, ${restaurantsText(p)}, ${quotaText(p)}${p.id === PRIORITY_SUPPORT_PLAN ? `, priorisierter Support (Antwort ${SUPPORT_REPLY_PRIORITY})` : ""}.`).join("\n")}
 
-Das Treueprogramm ist ein Add-on für ${LOYALTY_PRICE} pro Monat. Einzelheiten zu Kontingent, Paketen und Tarifwechsel stehen unter [Abrechnung und Tarife](/dokumentation/billing).
+Das Treueprogramm ist ein Add-on für ${LOYALTY_PRICE} pro Monat ${VAT_INCLUDED_SHORT}. Einzelheiten zu Kontingent, Paketen und Tarifwechsel stehen unter [Abrechnung und Tarife](/dokumentation/billing).
 
 ## Zentrale Rollen
 
@@ -1452,7 +1460,13 @@ Ohne Tarif wird die Online-Reservierung danach pausiert (siehe unten). Einen Tar
 
 Alle Tarife enthalten jede Funktion.
 
-${PLAN_LIST.map((p) => `- **${p.name}** – ${euro(p.priceCents)} pro Monat, ${restaurantsText(p)}, ${quotaText(p)}${p.reservationQuota == null ? ", priorisierter Support" : ""}.`).join("\n")}
+${PLAN_LIST.map((p) => `- **${p.name}** – ${euro(p.priceCents)} pro Monat ${VAT_INCLUDED_SHORT}, ${restaurantsText(p)}, ${quotaText(p)}${p.id === PRIORITY_SUPPORT_PLAN ? `, priorisierter Support (Antwort ${SUPPORT_REPLY_PRIORITY})` : ""}.`).join("\n")}
+
+Alle Preise sind Bruttopreise und enthalten ${VAT_PERCENT} % Umsatzsteuer. Der Support antwortet ${SUPPORT_REPLY_STANDARD}, im Tarif ${PLANS[PRIORITY_SUPPORT_PLAN].name} ${SUPPORT_REPLY_PRIORITY}.
+
+## Gründungspartner
+
+${FOUNDING_PARTNER_OFFER} Wenn Sie Gründungspartner werden möchten, schreiben Sie an ${FOUNDING_PARTNER_EMAIL}.
 
 ## Was zum Kontingent zählt
 
@@ -1473,11 +1487,11 @@ Ihr Team kann in jedem Fall weiter Reservierungen eintragen. platzeo informiert 
 
 ## Reservierungspakete
 
-Ein Paket enthält ${RESERVATION_PACK.size} Online-Reservierungen und kostet einmalig ${PACK_PRICE}. Pro Kauf sind bis zu ${RESERVATION_PACK.maxQuantity} Pakete möglich; Voraussetzung ist ein aktives Abonnement. Das Guthaben verfällt nicht und bleibt bei Tarifwechsel, Pause und Kündigung erhalten. Im Tarif ${UNLIMITED_PLAN?.name ?? ""} und in der Testphase wird es nicht verbraucht.
+Ein Paket enthält ${RESERVATION_PACK.size} Online-Reservierungen und kostet einmalig ${PACK_PRICE} ${VAT_INCLUDED_SHORT}. Pro Kauf sind bis zu ${RESERVATION_PACK.maxQuantity} Pakete möglich; Voraussetzung ist ein aktives Abonnement. Das Guthaben verfällt nicht und bleibt bei Tarifwechsel, Pause und Kündigung erhalten. Im Tarif ${UNLIMITED_PLAN?.name ?? ""} und in der Testphase wird es nicht verbraucht.
 
 ## Treueprogramm
 
-Das Treueprogramm ist in der Testphase enthalten und danach ein Add-on für ${LOYALTY_PRICE} pro Monat. Wenn Sie es kündigen, läuft es bis zum Ende des Abrechnungszeitraums. Danach werden keine neuen Karten, Stempel oder Punkte mehr vergeben. Bestehende Karten und Wallet-Pässe bleiben sichtbar, und verdiente Belohnungen können noch ${LOYALTY_REDEEM_GRACE_DAYS} Tage eingelöst werden. Es wird nichts gelöscht: Wenn Sie das Add-on wieder buchen, ist alles wie zuvor.
+Das Treueprogramm ist in der Testphase enthalten und danach ein Add-on für ${LOYALTY_PRICE} pro Monat ${VAT_INCLUDED_SHORT}. Wenn Sie es kündigen, läuft es bis zum Ende des Abrechnungszeitraums. Danach werden keine neuen Karten, Stempel oder Punkte mehr vergeben. Bestehende Karten und Wallet-Pässe bleiben sichtbar, und verdiente Belohnungen können noch ${LOYALTY_REDEEM_GRACE_DAYS} Tage eingelöst werden. Es wird nichts gelöscht: Wenn Sie das Add-on wieder buchen, ist alles wie zuvor.
 
 ## Tarif wechseln
 

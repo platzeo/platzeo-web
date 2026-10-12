@@ -43,7 +43,7 @@ function planHeading(o: BillingOverviewPayload): { title: string; sub: string } 
   if (o.exempt) return { title: "Kostenlos", sub: "ohne Abonnement" };
   if (o.subscription.exists) {
     const total = monthlyTotalCents(o);
-    const addon = total !== o.plan.priceCents ? ", einschließlich Treueprogramm" : "";
+    const addon = total !== o.plan.priceCents ? ", Treueprogramm inbegriffen" : "";
     return { title: o.plan.name, sub: `${perMonth(total)}${addon}` };
   }
   if (o.status === "trialing") return { title: "Testphase", sub: "kostenlos, noch kein Tarif gebucht" };
