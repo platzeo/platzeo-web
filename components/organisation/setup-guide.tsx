@@ -543,8 +543,9 @@ export function SetupGuide() {
  */
 function ImprintNotice() {
   return (
+    // A standing note, not a live region: it does not announce a change, and
+    // pages that show their own status message keep the only one.
     <div
-      role="status"
       data-testid="imprint-notice"
       className="flex-shrink-0 border-b border-[var(--color-surface-container)] bg-[var(--color-surface-container-low)] px-4 py-3 text-sm leading-snug text-[var(--color-on-surface)] sm:px-8"
     >
