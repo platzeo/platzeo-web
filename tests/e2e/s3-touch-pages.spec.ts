@@ -6,13 +6,18 @@
 // covers the pages that draw controls of their own: the activity log (admin
 // and platform), the guest search, the loyalty forms, the settings tabs and
 // their switches and row buttons, the booking page editor, the floor plan's
-// area buttons, team and roles, and the platform pages with their menu.
+// area buttons, team and roles, and the platform pages with their menu; and
+// the guest pages (S3R5-01): the booking page with all its steps, the event
+// text, the embed, the manage page, the loyalty pages and /my.
 //
 // The "phone" and "tablet" projects emulate touch (pointer: coarse),
 // "desktop" has a mouse.
+import { addDaysStr, todayStr, zonedDateTime } from "@/lib/dates";
 import { db, schema } from "../helpers/db";
-import { createOwnedRestaurant, createPlatformAdmin } from "../helpers/fixtures";
-import { createOrganisation } from "../helpers/roles";
+import { tenantUrl, uniqueEmail } from "../helpers/env";
+import { createBookableRestaurant, createOwnedRestaurant, createPlatformAdmin } from "../helpers/fixtures";
+import { mailLink, toTestUrl, waitForMail } from "../helpers/mailpit";
+import { createFullRestaurant, createOrganisation } from "../helpers/roles";
 import { expect, loginAs, test, type Page } from "./fixtures";
 
 type Control = { n: string; h: number; fs: number };
@@ -163,4 +168,110 @@ test("the platform pages and their menu are finger-sized on touch and compact wi
   await page.goto("/platform/organisations");
   const search = await height(page, "main input[type=search], main input[placeholder^='Name']");
   expect(search.fs).toBe(14);
+});
+
+/** A day of the booking calendar: the first one that can be booked. */
+const bookableDay = (page: Page) => page.locator(".grid-cols-7 > button:not([disabled])").first();
+
+test("the guest pages are finger-sized on touch and compact with a mouse, and the days stay inside the calendar (S3R5-01)", async ({ page }, testInfo) => {
+  test.setTimeout(150_000);
+  const touch = testInfo.project.name !== "desktop";
+  // Stepper for the party size, time buttons, an occasion select, links to
+  // the restaurant's legal pages, and an event whose text is folded.
+  const { restaurant: stepper } = await createBookableRestaurant({
+    name: "Wirtshaus Finger",
+    guestCountStyle: "stepper",
+    occasionVisible: true,
+    impressumUrl: "https://wirtshaus-finger.example/impressum",
+    privacyUrl: "https://wirtshaus-finger.example/datenschutz",
+  });
+  const day = addDaysStr(todayStr(), 9);
+  await db.insert(schema.events).values({
+    restaurantId: stepper.id,
+    title: "Weinabend",
+    slug: "weinabend",
+    description: "Fünf Gänge und sieben Weine. ".repeat(20),
+    startsAt: zonedDateTime(day, "19:00"),
+    endsAt: zonedDateTime(day, "22:30"),
+    published: true,
+    signupEnabled: true,
+    signupCapacity: 20,
+  });
+  // Buttons for the party size and a select for the time.
+  const { restaurant: dropdown } = await createBookableRestaurant({ name: "Wirtshaus Auswahl", timeSlotStyle: "dropdown" });
+  const org = await createOrganisation("Wirtshaus Karte GmbH");
+  const full = await createFullRestaurant(org.id, "karte");
+
+  const problems: string[] = [];
+  const look = async (where: string) => {
+    for (const small of await tooSmall(page)) problems.push(`${where}: ${small}`);
+  };
+
+  // The booking page, step by step, up to the manage page from the mail.
+  await page.goto(tenantUrl(stepper.slug));
+  await expect(bookableDay(page)).toBeVisible();
+  await page.getByRole("button", { name: "Eine Person mehr" }).click();
+  if (touch) await look("booking page");
+  else {
+    const arrow = await height(page, "button[aria-label='Nächster Monat']");
+    expect(arrow.h).toBe(40);
+    const minus = await height(page, "button[aria-label='Eine Person weniger']");
+    expect(minus.h).toBe(40);
+    const more = await page.getByRole("button", { name: /mehr lesen/i }).first().boundingBox();
+    expect(more!.height).toBeLessThan(40);
+  }
+  // The days keep inside the calendar, at any width (MA-W17).
+  const days = await page.locator(".grid-cols-7 > button").evaluateAll((cells) => {
+    const grid = cells[0].parentElement!.getBoundingClientRect();
+    const r = cells.map((c) => c.getBoundingClientRect());
+    return { right: Math.max(...r.map((x) => x.right)), gridRight: grid.right, w: r[0].width, h: r[0].height };
+  });
+  expect(days.right).toBeLessThanOrEqual(days.gridRight + 0.5);
+  if (touch) expect(days.h).toBeGreaterThanOrEqual(43.5);
+  else expect(days.h).toBeCloseTo(days.w, 0);
+
+  await page.getByRole("button", { name: /mehr lesen/i }).first().click();
+  if (touch) await look("event text opened");
+  await bookableDay(page).click();
+  const times = page.locator("[role=group][aria-labelledby$='-time-label'] button");
+  await times.first().click();
+  if (touch) await look("day and time chosen");
+  else expect((await times.first().boundingBox())!.height).toBe(40);
+  await page.getByRole("button", { name: "Weiter", exact: true }).click();
+  await page.getByRole("button", { name: /Besondere Wünsche/ }).click();
+  if (touch) await look("guest step");
+  else expect((await height(page, "form select")).h).toBeLessThan(43.5);
+  const email = uniqueEmail("finger");
+  await page.locator("input[name=firstName]").fill("Tara");
+  await page.locator("input[name=lastName]").fill("Touch");
+  await page.locator("input[name=email]").fill(email);
+  await page.getByRole("button", { name: "Weiter", exact: true }).click();
+  if (touch) await look("confirm step");
+  await page.getByRole("button", { name: "Jetzt reservieren" }).click();
+  await expect(page.getByRole("heading", { name: "Reservierung bestätigt!" })).toBeVisible();
+  const mail = await waitForMail({ to: email, subject: "Reservierung bestätigt" });
+  await page.goto(toTestUrl(mailLink(mail, "/manage?token=")));
+  await page.getByRole("button", { name: /stornieren/i }).first().click();
+  await expect(page.getByRole("button", { name: "Ja, stornieren" })).toBeVisible();
+  if (touch) await look("manage page, cancel asked");
+  else expect((await page.getByRole("button", { name: "Ja, stornieren" }).boundingBox())!.height).toBeLessThan(43.5);
+
+  if (touch) {
+    // Party size buttons and the time select, on the page and in the embed.
+    for (const path of ["", "/embed"]) {
+      await page.goto(tenantUrl(dropdown.slug, path));
+      await bookableDay(page).click();
+      await expect(page.locator("select[aria-labelledby$='-time-label']")).toBeVisible();
+      await look(`dropdown${path}`);
+    }
+    for (const path of ["/loyalty", `/loyalty/${full.card.id}`]) {
+      await page.goto(tenantUrl(full.restaurant.slug, path));
+      await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+      await look(path.split("/").slice(0, 2).join("/"));
+    }
+    await page.goto("/my/login");
+    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+    await look("/my/login");
+    expect(problems).toEqual([]);
+  }
 });

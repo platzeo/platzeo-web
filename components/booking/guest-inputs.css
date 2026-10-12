@@ -1,5 +1,5 @@
 /*
- * Text size of the fields on the guest pages (booking page, embed, manage,
+ * Text size and height of the fields on the guest pages (booking page, embed, manage,
  * verify, loyalty) on touch screens.
  *
  * iOS Safari zooms the whole page when a field with text below 16 px gets
@@ -16,5 +16,13 @@
   .platzeo-verify-page :is(input, select, textarea),
   .platzeo-loyalty-page :is(input, select, textarea) {
     font-size: 16px;
+  }
+  /* And at least 44 px high, like every control under a finger (owner's
+     answer of 2026-10-12). Check boxes and radios keep their size. */
+  [class*="platzeo-booking-"] :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]), select),
+  .platzeo-manage-page :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]), select),
+  .platzeo-verify-page :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]), select),
+  .platzeo-loyalty-page :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]), select) {
+    min-height: 44px;
   }
 }

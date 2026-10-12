@@ -25,7 +25,7 @@ export function LogoutButton({ lang }: { lang: GuestLang }) {
       type="button"
       onClick={handleLogout}
       disabled={loading}
-      className="px-2 h-10 text-sm text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] transition-colors disabled:opacity-50"
+      className="px-2 h-10 pointer-coarse:h-11 text-sm text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] transition-colors disabled:opacity-50"
     >
       {loading ? t.loggingOut : t.logout}
     </button>

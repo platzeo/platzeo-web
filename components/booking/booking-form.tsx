@@ -980,13 +980,13 @@ export function BookingForm({
               )}
             >
               <div className="flex items-center justify-between mb-4">
-                <button type="button" aria-label={t.prevMonth} disabled={!canPageBack} onClick={() => shiftMonth(-1)} className="w-10 h-10 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors disabled:opacity-30 disabled:pointer-events-none">
+                <button type="button" aria-label={t.prevMonth} disabled={!canPageBack} onClick={() => shiftMonth(-1)} className="w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors disabled:opacity-30 disabled:pointer-events-none">
                   <ChevronLeft className="w-4 h-4" />
                 </button>
                 <span className="font-display text-sm font-semibold text-[var(--color-on-surface)] whitespace-nowrap">
                   {t.months[calMonth.month]} {calMonth.year}
                 </span>
-                <button type="button" aria-label={t.nextMonth} disabled={!canPageForward} onClick={() => shiftMonth(1)} className="w-10 h-10 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors disabled:opacity-30 disabled:pointer-events-none">
+                <button type="button" aria-label={t.nextMonth} disabled={!canPageForward} onClick={() => shiftMonth(1)} className="w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors disabled:opacity-30 disabled:pointer-events-none">
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
@@ -1017,7 +1017,11 @@ export function BookingForm({
                       disabled={isPast || isUnavailable}
                       onClick={() => selectDate(dateStr)}
                       className={cn(
-                        "aspect-square flex items-center justify-center text-sm rounded-md transition-colors",
+                        // On touch a day is at least 44 px high. The explicit width
+                        // keeps it the column's: with only the aspect ratio the
+                        // 44 px height would widen it, and the grid would leave a
+                        // narrow frame (MA-W17).
+                        "aspect-square w-full min-w-0 pointer-coarse:min-h-11 flex items-center justify-center text-sm rounded-md transition-colors",
                         isSelected && "gradient-primary text-[var(--color-on-primary)] font-semibold",
                         !isSelected && !isPast && hasAvailability && "bg-[var(--color-primary-text)]/10 text-[var(--color-primary-text)] font-medium hover:bg-[var(--color-primary-text)]/20",
                         isUnavailable && "text-[var(--color-outline)] opacity-40 cursor-not-allowed",
@@ -1112,7 +1116,7 @@ export function BookingForm({
             <button
               type="button"
               onClick={() => setStep("datetime")}
-              className="text-xs text-[var(--color-primary-text)] hover:underline ml-3 flex-shrink-0"
+              className="text-xs text-[var(--color-primary-text)] hover:underline ml-3 flex-shrink-0 pointer-coarse:min-h-11 pointer-coarse:-my-2"
             >
               {t.change}
             </button>
@@ -1252,7 +1256,7 @@ export function BookingForm({
               <button
                 type="button"
                 onClick={() => setShowNotes(true)}
-                className="text-xs text-[var(--color-primary-text)] hover:underline text-left"
+                className="text-xs text-[var(--color-primary-text)] hover:underline text-left pointer-coarse:min-h-11"
               >
                 {t.notesAdd}
               </button>
@@ -1514,7 +1518,7 @@ function PartySizePicker({
           aria-label={t.fewerPersons}
           onClick={() => onChange(value - 1)}
           disabled={value <= 1}
-          className="w-10 h-10 rounded-md flex items-center justify-center text-[var(--color-primary-text)] disabled:opacity-30 hover:bg-[var(--color-surface-container-high)] transition-colors"
+          className="w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-primary-text)] disabled:opacity-30 hover:bg-[var(--color-surface-container-high)] transition-colors"
         >
           <Minus className="w-4 h-4" />
         </button>
@@ -1526,7 +1530,7 @@ function PartySizePicker({
           aria-label={t.morePersons}
           onClick={() => onChange(value + 1)}
           disabled={value >= max}
-          className="w-10 h-10 rounded-md flex items-center justify-center text-[var(--color-primary-text)] disabled:opacity-30 hover:bg-[var(--color-surface-container-high)] transition-colors"
+          className="w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-primary-text)] disabled:opacity-30 hover:bg-[var(--color-surface-container-high)] transition-colors"
         >
           <Plus className="w-4 h-4" />
         </button>
@@ -1544,7 +1548,7 @@ function PartySizePicker({
           aria-pressed={value === n}
           onClick={() => onChange(n)}
           className={cn(
-            "w-10 h-10 rounded-md text-sm font-medium transition-colors",
+            "w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md text-sm font-medium transition-colors",
             value === n
               ? "gradient-primary text-[var(--color-on-primary)]"
               : "bg-[var(--color-surface-container)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-high)]"
@@ -1627,7 +1631,7 @@ function TimeSlotPicker({
           aria-pressed={value === time}
           onClick={() => onChange(time)}
           className={cn(
-            "px-3 h-10 rounded-md text-sm font-medium transition-colors",
+            "px-3 h-10 pointer-coarse:h-11 rounded-md text-sm font-medium transition-colors",
             value === time
               ? "gradient-primary text-[var(--color-on-primary)]"
               : "bg-[var(--color-surface-container)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-high)]"

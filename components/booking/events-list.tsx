@@ -151,7 +151,7 @@ function Description({ text, t }: { text: string; t: Strings }) {
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded((v) => !v)}
-          className="mt-1 py-1 text-sm text-[var(--color-primary-text)] hover:underline"
+          className="mt-1 py-1 pointer-coarse:min-h-11 text-sm text-[var(--color-primary-text)] hover:underline"
         >
           {expanded ? t.less : t.more}
         </button>

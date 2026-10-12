@@ -51,13 +51,13 @@ export default async function MyLayout({
             <nav className="hidden sm:flex items-center gap-1">
               <Link
                 href="/my"
-                className="px-3 py-2 rounded-md text-sm text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)] transition-colors"
+                className="px-3 py-2 pointer-coarse:min-h-11 inline-flex items-center rounded-md text-sm text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)] transition-colors"
               >
                 {t.navCards}
               </Link>
               <Link
                 href="/my/settings"
-                className="px-3 py-2 rounded-md text-sm text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)] transition-colors"
+                className="px-3 py-2 pointer-coarse:min-h-11 inline-flex items-center rounded-md text-sm text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)] transition-colors"
               >
                 {t.navSettings}
               </Link>
@@ -75,13 +75,13 @@ export default async function MyLayout({
             <nav className="flex items-center gap-1 sm:gap-2 text-sm whitespace-nowrap">
               <Link
                 href="/my/login"
-                className="px-2 sm:px-3 h-10 inline-flex items-center rounded-md text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)] transition-colors"
+                className="px-2 sm:px-3 h-10 pointer-coarse:h-11 inline-flex items-center rounded-md text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)] transition-colors"
               >
                 {t.login}
               </Link>
               <Link
                 href="/my/signup"
-                className="gradient-primary text-[var(--color-on-primary)] px-3 sm:px-4 h-10 inline-flex items-center rounded-md font-medium"
+                className="gradient-primary text-[var(--color-on-primary)] px-3 sm:px-4 h-10 pointer-coarse:h-11 inline-flex items-center rounded-md font-medium"
               >
                 {t.register}
               </Link>

@@ -697,7 +697,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, restaurant }: 
                 type="button"
                 onClick={() => setShowCancelConfirm(false)}
                 disabled={cancelling}
-                className="flex-1 py-2.5 rounded-lg text-sm font-medium text-[var(--color-on-surface-variant)] bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)] transition-colors cursor-pointer disabled:opacity-50"
+                className="flex-1 py-2.5 pointer-coarse:min-h-11 rounded-lg text-sm font-medium text-[var(--color-on-surface-variant)] bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)] transition-colors cursor-pointer disabled:opacity-50"
               >
                 {s.keep}
               </button>
@@ -705,7 +705,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, restaurant }: 
                 type="button"
                 onClick={handleCancel}
                 disabled={cancelling}
-                className="flex-1 py-2.5 rounded-lg text-sm font-semibold text-[var(--color-on-error)] bg-[var(--color-error)] hover:opacity-90 transition-opacity flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                className="flex-1 py-2.5 pointer-coarse:min-h-11 rounded-lg text-sm font-semibold text-[var(--color-on-error)] bg-[var(--color-error)] hover:opacity-90 transition-opacity flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {cancelling ? (
                   <>

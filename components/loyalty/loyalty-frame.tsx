@@ -135,7 +135,7 @@ export function LoyaltyFrame({
               <a
                 href={l.href}
                 {...(l.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-                className="py-2 hover:underline hover:text-[var(--color-on-surface)]"
+                className="py-2 hover:underline hover:text-[var(--color-on-surface)] pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:min-h-11"
               >
                 {l.label}
               </a>
