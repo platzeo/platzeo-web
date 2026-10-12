@@ -62,7 +62,7 @@ function VerifyEmail() {
     return (
       <AuthShell
         title="E-Mail-Adresse bestätigt"
-        intro="Danke. Sobald Öffnungszeiten und Tische eingetragen sind, können Sie die Buchungsseite einschalten."
+        intro="Danke. Sobald Öffnungszeiten, mindestens ein Tisch und ein Impressum eingetragen sind, können Sie die Buchungsseite einschalten."
       >
         <Link href="/login" className={buttonLinkClass}>
           Weiter zu platzeo
