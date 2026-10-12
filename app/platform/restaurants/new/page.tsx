@@ -223,7 +223,8 @@ export default function NewRestaurantPage() {
       <header className="flex items-center gap-4 px-4 md:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
         <Link
           href="/platform/restaurants"
-          className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
+          aria-label="Zurück zur Restaurantliste"
+          className="w-8 h-8 pointer-coarse:w-11 pointer-coarse:h-11 shrink-0 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors"
         >
           <ChevronLeft className="w-4 h-4" />
         </Link>

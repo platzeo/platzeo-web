@@ -286,7 +286,7 @@ function Billing() {
             </section>
 
             <p className="text-sm">
-              <Link href="/platform/overview" className={linkClass}>
+              <Link href="/platform/overview" className={cn(linkClass, "inline-flex items-center pointer-coarse:min-h-11")}>
                 Zur Übersicht mit Testphasen, Abgängen und Nutzung
               </Link>
             </p>

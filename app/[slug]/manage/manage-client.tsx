@@ -469,7 +469,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, restaurant }: 
           {/* A dead link is not a dead end: the booking page is one tap away. */}
           <a
             href={bookingHref}
-            className="inline-block mt-5 text-sm font-medium text-[var(--color-primary-text)] hover:underline"
+            className="inline-flex items-center mt-5 pointer-coarse:min-h-11 text-sm font-medium text-[var(--color-primary-text)] hover:underline"
           >
             {s.backToBooking}
           </a>
@@ -646,7 +646,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, restaurant }: 
                 <Phone className="w-4 h-4 text-[var(--color-outline)] flex-shrink-0" />
                 <a
                   href={`tel:${restaurant.phone.replace(/[^0-9+]/g, "")}`}
-                  className="text-sm text-[var(--color-primary-text)] hover:underline"
+                  className="inline-flex items-center pointer-coarse:min-h-11 text-sm text-[var(--color-primary-text)] hover:underline"
                 >
                   {restaurant.phone}
                 </a>
@@ -722,7 +722,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, restaurant }: 
       )}
 
       <div className="mt-6 text-center">
-        <a href={bookingHref} className="text-sm font-medium text-[var(--color-primary-text)] hover:underline">
+        <a href={bookingHref} className="inline-flex items-center pointer-coarse:min-h-11 text-sm font-medium text-[var(--color-primary-text)] hover:underline">
           {t.anotherBooking}
         </a>
       </div>

@@ -206,7 +206,7 @@ export function ArticleEditor({
           <Link
             href="/platform/documentation"
             aria-label="Zurück zur Dokumentation"
-            className="w-8 h-8 inline-flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] hover:text-[var(--color-on-surface)]"
+            className="w-8 h-8 pointer-coarse:w-11 pointer-coarse:h-11 inline-flex shrink-0 items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] hover:text-[var(--color-on-surface)]"
           >
             <ArrowLeft className="w-4 h-4" />
           </Link>
@@ -224,7 +224,7 @@ export function ArticleEditor({
             <Link
               href={`/dokumentation/${fields.slug}`}
               target="_blank"
-              className="inline-flex items-center gap-1.5 text-xs text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
+              className="inline-flex items-center gap-1.5 pointer-coarse:min-h-11 text-xs pointer-coarse:text-base text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
             >
               <ExternalLink className="w-3.5 h-3.5" />
               Vorschau

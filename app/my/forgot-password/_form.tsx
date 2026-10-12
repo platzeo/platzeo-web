@@ -55,7 +55,7 @@ export function ForgotPasswordForm({ lang }: { lang: GuestAccountLang }) {
         </p>
         <p className="text-sm text-[var(--color-on-surface-variant)]">{t.sentValidity}</p>
         <p className="text-sm pt-2">
-          <Link href="/my/login" className="text-[var(--color-primary)] underline">
+          <Link href="/my/login" className="inline-flex items-center pointer-coarse:min-h-11 text-[var(--color-primary)] underline">
             {t.backToLogin}
           </Link>
         </p>
@@ -88,7 +88,7 @@ export function ForgotPasswordForm({ lang }: { lang: GuestAccountLang }) {
       </form>
 
       <p className="mt-8 text-sm">
-        <Link href="/my/login" className="text-[var(--color-primary)] underline">
+        <Link href="/my/login" className="inline-flex items-center pointer-coarse:min-h-11 text-[var(--color-primary)] underline">
           {t.backToLogin}
         </Link>
       </p>

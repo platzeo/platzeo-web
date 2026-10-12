@@ -533,7 +533,7 @@ function MemberRow({
           {member.deviceCount > 0 && showDevicesLink ? (
             <Link
               href="/admin/staff-app"
-              className={cn("rounded-[2px] text-[var(--color-primary)] underline underline-offset-2", FOCUS)}
+              className={cn("inline-flex items-center pointer-coarse:min-h-11 rounded-[2px] text-[var(--color-primary)] underline underline-offset-2", FOCUS)}
             >
               {devicesText(member.deviceCount)}
             </Link>

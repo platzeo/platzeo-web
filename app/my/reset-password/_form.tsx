@@ -79,12 +79,12 @@ export function ResetPasswordForm({
         <h1 className="text-2xl font-display font-semibold">{t.linkInvalidTitle}</h1>
         <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">{t.linkInvalidBody}</p>
         <p className="text-sm pt-2">
-          <Link href="/my/forgot-password" className="text-[var(--color-primary)] underline">
+          <Link href="/my/forgot-password" className="inline-flex items-center pointer-coarse:min-h-11 text-[var(--color-primary)] underline">
             {t.requestNewLink}
           </Link>
         </p>
         <p className="text-sm">
-          <Link href="/my/login" className="text-[var(--color-primary)] underline">
+          <Link href="/my/login" className="inline-flex items-center pointer-coarse:min-h-11 text-[var(--color-primary)] underline">
             {t.backToLogin}
           </Link>
         </p>
