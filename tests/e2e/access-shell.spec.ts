@@ -400,9 +400,24 @@ test("no restaurant, a lost restaurant and a locked restaurant each get their ow
   await theirs.reload();
   await expect(theirs.getByRole("heading", { name: "Zweites Haus ist gesperrt" })).toBeVisible();
   await expect(theirs.getByRole("link", { name: "support@platzeo.de" })).toBeVisible();
+  // Service staff cannot take the data out; the owner can (S3R4-01).
+  await expect(theirs.getByRole("link", { name: "Daten exportieren" })).toHaveCount(0);
   await expectNoHorizontalOverflow(theirs);
   await snap(theirs, "state-locked");
   await second.close();
+
+  const ownerContext = await browser.newContext({ baseURL: test.info().project.use.baseURL, locale: "de-DE" });
+  const owner = await createUser({ role: "viewer", orgId: org.id });
+  await addMember(owner.user.id, other.id, "restaurant_owner");
+  await loginAs(ownerContext, owner.email, owner.password);
+  const ownerPage = await ownerContext.newPage();
+  await ownerPage.goto("/admin/dashboard");
+  await expect(ownerPage.getByRole("heading", { name: "Zweites Haus ist gesperrt" })).toBeVisible();
+  const exportLink = ownerPage.getByRole("link", { name: "Daten exportieren" });
+  await expect(exportLink).toHaveAttribute("href", "/api/admin/export");
+  const download = await ownerPage.request.get("/api/admin/export");
+  expect(download.status()).toBe(200);
+  await ownerContext.close();
 });
 
 test("changing the login e-mail asks for the password, changing the name does not", async ({ page, context }) => {

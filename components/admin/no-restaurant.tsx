@@ -69,6 +69,11 @@ export function NoRestaurant({ overview }: { overview: AccessOverview }) {
   const [error, setError] = useState<string | null>(null);
 
   const locked = overview.restaurant?.locked === true;
+  // Its owners may still take their data out of a locked restaurant
+  // (S3B2-03); the export route decides the same way.
+  const mayExportLocked =
+    locked &&
+    (overview.via === "organisation" || (overview.via === "membership" && overview.role === "restaurant_owner"));
   // Archived by the organisation, and this person's role reads nothing there.
   const archived = !locked && overview.restaurant?.archived === "closed";
   const lost = overview.restaurantState === "lost";
@@ -254,6 +259,11 @@ export function NoRestaurant({ overview }: { overview: AccessOverview }) {
             >
               Zur Restaurant-Übersicht
             </Link>
+          )}
+          {mayExportLocked && (
+            <a href="/api/admin/export" download className="text-[var(--color-primary)] hover:underline">
+              Daten exportieren
+            </a>
           )}
           {locked && (
             <a href="mailto:support@platzeo.de" className="text-[var(--color-primary)] hover:underline">
