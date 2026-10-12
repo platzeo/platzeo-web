@@ -119,6 +119,16 @@ async function card(g: Guest, status: "active" | "blocked" | "expired", lastUsed
   return row;
 }
 
+/** A transaction on a card, `monthsBack` months before NOW. */
+async function use(
+  cardId: string,
+  type: "earn" | "redeem" | "adjust" | "expire",
+  delta: number,
+  monthsBack: number,
+) {
+  await db.insert(schema.loyaltyTransactions).values({ cardId, type, delta, createdAt: monthsAgo(monthsBack) });
+}
+
 async function countReservations(): Promise<number> {
   const [{ n }] = await db.select({ n: dsql<number>`count(*)::int` }).from(schema.reservations);
   return n;
@@ -209,9 +219,11 @@ describe("one run", () => {
     bookedAhead = await guest(r, 48);
     await reservation(bookedAhead, 0, { date: dayMonthsAgo(35), createdAt: monthsAgo(40) });
 
+    // Last stamp 35 months ago: the card's use keeps the guest (ORG-011).
     cardHolder = await guest(r, 48);
     await reservation(cardHolder, 47);
-    await card(cardHolder, "active", 46);
+    const holderCard = await card(cardHolder, "active", 35);
+    await use(holderCard.id, "earn", 1, 35);
 
     stamped = await guest(r, 48);
     const stampedCard = await card(stamped, "expired", 46);
@@ -369,35 +381,77 @@ describe("one run", () => {
     expect(await db.select().from(schema.reservations).orderBy(schema.reservations.id)).toEqual(reservations);
   });
 
-  it("lets a guest go whose card is past its date, whatever its stored status says", async () => {
-    // The status column still says active: nobody rewrites it when the date passes.
-    const pastDate = await guest(home.restaurant.id, 48);
-    await reservation(pastDate, 47);
-    const expiredCard = await card(pastDate, "active", 46);
-    await db
-      .update(schema.loyaltyCards)
-      .set({ expiresAt: new Date(NOW.getTime() - 24 * 3600 * 1000) })
-      .where(eq(schema.loyaltyCards.id, expiredCard.id));
-    // The same card with a date that is still ahead keeps its holder.
-    const stillValid = await guest(home.restaurant.id, 48);
-    await reservation(stillValid, 47);
-    const validCard = await card(stillValid, "active", 46);
-    await db
-      .update(schema.loyaltyCards)
-      .set({ expiresAt: new Date(NOW.getTime() + 24 * 3600 * 1000) })
-      .where(eq(schema.loyaltyCards.id, validCard.id));
-
-    const run = await retention.runGuestRetention(NOW);
-    expect(run).toMatchObject({ guests: 1, loyaltyCards: 1 });
-    expect(await guestRow(pastDate.id)).toBeUndefined();
-    expect(await guestRow(stillValid.id)).toBeDefined();
-  });
-
-  it("lets a guest go once the card is no longer active", async () => {
+  it("keeps a guest whose card was used inside the period, whatever its status", async () => {
     await db.update(schema.loyaltyCards).set({ status: "blocked" }).where(eq(schema.loyaltyCards.guestId, cardHolder.id));
     const run = await retention.runGuestRetention(NOW);
-    expect(run).toMatchObject({ guests: 1, loyaltyCards: 1 });
-    expect(await guestRow(cardHolder.id)).toBeUndefined();
+    expect(run).toMatchObject({ guests: 0 });
+    expect(await guestRow(cardHolder.id)).toBeDefined();
+  });
+});
+
+// ORG-011 (owner's decision 2026-10-12): a loyalty card that has had no
+// stamp, no points and no redemption for 36 months no longer keeps its
+// guest, whatever its status or expiry date. "Used" is read from the card's
+// own transactions.
+describe("a loyalty card unused for 36 months (ORG-011)", () => {
+  type Case = { g: Guest; goes: boolean };
+  const cases: Record<string, Case> = {};
+  let run: Awaited<ReturnType<typeof retention.runGuestRetention>>;
+
+  /** A guest whose own last visit is 47 months ago, with one card issued 48 months ago. */
+  async function holder(label: string, goes: boolean, opts: { status?: "active" | "blocked" | "expired"; expiresInDays?: number } = {}) {
+    const g = await guest(home.restaurant.id, 48, { lastName: `Karte ${label}` });
+    await reservation(g, 47);
+    const c = await card(g, opts.status ?? "active", 46);
+    if (opts.expiresInDays !== undefined) {
+      await db
+        .update(schema.loyaltyCards)
+        .set({ expiresAt: new Date(NOW.getTime() + opts.expiresInDays * 24 * 3600 * 1000) })
+        .where(eq(schema.loyaltyCards.id, c.id));
+    }
+    cases[label] = { g, goes };
+    return c;
+  }
+
+  beforeAll(async () => {
+    await resetDb();
+    home = await createBookableRestaurant();
+
+    // An active card without an expiry date, last stamp 37 months ago.
+    await use((await holder("stamp 37", true)).id, "earn", 1, 37);
+    // The same with the last stamp 35 months ago.
+    await use((await holder("stamp 35", false)).id, "earn", 1, 35);
+    // Only a redemption, 35 months ago: a redemption is a use.
+    await use((await holder("redemption 35", false)).id, "redeem", -10, 35);
+    // Only a redemption, 37 months ago.
+    await use((await holder("redemption 37", true)).id, "redeem", -10, 37);
+    // A date a year ahead does not keep a card that nobody uses.
+    await use((await holder("future expiry, stamp 37", true, { expiresInDays: 365 })).id, "earn", 1, 37);
+    await use((await holder("future expiry, stamp 35", false, { expiresInDays: 365 })).id, "earn", 1, 35);
+    // Points added by hand count as a use; taking some away and the expiry of the balance do not.
+    await use((await holder("added by hand 35", false)).id, "adjust", 5, 35);
+    const takenAway = await holder("taken away 2, stamp 40", true);
+    await use(takenAway.id, "earn", 1, 40);
+    await use(takenAway.id, "adjust", -1, 2);
+    await use(takenAway.id, "expire", -3, 1);
+    // Never used at all, issued 48 months ago.
+    await holder("never used", true);
+    // A stamp 35 months ago keeps a blocked card's guest too: the use is a sign of life.
+    await use((await holder("blocked, stamp 35", false, { status: "blocked" })).id, "earn", 1, 35);
+
+    run = await retention.runGuestRetention(NOW);
+  });
+
+  it("lets go exactly the guests whose card had no stamp, points or redemption for 36 months", async () => {
+    const gone: string[] = [];
+    const kept: string[] = [];
+    for (const [label, { g }] of Object.entries(cases)) {
+      ((await guestRow(g.id)) ? kept : gone).push(label);
+    }
+    const expectedGone = Object.entries(cases).filter(([, c]) => c.goes).map(([label]) => label);
+    const expectedKept = Object.entries(cases).filter(([, c]) => !c.goes).map(([label]) => label);
+    expect({ gone: gone.sort(), kept: kept.sort() }).toEqual({ gone: expectedGone.sort(), kept: expectedKept.sort() });
+    expect(run).toMatchObject({ guests: expectedGone.length, loyaltyCards: expectedGone.length, failed: 0 });
   });
 });
 

@@ -1596,11 +1596,11 @@ Exportieren können Inhaber und Manager, löschen können nur Inhaber. Das Gäst
 
 ## Aufbewahrung
 
-platzeo anonymisiert Gästedaten automatisch ${GUEST_RETENTION_MONTHS} Monate nach dem letzten Besuch oder der letzten Buchung. Als Besuch oder Buchung zählen Reservierungen, Anmeldungen zu Veranstaltungen, Buchungen von Aktivitäten und jede Nutzung der Treuekarte.
+platzeo anonymisiert Gästedaten automatisch ${GUEST_RETENTION_MONTHS} Monate nach dem letzten Besuch oder der letzten Buchung. Als Besuch oder Buchung zählen Reservierungen, Anmeldungen zu Veranstaltungen, Buchungen von Aktivitäten und bei der Treuekarte ihre Ausgabe, jeder Stempel, jede Punktgutschrift und jede Einlösung.
 
 Dabei werden Name, E-Mail, Telefon, Notizen, der Anlass und die Antworten auf Zusatzfelder entfernt. Die Reservierungen selbst (Datum, Uhrzeit, Personenzahl, Status) bleiben ohne Personenbezug für Ihre Statistik erhalten.
 
-Ausgenommen sind Gäste mit einer aktiven Treuekarte oder einem verknüpften Gästekonto: Ihre Daten bleiben, solange Karte oder Konto bestehen. Die Prüfung läuft jede Nacht. platzeo hält dabei nur fest, wie viele Gäste anonymisiert wurden, nie wer.
+Ausgenommen sind Gäste mit einem verknüpften Gästekonto: Ihre Daten bleiben, solange das Konto besteht. Eine Treuekarte allein hält einen Gast nicht: Wurde sie ${GUEST_RETENTION_MONTHS} Monate lang weder gestempelt noch eingelöst, wird der Gast wie jeder andere anonymisiert. Die Prüfung läuft jede Nacht. platzeo hält dabei nur fest, wie viele Gäste anonymisiert wurden, nie wer.
 
 ## Aktivitätsprotokoll
 

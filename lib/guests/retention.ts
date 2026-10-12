@@ -5,14 +5,19 @@
  *
  * The rule: a guest is anonymised 36 months after their last sign of life
  * in the restaurant. A sign of life is a reservation (its day, or the day
- * it was made), an activity booking, an event signup, or anything on a
- * loyalty card (issued, stamped, redeemed). A guest row nobody ever booked
- * with counts from the day it was created.
+ * it was made), an activity booking, an event signup, or the use of a
+ * loyalty card: its issue, a stamp or points (an "earn", or a correction by
+ * staff that adds to the balance) and a redemption, read from the card's
+ * own transactions. A guest row nobody ever booked with counts from the day
+ * it was created.
+ *
+ * A loyalty card does not keep its guest by being there (ORG-011, owner's
+ * decision 2026-10-12): a card without a stamp, points or a redemption for
+ * 36 months no longer protects the guest, whatever its status or expiry
+ * date. A correction that takes away, and the expiry of a balance, are not
+ * a use.
  *
  * Kept, whatever their age:
- *  - guests with an active loyalty card (the card is a running relation the
- *    guest entered into; a blocked or expired card does not keep them, and
- *    a card past its date is expired whatever its stored status says),
  *  - guests linked to a guest account (/my): the account is the person's
  *    own and keeps their history together,
  *  - the shared rows (walk-ins, "Gelöschter Gast"), which are nobody.
@@ -66,7 +71,7 @@ export type RetentionCutoff = {
   at: Date;
   /** The same as a calendar day in the restaurant's time zone (YYYY-MM-DD). */
   day: string;
-  /** The instant the cutoff was counted back from: a loyalty card past its date at that moment keeps nobody. */
+  /** The instant the cutoff was counted back from. */
   now: Date;
 };
 
@@ -82,7 +87,6 @@ export function retentionCutoff(now: Date = new Date()): RetentionCutoff {
  */
 export function pastRetention(cutoff: RetentionCutoff): SQL {
   const at = sql`${cutoff.at.toISOString()}::timestamptz`;
-  const now = sql`${cutoff.now.toISOString()}::timestamptz`;
   return sql`(
     ${guests.createdAt} < ${at}
     AND ${guests.accountId} IS NULL
@@ -103,16 +107,15 @@ export function pastRetention(cutoff: RetentionCutoff): SQL {
       SELECT 1 FROM ${loyaltyCards}
       WHERE ${loyaltyCards.guestId} = ${guests.id}
         AND (
-          (
-            ${loyaltyCards.status} = 'active'
-            AND (${loyaltyCards.expiresAt} IS NULL OR ${loyaltyCards.expiresAt} >= ${now})
-          )
-          OR ${loyaltyCards.issuedAt} >= ${at}
-          OR ${loyaltyCards.lastUsedAt} >= ${at}
+          ${loyaltyCards.issuedAt} >= ${at}
           OR EXISTS (
             SELECT 1 FROM ${loyaltyTransactions}
             WHERE ${loyaltyTransactions.cardId} = ${loyaltyCards.id}
               AND ${loyaltyTransactions.createdAt} >= ${at}
+              AND (
+                ${loyaltyTransactions.type} IN ('earn', 'redeem')
+                OR (${loyaltyTransactions.type} = 'adjust' AND ${loyaltyTransactions.delta} > 0)
+              )
           )
         )
     )
