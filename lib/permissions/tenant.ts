@@ -78,6 +78,12 @@ const BOOKING_CARE: ReadonlySet<Permission> = new Set<Permission>([
   "resources.bookings.update",
 ]);
 
+/**
+ * The bookings that exist are worked on from the staff app too, so a tablet
+ * can still be paired, locked or removed in an archived restaurant (S2SC-07).
+ */
+const DEVICE_CARE: ReadonlySet<Permission> = new Set<Permission>(["devices.pair", "devices.manage"]);
+
 /** The public API (keys and OAuth tokens) stays closed while archived. */
 const isApiPermission = (permission: Permission) => permission.startsWith("api.");
 
@@ -112,7 +118,12 @@ export function archivedAccess(
 export function allowedWhileArchived(permission: Permission): boolean {
   // The subscription is the organisation's: an owner whose only restaurant is
   // archived must still be able to change the plan, or to cancel.
-  return READ_PERMISSIONS.has(permission) || permission === OWNER_MARK || BOOKING_CARE.has(permission);
+  return (
+    READ_PERMISSIONS.has(permission) ||
+    permission === OWNER_MARK ||
+    BOOKING_CARE.has(permission) ||
+    DEVICE_CARE.has(permission)
+  );
 }
 
 export const ARCHIVED_CLOSED_MESSAGE =

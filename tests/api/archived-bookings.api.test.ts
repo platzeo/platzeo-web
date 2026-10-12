@@ -261,6 +261,26 @@ describe("an archived restaurant that kept its bookings", () => {
     expect(liveSession.permissions).toContain("reservations.create");
   });
 
+  it("a team member's tablet can still be paired, so the bookings that exist can be worked on (S2SC-07)", async () => {
+    const w = await world();
+    expect((await archive(w.orgOwnerJar, w.first.id)).status).toBe(200);
+    const ownerJar = await login(w.owner.email, w.owner.password);
+
+    const me = json<{ permissions: string[] }>(await request("/api/admin/me", { jar: ownerJar }));
+    expect(me.permissions).toEqual(expect.arrayContaining(["devices.pair", "devices.manage"]));
+
+    const paired = await request("/api/admin/staff-app/generate", { method: "POST", jar: ownerJar, json: { userId: w.manager.user.id } });
+    expect(paired.status, paired.body).toBe(200);
+
+    // A device still cannot mint logins, archived or not.
+    const byDevice = await request("/api/admin/staff-app/generate", {
+      method: "POST",
+      bearer: w.device.token,
+      json: { userId: w.host.user.id },
+    });
+    expect(byDevice.status).toBe(403);
+  });
+
   it("event sign-ups and activity bookings can be changed and cancelled, not entered or deleted", async () => {
     const w = await world();
     const x = await extras(w.first.id);
