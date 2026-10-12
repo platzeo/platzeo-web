@@ -92,7 +92,6 @@ export const API_ERRORS = {
   // ── Platform (app/api/platform) ───────────────────────────────────
   PLAN_FOLLOWS_SUBSCRIPTION: { status: 409, error: "Diese Organisation hat ein laufendes Abonnement. Der Tarif folgt dem Abonnement und wird auf der Abrechnungsseite der Organisation gewechselt." },
   PLAN_BELONGS_TO_ORGANISATION: { status: 409, error: "Der Tarif gehört zur Organisation des Restaurants und wird dort geändert." },
-  ORGANISATION_HAS_RESTAURANTS: { status: 409, error: "Die Organisation hat noch Restaurants. Bitte verschieben oder löschen Sie zuerst alle Restaurants." },
   ORGANISATION_HAS_SUBSCRIPTION: { status: 409, error: "Die Organisation hat ein laufendes Abonnement. Bitte beenden Sie zuerst das Abonnement." },
   ORGANISATION_NAME_MISMATCH: { status: 400, error: "Bitte geben Sie zur Bestätigung den Namen der Organisation genau so ein, wie er oben steht." },
   RESTAURANT_LIMIT_REACHED: { status: 409, error: "Der Tarif der Organisation umfasst kein weiteres Restaurant." },

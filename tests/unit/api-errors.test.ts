@@ -65,6 +65,30 @@ describe("the list of codes", () => {
       expect(/\b(du|dein|deine|dir|dich)\b/i.test(def.error), `${code}: ${def.error}`).toBe(false);
     }
   });
+
+  // A code nothing sends any more is a dead promise in the list and in the
+  // document generated from it (S3B2-02). Every code has to appear, quoted,
+  // in the code that answers requests (app/, lib/, components/, proxy.ts).
+  it("has no code that nothing sends", () => {
+    const files: string[] = [join(WEB_DIR, "proxy.ts")];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) walk(path);
+        else if (/\.tsx?$/.test(entry.name)) files.push(path);
+      }
+    };
+    for (const dir of ["app", "lib", "components"]) walk(join(WEB_DIR, dir));
+    const list = join(WEB_DIR, "lib", "api-errors.ts");
+    const source = files
+      .filter((f) => f !== list)
+      .map((f) => readFileSync(f, "utf8"))
+      .join("\n");
+    const unused = entries
+      .map(([code]) => code)
+      .filter((code) => !["\"", "'", "`"].some((q) => source.includes(`${q}${code}${q}`)));
+    expect(unused).toEqual([]);
+  });
 });
 
 describe("validationError", () => {
