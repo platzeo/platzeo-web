@@ -225,7 +225,7 @@ export function DayCalendar({ date, onDateChange }: DayCalendarProps) {
               >
                 <p
                   className={cn(
-                    "text-[10px] font-bold uppercase tracking-[0.06em]",
+                    "text-xs font-semibold",
                     isToday
                       ? "text-[var(--color-primary)]"
                       : "text-[var(--color-on-surface-variant)]",

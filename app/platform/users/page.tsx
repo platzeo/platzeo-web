@@ -80,7 +80,7 @@ const INVITATION_STATE: Record<string, string> = {
   declined: "abgelehnt",
 };
 
-const labelClass = "text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]";
+const labelClass = "text-sm font-medium text-[var(--color-on-surface-variant)]";
 const selectClass =
   "input-underline w-full min-h-11 sm:min-h-0 py-2 pr-6 text-sm text-[var(--color-on-surface)] bg-transparent cursor-pointer disabled:opacity-60";
 const quietButton =

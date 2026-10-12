@@ -310,7 +310,7 @@ export function ArticleEditor({
             </div>
 
             <div className="flex flex-col gap-1">
-              <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+              <label className="text-sm font-medium text-[var(--color-on-surface-variant)]">
                 Kurzbeschreibung
               </label>
               <textarea
@@ -323,7 +323,7 @@ export function ArticleEditor({
 
             <div className="flex flex-col gap-1">
               <div className="flex items-baseline justify-between">
-                <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+                <label className="text-sm font-medium text-[var(--color-on-surface-variant)]">
                   Inhalt (Markdown)
                 </label>
                 <button

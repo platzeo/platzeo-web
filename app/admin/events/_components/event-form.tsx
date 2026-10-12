@@ -70,7 +70,7 @@ const CAPACITY_RULE: NumberRule = { min: 1, max: EVENT_MAX_CAPACITY };
 
 const SECTION_HEADING = "text-sm font-semibold text-[var(--color-on-surface)]";
 const FIELD_LABEL =
-  "text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-1";
+  "text-sm font-medium text-[var(--color-on-surface-variant)] block mb-1";
 const HINT = "text-xs text-[var(--color-on-surface-variant)] mt-1";
 const CHECK_ROW = "flex items-start gap-2 text-sm cursor-pointer min-h-11 pointer-fine:min-h-0 py-2 pointer-fine:py-0";
 

@@ -363,7 +363,7 @@ function DetailRow({
         {icon}
       </div>
       <div className="min-w-0">
-        <p className="text-xs text-[var(--color-on-surface-variant)] uppercase tracking-wider font-medium">
+        <p className="text-xs text-[var(--color-on-surface-variant)] font-semibold">
           {label}
         </p>
         <p className="text-sm font-semibold text-[var(--color-on-surface)] break-words">{value}</p>
@@ -560,7 +560,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, restaurant }: 
 
           {reservation.notes && (
             <div className="pt-3 border-t border-[var(--color-outline-variant)]/40">
-              <p className="text-xs text-[var(--color-on-surface-variant)] uppercase tracking-wider font-medium mb-1">
+              <p className="text-xs text-[var(--color-on-surface-variant)] font-semibold mb-1">
                 {t.notesLabel}
               </p>
               <p className="text-sm text-[var(--color-on-surface-variant)] whitespace-pre-line [overflow-wrap:anywhere]">
@@ -571,7 +571,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, restaurant }: 
 
           {customFields.length > 0 && (
             <div className="pt-3 border-t border-[var(--color-outline-variant)]/40">
-              <div className="flex items-center gap-1.5 text-xs text-[var(--color-on-surface-variant)] uppercase tracking-wider font-medium mb-2">
+              <div className="flex items-center gap-1.5 text-xs text-[var(--color-on-surface-variant)] font-semibold mb-2">
                 <ClipboardList className="w-3.5 h-3.5" />
                 {s.moreDetails}
               </div>

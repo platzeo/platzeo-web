@@ -37,10 +37,8 @@ export default function GlobalError({
           <p
             style={{
               margin: "0 0 12px",
-              fontSize: 12,
+              fontSize: 13,
               fontWeight: 600,
-              letterSpacing: 1,
-              textTransform: "uppercase",
               color: "#6b6b6b",
             }}
           >

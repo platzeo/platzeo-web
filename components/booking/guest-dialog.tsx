@@ -24,7 +24,7 @@ import { ArrowLeft, X } from "lucide-react";
 
 /** Field label and input of the guest dialogs, in one place. */
 export const DIALOG_LABEL_CLASS =
-  "text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-1";
+  "text-sm font-medium text-[var(--color-on-surface-variant)] block mb-1";
 export const DIALOG_INPUT_CLASS =
   "w-full text-sm pointer-coarse:min-h-11 pointer-coarse:text-base bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary-text)]";
 

@@ -201,7 +201,7 @@ export function MonthCalendar({
               {DAY_LABELS.map((l) => (
                 <div
                   key={l}
-                  className="text-center py-2.5 text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--color-on-surface-variant)] border-r border-[var(--color-surface-container)] last:border-r-0"
+                  className="text-center py-2.5 text-xs font-semibold text-[var(--color-on-surface-variant)] border-r border-[var(--color-surface-container)] last:border-r-0"
                 >
                   {l}
                 </div>

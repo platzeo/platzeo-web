@@ -25,7 +25,7 @@ export function StatusRibbon({ status, label, className }: StatusRibbonProps) {
   const cfg = statusConfig[status];
   return (
     <span
-      className={cn("inline-flex items-center pl-2.5 pr-3 py-1 text-xs font-bold uppercase tracking-[0.05em] rounded-sm", className)}
+      className={cn("inline-flex items-center pl-2.5 pr-3 py-1 text-xs font-semibold rounded-sm", className)}
       style={{
         borderLeft: `4px solid ${cfg.color}`,
         backgroundColor: cfg.bg,

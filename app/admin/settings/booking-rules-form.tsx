@@ -233,7 +233,7 @@ export function BookingRulesForm({
 
         {/* Stay per party size */}
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-1">
+          <p className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-1">
             Aufenthaltsdauer nach Personenzahl
           </p>
           <p className="text-xs text-[var(--color-on-surface-variant)] mb-3">

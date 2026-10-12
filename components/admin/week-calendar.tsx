@@ -273,7 +273,7 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
                   >
                     <span
                       className={cn(
-                        "block text-[10px] font-bold uppercase tracking-[0.06em]",
+                        "block text-xs font-semibold",
                         isToday
                           ? "text-[var(--color-primary)]"
                           : "text-[var(--color-on-surface-variant)]",

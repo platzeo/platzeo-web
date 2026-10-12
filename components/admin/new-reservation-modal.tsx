@@ -482,7 +482,7 @@ export function NewReservationModal() {
             <div className="flex flex-col gap-1 col-span-2 sm:col-span-1">
               <label
                 htmlFor="new-reservation-party"
-                className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]"
+                className="text-sm font-medium text-[var(--color-on-surface-variant)]"
               >
                 Personen
               </label>
@@ -694,7 +694,7 @@ export function NewReservationModal() {
           <div className="flex flex-col gap-1">
             <label
               htmlFor="new-reservation-notes"
-              className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]"
+              className="text-sm font-medium text-[var(--color-on-surface-variant)]"
             >
               Notizen
             </label>

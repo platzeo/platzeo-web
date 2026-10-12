@@ -302,7 +302,7 @@ function apiErrorMessage(err: unknown, lang: BookingLang, fallback: string): str
 // Label of a custom field. The text is the restaurant's: it may be long and
 // may be one long word, so it wraps anywhere instead of widening the page.
 const CUSTOM_LABEL_CLASS =
-  "text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] [overflow-wrap:anywhere]";
+  "text-sm font-medium text-[var(--color-on-surface-variant)] [overflow-wrap:anywhere]";
 
 /** Guest-step input keys the server's VALIDATION_FAILED `errors` can map onto. */
 const GUEST_FIELD_KEYS = ["firstName", "lastName", "email", "phone", "notes", "occasion"] as const;
@@ -943,7 +943,7 @@ export function BookingForm({
         <div className="space-y-6">
           {/* Party size */}
           <div>
-            <p id={`${uid}-party-label`} className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">
+            <p id={`${uid}-party-label`} className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-3">
               {t.persons}
             </p>
             <PartySizePicker
@@ -969,7 +969,7 @@ export function BookingForm({
           // replaced by a notice without arrows: one click on "previous
           // month" and only a reload brought the calendar back.
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">
+            <p className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-3">
               {t.date}
             </p>
             <div
@@ -992,7 +992,7 @@ export function BookingForm({
               </div>
               <div className="grid grid-cols-7 mb-1">
                 {t.daysShort.map((d) => (
-                  <div key={d} className="text-center text-[10px] font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] py-1">
+                  <div key={d} className="text-center text-xs font-semibold text-[var(--color-on-surface-variant)] py-1">
                     {d}
                   </div>
                 ))}
@@ -1059,7 +1059,7 @@ export function BookingForm({
                 </div>
               ) : (
                 <>
-                  <p id={`${uid}-time-label`} className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-3">
+                  <p id={`${uid}-time-label`} className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-3">
                     {t.time}
                   </p>
                   <TimeSlotPicker
@@ -1175,7 +1175,7 @@ export function BookingForm({
 
           {occasionVisible && (
             <div className="flex flex-col gap-1">
-              <label htmlFor={`${uid}-occasion`} className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+              <label htmlFor={`${uid}-occasion`} className="text-sm font-medium text-[var(--color-on-surface-variant)]">
                 {t.occasionOptional}
               </label>
               <select
@@ -1258,7 +1258,7 @@ export function BookingForm({
               </button>
             ) : (
               <div className="flex flex-col gap-1">
-                <label htmlFor={`${uid}-notes`} className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+                <label htmlFor={`${uid}-notes`} className="text-sm font-medium text-[var(--color-on-surface-variant)]">
                   {t.notesLabel}
                 </label>
                 <textarea

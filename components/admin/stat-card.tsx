@@ -23,7 +23,7 @@ export function StatCard({ label, value, sub, icon: Icon, accent = "primary" }: 
         <Icon className="w-5 h-5" />
       </div>
       <div className="flex-1 min-w-0">
-        <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+        <p className="text-xs font-semibold text-[var(--color-on-surface-variant)]">
           {label}
         </p>
         <p className="font-display text-2xl font-semibold text-[var(--color-on-surface)] mt-1 leading-none">

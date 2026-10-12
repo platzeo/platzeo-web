@@ -578,7 +578,7 @@ function BookingPageEditor() {
               </p>
               <div className="space-y-4">
                 <div className="flex flex-col gap-1">
-                  <label htmlFor="deactivation-message" className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+                  <label htmlFor="deactivation-message" className="text-sm font-medium text-[var(--color-on-surface-variant)]">
                     Nachricht bei Deaktivierung
                   </label>
                   <textarea
@@ -607,7 +607,7 @@ function BookingPageEditor() {
               </h3>
               <div className="space-y-5">
                 <div>
-                  <label htmlFor="primary-color-text" className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
+                  <label htmlFor="primary-color-text" className="text-sm font-medium text-[var(--color-on-surface-variant)] block mb-2">
                     Primärfarbe
                   </label>
                   <div className="flex items-center gap-3">
@@ -633,7 +633,7 @@ function BookingPageEditor() {
                 </div>
 
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
+                  <p className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-2">
                     Logo
                   </p>
                   <FileUpload
@@ -644,7 +644,7 @@ function BookingPageEditor() {
                 </div>
 
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
+                  <p className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-2">
                     Hero-Bild
                   </p>
                   <FileUpload
@@ -724,7 +724,7 @@ function BookingPageEditor() {
                 />
 
                 <div className="flex flex-col gap-1">
-                  <label htmlFor="custom-css" className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+                  <label htmlFor="custom-css" className="text-sm font-medium text-[var(--color-on-surface-variant)]">
                     Eigenes CSS
                   </label>
                   <p className="text-xs text-[var(--color-on-surface-variant)] mb-1">
@@ -786,7 +786,7 @@ function BookingPageEditor() {
                 />
 
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
+                  <p className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-2">
                     Schritt-Bezeichnungen
                   </p>
                   <div className="space-y-3">
@@ -916,7 +916,7 @@ function BookingPageEditor() {
 
                 {(r.occasionVisible ?? false) && (
                   <div className="pl-1 py-3 border-t border-[var(--color-surface-container)]">
-                    <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
+                    <p className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-2">
                       Anlass-Optionen
                     </p>
                     <OptionList
@@ -994,7 +994,7 @@ function BookingPageEditor() {
 
                 {/* Custom fields */}
                 <div className="pt-4 border-t border-[var(--color-surface-container)]">
-                  <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-1">
+                  <p className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-1">
                     Eigene Felder
                   </p>
                   <p className="text-xs text-[var(--color-on-surface-variant)] mb-3">
@@ -1019,7 +1019,7 @@ function BookingPageEditor() {
               </h3>
               <div className="space-y-6">
                 <div>
-                  <label htmlFor="booking-link" className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
+                  <label htmlFor="booking-link" className="text-sm font-medium text-[var(--color-on-surface-variant)] block mb-2">
                     Direkter Buchungslink
                   </label>
                   <div className="flex items-center gap-2">
@@ -1035,7 +1035,7 @@ function BookingPageEditor() {
                 </div>
 
                 <div>
-                  <label htmlFor="embed-code" className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
+                  <label htmlFor="embed-code" className="text-sm font-medium text-[var(--color-on-surface-variant)] block mb-2">
                     Embed-Code (iFrame)
                   </label>
                   <p className="text-xs text-[var(--color-on-surface-variant)] leading-relaxed mb-3">
@@ -1067,7 +1067,7 @@ function BookingPageEditor() {
                 </div>
 
                 <div>
-                  <label htmlFor="js-embed-code" className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] block mb-2">
+                  <label htmlFor="js-embed-code" className="text-sm font-medium text-[var(--color-on-surface-variant)] block mb-2">
                     JavaScript Widget
                   </label>
                   <p className="text-xs text-[var(--color-on-surface-variant)] leading-relaxed mb-3">
@@ -1119,7 +1119,7 @@ function BookingPageEditor() {
                   />
 
                   <div>
-                    <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
+                    <p className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-2">
                       Vorschaubild
                     </p>
                     <FileUpload
@@ -1284,7 +1284,7 @@ function TextArea({
 }) {
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+      <label htmlFor={id} className="text-sm font-medium text-[var(--color-on-surface-variant)]">
         {label}
       </label>
       <textarea
@@ -1513,7 +1513,7 @@ function CustomFieldsEditor({
 
           {field.type === "select" && (
             <div className="pl-1 space-y-2">
-              <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+              <p className="text-sm font-medium text-[var(--color-on-surface-variant)]">
                 Optionen
               </p>
               <OptionList

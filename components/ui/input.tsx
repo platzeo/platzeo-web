@@ -14,7 +14,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
         {label && (
           <label
             htmlFor={inputId}
-            className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]"
+            className="text-sm font-medium text-[var(--color-on-surface-variant)]"
           >
             {label}
           </label>
@@ -52,7 +52,7 @@ const Select = forwardRef<HTMLSelectElement, SelectProps>(
         {label && (
           <label
             htmlFor={inputId}
-            className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]"
+            className="text-sm font-medium text-[var(--color-on-surface-variant)]"
           >
             {label}
           </label>

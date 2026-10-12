@@ -24,7 +24,7 @@ export function errorHtmlResponse(
   html,body{margin:0;padding:0;background:#eceae4;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1a1a1a;}
   .wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:32px;}
   .card{background:#fff;max-width:520px;width:100%;border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,.06);padding:40px;}
-  .status{font-size:12px;font-weight:600;letter-spacing:1px;text-transform:uppercase;color:#6b6b6b;margin:0 0 12px;}
+  .status{font-size:13px;font-weight:600;color:#6b6b6b;margin:0 0 12px;}
   h1{margin:0 0 12px;font-size:24px;font-weight:600;color:#14422b;line-height:1.3;}
   p{margin:0 0 8px;font-size:15px;line-height:1.6;color:#4a4a4a;}
   a.btn{display:inline-block;margin-top:20px;padding:10px 22px;background:#14422b;color:#fff;text-decoration:none;border-radius:6px;font-size:14px;font-weight:600;}

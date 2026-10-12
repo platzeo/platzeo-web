@@ -770,7 +770,7 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
 
             {/* Shape selector */}
             <div>
-              <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
+              <p className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-2">
                 Tischform
               </p>
               <div className="flex gap-2">
@@ -832,7 +832,7 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
             {(isCombinable || combinableWith.length > 0) &&
               combinableCandidates.length > 0 && (
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
+                  <p className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-2">
                     Kombinierbar mit
                   </p>
                   <div className="flex flex-col gap-1 max-h-48 overflow-y-auto rounded-lg bg-[var(--color-surface-container)] px-3 py-2">
@@ -914,7 +914,7 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
 
             {/* Size presets */}
             <div>
-              <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
+              <p className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-2">
                 Größe
               </p>
               <div className="flex gap-2">
@@ -950,7 +950,7 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
 
             {/* Custom dimensions */}
             <div>
-              <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
+              <p className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-2">
                 Eigene Größe
               </p>
               <div className="grid grid-cols-2 gap-3">
@@ -1009,7 +1009,7 @@ export function TableModal({ open, onClose, table }: TableModalProps) {
             {/* Seat layout */}
             <div>
               <div className="flex items-center gap-3 mb-2">
-                <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+                <p className="text-sm font-medium text-[var(--color-on-surface-variant)]">
                   Sitzplätze pro Seite
                 </p>
                 <label className="flex items-center gap-1.5 cursor-pointer ml-auto">
@@ -1138,7 +1138,7 @@ function TagPicker({
 
   return (
     <div>
-      <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
+      <p className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-2">
         Tags
       </p>
 

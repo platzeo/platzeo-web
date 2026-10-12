@@ -480,7 +480,7 @@ export function ReservationDetail() {
                     key={label}
                     className="flex justify-between gap-4 py-3 border-b border-[var(--color-surface-container-low)] last:border-0"
                   >
-                    <dt className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] flex-shrink-0 pt-0.5">
+                    <dt className="text-xs font-semibold text-[var(--color-on-surface-variant)] flex-shrink-0 pt-0.5">
                       {label}
                     </dt>
                     <dd className="text-sm text-[var(--color-on-surface)] font-medium text-right break-words min-w-0">
@@ -499,7 +499,7 @@ export function ReservationDetail() {
                       key={index}
                       className="flex justify-between gap-4 py-3 border-b border-[var(--color-surface-container-low)] last:border-0"
                     >
-                      <span className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] min-w-0 [overflow-wrap:anywhere] pt-0.5">
+                      <span className="text-xs font-semibold text-[var(--color-on-surface-variant)] min-w-0 [overflow-wrap:anywhere] pt-0.5">
                         {label}
                       </span>
                       <span className="text-sm text-[var(--color-on-surface)] font-medium text-right max-w-[60%] flex-shrink-0 [overflow-wrap:anywhere]">
@@ -513,7 +513,7 @@ export function ReservationDetail() {
               {/* Notes */}
               {reservation.notes && (
                 <div className="bg-[var(--color-surface-container-low)] rounded-lg p-4">
-                  <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
+                  <p className="text-xs font-semibold text-[var(--color-on-surface-variant)] mb-2">
                     Notizen
                   </p>
                   <p className="text-sm text-[var(--color-on-surface)] leading-relaxed whitespace-pre-line break-words">
@@ -628,7 +628,7 @@ export function ReservationDetail() {
                 <div className="flex flex-col gap-1">
                   <label
                     htmlFor="edit-reservation-party"
-                    className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]"
+                    className="text-sm font-medium text-[var(--color-on-surface-variant)]"
                   >
                     Personen
                   </label>
@@ -703,7 +703,7 @@ export function ReservationDetail() {
                     <div className="flex flex-col gap-1">
                       <label
                         htmlFor="edit-reservation-notes"
-                        className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]"
+                        className="text-sm font-medium text-[var(--color-on-surface-variant)]"
                       >
                         Notizen
                       </label>

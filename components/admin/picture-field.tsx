@@ -82,7 +82,7 @@ export function PictureField({ label, value, onChange, endpoint, error, disabled
 
   return (
     <div>
-      <p id={`${id}-label`} className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] mb-2">
+      <p id={`${id}-label`} className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-2">
         {label}
       </p>
       <div className="flex items-center gap-3 flex-wrap">

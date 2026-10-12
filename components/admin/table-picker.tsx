@@ -256,7 +256,7 @@ export function TablePicker({
 
   return (
     <div className="flex flex-col gap-1" ref={containerRef}>
-      <label className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+      <label className="text-sm font-medium text-[var(--color-on-surface-variant)]">
         {label}
       </label>
 

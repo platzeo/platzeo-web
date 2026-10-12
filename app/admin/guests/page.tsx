@@ -268,7 +268,7 @@ function NewsletterConsent({
 function ReadOnlyField({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <dt className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">{label}</dt>
+      <dt className="text-xs font-semibold text-[var(--color-on-surface-variant)]">{label}</dt>
       <dd className="text-sm text-[var(--color-on-surface)] mt-1 break-words whitespace-pre-line">{value || "–"}</dd>
     </div>
   );
@@ -706,7 +706,7 @@ export default function GuestsPage() {
                     type="button"
                     onClick={() => toggleSort(key)}
                     title={key === "reservationCount" ? "Reservierungen" : undefined}
-                    className="min-h-11 text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)] text-left hover:text-[var(--color-on-surface)] transition-colors flex items-center whitespace-nowrap cursor-pointer"
+                    className="min-h-11 text-xs font-semibold text-[var(--color-on-surface-variant)] text-left hover:text-[var(--color-on-surface)] transition-colors flex items-center whitespace-nowrap cursor-pointer"
                   >
                     {label}
                     <SortIcon col={key} sortKey={sortKey} sortDir={sortDir} />
@@ -955,7 +955,7 @@ export default function GuestsPage() {
                 <div className="flex flex-col gap-1">
                   <label
                     htmlFor={notesId}
-                    className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]"
+                    className="text-sm font-medium text-[var(--color-on-surface-variant)]"
                   >
                     Notizen
                   </label>

@@ -963,7 +963,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
             required
           />
           <div className="flex flex-col gap-1">
-            <label htmlFor={`${ids}-invite-role`} className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
+            <label htmlFor={`${ids}-invite-role`} className="text-sm font-medium text-[var(--color-on-surface-variant)]">
               Rolle im Restaurant
             </label>
             <MembershipRoleSelect

@@ -95,7 +95,7 @@ const stored = (h: HoursRow) => ({
 const SECTION = "pt-5 space-y-3";
 const SECTION_TITLE = "font-display text-sm font-semibold text-[var(--color-on-surface)]";
 const HINT = "text-xs text-[var(--color-on-surface-variant)]";
-const LABEL = "text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]";
+const LABEL = "text-sm font-medium text-[var(--color-on-surface-variant)]";
 
 /**
  * The dialog for a new or an existing activity. Fields and opening hours are

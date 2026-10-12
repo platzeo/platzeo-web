@@ -366,7 +366,7 @@ export default function ReservationsPage() {
               {[acrossDays ? "Termin" : "Zeit", "Gast", "Größe", "Tisch", "Status", "Kanal"].map((h) => (
                 <span
                   key={h}
-                  className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]"
+                  className="text-xs font-semibold text-[var(--color-on-surface-variant)]"
                 >
                   {h}
                 </span>

@@ -72,7 +72,9 @@ We utilize a dual-font strategy to balance character with utility.
 
 *   **Title-lg (Inter, Medium):** Used for section headers.
 
-*   **Label-md (Inter, Bold, All Caps, Tracking +5%):** Use for small metadata or table headers to provide an authoritative, "ledger" feel.
+*   **Field labels (Inter, Medium, 14px, sentence case):** The label above an input, a select or a group of choices. Never upper-cased, no letter-spacing.
+
+*   **Label-sm (Inter, Semibold, 12px, sentence case):** Small metadata, table column headers and the term of a detail list. No caps and no tracking here either: capitals are kept for abbreviations such as "PLZ" or "URL".
 
  
 

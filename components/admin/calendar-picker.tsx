@@ -121,7 +121,7 @@ export function CalendarPicker({ selectedDate, onSelect }: CalendarPickerProps) 
         {DAY_LABELS.map((l) => (
           <div
             key={l}
-            className="text-center text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--color-on-surface-variant)] py-1"
+            className="text-center text-xs font-semibold text-[var(--color-on-surface-variant)] py-1"
           >
             {l}
           </div>
