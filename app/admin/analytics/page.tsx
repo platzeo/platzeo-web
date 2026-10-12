@@ -1035,6 +1035,12 @@ function FunnelView({ data }: { data: FunnelResponse }) {
             hint={`${formatNumber(data.funnel.view)} Sitzungen`}
           />
           <FunnelStages funnel={data.funnel} />
+          {/* WP-24: what one session is when a website shows several forms. */}
+          <p className="mt-3 text-xs text-[var(--color-on-surface-variant)]">
+            Gezählt werden Sitzungen: ein Gast in einem Browser-Tab. Jedes eingebundene Formular meldet
+            seinen Aufruf; mehrere Formulare als iFrame oder Widget auf einer Seite gehören zu einer
+            Sitzung, ein natives Formular des WordPress-Plugins hat eine eigene.
+          </p>
         </div>
         <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
           <SectionTitle title="Geräte" />
