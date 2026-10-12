@@ -29,6 +29,7 @@ import {
 import {
   bookingErrorResponse,
   bookingFieldErrors,
+  requestedBookingLang,
   resolveBookingLang,
   type BookingErrorCode,
   type BookingErrorParams,
@@ -63,11 +64,13 @@ export async function POST(
   { params }: { params: Promise<{ slug: string }> },
 ) {
   const { slug } = await params;
+  // The language the caller asked for (`?lang=en`), else the restaurant's.
+  const requested = requestedBookingLang(request);
 
   const ip = clientIp(request);
   const rl = await rateLimitDb(`resource-book:ip:${ip}`, 10, 60_000);
   if (!rl.ok) {
-    return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
+    return bookingErrorResponse("RATE_LIMITED", 429, requested ?? "de", undefined, {
       ...CORS,
       "Retry-After": String(rl.retryAfter),
     });
@@ -80,10 +83,10 @@ export async function POST(
     .where(eq(restaurants.slug, slug))
     .limit(1);
   if (!restaurant) {
-    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, "de", undefined, CORS);
+    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, requested ?? "de", undefined, CORS);
   }
   // The restaurant's language until the form has said its own (below).
-  let lang = resolveBookingLang(restaurant.bookingLanguage);
+  let lang = requested ?? resolveBookingLang(restaurant.bookingLanguage);
   // Resource bookings are not counted against the quota, but they follow
   // every pause state.
   if (!restaurantIsLive(restaurant) || !(await loadBookingGate(restaurant)).extras.open) {
@@ -113,7 +116,7 @@ export async function POST(
   // The language the guest saw the form in (`/embed?lang=en` on a German
   // restaurant): the errors from here on and the mail are in it, and the
   // booking keeps it for every later mail. Not sent: the restaurant's.
-  const formLang = data.lang ?? null;
+  const formLang = data.lang ?? requested ?? null;
   lang = formLang ?? lang;
   const startsAt = new Date(data.startsAt);
   const endsAt = new Date(data.endsAt);

@@ -10,7 +10,7 @@ import { rateLimitDb } from "@/lib/api-rate-limit";
 import { sendEventSignupConfirmedEmail } from "@/lib/email";
 import { dateStrInTz } from "@/lib/dates";
 import { BookingConflictError, bookingLock, restaurantIsLive } from "@/lib/availability";
-import { bookingErrorResponse, bookingFieldErrors, resolveBookingLang } from "@/lib/booking-errors";
+import { bookingErrorResponse, bookingFieldErrors, requestedBookingLang, resolveBookingLang } from "@/lib/booking-errors";
 import { eventSignupManageUrl } from "@/lib/manage-links";
 import { formatRestaurantAddress } from "@/lib/restaurant-address";
 import { loadBookingGate } from "@/lib/billing/gate";
@@ -45,11 +45,13 @@ export async function POST(
   { params }: { params: Promise<{ slug: string; eventSlug: string }> },
 ) {
   const { slug, eventSlug } = await params;
+  // The language the caller asked for (`?lang=en`), else the restaurant's.
+  const requested = requestedBookingLang(request);
 
   const ip = clientIp(request);
   const rl = await rateLimitDb(`event-signup:ip:${ip}`, 10, 60_000);
   if (!rl.ok) {
-    return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
+    return bookingErrorResponse("RATE_LIMITED", 429, requested ?? "de", undefined, {
       ...CORS,
       "Retry-After": String(rl.retryAfter),
     });
@@ -62,10 +64,10 @@ export async function POST(
     .limit(1);
 
   if (!restaurant) {
-    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, "de", undefined, CORS);
+    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, requested ?? "de", undefined, CORS);
   }
   // The restaurant's language until the form has said its own (below).
-  let lang = resolveBookingLang(restaurant.bookingLanguage);
+  let lang = requested ?? resolveBookingLang(restaurant.bookingLanguage);
 
   // Event signups are not counted against the quota, but they follow every
   // pause state (platform lock, paused or ended subscription, restaurant limit).
@@ -124,7 +126,7 @@ export async function POST(
   // The language the guest saw the form in (`/embed?lang=en` on a German
   // restaurant): the errors from here on and the mail are in it, and the
   // sign-up keeps it for every later mail. Not sent: the restaurant's.
-  const formLang = data.lang ?? null;
+  const formLang = data.lang ?? requested ?? null;
   lang = formLang ?? lang;
   const partySize = data.partySize ?? 1;
   const email = data.email.trim().toLowerCase();

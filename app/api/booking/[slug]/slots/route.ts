@@ -29,6 +29,7 @@ import {
 import {
   bookingError,
   bookingErrorResponse,
+  requestedBookingLang,
   resolveBookingLang,
 } from "@/lib/booking-errors";
 import { loadBookingGate } from "@/lib/billing/gate";
@@ -41,22 +42,24 @@ export async function GET(
   { params }: { params: Promise<{ slug: string }> }
 ) {
   const { slug } = await params;
+  // The language the caller asked for (`?lang=en`), else the restaurant's.
+  const requested = requestedBookingLang(request);
   const searchParams = request.nextUrl.searchParams;
   const date = searchParams.get("date");
   const partySizeStr = searchParams.get("partySize");
 
   if (!date || !partySizeStr) {
     // date and partySize query parameters are required
-    return bookingErrorResponse("MISSING_PARAMETERS", 400, "de");
+    return bookingErrorResponse("MISSING_PARAMETERS", 400, requested ?? "de");
   }
   // A real calendar day: "2026-10-32" has the right shape and no weekday.
   if (!isDateStr(date)) {
-    return bookingErrorResponse("INVALID_DATE", 400, "de");
+    return bookingErrorResponse("INVALID_DATE", 400, requested ?? "de");
   }
 
   const partySize = /^\d{1,4}$/.test(partySizeStr) ? parseInt(partySizeStr, 10) : NaN;
   if (isNaN(partySize) || partySize < 1) {
-    return bookingErrorResponse("INVALID_PARTY_SIZE", 400, "de");
+    return bookingErrorResponse("INVALID_PARTY_SIZE", 400, requested ?? "de");
   }
 
   // Fetch restaurant
@@ -67,9 +70,9 @@ export async function GET(
     .limit(1);
 
   if (!restaurant) {
-    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, "de");
+    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, requested ?? "de");
   }
-  const lang = resolveBookingLang(restaurant.bookingLanguage);
+  const lang = requested ?? resolveBookingLang(restaurant.bookingLanguage);
 
   // Validate party size
   if (partySize > restaurant.maxPartySize) {

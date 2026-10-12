@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { events, eventSignups, restaurants } from "@/lib/db/schema";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { restaurantIsLive } from "@/lib/availability";
-import { bookingErrorResponse } from "@/lib/booking-errors";
+import { bookingErrorResponse, requestedBookingLang } from "@/lib/booking-errors";
 import { loadBookingGate } from "@/lib/billing/gate";
 import { shownSignupDeadline, signupClosesAtOf } from "@/lib/event-signup-deadline";
 import { restaurantImagePath } from "@/lib/restaurant-image";
@@ -22,7 +22,7 @@ export async function OPTIONS() {
 }
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ slug: string }> },
 ) {
   const { slug } = await params;
@@ -40,7 +40,7 @@ export async function GET(
     .limit(1);
 
   if (!restaurant) {
-    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, "de", undefined, CORS);
+    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, requestedBookingLang(request) ?? "de", undefined, CORS);
   }
 
   const now = new Date();

@@ -50,6 +50,7 @@ import {
 import {
   bookingErrorResponse,
   bookingFieldErrors,
+  requestedBookingLang,
   resolveBookingLang,
 } from "@/lib/booking-errors";
 import { formatRestaurantAddress } from "@/lib/restaurant-address";
@@ -97,12 +98,14 @@ export async function POST(
   { params }: { params: Promise<{ slug: string }> }
 ) {
   const { slug } = await params;
+  // The language the caller asked for (`?lang=en`), else the restaurant's.
+  const requested = requestedBookingLang(request);
 
   // Throttle unauthenticated booking creation to curb DB/email floods.
   const ip = clientIp(request);
   const rlIp = await rateLimitDb(`reserve:ip:${ip}`, 10, 60_000);
   if (!rlIp.ok) {
-    return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
+    return bookingErrorResponse("RATE_LIMITED", 429, requested ?? "de", undefined, {
       ...CORS,
       "Retry-After": String(rlIp.retryAfter),
     });
@@ -120,9 +123,9 @@ export async function POST(
     .limit(1);
 
   if (!restaurant) {
-    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, "de", undefined, CORS);
+    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, requested ?? "de", undefined, CORS);
   }
-  const restaurantLang = resolveBookingLang(restaurant.bookingLanguage);
+  const restaurantLang = requested ?? resolveBookingLang(restaurant.bookingLanguage);
 
   let body: unknown;
   try {
@@ -149,7 +152,7 @@ export async function POST(
   // setting). Everything this request tells the guest from here on is in it:
   // the errors and the mail. Without it the restaurant's language applies.
   // The reservation keeps it, so every later mail for it is in it too.
-  const formLang = parsed.data.lang ?? null;
+  const formLang = parsed.data.lang ?? requested ?? null;
   const lang = formLang ?? restaurantLang;
 
   const { date, time, partySize, firstName, lastName } = parsed.data;

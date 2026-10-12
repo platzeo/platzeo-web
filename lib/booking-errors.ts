@@ -375,6 +375,25 @@ export function resolveBookingLang(lang: string | null | undefined): BookingLang
   return lang === "en" ? "en" : "de";
 }
 
+/**
+ * The language a caller of a public booking route asks for: `?lang=de` or
+ * `?lang=en` in the address (any case). Null when the address names none or
+ * another one; the route then answers in the restaurant's language, as all
+ * of them did before. A form shown in the other language (`/embed?lang=en`,
+ * the WordPress plugin on an English website) gets its error sentences and
+ * words in that language instead of carrying its own copy of every text.
+ */
+export function requestedBookingLang(request: Request): BookingLang | null {
+  let value: string | null = null;
+  try {
+    value = new URL(request.url).searchParams.get("lang");
+  } catch {
+    return null;
+  }
+  const lang = value?.trim().toLowerCase();
+  return lang === "de" || lang === "en" ? lang : null;
+}
+
 export function bookingErrorMessage(
   code: BookingErrorCode,
   lang: string | null | undefined,

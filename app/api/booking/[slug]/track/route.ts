@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { isDateStr } from "@/lib/dates";
 import { clientIp } from "@/lib/security";
 import { rateLimitDb } from "@/lib/api-rate-limit";
-import { bookingErrorResponse } from "@/lib/booking-errors";
+import { bookingErrorResponse, requestedBookingLang } from "@/lib/booking-errors";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -71,7 +71,7 @@ export async function POST(
   const ip = clientIp(request);
   const rlIp = await rateLimitDb(`track:ip:${ip}`, 120, 60_000);
   if (!rlIp.ok) {
-    return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
+    return bookingErrorResponse("RATE_LIMITED", 429, requestedBookingLang(request) ?? "de", undefined, {
       ...CORS,
       "Retry-After": String(rlIp.retryAfter),
     });
@@ -81,16 +81,16 @@ export async function POST(
   try {
     const text = await request.text();
     if (Buffer.byteLength(text) > BODY_MAX_BYTES) {
-      return bookingErrorResponse("VALIDATION_FAILED", 413, "de", undefined, CORS);
+      return bookingErrorResponse("VALIDATION_FAILED", 413, requestedBookingLang(request) ?? "de", undefined, CORS);
     }
     body = JSON.parse(text);
   } catch {
-    return bookingErrorResponse("INVALID_JSON", 400, "de", undefined, CORS);
+    return bookingErrorResponse("INVALID_JSON", 400, requestedBookingLang(request) ?? "de", undefined, CORS);
   }
 
   const parsed = eventSchema.safeParse(body);
   if (!parsed.success) {
-    return bookingErrorResponse("VALIDATION_FAILED", 400, "de", undefined, CORS, {
+    return bookingErrorResponse("VALIDATION_FAILED", 400, requestedBookingLang(request) ?? "de", undefined, CORS, {
       fields: [...new Set(parsed.error.issues.map((i) => String(i.path[0] ?? "")))].filter(Boolean),
     });
   }
@@ -99,7 +99,7 @@ export async function POST(
   // and switch its statistics off.
   const rlSlug = await rateLimitDb(`track:slug:${slug}`, 600, 60_000);
   if (!rlSlug.ok) {
-    return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
+    return bookingErrorResponse("RATE_LIMITED", 429, requestedBookingLang(request) ?? "de", undefined, {
       ...CORS,
       "Retry-After": String(rlSlug.retryAfter),
     });
@@ -112,7 +112,7 @@ export async function POST(
     .limit(1);
 
   if (!restaurant) {
-    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, "de", undefined, CORS);
+    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, requestedBookingLang(request) ?? "de", undefined, CORS);
   }
 
   const ua = request.headers.get("user-agent") ?? null;

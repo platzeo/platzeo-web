@@ -18,6 +18,7 @@ import { recordReservationChanged, recordReservationVerified } from "@/lib/event
 import { isRequestMode } from "@/lib/availability";
 import {
   bookingErrorResponse,
+  requestedBookingLang,
   resolveBookingLang,
   type BookingErrorCode,
   type BookingLang,
@@ -51,7 +52,9 @@ function verifyFailure(reason: VerifyFailure, lang: BookingLang, status = 200) {
   });
 }
 
-async function langForSlug(slug: string): Promise<BookingLang> {
+async function langForSlug(slug: string, requested: BookingLang | null = null): Promise<BookingLang> {
+  // The language the caller asked for (`?lang=en`) comes first.
+  if (requested) return requested;
   const [row] = await db
     .select({ bookingLanguage: restaurants.bookingLanguage })
     .from(restaurants)
@@ -86,12 +89,13 @@ export async function POST(
   { params }: { params: Promise<{ slug: string }> }
 ) {
   const { slug } = await params;
+  const requested = requestedBookingLang(request);
   let token: unknown = null;
   try {
     const body: unknown = await request.json();
     if (body && typeof body === "object" && !Array.isArray(body)) token = (body as { token?: unknown }).token;
   } catch {
-    return bookingErrorResponse("INVALID_JSON", 400, await langForSlug(slug), undefined, undefined, {
+    return bookingErrorResponse("INVALID_JSON", 400, await langForSlug(slug, requested), undefined, undefined, {
       valid: false,
     });
   }
@@ -99,17 +103,19 @@ export async function POST(
 }
 
 async function verify(request: NextRequest, slug: string, token: string | null, confirm: boolean) {
+  // The language the caller asked for (`?lang=en`); see langForSlug.
+  const requested = requestedBookingLang(request);
   // The token is 32 random bytes; the limit only keeps the route from being
   // used to hammer the database.
   const rl = await rateLimitDb(`verify:${clientIp(request)}`, 30, 60_000);
   if (!rl.ok) {
-    return bookingErrorResponse("RATE_LIMITED", 429, await langForSlug(slug), undefined, {
+    return bookingErrorResponse("RATE_LIMITED", 429, await langForSlug(slug, requested), undefined, {
       "Retry-After": String(rl.retryAfter),
     }, { valid: false });
   }
 
   if (!token) {
-    return bookingErrorResponse("TOKEN_REQUIRED", 400, await langForSlug(slug), undefined, undefined, {
+    return bookingErrorResponse("TOKEN_REQUIRED", 400, await langForSlug(slug, requested), undefined, undefined, {
       valid: false,
     });
   }
@@ -122,7 +128,7 @@ async function verify(request: NextRequest, slug: string, token: string | null, 
     .limit(1);
 
   if (!verification) {
-    return verifyFailure("invalid", await langForSlug(slug), 400);
+    return verifyFailure("invalid", await langForSlug(slug, requested), 400);
   }
 
   // Resolve reservation + restaurant and check the slug BEFORE the token is
@@ -135,7 +141,7 @@ async function verify(request: NextRequest, slug: string, token: string | null, 
     .limit(1);
 
   if (!reservation) {
-    return verifyFailure("invalid", await langForSlug(slug), 400);
+    return verifyFailure("invalid", await langForSlug(slug, requested), 400);
   }
 
   const [restaurant] = await db
@@ -150,7 +156,7 @@ async function verify(request: NextRequest, slug: string, token: string | null, 
     .limit(1);
 
   if (!restaurant) {
-    return verifyFailure("invalid", await langForSlug(slug), 400);
+    return verifyFailure("invalid", await langForSlug(slug, requested), 400);
   }
   // The language the guest booked in, where the reservation has one.
   const lang = guestLangOf(reservation, restaurant.bookingLanguage);

@@ -24,6 +24,7 @@ import { inHouseBlock, loadHouseBlocks } from "@/lib/resource-event-blocks";
 import {
   bookingError,
   bookingErrorResponse,
+  requestedBookingLang,
   resolveBookingLang,
 } from "@/lib/booking-errors";
 import { loadBookingGate } from "@/lib/billing/gate";
@@ -49,6 +50,8 @@ export async function GET(
   { params }: { params: Promise<{ slug: string; resourceId: string }> },
 ) {
   const { slug, resourceId } = await params;
+  // The language the caller asked for (`?lang=en`), else the restaurant's.
+  const requested = requestedBookingLang(request);
   const sp = request.nextUrl.searchParams;
   const date = sp.get("date");
   const partySizeStr = sp.get("partySize");
@@ -62,22 +65,22 @@ export async function GET(
 
   if (!date || !partySizeStr || !durationStr) {
     // date, partySize and durationMinutes are required
-    return bookingErrorResponse("MISSING_PARAMETERS", 400, "de", undefined, CORS);
+    return bookingErrorResponse("MISSING_PARAMETERS", 400, requested ?? "de", undefined, CORS);
   }
   // A real calendar day: "2026-11-31" used to be answered with the slots
   // of 1 December.
   if (!isDateStr(date)) {
-    return bookingErrorResponse("INVALID_DATE", 400, "de", undefined, CORS);
+    return bookingErrorResponse("INVALID_DATE", 400, requested ?? "de", undefined, CORS);
   }
 
   const whole = (v: string) => (/^\d{1,5}$/.test(v) ? parseInt(v, 10) : NaN);
   const partySize = whole(partySizeStr);
   const duration = whole(durationStr);
   if (isNaN(partySize) || partySize < 1) {
-    return bookingErrorResponse("INVALID_PARTY_SIZE", 400, "de", undefined, CORS);
+    return bookingErrorResponse("INVALID_PARTY_SIZE", 400, requested ?? "de", undefined, CORS);
   }
   if (isNaN(duration) || duration < 15) {
-    return bookingErrorResponse("INVALID_PARAMETERS", 400, "de", undefined, CORS);
+    return bookingErrorResponse("INVALID_PARAMETERS", 400, requested ?? "de", undefined, CORS);
   }
 
   const [restaurant] = await db
@@ -86,9 +89,9 @@ export async function GET(
     .where(eq(restaurants.slug, slug))
     .limit(1);
   if (!restaurant) {
-    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, "de", undefined, CORS);
+    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, requested ?? "de", undefined, CORS);
   }
-  const lang = resolveBookingLang(restaurant.bookingLanguage);
+  const lang = requested ?? resolveBookingLang(restaurant.bookingLanguage);
   if (!restaurantIsLive(restaurant) || !(await loadBookingGate(restaurant)).extras.open) {
     const { error: message, code } = bookingError("BOOKING_DISABLED", lang);
     return Response.json({ slots: [], bookingOpen: false, message, code }, { headers: CORS });

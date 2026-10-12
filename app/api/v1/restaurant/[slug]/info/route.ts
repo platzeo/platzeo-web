@@ -2,9 +2,10 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { restaurants, shifts } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
-import { isPlausibleSlug, v1Json, v1RestaurantNotFound } from "@/lib/api-v1";
+import { isPlausibleSlug, v1Error, v1Json, v1RestaurantNotFound } from "@/lib/api-v1";
 import { authorize } from "@/lib/permissions/authorize";
 import { displayClock } from "@/lib/resource-slots";
+import { resolveBookingLang, type BookingLang } from "@/lib/booking-errors";
 
 const DAY_NAMES = [
   "monday",
@@ -16,14 +17,33 @@ const DAY_NAMES = [
   "sunday",
 ] as const;
 
+/** What a day without an active shift says, per language. */
+const CLOSED: Record<BookingLang, string> = { de: "Geschlossen", en: "Closed" };
+
+/**
+ * GET /api/v1/restaurant/[slug]/info?lang=de|en
+ *
+ * Name, address, phone and opening hours. `lang` sets the language of the
+ * words the answer carries (a closed day is "Geschlossen" or "Closed");
+ * without it they are in the restaurant's booking language. Any other
+ * value is refused with 400, as the other v1 parameters are.
+ *
+ * `cuisine` is always an empty list: the restaurant has no field for it. The
+ * key stays for plugins that read it (WordPress plugin 1.3.1 and older).
+ */
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ slug: string }> }
 ) {
   const ctx = await authorize("api.restaurants.read", { api: true });
   if (ctx instanceof Response) return ctx;
 
   const { slug } = await params;
+
+  const langParam = request.nextUrl.searchParams.getAll("lang");
+  if (langParam.length > 1 || (langParam.length === 1 && langParam[0] !== "de" && langParam[0] !== "en")) {
+    return v1Error(400, "INVALID_PARAMETER", "Der Parameter lang muss de oder en sein.", { parameter: "lang", allowed: ["de", "en"] });
+  }
 
   // The credential is for one restaurant. Any other slug, existing or not,
   // gets the same 404. (A slug that cannot be one never reaches the query.)
@@ -49,10 +69,12 @@ export async function GET(
     )
     .orderBy(shifts.dayOfWeek, shifts.startTime);
 
+  const lang: BookingLang = langParam.length === 1 ? (langParam[0] as BookingLang) : resolveBookingLang(restaurant.bookingLanguage);
+
   // Build hours object: group by dayOfWeek, format as "HH:MM-HH:MM" strings
   const hours: Record<string, string> = {};
   for (const day of DAY_NAMES) {
-    hours[day] = "Geschlossen";
+    hours[day] = CLOSED[lang];
   }
 
   // Group shifts by day
@@ -83,6 +105,7 @@ export async function GET(
     address: restaurant.address ?? "",
     phone: restaurant.phone ?? "",
     hours,
-    cuisine: [], // No cuisine field in schema - return empty array
+    // Kept, always empty, for plugins that read it (see above).
+    cuisine: [],
   });
 }

@@ -26,6 +26,7 @@ import { isDeclinedReservation } from "@/lib/reservation-declined";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import {
   bookingErrorResponse,
+  requestedBookingLang,
   resolveBookingLang,
   type BookingErrorCode,
   type BookingErrorParams,
@@ -52,7 +53,9 @@ import { guestLangOf } from "@/lib/guest-language";
  * let a probing client learn a restaurant's language, which is harmless, so
  * we do it for the token errors that guests actually see.
  */
-async function langForSlug(slug: string): Promise<BookingLang> {
+async function langForSlug(slug: string, requested: BookingLang | null = null): Promise<BookingLang> {
+  // The language the caller asked for (`?lang=en`) comes first.
+  if (requested) return requested;
   const [row] = await db
     .select({ bookingLanguage: restaurants.bookingLanguage })
     .from(restaurants)
@@ -203,6 +206,8 @@ export async function GET(
   { params }: { params: Promise<{ slug: string }> }
 ) {
   const { slug } = await params;
+  // The language the caller asked for (`?lang=en`); see langForSlug.
+  const requested = requestedBookingLang(request);
   const query = request.nextUrl.searchParams;
   const input = readToken({
     token: query.get("token"),
@@ -211,13 +216,13 @@ export async function GET(
   });
 
   if (!input) {
-    return bookingErrorResponse("TOKEN_REQUIRED", 400, "de");
+    return bookingErrorResponse("TOKEN_REQUIRED", 400, requested ?? "de");
   }
 
   const ip = clientIp(request);
   const rl = await rateLimitDb(`manage:get:${ip}`, 30, 60_000);
   if (!rl.ok) {
-    return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
+    return bookingErrorResponse("RATE_LIMITED", 429, requested ?? "de", undefined, {
       "Retry-After": String(rl.retryAfter),
     });
   }
@@ -226,10 +231,10 @@ export async function GET(
 
   if (input.kind === "resource") {
     const found = await findResourceBooking(input.token);
-    if (!found) return bookingErrorResponse("TOKEN_INVALID", 404, await langForSlug(slug));
+    if (!found) return bookingErrorResponse("TOKEN_INVALID", 404, await langForSlug(slug, requested));
     const { booking, resource } = found;
     const restaurant = await loadRestaurant(booking.restaurantId, slug);
-    if (!restaurant) return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug));
+    if (!restaurant) return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug, requested));
     const lang = guestLangOf(booking, restaurant.bookingLanguage);
     if (manageLinkExpired(booking.startsAt, now)) {
       return bookingErrorResponse("TOKEN_EXPIRED", 410, lang);
@@ -271,10 +276,10 @@ export async function GET(
 
   if (input.kind === "event") {
     const found = await findEventSignup(input.token);
-    if (!found) return bookingErrorResponse("TOKEN_INVALID", 404, await langForSlug(slug));
+    if (!found) return bookingErrorResponse("TOKEN_INVALID", 404, await langForSlug(slug, requested));
     const { signup, event } = found;
     const restaurant = await loadRestaurant(event.restaurantId, slug);
-    if (!restaurant) return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug));
+    if (!restaurant) return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug, requested));
     const lang = guestLangOf(signup, restaurant.bookingLanguage);
     if (manageLinkExpired(event.startsAt, now)) {
       return bookingErrorResponse("TOKEN_EXPIRED", 410, lang);
@@ -306,12 +311,12 @@ export async function GET(
 
   const reservation = await findReservation(input.token);
   if (!reservation) {
-    return bookingErrorResponse("TOKEN_INVALID", 404, await langForSlug(slug));
+    return bookingErrorResponse("TOKEN_INVALID", 404, await langForSlug(slug, requested));
   }
 
   const restaurant = await loadRestaurant(reservation.restaurantId, slug);
   if (!restaurant) {
-    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug));
+    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug, requested));
   }
   const lang = guestLangOf(reservation, restaurant.bookingLanguage);
   const startsAt = reservationStart(reservation);
@@ -372,43 +377,45 @@ export async function POST(
   { params }: { params: Promise<{ slug: string }> }
 ) {
   const { slug } = await params;
+  // The language the caller asked for (`?lang=en`); see langForSlug.
+  const requested = requestedBookingLang(request);
   let body: Record<string, unknown> | null;
   try {
     const parsed: unknown = await request.json();
     body = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
   } catch {
-    return bookingErrorResponse("INVALID_JSON", 400, "de");
+    return bookingErrorResponse("INVALID_JSON", 400, requested ?? "de");
   }
 
   const input = body ? readToken(body) : null;
   if (!input) {
-    return bookingErrorResponse("TOKEN_REQUIRED", 400, "de");
+    return bookingErrorResponse("TOKEN_REQUIRED", 400, requested ?? "de");
   }
 
   if (body?.action !== "cancel") {
-    return bookingErrorResponse("INVALID_ACTION", 400, "de");
+    return bookingErrorResponse("INVALID_ACTION", 400, requested ?? "de");
   }
 
   const ip = clientIp(request);
   const rl = await rateLimitDb(`manage:cancel:${ip}`, 10, 60_000);
   if (!rl.ok) {
-    return bookingErrorResponse("RATE_LIMITED", 429, "de", undefined, {
+    return bookingErrorResponse("RATE_LIMITED", 429, requested ?? "de", undefined, {
       "Retry-After": String(rl.retryAfter),
     });
   }
 
-  if (input.kind === "resource") return cancelResourceBooking(slug, input.token);
-  if (input.kind === "event") return cancelEventSignup(slug, input.token);
+  if (input.kind === "resource") return cancelResourceBooking(slug, input.token, requested);
+  if (input.kind === "event") return cancelEventSignup(slug, input.token, requested);
 
   const reservation = await findReservation(input.token);
   if (!reservation) {
-    return bookingErrorResponse("TOKEN_INVALID", 404, await langForSlug(slug));
+    return bookingErrorResponse("TOKEN_INVALID", 404, await langForSlug(slug, requested));
   }
 
   // Verify restaurant slug matches
   const restaurant = await loadRestaurant(reservation.restaurantId, slug);
   if (!restaurant) {
-    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug));
+    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug, requested));
   }
   // Errors and the cancellation mail in the language the guest booked in.
   const lang = guestLangOf(reservation, restaurant.bookingLanguage);
@@ -490,12 +497,12 @@ export async function POST(
   });
 }
 
-async function cancelResourceBooking(slug: string, token: string): Promise<Response> {
+async function cancelResourceBooking(slug: string, token: string, requested: BookingLang | null): Promise<Response> {
   const found = await findResourceBooking(token);
-  if (!found) return bookingErrorResponse("TOKEN_INVALID", 404, await langForSlug(slug));
+  if (!found) return bookingErrorResponse("TOKEN_INVALID", 404, await langForSlug(slug, requested));
   const { booking, resource } = found;
   const restaurant = await loadRestaurant(booking.restaurantId, slug);
-  if (!restaurant) return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug));
+  if (!restaurant) return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug, requested));
   const lang = guestLangOf(booking, restaurant.bookingLanguage);
 
   const now = new Date();
@@ -562,12 +569,12 @@ async function cancelResourceBooking(slug: string, token: string): Promise<Respo
   return Response.json({ status: "cancelled", booking: { id: updated.id, status: updated.status } });
 }
 
-async function cancelEventSignup(slug: string, token: string): Promise<Response> {
+async function cancelEventSignup(slug: string, token: string, requested: BookingLang | null): Promise<Response> {
   const found = await findEventSignup(token);
-  if (!found) return bookingErrorResponse("TOKEN_INVALID", 404, await langForSlug(slug));
+  if (!found) return bookingErrorResponse("TOKEN_INVALID", 404, await langForSlug(slug, requested));
   const { signup, event } = found;
   const restaurant = await loadRestaurant(event.restaurantId, slug);
-  if (!restaurant) return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug));
+  if (!restaurant) return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, await langForSlug(slug, requested));
   const lang = guestLangOf(signup, restaurant.bookingLanguage);
 
   const now = new Date();

@@ -23,7 +23,7 @@ import {
   relativeToDate,
   restaurantAcceptsBookings,
 } from "@/lib/availability";
-import { bookingError, bookingErrorResponse, resolveBookingLang } from "@/lib/booking-errors";
+import { bookingError, bookingErrorResponse, requestedBookingLang, resolveBookingLang } from "@/lib/booking-errors";
 import { loadBookingGate } from "@/lib/billing/gate";
 // Which reservations hold a table, and when a table is not free right now,
 // is one rule for the whole product: lib/table-state.ts.
@@ -34,6 +34,8 @@ export async function GET(
   { params }: { params: Promise<{ slug: string }> }
 ) {
   const { slug } = await params;
+  // The language the caller asked for (`?lang=en`), else the restaurant's.
+  const requested = requestedBookingLang(request);
   const searchParams = request.nextUrl.searchParams;
   const yearStr = searchParams.get("year");
   const monthStr = searchParams.get("month"); // 1-based
@@ -41,7 +43,7 @@ export async function GET(
 
   if (!yearStr || !monthStr || !partySizeStr) {
     // year, month and partySize query parameters are required
-    return bookingErrorResponse("MISSING_PARAMETERS", 400, "de");
+    return bookingErrorResponse("MISSING_PARAMETERS", 400, requested ?? "de");
   }
 
   const whole = (v: string) => (/^\d{1,4}$/.test(v) ? parseInt(v, 10) : NaN);
@@ -50,10 +52,10 @@ export async function GET(
   const partySize = whole(partySizeStr);
 
   if (isNaN(year) || year < 2000 || isNaN(month) || month < 1 || month > 12) {
-    return bookingErrorResponse("INVALID_PARAMETERS", 400, "de");
+    return bookingErrorResponse("INVALID_PARAMETERS", 400, requested ?? "de");
   }
   if (isNaN(partySize) || partySize < 1) {
-    return bookingErrorResponse("INVALID_PARTY_SIZE", 400, "de");
+    return bookingErrorResponse("INVALID_PARTY_SIZE", 400, requested ?? "de");
   }
 
   // Fetch restaurant
@@ -64,9 +66,9 @@ export async function GET(
     .limit(1);
 
   if (!restaurant) {
-    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, "de");
+    return bookingErrorResponse("RESTAURANT_NOT_FOUND", 404, requested ?? "de");
   }
-  const lang = resolveBookingLang(restaurant.bookingLanguage);
+  const lang = requested ?? resolveBookingLang(restaurant.bookingLanguage);
 
   if (partySize > restaurant.maxPartySize) {
     return bookingErrorResponse("PARTY_SIZE_TOO_LARGE", 400, lang, {
