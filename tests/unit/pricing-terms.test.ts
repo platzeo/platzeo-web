@@ -76,7 +76,7 @@ describe("prices include VAT", () => {
   it("the Stripe setup creates every price with tax behaviour inclusive", () => {
     const out = execFileSync(process.execPath, [join(WEB_DIR, "scripts", "stripe-setup.mjs"), "--dry-run"], {
       encoding: "utf8",
-      env: { PATH: process.env.PATH ?? "" },
+      env: { PATH: process.env.PATH ?? "", NODE_ENV: "test" },
     });
     const priceLines = out.split("\n").filter((line) => line.includes("would ensure product"));
     expect(priceLines).toHaveLength(PLAN_LIST.length + 2);
