@@ -11,7 +11,9 @@
 // text, the embed, the manage page, the loyalty pages and /my.
 // Further: the admin dialogs and drawers with their disclosures and the
 // restaurant switcher (AO-33), and stand-alone links (S3CJ-03, links in
-// running text and names or figures in tables stay as they are).
+// running text and names or figures in tables stay as they are). The staff
+// app page: its device disclosures and the "Sitzungen" dialog, which is the
+// shared dialog (AO-33, S3CK-03).
 //
 // The "phone" and "tablet" projects emulate touch (pointer: coarse),
 // "desktop" has a mouse.
@@ -404,6 +406,18 @@ test("stand-alone links are finger-sized on touch and stay as they were with a m
     ["/my forgot back", "/my/forgot-password", page.getByRole("link", { name: "Zurück zur Anmeldung" })],
     ["/my logo", "/my/login", page.locator("header a[href='/my']")],
   ];
+  // A guest account with a password and a session, for /my/settings.
+  const guestEmail = uniqueEmail("s3r8-link");
+  const [account] = await db
+    .insert(schema.guestAccounts)
+    .values({ email: guestEmail, firstName: "Greta", lastName: "Link", emailVerifiedAt: new Date(), passwordHash: "$2a$04$notarealhashnotarealhashnotarealhashnotarealhashnota" })
+    .returning();
+  const guestSession = randomBytes(48).toString("base64url");
+  await db.insert(schema.guestSessions).values({
+    accountId: account.id,
+    token: createHash("sha256").update(guestSession).digest("hex"),
+    expiresAt: new Date(Date.now() + 3_600_000),
+  });
   const admin = await createPlatformAdmin();
   const platform: [string, string, Found, boolean?][] = [
     ["editor back", `/platform/documentation/${article.id}`, page.getByRole("link", { name: "Zurück zur Dokumentation" })],
@@ -428,6 +442,23 @@ test("stand-alone links are finger-sized on touch and stay as they were with a m
   await context.clearCookies();
   await loginAs(context, admin.email, admin.password);
   await run(platform);
+  await context.clearCookies();
+
+  // /my: "Passwort vergessen?" after the address on the login page, and next
+  // to the button on the settings page (S3CJ-03, found by check-k).
+  await page.goto("/my/login");
+  await page.locator("input[type=email]").fill(guestEmail);
+  await page.locator("form button[type=submit]").first().click();
+  const loginForgot = await size(page.getByRole("link", { name: "Passwort vergessen?" }));
+  measured["/my login forgot"] = loginForgot;
+  if (loginForgot.h < 43.5) problems.push(`/my login forgot: ${Math.round(loginForgot.h)} px`);
+  await context.addCookies([
+    { name: "platzeo_guest_session", value: guestSession, domain: "localhost", path: "/", httpOnly: true, sameSite: "Lax" },
+  ]);
+  await page.goto("/my/settings");
+  const settingsForgot = await size(page.getByRole("link", { name: "Passwort vergessen?" }));
+  measured["/my settings forgot"] = settingsForgot;
+  if (settingsForgot.h < 43.5) problems.push(`/my settings forgot: ${Math.round(settingsForgot.h)} px`);
 
   if (touch) {
     expect(problems).toEqual([]);
@@ -440,4 +471,42 @@ test("stand-alone links are finger-sized on touch and stay as they were with a m
   for (const [name, s] of Object.entries(measured)) {
     if (!name.endsWith("back") || name === "/my forgot back") expect(s.h, name).toBeLessThan(30);
   }
+});
+
+test("the staff app page's device disclosures and its sessions dialog are finger-sized on touch and a real dialog (AO-33, S3CK-03)", async ({ page, context }, testInfo) => {
+  test.setTimeout(120_000);
+  const touch = testInfo.project.name !== "desktop";
+  const org = await createOrganisation("Wirtshaus Geräte GmbH");
+  const home = await createFullRestaurant(org.id, "geraete");
+  const owner = await createUser({ role: "org_owner", orgId: org.id, firstName: "Paula", lastName: "Paarung" });
+  await addMember(owner.user.id, home.restaurant.id, "restaurant_owner");
+  await pairDevice(owner.user.id, home.restaurant.id);
+  await loginAs(context, owner.email, owner.password);
+
+  await page.goto("/admin/staff-app");
+  await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+  await page.locator("button[aria-pressed]").filter({ hasText: "Paula Paarung" }).first().click();
+  const disclosure = await size(page.locator("summary").filter({ hasText: "Was dieses Gerät kann" }));
+  if (touch) expect(disclosure.h, "disclosure 'Was dieses Gerät kann'").toBeGreaterThanOrEqual(43.5);
+  else expect(disclosure.h).toBeLessThan(40);
+
+  // "Sitzungen": a dialog with a name, a named close button, Escape closes
+  // it, focus moves into it and back to the button that opened it.
+  const opener = page.getByRole("button", { name: "Sitzungen", exact: true }).first();
+  await opener.click();
+  const dialog = page.getByRole("dialog", { name: /Sitzungen – Testgerät/ });
+  await expect(dialog).toBeVisible();
+  expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  const close = dialog.getByRole("button", { name: "Schließen" });
+  const closeSize = await size(close);
+  if (touch) expect(closeSize.h, "close button").toBeGreaterThanOrEqual(43.5);
+  if (touch) expect(await tooSmallInDialogs(page)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+  // The close button closes it too.
+  await opener.click();
+  await expect(dialog).toBeVisible();
+  await close.click();
+  await expect(dialog).toBeHidden();
 });
