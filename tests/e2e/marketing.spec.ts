@@ -358,7 +358,9 @@ test("the pricing page names VAT, support times and the founding-partner discoun
   expect(text).toContain("Alle Preise sind Bruttopreise und enthalten 19 % Umsatzsteuer.");
   expect(text).toContain("Priorisierter Support: Antwort innerhalb eines Werktags");
   expect(text.match(/Support: Antwort innerhalb von drei Werktagen/g)).toHaveLength(PLAN_LIST.length - 1);
-  expect(text).toContain("erhalten dauerhaft einen Rabatt auf ihr monatliches Abonnement");
+  // S3PR-03: 30 % off the plan for as long as the subscription runs.
+  expect(text).toContain("zahlen 30 % weniger für ihren monatlichen Tarif, solange ihr Abonnement läuft");
+  expect(text).toContain("Das Treueprogramm und Reservierungspakete sind davon ausgenommen.");
   expect(text).not.toMatch(/dauerhaft kostenlos|Beta-Tester|lebenslang|Nettopreis|zzgl\.|zuzüglich/i);
   await expect(page.locator("#gruendungspartner")).toBeVisible();
 });
@@ -369,14 +371,13 @@ test("no page promises free use in a beta; the banner leads to the founding-part
     expect(text, path).not.toMatch(/dauerhaft kostenlos|Beta-Tester|lebenslang|in der Beta/i);
   }
   const home = await pageText(page, "/");
-  expect(home).toContain("Gründungspartner zahlen dauerhaft weniger.");
+  expect(home).toContain("Gründungspartner zahlen 30 % weniger.");
   expect(home).toContain("Alle Preise inkl. 19 % USt.");
   expect(home).toContain("priorisierter Support, Antwort innerhalb eines Werktags");
   await page.goto("/preise");
-  await expect(page.getByRole("link", { name: /Jetzt Gründungspartner werden/ })).toHaveAttribute(
-    "href",
-    /\/preise#gruendungspartner$/,
-  );
+  const banner = page.getByRole("link", { name: /Jetzt Gründungspartner werden/ });
+  await expect(banner).toHaveAttribute("href", /\/preise#gruendungspartner$/);
+  await expect(banner).toContainText("Gründungspartner zahlen 30 % weniger für ihren Tarif, solange ihr Abonnement läuft.");
 });
 
 test("the pricing page says how the subscription behaves and promises nothing that is not built", async ({
