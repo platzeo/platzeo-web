@@ -26,13 +26,14 @@ export const OAUTH_SCOPES = {
     permissions: ["reservations.read", "reservations.read_all", "reservations.create"],
     available: false,
   },
-  // The two scopes of the MCP server (lib/mcp). Only a request for the MCP
+  // The scopes of the MCP server (lib/mcp). Only a request for the MCP
   // server as its resource may ask for them (`mcpOnly`), and a request for
-  // the MCP server that names no scope gets both.
+  // the MCP server that names no scope gets all of them. None reaches the
+  // guest list, event signups, activity bookings or loyalty cards.
   setup: {
     label: "Einrichtung",
     description:
-      "Restaurantdaten, Öffnungszeiten, Schließtage, Bereiche, Tische und Buchungsregeln ansehen und ändern, die Buchungsseite einschalten",
+      "Restaurantdaten, Öffnungszeiten, Schließtage, Bereiche, Tische, Raumplan und Buchungsregeln ansehen und ändern, die Buchungsseite gestalten und einschalten",
     permissions: [
       "settings.read",
       "settings.profile",
@@ -41,6 +42,7 @@ export const OAUTH_SCOPES = {
       "settings.booking_page",
       "tables.read",
       "tables.manage",
+      "floorplan.edit",
     ],
     available: true,
     mcpOnly: true,
@@ -61,6 +63,22 @@ export const OAUTH_SCOPES = {
     available: true,
     mcpOnly: true,
   },
+  offers: {
+    label: "Angebote",
+    description:
+      "Veranstaltungen, Aktivitäten und das Treueprogramm mit seinen Belohnungen ansehen und einrichten, ohne Anmeldungen, Buchungen und Treuekarten der Gäste",
+    permissions: ["events.read", "events.manage", "resources.read", "resources.manage", "loyalty.read", "loyalty.manage"],
+    available: true,
+    mcpOnly: true,
+  },
+  insights: {
+    label: "Auswertungen",
+    // Not the activity log: its entries name guests.
+    description: "Auswertungen zu Reservierungen, Buchungsseite und Treueprogramm ansehen, ohne Namen von Gästen",
+    permissions: ["analytics.read"],
+    available: true,
+    mcpOnly: true,
+  },
 } as const satisfies Record<
   string,
   {
@@ -73,7 +91,7 @@ export const OAUTH_SCOPES = {
 >;
 
 /** What a request for the MCP server gets when it names no scope. */
-export const MCP_DEFAULT_SCOPES = ["setup", "bookings"] as const satisfies readonly (keyof typeof OAUTH_SCOPES)[];
+export const MCP_DEFAULT_SCOPES = ["setup", "bookings", "offers", "insights"] as const satisfies readonly (keyof typeof OAUTH_SCOPES)[];
 
 /** May only be asked for together with the MCP server as the resource. */
 export function isMcpOnlyScope(name: OAuthScope): boolean {

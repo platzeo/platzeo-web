@@ -11,14 +11,14 @@
  */
 import { z } from "zod";
 import { and, asc, eq } from "drizzle-orm";
-import type { RestaurantPermission } from "@/lib/permissions/catalogue";
 import { todayStr } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { docArticles, docCategories } from "@/lib/db/schema";
 import { getPublishedArticleBySlug } from "@/lib/docs";
 import { LOYALTY_ADDON, PLAN_LIST, RESERVATION_PACK, TRIAL_DAYS } from "@/lib/billing/plans";
 import { appBaseUrl } from "@/lib/security";
-import { callRoute, handler, type RouteAnswer } from "./call";
+import { callRoute, handler } from "./call";
+import { answer, confirmField, dateField, list, pick, timeField, tool, uuidField, type McpTool, type Row } from "./kit";
 import * as setupRoute from "@/app/api/admin/setup/route";
 import * as restaurantRoute from "@/app/api/admin/restaurant/route";
 import * as shiftsRoute from "@/app/api/admin/shifts/route";
@@ -30,67 +30,11 @@ import * as tableAvailabilityRoute from "@/app/api/admin/tables/availability/rou
 import * as reservationsRoute from "@/app/api/admin/reservations/route";
 import * as reservationRoute from "@/app/api/admin/reservations/[id]/route";
 import * as reservationSummaryRoute from "@/app/api/admin/reservations/summary/route";
+import { SITE_TOOLS, tableExtraInput } from "./tools-site";
+import { OFFER_TOOLS } from "./tools-offers";
+import { INSIGHT_TOOLS } from "./tools-insights";
 
-export type ToolResult = { ok: true; data: unknown } | { ok: false; message: string; details?: unknown };
-
-type Annotations = {
-  readOnlyHint?: boolean;
-  destructiveHint?: boolean;
-  idempotentHint?: boolean;
-  openWorldHint?: boolean;
-};
-
-export type McpTool = {
-  name: string;
-  title: string;
-  description: string;
-  /** Listed when the token holds any of these; always listed when empty. */
-  needs: readonly RestaurantPermission[];
-  input: z.ZodObject;
-  annotations: Annotations;
-  run(args: unknown): Promise<ToolResult>;
-};
-
-function tool<S extends z.ZodObject>(definition: {
-  name: string;
-  title: string;
-  description: string;
-  needs: readonly RestaurantPermission[];
-  input: S;
-  annotations: Annotations;
-  run(args: z.infer<S>): Promise<ToolResult>;
-}): McpTool {
-  return { ...definition, run: (args) => definition.run(args as z.infer<S>) };
-}
-
-// ── Answers ───────────────────────────────────────────────────────
-
-type Row = Record<string, unknown>;
-
-function pick(row: unknown, keys: readonly string[]): Row {
-  const source = (row ?? {}) as Row;
-  const out: Row = {};
-  for (const key of keys) if (key in source) out[key] = source[key];
-  return out;
-}
-
-/** The route's answer as a tool result: its data, or its message. */
-function answer(res: RouteAnswer, shape: (data: unknown) => unknown = (d) => d): ToolResult {
-  if (res.status >= 200 && res.status < 300) return { ok: true, data: shape(res.data) };
-  const body = (res.data ?? {}) as Row;
-  const message =
-    typeof body.error === "string" ? body.error : `Platzeo hat die Anfrage abgelehnt (HTTP ${res.status}).`;
-  const details = body.errors ?? body.missing ?? undefined;
-  return { ok: false, message, ...(details ? { details } : {}) };
-}
-
-const confirmField = z
-  .literal(true)
-  .describe("Must be true. Only set it after the person has confirmed this step in the conversation.");
-
-const dateField = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("Date as YYYY-MM-DD, in the restaurant's time zone");
-const timeField = z.string().regex(/^\d{2}:\d{2}$/).describe("Time as HH:MM (24 hours), restaurant time");
-const uuidField = (what: string) => z.string().uuid().describe(`Id of the ${what}`);
+export type { McpTool, ToolResult } from "./kit";
 
 const RESTAURANT_FIELDS = [
   "id",
@@ -116,11 +60,13 @@ const RESTAURANT_FIELDS = [
   "requestModeAbovePartySize",
   "confirmationMode",
   "capacityUnit",
+  "requireEmailVerification",
+  "tableWarningMinutes",
 ] as const;
 
 const SHIFT_FIELDS = ["dayOfWeek", "name", "startTime", "endTime", "capacity", "isActive"] as const;
 const TABLE_FIELDS = ["id", "name", "areaId", "minCapacity", "maxCapacity", "isOnlineBookable", "isCombinable", "status"] as const;
-const AREA_FIELDS = ["id", "name", "isActive", "isOnlineBookable", "sortOrder"] as const;
+const AREA_FIELDS = ["id", "name", "isActive", "isOnlineBookable", "sortOrder", "color"] as const;
 
 function reservationOf(row: unknown): Row {
   const r = (row ?? {}) as Row;
@@ -133,8 +79,6 @@ function reservationOf(row: unknown): Row {
     table: table ? pick(table, ["id", "name"]) : null,
   };
 }
-
-const list = (shape: (row: unknown) => unknown) => (data: unknown) => (Array.isArray(data) ? data.map(shape) : data);
 
 // ── Setup ─────────────────────────────────────────────────────────
 
@@ -193,7 +137,7 @@ const SETUP: McpTool[] = [
     name: "update_restaurant",
     title: "Restaurant ändern",
     description:
-      "Changes the profile or the booking rules. Send only the fields that change. Profile: name, description, address, city, phone, email (the restaurant's contact address for guests), impressumUrl and privacyUrl (full https:// links to the restaurant's own pages). Booking rules: minAdvanceHours (how many hours ahead a guest must book), maxAdvanceDays (how far ahead guests can book), slotIntervalMinutes (15 or 30 are usual), defaultTurnoverMinutes (how long a party keeps its table), turnoverByPartySize (per party size, e.g. {\"6\": 150}), bufferMinutes (time to clear a table), maxPartySize (largest party that can book online), requestModeAbovePartySize (larger parties only send a request), confirmationMode (\"instant\": bookings are confirmed at once, \"request\": the restaurant confirms each one).",
+      "Changes the profile or the booking rules. Send only the fields that change. Profile: name, description, address, city, phone, email (the restaurant's contact address for guests), impressumUrl and privacyUrl (full https:// links to the restaurant's own pages). Booking rules: minAdvanceHours (how many hours ahead a guest must book), maxAdvanceDays (how far ahead guests can book), slotIntervalMinutes (15 or 30 are usual), defaultTurnoverMinutes (how long a party keeps its table), turnoverByPartySize (per party size, e.g. {\"6\": 150}), bufferMinutes (time to clear a table), maxPartySize (largest party that can book online), requestModeAbovePartySize (larger parties only send a request), confirmationMode (\"instant\": bookings are confirmed at once, \"request\": the restaurant confirms each one), requireEmailVerification (online guests confirm their address before the booking counts), capacityUnit (\"covers\": a service fills up by guests, \"tables\": by tables), tableWarningMinutes (staff are warned this long before the next party needs a table). The look and texts of the booking page are update_booking_page.",
     needs: ["settings.profile", "settings.booking_rules"],
     input: z.object({
       name: z.string().min(1).max(120).optional(),
@@ -213,6 +157,9 @@ const SETUP: McpTool[] = [
       maxPartySize: z.number().int().optional(),
       requestModeAbovePartySize: z.number().int().nullable().optional(),
       confirmationMode: z.enum(["instant", "request"]).optional(),
+      requireEmailVerification: z.boolean().optional(),
+      capacityUnit: z.enum(["covers", "tables"]).optional(),
+      tableWarningMinutes: z.number().int().optional(),
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     run: async (args) => {
@@ -369,7 +316,7 @@ const SETUP: McpTool[] = [
     title: "Tisch ändern",
     description: "Changes a table. Send only the fields that change.",
     needs: ["tables.manage"],
-    input: tableInput.partial().extend({ id: uuidField("table, from list_tables") }),
+    input: tableInput.partial().extend({ id: uuidField("table, from list_tables"), ...tableExtraInput }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     run: async ({ id, ...changes }) =>
       answer(
@@ -756,7 +703,7 @@ const LOOKUP: McpTool[] = [
   }),
 ];
 
-export const MCP_TOOLS: readonly McpTool[] = [...SETUP, ...BOOKINGS, ...LOOKUP];
+export const MCP_TOOLS: readonly McpTool[] = [...SETUP, ...SITE_TOOLS, ...BOOKINGS, ...INSIGHT_TOOLS, ...OFFER_TOOLS, ...LOOKUP];
 
 /** The tools a holder of these permissions can use. */
 export function toolsFor(permissions: ReadonlySet<string>): McpTool[] {

@@ -106,4 +106,29 @@ describe("the scopes of the MCP server", () => {
       expect(all.has(p), p).toBe(false);
     }
   });
+
+  it("never reach the guests' own data: guest list, signups, activity bookings, loyalty cards, the activity log", () => {
+    const all = permissionsOfScopeString(MCP_DEFAULT_SCOPES.join(" "));
+    for (const p of [
+      "guests.read",
+      "guests.update",
+      "events.signups.read",
+      "events.signups.manage",
+      "resources.bookings.read",
+      "resources.bookings.update",
+      "resources.bookings.delete",
+      "loyalty.scan",
+      "loyalty.stamp",
+      "loyalty.redeem",
+      "loyalty.adjust",
+      "loyalty.cards.issue",
+      "loyalty.cards.update",
+      "loyalty.cards.delete",
+      "loyalty.export",
+      "audit.read",
+    ] as const) {
+      expect(all.has(p), p).toBe(false);
+    }
+  });
 });
+

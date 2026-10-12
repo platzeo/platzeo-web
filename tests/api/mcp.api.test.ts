@@ -151,7 +151,7 @@ describe("discovery", () => {
     expect(resource.status).toBe(200);
     const prm = resource.json<{ resource: string; authorization_servers: string[]; scopes_supported: string[] }>();
     expect(prm.resource).toBe(`${base}/api/mcp`);
-    expect(prm.scopes_supported.sort()).toEqual(["bookings", "setup"]);
+    expect(prm.scopes_supported.sort()).toEqual(["bookings", "insights", "offers", "setup"]);
 
     const server = await request("/.well-known/oauth-authorization-server");
     expect(server.status).toBe(200);
@@ -202,7 +202,7 @@ describe("client registration", () => {
 });
 
 describe("connecting an assistant", () => {
-  it("asks for both MCP scopes, says the name is claimed, and issues tokens bound to the MCP server", async () => {
+  it("asks for every MCP scope, says the name is claimed, and issues tokens bound to the MCP server", async () => {
     const owner = world.members.restaurant_owner;
     const clientId = await register("Claude <script>");
     const jar = await sessionOf(owner);
@@ -214,7 +214,7 @@ describe("connecting an assistant", () => {
     expect(consent.body).not.toContain("<script>");
 
     const { tokens, grantId } = await connect(owner);
-    expect(tokens.scope.split(" ").sort()).toEqual(["bookings", "setup"]);
+    expect(tokens.scope.split(" ").sort()).toEqual(["bookings", "insights", "offers", "setup"]);
     const [grant] = await db.select().from(schema.oauthGrants).where(eq(schema.oauthGrants.id, grantId));
     expect(grant.resource).toBe(mcpUrl);
     expect(grant.restaurantId).toBe(world.a1.restaurant.id);
@@ -372,6 +372,79 @@ describe("the tools", () => {
     expect(JSON.stringify(today.data)).not.toContain(world.b1.reservation.id);
   });
 
+  it("lists every tool once, with an input schema", async () => {
+    const res = await rpc(token, "tools/list");
+    expect(res.status, res.body).toBe(200);
+    const tools = res.json<{ result: { tools: { name: string; inputSchema: { type: string } }[] } }>().result.tools;
+    const names = tools.map((t) => t.name);
+    expect(new Set(names).size).toBe(names.length);
+    for (const t of tools) expect(t.inputSchema.type, t.name).toBe("object");
+    for (const name of ["update_booking_page", "move_tables", "create_event", "create_activity", "update_loyalty_program", "get_reservation_statistics"]) {
+      expect(names, name).toContain(name);
+    }
+  });
+
+  it("designs the booking page", async () => {
+    const res = await callTool(token, "update_booking_page", {
+      primaryColor: "#7a2e1d",
+      fontFamily: "Lora",
+      welcomeText: "Schön, dass Sie da sind.",
+      occasionOptions: ["Geburtstag", "Jahrestag"],
+    });
+    expect(res.isError, res.text).toBe(false);
+    const [row] = await db.select().from(schema.restaurants).where(eq(schema.restaurants.id, world.a1.restaurant.id));
+    expect(row.primaryColor).toBe("#7a2e1d");
+    expect(row.fontFamily).toBe("Lora");
+    expect(row.welcomeText).toBe("Schön, dass Sie da sind.");
+
+    const refused = await callTool(token, "update_booking_page", { fontFamily: "Comic Sans" });
+    expect(refused.isError).toBe(true);
+    const page = await callTool(token, "get_booking_page");
+    expect(page.data).toMatchObject({ primaryColor: "#7a2e1d", fontFamily: "Lora" });
+  });
+
+  it("places tables on the floor plan", async () => {
+    const res = await callTool(token, "move_tables", { tables: [{ id: world.a1.table.id, posX: 12, posY: -7, rotation: 90 }] });
+    expect(res.isError, res.text).toBe(false);
+    const [table] = await db.select().from(schema.tables).where(eq(schema.tables.id, world.a1.table.id));
+    expect([table.posX, table.posY, table.rotation]).toEqual([12, -7, 90]);
+  });
+
+  it("creates an event and lists it without the guests who signed up", async () => {
+    const created = await callTool(token, "create_event", {
+      title: "Weinabend",
+      slug: "mcp-weinabend",
+      startsAt: "2030-03-14T19:00",
+      endsAt: "2030-03-14T23:00",
+      signupEnabled: true,
+      signupCapacity: 30,
+    });
+    expect(created.isError, created.text).toBe(false);
+    const listed = await callTool(token, "list_events");
+    expect(listed.isError, listed.text).toBe(false);
+    expect(JSON.stringify(listed.data)).toContain("mcp-weinabend");
+  });
+
+  it("creates an activity with its own hours", async () => {
+    const created = await callTool(token, "create_activity", {
+      name: "Bowlingbahn",
+      quantity: 2,
+      useRestaurantHours: false,
+      hours: [{ dayOfWeek: 4, startTime: "18:00", endTime: "25:00" }],
+    });
+    expect(created.isError, created.text).toBe(false);
+    const id = (created.data as { id: string }).id;
+    const hours = await db.select().from(schema.resourceOpeningHours).where(eq(schema.resourceOpeningHours.resourceId, id));
+    expect(hours).toHaveLength(1);
+  });
+
+  it("gives statistics without naming a guest", async () => {
+    const res = await callTool(token, "get_reservation_statistics", { from: "2020-01-01", to: "2020-12-31" });
+    expect(res.isError, res.text).toBe(false);
+    expect(res.data).toHaveProperty("totals");
+    expect(res.data).not.toHaveProperty("topGuests");
+  });
+
   it("is not a way into the admin routes outside a tool call", async () => {
     const res = await request("/api/admin/setup", { bearer: token });
     expect(res.status).toBe(401);
@@ -463,6 +536,9 @@ describe("what a token can reach", () => {
     expect(names).toContain("create_reservation");
     expect(names).not.toContain("set_opening_hours");
     expect(names).not.toContain("go_live");
+    expect(names).not.toContain("update_booking_page");
+    expect(names).not.toContain("create_event");
+    expect(names).not.toContain("get_reservation_statistics");
   });
 
   it("refuses a token that was not issued for the MCP server", async () => {

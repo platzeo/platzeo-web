@@ -94,7 +94,7 @@ export const PERMISSIONS = {
   "tables.read": def("restaurant", "tables", "read", "Tische, Bereiche und Verfügbarkeit ansehen", DEVICE_KEY_OAUTH),
   "tables.set_status": def("restaurant", "tables", "write", "Tischstatus ändern (frei, besetzt, reserviert, gesperrt)", DEVICE),
   "tables.manage": def("restaurant", "tables", "write", "Tische, Bereiche und Tags anlegen, bearbeiten und löschen", DEVICE_OAUTH),
-  "floorplan.edit": def("restaurant", "tables", "write", "Raumplan bearbeiten (Positionen, Wände, Vorlagen)", DEVICE),
+  "floorplan.edit": def("restaurant", "tables", "write", "Raumplan bearbeiten (Positionen, Wände, Vorlagen)", DEVICE_OAUTH),
 
   // ── Guests ──────────────────────────────────────────────────────
   "guests.read": def("restaurant", "guests", "read", "Gästeliste und Gästeprofile ansehen", DEVICE_KEY),
@@ -105,20 +105,20 @@ export const PERMISSIONS = {
   "guests.delete": def("restaurant", "guests", "write", "Gäste löschen (Daten anonymisieren)"),
 
   // ── Events ──────────────────────────────────────────────────────
-  "events.read": def("restaurant", "events", "read", "Veranstaltungen ansehen", DEVICE_KEY),
-  "events.manage": def("restaurant", "events", "write", "Veranstaltungen anlegen, bearbeiten, veröffentlichen und löschen", DEVICE),
+  "events.read": def("restaurant", "events", "read", "Veranstaltungen ansehen", DEVICE_KEY_OAUTH),
+  "events.manage": def("restaurant", "events", "write", "Veranstaltungen anlegen, bearbeiten, veröffentlichen und löschen", DEVICE_OAUTH),
   "events.signups.read": def("restaurant", "events", "read", "Anmeldungen mit Kontaktdaten ansehen", DEVICE_KEY),
   "events.signups.manage": def("restaurant", "events", "write", "Anmeldungen bearbeiten und löschen", DEVICE),
 
   // ── Resources (activities) ──────────────────────────────────────
-  "resources.read": def("restaurant", "resources", "read", "Aktivitäten und Kategorien ansehen", DEVICE_KEY),
-  "resources.manage": def("restaurant", "resources", "write", "Aktivitäten, Kategorien und Zeiten verwalten", DEVICE),
+  "resources.read": def("restaurant", "resources", "read", "Aktivitäten und Kategorien ansehen", DEVICE_KEY_OAUTH),
+  "resources.manage": def("restaurant", "resources", "write", "Aktivitäten, Kategorien und Zeiten verwalten", DEVICE_OAUTH),
   "resources.bookings.read": def("restaurant", "resources", "read", "Buchungen von Aktivitäten ansehen", DEVICE_KEY),
   "resources.bookings.update": def("restaurant", "resources", "write", "Buchungen von Aktivitäten bearbeiten", DEVICE),
   "resources.bookings.delete": def("restaurant", "resources", "write", "Buchungen von Aktivitäten endgültig löschen", DEVICE),
 
   // ── Loyalty ─────────────────────────────────────────────────────
-  "loyalty.read": def("restaurant", "loyalty", "read", "Treueprogramm, Belohnungen und Karten ansehen", DEVICE_KEY),
+  "loyalty.read": def("restaurant", "loyalty", "read", "Treueprogramm, Belohnungen und Karten ansehen", DEVICE_KEY_OAUTH),
   "loyalty.scan": def("restaurant", "loyalty", "read", "Treuekarten scannen", DEVICE_KEY),
   "loyalty.stamp": def("restaurant", "loyalty", "write", "Stempel oder Punkte gutschreiben", DEVICE_KEY),
   "loyalty.redeem": def("restaurant", "loyalty", "write", "Belohnungen einlösen", DEVICE_KEY),
@@ -127,10 +127,10 @@ export const PERMISSIONS = {
   "loyalty.cards.update": def("restaurant", "loyalty", "write", "Karten sperren, entsperren, Ablauf und Notizen ändern, Karten-E-Mail erneut senden", DEVICE),
   "loyalty.cards.delete": def("restaurant", "loyalty", "write", "Treuekarten sperren", DEVICE),
   "loyalty.export": def("restaurant", "loyalty", "read", "Kartenliste mit Kontaktdaten exportieren"),
-  "loyalty.manage": def("restaurant", "loyalty", "write", "Treueprogramm und Belohnungen einrichten"),
+  "loyalty.manage": def("restaurant", "loyalty", "write", "Treueprogramm und Belohnungen einrichten", OAUTH),
 
   // ── Analytics ───────────────────────────────────────────────────
-  "analytics.read": def("restaurant", "analytics", "read", "Auswertungen ansehen", DEVICE_KEY),
+  "analytics.read": def("restaurant", "analytics", "read", "Auswertungen ansehen", DEVICE_KEY_OAUTH),
 
   // ── Settings ────────────────────────────────────────────────────
   "settings.read": def("restaurant", "settings", "read", "Restaurantdaten und Öffnungszeiten ansehen", DEVICE_KEY_OAUTH),

@@ -239,7 +239,7 @@ Jedes neue Restaurant startet mit ausgeschalteter Buchungsseite: nach der Regist
           "Claude, ChatGPT oder einen anderen Assistenten verbinden, der das Restaurant einrichtet und Reservierungen verwaltet.",
         body: `# Mit einem KI-Assistenten einrichten (MCP)
 
-Statt die Einstellungen selbst durchzugehen, können Sie einen KI-Assistenten wie Claude oder ChatGPT mit Ihrem Restaurant verbinden. Er fragt im Gespräch nach Öffnungszeiten, Tischen und Buchungsregeln und trägt sie ein. Auch danach können Sie ihn nach den Reservierungen des Tages fragen oder eine telefonische Reservierung eintragen lassen. Die Verbindung läuft über MCP (Model Context Protocol), einen offenen Standard, den viele Assistenten unterstützen.
+Statt die Einstellungen selbst durchzugehen, können Sie einen KI-Assistenten wie Claude oder ChatGPT mit Ihrem Restaurant verbinden. Er fragt im Gespräch nach Öffnungszeiten, Tischen und Buchungsregeln und trägt sie ein. Auch danach können Sie ihn nach den Reservierungen des Tages fragen, eine telefonische Reservierung eintragen lassen, die Buchungsseite gestalten, Tische auf dem Raumplan anordnen, Veranstaltungen, Aktivitäten und das Treueprogramm einrichten oder nach Auswertungen fragen. Die Verbindung läuft über MCP (Model Context Protocol), einen offenen Standard, den viele Assistenten unterstützen.
 
 ## Verbinden
 
@@ -253,14 +253,18 @@ Verbinden kann, wer im Restaurant externe Anwendungen verbinden darf: Inhaber un
 
 ## Was der Assistent darf
 
-Auf der Freigabeseite sehen Sie zwei Bereiche:
+Auf der Freigabeseite sehen Sie vier Bereiche:
 
-- **Einrichtung** – Restaurantdaten, Öffnungszeiten, Schließtage, Bereiche, Tische und Buchungsregeln ansehen und ändern, die Buchungsseite einschalten
+- **Einrichtung** – Restaurantdaten, Öffnungszeiten, Schließtage, Bereiche, Tische, Raumplan und Buchungsregeln ansehen und ändern, die Buchungsseite gestalten und einschalten
 - **Reservierungen** – Reservierungen mit Namen und Kontaktdaten der Gäste ansehen, anlegen, bestätigen, ändern und stornieren
+- **Angebote** – Veranstaltungen, Aktivitäten und das Treueprogramm mit seinen Belohnungen ansehen und einrichten, ohne Anmeldungen, Buchungen und Treuekarten der Gäste
+- **Auswertungen** – Auswertungen zu Reservierungen, Buchungsseite und Treueprogramm ansehen, ohne Namen von Gästen
 
-Der Assistent darf nie mehr als die Person, die ihn verbunden hat. Ändert sich ihre Rolle, gilt für den Assistenten sofort dasselbe. Organisation, Abrechnung, Team, Gäste und Treueprogramm erreicht er nicht.
+Der Assistent darf nie mehr als die Person, die ihn verbunden hat. Ändert sich ihre Rolle, gilt für den Assistenten sofort dasselbe. Organisation, Abrechnung, Team, Geräte, Integrationen und das Protokoll erreicht er nicht, ebenso wenig die Gästeliste, Anmeldungen zu Veranstaltungen, Buchungen von Aktivitäten und Treuekarten. Bilder laden Sie im Admin hoch, und die Angaben für das Impressum tragen Sie dort selbst ein.
 
-Zwei Schritte macht der Assistent erst, wenn Sie im Gespräch zugestimmt haben: die Buchungsseite einschalten und eine Reservierung stornieren oder eine Anfrage ablehnen. Gäste bekommen dieselben E-Mails wie bei einer Änderung im Admin, also bei einer neuen Reservierung mit E-Mail-Adresse, bei einem neuen Tag oder einer neuen Uhrzeit und bei einer Stornierung.
+Haben Sie den Assistenten verbunden, bevor es Angebote und Auswertungen gab, trennen Sie die Verbindung unter **Einstellungen → Anwendungen** und verbinden Sie ihn neu. Erst dann darf er auch diese Bereiche.
+
+Löschen, Stornieren und das Ein- oder Ausschalten der Buchungsseite macht der Assistent erst, wenn Sie im Gespräch zugestimmt haben. Gäste bekommen dieselben E-Mails wie bei einer Änderung im Admin, also bei einer neuen Reservierung mit E-Mail-Adresse, bei einem neuen Tag oder einer neuen Uhrzeit, bei einer Stornierung und wenn eine Veranstaltung oder Aktivität mit ihren Anmeldungen oder Buchungen gelöscht wird.
 
 Was der Assistent ändert, steht im Protokoll unter **Aktivität** mit dem Namen des Assistenten und der Person, die ihn verbunden hat.
 
