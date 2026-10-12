@@ -13,6 +13,7 @@
 import type { ReactNode } from "react";
 import { GUEST_RETENTION_MONTHS } from "@/lib/guests/retention-period";
 import { AUDIT_GUEST_MONTHS, WEBHOOK_LOG_DAYS } from "@/components/marketing/privacy-facts";
+import { BOOKING_EVENTS_RETENTION_MONTHS } from "@/lib/analytics/booking-events-retention";
 import { LEGAL_FORMS, type ImpressumData, type LegalForm } from "./impressum";
 
 /**
@@ -245,7 +246,8 @@ function sectionsDe(c: PrivacyTemplateContext): PrivacySection[] {
             Für {n} wird erfasst, wie das Buchungsformular genutzt wird: Aufruf, gewählte Personenzahl, Datum
             und Uhrzeit, Wechsel zwischen den Schritten, Absenden und Ergebnis, dazu eine zufällige
             Sitzungskennung, die verweisende Seite und der Browser. Name, Kontaktdaten und IP-Adresse gehören
-            nicht dazu, und die Angaben werden nicht mit Ihrer Reservierung verknüpft.
+            nicht dazu, und die Angaben werden nicht mit Ihrer Reservierung verknüpft. Sie werden nach{" "}
+            {BOOKING_EVENTS_RETENTION_MONTHS} Monaten gelöscht.
           </p>
           <p className="mt-3">
             Cookies setzt die Buchungsseite nicht. Im Speicher Ihres Browsers für diesen Tab liegen die
@@ -286,8 +288,10 @@ function sectionsDe(c: PrivacyTemplateContext): PrivacySection[] {
             Ihre Angaben werden {GUEST_RETENTION_MONTHS} Monate nach Ihrem letzten Besuch oder Ihrer letzten
             Reservierung, Buchung oder Anmeldung bei {n} automatisch anonymisiert: Name, E-Mail-Adresse,
             Telefonnummer und Notizen werden entfernt, die Reservierung selbst bleibt ohne Bezug zu Ihnen für die
-            Statistik erhalten. Ausgenommen sind Gäste mit einer gültigen Treuekarte und Gäste, deren Profil mit
-            einem Gäste-Konto bei Platzeo verbunden ist, solange Karte oder Verbindung bestehen. Anmeldungen zu
+            Statistik erhalten. Als Besuch zählt auch, wenn Sie eine Treuekarte erhalten haben oder auf ihr
+            Stempel oder Punkte gesammelt oder eingelöst haben; eine Treuekarte, die {GUEST_RETENTION_MONTHS}{" "}
+            Monate lang nicht genutzt wurde, verhindert die Anonymisierung nicht. Ausgenommen sind Gäste, deren
+            Profil mit einem Gäste-Konto bei Platzeo verbunden ist, solange die Verbindung besteht. Anmeldungen zu
             Veranstaltungen ohne Gästeprofil werden {GUEST_RETENTION_MONTHS} Monate nach der Veranstaltung
             geleert.
           </p>
@@ -498,7 +502,7 @@ function sectionsEn(c: PrivacyTemplateContext): PrivacySection[] {
             For {n} it is recorded how the booking form is used: opening it, the chosen number of guests, date
             and time, moving between the steps, sending and the result, together with a random session id, the
             referring page and the browser. Name, contact details and IP address are not part of it, and none of
-            it is linked to your reservation.
+            it is linked to your reservation. It is deleted after {BOOKING_EVENTS_RETENTION_MONTHS} months.
           </p>
           <p className="mt-3">
             The booking page sets no cookies. Your browser&apos;s storage for this tab holds the session id and a
@@ -536,9 +540,10 @@ function sectionsEn(c: PrivacyTemplateContext): PrivacySection[] {
           <p>
             Your details are anonymised automatically {GUEST_RETENTION_MONTHS} months after your last visit,
             reservation, booking or sign-up at {n}: name, email address, phone number and notes are removed, and
-            the reservation itself stays for the statistics without any link to you. Excepted are guests with a
-            valid loyalty card and guests whose profile is linked to a Platzeo guest account, as long as the card
-            or the link exists. Event sign-ups without a guest profile are emptied {GUEST_RETENTION_MONTHS} months
+            the reservation itself stays for the statistics without any link to you. Receiving a loyalty card and
+            collecting or redeeming stamps or points on it count as a visit; a loyalty card not used for{" "}
+            {GUEST_RETENTION_MONTHS} months does not prevent the anonymisation. Excepted are guests whose profile is
+            linked to a Platzeo guest account, as long as the link exists. Event sign-ups without a guest profile are emptied {GUEST_RETENTION_MONTHS} months
             after the event.
           </p>
           <p className="mt-3">
