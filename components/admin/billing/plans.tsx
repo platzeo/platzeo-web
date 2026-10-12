@@ -470,8 +470,8 @@ function ChangePanel({
         </strong>{" "}
         abgebucht, anteilig für den Rest des laufenden Abrechnungszeitraums.
         {preview.effectiveAt
-          ? ` Ab ${formatDate(preview.effectiveAt)} kostet der Tarif ${perMonth(preview.nextAmountCents)}.`
-          : ` Danach kostet der Tarif ${perMonth(preview.nextAmountCents)}.`}{" "}
+          ? ` Ab ${formatDate(preview.effectiveAt)} kostet der Tarif ${perMonth(preview.nextAmountCents)}`
+          : ` Danach kostet der Tarif ${perMonth(preview.nextAmountCents)}`}{" "}
         {plan.name} gilt sofort: {reservationsPhrase(plan.reservationQuota)},{" "}
         {restaurantsPhrase(plan.restaurantLimit)}.
       </>
@@ -481,14 +481,14 @@ function ChangePanel({
         <strong className="font-semibold">{formatDate(preview.effectiveAt) || "dem nächsten Abrechnungszeitraum"}</strong>
         . Bis dahin bleibt {PLANS[preview.from].name} mit allen Leistungen aktiv, und es wird nichts
         erstattet. Danach: {reservationsPhrase(plan.reservationQuota)},{" "}
-        {restaurantsPhrase(plan.restaurantLimit)}, {perMonth(preview.nextAmountCents)}.
+        {restaurantsPhrase(plan.restaurantLimit)}, {perMonth(preview.nextAmountCents)}
         {needsChoice &&
           ` Sie haben ${preview.restaurantCount} Restaurants; die übrigen werden pausiert, nicht gelöscht, und kommen mit einem höheren Tarif zurück.`}
       </>
     ) : (
       <>
         Der vorgemerkte Wechsel wird zurückgenommen. {plan.name} bleibt Ihr Tarif für{" "}
-        {perMonth(preview.nextAmountCents)}.
+        {perMonth(preview.nextAmountCents)}
       </>
     );
 

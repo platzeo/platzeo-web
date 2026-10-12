@@ -56,6 +56,8 @@ describe("prices include VAT", () => {
         if (!/\d €/.test(chunk)) continue;
         withPrice.push(kind);
         if (!chunk.includes(VAT_INCLUDED_SHORT) && !chunk.includes(VAT_INCLUDED)) missing.push(`${kind}: ${chunk}`);
+        // "inkl. USt." ends on a period; the sentence must not add another.
+        if (chunk.includes("USt..")) missing.push(`${kind}: double period in ${chunk}`);
       }
     }
     // The test means something only if mails with prices exist.

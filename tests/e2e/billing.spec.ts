@@ -163,7 +163,7 @@ test("upgrade shows the prorated amount first, downgrade the date and the restau
 
   await plans.getByRole("button", { name: "Zu Max wechseln" }).click();
   await expect(plans).toContainText("Heute werden 12,90 € abgebucht, anteilig für den Rest des laufenden Abrechnungszeitraums.");
-  await expect(plans).toContainText(`Ab ${berlinDate(renews)} kostet der Tarif 58 € pro Monat.`);
+  await expect(plans).toContainText(`Ab ${berlinDate(renews)} kostet der Tarif 58 € pro Monat inkl. USt. Max gilt sofort`);
   await plans.getByRole("button", { name: "Abbrechen" }).click();
 
   await plans.getByRole("button", { name: "Zu Starter wechseln" }).click();
