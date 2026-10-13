@@ -487,7 +487,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
           {error && (
             <p role="alert" className="flex items-start justify-between gap-3 text-sm text-[var(--color-error)]">
               <span className="min-w-0 break-words">{error}</span>
-              <button type="button" aria-label="Meldung schließen" onClick={() => setError(null)} className="flex-shrink-0 cursor-pointer">
+              <button type="button" aria-label="Meldung schließen" onClick={() => setError(null)} className="flex-shrink-0 inline-flex items-center justify-center pointer-coarse:-my-3 pointer-coarse:h-11 pointer-coarse:w-11 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </p>
@@ -496,7 +496,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
           {notice && (
             <p role="status" className="flex items-start justify-between gap-3 text-sm text-[var(--color-primary)]">
               <span className="min-w-0 break-words">{notice}</span>
-              <button type="button" aria-label="Meldung schließen" onClick={() => setNotice(null)} className="flex-shrink-0 cursor-pointer">
+              <button type="button" aria-label="Meldung schließen" onClick={() => setNotice(null)} className="flex-shrink-0 inline-flex items-center justify-center pointer-coarse:-my-3 pointer-coarse:h-11 pointer-coarse:w-11 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </p>
@@ -831,7 +831,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
               </p>
               {billingHref && canAccount("platform.billing.read") ? (
                 <p>
-                  <Link href={billingHref} className={linkClass}>
+                  <Link href={billingHref} className={`${linkClass} inline-flex items-center pointer-coarse:min-h-11`}>
                     Abrechnung der Organisation {restaurant.orgName ?? ""} öffnen
                   </Link>
                 </p>

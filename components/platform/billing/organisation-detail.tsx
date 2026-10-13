@@ -221,7 +221,7 @@ export function OrganisationDetail({
               ))}
             </ul>
             {ledger.length > shownLedger.length && (
-              <button type="button" onClick={() => setAllRows(true)} className={`${linkClass} mt-2 cursor-pointer`}>
+              <button type="button" onClick={() => setAllRows(true)} className={`${linkClass} mt-2 inline-flex items-center pointer-coarse:min-h-11 cursor-pointer`}>
                 Alle {ledger.length} Buchungen anzeigen
               </button>
             )}

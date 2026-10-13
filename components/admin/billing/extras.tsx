@@ -84,10 +84,10 @@ export function PacksSection({
 
       {canBuy ? (
         <div className="mt-4 flex flex-wrap items-end gap-3">
-          <label className="text-sm text-[var(--color-on-surface)]">
+          <label className="min-w-0 max-w-full text-sm text-[var(--color-on-surface)]">
             <span className="block text-xs text-[var(--color-on-surface-variant)]">Anzahl</span>
             <select
-              className="mt-1 h-10 rounded-md bg-[var(--color-surface-container-low)] px-3 text-sm text-[var(--color-on-surface)]"
+              className="mt-1 h-10 max-w-full rounded-md bg-[var(--color-surface-container-low)] px-3 text-sm text-[var(--color-on-surface)] pointer-coarse:h-11 pointer-coarse:text-base"
               value={quantity}
               onChange={(e) => setQuantity(Number(e.target.value))}
               disabled={buy.pending}

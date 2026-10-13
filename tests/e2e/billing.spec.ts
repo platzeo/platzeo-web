@@ -594,3 +594,20 @@ test("an organisation owner reaches the billing page through one of the restaura
   await expect(section(page, "cancel").getByRole("button", { name: "Abonnement kündigen" })).toBeVisible();
   expect(unexpected(issues)).toEqual([]);
 });
+
+test("on a touch screen the pack count is a full finger high and stays inside a narrow phone (AO-33, S3CM-01)", async ({
+  page,
+  context,
+}) => {
+  test.skip(test.info().project.name === "desktop", "touch only");
+  const { owner } = await billingWorld({ plan: "starter" });
+  await loginAs(context, owner.email, owner.password);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await openBilling(page);
+  const count = page.getByLabel("Anzahl");
+  await expect(count).toBeVisible();
+  const box = (await count.boundingBox())!;
+  expect(box.height).toBeGreaterThanOrEqual(43.5);
+  expect(parseFloat(await count.evaluate((el) => getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
+  expect(box.x + box.width, "the select ends inside the screen").toBeLessThanOrEqual(320);
+});
