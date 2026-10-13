@@ -118,7 +118,9 @@ describe("client components", () => {
     expect(existsSync(join(WEB_DIR, SERVER_ONLY[0]))).toBe(true);
   });
 
-  it("never import the database, directly or through another module", () => {
+  // About a second alone; walking every client's imports took 5.6 s in the
+  // full parallel run and hit vitest's default 5 s, so it gets its own limit.
+  it("never import the database, directly or through another module", { timeout: 60_000 }, () => {
     const offenders: string[] = [];
     for (const client of clients) {
       const chain = chainToServerOnly(client);
