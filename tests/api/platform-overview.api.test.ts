@@ -498,13 +498,17 @@ describe("the seed world", () => {
   }, 300_000);
 
   it("MRR equals what plain SQL adds up", async () => {
-    const [row] = await sql<{ cents: number; subs: number }[]>`
+    // A founding partner pays the plan 30 % less, the add-on in full
+    // (S3PR-03, S3B2-01).
+    const [row] = await sql<{ cents: number; subs: number; partners: number }[]>`
       SELECT COALESCE(SUM(
-               CASE COALESCE(CASE WHEN pending_plan IS NOT NULL AND pending_plan_from <= now() THEN pending_plan END, plan)
-                 WHEN 'starter' THEN 800 WHEN 'pro' THEN 2800 ELSE 5800 END
+               round(CASE COALESCE(CASE WHEN pending_plan IS NOT NULL AND pending_plan_from <= now() THEN pending_plan END, plan)
+                       WHEN 'starter' THEN 800 WHEN 'pro' THEN 2800 ELSE 5800 END
+                     * CASE WHEN founding_partner THEN 70 ELSE 100 END / 100.0)
                + CASE WHEN addon_loyalty AND (addon_loyalty_ended_at IS NULL OR addon_loyalty_ended_at > now())
                    THEN 500 ELSE 0 END), 0)::int AS cents,
-             count(*)::int AS subs
+             count(*)::int AS subs,
+             count(*) FILTER (WHERE founding_partner)::int AS partners
       FROM organisations
       WHERE NOT billing_exempt
         AND stripe_subscription_id IS NOT NULL
@@ -512,6 +516,9 @@ describe("the seed world", () => {
         AND (billing_status = 'active'
              OR (billing_status = 'past_due' AND COALESCE(past_due_since, now()) + interval '14 days' > now()))`;
     expect(row.subs).toBeGreaterThan(0);
+    // The seed has a paying founding partner, so the discount is in the sum.
+    expect(row.partners).toBeGreaterThan(0);
+    expect(o.mrr.foundingPartners).toBe(row.partners);
     expect(o.mrr.cents).toBe(row.cents);
     expect(o.mrr.subscriptions).toBe(row.subs);
     expect(b.mrr.cents).toBe(row.cents);
