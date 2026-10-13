@@ -396,7 +396,7 @@ describe("changing a sign-up", () => {
     expect(mail.html).toContain("Datum &amp; Uhrzeit");
   });
 
-  it("confirms by mail when a sign-up becomes confirmed, and stays quiet for other changes", async () => {
+  it("confirms by mail when a sign-up becomes confirmed, and stays quiet for a note or the same status", async () => {
     const ev = await createEvent();
     const signup = await addSignup(ev.id, { status: "pending" });
     const url = `/api/admin/events/${ev.id}/signups/${signup.id}`;
@@ -414,10 +414,18 @@ describe("changing a sign-up", () => {
     const mail = await waitForMail({ to: signup.email, subject: "Anmeldung bestätigt" });
     expect(mail.subject).toContain(ev.title);
 
-    // Back to "Offen": nothing to tell.
+    // Back to "Offen": the guest holds a confirmation that no longer holds,
+    // so a "noch nicht bestätigt" mail follows (S2CE-1).
     const open = await request(url, { method: "PUT", jar: owner, json: { status: "pending" } });
-    expect(open.json<SignupBody>().guestNotified).toBe(false);
-    expect((await mailsTo(signup.email)).length).toBe(1);
+    expect(open.status, open.body).toBe(200);
+    expect(open.json<SignupBody>().guestNotified).toBe(true);
+    await waitForMail({ to: signup.email, subject: "Ihre Anmeldung ist noch nicht bestätigt" });
+
+    // "Offen" again, and a note: still nothing more.
+    const again = await request(url, { method: "PUT", jar: owner, json: { status: "pending", notes: "ruft an" } });
+    expect(again.json<SignupBody>().guestNotified).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect((await mailsTo(signup.email)).length).toBe(2);
   });
 
   it("leaves the mail out with notifyGuest: false and for a sign-up without an address", async () => {
