@@ -59,8 +59,17 @@ test("the floor plan and its legend fit a 1024x768 tablet (S3CD-04)", async ({ b
   expect(box.y + box.height, "the plan ends inside the window").toBeLessThanOrEqual(768);
   const legend = page.getByText("Zeit überzogen");
   expect((await legend.boundingBox())!.y, "the legend is inside the window").toBeLessThan(768);
-  const scroll = await page.evaluate(() => document.scrollingElement!.scrollHeight - window.innerHeight);
-  expect(scroll, "the page does not scroll").toBeLessThanOrEqual(1);
+  // The admin layout scrolls in its content column, not in the document
+  // (S3CQ-02): look at every scrolling ancestor of the plan.
+  const scroll = await canvas.evaluate((el) => {
+    let most = document.scrollingElement!.scrollHeight - window.innerHeight;
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      const overflow = getComputedStyle(p).overflowY;
+      if (overflow === "auto" || overflow === "scroll") most = Math.max(most, p.scrollHeight - p.clientHeight);
+    }
+    return most;
+  });
+  expect(scroll, "nothing around the plan scrolls").toBeLessThanOrEqual(1);
   await context.close();
 });
 
