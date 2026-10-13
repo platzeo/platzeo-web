@@ -63,13 +63,23 @@ describe("overtime on the live plan", () => {
     expect(getTableTimer(table("n3"), [party], NOW)).toBeNull();
   });
 
-  it("ignores reservations of another day in the list", () => {
-    // The store holds the day somebody last looked at; yesterday's party
-    // that was never closed says nothing about how long today's table is taken.
+  it("ignores reservations of another day in the list, except a party still seated", () => {
+    // The store holds the day somebody last looked at. A party seated
+    // yesterday and not completed still sits there (S2SS-01): it counts
+    // from its own date, 20:30 for 90 minutes, over since 22:00.
     const yesterday = seated({ date: "2026-10-07", time: "20:30" });
-    expect(getTableTimer(table("t1"), [yesterday], NOW)).toBeNull();
-    const tomorrow = seated({ date: "2026-10-09", time: "03:00", status: "confirmed" });
-    expect(getTableTimer(table("t1", "reserved"), [tomorrow], NOW)).toBeNull();
+    const timer = getTableTimer(table("t1"), [yesterday], NOW)!;
+    expect(timer).toMatchObject({ kind: "occupied", remainingMinutes: -325 });
+    expect(timerBadgeText(timer)).toBe("+325′");
+    // Another day's bookings that nobody sat at say nothing about today:
+    // 03:30 would be due in five minutes if it were today's.
+    for (const date of ["2026-10-07", "2026-10-09"]) {
+      const due = seated({ date, time: "03:30", status: "confirmed" });
+      expect(getTableTimer(table("t1", "reserved"), [due], NOW), date).toBeNull();
+    }
+    expect(getTableTimer(table("t1", "reserved"), [seated({ time: "03:30", status: "confirmed" })], NOW)?.remainingMinutes).toBe(5);
+    // A party "seated" on a later date is not at the table now.
+    expect(getTableTimer(table("t1"), [seated({ date: "2026-10-09", time: "00:30" })], NOW)).toBeNull();
   });
 
   it("never calls a reserved table overtime", () => {
