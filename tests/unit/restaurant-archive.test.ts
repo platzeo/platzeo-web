@@ -5,8 +5,9 @@
  *    organisation's billing state is;
  *  - lib/permissions/tenant.ts: everybody keeps what their role reads and
  *    can still look after the bookings that exist (confirm, change, cancel;
- *    findings V2M-A4 and FA-4); every other write is refused, except the
- *    subscription for an owner. The public API stays closed.
+ *    findings V2M-A4 and FA-4) and the staff-app tablets they do it on
+ *    (S2SC-07); every other write is refused, except the subscription for
+ *    an owner. The public API stays closed.
  */
 import { describe, expect, it, vi } from "vitest";
 
@@ -37,6 +38,12 @@ const BOOKING_CARE: Permission[] = [
   "events.signups.manage",
   "resources.bookings.update",
 ];
+
+/**
+ * The bookings are worked on from the staff app too, so a tablet can still be
+ * paired, locked or removed (S2SC-07, replaces "no device can be paired").
+ */
+const DEVICE_CARE: Permission[] = ["devices.pair", "devices.manage"];
 
 const NOW = new Date("2026-10-08T10:00:00Z");
 
@@ -158,9 +165,10 @@ describe("who can still open an archived restaurant", () => {
     expect(archivedAccess(r, "membership", token)).toBe("closed");
   });
 
-  it("allows every read permission, the subscription and looking after existing bookings, and no other write", () => {
+  it("allows every read permission, the subscription, looking after existing bookings and the tablets, and no other write", () => {
     for (const key of Object.keys(PERMISSIONS) as Permission[]) {
-      const expected = READ_PERMISSIONS.has(key) || key === "billing.manage" || BOOKING_CARE.includes(key);
+      const expected =
+        READ_PERMISSIONS.has(key) || key === "billing.manage" || BOOKING_CARE.includes(key) || DEVICE_CARE.includes(key);
       expect(allowedWhileArchived(key), key).toBe(expected);
     }
     expect(allowedWhileArchived("reservations.create")).toBe(false);
@@ -170,6 +178,8 @@ describe("who can still open an archived restaurant", () => {
     expect(allowedWhileArchived("staff.manage")).toBe(false);
     expect(allowedWhileArchived("reservations.read")).toBe(true);
     expect(allowedWhileArchived("reservations.cancel")).toBe(true);
+    expect(allowedWhileArchived("devices.pair")).toBe(true);
+    expect(allowedWhileArchived("devices.manage")).toBe(true);
   });
 });
 
