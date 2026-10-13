@@ -37,9 +37,23 @@ test("the floor plan and its legend fit a 1024x768 tablet (S3CD-04)", async ({ b
   const context = await browser.newContext({ viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true });
   await loginAs(context, home.owner.email, home.owner.password);
   const page = await context.newPage();
+  // The new restaurant has no Impressum, so the admin layout shows a notice
+  // above the page once the setup state has loaded (M-015). Under load that
+  // came after the plan had measured itself, and the plan ended 50 px below
+  // the window (S3RD-01). Held back here until the plan is drawn, so the
+  // late notice is what is tested, every time.
+  let releaseSetup!: () => void;
+  const planDrawn = new Promise<void>((resolve) => (releaseSetup = resolve));
+  await page.route("**/api/admin/setup", async (route) => {
+    if (route.request().method() === "GET") await planDrawn;
+    await route.continue();
+  });
   await page.goto("/admin/tables");
   const canvas = page.locator("[data-fp-viewport]");
   await expect(canvas).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(500);
+  releaseSetup();
+  await expect(page.getByTestId("imprint-notice")).toBeVisible();
   await page.waitForTimeout(500);
   const box = (await canvas.boundingBox())!;
   expect(box.y + box.height, "the plan ends inside the window").toBeLessThanOrEqual(768);

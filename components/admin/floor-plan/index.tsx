@@ -474,16 +474,35 @@ export function FloorPlanView({
       setCanvasHeight((prev) => (prev === next ? prev : next));
     };
     const ro = new ResizeObserver(measure);
-    ro.observe(scroller);
     // What stands above the canvas can change its height after the first
     // measurement (the header wrapping, the tiles folding, the areas
     // arriving): every element above it, up to the scroller, is watched too.
     // None of them depends on the canvas's height, so this settles at once
     // (S3CD-04).
-    for (let node: Element | null = el; node && node !== scroller; node = node.parentElement) {
-      for (let above = node.previousElementSibling; above; above = above.previousElementSibling) ro.observe(above);
+    const watch = () => {
+      ro.disconnect();
+      ro.observe(scroller);
+      for (let node: Element | null = el; node && node !== scroller; node = node.parentElement) {
+        for (let above = node.previousElementSibling; above; above = above.previousElementSibling) ro.observe(above);
+      }
+    };
+    watch();
+    // An element that arrives above it later is new and so not watched yet:
+    // the admin layout's notices load after the page (the Impressum notice of
+    // M-015 pushed the plan 100 px below a 1024x768 window). A child added to
+    // or removed from any ancestor up to the scroller is watched and measured.
+    const mo = new MutationObserver(() => {
+      watch();
+      measure();
+    });
+    for (let node: Element | null = el.parentElement; node; node = node.parentElement) {
+      mo.observe(node, { childList: true });
+      if (node === scroller) break;
     }
-    return () => ro.disconnect();
+    return () => {
+      mo.disconnect();
+      ro.disconnect();
+    };
     // What stands above the canvas (the row of areas, the tools) moves it.
   }, [readOnly, areas.length, toolRailShown]);
 
