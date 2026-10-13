@@ -81,6 +81,19 @@ body {
   font-family: var(--font-sans, ui-sans-serif);
 }
 
+/* A select is as wide as its longest option; with the 16 px text of touch
+   screens that can be wider than a phone (S3CM-01, S3CN-01). In the base
+   layer, so a max-w-* utility on a select still wins. */
+@layer base {
+  select {
+    max-width: 100%;
+    min-width: 0;
+  }
+  label:has(> select) {
+    max-width: 100%;
+  }
+}
+
 /* ── Typography utilities ── */
 .font-display {
   font-family: var(--font-display, ui-sans-serif);

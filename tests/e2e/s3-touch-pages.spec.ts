@@ -510,3 +510,20 @@ test("the staff app page's device disclosures and its sessions dialog are finger
   await close.click();
   await expect(dialog).toBeHidden();
 });
+
+test("the filter selects of the platform stay inside a 320 px phone (S3CN-01)", async ({ page, context }) => {
+  test.skip(test.info().project.name === "desktop", "touch only");
+  const admin = await createPlatformAdmin();
+  await loginAs(context, admin.email, admin.password);
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const path of ["/platform/billing", "/platform/users", "/platform/restaurants"]) {
+    await page.goto(path);
+    const selects = page.locator("main select");
+    await expect(selects.first(), path).toBeVisible();
+    for (const box of await selects.evaluateAll((els) =>
+      els.map((el) => ({ right: el.getBoundingClientRect().right, label: el.getAttribute("aria-label") ?? el.id })),
+    )) {
+      expect(box.right, `${path} ${box.label} ends inside the screen`).toBeLessThanOrEqual(320);
+    }
+  }
+});
