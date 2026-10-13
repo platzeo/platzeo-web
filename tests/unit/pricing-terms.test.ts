@@ -117,14 +117,31 @@ describe("prices include VAT", () => {
     expect([...lines].filter((line) => line.includes("USt.."))).toEqual([]);
   });
 
-  it("the Stripe setup creates every price with tax behaviour inclusive", () => {
-    const out = execFileSync(process.execPath, [join(WEB_DIR, "scripts", "stripe-setup.mjs"), "--dry-run"], {
-      encoding: "utf8",
-      env: { PATH: process.env.PATH ?? "", NODE_ENV: "test" },
-    });
-    const priceLines = out.split("\n").filter((line) => line.includes("would ensure product"));
+  // A second node process that loads the stripe package: about 0.3 s alone,
+  // 7.7 s in the full parallel run, so it gets its own limit.
+  it("the Stripe setup creates every price with tax behaviour inclusive", { timeout: 60_000 }, () => {
+    // The dry run must not reach the network: every way out throws.
+    const noNetwork = [
+      'import net from "node:net"; import tls from "node:tls";',
+      'const refuse = (what) => () => { throw new Error("the dry run reached the network: " + what); };',
+      'net.Socket.prototype.connect = refuse("socket"); tls.connect = refuse("tls"); globalThis.fetch = refuse("fetch");',
+    ].join(" ");
+    const out = execFileSync(
+      process.execPath,
+      ["--import", `data:text/javascript,${encodeURIComponent(noNetwork)}`, join(WEB_DIR, "scripts", "stripe-setup.mjs"), "--dry-run"],
+      { encoding: "utf8", env: { PATH: process.env.PATH ?? "", NODE_ENV: "test" } },
+    );
+    const lines = out.split("\n");
+    const priceLines = lines.filter((line) => line.includes("would ensure product"));
     expect(priceLines).toHaveLength(PLAN_LIST.length + 2);
     for (const line of priceLines) expect(line).toContain("tax behaviour inclusive (VAT included)");
+    // The VAT line on the invoices (S3PR-02) and the founding-partner coupon
+    // on the plans only (S3PR-03).
+    expect(lines.filter((line) => line.includes('would ensure tax rate "USt." 19 % inclusive (DE, vat)'))).toHaveLength(1);
+    const coupon = lines.filter((line) => line.includes("would ensure coupon platzeo_founding_partner"));
+    expect(coupon).toHaveLength(1);
+    expect(coupon[0]).toContain("30 % off, duration forever, applies to platzeo_plan_starter, platzeo_plan_pro, platzeo_plan_kette only");
+    expect(out).toContain("STRIPE_TAX_RATE_ID=<txr id>");
     const source = read("scripts", "stripe-setup.mjs");
     expect(source).toContain("tax_behavior: TAX_BEHAVIOR,");
     expect(source).toMatch(/const TAX_BEHAVIOR = "inclusive";/);
