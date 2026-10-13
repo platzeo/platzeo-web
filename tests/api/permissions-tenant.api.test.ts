@@ -994,11 +994,28 @@ describe("data a role may not see", () => {
     expect(hostOld[0].guest.email).toBe(a.guest.email);
   });
 
-  it("a host no longer reads billing ids, webhooks, keys or the loyalty export", async () => {
-    const restaurant = json<Record<string, unknown>>(await request("/api/admin/restaurant", { jar: host }));
-    expect(restaurant).not.toHaveProperty("stripeCustomerId");
-    expect(restaurant).not.toHaveProperty("stripeSubscriptionId");
-    expect(json<Record<string, unknown>>(await request("/api/admin/restaurant", { jar: owner }))).toHaveProperty("stripeCustomerId");
+  it("a host no longer reads billing ids, webhooks, keys, the data export or the loyalty export", async () => {
+    // The restaurant's own Stripe ids are gone for everybody (migration
+    // 0071, W-101); billing lives with the organisation.
+    for (const jar of [host, owner]) {
+      const restaurant = json<Record<string, unknown>>(await request("/api/admin/restaurant", { jar }));
+      expect(Object.keys(restaurant).filter((key) => /stripe|^plan$|trialEndsAt/i.test(key))).toEqual([]);
+    }
+    // The organisation's billing answer: the owner gets the overview with the
+    // customer, the plan and the founding-partner flag (S3PR-03), the host
+    // only the short summary the admin banner needs.
+    const ownerBilling = json<Record<string, unknown>>(await request("/api/billing/status", { jar: owner }));
+    expect(ownerBilling).toHaveProperty("subscription");
+    expect(ownerBilling).toHaveProperty("foundingPartner");
+    const hostBilling = json<Record<string, unknown>>(await request("/api/billing/status", { jar: host }));
+    expect(hostBilling).toHaveProperty("status");
+    for (const key of ["subscription", "foundingPartner", "organisation", "plan", "invoices"]) {
+      expect(hostBilling, key).not.toHaveProperty(key);
+    }
+    expect(JSON.stringify(hostBilling)).not.toMatch(/cus_|sub_|stripe/i);
+    // The export of all the restaurant's data is the owner's (S3PR-05).
+    expect((await request("/api/admin/export", { jar: host })).status).toBe(403);
+    expect((await request("/api/admin/export?scope=organisation", { jar: host })).status).toBe(403);
 
     expect((await request("/api/admin/webhooks", { jar: host })).status).toBe(403);
     expect((await request(`/api/admin/webhooks/${world.a1.webhook.id}/deliveries`, { jar: host })).status).toBe(403);
