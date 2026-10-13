@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { PLAN_IDS, TRIAL_DAYS } from "@/lib/billing/plans";
+import { addDaysStr, dateStrInTz, todayStr } from "@/lib/dates";
 import { login, sessionOf, tryLogin, tryProviderLogin } from "../helpers/auth";
 import { db, resetDb, schema } from "../helpers/db";
 import { TEST_ORIGIN, uniqueEmail, uniqueSlug } from "../helpers/env";
@@ -71,9 +72,9 @@ describe("signup to a live booking page", () => {
       billingExempt: false,
       plan: "starter",
     });
-    const trialDays = (org.trialEndsAt!.getTime() - Date.now()) / 86_400_000;
-    expect(trialDays).toBeGreaterThan(14);
-    expect(trialDays).toBeLessThanOrEqual(15);
+    // Day 14 counted in Berlin calendar days: a clock change in between
+    // makes the trial an hour longer or shorter than 14 x 24 hours.
+    expect(dateStrInTz(org.trialEndsAt!, "Europe/Berlin")).toBe(addDaysStr(todayStr(), 14));
     const berlinTime = new Intl.DateTimeFormat("de-DE", {
       timeZone: "Europe/Berlin",
       hour: "2-digit",
@@ -290,9 +291,7 @@ describe("signup with a plan from the pricing page", () => {
       billingExempt: false,
       stripeSubscriptionId: null,
     });
-    const trialDays = (org.trialEndsAt!.getTime() - Date.now()) / 86_400_000;
-    expect(trialDays).toBeGreaterThan(TRIAL_DAYS);
-    expect(trialDays).toBeLessThanOrEqual(TRIAL_DAYS + 1);
+    expect(dateStrInTz(org.trialEndsAt!, "Europe/Berlin")).toBe(addDaysStr(todayStr(), TRIAL_DAYS));
   });
 
   it("starts as Starter when no plan is sent", async () => {
