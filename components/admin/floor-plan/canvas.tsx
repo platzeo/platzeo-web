@@ -1271,8 +1271,10 @@ export function Canvas(props: CanvasProps) {
         selection={selection}
       />
 
-      {/* Status strip (cursor + zoom, coords in meters) */}
-      <div className="absolute bottom-1.5 left-1.5 z-20 flex items-center gap-2 px-2 py-0.5 rounded bg-[var(--color-surface-container)]/85 text-[10px] tabular-nums text-[var(--color-on-surface-variant)] pointer-events-none font-mono">
+      {/* Status strip (cursor + zoom, coords in meters): the editor's. On the
+          live plan it only covered the table in that corner (S3CR-01). */}
+      {!live && (
+      <div data-testid="fp-status-strip" className="absolute bottom-1.5 left-1.5 z-20 flex items-center gap-2 px-2 py-0.5 rounded bg-[var(--color-surface-container)]/85 text-[10px] tabular-nums text-[var(--color-on-surface-variant)] pointer-events-none font-mono">
         <span>{zoomToDisplayPercent(viewport.zoom)}%</span>
         {cursorWorld && (
           <span>
@@ -1280,6 +1282,7 @@ export function Canvas(props: CanvasProps) {
           </span>
         )}
       </div>
+      )}
 
       {/* A finger has no Enter and no Esc: the two ways out of a draft. */}
       {coarse && draftType && draft.length > 0 && (

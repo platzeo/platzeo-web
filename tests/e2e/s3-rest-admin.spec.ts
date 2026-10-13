@@ -70,6 +70,8 @@ test("the floor plan and its legend fit a 1024x768 tablet (S3CD-04)", async ({ b
     return most;
   });
   expect(scroll, "nothing around the plan scrolls").toBeLessThanOrEqual(1);
+  // The editor's zoom strip is not drawn over the live plan (S3CR-01).
+  await expect(page.locator("main").getByText(/^\d+%$/)).toHaveCount(0);
   await context.close();
 });
 
