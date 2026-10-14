@@ -93,7 +93,7 @@ export default async function SupportPage() {
         subtitle="So bekommen Sie schnell eine Antwort. Wählen Sie, was für Sie am besten passt."
       />
 
-      <section className="marketing-gutter grid grid-cols-1 gap-x-8 gap-y-10 pb-[72px] sm:grid-cols-2 lg:grid-cols-4 lg:pb-32">
+      <section className="marketing-gutter grid grid-cols-1 gap-x-8 gap-y-10 pb-[72px] sm:grid-cols-3 lg:pb-32">
         {channels.map(({ title, description, href, cta }) => (
           <Item key={title} title={title} as="h2">
             <p>{description}</p>
