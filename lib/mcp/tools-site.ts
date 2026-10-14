@@ -10,7 +10,6 @@ import { callRoute, handler } from "./call";
 import { answer, confirmField, DELETE, list, noChange, pick, READ_ONLY, tool, UPDATE, uuidField, WRITE, type McpTool, type Row } from "./kit";
 import * as restaurantRoute from "@/app/api/admin/restaurant/route";
 import * as uploadRoute from "@/app/api/admin/upload/route";
-import * as areasRoute from "@/app/api/admin/areas/route";
 import * as areaRoute from "@/app/api/admin/areas/[id]/route";
 import * as tablesRoute from "@/app/api/admin/tables/route";
 import * as tableRoute from "@/app/api/admin/tables/[id]/route";
