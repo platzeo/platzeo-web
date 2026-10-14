@@ -25,9 +25,11 @@ import {
   Gamepad2,
   CreditCard,
   History,
+  LifeBuoy,
   type LucideIcon,
 } from "lucide-react";
 import { useAdminStore } from "@/lib/store";
+import { SUPPORT_SSO_URL } from "@/lib/sso/support-link";
 import { cn } from "@/lib/utils";
 import { restaurantImagePath } from "@/lib/restaurant-image";
 import { NAVIGATION_HELD_EVENT } from "@/lib/use-unsaved-changes";
@@ -232,6 +234,19 @@ export function Sidebar() {
             );
           })}
         </nav>
+
+        {/* The helpdesk, signed in with this account (single sign-on). */}
+        <div className="px-3 pb-1">
+          <a
+            href={SUPPORT_SSO_URL}
+            target="_blank"
+            rel="noopener"
+            className="flex items-center gap-2.5 px-3 py-2 pointer-coarse:min-h-11 rounded-md text-xs text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+          >
+            <LifeBuoy className="w-3.5 h-3.5 opacity-60" />
+            Support
+          </a>
+        </div>
 
         {/* Back to the area above the restaurant. A platform entry ends
             through the bar at the top instead. */}
