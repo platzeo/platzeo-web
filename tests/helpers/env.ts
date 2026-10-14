@@ -3,6 +3,8 @@
  * scripts/test-env.mjs, shared with the scripts that start the test server.
  */
 import {
+  FAKE_ZAMMAD_PORT,
+  FAKE_ZAMMAD_TOKEN,
   MAILPIT_URL,
   TEST_DATABASE_URL,
   TEST_DB_NAME,
@@ -13,6 +15,8 @@ import {
 } from "../../scripts/test-env.mjs";
 
 export {
+  FAKE_ZAMMAD_PORT,
+  FAKE_ZAMMAD_TOKEN,
   MAILPIT_URL,
   TEST_DATABASE_URL,
   TEST_DB_NAME,

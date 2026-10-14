@@ -109,6 +109,8 @@ export const API_ERRORS = {
   EXEMPT_NEEDS_NO_SUBSCRIPTION: { status: 409, error: "Diese Organisation hat ein laufendes Abonnement. Solange es läuft, wird es weiter abgebucht; eine Freistellung ist erst möglich, wenn das Abonnement gekündigt und ausgelaufen ist." },
   TRIAL_NOT_APPLICABLE: { status: 409, error: "Diese Organisation ist nicht in der Testphase. Ein Ende der Testphase lässt sich nur für Organisationen ohne Abonnement festlegen." },
   DOC_CATEGORY_HAS_ARTICLES: { status: 409, error: "Die Kategorie enthält noch Artikel. Bitte verschieben oder löschen Sie diese zuerst." },
+  SUPPORT_UNAVAILABLE: { status: 503, error: "Der Support ist gerade nicht erreichbar. Bitte versuchen Sie es in ein paar Minuten erneut, oder schreiben Sie an support@platzeo.de." },
+  SUPPORT_EMAIL_UNCONFIRMED: { status: 403, error: "Bitte bestätigen Sie zuerst Ihre E-Mail-Adresse. Den Link dazu haben wir Ihnen per E-Mail geschickt." },
 } as const satisfies Record<string, ErrorDef>;
 
 export type ApiErrorCode = keyof typeof API_ERRORS;

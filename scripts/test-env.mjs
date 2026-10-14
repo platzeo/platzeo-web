@@ -43,6 +43,11 @@ export const MAILPIT_URL = "http://localhost:8025";
 export const MAILPIT_SMTP_HOST = "127.0.0.1";
 export const MAILPIT_SMTP_PORT = 1025;
 
+// The helpdesk (Zammad): tests/helpers/fake-zammad.ts listens here when a
+// test starts it; otherwise calls to it fail at once, which the app handles.
+export const FAKE_ZAMMAD_PORT = 3291;
+export const FAKE_ZAMMAD_TOKEN = "test-only-zammad-token";
+
 /** Every address the tests create ends in this domain, so the shared Mailpit
  *  inbox can be searched and cleared without touching other agents' mail. */
 export const TEST_MAIL_DOMAIN = "platzeo-test.example";
@@ -110,8 +115,8 @@ const FIXED_ENV = {
   FCM_CLIENT_EMAIL: "",
   FCM_PRIVATE_KEY: "",
   PUSH_TRANSPORT: "fake",
-  // Single sign-on (/api/sso): a test-only RSA key, and no helpdesk to
-  // sync with.
+  // Single sign-on (/api/sso): a test-only RSA key. The helpdesk is the
+  // fake one (FAKE_ZAMMAD_PORT).
   SSO_SIGNING_KEY: [
     "-----BEGIN PRIVATE KEY-----",
     "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQDY574yIHsjO5tS",
@@ -144,8 +149,9 @@ const FIXED_ENV = {
     "",
   ].join("\n"),
   SSO_ZAMMAD_REDIRECT_URI: "",
-  ZAMMAD_API_URL: "",
-  ZAMMAD_API_TOKEN: "",
+  ZAMMAD_API_URL: `http://127.0.0.1:${FAKE_ZAMMAD_PORT}`,
+  ZAMMAD_API_TOKEN: FAKE_ZAMMAD_TOKEN,
+  ZAMMAD_GROUP: "",
   RESTAURANT_TIMEZONE: "",
   ALLOW_SEED: "",
   ALLOW_SEED_PROD: "",

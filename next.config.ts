@@ -155,6 +155,20 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // Attachments of support requests, passed through from the helpdesk
+        // (app/api/admin/support/.../attachments): files somebody else
+        // wrote, so the same policy as an upload. The route sets it too,
+        // but the shared policy above would replace it.
+        source: "/api/admin/support/tickets/:id/attachments/:path*",
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value: "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
+          },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+        ],
+      },
+      {
         // SVG files in the uploads folder. Nothing can upload one any more
         // (app/api/admin/upload converts to WebP), but old ones may still be
         // there, and an SVG opened as a page runs its scripts in our origin.

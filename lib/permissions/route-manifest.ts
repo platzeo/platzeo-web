@@ -152,6 +152,15 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...other("GET", `${A}/me`, "identity"),
   ...other("POST", `${A}/me/restaurant`, "self"),
 
+  // Support requests: every signed-in person may ask for help. The helpdesk
+  // applies the person's own rights to each request (lib/support/tickets.ts).
+  ...other("GET", `${A}/support/tickets`, "self"),
+  ...other("POST", `${A}/support/tickets`, "self"),
+  ...other("GET", `${A}/support/tickets/[id]`, "self"),
+  ...other("POST", `${A}/support/tickets/[id]`, "self"),
+  ...other("PATCH", `${A}/support/tickets/[id]`, "self"),
+  ...other("GET", `${A}/support/tickets/[id]/attachments/[articleId]/[attachmentId]`, "self"),
+
   ...p("GET", `${A}/reservations`, "reservations.read"),
   ...p("POST", `${A}/reservations`, "reservations.create"),
   ...p("GET", `${A}/reservations/[id]`, "reservations.read"),
