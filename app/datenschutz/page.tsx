@@ -50,7 +50,7 @@ const sections: LegalSection[] = [
           Deutschland
         </p>
         <p className="mt-3">
-          Telefon: +49 5121 9570704
+          Telefon: +49 5121 9570705
           <br />
           E-Mail: datenschutz@platzeo.de
         </p>

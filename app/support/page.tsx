@@ -21,7 +21,7 @@ const priorityPlan = PLANS[PRIORITY_SUPPORT_PLAN].name;
 export const metadata = marketingMetadata({
   title: "Support: Hilfe und Kontakt | platzeo.de",
   description:
-    "So erreichen Sie den Support von platzeo.de: per E-Mail, über die Dokumentation und über die Statusseite.",
+    "So erreichen Sie den Support von platzeo.de: per E-Mail, per Telefon, über die Dokumentation und über die Statusseite.",
   path: "/support",
 });
 
@@ -36,6 +36,13 @@ const channels = [
     description: `Antwort ${SUPPORT_REPLY_STANDARD}, im ${priorityPlan}-Tarif ${SUPPORT_REPLY_PRIORITY}.`,
     href: "mailto:support@platzeo.de",
     cta: "support@platzeo.de",
+  },
+  {
+    title: "Telefon",
+    // Missed calls become callback tickets (fonial journal -> Zammad).
+    description: "Wenn gerade niemand abnimmt, rufen wir Sie zurück.",
+    href: "tel:+4951219570705",
+    cta: "+49 5121 9570705",
   },
   {
     title: "Dokumentation",
@@ -83,10 +90,10 @@ export default async function SupportPage() {
     <MarketingPageShell>
       <PageHeader
         title="Wir helfen gern"
-        subtitle="Drei Wege, um schnell eine Antwort zu bekommen. Wählen Sie, was für Sie am besten passt."
+        subtitle="So bekommen Sie schnell eine Antwort. Wählen Sie, was für Sie am besten passt."
       />
 
-      <section className="marketing-gutter grid grid-cols-1 gap-x-8 gap-y-10 pb-[72px] sm:grid-cols-3 lg:pb-32">
+      <section className="marketing-gutter grid grid-cols-1 gap-x-8 gap-y-10 pb-[72px] sm:grid-cols-2 lg:grid-cols-4 lg:pb-32">
         {channels.map(({ title, description, href, cta }) => (
           <Item key={title} title={title} as="h2">
             <p>{description}</p>

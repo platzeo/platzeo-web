@@ -33,7 +33,7 @@ const sections: LegalSection[] = [
     title: "Kontakt",
     body: (
       <p>
-        Telefon: +49 5121 9570704
+        Telefon: +49 5121 9570705
         <br />
         E-Mail: hallo@platzeo.de
       </p>

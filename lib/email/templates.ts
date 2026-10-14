@@ -425,7 +425,7 @@ function footer(context: MailContext, lang: EmailLang, note?: string): string {
           Rath &amp; Blume GbR &middot; Weing&auml;rten 22 &middot; 31134 Hildesheim &middot; Germany<br>
           ${c.footerBranch}: Am Dornbusch 23 &middot; 23730 Altenkrempe<br>
           ${c.footerPhone}:
-          <a href="tel:+4951219570704" style="color:${TEXT_MUTED};text-decoration:none;">+49 5121 9570704</a>
+          <a href="tel:+4951219570705" style="color:${TEXT_MUTED};text-decoration:none;">+49 5121 9570705</a>
         </p>
       </td>
     </tr>
