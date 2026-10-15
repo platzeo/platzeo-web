@@ -731,7 +731,11 @@ Die platzeo Staff-App gibt es für Android, für Handys und Tablets. Eine Versio
 
 ## Installation
 
+[[mit-google-play]]
+Die App installieren Sie aus Google Play: [Staff-App bei Google Play]({{google-play-url}}). Öffnen Sie den Link auf dem Handy oder Tablet, auf dem die App laufen soll. Denselben Link finden Sie im Admin unter **Staff App**.
+[[ohne-google-play]]
 Die App wird als Installationsdatei (APK) auf dem Gerät installiert. Im Admin gibt es dafür keinen Download. Die Datei erhalten Sie über den [Support](/support).
+[[/google-play]]
 
 ## Gerät anmelden
 

@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
+import { StaffAppStoreNote } from "@/components/admin/staff-app-store";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { useAccess } from "@/components/access-provider";
@@ -512,6 +513,7 @@ export default function StaffAppPage() {
             <p className="mt-2 text-sm leading-relaxed text-[var(--color-on-surface-variant)] max-w-3xl">
               {DEVICE_NEVER}
             </p>
+            <StaffAppStoreNote className="mt-2 text-sm leading-relaxed text-[var(--color-on-surface-variant)] max-w-3xl" />
           </div>
         </div>
 

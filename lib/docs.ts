@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { docArticles, docCategories } from "@/lib/db/schema";
 import { and, asc, eq } from "drizzle-orm";
+import { staffAppPlayUrl, withPlayListing } from "@/lib/staff-app-store";
 
 export type PublicDocCategory = {
   id: string;
@@ -110,7 +111,8 @@ export async function getPublishedArticleBySlug(
     slug: row.slug,
     title: row.title,
     summary: row.summary,
-    body: row.body,
+    // The staff app's Google Play listing, while there is one (MF-09).
+    body: withPlayListing(row.body, staffAppPlayUrl()),
     updatedAt: row.updatedAt,
     category: {
       id: row.categoryId,
