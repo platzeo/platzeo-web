@@ -55,7 +55,7 @@ const sharedFeatures = [
   "E-Mail-Bestätigungen",
   "WordPress-Plugin",
   "Grundriss-Editor",
-  "Webhooks und REST API",
+  "Webhooks und REST-API",
   "iFrame-Embed und JavaScript-Widget",
 ];
 
@@ -93,8 +93,8 @@ const unlimitedName = UNLIMITED_PLAN?.name ?? "";
 
 const faqs = [
   {
-    q: "Was sind die Unterschiede zwischen den Paketen?",
-    a: `Alle Pakete enthalten jede Funktion. Sie unterscheiden sich in der Anzahl der Restaurants (${RESTAURANT_LIMITS}) und im monatlichen Kontingent an Online-Reservierungen (${QUOTAS}). Der ${unlimitedName}-Tarif enthält zusätzlich priorisierten Support: Wir antworten ${SUPPORT_REPLY_PRIORITY}, in den anderen Tarifen ${SUPPORT_REPLY_STANDARD}.`,
+    q: "Was sind die Unterschiede zwischen den Tarifen?",
+    a: `Alle Tarife enthalten jede Funktion. Sie unterscheiden sich in der Anzahl der Restaurants (${RESTAURANT_LIMITS}) und im monatlichen Kontingent an Online-Reservierungen (${QUOTAS}). Der ${unlimitedName}-Tarif enthält zusätzlich priorisierten Support: Wir antworten ${SUPPORT_REPLY_PRIORITY}, in den anderen Tarifen ${SUPPORT_REPLY_STANDARD}.`,
   },
   {
     q: "Wie finde ich den passenden Tarif?",
@@ -122,7 +122,7 @@ const faqs = [
   },
   {
     q: "Kann ich jederzeit kündigen?",
-    a: "Ja. Alle Pakete sind monatlich kündbar, keine Mindestlaufzeit. Die Kündigung wirkt zum Ende des laufenden Abrechnungszeitraums. Bis dahin nutzen Sie alles wie gewohnt, und eine E-Mail bestätigt Ihnen das Enddatum. Danach wird die Online-Reservierung pausiert. Ihre Daten und nachgekaufte Reservierungen bleiben erhalten, und Sie können auf der Seite „Abrechnung“ jederzeit wieder einen Tarif buchen, der sofort gilt.",
+    a: "Ja. Alle Tarife sind monatlich kündbar, keine Mindestlaufzeit. Die Kündigung wirkt zum Ende des laufenden Abrechnungszeitraums. Bis dahin nutzen Sie alles wie gewohnt, und eine E-Mail bestätigt Ihnen das Enddatum. Danach wird die Online-Reservierung pausiert. Ihre Daten und nachgekaufte Reservierungen bleiben erhalten, und Sie können auf der Seite „Abrechnung“ jederzeit wieder einen Tarif buchen, der sofort gilt.",
   },
   {
     q: "Gibt es eine Einrichtungsgebühr?",
@@ -137,7 +137,7 @@ const faqs = [
     a: `Sie behalten ${PAST_DUE_GRACE_DAYS} Tage lang den vollen Umfang. In dieser Zeit erinnern wir Sie mehrmals per E-Mail und nennen den Tag, an dem die Online-Reservierung pausiert wird. Bleibt die Zahlung bis dahin offen, wird die Online-Reservierung pausiert, wie nach einer abgelaufenen Testphase. Ihre Daten bleiben erhalten, und auf der Seite „Abrechnung“ können Sie jederzeit wieder aktivieren.`,
   },
   {
-    q: "Kann ich zwischen Paketen wechseln?",
+    q: "Kann ich zwischen Tarifen wechseln?",
     a: "Ja, jederzeit auf der Seite „Abrechnung“. Upgrades gelten sofort und werden anteilig abgerechnet; den Betrag sehen Sie, bevor Sie bestätigen. Downgrades greifen zum nächsten Abrechnungszeitraum. Haben Sie dann mehr Restaurants, als der neue Tarif umfasst, wählen Sie, welche online bleiben; ohne Auswahl bleiben die ältesten online. Die übrigen werden pausiert, nicht gelöscht, und sind mit einem Upgrade wieder online.",
   },
 ];
