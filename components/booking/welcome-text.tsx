@@ -60,7 +60,7 @@ export function WelcomeText({
       aria-expanded={expanded}
       aria-controls={id}
       onClick={() => setExpanded((v) => !v)}
-      className={`shrink-0 inline-flex items-center px-1.5 min-h-7 pointer-coarse:min-h-11 ${layout === "inline" ? "text-xs" : "text-sm"} font-semibold underline underline-offset-2 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--hero-text)]${
+      className={`shrink-0 inline-flex items-center justify-center px-1.5 min-h-7 pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${layout === "inline" ? "text-xs" : "text-sm"} pointer-coarse:text-base font-semibold underline underline-offset-2 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--hero-text)]${
         layout === "inline" ? " pointer-coarse:-my-3.5" : ""
       }`}
       style={{ color: "var(--hero-text)" }}

@@ -2,7 +2,7 @@
 // after a few lines, and a real button ("mehr", in English "more") shows the
 // rest. A short text shows whole with no button. The button works by
 // keyboard and says with aria-expanded whether the rest is shown; on a touch
-// screen it is at least 44 px high.
+// screen it is at least 44 px high and wide with 16 px text.
 import { eq } from "drizzle-orm";
 import { db, schema } from "../helpers/db";
 import { tenantUrl } from "../helpers/env";
@@ -35,7 +35,13 @@ for (const heroStyle of ["gradient", "fullwidth", "compact"] as const) {
       expect(await isCut(page, /^Herzlich willkommen/), `cut at ${width}`).toBe(true);
       // The whole text is in the document for a screen reader, cut or not.
       await expect(page.getByText(/^Herzlich willkommen/)).toHaveText(LONG_WELCOME);
-      if (touch) expect((await more.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+      if (touch) {
+        // Owner's rule for touch screens: at least 44 px high and wide, 16 px text.
+        const box = (await more.boundingBox())!;
+        expect(box.height).toBeGreaterThanOrEqual(43.5);
+        expect(box.width).toBeGreaterThanOrEqual(43.5);
+        expect(await more.evaluate((b) => parseFloat(getComputedStyle(b).fontSize)), `text size at ${width}`).toBeGreaterThanOrEqual(16);
+      }
 
       await more.focus();
       await page.keyboard.press("Enter");
