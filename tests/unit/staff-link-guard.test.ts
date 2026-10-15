@@ -6,11 +6,11 @@ import { checkLocalDatabaseUrl } from "@/lib/db/seed/guard";
 const local = (db: string) => `postgres://platzeo:platzeo@127.0.0.1:54329/${db}`;
 
 describe("database guard of the staff login link (S2SC-06)", () => {
-  it.each(["platzeo_audit2", "platzeo_audit", "s3_staff_ui"])("lets staff-link use the local copy %s", (db) => {
+  it.each(["platzeo_audit2", "platzeo_audit", "s3_staff_ui", "s4_staff"])("lets staff-link use the local copy %s", (db) => {
     expect(checkLocalDatabaseUrl(local(db), "1", { allowScratch: true })).toEqual({ ok: true, database: db });
   });
 
-  it.each(["platzeo_audit2", "s3_staff_ui"])("never lets the seed wipe the copy %s", (db) => {
+  it.each(["platzeo_audit2", "s3_staff_ui", "s4_staff"])("never lets the seed wipe the copy %s", (db) => {
     expect(checkLocalDatabaseUrl(local(db), "1").ok).toBe(false);
   });
 
