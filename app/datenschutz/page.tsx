@@ -419,11 +419,13 @@ const sections: LegalSection[] = [
           Sicherheit der Konten (Art. 6 Abs. 1 lit. f DSGVO).
         </p>
         <p className="mt-3">
-          Die Staff-App kann Push-Benachrichtigungen empfangen. Erlauben Sie
-          Benachrichtigungen auf dem Gerät, erhält die App vom Dienst Firebase
-          Cloud Messaging von Google ein Push-Token für das Gerät. Wir
-          speichern dieses Push-Token je Gerät und senden Benachrichtigungen
-          über Firebase Cloud Messaging an das Gerät. Eine Benachrichtigung
+          Die Staff-App kann Push-Benachrichtigungen empfangen. Nach der
+          Anmeldung erhält die App vom Dienst Firebase Cloud Messaging von
+          Google ein Push-Token für das Gerät, auch wenn Benachrichtigungen auf
+          dem Gerät nicht erlaubt sind. Wir speichern dieses Push-Token je
+          Gerät und senden Benachrichtigungen über Firebase Cloud Messaging an
+          das Gerät; ob das Gerät sie anzeigt, hängt von seinen Einstellungen
+          ab. Eine Benachrichtigung
           über eine neue, stornierte oder eingetroffene Reservierung enthält
           den abgekürzten Namen des Gastes (z.&nbsp;B. „A. Müller“), Datum,
           Uhrzeit und Personenzahl. Google verarbeitet diese Daten auch

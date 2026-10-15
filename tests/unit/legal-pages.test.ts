@@ -81,9 +81,16 @@ describe("the three sentences of S3CI-03 on /datenschutz", () => {
 describe("push notifications and browser storage on /datenschutz (S2SC-03, V2A-102)", () => {
   it("says that the staff app's device token comes from and goes through Google's Firebase Cloud Messaging", () => {
     expect(privacy.text).toContain(
-      "erhält die App vom Dienst Firebase Cloud Messaging von Google ein Push-Token für das Gerät. Wir speichern dieses Push-Token je Gerät",
+      "Wir speichern dieses Push-Token je Gerät und senden Benachrichtigungen über Firebase Cloud Messaging an das Gerät",
     );
     expect(privacy.text).toContain("löschen wir das Push-Token.");
+    // The staff app (lib/push.ts, sync) registers the token right after the
+    // login, before it checks or asks for the notification permission
+    // (S4V-LEGAL-1): the text must not tie the token to that permission.
+    expect(privacy.text).toContain(
+      "Nach der Anmeldung erhält die App vom Dienst Firebase Cloud Messaging von Google ein Push-Token für das Gerät, auch wenn Benachrichtigungen auf dem Gerät nicht erlaubt sind.",
+    );
+    expect(privacy.text).not.toContain("Erlauben Sie Benachrichtigungen auf dem Gerät");
     // Push is set up in production: the text no longer says "if".
     expect(privacy.text).not.toContain("Sofern Push-Benachrichtigungen für die Staff-App eingerichtet sind");
   });

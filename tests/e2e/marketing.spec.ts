@@ -510,7 +510,8 @@ test("the legal pages say Belohnung, link relatively and carry the approved sent
   expect(privacy).toContain("Die Ereignisse werden nach 13 Monaten automatisch gelöscht.");
   expect(privacy).toContain("Ausgenommen sind Gäste mit einem Gästekonto, solange das Konto besteht.");
   // S2SC-03, V2A-102
-  expect(privacy).toContain("erhält die App vom Dienst Firebase Cloud Messaging von Google ein Push-Token für das Gerät.");
+  expect(privacy).toContain("Nach der Anmeldung erhält die App vom Dienst Firebase Cloud Messaging von Google ein Push-Token für das Gerät, auch wenn Benachrichtigungen auf dem Gerät nicht erlaubt sind.");
+  expect(privacy).not.toContain("Erlauben Sie Benachrichtigungen auf dem Gerät");
   expect(privacy).toContain("Auch das Formular zur Registrierung eines Restaurants speichert im SessionStorage einen Entwurf Ihrer Eingaben");
 });
 
