@@ -674,7 +674,7 @@ Auch der Pass in Google Wallet wird bei jeder Änderung automatisch aktualisiert
 Unter **Treueprogramm → Programm → Erscheinungsbild** stellen Sie ein:
 
 - *Farbe der Karte* – Hintergrund der Kartenseite und der Pässe. Leer gilt die Farbe des Restaurants. Die Textfarbe wählt der Pass selbst.
-- *Adresse des Logos* – erscheint auf der Kartenseite und im Pass für Google Wallet. Leer gilt das Logo des Restaurants. Der Pass für Apple Wallet zeigt den Namen des Restaurants.
+- *Adresse des Logos* – erscheint im Pass für Google Wallet. Die Treueseiten zeigen das Logo des Restaurants, damit die Browser Ihrer Gäste keine Bilder von fremden Servern laden. Leer gilt auch im Pass das Logo des Restaurants. Der Pass für Apple Wallet zeigt den Namen des Restaurants.
 - *Zeile auf der Karte* – ein kurzer Text auf der Kartenseite
 
 Auf der Rückseite des Passes für Apple Wallet stehen die Beschreibung der Belohnung, Ihre Bedingungen sowie Telefon und Adresse des Restaurants.`,

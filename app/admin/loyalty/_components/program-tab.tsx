@@ -382,7 +382,7 @@ export function ProgramTab({
           <div className="sm:max-w-[20rem]">
             <ColorField label="Farbe der Karte" hint="Leer: die Farbe des Restaurants." value={p.primaryColor} fallback="#14422b" error={errors.primaryColor} onChange={(v) => set("primaryColor", v)} />
           </div>
-          <Field label="Adresse des Logos" hint="Quadratisch, mindestens 512 × 512 Pixel. Leer: das Logo des Restaurants." error={errors.logoUrl}>
+          <Field label="Adresse des Logos" hint="Quadratisch, mindestens 512 × 512 Pixel. Erscheint im Pass für Google Wallet; die Treueseiten zeigen das Logo des Restaurants, damit Gäste keine Bilder fremder Server laden. Leer: auch im Pass das Logo des Restaurants." error={errors.logoUrl}>
             <input value={p.logoUrl ?? ""} onChange={(e) => set("logoUrl", e.target.value.trim() || null)} placeholder="https://…" className={controlCls} />
           </Field>
           <Field label="Zeile auf der Karte" hint="Höchstens 120 Zeichen, zum Beispiel „Vielen Dank für Ihre Treue.“" error={errors.cardHeroMessage}>

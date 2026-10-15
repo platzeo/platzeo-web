@@ -16,6 +16,7 @@ import { googleSaveEndpoint, issueGoogleSaveToken } from "@/lib/loyalty/google-s
 import { GoogleWalletButton } from "@/components/loyalty/google-wallet-button";
 import { appleWalletUrl } from "@/lib/restaurant-url";
 import { claimGuestRecords } from "@/app/api/my/_lib/link-records";
+import { ownImagePath } from "@/lib/own-image";
 import { myLang } from "../../_lib/lang";
 
 interface Props {
@@ -55,7 +56,7 @@ export default async function MyCardDetail({ params }: Props) {
   const qr = usable ? await QRCode.toDataURL(card.qrToken, { errorCorrectionLevel: "M", margin: 2, width: 480 }) : null;
   const wallet = walletAvailability();
   const running = program.active && (await loyaltyAccessFor(restaurant.id)) === "full";
-  const logo = program.logoUrl || restaurant.logoUrl;
+  const logo = ownImagePath(program.logoUrl) ?? ownImagePath(restaurant.logoUrl);
 
   return (
     <div className="max-w-lg mx-auto px-4 sm:px-6 py-6">

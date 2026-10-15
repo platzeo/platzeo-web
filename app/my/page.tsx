@@ -8,6 +8,7 @@ import { DEFAULT_PRIMARY_COLOR, isValidHex, primaryFillColors } from "@/lib/book
 import { cardProgress, effectiveCardStatus } from "@/lib/loyalty/card-state";
 import { getLoyaltyStrings, guestUnitNames } from "@/lib/loyalty/guest-i18n";
 import { claimGuestRecords } from "@/app/api/my/_lib/link-records";
+import { ownImagePath } from "@/lib/own-image";
 import { myLang } from "./_lib/lang";
 import { PASSWORD_DROPPED_KEY, PASSWORD_DROPPED_VALUE } from "./_lib/password-dropped";
 import { PasswordDroppedNotice } from "./_components/password-dropped-notice";
@@ -54,7 +55,7 @@ export default async function MyDashboard({
             const units = guestUnitNames(program, lang);
             const progress = cardProgress(card, program);
             const status = effectiveCardStatus(card);
-            const logo = program.logoUrl || restaurant.logoUrl;
+            const logo = ownImagePath(program.logoUrl) ?? ownImagePath(restaurant.logoUrl);
             return (
               <li key={card.id}>
                 <Link
