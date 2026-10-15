@@ -23,6 +23,7 @@ import {
 } from "@/lib/booking-styling";
 import { getBookingStrings, type BookingLang } from "@/lib/booking-i18n";
 import { ownImagePath } from "@/lib/own-image";
+import { WelcomeText } from "@/components/booking/welcome-text";
 // @font-face rules of the five selectable fonts; the files come from this app.
 import "@/components/booking/fonts/booking-fonts.css";
 // 16 px text in the fields on touch screens (iOS zooms the page otherwise).
@@ -277,6 +278,8 @@ export function BookingPageShell({
             logoUrl={logoUrl}
             heroImageUrl={heroImageUrl}
             logoAlt={r.name ?? title}
+            moreLabel={t.welcomeMore}
+            lessLabel={t.welcomeLess}
           />
         )}
 
@@ -467,6 +470,9 @@ interface HeroProps {
   logoUrl: string | null;
   heroImageUrl: string | null;
   logoAlt: string;
+  /** The button under a long welcome text (G-32). */
+  moreLabel: string;
+  lessLabel: string;
 }
 
 function HeroBackground({ heroImageUrl }: { heroImageUrl: string | null }) {
@@ -536,7 +542,9 @@ function HeroAddress({
   );
 }
 
-function Hero({ style, title, welcome, address, logoUrl, heroImageUrl, logoAlt }: HeroProps) {
+function Hero({ style, title, welcome, address, logoUrl, heroImageUrl, logoAlt, moreLabel, lessLabel }: HeroProps) {
+  // A long welcome text is cut after three lines with a "mehr" button (G-32).
+  const labels = { moreLabel, lessLabel };
   // Centered content shared by gradient + sidebyside (the current look).
   const centered = (
     <div className="relative max-w-xl mx-auto px-6 text-center">
@@ -550,9 +558,14 @@ function Hero({ style, title, welcome, address, logoUrl, heroImageUrl, logoAlt }
         </h1>
       </div>
       {welcome && (
-        <p className="text-sm max-w-sm mx-auto leading-relaxed mb-2" style={{ color: "var(--hero-text-muted)" }}>
-          {welcome}
-        </p>
+        <WelcomeText
+          text={welcome}
+          lines={3}
+          className="text-sm leading-relaxed"
+          wrapperClassName="max-w-sm mx-auto mb-2"
+          style={{ color: "var(--hero-text-muted)" }}
+          {...labels}
+        />
       )}
       <HeroAddress address={address} />
     </div>
@@ -597,12 +610,14 @@ function Hero({ style, title, welcome, address, logoUrl, heroImageUrl, logoAlt }
               {title}
             </h1>
             {welcome && (
-              <p
-                className="text-base @max-[400px]:text-sm @3xl:text-lg max-w-lg mx-auto leading-relaxed mb-3"
+              <WelcomeText
+                text={welcome}
+                lines={3}
+                className="text-base @max-[400px]:text-sm @3xl:text-lg leading-relaxed"
+                wrapperClassName="max-w-lg mx-auto mb-3"
                 style={{ color: "var(--hero-text-muted)" }}
-              >
-                {welcome}
-              </p>
+                {...labels}
+              />
             )}
             <HeroAddress address={address} />
           </div>
@@ -626,9 +641,14 @@ function Hero({ style, title, welcome, address, logoUrl, heroImageUrl, logoAlt }
               {title}
             </h1>
             {welcome && (
-              <p className="text-xs leading-snug truncate" style={{ color: "var(--hero-text-muted)" }}>
-                {welcome}
-              </p>
+              <WelcomeText
+                text={welcome}
+                lines={1}
+                layout="inline"
+                className="text-xs leading-snug"
+                style={{ color: "var(--hero-text-muted)" }}
+                {...labels}
+              />
             )}
           </div>
           <HeroAddress address={address} className="hidden @md:flex flex-shrink-0 max-w-[40%] min-w-0" />

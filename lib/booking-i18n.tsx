@@ -114,6 +114,10 @@ export interface BookingStrings {
   requestNow: string;
   /** Link under the booking form to the loyalty sign-up page. */
   loyaltyLink: string;
+  /** Button under a long welcome text in the hero that shows the rest (G-32). */
+  welcomeMore: string;
+  /** The same button once the whole text shows. */
+  welcomeLess: string;
   /** Screen readers: a step of the form that is finished. */
   stepDone: string;
   /** Server error codes → guest-facing messages (see lib/booking-errors.ts). */
@@ -223,6 +227,8 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
       "Für diese Reservierung senden Sie eine Anfrage. Das Restaurant prüft sie und bestätigt Ihnen den Tisch per E-Mail.",
     requestNow: "Anfrage senden",
     loyaltyLink: "Treuekarte anfordern",
+    welcomeMore: "mehr",
+    welcomeLess: "weniger",
     stepDone: "erledigt",
     errors: BOOKING_ERROR_MESSAGES.de,
     htmlLang: "de",
@@ -321,6 +327,8 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
       "For this reservation you send a request. The restaurant will check it and confirm your table by e-mail.",
     requestNow: "Send request",
     loyaltyLink: "Get a loyalty card",
+    welcomeMore: "more",
+    welcomeLess: "less",
     stepDone: "done",
     errors: BOOKING_ERROR_MESSAGES.en,
     htmlLang: "en",
