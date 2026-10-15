@@ -4,7 +4,7 @@
 
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { LoyaltyFrame, loyaltyPanelClass, loyaltyPanelStyle } from "@/components/loyalty/loyalty-frame";
+import { LoyaltyFrame, LoyaltySection, RewardList } from "@/components/loyalty/loyalty-frame";
 import { LoyaltySignupForm } from "@/components/loyalty/loyalty-signup-form";
 import { mainRewardCost, mirrorsMainReward } from "@/lib/loyalty/card-state";
 import { getLoyaltyStrings, guestUnitNames, resolveGuestLang } from "@/lib/loyalty/guest-i18n";
@@ -52,53 +52,51 @@ export default async function LoyaltyLandingPage({ params }: Props) {
   const hasWallet = wallet.apple || wallet.google;
   const privacyUrl = typeof r.privacyUrl === "string" && /^https?:\/\//i.test(r.privacyUrl.trim()) ? r.privacyUrl.trim() : null;
 
+  const rewardRows = moreRewards.map((reward) => ({
+    id: reward.id,
+    title: reward.title,
+    cost: reward.cost > 0 ? t.rewardCost(reward.cost, reward.cost === 1 ? units.singular : units.plural) : null,
+  }));
+
   return (
     <LoyaltyFrame restaurant={r} slug={slug} primaryColor={program.primaryColor} logoUrl={program.logoUrl} t={t} label={t.programme}>
-      <div className={loyaltyPanelClass} style={loyaltyPanelStyle}>
-        {program.rewardTitle && (
-          <div className="mb-6">
-            <p className="font-display text-xl font-semibold break-words">{program.rewardTitle}</p>
-            {cost > 0 && (
-              <p className="text-sm text-[var(--color-on-surface-variant)] mt-1">
-                {program.mode === "stamp"
-                  ? t.collectStamps(cost, units.plural, program.rewardTitle)
-                  : t.collectPoints(cost, units.plural, program.rewardTitle)}
-              </p>
-            )}
-            {program.rewardDescription && (
-              <p className="text-sm text-[var(--color-on-surface-variant)] mt-2 whitespace-pre-line break-words">
-                {program.rewardDescription}
-              </p>
-            )}
-          </div>
-        )}
+      {program.rewardTitle ? (
+        <LoyaltySection heading={program.rewardTitle}>
+          {cost > 0 && (
+            <p className="text-lg lg:text-xl leading-relaxed">
+              {program.mode === "stamp"
+                ? t.collectStamps(cost, units.plural, program.rewardTitle)
+                : t.collectPoints(cost, units.plural, program.rewardTitle)}
+            </p>
+          )}
+          {program.rewardDescription && (
+            <p className="mt-3 text-[var(--color-on-surface-variant)] whitespace-pre-line break-words">
+              {program.rewardDescription}
+            </p>
+          )}
+          {rewardRows.length > 0 && (
+            <div className="mt-8">
+              <h3 className="font-display text-lg font-bold mb-1">{t.moreRewards}</h3>
+              <RewardList rows={rewardRows} />
+            </div>
+          )}
+        </LoyaltySection>
+      ) : (
+        rewardRows.length > 0 && (
+          <LoyaltySection heading={t.moreRewards}>
+            <RewardList rows={rewardRows} />
+          </LoyaltySection>
+        )
+      )}
 
-        {moreRewards.length > 0 && (
-          <div className="mb-6">
-            <h2 className="text-sm font-semibold mb-1">{t.moreRewards}</h2>
-            <ul className="text-sm">
-              {moreRewards.map((reward) => (
-                <li key={reward.id} className="flex justify-between gap-4 py-1.5">
-                  <span className="break-words min-w-0">{reward.title}</span>
-                  {reward.cost > 0 && (
-                    <span className="text-[var(--color-on-surface-variant)] whitespace-nowrap">
-                      {t.rewardCost(reward.cost, reward.cost === 1 ? units.singular : units.plural)}
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        <h2 className="font-display text-lg font-semibold mb-1">{t.signupHeading}</h2>
+      <LoyaltySection heading={t.signupHeading}>
         {!running ? (
-          <p className="text-sm text-[var(--color-on-surface-variant)]">{t.signupPaused}</p>
+          <p className="text-[var(--color-on-surface-variant)]">{t.signupPaused}</p>
         ) : !program.signupPublic ? (
-          <p className="text-sm text-[var(--color-on-surface-variant)]">{t.signupStaffOnly}</p>
+          <p className="text-[var(--color-on-surface-variant)]">{t.signupStaffOnly}</p>
         ) : (
           <>
-            <p className="text-sm text-[var(--color-on-surface-variant)] mb-5">
+            <p className="text-[var(--color-on-surface-variant)] mb-6">
               {t.signupIntro}
               {hasWallet ? ` ${t.signupIntroWallet}` : ""}
             </p>
@@ -113,14 +111,13 @@ export default async function LoyaltyLandingPage({ params }: Props) {
             />
           </>
         )}
+      </LoyaltySection>
 
-        {program.terms && (
-          <div className="mt-6 text-xs text-[var(--color-on-surface-variant)]">
-            <p className="font-semibold">{t.terms}</p>
-            <p className="whitespace-pre-line break-words">{program.terms}</p>
-          </div>
-        )}
-      </div>
+      {program.terms && (
+        <LoyaltySection heading={t.terms}>
+          <p className="text-sm text-[var(--color-on-surface-variant)] whitespace-pre-line break-words">{program.terms}</p>
+        </LoyaltySection>
+      )}
     </LoyaltyFrame>
   );
 }

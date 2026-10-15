@@ -168,6 +168,12 @@ const STRINGS = {
   },
 } as const;
 
+/** The first letter of an activity's name, for its placeholder picture. */
+function initialOf(name: string): string {
+  const letter = Array.from(name.trim()).find((c) => /\p{L}|\p{N}/u.test(c));
+  return (letter ?? "").toLocaleUpperCase("de");
+}
+
 function localeFor(lang: ActivitiesLang): string {
   return lang === "en" ? "en-GB" : "de-DE";
 }
@@ -516,8 +522,23 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
                           style={{ backgroundImage: `url(${image})` }}
                         />
                       ) : (
-                        <div className="h-24 gradient-primary flex items-center justify-center">
-                          <Placeholder className="w-8 h-8 text-white/60" aria-hidden="true" />
+                        // No picture (G-33): a panel in the restaurant's
+                        // colour with the activity's initial set large and
+                        // cut by the edge, and its category's icon small.
+                        <div
+                          aria-hidden="true"
+                          className="h-24 relative overflow-hidden"
+                          style={{
+                            backgroundColor: "var(--color-primary)",
+                            backgroundImage:
+                              "radial-gradient(120% 140% at 0% 0%, var(--color-primary) 35%, var(--color-primary-container) 100%)",
+                            color: "var(--color-on-primary)",
+                          }}
+                        >
+                          <span className="absolute -right-2 -bottom-10 font-display text-[9rem] font-extrabold leading-none tracking-tight select-none" style={{ color: "var(--color-primary)" }}>
+                            {initialOf(r.name)}
+                          </span>
+                          <Placeholder className="absolute left-4 bottom-3.5 w-6 h-6 opacity-90" />
                         </div>
                       )}
                       <div className="p-4 flex-1 flex flex-col min-w-0">

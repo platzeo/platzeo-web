@@ -1,17 +1,18 @@
-// The frame of the guest-facing loyalty pages (sign-up and card): the
-// restaurant's design settings, language, a compact hero and the footer with
-// the legal links and the platzeo badge, like the booking, manage and
-// verify pages. Server component; the hero mirrors the `gradient` hero of
-// components/booking/booking-page-shell.tsx and is copied rather than
-// imported so these pages do not pull the booking form into their bundle.
+// The frame of the guest-facing loyalty pages (sign-up and card), in the
+// "Gastraum" look of the marketing home page (G-33): a photo hero that runs
+// to the edges of the window, then sections on one shared grid with the same
+// left edge, separated by whitespace, no boxes. On these pages the
+// restaurant's own colours, logo and hero picture take the place of
+// Platzeo's; without a picture the hero is a field of the restaurant's
+// colour with its initial set large. Server component.
 
-import type { CSSProperties } from "react";
-import { UtensilsCrossed } from "lucide-react";
+import type { CSSProperties, ReactNode } from "react";
 import { PoweredByBadge } from "@/components/brand/powered-by-badge";
 import { buildScopedBookingCss, computeBookingVars } from "@/lib/booking-styling";
 // @font-face rules of the five selectable fonts; the files come from this app.
 import "@/components/booking/fonts/booking-fonts.css";
 import type { LoyaltyGuestStrings } from "@/lib/loyalty/guest-i18n";
+import { ownImagePath } from "@/lib/own-image";
 import type { PublicRestaurant } from "@/lib/public-restaurant";
 import { restaurantOrigin } from "@/lib/restaurant-url";
 
@@ -19,6 +20,12 @@ const SCOPE = "platzeo-loyalty-page";
 
 function isHttpUrl(value: string | null | undefined): value is string {
   return typeof value === "string" && /^https?:\/\//i.test(value.trim());
+}
+
+/** The first letter of a name, for the hero without a picture. */
+function initialOf(name: string): string {
+  const letter = Array.from(name.trim()).find((c) => /\p{L}|\p{N}/u.test(c));
+  return (letter ?? "").toLocaleUpperCase("de");
 }
 
 export function LoyaltyFrame({
@@ -39,13 +46,13 @@ export function LoyaltyFrame({
   t: LoyaltyGuestStrings;
   /** What this page is, under the restaurant's name. */
   label: string;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
-  const hasHeroImage = !!r.heroImageUrl;
+  const heroImageUrl = ownImagePath(r.heroImageUrl);
   const vars = computeBookingVars({
     primaryColor: primaryColor || r.primaryColor,
     themeMode: r.themeMode,
-    hasHeroImage,
+    hasHeroImage: !!heroImageUrl,
   });
   const scopedCss = buildScopedBookingCss({
     scope: SCOPE,
@@ -62,7 +69,7 @@ export function LoyaltyFrame({
   // Whose programme this is: the restaurant's name. The booking page's own
   // headline (`pageTitle`, "Tisch reservieren") says nothing on a card.
   const title: string = r.name || "Restaurant";
-  const logo = logoUrl || r.logoUrl;
+  const logo = ownImagePath(logoUrl) ?? ownImagePath(r.logoUrl);
   const links = [
     // The booking page is the root of the restaurant's own address.
     { href: `${restaurantOrigin(slug)}/`, label: t.toBooking, external: false },
@@ -72,7 +79,7 @@ export function LoyaltyFrame({
 
   return (
     <div
-      className={`${SCOPE} min-h-screen flex flex-col bg-[var(--color-surface)] text-[var(--color-on-surface)]`}
+      className={`${SCOPE} min-h-screen flex flex-col overflow-x-clip bg-[var(--color-surface)] text-[var(--color-on-surface)]`}
       style={vars.inlineVars as CSSProperties}
       lang={t.htmlLang}
     >
@@ -84,70 +91,127 @@ export function LoyaltyFrame({
         />
       )}
 
-      <header className="gradient-primary relative overflow-hidden">
-        {r.heroImageUrl ? (
-          <div className="absolute inset-0 bg-cover bg-center" style={{ backgroundImage: `url(${r.heroImageUrl})` }}>
-            <div className="absolute inset-0 bg-black/60" />
-          </div>
-        ) : (
-          <div
-            className="absolute inset-0 opacity-10"
-            style={{
-              backgroundImage:
-                "radial-gradient(circle at 20% 50%, white 1px, transparent 1px), radial-gradient(circle at 80% 20%, white 1px, transparent 1px)",
-              backgroundSize: "60px 60px",
-            }}
-          />
-        )}
-        <div className="relative max-w-xl mx-auto px-6 py-8 text-center">
-          <div className="flex items-center justify-center gap-3 mb-2">
+      <header
+        className={`relative flex flex-col justify-end overflow-hidden ${
+          heroImageUrl ? "min-h-[300px] sm:min-h-[360px] lg:min-h-[440px]" : "min-h-[220px] lg:min-h-[300px]"
+        }`}
+        style={
+          heroImageUrl
+            ? { backgroundColor: "var(--color-primary)" }
+            : {
+                backgroundColor: "var(--color-primary)",
+                backgroundImage:
+                  "radial-gradient(120% 140% at 0% 0%, var(--color-primary) 35%, var(--color-primary-container) 100%)",
+              }
+        }
+      >
+        {heroImageUrl ? (
+          <>
             <div
-              className="w-9 h-9 rounded-lg flex items-center justify-center overflow-hidden flex-shrink-0"
+              aria-hidden="true"
+              className="absolute inset-0 bg-cover bg-center"
+              style={{ backgroundImage: `url(${heroImageUrl})` }}
+            />
+            {/* 30 % over the whole picture, and 45 % more behind the text
+                below: together 61 %, so white text keeps 4.5:1 on a white
+                photo (HERO_IMAGE_OVERLAY is 60 %). */}
+            <div aria-hidden="true" className="absolute inset-0 bg-black/30" />
+          </>
+        ) : (
+          <span
+            aria-hidden="true"
+            className="absolute -right-6 -bottom-24 lg:-bottom-36 font-display text-[18rem] lg:text-[26rem] font-extrabold leading-none tracking-tight select-none"
+            // The primary colour on the lighter end of the field: text that
+            // crosses the letter keeps the contrast it has on the colour.
+            style={{ color: "var(--color-primary)" }}
+          >
+            {initialOf(title)}
+          </span>
+        )}
+        <div
+          className="marketing-gutter relative pt-16 pb-8 lg:pb-14"
+          style={
+            heroImageUrl
+              ? { backgroundImage: "linear-gradient(180deg, rgba(0,0,0,0) 0, rgba(0,0,0,0.45) 3.5rem)" }
+              : undefined
+          }
+        >
+          {logo && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={logo}
+              alt=""
+              className="mb-5 w-12 h-12 lg:w-14 lg:h-14 rounded-md object-cover"
               style={{ backgroundColor: "var(--hero-glass-bg)" }}
-            >
-              {logo ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={logo} alt="" className="w-full h-full object-cover" />
-              ) : (
-                <UtensilsCrossed className="w-5 h-5" style={{ color: "var(--hero-text)" }} />
-              )}
-            </div>
-            <h1
-              className="font-display text-2xl font-bold leading-tight break-words [overflow-wrap:anywhere] min-w-0"
-              style={{ color: "var(--hero-text)" }}
-            >
-              {title}
-            </h1>
-          </div>
-          <p className="text-sm" style={{ color: "var(--hero-text-muted)" }}>
+            />
+          )}
+          <h1
+            className="font-display max-w-[900px] text-[clamp(2rem,8.5vw,3.75rem)] font-extrabold leading-[1.05] tracking-[-0.02em] break-words [overflow-wrap:anywhere]"
+            style={{ color: "var(--hero-text)" }}
+          >
+            {title}
+          </h1>
+          <p className="mt-3 text-lg font-medium lg:text-xl" style={{ color: "var(--hero-text-muted)" }}>
             {label}
           </p>
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-xl mx-auto px-4 sm:px-6 py-8">{children}</main>
+      <main className="flex-1 marketing-gutter pt-12 pb-16 lg:pt-20 lg:pb-24 space-y-14 lg:space-y-20">{children}</main>
 
-      <footer className="flex flex-col items-center gap-3 text-xs text-[var(--color-on-surface-variant)] px-4 pb-8">
-        <nav className="flex flex-wrap items-center justify-center gap-x-2">
-          {links.map((l, i) => (
-            <span key={l.href} className="flex items-center gap-x-2">
-              {i > 0 && <span aria-hidden="true">·</span>}
-              <a
-                href={l.href}
-                {...(l.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-                className="py-2 hover:underline hover:text-[var(--color-on-surface)] pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:min-h-11"
-              >
-                {l.label}
-              </a>
-            </span>
+      <footer className="marketing-gutter pb-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between text-sm text-[var(--color-on-surface-variant)]">
+        <nav className="flex flex-wrap items-center gap-x-5">
+          {links.map((l) => (
+            <a
+              key={l.href}
+              href={l.href}
+              {...(l.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+              className="py-2 hover:underline hover:text-[var(--color-on-surface)] pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:min-h-11"
+            >
+              {l.label}
+            </a>
           ))}
         </nav>
-        <PoweredByBadge className="h-8" />
+        <PoweredByBadge className="h-8 self-start sm:self-auto" />
       </footer>
     </div>
   );
 }
 
-/** The one surface the page content sits on, as on the manage and verify pages. */
-export const loyaltyPanelClass = "bg-[var(--color-surface-container-lowest)] rounded-xl p-6";
-export const loyaltyPanelStyle = { boxShadow: "var(--shadow-ambient)" } as const;
+/**
+ * One section of a loyalty page on the shared grid: the heading on the first
+ * of three column lines, the content across the other two from the second
+ * line on (on a phone, one under the other with the same left edge).
+ */
+export function LoyaltySection({
+  heading,
+  children,
+  testId,
+}: {
+  heading: ReactNode;
+  children: ReactNode;
+  testId?: string;
+}) {
+  return (
+    <section className="grid grid-cols-1 gap-x-8 gap-y-4 lg:grid-cols-3" data-testid={testId}>
+      <h2 className="font-display text-2xl lg:text-[1.75rem] font-extrabold leading-tight tracking-[-0.01em] break-words [overflow-wrap:anywhere]">
+        {heading}
+      </h2>
+      <div className="min-w-0 max-w-[640px] lg:col-span-2">{children}</div>
+    </section>
+  );
+}
+
+/** A list of rewards with their cost: whitespace between rows, no rules. */
+export function RewardList({ rows }: { rows: { id: string; title: string; cost: string | null }[] }) {
+  return (
+    <ul className="text-base">
+      {rows.map((row) => (
+        <li key={row.id} className="flex justify-between gap-4 py-2">
+          <span className="break-words min-w-0">{row.title}</span>
+          {row.cost && <span className="text-[var(--color-on-surface-variant)] whitespace-nowrap">{row.cost}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}

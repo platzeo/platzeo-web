@@ -6,7 +6,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import QRCode from "qrcode";
-import { LoyaltyFrame, loyaltyPanelClass, loyaltyPanelStyle } from "@/components/loyalty/loyalty-frame";
+import { LoyaltyFrame, LoyaltySection, RewardList } from "@/components/loyalty/loyalty-frame";
 import { db } from "@/lib/db";
 import { guests, loyaltyCards } from "@/lib/db/schema";
 import { DEFAULT_TIMEZONE } from "@/lib/dates";
@@ -71,36 +71,60 @@ export default async function LoyaltyCardPage({ params }: Props) {
   const wallet = walletAvailability();
   const showWallet = usable && (wallet.apple || wallet.google);
 
+  const rewardRows = rewards.map((reward) => ({
+    id: reward.id,
+    title: reward.title,
+    cost: reward.cost > 0 ? t.rewardCost(reward.cost, reward.cost === 1 ? units.singular : units.plural) : null,
+  }));
+
+  // Under the last section: the way to an account that holds every card.
+  const accountPrompt = (
+    <p className="mt-8 text-sm text-[var(--color-on-surface-variant)]">
+      {t.accountPrompt}{" "}
+      <a
+        href={`${rootOrigin()}/my/signup`}
+        className="underline text-[var(--color-primary-text,var(--color-primary))]"
+      >
+        {t.accountLink}
+      </a>{" "}
+      {t.accountPromptRest}
+    </p>
+  );
+  const last = showWallet ? "wallet" : rewardRows.length > 0 ? "rewards" : "card";
+
   return (
     <LoyaltyFrame restaurant={r} slug={slug} primaryColor={program.primaryColor} logoUrl={program.logoUrl} t={t} label={t.card}>
-      <div className={loyaltyPanelClass} style={loyaltyPanelStyle}>
-        <p className="font-display text-lg font-semibold break-words [overflow-wrap:anywhere]">
-          {guest.firstName} {guest.lastName}
-        </p>
-        <p className="text-sm text-[var(--color-on-surface-variant)]">
+      <LoyaltySection
+        heading={
+          <>
+            {guest.firstName} {guest.lastName}
+          </>
+        }
+      >
+        <p className="text-[var(--color-on-surface-variant)]">
           {t.cardNumber}: <span className="font-mono">{card.cardNumber}</span>
         </p>
         {program.cardHeroMessage && (
-          <p className="text-sm text-[var(--color-on-surface-variant)] mt-1 break-words">{program.cardHeroMessage}</p>
+          <p className="text-[var(--color-on-surface-variant)] mt-1 break-words">{program.cardHeroMessage}</p>
         )}
 
-        <div className="mt-6" data-testid="loyalty-progress">
-          <p className="font-display text-3xl font-bold leading-tight text-[var(--color-primary-text,var(--color-primary))]">
+        <div className="mt-8" data-testid="loyalty-progress">
+          <p className="font-display text-4xl lg:text-5xl font-extrabold leading-tight tracking-[-0.02em] text-[var(--color-primary-text,var(--color-primary))]">
             {progress.target > 0 ? t.ofTarget(progress.current, progress.target, units) : t.balance(balance, units)}
           </p>
           {progress.target > 0 && (
             <div
-              className="h-2 rounded-full overflow-hidden mt-3 bg-[var(--color-surface-container)]"
+              className="h-2.5 rounded-sm overflow-hidden mt-4 bg-[var(--color-surface-container)]"
               role="progressbar"
               aria-valuemin={0}
               aria-valuemax={progress.target}
               aria-valuenow={Math.min(progress.current, progress.target)}
             >
-              <div className="h-full rounded-full gradient-primary" style={{ width: `${progress.percent}%` }} />
+              <div className="h-full bg-[var(--color-primary-text,var(--color-primary))]" style={{ width: `${progress.percent}%` }} />
             </div>
           )}
           {program.rewardTitle && progress.target > 0 && (
-            <p className="text-sm mt-3 break-words">
+            <p className="mt-4 break-words">
               {progress.rewardReady ? (
                 <>
                   <span className="font-semibold">{t.rewardReady}:</span> {program.rewardTitle}.{" "}
@@ -114,7 +138,7 @@ export default async function LoyaltyCardPage({ params }: Props) {
             </p>
           )}
           {program.rewardTitle && progress.target === 0 && (
-            <p className="text-sm text-[var(--color-on-surface-variant)] mt-3 break-words">{program.rewardTitle}</p>
+            <p className="text-[var(--color-on-surface-variant)] mt-4 break-words">{program.rewardTitle}</p>
           )}
           <p className="text-sm text-[var(--color-on-surface-variant)] mt-2">
             {card.redeemedCount > 0 && t.redeemedTimes(card.redeemedCount)}
@@ -123,83 +147,62 @@ export default async function LoyaltyCardPage({ params }: Props) {
           </p>
         </div>
 
-        {!running && usable && <p className="text-sm mt-4">{t.pausedBody}</p>}
+        {!running && usable && <p className="mt-4">{t.pausedBody}</p>}
 
         {usable && qrDataUrl ? (
-          <div className="mt-6 flex flex-col items-center">
+          <div className="mt-8">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={qrDataUrl} alt={t.qrAlt} width={208} height={208} className="w-52 h-52 rounded-lg bg-white" />
-            <p className="text-sm text-[var(--color-on-surface-variant)] mt-2 text-center">{t.qrHint}</p>
+            <img src={qrDataUrl} alt={t.qrAlt} width={208} height={208} className="w-52 h-52 rounded-md bg-white" />
+            <p className="text-sm text-[var(--color-on-surface-variant)] mt-3">{t.qrHint}</p>
           </div>
         ) : (
-          <div className="mt-6" role="status" data-testid="loyalty-card-unusable">
+          <div className="mt-8" role="status" data-testid="loyalty-card-unusable">
             <p className="font-semibold text-[var(--color-error)]">
               {status === "expired" ? t.expiredTitle : t.blockedTitle}
             </p>
-            <p className="text-sm text-[var(--color-on-surface-variant)] mt-1">
+            <p className="text-[var(--color-on-surface-variant)] mt-1">
               {status === "expired" ? t.expiredBody : t.blockedBody}
             </p>
           </div>
         )}
+        {last === "card" && accountPrompt}
+      </LoyaltySection>
 
-        {rewards.length > 0 && (
-          <div className="mt-8">
-            <h2 className="text-sm font-semibold mb-1">{t.yourRewards}</h2>
-            <ul className="text-sm">
-              {rewards.map((reward) => (
-                <li key={reward.id} className="flex justify-between gap-4 py-1.5">
-                  <span className="break-words min-w-0">{reward.title}</span>
-                  {reward.cost > 0 && (
-                    <span className="text-[var(--color-on-surface-variant)] whitespace-nowrap">
-                      {t.rewardCost(reward.cost, reward.cost === 1 ? units.singular : units.plural)}
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
+      {rewardRows.length > 0 && (
+        <LoyaltySection heading={t.yourRewards}>
+          <RewardList rows={rewardRows} />
+          {last === "rewards" && accountPrompt}
+        </LoyaltySection>
+      )}
 
-        {showWallet && (
-          <div className="mt-8">
-            <h2 className="text-sm font-semibold mb-3">{t.saveToWallet}</h2>
-            <div className="flex flex-wrap items-center gap-3">
-              {wallet.apple && (
-                <a href={`/api/${slug}/loyalty/cards/${card.id}/apple.pkpass`} className="inline-block">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src="/logos/wallet-badges/add-to-apple-wallet.svg"
-                    alt={t.appleAlt}
-                    width={173}
-                    height={54}
-                    className="block h-[54px] w-auto"
-                  />
-                </a>
-              )}
-              {wallet.google && (
-                <GoogleWalletButton
-                  endpoint={googleSaveEndpoint(slug, card.id)}
-                  token={issueGoogleSaveToken(card.id) ?? ""}
-                  alt={t.googleAlt}
-                  tapAgain={t.walletGoogleTapAgain}
-                  offline={t.walletGoogleOffline}
+      {showWallet && (
+        <LoyaltySection heading={t.saveToWallet}>
+          <div className="flex flex-wrap items-center gap-3">
+            {wallet.apple && (
+              <a href={`/api/${slug}/loyalty/cards/${card.id}/apple.pkpass`} className="inline-block">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/logos/wallet-badges/add-to-apple-wallet.svg"
+                  alt={t.appleAlt}
+                  width={173}
+                  height={54}
+                  className="block h-[54px] w-auto"
                 />
-              )}
-            </div>
+              </a>
+            )}
+            {wallet.google && (
+              <GoogleWalletButton
+                endpoint={googleSaveEndpoint(slug, card.id)}
+                token={issueGoogleSaveToken(card.id) ?? ""}
+                alt={t.googleAlt}
+                tapAgain={t.walletGoogleTapAgain}
+                offline={t.walletGoogleOffline}
+              />
+            )}
           </div>
-        )}
-
-        <p className="mt-8 text-sm text-[var(--color-on-surface-variant)]">
-          {t.accountPrompt}{" "}
-          <a
-            href={`${rootOrigin()}/my/signup`}
-            className="underline text-[var(--color-primary-text,var(--color-primary))]"
-          >
-            {t.accountLink}
-          </a>{" "}
-          {t.accountPromptRest}
-        </p>
-      </div>
+          {accountPrompt}
+        </LoyaltySection>
+      )}
     </LoyaltyFrame>
   );
 }
