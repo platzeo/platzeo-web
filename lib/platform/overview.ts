@@ -14,7 +14,7 @@
  * missing), churn by the latest pause or end (an organisation that ended
  * and booked again later is missing).
  */
-import { and, asc, desc, eq, gte, lt, max, min, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lt, max, min, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   billingPeriods,
@@ -669,7 +669,10 @@ export interface StatusLogRow {
 /** Days of the log the overview reads: the signup chart's 12 weeks and the churn chart's 6 months fit in. */
 const STATUS_LOG_DAYS = 200;
 
-/** The log's first moment, and its organisation rows of the last 200 days. */
+/**
+ * The log's first moment, and its organisation rows of the last 200 days
+ * plus every organisation's starting row (what it was when the log began).
+ */
 async function loadStatusLog(now: Date): Promise<{ since: Date | null; rows: StatusLogRow[] }> {
   const [[first], rows] = await Promise.all([
     db.select({ at: min(billingStatusLog.createdAt) }).from(billingStatusLog),
@@ -686,7 +689,10 @@ async function loadStatusLog(now: Date): Promise<{ since: Date | null; rows: Sta
       .where(
         and(
           eq(billingStatusLog.subject, "organisation"),
-          gte(billingStatusLog.changedAt, new Date(now.getTime() - STATUS_LOG_DAYS * 86_400_000)),
+          or(
+            eq(billingStatusLog.cause, "backfill"),
+            gte(billingStatusLog.changedAt, new Date(now.getTime() - STATUS_LOG_DAYS * 86_400_000)),
+          ),
         ),
       )
       .orderBy(asc(billingStatusLog.changedAt)),
@@ -762,10 +768,24 @@ function churnKindOf(status: string, reason: string | null): ChurnKind | null {
 }
 
 /**
+ * The kind of a pause that began before the log, from the organisation's
+ * starting row: paused or ended then, or about to be paused (a trial that
+ * had run out, a payment overdue) without the hourly job having written it.
+ */
+function startingKindOf(row: StatusLogRow): ChurnKind | null {
+  if (row.toStatus === "trialing") return "trial_expired";
+  if (row.toStatus === "past_due") return "payment_failed";
+  return churnKindOf(row.toStatus, row.reason);
+}
+
+/**
  * Churn rows: every pause or end the log recorded, at its moment, also of
  * organisations that booked again or were deleted since. For the time
  * before the log began, the state every organisation is in now, as before
- * the log: its latest pause or end. Two cases come from the state at any
+ * the log: its latest pause or end. A pause keeps its first moment when
+ * the subscription ends later, so a pause that began before the log
+ * counts under the kind it had then (the starting row), and the end once
+ * from the log. Two cases come from the state at any
  * time: a cancellation to the period end (nothing has changed yet), and a
  * pause that already applies but that the hourly job has not written yet.
  * Pure.
@@ -792,7 +812,9 @@ export function churnHistory(
   };
 
   const logged = new Set<string>();
+  const startingKind = new Map<string, ChurnKind | null>();
   for (const row of log) {
+    if (row.orgId && row.cause === "backfill") startingKind.set(row.orgId, startingKindOf(row));
     if (!row.orgId || row.cause === "backfill" || row.fromStatus === row.toStatus) continue;
     const kind = churnKindOf(row.toStatus, row.reason);
     if (!kind) continue;
@@ -813,10 +835,13 @@ export function churnHistory(
       at = org.currentPeriodEnd;
     }
     if (!kind || !at) continue;
+    const beforeLog = !logSince || new Date(at).getTime() < logSince.getTime();
+    // Paused before the log and ended after it: `pausedAt` still says when
+    // the pause began, so that moment counts under the kind it began with.
+    if (beforeLog && kind !== "scheduled") kind = startingKind.get(org.id) ?? kind;
     // The same pause, written to the log after it began (a trial that ran
     // out just before the log started, written by the next hourly run).
     if (logged.has(`${org.id}|${kind}|${new Date(at).toISOString()}`)) continue;
-    const beforeLog = !logSince || new Date(at).getTime() < logSince.getTime();
     // Applies now but the hourly job has not written it (or the log) yet.
     const notWrittenYet = org.status !== org.storedStatus;
     if (kind === "scheduled" || beforeLog || notWrittenYet) push(org.id, kind, at, "state");

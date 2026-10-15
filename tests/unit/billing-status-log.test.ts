@@ -113,6 +113,40 @@ describe("churn", () => {
     ]);
   });
 
+  it("a pause from before the log that ends after it counts once as the pause and once as the end", () => {
+    const rows = churnHistory(
+      [
+        // Paused for a failed payment on 06.10., ended by Stripe on 20.10.: the end keeps `paused_at`.
+        org("ended", {
+          status: "cancelled",
+          storedStatus: "cancelled",
+          pausedReason: "subscription_ended",
+          pausedAt: "2026-10-06T07:00:00.000Z",
+        }),
+        // Overdue since before the log, paused on 10.10. without the hourly job writing it, ended on 21.10.
+        org("overdue", {
+          status: "cancelled",
+          storedStatus: "cancelled",
+          pausedReason: "subscription_ended",
+          pausedAt: "2026-10-10T07:00:00.000Z",
+        }),
+      ],
+      [
+        row("ended", null, "paused", "2026-10-15T08:00:00Z", { cause: "backfill", reason: "payment_failed" }),
+        row("overdue", null, "past_due", "2026-10-15T08:00:00Z", { cause: "backfill" }),
+        row("ended", "paused", "cancelled", "2026-10-20T10:00:00Z", { cause: "stripe", reason: "subscription_ended" }),
+        row("overdue", "past_due", "cancelled", "2026-10-21T10:00:00Z", { cause: "stripe", reason: "subscription_ended" }),
+      ],
+      LOG_SINCE,
+    );
+    expect(rows.map((r) => [r.orgId, r.kind, r.at, r.source]).sort()).toEqual([
+      ["ended", "cancelled", "2026-10-20T10:00:00.000Z", "log"],
+      ["ended", "payment_failed", "2026-10-06T07:00:00.000Z", "state"],
+      ["overdue", "cancelled", "2026-10-21T10:00:00.000Z", "log"],
+      ["overdue", "payment_failed", "2026-10-10T07:00:00.000Z", "state"],
+    ]);
+  });
+
   it("without a log, everything comes from the state now, as before", () => {
     const rows = churnHistory(
       [org("after", { status: "cancelled", storedStatus: "cancelled", pausedAt: "2026-10-16T10:00:00.000Z" })],
