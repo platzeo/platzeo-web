@@ -57,6 +57,7 @@ const COPY = {
       "Sie erhalten diese E-Mail, weil eine Buchung in Ihrem Namen erstellt wurde. Bei Fragen zu Ihrer Buchung wenden Sie sich bitte direkt an das Restaurant.",
     footerPlatform: "Sie erhalten diese E-Mail als registrierter Nutzer von platzeo.",
     footerService: "ein Service der Rath &amp; Blume GbR",
+    footerCountry: "Deutschland",
     footerBranch: "Zweigstelle",
     footerPhone: "Telefon",
     manageButton: "Reservierung verwalten",
@@ -202,6 +203,7 @@ const COPY = {
       "You are receiving this email because a booking was made in your name. If you have questions about your booking, please contact the restaurant directly.",
     footerPlatform: "You are receiving this email as a registered platzeo user.",
     footerService: "a service of Rath &amp; Blume GbR",
+    footerCountry: "Germany",
     footerBranch: "Branch office",
     footerPhone: "Phone",
     manageButton: "Manage reservation",
@@ -422,7 +424,7 @@ function footer(context: MailContext, lang: EmailLang, note?: string): string {
           <strong style="color:${TEXT_PRIMARY};">platzeo.de</strong> &ndash; ${c.footerService}
         </p>
         <p style="margin:0 0 6px;font-size:12px;color:${TEXT_MUTED};line-height:1.6;">
-          Rath &amp; Blume GbR &middot; Weing&auml;rten 22 &middot; 31134 Hildesheim &middot; Germany<br>
+          Rath &amp; Blume GbR &middot; Weing&auml;rten 22 &middot; 31134 Hildesheim &middot; ${c.footerCountry}<br>
           ${c.footerBranch}: Am Dornbusch 23 &middot; 23730 Altenkrempe<br>
           ${c.footerPhone}:
           <a href="tel:+4951219570705" style="color:${TEXT_MUTED};text-decoration:none;">+49 5121 9570705</a>

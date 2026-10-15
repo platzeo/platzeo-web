@@ -26,6 +26,23 @@ const sections: LegalSection[] = [
         31134 Hildesheim
         <br />
         Deutschland
+        <br />
+        <br />
+        Vertreten durch die Gesellschafter Linus Rath und Leon Blume.
+      </p>
+    ),
+  },
+  {
+    title: "Zweigstelle",
+    body: (
+      <p>
+        Rath &amp; Blume GbR
+        <br />
+        Am Dornbusch 23
+        <br />
+        23730 Altenkrempe
+        <br />
+        Deutschland
       </p>
     ),
   },
@@ -43,9 +60,28 @@ const sections: LegalSection[] = [
     title: "Verantwortlich für den Inhalt nach § 18 Abs. 2 MStV",
     body: (
       <p>
-        Rath &amp; Blume GbR
+        Linus Rath
         <br />
         Weingärten 22, 31134 Hildesheim
+      </p>
+    ),
+  },
+  {
+    title: "Registereintrag",
+    body: (
+      <p>
+        Die Rath &amp; Blume GbR ist nicht im Gesellschaftsregister
+        eingetragen.
+      </p>
+    ),
+  },
+  {
+    title: "Umsatzsteuer-Identifikationsnummer",
+    body: (
+      <p>
+        Eine Umsatzsteuer-Identifikationsnummer nach § 27a UStG haben wir
+        beantragt; sie ist uns noch nicht zugeteilt. Sobald sie vorliegt,
+        nennen wir sie hier.
       </p>
     ),
   },
