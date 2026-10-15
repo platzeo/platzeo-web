@@ -5,6 +5,7 @@ import {
   AUDIT_BUSINESS_MONTHS,
   AUDIT_GUEST_MONTHS,
   AUDIT_SIGNIN_DAYS,
+  BOOKING_EVENTS_MONTHS,
   PUSH_LOG_DAYS,
   STRIPE_EVENT_DAYS,
   WEBHOOK_LOG_DAYS,
@@ -62,6 +63,9 @@ describe("the storage periods on the privacy page", () => {
     expect(PUSH_LOG_DAYS).toBe(numberIn(read("lib", "events", "push", "drain.ts"), "PUSH_RETENTION_DAYS"));
     expect(WEBHOOK_LOG_DAYS).toBe(numberIn(read("lib", "webhooks.ts"), "WEBHOOK_DELIVERY_RETENTION_DAYS"));
     expect(STRIPE_EVENT_DAYS).toBe(numberIn(read("lib", "billing", "cron.ts"), "STRIPE_EVENT_RETENTION_DAYS"));
+    expect(BOOKING_EVENTS_MONTHS).toBe(
+      numberIn(read("lib", "analytics", "booking-events-retention.ts"), "BOOKING_EVENTS_RETENTION_MONTHS"),
+    );
   });
 
   it("the page takes the guest retention from the constant, not from a typed number", () => {

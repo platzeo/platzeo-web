@@ -492,6 +492,38 @@ test("the privacy page describes what the product does with personal data", asyn
   expect(text).not.toMatch(/Bewertung|Anzahlung|Kontaktformular|Geolokalisierung/);
 });
 
+// The owner's approved wording on the legal pages (2026-10-14 and 2026-10-15).
+test("the legal pages say Belohnung, link relatively and carry the approved sentences", async ({ page }) => {
+  const terms = (await pageText(page, "/agb")).replace(/­/g, "");
+  const privacy = (await pageText(page, "/datenschutz")).replace(/­/g, "");
+  // S2FP-2
+  expect(terms).not.toContain("Prämie");
+  expect(privacy).not.toContain("Prämie");
+  expect(terms).toContain("bereits verdiente Belohnungen können noch");
+  // V2A-106
+  for (const path of ["/agb", "/datenschutz", "/impressum"]) {
+    await page.goto(path);
+    expect(await page.locator('a[href^="https://www.platzeo.de"], a[href^="https://platzeo.de"]').count(), path).toBe(0);
+  }
+  // S3CI-03
+  expect(privacy).toContain("Solange Sie diese Schaltfläche nicht wählen, erhält Google keine Daten Ihrer Karte.");
+  expect(privacy).toContain("Die Ereignisse werden nach 13 Monaten automatisch gelöscht.");
+  expect(privacy).toContain("Ausgenommen sind Gäste mit einem Gästekonto, solange das Konto besteht.");
+  // S2SC-03, V2A-102
+  expect(privacy).toContain("erhält die App vom Dienst Firebase Cloud Messaging von Google ein Push-Token für das Gerät.");
+  expect(privacy).toContain("Auch das Formular zur Registrierung eines Restaurants speichert im SessionStorage einen Entwurf Ihrer Eingaben");
+});
+
+test("the Impressum names both partners, the person responsible and the branch", async ({ page }) => {
+  const text = (await pageText(page, "/impressum")).replace(/­/g, "");
+  expect(text).toContain("Vertreten durch die Gesellschafter Linus Rath und Leon Blume.");
+  expect(text).toMatch(/Verantwortlich für den Inhalt nach § 18 Abs\. 2 MStV Linus Rath Weingärten 22, 31134 Hildesheim/);
+  expect(text).toContain("nicht im Gesellschaftsregister eingetragen");
+  expect(text).toContain("haben wir beantragt; sie ist uns noch nicht zugeteilt");
+  expect(text).toContain("Am Dornbusch 23 23730 Altenkrempe");
+  expect(text).toContain("Telefon: +49 5121 9570705");
+});
+
 // ── Signup: every refusal is shown, labels belong to their fields ────
 
 async function fillPerson(page: Page): Promise<void> {

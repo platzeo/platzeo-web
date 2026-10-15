@@ -20,3 +20,5 @@ export const PUSH_LOG_DAYS = 7;
 export const STRIPE_EVENT_DAYS = 90;
 /** Session of a guest account and of the dashboard. */
 export const SESSION_DAYS = 30;
+/** Events of the booking form's usage statistics (lib/analytics/booking-events-retention.ts). */
+export const BOOKING_EVENTS_MONTHS = 13;

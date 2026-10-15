@@ -1,3 +1,4 @@
+import Link from "next/link";
 import {
   MarketingPageShell,
   PageHeader,
@@ -7,6 +8,7 @@ import {
   AUDIT_BUSINESS_MONTHS,
   AUDIT_GUEST_MONTHS,
   AUDIT_SIGNIN_DAYS,
+  BOOKING_EVENTS_MONTHS,
   PUSH_LOG_DAYS,
   SESSION_DAYS,
   STRIPE_EVENT_DAYS,
@@ -72,7 +74,7 @@ const sections: LegalSection[] = [
           Treueprogramms unter
           <em> *.platzeo.de</em>), das in der Website eingebettete
           Reservierungs-Widget, das Gäste-Konto unter platzeo.de/my sowie die
-          Administrationsoberfläche für Betreiber („Platzeo Dashboard“). Für
+          Administrationsoberfläche für Betreiber („platzeo Dashboard“). Für
           unsere Mobile-App „platzeo Staff“ gilt ergänzend eine gesonderte
           Datenschutzerklärung, die innerhalb der App unter „Mehr →
           Datenschutz“ abrufbar ist.
@@ -86,7 +88,7 @@ const sections: LegalSection[] = [
     ),
   },
   {
-    title: "3. Rollenverteilung: Platzeo und Restaurantbetreiber",
+    title: "3. Rollenverteilung: platzeo und Restaurantbetreiber",
     body: (
       <>
         <p>
@@ -274,9 +276,11 @@ const sections: LegalSection[] = [
           letzten Buchung: Name, E-Mail-Adresse, Telefonnummer und Notizen
           werden entfernt, die Reservierung selbst (Datum, Uhrzeit,
           Personenzahl) bleibt ohne Personenbezug für die Statistik des
-          Restaurants erhalten. Ausgenommen sind Gäste mit einer aktiven
-          Treuekarte oder einem Gästekonto, solange Karte oder Konto bestehen.
-          Auf Wunsch löscht das Restaurant die Daten eines Gastes früher.
+          Restaurants erhalten. Ausgenommen sind Gäste mit einem Gästekonto,
+          solange das Konto besteht. Eine Treuekarte zählt wie ein Besuch,
+          wenn sie ausgegeben, gestempelt oder eingelöst wurde; eine Karte,
+          die {GUEST_RETENTION_MONTHS} Monate lang nicht genutzt wurde, hält
+          die Daten nicht länger. Auf Wunsch löscht das Restaurant die Daten eines Gastes früher.
         </p>
       </>
     ),
@@ -363,7 +367,7 @@ const sections: LegalSection[] = [
           <li>
             <strong>Apple Wallet:</strong> Den Pass erzeugen und signieren wir
             auf unseren Servern; er enthält den Namen des Restaurants, die
-            Kartennummer, Ihren Vornamen, Ihren Stand und die Prämie. Wenn Sie
+            Kartennummer, Ihren Vornamen, Ihren Stand und die Belohnung. Wenn Sie
             den Pass zu Apple Wallet hinzufügen, meldet sich Ihr Gerät bei
             unseren Servern an. Wir speichern dazu eine Gerätekennung und ein
             Push-Token. Ändert sich Ihre Karte, senden wir über den
@@ -373,14 +377,15 @@ const sections: LegalSection[] = [
             dabei nicht an Apple.
           </li>
           <li>
-            <strong>Google Wallet:</strong> Ist Google Wallet für die Plattform
-            eingerichtet, übermitteln wir beim Ausstellen einer Treuekarte und
-            bei jeder Änderung der Karte ein Kartenobjekt an Google (Google
-            Wallet API). Es enthält Ihren Vor- und Nachnamen, die
-            Kartennummer, den QR-Code der Karte, Ihren Stand, die Prämie und
-            die Gültigkeit. E-Mail-Adresse und Telefonnummer übermitteln wir
-            nicht. Wenn Sie „Zu Google Wallet hinzufügen“ wählen, werden Sie
-            zu Google weitergeleitet.
+            <strong>Google Wallet:</strong> Wählen Sie „Zu Google Wallet
+            hinzufügen“, übermitteln wir ein Kartenobjekt an Google (Google
+            Wallet API) und leiten Sie zu Google weiter. Es enthält Ihren Vor-
+            und Nachnamen, die Kartennummer, den QR-Code der Karte, Ihren
+            Stand, die Belohnung und die Gültigkeit. Danach übermitteln wir
+            Änderungen der Karte (Stand, Status, Gültigkeit) an Google, damit
+            der Pass aktuell bleibt. Solange Sie diese Schaltfläche nicht
+            wählen, erhält Google keine Daten Ihrer Karte. E-Mail-Adresse und
+            Telefonnummer übermitteln wir nicht.
           </li>
         </ul>
         <p className="mt-3">
@@ -414,15 +419,18 @@ const sections: LegalSection[] = [
           Sicherheit der Konten (Art. 6 Abs. 1 lit. f DSGVO).
         </p>
         <p className="mt-3">
-          Sofern Push-Benachrichtigungen für die Staff-App eingerichtet sind,
-          speichern wir je Gerät ein Push-Token und senden Benachrichtigungen
-          über den Dienst Firebase Cloud Messaging von Google an das Gerät.
-          Eine Benachrichtigung über eine neue, stornierte oder eingetroffene
-          Reservierung enthält den abgekürzten Namen des Gastes (z.&nbsp;B.
-          „A. Müller“), Datum, Uhrzeit und Personenzahl. Google verarbeitet
-          diese Daten auch außerhalb des EWR, insbesondere in den USA. Sind
-          keine Push-Benachrichtigungen eingerichtet, werden keine Daten an
-          Google übermittelt.
+          Die Staff-App kann Push-Benachrichtigungen empfangen. Erlauben Sie
+          Benachrichtigungen auf dem Gerät, erhält die App vom Dienst Firebase
+          Cloud Messaging von Google ein Push-Token für das Gerät. Wir
+          speichern dieses Push-Token je Gerät und senden Benachrichtigungen
+          über Firebase Cloud Messaging an das Gerät. Eine Benachrichtigung
+          über eine neue, stornierte oder eingetroffene Reservierung enthält
+          den abgekürzten Namen des Gastes (z.&nbsp;B. „A. Müller“), Datum,
+          Uhrzeit und Personenzahl. Google verarbeitet diese Daten auch
+          außerhalb des EWR, insbesondere in den USA. Melden Sie sich in der
+          App ab oder schalten Sie die Benachrichtigungen in der App aus,
+          löschen wir das Push-Token. Ohne Push-Token übermitteln wir keine
+          Benachrichtigungen an Google.
         </p>
       </>
     ),
@@ -544,7 +552,13 @@ const sections: LegalSection[] = [
           Browser nicht, wird nach dem Absenden der Buchung gelöscht, nach
           zwei Stunden nicht mehr verwendet und verfällt spätestens mit dem
           Schließen des Tabs. Ihre Einwilligungen werden nicht
-          zwischengespeichert. Im Dashboard merkt sich Ihr Browser im
+          zwischengespeichert. Auch das Formular zur Registrierung eines
+          Restaurants speichert im SessionStorage einen Entwurf Ihrer
+          Eingaben (Vor- und Nachname, E-Mail-Adresse, Name des Restaurants
+          und Adresse der Buchungsseite, nicht aber das Passwort). Er
+          verlässt Ihren Browser nicht, wird nach der Registrierung gelöscht,
+          nach zwei Stunden nicht mehr verwendet und verfällt spätestens mit
+          dem Schließen des Tabs. Im Dashboard merkt sich Ihr Browser im
           LocalStorage, ob Sie die Einrichtungshilfe ausgeblendet haben.
         </p>
         <p className="mt-3">
@@ -580,7 +594,8 @@ const sections: LegalSection[] = [
           Dashboard Auswertungen wie die Abschlussquote, beliebte Zeiten und
           die Herkunft der Besucher. Dienste wie Google Analytics, Meta-Pixel
           o.&nbsp;ä. setzen wir nicht ein. Rechtsgrundlage ist Art. 6 Abs. 1
-          lit. f DSGVO.
+          lit. f DSGVO. Die Ereignisse werden nach {BOOKING_EVENTS_MONTHS}{" "}
+          Monaten automatisch gelöscht.
         </p>
       </>
     ),
@@ -682,7 +697,8 @@ const sections: LegalSection[] = [
           <li>
             Gästedaten zu Reservierungen: {GUEST_RETENTION_MONTHS} Monate nach
             dem letzten Besuch oder der letzten Buchung, danach anonymisiert
-            (mit aktiver Treuekarte oder Gästekonto: solange diese bestehen)
+            (mit Gästekonto: solange es besteht; die Nutzung einer Treuekarte
+            zählt als Besuch)
           </li>
           <li>
             Treuekarten: bis zur Löschung oder Anonymisierung des
@@ -707,8 +723,9 @@ const sections: LegalSection[] = [
             Versandprotokoll): {PUSH_LOG_DAYS} Tage
           </li>
           <li>
-            Ereignisse der Nutzungsstatistik (Abschnitt 14): bis zur Löschung
-            des Restaurant-Accounts
+            Ereignisse der Nutzungsstatistik (Abschnitt 14):{" "}
+            {BOOKING_EVENTS_MONTHS} Monate, danach werden sie automatisch
+            gelöscht
           </li>
           <li>
             Protokoll der Ereignisse unseres Zahlungsdienstleisters:{" "}
@@ -823,9 +840,9 @@ const sections: LegalSection[] = [
           Datenverarbeitung oder die rechtlichen Rahmenbedingungen ändern.
           Die jeweils aktuelle Fassung ist unter
           {" "}
-          <a href="https://www.platzeo.de/datenschutz" className={legalLinkClass}>
+          <Link href="/datenschutz" className={legalLinkClass}>
             platzeo.de/datenschutz
-          </a>
+          </Link>
           {" "}abrufbar.
         </p>
         <p className="mt-3 text-[0.9375rem]">

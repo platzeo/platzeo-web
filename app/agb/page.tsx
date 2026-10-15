@@ -1,3 +1,4 @@
+import Link from "next/link";
 import {
   MarketingPageShell,
   PageHeader,
@@ -66,12 +67,12 @@ const sections = [
           Funktionsumfang ergibt sich aus der zum Zeitpunkt des
           Vertragsschlusses gültigen Leistungsbeschreibung auf
           {" "}
-          <a
-            href="https://www.platzeo.de/preise"
+          <Link
+            href="/preise"
             className="text-[var(--color-primary)] underline underline-offset-2"
           >
             platzeo.de/preise
-          </a>
+          </Link>
           {" "}und der jeweiligen Produktseite sowie dem vom Kunden gewählten
           Tarif ({PLAN_NAMES}).
         </p>
@@ -322,7 +323,7 @@ const sections = [
           jedem Tarif hinzugebucht und zum Ende des laufenden
           Abrechnungszeitraums abbestellt werden kann. Nach dem Ende werden
           keine neuen Karten, Stempel oder Punkte vergeben; bestehende Karten
-          bleiben einsehbar, und bereits erworbene Prämien können noch{" "}
+          bleiben einsehbar, und bereits verdiente Belohnungen können noch{" "}
           {LOYALTY_REDEEM_GRACE_DAYS} Tage eingelöst werden. Die Daten des
           Treueprogramms werden dabei nicht gelöscht.
         </p>
@@ -388,12 +389,12 @@ const sections = [
           Die Verarbeitung personenbezogener Daten im Rahmen der Plattform
           richtet sich nach der Datenschutzerklärung unter
           {" "}
-          <a
-            href="https://www.platzeo.de/datenschutz"
+          <Link
+            href="/datenschutz"
             className="text-[var(--color-primary)] underline underline-offset-2"
           >
             platzeo.de/datenschutz
-          </a>
+          </Link>
           . Soweit der Anbieter personenbezogene Daten im Auftrag des Kunden
           (insbesondere Gäste- und Reservierungsdaten) verarbeitet, schließen
           die Parteien einen Auftragsverarbeitungsvertrag nach Art. 28 DSGVO.
