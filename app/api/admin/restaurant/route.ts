@@ -12,6 +12,7 @@ import { restaurantUpdateSchema, zodFieldErrors } from "@/lib/validations";
 import { newCustomFieldId } from "@/lib/booking-fields";
 import { isUniqueViolation } from "@/lib/account";
 import { isEmailVerified } from "@/lib/sign-in-links";
+import { causeOf, logStatusChange, restaurantStatusChange } from "@/lib/billing/status-log";
 import { recordEvent, diff, touched, type EventInput } from "@/lib/events";
 // One list of names a restaurant may not take, shared with self-signup.
 import { SLUG_MAX_LENGTH, SLUG_MIN_LENGTH, isReservedSlug } from "@/app/api/signup/reserved-slugs";
@@ -305,6 +306,10 @@ export async function PUT(request: NextRequest) {
       // codes and embeds carry it), see lib/slug-redirects.ts.
       if (row && slugChanges && before && before.slug !== row.slug) {
         await recordSlugChange(tx, row.id, before.slug, row.slug);
+      }
+      // Going live ends the setup status (BU-016).
+      if (row && before) {
+        await logStatusChange(tx, restaurantStatusChange(causeOf(ctx), row, before.status, row.status, row.updatedAt));
       }
       return row;
     });

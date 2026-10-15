@@ -12,6 +12,7 @@
  */
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
+import { DELETED_STATUS, logStatusChanges } from "@/lib/billing/status-log";
 
 export const UNCONFIRMED_SIGNUP_DAYS = 7;
 
@@ -38,6 +39,32 @@ export async function removeUnconfirmedSignups(now: Date = new Date()): Promise<
   for (const id of ids) {
     try {
       await db.transaction(async (tx) => {
+        // The billing status log keeps that they existed and went (BU-016).
+        const gone = await tx.execute<{ id: string; status: string }>(
+          sql`select id, status::text as status from restaurants where org_id = ${id}`,
+        );
+        const org = await tx.execute<{ status: string }>(
+          sql`select billing_status::text as status from organisations where id = ${id}`,
+        );
+        await logStatusChanges(tx, [
+          ...gone.map((r) => ({
+            subject: "restaurant" as const,
+            orgId: id,
+            restaurantId: r.id,
+            from: r.status,
+            to: DELETED_STATUS,
+            cause: "cron" as const,
+            at: now,
+          })),
+          ...org.map((o) => ({
+            subject: "organisation" as const,
+            orgId: id,
+            from: o.status,
+            to: DELETED_STATUS,
+            cause: "cron" as const,
+            at: now,
+          })),
+        ]);
         await tx.execute(sql`delete from restaurants where org_id = ${id}`);
         await tx.execute(sql`delete from users where org_id = ${id} and email_verified_at is null`);
         await tx.execute(sql`delete from organisations where id = ${id}`);

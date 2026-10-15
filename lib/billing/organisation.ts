@@ -9,16 +9,18 @@ import { organisations } from "@/lib/db/schema";
 import { applyRestaurantLimit } from "./gate";
 import { PLANS, isPlanId, type PlanId } from "./plans";
 import { isLiveSubscriptionStatus, type OrganisationRow, type Tx } from "./state";
+import { logStatusChange, organisationStatusChange, type StatusCause } from "./status-log";
 import { trialEndFor } from "./time";
 
 /**
  * A new organisation on the 14-day trial (decision B7): no reservation limit,
  * loyalty included, ends at 23:59 Europe/Berlin on day 14. Used by signup;
  * use it as well wherever a restaurant is created for a new customer.
+ * `cause` goes into the billing status log as the organisation's first row.
  */
 export async function createTrialOrganisation(
   tx: Tx,
-  args: { name: string; billingEmail: string; plan?: PlanId; now?: Date },
+  args: { name: string; billingEmail: string; plan?: PlanId; now?: Date; cause: StatusCause },
 ): Promise<OrganisationRow> {
   const now = args.now ?? new Date();
   const [org] = await tx
@@ -31,6 +33,7 @@ export async function createTrialOrganisation(
       trialEndsAt: trialEndFor(now),
     })
     .returning();
+  await logStatusChange(tx, organisationStatusChange(args.cause, org.id, null, org, org.createdAt));
   return org;
 }
 
@@ -71,6 +74,8 @@ export async function setBillingExempt(
     .set(set)
     .where(eq(organisations.id, orgId))
     .returning();
+  // Only a platform admin switches the exemption.
+  await logStatusChange(tx, organisationStatusChange("platform_admin", orgId, org, updated, now));
   // Exempt organisations have no restaurant limit; without the exemption the
   // plan's limit applies again.
   const plan = isPlanId(updated.plan) ? updated.plan : "starter";
@@ -82,10 +87,12 @@ export async function setBillingExempt(
 export async function setTrialEnd(tx: Tx, orgId: string, trialEndsAt: Date): Promise<void> {
   const [org] = await tx.select().from(organisations).where(eq(organisations.id, orgId)).for("update");
   if (!org) return;
-  const set: Partial<typeof organisations.$inferInsert> = { trialEndsAt, updatedAt: new Date() };
+  const now = new Date();
+  const set: Partial<typeof organisations.$inferInsert> = { trialEndsAt, updatedAt: now };
   // A trial that had already run out comes back to life with the new date.
   if (org.billingStatus === "paused" && org.pausedReason === "trial_expired") {
     Object.assign(set, { billingStatus: "trialing", pausedAt: null, pausedReason: null });
   }
   await tx.update(organisations).set(set).where(eq(organisations.id, orgId));
+  await logStatusChange(tx, organisationStatusChange("platform_admin", orgId, org, { ...org, ...set }, now));
 }

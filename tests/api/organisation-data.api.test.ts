@@ -367,9 +367,23 @@ describe("deleting an organisation with everything in it", () => {
     expect(res.json<{ deleted: Record<string, number> }>().deleted).toEqual({ restaurants: 2, users: 2, guests: 2, reservations: 4 });
 
     // Gone: every row that pointed at the organisation or anything in it,
-    // except the one new entry of the platform log.
+    // except the one new entry of the platform log and the billing status
+    // log's last rows (BU-016), which hold ids and statuses only.
     const after = await footprint(ids);
-    expect(Object.entries(after).filter(([, n]) => n > 0)).toEqual([["audit_log.organisation_id", 1]]);
+    expect(Object.entries(after).filter(([, n]) => n > 0).sort()).toEqual([
+      ["audit_log.organisation_id", 1],
+      ["billing_status_log.org_id", 3],
+      ["billing_status_log.restaurant_id", 2],
+    ]);
+    const statusRows = await db.select().from(schema.billingStatusLog).where(eq(schema.billingStatusLog.orgId, orgId));
+    expect(statusRows.map((r) => [r.subject, r.toStatus, r.cause]).sort()).toEqual([
+      ["organisation", "deleted", "platform_admin"],
+      ["restaurant", "deleted", "platform_admin"],
+      ["restaurant", "deleted", "platform_admin"],
+    ]);
+    expect(Object.keys(statusRows[0]).sort()).toEqual(
+      ["cause", "changedAt", "createdAt", "fromStatus", "id", "orgId", "reason", "restaurantId", "subject", "toStatus"],
+    );
     const [entry] = await db.select().from(schema.auditLog).where(eq(schema.auditLog.organisationId, orgId));
     expect(entry.action).toBe("platform.organisation.deleted");
     expect(entry.restaurantId).toBeNull();

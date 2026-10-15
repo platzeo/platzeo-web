@@ -3,14 +3,22 @@
  * failed payments, signups, churn, usage and the health of every restaurant.
  *
  * Everything comes from local billing state (the organisation columns, the
- * usage counters, the ledger, the webhook log). Nothing here calls Stripe.
- * Status always means the status that applies now (`resolveBillingState`),
- * not the stored column.
+ * usage counters, the ledger, the webhook log, the billing status log).
+ * Nothing here calls Stripe. Status always means the status that applies
+ * now (`resolveBillingState`), not the stored column.
+ *
+ * Sign-ups and churn come from the billing status log (BU-016) from the
+ * moment it began (`statusLog.since`). For the time before, they are read
+ * from the state every organisation is in now, as before the log existed:
+ * a sign-up by the organisation's creation date (deleted organisations are
+ * missing), churn by the latest pause or end (an organisation that ended
+ * and booked again later is missing).
  */
-import { and, asc, desc, eq, gte, lt, max, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lt, max, min, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   billingPeriods,
+  billingStatusLog,
   creditLedger,
   organisations,
   reservationUsage,
@@ -510,10 +518,22 @@ export interface RestaurantHealth {
   overPlanLimit: boolean;
 }
 
+/** Where a sign-up or churn row comes from: the billing status log, or the state now. */
+export type HistorySource = "log" | "state";
+
+/** Shown for an organisation that has been deleted since. */
+export const DELETED_ORGANISATION_NAME = "Gelöschte Organisation";
+
 export interface PlatformOverview {
   generatedAt: string;
   period: string;
   periodLabel: string;
+  /**
+   * The billing status log: `since` is its first row, null while it is
+   * empty. Sign-ups and churn before that moment are read from the state
+   * now.
+   */
+  statusLog: { since: string | null };
   totals: { organisations: number; restaurants: number };
   mrr: MrrSummary;
   /** Reservation packs bought this month: one-time revenue, not part of MRR. */
@@ -535,11 +555,31 @@ export interface PlatformOverview {
   signups: {
     total: number;
     weeks: { weekStart: string; isoWeek: number; isoYear: number; count: number }[];
-    organisations: { orgId: string; name: string; createdAt: string; weekStart: string; status: BillingStatus; exempt: boolean }[];
+    organisations: {
+      orgId: string;
+      name: string;
+      createdAt: string;
+      weekStart: string;
+      /** null: the organisation has been deleted since. */
+      status: BillingStatus | null;
+      exempt: boolean;
+      deleted: boolean;
+      source: HistorySource;
+    }[];
   };
   churn: {
     months: { month: string; label: string; cancelled: number; trialExpired: number }[];
-    rows: { orgId: string; name: string; plan: string; kind: ChurnKind; at: string; month: string }[];
+    rows: {
+      orgId: string;
+      name: string;
+      /** Empty for an organisation deleted since. */
+      plan: string;
+      kind: ChurnKind;
+      at: string;
+      month: string;
+      deleted: boolean;
+      source: HistorySource;
+    }[];
   };
   usage: {
     orgId: string;
@@ -614,13 +654,183 @@ export function bookingHealth(
   };
 }
 
+// -- Sign-ups and churn: the billing status log ------------------------
+
+/** An organisation row of the billing status log, as sign-ups and churn read it. */
+export interface StatusLogRow {
+  orgId: string | null;
+  fromStatus: string | null;
+  toStatus: string;
+  reason: string | null;
+  cause: string;
+  changedAt: Date;
+}
+
+/** Days of the log the overview reads: the signup chart's 12 weeks and the churn chart's 6 months fit in. */
+const STATUS_LOG_DAYS = 200;
+
+/** The log's first moment, and its organisation rows of the last 200 days. */
+async function loadStatusLog(now: Date): Promise<{ since: Date | null; rows: StatusLogRow[] }> {
+  const [[first], rows] = await Promise.all([
+    db.select({ at: min(billingStatusLog.createdAt) }).from(billingStatusLog),
+    db
+      .select({
+        orgId: billingStatusLog.orgId,
+        fromStatus: billingStatusLog.fromStatus,
+        toStatus: billingStatusLog.toStatus,
+        reason: billingStatusLog.reason,
+        cause: billingStatusLog.cause,
+        changedAt: billingStatusLog.changedAt,
+      })
+      .from(billingStatusLog)
+      .where(
+        and(
+          eq(billingStatusLog.subject, "organisation"),
+          gte(billingStatusLog.changedAt, new Date(now.getTime() - STATUS_LOG_DAYS * 86_400_000)),
+        ),
+      )
+      .orderBy(asc(billingStatusLog.changedAt)),
+  ]);
+  return { since: first?.at ?? null, rows };
+}
+
+/** The log row that created an organisation: its first, not the starting row of the backfill. */
+const isCreation = (row: StatusLogRow) => row.fromStatus === null && row.cause !== "backfill";
+
+/**
+ * Sign-ups in the weeks of the chart. An organisation the log saw being
+ * created counts at that moment, also when it has been deleted since; any
+ * other (created before the log began) counts by its creation date, as
+ * before the log. Adds the counts to the weeks. Pure.
+ */
+export function signupHistory(
+  orgs: readonly Pick<PlatformOrganisation, "id" | "name" | "createdAt" | "status" | "exempt">[],
+  log: readonly StatusLogRow[],
+  weeks: { weekStart: string; count: number }[],
+): PlatformOverview["signups"]["organisations"] {
+  const weekIndex = new Map(weeks.map((w, i) => [w.weekStart, i]));
+  const current = new Map(orgs.map((o) => [o.id, o]));
+  const created = new Map<string, Date>();
+  for (const row of log) {
+    if (row.orgId && isCreation(row) && !created.has(row.orgId)) created.set(row.orgId, row.changedAt);
+  }
+  const signedUp: PlatformOverview["signups"]["organisations"] = [];
+  const add = (orgId: string, at: Date, source: HistorySource) => {
+    const weekStart = mondayOf(berlinDate(at));
+    const index = weekIndex.get(weekStart);
+    if (index === undefined) return;
+    weeks[index].count += 1;
+    const org = current.get(orgId);
+    signedUp.push({
+      orgId,
+      name: org?.name ?? DELETED_ORGANISATION_NAME,
+      createdAt: at.toISOString(),
+      weekStart,
+      status: org?.status ?? null,
+      exempt: org?.exempt ?? false,
+      deleted: !org,
+      source,
+    });
+  };
+  for (const [orgId, at] of created) add(orgId, at, "log");
+  for (const org of orgs) {
+    if (!created.has(org.id)) add(org.id, new Date(org.createdAt), "state");
+  }
+  signedUp.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.orgId.localeCompare(b.orgId));
+  return signedUp;
+}
+
+type ChurnOrg = Pick<
+  PlatformOrganisation,
+  | "id"
+  | "name"
+  | "plan"
+  | "status"
+  | "storedStatus"
+  | "exempt"
+  | "pausedAt"
+  | "pausedReason"
+  | "cancelAtPeriodEnd"
+  | "hasLiveSubscription"
+  | "currentPeriodEnd"
+>;
+
+function churnKindOf(status: string, reason: string | null): ChurnKind | null {
+  if (status === "cancelled") return "cancelled";
+  if (status !== "paused") return null;
+  return reason === "trial_expired" ? "trial_expired" : reason === "payment_failed" ? "payment_failed" : "cancelled";
+}
+
+/**
+ * Churn rows: every pause or end the log recorded, at its moment, also of
+ * organisations that booked again or were deleted since. For the time
+ * before the log began, the state every organisation is in now, as before
+ * the log: its latest pause or end. Two cases come from the state at any
+ * time: a cancellation to the period end (nothing has changed yet), and a
+ * pause that already applies but that the hourly job has not written yet.
+ * Pure.
+ */
+export function churnHistory(
+  orgs: readonly ChurnOrg[],
+  log: readonly StatusLogRow[],
+  logSince: Date | null,
+): PlatformOverview["churn"]["rows"] {
+  const current = new Map(orgs.map((o) => [o.id, o]));
+  const rows: PlatformOverview["churn"]["rows"] = [];
+  const push = (orgId: string, kind: ChurnKind, at: string, source: HistorySource) => {
+    const org = current.get(orgId);
+    rows.push({
+      orgId,
+      name: org?.name ?? DELETED_ORGANISATION_NAME,
+      plan: org?.plan.name ?? "",
+      kind,
+      at,
+      month: berlinDate(new Date(at)).slice(0, 7),
+      deleted: !org,
+      source,
+    });
+  };
+
+  const logged = new Set<string>();
+  for (const row of log) {
+    if (!row.orgId || row.cause === "backfill" || row.fromStatus === row.toStatus) continue;
+    const kind = churnKindOf(row.toStatus, row.reason);
+    if (!kind) continue;
+    const at = row.changedAt.toISOString();
+    logged.add(`${row.orgId}|${kind}|${at}`);
+    push(row.orgId, kind, at, "log");
+  }
+
+  for (const org of orgs) {
+    if (org.exempt) continue;
+    let kind: ChurnKind | null = null;
+    let at: string | null = null;
+    if (org.status === "cancelled" || org.status === "paused") {
+      kind = churnKindOf(org.status, org.pausedReason);
+      at = org.pausedAt;
+    } else if (org.cancelAtPeriodEnd && org.hasLiveSubscription && org.currentPeriodEnd) {
+      kind = "scheduled";
+      at = org.currentPeriodEnd;
+    }
+    if (!kind || !at) continue;
+    // The same pause, written to the log after it began (a trial that ran
+    // out just before the log started, written by the next hourly run).
+    if (logged.has(`${org.id}|${kind}|${new Date(at).toISOString()}`)) continue;
+    const beforeLog = !logSince || new Date(at).getTime() < logSince.getTime();
+    // Applies now but the hourly job has not written it (or the log) yet.
+    const notWrittenYet = org.status !== org.storedStatus;
+    if (kind === "scheduled" || beforeLog || notWrittenYet) push(org.id, kind, at, "state");
+  }
+  return rows;
+}
+
 export async function loadPlatformOverview(now: Date = new Date()): Promise<PlatformOverview> {
   const loaded = await loadOrganisations(now);
   const { period, states, organisations: orgs, restaurantRows, usageByOrg } = loaded;
   const periodStart = zonedDateTime(period, "00:00", BILLING_TIMEZONE);
   const periodEnd = billingPeriodResetAt(period);
 
-  const [lastReservations, lastLogins, lastDevices, [packs], failedEvents] = await Promise.all([
+  const [lastReservations, lastLogins, lastDevices, [packs], failedEvents, statusLog] = await Promise.all([
     db
       .select({
         restaurantId: reservations.restaurantId,
@@ -654,6 +864,7 @@ export async function loadPlatformOverview(now: Date = new Date()): Promise<Plat
         ),
       ),
     loadFailedEvents(loaded.orgRows),
+    loadStatusLog(now),
   ]);
 
   // Trials and failed payments.
@@ -692,61 +903,15 @@ export async function loadPlatformOverview(now: Date = new Date()): Promise<Plat
   endingSoon.sort((a, b) => a.trialEndsAt.localeCompare(b.trialEndsAt));
   pastDue.sort((a, b) => (a.pausesAt ?? "").localeCompare(b.pausesAt ?? ""));
 
-  // Signups: organisations created per ISO week (Europe/Berlin).
+  // Signups per ISO week (Europe/Berlin), churn per month: from the billing
+  // status log where it has them, from the state now for the time before.
   const thisMonday = mondayOf(today);
   const weeks = Array.from({ length: SIGNUP_WEEKS }, (_, i) => {
     const weekStart = addDaysStr(thisMonday, -7 * (SIGNUP_WEEKS - 1 - i));
     return { weekStart, ...isoWeekOf(weekStart), count: 0 };
   });
-  const weekIndex = new Map(weeks.map((w, i) => [w.weekStart, i]));
-  const signedUp: PlatformOverview["signups"]["organisations"] = [];
-  for (const org of orgs) {
-    const weekStart = mondayOf(berlinDate(new Date(org.createdAt)));
-    const index = weekIndex.get(weekStart);
-    if (index === undefined) continue;
-    weeks[index].count += 1;
-    signedUp.push({
-      orgId: org.id,
-      name: org.name,
-      createdAt: org.createdAt,
-      weekStart,
-      status: org.status,
-      exempt: org.exempt,
-    });
-  }
-  signedUp.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-
-  // Churn, from the state every organisation is in now.
-  const churnRows: PlatformOverview["churn"]["rows"] = [];
-  for (const org of orgs) {
-    if (org.exempt) continue;
-    let kind: ChurnKind | null = null;
-    let at: string | null = null;
-    if (org.status === "cancelled") {
-      kind = "cancelled";
-      at = org.pausedAt;
-    } else if (org.status === "paused") {
-      kind =
-        org.pausedReason === "trial_expired"
-          ? "trial_expired"
-          : org.pausedReason === "payment_failed"
-            ? "payment_failed"
-            : "cancelled";
-      at = org.pausedAt;
-    } else if (org.cancelAtPeriodEnd && org.hasLiveSubscription && org.currentPeriodEnd) {
-      kind = "scheduled";
-      at = org.currentPeriodEnd;
-    }
-    if (!kind || !at) continue;
-    churnRows.push({
-      orgId: org.id,
-      name: org.name,
-      plan: org.plan.name,
-      kind,
-      at,
-      month: berlinDate(new Date(at)).slice(0, 7),
-    });
-  }
+  const signedUp = signupHistory(orgs, statusLog.rows, weeks);
+  const churnRows = churnHistory(orgs, statusLog.rows, statusLog.since);
   const thisMonth = period.slice(0, 7);
   const monthKeys = Array.from({ length: CHURN_MONTHS }, (_, i) =>
     addMonths(thisMonth, i - (CHURN_MONTHS - 1)),
@@ -762,7 +927,7 @@ export async function loadPlatformOverview(now: Date = new Date()): Promise<Plat
   }));
   const shownChurn = churnRows
     .filter((row) => monthKeys.includes(row.month))
-    .sort((a, b) => b.at.localeCompare(a.at));
+    .sort((a, b) => b.at.localeCompare(a.at) || a.orgId.localeCompare(b.orgId));
   for (const row of shownChurn) {
     const bucket = months.find((m) => m.month === row.month);
     if (!bucket) continue;
@@ -822,6 +987,7 @@ export async function loadPlatformOverview(now: Date = new Date()): Promise<Plat
     generatedAt: now.toISOString(),
     period,
     periodLabel: formatPeriod(period),
+    statusLog: { since: iso(statusLog.since) },
     totals: { organisations: orgs.length, restaurants: restaurantRows.length },
     mrr: summariseMrr([...states.values()]),
     packs: {

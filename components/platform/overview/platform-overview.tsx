@@ -473,26 +473,45 @@ function Signups({ data }: { data: Overview }) {
           <ul aria-label="Neue Organisationen" className="space-y-1.5 text-sm">
             {organisations.map((o) => (
               <li key={o.orgId}>
-                <OrgLink orgId={o.orgId} name={o.name} />
+                {o.deleted ? <span className="font-medium">{o.name}</span> : <OrgLink orgId={o.orgId} name={o.name} />}
                 <span className={muted}>
                   {" "}
                   · {fmtDate(o.createdAt)} ·{" "}
-                  {statusText({
-                    status: o.status,
-                    exempt: o.exempt,
-                    cancelAtPeriodEnd: false,
-                    pausedReason: null,
-                    hasLiveSubscription: true,
-                  })}
+                  {o.status === null
+                    ? "gelöscht"
+                    : statusText({
+                        status: o.status,
+                        exempt: o.exempt,
+                        cancelAtPeriodEnd: false,
+                        pausedReason: null,
+                        hasLiveSubscription: true,
+                      })}
                 </span>
               </li>
             ))}
           </ul>
           {more}
+          <Note>{signupSource(data.statusLog.since)}</Note>
         </>
       )}
     </Section>
   );
+}
+
+/** Where the sign-ups come from, in plain words (BU-016). */
+function signupSource(since: string | null): string {
+  if (!since) {
+    return "Gezählt nach dem Tag, an dem die Organisation angelegt wurde. Organisationen, die inzwischen gelöscht sind, fehlen.";
+  }
+  return `Seit ${fmtDate(since)} hält ein Protokoll jede Anmeldung fest; ab da zählen auch Organisationen, die später gelöscht wurden. Für die Zeit davor zählt der Tag, an dem die Organisation angelegt wurde, und gelöschte Organisationen fehlen.`;
+}
+
+/** Where the churn comes from, in plain words (BU-016). */
+function churnSource(since: string | null): string {
+  const before =
+    "nur der heutige Stand jeder Organisation bekannt: ihre letzte Pause oder ihr Ende. Wer gekündigt und später wieder gebucht hat, erscheint dort nicht, gelöschte Organisationen auch nicht.";
+  if (!since) return `Noch ohne Protokoll: Für alle Monate ist ${before}`;
+  return `Seit ${fmtDate(since)} hält ein Protokoll jede Pause und jedes Ende eines Abonnements fest, auch wenn die Organisation später wieder gebucht hat oder gelöscht wurde. Für die Zeit davor ist ${before} Kündigungen zum Ende der bezahlten Zeit kommen immer aus dem heutigen Stand.`;
 }
 
 const MONTHS_SHORT = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
@@ -527,18 +546,17 @@ function Churn({ data }: { data: Overview }) {
           <Legend series={series} />
           <ul aria-label="Abgänge" className="space-y-1.5 text-sm">
             {churn.rows.map((r) => (
-              <li key={r.orgId}>
-                <OrgLink orgId={r.orgId} name={r.name} />
+              <li key={`${r.orgId}-${r.kind}-${r.at}`}>
+                {r.deleted ? <span className="font-medium">{r.name}</span> : <OrgLink orgId={r.orgId} name={r.name} />}
                 <span className={muted}>
                   {" "}
-                  · {churnKindText(r.kind)} am {fmtDate(r.at)} · {r.plan}
+                  · {churnKindText(r.kind)} am {fmtDate(r.at)}
+                  {r.plan ? ` · ${r.plan}` : ""}
                 </span>
               </li>
             ))}
           </ul>
-          <Note>
-            Abgeleitet aus dem heutigen Stand: Wer gekündigt und später wieder gebucht hat, erscheint hier nicht.
-          </Note>
+          <Note>{churnSource(data.statusLog.since)}</Note>
         </>
       )}
     </Section>

@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { organisations, platformPlanEnum, reservationUsage, restaurants, users } from "@/lib/db/schema";
 import { eq, sql } from "drizzle-orm";
 import { createTrialOrganisation } from "@/lib/billing/organisation";
+import { causeOf } from "@/lib/billing/status-log";
 import { isLiveSubscriptionStatus } from "@/lib/billing/state";
 import { billingPeriodFor, formatPeriod } from "@/lib/billing/time";
 import { authorize } from "@/lib/permissions/authorize";
@@ -110,6 +111,7 @@ export async function POST(request: NextRequest) {
       name: parsed.data.name,
       billingEmail: parsed.data.billingEmail,
       plan: parsed.data.plan,
+      cause: causeOf(ctx),
     });
     await recordEvent(
       ctx,

@@ -26,6 +26,7 @@ import {
 } from "@/lib/account";
 import { RestaurantLimitError, assertRestaurantLimit } from "@/lib/billing/gate";
 import { createTrialOrganisation } from "@/lib/billing/organisation";
+import { causeOf, logStatusChange, restaurantStatusChange } from "@/lib/billing/status-log";
 import { NEW_RESTAURANT } from "@/lib/organisation/setup";
 import { SLUG_MAX_LENGTH, SLUG_MIN_LENGTH, isReservedSlug } from "@/app/api/signup/reserved-slugs";
 import { change, initial, recordEvent, touched } from "@/lib/events";
@@ -215,6 +216,7 @@ export async function POST(request: NextRequest) {
           name: data.name,
           billingEmail,
           plan: data.plan,
+          cause: causeOf(ctx),
         });
         orgId = org.id;
       }
@@ -239,6 +241,7 @@ export async function POST(request: NextRequest) {
           ...(data.confirmationMode !== undefined && { confirmationMode: data.confirmationMode }),
         })
         .returning();
+      await logStatusChange(tx, restaurantStatusChange(causeOf(ctx), restaurant, null, restaurant.status));
 
       let owner: Owner | null = null;
       if (ownerEmail) {

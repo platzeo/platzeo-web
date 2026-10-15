@@ -37,6 +37,7 @@ import { changeCredits, findPackPurchase } from "./credits";
 import { sendBillingMail, sendPlatformAlert } from "./notify";
 import { PAST_DUE_GRACE_DAYS, RESERVATION_PACK } from "./plans";
 import type { Tx } from "./state";
+import { logStatusChange, organisationStatusChange } from "./status-log";
 import {
   PermanentBillingError,
   applySubscriptionSnapshot,
@@ -520,6 +521,7 @@ async function handleInvoice(
         .update(organisations)
         .set({ billingStatus: "past_due", pastDueSince: since, updatedAt: new Date() })
         .where(eq(organisations.id, org.id));
+      await logStatusChange(tx, organisationStatusChange("stripe", org.id, org, { billingStatus: "past_due" }, since));
       await recordBillingStateChanged(
         { system: "stripe" },
         {
@@ -556,6 +558,7 @@ async function handleInvoice(
       updatedAt: new Date(),
     })
     .where(eq(organisations.id, org.id));
+  await logStatusChange(tx, organisationStatusChange("stripe", org.id, org, { billingStatus: "active" }, at));
   await recordBillingStateChanged(
     { system: "stripe" },
     {

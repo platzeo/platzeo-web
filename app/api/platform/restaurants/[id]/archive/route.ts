@@ -3,6 +3,7 @@ import { restaurantInScope } from "@/lib/account";
 import { apiError, readJson } from "@/lib/api-errors";
 import { change, recordEvent } from "@/lib/events";
 import { archiveImpact, archiveRestaurant } from "@/lib/organisation/archive";
+import { causeOf } from "@/lib/billing/status-log";
 import {
   announceCancelledAhead,
   cancelBookingsAhead,
@@ -95,6 +96,7 @@ export async function POST(request: NextRequest, { params }: Params) {
   // Filled inside the transaction, announced after it.
   const ahead: { cancelled: CancelledAhead | null } = { cancelled: null };
   const result = await archiveRestaurant(inScope.id, {
+    cause: causeOf(ctx),
     // Only the platform may archive a restaurant it has locked itself.
     allowLocked: platformWide,
     inTransaction: async (tx, restaurant, previousStatus) => {

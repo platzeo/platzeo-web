@@ -35,6 +35,7 @@ import {
   assertRestaurantLimit,
 } from "@/lib/billing/gate";
 import { resolveBillingState } from "@/lib/billing/state";
+import { logStatusChange, restaurantStatusChange, type StatusCause } from "@/lib/billing/status-log";
 import { dateStrInTz, minuteOfDayInTz } from "@/lib/dates";
 
 type RestaurantRow = typeof restaurants.$inferSelect;
@@ -67,7 +68,12 @@ async function limitOf(tx: Tx, orgId: string): Promise<{ limit: number | null; k
  */
 export async function archiveRestaurant(
   restaurantId: string,
-  options: { allowLocked?: boolean; inTransaction?: (tx: Tx, restaurant: RestaurantRow, previousStatus: string) => Promise<void> } = {},
+  options: {
+    /** Who archives it, for the billing status log. */
+    cause: StatusCause;
+    allowLocked?: boolean;
+    inTransaction?: (tx: Tx, restaurant: RestaurantRow, previousStatus: string) => Promise<void>;
+  },
 ): Promise<ArchiveResult> {
   return db.transaction(async (tx): Promise<ArchiveResult> => {
     const [current] = await tx.select().from(restaurants).where(eq(restaurants.id, restaurantId)).for("update");
@@ -87,6 +93,10 @@ export async function archiveRestaurant(
       })
       .where(eq(restaurants.id, restaurantId))
       .returning();
+    await logStatusChange(
+      tx,
+      restaurantStatusChange(options.cause, restaurant, current.status, restaurant.status, restaurant.archivedAt),
+    );
 
     // The place is free: a restaurant that was offline because the plan was
     // full comes back online.
@@ -107,7 +117,11 @@ export async function archiveRestaurant(
 /** Restore an archived restaurant, if the plan has a place for it. */
 export async function restoreRestaurant(
   restaurantId: string,
-  options: { inTransaction?: (tx: Tx, restaurant: RestaurantRow) => Promise<void> } = {},
+  options: {
+    /** Who restores it, for the billing status log. */
+    cause: StatusCause;
+    inTransaction?: (tx: Tx, restaurant: RestaurantRow) => Promise<void>;
+  },
 ): Promise<RestoreResult> {
   try {
     return await db.transaction(async (tx): Promise<RestoreResult> => {
@@ -134,6 +148,10 @@ export async function restoreRestaurant(
         })
         .where(eq(restaurants.id, restaurantId))
         .returning();
+      await logStatusChange(
+        tx,
+        restaurantStatusChange(options.cause, restaurant, current.status, restaurant.status, restaurant.updatedAt),
+      );
       await options.inTransaction?.(tx, restaurant);
       return { ok: true, restaurant };
     });

@@ -16,6 +16,7 @@ import { sendVerificationMail } from "@/lib/email-verification";
 import { forgetGoogleIdentity, googleIdentity } from "@/lib/google-signup";
 import { issueLoginTicket } from "@/lib/sign-in-links";
 import { createTrialOrganisation } from "@/lib/billing/organisation";
+import { logStatusChange, restaurantStatusChange } from "@/lib/billing/status-log";
 import { isPlanId, type PlanId } from "@/lib/billing/plans";
 import { change, recordEvent } from "@/lib/events";
 import { planLabel } from "@/lib/events/billing";
@@ -158,6 +159,7 @@ export async function POST(request: NextRequest) {
         name: data.restaurantName,
         billingEmail: data.email,
         plan: data.plan,
+        cause: "signup",
       });
 
       const [restaurant] = await tx
@@ -186,7 +188,8 @@ export async function POST(request: NextRequest) {
           slotIntervalMinutes: data.slotIntervalMinutes,
           maxPartySize: data.maxPartySize,
         })
-        .returning({ id: restaurants.id });
+        .returning({ id: restaurants.id, orgId: restaurants.orgId, status: restaurants.status });
+      await logStatusChange(tx, restaurantStatusChange("signup", restaurant, null, restaurant.status));
 
       const [user] = await tx
         .insert(users)

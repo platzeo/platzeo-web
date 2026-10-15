@@ -40,6 +40,7 @@ import {
   type OrganisationRow,
   type Tx,
 } from "./state";
+import { logStatusChange, organisationStatusChange } from "./status-log";
 import { classifyPrice } from "./stripe-prices";
 import { addDays, formatBerlinDate } from "./time";
 
@@ -296,6 +297,7 @@ export async function applySubscriptionSnapshot(
       set.addonLoyaltyEndedAt = end && end.getTime() < at.getTime() ? end : at;
     }
     await tx.update(organisations).set(set).where(eq(organisations.id, org.id));
+    await logStatusChange(tx, organisationStatusChange("stripe", org.id, org, { ...org, ...set }, at));
     await recordBillingStateChanged(
       { system: "stripe" },
       { organisation: org, before: org, after: { ...org, ...set } },
@@ -473,6 +475,7 @@ export async function applySubscriptionSnapshot(
   }
 
   await tx.update(organisations).set(set).where(eq(organisations.id, org.id));
+  await logStatusChange(tx, organisationStatusChange("stripe", org.id, org, { ...org, ...set }, at));
 
   // A different plan may allow more or fewer restaurants online. When a
   // scheduled downgrade takes effect here (the renewal event arrived before

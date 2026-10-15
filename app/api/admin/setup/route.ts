@@ -7,6 +7,7 @@ import { goLiveColumns, goLiveProblem, loadSetupState } from "@/lib/organisation
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { apiError } from "@/lib/api-errors";
 import { isEmailVerified } from "@/lib/sign-in-links";
+import { causeOf, logStatusChange, restaurantStatusChange } from "@/lib/billing/status-log";
 
 const SETUP_METHODS = ["self", "assistant"] as const;
 
@@ -124,6 +125,10 @@ export async function POST(request: Request) {
         .update(restaurants)
         .set({ ...goLiveColumns(before.status), updatedAt: new Date() })
         .where(and(eq(restaurants.id, ctx.restaurantId)));
+      await logStatusChange(
+        tx,
+        restaurantStatusChange(causeOf(ctx), { id: ctx.restaurantId, orgId: ctx.organisationId }, before.status, status),
+      );
       await recordEvent(
         ctx,
         {

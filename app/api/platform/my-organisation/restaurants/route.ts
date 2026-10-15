@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { organisations, restaurants, userRestaurants } from "@/lib/db/schema";
 import { isUniqueViolation } from "@/lib/account";
 import { RestaurantLimitError, assertRestaurantLimit } from "@/lib/billing/gate";
+import { causeOf, logStatusChange, restaurantStatusChange } from "@/lib/billing/status-log";
 import { BILLING_PAGE_PATH } from "@/lib/billing/urls";
 import { initial, recordEvent } from "@/lib/events";
 // The German sentences for what the validator says by itself ("Invalid
@@ -97,6 +98,7 @@ export async function POST(request: NextRequest) {
           ...NEW_RESTAURANT,
         })
         .returning();
+      await logStatusChange(tx, restaurantStatusChange(causeOf(ctx), restaurant, null, restaurant.status));
 
       await tx
         .insert(userRestaurants)

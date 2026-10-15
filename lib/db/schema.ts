@@ -1280,6 +1280,40 @@ export const billingNotifications = pgTable(
   (t) => [primaryKey({ columns: [t.orgId, t.kind, t.dedupeKey] })],
 );
 
+/**
+ * Billing status log (BU-016, migration 0073): one row per change of an
+ * organisation's billing status or a restaurant's status, with the status
+ * before and after, the moment it took effect and what caused it
+ * (lib/billing/status-log.ts). No foreign keys on purpose: the history of a
+ * deleted organisation stays countable. No names and no people, only ids.
+ */
+export const billingStatusLog = pgTable(
+  "billing_status_log",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** "organisation" (organisations.billing_status) or "restaurant" (restaurants.status). */
+    subject: varchar("subject", { length: 20 }).notNull(),
+    orgId: uuid("org_id"),
+    restaurantId: uuid("restaurant_id"),
+    /** Null for the first row of an organisation or restaurant. */
+    fromStatus: varchar("from_status", { length: 20 }),
+    toStatus: varchar("to_status", { length: 20 }).notNull(),
+    /** The paused reason of an organisation (trial_expired, payment_failed, ...). */
+    reason: varchar("reason", { length: 32 }),
+    /** signup | stripe | cron | platform_admin | customer | backfill */
+    cause: varchar("cause", { length: 20 }).notNull(),
+    /** When the change took effect. */
+    changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("billing_status_log_org_idx").on(t.orgId, t.changedAt),
+    index("billing_status_log_restaurant_idx").on(t.restaurantId, t.changedAt),
+    index("billing_status_log_changed_idx").on(t.changedAt),
+    check("billing_status_log_subject", sql`${t.subject} IN ('organisation', 'restaurant')`),
+  ],
+);
+
 // ─── OAuth Grants (migration 0060) ────────────────────────────────
 // One row per connected application: the site it was connected for, when,
 // and when it was last used. Its tokens are the rows of `oauth_tokens` that

@@ -20,6 +20,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { restaurants } from "@/lib/db/schema";
+import { causeOf, logStatusChange, restaurantStatusChange } from "@/lib/billing/status-log";
 import { change, recordEvent, type EventBy } from "@/lib/events";
 import { loadSetupState, statusAfterUnlock } from "@/lib/organisation/setup";
 import { LOCK_ACTION, loadLockInfo } from "./lock-info";
@@ -63,6 +64,7 @@ export async function lockRestaurant({
       })
       .where(eq(restaurants.id, restaurantId))
       .returning();
+    await logStatusChange(tx, restaurantStatusChange(causeOf(by), updated, before.status, updated.status, now));
     await recordEvent(
       by,
       {
@@ -109,6 +111,7 @@ export async function unlockRestaurant({
       .set({ status, lockReason: null, statusBeforeLock: null, lockedAt: null, updatedAt: new Date() })
       .where(eq(restaurants.id, restaurantId))
       .returning();
+    await logStatusChange(tx, restaurantStatusChange(causeOf(by), updated, before.status, updated.status, updated.updatedAt));
     await recordEvent(
       by,
       {

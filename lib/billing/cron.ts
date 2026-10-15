@@ -34,6 +34,7 @@ import {
 } from "./plans";
 import { isMetered, quotaStatus, type QuotaMailKind } from "./quota";
 import { resolveBillingState } from "./state";
+import { logStatusChange, organisationStatusChange } from "./status-log";
 import { downgradeAppliedEffect } from "./subscription";
 import { addDays, berlinDate, berlinDaysBetween, billingPeriodFor, formatBerlinDate } from "./time";
 import { runEffect } from "./webhook";
@@ -107,6 +108,10 @@ async function expireTrials(now: Date): Promise<number> {
           updatedAt: now,
         })
         .where(eq(organisations.id, id));
+      await logStatusChange(
+        tx,
+        organisationStatusChange("cron", id, org, { billingStatus: "paused", pausedReason: "trial_expired" }, org.trialEndsAt),
+      );
       await recordBillingStateChanged(
         { system: "cron" },
         {
@@ -153,6 +158,10 @@ async function pastDue(now: Date): Promise<{ reminders: number; paused: number }
             updatedAt: now,
           })
           .where(eq(organisations.id, id));
+        await logStatusChange(
+          tx,
+          organisationStatusChange("cron", id, org, { billingStatus: "paused", pausedReason: "payment_failed" }, pausesAt),
+        );
         await recordBillingStateChanged(
           { system: "cron" },
           {

@@ -40,6 +40,7 @@ import {
   users,
 } from "@/lib/db/schema";
 import { resolveBillingState } from "@/lib/billing/state";
+import { DELETED_STATUS, causeOf, logStatusChanges } from "@/lib/billing/status-log";
 import { recordEvent, type EventBy } from "@/lib/events";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -76,9 +77,11 @@ export async function eraseOrganisation(
     }
     if (!confirmsName(typedName, org.name)) return { ok: false as const, reason: "name" as const };
 
-    const restaurantIds = (
-      await tx.select({ id: restaurants.id }).from(restaurants).where(eq(restaurants.orgId, orgId))
-    ).map((r) => r.id);
+    const ownRestaurants = await tx
+      .select({ id: restaurants.id, status: restaurants.status })
+      .from(restaurants)
+      .where(eq(restaurants.orgId, orgId));
+    const restaurantIds = ownRestaurants.map((r) => r.id);
 
     // Who could go with it: the organisation's own accounts and the members
     // of its restaurants. Decided after the restaurants are gone.
@@ -147,6 +150,21 @@ export async function eraseOrganisation(
     }
 
     await tx.delete(organisations).where(eq(organisations.id, orgId));
+    // The billing status log keeps ids and statuses only, so it stays (BU-016).
+    const cause = causeOf(by);
+    const now = new Date();
+    await logStatusChanges(tx, [
+      ...ownRestaurants.map((r) => ({
+        subject: "restaurant" as const,
+        orgId,
+        restaurantId: r.id,
+        from: r.status,
+        to: DELETED_STATUS,
+        cause,
+        at: now,
+      })),
+      { subject: "organisation", orgId, from: org.billingStatus, to: DELETED_STATUS, cause, at: now },
+    ]);
 
     const counts: EraseCounts = {
       restaurants: restaurantIds.length,

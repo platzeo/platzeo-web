@@ -4,6 +4,7 @@ import { apiError } from "@/lib/api-errors";
 import { BILLING_PAGE_PATH } from "@/lib/billing/urls";
 import { change, recordEvent } from "@/lib/events";
 import { restoreRestaurant } from "@/lib/organisation/archive";
+import { causeOf } from "@/lib/billing/status-log";
 import { authorize } from "@/lib/permissions/authorize";
 
 const NOT_FOUND = "Restaurant nicht gefunden";
@@ -25,6 +26,7 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
   if (!inScope) return apiError("NOT_FOUND", { error: NOT_FOUND });
 
   const result = await restoreRestaurant(inScope.id, {
+    cause: causeOf(ctx),
     inTransaction: async (tx, restaurant) => {
       await recordEvent(
         ctx,
