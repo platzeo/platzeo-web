@@ -839,6 +839,9 @@ describe("the pipeline itself, called in the test process", () => {
       "POST /api/admin/webhooks/[id]/test", // sends a test request, changes nothing
       "POST /api/admin/events/image", // stores a picture; the event that takes it is logged when it is saved
       "POST /api/admin/resources/image",
+      "POST /api/admin/support/tickets", // a ticket lives in the helpdesk, which keeps its own history
+      "POST /api/admin/support/tickets/[id]",
+      "PATCH /api/admin/support/tickets/[id]",
       "PUT /api/admin/staff-app/push/token", // device plumbing
       "DELETE /api/admin/staff-app/push/token",
       "PATCH /api/admin/staff-app/push/preferences", // a device's own notification settings
