@@ -42,9 +42,9 @@ export function GuestField({
   const query = text.trim();
   // Enter came before the answer: the best match is taken as soon as it is there.
   const early = useRef(false);
-  const pick = useRef(onPick);
+  const pick = useRef<(guest: FoundGuest) => void>(() => {});
   useEffect(() => {
-    pick.current = onPick;
+    pick.current = choose;
   });
 
   useEffect(() => {
@@ -78,10 +78,25 @@ export function GuestField({
     if (open) listRef.current?.children[marked]?.scrollIntoView({ block: "nearest" });
   }, [open, marked]);
 
-  function take(i: number) {
-    if (i < guests.length) onPick(guests[i]);
-    setClosed(true);
+  // Picking a guest puts another field in the place of this one, and taking
+  // the guest back does it again: the focus goes with it.
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
     inputRef.current?.focus();
+  }, [picked, inputRef]);
+
+  function choose(guest: FoundGuest | null) {
+    refocus.current = true;
+    onPick(guest);
+    if (!guest) onText("");
+    setClosed(guest !== null);
+  }
+
+  function take(i: number) {
+    if (i < guests.length) choose(guests[i]);
+    else setClosed(true);
   }
 
   if (picked) {
@@ -99,8 +114,7 @@ export function GuestField({
                 // Typing on starts a new search.
                 if (e.key === "Backspace" || e.key === "Delete") {
                   e.preventDefault();
-                  onPick(null);
-                  onText("");
+                  choose(null);
                 }
               }}
               className="min-h-11 text-base pointer-fine:text-sm font-medium"
@@ -110,12 +124,7 @@ export function GuestField({
             type="button"
             aria-label="Anderer Gast"
             title="Anderer Gast"
-            onClick={() => {
-              onPick(null);
-              onText("");
-              setClosed(false);
-              inputRef.current?.focus();
-            }}
+            onClick={() => choose(null)}
             className="w-11 h-11 flex-shrink-0 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
           >
             <X className="w-4 h-4" />
@@ -127,7 +136,7 @@ export function GuestField({
   }
 
   return (
-    <div className="relative">
+    <div>
       <Input
         ref={inputRef}
         id={id}
@@ -172,7 +181,7 @@ export function GuestField({
           id={listId}
           role="listbox"
           aria-label="Bekannte Gäste"
-          className="absolute z-20 left-0 right-0 top-full mt-1 max-h-72 overflow-y-auto rounded-md border border-[var(--color-surface-container-high)] bg-[var(--color-surface-container-lowest)] py-1"
+          className="mt-1 max-h-72 overflow-y-auto"
         >
           {[...guests, null].map((guest, i) => (
             <li

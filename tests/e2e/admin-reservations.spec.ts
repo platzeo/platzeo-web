@@ -213,7 +213,12 @@ test("a known guest is booked with the keyboard alone", async ({ page, context }
   const dialog = page.getByRole("dialog", { name: "Neue Reservierung anlegen" });
   await expect(dialog.getByLabel("Personen", { exact: true })).toBeFocused();
 
+  // Enter goes on: persons, date, time, guest.
   await page.keyboard.type("4");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByLabel("Uhrzeit")).toBeFocused();
+  await page.keyboard.type("1930");
   await page.keyboard.press("Enter");
   // By number, in another notation than the stored one.
   await page.keyboard.type("0611123");
@@ -226,7 +231,7 @@ test("a known guest is booked with the keyboard alone", async ({ page, context }
   await expect(dialog.getByLabel("Personen", { exact: true })).toBeFocused();
   const made = await db.select().from(schema.reservations).where(eq(schema.reservations.restaurantId, home.restaurant.id));
   expect(made).toHaveLength(1);
-  expect(made[0]).toMatchObject({ guestId: zoe.id, date: day, partySize: 4, tableId: home.tables[1].id });
+  expect(made[0]).toMatchObject({ guestId: zoe.id, date: day, time: "19:30:00", partySize: 4, tableId: home.tables[1].id });
 });
 
 test("a failed load is not shown as an empty day", async ({ page, context }) => {

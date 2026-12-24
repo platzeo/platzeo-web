@@ -77,7 +77,7 @@ test("a failed submit of a new reservation says so where the user is looking (VO
   // Nothing filled in, the sheet with everything on it scrolled to its end:
   // the field that is missing comes into view, then says what it needs.
   const guest = dialog.getByLabel("Gast", { exact: true });
-  await dialog.getByRole("button", { name: "Mehr" }).click();
+  await dialog.getByRole("button", { name: "Mehr", exact: true }).click();
   await scrollToEnd(dialog);
   await submit.click();
   await expect(guest).toBeFocused();
