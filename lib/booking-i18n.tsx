@@ -87,6 +87,7 @@ export interface BookingStrings {
   mailSentTo: (email: string) => string;
   stepDateTime: string;
   stepContact: string;
+  stepCheck: string;
   acceptTermsPrefix: string;
   acceptTermsLink: string;
   newsletterDefault: string;
@@ -209,6 +210,7 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     mailSentTo: (email: string) => `Eine E-Mail dazu geht an ${email}.`,
     stepDateTime: "Datum & Zeit",
     stepContact: "Kontakt",
+    stepCheck: "Prüfen",
     acceptTermsPrefix: "Ich akzeptiere die ",
     acceptTermsLink: "AGB",
     newsletterDefault: "Ich möchte den Newsletter erhalten",
@@ -310,6 +312,7 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     mailSentTo: (email: string) => `An e-mail about it goes to ${email}.`,
     stepDateTime: "Date & Time",
     stepContact: "Contact",
+    stepCheck: "Review",
     acceptTermsPrefix: "I accept the ",
     acceptTermsLink: "terms",
     newsletterDefault: "I would like to receive the newsletter",

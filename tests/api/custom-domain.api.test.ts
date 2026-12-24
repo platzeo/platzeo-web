@@ -5,6 +5,7 @@ import { login } from "../helpers/auth";
 import { certificates, giveOwnDomain, inDays, ownDomain, ownHost, ownUrl } from "../helpers/custom-domain";
 import { db, resetDb, schema } from "../helpers/db";
 import { TEST_ORIGIN, tenantOrigin } from "../helpers/env";
+import { auditOf } from "../helpers/events";
 import { OUR_V4, OUR_V6, startFakeDns, type FakeDns } from "../helpers/fake-dns";
 import { createOwnedRestaurant, createPlatformAdmin, type OwnedRestaurant } from "../helpers/fixtures";
 import { request, type CookieJar } from "../helpers/http";
@@ -223,7 +224,7 @@ describe("whose name it is", () => {
     expect(res.status, res.body).toBe(200);
     expect((await enter(name)).status).toBe(200);
     await remove();
-    const [logged] = await db.select().from(schema.auditLog).where(eq(schema.auditLog.restaurantId, old.restaurant.id));
+    const [logged] = await auditOf(old.restaurant.id, "settings.domain.updated");
     expect(logged).toMatchObject({ action: "settings.domain.updated", actorUserId: admin.user.id });
   });
 

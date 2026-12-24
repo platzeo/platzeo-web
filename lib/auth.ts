@@ -66,10 +66,12 @@ declare module "next-auth/jwt" {
   }
 }
 
-const JWT_FRESHNESS_MS = 5 * 60 * 1000;
+export const JWT_FRESHNESS_MS = 5 * 60 * 1000;
 
 /** How long a browser session lasts without being used, in seconds. */
 const SESSION_MAX_AGE_S = 30 * 24 * 60 * 60;
+/** The login cookie. When it is renewed: lib/session-renewal.ts. */
+export const SESSION_COOKIE = COOKIE_SECURE ? "__Secure-authjs.session-token" : "authjs.session-token";
 
 /**
  * What the session carries, and what it does not:
@@ -420,7 +422,7 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
   },
   cookies: {
     sessionToken: {
-      name: COOKIE_SECURE ? "__Secure-authjs.session-token" : "authjs.session-token",
+      name: SESSION_COOKIE,
       options: {
         httpOnly: true,
         sameSite: "lax",

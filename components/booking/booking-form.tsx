@@ -1021,9 +1021,9 @@ export function BookingForm({
   return (
     <div className="w-full">
       {headingLine}
-      {/* Where the guest is. Checking and sending is no step of its own. */}
+      {/* Where the guest is. */}
       <ol className="flex flex-wrap gap-x-5 gap-y-1 mb-8 text-sm">
-        {([["datetime", stepLabels?.step1 || t.stepDateTime], ["guest", stepLabels?.step2 || t.stepContact]] as const).map(([s, label], i) => {
+        {([["datetime", stepLabels?.step1 || t.stepDateTime], ["guest", stepLabels?.step2 || t.stepContact], ["confirm", t.stepCheck]] as const).map(([s, label], i) => {
           const isDone = i < STEPS.indexOf(step);
           return (
             <li

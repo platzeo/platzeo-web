@@ -15,7 +15,7 @@ import { createHash, randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { and, eq, isNull } from "drizzle-orm";
 import { decode, encode } from "next-auth/jwt";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { testServerEnv } from "../../scripts/test-env.mjs";
 import { db, resetDb, schema } from "../helpers/db";
 import { TEST_ORIGIN, uniqueEmail } from "../helpers/env";
@@ -541,10 +541,24 @@ describe("cookies of the login routes", () => {
     expect((await request("/api/admin/dashboard", { jar: stale })).status).toBe(200);
   });
 
-  it("the session route sets the session cookie once", async () => {
-    const jar = (await signIn(home.owner.email, home.owner.password)).jar;
-    const res = await request("/api/auth/session", { jar });
-    expect(named(res, SESSION_COOKIE)).toHaveLength(1);
+  it("a fresh session cookie is left alone, so a late answer cannot bring back the one from before a new password", async () => {
+    const person = await createUser({ role: "host", restaurantId: home.restaurant.id });
+    const { jar } = await signIn(person.email, person.password);
+    const sessionCookies = async (path: string) => named(await request(path, { jar: copyOf(jar) }), SESSION_COOKIE);
+    for (const path of ["/api/auth/session", "/admin/dashboard", "/api/admin/dashboard"]) {
+      expect(await sessionCookies(path), path).toEqual([]);
+    }
+
+    // The account data in it is due: every way renews it, once.
+    const { name, value } = jar.find(SESSION_COOKIE)!;
+    const secret = String(testServerEnv().AUTH_SECRET);
+    const token = await decode({ secret, salt: name, token: value });
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() - 6 * 60_000 });
+    jar.set(name, await encode({ secret, salt: name, token: token!, maxAge: 30 * 24 * 60 * 60 }));
+    vi.useRealTimers();
+    for (const path of ["/api/auth/session", "/admin/dashboard", "/api/admin/dashboard"]) {
+      expect(await sessionCookies(path), path).toHaveLength(1);
+    }
   });
 });
 

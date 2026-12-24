@@ -11,6 +11,7 @@ import { servedNames } from "@/lib/custom-domain/active";
 import { foreignSite, guestApiPath, walletLinkSlug } from "@/lib/custom-domain/hosts";
 import { currentSlugFor } from "@/lib/slug-redirects";
 import { isPlatzeoHost } from "@/lib/platform/own-hosts";
+import { withoutEarlyRenewal } from "@/lib/session-renewal";
 import { ownNameOrigin, restaurantOrigin } from "@/lib/restaurant-url";
 import { appBaseUrl } from "@/lib/security";
 import { hostNameOf, tenantSlugOfHost } from "@/lib/tenant-host";
@@ -754,7 +755,7 @@ export default async function middleware(req: NextRequest) {
 
   // Main domain - auth-protected routes
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return (mainDomainMiddleware as any)(req);
+  return withoutEarlyRenewal(req, await (mainDomainMiddleware as any)(req));
 }
 
 // Every path. The folders of files used to be left out, so a NUL byte or a

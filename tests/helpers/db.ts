@@ -48,7 +48,16 @@ async function truncateAll(): Promise<void> {
   const tables = await publicTables();
   if (tables.length === 0) return;
   const list = tables.map((t) => `"public"."${t}"`).join(", ");
-  await sql.unsafe(`truncate table ${list} restart identity cascade`);
+  // The server may still be busy with what the last test asked for, and its
+  // transaction and this one can wait for each other. Postgres ends one.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await sql.unsafe(`truncate table ${list} restart identity cascade`);
+      return;
+    } catch (err) {
+      if ((err as { code?: string }).code !== "40P01" || attempt >= 5) throw err;
+    }
+  }
 }
 
 export interface ResetOptions {
