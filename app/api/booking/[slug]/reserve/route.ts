@@ -56,7 +56,7 @@ import {
 // Which reservations hold a table, and when a table is not free right now,
 // is one rule for the whole product: lib/table-state.ts.
 import { HOLDING_STATUSES, notFreeRightNow, rightNow } from "@/lib/table-state";
-import { noShowRule } from "@/lib/no-shows";
+import { callUs, noShowRule } from "@/lib/no-shows";
 import { loadBookingGate } from "@/lib/billing/gate";
 import { consumeReservationQuota, type ConsumeResult } from "@/lib/billing/quota";
 import { sendQuotaMailsInBackground } from "@/lib/billing/notify";
@@ -273,13 +273,7 @@ export async function POST(
 
   if (rule === "block") {
     await notBefore(startedAt);
-    return bookingErrorResponse(
-      "CALL_US",
-      409,
-      lang,
-      restaurant.phone?.trim() ? { phone: restaurant.phone.trim() } : undefined,
-      CORS,
-    );
+    return callUs(restaurant, lang, CORS);
   }
 
   const dayStart = zonedMidnight(date);

@@ -21,6 +21,7 @@ import {
   requestedBookingLang,
   resolveBookingLang,
 } from "@/lib/booking-errors";
+import { callUs, noShowRule } from "@/lib/no-shows";
 import { clientIp } from "@/lib/security";
 import { waitlistJoinSchema } from "@/lib/validations";
 import { joinWaitlist } from "@/lib/waitlist";
@@ -58,6 +59,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (restaurantAcceptsBookings(restaurant, gate.table)) return bookingErrorResponse("BOOKING_DISABLED", 403, lang);
   const reason = checkPartySize(restaurant, input.partySize) ?? checkDateBookable(restaurant, input.date, now);
   if (reason) return bookingErrorResponse(NOT_BOOKABLE_CODES[reason], 400, lang, notBookableParams(reason, restaurant));
+
+  if ((await noShowRule(restaurant, { email: input.email, phone: input.phone ?? null })) === "block") return callUs(restaurant, lang);
 
   // Only for a time the restaurant is open, and only while nothing is free then.
   const days = await loadBookingDays(restaurant, input.date, input.date, { now });

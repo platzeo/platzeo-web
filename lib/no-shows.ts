@@ -10,10 +10,11 @@
  * after its time, where the restaurant switched that on. Part of the job that
  * runs every minute.
  */
-import { and, eq, gte, isNotNull, ne, sql } from "drizzle-orm";
+import { and, eq, gte, isNotNull, ne, notExists, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { guests, reservations, restaurants } from "@/lib/db/schema";
+import { guests, reservationChangeRequests, reservations, restaurants } from "@/lib/db/schema";
 import { addDaysStr, dateStrInTz, zonedDateTime } from "@/lib/dates";
+import { bookingErrorResponse } from "@/lib/booking-errors";
 import { recordEvent } from "@/lib/events";
 import { phoneKey } from "@/lib/import/values";
 import { changeReservation, type Reservation } from "@/lib/reservation-change";
@@ -21,7 +22,7 @@ import { dispatchReservationChange } from "@/lib/webhooks";
 
 type Rules = Pick<typeof restaurants.$inferSelect, "id" | "noShowAction" | "noShowWarnAfter">;
 
-/** For the person who books with this address or number. */
+/** For the person who books, asks for a group or waits for a table with this address or number. */
 export async function noShowRule(
   restaurant: Rules,
   person: { email: string; phone: string | null },
@@ -36,6 +37,16 @@ export async function noShowRule(
   const often = known.some((g) => g.email.toLowerCase() === email || (phone !== "" && phoneKey(g.phone) === phone));
   return often ? restaurant.noShowAction : "none";
 }
+
+/** The answer to somebody the restaurant wants to speak to first. The reason is not in it. */
+export const callUs = (restaurant: { phone: string | null }, lang: string, headers?: Record<string, string>): Response =>
+  bookingErrorResponse(
+    "CALL_US",
+    409,
+    lang,
+    restaurant.phone?.trim() ? { phone: restaurant.phone.trim() } : undefined,
+    headers,
+  );
 
 const visitAt = (r: Pick<Reservation, "date" | "time">) => zonedDateTime(r.date, r.time.slice(0, 5));
 
@@ -67,6 +78,13 @@ export async function markNoShows(now: Date = new Date()): Promise<{ marked: num
         // Nobody of a locked restaurant can seat a guest.
         ne(restaurants.status, "suspended"),
         eq(reservations.status, "confirmed"),
+        // The guest asked for another time and nobody has answered.
+        notExists(
+          db
+            .select({ id: reservationChangeRequests.id })
+            .from(reservationChangeRequests)
+            .where(and(eq(reservationChangeRequests.reservationId, reservations.id), eq(reservationChangeRequests.status, "open"))),
+        ),
         // Yesterday for the visit shortly before midnight.
         sql`${reservations.date} BETWEEN ${addDaysStr(today, -1)}::date AND ${today}::date`,
       ),

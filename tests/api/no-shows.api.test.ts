@@ -38,7 +38,7 @@ describe("the rule for online bookings after no-shows", () => {
     ["request", 201, "pending"],
     ["block", 409, undefined],
   ] as const)("%s", async (noShowAction, status, booking) => {
-    const home = await createOwnedRestaurant({ noShowAction, phone: "0611 4711" });
+    const home = await createOwnedRestaurant({ noShowAction, phone: "0611 4711", waitlistEnabled: true, groupRequestsEnabled: true });
     const often = await addGuest(home, { noShowCount: 2 });
     const once = await addGuest(home, { noShowCount: 1 });
 
@@ -52,6 +52,19 @@ describe("the rule for online bookings after no-shows", () => {
         params: { phone: "0611 4711" },
       });
     }
+    // The waitlist and a request of a group: the same sentence, and a request stays one.
+    const person = { firstName: "Ida", lastName: "Kern", email: often.email, date: DATE };
+    const group = await request(`/api/booking/${home.restaurant.slug}/group-request`, {
+      json: { ...person, time: "19:00", partySize: 9 },
+    });
+    expect(group.status, group.body).toBe(status);
+    const wait = await request(`/api/booking/${home.restaurant.slug}/waitlist`, {
+      json: { ...person, timeFrom: "19:00", timeTo: "20:00", partySize: 2 },
+    });
+    if (status === 409) for (const answer of [group, wait]) expect(answer.json()).toEqual(res.json());
+    // There are tables, so nobody else has to wait.
+    else expect(wait.json<{ code: string }>().code).toBe("WAITLIST_TABLE_FREE");
+
     // Below the threshold it is a booking like any other.
     expect((await book(home, { email: once.email }, "12:00")).json<{ status: string }>().status).toBe("confirmed");
   });
@@ -117,6 +130,18 @@ describe("no-shows marked by themselves", () => {
       await reservation(home, 130),
       await reservation(off, 45),
     ];
+    // An offer to the waitlist belongs to the guest, and a guest who asked
+    // for a later time waits for the restaurant.
+    others.push(await reservation(home, 45, { status: "pending", offeredUntil: new Date(Date.now() + 600_000) }));
+    const asked = await reservation(home, 45);
+    await db.insert(schema.reservationChangeRequests).values({
+      restaurantId: home.restaurant.id,
+      reservationId: asked.id,
+      date: addDaysStr(todayStr(), 1),
+      time: "20:00",
+      partySize: 2,
+    });
+    others.push(asked);
     await run();
     expect((await now(due.id)).status).toBe("no_show");
     for (const other of others) expect((await now(other.id)).status).toBe(other.status);

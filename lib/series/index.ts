@@ -409,12 +409,14 @@ async function changeFollowingIn(
 
   const names = await tableNames(tx, restaurantId);
   const generatedUntil = moved(series.generatedUntil);
-  // The dates the series has on its new weekday, also where it was closed on the old one.
-  const newStart = shift ? moved(pivot.date) : series.startDate;
-  // A date somebody moved by a day or two is still the one of that week.
-  const known = (date: string) => later.some((r) => Math.abs(daysBetweenStr(moved(r.date), date)) <= 3);
+  // The rhythm of the series moves, not the date somebody clicked: a guest
+  // may have moved that one. Days that were left out because the restaurant
+  // is closed come back when it is open on the new one.
+  const newStart = moved(series.startDate);
   const missing = shift
-    ? seriesDates(newStart, series.intervalWeeks, moved(pivot.date), generatedUntil).filter((date) => !known(date))
+    ? seriesDates(series.startDate, series.intervalWeeks, pivot.date, series.generatedUntil)
+        .filter((date) => isClosed(date) && !later.some((r) => r.date === date))
+        .map(moved)
     : [];
   await lockDays(tx, restaurantId, [...later.map((r) => moved(r.date)), ...missing]);
   const stay = await stayFor(tx, restaurantId, patch.partySize ?? pivot.partySize);

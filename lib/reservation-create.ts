@@ -9,7 +9,7 @@
  * reservation and what follows from it: the tables of a seated party, the
  * entry in the activity log and the mail to the guest.
  */
-import { and, eq, getTableColumns, gt, inArray, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, gt, inArray, isNull, sql } from "drizzle-orm";
 import {
   BookingConflictError,
   adjacentDates,
@@ -358,6 +358,8 @@ export async function createReservationIn(tx: Tx, by: EventBy, input: NewReserva
           eq(reservations.time, time),
           eq(reservations.partySize, partySize),
           inArray(reservations.status, [...HOLDING_STATUSES]),
+          // A table offered from the waitlist is no entry of staff.
+          isNull(reservations.offeredUntil),
           gt(reservations.createdAt, new Date(Date.now() - DUPLICATE_WINDOW_MS)),
         ),
       )

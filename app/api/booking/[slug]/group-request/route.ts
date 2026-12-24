@@ -27,6 +27,7 @@ import {
 import { loadOpening } from "@/lib/closures";
 import { recordReservationCreated } from "@/lib/events";
 import { holdUntilLinkIsSent, queueReservationMail } from "@/lib/events/mail/guest-queue";
+import { callUs, noShowRule } from "@/lib/no-shows";
 import { hoursOfDay } from "@/lib/opening-hours";
 import { largestGroup } from "@/lib/public-restaurant";
 import { clientIp, generateSecureToken, hashToken } from "@/lib/security";
@@ -88,6 +89,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!slot.ok) {
     return bookingErrorResponse(slot.code, slot.status, lang, slot.reason === "closed" ? closedDayParams(day) : slot.params);
   }
+
+  // "Nur als Anfrage" is what this is already.
+  if ((await noShowRule(restaurant, { email, phone })) === "block") return callUs(restaurant, lang);
 
   const needsVerification = restaurant.requireEmailVerification;
   const answer = needsVerification ? { status: "pending", verificationRequired: true } : { status: "pending" };
