@@ -14,6 +14,8 @@
 import type { CSSProperties, ReactNode } from "react";
 import { CalendarX2, MapPin, Phone, UtensilsCrossed } from "lucide-react";
 import { BookingForm, type BookingFormProps } from "@/components/booking/booking-form";
+import { StatisticsConsent, StatisticsLink } from "@/components/booking/statistics-consent";
+import type { TrackingConfig } from "@/lib/integrations/services";
 import { PoweredByBadge } from "@/components/brand/powered-by-badge";
 import {
   buildScopedBookingCss,
@@ -178,6 +180,8 @@ export interface BookingPageShellProps {
   /** Address of the restaurant's loyalty sign-up page. Set only while the
    *  programme runs and takes sign-ups; a quiet link under the form then. */
   loyaltyHref?: string | null;
+  /** The restaurant's statistics services: the page asks the guest first. */
+  tracking?: TrackingConfig | null;
   /** Rendered after the form card — Aktivitäten, Veranstaltungen, bridges. */
   children?: ReactNode;
 }
@@ -195,6 +199,7 @@ export function BookingPageShell({
   formProps,
   className,
   loyaltyHref,
+  tracking,
   children,
 }: BookingPageShellProps) {
   const lang = resolveBookingLang(langOverride ?? r.bookingLanguage);
@@ -414,11 +419,13 @@ export function BookingPageShell({
           <LegalFooter
             impressumUrl={r.impressumUrl ?? null}
             privacyUrl={r.privacyUrl ?? null}
+            statistics={!!tracking}
             seamless={seamless}
             t={t}
           />
         </div>
       </div>
+      {tracking && <StatisticsConsent slug={slug} tracking={tracking} lang={lang} />}
     </div>
   );
 }
@@ -434,11 +441,13 @@ function isHttpUrl(value: string | null | undefined): value is string {
 function LegalFooter({
   impressumUrl,
   privacyUrl,
+  statistics,
   seamless,
   t,
 }: {
   impressumUrl: string | null;
   privacyUrl: string | null;
+  statistics: boolean;
   seamless: boolean;
   t: ReturnType<typeof getBookingStrings>;
 }) {
@@ -446,6 +455,8 @@ function LegalFooter({
     isHttpUrl(impressumUrl) ? { href: impressumUrl.trim(), label: t.impressum } : null,
     isHttpUrl(privacyUrl) ? { href: privacyUrl.trim(), label: t.privacy } : null,
   ].filter((l): l is { href: string; label: string } => l !== null);
+  const link =
+    "hover:underline hover:text-[var(--color-on-surface)] pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:min-h-11";
 
   return (
     <footer
@@ -453,7 +464,7 @@ function LegalFooter({
         seamless ? "pt-5 pb-1" : "pt-6"
       }`}
     >
-      {links.length > 0 && (
+      {(links.length > 0 || statistics) && (
         <nav className="flex flex-wrap items-center justify-center gap-x-2">
           {links.map((l, i) => (
             <span key={l.href} className="flex items-center gap-x-2">
@@ -462,12 +473,18 @@ function LegalFooter({
                 href={l.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="hover:underline hover:text-[var(--color-on-surface)] pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:min-h-11"
+                className={link}
               >
                 {l.label}
               </a>
             </span>
           ))}
+          {statistics && (
+            <span className="flex items-center gap-x-2">
+              {links.length > 0 && <span aria-hidden="true">·</span>}
+              <StatisticsLink label={t.statistics} className={link} />
+            </span>
+          )}
         </nav>
       )}
       <PoweredByBadge className="h-8 text-[var(--color-on-surface-variant)]" label={t.poweredBy} />

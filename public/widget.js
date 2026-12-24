@@ -55,7 +55,8 @@
  * code runs. This works at any time, before and after the script has loaded:
  *   (window.platzeoReady = window.platzeoReady || []).push(function (Platzeo) { … });
  *
- * Events (CustomEvent on document, e.detail = { id, slug, step }):
+ * Events (CustomEvent on document, e.detail = { id, slug, step, partySize };
+ * partySize is missing on the first step-changed):
  *   "platzeo:step-changed"       step is "datetime" | "guest" | "confirm" | "done"
  *   "platzeo:booking-confirmed"  the form was sent. step is "done", and
  *                                e.detail.status says what the guest has now:
@@ -632,8 +633,9 @@
   // ── Messages from the embed ───────────────────────────────────────────
   var STATUSES = ["confirmed", "pending", "unverified"];
 
-  function emit(name, entry, step, status) {
+  function emit(name, entry, step, partySize, status) {
     var detail = { id: entry.id, slug: entry.slug, step: step };
+    if (partySize > 0) detail.partySize = Number(partySize);
     if (status) detail.status = status;
     var ev;
     try { ev = new CustomEvent(name, { detail: detail }); }
@@ -739,14 +741,14 @@
       if (entry.ownTitle && typeof d.title === "string" && d.title) entry.iframe.title = d.title.slice(0, 200);
       if (entry.adaptive) tellBackdrop(entry, ev);
     } else if (d.type === "platzeo:step-changed") {
-      emit("platzeo:step-changed", entry, d.step);
+      emit("platzeo:step-changed", entry, d.step, d.partySize);
       // Not for the step the form starts with: the guest may be reading
       // another part of the page while the widget loads.
       if (entry.stepSeen) scrollToTop(entry);
       entry.stepSeen = true;
     } else if (d.type === "platzeo:booking-confirmed") {
       // An embed from before the status existed sends none.
-      emit("platzeo:booking-confirmed", entry, "done", STATUSES.indexOf(d.status) !== -1 ? d.status : "");
+      emit("platzeo:booking-confirmed", entry, "done", d.partySize, STATUSES.indexOf(d.status) !== -1 ? d.status : "");
     }
   });
 

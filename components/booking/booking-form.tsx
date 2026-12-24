@@ -657,7 +657,7 @@ export function BookingForm({
   // Notify embed parent when step changes + record funnel transition.
   useEffect(() => {
     if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("platzeo:step-changed", { detail: { step } }));
+      window.dispatchEvent(new CustomEvent("platzeo:step-changed", { detail: { step, partySize: booking.partySize } }));
     }
     track("step_changed", { step });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -857,8 +857,8 @@ export function BookingForm({
     // The form was sent. What the guest has now goes along, so that a
     // website does not count a request or an unconfirmed address as a booking.
     const sentStatus = unverified ? "unverified" : status === "pending" ? "pending" : "confirmed";
-    window.dispatchEvent(new CustomEvent("platzeo:booking-confirmed", { detail: { status: sentStatus } }));
-    window.dispatchEvent(new CustomEvent("platzeo:step-changed", { detail: { step: "done" } }));
+    window.dispatchEvent(new CustomEvent("platzeo:booking-confirmed", { detail: { status: sentStatus, partySize: booking.partySize } }));
+    window.dispatchEvent(new CustomEvent("platzeo:step-changed", { detail: { step: "done", partySize: booking.partySize } }));
   }
 
   function afterPayment(outcome: PaymentOutcome) {

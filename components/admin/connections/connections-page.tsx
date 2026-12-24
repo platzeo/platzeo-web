@@ -9,9 +9,13 @@ import { useAccess } from "@/components/access-provider";
 import { accessRequest } from "@/components/admin/access/request";
 import { FOCUS, InlineError, SectionTitle, formatDay, relativeDay } from "@/components/admin/access/ui";
 import { CHANNEL_KINDS, CHANNEL_LABELS, type ChannelKind } from "@/lib/integrations/channels";
+import { NEWSLETTER_KINDS, SERVICE_LABELS, TRACKING_KINDS, type ServiceKind } from "@/lib/integrations/services";
 import { cn } from "@/lib/utils";
 import { CalendarPanel } from "./calendar-panel";
 import { ChannelPanel, channelError, type Channel } from "./channel-panel";
+import { LinkPanel } from "./link-panel";
+import { ServicePanel, type Service } from "./service-panel";
+import { WebsitesPanel } from "./websites-panel";
 
 type Application = { id: string; clientId: string; site?: string | null; host: string | null; assistant?: boolean; connectedAt: string };
 
@@ -25,7 +29,8 @@ type Overview = {
   } | null;
   apiKeys: { active: number; lastUsedAt: string | null } | null;
   applications: Application[] | null;
-  bookingPage: { active: boolean } | null;
+  bookingPage: { active: boolean; url: string } | null;
+  services: { list: Service[]; newsletterOffered: boolean } | null;
 };
 
 type RowData = {
@@ -38,6 +43,7 @@ type RowData = {
   button: string;
   href?: string;
   external?: boolean;
+  /** Neither href nor panel: a role that only looks. */
   panel?: React.ReactNode;
 };
 
@@ -48,6 +54,15 @@ const CHANNEL_ABOUT: Record<ChannelKind, string> = {
   slack: "Neue Reservierungen und Stornierungen in einem Slack-Kanal",
   teams: "Neue Reservierungen und Stornierungen in einem Teams-Kanal",
   telegram: "Neue Reservierungen und Stornierungen in einer Telegram-Gruppe",
+};
+
+const SERVICE_ABOUT: Record<ServiceKind, string> = {
+  brevo: "Gäste melden sich beim Reservieren zu Ihrem Newsletter an",
+  mailchimp: "Gäste melden sich beim Reservieren zu Ihrem Newsletter an",
+  cleverreach: "Gäste melden sich beim Reservieren zu Ihrem Newsletter an",
+  ga4: "Besuche und Reservierungen der Buchungsseite in Google Analytics",
+  matomo: "Besuche und Reservierungen der Buchungsseite in Ihrem Matomo",
+  meta: "Reservierungen aus Anzeigen bei Facebook und Instagram messen",
 };
 
 /** State of what several applications can be connected to. */
@@ -79,7 +94,7 @@ export function ConnectionsPage() {
   }, [load]);
 
   return (
-    <SettingsShell active="connections" subtitle="Kalender, Website, Team und eigene Programme">
+    <SettingsShell active="connections" subtitle="Kalender, Website, Newsletter, Team und eigene Programme">
       <div className="max-w-4xl">
         {error && (
           <div className="mb-6">
@@ -136,7 +151,7 @@ function ConnectionRow({ row, open, onToggle }: { row: RowData; open: boolean; o
             {row.button}
           </Link>
         ) : (
-          <button type="button" className={button} aria-expanded={open} aria-label={open ? `${row.name}: Schließen` : label} onClick={onToggle}>
+          row.panel && <button type="button" className={button} aria-expanded={open} aria-label={open ? `${row.name}: Schließen` : label} onClick={onToggle}>
             {open ? "Schließen" : row.button}
           </button>
         )}
@@ -184,7 +199,71 @@ function groupsOf(data: Overview, mayManage: boolean, reload: () => Promise<void
       href: wordpress.length > 0 ? "/admin/settings/connected-apps" : "/wordpress-plugin",
       external: wordpress.length === 0,
     },
+    data.bookingPage && {
+      id: "websites",
+      name: "Andere Websites",
+      about: "Wix, Squarespace, Jimdo, Webflow, Shopify, IONOS, Joomla und TYPO3",
+      state: null,
+      button: "Anleitungen",
+      panel: <WebsitesPanel />,
+    },
   ]);
+
+  const url = data.bookingPage?.url;
+  add("Google und Instagram", [
+    url
+      ? {
+          id: "google-profile",
+          name: "Google Unternehmensprofil",
+          about: "Reservieren direkt aus der Google-Suche und Google Maps",
+          state: null,
+          button: "Link anzeigen",
+          panel: (
+            <LinkPanel
+              title="Link für Google"
+              url={url}
+              steps="Suchen Sie bei Google nach Ihrem Restaurant, angemeldet mit dem Konto, das es verwaltet. Öffnen Sie „Buchung“, dann „Link hinzufügen“, und fügen Sie den Link ein. Mit „Bevorzugten Link festlegen“ steht er vor den Links anderer Anbieter."
+            />
+          ),
+        }
+      : null,
+    url
+      ? {
+          id: "instagram",
+          name: "Instagram",
+          about: "Der Link zur Buchungsseite in Ihrem Profil",
+          state: null,
+          button: "Link anzeigen",
+          panel: (
+            <LinkPanel
+              title="Link für Instagram"
+              url={url}
+              steps="Öffnen Sie in der Instagram-App Ihr Profil, dann „Profil bearbeiten“, „Links“, „Externen Link hinzufügen“. Als Titel passt „Tisch reservieren“."
+            />
+          ),
+        }
+      : null,
+  ]);
+
+  const serviceRow = (kind: ServiceKind): RowData | null => {
+    const service = data.services?.list.find((s) => s.kind === kind) ?? null;
+    if (!mayManage && !service) return null;
+    return {
+      id: kind,
+      name: SERVICE_LABELS[kind],
+      about: SERVICE_ABOUT[kind],
+      state: service ? (service.lastError ? `Letzter Fehler: ${service.lastError}` : since(service.createdAt)) : null,
+      failed: !!service?.lastError,
+      button: service ? "Verwalten" : "Einrichten",
+      panel: mayManage ? <ServicePanel key={service?.createdAt ?? "new"} kind={kind} service={service} onChanged={reload} /> : undefined,
+    };
+  };
+  if (data.services) {
+    // One newsletter service at a time: the others are gone once one is connected.
+    const connected = NEWSLETTER_KINDS.filter((kind) => data.services?.list.some((s) => s.kind === kind));
+    if (data.services.newsletterOffered) add("Newsletter", (connected.length > 0 ? connected : NEWSLETTER_KINDS).map(serviceRow));
+    add("Statistik", TRACKING_KINDS.map(serviceRow));
+  }
 
   add(
     "Team",

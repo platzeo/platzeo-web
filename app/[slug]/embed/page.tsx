@@ -41,8 +41,8 @@ import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
  * sent by ./embed-bridge.tsx):
  *   {type:"platzeo:ready", id, lang, title, slug}   once, before the others
  *   {type:"platzeo:resize", id, height}
- *   {type:"platzeo:booking-confirmed", id, status}   status ∈ confirmed|pending|unverified
- *   {type:"platzeo:step-changed", id, step}   step ∈ datetime|guest|confirm|done;
+ *   {type:"platzeo:booking-confirmed", id, status, partySize}   status ∈ confirmed|pending|unverified
+ *   {type:"platzeo:step-changed", id, step, partySize}   step ∈ datetime|guest|confirm|done;
  *                                             none while booking is closed
  *   {type:"platzeo:escape", id}               Escape pressed in the frame and not
  *                                             used there (an overlay may close)

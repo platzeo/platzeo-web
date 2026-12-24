@@ -10,6 +10,7 @@
  * statement about what is stored and for how long describes what the code
  * does: the periods come from the constants the code enforces.
  */
+import type { NewsletterKind, TrackingKind } from "@/lib/integrations/services";
 import type { ReactNode } from "react";
 import { GUEST_RETENTION_MONTHS } from "@/lib/guests/retention-period";
 import { AUDIT_GUEST_MONTHS, WEBHOOK_LOG_DAYS } from "@/components/marketing/privacy-facts";
@@ -35,8 +36,40 @@ export type PrivacyTemplateContext = {
     loyalty: boolean;
     newsletter: boolean;
   };
+  /** The connected services that get data of guests, each with its sentence below. */
+  services: { newsletter: NewsletterKind | null; statistics: TrackingKind[] };
   /** Platzeo's own privacy policy, for the parts Platzeo is responsible for. */
   platzeoPrivacyUrl: string;
+};
+
+const NEWSLETTER_SENTENCES: Record<NewsletterKind, { de: string; en: string }> = {
+  brevo: {
+    de: "Ihre E-Mail-Adresse und Ihr Name gehen dafür an Brevo (Sendinblue SAS, Frankreich). Sie sind erst angemeldet, wenn Sie den Link in der E-Mail von dort bestätigt haben.",
+    en: "Your email address and your name go to Brevo (Sendinblue SAS, France) for this. You are subscribed only once you have confirmed the link in the email from there.",
+  },
+  mailchimp: {
+    de: "Ihre E-Mail-Adresse und Ihr Name gehen dafür an Mailchimp (Intuit Inc., USA). Sie sind erst angemeldet, wenn Sie den Link in der E-Mail von dort bestätigt haben.",
+    en: "Your email address and your name go to Mailchimp (Intuit Inc., USA) for this. You are subscribed only once you have confirmed the link in the email from there.",
+  },
+  cleverreach: {
+    de: "Ihre E-Mail-Adresse und Ihr Name gehen dafür an CleverReach (CleverReach GmbH & Co. KG, Deutschland). Sie sind erst angemeldet, wenn Sie den Link in der E-Mail von dort bestätigt haben.",
+    en: "Your email address and your name go to CleverReach (CleverReach GmbH & Co. KG, Germany) for this. You are subscribed only once you have confirmed the link in the email from there.",
+  },
+};
+
+const STATISTICS_SENTENCES: Record<TrackingKind, { de: string; en: string }> = {
+  ga4: {
+    de: "Google Analytics (Google Ireland Limited, Irland) setzt dafür Cookies mit einer zufälligen Kennung und verarbeitet die Daten auch in den USA.",
+    en: "Google Analytics (Google Ireland Limited, Ireland) sets cookies with a random id for this and processes the data in the USA as well.",
+  },
+  matomo: {
+    de: "Matomo betreibt das Restaurant selbst oder über einen Dienstleister, ohne Cookies auf dieser Seite.",
+    en: "The restaurant runs Matomo itself or through a provider, without cookies on this page.",
+  },
+  meta: {
+    de: "Meta (Meta Platforms Ireland Limited, Irland) misst damit, ob Anzeigen bei Facebook und Instagram zu Reservierungen führen, kann den Besuch Ihrem Konto dort zuordnen und verarbeitet die Daten auch in den USA.",
+    en: "Meta (Meta Platforms Ireland Limited, Ireland) uses this to measure whether ads on Facebook and Instagram lead to reservations, can link the visit to your account there and processes the data in the USA as well.",
+  },
 };
 
 export type PrivacySection = { title: string; body: ReactNode };
@@ -223,9 +256,26 @@ function sectionsDe(c: PrivacyTemplateContext): PrivacySection[] {
           Im Reservierungsformular können Sie ankreuzen, dass Sie den Newsletter von {n} erhalten möchten. Nur
           dann speichern wir Ihre Einwilligung, mit Zeitpunkt und dem Text, den Sie gesehen haben.
           Rechtsgrundlage ist Ihre Einwilligung (Art. 6 Abs. 1 lit. a DSGVO). Den Newsletter versendet {n}{" "}
-          selbst, nicht über Platzeo. Sie können die Einwilligung jederzeit mit Wirkung für die Zukunft
+          selbst, nicht über Platzeo. {c.services.newsletter && <>{NEWSLETTER_SENTENCES[c.services.newsletter].de} </>}Sie können die Einwilligung jederzeit mit Wirkung für die Zukunft
           widerrufen: mit einer Nachricht an {n} oder, wenn Sie ein Gäste-Konto bei Platzeo haben, dort unter
           „Newsletter“.
+        </p>
+      ),
+    });
+  }
+
+  if (c.services.statistics.length > 0) {
+    sections.push({
+      title: "Statistikdienste",
+      body: (
+        <p>
+          Wenn Sie auf der Buchungsseite zustimmen, misst {n}, wie sie genutzt wird: dass die Seite geöffnet, eine
+          Uhrzeit gewählt und reserviert wurde, mit Personenzahl und Status. Der Dienst erhält dabei auch Ihre
+          IP-Adresse, Ihren Browser und die Website, von der Sie kommen, aber weder Namen noch Kontaktdaten.{" "}
+          {c.services.statistics.map((s) => `${STATISTICS_SENTENCES[s].de} `)}
+          Rechtsgrundlage ist Ihre Einwilligung (Art. 6 Abs. 1 lit. a DSGVO, § 25 Abs. 1 TDDDG). Ohne sie wird dort
+          nichts gemessen. Ihre Antwort können Sie jederzeit unten auf der Buchungsseite unter „Statistik“ ändern; sie
+          bleibt ein Jahr in Ihrem Browser gespeichert.
         </p>
       ),
     });
@@ -251,7 +301,10 @@ function sectionsDe(c: PrivacyTemplateContext): PrivacySection[] {
             {BOOKING_EVENTS_RETENTION_MONTHS} Monaten gelöscht.
           </p>
           <p className="mt-3">
-            Cookies setzt die Buchungsseite nicht. Im Speicher Ihres Browsers für diesen Tab liegen die
+            {c.services.statistics.includes("ga4")
+              ? "Ohne Ihre Zustimmung setzt die Buchungsseite keine Cookies."
+              : "Cookies setzt die Buchungsseite nicht."}{" "}
+            Im Speicher Ihres Browsers für diesen Tab liegen die
             Sitzungskennung und ein Entwurf Ihrer Eingaben, damit beim Neuladen nichts verloren geht; beides
             verlässt Ihren Browser nicht und verfällt, wenn Sie den Tab schließen. Rechtsgrundlage ist das
             berechtigte Interesse von {n} an einem sicheren und funktionierenden Buchungsformular (Art. 6 Abs. 1
@@ -480,9 +533,27 @@ function sectionsEn(c: PrivacyTemplateContext): PrivacySection[] {
         <p>
           In the reservation form you can tick that you would like to receive the newsletter of {n}. Only then do
           we store your consent, with its time and the text you were shown. The legal basis is your consent
-          (Art. 6(1)(a) GDPR). {n} sends the newsletter itself, not through Platzeo. You can withdraw your consent
+          (Art. 6(1)(a) GDPR). {n} sends the newsletter itself, not through Platzeo.{" "}
+          {c.services.newsletter && <>{NEWSLETTER_SENTENCES[c.services.newsletter].en} </>}You can withdraw your consent
           at any time with effect for the future: with a message to {n} or, if you have a guest account with
           Platzeo, under &ldquo;Newsletter&rdquo; there.
+        </p>
+      ),
+    });
+  }
+
+  if (c.services.statistics.length > 0) {
+    sections.push({
+      title: "Statistics services",
+      body: (
+        <p>
+          If you agree on the booking page, {n} measures how it is used: that the page was opened, that a time was
+          chosen and that a reservation was made, with the number of guests and its status. The service also receives
+          your IP address, your browser and the website you came from, but no name and no contact details.{" "}
+          {c.services.statistics.map((s) => `${STATISTICS_SENTENCES[s].en} `)}
+          The legal basis is your consent (Art. 6(1)(a) GDPR, § 25(1) TDDDG). Without it nothing is sent there. You
+          can change your answer at any time under &ldquo;Statistics&rdquo; at the bottom of the booking page; it is
+          kept in your browser for a year.
         </p>
       ),
     });
@@ -506,7 +577,10 @@ function sectionsEn(c: PrivacyTemplateContext): PrivacySection[] {
             it is linked to your reservation. It is deleted after {BOOKING_EVENTS_RETENTION_MONTHS} months.
           </p>
           <p className="mt-3">
-            The booking page sets no cookies. Your browser&apos;s storage for this tab holds the session id and a
+            {c.services.statistics.includes("ga4")
+              ? "Without your consent the booking page sets no cookies."
+              : "The booking page sets no cookies."}{" "}
+            Your browser&apos;s storage for this tab holds the session id and a
             draft of your entries, so that nothing is lost when the page reloads; neither leaves your browser,
             and both expire when you close the tab. The legal basis is the legitimate interest of {n} in a secure
             and working booking form (Art. 6(1)(f) GDPR) and § 25(2) no. 2 TDDDG.

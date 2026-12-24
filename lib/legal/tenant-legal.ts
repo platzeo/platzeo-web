@@ -6,7 +6,9 @@
 import { cache } from "react";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { restaurants } from "@/lib/db/schema";
+import { connections, restaurants } from "@/lib/db/schema";
+import { newsletterOffered } from "@/lib/integrations/newsletter";
+import { isNewsletterKind, isTrackingKind, type NewsletterKind, type TrackingKind } from "@/lib/integrations/services";
 import { readImpressum, type ImpressumData } from "./impressum";
 
 export type TenantLegalFacts = {
@@ -23,6 +25,8 @@ export type TenantLegalFacts = {
    * advertised today.
    */
   offers: { events: boolean; activities: boolean; loyalty: boolean; newsletter: boolean };
+  /** The services the restaurant connected that get data of guests. */
+  services: { newsletter: NewsletterKind | null; statistics: TrackingKind[] };
 };
 
 async function load(slug: string): Promise<TenantLegalFacts | null> {
@@ -35,7 +39,7 @@ async function load(slug: string): Promise<TenantLegalFacts | null> {
       impressumUrl: restaurants.impressumUrl,
       privacyUrl: restaurants.privacyUrl,
       impressum: restaurants.impressum,
-      newsletterEnabled: restaurants.newsletterEnabled,
+      newsletterEnabled: newsletterOffered,
       // Plain SQL with every table named: in a select from one table Drizzle
       // drops the table name of the columns in a fragment.
       events: sql<boolean>`(
@@ -60,6 +64,7 @@ async function load(slug: string): Promise<TenantLegalFacts | null> {
     .where(and(eq(restaurants.slug, slug)))
     .limit(1);
   if (!r) return null;
+  const connected = (await db.select({ kind: connections.kind }).from(connections).where(eq(connections.restaurantId, r.id))).map((c) => c.kind);
   return {
     id: r.id,
     slug: r.slug,
@@ -74,6 +79,7 @@ async function load(slug: string): Promise<TenantLegalFacts | null> {
       loyalty: !!r.loyalty,
       newsletter: !!r.newsletterEnabled || !!r.newsletterConsents,
     },
+    services: { newsletter: connected.find(isNewsletterKind) ?? null, statistics: connected.filter(isTrackingKind).sort() },
   };
 }
 
