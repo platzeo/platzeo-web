@@ -767,6 +767,48 @@ Mit *Gäste wählen den Bereich* unter **Einstellungen → Buchungseinstellungen
 - **Gästeanzahl-Stil** – *Buttons* (der Gast tippt auf 2, 3, 4 …), *Dropdown* oder *Stepper (+/−)*
 - **Uhrzeit-Stil** – *Buttons*, *Dropdown* oder *Liste*`,
       },
+      {
+        slug: "verzeichnis",
+        title: "Verzeichnis",
+        summary: "Auf platzeo.de gefunden werden, mit Ihren freien Tischen.",
+        body: `# Verzeichnis
+
+Unter [platzeo.de/restaurants](/restaurants) suchen Gäste nach Ort, Name oder Küche und sehen, wo zu ihrer Uhrzeit ein Tisch frei ist. Ein Tipp auf eine Zeit öffnet Ihre Buchungsseite, Tag, Uhrzeit und Personenzahl sind schon gewählt.
+
+Der Eintrag kostet nichts, und es fällt keine Provision an. Eine bessere Position lässt sich nicht kaufen: Die Restaurants stehen in der Reihenfolge ihrer Namen.
+
+## Eintrag einschalten
+
+1. Öffnen Sie **Buchungsseite → Verzeichnis** und schalten Sie *Im Verzeichnis zeigen* ein.
+2. Wählen Sie bis zu drei Küchen.
+3. Schreiben Sie einen Satz über Ihr Restaurant. Ohne ihn steht dort die Beschreibung aus dem Profil.
+4. Laden Sie bis zu fünf Bilder hoch. Das erste steht in der Liste. Ohne eigene Bilder wird das Hero-Bild verwendet.
+5. Tragen Sie, wenn Sie möchten, den Link zu Ihrer Speisekarte ein, und klicken Sie auf *Speichern*.
+
+Name, Adresse, Telefonnummer und Öffnungszeiten kommen aus Ihrem Profil, mit Feiertagen und einzelnen Tagen. Fehlt noch etwas, zum Beispiel die Adresse, steht es auf der Seite. Die Vorschau zeigt den Eintrag, wie Gäste ihn sehen.
+
+## Wann der Eintrag verschwindet
+
+Sofort, wenn Sie ihn ausschalten, die Online-Buchung ausschalten oder das Restaurant archivieren, und solange online keine Reservierung möglich ist, etwa bei pausiertem Abonnement oder aufgebrauchtem Kontingent.
+
+Einen Ort mit eigener Seite gibt es ab drei Restaurants. Vorher findet man Sie über die Suche.
+
+## Was es bringt
+
+Reservierungen aus dem Verzeichnis tragen die Quelle *Verzeichnis*. In den Statistiken sehen Sie, wie viele es sind. Sie zählen wie jede Online-Reservierung zu Ihrem Kontingent.`,
+      },
+      {
+        slug: "tischaufsteller",
+        title: "Tischaufsteller mit QR-Code",
+        summary: "Eine Karte für den Tisch, die zur Buchungsseite führt.",
+        body: `# Tischaufsteller mit QR-Code
+
+Unter **Buchungsseite → Widgets** öffnet *Tischaufsteller mit QR-Code drucken* eine Seite im Format A4 mit Ihrem Logo und Ihrer Farbe. Drucken Sie sie ohne Skalierung und falten Sie sie einmal quer in der Mitte.
+
+Der QR-Code führt zu Ihrer Buchungsseite, unter Ihrer eigenen Domain, wenn Sie eine haben. Läuft ein Treueprogramm, bei dem sich Gäste selbst anmelden können, steht daneben ein zweiter Code dafür.
+
+> Wenn Sie die Web-Adresse Ihrer Buchungsseite ändern, führt der gedruckte Code noch zwölf Monate zur neuen Adresse. Drucken Sie die Karten danach neu.`,
+      },
     ],
   },
 
