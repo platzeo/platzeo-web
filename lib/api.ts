@@ -1,6 +1,9 @@
 import type { NotificationSettings } from "@/lib/events/mail/kinds";
 import { notifyIfSetupWrite } from "@/lib/organisation/setup-events";
 import { followSetupDemand } from "@/lib/two-factor/client";
+import type { DuplicateGuest } from "@/lib/guests/merge";
+import type { ImportKind, Mapping } from "@/lib/import/columns";
+import type { DescribedImport as ImportState, ImportCheck } from "@/lib/import/job";
 import type {
   AdminReservation,
   AdminRestaurant,
@@ -42,6 +45,21 @@ import type {
   WebhookDeliveryPage,
   WebhookRow,
 } from "@/lib/api-types";
+
+export type { DuplicateGuest, ImportCheck };
+/** An import as JSON: its dates are strings. */
+export type DescribedImport = Omit<ImportState, "finishedAt" | "undoUntil"> & {
+  finishedAt: string | null;
+  undoUntil: string | null;
+};
+/** Answer of POST /api/admin/import. */
+export type UploadedImport = DescribedImport & {
+  /** The system whose documented columns the file has. */
+  preset: "resmio" | null;
+  rows: number;
+  columns: { name: string; sample: string }[];
+  mappings: Record<ImportKind, Mapping>;
+};
 
 /** Answer of /api/admin/settings/notifications. */
 export type NotificationSettingsAnswer = {
@@ -263,6 +281,42 @@ export const api = {
       request<{ ok: true; anonymised: Record<string, number> }>(`/api/admin/guests/${id}`, {
         method: "DELETE",
       }),
+    /** Who may be the same person as this guest. */
+    getGuestDuplicates: (id: string) => request<DuplicateGuest[]>(`/api/admin/guests/${id}/duplicates`),
+    /** The first guest stays and takes over the other one. */
+    mergeGuests: (keptId: string, otherId: string) =>
+      request<GuestRow>(`/api/admin/guests/${keptId}/merge`, { method: "POST", body: JSON.stringify({ otherId }) }),
+    exportReservations: (filter: { from: string; to: string; status: string | null; q: string }) =>
+      download(
+        `/api/admin/export/reservations?${new URLSearchParams({
+          from: filter.from,
+          to: filter.to,
+          ...(filter.status ? { status: filter.status } : {}),
+          ...(filter.q ? { q: filter.q } : {}),
+        })}`,
+      ),
+    /** Import from another system (app/api/admin/import). */
+    listImports: () => request<DescribedImport[]>("/api/admin/import"),
+    uploadImport: async (file: File): Promise<UploadedImport> => {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch("/api/admin/import", { method: "POST", body: form, credentials: "include" });
+      if (!res.ok) {
+        const body = await parseErrorBody(res);
+        throw new ApiError(res.status, body.error || res.statusText, body);
+      }
+      return (await res.json()) as UploadedImport;
+    },
+    getImport: (id: string) => request<DescribedImport>(`/api/admin/import/${id}`),
+    discardImport: (id: string) => request<{ ok: true }>(`/api/admin/import/${id}`, { method: "DELETE" }),
+    checkImport: (id: string, kind: ImportKind, mapping: Mapping, dateOrder: "dmy" | "mdy" | null = null) =>
+      request<ImportCheck & { problemCount: number }>(`/api/admin/import/${id}/check`, {
+        method: "POST",
+        body: JSON.stringify({ kind, mapping, dateOrder }),
+      }),
+    getImportProblems: (id: string) => download(`/api/admin/import/${id}/problems`),
+    startImport: (id: string) => request<DescribedImport>(`/api/admin/import/${id}/start`, { method: "POST" }),
+    undoImport: (id: string) => request<DescribedImport>(`/api/admin/import/${id}/undo`, { method: "POST" }),
     getShifts: () => request<ShiftRow[]>("/api/admin/shifts"),
     updateShifts: (shifts: Record<string, unknown>[]) =>
       request<ShiftRow[]>("/api/admin/shifts", {

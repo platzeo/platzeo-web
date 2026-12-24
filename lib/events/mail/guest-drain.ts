@@ -185,6 +185,16 @@ async function retry(row: GuestMailRow, why: { error: string; reason?: "away" | 
     .where(mine(row));
 }
 
+/**
+ * The booking was deleted while its mail was being built: the link in it has
+ * nothing to point to any more. The next look sees that and lets the mail go.
+ * It must not wait for it, the cancellation is behind it in the queue.
+ */
+function deletedMeanwhile(err: unknown): boolean {
+  const e = err as { code?: unknown; cause?: { code?: unknown } } | null;
+  return (e?.cause?.code ?? e?.code) === "23503";
+}
+
 /** Stays the same however often this row is sent, and says nothing about it. */
 function messageIdOf(row: GuestMailRow): string {
   const from = process.env.SMTP_FROM || process.env.SMTP_USER || "";
@@ -258,6 +268,10 @@ export async function drainGuestMail(options: { now?: Date; send?: GuestMailSend
       try {
         if (!(await sendRow(row, send, clock, report))) away = true;
       } catch (err) {
+        if (deletedMeanwhile(err) && row.attempts <= 2) {
+          await db.update(guestMailOutbox).set({ claimedUntil: null }).where(mine(row));
+          continue;
+        }
         console.error(`[mail] could not send guest mail ${row.id} (${row.kind}):`, err);
         const now = clock();
         if (row.expiresAt > now) await retry(row, { error: "could not be built or marked", reason: "broken" }, now);

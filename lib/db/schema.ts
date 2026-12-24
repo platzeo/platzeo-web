@@ -18,6 +18,7 @@ import {
   index,
   primaryKey,
   check,
+  customType,
 } from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
 import type { ImpressumData } from "../legal/impressum";
@@ -2723,4 +2724,59 @@ export const guestMailOutbox = pgTable(
     index("guest_mail_outbox_restaurant_idx").on(t.restaurantId),
     index("guest_mail_outbox_created_idx").on(t.createdAt),
   ],
+);
+
+// ─── Import from another system (lib/import/job.ts) ─────────────────
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
+
+export const dataImports = pgTable(
+  "data_imports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    /** guests | reservations */
+    kind: varchar("kind", { length: 16 }).notNull(),
+    /** uploaded | running | done | failed | undoing | undone */
+    status: varchar("status", { length: 16 }).notNull().default("uploaded"),
+    /** The uploaded file; null as soon as the import is through. */
+    file: bytea("file"),
+    fileName: varchar("file_name", { length: 200 }).notNull(),
+    /** What each column means (lib/import/columns.ts). */
+    mapping: jsonb("mapping").$type<(string | null)[]>().notNull().default([]),
+    /** How 03/04/2027 is meant, chosen in the check: dmy | mdy. Null: the file says it, or day first. */
+    dateOrder: varchar("date_order", { length: 3 }).$type<"dmy" | "mdy">(),
+    total: integer("total").notNull().default(0),
+    done: integer("done").notNull().default(0),
+    /** What was done, in numbers. */
+    result: jsonb("result").$type<Record<string, number>>().notNull().default({}),
+    /** The process that works on it writes this; an old one means it died. */
+    heartbeatAt: timestamp("heartbeat_at", { withTimezone: true }),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("data_imports_restaurant_idx").on(t.restaurantId, t.createdAt),
+    uniqueIndex("data_imports_running_idx").on(t.restaurantId).where(sql`${t.status} IN ('running', 'undoing')`),
+  ],
+);
+
+/** What an import did, for undoing it. No guest data: ids, field names, hashes. */
+export const dataImportChanges = pgTable(
+  "data_import_changes",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    importId: uuid("import_id")
+      .notNull()
+      .references(() => dataImports.id, { onDelete: "cascade" }),
+    /** guest | filled | reservation */
+    kind: varchar("kind", { length: 16 }).notNull(),
+    entityId: uuid("entity_id").notNull(),
+    detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
+  },
+  (t) => [index("data_import_changes_import_idx").on(t.importId, t.id)],
 );

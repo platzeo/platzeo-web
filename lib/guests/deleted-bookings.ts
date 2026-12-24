@@ -53,10 +53,13 @@ export async function guestsOfSignups(
  * booking themselves. For entries from before `deletedOf` there is only the
  * name in the label. It counts when nobody else in the restaurant is called
  * the same, so no entry about another person goes.
+ *
+ * `ids`: the guest's own and those of the records merged into it.
  */
 export async function entriesOfDeletedBookings(
   tx: Tx,
   guest: { id: string; restaurantId: string; firstName: string; lastName: string },
+  ids: readonly string[],
 ): Promise<number[]> {
   const name = shortGuestName(guest);
   const names = await tx
@@ -78,17 +81,18 @@ export async function entriesOfDeletedBookings(
       (other) => shortGuestName(other) === name,
     );
 
+  const own = sql`(VALUES ${sql.join(ids.map((id) => sql`(${id}::text)`), sql`, `)}) AS own(id)`;
   const rows = await tx.execute(sql`
     WITH entries AS MATERIALIZED (
       SELECT id, entity_type, entity_id, entity_label, actor_kind, actor_id, meta FROM audit_log
       WHERE restaurant_id = ${guest.restaurantId}
     ),
     named AS (
-      SELECT jsonb_array_elements_text(meta -> 'deletedOf' -> ${guest.id}::text) AS id FROM entries
-      WHERE meta -> 'deletedOf' ? ${guest.id}::text
+      SELECT jsonb_array_elements_text(meta -> 'deletedOf' -> own.id) AS id FROM entries, ${own}
+      WHERE meta -> 'deletedOf' ? own.id
       UNION
       SELECT entity_id FROM entries
-      WHERE (actor_kind = 'guest' AND actor_id = ${guest.id})
+      WHERE (actor_kind = 'guest' AND actor_id::text IN (SELECT own.id FROM ${own}))
          OR (${onlyOne} AND (entity_label = ${name} OR starts_with(entity_label, ${`${name}, `})))
     )
     SELECT e.id FROM entries e

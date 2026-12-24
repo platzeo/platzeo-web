@@ -12,6 +12,7 @@ import { ProfileForm } from "./profile-form";
 import { BookingRulesForm } from "./booking-rules-form";
 import { NotificationsForm } from "./notifications-form";
 import { DataExport } from "./data-export";
+import { DataImport } from "./data-import";
 import { useAccess } from "@/components/access-provider";
 import { ADMIN_SETTINGS_TABS } from "@/lib/permissions/navigation";
 import {
@@ -160,6 +161,9 @@ function Settings() {
 
           {/* ── Own account (name, login e-mail, password) ── */}
           {activeTab === "account" && <AccountSettings />}
+
+          {/* ── Guests and reservations from another system ── */}
+          {activeTab === "import" && <DataImport />}
 
           {/* ── Everything of the restaurant as one download (S3PR-05) ── */}
           {activeTab === "export" && <DataExport />}

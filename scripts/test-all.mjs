@@ -19,6 +19,7 @@
  *   npm test -- --no-build          reuse the last test build
  *   npm test -- --stop              stop the test server afterwards
  *   npm test -- --only e2e --width tablet,phone   the browser tests at some widths
+ *   npm test -- --only api --shard 1/2            one half of the API tests
  */
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
@@ -36,6 +37,13 @@ const widthAt = args.indexOf("--width");
 const widths = widthAt >= 0 ? (args[widthAt + 1] ?? "").split(",") : [];
 if (widthAt >= 0 && !widths.every((w) => ["desktop", "tablet", "phone"].includes(w))) {
   console.error("--width must be desktop, tablet or phone.");
+  process.exit(2);
+}
+
+const shardAt = args.indexOf("--shard");
+const shard = shardAt >= 0 ? (args[shardAt + 1] ?? "") : null;
+if (shard !== null && !/^[1-9]\d*\/[1-9]\d*$/.test(shard)) {
+  console.error("--shard must look like 1/2.");
   process.exit(2);
 }
 
@@ -187,7 +195,7 @@ if (wanted("api")) {
     const outcome = run(
       "api",
       bin("vitest", "vitest.mjs"),
-      ["run", "--project", "api", `--outputFile.json=${file}`],
+      ["run", "--project", "api", `--outputFile.json=${file}`, ...(shard ? [`--shard=${shard}`] : [])],
       reuse,
     );
     record("api", outcome, vitestCounts(file));

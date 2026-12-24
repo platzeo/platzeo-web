@@ -25,7 +25,8 @@ import { openBookingsMessage } from "../_lib/erase-text";
 
 const guestUpdateSchema = z.object({
   firstName: z.string().trim().min(1).max(100).optional(),
-  lastName: z.string().trim().min(1).max(100).optional(),
+  // May be empty: a caller or an imported guest can have one name only.
+  lastName: z.string().trim().max(100).optional(),
   // "" takes the address away again (the guest is then known by phone).
   email: z.string().trim().toLowerCase().max(255).optional(),
   phone: z.string().trim().max(50).optional(),
@@ -37,7 +38,7 @@ const guestUpdateSchema = z.object({
 
 const FIELD_MESSAGES: Record<string, string> = {
   firstName: "Bitte geben Sie einen Vornamen ein (höchstens 100 Zeichen).",
-  lastName: "Bitte geben Sie einen Nachnamen ein (höchstens 100 Zeichen).",
+  lastName: "Der Nachname ist zu lang (höchstens 100 Zeichen).",
   email: "Bitte geben Sie eine gültige E-Mail-Adresse ein.",
   phone: "Die Telefonnummer ist zu lang (höchstens 50 Zeichen).",
   notes: "Die Notiz ist zu lang (höchstens 5000 Zeichen).",

@@ -19,6 +19,7 @@ import {
   MapPin,
   PartyPopper,
   Phone,
+  User,
   Users,
   X,
 } from "lucide-react";
@@ -99,12 +100,7 @@ interface ManageData {
     notes: string | null;
     priceCents: number | null;
   };
-  guest: {
-    firstName: string;
-    lastName: string;
-    email: string;
-    phone: string | null;
-  } | null;
+  guest: { firstName: string } | null;
   table?: { name: string } | null;
   /** The guest may still cancel online (the server decides, see cancelRefusal). */
   canCancel?: boolean;
@@ -217,7 +213,6 @@ const STRINGS = {
       hours && hours > 0
         ? `Eine Stornierung ist online nur bis ${hours} ${hours === 1 ? "Stunde" : "Stunden"} vor dem Termin möglich. Bitte rufen Sie das Restaurant an.`
         : "Eine Stornierung ist online nicht mehr möglich. Bitte rufen Sie das Restaurant an.",
-    contact: "Kontaktdaten",
     restaurant: "Restaurant",
     moreDetails: "Weitere Angaben",
     status: {
@@ -273,7 +268,6 @@ const STRINGS = {
       hours && hours > 0
         ? `Online cancellation is only possible up to ${hours} ${hours === 1 ? "hour" : "hours"} before the start. Please call the restaurant.`
         : "Online cancellation is no longer possible. Please call the restaurant.",
-    contact: "Contact details",
     restaurant: "Restaurant",
     moreDetails: "Additional details",
     status: {
@@ -536,6 +530,9 @@ export function ManageClient({ slug, kind, token, lang, linkLang, restaurant }: 
               value={view.subject.value}
             />
           )}
+          {guest?.firstName && (
+            <DetailRow icon={<User className="w-5 h-5" />} label={t.summaryName} value={guest.firstName} />
+          )}
           <DetailRow
             icon={<CalendarDays className="w-5 h-5" />}
             label={t.summaryDate}
@@ -594,33 +591,6 @@ export function ManageClient({ slug, kind, token, lang, linkLang, restaurant }: 
           )}
         </div>
       </div>
-
-      {/* Guest */}
-      {guest && (
-      <div className={`${cardClass} mb-4`} style={cardStyle}>
-        <h3 className="text-sm font-semibold text-[var(--color-on-surface)] mb-4">{s.contact}</h3>
-        <div className="space-y-2 text-sm">
-          <div className="flex justify-between gap-4">
-            <span className="flex-shrink-0 whitespace-nowrap text-[var(--color-on-surface-variant)]">{t.summaryName}</span>
-            <span className="min-w-0 font-medium text-[var(--color-on-surface)] text-right [overflow-wrap:anywhere]">
-              {guest.firstName} {guest.lastName}
-            </span>
-          </div>
-          <div className="flex justify-between gap-4">
-            <span className="flex-shrink-0 whitespace-nowrap text-[var(--color-on-surface-variant)]">{t.summaryEmail}</span>
-            <span className="min-w-0 font-medium text-[var(--color-on-surface)] text-right [overflow-wrap:anywhere]">
-              {guest.email}
-            </span>
-          </div>
-          {guest.phone && (
-            <div className="flex justify-between gap-4">
-              <span className="flex-shrink-0 whitespace-nowrap text-[var(--color-on-surface-variant)]">{t.summaryPhone}</span>
-              <span className="min-w-0 font-medium text-[var(--color-on-surface)] text-right [overflow-wrap:anywhere]">{guest.phone}</span>
-            </div>
-          )}
-        </div>
-      </div>
-      )}
 
       {/* Restaurant */}
       {(restaurant.name || restaurantAddress || restaurant.phone) && (

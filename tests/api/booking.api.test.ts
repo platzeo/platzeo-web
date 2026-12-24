@@ -83,7 +83,8 @@ describe("guest booking through the public API", () => {
     const token = new URL(manageUrl).searchParams.get("token")!;
     const details = await tenantRequest(slug, `/api/booking/${slug}/manage?token=${encodeURIComponent(token)}`);
     expect(details.status, details.body).toBe(200);
-    expect(details.body).toContain("Jonas");
+    // The first name and nothing else of the guest: a link gets passed on.
+    expect(details.json<{ guest: unknown }>().guest).toEqual({ firstName: "Jonas" });
   });
 
   it("gives the second party at the same time the next table and refuses when none is left", async () => {

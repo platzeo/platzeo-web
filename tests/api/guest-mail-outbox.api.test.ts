@@ -7,7 +7,7 @@
  * there, the code runs in this process on a clock that is a day ahead, so
  * the test server leaves the rows alone. What staff do goes over HTTP.
  */
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import "../helpers/billing";
 import { addDaysStr, dateStrInTz, zonedDateTime } from "@/lib/dates";
@@ -294,6 +294,50 @@ describe("a booking that is deleted while its cancellation waits", () => {
     await drain();
     expect(smtp.mailsTo(email)).toEqual([]);
     expect(await auditOf(home.restaurant.id, "resource.booking.mail_failed")).toEqual([]);
+  });
+});
+
+describe("a booking that is deleted while its first mail is being built", () => {
+  it("the guest hears of the end at once, not after the pause of a mail that failed", async () => {
+    const { row, email } = await reservationOf();
+    const [resource] = await db.insert(schema.resources).values({ restaurantId: home.restaurant.id, name: "Tennisplatz" }).returning();
+    const startsAt = zonedDateTime(DATE, "15:00");
+    const [booking] = await db
+      .insert(schema.resourceBookings)
+      .values({
+        restaurantId: home.restaurant.id,
+        resourceId: resource.id,
+        guestId: row.guestId,
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + 60 * MINUTE),
+        status: "pending",
+      })
+      .returning();
+    const [guest] = await db.select().from(schema.guests).where(eq(schema.guests.id, row.guestId));
+    await queue.queueActivityMail(appDb, "activity.received", booking);
+
+    let sending: Promise<unknown> | undefined;
+    await db.transaction(async (tx) => {
+      await tx.delete(schema.resources).where(eq(schema.resources.id, resource.id));
+      await queue.queueActivityMail(tx as never, "activity.removed", booking, {
+        declined: true,
+        snapshot: queue.activitySnapshot(guest, resource.name, booking),
+      });
+      // The mail still sees the booking and waits for this change with its link.
+      sending = drain();
+      await vi.waitFor(
+        async () => {
+          const [{ n }] = await appDb.execute<{ n: number }>(sql`
+            SELECT count(*)::int AS n FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'
+              AND query LIKE 'insert into "resource_booking_manage_tokens"%'`);
+          expect(n).toBe(1);
+        },
+        { timeout: 10_000, interval: 20 },
+      );
+    });
+    await sending;
+    expect(smtp.mailsTo(email).map((m) => m.subject)).toEqual(["Ihre Anfrage konnte nicht bestätigt werden – Tennisplatz"]);
   });
 });
 

@@ -24,6 +24,7 @@ export const SETTINGS_SECTIONS = [
   { id: "apikeys", label: "API-Schlüssel", href: "/admin/settings/api-keys" },
   // The page is "Verbundene Anwendungen"; the column is too narrow for that.
   { id: "connectedapps", label: "Anwendungen", href: "/admin/settings/connected-apps" },
+  { id: "import", label: "Datenimport" },
   { id: "export", label: "Datenexport" },
   { id: "account", label: "Mein Konto" },
 ] as const;

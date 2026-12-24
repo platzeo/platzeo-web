@@ -45,7 +45,9 @@ import {
 } from "@/lib/db/schema";
 import { DEFAULT_TIMEZONE } from "@/lib/dates";
 import { displayEmail } from "@/lib/guest-placeholder";
-import { csvCell, germanDateTime, germanDay } from "@/app/api/admin/guests/_lib/export-format";
+import { germanDateTime } from "@/app/api/admin/guests/_lib/export-format";
+import { csvText } from "./csv";
+import { reservationRows } from "./reservations-csv";
 import type { ZipEntry } from "@/lib/zip";
 
 /** Field names that never leave the database in an export. */
@@ -148,73 +150,15 @@ export async function loadRestaurantExport(restaurantId: string) {
   };
 }
 
-const RESERVATION_STATUS: Record<string, string> = {
-  pending: "Anfrage",
-  confirmed: "Bestätigt",
-  seated: "Am Tisch",
-  completed: "Abgeschlossen",
-  cancelled: "Storniert",
-  no_show: "Nicht erschienen",
-};
-const SOURCE: Record<string, string> = {
-  online: "Online",
-  phone: "Telefon",
-  walkin: "Walk-in",
-  google: "Google",
-  api: "API",
-};
-
-const csv = (rows: unknown[][]) =>
-  `﻿${rows.map((r) => r.map((v) => csvCell(v as string | number | null | undefined)).join(";")).join("\r\n")}\r\n`;
-
 function reservationsCsv(data: RestaurantExport, tz: string): string {
   const guestById = new Map(data.guests.map((g) => [g.id, g]));
-  const tableName = new Map(data.tables.map((t) => [t.id, t.name]));
-  const header = [
-    "Datum",
-    "Uhrzeit",
-    "Personen",
-    "Dauer (Minuten)",
-    "Status",
-    "Tisch",
-    "Vorname",
-    "Nachname",
-    "E-Mail",
-    "Telefon",
-    "Anlass",
-    "Notizen",
-    "Zusatzangaben",
-    "Kanal",
-    "Angelegt am",
-    "Reservierungs-ID",
-    "Gast-ID",
-  ];
-  const rows = data.reservations.map((r) => {
-    const g = guestById.get(r.guestId);
-    const tableIds = [r.tableId, ...((r.combinedTableIds as string[] | null) ?? [])].filter(
-      (id, i, all): id is string => !!id && all.indexOf(id) === i,
-    );
-    return [
-      germanDay(r.date),
-      r.time.slice(0, 5),
-      r.partySize,
-      r.durationMinutes,
-      RESERVATION_STATUS[r.status] ?? r.status,
-      tableIds.map((id) => tableName.get(id) ?? "").filter(Boolean).join(" + "),
-      g?.firstName ?? "",
-      g?.lastName ?? "",
-      displayEmail(g?.email),
-      g?.phone ?? "",
-      r.occasion ?? "",
-      r.notes ?? "",
-      (r.customFields ?? []).map((f) => `${f.label}: ${f.value}`).join(" | "),
-      SOURCE[r.source] ?? r.source,
-      germanDateTime(r.createdAt, tz),
-      r.id,
-      r.guestId,
-    ];
-  });
-  return csv([header, ...rows]);
+  return csvText(
+    reservationRows(
+      data.reservations.map((r) => ({ reservation: r, guest: guestById.get(r.guestId) })),
+      new Map(data.tables.map((t) => [t.id, t.name])),
+      tz,
+    ),
+  );
 }
 
 function guestsCsv(data: RestaurantExport, tz: string): string {
@@ -246,7 +190,7 @@ function guestsCsv(data: RestaurantExport, tz: string): string {
     germanDateTime(g.updatedAt, tz),
     g.id,
   ]);
-  return csv([header, ...rows]);
+  return csvText([header, ...rows]);
 }
 
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;

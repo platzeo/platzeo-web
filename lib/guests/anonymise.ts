@@ -55,6 +55,7 @@ import {
 } from "@/lib/guest-placeholder";
 import { detachGuestReservations } from "@/lib/reservation-change";
 import { entriesOfDeletedBookings } from "./deleted-bookings";
+import { mergedInto } from "./merge";
 import { signupsOfGuest } from "./signups";
 
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -97,6 +98,8 @@ export async function anonymiseGuest(
   now: Date = new Date(),
 ): Promise<AnonymisedCounts> {
   const restaurantId = guest.restaurantId;
+  // Records that were merged into this one are the same person.
+  const guestIds = [guest.id, ...(await mergedInto(tx, guest.id))];
 
   // ── The stand-in row ───────────────────────────────────────────
   await tx
@@ -183,7 +186,7 @@ export async function anonymiseGuest(
       eq(guestMailOutbox.status, "pending"),
       or(
         mailed.length > 0 ? inArray(guestMailOutbox.entityId, mailed) : undefined,
-        sql`${guestMailOutbox.payload} #>> '{snapshot,guestId}' = ${guest.id}`,
+        inArray(sql`${guestMailOutbox.payload} #>> '{snapshot,guestId}'`, guestIds),
         isPlaceholderEmail(guest.email)
           ? undefined
           : sql`lower(${guestMailOutbox.payload} #>> '{snapshot,email}') = ${guest.email.toLowerCase()}`,
@@ -204,22 +207,24 @@ export async function anonymiseGuest(
       and(
         eq(auditLog.restaurantId, restaurantId),
         or(
-          named("guest", [guest.id]),
+          named("guest", guestIds),
           named("reservation", reservationIds),
           named("loyalty_card", cardIds),
           named("resource_booking", bookingIds),
           named("event_signup", signupIds),
-          and(eq(auditLog.actorKind, "guest"), eq(auditLog.actorId, guest.id)),
+          and(eq(auditLog.actorKind, "guest"), inArray(auditLog.actorId, guestIds)),
           // Bookings that staff deleted before: nothing links them to the
           // guest any more but the log itself.
-          inArray(auditLog.id, await entriesOfDeletedBookings(tx, guest)),
+          inArray(auditLog.id, await entriesOfDeletedBookings(tx, guest, guestIds)),
         ),
       ),
     )
     .returning({ id: auditLog.id });
 
   // ── Webhook delivery log: payloads that name the guest ─────────
-  const mentions = [sql`strpos(${webhookDeliveries.requestBody}, ${guest.id}) > 0`];
+  // Every payload has the guest's id, so what was sent about a record that
+  // was merged into this one is found by that, whatever address it had.
+  const mentions = guestIds.map((id) => sql`strpos(${webhookDeliveries.requestBody}, ${id}) > 0`);
   if (!isPlaceholderEmail(guest.email)) {
     mentions.push(sql`strpos(lower(${webhookDeliveries.requestBody}), ${guest.email.toLowerCase()}) > 0`);
   }
@@ -238,7 +243,7 @@ export async function anonymiseGuest(
 
   // Deliveries that still wait for a retry hold the same payload and would
   // send it after the guest is gone: they are removed, unsent.
-  const waiting = [sql`strpos(${webhookOutbox.body}, ${guest.id}) > 0`];
+  const waiting = guestIds.map((id) => sql`strpos(${webhookOutbox.body}, ${id}) > 0`);
   if (!isPlaceholderEmail(guest.email)) {
     waiting.push(sql`strpos(lower(${webhookOutbox.body}), ${guest.email.toLowerCase()}) > 0`);
   }

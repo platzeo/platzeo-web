@@ -255,6 +255,37 @@ Der Schalter gilt für Tischreservierungen. Anmeldungen zu Veranstaltungen und B
 Jedes neue Restaurant startet mit ausgeschalteter Buchungsseite: nach der Registrierung genauso wie ein Restaurant, das Sie später zu Ihrer Organisation hinzufügen. Einschalten lässt sie sich erst, wenn Öffnungszeiten, mindestens ein Tisch und ein Impressum eingetragen sind (ein eigener Link oder die Angaben für das Impressum von Platzeo, siehe [Account anlegen](/dokumentation/account-anlegen)). Fehlt etwas davon, nennt platzeo es und lässt die Seite ausgeschaltet. Außerdem muss, wer sie einschaltet, seine E-Mail-Adresse bestätigt haben. Das gilt bei jedem Einschalten, auch nach einer Pause.`,
       },
       {
+        slug: "umzug",
+        title: "Umzug aus einem anderen System",
+        summary:
+          "Gäste und kommende Reservierungen aus einer Excel- oder CSV-Datei übernehmen.",
+        body: `# Umzug aus einem anderen System
+
+Mit einem Export aus Ihrem bisherigen System oder einer eigenen Liste übernehmen Sie Gäste und kommende Reservierungen in wenigen Minuten. Den Import finden Inhaber und Manager unter **Einstellungen → Datenimport**.
+
+## So geht es
+
+1. Exportieren Sie in Ihrem bisherigen System die Gäste oder die Reservierungen als Excel-Datei (.xlsx) oder CSV.
+2. Wählen Sie die Datei aus. platzeo erkennt die Spalten an ihren Namen. Was nicht stimmt, ordnen Sie von Hand zu.
+3. Klicken Sie auf *Prüfen*. Sie sehen, wie viele Gäste und Reservierungen dazukommen und welche Zeilen einen Fehler haben. Diese Zeilen werden ausgelassen, Sie können sie mit dem Grund herunterladen und verbessern.
+4. Klicken Sie auf *Importieren*.
+
+Für Gäste und Reservierungen nehmen Sie am besten zwei Dateien, zuerst die Gäste.
+
+## Was dabei passiert
+
+- Ihre Gäste bekommen keine E-Mail, auch keine Erinnerung am Tag vor dem Besuch.
+- Gäste, die es schon gibt, erkennt platzeo an der E-Mail-Adresse oder an Telefonnummer und Namen. Vorhandene Daten werden nicht überschrieben, nur ergänzt.
+- Reservierungen bekommen den besten freien Tisch. Ist keiner frei, stehen sie ohne Tisch in der Liste.
+- Vergangene Reservierungen werden nicht übernommen.
+- Eine Newsletter-Einwilligung übernimmt platzeo nur mit dem Datum, an dem der Gast zugestimmt hat.
+- Importierte Reservierungen zählen nicht gegen Ihr Kontingent.
+
+## Rückgängig machen
+
+Sieben Tage lang machen Sie einen Import mit *Rückgängig machen* als Ganzes ungeschehen. Was seitdem geändert wurde, bleibt.`,
+      },
+      {
         slug: "ki-assistent",
         title: "Mit einem KI-Assistenten einrichten (MCP)",
         summary:
@@ -377,6 +408,10 @@ Die Reservierung wird als *Bestätigt* angelegt. Im Feld *Status* können Sie st
 
 Für Gäste ohne Reservierung öffnet die Schaltfläche *Walk-in* den Dialog *Walk-in platzieren*: Personenzahl und Uhrzeit wählen, einen freien Tisch auswählen, fertig. Der Gast gilt sofort als *Am Tisch*, der Tisch als besetzt. Eine E-Mail wird nicht verschickt.
 
+## Tagesplan und Export
+
+In der Reservierungsliste und im Kalender druckt *Tagesplan drucken* alle Reservierungen eines Tages mit Tisch, Telefon und Notizen auf ein Blatt. *Exportieren* in der Liste lädt die Reservierungen eines Zeitraums als CSV-Datei herunter, mit den Filtern, die gerade gesetzt sind.
+
 ## Hinweise beim Eintragen
 
 Liegt der Termin an einem Ruhetag, außerhalb der Öffnungszeiten, über einer Grenze für Online-Buchungen oder in der Vergangenheit, zeigt das Formular einen Hinweis. Anlegen können Sie die Reservierung trotzdem.
@@ -404,6 +439,10 @@ platzeo.de legt zu jeder Reservierung mit einem Namen ein Gästeprofil an. Ist d
 ## Gäste finden
 
 Unter **Gäste** suchen Sie nach Name, E-Mail oder Telefon. Die Filter *Stammgäste*, *Treueprogramm* und *No-Shows* grenzen die Liste ein. Ein Klick auf einen Gast öffnet sein Profil. Dort ändern Sie auch Name, Kontaktdaten und Notizen.
+
+## Doppelte Gäste
+
+Hat jemand mit einer zweiten Adresse reserviert, zeigt das Profil ihn unter *Mögliche Duplikate*. Inhaber und Manager vergleichen beide und führen sie zusammen. Das gewählte Profil übernimmt Reservierungen, Treuekarte, Notizen und No-Shows des anderen. Das lässt sich nicht rückgängig machen.
 
 ## DSGVO und Löschung
 
@@ -1413,8 +1452,8 @@ Ein *Organisationsinhaber* hat in allen Restaurants der Organisation die Rechte 
 - **Plattform-Support** – Mitarbeiter von platzeo.de, die alles sehen und ein Restaurant nur lesend öffnen können.
 - **Organisationsinhaber** – alle Restaurants der eigenen Organisation mit den Rechten eines Inhabers, dazu Abrechnung und Nutzer.
 - **Inhaber** – alle Rechte in einem Restaurant, einschließlich Abrechnung, Team und Rollen.
-- **Manager** – führt den Betrieb und richtet das Restaurant ein, einschließlich Webhooks, API-Schlüsseln und verbundenen Anwendungen. Keine Abrechnung, keine eigenen Rollen, kein Aktivitätsprotokoll. Gäste löschen kann nur der Inhaber.
-- **Empfang** – Reservierungen, Gäste, Tischstatus und Treuekarten im Tagesgeschäft, keine Einrichtung. Websites und andere Anwendungen verbinden Inhaber und Manager.
+- **Manager** – führt den Betrieb und richtet das Restaurant ein, einschließlich Webhooks, API-Schlüsseln und verbundenen Anwendungen. Keine Abrechnung, keine eigenen Rollen, kein Aktivitätsprotokoll. Gäste importieren und zusammenführen ja, löschen kann sie nur der Inhaber.
+- **Empfang** – Reservierungen, Gäste, Tagesplan zum Drucken, Tischstatus und Treuekarten im Tagesgeschäft, keine Einrichtung. Websites und andere Anwendungen verbinden Inhaber und Manager.
 - **Buchhaltung** – sieht Abrechnung, Rechnungen und Auswertungen. Ändert nichts.
 - **Service** – sieht den Tagesplan, ändert Reservierungs- und Tischstatus, stempelt Treuekarten.
 - **Nur ansehen** – sieht den Tagesplan und die Tische, zum Beispiel in der Küche.

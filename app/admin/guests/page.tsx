@@ -23,10 +23,12 @@ import { api, ApiError } from "@/lib/api";
 import type { GuestDetail, GuestListItem } from "@/lib/api-types";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { displayEmail } from "@/lib/guest-placeholder";
+import { saveFile } from "@/lib/save-file";
 import { matchesSearch, parseSearch } from "@/lib/search";
 import { useAdminStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import type { ReservationStatus } from "@/lib/types";
+import { Duplicates } from "./duplicates";
 
 // A guest of the list and the profile that opens next to it, as the server sends them.
 type GuestRow = GuestListItem;
@@ -90,6 +92,9 @@ const LOYALTY_STATUS: Record<string, { label: string; color: string }> = {
   blocked: { label: "Gesperrt", color: "var(--color-error)" },
   expired: { label: "Abgelaufen", color: "var(--color-outline)" },
 };
+
+/** Rows the list draws at first and with every "show more": an import can bring 20,000 guests. */
+const LIST_PAGE = 200;
 
 /** How many reservations the drawer shows before "show all". */
 const HISTORY_PREVIEW = 8;
@@ -228,7 +233,11 @@ function NewsletterConsent({
       <div className="min-w-0">
         <p>Newsletter abonniert{moment ? ` am ${moment}` : ""}</p>
         <p className="text-xs text-[var(--color-on-surface-variant)] break-words">
-          {text ? `Zugestimmt mit dem Satz: „${text}“` : "Wann und mit welchem Satz zugestimmt wurde, ist nicht erfasst."}
+          {text
+            ? `Zugestimmt mit dem Satz: „${text}“`
+            : at
+              ? "Mit welchem Satz zugestimmt wurde, ist nicht erfasst."
+              : "Wann und mit welchem Satz zugestimmt wurde, ist nicht erfasst."}
         </p>
         {onWithdraw &&
           (asking ? (
@@ -290,18 +299,6 @@ function Stat({ value, label, alert }: { value: React.ReactNode; label: string; 
   );
 }
 
-/** Hands a file from the server to the browser's download. */
-function saveFile(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
-
 // Inputs and buttons are 44 px high where fingers are used; with a mouse the
 // toolbar stays compact. 16 px text keeps iOS from zooming into a field.
 const TOUCH_FIELD = "h-11 text-base pointer-fine:text-sm";
@@ -314,6 +311,7 @@ export default function GuestsPage() {
   const canUpdate = can("guests.update");
   const canExport = can("guests.export");
   const canDelete = can("guests.delete");
+  const canManage = can("guests.manage");
 
   const [guests, setGuests] = useState<GuestRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -323,6 +321,7 @@ export default function GuestsPage() {
   const [sortKey, setSortKey] = useState<SortKey>("name");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
   const [filter, setFilter] = useState<Filter>("all");
+  const [listLength, setListLength] = useState(LIST_PAGE);
 
   // Detail drawer
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -412,7 +411,8 @@ export default function GuestsPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedId]);
+    // `reloadKey`: a merge changed the guest that is open.
+  }, [selectedId, reloadKey]);
 
   const filtered = useMemo(() => {
     let list = guests;
@@ -734,7 +734,7 @@ export default function GuestsPage() {
                   )}
                 </div>
               ) : (
-                filtered.map((guest) => {
+                filtered.slice(0, listLength).map((guest) => {
                   const progress = loyaltyProgress(guest.loyaltyCard);
                   const email = displayEmail(guest.email);
                   const name = fullName(guest);
@@ -853,6 +853,11 @@ export default function GuestsPage() {
               )}
             </div>
 
+            {filtered.length > listLength && (
+              <Button variant="secondary" className="self-center h-11" onClick={() => setListLength((n) => n + LIST_PAGE)}>
+                Weitere Gäste anzeigen
+              </Button>
+            )}
             <p className="text-xs text-[var(--color-on-surface-variant)]" aria-live="polite">
               {narrowed
                 ? `${filtered.length} von ${guests.length} ${guests.length === 1 ? "Gast" : "Gästen"}`
@@ -1009,6 +1014,29 @@ export default function GuestsPage() {
                   Sie können Gästedaten ansehen, aber nicht ändern.
                 </p>
               </div>
+            )}
+
+            {/* Not over unsaved changes: the profile loads again after a merge. */}
+            {canManage && !editDirty && (
+              <Duplicates
+                key={`${detail.id}-${reloadKey}`}
+                self={{
+                  id: detail.id,
+                  firstName: detail.firstName,
+                  lastName: detail.lastName,
+                  email: displayEmail(detail.email),
+                  phone: detail.phone ?? "",
+                  notes: detail.notes ?? "",
+                  noShowCount: detail.noShowCount,
+                  reservationCount: detail.reservations.length,
+                  hasCard: !!detail.loyaltyCard,
+                }}
+                onMerged={(keptId) => {
+                  setReloadKey((k) => k + 1);
+                  setSelectedId(keptId);
+                  showNotice({ text: "Gäste zusammengeführt" });
+                }}
+              />
             )}
 
             {/* Stats */}

@@ -87,12 +87,33 @@ export function phoneOnlyGuestEmail(
   if (trimmed.startsWith("+")) digits = `00${digits}`;
   if (digits.startsWith("0049")) digits = `0${digits.slice(4)}`;
   if (digits.length < 5) return null;
-  const name = `${lastName} ${firstName}`
-    .toLowerCase()
+  return `tel-${digits.slice(0, 20)}-${nameKey(firstName, lastName)}@${PLACEHOLDER_EMAIL_DOMAIN}`;
+}
+
+/**
+ * A name as part of such an address: "meier-anna". A name in another script
+ * (Иван Петров) has nothing left in Latin letters and gets a short hash, so
+ * two different names never become one guest.
+ */
+export function nameKey(firstName: string, lastName: string): string {
+  const full = `${lastName} ${firstName}`.toLowerCase();
+  const latin = full
     .replace(/ß/g, "ss")
     .normalize("NFD")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 60);
-  return `tel-${digits.slice(0, 20)}-${name || "gast"}@${PLACEHOLDER_EMAIL_DOMAIN}`;
+  const otherScript = /[^\P{L}\p{Script=Latin}]/u.test(full);
+  return [latin, otherScript ? shortHash(full.normalize("NFC").replace(/\s+/g, " ").trim()) : ""].filter(Boolean).join("-") || "gast";
+}
+
+/** FNV-1a twice with different starts: enough to tell names apart, no secret. */
+function shortHash(text: string): string {
+  let a = 0x811c9dc5;
+  let b = 0x9e3779b9;
+  for (let i = 0; i < text.length; i++) {
+    a = Math.imul(a ^ text.charCodeAt(i), 0x01000193);
+    b = Math.imul(b ^ text.charCodeAt(i), 0x01000193);
+  }
+  return (a >>> 0).toString(36) + (b >>> 0).toString(36);
 }

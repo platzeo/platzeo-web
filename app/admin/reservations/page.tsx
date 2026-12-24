@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, Loader2, X } from "lucide-react";
 import { AdminHeader, QuickAddButton, QuickWalkInButton } from "@/components/admin/header";
 import { CalendarPicker } from "@/components/admin/calendar-picker";
+import { ExportReservations } from "@/components/admin/export-reservations";
+import { PrintDay } from "@/components/admin/print-day";
 import { Button } from "@/components/ui/button";
 import { StatusRibbon } from "@/components/ui/status-ribbon";
 import { useAdminStore, mapApiReservation } from "@/lib/store";
@@ -262,7 +264,7 @@ export default function ReservationsPage() {
         {/* ── Right: Filters + Reservation list. This column scrolls. ───────────── */}
         <main className="flex-1 min-h-0 min-w-0 px-4 sm:px-8 py-4 sm:py-6 flex flex-col gap-4 sm:gap-5 overflow-y-auto overscroll-contain @container">
           {/* Date label + loading */}
-          <div className="flex items-center gap-2 flex-shrink-0">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 flex-shrink-0">
             <h2 className="font-display text-sm font-semibold text-[var(--color-on-surface)]">
               {searchingAllDays
                 ? "Suche in allen Tagen"
@@ -273,6 +275,17 @@ export default function ReservationsPage() {
             {busy && (
               <Loader2 className="w-4 h-4 animate-spin text-[var(--color-outline)]" aria-label="Lädt" />
             )}
+            <div className="flex flex-wrap items-center gap-1 ml-auto -mr-3">
+              {!acrossDays && <PrintDay date={selectedDate} />}
+              {can("guests.export") && canSeeOtherDays && (
+                <ExportReservations
+                  day={selectedDate}
+                  status={filterStatus === "all" ? null : filterStatus}
+                  statusLabel={filterStatus === "all" ? null : statusFilterLabel[filterStatus]}
+                  search={search.trim()}
+                />
+              )}
+            </div>
           </div>
 
           {/* Mobile date picker */}

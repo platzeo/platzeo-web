@@ -41,7 +41,7 @@ const ROLES: Array<{
     // Both hold `settings.profile` (the notification mails) and
     // `integrations.oauth.authorize` (connected applications). Only the
     // owner holds `settings.export`, the data export (S3PR-05).
-    settings: ["Profil", "Öffnungszeiten", "Buchungseinstellungen", "Benachrichtigungen", "Tische & Raumplan", "Team", "Rollen", "API-Schlüssel", "Anwendungen", "Datenexport", "Mein Konto"],
+    settings: ["Profil", "Öffnungszeiten", "Buchungseinstellungen", "Benachrichtigungen", "Tische & Raumplan", "Team", "Rollen", "API-Schlüssel", "Anwendungen", "Datenimport", "Datenexport", "Mein Konto"],
   },
   {
     role: "manager",
@@ -50,7 +50,7 @@ const ROLES: Array<{
     home: "/admin/dashboard",
     // Both hold `settings.profile` (the notification mails) and
     // `integrations.oauth.authorize` (connected applications).
-    settings: ["Profil", "Öffnungszeiten", "Buchungseinstellungen", "Benachrichtigungen", "Tische & Raumplan", "Team", "Rollen", "API-Schlüssel", "Anwendungen", "Mein Konto"],
+    settings: ["Profil", "Öffnungszeiten", "Buchungseinstellungen", "Benachrichtigungen", "Tische & Raumplan", "Team", "Rollen", "API-Schlüssel", "Anwendungen", "Datenimport", "Mein Konto"],
   },
   {
     role: "host",

@@ -7,6 +7,7 @@ import { drainGuestMail } from "@/lib/events/mail/guest-drain";
 import { drainPushOutbox } from "@/lib/events/push/drain";
 import { pruneEvents } from "@/lib/events/retention";
 import { runGuestRetention } from "@/lib/guests/retention";
+import { pruneImports, resumeImports } from "@/lib/import/job";
 import { pruneIdempotencyKeys } from "@/lib/loyalty/idempotency";
 import { drainWebhookOutbox, pruneWebhooks } from "@/lib/webhooks";
 
@@ -25,8 +26,9 @@ import { drainWebhookOutbox, pruneWebhooks } from "@/lib/webhooks";
  *    morning the summary of the day for the restaurants that asked for one
  *    (lib/events/mail/drain.ts).
  *  - `guestMail`: mails to guests (lib/events/mail/guest-drain.ts).
- * The last three run next to each other: a webhook receiver that is slow
- * holds up no mail.
+ *  - An import whose process is gone goes on (lib/import/job.ts).
+ * All but the first run next to each other: a webhook receiver that is slow
+ * or a long import holds up no mail.
  *
  * prune (nightly): anonymises guests 36 months after their last visit or
  * booking (lib/guests/retention.ts) and deletes what is past its retention:
@@ -34,8 +36,9 @@ import { drainWebhookOutbox, pruneWebhooks } from "@/lib/webhooks";
  * webhook deliveries (lib/webhooks.ts), rate-limit windows that ended
  * (lib/api-rate-limit.ts), loyalty idempotency keys
  * (lib/loyalty/idempotency.ts), used-up links, sessions and requests of
- * accounts (lib/account-retention.ts) and the booking form's usage
- * statistics (lib/analytics/booking-events-retention.ts). A count of null
+ * accounts (lib/account-retention.ts), the booking form's usage statistics
+ * (lib/analytics/booking-events-retention.ts) and files of imports
+ * (lib/import/job.ts). A count of null
  * means that table could not be pruned this time; the others still were.
  *
  * Both are safe to call as often as you like.
@@ -59,6 +62,7 @@ async function push() {
     drainGuestMail(),
     drainWebhookOutbox(),
     drainRestaurantMail({ summaries: true }),
+    attempt("imports", () => resumeImports()),
   ]);
   return { job: "push", ...report, webhooks, mail, guestMail };
 }
@@ -78,6 +82,7 @@ async function prune() {
     idempotencyKeys: await attempt("idempotency keys", () => pruneIdempotencyKeys()),
     accountTokens: await attempt("account tokens", () => pruneAccountTokens()),
     bookingEvents: await attempt("booking events", () => pruneBookingEvents()),
+    imports: await attempt("imports", () => pruneImports()),
   };
 }
 
@@ -86,7 +91,7 @@ async function attempt<T>(what: string, run: () => Promise<T>): Promise<T | null
   try {
     return await run();
   } catch (err) {
-    console.error(`[cron/events] could not prune ${what}:`, err);
+    console.error(`[cron/events] ${what} failed:`, err);
     return null;
   }
 }

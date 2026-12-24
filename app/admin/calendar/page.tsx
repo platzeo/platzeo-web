@@ -7,6 +7,7 @@ import { DayCalendar } from "@/components/admin/day-calendar";
 import { MonthCalendar } from "@/components/admin/month-calendar";
 import { OccupancyCalendar } from "@/components/admin/occupancy-calendar";
 import { ClosuresLoadHint, ClosuresProvider, Segmented } from "@/components/admin/calendar-parts";
+import { PrintDay } from "@/components/admin/print-day";
 import { useAccess } from "@/components/access-provider";
 import { todayAsLocalDate } from "@/lib/dates";
 import { useAdminStore } from "@/lib/store";
@@ -78,6 +79,7 @@ export default function CalendarPage() {
             </p>
           )}
           <ClosuresLoadHint />
+          {viewedDay && <PrintDay date={viewedDay} className="max-sm:hidden sm:ml-auto" />}
         </div>
         <div role="tabpanel" aria-label={VIEWS.find((v) => v.value === view)?.label} className="flex-1 min-h-0 flex flex-col">
           {view === "day" && (

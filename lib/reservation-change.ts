@@ -495,3 +495,20 @@ export async function detachGuestReservations(
     .returning({ id: reservations.id });
   return rows.map((r) => r.id);
 }
+
+/**
+ * Two records of one guest become one (lib/guests/merge.ts): the
+ * reservations of the second go to the first. Nothing else about them
+ * changes. The caller has locked both guests. Returns the ids.
+ */
+export async function handOverReservations(
+  tx: Tx,
+  input: { restaurantId: string; fromGuestId: string; toGuestId: string; now: Date },
+): Promise<string[]> {
+  const rows = await tx
+    .update(reservations)
+    .set({ guestId: input.toGuestId, updatedAt: input.now })
+    .where(and(eq(reservations.guestId, input.fromGuestId), eq(reservations.restaurantId, input.restaurantId)))
+    .returning({ id: reservations.id });
+  return rows.map((r) => r.id);
+}

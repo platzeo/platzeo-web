@@ -114,6 +114,7 @@ export const ACTIONS = {
   "reservation.expired": a("reservations", "Reservierung verfallen", "reservation"),
   "reservation.mail_failed": a("reservations", "E-Mail an den Gast nicht zugestellt", "reservation"),
   "reservation.mail_resent": a("reservations", "E-Mail an den Gast erneut gesendet", "reservation"),
+  "reservation.exported": a("reservations", "Reservierungen exportiert"),
 
   // Tables, areas, tags, floor plan
   "table.created": a("tables", "Tisch angelegt", "table"),
@@ -132,6 +133,9 @@ export const ACTIONS = {
   // Guests
   "guest.updated": a("guests", "Gast geändert", "guest"),
   "guest.exported": a("guests", "Gästedaten exportiert"),
+  "guest.merged": a("guests", "Gäste zusammengeführt", "guest"),
+  "guest.imported": a("guests", "Daten importiert", "guest"),
+  "guest.import_undone": a("guests", "Import rückgängig gemacht", "guest"),
   "guest.deleted": a("guests", "Gast gelöscht (Daten anonymisiert)", "guest"),
   "guest.retention": a("guests", "Gästedaten nach Ablauf der Aufbewahrungsfrist anonymisiert"),
 

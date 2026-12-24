@@ -835,6 +835,11 @@ describe("the pipeline itself, called in the test process", () => {
     const NOT_LOGGED = new Set([
       "POST /api/admin/loyalty/cards/[id]/resend-email", // sends a mail, changes nothing
       "POST /api/admin/loyalty/scan", // looks a card up
+      "POST /api/admin/import", // a file waits, nothing is imported yet
+      "DELETE /api/admin/import/[id]", // throws that file away
+      "POST /api/admin/import/[id]/check", // says what the import would do
+      "POST /api/admin/import/[id]/start", // the job records it with its numbers (lib/import/job.ts)
+      "POST /api/admin/guests/[id]/merge", // recorded in lib/guests/merge.ts
       "POST /api/admin/me/restaurant", // switches the caller's own active restaurant
       "POST /api/admin/webhooks/[id]/test", // sends a test request, changes nothing
       "POST /api/admin/events/image", // stores a picture; the event that takes it is logged when it is saved

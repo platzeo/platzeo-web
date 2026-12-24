@@ -73,7 +73,7 @@ test("a guest books a table on the restaurant's own site and gets a working mana
   const mail = await waitForMail({ to: email, subject: "Reservierung bestätigt" });
   expect(mail.subject).toContain("Wirtshaus am Markt");
   await page.goto(toTestUrl(mailLink(mail, "/manage?token=")));
-  await expect(page.getByText("Jonas Becker")).toBeVisible();
+  await expect(page.getByText("Jonas", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Reservierung stornieren" })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
@@ -155,7 +155,7 @@ test("the manage page shows the time without seconds", async ({ page }) => {
   expect(res.status).toBe(201);
   const mail = await waitForMail({ to: email, subject: "Reservierung bestätigt" });
   await page.goto(toTestUrl(mailLink(mail, "/manage?token=")));
-  await expect(page.getByText("Jonas Becker")).toBeVisible();
+  await expect(page.getByText("Jonas", { exact: true })).toBeVisible();
   await expect(page.getByText("18:00 Uhr", { exact: true })).toBeVisible({ timeout: 3000 });
 });
 

@@ -102,6 +102,8 @@ export const PERMISSIONS = {
   // Requests under data protection law (access, erasure). People only: no
   // device, API key or OAuth client ever holds them.
   "guests.export": def("restaurant", "guests", "read", "Gästedaten exportieren"),
+  // Changes many guests at once: people only as well.
+  "guests.manage": def("restaurant", "guests", "write", "Gäste importieren und zusammenführen"),
   "guests.delete": def("restaurant", "guests", "write", "Gäste löschen (Daten anonymisieren)"),
 
   // ── Events ──────────────────────────────────────────────────────

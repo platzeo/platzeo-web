@@ -195,7 +195,13 @@ async function findEventSignup(token: string) {
   return row ?? null;
 }
 
-/** GET /api/booking/[slug]/manage?token=… | resource_token=… | event_token=… */
+/**
+ * GET /api/booking/[slug]/manage?token=… | resource_token=… | event_token=…
+ *
+ * Of the guest only the first name. A link lives in an old mail, which is
+ * passed on, and after two records were merged it belongs to a guest whose
+ * address and number the person with the link may never have seen.
+ */
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ slug: string }> }
@@ -235,12 +241,7 @@ export async function GET(
       return bookingErrorResponse("TOKEN_EXPIRED", 410, lang);
     }
     const [guest] = await db
-      .select({
-        firstName: guests.firstName,
-        lastName: guests.lastName,
-        email: guests.email,
-        phone: guests.phone,
-      })
+      .select({ firstName: guests.firstName })
       .from(guests)
       .where(eq(guests.id, booking.guestId))
       .limit(1);
@@ -293,12 +294,7 @@ export async function GET(
         notes: signup.notes,
         priceCents: event.signupPriceCents,
       },
-      guest: {
-        firstName: signup.firstName,
-        lastName: signup.lastName,
-        email: signup.email,
-        phone: signup.phone,
-      },
+      guest: { firstName: signup.firstName },
       restaurant: publicRestaurant(restaurant),
       ...cancelState({ status: signup.status, startsAt: event.startsAt }, now),
     });
@@ -320,12 +316,7 @@ export async function GET(
   }
 
   const [guest] = await db
-    .select({
-      firstName: guests.firstName,
-      lastName: guests.lastName,
-      email: guests.email,
-      phone: guests.phone,
-    })
+    .select({ firstName: guests.firstName })
     .from(guests)
     .where(eq(guests.id, reservation.guestId))
     .limit(1);
