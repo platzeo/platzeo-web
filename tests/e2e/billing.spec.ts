@@ -318,7 +318,7 @@ test("ended subscription: data and pack credits are kept, a new plan can be book
   expect(unexpected(issues)).toEqual([]);
 });
 
-test("exempt: no charge, no limit, nothing to buy", async ({ page, context, issues }) => {
+test("exempt: no charge, no limit, nothing to buy but text messages", async ({ page, context, issues }) => {
   const { owner } = await billingWorld({ billingExempt: true, billingStatus: "trialing", trialEndsAt: inDays(-200) });
   await loginAs(context, owner.email, owner.password);
   await openBilling(page);
@@ -329,7 +329,9 @@ test("exempt: no charge, no limit, nothing to buy", async ({ page, context, issu
   await expect(section(page, "usage")).toContainText("Ihr Konto hat kein Reservierungslimit.");
   await expect(section(page, "restaurants")).toContainText("ohne Limit");
   for (const id of ["plans", "packs", "payment", "cancel"]) await expect(section(page, id)).toHaveCount(0);
-  await expect(page.getByRole("main").getByRole("button")).toHaveCount(0);
+  // Texts cost money on every account.
+  await expect(section(page, "sms").getByRole("button")).toHaveText("Weiter zur Zahlung");
+  await expect(page.getByRole("main").getByRole("button")).toHaveCount(1);
 
   await page.goto("/admin/settings");
   await expect(page.getByRole("heading", { name: "Einstellungen", level: 1 })).toBeVisible();
@@ -603,7 +605,7 @@ test("on a touch screen the pack count is a full finger high and stays inside a 
   await loginAs(context, owner.email, owner.password);
   await page.setViewportSize({ width: 320, height: 640 });
   await openBilling(page);
-  const count = page.getByLabel("Anzahl");
+  const count = section(page, "packs").getByLabel("Anzahl");
   await expect(count).toBeVisible();
   const box = (await count.boundingBox())!;
   expect(box.height).toBeGreaterThanOrEqual(43.5);

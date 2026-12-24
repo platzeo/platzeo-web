@@ -137,6 +137,8 @@ describe("the reports", () => {
         dedupeKey: randomUUID(),
         reason,
         expiresAt,
+        // Due for sure: the database's clock counts finer than this process's.
+        nextAttemptAt: new Date(Date.now() - 1000),
       });
 
     await queue(null, new Date(Date.now() + 3_600_000));
