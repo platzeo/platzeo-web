@@ -107,6 +107,8 @@ export function mergedProfile(kept: Guest, other: Guest): Partial<typeof guests.
     phone,
     notes: left.join("\n") || null,
     noShowCount: kept.noShowCount + other.noShowCount,
+    vip: kept.vip || other.vip,
+    allergies: [...new Set([kept.allergies?.trim(), other.allergies?.trim()].filter(Boolean))].join(", ") || null,
     createdAt: kept.createdAt < other.createdAt ? kept.createdAt : other.createdAt,
     // Asked a while ago under either record, or asked not to be: that holds for the person.
     reviewAskedAt: [kept.reviewAskedAt, other.reviewAskedAt].reduce((a, b) => (a && b ? (a > b ? a : b) : (a ?? b))),

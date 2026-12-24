@@ -31,6 +31,8 @@ const guestUpdateSchema = z.object({
   email: z.string().trim().toLowerCase().max(255).optional(),
   phone: z.string().trim().max(50).optional(),
   notes: z.string().max(5000).nullable().optional(),
+  allergies: z.string().trim().max(500).nullable().optional(),
+  vip: z.boolean().optional(),
   // Withdrawing the newsletter consent on the guest's word (MF-13). Staff
   // cannot give it: a consent comes from the guest's own tick.
   marketingConsent: z.literal(false).optional(),
@@ -42,6 +44,7 @@ const FIELD_MESSAGES: Record<string, string> = {
   email: "Bitte geben Sie eine gültige E-Mail-Adresse ein.",
   phone: "Die Telefonnummer ist zu lang (höchstens 50 Zeichen).",
   notes: "Die Notiz ist zu lang (höchstens 5000 Zeichen).",
+  allergies: "Das Feld Allergien ist zu lang (höchstens 500 Zeichen).",
   marketingConsent: "Der Newsletter kann hier nur abbestellt werden.",
 };
 
@@ -214,6 +217,8 @@ export async function PUT(
       email: guests.email,
       phone: guests.phone,
       notes: guests.notes,
+      allergies: guests.allergies,
+      vip: guests.vip,
       marketingConsent: guests.marketingConsent,
     })
     .from(guests)
@@ -226,7 +231,10 @@ export async function PUT(
   }
 
   const { email: givenEmail, marketingConsent: newsletter, ...fields } = parsed.data;
-  const changes: Partial<typeof guests.$inferInsert> = { ...fields };
+  const changes: Partial<typeof guests.$inferInsert> = {
+    ...fields,
+    ...(fields.allergies !== undefined ? { allergies: fields.allergies || null } : {}),
+  };
   // Withdrawn: the consent goes with its time and sentence (MF-13).
   if (newsletter === false) {
     Object.assign(changes, { marketingConsent: false, marketingConsentAt: null, marketingConsentText: null });
@@ -305,7 +313,7 @@ export async function PUT(
   await recordEvent(ctx, {
     action: "guest.updated",
     entity: { type: "guest", id: updated.id, label: shortGuestName(updated) },
-    changes: touched(existing, updated, ["firstName", "lastName", "email", "phone", "notes", "marketingConsent"]),
+    changes: touched(existing, updated, ["firstName", "lastName", "email", "phone", "notes", "allergies", "vip", "marketingConsent"]),
   });
 
   dispatchWebhook({

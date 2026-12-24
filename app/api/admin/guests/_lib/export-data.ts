@@ -109,6 +109,8 @@ export async function loadGuestExport(restaurantId: string, guestId: string): Pr
       email: guest.email,
       phone: guest.phone,
       notes: guest.notes,
+      vip: guest.vip,
+      allergies: guest.allergies,
       marketingConsent: guest.marketingConsent,
       marketingConsentAt: guest.marketingConsentAt,
       marketingConsentText: guest.marketingConsentText,

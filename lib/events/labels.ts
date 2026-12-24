@@ -62,6 +62,8 @@ export const FIELD_LABELS: Record<string, string> = {
   minPartySize: "Kleinste Gruppengröße",
   maxPartySize: "Max. Gruppengröße",
   sameDayCutoff: "Buchungen für heute bis",
+  vip: "VIP",
+  allergies: "Allergien",
   federalState: "Bundesland",
   guestChangeHours: "Änderung durch den Gast bis (Stunden vorher)",
   waitlistEnabled: "Warteliste",

@@ -22,6 +22,7 @@ import { ApiError, api } from "@/lib/api";
 import type { AdminReservation } from "@/lib/api-types";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { ErrorLine } from "@/components/admin/error-line";
+import { GuestFacts } from "@/components/admin/guest-facts";
 import { GuestMailFailure } from "@/components/admin/guest-mail-failure";
 import { todayStr } from "@/lib/dates";
 import type { Reservation, ReservationStatus } from "@/lib/types";
@@ -625,6 +626,7 @@ export function ReservationDetail() {
                   )}
                 </div>
               )}
+              <GuestFacts guest={reservation.guest} full className="text-sm" />
 
               {/* Detail rows */}
               <dl className="space-y-0">
