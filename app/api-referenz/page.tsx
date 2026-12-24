@@ -44,7 +44,7 @@ type ApiEndpoint = Endpoint & {
   response: string;
 };
 
-const authExample = `curl https://platzeo.de/api/v1/restaurants \\
+const authExample = `curl https://www.platzeo.de/api/v1/restaurants \\
   -H "X-API-Key: plz_live_..."`;
 
 const scopes: { scope: string; description: string }[] = [
@@ -101,7 +101,7 @@ const newerEndpoints = V1_ENDPOINTS.filter((e) => !DESCRIBED.has(e.path));
 const sampleOf = sampleWebhookData("reservation.confirmed") as { reservation: object; guest: object };
 const reservationSample = JSON.stringify({ ...sampleOf.reservation, guest: sampleOf.guest }, null, 2);
 
-const createExample = `curl https://platzeo.de/api/v1/reservations \\
+const createExample = `curl https://www.platzeo.de/api/v1/reservations \\
   -H "X-API-Key: plz_live_..." \\
   -H "Content-Type: application/json" \\
   -H "Idempotency-Key: 6f1c1b1e-0a4e-4a0b-9d6e-2f6f0a1c7b11" \\
@@ -584,7 +584,7 @@ export default function ApiRefPage() {
 
           <div className={apiSection}>
             <h2 className={sectionTitle}>Basis-URL</h2>
-            <pre className={codeBlock}>https://platzeo.de/api/v1</pre>
+            <pre className={codeBlock}>https://www.platzeo.de/api/v1</pre>
             <p className={bodyText}>
               Jede Anfrage gilt für genau ein Restaurant. Die Beschreibung aller Endpunkte für
               Werkzeuge und Codegeneratoren gibt es als{" "}

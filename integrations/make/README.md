@@ -11,7 +11,7 @@ required. Communication:
 
 ```json
 {
-  "url": "https://platzeo.de/api/v1/webhooks",
+  "url": "https://www.platzeo.de/api/v1/webhooks",
   "headers": { "X-API-Key": "{{parameters.apiKey}}" },
   "response": { "error": { "message": "{{body.error}}" } }
 }
@@ -21,7 +21,7 @@ required. Communication:
 
 ```json
 {
-  "baseUrl": "https://platzeo.de/api/v1",
+  "baseUrl": "https://www.platzeo.de/api/v1",
   "headers": { "X-API-Key": "{{connection.apiKey}}" },
   "response": {
     "error": { "type": "RuntimeError", "message": "[{{statusCode}}] {{body.error}}" }
@@ -60,7 +60,7 @@ Communication: `"output": "{{body}}"`.
 | Make an API call | universal | any path below the base | `body`, `headers`, `statusCode` |
 
 The fields of every request and answer, with their types, are in the OpenAPI
-file: https://platzeo.de/api/v1/openapi.json.
+file: https://www.platzeo.de/api/v1/openapi.json.
 
 Refused requests answer with `error` (a German sentence) and `code`. 429
 carries `Retry-After`; map it to `RateLimitError`, 401 to

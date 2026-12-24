@@ -1190,7 +1190,7 @@ Mit *Test senden* prüfen Sie die Verbindung. Kommt eine Nachricht nicht an, ver
           "API-Schlüssel erstellen und im Header X-API-Key senden, OAuth für Anwendungen.",
         body: `# API-Authentifizierung
 
-platzeo.de hat eine API unter \`https://platzeo.de/api/v1\`. Jede Anfrage braucht einen API-Schlüssel oder ein OAuth-Zugriffstoken und gilt für genau ein Restaurant. Alle Einzelheiten stehen in der [API-Referenz](/api-referenz).
+platzeo.de hat eine API unter \`https://www.platzeo.de/api/v1\`. Jede Anfrage braucht einen API-Schlüssel oder ein OAuth-Zugriffstoken und gilt für genau ein Restaurant. Alle Einzelheiten stehen in der [API-Referenz](/api-referenz).
 
 ## API-Schlüssel erstellen
 
@@ -1205,7 +1205,7 @@ Einen Schlüssel, den Sie nicht mehr brauchen, widerrufen Sie auf derselben Seit
 Der Schlüssel beginnt mit \`plz_live_\` und steht bei jeder Anfrage im Header \`X-API-Key\`. Im Header \`Authorization\` wird er nicht angenommen. Ein Tausch gegen ein Token ist nicht nötig.
 
 \`\`\`
-curl https://platzeo.de/api/v1/restaurants \\
+curl https://www.platzeo.de/api/v1/restaurants \\
   -H "X-API-Key: plz_live_..."
 \`\`\`
 
@@ -1426,7 +1426,7 @@ Alle Versuche einer Zustellung tragen dieselbe Kennung im Header \`X-platzeo-Del
 
 Über die API lesen und ändern Sie Reservierungen, suchen Gäste und fragen freie Zeiten ab. Treuekarten, Veranstaltungen und Aktivitäten hat sie nicht. Alle Felder, Fehlercodes und Beispielantworten stehen in der [API-Referenz](/api-referenz).
 
-Die Basis-Adresse ist \`https://platzeo.de/api/v1\`. \`{slug}\` ist der Slug Ihres Restaurants, also der Teil vor \`.platzeo.de\` in der Adresse Ihrer Buchungsseite.
+Die Basis-Adresse ist \`https://www.platzeo.de/api/v1\`. \`{slug}\` ist der Slug Ihres Restaurants, also der Teil vor \`.platzeo.de\` in der Adresse Ihrer Buchungsseite.
 
 ## Restaurant des Schlüssels
 

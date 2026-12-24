@@ -1,5 +1,5 @@
 // The base is only another one in the tests.
-const BASE = process.env.PLATZEO_API_URL || 'https://platzeo.de/api/v1';
+const BASE = process.env.PLATZEO_API_URL || 'https://www.platzeo.de/api/v1';
 
 /** Fields that were left empty are not sent. */
 const filled = (fields) =>

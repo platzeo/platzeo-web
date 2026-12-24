@@ -271,7 +271,7 @@ export function openApiDocument(): Json {
       version: "1",
       description: "Reservierungen, Gäste, freie Zeiten und Webhooks eines Restaurants. Ein Schlüssel oder Token gilt für genau ein Restaurant.",
     },
-    servers: [{ url: "https://platzeo.de/api/v1" }],
+    servers: [{ url: "https://www.platzeo.de/api/v1" }],
     security: [{ apiKey: [] }, { oauth: [] }],
     paths,
     components: {

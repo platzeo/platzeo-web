@@ -23,7 +23,7 @@ export class PlatzeoApi implements ICredentialType {
 			displayName: 'Base URL',
 			name: 'baseUrl',
 			type: 'string',
-			default: 'https://platzeo.de/api/v1',
+			default: 'https://www.platzeo.de/api/v1',
 			required: true,
 		},
 	];
