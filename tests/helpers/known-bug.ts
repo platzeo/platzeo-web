@@ -12,7 +12,7 @@
  *     expect(schema.safeParse({ date: "2026-02-30" }).success).toBe(false);
  *   });
  *
- * The finding id refers to a block in .full-pass/findings/ (or web/TODO.md
+ * The finding id refers to a block in .full-pass/findings/ (or the issue tracker
  * once merged). `npm test` counts these separately as expected failures.
  *
  * Run with SHOW_KNOWN_BUGS=1 to register them as ordinary tests: they then

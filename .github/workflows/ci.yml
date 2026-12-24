@@ -2,7 +2,7 @@ name: CI
 
 # The fast checks: on every push to master and on every pull request, in two
 # jobs side by side. The API and browser suites need Postgres and a mail
-# catcher; they run at night in full-suite.yml.
+# catcher; they run in full-suite.yml.
 
 on:
   push:
@@ -44,6 +44,16 @@ jobs:
         env:
           NEXT_TELEMETRY_DISABLED: "1"
           PLATZEO_TEST_BUILD: "1"
+
+      # Staging runs this very build (platzeo-infra, staging/release.sh).
+      - name: Pack the build
+        run: tar -czf next-build.tar.gz --exclude=.next/cache .next
+      - uses: actions/upload-artifact@v4
+        with:
+          name: next-build
+          path: next-build.tar.gz
+          compression-level: 0
+          retention-days: 3
 
       - if: github.ref == 'refs/heads/master'
         uses: actions/cache/save@v4

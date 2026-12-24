@@ -19,7 +19,8 @@
  *   npm test -- --no-build          reuse the last test build
  *   npm test -- --stop              stop the test server afterwards
  *   npm test -- --only e2e --width tablet,phone   the browser tests at some widths
- *   npm test -- --only api --shard 1/2            one half of the API tests
+ *   npm test -- --only api --shard 1/2            one half of the API tests, or of the browser tests
+ *   npm test -- --only api --files "series import"  the files with these names
  */
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
@@ -44,6 +45,13 @@ const shardAt = args.indexOf("--shard");
 const shard = shardAt >= 0 ? (args[shardAt + 1] ?? "") : null;
 if (shard !== null && !/^[1-9]\d*\/[1-9]\d*$/.test(shard)) {
   console.error("--shard must look like 1/2.");
+  process.exit(2);
+}
+
+const filesAt = args.indexOf("--files");
+const files = filesAt >= 0 ? (args[filesAt + 1] ?? "").split(/[\s,]+/).filter(Boolean) : [];
+if (!files.every((name) => /^[a-z0-9-]+$/.test(name))) {
+  console.error('--files takes the names without folder and ending, like "series no-shows".');
   process.exit(2);
 }
 
@@ -154,8 +162,8 @@ mkdirSync(OUTPUT_DIR, { recursive: true });
 
 const unitFile = join(OUTPUT_DIR, "unit-results.json");
 rmSync(unitFile, { force: true });
-// On the two cores of a CI runner side by side takes longer than in a row.
-const roomy = availableParallelism() >= 8;
+// On two cores side by side takes longer than in a row.
+const roomy = availableParallelism() >= 4;
 const checks = [
   ["typecheck", bin("typescript", "bin", "tsc"), ["--noEmit"]],
   // The tree is free of warnings; `--max-warnings 0` keeps it that way.
@@ -195,7 +203,7 @@ if (wanted("api")) {
     const outcome = run(
       "api",
       bin("vitest", "vitest.mjs"),
-      ["run", "--project", "api", `--outputFile.json=${file}`, ...(shard ? [`--shard=${shard}`] : [])],
+      ["run", "--project", "api", `--outputFile.json=${file}`, ...(shard ? [`--shard=${shard}`] : []), ...files.map((name) => `tests/api/${name}.api.test.ts`)],
       reuse,
     );
     record("api", outcome, vitestCounts(file));
@@ -207,7 +215,7 @@ if (wanted("e2e")) {
   else {
     const file = join(OUTPUT_DIR, "e2e-results.json");
     rmSync(file, { force: true });
-    const outcome = run("e2e", bin("@playwright", "test", "cli.js"), ["test", ...widths.map((w) => `--project=${w}`)], reuse);
+    const outcome = run("e2e", bin("@playwright", "test", "cli.js"), ["test", ...widths.map((w) => `--project=${w}`), ...(shard ? [`--shard=${shard}`] : []), ...files.map((name) => `tests/e2e/${name}.spec.ts`)], reuse);
     record("e2e", outcome, playwrightCounts(file));
   }
 }
