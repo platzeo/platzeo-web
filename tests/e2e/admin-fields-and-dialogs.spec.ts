@@ -88,6 +88,8 @@ test("a dialog with unsaved input asks on Back and warns on reload", { tag: "@ph
   await openNewReservation(page);
   const guest = dialog(page).getByLabel("Gast", { exact: true });
   await guest.fill("Berta");
+  // From here on the dialog has its own entry in the history (components/ui/use-dialog.ts).
+  await expect.poll(() => page.evaluate(() => "__platzeoDialog" in (window.history.state ?? {}))).toBe(true);
 
   // Reload: the browser's own question. Staying keeps the dialog.
   // (The reload itself never finishes once the question is answered with
