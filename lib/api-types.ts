@@ -57,6 +57,8 @@ export type AdminRestaurant = RestaurantForCaller & {
   slugRedirects: { oldSlug: string; expiresAt: string }[];
   /** Whether guests can pay here: off (not on this server), none (no Stripe account), unusable, ready. */
   guestPayments: "off" | "none" | "unusable" | "ready";
+  /** A newsletter service is connected; without one guests see no newsletter box. */
+  newsletterConnected: boolean;
 };
 
 // ── Tables, areas, tags, opening hours ──────────────────────────────

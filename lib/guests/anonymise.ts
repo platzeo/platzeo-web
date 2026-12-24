@@ -19,6 +19,8 @@
  *    count of the event stays),
  *  - what names the guest in the audit log and the push outbox is deleted,
  *    and webhook deliveries that carried the guest are emptied,
+ *  - the connected newsletter service is told to delete the address
+ *    (lib/integrations/newsletter.ts),
  *  - the guest row is deleted.
  *
  * A guest account (/my) is the guest's own and may be used at other
@@ -54,6 +56,7 @@ import {
   DELETED_GUEST_LAST_NAME,
   isPlaceholderEmail,
 } from "@/lib/guest-placeholder";
+import { leaveNewsletter } from "@/lib/integrations/newsletter";
 import { detachGuestReservations } from "@/lib/reservation-change";
 import { entriesOfDeletedBookings } from "./deleted-bookings";
 import { deleteSeriesOf } from "@/lib/series";
@@ -87,6 +90,7 @@ export type GuestToAnonymise = {
   lastName: string;
   email: string;
   accountId: string | null;
+  marketingConsent: boolean;
 };
 
 /** Does the text of a delivery hold one of these ids? */
@@ -278,6 +282,9 @@ export async function anonymiseGuest(
         or(...waiting),
       ),
     );
+
+  // ── The newsletter service ─────────────────────────────────────
+  await leaveNewsletter(tx, { ...guest, consented: guest.marketingConsent }, true);
 
   // ── The guest ──────────────────────────────────────────────────
   await tx.delete(guests).where(and(eq(guests.id, guest.id), eq(guests.restaurantId, restaurantId)));

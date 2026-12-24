@@ -283,6 +283,7 @@ export async function runGuestRetention(
               lastName: guests.lastName,
               email: guests.email,
               accountId: guests.accountId,
+              marketingConsent: guests.marketingConsent,
             })
             .from(guests)
             .where(and(eq(guests.id, id), due))

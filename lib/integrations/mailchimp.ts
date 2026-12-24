@@ -1,0 +1,69 @@
+/**
+ * Mailchimp (https://mailchimp.com/developer/marketing/api, read
+ * 2026-12-24). The key ends with the data centre of the account, "…-us21",
+ * which is the host. A member set to "pending" gets Mailchimp's own
+ * confirmation mail.
+ */
+import { createHash } from "node:crypto";
+import type { NewsletterService } from "./newsletter-service";
+import { ServiceError, rows, serviceRequest, type ServiceAnswer } from "./service-request";
+
+const KEY = /^[0-9a-zA-Z_-]{16,100}-([a-z]{2,4}\d{1,3})$/;
+
+async function call(credentials: Record<string, string>, method: string, path: string, json?: unknown): Promise<ServiceAnswer> {
+  const centre = KEY.exec(credentials.key)?.[1];
+  if (!centre) throw new ServiceError("connection", "Der API-Schlüssel von Mailchimp endet mit einem Kürzel wie „-us21“. Bitte kopieren Sie ihn vollständig.");
+  const base = process.env.MAILCHIMP_API_URL || `https://${centre}.api.mailchimp.com/3.0`;
+  const answer = await serviceRequest("Mailchimp", `${base}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${credentials.key}` },
+    json,
+  });
+  if (answer.status === 401 || answer.status === 403) {
+    throw new ServiceError("connection", "Mailchimp nimmt den API-Schlüssel nicht an.");
+  }
+  return answer;
+}
+
+const member = (listId: string, email: string) =>
+  `/lists/${encodeURIComponent(listId)}/members/${createHash("md5").update(email.toLowerCase()).digest("hex")}`;
+const statusOf = (answer: ServiceAnswer) => (answer.status === 200 ? String((answer.body as { status?: unknown } | null)?.status ?? "") : null);
+
+export const mailchimp: NewsletterService = {
+  fields: ["key"],
+  async check(credentials) {
+    const { status } = await call(credentials, "GET", "/ping");
+    if (status !== 200) throw new ServiceError("connection", "Mailchimp nimmt den API-Schlüssel nicht an.");
+  },
+  async choices(credentials) {
+    const { body } = await call(credentials, "GET", "/lists?count=1000&fields=lists.id,lists.name");
+    const lists = rows(body, "lists").map((l) => ({ id: String(l.id), name: String(l.name ?? l.id) }));
+    return { lists, problem: lists.length === 0 ? "In Mailchimp gibt es noch keine Zielgruppe." : undefined };
+  },
+  async send(credentials, settings, person) {
+    const path = member(settings.list, person.email);
+    // "pending" would take somebody who is subscribed off the list until they confirm again.
+    if (statusOf(await call(credentials, "GET", `${path}?fields=status`)) === "subscribed") return settings.list;
+    const { status, body } = await call(credentials, "PUT", `${path}?skip_merge_validation=true`, {
+      email_address: person.email,
+      status_if_new: "pending",
+      status: "pending",
+      merge_fields: { FNAME: person.firstName, LNAME: person.lastName },
+    });
+    if (status === 200) return settings.list;
+    if (status === 404) throw new ServiceError("connection", "Mailchimp findet die Zielgruppe nicht. Bitte wählen Sie sie neu.");
+    console.error(`[newsletter] Mailchimp answered ${status} (${String((body as { title?: unknown } | null)?.title ?? "no title")})`);
+    // Addresses that were deleted for good or are locked after an
+    // unsubscribe come back only through a form of Mailchimp's own.
+    throw new ServiceError("contact", "Mailchimp nimmt die Adresse eines Gastes nicht an.");
+  },
+  async takeBack(credentials, settings, { email, listId }, erased) {
+    const path = member(listId ?? settings.list, email);
+    const state = statusOf(await call(credentials, "GET", `${path}?fields=status`));
+    if (state === null || (!erased && !["subscribed", "pending"].includes(state))) return;
+    const { status } = erased
+      ? await call(credentials, "POST", `${path}/actions/delete-permanent`)
+      : await call(credentials, "PATCH", path, { status: "unsubscribed" });
+    if (status >= 300 && status !== 404) throw new ServiceError("retry", "Mailchimp hat eine Abmeldung nicht angenommen.");
+  },
+};

@@ -3434,3 +3434,61 @@ export const paymentDifferences = pgTable(
       .where(sql`${t.resolvedAt} IS NULL`),
   ],
 );
+
+/** What a restaurant is connected with (0090, lib/integrations/connections.ts). */
+export const connections = pgTable(
+  "connections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    /** brevo | mailchimp | cleverreach | ga4 | matomo | meta */
+    kind: varchar("kind", { length: 16 }).notNull(),
+    /** The key the restaurant entered, sealed (lib/integrations/sealed.ts). */
+    secret: text("secret"),
+    settings: jsonb("settings").$type<Record<string, string>>().notNull().default({}),
+    lastSuccessAt: timestamp("last_success_at", { withTimezone: true }),
+    /** A German sentence for the page "Verbindungen". */
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("connections_kind_idx").on(t.restaurantId, t.kind),
+    uniqueIndex("connections_newsletter_idx")
+      .on(t.restaurantId)
+      .where(sql`${t.kind} IN ('brevo', 'mailchimp', 'cleverreach')`),
+  ],
+);
+
+/** What is wanted for one address at the newsletter service, and whether it knows (0090, lib/integrations/newsletter.ts). */
+export const newsletterContacts = pgTable(
+  "newsletter_contacts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => connections.id, { onDelete: "cascade" }),
+    guestId: uuid("guest_id").references(() => guests.id, { onDelete: "set null" }),
+    email: varchar("email", { length: 255 }).notNull(),
+    firstName: varchar("first_name", { length: 100 }).notNull().default(""),
+    lastName: varchar("last_name", { length: 100 }).notNull().default(""),
+    wanted: varchar("wanted", { length: 8 }).$type<"on" | "off" | "erased">().notNull(),
+    status: varchar("status", { length: 8 }).$type<"pending" | "done" | "failed">().notNull().default("pending"),
+    /** The list the address was put on; the chosen list can change later. */
+    listId: varchar("list_id", { length: 64 }),
+    /** Goes up with every change of `wanted`: an answer to an older wish settles nothing. */
+    version: integer("version").notNull().default(1),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+    leasedUntil: timestamp("leased_until", { withTimezone: true }),
+    wantedAt: timestamp("wanted_at", { withTimezone: true }).notNull().defaultNow(),
+    lastError: text("last_error"),
+  },
+  (t) => [
+    uniqueIndex("newsletter_contacts_email_idx").on(t.connectionId, t.email),
+    index("newsletter_contacts_guest_idx").on(t.guestId),
+    index("newsletter_contacts_due_idx").on(t.nextAttemptAt).where(sql`${t.status} = 'pending'`),
+  ],
+);

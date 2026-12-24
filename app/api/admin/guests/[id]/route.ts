@@ -11,6 +11,7 @@ import {
 import { eq, and, desc, ne, sql } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { z } from "zod";
+import { leaveNewsletter, scheduleNewsletterDrain } from "@/lib/integrations/newsletter";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { recordEvent, touched, shortGuestName } from "@/lib/events";
 import {
@@ -281,6 +282,9 @@ export async function PUT(
   let updated: typeof guests.$inferSelect | undefined;
   try {
     updated = await db.transaction(async (tx) => {
+      if (newsletter === false) {
+        await leaveNewsletter(tx, { ...existing, restaurantId: ctx.restaurantId, consented: existing.marketingConsent });
+      }
       const [row] = await tx
         .update(guests)
         .set({
@@ -308,6 +312,7 @@ export async function PUT(
   }
 
   if (!updated) return notFound("Gast nicht gefunden");
+  if (newsletter === false) scheduleNewsletterDrain();
 
   // Personal data: the entry says which fields changed, never their content.
   await recordEvent(ctx, {

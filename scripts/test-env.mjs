@@ -75,6 +75,10 @@ export const FAKE_GLITCHTIP_PORT = 3292 + 10 * TEST_SLOT;
 // check learns nothing and changes nothing.
 export const FAKE_DNS_PORT = 3293 + 10 * TEST_SLOT;
 
+// Brevo, Mailchimp and CleverReach: tests/helpers/fake-newsletter.ts listens
+// here when a test starts it; otherwise a call fails at once and is repeated.
+export const FAKE_NEWSLETTER_PORT = 3294 + 10 * TEST_SLOT;
+
 export const CERTIFICATE_SECRET = "test-only-certificate-secret";
 
 /** Every address the tests create ends in this domain, so the shared Mailpit
@@ -197,6 +201,9 @@ const FIXED_ENV = {
   ZAMMAD_API_TOKEN: FAKE_ZAMMAD_TOKEN,
   ZAMMAD_GROUP: "",
   ERROR_REPORT_DSN: `http://test-only-key@127.0.0.1:${FAKE_GLITCHTIP_PORT}/7`,
+  BREVO_API_URL: `http://127.0.0.1:${FAKE_NEWSLETTER_PORT}/brevo`,
+  MAILCHIMP_API_URL: `http://127.0.0.1:${FAKE_NEWSLETTER_PORT}/mailchimp`,
+  CLEVERREACH_API_URL: `http://127.0.0.1:${FAKE_NEWSLETTER_PORT}/cleverreach`,
   RESTAURANT_TIMEZONE: "",
   // 25 seconds in production, too long to wait for in a test.
   STREAM_HEARTBEAT_MS: "1000",

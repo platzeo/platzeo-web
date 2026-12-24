@@ -2,6 +2,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { guests, restaurants } from "@/lib/db/schema";
 import { recordEvent, shortGuestName, touched } from "@/lib/events";
+import { leaveNewsletter, scheduleNewsletterDrain } from "@/lib/integrations/newsletter";
 import { dispatchWebhook } from "@/lib/webhooks";
 
 /**
@@ -34,19 +35,24 @@ export async function newsletterConsents(accountId: string): Promise<NewsletterC
  * Withdraws the consent at one restaurant: the same change as the staff's
  * "Abbestellen" in the guest record (PUT /api/admin/guests/[id]): consent,
  * time and sentence are cleared, the restaurant's activity log names the
- * field, and the restaurant's `guest.updated` webhook fires, so a newsletter
- * tool fed by it learns of the withdrawal too.
+ * field, the connected newsletter service takes the address off its list, and
+ * the restaurant's `guest.updated` webhook fires.
  *
  * Returns false when the account holds no consent there (nothing to do).
  */
 export async function withdrawNewsletter(accountId: string, restaurantId: string): Promise<boolean> {
-  const rows = await db
-    .update(guests)
-    .set({ marketingConsent: false, marketingConsentAt: null, marketingConsentText: null, updatedAt: new Date() })
-    .where(
-      and(eq(guests.accountId, accountId), eq(guests.restaurantId, restaurantId), eq(guests.marketingConsent, true)),
-    )
-    .returning();
+  const rows = await db.transaction(async (tx) => {
+    const changed = await tx
+      .update(guests)
+      .set({ marketingConsent: false, marketingConsentAt: null, marketingConsentText: null, updatedAt: new Date() })
+      .where(
+        and(eq(guests.accountId, accountId), eq(guests.restaurantId, restaurantId), eq(guests.marketingConsent, true)),
+      )
+      .returning();
+    for (const row of changed) await leaveNewsletter(tx, { ...row, consented: true });
+    return changed;
+  });
+  if (rows.length > 0) scheduleNewsletterDrain();
 
   for (const row of rows) {
     await recordEvent(

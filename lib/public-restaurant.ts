@@ -5,6 +5,7 @@ import { areas, loyaltyPrograms, restaurants, shifts, tables } from "@/lib/db/sc
 import { filterOnlineTables, restaurantIsLive } from "@/lib/availability";
 import { loadBookingGate } from "@/lib/billing/gate";
 import { BOOKING_FIELD_LIMITS, withCustomFieldIds } from "@/lib/booking-fields";
+import { newsletterOffered } from "@/lib/integrations/newsletter";
 import { restaurantImagePath } from "@/lib/restaurant-image";
 import { guestOrigin } from "@/lib/custom-domain/active";
 import { loadReviewSettings } from "@/lib/reviews";
@@ -83,7 +84,8 @@ export async function loadPublicRestaurant(slug: string) {
       termsUrl: restaurants.termsUrl,
       impressumUrl: restaurants.impressumUrl,
       privacyUrl: restaurants.privacyUrl,
-      newsletterEnabled: restaurants.newsletterEnabled,
+      // Only with a service that asks the guest to confirm.
+      newsletterEnabled: newsletterOffered,
       newsletterLabel: restaurants.newsletterLabel,
       guestCountStyle: restaurants.guestCountStyle,
       timeSlotStyle: restaurants.timeSlotStyle,

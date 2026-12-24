@@ -6,6 +6,7 @@ import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { addDaysStr, todayStr } from "@/lib/dates";
 import { login } from "../helpers/auth";
+import { connectNewsletter } from "../helpers/connections";
 import { db, resetDb, schema } from "../helpers/db";
 import { uniqueEmail } from "../helpers/env";
 import { createOwnedRestaurant, createUser, type OwnedRestaurant } from "../helpers/fixtures";
@@ -18,6 +19,7 @@ let home: OwnedRestaurant;
 beforeAll(async () => {
   await resetDb();
   home = await createOwnedRestaurant({ newsletterEnabled: true });
+  await connectNewsletter(home.restaurant.id);
 }, 120_000);
 
 const book = (email: string, time: string, newsletterOptIn: boolean) =>
