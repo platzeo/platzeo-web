@@ -49,7 +49,7 @@ beforeAll(async () => {
 describe("changes to a guest account from another origin", () => {
   it.each<[string, Record<string, string>]>([
     ["another site", { origin: "http://evil.example" }],
-    ["a restaurant's host", { origin: "http://hafenkueche.localhost:3200" }],
+    ["a restaurant's host", { origin: tenantOrigin("hafenkueche") }],
     ["Origin: null", { origin: "null" }],
     ["a cross-site request that names our origin", { origin: TEST_ORIGIN, "sec-fetch-site": "cross-site" }],
     ["a same-site request from a restaurant's host", { origin: TEST_ORIGIN, "sec-fetch-site": "same-site" }],

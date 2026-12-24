@@ -10,7 +10,7 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { addDaysStr, todayStr } from "@/lib/dates";
 import { tryLogin } from "../helpers/auth";
 import { db, resetDb, schema } from "../helpers/db";
-import { uniqueEmail } from "../helpers/env";
+import { TEST_ORIGIN, uniqueEmail } from "../helpers/env";
 import { openStream, type Stream } from "../helpers/events";
 import { createUser } from "../helpers/fixtures";
 import { request, type CookieJar, type TestResponse } from "../helpers/http";
@@ -206,8 +206,8 @@ describe("event stream", () => {
     const out = await request("/api/auth/signout", {
       method: "POST",
       jar,
-      form: { csrfToken: csrf.json<{ csrfToken: string }>().csrfToken, callbackUrl: "http://localhost:3200/login" },
-      headers: { origin: "http://localhost:3200" },
+      form: { csrfToken: csrf.json<{ csrfToken: string }>().csrfToken, callbackUrl: `${TEST_ORIGIN}/login` },
+      headers: { origin: TEST_ORIGIN },
     });
     expect(out.status).toBeLessThan(400);
     const bye = await s.waitFor((e) => e.event === "bye");

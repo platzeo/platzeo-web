@@ -9,6 +9,8 @@ export const LOCAL_DB_PORT = "54329";
 // platzeo_local: dev server. platzeo_test: automated tests. platzeo_audit: a
 // stable copy of the world for manual and scripted walkthroughs.
 export const LOCAL_DB_NAMES = ["platzeo_local", "platzeo_test", "platzeo_audit"] as const;
+// platzeo_test_1 to _9: test runs next to each other (scripts/test-env.mjs).
+export const TEST_SLOT_DB_NAME = /^platzeo_test_[1-9]$/;
 // Copies of the audit world that scripts may read and add login tokens to,
 // but never seed: platzeo_audit2, s3_<agent>, s4_<agent> and so on.
 export const SCRATCH_DB_NAME = /^(platzeo_audit[a-z0-9_]*|s[34]_[a-z0-9_]+)$/;
@@ -54,7 +56,7 @@ export function checkLocalDatabaseUrl(
   }
 
   const database = decodeURIComponent(url.pathname.replace(/^\//, ""));
-  const known = (LOCAL_DB_NAMES as readonly string[]).includes(database);
+  const known = (LOCAL_DB_NAMES as readonly string[]).includes(database) || TEST_SLOT_DB_NAME.test(database);
   if (!known && !(options.allowScratch && SCRATCH_DB_NAME.test(database))) {
     return { ok: false, reason: `database "${database}" is not one of ${LOCAL_DB_NAMES.join(", ")}` };
   }

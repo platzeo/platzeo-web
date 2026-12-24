@@ -29,14 +29,27 @@ function findWebDir() {
 
 export const WEB_DIR = findWebDir();
 
+/**
+ * Several test runs next to each other on one machine: PLATZEO_TEST_SLOT=1 to
+ * 9 gives a run its own port, database, helpdesk port and mail domain. Give
+ * each checkout one slot and keep it, the addresses are part of the build.
+ */
+function readSlot() {
+  const value = process.env.PLATZEO_TEST_SLOT ?? "";
+  if (value === "" || value === "0") return 0;
+  if (!/^[1-9]$/.test(value)) throw new Error(`PLATZEO_TEST_SLOT must be 1 to 9, not "${value}".`);
+  return Number(value);
+}
+export const TEST_SLOT = readSlot();
+
 // Not 3100: the staff app e2e tooling (staff/e2e/host-proxy.mjs) listens on
 // 127.0.0.1:3100 and forwards to the dev server on 3000.
-export const TEST_PORT = 3200;
+export const TEST_PORT = 3200 + 10 * TEST_SLOT;
 /** Root host of the test server (marketing, /admin, /platform, /my). */
 export const TEST_HOST = `localhost:${TEST_PORT}`;
 export const TEST_ORIGIN = `http://${TEST_HOST}`;
 
-export const TEST_DB_NAME = "platzeo_test";
+export const TEST_DB_NAME = TEST_SLOT ? `platzeo_test_${TEST_SLOT}` : "platzeo_test";
 export const TEST_DATABASE_URL = `postgres://platzeo:platzeo@127.0.0.1:54329/${TEST_DB_NAME}`;
 
 export const MAILPIT_URL = "http://localhost:8025";
@@ -45,12 +58,12 @@ export const MAILPIT_SMTP_PORT = 1025;
 
 // The helpdesk (Zammad): tests/helpers/fake-zammad.ts listens here when a
 // test starts it; otherwise calls to it fail at once, which the app handles.
-export const FAKE_ZAMMAD_PORT = 3291;
+export const FAKE_ZAMMAD_PORT = 3291 + 10 * TEST_SLOT;
 export const FAKE_ZAMMAD_TOKEN = "test-only-zammad-token";
 
 /** Every address the tests create ends in this domain, so the shared Mailpit
  *  inbox can be searched and cleared without touching other agents' mail. */
-export const TEST_MAIL_DOMAIN = "platzeo-test.example";
+export const TEST_MAIL_DOMAIN = TEST_SLOT ? `platzeo-test-${TEST_SLOT}.example` : "platzeo-test.example";
 
 /** Build output, logs, reports and state of the test tooling. */
 export const OUTPUT_DIR = join(WEB_DIR, "tests", ".output");
@@ -84,7 +97,7 @@ const FIXED_ENV = {
   SMTP_SECURE: "false",
   SMTP_USER: "test",
   SMTP_PASS: "test",
-  SMTP_FROM: "noreply@platzeo-test.example",
+  SMTP_FROM: `noreply@${TEST_MAIL_DOMAIN}`,
   CRON_SECRET: "test-only-cron-secret",
   LOYALTY_SHORT_HASH_SECRET: "test-only-loyalty-secret",
   // No Stripe, Apple or Google calls: every credential is empty.

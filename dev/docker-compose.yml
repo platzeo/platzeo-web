@@ -21,10 +21,6 @@ services:
       - "127.0.0.1:54329:5432"
     volumes:
       - pgdata:/var/lib/postgresql
-      # Read-only mounts so the real scripts/run-migrations.sh can run against
-      # this database with the container's own psql.
-      - ../drizzle:/app/drizzle:ro
-      - ../scripts:/app/scripts:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U platzeo -d platzeo_local"]
       interval: 2s

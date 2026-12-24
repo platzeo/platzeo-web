@@ -16,6 +16,7 @@
  *   npm test -- --only unit,api     some stages
  *   npm test -- --no-build          reuse the last test build
  *   npm test -- --stop              stop the test server afterwards
+ *   npm test -- --only e2e --width phone   the browser tests at one width
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
@@ -28,6 +29,12 @@ const flag = (name) => args.includes(name);
 const onlyAt = args.indexOf("--only");
 const only = onlyAt >= 0 ? new Set((args[onlyAt + 1] ?? "").split(",")) : null;
 const wanted = (stage) => (only ? only.has(stage) : true);
+const widthAt = args.indexOf("--width");
+const width = widthAt >= 0 ? args[widthAt + 1] : null;
+if (widthAt >= 0 && !["desktop", "tablet", "phone"].includes(width)) {
+  console.error("--width must be desktop, tablet or phone.");
+  process.exit(2);
+}
 
 const bin = (...parts) => join(WEB_DIR, "node_modules", ...parts);
 const KNOWN_BUG = /\[known bug: ([^\]]+)\]/;
@@ -177,7 +184,7 @@ if (wanted("e2e")) {
   else {
     const file = join(OUTPUT_DIR, "e2e-results.json");
     rmSync(file, { force: true });
-    const outcome = run("e2e", bin("@playwright", "test", "cli.js"), ["test"], reuse);
+    const outcome = run("e2e", bin("@playwright", "test", "cli.js"), ["test", ...(width ? [`--project=${width}`] : [])], reuse);
     record("e2e", outcome, playwrightCounts(file));
   }
 }

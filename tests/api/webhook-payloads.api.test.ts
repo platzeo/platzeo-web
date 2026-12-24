@@ -15,7 +15,8 @@ import { asc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.hoisted(() => {
-  process.env.DATABASE_URL = "postgres://platzeo:platzeo@127.0.0.1:54329/platzeo_test";
+  const slot = process.env.PLATZEO_TEST_SLOT;
+  process.env.DATABASE_URL = `postgres://platzeo:platzeo@127.0.0.1:54329/platzeo_test${slot && slot !== "0" ? `_${slot}` : ""}`;
   process.env.WEBHOOK_ALLOW_LOOPBACK = "1";
 });
 

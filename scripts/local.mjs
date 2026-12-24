@@ -37,6 +37,8 @@ const DB_PASSWORD = "platzeo";
 const HOST_PORT = 54329;
 // Only these names are ever created, dropped or seeded.
 const LOCAL_DATABASES = ["platzeo_local", "platzeo_test", "platzeo_audit"];
+// platzeo_test_1 to _9: test runs next to each other (scripts/test-env.mjs).
+const TEST_SLOT_DATABASE = /^platzeo_test_[1-9]$/;
 
 const args = process.argv.slice(2);
 const task = args[0];
@@ -46,8 +48,8 @@ const database = dbFlag >= 0 ? args[dbFlag + 1] : "platzeo_local";
 // world (platzeo_audit2, s3_<name>, s4_<name>) in the same local container.
 const SCRATCH_DATABASE = /^(platzeo_audit[a-z0-9_]*|s[34]_[a-z0-9_]+)$/;
 const scratchAllowed = task === "staff-link" && SCRATCH_DATABASE.test(database ?? "");
-if (!LOCAL_DATABASES.includes(database) && !scratchAllowed) {
-  fail(`--db must be one of: ${LOCAL_DATABASES.join(", ")}${task === "staff-link" ? ", platzeo_audit*, s3_*, s4_*" : ""}`);
+if (!LOCAL_DATABASES.includes(database) && !TEST_SLOT_DATABASE.test(database ?? "") && !scratchAllowed) {
+  fail(`--db must be one of: ${LOCAL_DATABASES.join(", ")}, platzeo_test_1 to _9${task === "staff-link" ? ", platzeo_audit*, s3_*, s4_*" : ""}`);
 }
 // What a task passes on to its script: everything after the task name,
 // without the --db flag that is handled here.
@@ -104,11 +106,17 @@ function up() {
 }
 
 function migrate(db) {
-  // The unchanged production script, run with the container's psql.
+  // The unchanged production script, run with the container's psql. The files
+  // are copied in: checkouts share the container and differ in migrations.
+  const dir = `/tmp/migrate-${db}`;
+  const quiet = { stdio: ["ignore", "ignore", "inherit"] };
+  run("docker", ["exec", DB_CONTAINER, "sh", "-c", `rm -rf ${dir} && mkdir -p ${dir}/scripts`], quiet);
+  run("docker", ["cp", "-q", join(WEB_DIR, "drizzle"), `${DB_CONTAINER}:${dir}/drizzle`], quiet);
+  run("docker", ["cp", "-q", join(WEB_DIR, "scripts", "run-migrations.sh"), `${DB_CONTAINER}:${dir}/scripts/`], quiet);
   run("docker", [
     "exec", "-e", `DATABASE_URL=${containerUrl(db)}`, DB_CONTAINER,
-    "bash", "/app/scripts/run-migrations.sh",
-  ], { stdio: ["ignore", "ignore", "inherit"] });
+    "bash", `${dir}/scripts/run-migrations.sh`,
+  ], quiet);
   console.log(`Migrations applied to ${db}.`);
 }
 
@@ -153,11 +161,14 @@ switch (task) {
     drift("platzeo_local");
     seed("platzeo_local");
     break;
-  case "testdb":
+  case "testdb": {
+    const db = dbFlag >= 0 ? database : "platzeo_test";
+    if (db !== "platzeo_test" && !TEST_SLOT_DATABASE.test(db)) fail("testdb only recreates platzeo_test and platzeo_test_1 to _9.");
     up();
-    recreate("platzeo_test");
-    migrate("platzeo_test");
+    recreate(db);
+    migrate(db);
     break;
+  }
   case "fresh":
     // Drop, migrate from zero and seed the database named by --db.
     up();

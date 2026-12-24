@@ -15,7 +15,7 @@ describe("environment of the test server", () => {
 
   it("points at the test database and at Mailpit", () => {
     expect(env.DATABASE_URL).toBe(TEST_DATABASE_URL);
-    expect(env.DATABASE_URL).toMatch(/@127\.0\.0\.1:54329\/platzeo_test$/);
+    expect(env.DATABASE_URL).toMatch(/@127\.0\.0\.1:54329\/platzeo_test(_[1-9])?$/);
     expect(env.SMTP_HOST).toBe("127.0.0.1");
     expect(env.SMTP_PORT).toBe("1025");
     expect(env.AUTH_URL).toBe(TEST_ORIGIN);

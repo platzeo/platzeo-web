@@ -17,7 +17,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 // The app's database module connects to DATABASE_URL. Fixed here to the test
 // database before anything imports it; checked against the helpers below.
 vi.hoisted(() => {
-  process.env.DATABASE_URL = "postgres://platzeo:platzeo@127.0.0.1:54329/platzeo_test";
+  const slot = process.env.PLATZEO_TEST_SLOT;
+  process.env.DATABASE_URL = `postgres://platzeo:platzeo@127.0.0.1:54329/platzeo_test${slot && slot !== "0" ? `_${slot}` : ""}`;
   process.env.WEBHOOK_ALLOW_LOOPBACK = "1";
 });
 

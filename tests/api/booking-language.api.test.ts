@@ -40,6 +40,11 @@ function expectSentence(res: TestResponse, status: number, code: BookingErrorCod
 }
 
 const past = () => addDaysStr(todayStr(), -2);
+/** Three days ahead, or four when that is the closed Sunday. */
+const openDay = () => {
+  const day = addDaysStr(todayStr(), 3);
+  return new Date(`${day}T12:00:00Z`).getUTCDay() === 0 ? addDaysStr(day, 1) : day;
+};
 
 describe("public booking routes", () => {
   it("answer in the restaurant's language without lang, as before", async () => {
@@ -63,13 +68,13 @@ describe("public booking routes", () => {
   });
 
   it("take it on a booking, also for the mail, when the form does not send its own", async () => {
-    const res = await request(`/api/booking/${german.restaurant.slug}/reserve?lang=en`, { json: { date: addDaysStr(todayStr(), 3) } });
+    const res = await request(`/api/booking/${german.restaurant.slug}/reserve?lang=en`, { json: { date: openDay() } });
     expect(res.status, res.body).toBe(400);
     expect(res.json<{ code: string; error: string }>()).toMatchObject({ code: "VALIDATION_FAILED", error: bookingErrorMessage("VALIDATION_FAILED", "en") });
 
     const booked = await request(`/api/booking/${german.restaurant.slug}/reserve?lang=en`, {
       json: {
-        date: addDaysStr(todayStr(), 3),
+        date: openDay(),
         time: "18:00",
         partySize: 2,
         firstName: "Erika",

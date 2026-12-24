@@ -108,6 +108,16 @@ Mail: every address a test uses comes from `uniqueEmail()` and ends in
 `@platzeo-test.example`. The Mailpit inbox is shared with the dev server;
 `clearInbox()` only deletes mail to that domain.
 
+Several checkouts can run the suites at the same time. Give each one its own
+slot, 1 to 9, for every command:
+
+```sh
+PLATZEO_TEST_SLOT=2 npx vitest run --project api tests/api/booking-language.api.test.ts
+```
+
+Slot 2 means port 3220, the database `platzeo_test_2` and mail to
+`@platzeo-test-2.example`. Without a slot it is port 3200 and `platzeo_test`.
+
 ## Known bugs
 
 A test that exposes a real bug stays in, asserting the correct behaviour, and

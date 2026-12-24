@@ -3,3 +3,6 @@
 # rejects.
 *.sh text eol=lf
 *.service text eol=lf
+# Vite only strips the #! line of a script when it ends in LF. With CRLF the
+# API suite cannot load scripts/test-server.mjs.
+*.mjs text eol=lf

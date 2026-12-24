@@ -235,7 +235,7 @@ export async function prepareDatabase() {
   } finally {
     await sql.end({ timeout: 2 }).catch(() => {});
   }
-  const task = exists ? ["migrate", "--db", TEST_DB_NAME] : ["testdb"];
+  const task = exists ? ["migrate", "--db", TEST_DB_NAME] : ["testdb", "--db", TEST_DB_NAME];
   const res = spawnSync(process.execPath, [join(WEB_DIR, "scripts", "local.mjs"), ...task], {
     cwd: WEB_DIR,
     encoding: "utf8",

@@ -1,9 +1,11 @@
 name: Full suite
 
-# Everything `npm test` runs locally: type check, lint, unit, then the API
-# and browser suites against a production build with Postgres 18 and Mailpit
-# from dev/docker-compose.yml. About half an hour. Nightly, and by hand from
-# the Actions tab.
+# Everything `npm test` runs locally, split into jobs that run side by side:
+# the checks without a server, the API suite, and the browser suite once per
+# width. The last two run against a production build with Postgres 18 and
+# Mailpit from dev/docker-compose.yml. Nightly, and by hand from the Actions
+# tab. The nightly run is skipped when master has not changed since the last
+# green run.
 
 on:
   schedule:
@@ -11,16 +13,64 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: full-suite
+  group: full-suite-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  suite:
+  changed:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - name: Has master changed since the last green run?
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=""
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/full-suite.yml/runs?branch=$GITHUB_REF_NAME&status=success&per_page=1" -q '.workflow_runs[0].head_sha // ""')
+          fi
+          # A skipped night ends green too, with the same commit.
+          if [ "$last" = "$GITHUB_SHA" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Nothing new since the last green run of $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  suite:
+    name: ${{ matrix.name }}
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: checks
+            args: --only typecheck,lint,unit
+          - name: api
+            args: --only api
+            server: true
+          - name: browser desktop
+            args: --only e2e --width desktop
+            server: true
+            browser: true
+          - name: browser tablet
+            args: --only e2e --width tablet
+            server: true
+            browser: true
+          - name: browser phone
+            args: --only e2e --width phone
+            server: true
+            browser: true
     env:
       NEXT_TELEMETRY_DISABLED: "1"
       CI: "1"
@@ -36,19 +86,21 @@ jobs:
         run: npm ci
 
       - name: Start Postgres and Mailpit
+        if: matrix.server
         run: node scripts/local.mjs up
 
       - name: Install the browser
+        if: matrix.browser
         run: npx playwright install --with-deps chromium
 
-      - name: Run every suite
-        run: npm test
+      - name: Run the tests
+        run: npm test -- ${{ matrix.args }}
 
       - name: Keep the reports of a failed run
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: test-output
+          name: test-output ${{ matrix.name }}
           # tests/.output starts with a dot; without this nothing is uploaded.
           include-hidden-files: true
           path: |

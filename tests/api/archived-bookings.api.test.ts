@@ -492,9 +492,12 @@ describe("archiving with the bookings that lie ahead cancelled", () => {
 
 describe("the reminder cron and the state of the restaurant", () => {
   const HOUR = 3_600_000;
-  // 10 November 2026, 19:00 in Berlin (winter time). "Tomorrow" is the 11th.
-  const NOW = new Date("2026-11-10T18:00:00Z");
-  const TOMORROW = "2026-11-11";
+  // The next 10 November, 19:00 in Berlin (winter time). "Tomorrow" is the 11th.
+  // Always ahead of the real clock: the archive route cancels upcoming bookings only.
+  const thisYear = new Date().getUTCFullYear();
+  const YEAR = Date.now() < Date.UTC(thisYear, 10, 9) ? thisYear : thisYear + 1;
+  const NOW = new Date(`${YEAR}-11-10T18:00:00Z`);
+  const TOMORROW = `${YEAR}-11-11`;
 
   /** A confirmed reservation whose reminder is due at NOW, and a request nobody answered. */
   async function due(restaurant: Restaurant, label: string) {
