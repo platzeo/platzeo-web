@@ -1,10 +1,10 @@
 import { cache } from "react";
-import { eq } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { loyaltyPrograms, restaurants, shifts } from "@/lib/db/schema";
-import { restaurantIsLive } from "@/lib/availability";
+import { areas, loyaltyPrograms, restaurants, shifts, tables } from "@/lib/db/schema";
+import { filterOnlineTables, restaurantIsLive } from "@/lib/availability";
 import { loadBookingGate } from "@/lib/billing/gate";
-import { withCustomFieldIds } from "@/lib/booking-fields";
+import { BOOKING_FIELD_LIMITS, withCustomFieldIds } from "@/lib/booking-fields";
 import { restaurantImagePath } from "@/lib/restaurant-image";
 import { guestOrigin } from "@/lib/custom-domain/active";
 import { guestLegalLinks } from "@/lib/legal/links";
@@ -47,6 +47,7 @@ export async function loadPublicRestaurant(slug: string) {
       defaultTurnoverMinutes: restaurants.defaultTurnoverMinutes,
       minPartySize: restaurants.minPartySize,
       maxPartySize: restaurants.maxPartySize,
+      waitlistEnabled: restaurants.waitlistEnabled,
       requestModeAbovePartySize: restaurants.requestModeAbovePartySize,
       confirmationMode: restaurants.confirmationMode,
       // Booking page customization
@@ -88,6 +89,9 @@ export async function loadPublicRestaurant(slug: string) {
       ogImageUrl: restaurants.ogImageUrl,
       // Only for the legal links below (M-015); never part of the payload.
       impressum: restaurants.impressum,
+      // Only for `areas` and `groupMax` below.
+      areaChoiceEnabled: restaurants.areaChoiceEnabled,
+      groupRequestsEnabled: restaurants.groupRequestsEnabled,
       // Only for the booking gate below; never part of the public payload.
       status: restaurants.status,
       overPlanLimit: restaurants.overPlanLimit,
@@ -103,7 +107,15 @@ export async function loadPublicRestaurant(slug: string) {
   // ended subscription, the restaurant limit, a used-up quota). The reason is
   // deliberately not part of the payload.
   const gate = await loadBookingGate(restaurant);
-  const { status: _status, overPlanLimit: _overPlanLimit, impressum: _impressum, ...publicFields } = restaurant;
+  const {
+    status: _status,
+    overPlanLimit: _overPlanLimit,
+    impressum: _impressum,
+    areaChoiceEnabled,
+    groupRequestsEnabled: _groupRequestsEnabled,
+    ...publicFields
+  } = restaurant;
+  void _groupRequestsEnabled;
   void _status;
   void _overPlanLimit;
   void _impressum;
@@ -142,6 +154,10 @@ export async function loadPublicRestaurant(slug: string) {
 
   return {
     ...publicFields,
+    // Areas the guest can choose from; empty where there is no choice.
+    areas: areaChoiceEnabled ? await areasToChoose(restaurant.id) : [],
+    // The largest party that can send a request, null when none can.
+    groupMax: await largestGroup(restaurant),
     // The restaurant's own Impressum and privacy links, else the pages
     // Platzeo generates for it where they exist (lib/legal/links.ts). Every
     // guest page and the embed read the two links from here.
@@ -233,3 +249,33 @@ export async function loadPublicLoyaltyProgram(slug: string) {
 }
 
 export type PublicLoyaltyProgram = NonNullable<Awaited<ReturnType<typeof loadPublicLoyaltyProgram>>>;
+
+/** Areas with a table guests can book. One alone is no choice. */
+async function areasToChoose(restaurantId: string): Promise<{ id: string; name: string }[]> {
+  const [allTables, allAreas] = await Promise.all([
+    db.select().from(tables).where(eq(tables.restaurantId, restaurantId)),
+    db.select().from(areas).where(eq(areas.restaurantId, restaurantId)).orderBy(areas.sortOrder, areas.name),
+  ]);
+  const online = filterOnlineTables(allTables, allAreas);
+  const open = allAreas.filter((a) => online.some((t) => t.areaId === a.id)).map((a) => ({ id: a.id, name: a.name }));
+  return open.length > 1 ? open : [];
+}
+
+/**
+ * The largest party that can ask for a table online: as many as the house
+ * has seats. null when the restaurant wants no such requests, or when
+ * everybody it has seats for can book anyway.
+ */
+export async function largestGroup(restaurant: {
+  id: string;
+  maxPartySize: number;
+  groupRequestsEnabled: boolean;
+}): Promise<number | null> {
+  if (!restaurant.groupRequestsEnabled) return null;
+  const [row] = await db
+    .select({ seats: sql<number>`coalesce(sum(${tables.maxCapacity}), 0)::int` })
+    .from(tables)
+    .where(and(eq(tables.restaurantId, restaurant.id), ne(tables.status, "maintenance")));
+  const seats = Math.min(row?.seats ?? 0, BOOKING_FIELD_LIMITS.partySize);
+  return seats > restaurant.maxPartySize ? seats : null;
+}

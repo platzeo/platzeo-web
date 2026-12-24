@@ -9,6 +9,7 @@ export const PAGE_ROUTES: readonly string[] = [
   "/[slug]/loyalty",
   "/[slug]/loyalty/[cardId]",
   "/[slug]/manage",
+  "/[slug]/manage/waitlist",
   "/[slug]/verify",
   "/admin",
   "/admin/activity",

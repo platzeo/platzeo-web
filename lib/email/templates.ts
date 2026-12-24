@@ -20,6 +20,12 @@ export interface ReservationEmailData {
   customFields?: { label: string; value: string }[] | null;
   /** The visit is today: a reminder that got through late must not say "tomorrow". */
   today?: boolean;
+  /** Pages that take the visit over into a calendar. */
+  calendarLinks?: { google: string; outlook: string; file: string };
+  /** The reminder: the page where one tap says "we are coming". */
+  comingUrl?: string;
+  /** The guest made the change (or asked for it), not the restaurant. */
+  byGuest?: boolean;
 }
 
 const BRAND_GREEN = "#14422b";
@@ -63,7 +69,8 @@ const COPY = {
     footerBranch: "Zweigstelle",
     footerPhone: "Telefon",
     manageButton: "Reservierung verwalten",
-    manageHint: "Hier k&ouml;nnen Sie Ihre Reservierung einsehen oder stornieren.",
+    manageHint: "Hier k&ouml;nnen Sie Ihre Reservierung einsehen, &auml;ndern oder stornieren.",
+    calendar: "In den Kalender",
     linkFallback: "Falls der Button nicht funktioniert, kopieren Sie diesen Link in Ihren Browser:",
     contactAt: "unter",
     contactByReply: "mit einer Antwort auf diese E-Mail",
@@ -103,7 +110,10 @@ const COPY = {
       title: "Ihre Reservierung wurde ge&auml;ndert",
       intro: (r: string) =>
         `<strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> hat Ihre Reservierung ge&auml;ndert. Es gilt der folgende Termin.`,
-      previous: "Bisheriger Termin",
+      introByGuest: (r: string) =>
+        `die &Auml;nderung Ihrer Reservierung bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> ist eingetragen.`,
+      previous: "Bisher",
+      persons: (n: number) => (n === 1 ? "1 Person" : `${n} Personen`),
       contact: "Wenn der neue Termin f&uuml;r Sie nicht passt, erreichen Sie",
     },
     reminder: {
@@ -111,7 +121,15 @@ const COPY = {
       title: (today?: boolean) => (today ? "Wir freuen uns auf heute" : "Wir freuen uns auf morgen"),
       intro: (r: string, today?: boolean) =>
         `eine kurze Erinnerung an Ihre Reservierung <strong>${today ? "heute" : "morgen"}</strong> bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>. Das Team freut sich auf Ihren Besuch.`,
-      contact: "Sollten Sie verhindert sein, stornieren Sie bitte &uuml;ber den obigen Link oder kontaktieren Sie",
+      contact: "Bei Fragen erreichen Sie",
+      coming: "Wir kommen",
+      other: "Ändern oder absagen",
+    },
+    changeDeclined: {
+      title: "Ihre &Auml;nderung ist leider nicht m&ouml;glich",
+      intro: (r: string) =>
+        `<strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> kann Ihre gew&uuml;nschte &Auml;nderung nicht annehmen. Ihre Reservierung bleibt, wie sie ist.`,
+      contact: "F&uuml;r eine andere L&ouml;sung erreichen Sie",
     },
     unanswered: {
       kicker: "Anfrage noch offen",
@@ -209,7 +227,8 @@ const COPY = {
     footerBranch: "Branch office",
     footerPhone: "Phone",
     manageButton: "Manage reservation",
-    manageHint: "View or cancel your reservation here.",
+    manageHint: "View, change or cancel your reservation here.",
+    calendar: "Add to calendar",
     linkFallback: "If the button does not work, copy this link into your browser:",
     contactAt: "at",
     contactByReply: "by replying to this email",
@@ -249,7 +268,10 @@ const COPY = {
       title: "Your reservation has been changed",
       intro: (r: string) =>
         `<strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> has changed your reservation. The details below now apply.`,
-      previous: "Previous date",
+      introByGuest: (r: string) =>
+        `your change to the reservation at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> has been made.`,
+      previous: "Previously",
+      persons: (n: number) => (n === 1 ? "1 guest" : `${n} guests`),
       contact: "If the new time does not suit you, please contact",
     },
     reminder: {
@@ -257,7 +279,15 @@ const COPY = {
       title: (today?: boolean) => (today ? "See you today" : "See you tomorrow"),
       intro: (r: string, today?: boolean) =>
         `a quick reminder of your reservation <strong>${today ? "today" : "tomorrow"}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>. The team looks forward to your visit.`,
-      contact: "If you cannot make it, please cancel via the link above or contact",
+      contact: "For questions, please contact",
+      coming: "We are coming",
+      other: "Change or cancel",
+    },
+    changeDeclined: {
+      title: "Unfortunately your change is not possible",
+      intro: (r: string) =>
+        `<strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> cannot accept the change you asked for. Your reservation stays as it is.`,
+      contact: "To find another solution, please contact",
     },
     unanswered: {
       kicker: "Request still open",
@@ -542,12 +572,33 @@ function primaryButton(href: string, label: string): string {
 </table>`;
 }
 
+/** The other answer next to a primary button: same size, only outlined. */
+function secondaryButton(href: string, label: string): string {
+  return `<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin:12px 0 8px;">
+<tr><td align="center">
+  <a href="${u(href)}" style="display:inline-block;padding:13px 35px;border:1px solid ${BRAND_GREEN};color:${BRAND_GREEN};text-decoration:none;border-radius:6px;font-size:15px;font-weight:600;letter-spacing:0.2px;">
+    ${h(label)}
+  </a>
+</td></tr>
+</table>`;
+}
+
 function manageBlock(manageUrl: string | undefined, lang: EmailLang): string {
   if (!manageUrl) return "";
   const c = copy(lang);
   return `${primaryButton(manageUrl, c.manageButton)}
 <p style="margin:0;font-size:13px;color:${TEXT_MUTED};line-height:1.5;text-align:center;">
   ${c.manageHint}
+</p>`;
+}
+
+/** "In den Kalender: Google, Outlook, Apple". */
+function calendarBlock(links: ReservationEmailData["calendarLinks"], lang: EmailLang): string {
+  if (!links) return "";
+  const link = (href: string, label: string) =>
+    `<a href="${u(href)}" style="color:${BRAND_GREEN};font-weight:600;white-space:nowrap;">${label}</a>`;
+  return `<p style="margin:20px 0 0;font-size:14px;color:${TEXT_SECONDARY};line-height:1.6;text-align:center;">
+  ${copy(lang).calendar}: ${[link(links.google, "Google"), link(links.outlook, "Outlook"), link(links.file, "Apple")].join(", ")}
 </p>`;
 }
 
@@ -636,6 +687,7 @@ export function bookingConfirmedHtml(data: ReservationEmailData): string {
     ${paragraph(c.confirmed.intro(data.restaurantName))}
     ${detailsBlock(data)}
     ${manageBlock(data.manageUrl, data.lang)}
+    ${calendarBlock(data.calendarLinks, data.lang)}
     ${restaurantContactLine(data, c.confirmed.contact)}
   `, "reservation", data.lang);
 }
@@ -680,18 +732,19 @@ export function bookingDeclinedHtml(data: ReservationEmailData): string {
 
 /** Staff moved the reservation to another date or time. */
 export function bookingChangedHtml(
-  data: ReservationEmailData & { previousDate: string; previousTime: string },
+  data: ReservationEmailData & { previousDate: string; previousTime: string; previousPartySize?: number },
 ): string {
   const c = copy(data.lang);
   return layout(`
     ${kicker(c.changed.kicker, "#b8860b")}
     ${headline(c.changed.title)}
     ${paragraph(c.greeting(data.guestName))}
-    ${paragraph(c.changed.intro(data.restaurantName))}
+    ${paragraph((data.byGuest ? c.changed.introByGuest : c.changed.intro)(data.restaurantName))}
     ${detailsBlock(data)}
-    <p style="margin:16px 0 0;font-size:14px;color:${TEXT_MUTED};line-height:1.5;">${c.changed.previous}: ${h(data.previousDate)}, ${timeLabel(data.previousTime, data.lang)}</p>
+    <p style="margin:16px 0 0;font-size:14px;color:${TEXT_MUTED};line-height:1.5;">${c.changed.previous}: ${h(data.previousDate)}, ${timeLabel(data.previousTime, data.lang)}${data.previousPartySize ? `, ${c.changed.persons(data.previousPartySize)}` : ""}</p>
     ${manageBlock(data.manageUrl, data.lang)}
-    ${restaurantContactLine(data, c.changed.contact)}
+    ${calendarBlock(data.calendarLinks, data.lang)}
+    ${restaurantContactLine(data, data.byGuest ? c.confirmed.contact : c.changed.contact)}
   `, "reservation", data.lang);
 }
 
@@ -738,8 +791,22 @@ export function bookingReminderHtml(data: ReservationEmailData): string {
     ${paragraph(c.greeting(data.guestName))}
     ${paragraph(c.reminder.intro(data.restaurantName, data.today))}
     ${detailsBlock(data)}
-    ${manageBlock(data.manageUrl, data.lang)}
+    ${data.comingUrl ? primaryButton(data.comingUrl, c.reminder.coming) : ""}
+    ${data.manageUrl ? secondaryButton(data.manageUrl, c.reminder.other) : ""}
     ${restaurantContactLine(data, c.reminder.contact)}
+  `, "reservation", data.lang);
+}
+
+/** The guest asked for a change that the restaurant cannot take. */
+export function changeDeclinedHtml(data: ReservationEmailData): string {
+  const c = copy(data.lang);
+  return layout(`
+    ${headline(c.changeDeclined.title, TEXT_PRIMARY)}
+    ${paragraph(c.greeting(data.guestName))}
+    ${paragraph(c.changeDeclined.intro(data.restaurantName))}
+    ${detailsBlock(data)}
+    ${manageBlock(data.manageUrl, data.lang)}
+    ${restaurantContactLine(data, c.changeDeclined.contact)}
   `, "reservation", data.lang);
 }
 

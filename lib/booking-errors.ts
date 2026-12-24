@@ -49,6 +49,17 @@ export const BOOKING_ERROR_CODES = [
   "ALREADY_CANCELLED",
   "CANCELLATION_NOT_ALLOWED",
   "CANCELLATION_TOO_LATE",
+  // change by the guest
+  "CHANGE_NOT_ALLOWED",
+  "CHANGE_TOO_LATE",
+  "CHANGE_HAS_PAYMENT",
+  "CHANGE_NOTHING",
+  "CHANGE_STALE",
+  // waitlist
+  "WAITLIST_DISABLED",
+  "WAITLIST_TABLE_FREE",
+  "WAITLIST_OVER",
+  "OFFER_EXPIRED",
   // resources (activities)
   "RESOURCE_NOT_FOUND",
   "RESOURCE_CLOSED",
@@ -139,6 +150,20 @@ const DE: BookingErrorMessages = {
     p.hours != null
       ? `Eine Stornierung ist nur bis ${num(p.hours)} ${num(p.hours) === 1 ? "Stunde" : "Stunden"} vor dem Termin möglich`
       : "Eine Stornierung ist zu diesem Zeitpunkt nicht mehr möglich",
+  CHANGE_NOT_ALLOWED: "Diese Reservierung kann online nicht geändert werden. Bitte rufen Sie das Restaurant an.",
+  CHANGE_TOO_LATE: (p) =>
+    num(p.hours) > 0
+      ? `Online können Sie bis ${num(p.hours)} ${num(p.hours) === 1 ? "Stunde" : "Stunden"} vor dem Termin ändern. Bitte rufen Sie das Restaurant an.`
+      : "Eine Änderung ist online nicht mehr möglich. Bitte rufen Sie das Restaurant an.",
+  CHANGE_HAS_PAYMENT:
+    "Zu dieser Reservierung gehört eine Karte oder eine Anzahlung. Bitte rufen Sie das Restaurant an, um sie zu ändern.",
+  CHANGE_NOTHING: "So ist Ihre Reservierung schon eingetragen",
+  CHANGE_STALE: "Ihre Reservierung wurde inzwischen geändert. Bitte sehen Sie sich den neuen Stand an.",
+
+  WAITLIST_DISABLED: "Dieses Restaurant führt online keine Warteliste",
+  WAITLIST_TABLE_FREE: "In dieser Zeit ist noch ein Tisch frei. Sie können ihn direkt reservieren.",
+  WAITLIST_OVER: "Dieser Eintrag auf der Warteliste besteht nicht mehr",
+  OFFER_EXPIRED: "Das Angebot ist abgelaufen",
 
   RESOURCE_NOT_FOUND: "Aktivität nicht verfügbar",
   RESOURCE_CLOSED: "An diesem Tag ist keine Buchung möglich",
@@ -221,6 +246,20 @@ const EN: BookingErrorMessages = {
     p.hours != null
       ? `Cancellations are only possible up to ${num(p.hours)} ${num(p.hours) === 1 ? "hour" : "hours"} before the reservation`
       : "Cancellation is no longer possible at this point",
+  CHANGE_NOT_ALLOWED: "This reservation cannot be changed online. Please call the restaurant.",
+  CHANGE_TOO_LATE: (p) =>
+    num(p.hours) > 0
+      ? `Online changes are possible up to ${num(p.hours)} ${num(p.hours) === 1 ? "hour" : "hours"} before your visit. Please call the restaurant.`
+      : "Changes are no longer possible online. Please call the restaurant.",
+  CHANGE_HAS_PAYMENT:
+    "A card or a deposit belongs to this reservation. Please call the restaurant to change it.",
+  CHANGE_NOTHING: "This is what your reservation already says",
+  CHANGE_STALE: "Your reservation has been changed in the meantime. Please look at the new details.",
+
+  WAITLIST_DISABLED: "This restaurant has no online waitlist",
+  WAITLIST_TABLE_FREE: "There is still a table free at this time. You can book it right away.",
+  WAITLIST_OVER: "This waitlist entry no longer exists",
+  OFFER_EXPIRED: "The offer has expired",
 
   RESOURCE_NOT_FOUND: "Activity not available",
   RESOURCE_CLOSED: "Bookings are not possible on this day",

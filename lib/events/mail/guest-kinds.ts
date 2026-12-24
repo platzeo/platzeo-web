@@ -18,6 +18,16 @@ export const GUEST_MAIL_KINDS = {
   "reservation.reminder": "Erinnerung",
   "reservation.unanswered": "Anfrage noch offen",
   "reservation.expired": "Reservierung verfallen",
+  /** The restaurant said no to a change; the reservation stands. */
+  "reservation.change_declined": "Änderung nicht möglich",
+
+  "waitlist.joined": "Eintrag auf der Warteliste",
+  /** A table to accept within a time the restaurant set. */
+  "waitlist.offer": "Tisch von der Warteliste",
+  /** The offer ran out or was taken back; the guest is still on the list. */
+  "waitlist.offer_ended": "Angebot abgelaufen",
+  /** Staff removed the entry, closed the day or switched the list off. */
+  "waitlist.closed": "Warteliste geschlossen",
 
   "signup.confirmed": "Bestätigung der Anmeldung",
   /** Cancelled by the guest, through the link in the mail. */

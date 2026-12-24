@@ -21,6 +21,7 @@ import {
   resourceBookings,
   resources,
   type reservations,
+  type waitlistEntries,
 } from "@/lib/db/schema";
 import { dateStrInTz, timeStrInTz, zonedDateTime } from "@/lib/dates";
 import { isPlaceholderEmail } from "@/lib/guest-placeholder";
@@ -102,7 +103,9 @@ export async function queueGuestMail(conn: DbOrTx, request: GuestMailRequest, ab
 export type ReservationMailOptions = {
   moment?: Date | string | null;
   /** The visit before a change. */
-  previous?: Pick<Reservation, "date" | "time">;
+  previous?: Pick<Reservation, "date" | "time" | "partySize">;
+  /** The guest asked for the change: also a new number of guests is confirmed. */
+  byGuest?: boolean;
   /** What the mail about a reopened request takes back. */
   ending?: "declined" | "guest" | "expired";
   /** Written in this language instead of the booking's. */
@@ -118,7 +121,7 @@ export function queueReservationMail(
   reservation: Pick<Reservation, "id" | "restaurantId" | "date" | "time">,
   options: ReservationMailOptions = {},
 ): Promise<number | null> {
-  const { previous, ending, lang, again } = options;
+  const { previous, byGuest, ending, lang, again } = options;
   return queueGuestMail(
     conn,
     {
@@ -128,7 +131,8 @@ export function queueReservationMail(
       visit: zonedDateTime(reservation.date, reservation.time.slice(0, 5)),
       moment: options.moment,
       payload: {
-        ...(previous ? { previous: reservationKey(previous) } : {}),
+        ...(previous ? { previous: reservationKey(previous), previousPartySize: previous.partySize } : {}),
+        ...(byGuest ? { byGuest: true, again: true } : {}),
         ...(ending ? { ending } : {}),
         ...(lang ? { lang } : {}),
         ...(again ? { again: true } : {}),
@@ -190,6 +194,9 @@ export async function queueMailForChange(
   change: { before: Reservation; after: Reservation; ending?: ReservationMailOptions["ending"] | null },
 ): Promise<GuestNotified | null> {
   const { before, after } = change;
+  // A table offered to somebody on the waitlist was never requested or
+  // reserved; what they are told follows the offer (lib/waitlist/follow.ts).
+  if (before.offeredUntil && after.status !== "confirmed") return null;
   const kind = guestMailForChange(before, after);
   if (!kind || after.source === "walkin") return null;
   const [guest] = await tx.select({ email: guests.email }).from(guests).where(eq(guests.id, after.guestId)).limit(1);
@@ -200,6 +207,51 @@ export async function queueMailForChange(
     ...(kind === "reopened" ? { ending: change.ending ?? "declined" } : {}),
   });
   return kind;
+}
+
+// ── The waitlist ──────────────────────────────────────────────────
+
+/** What the mail about a waitlist entry says that is deleted by the time it is sent. */
+export type WaitlistSnapshot = Pick<
+  typeof waitlistEntries.$inferSelect,
+  "email" | "firstName" | "lastName" | "date" | "timeFrom" | "timeTo" | "partySize" | "lang"
+>;
+
+const waitlistSnapshot = (e: WaitlistSnapshot): WaitlistSnapshot => ({
+  email: e.email,
+  firstName: e.firstName,
+  lastName: e.lastName,
+  date: e.date,
+  timeFrom: e.timeFrom,
+  timeTo: e.timeTo,
+  partySize: e.partySize,
+  lang: e.lang,
+});
+
+export function queueWaitlistMail(
+  conn: DbOrTx,
+  kind: Extract<GuestMailKind, `waitlist.${string}`>,
+  entry: typeof waitlistEntries.$inferSelect,
+  options: {
+    moment?: Date | string | null;
+    withdrawn?: boolean;
+    /** The entry is deleted in the same step: what the mail needs to know. */
+    snapshot?: boolean;
+    now?: Date;
+  } = {},
+): Promise<number | null> {
+  return queueGuestMail(conn, {
+    kind,
+    restaurantId: entry.restaurantId,
+    entityId: entry.id,
+    visit: zonedDateTime(entry.date, entry.timeTo.slice(0, 5)),
+    moment: options.moment,
+    payload: {
+      ...(options.withdrawn ? { withdrawn: true } : {}),
+      ...(options.snapshot ? { snapshot: waitlistSnapshot(entry) } : {}),
+    },
+    now: options.now,
+  });
 }
 
 // ── Event sign-ups and activity bookings ──────────────────────────

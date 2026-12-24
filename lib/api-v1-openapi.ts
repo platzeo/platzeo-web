@@ -148,7 +148,7 @@ export const V1_ENDPOINTS: readonly V1Endpoint[] = [
     body: v1ChangeReservation,
     status: 200,
     answer: v1ChangedReservation,
-    errors: ["RESERVATION_CHANGED", "INVALID_STATUS_CHANGE", "NO_FREE_TABLE", "NO_CHANGES"],
+    errors: ["RESERVATION_CHANGED", "INVALID_STATUS_CHANGE", "NO_FREE_TABLE", "NO_CHANGES", "OFFER_WAITS_FOR_GUEST"],
   },
   {
     method: "POST",
@@ -190,7 +190,7 @@ export const V1_ENDPOINTS: readonly V1Endpoint[] = [
     method: "POST",
     path: "/webhooks",
     description:
-      "Richtet einen Webhook ein. Der Schlüssel muss lesen dürfen, was der Webhook sendet: für Reservierungen api.reservations.read, für alle anderen Ereignisse api.guests.read. Ohne api.guests.read fehlen in Reservierungen Kontaktdaten, Anlass, Wünsche und eigene Antworten des Gastes. Er erscheint in den Einstellungen des Restaurants und endet, wenn der Schlüssel widerrufen wird oder abläuft.",
+      "Richtet einen Webhook ein. Der Schlüssel muss lesen dürfen, was der Webhook sendet: für Reservierungen und die Warteliste api.reservations.read, für alle anderen Ereignisse api.guests.read. Ohne api.guests.read fehlen in Reservierungen und Einträgen der Warteliste Kontaktdaten, Anlass, Wünsche und eigene Antworten des Gastes. Er erscheint in den Einstellungen des Restaurants und endet, wenn der Schlüssel widerrufen wird oder abläuft.",
     scope: "api.webhooks.manage",
     body: v1CreateWebhook,
     status: 201,

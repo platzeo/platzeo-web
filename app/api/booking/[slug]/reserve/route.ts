@@ -189,7 +189,7 @@ export async function POST(
       CORS,
     );
   }
-  const customFieldAnswers = customFieldMatch.answers;
+  const customFieldAnswers = [...customFieldMatch.answers];
 
   // Marketing opt-in is only honoured when the restaurant actually shows the
   // newsletter checkbox, so a forged request can't subscribe a guest silently.
@@ -236,8 +236,13 @@ export async function POST(
 
   // Candidate tables, single or joined (online-bookable, fitting, area
   // rules), smallest first. The slots route asks for the same.
+  // An area the guest picked narrows them, where the restaurant offers that.
+  const areaId = restaurant.areaChoiceEnabled ? (parsed.data.areaId ?? null) : null;
   const [allTables, allAreas] = await Promise.all([
-    db.select().from(tables).where(eq(tables.restaurantId, restaurant.id)),
+    db
+      .select()
+      .from(tables)
+      .where(and(eq(tables.restaurantId, restaurant.id), ...(areaId ? [eq(tables.areaId, areaId)] : []))),
     db.select().from(areas).where(eq(areas.restaurantId, restaurant.id)),
   ]);
   const options = onlineTableOptions(allTables, allAreas)(partySize);
@@ -459,6 +464,11 @@ export async function POST(
           tx,
         );
       }
+
+      // A request without a table would lose the area; the restaurant reads
+      // it with the answers.
+      const wished = !free && areaId ? allAreas.find((a) => a.id === areaId) : undefined;
+      if (wished) customFieldAnswers.push({ id: "area", label: lang === "en" ? "Area" : "Bereich", value: wished.name });
 
       const [reservation] = await tx
         .insert(reservations)

@@ -23,6 +23,7 @@ import {
 } from "@/lib/booking-styling";
 import { getBookingStrings, type BookingLang } from "@/lib/booking-i18n";
 import { ownImagePath } from "@/lib/own-image";
+import { formatRestaurantAddress } from "@/lib/restaurant-address";
 import { WelcomeText } from "@/components/booking/welcome-text";
 // @font-face rules of the five selectable fonts; the files come from this app.
 import "@/components/booking/fonts/booking-fonts.css";
@@ -60,6 +61,10 @@ export interface BookingRestaurantData {
   minPartySize?: number | null;
   maxPartySize?: number | null;
   maxAdvanceDays?: number | null;
+  city?: string | null;
+  waitlistEnabled?: boolean | null;
+  areas?: { id: string; name: string }[] | null;
+  groupMax?: number | null;
   phoneVisible?: boolean | null;
   notesVisible?: boolean | null;
   occasionVisible?: boolean | null;
@@ -117,12 +122,18 @@ export function bookingFormPropsFor(
     minPartySize: r.minPartySize ?? 1,
     maxPartySize: r.maxPartySize ?? 8,
     maxAdvanceDays: r.maxAdvanceDays ?? null,
+    waitlistEnabled: r.waitlistEnabled ?? false,
+    areas: r.areas ?? [],
+    groupMax: r.groupMax ?? null,
+    restaurantAddress: formatRestaurantAddress(r.address, r.city),
+    restaurantPhone: r.phone ?? null,
     phoneVisible: r.phoneVisible ?? true,
     notesVisible: r.notesVisible ?? true,
     occasionVisible: r.occasionVisible ?? false,
     occasionOptions: r.occasionOptions ?? null,
     customFields: r.customFields ?? null,
     footerText: r.footerText ?? null,
+    heading: r.formHeading || getBookingStrings(language).bookingTitle,
     stepLabels: r.stepLabels ?? null,
     confirmationMsg: r.confirmationMsg ?? null,
     pendingMsg: r.pendingMsg ?? null,
@@ -347,9 +358,6 @@ export function BookingPageShell({
             </div>
           ) : (
             <div className={cardClass} style={cardStyle}>
-              <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-6">
-                {r.formHeading || t.bookingTitle}
-              </h2>
               {/* Without scripts the form can load nothing: it used to show
                   "Verfügbarkeit wird geprüft…" for good (S2GP-3). The guest
                   reads why instead, and the phone number where there is one. */}

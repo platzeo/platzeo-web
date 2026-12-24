@@ -49,6 +49,7 @@ import {
 } from "@/lib/guest-placeholder";
 import { matchesSearch, parseSearch } from "@/lib/search";
 import { isDateStr, todayStr } from "@/lib/dates";
+import { openChangeRequests } from "@/lib/guest-change";
 import { openRequestsWhere } from "@/lib/open-requests";
 import { queueReservationMail } from "@/lib/events/mail/guest-queue";
 
@@ -152,19 +153,22 @@ const OPEN_REQUESTS_LIMIT = 500;
  * because nobody happened to open that day. Without `reservations.read_all`
  * the answer stays inside the day plan. The staff app gets the same number
  * from the dashboard and the upcoming route (lib/open-requests.ts).
+ * `?requests=all` adds reservations whose guest asks for a change.
  */
-async function openRequests(ctx: RestaurantContext) {
+async function openRequests(ctx: RestaurantContext, withChanges: boolean) {
   const rows = await db
     .select({ reservation: reservations, guest: guests, table: tablesSchema })
     .from(reservations)
     .leftJoin(guests, eq(reservations.guestId, guests.id))
     .leftJoin(tablesSchema, eq(reservations.tableId, tablesSchema.id))
-    .where(openRequestsWhere(ctx))
+    .where(openRequestsWhere(ctx, { withChanges }))
     .orderBy(reservations.date, reservations.time, reservations.createdAt, reservations.id)
     .limit(OPEN_REQUESTS_LIMIT);
+  const wishes = await openChangeRequests(rows.map((r) => r.reservation.id));
   return Response.json(
     rows.map((r) => ({
       ...r.reservation,
+      changeRequest: wishes.get(r.reservation.id) ?? null,
       declined: false,
       withdrawn: false,
       guest: withMailFlag(guestOnReservation(ctx, r.guest), r.guest),
@@ -194,13 +198,13 @@ export async function GET(request: NextRequest) {
 
   const requests = request.nextUrl.searchParams.get("requests");
   if (requests !== null) {
-    if (requests !== "open") {
+    if (requests !== "open" && requests !== "all") {
       return apiError("INVALID_PARAMETER", {
-        error: "Für requests ist nur der Wert „open“ möglich.",
+        error: "Für requests sind nur die Werte „open“ und „all“ möglich.",
         parameter: "requests",
       });
     }
-    return openRequests(ctx);
+    return openRequests(ctx, requests === "all");
   }
 
   const date = request.nextUrl.searchParams.get("date");
@@ -262,8 +266,11 @@ export async function GET(request: NextRequest) {
     .orderBy(reservations.date, reservations.time, reservations.createdAt, reservations.id);
 
   const requestKinds = await cancelledRequestsAmong(restaurantId, rows.map((r) => r.reservation));
+  const wishes = await openChangeRequests(rows.map((r) => r.reservation.id));
   const result = rows.map((r) => ({
     ...r.reservation,
+    /** What the guest would like instead, while the restaurant has not answered. */
+    changeRequest: wishes.get(r.reservation.id) ?? null,
     // "Abgelehnt" instead of "Storniert" in the admin (lib/reservation-declined.ts).
     declined: requestKinds.get(r.reservation.id) === "declined",
     // A request the guest cancelled or that ran out: it goes back to an

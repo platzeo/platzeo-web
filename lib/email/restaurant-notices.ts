@@ -122,7 +122,7 @@ function wrap(body: string, restaurant: NoticeRestaurant): string {
 
 // ── Reservations ──────────────────────────────────────────────────
 
-export type ReservationNoticeKind = "request" | "unanswered" | "confirmed" | "cancelled" | "changed";
+export type ReservationNoticeKind = "request" | "unanswered" | "confirmed" | "cancelled" | "changed" | "change_requested";
 
 export type ReservationNotice = {
   kind: ReservationNoticeKind;
@@ -139,6 +139,8 @@ export type ReservationNotice = {
   customFields?: { label: string; value: string }[] | null;
   /** For "changed": what the reservation was before. */
   previous?: { date: string; time: string; partySize: number } | null;
+  /** For "change_requested": what the guest would like instead. */
+  wish?: { date: string; time: string; partySize: number } | null;
   /** Opens the reservation in the admin. */
   adminUrl: string;
 };
@@ -181,6 +183,13 @@ const RESERVATION_COPY: Record<
     intro: "ein Gast hat seine Reservierung &uuml;ber den Link in seiner E-Mail ge&auml;ndert. Es gilt der folgende Stand.",
     button: "Reservierung öffnen",
   },
+  change_requested: {
+    subject: "Änderung gewünscht",
+    title: "Ein Gast m&ouml;chte seine Reservierung &auml;ndern",
+    intro:
+      "ein Gast m&ouml;chte seine Reservierung &auml;ndern und wartet auf Ihre Antwort. Bis dahin bleibt sie mit ihrem Tisch bestehen.",
+    button: "Reservierung öffnen",
+  },
 };
 
 export function reservationNotice(data: ReservationNotice): NoticeMail {
@@ -190,7 +199,15 @@ export function reservationNotice(data: ReservationNotice): NoticeMail {
   );
 
   const rows = [
-    row("Datum und Uhrzeit", `${h(formatEmailDate(data.date, "de"))}, ${h(data.time)} Uhr`),
+    ...(data.wish
+      ? [
+          row(
+            "Gew&uuml;nscht",
+            `${h(formatEmailDate(data.wish.date, "de"))}, ${h(data.wish.time)} Uhr, ${h(persons(data.wish.partySize))}`,
+          ),
+        ]
+      : []),
+    row(data.wish ? "Bisher" : "Datum und Uhrzeit", `${h(formatEmailDate(data.date, "de"))}, ${h(data.time)} Uhr`),
     row("Personen", h(data.partySize)),
     ...guestRows(data.guest),
   ];
@@ -227,6 +244,36 @@ export function reservationNotice(data: ReservationNotice): NoticeMail {
     ${previous}
     ${primaryButton(data.adminUrl, c.button)}
     ${replyHint(data.guest)}
+  `,
+      data.restaurant,
+    ),
+  };
+}
+
+// ── Waitlist ──────────────────────────────────────────────────────
+
+export function waitlistNotice(data: {
+  restaurant: NoticeRestaurant;
+  /** YYYY-MM-DD */
+  date: string;
+  /** Who a table is free for, and from when. */
+  rows: { guestName: string; time: string; partySize: number }[];
+  adminUrl: string;
+}): NoticeMail {
+  const [first] = data.rows;
+  return {
+    subject: subjectLine(
+      `Tisch frei für die Warteliste: ${shortDay(data.date)}, ${first.time} Uhr, ${persons(first.partySize)}`,
+    ),
+    html: wrap(
+      `
+    ${headline("Ein Tisch passt f&uuml;r Ihre Warteliste")}
+    ${paragraph("Guten Tag,")}
+    ${paragraph(
+      `am ${h(formatEmailDate(data.date, "de"))} ist ein Tisch frei geworden. Sie entscheiden, wem Sie ihn anbieten. Bis dahin k&ouml;nnen ihn auch andere G&auml;ste online reservieren.`,
+    )}
+    ${block(data.rows.map((r) => row(`${h(r.time)} Uhr, ${h(persons(r.partySize))}`, h(r.guestName))))}
+    ${primaryButton(data.adminUrl, "Warteliste öffnen")}
   `,
       data.restaurant,
     ),

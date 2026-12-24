@@ -134,6 +134,8 @@ export const bookingReserveApiSchema = z.object({
   phone: publicPhoneField,
   occasion: z.string().max(BOOKING_FIELD_LIMITS.optionLength).optional(),
   notes: z.string().max(1000).optional(),
+  /** Only tables of this area, where the restaurant lets guests choose. */
+  areaId: z.string().uuid().optional(),
   newsletterOptIn: z.boolean().optional(),
   // Limits shared with the admin's field editor (lib/booking-fields.ts).
   customFields: customFieldAnswersSchema.optional(),
@@ -141,6 +143,40 @@ export const bookingReserveApiSchema = z.object({
   // written in it. Anything else than "de" or "en" counts as not sent (the
   // restaurant's booking language applies), it never fails a booking.
   lang: z.enum(["de", "en"]).optional().catch(undefined),
+});
+
+// ── What guests do themselves (migration 0084) ──────────────────────
+
+/** Who is asking: the fields every form of the booking page shares. */
+const guestContact = {
+  partySize: z.number().int().min(1).max(BOOKING_FIELD_LIMITS.partySize),
+  firstName: z.string().trim().min(1, "firstName is required").max(100),
+  lastName: z.string().trim().min(1, "lastName is required").max(100),
+  email: publicEmailField,
+  phone: publicPhoneField,
+  lang: z.enum(["de", "en"]).optional().catch(undefined),
+};
+
+export const waitlistJoinSchema = z
+  .object({ ...guestContact, date: dateField, timeFrom: timeField, timeTo: timeField })
+  .refine((v) => v.timeFrom <= v.timeTo, { path: ["timeTo"], message: "timeTo is before timeFrom" });
+
+/** A party above the online maximum: a request with a message. */
+export const groupRequestSchema = z.object({
+  ...guestContact,
+  date: dateField,
+  time: timeField,
+  message: z.string().trim().max(1000).optional(),
+});
+
+/** A change through the manage link. `asRequest`: send it to the restaurant when it is not possible at once. */
+export const guestChangeSchema = z.object({
+  date: dateField,
+  time: timeField,
+  partySize: guestContact.partySize,
+  asRequest: z.boolean().optional(),
+  /** The revision the page showed. */
+  revision: z.number().int().min(1).optional(),
 });
 
 // ── Server-side admin reservation create (API) ──────────────────────
@@ -260,6 +296,11 @@ export const restaurantUpdateSchema = z.object({
   maxPartySize: boundedRule("maxPartySize").optional(),
   requestModeAbovePartySize: boundedRule("maxPartySize").nullable().optional(),
   sameDayCutoff: timeField.nullable().optional(),
+  guestChangeHours: boundedRule("guestChangeHours").optional(),
+  waitlistEnabled: z.boolean().optional(),
+  waitlistOfferMinutes: boundedRule("waitlistOfferMinutes").optional(),
+  areaChoiceEnabled: z.boolean().optional(),
+  groupRequestsEnabled: z.boolean().optional(),
   federalState: z.enum(FEDERAL_STATE_CODES, "Bitte ein Bundesland wählen").nullable().optional(),
   confirmationMode: z.enum(["instant", "request"]).optional(),
   requireEmailVerification: z.boolean().optional(),

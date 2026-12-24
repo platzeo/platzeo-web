@@ -360,8 +360,8 @@ const DE: LoyaltyGuestStrings = {
     `Sie erhalten diese E-Mail, weil für Sie eine Treuekarte bei ${r} angelegt wurde. Bei Fragen zu Ihrer Karte wenden Sie sich bitte direkt an das Restaurant.`,
 
   my: {
-    navCards: "Meine Karten",
-    navCardsShort: "Karten",
+    navCards: "Übersicht",
+    navCardsShort: "Übersicht",
     navSettings: "Einstellungen",
     login: "Anmelden",
     register: "Registrieren",
@@ -573,8 +573,8 @@ const EN: LoyaltyGuestStrings = {
     `You are receiving this e-mail because a loyalty card was created for you at ${r}. If you have questions about your card, please contact the restaurant directly.`,
 
   my: {
-    navCards: "My cards",
-    navCardsShort: "Cards",
+    navCards: "Overview",
+    navCardsShort: "Overview",
     navSettings: "Settings",
     login: "Sign in",
     register: "Sign up",

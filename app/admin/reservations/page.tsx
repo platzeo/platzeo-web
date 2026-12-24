@@ -6,6 +6,7 @@ import { AdminHeader, QuickAddButton, QuickWalkInButton } from "@/components/adm
 import { CalendarPicker } from "@/components/admin/calendar-picker";
 import { ExportReservations } from "@/components/admin/export-reservations";
 import { PrintDay } from "@/components/admin/print-day";
+import { WaitlistDay } from "@/components/admin/waitlist-day";
 import { Button } from "@/components/ui/button";
 import { StatusRibbon } from "@/components/ui/status-ribbon";
 import { useAdminStore, mapApiReservation } from "@/lib/store";
@@ -16,7 +17,7 @@ import { matchesSearch, parseSearch } from "@/lib/search";
 import { addDaysStr, todayStr } from "@/lib/dates";
 import { formatShortDate, cn } from "@/lib/utils";
 import type { Reservation, ReservationStatus } from "@/lib/types";
-import { DECLINED_LABEL } from "@/lib/reservation-status";
+import { DECLINED_LABEL, OFFERED_LABEL } from "@/lib/reservation-status";
 import {
   SOURCE_LABELS,
   germanDate,
@@ -48,6 +49,17 @@ function earlierDayLabel(date: string, day: string): string {
   if (date === addDaysStr(day, -1)) return "von gestern";
   const [, month, dayOfMonth] = date.split("-");
   return `vom ${dayOfMonth}.${month}.`;
+}
+
+/** The status, and under it what the guest said since. */
+function RowStatus({ reservation: r, className }: { reservation: Reservation; className?: string }) {
+  const said = r.changeRequest ? "Möchte ändern" : r.status === "confirmed" && r.guestComingAt ? "Hat zugesagt" : null;
+  return (
+    <div className={className}>
+      <StatusRibbon status={r.status} label={r.declined ? DECLINED_LABEL : r.offeredUntil ? OFFERED_LABEL : undefined} />
+      {said && <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">{said}</p>}
+    </div>
+  );
 }
 
 export default function ReservationsPage() {
@@ -182,7 +194,8 @@ export default function ReservationsPage() {
   const source = searchingAllDays ? found ?? [] : allRequests ? openRequests ?? [] : dayRows;
   const filtered = source
     .filter((r) => {
-      const statusMatch = filterStatus === "all" || r.status === filterStatus;
+      const statusMatch =
+        filterStatus === "all" || r.status === filterStatus || (filterStatus === "pending" && !!r.changeRequest);
       const searchMatch =
         searchingAllDays ||
         matchesSearch(query, [r.guest.firstName, r.guest.lastName, guestEmail(r)], r.guest.phone);
@@ -369,6 +382,8 @@ export default function ReservationsPage() {
             )}
           </div>
 
+          {!acrossDays && <WaitlistDay date={selectedDate} />}
+
           {/* The list: rows as cards in a narrow column, as a table in a wide one */}
           <div
             className="bg-[var(--color-surface-container-lowest)] rounded-lg flex-shrink-0"
@@ -456,7 +471,7 @@ export default function ReservationsPage() {
                               </p>
                             </div>
                           </div>
-                          <StatusRibbon status={r.status} label={r.declined ? DECLINED_LABEL : undefined} className="flex-shrink-0" />
+                          <RowStatus reservation={r} className="flex-shrink-0" />
                         </div>
 
                         {/* Wide layout */}
@@ -488,7 +503,7 @@ export default function ReservationsPage() {
                           {table || <span className="text-[var(--color-outline)] italic text-xs">Kein Tisch</span>}
                         </span>
                         <div className="hidden @3xl:block self-center">
-                          <StatusRibbon status={r.status} label={r.declined ? DECLINED_LABEL : undefined} />
+                          <RowStatus reservation={r} />
                         </div>
                         <span className="hidden @3xl:block self-center text-sm text-[var(--color-on-surface-variant)]">
                           {SOURCE_LABELS[r.source] ?? r.source}

@@ -19,7 +19,7 @@ interface Props {
    * restaurant's own is. The links back from the manage and verify pages and
    * from the mails carry the language the guest booked in (S2CB-01).
    */
-  searchParams: Promise<{ lang?: string | string[] }>;
+  searchParams: Promise<{ lang?: string | string[]; partySize?: string | string[] }>;
 }
 
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
@@ -67,7 +67,10 @@ export default async function LandingPage({ params, searchParams }: Props) {
   const r = await getPublicRestaurant(slug);
   // No restaurant under this address: it may be an old one that still redirects.
   if (!r) return redirectOldSlugOrNotFound(slug);
-  const langOverride = storedGuestLang((await searchParams).lang);
+  const query = await searchParams;
+  const langOverride = storedGuestLang(query.lang);
+  // "Noch einmal reservieren" of the guest account opens with the same party.
+  const partySize = typeof query.partySize === "string" && /^[1-9]\d{0,2}$/.test(query.partySize) ? Number(query.partySize) : null;
   const lang = langOverride ?? resolveBookingLang(r.bookingLanguage);
 
   // The way to the loyalty sign-up, while there is something to sign up
@@ -78,7 +81,8 @@ export default async function LandingPage({ params, searchParams }: Props) {
     loyalty?.running && loyalty.program.signupPublic ? `${await guestOrigin(slug)}/loyalty` : null;
 
   return (
-    <BookingPageShell restaurant={{ ...r, email: await closedPanelEmail(r) }} slug={slug} scope={SCOPE} mode="page" loyaltyHref={loyaltyHref} langOverride={langOverride}>
+    <BookingPageShell restaurant={{ ...r, email: await closedPanelEmail(r) }} slug={slug} scope={SCOPE} mode="page" loyaltyHref={loyaltyHref} langOverride={langOverride}
+      formProps={partySize ? { initialSelection: { date: "", time: null, partySize } } : undefined}>
       <ActivitiesSection slug={slug} lang={lang} privacyUrl={r.privacyUrl} restaurantName={r.name} />
       <EventsList slug={slug} lang={lang} privacyUrl={r.privacyUrl} restaurantName={r.name} />
     </BookingPageShell>

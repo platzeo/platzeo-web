@@ -46,6 +46,10 @@ const NEEDS: Partial<Record<GuestMailKind, readonly string[]>> = {
   "reservation.reminder": ["confirmed"],
   "reservation.unanswered": ["pending"],
   "reservation.expired": ["cancelled"],
+  "reservation.change_declined": ["pending", "confirmed"],
+  "waitlist.joined": ["waiting", "offered"],
+  "waitlist.offer": ["offered"],
+  "waitlist.offer_ended": ["waiting"],
   "signup.confirmed": ["confirmed"],
   "signup.cancelled": ["cancelled"],
   "signup.removed": ["cancelled"],
@@ -66,6 +70,7 @@ const NAMES_THE_VISIT = new Set<string>([
   "reservation.unconfirmed",
   "reservation.reminder",
   "reservation.unanswered",
+  "reservation.change_declined",
 ]);
 
 /** What a mail takes back. Without that mail in the inbox there is nothing to take back. */

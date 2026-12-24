@@ -2,6 +2,7 @@
 // app/. Do not edit by hand: run the script after adding a route or a
 // method. tests/unit/route-methods.test.ts fails when this is out of step.
 export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
+  "/[slug]/manage/calendar": ["GET"],
   "/admin/loyalty/cards/[id]/print": ["GET"],
   "/admin/open": ["GET"],
   "/admin/reservations/print": ["GET"],
@@ -57,6 +58,8 @@ export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/api/admin/me/restaurant": ["POST"],
   "/api/admin/reservations": ["GET", "POST"],
   "/api/admin/reservations/[id]": ["GET", "PATCH"],
+  "/api/admin/reservations/[id]/accept-offer": ["POST"],
+  "/api/admin/reservations/[id]/change-request": ["POST"],
   "/api/admin/reservations/[id]/mail": ["GET", "POST"],
   "/api/admin/reservations/summary": ["GET"],
   "/api/admin/reservations/upcoming": ["GET"],
@@ -101,6 +104,9 @@ export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/api/admin/team/invitations/[id]": ["DELETE"],
   "/api/admin/team/invitations/[id]/resend": ["POST"],
   "/api/admin/upload": ["POST", "DELETE"],
+  "/api/admin/waitlist": ["GET"],
+  "/api/admin/waitlist/[id]": ["DELETE"],
+  "/api/admin/waitlist/[id]/offer": ["POST", "DELETE"],
   "/api/admin/webhooks": ["GET", "POST"],
   "/api/admin/webhooks/[id]": ["GET", "PATCH", "DELETE"],
   "/api/admin/webhooks/[id]/deliveries": ["GET"],
@@ -133,8 +139,10 @@ export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/api/billing/webhook": ["POST"],
   "/api/booking/[slug]": ["GET"],
   "/api/booking/[slug]/availability": ["GET"],
+  "/api/booking/[slug]/calendar": ["GET"],
   "/api/booking/[slug]/events": ["GET", "OPTIONS"],
   "/api/booking/[slug]/events/[eventSlug]/signup": ["OPTIONS", "POST"],
+  "/api/booking/[slug]/group-request": ["POST"],
   "/api/booking/[slug]/manage": ["GET", "POST"],
   "/api/booking/[slug]/reserve": ["OPTIONS", "POST"],
   "/api/booking/[slug]/resources": ["GET", "OPTIONS"],
@@ -143,6 +151,8 @@ export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/api/booking/[slug]/slots": ["GET"],
   "/api/booking/[slug]/track": ["OPTIONS", "POST"],
   "/api/booking/[slug]/verify": ["GET", "POST"],
+  "/api/booking/[slug]/waitlist": ["POST"],
+  "/api/booking/[slug]/waitlist/entry": ["POST"],
   "/api/calendar/[token]": ["GET"],
   "/api/client-errors": ["POST"],
   "/api/cron/billing": ["GET"],
@@ -239,6 +249,7 @@ export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/api/v1/restaurants": ["GET"],
   "/api/v1/webhooks": ["GET", "POST"],
   "/api/v1/webhooks/[id]": ["DELETE"],
+  "/my/reservations/[id]": ["GET"],
   "/uploads/[...path]": ["GET"],
 };
 

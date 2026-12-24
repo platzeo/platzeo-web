@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useId, useRef, useCallback } from "react";
-import { ChevronLeft, ChevronRight, Check, Loader2, Mail, Minus, Plus } from "lucide-react";
+import { Check, Loader2, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -26,6 +26,18 @@ import {
 import { holidayName } from "@/lib/holidays";
 import { historyDepth, useHistoryDepth } from "@/components/booking/history-depth";
 import { PrivacyNote } from "@/components/booking/privacy-note";
+import { CalendarLinks } from "@/components/booking/calendar-links";
+import { GroupRequestForm } from "@/components/booking/group-request-form";
+import { guestTexts } from "@/components/booking/guest-texts";
+import {
+  MonthCalendar,
+  PartySizePicker,
+  TimeSlotPicker,
+  getDaysInMonth,
+  nearestFree,
+} from "@/components/booking/pickers";
+import { WaitlistForm } from "@/components/booking/waitlist-form";
+import { calendarLinks, type CalendarVisit } from "@/lib/calendar-file";
 
 type TrackEvent =
   | "view"
@@ -227,14 +239,6 @@ function writeSavedForm(slug: string, form: Omit<SavedForm, "savedAt"> | null) {
   }
 }
 
-function getDaysInMonth(year: number, month: number) {
-  return new Date(year, month + 1, 0).getDate();
-}
-/** Column of the 1st in a week that starts on Monday (0 = Monday … 6 = Sunday). */
-function getFirstDayOfMonth(year: number, month: number) {
-  return (new Date(year, month, 1).getDay() + 6) % 7;
-}
-
 /**
  * A slot the form opens with (the embed's `date`, `time` and `partySize`).
  * It is kept when it is free: the day when the restaurant has a table for the
@@ -259,6 +263,8 @@ export interface BookingFormProps {
   occasionOptions?: string[] | null;
   customFields?: CustomFieldConfig[] | null;
   footerText?: string | null;
+  /** Above the form. The waitlist and the group request have headings of their own. */
+  heading?: string | null;
   // Booking-page customization
   stepLabels?: { step1?: string; step2?: string; step3?: string } | null;
   confirmationMsg?: string | null;
@@ -276,6 +282,15 @@ export interface BookingFormProps {
   timeSlotStyle?: "buttons" | "dropdown" | "list" | null;
   /** How far ahead a guest may book; the calendar stops paging there. */
   maxAdvanceDays?: number | null;
+  /** Guests can wait for a table on a full day (lib/waitlist). */
+  waitlistEnabled?: boolean;
+  /** Areas to choose from; none where there is no choice. */
+  areas?: { id: string; name: string }[];
+  /** The largest party that can send a request; null: none above the maximum. */
+  groupMax?: number | null;
+  /** For the calendar entry on the last screen. */
+  restaurantAddress?: string | null;
+  restaurantPhone?: string | null;
   /** Open with this slot chosen (see BookingSelection). Not in preview mode. */
   initialSelection?: BookingSelection | null;
   /** Admin preview: no network, no tracking, no submit. Availability and
@@ -320,6 +335,7 @@ export function BookingForm({
   occasionOptions,
   customFields,
   footerText,
+  heading,
   stepLabels,
   confirmationMsg,
   pendingMsg,
@@ -333,6 +349,11 @@ export function BookingForm({
   guestCountStyle = "buttons",
   timeSlotStyle = "buttons",
   maxAdvanceDays,
+  waitlistEnabled = false,
+  areas = [],
+  groupMax = null,
+  restaurantAddress,
+  restaurantPhone,
   initialSelection = null,
   previewMode = false,
   previewStep,
@@ -340,6 +361,7 @@ export function BookingForm({
 }: BookingFormProps) {
   const lang: BookingLang = language === "en" ? "en" : "de";
   const t = getBookingStrings(lang);
+  const g = guestTexts(lang);
 
   // Fields carry a stable id (legacy ones get one from their position), so
   // two fields with the same label stay two fields from here to the mail.
@@ -401,6 +423,16 @@ export function BookingForm({
   // chosen size after a short pause, so tapping "+" four times asks once.
   const [fetchPartySize, setFetchPartySize] = useState(() => previewSeed?.booking.partySize ?? selectionPartySize);
   const [availableDays, setAvailableDays] = useState<Set<string>>(new Set());
+  const [fullDays, setFullDays] = useState<Set<string>>(new Set());
+  /** Empty: any area. */
+  const [areaId, setAreaId] = useState("");
+  /** A time the guest tapped that is fully booked. */
+  const [fullTime, setFullTime] = useState("");
+  /** The other two ways to a table: the waitlist, a request for a group. */
+  const [aside, setAside] = useState<"waitlist" | "group" | null>(null);
+  /** The first free day is chosen for the guest, once. */
+  const dayPickedRef = useRef(!!initialSelection?.date);
+  const [booked, setBooked] = useState<{ id: string; durationMinutes: number } | null>(null);
   const [closedHolidays, setClosedHolidays] = useState<{ date: string; holiday: string }[]>([]);
   // Loading from the first render on: the server-rendered page has asked for
   // nothing yet, and an empty calendar there used to say "no dates" until the
@@ -476,7 +508,10 @@ export function BookingForm({
       setFetchPartySize(partySize);
       setCustomFieldValues(saved.customFieldValues);
       if (b.notes) setShowNotes(true);
-      if (date) setCalMonth({ year: Number(date.slice(0, 4)), month: Number(date.slice(5, 7)) - 1 });
+      if (date) {
+        dayPickedRef.current = true;
+        setCalMonth({ year: Number(date.slice(0, 4)), month: Number(date.slice(5, 7)) - 1 });
+      }
       // Step 3 only without a consent box: consent is not kept.
       const reachable = !date || !time ? 0 : !b.firstName || !b.lastName || !b.email || termsEnabled ? 1 : 2;
       const depth = Math.min(historyDepth(STEP_HISTORY_KEY), reachable);
@@ -589,21 +624,31 @@ export function BookingForm({
           slug,
           calMonth.year,
           calMonth.month + 1,
-          fetchPartySize
+          fetchPartySize,
+          { areaId },
         );
         if (!cancelled) {
           const closed = (data as { bookingOpen?: boolean }).bookingOpen === false;
           if (closed && reloadIntoClosedPanel()) return;
           const days = new Set(data.availableDays);
+          const full = new Set(data.fullDays ?? []);
           setAvailableDays(days);
+          setFullDays(full);
           setClosedHolidays(data.closedHolidays ?? []);
           availabilityLoadedRef.current = true;
           // The chosen day stays when it is still free for the new party
           // size (or after a reload); otherwise it is taken back.
           const monthPrefix = `${calMonth.year}-${String(calMonth.month + 1).padStart(2, "0")}-`;
-          setBooking((b) =>
-            b.date.startsWith(monthPrefix) && !days.has(b.date) ? { ...b, date: "", time: "" } : b,
-          );
+          // On a full day the guest can wait for a table, so it stays then.
+          const first = [...days].sort()[0];
+          const pickFirst = !dayPickedRef.current && !!first;
+          if (pickFirst) dayPickedRef.current = true;
+          setBooking((b) => {
+            if (b.date.startsWith(monthPrefix) && !days.has(b.date) && !(waitlistEnabled && full.has(b.date))) {
+              return { ...b, date: "", time: "" };
+            }
+            return !b.date && pickFirst ? { ...b, date: first, time: "" } : b;
+          });
           // Never an empty calendar for a closed restaurant: say so.
           if (closed) setAvailabilityError(translateBookingError({ code: "BOOKING_DISABLED" }, lang));
         }
@@ -611,6 +656,7 @@ export function BookingForm({
         if (!cancelled) {
           if (isBookingClosed(err) && reloadIntoClosedPanel()) return;
           setAvailableDays(new Set());
+          setFullDays(new Set());
           setClosedHolidays([]);
           setAvailabilityError(apiErrorMessage(err, lang, t.slotsLoadError));
         }
@@ -620,7 +666,7 @@ export function BookingForm({
     }
     fetchAvailability();
     return () => { cancelled = true; };
-  }, [slug, calMonth.year, calMonth.month, fetchPartySize, previewMode, lang, t]);
+  }, [slug, calMonth.year, calMonth.month, fetchPartySize, areaId, waitlistEnabled, previewMode, lang, t]);
 
   useEffect(() => {
     if (booking.partySize === fetchPartySize) return;
@@ -650,8 +696,9 @@ export function BookingForm({
       setSlotsLoading(true);
       setSlotsError(null);
       setSlots([]);
+      setFullTime("");
       try {
-        const data = await api.booking.getSlots(slug, booking.date, fetchPartySize);
+        const data = await api.booking.getSlots(slug, booking.date, fetchPartySize, { areaId });
         if (!cancelled) {
           const list: Slot[] = data.slots || [];
           setSlots(list);
@@ -668,14 +715,21 @@ export function BookingForm({
     }
     fetchSlots();
     return () => { cancelled = true; };
-  }, [slug, booking.date, fetchPartySize, previewMode, lang, t]);
+  }, [slug, booking.date, fetchPartySize, areaId, previewMode, lang, t]);
 
   function selectDate(dateStr: string) {
+    dayPickedRef.current = true;
     setBooking((b) => ({ ...b, date: dateStr, time: "" }));
     track("date_selected", { date: dateStr, partySize: booking.partySize });
   }
 
   function selectTime(time: string) {
+    if (slots.some((s) => s.time === time && !s.available)) {
+      setFullTime(time);
+      setBooking((b) => ({ ...b, time: "" }));
+      return;
+    }
+    setFullTime("");
     setBooking((b) => ({ ...b, time }));
     track("time_selected", { date: booking.date, time, partySize: booking.partySize });
   }
@@ -687,9 +741,6 @@ export function BookingForm({
     setBooking((b) => ({ ...b, partySize: n }));
     track("party_size_selected", { partySize: n });
   }
-
-  const daysInMonth = getDaysInMonth(calMonth.year, calMonth.month);
-  const firstDay = getFirstDayOfMonth(calMonth.year, calMonth.month);
 
   // Paging stops at the restaurant's current month and at the end of its
   // booking window: beyond those there is nothing to pick.
@@ -765,9 +816,11 @@ export function BookingForm({
         occasion: booking.occasion || undefined,
         newsletterOptIn: newsletterEnabled ? newsletterOptIn : undefined,
         customFields: customFieldAnswers.length > 0 ? customFieldAnswers : undefined,
+        areaId: areaId || undefined,
         // The mail comes in the language of this form, not the restaurant's.
         lang,
       });
+      setBooked({ id: result.id, durationMinutes: result.durationMinutes });
       setReservationStatus(result.status || "confirmed");
       setVerificationRequired(!!result.verificationRequired);
       setDone(true);
@@ -832,11 +885,9 @@ export function BookingForm({
   // above its threshold): the guest is told before the last tap, not after.
   const isRequest = !!booking.time && slots.some((s) => s.time === booking.time && s.requestMode);
 
-  // Derived step labels (admin overrides → defaults from translation table)
-  const stepDateTimeLabel = stepLabels?.step1 || t.stepDateTime;
-  const stepContactLabel = stepLabels?.step2 || t.stepContact;
-  const stepConfirmLabel = stepLabels?.step3 || t.stepConfirm;
-  const stepLabelList = [stepDateTimeLabel, stepContactLabel, stepConfirmLabel];
+  const headingLine = heading ? (
+    <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-6">{heading}</h2>
+  ) : null;
 
   if (done) {
     const titleKey: "verify" | "pending" | "confirm" = verificationRequired
@@ -858,7 +909,25 @@ export function BookingForm({
           ? confirmationMsg
           : null;
 
+    // Only a visit that stands goes into a calendar. The confirmation mail
+    // brings the same entry with the link to change it.
+    const visit: CalendarVisit | null = booked && titleKey === "confirm"
+      ? {
+          ...booked,
+          sequence: 0,
+          date: booking.date,
+          time: booking.time,
+          partySize: booking.partySize,
+          restaurantName: restaurantName ?? "",
+          address: restaurantAddress,
+          phone: restaurantPhone,
+          lang,
+        }
+      : null;
+
     return (
+      <>
+      {headingLine}
       <div className="flex flex-col items-center justify-center py-16 gap-4 text-center">
         <div className="w-16 h-16 rounded-full gradient-primary primary-edge flex items-center justify-center mb-2">
           {verificationRequired ? <Mail className="w-8 h-8 text-[var(--color-on-primary)]" /> : <Check className="w-8 h-8 text-[var(--color-on-primary)]" />}
@@ -896,55 +965,78 @@ export function BookingForm({
             <span className="font-medium text-[var(--color-on-surface)]">{booking.partySize}</span>
           </div>
         </div>
+        {visit && (
+          <CalendarLinks
+            links={calendarLinks(visit)}
+            file={`/api/booking/${slug}/calendar?${new URLSearchParams({ id: visit.id, date: visit.date, time: visit.time, partySize: String(visit.partySize), lang })}`}
+            lang={lang}
+          />
+        )}
         <Button variant="tertiary" onClick={() => { setDone(false); setStep("datetime"); setBooking(b => ({ ...b, date: "", time: "" })); }}>
           {t.anotherBooking}
         </Button>
       </div>
+      </>
     );
   }
 
+  const contact = { firstName: booking.firstName, lastName: booking.lastName, email: booking.email, phone: booking.phone };
+  const asideProps = {
+    house: { slug, lang, phoneVisible, restaurantName, privacyUrl },
+    contact,
+    onContact: (next: typeof contact) => setBooking((b) => ({ ...b, ...next })),
+    onBack: () => setAside(null),
+  };
+  if (aside === "group" && groupMax) {
+    return (
+      <GroupRequestForm
+        {...asideProps}
+        min={maxPartySize + 1}
+        max={groupMax}
+        maxAdvanceDays={maxAdvanceDays ?? null}
+      />
+    );
+  }
+  const takenTimes = slots.filter((s) => !s.available).map((s) => s.time);
+  const dayFull = slots.length > 0 && takenTimes.length === slots.length;
+  if (aside === "waitlist" && takenTimes.length > 0) {
+    return (
+      <WaitlistForm
+        {...asideProps}
+        date={booking.date}
+        partySize={booking.partySize}
+        times={takenTimes}
+        freeTimes={slots.filter((s) => s.available).map((s) => s.time)}
+        wanted={fullTime || null}
+      />
+    );
+  }
+  const waitlistButton = waitlistEnabled && !previewMode && (
+    <Button variant="secondary" onClick={() => setAside("waitlist")} className="pointer-coarse:min-h-11">
+      {g.joinWaitlist}
+    </Button>
+  );
+  const nextFreeDay = [...availableDays].sort().find((d) => d > booking.date);
+
   return (
     <div className="w-full">
-      {/* Step indicator */}
-      <div className="flex items-center gap-0 mb-8">
-        {(["datetime", "guest", "confirm"] as Step[]).map((s, i) => {
-          const isActive = step === s;
-          // A step the guest has finished shows a tick instead of its number.
+      {headingLine}
+      {/* Where the guest is. Checking and sending is no step of its own. */}
+      <ol className="flex flex-wrap gap-x-5 gap-y-1 mb-8 text-sm">
+        {([["datetime", stepLabels?.step1 || t.stepDateTime], ["guest", stepLabels?.step2 || t.stepContact]] as const).map(([s, label], i) => {
           const isDone = i < STEPS.indexOf(step);
           return (
-            <div key={s} className="flex items-start flex-1 min-w-0">
-              <div className="flex flex-col items-center gap-1 min-w-0">
-                <div className={cn(
-                  "w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-colors",
-                  isActive
-                    ? "gradient-primary primary-edge text-[var(--color-on-primary)]"
-                    : isDone
-                    ? "bg-[var(--color-primary-text)]/10 text-[var(--color-primary-text)]"
-                    : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)]"
-                )}>
-                  {isDone ? (
-                    <>
-                      <Check className="w-4 h-4" aria-hidden="true" />
-                      <span className="sr-only">{i + 1} {t.stepDone}</span>
-                    </>
-                  ) : (
-                    i + 1
-                  )}
-                </div>
-                {/* Words stay whole ("Datu / m & / Zeit" in a narrow column of a
-                    website, MA-W17); a column under 320 px names only the
-                    step the guest is on. */}
-                <span className={cn("text-xs text-center leading-tight [overflow-wrap:break-word] hyphens-auto", isActive ? "text-[var(--color-primary-text)] font-medium" : "hidden @xs:block text-[var(--color-on-surface-variant)]")}>
-                  {stepLabelList[i]}
-                </span>
-              </div>
-              {i < 2 && (
-                <div className="flex-1 min-w-3 h-px bg-[var(--color-surface-container-high)] mx-2 mt-3.5" />
-              )}
-            </div>
+            <li
+              key={s}
+              aria-current={step === s ? "step" : undefined}
+              className={step === s ? "font-medium text-[var(--color-primary-text)]" : "text-[var(--color-on-surface-variant)]"}
+            >
+              {label}
+              {isDone && <span className="sr-only"> {t.stepDone}</span>}
+            </li>
           );
         })}
-      </div>
+      </ol>
 
       {/* Step 1: Date & Time */}
       {step === "datetime" && (
@@ -963,7 +1055,35 @@ export function BookingForm({
               onChange={changePartySize}
               t={t}
             />
+            {groupMax !== null && !previewMode && (
+              <button
+                type="button"
+                onClick={() => setAside("group")}
+                className="mt-2 inline-flex items-center pointer-coarse:min-h-11 text-sm text-[var(--color-primary-text)] hover:underline"
+              >
+                {g.groupLink(maxPartySize)}
+              </button>
+            )}
           </div>
+
+          {areas.length > 1 && (
+            <div className="flex flex-col gap-1">
+              <label htmlFor={`${uid}-area`} className="text-sm font-medium text-[var(--color-on-surface-variant)]">
+                {g.area}
+              </label>
+              <select
+                id={`${uid}-area`}
+                value={areaId}
+                onChange={(e) => setAreaId(e.target.value)}
+                className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent"
+              >
+                <option value="">{g.anyArea}</option>
+                {areas.map((a) => (
+                  <option key={a.id} value={a.id}>{a.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* Calendar */}
           {availabilityLoading && availableDays.size === 0 ? (
@@ -988,60 +1108,19 @@ export function BookingForm({
                 availabilityLoading && "opacity-60",
               )}
             >
-              <div className="flex items-center justify-between mb-4">
-                <button type="button" aria-label={t.prevMonth} disabled={!canPageBack} onClick={() => shiftMonth(-1)} className="w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors disabled:opacity-30 disabled:pointer-events-none">
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <span className="font-display text-sm font-semibold text-[var(--color-on-surface)] whitespace-nowrap">
-                  {t.months[calMonth.month]} {calMonth.year}
-                </span>
-                <button type="button" aria-label={t.nextMonth} disabled={!canPageForward} onClick={() => shiftMonth(1)} className="w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors disabled:opacity-30 disabled:pointer-events-none">
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-              <div className="grid grid-cols-7 mb-1">
-                {t.daysShort.map((d) => (
-                  <div key={d} className="text-center text-xs font-semibold text-[var(--color-on-surface-variant)] py-1">
-                    {d}
-                  </div>
-                ))}
-              </div>
-              <div className="grid grid-cols-7 gap-0.5">
-                {Array.from({ length: firstDay }).map((_, i) => (
-                  <div key={`empty-${i}`} />
-                ))}
-                {Array.from({ length: daysInMonth }, (_, i) => {
-                  const d = i + 1;
-                  const dateStr = `${calMonth.year}-${String(calMonth.month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-                  const isPast = dateStr < today;
-                  const isSelected = booking.date === dateStr;
-                  const hasAvailability = availableDays.has(dateStr);
-                  const isUnavailable = !isPast && !hasAvailability;
-                  return (
-                    <button
-                      key={d}
-                      type="button"
-                      aria-label={formatBookingDate(dateStr, lang)}
-                      aria-pressed={isSelected}
-                      disabled={isPast || isUnavailable}
-                      onClick={() => selectDate(dateStr)}
-                      className={cn(
-                        // On touch a day is at least 44 px high. The explicit width
-                        // keeps it the column's: with only the aspect ratio the
-                        // 44 px height would widen it, and the grid would leave a
-                        // narrow frame (MA-W17).
-                        "aspect-square w-full min-w-0 pointer-coarse:min-h-11 flex items-center justify-center text-sm rounded-md transition-colors",
-                        isSelected && "gradient-primary text-[var(--color-on-primary)] font-semibold",
-                        !isSelected && !isPast && hasAvailability && "bg-[var(--color-primary-text)]/10 text-[var(--color-primary-text)] font-medium hover:bg-[var(--color-primary-text)]/20",
-                        isUnavailable && "text-[var(--color-outline)] opacity-40 cursor-not-allowed",
-                        isPast && "text-[var(--color-outline)] opacity-40 cursor-not-allowed"
-                      )}
-                    >
-                      {d}
-                    </button>
-                  );
-                })}
-              </div>
+              <MonthCalendar
+                year={calMonth.year}
+                month={calMonth.month}
+                onPage={shiftMonth}
+                canPageBack={canPageBack}
+                canPageForward={canPageForward}
+                available={availableDays}
+                full={fullDays}
+                fullSelectable={waitlistEnabled}
+                value={booking.date}
+                onSelect={selectDate}
+                lang={lang}
+              />
               {availableDays.size === 0 && !availabilityLoading && (
                 <p className="text-sm text-[var(--color-on-surface-variant)] text-center mt-4" role="status">
                   {t.noAvailabilityMonth(booking.partySize)}
@@ -1067,7 +1146,19 @@ export function BookingForm({
                 </div>
               ) : slotsError ? (
                 <p className="text-sm text-[var(--color-error)] py-2">{slotsError}</p>
-              ) : slots.length === 0 || !slots.some((s) => s.available) ? (
+              ) : dayFull ? (
+                <div className="space-y-3" role="status">
+                  <p className="text-sm text-[var(--color-on-surface)]">{g.dayFull}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {waitlistButton}
+                    {nextFreeDay && (
+                      <Button variant="secondary" onClick={() => selectDate(nextFreeDay)} className="pointer-coarse:min-h-11">
+                        {g.nextFreeDay(g.shortDay(nextFreeDay))}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              ) : slots.length === 0 ? (
                 <div className="bg-[var(--color-surface-container-low)] rounded-lg p-6 text-center">
                   <p className="text-sm text-[var(--color-on-surface-variant)]">
                     {t.noTimes}
@@ -1084,11 +1175,29 @@ export function BookingForm({
                   <TimeSlotPicker
                     labelledBy={`${uid}-time-label`}
                     variant={timeSlotStyle ?? "buttons"}
-                    slots={slots.filter((s) => s.available).map((s) => s.time)}
-                    value={booking.time}
+                    slots={slots}
+                    value={booking.time || fullTime}
                     onChange={selectTime}
                     t={t}
+                    lang={lang}
                   />
+                  {fullTime && (
+                    <div className="mt-4 space-y-3" role="status">
+                      <p className="text-sm text-[var(--color-on-surface)]">{g.timeFull(fullTime)}</p>
+                      {/* The buttons right above show them already. */}
+                      {timeSlotStyle !== "buttons" && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm text-[var(--color-on-surface-variant)]">{g.freeAround}</span>
+                          {nearestFree(slots, fullTime).map((time) => (
+                            <Button key={time} variant="secondary" onClick={() => selectTime(time)} className="pointer-coarse:min-h-11">
+                              {g.uhr(time)}
+                            </Button>
+                          ))}
+                        </div>
+                      )}
+                      {waitlistButton}
+                    </div>
+                  )}
                   {isRequest && (
                     <p className="text-sm text-[var(--color-on-surface-variant)] mt-3" role="status">
                       {t.requestNotice}
@@ -1490,176 +1599,4 @@ function previewSeedFor({
     acceptedTerms: withGuest,
     customFieldValues,
   };
-}
-
-/* ── Party size variants (admin "guestCountStyle") ───────────────────────── */
-
-function PartySizePicker({
-  variant,
-  value,
-  min,
-  max,
-  onChange,
-  t,
-  labelledBy,
-}: {
-  /** The heading above the picker: it names the select and the groups. */
-  labelledBy: string;
-  variant: "buttons" | "dropdown" | "stepper";
-  value: number;
-  min: number;
-  max: number;
-  onChange: (n: number) => void;
-  t: ReturnType<typeof getBookingStrings>;
-}) {
-  const sizes = Array.from({ length: Math.max(0, max - min + 1) }, (_, i) => min + i);
-  if (variant === "dropdown") {
-    return (
-      <select
-        aria-labelledby={labelledBy}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent appearance-none cursor-pointer"
-      >
-        {sizes.map((n) => (
-          <option key={n} value={n}>
-            {n} {n === 1 ? t.person : t.persons}
-          </option>
-        ))}
-      </select>
-    );
-  }
-
-  if (variant === "stepper") {
-    return (
-      <div role="group" aria-labelledby={labelledBy} className="inline-flex items-center gap-3 bg-[var(--color-surface-container)] rounded-md px-3 py-1.5">
-        <button
-          type="button"
-          aria-label={t.fewerPersons}
-          onClick={() => onChange(value - 1)}
-          disabled={value <= min}
-          className="w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-primary-text)] disabled:opacity-30 hover:bg-[var(--color-surface-container-high)] transition-colors"
-        >
-          <Minus className="w-4 h-4" />
-        </button>
-        <span className="min-w-8 text-center text-sm font-semibold text-[var(--color-on-surface)]">
-          {value}
-        </span>
-        <button
-          type="button"
-          aria-label={t.morePersons}
-          onClick={() => onChange(value + 1)}
-          disabled={value >= max}
-          className="w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-primary-text)] disabled:opacity-30 hover:bg-[var(--color-surface-container-high)] transition-colors"
-        >
-          <Plus className="w-4 h-4" />
-        </button>
-      </div>
-    );
-  }
-
-  // default: buttons
-  return (
-    <div role="group" aria-labelledby={labelledBy} className="flex items-center gap-2 flex-wrap">
-      {sizes.map((n) => (
-        <button
-          key={n}
-          type="button"
-          aria-pressed={value === n}
-          onClick={() => onChange(n)}
-          className={cn(
-            "w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md text-sm font-medium transition-colors",
-            value === n
-              ? "gradient-primary text-[var(--color-on-primary)]"
-              : "bg-[var(--color-surface-container)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-high)]"
-          )}
-        >
-          {n}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/* ── Time-slot variants (admin "timeSlotStyle") ──────────────────────────── */
-
-function TimeSlotPicker({
-  variant,
-  slots,
-  value,
-  onChange,
-  t,
-  labelledBy,
-}: {
-  labelledBy: string;
-  variant: "buttons" | "dropdown" | "list";
-  slots: string[];
-  value: string;
-  onChange: (time: string) => void;
-  t: ReturnType<typeof getBookingStrings>;
-}) {
-  const suffix = t.timesUhr ? ` ${t.timesUhr}` : "";
-
-  if (variant === "dropdown") {
-    return (
-      <select
-        aria-labelledby={labelledBy}
-        value={value}
-        onChange={(e) => { if (e.target.value) onChange(e.target.value); }}
-        className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent appearance-none cursor-pointer"
-      >
-        <option value="">{t.pleaseSelect}</option>
-        {slots.map((time) => (
-          <option key={time} value={time}>
-            {time}{suffix}
-          </option>
-        ))}
-      </select>
-    );
-  }
-
-  if (variant === "list") {
-    return (
-      <div role="group" aria-labelledby={labelledBy} className="flex flex-col gap-2">
-        {slots.map((time) => (
-          <button
-            key={time}
-            type="button"
-            aria-pressed={value === time}
-            onClick={() => onChange(time)}
-            className={cn(
-              "w-full px-4 h-11 rounded-md text-sm font-medium transition-colors flex items-center",
-              value === time
-                ? "gradient-primary text-[var(--color-on-primary)]"
-                : "bg-[var(--color-surface-container)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-high)]"
-            )}
-          >
-            {time}{suffix}
-          </button>
-        ))}
-      </div>
-    );
-  }
-
-  // default: buttons
-  return (
-    <div role="group" aria-labelledby={labelledBy} className="flex flex-wrap gap-2">
-      {slots.map((time) => (
-        <button
-          key={time}
-          type="button"
-          aria-pressed={value === time}
-          onClick={() => onChange(time)}
-          className={cn(
-            "px-3 h-10 pointer-coarse:h-11 rounded-md text-sm font-medium transition-colors",
-            value === time
-              ? "gradient-primary text-[var(--color-on-primary)]"
-              : "bg-[var(--color-surface-container)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-high)]"
-          )}
-        >
-          {time}
-        </button>
-      ))}
-    </div>
-  );
 }

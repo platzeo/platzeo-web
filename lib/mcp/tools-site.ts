@@ -76,7 +76,7 @@ const pageInput = z.object({
   pageTitle: R.pageTitle.describe("Heading of the page. null for the restaurant's name."),
   welcomeText: R.welcomeText.describe("Short welcome under the heading"),
   formHeading: R.formHeading.describe("Heading above the booking form"),
-  stepLabels: R.stepLabels.describe("Names of the three steps of the form (step1 date and party, step2 time, step3 contact)"),
+  stepLabels: R.stepLabels.describe("Names of the two steps of the form (step1 day, time and party, step2 contact)"),
   confirmationMsg: R.confirmationMsg.describe("Shown after a confirmed booking"),
   pendingMsg: R.pendingMsg.describe("Shown after a booking request that the restaurant still has to confirm"),
   footerText: R.footerText.describe("Text at the bottom of the page"),

@@ -81,7 +81,14 @@ describe("which setting switches which mail", () => {
     expect(noEvents).not.toContain("event.signup.cancelled");
     expect(noEvents).toContain("resource.booking.cancelled");
     const noCancellations = all({ ...DEFAULT_NOTIFICATION_SETTINGS, guestCancellation: false });
-    expect(noCancellations).toEqual(["reservation.request", "reservation.confirmed", "event.signup", "resource.booking"]);
+    expect(noCancellations).toEqual([
+      "reservation.request",
+      "reservation.confirmed",
+      "reservation.change_requested",
+      "waitlist.fits",
+      "event.signup",
+      "resource.booking",
+    ]);
   });
 });
 

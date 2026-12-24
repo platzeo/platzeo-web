@@ -1,36 +1,18 @@
 import { type NextRequest } from "next/server";
-import { loadOpening } from "@/lib/closures";
 import { db } from "@/lib/db";
-import {
-  restaurants,
-  tables,
-  areas,
-  reservations,
-  events,
-} from "@/lib/db/schema";
-import { eq, and, sql, gte, lte, inArray } from "drizzle-orm";
-import { addDaysStr, zonedMidnight } from "@/lib/dates";
+import { restaurants } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
 import {
   NOT_BOOKABLE_CODES,
-  VISIT_REACH_DAYS,
-  datesInReach,
   bookableDateRange,
   checkPartySize,
-  computeDaySlots,
-  eventBlocksForDate,
-  onlineTableOptions,
-  filterOnlineTables,
-  hoursOfDay,
-  isRequestMode,
   notBookableParams,
-  relativeToDate,
   restaurantAcceptsBookings,
 } from "@/lib/availability";
 import { bookingError, bookingErrorResponse, requestedBookingLang, resolveBookingLang } from "@/lib/booking-errors";
 import { loadBookingGate } from "@/lib/billing/gate";
-// Which reservations hold a table, and when a table is not free right now,
-// is one rule for the whole product: lib/table-state.ts.
-import { HOLDING_STATUSES, notFreeRightNow, rightNow } from "@/lib/table-state";
+import { loadBookingDays } from "@/lib/booking-days";
+import { bookingDaysFilter } from "@/lib/guest-change/token";
 
 export async function GET(
   request: NextRequest,
@@ -73,7 +55,10 @@ export async function GET(
   }
   const lang = requested ?? resolveBookingLang(restaurant.bookingLanguage);
 
-  const partyReason = checkPartySize(restaurant, partySize);
+  // `group=1`: as in the slots route.
+  const group = searchParams.get("group") === "1" && partySize > restaurant.maxPartySize;
+  const house = group ? { ...restaurant, maxPartySize: partySize } : restaurant;
+  const partyReason = checkPartySize(house, partySize);
   if (partyReason) {
     return bookingErrorResponse(
       NOT_BOOKABLE_CODES[partyReason],
@@ -98,71 +83,16 @@ export async function GET(
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const lastOfMonth = `${year}-${String(month).padStart(2, "0")}-${String(daysInMonth).padStart(2, "0")}`;
 
-  // The hours of the month, and the tables, single or joined, that can take
-  // the party (online + area rules).
-  const [opening, allTables, allAreas] = await Promise.all([
-    loadOpening(restaurant, firstOfMonth, lastOfMonth),
-    db.select().from(tables).where(eq(tables.restaurantId, restaurant.id)),
-    db.select().from(areas).where(eq(areas.restaurantId, restaurant.id)),
-  ]);
-  const { single, joined } = onlineTableOptions(allTables, allAreas)(partySize);
-  // A request of a large party needs seats, not one table (see reserve).
-  const requestTables = isRequestMode(restaurant, partySize)
-    ? filterOnlineTables(allTables, allAreas)
-    : undefined;
-  const requestSeats = (requestTables ?? []).reduce((sum, t) => sum + t.maxCapacity, 0);
-
-  if (single.length + joined.length === 0 && requestSeats < partySize) {
-    return Response.json({ availableDays: [] });
-  }
-
-  // Fetch all non-cancelled reservations for this month, and for the day
-  // before and after it: a party of the last evening of the month before is
-  // still seated on the 1st after midnight.
-  const monthReservations = await db
-    .select()
-    .from(reservations)
-    .where(
-      and(
-        eq(reservations.restaurantId, restaurant.id),
-        sql`${reservations.date} >= ${addDaysStr(firstOfMonth, -VISIT_REACH_DAYS)}`,
-        sql`${reservations.date} <= ${addDaysStr(lastOfMonth, VISIT_REACH_DAYS)}`,
-        inArray(reservations.status, [...HOLDING_STATUSES])
-      )
-    );
-
-  // Group reservations by date
-  const reservationsByDate: Record<string, typeof monthReservations> = {};
-  for (const res of monthReservations) {
-    if (!reservationsByDate[res.date]) reservationsByDate[res.date] = [];
-    reservationsByDate[res.date].push(res);
-  }
-
-  // Published table-blocking events overlapping this month (+1 day so an
-  // event early on the 1st of next month can block a late slot on the last).
-  const monthStartDate = zonedMidnight(firstOfMonth);
-  const monthEndDate = zonedMidnight(addDaysStr(lastOfMonth, 2));
-  const blockingEvents = await db
-    .select({
-      startsAt: events.startsAt,
-      endsAt: events.endsAt,
-      blockWholeHouse: events.blockWholeHouse,
-      blockedTableIds: events.blockedTableIds,
-    })
-    .from(events)
-    .where(
-      and(
-        eq(events.restaurantId, restaurant.id),
-        // A table block applies whether or not the event is published.
-        eq(events.blockEnabled, true),
-        lte(events.startsAt, monthEndDate),
-        gte(events.endsAt, monthStartDate),
-      ),
-    );
+  const days = await loadBookingDays(house, firstOfMonth, lastOfMonth, {
+    now,
+    ...(await bookingDaysFilter(restaurant, searchParams)),
+  });
+  if (!group && !days.hasTablesFor(partySize)) return Response.json({ availableDays: [], fullDays: [] });
 
   const { today, maxDate } = bookableDateRange(restaurant, now);
-  const tableNow = rightNow(now);
   const availableDays: string[] = [];
+  // Open, but every time that could still be booked is taken.
+  const fullDays: string[] = [];
   // Closed on a public holiday: the calendar says which one.
   const closedHolidays: { date: string; holiday: string }[] = [];
 
@@ -172,41 +102,16 @@ export async function GET(
     // Skip past dates and dates beyond max advance
     if (dateStr < today || dateStr > maxDate) continue;
 
-    const { shifts: dayShifts, exception } = hoursOfDay(opening, dateStr);
+    const { shifts: dayShifts, exception } = days.hours(dateStr);
     if (dayShifts.length === 0) {
       if (exception?.holiday) closedHolidays.push({ date: dateStr, holiday: exception.holiday });
       continue;
     }
 
-    const daySlots = computeDaySlots({
-      restaurant,
-      dayShifts,
-      date: dateStr,
-      partySize,
-      tables: single,
-      joined,
-      reservations: relativeToDate(
-        datesInReach(dateStr).flatMap((d) => reservationsByDate[d] || []),
-        dateStr,
-      ),
-      eventBlocks: eventBlocksForDate(blockingEvents, dateStr),
-      requestTables,
-      alsoBlocked: (table, slot, day) =>
-        notFreeRightNow({
-          table,
-          date: day,
-          slot,
-          bufferMinutes: restaurant.bufferMinutes,
-          turnoverMinutes: restaurant.defaultTurnoverMinutes,
-          now: tableNow,
-        }),
-      now,
-    });
-
-    if (daySlots.some((s) => s.available)) {
-      availableDays.push(dateStr);
-    }
+    const slots = days.slots(dateStr, partySize);
+    if (slots.some((s) => group || s.available)) availableDays.push(dateStr);
+    else if (slots.length > 0) fullDays.push(dateStr);
   }
 
-  return Response.json({ availableDays, closedHolidays });
+  return Response.json({ availableDays, fullDays, closedHolidays });
 }

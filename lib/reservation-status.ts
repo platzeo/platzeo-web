@@ -69,6 +69,9 @@ export const RESERVATION_STATUS_LABEL: Record<ReservationStatusName, string> = {
 /** What a declined request is called instead of "Storniert". */
 export const DECLINED_LABEL = "Abgelehnt";
 
+/** A table offered to somebody on the waitlist, instead of a request. */
+export const OFFERED_LABEL = "Angeboten";
+
 /** The name of a status as staff read it; a declined request is "Abgelehnt". */
 export function reservationStatusLabel(status: ReservationStatusName, declined = false): string {
   return status === "cancelled" && declined ? DECLINED_LABEL : RESERVATION_STATUS_LABEL[status];

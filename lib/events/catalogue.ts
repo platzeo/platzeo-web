@@ -114,6 +114,15 @@ export const ACTIONS = {
   "reservation.expired": a("reservations", "Reservierung verfallen", "reservation"),
   "reservation.mail_failed": a("reservations", "E-Mail an den Gast nicht zugestellt", "reservation"),
   "reservation.mail_resent": a("reservations", "E-Mail an den Gast erneut gesendet", "reservation"),
+  "reservation.guest_coming": a("reservations", "Gast hat zugesagt", "reservation"),
+  "reservation.change_requested": a("reservations", "Gast möchte die Reservierung ändern", "reservation"),
+  "reservation.change_declined": a("reservations", "Gewünschte Änderung abgelehnt", "reservation"),
+  "waitlist.joined": a("reservations", "Auf die Warteliste gesetzt", "reservation"),
+  "waitlist.fits": a("reservations", "Tisch frei für die Warteliste", "reservation"),
+  "waitlist.offered": a("reservations", "Tisch von der Warteliste angeboten", "reservation"),
+  "waitlist.offer_ended": a("reservations", "Angebot an die Warteliste beendet", "reservation"),
+  "waitlist.removed": a("reservations", "Von der Warteliste genommen", "reservation"),
+  "waitlist.mail_failed": a("reservations", "E-Mail zur Warteliste nicht zugestellt", "reservation"),
   "reservation.exported": a("reservations", "Reservierungen exportiert"),
 
   // Tables, areas, tags, floor plan

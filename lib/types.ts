@@ -218,6 +218,12 @@ export interface Reservation {
    * anybody confirmed it. Shown as "Storniert"; reopened, it is a request again.
    */
   withdrawn?: boolean;
+  /** With `pending`: a table offered to somebody on the waitlist, and until when. */
+  offeredUntil?: string | null;
+  /** The guest answered the reminder with "Wir kommen". */
+  guestComingAt?: string | null;
+  /** What the guest would like instead, while nobody has answered. */
+  changeRequest?: { date: string; time: string; partySize: number } | null;
   occasion?: string;
   notes?: string;
   customFields?: { id?: string; label: string; value: string }[];

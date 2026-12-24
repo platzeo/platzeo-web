@@ -25,7 +25,7 @@ import { ErrorLine } from "@/components/admin/error-line";
 import { GuestMailFailure } from "@/components/admin/guest-mail-failure";
 import { todayStr } from "@/lib/dates";
 import type { Reservation, ReservationStatus } from "@/lib/types";
-import { DECLINED_LABEL, allowedNextStatuses } from "@/lib/reservation-status";
+import { DECLINED_LABEL, OFFERED_LABEL, allowedNextStatuses } from "@/lib/reservation-status";
 import {
   OCCASIONS,
   SOURCE_LABELS,
@@ -53,6 +53,8 @@ type ActionDef = {
   };
   /** What the confirmation line says afterwards. */
   done: string;
+  /** Not a status like the others: the table was offered to somebody on the waitlist. */
+  acceptsOffer?: boolean;
   /** Taking a status back, offered below the forward steps. */
   back?: boolean;
 };
@@ -63,6 +65,31 @@ function actionsFor(reservation: Reservation, hasMail: boolean): ActionDef[] {
   const mail = hasMail && reservation.source !== "walkin" ? ` ${MAIL_NOTE}` : "";
   switch (reservation.status) {
     case "pending":
+      // A table offered to somebody on the waitlist: the guest answers, or
+      // staff do it for them after a call.
+      if (reservation.offeredUntil) {
+        return [
+          {
+            label: "Für den Gast annehmen",
+            target: "confirmed",
+            variant: "primary",
+            confirm: {
+              question: `Hat der Gast zugesagt? Dann ist der Tisch für ihn reserviert.${mail}`,
+              yes: "Ja, annehmen",
+              yesVariant: "primary",
+            },
+            done: "Reservierung bestätigt.",
+            acceptsOffer: true,
+          },
+          {
+            label: "Angebot zurückziehen",
+            target: "cancelled",
+            variant: "destructive",
+            confirm: { question: `Angebot zurückziehen? Der Gast bleibt auf der Warteliste.${mail}`, yes: "Ja, zurückziehen" },
+            done: "Angebot zurückgezogen.",
+          },
+        ];
+      }
       return [
         {
           label: "Bestätigen",
@@ -367,8 +394,16 @@ export function ReservationDetail() {
     setBusy(true);
     setError(null);
     try {
+      if (action.acceptsOffer) {
+        await api.admin.acceptWaitlistOffer(id);
+        showNotice({ text: `${action.done}${hasMail ? " Der Gast hat eine Bestätigung per E-Mail erhalten." : ""}` });
+        setConfirming(null);
+        closeModal();
+        void refetchReservations();
+        return;
+      }
       const result = await updateReservationStatus(id, action.target, reservation.revision);
-      const undoTo = action.back ? undefined : UNDO_TARGET[`${previous}>${action.target}`];
+      const undoTo = action.back || reservation.offeredUntil ? undefined : UNDO_TARGET[`${previous}>${action.target}`];
       showNotice({
         text: `${action.done}${mailNote(result)}`,
         action:
@@ -399,6 +434,26 @@ export function ReservationDetail() {
       setConfirming(null);
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** Yes or no to the change the guest asked for (lib/guest-change). */
+  async function answerChange(answer: "accept" | "decline") {
+    if (!reservation || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.admin.answerChangeRequest(reservation.id, answer);
+      showNotice({
+        text: `${answer === "accept" ? "Reservierung geändert." : "Änderung abgelehnt. Die Reservierung bleibt."} Der Gast wurde per E-Mail informiert.`,
+      });
+      closeModal();
+    } catch (err) {
+      setError(adminErrorMessage(err));
+    } finally {
+      setBusy(false);
+      reloadIfDetached();
+      void refetchReservations();
     }
   }
 
@@ -466,11 +521,17 @@ export function ReservationDetail() {
     setBusy(true);
     setError(null);
     try {
+      const isOffer = !!reservation.offeredUntil;
       const result = await updateReservation(reservation.id, {
         ...changes,
         ...(offersMail ? { notifyGuest } : {}),
         revision: base?.revision,
       });
+      if (isOffer && moved) {
+        showNotice({ text: "Das Angebot ist beendet, weil sich der Termin geändert hat. Der Gast wartet wieder und wurde per E-Mail informiert." });
+        closeModal();
+        return;
+      }
       showNotice({
         text:
           result?.guestNotified === "changed"
@@ -524,7 +585,10 @@ export function ReservationDetail() {
         <div className="space-y-6">
           {/* Status + source */}
           <div className="flex items-center gap-3 flex-wrap">
-            <StatusRibbon status={reservation.status} label={reservation.declined ? DECLINED_LABEL : undefined} />
+            <StatusRibbon
+              status={reservation.status}
+              label={reservation.declined ? DECLINED_LABEL : reservation.offeredUntil ? OFFERED_LABEL : undefined}
+            />
             <span className="text-sm text-[var(--color-on-surface-variant)]">
               über {SOURCE_LABELS[reservation.source] ?? reservation.source}
             </span>
@@ -541,6 +605,27 @@ export function ReservationDetail() {
                 />
               )}
 
+              {reservation.changeRequest && (
+                <div className="space-y-3">
+                  <p className="text-sm text-[var(--color-on-surface)]">
+                    Der Gast möchte ändern auf{" "}
+                    <strong>
+                      {germanDate(reservation.changeRequest.date)}, {reservation.changeRequest.time} Uhr,{" "}
+                      {personsLabel(reservation.changeRequest.partySize)}
+                    </strong>
+                    .
+                  </p>
+                  {canEdit && (
+                    <div className="flex gap-2">
+                      <Button className="flex-1 h-11" disabled={busy} onClick={() => answerChange("accept")}>Annehmen</Button>
+                      <Button variant="secondary" className="flex-1 h-11" disabled={busy} onClick={() => answerChange("decline")}>
+                        Ablehnen
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Detail rows */}
               <dl className="space-y-0">
                 {[
@@ -548,6 +633,9 @@ export function ReservationDetail() {
                   { label: "Zeit", value: `${reservation.time} Uhr` },
                   { label: "Personen", value: personsLabel(reservation.partySize) },
                   { label: "Tisch", value: tableLabel || "Noch kein Tisch" },
+                  ...(reservation.guestComingAt && reservation.status === "confirmed"
+                    ? [{ label: "Erinnerung", value: "Gast hat zugesagt" }]
+                    : []),
                   ...(reservation.table?.area ? [{ label: "Bereich", value: reservation.table.area }] : []),
                   ...(email ? [{ label: "E-Mail", value: email }] : []),
                   ...(reservation.guest.phone ? [{ label: "Telefon", value: reservation.guest.phone }] : []),

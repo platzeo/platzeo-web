@@ -188,14 +188,16 @@ export function turnoverMinutesFor(
   return byPartySize[String(partySize)] || restaurant.defaultTurnoverMinutes;
 }
 
+/**
+ * Does the restaurant decide about a party of this size? Above its threshold,
+ * and always above the online maximum: such a group can only ask.
+ */
 export function isRequestMode(
-  restaurant: Pick<RestaurantBookingConfig, "requestModeAbovePartySize">,
+  restaurant: Pick<RestaurantBookingConfig, "requestModeAbovePartySize"> & { maxPartySize?: number },
   partySize: number,
 ): boolean {
-  return (
-    restaurant.requestModeAbovePartySize != null &&
-    partySize > restaurant.requestModeAbovePartySize
-  );
+  const { requestModeAbovePartySize: above, maxPartySize: largest } = restaurant;
+  return (above != null && partySize > above) || (largest !== undefined && partySize > largest);
 }
 
 export type NotBookableReason =

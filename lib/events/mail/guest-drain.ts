@@ -119,6 +119,7 @@ const LOG_WITHOUT_NAME: Record<string, { action: AuditAction; type: string }> = 
   signup: { action: "event.signup.mail_failed", type: "event_signup" },
   event: { action: "event.signup.mail_failed", type: "event_signup" },
   activity: { action: "resource.booking.mail_failed", type: "resource_booking" },
+  waitlist: { action: "waitlist.mail_failed", type: "waitlist_entry" },
   loyalty: { action: "loyalty.card.mail_failed", type: "loyalty_card" },
 };
 

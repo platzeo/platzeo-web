@@ -36,6 +36,10 @@ export const WEBHOOK_EVENTS = [
   "resource_booking.created",
   "resource_booking.updated",
   "resource_booking.cancelled",
+  "waitlist.created",
+  "waitlist.offered",
+  "waitlist.booked",
+  "waitlist.removed",
   "loyalty.card.created",
   "loyalty.stamp.added",
   "loyalty.reward.redeemed",
@@ -59,6 +63,10 @@ export const WEBHOOK_EVENT_LABELS: Record<WebhookEvent, string> = {
   "resource_booking.created": "Aktivität gebucht",
   "resource_booking.updated": "Buchung einer Aktivität geändert",
   "resource_booking.cancelled": "Buchung einer Aktivität storniert",
+  "waitlist.created": "Eintrag auf der Warteliste",
+  "waitlist.offered": "Tisch von der Warteliste angeboten",
+  "waitlist.booked": "Angebotener Tisch angenommen",
+  "waitlist.removed": "Von der Warteliste genommen",
   "loyalty.card.created": "Treuekarte erstellt",
   "loyalty.stamp.added": "Stempel/Punkte vergeben",
   "loyalty.reward.redeemed": "Belohnung eingelöst",
@@ -102,6 +110,19 @@ export type WebhookGuest = {
 /** `guest.created` and `guest.updated` also say whether the guest may get advertising. */
 export type WebhookGuestProfile = WebhookGuest & {
   marketingConsent: boolean;
+  createdAt: string | null;
+};
+
+export type WebhookWaitlistEntry = {
+  id: string;
+  /** waiting | offered | booked */
+  status: string;
+  /** YYYY-MM-DD, the restaurant's day. */
+  date: string;
+  /** HH:MM: the earliest and the latest start the guest would take. */
+  timeFrom: string;
+  timeTo: string;
+  partySize: number;
   createdAt: string | null;
 };
 
@@ -167,6 +188,13 @@ export type WebhookData =
       guest: (Omit<WebhookGuest, "email" | "phone"> & Partial<WebhookGuest>) | null;
       cancelledBy?: CancelledBy;
     }
+  | {
+      entry: WebhookWaitlistEntry;
+      /** Somebody on the list has no record in the guest list yet. Contact data as for a reservation. */
+      guest: Omit<WebhookGuest, "id" | "email" | "phone"> & Partial<Pick<WebhookGuest, "email" | "phone">>;
+      reservation?: WebhookReservation;
+      removedBy?: "guest" | "restaurant";
+    }
   | { guest: WebhookGuestProfile }
   | { card: WebhookLoyaltyCard; delta?: number; reward?: { id: string | null; title: string } };
 
@@ -229,6 +257,15 @@ export const WEBHOOK_FIELDS = {
   resource: {
     id: "Kennung der Aktivität",
     name: "Name der Aktivität",
+  },
+  entry: {
+    id: "Kennung des Eintrags",
+    status: "waiting, offered oder booked",
+    date: "Tag, JJJJ-MM-TT",
+    timeFrom: "früheste Uhrzeit, HH:MM",
+    timeTo: "späteste Uhrzeit, HH:MM",
+    partySize: "Personenzahl",
+    createdAt: "eingetragen, ISO 8601",
   },
   card: {
     id: "Kennung der Karte",
@@ -429,6 +466,30 @@ export function webhookData(
       ...cancelled,
     };
   }
+  if (event.startsWith("waitlist.")) {
+    const entry = isRow(raw.entry) ? raw.entry : {};
+    return {
+      entry: {
+        id: String(entry.id ?? ""),
+        status: String(entry.status ?? ""),
+        date: String(entry.date ?? ""),
+        timeFrom: clock(entry.timeFrom),
+        timeTo: clock(entry.timeTo),
+        partySize: int(entry.partySize),
+        createdAt: iso(entry.createdAt),
+      },
+      guest: {
+        firstName: String(entry.firstName ?? ""),
+        lastName: String(entry.lastName ?? ""),
+        email: text(entry.email),
+        phone: text(entry.phone),
+      },
+      ...(isRow(raw.reservation) ? { reservation: reservationPayload(raw.reservation, lookups.tableNames) } : {}),
+      ...(event === "waitlist.removed"
+        ? { removedBy: raw.removedBy === "guest" ? ("guest" as const) : ("restaurant" as const) }
+        : {}),
+    };
+  }
   if (event.startsWith("guest.")) {
     return { guest: guestProfilePayload(isRow(raw.guest) ? raw.guest : {}) };
   }
@@ -446,7 +507,7 @@ export function webhookData(
 
 /** What an API key needs to be told of an event: at least the right to read the same thing. */
 export function permissionForEvent(event: WebhookEvent): "api.reservations.read" | "api.guests.read" {
-  return event.startsWith("reservation.") ? "api.reservations.read" : "api.guests.read";
+  return event.startsWith("reservation.") || event.startsWith("waitlist.") ? "api.reservations.read" : "api.guests.read";
 }
 
 /**
@@ -462,6 +523,20 @@ export function withoutGuestDetails<R extends Pick<WebhookReservation, "occasion
     reservation: { ...seen.reservation, occasion: null, notes: null, customFields: [] },
     guest: guest && { id: guest.id, firstName: guest.firstName, lastName: guest.lastName },
   };
+}
+
+/** The data of an event for a webhook whose key may not look guests up. */
+export function withoutContactData(data: WebhookData): WebhookData {
+  if ("entry" in data) {
+    const { firstName, lastName } = data.guest;
+    return {
+      ...data,
+      guest: { firstName, lastName },
+      ...(data.reservation ? { reservation: withoutGuestDetails({ reservation: data.reservation, guest: null }).reservation } : {}),
+    };
+  }
+  if (!("reservation" in data)) return data;
+  return { ...data, ...withoutGuestDetails({ reservation: data.reservation, guest: data.guest as WebhookGuest | null }) };
 }
 
 /** The body of a delivery in the standard format. */
@@ -500,6 +575,10 @@ const STATUS_EVENT_NAMES = new Set<string>(Object.values(STATUS_EVENTS));
 const EVENT_ORDER: Record<WebhookEvent, number> = {
   "guest.created": 0,
   "guest.updated": 1,
+  "waitlist.created": 1,
+  "waitlist.offered": 1,
+  "waitlist.booked": 1,
+  "waitlist.removed": 1,
   "reservation.created": 2,
   "reservation.updated": 3,
   "reservation.confirmed": 4,
@@ -625,6 +704,19 @@ const SAMPLE_RESERVATION: Row = {
   updatedAt: "2026-04-15T14:30:00.000Z",
 };
 
+const SAMPLE_WAITLIST_ENTRY: Row = {
+  id: "1f2e3d4c-5b6a-4798-8a9b-0c1d2e3f4a5b",
+  date: "2026-04-20",
+  timeFrom: "19:00:00",
+  timeTo: "20:30:00",
+  partySize: 4,
+  firstName: "Anna",
+  lastName: "Beispiel",
+  email: "anna.beispiel@example.com",
+  phone: "+49 30 1234567",
+  createdAt: "2026-04-15T14:30:00.000Z",
+};
+
 const SAMPLE_CARD: Row = {
   id: "7c6b5a49-3827-4615-a0b9-c8d7e6f5a4b3",
   programId: "2e3f4a5b-6c7d-4e8f-9a0b-1c2d3e4f5a6b",
@@ -694,6 +786,15 @@ export function sampleWebhookData(event: WebhookEvent): WebhookData {
         guest: SAMPLE_GUEST,
         ...(event === "reservation.cancelled" ? { source: "guest_self_service" } : {}),
       },
+      { tableNames: SAMPLE_TABLE_NAMES },
+    );
+  }
+  if (event.startsWith("waitlist.")) {
+    const status = event === "waitlist.offered" ? "offered" : event === "waitlist.booked" ? "booked" : "waiting";
+    const reservation = { ...SAMPLE_RESERVATION, status: status === "booked" ? "confirmed" : "pending" };
+    return webhookData(
+      event,
+      { entry: { ...SAMPLE_WAITLIST_ENTRY, status }, removedBy: "guest", ...(status === "waiting" ? {} : { reservation }) },
       { tableNames: SAMPLE_TABLE_NAMES },
     );
   }

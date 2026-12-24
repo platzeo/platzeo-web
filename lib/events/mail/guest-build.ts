@@ -20,6 +20,7 @@ import {
   guests,
   reservationManageTokens,
   reservations,
+  waitlistEntries,
   resourceBookingManageTokens,
   resourceBookings,
   resources,
@@ -37,6 +38,7 @@ import {
   bookingReminderMail,
   bookingUnansweredMail,
   bookingVerificationMail,
+  changeDeclinedMail,
   eventSignupCancelledMail,
   eventSignupConfirmedMail,
   guestMagicLinkMail,
@@ -48,8 +50,13 @@ import {
 import { guestAccountDeletedMail, guestFirstPasswordMail, guestPasswordChangedMail } from "@/lib/email/account-mails";
 import { eventCancelledMail, eventSignupCancelledByRestaurantMail } from "@/lib/email/event-notices";
 import { eventTimeRange } from "@/lib/email/event-time";
+import { formatEmailDate } from "@/lib/email/templates";
 import { notConfirmedMail } from "@/lib/email/not-confirmed";
 import { reservationReopenedMail } from "@/lib/email/reservation-reopened";
+import { waitlistMail } from "@/lib/email/waitlist";
+import { calendarFile, calendarLinks, type CalendarVisit } from "@/lib/calendar-file";
+import { entryLabel } from "@/lib/waitlist/label";
+import { waitlistUrl } from "@/lib/waitlist/link";
 import { resourceBookingCancelledByRestaurantMail } from "@/lib/email/resource-booking-cancelled";
 import type { MailMessage } from "@/lib/email/transport";
 import { guestAccountLang } from "@/lib/guest-account-texts";
@@ -72,6 +79,7 @@ import {
   visitKey,
   type ActivitySnapshot,
   type SignupSnapshot,
+  type WaitlistSnapshot,
 } from "./guest-queue";
 import { decide, type EarlierMail } from "./guest-rules";
 
@@ -95,6 +103,10 @@ export type BuiltGuestMail =
 
 type Payload = {
   previous?: string;
+  previousPartySize?: number;
+  byGuest?: boolean;
+  /** An offer to the waitlist the restaurant took back. */
+  withdrawn?: boolean;
   ending?: "declined" | "guest" | "expired";
   lang?: string;
   again?: boolean;
@@ -227,7 +239,8 @@ async function buildReservation(row: GuestMailRow, now: Date): Promise<BuiltGues
 
   const kind = row.kind as GuestMailKind;
   const payload = row.payload as Payload;
-  const decision = decide(inQuestion(row, payload), state, await earlierMails(row));
+  const earlier = await earlierMails(row);
+  const decision = decide(inQuestion(row, payload), state, earlier);
   if (!decision.send) return { skip: decision.reason };
 
   const aheadOfVisit = kind === "reservation.reminder" || kind === "reservation.unanswered";
@@ -261,6 +274,36 @@ async function buildReservation(row: GuestMailRow, now: Date): Promise<BuiltGues
     ...params,
     manageUrl: link(await reservationManageLink(row, restaurant, reservation.id)),
   });
+  const calendarOf = (manageUrl: string | null, method: "REQUEST" | "CANCEL") => {
+    const visit: CalendarVisit = {
+      id: reservation.id,
+      sequence: reservation.revision,
+      date: reservation.date,
+      time: reservation.time,
+      durationMinutes: reservation.durationMinutes,
+      partySize: reservation.partySize,
+      restaurantName: restaurant.name,
+      address: params.restaurantAddress,
+      phone: restaurant.phone,
+      manageUrl,
+      lang,
+    };
+    const from = process.env.SMTP_FROM || process.env.SMTP_USER || "";
+    const to = { from, to: guest.email, toName: `${guest.firstName} ${guest.lastName}`.trim() };
+    return { visit, calendar: { method, content: calendarFile(visit, method, to, now) } };
+  };
+  /** With the manage link and, once the visit stands, its calendar entry. */
+  const withCalendar = async () => {
+    const mail = await withLink();
+    if (reservation.status !== "confirmed") return mail;
+    const { visit, calendar } = calendarOf(mail.manageUrl, "REQUEST");
+    const file = mail.manageUrl.replace("/manage?", "/manage/calendar?");
+    return { ...mail, calendar, calendarLinks: { ...calendarLinks(visit), file } };
+  };
+  // A guest who was never told "confirmed" has no entry to take out.
+  const hadEntry =
+    earlier.some((m) => m.status === "sent" && ["reservation.confirmed", "reservation.changed"].includes(m.kind)) ||
+    !earlier.some((m) => m.kind === "reservation.received" || m.kind === "reservation.verify");
 
   const built = (message: () => Promise<MailMessage>, onSent?: (tx: Tx, now: Date) => Promise<void>): BuiltGuestMail => ({
     message,
@@ -298,16 +341,26 @@ async function buildReservation(row: GuestMailRow, now: Date): Promise<BuiltGues
       );
     }
     case "reservation.confirmed":
-      return built(async () => bookingConfirmedMail(await withLink()));
+      return built(async () => bookingConfirmedMail(await withCalendar()));
     case "reservation.received":
       return built(async () => bookingPendingMail(await withLink()));
     case "reservation.declined":
       return built(() => bookingDeclinedMail(params));
     case "reservation.cancelled":
-      return built(() => bookingCancelledMail(params));
+      return built(() => bookingCancelledMail({ ...params, ...(hadEntry ? { calendar: calendarOf(null, "CANCEL").calendar } : {}) }));
     case "reservation.changed": {
-      const [previousDate, previousTime] = (decision.previous ?? state.about).split("T");
-      return built(async () => bookingChangedMail({ ...(await withLink()), previousDate, previousTime }));
+      const [previousDate, previousTime] = (decision.previous ?? payload.previous ?? state.about).split("T");
+      const { previousPartySize, byGuest } = payload;
+      return built(async () =>
+        bookingChangedMail({
+          ...(await withCalendar()),
+          previousDate,
+          previousTime,
+          // Named where it is part of what changed.
+          previousPartySize: previousPartySize === reservation.partySize ? undefined : previousPartySize,
+          byGuest,
+        }),
+      );
     }
     case "reservation.reopened":
       return built(() => reservationReopenedMail({ ...params, time: params.time.slice(0, 5), lang, ending: payload.ending }));
@@ -328,7 +381,12 @@ async function buildReservation(row: GuestMailRow, now: Date): Promise<BuiltGues
         }),
       );
     case "reservation.reminder":
-      return built(async () => bookingReminderMail(await withLink()));
+      return built(async () => {
+        const mail = await withLink();
+        return bookingReminderMail({ ...mail, comingUrl: `${mail.manageUrl}&coming=1` });
+      });
+    case "reservation.change_declined":
+      return built(async () => changeDeclinedMail(await withLink()));
     case "reservation.unanswered":
       return built(async () => bookingUnansweredMail(await withLink()));
     case "reservation.expired":
@@ -336,6 +394,90 @@ async function buildReservation(row: GuestMailRow, now: Date): Promise<BuiltGues
     default:
       return { skip: "gone" };
   }
+}
+
+// ── The waitlist ──────────────────────────────────────────────────
+
+/** The entry is deleted already; its facts came along and go when the mail is sent. */
+async function closedWaitlist(row: GuestMailRow, restaurant: Restaurant | null, entry: WaitlistSnapshot | undefined): Promise<BuiltGuestMail> {
+  if (!restaurant || !entry || !row.entityId) return { skip: "gone" };
+  return {
+    message: () =>
+      waitlistMail({
+        kind: "closed",
+        restaurantId: restaurant.id,
+        to: entry.email,
+        guestName: `${entry.firstName} ${entry.lastName}`.trim(),
+        restaurantName: restaurant.name,
+        restaurantPhone: restaurant.phone,
+        restaurantEmail: restaurant.email,
+        date: entry.date,
+        timeFrom: entry.timeFrom.slice(0, 5),
+        timeTo: entry.timeTo.slice(0, 5),
+        partySize: entry.partySize,
+        lang: guestLangOf(entry, restaurant.bookingLanguage),
+      }),
+    log: {
+      action: "waitlist.mail_failed",
+      entity: { type: "waitlist_entry", id: row.entityId, label: entryLabel(entry) },
+      date: entry.date,
+    },
+  };
+}
+
+async function buildWaitlist(row: GuestMailRow, now: Date): Promise<BuiltGuestMail> {
+  const restaurant = await loadRestaurant(row.restaurantId);
+  const payload = row.payload as Payload;
+  if (row.kind === "waitlist.closed") return closedWaitlist(row, restaurant, payload.snapshot as WaitlistSnapshot | undefined);
+  const [found] = row.entityId
+    ? await db
+        .select({ entry: waitlistEntries, offer: reservations })
+        .from(waitlistEntries)
+        .leftJoin(reservations, eq(reservations.id, waitlistEntries.reservationId))
+        .where(eq(waitlistEntries.id, row.entityId))
+        .limit(1)
+    : [];
+  if (!restaurant || !found || found.entry.restaurantId !== restaurant.id) return { skip: "gone" };
+  const { entry, offer } = found;
+  const decision = decide(inQuestion(row, payload), { status: entry.status, about: row.about ?? "" }, []);
+  if (!decision.send) return { skip: decision.reason };
+  const offering = row.kind === "waitlist.offer";
+  if (offering && (!offer?.offeredUntil || offer.offeredUntil <= now)) return { skip: "outdated" };
+  const url = withGuestLang(waitlistUrl(restaurant.slug, entry.id, restaurant.ownOrigin), entry);
+  if (!url) return { skip: "gone" };
+
+  const lang = guestLangOf(entry, restaurant.bookingLanguage);
+  const until = offering ? offer!.offeredUntil! : null;
+  const clock = until && `${timeStrInTz(until)}${lang === "de" ? " Uhr" : ""}`;
+  return {
+    message: () =>
+      waitlistMail({
+        kind: offering ? "offer" : row.kind === "waitlist.joined" ? "joined" : "ended",
+        restaurantId: restaurant.id,
+        to: entry.email,
+        guestName: `${entry.firstName} ${entry.lastName}`.trim(),
+        restaurantName: restaurant.name,
+        restaurantPhone: restaurant.phone,
+        restaurantEmail: restaurant.email,
+        date: entry.date,
+        timeFrom: (offering ? offer!.time : entry.timeFrom).slice(0, 5),
+        timeTo: (offering ? offer!.time : entry.timeTo).slice(0, 5),
+        partySize: entry.partySize,
+        until: until
+          ? dateStrInTz(until) === dateStrInTz(now)
+            ? clock!
+            : `${formatEmailDate(dateStrInTz(until), lang)}, ${clock}`
+          : undefined,
+        withdrawn: payload.withdrawn,
+        url,
+        lang,
+      }),
+    log: {
+      action: "waitlist.mail_failed",
+      entity: { type: "waitlist_entry", id: entry.id, label: entryLabel(entry) },
+      date: entry.date,
+    },
+  };
 }
 
 // ── Event sign-ups ────────────────────────────────────────────────
@@ -647,6 +789,8 @@ export function buildGuestMail(row: GuestMailRow, now: Date): Promise<BuiltGuest
   switch (subject) {
     case "reservation":
       return buildReservation(row, now);
+    case "waitlist":
+      return buildWaitlist(row, now);
     case "signup":
     case "event":
       return buildSignup(row);

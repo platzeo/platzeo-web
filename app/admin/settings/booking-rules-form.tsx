@@ -31,6 +31,11 @@ interface RulesRestaurant {
   requireEmailVerification: boolean;
   requestModeAbovePartySize: number | null;
   turnoverByPartySize?: Record<string, number> | null;
+  guestChangeHours: number;
+  waitlistEnabled: boolean;
+  waitlistOfferMinutes: number;
+  areaChoiceEnabled: boolean;
+  groupRequestsEnabled: boolean;
 }
 
 // The number fields, in the order of the form.
@@ -43,6 +48,8 @@ const NUMBER_FIELDS: { key: BookingRuleKey; label: string }[] = [
   { key: "minPartySize", label: "Min. Personenanzahl (Online)" },
   { key: "maxPartySize", label: "Max. Personenanzahl (Online)" },
   { key: "tableWarningMinutes", label: "Tisch-Warnung (Min.)" },
+  { key: "guestChangeHours", label: "Gäste können ändern bis (Std. vorher)" },
+  { key: "waitlistOfferMinutes", label: "Zeit zum Annehmen (Min.)" },
 ];
 
 type StayRow = { key: number; size: string; minutes: string };
@@ -57,6 +64,9 @@ interface FormState {
   requestLarge: boolean;
   /** Parties above this size are requests ("" while typing). */
   requestAbove: string;
+  waitlistEnabled: boolean;
+  areaChoiceEnabled: boolean;
+  groupRequestsEnabled: boolean;
   /** Stay per party size, one row per exception from the standard stay. */
   stays: StayRow[];
 }
@@ -74,7 +84,12 @@ function stateOf(r: RulesRestaurant): FormState {
       minPartySize: String(r.minPartySize),
       maxPartySize: String(r.maxPartySize),
       tableWarningMinutes: String(r.tableWarningMinutes ?? 30),
+      guestChangeHours: String(r.guestChangeHours),
+      waitlistOfferMinutes: String(r.waitlistOfferMinutes),
     },
+    waitlistEnabled: r.waitlistEnabled,
+    areaChoiceEnabled: r.areaChoiceEnabled,
+    groupRequestsEnabled: r.groupRequestsEnabled,
     confirmationMode: r.confirmationMode,
     sameDayCutoff: r.sameDayCutoff ?? "",
     requireEmailVerification: r.requireEmailVerification,
@@ -107,6 +122,9 @@ function toPayload(s: FormState): { data: Record<string, unknown>; errors: Recor
     confirmationMode: s.confirmationMode,
     sameDayCutoff: s.sameDayCutoff || null,
     requireEmailVerification: s.requireEmailVerification,
+    waitlistEnabled: s.waitlistEnabled,
+    areaChoiceEnabled: s.areaChoiceEnabled,
+    groupRequestsEnabled: s.groupRequestsEnabled,
   };
 
   for (const { key } of NUMBER_FIELDS) {
@@ -252,6 +270,7 @@ export function BookingRulesForm({
           {number("maxPartySize")}
           {number("defaultTurnoverMinutes")}
         </div>
+        <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">{number("guestChangeHours")}</div>
 
         {/* Stay per party size */}
         <div>
@@ -398,6 +417,39 @@ export function BookingRulesForm({
             onChange={(on) => patch({ requireEmailVerification: on })}
           />
         </div>
+
+        {(
+          [
+            {
+              key: "waitlistEnabled",
+              title: "Warteliste",
+              note: "Ist ein Tag oder eine Uhrzeit voll, können sich Gäste eintragen. Wird ein passender Tisch frei, sagen wir Ihnen Bescheid und Sie bieten ihn an.",
+            },
+            {
+              key: "groupRequestsEnabled",
+              title: "Anfragen größerer Gruppen",
+              note: `Gruppen über ${maxParty} Personen können online mit einer Nachricht anfragen.`,
+            },
+            {
+              key: "areaChoiceEnabled",
+              title: "Gäste wählen den Bereich",
+              note: "Zum Beispiel Terrasse oder Gastraum, sobald es mehrere Bereiche mit online buchbaren Tischen gibt.",
+            },
+          ] as const
+        ).map(({ key, title, note }) => (
+          <div key={key} className="py-3 border-t border-[var(--color-surface-container)]">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="text-sm font-medium text-[var(--color-on-surface)]">{title}</p>
+                <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">{note}</p>
+              </div>
+              <Switch checked={form[key]} disabled={!canEdit} label={title} onChange={(on) => patch({ [key]: on })} />
+            </div>
+            {key === "waitlistEnabled" && form.waitlistEnabled && (
+              <div className="mt-3 max-w-[14rem]">{number("waitlistOfferMinutes")}</div>
+            )}
+          </div>
+        ))}
 
         {more ? (
           <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">

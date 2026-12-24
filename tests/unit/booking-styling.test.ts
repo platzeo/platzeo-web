@@ -953,11 +953,11 @@ describe("selected against unselected, enabled against disabled", () => {
     for (const share of Object.values(BUTTON_TINTS)) expect(share).toBeLessThanOrEqual(0.2);
 
     const read = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8");
-    const form = read("components/booking/booking-form.tsx");
+    const form = read("components/booking/pickers.tsx");
     // Day, party size and both time pickers announce and mark the selection.
     expect(form.match(/aria-pressed=\{isSelected\}/g)?.length).toBe(1);
     expect(form.match(/aria-pressed=\{value === n\}/g)?.length).toBe(1);
-    expect(form.match(/aria-pressed=\{value === time\}/g)?.length).toBe(2);
+    expect(form.match(/aria-pressed=\{value === time\}/g)?.length).toBe(1);
     expect(form).toContain(`bg-[var(--color-primary-text)]/${BUTTON_TINTS.day * 100} text-[var(--color-primary-text)]`);
     // The primary button fades to 50 % when disabled.
     expect(read("components/ui/button.tsx")).toContain("disabled:opacity-50");
@@ -997,6 +997,7 @@ describe("grey text on the booking page", () => {
     const root = process.cwd();
     for (const file of [
       "components/booking/booking-form.tsx",
+      "components/booking/pickers.tsx",
       "components/booking/booking-page-shell.tsx",
       "components/booking/events-list.tsx",
       "components/booking/activities-section.tsx",
@@ -1012,7 +1013,7 @@ describe("grey text on the booking page", () => {
       );
       expect(offenders, file).toEqual([]);
     }
-    const form = readFileSync(path.join(root, "components/booking/booking-form.tsx"), "utf8");
+    const form = readFileSync(path.join(root, "components/booking/pickers.tsx"), "utf8");
     expect(form).toMatch(/t\.daysShort\.map\(\(d\) => \(\s*<div key=\{d\} className="[^"]*text-\[var\(--color-on-surface-variant\)\]/);
     const shell = readFileSync(path.join(root, "components/booking/booking-page-shell.tsx"), "utf8");
     expect(shell).toMatch(/<PoweredByBadge className="[^"]*text-\[var\(--color-on-surface-variant\)\]"/);

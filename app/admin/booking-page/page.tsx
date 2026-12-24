@@ -824,13 +824,6 @@ function BookingPageEditor() {
                       maxLength={BOOKING_TEXT_LIMITS.stepLabel}
                       onChange={e => setField("stepLabels", { ...(r.stepLabels ?? {}), step2: e.target.value })}
                     />
-                    <Input
-                      label="Schritt 3"
-                      value={r.stepLabels?.step3 ?? ""}
-                      placeholder="Bestätigung"
-                      maxLength={BOOKING_TEXT_LIMITS.stepLabel}
-                      onChange={e => setField("stepLabels", { ...(r.stepLabels ?? {}), step3: e.target.value })}
-                    />
                   </div>
                   <FieldError message={fieldErrors.stepLabels} />
                 </div>

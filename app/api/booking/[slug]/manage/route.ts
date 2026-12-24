@@ -2,10 +2,8 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import {
   restaurants,
-  reservations,
   guests,
   tables,
-  reservationManageTokens,
   resources,
   resourceBookings,
   resourceBookingManageTokens,
@@ -28,7 +26,14 @@ import {
   type BookingErrorParams,
   type BookingLang,
 } from "@/lib/booking-errors";
-import { changeReservation } from "@/lib/reservation-change";
+import { awaitsVerification, changeReservation, markGuestComing } from "@/lib/reservation-change";
+import { changeByGuest, openChangeRequests, withdrawChangeRequest } from "@/lib/guest-change";
+import { hasPayment } from "@/lib/guest-change/payment";
+import { changeDeadline, changeRefusal } from "@/lib/guest-change/rules";
+import { reservationOfToken } from "@/lib/guest-change/token";
+import { bookingFieldErrors } from "@/lib/booking-errors";
+import { guestChangeSchema } from "@/lib/validations";
+import { largestGroup } from "@/lib/public-restaurant";
 import { dateStrInTz, timeStrInTz } from "@/lib/dates";
 import {
   cancelDeadline,
@@ -81,6 +86,12 @@ const RESTAURANT_COLUMNS = {
   pageTitle: restaurants.pageTitle,
   welcomeText: restaurants.welcomeText,
   bookingLanguage: restaurants.bookingLanguage,
+  // What a change can be made to (lib/guest-change).
+  minPartySize: restaurants.minPartySize,
+  maxPartySize: restaurants.maxPartySize,
+  maxAdvanceDays: restaurants.maxAdvanceDays,
+  guestChangeHours: restaurants.guestChangeHours,
+  groupRequestsEnabled: restaurants.groupRequestsEnabled,
 };
 
 type RestaurantRow = Awaited<ReturnType<typeof loadRestaurant>>;
@@ -152,20 +163,7 @@ function readToken(source: {
 
 // ─── Lookups ────────────────────────────────────────────────────────
 
-async function findReservation(token: string) {
-  const [manageToken] = await db
-    .select()
-    .from(reservationManageTokens)
-    .where(eq(reservationManageTokens.token, hashToken(token)))
-    .limit(1);
-  if (!manageToken) return null;
-  const [reservation] = await db
-    .select()
-    .from(reservations)
-    .where(eq(reservations.id, manageToken.reservationId))
-    .limit(1);
-  return reservation ?? null;
-}
+const findReservation = (token: string) => reservationOfToken(token);
 
 async function findResourceBooking(token: string) {
   const [manageToken] = await db
@@ -335,10 +333,25 @@ export async function GET(
     reservation.status === "cancelled" &&
     (await isDeclinedReservation(reservation.restaurantId, reservation.id));
 
+  const changeRefused = changeRefusal(reservation, restaurant, now, {
+    awaitingGuest: await awaitsVerification(db, reservation.id),
+    hasPayment: await hasPayment(db, reservation.id),
+  });
+
   return Response.json({
     kind: "reservation",
+    change: {
+      allowed: changeRefused === null,
+      /** Why not, as a code of lib/booking-errors.ts. */
+      refusal: changeRefused,
+      until: changeDeadline(startsAt, restaurant.guestChangeHours).toISOString(),
+      /** What the guest asked for and the restaurant has not answered. */
+      request: (await openChangeRequests([reservation.id])).get(reservation.id) ?? null,
+    },
     reservation: {
       id: reservation.id,
+      revision: reservation.revision,
+      coming: reservation.guestComingAt !== null,
       date: reservation.date,
       // "19:00", not the "19:00:00" the time column returns.
       time: reservation.time.slice(0, 5),
@@ -352,12 +365,22 @@ export async function GET(
     },
     guest,
     table: table ? { name: table.name } : null,
-    restaurant: publicRestaurant(restaurant),
+    // `groupMax`: up to so many guests the restaurant answers a request.
+    restaurant: { ...publicRestaurant(restaurant), groupMax: await largestGroup(restaurant) },
     ...cancelState({ status: reservation.status, startsAt }, now),
   });
 }
 
-/** POST /api/booking/[slug]/manage - cancel a reservation, an activity booking or an event sign-up */
+/**
+ * POST /api/booking/[slug]/manage { token, action }
+ *   cancel            a reservation, an activity booking or an event sign-up
+ *   change            another day, time or number of guests, `asRequest` to ask
+ *                     the restaurant when it is not possible at once
+ *   withdraw_change   take back what was asked
+ *   coming            the answer to the reminder, `partySize` when fewer
+ *                     guests come than were expected. Never on a GET: a mail
+ *                     scanner that opens the link must not answer.
+ */
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ slug: string }> }
@@ -378,9 +401,9 @@ export async function POST(
     return bookingErrorResponse("TOKEN_REQUIRED", 400, requested ?? "de");
   }
 
-  if (body?.action !== "cancel") {
-    return bookingErrorResponse("INVALID_ACTION", 400, requested ?? "de");
-  }
+  const action = body?.action;
+  const known = action === "cancel" || (input.kind === "reservation" && RESERVATION_ACTIONS.has(action as string));
+  if (!known) return bookingErrorResponse("INVALID_ACTION", 400, requested ?? "de");
 
   const ip = clientIp(request);
   const rl = await rateLimitDb(`manage:cancel:${ip}`, 10, 60_000);
@@ -411,6 +434,24 @@ export async function POST(
   if (manageLinkExpired(startsAt, now)) {
     return bookingErrorResponse("TOKEN_EXPIRED", 410, lang);
   }
+  if (action === "change") return changeBooking(restaurant.id, reservation.id, body, lang);
+  if (action === "withdraw_change") {
+    await withdrawChangeRequest(restaurant.id, reservation.id);
+    return Response.json({ status: "withdrawn" });
+  }
+  if (action === "coming") {
+    if (reservation.status !== "confirmed" || startsAt <= now) return bookingErrorResponse("CHANGE_NOT_ALLOWED", 400, lang);
+    // "Wir kommen, aber nur zu dritt": fewer guests are always fine.
+    const partySize = body?.partySize;
+    if (typeof partySize === "number" && partySize < reservation.partySize) {
+      const visit = { date: reservation.date, time: reservation.time.slice(0, 5), partySize };
+      const changed = await changeBooking(restaurant.id, reservation.id, { ...visit, revision: body?.revision }, lang);
+      if (!changed.ok) return changed;
+    }
+    await markGuestComing(restaurant.id, reservation.id, now);
+    return Response.json({ status: "coming" });
+  }
+
   // Only pending and confirmed reservations, and only before they start.
   const refusal = cancelRefusal({ status: reservation.status, startsAt }, now);
   if (refusal) return refusalResponse(refusal, lang);
@@ -457,6 +498,36 @@ export async function POST(
     status: "cancelled",
     reservation: { id: updated.id, status: updated.status },
   });
+}
+
+const RESERVATION_ACTIONS = new Set(["change", "withdraw_change", "coming"]);
+
+/** Another day, time or number of guests (lib/guest-change). */
+async function changeBooking(
+  restaurantId: string,
+  reservationId: string,
+  body: unknown,
+  lang: BookingLang,
+): Promise<Response> {
+  const parsed = guestChangeSchema.safeParse(body);
+  if (!parsed.success) {
+    return bookingErrorResponse("VALIDATION_FAILED", 400, lang, undefined, undefined, bookingFieldErrors(parsed.error, lang));
+  }
+  const [restaurant] = await db.select().from(restaurants).where(eq(restaurants.id, restaurantId)).limit(1);
+  const { asRequest, revision, ...wish } = parsed.data;
+  const result = await changeByGuest(restaurant, reservationId, wish, { asRequest, revision });
+  switch (result.kind) {
+    case "changed":
+      dispatchWebhook({ restaurantId, event: "reservation.updated", data: { reservation: result.after } });
+      return Response.json({ status: "changed" });
+    case "requested":
+      return Response.json({ status: "requested" });
+    case "ask":
+      // Nothing was changed. The page offers to send it as a request.
+      return bookingErrorResponse("NO_TABLES_AVAILABLE", 409, lang, undefined, undefined, { canRequest: true, reason: result.reason });
+    case "refused":
+      return bookingErrorResponse(result.code, result.code === "RESERVATION_NOT_FOUND" ? 404 : 400, lang, result.params);
+  }
 }
 
 async function cancelResourceBooking(slug: string, token: string, requested: BookingLang | null): Promise<Response> {

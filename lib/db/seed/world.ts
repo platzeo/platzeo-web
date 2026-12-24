@@ -120,7 +120,7 @@ export function restaurantDefs(): RestaurantDef[] {
         welcomeText:
           "Schön, dass Sie da sind! Reservieren Sie Ihren Tisch in der Gaststube, im Wintergarten oder auf der Mainterrasse.",
         formHeading: "Ihre Reservierung",
-        stepLabels: { step1: "Wann & wie viele", step2: "Ihre Angaben", step3: "Geschafft" },
+        stepLabels: { step1: "Wann & wie viele", step2: "Ihre Angaben" },
         confirmationMsg: "Vielen Dank! Ihr Tisch ist reserviert. Wir freuen uns auf Ihren Besuch in der Alten Mühle.",
         pendingMsg:
           "Vielen Dank für Ihre Anfrage. Bei größeren Gruppen melden wir uns innerhalb von 24 Stunden persönlich bei Ihnen.",

@@ -34,7 +34,9 @@ import { db } from "@/lib/db";
 import { bookingVerifications, guests, reservations, restaurants, tables } from "@/lib/db/schema";
 import { adjacentDates, bookingLock, datesInReach, relativeToDate, timeToMinutes } from "@/lib/availability";
 import { releaseReservationQuota, restoreReservationQuota } from "@/lib/billing/quota";
-import { recordReservationChanged, type EventBy, type Tx } from "@/lib/events";
+import { recordEvent, recordReservationChanged, type EventBy, type Tx } from "@/lib/events";
+import { reservationLabel } from "@/lib/events/reservations";
+import { settleChangeRequest } from "@/lib/guest-change/settle";
 import { cancelledRequestEnding, type CancelledRequestEnding } from "@/lib/reservation-declined";
 import { statusMoments } from "@/lib/reservation-moments";
 import { changedSince, isStale, type ReservationField } from "@/lib/reservation-revision";
@@ -42,6 +44,7 @@ import { canChangeStatus } from "@/lib/reservation-status";
 import { blockingParty, notFreeToSit, seatedParties, seatedPartyMessage, type SeatedParty } from "@/lib/seated-party";
 import { HOLDING_STATUSES, holdsTable, reservationTableIds, rightNow, tableBlock, tableBlockMessage } from "@/lib/table-state";
 import { seatedAtTable, syncTablesForReservation } from "@/lib/table-sync";
+import { offerFollows } from "@/lib/waitlist/follow";
 
 export type Reservation = typeof reservations.$inferSelect;
 
@@ -86,6 +89,8 @@ export type ReservationChangeInput = {
     /** `requestEnding`: `before` was cancelled as a request, and how. */
     change: { before: Reservation; after: Reservation; requestEnding: CancelledRequestEnding | null },
   ) => Promise<void>;
+  /** The offer to somebody on the waitlist is accepted with this change (lib/waitlist). */
+  answersOffer?: boolean;
   now?: Date;
 };
 
@@ -104,6 +109,8 @@ export type ReservationChange =
   | { ok: false; reason: "not_found" }
   /** `patch` had nothing to do on this row. */
   | { ok: false; reason: "not_applicable"; current: Reservation }
+  /** Offered to somebody on the waitlist: the guest answers, others can only cancel or change the table. */
+  | { ok: false; reason: "offered"; current: Reservation }
   /** Somebody else changed the same thing after `revision`. */
   | { ok: false; reason: "stale"; current: Reservation; changed: ReservationField[] }
   | {
@@ -322,6 +329,13 @@ export async function changeReservationIn(tx: Tx, input: ReservationChangeInput)
     return { ok: false, reason: "stale", current: before, changed: changedSince(before, input.revision) };
   }
 
+  // Confirming an offer, or moving it, would answer for the guest.
+  if (before.offeredUntil && before.status === "pending" && !input.answersOffer && next.status !== "cancelled") {
+    if (touched.some((field) => field !== "tables" && field !== "notes" && field !== "occasion")) {
+      return { ok: false, reason: "offered", current: before };
+    }
+  }
+
   // A status may only follow one it can follow (lib/reservation-status.ts).
   // A request the restaurant declined has one way back only: to an open
   // request again, about which the guest is told. It is not turned straight
@@ -367,8 +381,16 @@ export async function changeReservationIn(tx: Tx, input: ReservationChangeInput)
   const moved = touched.includes("date") || touched.includes("time");
   const [after] = await tx
     .update(reservations)
-    // A reminder that went out named the old time: the new one is due again.
-    .set({ ...patch, ...(moved ? { reminderSentAt: null } : {}), updatedAt: now })
+    .set({
+      ...patch,
+      // A reminder that went out named the old time: the new one is due
+      // again, and so is the guest's answer to it.
+      ...(moved ? { reminderSentAt: null, guestComingAt: null } : {}),
+      // An offer to the waitlist that was accepted, or brought back after it
+      // ended, is a reservation like any other.
+      ...(before.offeredUntil && before.status !== next.status && next.status !== "cancelled" ? { offeredUntil: null } : {}),
+      updatedAt: now,
+    })
     .where(eq(reservations.id, id))
     .returning();
 
@@ -402,18 +424,55 @@ export async function changeReservationIn(tx: Tx, input: ReservationChangeInput)
   // Table status follows the seated party (lib/table-state.ts): seating
   // occupies its tables, ending or moving it frees the ones it left.
   const tablesChanged = await syncTablesForReservation(tx, restaurantId, before, after);
+  await settleChangeRequest(tx, after, now);
+  await offerFollows(tx, before, after, now);
   await input.also?.(tx, { before, after, requestEnding });
   return { ok: true, before, after, changed: true, tablesChanged, requestEnding };
 }
 
 /** Does the reservation still wait for the guest to use the link in the confirmation mail? */
-export async function awaitsVerification(tx: Tx, reservationId: string): Promise<boolean> {
+export async function awaitsVerification(tx: Tx | typeof db, reservationId: string): Promise<boolean> {
   const [open] = await tx
     .select({ id: bookingVerifications.id })
     .from(bookingVerifications)
     .where(and(eq(bookingVerifications.reservationId, reservationId), isNull(bookingVerifications.verifiedAt)))
     .limit(1);
   return !!open;
+}
+
+/**
+ * The guest answered the reminder with "Wir kommen". Not a change of the
+ * reservation, so nothing else follows. False when there is nothing to
+ * answer (any more).
+ */
+export async function markGuestComing(restaurantId: string, id: string, now: Date = new Date()): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(reservations)
+      .set({ guestComingAt: now })
+      .where(
+        and(
+          eq(reservations.id, id),
+          eq(reservations.restaurantId, restaurantId),
+          eq(reservations.status, "confirmed"),
+          isNull(reservations.guestComingAt),
+        ),
+      )
+      .returning();
+    if (!row) return false;
+    const [guest] = await tx.select().from(guests).where(eq(guests.id, row.guestId)).limit(1);
+    await recordEvent(
+      { guest: guest ?? null },
+      {
+        action: "reservation.guest_coming",
+        restaurantId,
+        entity: { type: "reservation", id, label: reservationLabel(row, guest ?? null) },
+        realtime: { date: row.date },
+      },
+      tx,
+    );
+    return true;
+  });
 }
 
 // ─── More than one reservation ──────────────────────────────────────

@@ -288,7 +288,8 @@ export async function nudgeUnansweredRequests(now: Date = new Date()): Promise<n
   const due = await findDue(
     "pending",
     now,
-    (r) => !waitingForGuest.has(r.id) && r.createdAt.getTime() <= now.getTime() - REQUEST_NUDGE_MIN_AGE_HOURS * HOUR,
+    // A table offered to the waitlist waits for the guest (lib/waitlist).
+    (r) => !r.offeredUntil && !waitingForGuest.has(r.id) && r.createdAt.getTime() <= now.getTime() - REQUEST_NUDGE_MIN_AGE_HOURS * HOUR,
   );
   let nudged = 0;
   await claimDue(due, now, async (tx, { reservation, email }) => {

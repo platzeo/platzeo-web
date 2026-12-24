@@ -233,6 +233,16 @@ export const restaurants = pgTable(
     sameDayCutoff: varchar("same_day_cutoff", { length: 5 }),
     /** Whose public holidays apply (lib/federal-state.ts); NULL until chosen (0080). */
     federalState: varchar("federal_state", { length: 2 }),
+    /** Until how many hours before the visit a guest changes a reservation online (0084). */
+    guestChangeHours: smallint("guest_change_hours").notNull().default(2),
+    /** Guests can wait for a table on a full day (0084, lib/waitlist). */
+    waitlistEnabled: boolean("waitlist_enabled").notNull().default(false),
+    /** How long a guest has to accept an offered table. */
+    waitlistOfferMinutes: smallint("waitlist_offer_minutes").notNull().default(120),
+    /** Guests pick an area while booking (0084). */
+    areaChoiceEnabled: boolean("area_choice_enabled").notNull().default(false),
+    /** Parties above maxPartySize can send a request with a message (0084). */
+    groupRequestsEnabled: boolean("group_requests_enabled").notNull().default(true),
     requestModeAbovePartySize: smallint("request_mode_above_party_size"),
     confirmationMode: confirmationModeEnum("confirmation_mode").notNull().default("instant"),
     requireEmailVerification: boolean("require_email_verification").notNull().default(false),
@@ -658,6 +668,13 @@ export const reservations = pgTable(
     declinedAt: timestamp("declined_at", { withTimezone: true }),
     seatedAt: timestamp("seated_at", { withTimezone: true }),
     completedAt: timestamp("completed_at", { withTimezone: true }),
+    /** The guest answered "Wir kommen"; empty again when the visit moves (0084). */
+    guestComingAt: timestamp("guest_coming_at", { withTimezone: true }),
+    /**
+     * A table offered to somebody on the waitlist: pending until the guest
+     * accepts, at the latest until this moment (0084, lib/waitlist).
+     */
+    offeredUntil: timestamp("offered_until", { withTimezone: true }),
     /**
      * How often the reservation was changed, and which revision last changed
      * what (0074). A database trigger writes both on every update; code only
@@ -679,6 +696,7 @@ export const reservations = pgTable(
     index("reservations_status_idx").on(t.status),
     // The public API: what changed since (0082).
     index("reservations_restaurant_updated_idx").on(t.restaurantId, t.updatedAt),
+    index("reservations_offered_idx").on(t.offeredUntil).where(sql`${t.offeredUntil} IS NOT NULL`),
   ]
 );
 
@@ -2887,4 +2905,69 @@ export const dataImportChanges = pgTable(
     detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
   },
   (t) => [index("data_import_changes_import_idx").on(t.importId, t.id)],
+);
+
+// ─── What guests do themselves (migration 0084) ────────────────────
+
+/** A change the guest asked for while no table was free (lib/guest-change). */
+export const reservationChangeRequests = pgTable(
+  "reservation_change_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    reservationId: uuid("reservation_id")
+      .notNull()
+      .references(() => reservations.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    time: time("time").notNull(),
+    partySize: smallint("party_size").notNull(),
+    /** open | accepted | declined | withdrawn | outdated */
+    status: varchar("status", { length: 12 })
+      .$type<"open" | "accepted" | "declined" | "withdrawn" | "outdated">()
+      .notNull()
+      .default("open"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("reservation_change_requests_open_idx").on(t.reservationId).where(sql`${t.status} = 'open'`),
+    index("reservation_change_requests_restaurant_idx").on(t.restaurantId, t.status),
+  ],
+);
+
+/** Somebody who takes a table on a full day if one becomes free (lib/waitlist). */
+export const waitlistEntries = pgTable(
+  "waitlist_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    /** The earliest and the latest start the guest would take. */
+    timeFrom: time("time_from").notNull(),
+    timeTo: time("time_to").notNull(),
+    partySize: smallint("party_size").notNull(),
+    firstName: varchar("first_name", { length: 100 }).notNull(),
+    lastName: varchar("last_name", { length: 100 }).notNull(),
+    email: varchar("email", { length: 255 }).notNull(),
+    phone: varchar("phone", { length: 50 }).notNull().default(""),
+    lang: varchar("lang", { length: 5 }),
+    /** waiting | offered | booked */
+    status: varchar("status", { length: 12 }).$type<"waiting" | "offered" | "booked">().notNull().default("waiting"),
+    /** The offer, or the reservation it became. */
+    reservationId: uuid("reservation_id").references(() => reservations.id, { onDelete: "set null" }),
+    /** The start a table is free at, since the restaurant was told. */
+    fitsAt: time("fits_at"),
+    lastOfferEndedAt: timestamp("last_offer_ended_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("waitlist_entries_active_idx").on(t.restaurantId, t.date, t.email).where(sql`${t.status} <> 'booked'`),
+    index("waitlist_entries_date_idx").on(t.date),
+    index("waitlist_entries_reservation_idx").on(t.reservationId),
+  ],
 );

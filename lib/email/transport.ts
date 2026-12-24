@@ -55,6 +55,8 @@ export interface MailMessage {
    * receiving side recognises the copy.
    */
   messageId?: string;
+  /** A calendar entry (lib/calendar-file), read by the mail program and attached as a file. */
+  calendar?: { method: "REQUEST" | "CANCEL"; content: string };
 }
 
 /** How handing one mail to the mail server went. */
@@ -119,6 +121,7 @@ export async function deliverMail({
   replyTo,
   text,
   messageId,
+  calendar,
 }: MailMessage): Promise<Delivery> {
   // A guest without an e-mail address is stored with a placeholder
   // (lib/guest-placeholder.ts). Nothing is ever sent there.
@@ -148,6 +151,7 @@ export async function deliverMail({
       text: text ?? htmlToText(html),
       ...(isAddress(replyTo) ? { replyTo: replyTo.trim() } : {}),
       ...(messageId ? { messageId } : {}),
+      ...(calendar ? { icalEvent: { ...calendar, filename: "reservierung.ics" } } : {}),
     });
     console.log(`[email] Sent (${recipientCount(list)}) messageId:`, info.messageId);
     return { ok: true };

@@ -1,29 +1,15 @@
 import { type NextRequest } from "next/server";
-import { loadOpening } from "@/lib/closures";
 import { db } from "@/lib/db";
-import {
-  restaurants,
-  tables,
-  areas,
-  reservations,
-  events,
-} from "@/lib/db/schema";
-import { eq, and, gte, lte, inArray } from "drizzle-orm";
-import { addDaysStr, isDateStr, zonedMidnight } from "@/lib/dates";
+import { restaurants } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
+import { isDateStr } from "@/lib/dates";
 import {
   NOT_BOOKABLE_CODES,
-  datesInReach,
   checkDateBookable,
   checkPartySize,
   closedDayParams,
-  computeDaySlots,
-  eventBlocksForDate,
-  filterOnlineTables,
-  hoursOfDay,
   isRequestMode,
   notBookableParams,
-  onlineTableOptions,
-  relativeToDate,
   restaurantAcceptsBookings,
   sameDayBookingClosed,
   turnoverMinutesFor,
@@ -35,9 +21,8 @@ import {
   resolveBookingLang,
 } from "@/lib/booking-errors";
 import { loadBookingGate } from "@/lib/billing/gate";
-// Which reservations hold a table, and when a table is not free right now,
-// is one rule for the whole product: lib/table-state.ts.
-import { HOLDING_STATUSES, notFreeRightNow, rightNow } from "@/lib/table-state";
+import { loadBookingDays } from "@/lib/booking-days";
+import { bookingDaysFilter } from "@/lib/guest-change/token";
 
 export async function GET(
   request: NextRequest,
@@ -76,8 +61,13 @@ export async function GET(
   }
   const lang = requested ?? resolveBookingLang(restaurant.bookingLanguage);
 
+  // `group=1`: a party above the online maximum asks for its start times.
+  // The restaurant decides about it, so none of them is taken.
+  const group = searchParams.get("group") === "1" && partySize > restaurant.maxPartySize;
+  const house = group ? { ...restaurant, maxPartySize: partySize } : restaurant;
+
   // Validate party size
-  const partyReason = checkPartySize(restaurant, partySize);
+  const partyReason = checkPartySize(house, partySize);
   if (partyReason) {
     return bookingErrorResponse(
       NOT_BOOKABLE_CODES[partyReason],
@@ -119,99 +109,23 @@ export async function GET(
     return nothing("SAME_DAY_CLOSED", lang, notBookableParams("same_day_closed", restaurant));
   }
 
-  // The hours of the day, and the tables, single or joined, that can take
-  // the party (online + area rules).
-  const [opening, allTables, allAreas] = await Promise.all([
-    loadOpening(restaurant, date),
-    db.select().from(tables).where(eq(tables.restaurantId, restaurant.id)),
-    db.select().from(areas).where(eq(areas.restaurantId, restaurant.id)),
-  ]);
-  const day = hoursOfDay(opening, date);
-  if (day.shifts.length === 0) return nothing("RESTAURANT_CLOSED", lang, closedDayParams(day));
-
-  const { single, joined } = onlineTableOptions(allTables, allAreas)(partySize);
-  // A request of a large party needs seats, not one table (see reserve).
-  const requestMode = isRequestMode(restaurant, partySize);
-  const requestTables = requestMode ? filterOnlineTables(allTables, allAreas) : undefined;
-  const requestSeats = (requestTables ?? []).reduce((sum, t) => sum + t.maxCapacity, 0);
-
-  if (single.length + joined.length === 0 && requestSeats < partySize) {
-    return nothing("NO_TABLES_FOR_PARTY_SIZE", lang);
-  }
-
-  // Reservations that hold a table on this date: those of the day itself,
-  // of the evening before (still seated after midnight) and of the next
-  // morning (a late slot runs into it).
-  const existingReservations = relativeToDate(
-    await db
-      .select()
-      .from(reservations)
-      .where(
-        and(
-          eq(reservations.restaurantId, restaurant.id),
-          inArray(reservations.date, datesInReach(date)),
-          inArray(reservations.status, [...HOLDING_STATUSES])
-        )
-      ),
-    date,
-  );
-
-  // Published events that block tables and touch this day (or the next
-  // morning, for slots that run past midnight)
-  const dayStart = zonedMidnight(date);
-  const dayEnd = zonedMidnight(addDaysStr(date, 2));
-  const blockingEvents = await db
-    .select({
-      startsAt: events.startsAt,
-      endsAt: events.endsAt,
-      blockWholeHouse: events.blockWholeHouse,
-      blockedTableIds: events.blockedTableIds,
-    })
-    .from(events)
-    .where(
-      and(
-        eq(events.restaurantId, restaurant.id),
-        // A table block applies whether or not the event is published.
-        eq(events.blockEnabled, true),
-        lte(events.startsAt, dayEnd),
-        gte(events.endsAt, dayStart),
-      ),
-    );
-
-  const durationMinutes = turnoverMinutesFor(restaurant, partySize);
-  const tableNow = rightNow(now);
-
-  const daySlots = computeDaySlots({
-    restaurant,
-    dayShifts: day.shifts,
-    date,
-    partySize,
-    tables: single,
-    joined,
-    reservations: existingReservations,
-    eventBlocks: eventBlocksForDate(blockingEvents, date),
-    requestTables,
-    alsoBlocked: (table, slot, day) =>
-      notFreeRightNow({
-        table,
-        date: day,
-        slot,
-        bufferMinutes: restaurant.bufferMinutes,
-        turnoverMinutes: restaurant.defaultTurnoverMinutes,
-        now: tableNow,
-      }),
+  const days = await loadBookingDays(house, date, date, {
     now,
+    ...(await bookingDaysFilter(restaurant, searchParams)),
   });
+  const day = days.hours(date);
+  if (day.shifts.length === 0) return nothing("RESTAURANT_CLOSED", lang, closedDayParams(day));
+  if (!group && !days.hasTablesFor(partySize)) return nothing("NO_TABLES_FOR_PARTY_SIZE", lang);
 
   // What the page tells the guest: a restaurant that answers every booking
   // by hand takes a request too, whatever the size of the party (the
   // availability of /api/v1 says the same).
-  const asRequest = requestMode || restaurant.confirmationMode === "request";
-  const slots = daySlots.map((s) => ({
+  const asRequest = isRequestMode(restaurant, partySize) || restaurant.confirmationMode === "request";
+  const slots = days.slots(date, partySize).map((s) => ({
     time: s.time,
-    available: s.available,
+    available: group || s.available,
     requestMode: asRequest,
   }));
 
-  return Response.json({ slots, durationMinutes });
+  return Response.json({ slots, durationMinutes: turnoverMinutesFor(restaurant, partySize) });
 }

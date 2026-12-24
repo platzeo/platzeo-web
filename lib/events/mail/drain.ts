@@ -35,8 +35,10 @@ import {
   resourceBookings,
   resources,
   restaurantMailOutbox,
+  reservationChangeRequests,
   restaurants,
   tables,
+  waitlistEntries,
 } from "@/lib/db/schema";
 import { dateStrInTz, minuteOfDayInTz, timeStrInTz } from "@/lib/dates";
 import {
@@ -44,6 +46,7 @@ import {
   dailySummary,
   eventSignupNotice,
   reservationNotice,
+  waitlistNotice,
   type NoticeGuest,
   type NoticeMail,
   type NoticeRestaurant,
@@ -136,6 +139,17 @@ async function buildReservation(row: OutboxRow, restaurant: NoticeRestaurant): P
   if (kind === "reservation.cancelled" && r.status !== "cancelled") return { skip: "outdated" };
   if (kind === "reservation.changed" && r.status === "cancelled") return { skip: "outdated" };
 
+  let wish: { date: string; time: string; partySize: number } | null = null;
+  if (kind === "reservation.change_requested") {
+    const [asked] = await db
+      .select()
+      .from(reservationChangeRequests)
+      .where(and(eq(reservationChangeRequests.reservationId, r.id), eq(reservationChangeRequests.status, "open")))
+      .limit(1);
+    if (!asked) return { skip: "outdated" };
+    wish = { date: asked.date, time: asked.time.slice(0, 5), partySize: asked.partySize };
+  }
+
   const names = await tableNamesOf([r.tableId, ...(r.combinedTableIds ?? [])]);
   const previous = (row.payload as { previous?: { date?: unknown; time?: unknown; partySize?: unknown } }).previous;
   const person = noticeGuest(guest);
@@ -152,7 +166,10 @@ async function buildReservation(row: OutboxRow, restaurant: NoticeRestaurant): P
             ? "cancelled"
             : kind === "reservation.changed"
               ? "changed"
-              : "confirmed",
+              : wish
+                ? "change_requested"
+                : "confirmed",
+      wish,
       restaurant,
       guest: person,
       date: r.date,
@@ -171,6 +188,39 @@ async function buildReservation(row: OutboxRow, restaurant: NoticeRestaurant): P
           ? { date: previous.date, time: previous.time.slice(0, 5), partySize: previous.partySize }
           : null,
       adminUrl: adminOpenUrl(row.restaurantId, { reservation: r.id }),
+    }),
+  };
+}
+
+/** Somebody on the waitlist whose table is free. Entries that are gone or served are left out. */
+async function buildWaitlist(row: OutboxRow, restaurant: NoticeRestaurant): Promise<Built> {
+  const { date, entryIds } = row.payload as { date?: unknown; entryIds?: unknown };
+  const ids = Array.isArray(entryIds) ? entryIds.filter((id): id is string => typeof id === "string") : [];
+  if (typeof date !== "string" || ids.length === 0) return { skip: "gone" };
+  const rows = await db
+    .select()
+    .from(waitlistEntries)
+    .where(
+      and(
+        eq(waitlistEntries.restaurantId, row.restaurantId),
+        inArray(waitlistEntries.id, ids),
+        eq(waitlistEntries.status, "waiting"),
+        sql`${waitlistEntries.fitsAt} IS NOT NULL`,
+      ),
+    )
+    .orderBy(asc(waitlistEntries.createdAt));
+  if (rows.length === 0) return { skip: "outdated" };
+  return {
+    replyTo: null,
+    mail: waitlistNotice({
+      restaurant,
+      date,
+      rows: rows.map((e) => ({
+        guestName: noticeGuest(e).name,
+        time: (e.fitsAt ?? e.timeFrom).slice(0, 5),
+        partySize: e.partySize,
+      })),
+      adminUrl: adminOpenUrl(row.restaurantId, { date }),
     }),
   };
 }
@@ -293,7 +343,10 @@ function build(row: OutboxRow, restaurant: NoticeRestaurant, now: Date): Promise
     case "reservation.confirmed":
     case "reservation.cancelled":
     case "reservation.changed":
+    case "reservation.change_requested":
       return buildReservation(row, restaurant);
+    case "waitlist.fits":
+      return buildWaitlist(row, restaurant);
     case "event.signup":
     case "event.signup.cancelled":
       return buildEventSignup(row, restaurant);

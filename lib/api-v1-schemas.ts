@@ -40,6 +40,10 @@ export const v1Reservation = z.strictObject({
   id: z.string().describe(R.id),
   revision: z.number().int().describe("zählt die Änderungen; beim Ändern mitsenden, damit niemand etwas überschreibt"),
   status: z.enum(RESERVATION_STATUSES).describe(R.status),
+  offeredUntil: z
+    .string()
+    .nullable()
+    .describe("gesetzt, wenn der Tisch einem Gast von der Warteliste angeboten ist, ISO 8601: Bis dahin kann er annehmen. Sonst null"),
   date: z.string().describe(R.date),
   time: z.string().describe(R.time),
   partySize: z.number().int().describe(R.partySize),

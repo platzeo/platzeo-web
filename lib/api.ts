@@ -43,6 +43,7 @@ import type {
   UpdatedResourceBooking,
   ListedWebhook,
   WebhookDeliveryPage,
+  WaitlistAnswer,
   WebhookRow,
 } from "@/lib/api-types";
 import type { CustomDomainAnswer } from "@/lib/custom-domain/view";
@@ -61,6 +62,13 @@ export type UploadedImport = DescribedImport & {
   columns: { name: string; sample: string }[];
   mappings: Record<ImportKind, Mapping>;
 };
+
+export type BookingDaysFilter = { areaId?: string; token?: string; group?: string };
+const filterQuery = (filter: BookingDaysFilter) =>
+  Object.entries(filter)
+    .filter(([, value]) => value)
+    .map(([key, value]) => `&${key}=${encodeURIComponent(value ?? "")}`)
+    .join("");
 
 /** Answer of /api/admin/settings/notifications. */
 export type NotificationSettingsAnswer = {
@@ -195,7 +203,20 @@ export const api = {
         `/api/admin/reservations?date=${date}${opts.withSeated ? "&include=seated" : ""}`,
       ),
     /** Every open request for today or later, the earliest visit first. */
-    getOpenRequests: () => request<AdminReservation[]>("/api/admin/reservations?requests=open"),
+    /** Requests, and reservations whose guest asks for a change. */
+    getOpenRequests: () => request<AdminReservation[]>("/api/admin/reservations?requests=all"),
+    answerChangeRequest: (id: string, answer: "accept" | "decline") =>
+      request<{ status: string; date?: string }>(`/api/admin/reservations/${id}/change-request`, {
+        method: "POST",
+        body: JSON.stringify({ answer }),
+      }),
+    acceptWaitlistOffer: (reservationId: string) =>
+      request<{ id: string; status: string }>(`/api/admin/reservations/${reservationId}/accept-offer`, { method: "POST" }),
+    getWaitlist: (date: string) => request<WaitlistAnswer>(`/api/admin/waitlist?date=${date}`),
+    offerWaitlistTable: (id: string, time: string) =>
+      request<{ time: string; until: string }>(`/api/admin/waitlist/${id}/offer`, { method: "POST", body: JSON.stringify({ time }) }),
+    endWaitlistOffer: (id: string) => request<{ ok: true }>(`/api/admin/waitlist/${id}/offer`, { method: "DELETE" }),
+    removeFromWaitlist: (id: string) => request<{ ok: true }>(`/api/admin/waitlist/${id}`, { method: "DELETE" }),
     /** Reservations of any day whose guest matches `query`. */
     searchReservations: (query: string) =>
       request<AdminReservation[]>(`/api/admin/reservations?q=${encodeURIComponent(query)}`),
@@ -497,14 +518,15 @@ export const api = {
   },
   booking: {
     getRestaurant: (slug: string) => request<unknown>(`/api/booking/${slug}`),
-    getSlots: (slug: string, date: string, partySize: number) =>
+    /** `filter`: an area, the manage token of the reservation that is moved, `group` for a party above the maximum. */
+    getSlots: (slug: string, date: string, partySize: number, filter: BookingDaysFilter = {}) =>
       request<{ slots: { time: string; available: boolean; requestMode: boolean }[]; durationMinutes: number }>(
-        `/api/booking/${slug}/slots?date=${date}&partySize=${partySize}`
+        `/api/booking/${slug}/slots?date=${date}&partySize=${partySize}${filterQuery(filter)}`
       ),
     /** `closedHolidays`: days of the month the restaurant closes for a public holiday (lib/holidays.ts). */
-    getAvailability: (slug: string, year: number, month: number, partySize: number) =>
-      request<{ availableDays: string[]; closedHolidays?: { date: string; holiday: string }[] }>(
-        `/api/booking/${slug}/availability?year=${year}&month=${month}&partySize=${partySize}`
+    getAvailability: (slug: string, year: number, month: number, partySize: number, filter: BookingDaysFilter = {}) =>
+      request<{ availableDays: string[]; fullDays?: string[]; closedHolidays?: { date: string; holiday: string }[] }>(
+        `/api/booking/${slug}/availability?year=${year}&month=${month}&partySize=${partySize}${filterQuery(filter)}`
       ),
     reserve: (slug: string, data: Record<string, unknown>) =>
       request<PublicReservation>(`/api/booking/${slug}/reserve`, {

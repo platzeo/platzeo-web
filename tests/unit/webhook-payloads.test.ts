@@ -18,6 +18,7 @@ import {
   testEventFor,
   webhookData,
   webhookEnvelope,
+  withoutContactData,
   type WebhookEvent,
 } from "@/lib/webhook-payloads";
 
@@ -98,6 +99,13 @@ function rawFor(event: WebhookEvent): Record<string, unknown> {
   if (event.startsWith("resource_booking.")) {
     return { booking: { id: "b-1", status: "confirmed", partySize: 2 }, resource: { id: "a-1", name: "Dart", internal: "x" }, guest: guestRow };
   }
+  if (event.startsWith("waitlist.")) {
+    const offered = event === "waitlist.offered" || event === "waitlist.booked";
+    return {
+      entry: { ...guestRow, date: "2026-04-20", timeFrom: "19:00:00", timeTo: "20:00:00", partySize: 2, status: "waiting" },
+      ...(offered ? { reservation: reservationRow } : {}),
+    };
+  }
   return { card: cardRow, delta: 1, reward: { id: "rw-1", title: "Kaffee", kind: "threshold", internal: "x" } };
 }
 
@@ -115,6 +123,9 @@ describe("payloads", () => {
         expect(Object.keys(data.reservation), event).toEqual(Object.keys(WEBHOOK_FIELDS.reservation));
         expect(Object.keys(data.guest), event).toEqual(Object.keys(WEBHOOK_FIELDS.guest));
         expect("cancelledBy" in data, event).toBe(event === "reservation.cancelled");
+      } else if (event.startsWith("waitlist.")) {
+        expect(Object.keys(data.entry), event).toEqual(Object.keys(WEBHOOK_FIELDS.entry));
+        expect(Object.keys(data.guest), event).toEqual(["firstName", "lastName", "email", "phone"]);
       } else if (event.startsWith("guest.")) {
         expect(Object.keys(data.guest), event).toEqual([
           ...Object.keys(WEBHOOK_FIELDS.guest),
@@ -242,6 +253,16 @@ describe("payloads", () => {
     expect(envelope.version).toBe(WEBHOOK_PAYLOAD_VERSION);
     expect(WEBHOOK_PAYLOAD_VERSION).toBe(2);
     expect(webhookEnvelope({ id: "d", event: "guest.created", timestamp: 1, restaurantId: "r", data: sampleWebhookData("guest.created"), test: true }).test).toBe(true);
+  });
+});
+
+describe("a key that may not look guests up", () => {
+  it("gets the name of somebody on the waitlist, but no contact data and nothing they wrote", () => {
+    const seen = withoutContactData(webhookData("waitlist.offered", rawFor("waitlist.offered")));
+    expect(seen).toMatchObject({ guest: { firstName: guestRow.firstName, lastName: guestRow.lastName }, reservation: { notes: null, customFields: [] } });
+    const text = JSON.stringify(seen);
+    expect(text).not.toContain(String(guestRow.email));
+    expect(text).not.toContain(String(guestRow.phone));
   });
 });
 

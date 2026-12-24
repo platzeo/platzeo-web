@@ -5,6 +5,7 @@
  * row it is derived from the Drizzle schema, so a new column shows up here
  * by itself. Types only: nothing in this file reaches the browser bundle.
  */
+import type { WaitlistRow } from "@/lib/waitlist";
 import type {
   areas,
   eventSignups,
@@ -132,6 +133,14 @@ export type AdminReservation = ReservationWithGuest & {
   declined: boolean;
   /** With `cancelled`: a request the guest cancelled, or that ran out unconfirmed. */
   withdrawn: boolean;
+  /** What the guest would like instead, while the restaurant has not answered. */
+  changeRequest?: { date: string; time: string; partySize: number } | null;
+};
+
+/** Answer of /api/admin/waitlist. Contact data only with `guests.read`. */
+export type WaitlistAnswer = {
+  enabled: boolean;
+  entries: (Omit<Json<WaitlistRow>, "email" | "phone"> & { email: string | null; phone: string | null })[];
 };
 
 /** A reservation of /api/admin/reservations/week, with every table of a combination. */

@@ -46,6 +46,8 @@ export const BOOKING_RULE_BOUNDS = {
   minPartySize: { min: 1, max: BOOKING_FIELD_LIMITS.partySize },
   maxPartySize: { min: 1, max: BOOKING_FIELD_LIMITS.partySize },
   tableWarningMinutes: { min: 0, max: 240 },
+  guestChangeHours: { min: 0, max: 336 },
+  waitlistOfferMinutes: { min: 15, max: 1440 },
 } as const;
 
 /** The longest visit staff can enter: a day. */

@@ -175,6 +175,9 @@ function rawFor(event: WebhookEvent): Record<string, unknown> {
   if (event.startsWith("resource_booking.")) {
     return { booking: { id: "b-1", partySize: 2, status: "confirmed", guestId: guest.id }, resource: { id: "r-1", name: "Dart" }, guest };
   }
+  if (event.startsWith("waitlist.")) {
+    return { entry: { ...guest, date: reservation.date, timeFrom: "19:00:00", timeTo: "20:00:00", partySize: 4, status: "offered" }, reservation };
+  }
   return { card, delta: 1, reward: { id: "5a4b6c7d-0000-4000-8000-000000000001", title: "Espresso" } };
 }
 
@@ -216,6 +219,9 @@ describe("what the receiver gets", () => {
           email: guest.email,
           phone: "+49 170 5550101",
         });
+      } else if (event.startsWith("waitlist.")) {
+        expect(Object.keys(data.entry), event).toEqual(Object.keys(WEBHOOK_FIELDS.entry));
+        expect(data.reservation).toMatchObject({ id: reservation.id, tables: [{ name: "T2" }, { name: "T3" }] });
       } else if (event.startsWith("guest.")) {
         expect(data.guest).toMatchObject({ id: guest.id, marketingConsent: true });
         expect(Object.keys(data.guest)).toEqual([...Object.keys(WEBHOOK_FIELDS.guest), ...Object.keys(WEBHOOK_FIELDS.guestProfile)]);

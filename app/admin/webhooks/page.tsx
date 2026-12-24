@@ -551,6 +551,11 @@ const REFERENCE_GROUPS: { title: string; note: string; fields: Record<string, st
     fields: [WEBHOOK_FIELDS.booking, WEBHOOK_FIELDS.resource],
   },
   {
+    title: "Warteliste",
+    note: "waitlist.created, .offered, .booked und .removed senden data.entry und data.guest (ohne id, der Gast steht noch nicht in der Gästeliste). waitlist.offered und .booked senden dazu data.reservation, waitlist.removed nennt removedBy: guest oder restaurant.",
+    fields: [WEBHOOK_FIELDS.entry],
+  },
+  {
     title: "Treueprogramm",
     note: "loyalty.card.created sendet data.card. loyalty.stamp.added sendet dazu delta (gutgeschriebene Stempel oder Punkte), loyalty.reward.redeemed delta (abgezogen, negativ) und reward mit id und title (id ist null bei einem Stempelprogramm).",
     fields: [WEBHOOK_FIELDS.card],

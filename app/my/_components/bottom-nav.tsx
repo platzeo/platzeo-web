@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CreditCard, Settings, LogOut } from "lucide-react";
+import { CalendarDays, Settings, LogOut } from "lucide-react";
 import { useState } from "react";
 import { getLoyaltyStrings, type GuestLang } from "@/lib/loyalty/guest-i18n";
 
@@ -26,7 +26,7 @@ export function BottomNav({ lang }: { lang: GuestLang }) {
     {
       href: "/my",
       label: t.navCardsShort,
-      icon: CreditCard,
+      icon: CalendarDays,
       active: pathname === "/my" || pathname.startsWith("/my/cards"),
     },
     {

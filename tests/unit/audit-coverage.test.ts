@@ -20,6 +20,10 @@ it("every write route of the admin, the platform and billing is hooked or listed
     "POST /api/admin/import/[id]/check", // says what the import would do
     "POST /api/admin/import/[id]/start", // the job records it with its numbers (lib/import/job.ts)
     "POST /api/admin/guests/[id]/merge", // recorded in lib/guests/merge.ts
+    "POST /api/admin/reservations/[id]/change-request", // recorded in lib/guest-change
+    "DELETE /api/admin/waitlist/[id]", // these three are recorded in lib/waitlist
+    "POST /api/admin/waitlist/[id]/offer",
+    "DELETE /api/admin/waitlist/[id]/offer",
     "POST /api/admin/custom-domain/check", // looks at the DNS entry; a change it finds is recorded in lib/custom-domain
     "POST /api/admin/me/restaurant", // switches the caller's own active restaurant
     "POST /api/admin/webhooks/[id]/test", // sends a test request, changes nothing

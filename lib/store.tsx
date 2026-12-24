@@ -23,6 +23,7 @@ import { api } from "./api";
 import type {
   AdminRestaurant,
   AreaRow,
+  AdminReservation,
   ReservationWithGuest,
   ResourceListItem,
   TableRow,
@@ -248,7 +249,7 @@ function mapResource(apiResource: ResourceListItem): Resource {
 }
 
 function mapReservation(
-  apiRes: ReservationWithGuest & { declined?: boolean; withdrawn?: boolean },
+  apiRes: ReservationWithGuest & Partial<Pick<AdminReservation, "declined" | "withdrawn" | "changeRequest">>,
   areaMap: Map<string, string>,
 ): Reservation {
   return {
@@ -274,6 +275,9 @@ function mapReservation(
     status: apiRes.status,
     declined: apiRes.status === "cancelled" && apiRes.declined === true,
     withdrawn: apiRes.status === "cancelled" && apiRes.withdrawn === true,
+    offeredUntil: apiRes.status === "pending" ? apiRes.offeredUntil : null,
+    guestComingAt: apiRes.guestComingAt,
+    changeRequest: apiRes.changeRequest ?? null,
     occasion: apiRes.occasion || undefined,
     notes: apiRes.notes || undefined,
     customFields: apiRes.customFields || undefined,

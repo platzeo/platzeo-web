@@ -47,6 +47,9 @@ const statusMessage: Record<string, (r: Reservation) => string> = {
   completed: (r) => `Besuch von ${guestName(r)} abgeschlossen`,
 };
 
+const changeMessage = (r: Reservation, wish: NonNullable<Reservation["changeRequest"]>) =>
+  `${guestName(r)} möchte ändern auf ${germanDayMonth(wish.date)}, ${wish.time} Uhr (${wish.partySize} Pers.)`;
+
 /** A request is as old as its creation; everything else as its last change. */
 function activityTime(r: Reservation): string {
   return r.status === "pending" ? r.createdAt : r.updatedAt || r.createdAt;
@@ -145,7 +148,7 @@ export function NotificationPanel({ open, onClose }: NotificationPanelProps) {
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm text-[var(--color-on-surface)]">
-                      {statusMessage[r.status]?.(r) ?? "Neue Reservierung"}
+                      {r.changeRequest ? changeMessage(r, r.changeRequest) : statusMessage[r.status]?.(r) ?? "Neue Reservierung"}
                     </p>
                     <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
                       {timeAgo(r.createdAt)}

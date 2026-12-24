@@ -80,6 +80,11 @@ const RESTAURANT_FIELDS = [
   "confirmationMode",
   "requireEmailVerification",
   "tableWarningMinutes",
+  "guestChangeHours",
+  "waitlistEnabled",
+  "waitlistOfferMinutes",
+  "areaChoiceEnabled",
+  "groupRequestsEnabled",
 ] as const;
 
 const SHIFT_FIELDS = ["dayOfWeek", "name", "startTime", "endTime", "guestsPerStart", "isActive"] as const;
@@ -98,7 +103,7 @@ function reservationOf(row: unknown): Row {
   const guest = r.guest as Row | null | undefined;
   const table = r.table as Row | null | undefined;
   return {
-    ...pick(r, ["id", "date", "status", "partySize", "durationMinutes", "source", "occasion", "notes", "tableId", "declined", "withdrawn", "guestNotified", "revision"]),
+    ...pick(r, ["id", "date", "status", "partySize", "durationMinutes", "source", "occasion", "notes", "tableId", "declined", "withdrawn", "offeredUntil", "guestNotified", "revision"]),
     time: typeof r.time === "string" ? r.time.slice(0, 5) : r.time,
     guest: guest ? pick(guest, ["id", "firstName", "lastName", "email", "phone", "noShowCount", "notes"]) : null,
     table: table ? pick(table, ["id", "name"]) : null,
@@ -190,7 +195,7 @@ const SETUP: McpTool[] = [
     name: "update_restaurant",
     title: "Restaurant ändern",
     description:
-      "Changes the profile or the booking rules. Send only the fields that change. Profile: name, description, address, city, phone, email (the restaurant's contact address for guests), impressumUrl and privacyUrl (full https:// links to the restaurant's own pages). Booking rules: minAdvanceHours (how many hours ahead a guest must book), maxAdvanceDays (how far ahead guests can book), slotIntervalMinutes (15 or 30 are usual), defaultTurnoverMinutes (how long a party keeps its table), turnoverByPartySize (per party size, e.g. {\"6\": 150}), bufferMinutes (time to clear a table), minPartySize and maxPartySize (smallest and largest party that can book online), sameDayCutoff (from this time on, e.g. \"17:00\", guests cannot book for the same day; null for no such time), requestModeAbovePartySize (larger parties only send a request), confirmationMode (\"instant\": bookings are confirmed at once, \"request\": the restaurant confirms each one), requireEmailVerification (online guests confirm their address before the booking counts), tableWarningMinutes (staff are warned this long before the next party needs a table). Opening hours: federalState (two letters, e.g. BY; decides which public holidays list_holidays names). The look and texts of the booking page are update_booking_page.",
+      "Changes the profile or the booking rules. Send only the fields that change. Profile: name, description, address, city, phone, email (the restaurant's contact address for guests), impressumUrl and privacyUrl (full https:// links to the restaurant's own pages). Booking rules: minAdvanceHours (how many hours ahead a guest must book), maxAdvanceDays (how far ahead guests can book), slotIntervalMinutes (15 or 30 are usual), defaultTurnoverMinutes (how long a party keeps its table), turnoverByPartySize (per party size, e.g. {\"6\": 150}), bufferMinutes (time to clear a table), minPartySize and maxPartySize (smallest and largest party that can book online), sameDayCutoff (from this time on, e.g. \"17:00\", guests cannot book for the same day; null for no such time), requestModeAbovePartySize (larger parties only send a request), confirmationMode (\"instant\": bookings are confirmed at once, \"request\": the restaurant confirms each one), requireEmailVerification (online guests confirm their address before the booking counts), guestChangeHours (guests can change a reservation online until this many hours before the visit), waitlistEnabled (guests can join a waitlist on a full day; staff offer them a table that becomes free), waitlistOfferMinutes (how long a guest has to accept an offered table), areaChoiceEnabled (guests pick an area such as the terrace while booking), groupRequestsEnabled (parties above maxPartySize can send a request with a message), tableWarningMinutes (staff are warned this long before the next party needs a table). Opening hours: federalState (two letters, e.g. BY; decides which public holidays list_holidays names). The look and texts of the booking page are update_booking_page.",
     needs: ["settings.profile", "settings.booking_rules", "settings.hours"],
     input: z.object({
       name: z.string().min(1).max(120).optional(),
@@ -214,7 +219,11 @@ const SETUP: McpTool[] = [
       requestModeAbovePartySize: z.number().int().nullable().optional(),
       confirmationMode: z.enum(["instant", "request"]).optional(),
       requireEmailVerification: z.boolean().optional(),
-
+      guestChangeHours: z.number().int().optional(),
+      waitlistEnabled: z.boolean().optional(),
+      waitlistOfferMinutes: z.number().int().optional(),
+      areaChoiceEnabled: z.boolean().optional(),
+      groupRequestsEnabled: z.boolean().optional(),
       tableWarningMinutes: z.number().int().optional(),
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -640,7 +649,7 @@ const BOOKINGS: McpTool[] = [
     name: "set_reservation_status",
     title: "Status setzen",
     description:
-      "Moves a reservation on: confirmed (a request is accepted; the guest is told), seated, completed, no_show, or pending (back to an open request). Cancelling or declining is cancel_reservation.",
+      "Moves a reservation on: confirmed (a request is accepted; the guest is told), seated, completed, no_show, or pending (back to an open request). A pending reservation with offeredUntil is a table offered to a guest on the waitlist: only the guest can accept it. Cancelling or declining is cancel_reservation.",
     needs: ["reservations.status"],
     input: z.object({
       id: uuidField("reservation"),

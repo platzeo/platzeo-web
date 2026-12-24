@@ -43,6 +43,7 @@ import {
   reservationManageTokens,
   resourceBookingManageTokens,
   resourceBookings,
+  waitlistEntries,
   webhookDeliveries,
   webhookOutbox,
   webhooks,
@@ -179,11 +180,20 @@ export async function anonymiseGuest(
     : [];
   const signupIds = blanked.map((s) => s.id);
 
+  // ── The waitlist ───────────────────────────────────────────────
+  const waited = isPlaceholderEmail(guest.email)
+    ? []
+    : await tx
+        .delete(waitlistEntries)
+        .where(and(eq(waitlistEntries.restaurantId, restaurantId), eq(waitlistEntries.email, guest.email.toLowerCase())))
+        .returning({ id: waitlistEntries.id });
+  const waitlistIds = waited.map((w) => w.id);
+
   // ── Mails that wait to be sent ─────────────────────────────────
   // Before the log below: a mail that is given up at this moment writes an
   // entry with the guest's name, and this waits for it. The mail about a
   // booking that is deleted has the name and the address in itself.
-  const mailed = [...reservationIds, ...cardIds, ...bookingIds, ...signupIds];
+  const mailed = [...reservationIds, ...cardIds, ...bookingIds, ...signupIds, ...waitlistIds];
   await tx.delete(guestMailOutbox).where(
     and(
       eq(guestMailOutbox.restaurantId, restaurantId),
@@ -216,6 +226,7 @@ export async function anonymiseGuest(
           named("loyalty_card", cardIds),
           named("resource_booking", bookingIds),
           named("event_signup", signupIds),
+          named("waitlist_entry", waitlistIds),
           and(eq(auditLog.actorKind, "guest"), inArray(auditLog.actorId, guestIds)),
           // Bookings that staff deleted before: nothing links them to the
           // guest any more but the log itself.

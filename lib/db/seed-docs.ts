@@ -184,6 +184,8 @@ Diese Felder unter **Einstellungen → Buchungseinstellungen** steuern, wann und
 - **Für heute buchbar bis (Uhrzeit)** – ab dieser Uhrzeit nimmt die Buchungsseite für denselben Tag nichts mehr an
 - **Min. Personenanzahl (Online)** – kleinere Gruppen rufen an, das Feld steht unter *Mehr*
 
+- **Gäste können ändern bis (Std. vorher)** – so lange ändert ein Gast seine Reservierung selbst, Standard 2 Stunden
+
 Ihr Team kann über jede dieser Grenzen hinweg Reservierungen eintragen.
 
 ## Besondere Tage
@@ -384,9 +386,31 @@ Unter **Einstellungen → Buchungseinstellungen** wählen Sie den *Bestätigungs
 
 Mit *Große Gruppen nur auf Anfrage* gilt der Anfragemodus nur oberhalb einer Personenzahl, die Sie festlegen, z. B. für Gruppen ab 7 Personen.
 
+Gruppen über der *Max. Personenanzahl (Online)* können mit einer Nachricht anfragen, höchstens so viele Personen, wie Sie Plätze haben. Die Anfrage kommt ohne Tisch. Wenn Sie das nicht möchten, schalten Sie *Anfragen größerer Gruppen* unter **Einstellungen → Buchungseinstellungen** aus.
+
+## Wenn der Gast ändern möchte
+
+Über den Link in seiner Bestätigung ändert der Gast Tag, Uhrzeit und Personenzahl selbst, bis so viele Stunden vor dem Besuch, wie im Feld *Gäste können ändern bis (Std. vorher)* stehen. Standard sind 2 Stunden. Es gelten dieselben Regeln wie auf der Buchungsseite.
+
+Ist ein Tisch frei, ist die Änderung sofort eingetragen. Der Gast bekommt eine neue Bestätigung und Sie eine E-Mail. Ist keiner frei oder bestätigen Sie Reservierungen selbst, kann der Gast Sie fragen. In der Liste steht dann *Möchte ändern*, und in den Details wählen Sie *Annehmen* oder *Ablehnen*. Bis dahin behält der Gast seine Reservierung mit ihrem Tisch. Bei Gruppen über der *Max. Personenanzahl (Online)* geht jeder neue Termin diesen Weg.
+
+## Warteliste
+
+Die *Warteliste* schalten Sie unter **Einstellungen → Buchungseinstellungen** ein. Ist ein Tag oder eine Uhrzeit voll, trägt sich der Gast mit Personenzahl und Wunschzeit ein.
+
+1. Wird ein passender Tisch frei, bekommen Sie eine E-Mail. Die Warteliste steht unter **Reservierungen** beim jeweiligen Tag.
+2. Mit *Tisch anbieten* erhält der Gast eine E-Mail. platzeo schlägt die freie Uhrzeit vor, die am besten zu seinem Wunsch passt; Sie können eine andere wählen. Der Tisch ist so lange für ihn gehalten, wie Sie unter *Zeit zum Annehmen (Min.)* festlegen, Standard 120 Minuten. Kurz vor dem Besuch ist es weniger: höchstens die Hälfte der Zeit, die bis dahin bleibt.
+3. Nimmt der Gast an, ist die Reservierung bestätigt. Antwortet er nicht oder passt ihm die Uhrzeit nicht, wird der Tisch wieder frei, und der Gast bleibt auf der Liste.
+
+Solange das Angebot läuft, steht die Reservierung auf *Angeboten*. Sagt der Gast am Telefon zu, klicken Sie in den Details auf *Für den Gast annehmen*. In der Staff App geht das nicht, dort können Sie das Angebot nur stornieren. Ändern Sie Tag, Uhrzeit oder Personenzahl, endet das Angebot, und der Gast wartet wieder.
+
+Entfernen Sie einen Eintrag, schließen Sie den Tag oder schalten Sie die Warteliste aus, erfahren die wartenden Gäste per E-Mail, dass sie nicht mehr warten müssen.
+
+Ein Eintrag auf der Warteliste zählt nicht zum Kontingent Ihres Tarifs. Ein angebotener Tisch zählt wie eine Online-Reservierung und wird wieder gutgeschrieben, wenn der Gast ihn nicht nimmt. Einträge werden nach ihrem Tag gelöscht.
+
 ## Benachrichtigungen
 
-Gäste erhalten automatisch E-Mails: die Bestätigung (im Anfragemodus zuerst den Eingang der Anfrage), eine Nachricht bei Ablehnung oder Stornierung, eine Nachricht, wenn Ihr Team Datum oder Uhrzeit ändert, und etwa 24 Stunden vor dem Besuch eine Erinnerung. Die Nachricht über ein neues Datum oder eine neue Uhrzeit können Sie beim Speichern abwählen. Zu einem Walk-in verschickt platzeo keine E-Mails.
+Gäste erhalten automatisch E-Mails: die Bestätigung (im Anfragemodus zuerst den Eingang der Anfrage), eine Nachricht bei Ablehnung oder Stornierung, eine Nachricht, wenn sich Datum oder Uhrzeit ändert, und etwa 24 Stunden vor dem Besuch eine Erinnerung. Die Nachricht über ein neues Datum oder eine neue Uhrzeit können Sie beim Speichern abwählen. Zu einem Walk-in verschickt platzeo keine E-Mails.
 
 Kommt eine E-Mail beim Gast nicht an, zum Beispiel wegen eines Tippfehlers in der Adresse, steht das in den Details der Reservierung. Korrigieren Sie die Adresse im Gästeprofil und klicken Sie auf *Erneut senden*. Ist der Mailserver des Gastes nur kurz nicht erreichbar, versucht platzeo es von selbst weiter.
 
@@ -477,7 +501,16 @@ Ohne weiteren Besuch und ohne weitere Buchung anonymisiert platzeo Gästedaten a
 
 ## Stornierung durch den Gast
 
-Jede Bestätigungsmail enthält einen persönlichen Link, über den der Gast seine Reservierung ansehen und bis zu ihrem Beginn stornieren kann. Ändern kann er sie dort nicht, dafür meldet er sich im Restaurant. Nach der Stornierung steht die Reservierung auf *Storniert*, und der Gast erhält eine Bestätigung per E-Mail.
+Jede Bestätigungsmail enthält einen persönlichen Link, über den der Gast seine Reservierung ansehen, ändern und bis zu ihrem Beginn stornieren kann. Wie das Ändern abläuft, steht unter [Reservierungsfluss](/dokumentation/reservierungsfluss). Nach der Stornierung steht die Reservierung auf *Storniert*, und der Gast erhält eine Bestätigung per E-Mail.
+
+## Die Erinnerung
+
+Etwa 24 Stunden vor dem Besuch bekommt der Gast eine Erinnerung mit zwei Schaltflächen:
+
+- **Wir kommen** – öffnet eine Seite, auf der er mit einem Tippen zusagt und angeben kann, dass weniger Gäste kommen. In der Liste steht dann *Hat zugesagt*.
+- **Ändern oder absagen** – führt zu seiner Reservierung.
+
+Wer nicht antwortet, behält seinen Tisch. platzeo storniert deshalb nichts.
 
 ## Stornierung durch das Restaurant
 
@@ -625,7 +658,7 @@ Die Texte der Buchungsseite ändern Sie unter **Buchungsseite → Inhalte & Text
 - **Seitentitel** – Überschrift im Kopf der Seite und Titel im Browser-Tab. Leer steht dort der Name des Restaurants. Haben Sie unter *Soziale Medien & SEO* einen *Titel beim Teilen* eingetragen, steht dieser im Browser-Tab.
 - **Willkommenstext** – unter dem Titel im Kopf der Seite
 - **Formular-Überschrift** – über dem Buchungsformular
-- **Schritt-Bezeichnungen** – die Namen der drei Schritte, z. B. *Datum & Uhrzeit*, *Ihre Daten*, *Bestätigung*
+- **Schritt-Bezeichnungen** – die Namen der beiden Schritte, z. B. *Datum & Uhrzeit* und *Ihre Daten*
 - **Bestätigungsnachricht** – nach einer bestätigten Buchung
 - **Anfrage-Nachricht** – nach einer Buchung, die auf Ihre Freigabe wartet
 - **Footer-Text** – unter dem Formular
@@ -663,7 +696,11 @@ Unter **Buchungsseite → Formularfelder** legen Sie fest, welche Felder das Buc
 
 Sie können bis zu drei eigene Felder hinzufügen: Bezeichnung, Art (*Textfeld* oder *Auswahl* mit eigenen Optionen) und *Pflichtfeld* ja oder nein. Die Antworten stehen in den Details der Reservierung.
 
-## Auswahl von Personenzahl und Uhrzeit
+## Auswahl von Tag, Personenzahl und Uhrzeit
+
+Das Formular wählt den nächsten freien Tag vor. Ausgebuchte Tage und Uhrzeiten sind durchgestrichen. Tippt der Gast auf eine volle Uhrzeit, nennt das Formular die nächsten freien und, wenn sie eingeschaltet ist, die Warteliste.
+
+Mit *Gäste wählen den Bereich* unter **Einstellungen → Buchungseinstellungen** wählt der Gast zum Beispiel zwischen Terrasse und Gastraum. Das Feld erscheint, sobald mindestens zwei Bereiche online buchbare Tische haben.
 
 - **Gästeanzahl-Stil** – *Buttons* (der Gast tippt auf 2, 3, 4 …), *Dropdown* oder *Stepper (+/−)*
 - **Uhrzeit-Stil** – *Buttons*, *Dropdown* oder *Liste*`,
@@ -1264,6 +1301,10 @@ Eine Anwendung mit API-Schlüssel kann ihre Webhooks auch selbst einrichten, sie
 - \`reservation.no_show\` – Gast nicht erschienen
 - \`guest.created\` – neuer Gast
 - \`guest.updated\` – Gast geändert
+- \`waitlist.created\` – ein Gast steht auf der Warteliste
+- \`waitlist.offered\` – dem Gast ist ein Tisch angeboten
+- \`waitlist.booked\` – der Gast hat den angebotenen Tisch angenommen
+- \`waitlist.removed\` – Eintrag gelöscht
 - \`event_signup.created\` – Anmeldung zu einer Veranstaltung
 - \`event_signup.updated\` – Anmeldung geändert, auch bestätigt
 - \`event_signup.cancelled\` – Anmeldung storniert
@@ -1339,6 +1380,20 @@ ${fieldList(WEBHOOK_FIELDS.guestProfile)}
 
 \`\`\`
 ${JSON.stringify({ data: sampleWebhookData("guest.created") }, null, 2)}
+\`\`\`
+
+### Warteliste
+
+Alle Ereignisse, die mit \`waitlist.\` beginnen, tragen \`entry\` und \`guest\`. \`guest\` hat hier keine \`id\`: Der Gast steht noch nicht in der Gästeliste.
+
+Felder von \`entry\`:
+
+${fieldList(WEBHOOK_FIELDS.entry)}
+
+\`waitlist.offered\` und \`waitlist.booked\` tragen auch \`reservation\`. Nimmt der Gast an, folgen \`reservation.created\` und \`reservation.confirmed\`. \`waitlist.removed\` nennt zusätzlich \`removedBy\`: \`guest\` oder \`restaurant\`.
+
+\`\`\`
+${JSON.stringify({ data: sampleWebhookData("waitlist.offered") }, null, 2)}
 \`\`\`
 
 ### Veranstaltungen
@@ -1501,7 +1556,7 @@ POST /api/v1/webhooks
 DELETE /api/v1/webhooks/{id}
 \`\`\`
 
-Damit richtet eine Anwendung ihre Webhooks selbst ein. Sie sieht nur die eigenen. Berechtigung: \`api.webhooks.manage\`, dazu das Leserecht für das, was gesendet wird: \`api.reservations.read\` für Reservierungen, \`api.guests.read\` für alles andere.
+Damit richtet eine Anwendung ihre Webhooks selbst ein. Sie sieht nur die eigenen. Berechtigung: \`api.webhooks.manage\`, dazu das Leserecht für das, was gesendet wird: \`api.reservations.read\` für Reservierungen und die Warteliste, \`api.guests.read\` für alles andere. Ohne \`api.guests.read\` fehlen dort die Kontaktdaten der Gäste.
 
 ## Reservierungen auf Ihrer Website
 

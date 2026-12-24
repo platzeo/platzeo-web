@@ -112,7 +112,7 @@ export async function GET(request: NextRequest) {
       ].filter(Boolean);
       const names = reservationTableIds(r).map((id) => tableName.get(id)).filter(Boolean);
       return `<tr>
-<td class="b">${r.time.slice(0, 5)}${r.status === "pending" ? "<small>Anfrage</small>" : ""}</td>
+<td class="b">${r.time.slice(0, 5)}${r.offeredUntil ? "<small>Angebot</small>" : r.status === "pending" ? "<small>Anfrage</small>" : ""}</td>
 <td class="b n">${r.partySize}</td>
 <td class="b">${escapeHtml(names.join(" + "))}</td>
 <td>${escapeHtml(`${g.firstName} ${g.lastName}`.trim())}</td>

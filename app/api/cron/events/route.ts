@@ -11,6 +11,8 @@ import { pruneEvents } from "@/lib/events/retention";
 import { runGuestRetention } from "@/lib/guests/retention";
 import { pruneImports, resumeImports } from "@/lib/import/job";
 import { pruneIdempotencyKeys } from "@/lib/loyalty/idempotency";
+import { outdateChangeRequests } from "@/lib/guest-change";
+import { checkWaitlists, pruneWaitlist } from "@/lib/waitlist";
 import { drainWebhookOutbox, pruneWebhooks } from "@/lib/webhooks";
 
 /**
@@ -29,6 +31,8 @@ import { drainWebhookOutbox, pruneWebhooks } from "@/lib/webhooks";
  *    (lib/events/mail/drain.ts).
  *  - `guestMail`: mails to guests (lib/events/mail/guest-drain.ts).
  *  - `domains`: where the restaurants' own names point (lib/custom-domain).
+ *  - `waitlist`: offers that ran out, and tables that became free for
+ *    somebody who waits (lib/waitlist). First, so its mails leave at once.
  *  - An import whose process is gone goes on (lib/import/job.ts).
  * All but the first run next to each other: a webhook receiver that is slow
  * or a long import holds up no mail.
@@ -61,6 +65,8 @@ export async function GET(request: Request) {
 async function push() {
   const report = await drainPushOutbox();
   // The drains catch their own errors.
+  const waitlist = await checkWaitlists();
+  await attempt("change requests", () => outdateChangeRequests());
   const [guestMail, webhooks, mail, domains] = await Promise.all([
     drainGuestMail(),
     drainWebhookOutbox(),
@@ -68,7 +74,7 @@ async function push() {
     checkDueDomains(),
     attempt("imports", () => resumeImports()),
   ]);
-  return { job: "push", ...report, webhooks, mail, guestMail, domains };
+  return { job: "push", ...report, webhooks, mail, guestMail, domains, waitlist };
 }
 
 async function prune() {
@@ -88,6 +94,7 @@ async function prune() {
     accountTokens: await attempt("account tokens", () => pruneAccountTokens()),
     bookingEvents: await attempt("booking events", () => pruneBookingEvents()),
     imports: await attempt("imports", () => pruneImports()),
+    waitlist: await attempt("waitlist", () => pruneWaitlist()),
   };
 }
 

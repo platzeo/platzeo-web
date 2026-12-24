@@ -2,27 +2,20 @@
 
 // Client half of /[slug]/manage: loads the booking behind the e-mailed
 // token (a table reservation, an activity booking or an event sign-up),
-// shows it and offers cancellation. Colours come exclusively from the
+// shows it and offers to change it, to cancel it and to answer the reminder.
+// Colours come exclusively from the
 // booking CSS variables set by the server page (page.tsx) so the restaurant's
 // theme (light / dark / auto, primary colour, font, corner radius, custom
 // CSS) applies here exactly as on the booking page.
 
-import { useEffect, useState, useSyncExternalStore } from "react";
-import {
-  AlertTriangle,
-  Banknote,
-  CalendarDays,
-  Check,
-  ClipboardList,
-  Clock,
-  Loader2,
-  MapPin,
-  PartyPopper,
-  Phone,
-  User,
-  Users,
-  X,
-} from "lucide-react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { CalendarLinks } from "@/components/booking/calendar-links";
+import { guestTexts } from "@/components/booking/guest-texts";
+import { PartySizePicker } from "@/components/booking/pickers";
+import { calendarLinks } from "@/lib/calendar-file";
+import { ChangeForm } from "./change-form";
 import {
   getBookingStrings,
   translateBookingError,
@@ -55,6 +48,8 @@ interface ManageClientProps {
   lang: BookingLang;
   /** The language the link carried (`?lang=`), null when it followed the restaurant. */
   linkLang: BookingLang | null;
+  /** Opened with "Wir kommen" of the reminder. */
+  askComing?: boolean;
   restaurant: ManageRestaurantInfo;
 }
 
@@ -69,6 +64,9 @@ interface ManageData {
     status: string;
     /** Cancelled because the restaurant turned the request down. */
     declined?: boolean;
+    revision: number;
+    /** The guest answered the reminder. */
+    coming: boolean;
     occasion: string | null;
     notes: string | null;
     customFields?: { label: string; value: string }[] | null;
@@ -104,6 +102,13 @@ interface ManageData {
   table?: { name: string } | null;
   /** The guest may still cancel online (the server decides, see cancelRefusal). */
   canCancel?: boolean;
+  /** Whether a reservation can be changed online, and what the guest asked for. */
+  change?: {
+    allowed: boolean;
+    refusal: string | null;
+    request: { date: string; time: string; partySize: number } | null;
+  };
+  restaurant?: { groupMax?: number | null; minPartySize?: number; maxPartySize?: number; maxAdvanceDays?: number; guestChangeHours?: number };
 }
 
 /** What the page shows, whatever kind of booking it is. */
@@ -214,7 +219,6 @@ const STRINGS = {
         ? `Eine Stornierung ist online nur bis ${hours} ${hours === 1 ? "Stunde" : "Stunden"} vor dem Termin möglich. Bitte rufen Sie das Restaurant an.`
         : "Eine Stornierung ist online nicht mehr möglich. Bitte rufen Sie das Restaurant an.",
     restaurant: "Restaurant",
-    moreDetails: "Weitere Angaben",
     status: {
       confirmed: "Bestätigt",
       pending: "Ausstehend",
@@ -247,7 +251,6 @@ const STRINGS = {
       event: "Anmeldung storniert",
     } satisfies Record<ManageKind, string>,
     cancelledBody: "Die Stornierung ist eingegangen. Sie erhalten eine Bestätigung per E-Mail.",
-    footer: "Bei Fragen kontaktieren Sie bitte direkt das Restaurant.",
   },
   en: {
     loading: "Loading…",
@@ -269,7 +272,6 @@ const STRINGS = {
         ? `Online cancellation is only possible up to ${hours} ${hours === 1 ? "hour" : "hours"} before the start. Please call the restaurant.`
         : "Online cancellation is no longer possible. Please call the restaurant.",
     restaurant: "Restaurant",
-    moreDetails: "Additional details",
     status: {
       confirmed: "Confirmed",
       pending: "Pending",
@@ -301,7 +303,6 @@ const STRINGS = {
       event: "Sign-up cancelled",
     } satisfies Record<ManageKind, string>,
     cancelledBody: "Your cancellation has been received. You will receive a confirmation by e-mail.",
-    footer: "If you have any questions, please contact the restaurant directly.",
   },
 } as const;
 
@@ -337,36 +338,19 @@ function useBookingPageHref(slug: string, linkLang: BookingLang | null): string 
   return linkLang ? `${path}?lang=${linkLang}` : path;
 }
 
-const cardClass = "bg-[var(--color-surface-container-lowest)] rounded-xl p-6";
-const cardStyle = { boxShadow: "var(--shadow-ambient)" } as const;
-
-function DetailRow({
-  icon,
-  label,
-  value,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: React.ReactNode;
-}) {
+function DetailRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-4">
-      <div className="w-10 h-10 rounded-lg bg-[var(--color-surface-container-low)] flex items-center justify-center flex-shrink-0 text-[var(--color-on-surface-variant)]">
-        {icon}
-      </div>
-      <div className="min-w-0">
-        <p className="text-xs text-[var(--color-on-surface-variant)] font-semibold">
-          {label}
-        </p>
-        <p className="text-sm font-semibold text-[var(--color-on-surface)] break-words">{value}</p>
-      </div>
+    <div className="flex justify-between gap-4 text-sm">
+      <dt className="flex-shrink-0 max-w-[45%] text-[var(--color-on-surface-variant)] [overflow-wrap:anywhere]">{label}</dt>
+      <dd className="min-w-0 text-right font-medium text-[var(--color-on-surface)] whitespace-pre-line [overflow-wrap:anywhere]">{value}</dd>
     </div>
   );
 }
 
-export function ManageClient({ slug, kind, token, lang, linkLang, restaurant }: ManageClientProps) {
+export function ManageClient({ slug, kind, token, lang, linkLang, askComing, restaurant }: ManageClientProps) {
   const t = getBookingStrings(lang);
   const s = STRINGS[lang];
+  const g = guestTexts(lang);
   const bookingHref = useBookingPageHref(slug, linkLang);
 
   const [data, setData] = useState<ManageData | null>(null);
@@ -376,6 +360,14 @@ export function ManageClient({ slug, kind, token, lang, linkLang, restaurant }: 
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   const [cancelled, setCancelled] = useState(false);
+  const [changing, setChanging] = useState(false);
+  /** What the last step did, said above the details. */
+  const [notice, setNotice] = useState<string | null>(null);
+  /** How many come after all, once the guest changed it on the "Wir kommen" page. */
+  const [coming, setComing] = useState<number | null>(null);
+  const [answering, setAnswering] = useState(false);
+  const [version, setVersion] = useState(0);
+  const reload = useCallback(() => setVersion((v) => v + 1), []);
 
   useEffect(() => {
     if (!token) return;
@@ -402,7 +394,36 @@ export function ManageClient({ slug, kind, token, lang, linkLang, restaurant }: 
       });
 
     return () => controller.abort();
-  }, [slug, kind, token, lang, s.otherRestaurant]);
+    // `version`: again after a change.
+  }, [slug, kind, token, lang, s.otherRestaurant, version]);
+
+  /** The answer to the reminder, or taking back what was asked. */
+  async function answer(action: "coming" | "withdraw_change") {
+    setAnswering(true);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/booking/${slug}/manage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          token,
+          kind,
+          action,
+          ...(action === "coming" && coming !== null ? { partySize: coming, revision: data?.reservation?.revision } : {}),
+        }),
+      });
+      if (!res.ok) throw await res.json().catch(() => ({}));
+      if (action === "coming") setNotice(g.comingDone);
+      reload();
+    } catch (err: unknown) {
+      setNotice(translateBookingError(err, lang));
+      // Staff may have changed the visit meanwhile: show it as it is.
+      reload();
+    } finally {
+      setComing(null);
+      setAnswering(false);
+    }
+  }
 
   async function handleCancel() {
     if (!token) return;
@@ -450,22 +471,15 @@ export function ManageClient({ slug, kind, token, lang, linkLang, restaurant }: 
   if (error && !data) {
     return (
       <div className="max-w-xl mx-auto px-6 py-10">
-        <div className={`${cardClass} p-8 text-center`} style={cardStyle}>
-          <div className="w-16 h-16 rounded-full bg-[var(--color-error-container)] flex items-center justify-center mx-auto mb-4">
-            <X className="w-8 h-8 text-[var(--color-on-error-container)]" />
-          </div>
-          <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)] mb-2">
-            {s.invalidTitle}
-          </h2>
-          <p className="text-sm text-[var(--color-on-surface-variant)]">{error}</p>
-          {/* A dead link is not a dead end: the booking page is one tap away. */}
-          <a
-            href={bookingHref}
-            className="inline-flex items-center mt-5 pointer-coarse:min-h-11 text-sm font-medium text-[var(--color-primary-text)] hover:underline"
-          >
-            {s.backToBooking}
-          </a>
-        </div>
+        <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)] mb-2">{s.invalidTitle}</h2>
+        <p className="text-sm text-[var(--color-on-surface-variant)]">{error}</p>
+        {/* A dead link is not a dead end: the booking page is one tap away. */}
+        <a
+          href={bookingHref}
+          className="inline-flex items-center mt-5 pointer-coarse:min-h-11 text-sm font-medium text-[var(--color-primary-text)] hover:underline"
+        >
+          {s.backToBooking}
+        </a>
       </div>
     );
   }
@@ -473,36 +487,112 @@ export function ManageClient({ slug, kind, token, lang, linkLang, restaurant }: 
   const view = data ? viewOf(data, s, lang) : null;
   if (!data || !view) return null;
 
-  const { guest } = data;
-  const reservation = view;
+  const { guest, reservation } = data;
   const statusKey = (view.status in STATUS_COLORS ? view.status : "confirmed") as StatusKey;
-  const statusColor = STATUS_COLORS[statusKey];
   const stillOpen = ["pending", "confirmed"].includes(view.status) && !cancelled;
   // The server says whether cancelling online is still possible (before the
   // start, and for activities before their deadline).
   const canCancel = stillOpen && data.canCancel !== false;
   const tooLate = stillOpen && data.canCancel === false;
-  const customFields = view.customFields;
+  const canChange = stillOpen && !!token && !!reservation && data.change?.allowed === true;
+  const asked = stillOpen ? data.change?.request : null;
+  const asksComing = askComing && stillOpen && view.status === "confirmed" && !!reservation && !reservation.coming;
   const restaurantAddress = formatRestaurantAddress(restaurant.address, restaurant.city);
   const time = view.timeText ?? `${view.time} ${t.timesUhr}`.trim();
 
+  if (changing && canChange) {
+    return (
+      <div className="max-w-xl mx-auto px-6 py-8">
+        <ChangeForm
+          slug={slug}
+          token={token}
+          lang={lang}
+          current={{ date: view.date, time: view.time, partySize: view.partySize, status: view.status, revision: reservation.revision }}
+          limits={{
+            groupMax: data.restaurant?.groupMax ?? null,
+            minPartySize: data.restaurant?.minPartySize ?? 1,
+            maxPartySize: data.restaurant?.maxPartySize ?? view.partySize,
+            maxAdvanceDays: data.restaurant?.maxAdvanceDays ?? 60,
+          }}
+          onBack={() => setChanging(false)}
+          onStale={(message) => {
+            setChanging(false);
+            setNotice(message);
+            window.scrollTo({ top: 0 });
+            reload();
+          }}
+          onDone={(status) => {
+            setChanging(false);
+            setNotice(status === "changed" ? g.changed : null);
+            window.scrollTo({ top: 0 });
+            reload();
+          }}
+        />
+      </div>
+    );
+  }
+
+  const visit =
+    reservation && token && stillOpen && view.status === "confirmed"
+      ? {
+          id: reservation.id,
+          sequence: reservation.revision,
+          date: view.date,
+          time: view.time,
+          durationMinutes: reservation.durationMinutes,
+          partySize: view.partySize,
+          restaurantName: restaurant.name ?? "",
+          address: restaurantAddress,
+          phone: restaurant.phone,
+          manageUrl: `${window.location.origin}${window.location.pathname}?token=${encodeURIComponent(token)}${linkLang ? `&lang=${linkLang}` : ""}`,
+          lang,
+        }
+      : null;
+
   return (
-    <div className="max-w-xl mx-auto px-6 py-8">
+    <div className="max-w-xl mx-auto px-6 py-8 space-y-8">
+      {notice && (
+        <p role="status" className="text-sm font-medium text-[var(--color-on-surface)]">{notice}</p>
+      )}
       {cancelled && (
-        <div className={`${cardClass} mb-4 flex items-start gap-4`} style={cardStyle}>
-          <div className="w-10 h-10 rounded-full bg-[var(--color-error-container)] flex items-center justify-center flex-shrink-0">
-            <Check className="w-5 h-5 text-[var(--color-on-error-container)]" />
-          </div>
-          <div>
-            <h3 className="font-semibold text-[var(--color-on-surface)] mb-1">{s.cancelledTitle[kind]}</h3>
-            <p className="text-sm text-[var(--color-on-surface-variant)]">{s.cancelledBody}</p>
-          </div>
+        <div role="status">
+          <h3 className="font-semibold text-[var(--color-on-surface)] mb-1">{s.cancelledTitle[kind]}</h3>
+          <p className="text-sm text-[var(--color-on-surface-variant)]">{s.cancelledBody}</p>
         </div>
       )}
 
-      {/* Reservation details */}
-      <div className={`${cardClass} mb-4`} style={cardStyle}>
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-6">
+      {/* The reminder leads here. The page itself answers nothing: programs
+          that check the links of a mail open it as well. */}
+      {asksComing && (
+        <div className="space-y-5 min-h-[60svh]">
+          <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">{g.comingQuestion}</h2>
+          <p className="text-base text-[var(--color-on-surface)]">
+            {formatDate(view.date, lang)}, {time}
+          </p>
+          {view.partySize > 1 && data.change?.refusal !== "CHANGE_HAS_PAYMENT" ? (
+            <div>
+              <p id="coming-persons" className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-3">{g.comingPersons}</p>
+              <PartySizePicker
+                labelledBy="coming-persons"
+                variant="stepper"
+                value={coming ?? view.partySize}
+                min={1}
+                max={view.partySize}
+                onChange={setComing}
+                t={t}
+              />
+            </div>
+          ) : (
+            <p className="text-base text-[var(--color-on-surface)]">{g.persons(view.partySize)}</p>
+          )}
+          <Button size="lg" className="w-full" disabled={answering} onClick={() => answer("coming")}>
+            {g.coming}
+          </Button>
+        </div>
+      )}
+
+      <section>
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-5">
           <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
             {s.details[kind]}
           </h2>
@@ -511,191 +601,147 @@ export function ManageClient({ slug, kind, token, lang, linkLang, restaurant }: 
             <span
               aria-hidden="true"
               className="w-2 h-2 rounded-full flex-shrink-0"
-              style={{ backgroundColor: statusColor }}
+              style={{ backgroundColor: STATUS_COLORS[statusKey] }}
             />
             {view.declined ? s.declined : s.status[statusKey]}
           </span>
         </div>
         {view.declined && (
-          <p className="text-sm text-[var(--color-on-surface-variant)] -mt-2 mb-6">{s.declinedBody}</p>
+          <p className="text-sm text-[var(--color-on-surface-variant)] mb-5">{s.declinedBody}</p>
         )}
 
-        <div className="space-y-4">
-          {view.subject && (
-            <DetailRow
-              icon={<PartyPopper className="w-5 h-5" />}
-              label={view.subject.label}
-              value={view.subject.value}
-            />
-          )}
-          {guest?.firstName && (
-            <DetailRow icon={<User className="w-5 h-5" />} label={t.summaryName} value={guest.firstName} />
-          )}
+        <dl className="space-y-3">
+          {view.subject && <DetailRow label={view.subject.label} value={view.subject.value} />}
+          {guest?.firstName && <DetailRow label={t.summaryName} value={guest.firstName} />}
+          <DetailRow label={t.summaryDate} value={formatDate(view.date, lang)} />
+          <DetailRow label={t.summaryTime} value={time} />
           <DetailRow
-            icon={<CalendarDays className="w-5 h-5" />}
-            label={t.summaryDate}
-            value={formatDate(reservation.date, lang)}
-          />
-          <DetailRow icon={<Clock className="w-5 h-5" />} label={t.summaryTime} value={time} />
-          <DetailRow
-            icon={<Users className="w-5 h-5" />}
             label={t.summaryPersons}
-            value={`${reservation.partySize} ${reservation.partySize === 1 ? t.person : t.persons}`}
+            value={`${view.partySize} ${view.partySize === 1 ? t.person : t.persons}`}
           />
-          {view.price && (
-            <DetailRow icon={<Banknote className="w-5 h-5" />} label={s.price} value={view.price} />
-          )}
-          {reservation.occasion && (
-            <DetailRow
-              icon={<PartyPopper className="w-5 h-5" />}
-              label={t.summaryOccasion}
-              value={reservation.occasion}
-            />
-          )}
+          {view.price && <DetailRow label={s.price} value={view.price} />}
+          {view.occasion && <DetailRow label={t.summaryOccasion} value={view.occasion} />}
+          {view.customFields.map((f, i) => (
+            // Two fields may carry the same label.
+            <DetailRow key={`${f.label}-${i}`} label={f.label} value={f.value} />
+          ))}
+          {view.notes && <DetailRow label={t.notesLabel} value={view.notes} />}
+        </dl>
+      </section>
 
-          {reservation.notes && (
-            <div className="pt-3 border-t border-[var(--color-outline-variant)]/40">
-              <p className="text-xs text-[var(--color-on-surface-variant)] font-semibold mb-1">
-                {t.notesLabel}
-              </p>
-              <p className="text-sm text-[var(--color-on-surface-variant)] whitespace-pre-line [overflow-wrap:anywhere]">
-                {reservation.notes}
-              </p>
-            </div>
-          )}
-
-          {customFields.length > 0 && (
-            <div className="pt-3 border-t border-[var(--color-outline-variant)]/40">
-              <div className="flex items-center gap-1.5 text-xs text-[var(--color-on-surface-variant)] font-semibold mb-2">
-                <ClipboardList className="w-3.5 h-3.5" />
-                {s.moreDetails}
-              </div>
-              <dl className="space-y-1.5 text-sm">
-                {customFields.map((f, i) => (
-                  // A label or an answer may be one long word (up to 100 and
-                  // 500 characters). Both wrap inside the card: the answer
-                  // keeps its width up to 60 % of the row, the label takes
-                  // the rest. A flex item does not shrink below its longest
-                  // word otherwise, and the page grew to 2534 px on a phone.
-                  <div key={`${f.label}-${i}`} className="flex justify-between gap-4">
-                    <dt className="min-w-0 text-[var(--color-on-surface-variant)] [overflow-wrap:anywhere]">{f.label}</dt>
-                    <dd className="max-w-[60%] flex-shrink-0 font-medium text-[var(--color-on-surface)] text-right [overflow-wrap:anywhere]">
-                      {f.value}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Restaurant */}
-      {(restaurant.name || restaurantAddress || restaurant.phone) && (
-        <div className={`${cardClass} mb-6`} style={cardStyle}>
-          <h3 className="text-sm font-semibold text-[var(--color-on-surface)] mb-4">{s.restaurant}</h3>
-          <div className="space-y-3">
-            {/* By its name: the headline above may be the restaurant's own
-                greeting, and a guest with several bookings must know whose
-                page this is. */}
-            {restaurant.name && (
-              <p className="text-sm font-semibold text-[var(--color-on-surface)] [overflow-wrap:anywhere]">
-                {restaurant.name}
-              </p>
-            )}
-            {restaurantAddress && (
-              <div className="flex items-start gap-3">
-                <MapPin className="w-4 h-4 text-[var(--color-outline)] mt-0.5 flex-shrink-0" />
-                <span className="text-sm text-[var(--color-on-surface-variant)]">{restaurantAddress}</span>
-              </div>
-            )}
-            {restaurant.phone && (
-              <div className="flex items-center gap-3">
-                <Phone className="w-4 h-4 text-[var(--color-outline)] flex-shrink-0" />
-                <a
-                  href={`tel:${restaurant.phone.replace(/[^0-9+]/g, "")}`}
-                  className="inline-flex items-center pointer-coarse:min-h-11 text-sm text-[var(--color-primary-text)] hover:underline"
-                >
-                  {restaurant.phone}
-                </a>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Too late to cancel online: say so, the phone number is right above. */}
-      {tooLate && (
-        <p className="text-sm text-[var(--color-on-surface-variant)] text-center" role="status">
-          {s.tooLate(view.cancellationHours)}
-        </p>
-      )}
-
-      {/* Cancellation */}
-      {canCancel && (
-        !showCancelConfirm ? (
+      {asked && (
+        <div className="space-y-1">
+          <p className="text-sm text-[var(--color-on-surface)]">
+            {g.asked(`${formatDate(asked.date, lang)}, ${g.uhr(asked.time)}, ${g.persons(asked.partySize)}`)}
+          </p>
           <button
             type="button"
-            onClick={() => setShowCancelConfirm(true)}
-            className="w-full py-3 rounded-xl text-sm font-semibold bg-[var(--color-error-container)] text-[var(--color-on-error-container)] hover:opacity-90 transition-opacity cursor-pointer"
+            disabled={answering}
+            onClick={() => answer("withdraw_change")}
+            className="inline-flex items-center pointer-coarse:min-h-11 text-sm font-medium text-[var(--color-primary-text)] hover:underline disabled:opacity-50"
           >
-            {s.cancel[kind]}
+            {g.askWithdraw}
           </button>
-        ) : (
-          <div
-            className={`${cardClass} border border-[var(--color-error)]/30`}
-            style={cardStyle}
-          >
-            <div className="flex items-start gap-3 mb-4">
-              <AlertTriangle className="w-5 h-5 text-[var(--color-error)] flex-shrink-0 mt-0.5" />
-              <div>
-                <h3 className="font-semibold text-[var(--color-on-surface)] mb-1">
-                  {s.cancelConfirmTitle[kind]}
-                </h3>
-                <p className="text-sm text-[var(--color-on-surface-variant)]">{s.cancelConfirmBody}</p>
-              </div>
-            </div>
-            {cancelError && (
-              <p className="text-sm text-[var(--color-error)] mb-4" role="alert">
-                {cancelError}
-              </p>
-            )}
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => setShowCancelConfirm(false)}
-                disabled={cancelling}
-                className="flex-1 py-2.5 pointer-coarse:min-h-11 rounded-lg text-sm font-medium text-[var(--color-on-surface-variant)] bg-[var(--color-surface-container)] hover:bg-[var(--color-surface-container-high)] transition-colors cursor-pointer disabled:opacity-50"
-              >
-                {s.keep}
-              </button>
-              <button
-                type="button"
-                onClick={handleCancel}
-                disabled={cancelling}
-                className="flex-1 py-2.5 pointer-coarse:min-h-11 rounded-lg text-sm font-semibold text-[var(--color-on-error)] bg-[var(--color-error)] hover:opacity-90 transition-opacity flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-              >
-                {cancelling ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    {s.cancelling}
-                  </>
-                ) : (
-                  s.cancelYes
-                )}
-              </button>
-            </div>
-          </div>
-        )
+        </div>
       )}
 
-      <div className="mt-6 text-center">
-        <a href={bookingHref} className="inline-flex items-center pointer-coarse:min-h-11 text-sm font-medium text-[var(--color-primary-text)] hover:underline">
-          {t.anotherBooking}
-        </a>
-      </div>
+      {(canChange || canCancel || tooLate) && (
+        <section className="space-y-3">
+          {canChange && !showCancelConfirm && (
+            <Button
+              size="lg"
+              variant={asksComing ? "secondary" : "primary"}
+              className="w-full"
+              onClick={() => { setNotice(null); setChanging(true); }}
+            >
+              {g.change}
+            </Button>
+          )}
+          {/* Too late to change, but not to cancel: say so. */}
+          {stillOpen && !tooLate && reservation && data.change?.refusal && (
+            <p className="text-sm text-[var(--color-on-surface-variant)]">
+              {translateBookingError(
+                { code: data.change.refusal, params: { hours: data.restaurant?.guestChangeHours ?? 0 } },
+                lang,
+              )}
+            </p>
+          )}
+          {tooLate && (
+            <p className="text-sm text-[var(--color-on-surface-variant)]" role="status">
+              {s.tooLate(view.cancellationHours)}
+            </p>
+          )}
+          {canCancel && !showCancelConfirm && (
+            <Button size="lg" variant="secondary" className="w-full" onClick={() => setShowCancelConfirm(true)}>
+              {s.cancel[kind]}
+            </Button>
+          )}
+          {canCancel && showCancelConfirm && (
+            <div className="space-y-4">
+              <div>
+                <h3 className="font-semibold text-[var(--color-on-surface)] mb-1">{s.cancelConfirmTitle[kind]}</h3>
+                <p className="text-sm text-[var(--color-on-surface-variant)]">{s.cancelConfirmBody}</p>
+              </div>
+              {cancelError && (
+                <p className="text-sm text-[var(--color-error)]" role="alert">{cancelError}</p>
+              )}
+              <div className="flex gap-3">
+                <Button size="lg" variant="secondary" className="flex-1 px-4" disabled={cancelling} onClick={() => setShowCancelConfirm(false)}>
+                  {s.keep}
+                </Button>
+                <button
+                  type="button"
+                  onClick={handleCancel}
+                  disabled={cancelling}
+                  className="flex-1 h-12 px-4 rounded-md text-base font-medium text-[var(--color-on-error)] bg-[var(--color-error)] hover:opacity-90 transition-opacity flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  {cancelling ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      {s.cancelling}
+                    </>
+                  ) : (
+                    s.cancelYes
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
-      <p className="text-xs text-[var(--color-on-surface-variant)] text-center mt-8">{s.footer}</p>
+      {visit && (
+        <CalendarLinks
+          links={calendarLinks(visit)}
+          file={`${window.location.pathname}/calendar?token=${encodeURIComponent(token!)}`}
+          lang={lang}
+        />
+      )}
+
+      {(restaurant.name || restaurantAddress || restaurant.phone) && (
+        <section className="space-y-1 text-sm text-[var(--color-on-surface-variant)]">
+          <h3 className="sr-only">{s.restaurant}</h3>
+          {/* By its name: the headline above may be the restaurant's own
+              greeting, and a guest with several bookings must know whose
+              page this is. */}
+          {restaurant.name && (
+            <p className="font-semibold text-[var(--color-on-surface)] [overflow-wrap:anywhere]">{restaurant.name}</p>
+          )}
+          {restaurantAddress && <p>{restaurantAddress}</p>}
+          {restaurant.phone && (
+            <a
+              href={`tel:${restaurant.phone.replace(/[^0-9+]/g, "")}`}
+              className="inline-flex items-center pointer-coarse:min-h-11 text-[var(--color-primary-text)] hover:underline"
+            >
+              {restaurant.phone}
+            </a>
+          )}
+        </section>
+      )}
+
+      <a href={bookingHref} className="inline-flex items-center pointer-coarse:min-h-11 text-sm font-medium text-[var(--color-primary-text)] hover:underline">
+        {t.anotherBooking}
+      </a>
     </div>
   );
 }

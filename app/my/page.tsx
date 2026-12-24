@@ -11,6 +11,7 @@ import { claimGuestRecords } from "@/app/api/my/_lib/link-records";
 import { ownImagePath } from "@/lib/own-image";
 import { myLang } from "./_lib/lang";
 import { PASSWORD_DROPPED_KEY, PASSWORD_DROPPED_VALUE } from "./_lib/password-dropped";
+import { MyReservations } from "./_components/reservations";
 import { PasswordDroppedNotice } from "./_components/password-dropped-notice";
 
 export default async function MyDashboard({
@@ -40,10 +41,11 @@ export default async function MyDashboard({
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8">
       {passwordDropped && <PasswordDroppedNotice text={t.passwordDropped} linkText={t.passwordDroppedLink} />}
-      <h1 className="text-2xl font-display font-semibold mb-1 break-words">{t.hello(user.firstName)}</h1>
-      <p className="text-sm text-[var(--color-on-surface-variant)] mb-6">
+      <h1 className="text-2xl font-display font-semibold mb-6 break-words">{t.hello(user.firstName)}</h1>
+      <MyReservations accountId={user.id} lang={lang} />
+      <h2 className="text-lg font-display font-semibold mb-3">
         {rows.length === 0 ? t.noCardsTitle : t.cardCount(rows.length)}
-      </p>
+      </h2>
 
       {rows.length === 0 ? (
         <p className="text-sm text-[var(--color-on-surface-variant)] max-w-md">{t.noCardsBody}</p>

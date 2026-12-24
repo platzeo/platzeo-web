@@ -271,6 +271,11 @@ const errors: { status: string; code: string; description: string }[] = [
   },
   {
     status: "409",
+    code: "OFFER_WAITS_FOR_GUEST",
+    description: "Der Tisch ist einem Gast von der Warteliste angeboten (offeredUntil ist gesetzt). Annehmen kann nur der Gast, stornieren geht.",
+  },
+  {
+    status: "409",
     code: "INVALID_STATUS_CHANGE",
     description: "Dieser Status kann nicht auf den jetzigen folgen. Die Felder from und to nennen beide.",
   },
@@ -350,6 +355,10 @@ const webhookEvents: { event: WebhookEvent; description: string }[] = [
   { event: "reservation.no_show", description: "Gast nicht erschienen" },
   { event: "guest.created", description: "Neuer Gast" },
   { event: "guest.updated", description: "Gast geändert" },
+  { event: "waitlist.created", description: "Ein Gast steht auf der Warteliste eines vollen Tages" },
+  { event: "waitlist.offered", description: "Dem Gast ist ein Tisch angeboten, der bis zu seiner Antwort gehalten wird" },
+  { event: "waitlist.booked", description: "Der Gast hat den Tisch angenommen. Dazu kommen reservation.created und reservation.confirmed." },
+  { event: "waitlist.removed", description: "Eintrag gelöscht. removedBy nennt, durch wen: guest oder restaurant." },
   { event: "event_signup.created", description: "Anmeldung zu einer Veranstaltung" },
   { event: "event_signup.updated", description: "Anmeldung geändert, auch bestätigt" },
   { event: "event_signup.cancelled", description: "Anmeldung storniert. cancelledBy nennt, durch wen." },
@@ -366,7 +375,7 @@ const webhookEvents: { event: WebhookEvent; description: string }[] = [
 const sampleData = (event: WebhookEvent) => JSON.stringify({ data: sampleWebhookData(event) }, null, 2);
 
 const webhookDataExamples: { event: WebhookEvent; body: string }[] = (
-  ["reservation.cancelled", "guest.created", "event_signup.created", "resource_booking.created", "loyalty.stamp.added", "loyalty.reward.redeemed"] as const
+  ["reservation.cancelled", "guest.created", "waitlist.offered", "event_signup.created", "resource_booking.created", "loyalty.stamp.added", "loyalty.reward.redeemed"] as const
 ).map((event) => ({ event, body: sampleData(event) }));
 
 const webhookFieldGroups: { title: string; note: string; fields: Record<string, string> }[] = [
@@ -384,6 +393,11 @@ const webhookFieldGroups: { title: string; note: string; fields: Record<string, 
     title: "data.guest, zusätzlich",
     note: "Nur in guest.created und guest.updated.",
     fields: WEBHOOK_FIELDS.guestProfile,
+  },
+  {
+    title: "data.entry",
+    note: "In allen Ereignissen, die mit waitlist. beginnen. data.guest hat dort keine id: Der Gast steht noch nicht in der Gästeliste. waitlist.offered und waitlist.booked tragen auch data.reservation.",
+    fields: WEBHOOK_FIELDS.entry,
   },
   {
     title: "data.signup",

@@ -5,6 +5,7 @@ import {
   reservations,
   guests,
   tables,
+  waitlistEntries,
 } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { authorize, notFound, type RestaurantContext } from "@/lib/permissions/authorize";
@@ -25,6 +26,8 @@ import {
   reservationStatusLabel,
 } from "@/lib/reservation-status";
 import { cancelledRequestKind } from "@/lib/reservation-declined";
+import { openChangeRequests } from "@/lib/guest-change";
+import { endOffer } from "@/lib/waitlist";
 
 const RESERVATION_NOT_FOUND = "Reservierung nicht gefunden";
 
@@ -66,6 +69,7 @@ async function loadForAnswer(ctx: RestaurantContext, id: string) {
     ...row.reservation,
     declined: requestKind === "declined",
     withdrawn: requestKind === "withdrawn",
+    changeRequest: (await openChangeRequests([row.reservation.id])).get(row.reservation.id) ?? null,
     guest: withMailFlag(guestOnReservation(ctx, row.guest), row.guest),
     table: row.table,
   };
@@ -140,7 +144,7 @@ export async function PATCH(
   if (!isUuid(id)) return notFound(RESERVATION_NOT_FOUND);
 
   const [found] = await db
-    .select({ status: reservations.status, date: reservations.date })
+    .select()
     .from(reservations)
     .where(and(eq(reservations.id, id), eq(reservations.restaurantId, restaurantId)))
     .limit(1);
@@ -210,6 +214,23 @@ export async function PATCH(
     return next;
   };
 
+  // A table offered to the waitlist: cancelling the offer, or moving the
+  // visit away from what the guest was told, ends it. The guest waits again.
+  if (found.offeredUntil && found.status === "pending") {
+    const moves =
+      (data.date !== undefined && data.date !== found.date) ||
+      (data.time !== undefined && data.time.slice(0, 5) !== found.time.slice(0, 5)) ||
+      (data.partySize !== undefined && data.partySize !== found.partySize) ||
+      (data.durationMinutes !== undefined && data.durationMinutes !== found.durationMinutes);
+    if (data.status === "cancelled" || (moves && data.status === undefined)) {
+      const [entry] = await db.select({ id: waitlistEntries.id }).from(waitlistEntries).where(eq(waitlistEntries.reservationId, id)).limit(1);
+      const row = await loadForAnswer(ctx, id);
+      if (entry && row && (await endOffer(restaurantId, entry.id, ctx))) {
+        return Response.json({ ...row, status: "cancelled", guestNotified: null, offerEnded: true });
+      }
+    }
+  }
+
   let guestNotified: GuestNotified | null = null;
   const result = await changeReservation({
     restaurantId,
@@ -249,6 +270,8 @@ export async function PATCH(
           { status: 409 },
         );
       }
+      case "offered":
+        return apiError("OFFER_WAITS_FOR_GUEST");
       case "invalid_table":
         return apiError("INVALID_TABLE");
       case "table_taken":

@@ -7,21 +7,34 @@
  *
  * Without `reservations.read_all` the answer stays inside the day plan.
  */
-import { and, count, eq, gte, lte } from "drizzle-orm";
+import { and, count, eq, exists, gte, isNull, lte, or } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { reservations } from "@/lib/db/schema";
+import { reservationChangeRequests, reservations } from "@/lib/db/schema";
 import { todayStr } from "@/lib/dates";
 import { reservationWindow } from "@/lib/permissions/day-plan";
 import type { Permission } from "@/lib/permissions/catalogue";
 
 type Caller = { restaurantId: string; can(permission: Permission): boolean };
 
-/** The condition both the list (`?requests=open`) and the count use. */
-export function openRequestsWhere(ctx: Caller, now: Date = new Date()) {
-  const window = reservationWindow(ctx, now);
+/**
+ * The condition both the list (`?requests=open`) and the count use. A table
+ * offered to somebody on the waitlist waits for the guest, not for an answer.
+ * `withChanges`: also reservations whose guest asks for a change. The web
+ * admin lists them; the staff app only knows how to answer a request.
+ */
+export function openRequestsWhere(ctx: Caller, options: { now?: Date; withChanges?: boolean } = {}) {
+  const window = reservationWindow(ctx, options.now ?? new Date());
+  const request = and(eq(reservations.status, "pending"), isNull(reservations.offeredUntil));
+  const change = () =>
+    exists(
+      db
+        .select({ id: reservationChangeRequests.id })
+        .from(reservationChangeRequests)
+        .where(and(eq(reservationChangeRequests.reservationId, reservations.id), eq(reservationChangeRequests.status, "open"))),
+    );
   return and(
     eq(reservations.restaurantId, ctx.restaurantId),
-    eq(reservations.status, "pending"),
+    options.withChanges ? or(request, change()) : request,
     gte(reservations.date, todayStr()),
     ...(window ? [gte(reservations.date, window.from), lte(reservations.date, window.to)] : []),
   );

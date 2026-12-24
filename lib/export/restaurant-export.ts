@@ -31,6 +31,7 @@ import {
   loyaltyPrograms,
   loyaltyRewards,
   loyaltyTransactions,
+  reservationChangeRequests,
   reservations,
   resourceBlocks,
   resourceBookings,
@@ -42,6 +43,7 @@ import {
   shifts,
   tables,
   tags,
+  waitlistEntries,
 } from "@/lib/db/schema";
 import { DEFAULT_TIMEZONE } from "@/lib/dates";
 import { displayEmail } from "@/lib/guest-placeholder";
@@ -85,6 +87,8 @@ export async function loadRestaurantExport(restaurantId: string) {
     bookingRows,
     guestRows,
     reservationRows,
+    waitlistRows,
+    changeRequestRows,
   ] = await Promise.all([
     db.select().from(areas).where(eq(areas.restaurantId, rid)).orderBy(asc(areas.name)),
     db.select().from(tags).where(eq(tags.restaurantId, rid)).orderBy(asc(tags.name)),
@@ -102,6 +106,8 @@ export async function loadRestaurantExport(restaurantId: string) {
       .from(reservations)
       .where(eq(reservations.restaurantId, rid))
       .orderBy(asc(reservations.date), asc(reservations.time)),
+    db.select().from(waitlistEntries).where(eq(waitlistEntries.restaurantId, rid)).orderBy(asc(waitlistEntries.date)),
+    db.select().from(reservationChangeRequests).where(eq(reservationChangeRequests.restaurantId, rid)),
   ]);
 
   const programIds = programRows.map((p) => p.id);
@@ -145,6 +151,8 @@ export async function loadRestaurantExport(restaurantId: string) {
     bookings: bookingRows,
     guests: guestRows,
     reservations: reservationRows,
+    waitlist: waitlistRows,
+    changeRequests: changeRequestRows,
     cards: cardRows,
     transactions: transactionRows,
   };
@@ -230,6 +238,8 @@ export function restaurantExportFiles(
         exportiertAm: at,
         gaeste: clean(data.guests),
         reservierungen: clean(data.reservations),
+        warteliste: clean(data.waitlist),
+        aenderungswuensche: clean(data.changeRequests),
         treuekarten: clean(data.cards),
         treuekartenBuchungen: clean(data.transactions),
         veranstaltungsAnmeldungen: clean(data.signups),

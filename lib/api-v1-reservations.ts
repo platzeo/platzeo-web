@@ -57,7 +57,8 @@ export const v1ReservationNotFound = () => v1Error(404, "NOT_FOUND", "Reservieru
 function shown(ctx: ApiContext, row: Reservation, guest: Guest | null, tableNames: ReadonlyMap<string, string>): V1Reservation {
   const full = { reservation: reservationPayload(row, tableNames), guest: guestPayload(guest) };
   const seen = ctx.can("api.guests.read") ? full : withoutGuestDetails(full);
-  return { ...seen.reservation, status: row.status, guest: seen.guest };
+  const offeredUntil = row.status === "pending" ? (row.offeredUntil?.toISOString() ?? null) : null;
+  return { ...seen.reservation, status: row.status, offeredUntil, guest: seen.guest };
 }
 
 async function namesOfTables(restaurantId: string, rows: Reservation[]): Promise<Map<string, string>> {
@@ -366,6 +367,8 @@ export async function changeV1Reservation(
           `Der Status kann nicht von „${reservationStatusLabel(result.current.status)}“ auf „${reservationStatusLabel(result.next)}“ geändert werden.`,
           { from: result.current.status, to: result.next },
         );
+      case "offered":
+        return v1Error(409, "OFFER_WAITS_FOR_GUEST", "Dieser Tisch ist einem Gast von der Warteliste angeboten und wartet auf dessen Antwort. Das Angebot lässt sich nur stornieren.");
       case "table_taken":
         return v1Error(409, "NO_FREE_TABLE", "Für diese Zeit und Personenzahl ist kein Tisch frei.");
       case "invalid_table":

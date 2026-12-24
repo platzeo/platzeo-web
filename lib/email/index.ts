@@ -12,6 +12,7 @@ import {
   bookingReminderHtml,
   bookingUnansweredHtml,
   bookingExpiredHtml,
+  changeDeclinedHtml,
   bookingVerificationHtml,
   passwordResetHtml,
   userInviteHtml,
@@ -66,6 +67,13 @@ export interface SendReservationEmailParams {
   notes?: string | null;
   /** Eigene Felder – shown when present. */
   customFields?: { label: string; value: string }[] | null;
+  /** The calendar entry of a mail about a visit, and the pages that take it over. */
+  calendar?: MailMessage["calendar"];
+  calendarLinks?: ReservationEmailData["calendarLinks"];
+  /** The reminder: one tap and the restaurant knows that the guest comes. */
+  comingUrl?: string;
+  /** The guest made the change (or asked for it), not the restaurant. */
+  byGuest?: boolean;
   /** The reminder and the note about an open request: the visit is today, not tomorrow. */
   today?: boolean;
 }
@@ -80,6 +88,7 @@ const SUBJECTS = {
     reminder: (r: string, today?: boolean) => `Erinnerung: Reservierung ${today ? "heute" : "morgen"} – ${r}`,
     unanswered: (r: string, today?: boolean) => `Ihre Anfrage für ${today ? "heute" : "morgen"} ist noch nicht bestätigt – ${r}`,
     expired: (r: string) => `Reservierung verfallen – ${r}`,
+    changeDeclined: (r: string) => `Ihre Änderung ist nicht möglich – ${r}`,
     verification: (r: string) => `Reservierung bestätigen – ${r}`,
     magicLink: "Ihr Anmeldelink – platzeo",
     eventSignup: (title: string) => `Anmeldung bestätigt – ${title}`,
@@ -98,6 +107,7 @@ const SUBJECTS = {
     reminder: (r: string, today?: boolean) => `Reminder: your reservation ${today ? "today" : "tomorrow"} – ${r}`,
     unanswered: (r: string, today?: boolean) => `Your request for ${today ? "today" : "tomorrow"} is not confirmed yet – ${r}`,
     expired: (r: string) => `Reservation expired – ${r}`,
+    changeDeclined: (r: string) => `Your change is not possible – ${r}`,
     verification: (r: string) => `Please confirm your reservation – ${r}`,
     magicLink: "Your sign-in link – platzeo",
     eventSignup: (title: string) => `Sign-up confirmed – ${title}`,
@@ -143,6 +153,21 @@ function buildData(params: SendReservationEmailParams): ReservationEmailData {
     notes: params.notes ?? null,
     customFields: params.customFields ?? null,
     today: params.today,
+    calendarLinks: params.calendarLinks,
+    comingUrl: params.comingUrl,
+    byGuest: params.byGuest,
+  };
+}
+
+/** The restaurant cannot take the guest's change; the reservation stands. */
+export async function changeDeclinedMail(params: SendReservationEmailParams): Promise<MailMessage> {
+  const data = buildData(params);
+  return {
+    to: params.guestEmail,
+    subject: SUBJECTS[data.lang].changeDeclined(params.restaurantName),
+    html: await withRestaurantBrand(changeDeclinedHtml(data), params),
+    fromName: params.restaurantName,
+    replyTo: params.restaurantEmail,
   };
 }
 
@@ -152,6 +177,7 @@ export async function bookingConfirmedMail(params: SendReservationEmailParams): 
     to: params.guestEmail,
     subject: SUBJECTS[data.lang].confirmed(params.restaurantName),
     html: await withRestaurantBrand(bookingConfirmedHtml(data), params),
+    calendar: params.calendar,
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
   };
@@ -174,6 +200,7 @@ export async function bookingCancelledMail(params: SendReservationEmailParams): 
     to: params.guestEmail,
     subject: SUBJECTS[data.lang].cancelled(params.restaurantName),
     html: await withRestaurantBrand(bookingCancelledHtml(data), params),
+    calendar: params.calendar,
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
   };
@@ -193,7 +220,7 @@ export async function bookingDeclinedMail(params: SendReservationEmailParams): P
 
 /** Staff changed the date or time; previousDate and previousTime are what the guest knew. */
 export async function bookingChangedMail(
-  params: SendReservationEmailParams & { previousDate: string; previousTime: string },
+  params: SendReservationEmailParams & { previousDate: string; previousTime: string; previousPartySize?: number },
 ): Promise<MailMessage> {
   const data = buildData(params);
   return {
@@ -203,7 +230,9 @@ export async function bookingChangedMail(
       ...data,
       previousDate: formatEmailDate(params.previousDate, data.lang),
       previousTime: shortTime(params.previousTime),
+      previousPartySize: params.previousPartySize,
     }), params),
+    calendar: params.calendar,
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
   };

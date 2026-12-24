@@ -18,9 +18,9 @@ test.afterAll(() => tracker.close());
 
 test("a guest sees the number that is in the report", async ({ page }) => {
   const { restaurant } = await createBookableRestaurant();
+  // The form asks for the times of the next free day by itself.
   await page.route("**/api/booking/*/slots**", (route) => route.fulfill({ json: { slots: [null] } }));
   await page.goto(tenantUrl(restaurant.slug));
-  await page.getByRole("button", { name: /^\d{1,2}\. \p{L}+ \d{4}$/u, disabled: false }).first().click();
 
   await expect(page.getByRole("heading", { name: "Etwas ist schiefgelaufen" })).toBeVisible();
   const reference = await page.getByTestId("error-reference").locator("span").innerText();

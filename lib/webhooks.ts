@@ -21,11 +21,10 @@ import {
   testEventFor,
   webhookData,
   webhookEnvelope,
-  withoutGuestDetails,
+  withoutContactData,
   type QueuedWebhookEvent,
   type WebhookData,
   type WebhookEvent,
-  type WebhookGuest,
 } from "@/lib/webhook-payloads";
 
 // The event names, their labels and the payload of every event are in
@@ -592,10 +591,15 @@ export function dispatchWebhook(opts: DispatchOptions): void {
  * second when there is a first).
  */
 export function dispatchReservationChange(
-  before: { status: string },
+  before: { status: string; offeredUntil: Date | null },
   after: { restaurantId: string; status: string } & Record<string, unknown>,
 ): void {
   const { restaurantId } = after;
+  if (before.offeredUntil && before.status === "pending") {
+    // A table offered to the waitlist: receivers hear of it once it is taken.
+    if (after.status === "confirmed") dispatchWebhook({ restaurantId, event: "reservation.created", data: { reservation: after } });
+    return;
+  }
   dispatchWebhook({ restaurantId, event: "reservation.updated", data: { reservation: after } });
   const event = before.status === after.status ? undefined : STATUS_EVENTS[after.status];
   if (event) dispatchWebhook({ restaurantId, event, data: { reservation: after } });
@@ -661,7 +665,7 @@ async function loadLookups(restaurantId: string, events: readonly QueuedWebhookE
   const guestIds = new Set<string>();
   const tableIds = new Set<string>();
   for (const { event, data } of events) {
-    if (!event.startsWith("reservation.")) continue;
+    if (!event.startsWith("reservation.") && !event.startsWith("waitlist.")) continue;
     const reservation = data.reservation as Row | undefined;
     if (!reservation || typeof reservation !== "object") continue;
     if (!data.guest && typeof reservation.guestId === "string") guestIds.add(reservation.guestId);
@@ -731,11 +735,7 @@ async function runDispatch(restaurantId: string, batch: readonly QueuedWebhookEv
           guest: guestId ? (lookups.guests.get(guestId) ?? null) : null,
           tableNames: lookups.tableNames,
         });
-        const seen =
-          details || !("reservation" in full)
-            ? full
-            : { ...full, ...withoutGuestDetails({ reservation: full.reservation, guest: full.guest as WebhookGuest | null }) };
-        const body = buildBody(hook, id, event, seen, now);
+        const body = buildBody(hook, id, event, details ? full : withoutContactData(full), now);
         const lease = new Date(now.getTime() + LEASE_SECONDS * 1000 + index * (hook.timeoutMs || 10000));
         return { id, event, body, lease };
       });
