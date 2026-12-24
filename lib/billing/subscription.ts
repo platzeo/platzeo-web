@@ -25,6 +25,7 @@ import type Stripe from "stripe";
 import { organisations, restaurants, stripeObjects } from "@/lib/db/schema";
 import type { BillingMailContext, BillingMailKind } from "@/lib/email/billing-templates";
 import { recordBillingStateChanged, restaurantsOverLimit } from "@/lib/events/billing";
+import { PermanentBillingError } from "./errors";
 import { applyRestaurantLimit, countsAgainstPlan } from "./gate";
 import {
   PLANS,
@@ -41,6 +42,7 @@ import {
   type Tx,
 } from "./state";
 import { logStatusChange, organisationStatusChange } from "./status-log";
+import { PLATFORM_ACCOUNT } from "./stripe-events";
 import { classifyPrice } from "./stripe-prices";
 import { addDays, formatBerlinDate } from "./time";
 
@@ -52,14 +54,6 @@ export interface BillingEffect {
   /** Dedupe key: the mail goes out once per (organisation, kind, key). */
   key: string;
   ctx: Partial<BillingMailContext>;
-}
-
-/** Thrown for events a retry cannot fix (unknown organisation, unknown price). */
-export class PermanentBillingError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "PermanentBillingError";
-  }
 }
 
 export interface SubscriptionSnapshot {
@@ -87,6 +81,10 @@ export function isUuid(value: unknown): value is string {
 
 const fromUnix = (s: number | null | undefined): Date | null =>
   typeof s === "number" && Number.isFinite(s) ? new Date(s * 1000) : null;
+
+/** The ordering record of an object in our own Stripe account. */
+export const platformObject = (objectId: string) =>
+  and(eq(stripeObjects.accountId, PLATFORM_ACCOUNT), eq(stripeObjects.objectId, objectId));
 
 /** Reduce a Stripe subscription object (event payload or API response) to what billing needs. */
 export function snapshotOf(sub: Stripe.Subscription): SubscriptionSnapshot {
@@ -200,7 +198,7 @@ export async function applySubscriptionSnapshot(
   const [seen] = await tx
     .select()
     .from(stripeObjects)
-    .where(eq(stripeObjects.objectId, snap.id))
+    .where(platformObject(snap.id))
     .for("update");
   if (seen?.ended) return { outcome: "ended", effects };
   if (seen && args.at) {
@@ -215,6 +213,7 @@ export async function applySubscriptionSnapshot(
     await tx
       .insert(stripeObjects)
       .values({
+        accountId: PLATFORM_ACCOUNT,
         objectId: snap.id,
         kind: "subscription",
         orgId: org.id,
@@ -224,7 +223,7 @@ export async function applySubscriptionSnapshot(
         ended,
       })
       .onConflictDoUpdate({
-        target: stripeObjects.objectId,
+        target: [stripeObjects.accountId, stripeObjects.objectId],
         set: {
           orgId: org.id,
           lastEventCreated: at,
@@ -238,7 +237,7 @@ export async function applySubscriptionSnapshot(
     await tx
       .update(stripeObjects)
       .set({ lastStatus: snap.status, ended, updatedAt: now })
-      .where(eq(stripeObjects.objectId, snap.id));
+      .where(platformObject(snap.id));
   }
 
   // ── Whose subscription is this? ───────────────────────────────────
@@ -596,7 +595,7 @@ export async function findOrgForSubscription(
   const [seen] = await tx
     .select({ orgId: stripeObjects.orgId })
     .from(stripeObjects)
-    .where(eq(stripeObjects.objectId, snap.id))
+    .where(platformObject(snap.id))
     .limit(1);
   const orgId = seen?.orgId ?? snap.orgId;
   if (orgId) {

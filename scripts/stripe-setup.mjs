@@ -90,7 +90,12 @@ const WEBHOOK_EVENTS = [
   "invoice.payment_failed",
   "invoice.payment_action_required",
   "charge.refunded",
+  "refund.created",
+  "refund.updated",
+  "refund.failed",
   "charge.dispute.created",
+  "charge.dispute.updated",
+  "charge.dispute.closed",
   "customer.updated",
   "customer.deleted",
 ];

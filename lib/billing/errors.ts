@@ -15,6 +15,14 @@ export class BillingError extends Error {
   }
 }
 
+/** Thrown for Stripe events a retry cannot fix (unknown organisation, unknown price). */
+export class PermanentBillingError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PermanentBillingError";
+  }
+}
+
 /**
  * Turn what a billing operation threw into a response: our own refusals with
  * their message, Stripe errors as a handled 502 (402 for a declined card),

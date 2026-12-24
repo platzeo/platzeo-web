@@ -9,7 +9,8 @@ import { getStripe, stripeConfigured } from "@/lib/stripe";
  *
  * hourly (default): trial reminders (4 days, 1 day, on the day), trial
  * expiry, payment reminders (day 0, 3, 7, 12) and the pause on day 14, usage
- * mails (80 %, 100 %, grace, stopped), due downgrades, ended add-ons.
+ * mails (80 %, 100 %, grace, stopped), due downgrades, ended add-ons,
+ * refunds and disputes that found no purchase in a day.
  *
  * nightly: reconcile every subscription with Stripe (only when a key is
  * set), compare pack-credit balances with their ledger, prune the Stripe

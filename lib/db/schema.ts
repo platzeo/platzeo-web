@@ -1153,22 +1153,32 @@ export const oauthAuthorizationCodes = pgTable(
 export const stripeEvents = pgTable(
   "stripe_events",
   {
-    id: varchar("id", { length: 100 }).primaryKey(),
+    /** Connected account the event happened on; '' for our own (0077). */
+    accountId: varchar("account_id", { length: 255 }).notNull().default(""),
+    id: varchar("id", { length: 100 }).notNull(),
     type: varchar("type", { length: 100 }).notNull(),
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
     /** `event.created` from Stripe. */
     created: timestamp("created", { withTimezone: true }),
     /** Id of `event.data.object` (subscription, invoice, session, charge ...). */
     objectId: varchar("object_id", { length: 255 }),
-    /** processing | processed | ignored | failed */
+    /** processing | processed | ignored | waiting | failed */
     status: varchar("status", { length: 16 }).notNull().default("processed"),
     error: text("error"),
     attempts: integer("attempts").notNull().default(1),
     processedAt: timestamp("processed_at", { withTimezone: true }),
-    /** The event as received; kept only while the event is `failed`. */
+    /** The event as received; kept only while the event is `waiting` or `failed`. */
     payload: jsonb("payload"),
+    /** The payment it waits (or waited) for, see lib/billing/stripe-events.ts. */
+    waitingFor: varchar("waiting_for", { length: 255 }),
   },
   (t) => [
+    primaryKey({ name: "stripe_events_pkey", columns: [t.accountId, t.id] }),
+    // For the version before 0077, which writes ON CONFLICT (id).
+    uniqueIndex("stripe_events_id_idx").on(t.id),
+    index("stripe_events_waiting_idx")
+      .on(t.accountId, t.waitingFor)
+      .where(sql`${t.waitingFor} IS NOT NULL`),
     index("stripe_events_received_idx").on(t.receivedAt),
     index("stripe_events_status_idx").on(t.status).where(sql`${t.status} <> 'processed'`),
   ],
@@ -1179,7 +1189,9 @@ export const stripeEvents = pgTable(
 export const stripeObjects = pgTable(
   "stripe_objects",
   {
-    objectId: varchar("object_id", { length: 255 }).primaryKey(),
+    /** Connected account the object belongs to; '' for our own (0077). */
+    accountId: varchar("account_id", { length: 255 }).notNull().default(""),
+    objectId: varchar("object_id", { length: 255 }).notNull(),
     kind: varchar("kind", { length: 32 }).notNull(),
     orgId: uuid("org_id").references(() => organisations.id, { onDelete: "cascade" }),
     lastEventCreated: timestamp("last_event_created", { withTimezone: true }).notNull(),
@@ -1188,7 +1200,38 @@ export const stripeObjects = pgTable(
     ended: boolean("ended").notNull().default(false),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("stripe_objects_org_idx").on(t.orgId)],
+  (t) => [
+    primaryKey({ name: "stripe_objects_pkey", columns: [t.accountId, t.objectId] }),
+    // For the version before 0077, which writes ON CONFLICT (object_id).
+    uniqueIndex("stripe_objects_object_id_idx").on(t.objectId),
+    index("stripe_objects_org_idx").on(t.orgId),
+  ],
+);
+
+/** What Stripe has said about a payment so far, in whatever order. The row is
+ *  the lock of the payment (lib/billing/stripe-payments.ts). */
+export const stripePayments = pgTable(
+  "stripe_payments",
+  {
+    /** Connected account; '' for our own. */
+    accountId: varchar("account_id", { length: 255 }).notNull().default(""),
+    paymentIntentId: varchar("payment_intent_id", { length: 255 }).notNull(),
+    chargeId: varchar("charge_id", { length: 255 }),
+    currency: varchar("currency", { length: 3 }),
+    /** Charged, in cents. */
+    amount: integer("amount"),
+    /** The largest refunded total a charge event carried, in cents. */
+    amountRefunded: integer("amount_refunded").notNull().default(0),
+    /** By refund id, in cents. `over`: it failed or was cancelled. */
+    refunds: jsonb("refunds").$type<Record<string, { amount: number; over: boolean }>>().notNull().default({}),
+    /** By dispute id. `over`: it ended and no longer claims the payment. */
+    disputes: jsonb("disputes").$type<Record<string, { reason: string; over: boolean }>>().notNull().default({}),
+    /** What of the purchase was called back for all this, in its own unit (credits of a pack). */
+    calledBack: integer("called_back").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ name: "stripe_payments_pkey", columns: [t.accountId, t.paymentIntentId] })],
 );
 
 // ─── Billing: usage, pack credits, mail dedupe ────────────────────
@@ -1247,15 +1290,17 @@ export const creditLedger = pgTable(
       .notNull()
       .references(() => organisations.id, { onDelete: "cascade" }),
     delta: integer("delta").notNull(),
-    /** purchase | consume | release | refund | dispute | admin */
+    /** purchase | consume | release | refund | refund_failed | dispute | dispute_ended | admin */
     reason: varchar("reason", { length: 24 }).notNull(),
     reservationId: uuid("reservation_id").references(() => reservations.id, {
       onDelete: "set null",
     }),
-    /** Checkout session, charge or dispute id. */
+    /** Checkout session id of a purchase. */
     stripeRef: varchar("stripe_ref", { length: 255 }),
     stripePaymentIntent: varchar("stripe_payment_intent", { length: 255 }),
     balanceAfter: integer("balance_after").notNull(),
+    /** Credits this refund or dispute should have taken and did not find yet. */
+    missing: integer("missing").notNull().default(0),
     note: text("note"),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

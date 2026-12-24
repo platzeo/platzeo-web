@@ -213,7 +213,7 @@ export function OrganisationDetail({
                   <span className="min-w-0 break-words">
                     {row.delta === 0 && (row.reason === "refund" || row.reason === "dispute")
                       ? ledgerReasonLabel(row.reason, 0)
-                      : (LEDGER_REASON[row.reason] ?? row.reason)}
+                      : (LEDGER_REASON[row.reason] ?? ledgerReasonLabel(row.reason, row.delta))}
                     {row.note && `: ${row.note}`}
                     <span className="text-[var(--color-on-surface-variant)]"> · Stand {row.balanceAfter}</span>
                   </span>

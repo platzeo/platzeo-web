@@ -86,7 +86,7 @@ export async function PUT(request: Request) {
       throw new BillingError("invalid_input", "keepRestaurantIds muss eine Liste sein.");
     }
     const before = await keepChoiceOf(auth.orgId);
-    const keep = await setDowngradeKeepChoice(auth.orgId, body.keepRestaurantIds, { requirePending: true });
+    const keep = await setDowngradeKeepChoice(auth.orgId, body.keepRestaurantIds);
     await recordKeepChoice(auth.ctx, auth.orgId, before, keep);
     return Response.json({ keepRestaurantIds: keep });
   } catch (err) {

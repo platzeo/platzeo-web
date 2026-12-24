@@ -31,7 +31,9 @@ import {
   LIVE_SUBSCRIPTION_STATUSES,
   resolveBillingState,
   type BillingState,
+  type DbOrTx,
   type OrganisationRow,
+  type Tx,
 } from "./state";
 import { priceIdFor } from "./stripe-prices";
 import {
@@ -48,9 +50,11 @@ import { foundingPartnerCouponId, subscriptionExtras, vatTaxRateId } from "./tax
 
 export { BillingError };
 
+const orgNotFound = () => new BillingError("org_not_found", "Organisation nicht gefunden.", 404);
+
 async function loadOrg(orgId: string): Promise<OrganisationRow> {
   const [org] = await db.select().from(organisations).where(eq(organisations.id, orgId)).limit(1);
-  if (!org) throw new BillingError("org_not_found", "Organisation nicht gefunden.", 404);
+  if (!org) throw orgNotFound();
   return org;
 }
 
@@ -84,6 +88,8 @@ export async function syncSubscription(
   subscription: Stripe.Subscription,
   /** Stripe's time of the response, when the subscription came out of a list. */
   at: Date | null = responseTime(subscription),
+  /** The restaurants to keep when this schedules a downgrade (`changePlan`). */
+  keepRestaurantIds?: unknown,
 ): Promise<SubscriptionSnapshot> {
   const snap = snapshotOf(subscription);
   const effects: BillingEffect[] = await db.transaction(async (tx) => {
@@ -93,6 +99,9 @@ export async function syncSubscription(
       at,
       source: "sync",
     });
+    // In the same transaction, so the cron cannot apply the downgrade
+    // without the choice.
+    if (keepRestaurantIds !== undefined) await storeKeepChoice(tx, orgId, keepRestaurantIds);
     return result.effects;
   });
   await Promise.allSettled(effects.map(runEffect));
@@ -484,9 +493,12 @@ export async function changePlan(
         // applies from the next invoice.
         { proration_behavior: "none" }),
   });
-  await syncSubscription(org.id, updated);
-
-  if (cmp < 0) await setDowngradeKeepChoice(org.id, args.keepRestaurantIds);
+  await syncSubscription(
+    org.id,
+    updated,
+    responseTime(updated),
+    cmp < 0 ? (args.keepRestaurantIds ?? []) : undefined,
+  );
   const after = await loadOrg(org.id);
   return {
     kind: cmp > 0 ? "upgrade" : cmp < 0 ? "downgrade" : "same",
@@ -496,28 +508,37 @@ export async function changePlan(
 }
 
 /**
- * Which restaurants stay online when the pending downgrade takes effect.
- * Ids that do not belong to the organisation are dropped; without a choice
- * the oldest restaurants stay.
+ * Which restaurants stay online when the pending downgrade takes effect, as
+ * the owner asks for it. Refused unless a downgrade is pending. Ids that do
+ * not belong to the organisation are dropped; without a choice the oldest
+ * restaurants stay.
  */
-export async function setDowngradeKeepChoice(
-  orgId: string,
-  ids: unknown,
-  /** The owner's own request: refused unless a downgrade is pending. */
-  opts: { requirePending?: boolean } = {},
-): Promise<string[]> {
-  const org = await loadOrg(orgId);
-  // Without a pending downgrade there is nothing to choose for. A stored
-  // choice would sit there until some later downgrade and be applied to it.
-  if (opts.requirePending && !resolveBillingState(org).pendingPlan) {
+export async function setDowngradeKeepChoice(orgId: string, ids: unknown): Promise<string[]> {
+  const keep = await db.transaction((tx) => storeKeepChoice(tx, orgId, ids));
+  if (!keep) {
     throw new BillingError(
       "no_pending_downgrade",
       "Es ist kein Tarifwechsel vorgemerkt. Die Auswahl der Restaurants gehört zum Wechsel in einen kleineren Tarif.",
       409,
     );
   }
-  const keep = await keepChoiceFor(orgId, ids, isPlanId(org.pendingPlan) ? org.pendingPlan : null);
-  await db
+  return keep;
+}
+
+/**
+ * Store the choice. `null`: no downgrade is pending, so nothing is stored; it
+ * would sit there until some later downgrade and be applied to that one.
+ */
+async function storeKeepChoice(tx: Tx, orgId: string, ids: unknown): Promise<string[] | null> {
+  // Locked before it is read: the cron or the webhook may be applying the
+  // downgrade right now.
+  const [org] = await tx.select().from(organisations).where(eq(organisations.id, orgId)).for("update");
+  if (!org) throw orgNotFound();
+  // The stored plan: a downgrade that is due counts until it is applied, and
+  // applying it reads the choice.
+  if (!isPlanId(org.pendingPlan)) return null;
+  const keep = await keepChoiceFor(orgId, ids, org.pendingPlan, tx);
+  await tx
     .update(organisations)
     .set({ pendingKeepRestaurants: keep.length > 0 ? keep : null, updatedAt: new Date() })
     .where(eq(organisations.id, orgId));
@@ -530,11 +551,16 @@ export async function setDowngradeKeepChoice(
  * refused: the surplus would silently go offline with the downgrade, and
  * which ones would depend on the order of the list.
  */
-async function keepChoiceFor(orgId: string, ids: unknown, plan: PlanId | null): Promise<string[]> {
+async function keepChoiceFor(
+  orgId: string,
+  ids: unknown,
+  plan: PlanId | null,
+  conn: DbOrTx = db,
+): Promise<string[]> {
   const wanted = Array.isArray(ids) ? ids.filter((v): v is string => typeof v === "string") : [];
   const own = new Set(
     (
-      await db
+      await conn
         .select({ id: restaurants.id })
         .from(restaurants)
         .where(and(eq(restaurants.orgId, orgId), countsAgainstPlan))

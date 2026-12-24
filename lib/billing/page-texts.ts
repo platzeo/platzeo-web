@@ -467,6 +467,8 @@ const LEDGER_REASONS: Record<string, string> = {
   release: "Gutschrift nach Stornierung",
   refund: "Erstattung",
   dispute: "Rückbuchung",
+  refund_failed: "Die Erstattung wurde nicht ausgeführt, die Reservierungen sind wieder gutgeschrieben.",
+  dispute_ended: "Die Anfechtung der Zahlung ist beendet, die Reservierungen sind wieder gutgeschrieben.",
   admin: "Anpassung durch Platzeo",
 };
 

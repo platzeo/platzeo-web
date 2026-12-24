@@ -913,4 +913,15 @@ describe("customer events", () => {
     await deliver(event("customer.deleted", { id: org.stripeCustomerId, object: "customer", deleted: true }));
     expect((await orgRow(org.id)).stripeCustomerId).toBeNull();
   });
+
+  it("keeps the newest billing address when an older change arrives late", async () => {
+    const org = await createOrg();
+    const address = (name: string) => `${name}-${stripeId("x")}@platzeo-test.example`.toLowerCase();
+    const [older, newer] = [address("alt"), address("neu")];
+    const changed = (email: string, created: number) =>
+      event("customer.updated", { id: org.stripeCustomerId, object: "customer", email }, { created });
+    await deliver(changed(newer, unix()));
+    await deliver(changed(older, unix() - 60));
+    expect((await orgRow(org.id)).billingEmail).toBe(newer);
+  });
 });

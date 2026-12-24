@@ -184,6 +184,8 @@ export function charge(opts: {
   paymentIntent: string | null;
   amount: number;
   amountRefunded: number;
+  /** Copied from the payment intent; our pack checkout sets `kind: "pack"`. */
+  metadata?: Record<string, string>;
 }): Stripe.Charge {
   return {
     id: opts.id ?? stripeId("ch"),
@@ -193,17 +195,39 @@ export function charge(opts: {
     currency: "eur",
     payment_intent: opts.paymentIntent,
     refunded: opts.amountRefunded >= opts.amount,
-    metadata: {},
+    metadata: opts.metadata ?? {},
     livemode: false,
   } as unknown as Stripe.Charge;
 }
 
-/** A dispute as `charge.dispute.created` carries it. */
+/** One refund as `refund.*` carries it. */
+export function refund(opts: {
+  id?: string;
+  paymentIntent: string | null;
+  charge?: string;
+  amount: number;
+  status?: "pending" | "succeeded" | "failed" | "canceled";
+}): Stripe.Refund {
+  return {
+    id: opts.id ?? stripeId("re"),
+    object: "refund",
+    amount: opts.amount,
+    charge: opts.charge ?? stripeId("ch"),
+    currency: "eur",
+    metadata: {},
+    payment_intent: opts.paymentIntent,
+    reason: null,
+    status: opts.status ?? "succeeded",
+  } as unknown as Stripe.Refund;
+}
+
+/** A dispute as `charge.dispute.*` carries it. */
 export function dispute(opts: {
   id?: string;
   paymentIntent: string | null;
   charge?: string;
   amount: number;
+  status?: Stripe.Dispute.Status;
 }): Stripe.Dispute {
   return {
     id: opts.id ?? stripeId("dp"),
@@ -213,7 +237,7 @@ export function dispute(opts: {
     charge: opts.charge ?? stripeId("ch"),
     payment_intent: opts.paymentIntent,
     reason: "fraudulent",
-    status: "needs_response",
+    status: opts.status ?? "needs_response",
     livemode: false,
   } as unknown as Stripe.Dispute;
 }
@@ -222,6 +246,8 @@ export interface EventOptions {
   id?: string;
   /** `event.created`: a Date or Unix seconds. Default: now. */
   created?: Date | number;
+  /** The connected account the event happened on; left out for our own account. */
+  account?: string;
 }
 
 /** Wrap an object into an event of `type`. */
@@ -231,6 +257,7 @@ export function event(type: string, object: unknown, opts: EventOptions = {}): S
   return {
     id: opts.id ?? stripeId("evt"),
     object: "event",
+    ...(opts.account ? { account: opts.account } : {}),
     api_version: "2026-03-25.dahlia",
     created,
     data: { object },

@@ -25,6 +25,7 @@ import {
   restaurants,
 } from "@/lib/db/schema";
 import { BookingConflictError, slotInstant, timeToMinutes } from "@/lib/availability";
+import { payOffMissing } from "./credits";
 import { QUOTA_WARNING_SHARE } from "./plans";
 import { resolveBillingState, type BillingState, type DbOrTx, type Tx } from "./state";
 import { billingPeriodFor } from "./time";
@@ -173,6 +174,8 @@ async function takePackCredit(tx: Tx, orgId: string, reservationId: string): Pro
     reason: "consume",
     reservationId,
     balanceAfter: org.balance,
+    // Under the lock, not at the start of the booking: payOffMissing compares it.
+    createdAt: sql`clock_timestamp()`,
   });
   return true;
 }
@@ -293,7 +296,7 @@ export async function consumeReservationQuota(
  * Does nothing when the reservation was never counted, was already released,
  * or has already started (no-shows and late cancellations count). A plan or
  * grace unit only goes back while its month is still running; a pack credit
- * always returns to the balance.
+ * always returns to the balance, unless its pack was refunded in the meantime.
  *
  * Returns true when a unit was given back.
  */
@@ -367,7 +370,9 @@ export async function releaseReservationQuota(
         reason: "release",
         reservationId,
         balanceAfter: org.balance,
+        createdAt: sql`clock_timestamp()`,
       });
+      await payOffMissing(tx, orgId, reservationId);
     }
   }
   return true;

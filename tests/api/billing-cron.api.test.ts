@@ -243,6 +243,8 @@ describe("nightly", () => {
     const now = new Date();
     await db.insert(schema.stripeEvents).values([
       { id: "evt_old", type: "invoice.paid", receivedAt: at(now, -91 * DAY_MS) },
+      // Nobody has looked at it yet, and its payload is the only copy.
+      { id: "evt_failed", type: "invoice.paid", status: "failed", receivedAt: at(now, -91 * DAY_MS) },
       { id: "evt_recent", type: "invoice.paid", receivedAt: at(now, -89 * DAY_MS) },
     ]);
     const clean = await createOrg();
@@ -251,7 +253,7 @@ describe("nightly", () => {
 
     const report = await billing.cron.runBillingNightly(now, null);
     expect(report.eventsPruned).toBe(1);
-    expect((await db.select().from(schema.stripeEvents)).map((e) => e.id)).toEqual(["evt_recent"]);
+    expect((await db.select().from(schema.stripeEvents)).map((e) => e.id).sort()).toEqual(["evt_failed", "evt_recent"]);
     expect(report.ledgerMismatches).toEqual([{ orgId: broken.id, balance: 7, ledger: 0 }]);
     expect(report.ledgerMismatches.some((m) => m.orgId === clean.id)).toBe(false);
     expect(report.reconciled).toBeNull();

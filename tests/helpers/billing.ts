@@ -16,7 +16,7 @@ import { and, eq } from "drizzle-orm";
 import { afterAll } from "vitest";
 import { MAILPIT_SMTP_HOST, MAILPIT_SMTP_PORT } from "../../scripts/test-env.mjs";
 import { TEST_WEBHOOK_SECRET, signedRequest } from "../fixtures/stripe/events";
-import { db, schema } from "./db";
+import { db, schema, sql } from "./db";
 import { TEST_DATABASE_URL, TEST_DB_NAME, TEST_MAIL_DOMAIN, TEST_ORIGIN, uniqueEmail } from "./env";
 import { createBookableRestaurant, createUser, type BookableRestaurant, type TestUser } from "./fixtures";
 import type Stripe from "stripe";
@@ -191,6 +191,14 @@ export async function notificationsOf(orgId: string) {
     .select()
     .from(schema.billingNotifications)
     .where(eq(schema.billingNotifications.orgId, orgId));
+}
+
+/** Connections of the test database that wait for a lock right now. */
+export async function lockWaiters(): Promise<number> {
+  const [row] = await sql<{ n: number }[]>`
+    select count(*)::int as n from pg_stat_activity
+    where datname = current_database() and wait_event_type = 'Lock'`;
+  return row.n;
 }
 
 export interface Delivery {

@@ -9,10 +9,10 @@
  *
  * Hourly: trial reminders, trial expiry, payment reminders and the day-14
  * pause, usage mails (safety net for the inline check), due downgrades, ended
- * add-ons. Nightly: reconcile with Stripe (only with a key), ledger check,
- * pruning of the event log.
+ * add-ons, refunds and disputes that found no purchase. Nightly: reconcile
+ * with Stripe (only with a key), ledger check, pruning of the event log.
  */
-import { and, eq, gt, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
 import type Stripe from "stripe";
 import { db } from "@/lib/db";
 import { billingPeriods, organisations, stripeEvents } from "@/lib/db/schema";
@@ -37,7 +37,7 @@ import { resolveBillingState } from "./state";
 import { logStatusChange, organisationStatusChange } from "./status-log";
 import { downgradeAppliedEffect } from "./subscription";
 import { addDays, berlinDate, berlinDaysBetween, billingPeriodFor, formatBerlinDate } from "./time";
-import { runEffect } from "./webhook";
+import { recheckWaitingEvents, runEffect } from "./webhook";
 import { removeUnconfirmedSignups } from "@/lib/organisation/unconfirmed-signups";
 
 const DAY_MS = 86_400_000;
@@ -50,6 +50,8 @@ export interface BillingCronReport {
   quotaMails: number;
   downgradesApplied: number;
   addonsEnded: number;
+  /** Refunds and disputes that found no purchase in a day, now on the platform's billing page. */
+  unmatchedPayments: number;
 }
 
 const sent = (result: string) => (result === "sent" ? 1 : 0);
@@ -321,6 +323,7 @@ export async function runBillingCron(now: Date = new Date()): Promise<BillingCro
   const quota = await quotaMails(now);
   const downgradesApplied = await applyDowngrades(now);
   const addonsEnded = await endAddons(now);
+  const unmatchedPayments = await recheckWaitingEvents(now);
   return {
     trialReminders: trialRemindersSent,
     trialsExpired,
@@ -329,6 +332,7 @@ export async function runBillingCron(now: Date = new Date()): Promise<BillingCro
     quotaMails: quota,
     downgradesApplied,
     addonsEnded,
+    unmatchedPayments,
   };
 }
 
@@ -342,7 +346,7 @@ export interface BillingNightlyReport {
   unconfirmedSignupsRemoved: number;
 }
 
-/** Stripe events are kept this long. */
+/** Stripe events are kept this long, unresolved ones until somebody has dealt with them. */
 export const STRIPE_EVENT_RETENTION_DAYS = 90;
 
 /**
@@ -355,7 +359,13 @@ export async function runBillingNightly(
 ): Promise<BillingNightlyReport> {
   const pruned = await db
     .delete(stripeEvents)
-    .where(lt(stripeEvents.receivedAt, addDays(now, -STRIPE_EVENT_RETENTION_DAYS)))
+    .where(
+      and(
+        lt(stripeEvents.receivedAt, addDays(now, -STRIPE_EVENT_RETENTION_DAYS)),
+        // Not dealt with yet, and the row has the only copy of the payload.
+        notInArray(stripeEvents.status, ["waiting", "failed"]),
+      ),
+    )
     .returning({ id: stripeEvents.id });
 
   const ledgerMismatches = await findLedgerMismatches();

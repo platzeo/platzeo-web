@@ -6,9 +6,9 @@
  * - No secret, no processing. An empty or malformed `STRIPE_WEBHOOK_SECRET`
  *   answers 503; the SDK would otherwise accept a signature made with an empty
  *   key.
- * - Idempotent: `stripe_events` holds one row per event id. A second delivery
- *   of a processed event answers 200 and changes nothing. Two simultaneous
- *   deliveries serialise on that row.
+ * - Idempotent: `stripe_events` holds one row per account and event id. A
+ *   second delivery of a processed event answers 200 and changes nothing. Two
+ *   simultaneous deliveries serialise on that row (stripe-events.ts).
  * - Out-of-order safe: handlers work from the event payload and compare
  *   `event.created` with the newest event applied per object
  *   (`stripe_objects`, see subscription.ts). They never call Stripe.
@@ -16,6 +16,10 @@
  *   be ordered by time; ties are broken by event kind (created < updated <
  *   deleted). The nightly reconcile job re-reads every live subscription from
  *   Stripe and corrects anything this leaves behind.
+ * - Payments of packs end the same in every order: a refund or dispute that
+ *   comes before its purchase waits for it (packs.ts, stripe-payments.ts).
+ * - Events of a connected account never reach the handlers for our own
+ *   subscriptions and packs.
  * - Never a 500 for an event it does not understand: unknown types are
  *   recorded as `ignored`. An event a retry cannot fix (unknown organisation,
  *   unknown price) is recorded as `failed` with its error and payload and
@@ -26,23 +30,35 @@ import { and, eq, sql } from "drizzle-orm";
 import Stripe from "stripe";
 import { db } from "@/lib/db";
 import {
-  creditLedger,
   organisations,
   restaurants,
   stripeEvents,
   stripeObjects,
 } from "@/lib/db/schema";
-import { recordBillingStateChanged, recordPackCredits } from "@/lib/events/billing";
-import { changeCredits, findPackPurchase } from "./credits";
+import { recordBillingStateChanged } from "@/lib/events/billing";
+import { PermanentBillingError } from "./errors";
 import { sendBillingMail, sendPlatformAlert } from "./notify";
-import { PAST_DUE_GRACE_DAYS, RESERVATION_PACK } from "./plans";
+import { handleDispute, handleDisputeStatus, handlePackPurchase, handleRefund, handleRefundStatus } from "./packs";
+import { PAST_DUE_GRACE_DAYS } from "./plans";
 import type { Tx } from "./state";
 import { logStatusChange, organisationStatusChange } from "./status-log";
 import {
-  PermanentBillingError,
+  PLATFORM_ACCOUNT,
+  accountOf,
+  claimNewest,
+  done,
+  errorMessage,
+  ignored,
+  overdueWaitingEvents,
+  runStripeEvent,
+  type EventOutcome,
+  type Handled,
+} from "./stripe-events";
+import {
   applySubscriptionSnapshot,
   findOrgForSubscription,
   isUuid,
+  platformObject,
   snapshotOf,
   type BillingEffect,
 } from "./subscription";
@@ -65,27 +81,18 @@ export const STRIPE_WEBHOOK_EVENTS = [
   "invoice.payment_failed",
   "invoice.payment_action_required",
   "charge.refunded",
+  "refund.created",
+  "refund.updated",
+  "refund.failed",
   "charge.dispute.created",
+  "charge.dispute.updated",
+  "charge.dispute.closed",
   "customer.updated",
   "customer.deleted",
 ] as const;
 
 /** How often an unexpected failure is answered with 500 before giving up on retries. */
 const MAX_RETRY_ATTEMPTS = 3;
-
-interface Handled {
-  /** False: nothing to do for this event (recorded as `ignored`). */
-  handled: boolean;
-  note?: string;
-  effects: BillingEffect[];
-}
-
-const ignored = (note: string): Handled => ({ handled: false, note, effects: [] });
-const done = (effects: BillingEffect[] = [], note?: string): Handled => ({
-  handled: true,
-  note,
-  effects,
-});
 
 export function webhookSecret(): string | null {
   const secret = (process.env.STRIPE_WEBHOOK_SECRET ?? "").trim();
@@ -123,84 +130,17 @@ function normaliseSecret(secret: string | null): string | null {
   return s.startsWith("whsec_") && s.length >= 12 ? s : null;
 }
 
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
 /**
  * Process a verified event. Also the entry point for replaying a `failed`
  * event from its stored payload (`replayStripeEvent`).
  */
-export async function processStripeEvent(event: Stripe.Event): Promise<WebhookResponse> {
-  const created = new Date(event.created * 1000);
-  const objectId = (event.data.object as { id?: string }).id ?? null;
-
-  type Outcome =
-    | { kind: "duplicate" }
-    | { kind: "ok"; status: "processed" | "ignored"; effects: BillingEffect[] }
-    | { kind: "failed"; permanent: boolean; attempts: number; message: string };
-
-  let outcome: Outcome;
+export async function processStripeEvent(
+  event: Stripe.Event,
+  opts: { recheck?: boolean } = {},
+): Promise<WebhookResponse> {
+  let outcome: EventOutcome;
   try {
-    outcome = await db.transaction(async (tx): Promise<Outcome> => {
-      // The upsert takes the row lock: a concurrent delivery of the same
-      // event waits here and then sees the first one's result.
-      const [row] = await tx
-        .insert(stripeEvents)
-        .values({
-          id: event.id,
-          type: event.type,
-          created,
-          objectId: objectId ? objectId.slice(0, 255) : null,
-          status: "processing",
-          attempts: 1,
-        })
-        .onConflictDoUpdate({
-          target: stripeEvents.id,
-          set: { attempts: sql`${stripeEvents.attempts} + 1` },
-        })
-        .returning({
-          status: stripeEvents.status,
-          attempts: stripeEvents.attempts,
-          inserted: sql<boolean>`(xmax = 0)`,
-        });
-      if (!row.inserted && (row.status === "processed" || row.status === "ignored")) {
-        return { kind: "duplicate" };
-      }
-
-      try {
-        // Savepoint: a failing handler rolls back its own writes, the log row stays.
-        const result = await tx.transaction((sp) => dispatch(sp, event, created));
-        const status = result.handled ? "processed" : "ignored";
-        await tx
-          .update(stripeEvents)
-          .set({
-            status,
-            error: result.note ?? null,
-            processedAt: new Date(),
-            payload: null,
-          })
-          .where(eq(stripeEvents.id, event.id));
-        return { kind: "ok", status, effects: result.effects };
-      } catch (err) {
-        const message = errorMessage(err);
-        await tx
-          .update(stripeEvents)
-          .set({
-            status: "failed",
-            error: message.slice(0, 2000),
-            processedAt: new Date(),
-            payload: event as unknown as Record<string, unknown>,
-          })
-          .where(eq(stripeEvents.id, event.id));
-        return {
-          kind: "failed",
-          permanent: err instanceof PermanentBillingError,
-          attempts: row.attempts,
-          message,
-        };
-      }
-    });
+    outcome = await runStripeEvent(event, (tx) => dispatch(tx, event, new Date(event.created * 1000)), opts);
   } catch (err) {
     // The log itself could not be written (database down). Stripe retries.
     console.error(`[billing] webhook ${event.type} (${event.id}) could not be recorded:`, errorMessage(err));
@@ -231,7 +171,7 @@ export async function processStripeEvent(event: Stripe.Event): Promise<WebhookRe
   await Promise.allSettled(outcome.effects.map(runEffect));
   return {
     status: 200,
-    body: outcome.status === "ignored" ? { received: true, ignored: true } : { received: true },
+    body: outcome.status === "processed" ? { received: true } : { received: true, [outcome.status]: true },
   };
 }
 
@@ -262,9 +202,24 @@ export async function replayStripeEvent(eventId: string): Promise<WebhookRespons
   return processStripeEvent(row.payload as Stripe.Event);
 }
 
+/**
+ * Look again at the refunds and disputes that have waited a day for their
+ * purchase. One that still finds none is recorded as `failed`, which puts it
+ * on the platform's billing page. Answers how many that were.
+ */
+export async function recheckWaitingEvents(now: Date): Promise<number> {
+  let failed = 0;
+  for (const event of await overdueWaitingEvents(now)) {
+    const result = await processStripeEvent(event, { recheck: true });
+    if (result.body.failed) failed += 1;
+  }
+  return failed;
+}
+
 // ── Dispatch ─────────────────────────────────────────────────────────
 
 async function dispatch(tx: Tx, event: Stripe.Event, at: Date): Promise<Handled> {
+  if (accountOf(event) !== PLATFORM_ACCOUNT) return ignored("event of a connected account");
   switch (event.type) {
     case "checkout.session.completed":
     case "checkout.session.async_payment_succeeded":
@@ -284,11 +239,18 @@ async function dispatch(tx: Tx, event: Stripe.Event, at: Date): Promise<Handled>
 
     case "charge.refunded":
       return handleRefund(tx, event.data.object as Stripe.Charge);
+    case "refund.created":
+    case "refund.updated":
+    case "refund.failed":
+      return handleRefundStatus(tx, event.data.object as Stripe.Refund);
     case "charge.dispute.created":
       return handleDispute(tx, event.data.object as Stripe.Dispute);
+    case "charge.dispute.updated":
+    case "charge.dispute.closed":
+      return handleDisputeStatus(tx, event.data.object as Stripe.Dispute);
 
     case "customer.updated":
-      return handleCustomerUpdated(tx, event.data.object as Stripe.Customer);
+      return handleCustomerUpdated(tx, event.data.object as Stripe.Customer, at);
     case "customer.deleted":
       return handleCustomerDeleted(tx, event.data.object as { id: string });
 
@@ -323,6 +285,8 @@ async function handleCheckoutSession(tx: Tx, session: Stripe.Checkout.Session): 
     return ignored(`checkout session in mode ${session.mode} without a known purpose`);
   }
   const orgId = await orgIdOfSession(tx, session);
+  if (session.mode !== "subscription") return handlePackPurchase(tx, session, orgId);
+
   const [org] = await tx
     .select()
     .from(organisations)
@@ -330,88 +294,37 @@ async function handleCheckoutSession(tx: Tx, session: Stripe.Checkout.Session): 
     .for("update");
   if (!org) throw new PermanentBillingError(`organisation ${orgId} of checkout session ${session.id} not found`);
   const paid = session.payment_status === "paid" || session.payment_status === "no_payment_required";
-
-  if (session.mode === "subscription") {
-    if (!paid) return ignored("subscription checkout not paid yet");
-    // The session only links customer and subscription. Plan, status and
-    // add-on come from the subscription events, read from the purchased
-    // prices, never from session metadata.
-    const customerId = idOf(session.customer);
-    const subscriptionId = idOf(session.subscription);
-    const set: Partial<typeof organisations.$inferInsert> = {};
-    if (customerId && !org.stripeCustomerId) set.stripeCustomerId = customerId;
-    const hasLive =
-      !!org.stripeSubscriptionId &&
-      ["active", "trialing", "past_due", "unpaid", "paused"].includes(org.stripeSubscriptionStatus ?? "");
-    if (subscriptionId && !hasLive && org.stripeSubscriptionId !== subscriptionId) {
-      const [known] = await tx
-        .select({ id: stripeObjects.objectId })
-        .from(stripeObjects)
-        .where(eq(stripeObjects.objectId, subscriptionId))
-        .limit(1);
-      if (!known) {
-        // Remember the id so the subscription events (and the reconcile job)
-        // find the organisation even without metadata. Not live until then.
-        set.stripeSubscriptionId = subscriptionId;
-        set.stripeSubscriptionStatus = "incomplete";
-      }
+  if (!paid) return ignored("subscription checkout not paid yet");
+  // The session only links customer and subscription. Plan, status and
+  // add-on come from the subscription events, read from the purchased
+  // prices, never from session metadata.
+  const customerId = idOf(session.customer);
+  const subscriptionId = idOf(session.subscription);
+  const set: Partial<typeof organisations.$inferInsert> = {};
+  if (customerId && !org.stripeCustomerId) set.stripeCustomerId = customerId;
+  const hasLive =
+    !!org.stripeSubscriptionId &&
+    ["active", "trialing", "past_due", "unpaid", "paused"].includes(org.stripeSubscriptionStatus ?? "");
+  if (subscriptionId && !hasLive && org.stripeSubscriptionId !== subscriptionId) {
+    const [known] = await tx
+      .select({ id: stripeObjects.objectId })
+      .from(stripeObjects)
+      .where(platformObject(subscriptionId))
+      .limit(1);
+    if (!known) {
+      // Remember the id so the subscription events (and the reconcile job)
+      // find the organisation even without metadata. Not live until then.
+      set.stripeSubscriptionId = subscriptionId;
+      set.stripeSubscriptionStatus = "incomplete";
     }
-    if (Object.keys(set).length > 0) {
-      await tx
-        .update(organisations)
-        .set({ ...set, updatedAt: new Date() })
-        .where(eq(organisations.id, org.id));
-    }
-    return done([], "customer and subscription linked");
   }
-
-  // One-time payment for reservation packs.
-  if (!paid) return ignored("pack payment pending (asynchronous payment method)");
-  let quantity = Number.parseInt(session.metadata?.quantity ?? "1", 10);
-  if (!Number.isInteger(quantity) || quantity < 1) quantity = 1;
-  quantity = Math.min(quantity, RESERVATION_PACK.maxQuantity);
-  if (typeof session.amount_subtotal === "number") {
-    // Never credit more packs than were paid for.
-    quantity = Math.min(quantity, Math.floor(session.amount_subtotal / RESERVATION_PACK.priceCents));
-  }
-  if (quantity < 1) return ignored("pack payment below the price of one pack");
-
-  const credits = quantity * RESERVATION_PACK.size;
-  const change = await changeCredits(tx, {
-    orgId: org.id,
-    delta: credits,
-    reason: "purchase",
-    stripeRef: session.id,
-    stripePaymentIntent: idOf(session.payment_intent),
-    note: `${quantity} × ${RESERVATION_PACK.name}`,
-  });
-  if (!change.applied) return done([], "pack already credited");
-  await recordPackCredits(
-    { system: "stripe" },
-    {
-      action: "billing.pack.purchased",
-      orgId: org.id,
-      orgName: org.name,
-      before: change.balance - change.delta,
-      after: change.balance,
-      summary: `Reservierungspaket gekauft: ${credits} Reservierungen gutgeschrieben`,
-    },
-    tx,
-  );
-  if (!org.stripeCustomerId && idOf(session.customer)) {
+  if (Object.keys(set).length > 0) {
     await tx
       .update(organisations)
-      .set({ stripeCustomerId: idOf(session.customer) })
+      .set({ ...set, updatedAt: new Date() })
       .where(eq(organisations.id, org.id));
   }
-  return done([
-    {
-      orgId: org.id,
-      kind: "pack_purchased",
-      key: session.id,
-      ctx: { count: credits, credits: change.balance },
-    },
-  ]);
+  return done([], "customer and subscription linked");
 }
 
 // ── Subscription ─────────────────────────────────────────────────────
@@ -478,11 +391,12 @@ async function handleInvoice(
     const [seen] = await tx
       .select()
       .from(stripeObjects)
-      .where(eq(stripeObjects.objectId, invoice.id))
+      .where(platformObject(invoice.id))
       .for("update");
     if (seen?.ended) return ignored("invoice already paid");
     if (seen && at.getTime() < seen.lastEventCreated.getTime()) return ignored("older invoice event");
     const values = {
+      accountId: PLATFORM_ACCOUNT,
       objectId: invoice.id,
       kind: "invoice",
       orgId: org.id,
@@ -494,7 +408,10 @@ async function handleInvoice(
     await tx
       .insert(stripeObjects)
       .values(values)
-      .onConflictDoUpdate({ target: stripeObjects.objectId, set: { ...values, updatedAt: new Date() } });
+      .onConflictDoUpdate({
+        target: [stripeObjects.accountId, stripeObjects.objectId],
+        set: { ...values, updatedAt: new Date() },
+      });
   }
 
   if (type === "invoice.payment_action_required") {
@@ -578,146 +495,26 @@ async function handleInvoice(
   ]);
 }
 
-// ── Refunds and disputes of pack payments (decision B6) ──────────────
-
-/** Credits a refund of `amountRefunded` (cumulative, in cents) should have taken back in total. */
-function creditsForRefund(purchased: number, amount: number, amountRefunded: number): number {
-  if (amount <= 0) return 0;
-  return Math.min(purchased, Math.floor((purchased * amountRefunded) / amount));
-}
-
-/** What earlier refund events for this payment were meant to take back (not what the balance allowed). */
-async function intendedTakenBack(
-  tx: Tx,
-  paymentIntentId: string,
-  purchased: number,
-  amount: number,
-): Promise<{ byRefunds: number; disputed: boolean }> {
-  const rows = await tx
-    .select({ reason: creditLedger.reason, stripeRef: creditLedger.stripeRef })
-    .from(creditLedger)
-    .where(
-      and(
-        eq(creditLedger.stripePaymentIntent, paymentIntentId),
-        sql`${creditLedger.reason} IN ('refund', 'dispute')`,
-      ),
-    );
-  let maxRefunded = 0;
-  let disputed = false;
-  for (const r of rows) {
-    if (r.reason === "dispute") disputed = true;
-    const cents = Number.parseInt((r.stripeRef ?? "").split(":")[1] ?? "", 10);
-    if (r.reason === "refund" && Number.isFinite(cents)) maxRefunded = Math.max(maxRefunded, cents);
-  }
-  return { byRefunds: creditsForRefund(purchased, amount, maxRefunded), disputed };
-}
-
-async function handleRefund(tx: Tx, charge: Stripe.Charge): Promise<Handled> {
-  const paymentIntentId = idOf(charge.payment_intent);
-  if (!paymentIntentId) return ignored("refund of a charge without a payment intent");
-  const purchase = await findPackPurchase(tx, paymentIntentId);
-  if (!purchase) return ignored("refund of a payment that bought no pack");
-
-  const before = await intendedTakenBack(tx, paymentIntentId, purchase.delta, charge.amount);
-  if (before.disputed) return done([], "credits already removed by a dispute");
-  const target = creditsForRefund(purchase.delta, charge.amount, charge.amount_refunded);
-  const remove = target - before.byRefunds;
-  if (remove <= 0) return done([], "no further credits to remove");
-  const taken = await changeCredits(tx, {
-    orgId: purchase.orgId,
-    delta: -remove,
-    reason: "refund",
-    // Cumulative amount in the reference: a replay is a no-op, a second
-    // partial refund is a new row.
-    stripeRef: `${charge.id}:${charge.amount_refunded}`,
-    stripePaymentIntent: paymentIntentId,
-    note: `Erstattung ${charge.amount_refunded} von ${charge.amount} ${charge.currency}`,
-  });
-  if (taken.applied) {
-    await recordPackCredits(
-      { system: "stripe" },
-      {
-        action: "billing.credits.changed",
-        orgId: purchase.orgId,
-        before: taken.balance - taken.delta,
-        after: taken.balance,
-        summary: "Paketguthaben verringert: Zahlung erstattet",
-      },
-      tx,
-    );
-  }
-  return done();
-}
-
-async function handleDispute(tx: Tx, dispute: Stripe.Dispute): Promise<Handled> {
-  const paymentIntentId = idOf(dispute.payment_intent);
-  const purchase = paymentIntentId ? await findPackPurchase(tx, paymentIntentId) : null;
-  if (!purchase || !paymentIntentId) {
-    // Not a pack: a disputed subscription payment needs a human.
-    return {
-      handled: false,
-      note: "dispute of a payment that bought no pack; platform alerted",
-      effects: [
-        {
-          orgId: null,
-          kind: "alert_dispute",
-          key: dispute.id,
-          ctx: {
-            detail: `Dispute ${dispute.id}, Charge ${idOf(dispute.charge) ?? "unbekannt"}, ${dispute.amount} ${dispute.currency}, Grund: ${dispute.reason}.`,
-          },
-        },
-      ],
-    };
-  }
-  const [org] = await tx
-    .select({ name: organisations.name })
-    .from(organisations)
-    .where(eq(organisations.id, purchase.orgId))
-    .limit(1);
-  const before = await intendedTakenBack(tx, paymentIntentId, purchase.delta, dispute.amount);
-  const remove = before.disputed ? 0 : purchase.delta - before.byRefunds;
-  if (remove > 0) {
-    const taken = await changeCredits(tx, {
-      orgId: purchase.orgId,
-      delta: -remove,
-      reason: "dispute",
-      stripeRef: dispute.id,
-      stripePaymentIntent: paymentIntentId,
-      note: `Zahlung angefochten (${dispute.reason})`,
-    });
-    if (taken.applied) {
-      await recordPackCredits(
-        { system: "stripe" },
-        {
-          action: "billing.credits.changed",
-          orgId: purchase.orgId,
-          orgName: org?.name ?? null,
-          before: taken.balance - taken.delta,
-          after: taken.balance,
-          summary: "Paketguthaben verringert: Zahlung angefochten",
-        },
-        tx,
-      );
-    }
-  }
-  return done([
-    {
-      orgId: purchase.orgId,
-      kind: "alert_dispute",
-      key: dispute.id,
-      ctx: {
-        orgName: org?.name,
-        detail: `Dispute ${dispute.id} für einen Paketkauf, ${dispute.amount} ${dispute.currency}. ${remove} Reservierungen wurden aus dem Guthaben entfernt.`,
-      },
-    },
-  ]);
-}
-
 // ── Customer ─────────────────────────────────────────────────────────
 
-async function handleCustomerUpdated(tx: Tx, customer: Stripe.Customer): Promise<Handled> {
+async function handleCustomerUpdated(tx: Tx, customer: Stripe.Customer, at: Date): Promise<Handled> {
   const email = (customer.email ?? "").trim().toLowerCase();
   if (!email) return ignored("customer without an e-mail address");
+  const [org] = await tx
+    .select({ id: organisations.id })
+    .from(organisations)
+    .where(eq(organisations.stripeCustomerId, customer.id))
+    .limit(1);
+  if (!org) return ignored("unknown customer");
+  const newest = await claimNewest(tx, {
+    accountId: PLATFORM_ACCOUNT,
+    objectId: customer.id,
+    kind: "customer",
+    orgId: org.id,
+    at,
+    type: "customer.updated",
+  });
+  if (!newest) return ignored("older customer event");
   const rows = await tx
     .update(organisations)
     .set({ billingEmail: email, updatedAt: new Date() })

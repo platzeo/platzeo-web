@@ -2,17 +2,26 @@
  * Pack-credit ledger (decision B6). `organisations.pack_credits` is the
  * running balance; it only ever changes together with a `credit_ledger` row,
  * in one transaction. Consumption and release of single credits live in
- * quota.ts; purchases, refunds, disputes and manual adjustments are here.
+ * quota.ts; purchases, refunds and disputes in packs.ts; the ledger itself and
+ * manual adjustments are here.
  *
  * Every function expects the caller's transaction and locks the organisation
  * row itself.
  */
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { creditLedger, organisations } from "@/lib/db/schema";
 import type { DbOrTx, Tx } from "./state";
 
-export type CreditReason = "purchase" | "consume" | "release" | "refund" | "dispute" | "admin";
+export type CreditReason =
+  | "purchase"
+  | "consume"
+  | "release"
+  | "refund"
+  | "refund_failed"
+  | "dispute"
+  | "dispute_ended"
+  | "admin";
 
 async function lockBalance(tx: Tx, orgId: string): Promise<number | null> {
   const [org] = await tx
@@ -42,7 +51,7 @@ export interface CreditChange {
 /**
  * Change the balance by `delta` and write the ledger row. A negative delta
  * never takes the balance below zero; the row records what was actually
- * removed. With `stripeRef`, a second call for the same reason and reference
+ * removed, and for a refund or dispute how much was missing. With `stripeRef`, a second call for the same reason and reference
  * is a no-op, whatever the event log says.
  */
 export async function changeCredits(
@@ -77,10 +86,47 @@ export async function changeCredits(
     stripePaymentIntent: args.stripePaymentIntent ?? null,
     reservationId: args.reservationId ?? null,
     balanceAfter: next,
+    missing: args.reason === "refund" || args.reason === "dispute" ? delta - args.delta : 0,
     note: args.note ?? null,
     createdBy: args.createdBy ?? null,
+    // Not the start of the transaction: one event can write two rows, and the
+    // ledger is read in this order.
+    createdAt: sql`clock_timestamp()`,
   });
   return { applied: true, delta, balance: next };
+}
+
+/**
+ * A cancelled reservation has just returned its credit. If a refund or
+ * dispute came while the reservation held it and found too few credits, the
+ * returned one belongs to that: take it back again. The balance is then the
+ * same as if the reservation had been cancelled before the refund.
+ *
+ * The caller holds the lock on the organisation.
+ */
+export async function payOffMissing(tx: Tx, orgId: string, reservationId: string): Promise<void> {
+  const usedAt = sql`(
+    SELECT max(used.created_at) FROM ${creditLedger} AS used
+    WHERE used.reservation_id = ${reservationId} AND used.reason = 'consume')`;
+  const [short] = await tx
+    .select()
+    .from(creditLedger)
+    .where(and(eq(creditLedger.orgId, orgId), gt(creditLedger.missing, 0), gt(creditLedger.createdAt, usedAt)))
+    .orderBy(asc(creditLedger.createdAt), asc(creditLedger.id))
+    .limit(1);
+  if (!short) return;
+  await tx
+    .update(creditLedger)
+    .set({ missing: short.missing - 1 })
+    .where(eq(creditLedger.id, short.id));
+  await changeCredits(tx, {
+    orgId,
+    delta: -1,
+    reason: short.reason as CreditReason,
+    stripePaymentIntent: short.stripePaymentIntent,
+    reservationId,
+    note: short.note,
+  });
 }
 
 /** Manual adjustment by a platform admin. `note` says why. */
@@ -104,20 +150,6 @@ export async function findPackPurchase(tx: Tx, paymentIntentId: string) {
     )
     .limit(1);
   return row ?? null;
-}
-
-/** Credits already taken back for a payment (refunds and disputes), as a positive number. */
-export async function creditsTakenBack(tx: Tx, paymentIntentId: string): Promise<number> {
-  const [row] = await tx
-    .select({ n: sql<number>`COALESCE(-SUM(${creditLedger.delta}), 0)::int` })
-    .from(creditLedger)
-    .where(
-      and(
-        sql`${creditLedger.reason} IN ('refund', 'dispute')`,
-        eq(creditLedger.stripePaymentIntent, paymentIntentId),
-      ),
-    );
-  return row?.n ?? 0;
 }
 
 /** Newest ledger rows of an organisation, for the billing page. */

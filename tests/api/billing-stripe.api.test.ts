@@ -10,9 +10,10 @@ import {
   createOrg,
   createOrgRestaurant,
   createTrialOrg,
+  lockWaiters,
   orgRow,
 } from "../helpers/billing";
-import { db, resetDb, schema } from "../helpers/db";
+import { db, resetDb, schema, sql } from "../helpers/db";
 import { TEST_ORIGIN } from "../helpers/env";
 import { FAKE_PRICE_IDS, StripeCardError, createFakeStripe } from "../helpers/fake-stripe";
 import { clearInbox, waitForMail } from "../helpers/mailpit";
@@ -277,6 +278,27 @@ describe("changing the plan", () => {
       proration_behavior: "none",
     });
     expect(await orgRow(org.id)).toMatchObject({ plan: "pro", pendingPlan: null, pendingPlanFrom: null });
+  });
+
+  it("refuses the choice of restaurants when the downgrade takes effect at the same moment", async () => {
+    const org = await createOrg({
+      plan: "pro",
+      pendingPlan: "starter",
+      pendingPlanFrom: new Date(Date.now() + DAY_MS),
+    });
+    const { restaurant } = await createOrgRestaurant(org.id);
+    let choice: Promise<unknown> | undefined;
+    await sql.begin(async (tx) => {
+      // What the cron does: lock, apply, clear.
+      await tx`select id from organisations where id = ${org.id} for update`;
+      choice = billing.checkout
+        .setDowngradeKeepChoice(org.id, [restaurant.id])
+        .catch((err) => err);
+      await expect.poll(lockWaiters, { interval: 20, timeout: 10_000 }).toBe(1);
+      await tx`update organisations set plan = 'starter', pending_plan = null, pending_plan_from = null where id = ${org.id}`;
+    });
+    expect(await choice).toMatchObject({ code: "no_pending_downgrade" });
+    expect((await orgRow(org.id)).pendingKeepRestaurants).toBeNull();
   });
 
   it("puts the paid plan back before it upgrades over a pending downgrade", async () => {
