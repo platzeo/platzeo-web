@@ -215,7 +215,7 @@ Die Aufenthaltsdauer gilt für das ganze Restaurant (**Einstellungen → Buchung
 
 ## Kombinierbare Tische
 
-Im Tisch legen Sie unter *Kombinierbar mit* fest, mit welchen Tischen er zusammengestellt werden kann und wie viele Plätze dabei wegfallen. Trägt Ihr Team eine Reservierung ein, schlägt die Tischauswahl passende Kombinationen vor. Eine Reservierung auf einer Kombination belegt alle beteiligten Tische.
+Im Tisch legen Sie unter *Kombinierbar mit* fest, mit welchen Tischen er zusammengestellt werden kann und wie viele Plätze dabei wegfallen. Trägt Ihr Team eine Reservierung ein, schlägt die Tischauswahl passende Kombinationen vor. Eine Reservierung auf einer Kombination belegt alle beteiligten Tische. Auch bei Online-Buchungen vergibt platzeo diese Kombinationen, wenn kein einzelner passender Tisch frei ist.
 
 ## Raumplan
 
@@ -330,6 +330,8 @@ Mit *Große Gruppen nur auf Anfrage* gilt der Anfragemodus nur oberhalb einer Pe
 ## Benachrichtigungen
 
 Gäste erhalten automatisch E-Mails: die Bestätigung (im Anfragemodus zuerst den Eingang der Anfrage), eine Nachricht bei Ablehnung oder Stornierung, eine Nachricht, wenn Ihr Team Datum oder Uhrzeit ändert, und etwa 24 Stunden vor dem Besuch eine Erinnerung. Die Nachricht über ein neues Datum oder eine neue Uhrzeit können Sie beim Speichern abwählen. Zu einem Walk-in verschickt platzeo keine E-Mails.
+
+Kommt eine E-Mail beim Gast nicht an, zum Beispiel wegen eines Tippfehlers in der Adresse, steht das in den Details der Reservierung. Korrigieren Sie die Adresse im Gästeprofil und klicken Sie auf *Erneut senden*. Ist der Mailserver des Gastes nur kurz nicht erreichbar, versucht platzeo es von selbst weiter.
 
 Die E-Mails zu einer Buchung sind in der Sprache geschrieben, in der der Gast gebucht hat, Deutsch oder Englisch. Das gilt für Reservierungen, Anmeldungen zu Veranstaltungen und Buchungen von Aktivitäten. Trägt Ihr Team die Buchung ein, gilt die Sprache Ihrer Buchungsseite.
 
@@ -1575,7 +1577,47 @@ platzeo wertet selbst aus, wie viele Besucher das Buchungsformular öffnen und b
 
 ## Anmeldung
 
-Nach sehr vielen Anmeldeversuchen für ein Konto innerhalb einer Stunde verlangt platzeo eine Bestätigung per E-Mail, bevor sich jemand aus einem Netz anmelden kann, aus dem dieses Konto bisher nicht angemeldet war. Stimmt das Passwort, geht an die Adresse des Kontos eine E-Mail mit einem Bestätigungs-Link, der 30 Minuten gilt. Nach dem Bestätigen melden Sie sich wie gewohnt an. Wo Sie sich in den letzten 90 Tagen schon angemeldet haben, bleibt die Anmeldung ohne diesen Schritt möglich. So kann niemand Ihr Konto sperren, indem er falsche Passwörter probiert.`,
+Nach sehr vielen Anmeldeversuchen für ein Konto innerhalb einer Stunde verlangt platzeo eine Bestätigung per E-Mail, bevor sich jemand aus einem Netz anmelden kann, aus dem dieses Konto bisher nicht angemeldet war. Stimmt das Passwort, geht an die Adresse des Kontos eine E-Mail mit einem Bestätigungs-Link, der 30 Minuten gilt. Nach dem Bestätigen melden Sie sich wie gewohnt an. Wo Sie sich in den letzten 90 Tagen schon angemeldet haben, bleibt die Anmeldung ohne diesen Schritt möglich. So kann niemand Ihr Konto sperren, indem er falsche Passwörter probiert.
+
+Mit der [Zwei-Faktor-Anmeldung](/dokumentation/zwei-faktor) schützen Sie Ihr Konto zusätzlich mit einem Code aus einer App.`,
+      },
+      {
+        slug: "zwei-faktor",
+        title: "Zwei-Faktor-Anmeldung einrichten",
+        summary:
+          "Beim Anmelden zusätzlich ein Code vom Handy: einrichten, Ersatzcodes, Handy verloren, Pflicht für das Team.",
+        body: `# Zwei-Faktor-Anmeldung
+
+Mit der Zwei-Faktor-Anmeldung geben Sie beim Anmelden zusätzlich einen Code aus einer App auf Ihrem Handy ein. Wer nur Ihr Passwort kennt, kommt nicht in Ihr Konto.
+
+## Einrichten
+
+1. Öffnen Sie **Einstellungen → Mein Konto**, klicken Sie bei *Zwei-Faktor-Anmeldung* auf *Einrichten* und geben Sie Ihr Passwort ein. Haben Sie sich mit Google registriert, senden wir Ihnen stattdessen einen Code per E-Mail.
+2. Scannen Sie den QR-Code mit einer Authenticator-App, zum Beispiel Google Authenticator, Microsoft Authenticator oder Ihrem Passwort-Manager. Auf dem Handy tippen Sie auf *In der App auf diesem Gerät öffnen* oder kopieren den Schlüssel.
+3. Geben Sie den sechsstelligen Code aus der App ein und klicken Sie auf *Einschalten*.
+4. Speichern Sie die zehn Ersatzcodes. Sie werden nur einmal angezeigt.
+
+Ihre anderen Browser werden dabei abgemeldet. Geräte der Staff-App bleiben angemeldet.
+
+## Handy nicht zur Hand
+
+Klicken Sie beim Anmelden auf *Ersatzcode verwenden*. Jeder Ersatzcode gilt einmal. Neue erstellen Sie unter *Mein Konto*, die alten gelten dann nicht mehr.
+
+## Handy und Ersatzcodes verloren
+
+Schreiben Sie an support@platzeo.de. Wir prüfen, dass die Anfrage von Ihnen kommt, und setzen die Zwei-Faktor-Anmeldung zurück. Danach sind alle Browser, Geräte der Staff-App und verbundenen Anwendungen abgemeldet.
+
+## Der Code wird nicht angenommen
+
+Jeder Code gilt nur einmal, warten Sie auf den nächsten. Prüfen Sie auch, ob Datum und Uhrzeit auf dem Handy automatisch eingestellt sind.
+
+## Zu viele Versuche
+
+Hat jemand mit Ihrem Passwort Codes ausprobiert, legen Sie über *Passwort vergessen* ein neues Passwort fest. Danach können Sie sich in der Regel sofort wieder anmelden.
+
+## Für das ganze Team
+
+Inhaber einer Organisation machen sie unter **Einstellungen → Team** für alle zur Pflicht. Wer noch keine hat, richtet sie beim nächsten Seitenaufruf ein.`,
       },
       {
         slug: "dsgvo-export-loeschung",
@@ -1626,10 +1668,7 @@ Das Protokoll unter **Aktivität** hält fest, wer im Restaurant was geändert h
  * Leaving a slug out of CATEGORIES does not remove its row from a database
  * that already has it; `--update all` and `--sql` do.
  */
-const RETIRED_ARTICLES = [
-  // Two-factor login does not exist.
-  "zwei-faktor",
-];
+const RETIRED_ARTICLES: string[] = [];
 
 /** A PostgreSQL string literal that no article text can break out of. */
 function sqlText(value: string): string {
