@@ -8,6 +8,7 @@ const columns = [
       { label: "Features", href: "/features" },
       { label: "Integrationen", href: "/integrationen" },
       { label: "Preise", href: "/preise" },
+      { label: "Zu platzeo wechseln", href: "/wechseln" },
       { label: "Status", href: "https://status.platzeo.de/" },
     ],
   },
@@ -18,6 +19,7 @@ const columns = [
       { label: "API-Referenz", href: "/api-referenz" },
       { label: "WordPress-Plugin", href: "/wordpress-plugin" },
       { label: "Support", href: "/support" },
+      { label: "Tisch finden", href: "/restaurants" },
     ],
   },
 ];
@@ -29,23 +31,47 @@ const legalLinks = [
   { label: "Impressum", href: "/impressum" },
 ];
 
-export function MarketingFooter() {
+// The guests' pages come in English as well; the pages behind the links
+// are German.
+const ENGLISH: Record<string, string> = {
+  Produkt: "Product",
+  Integrationen: "Integrations",
+  Preise: "Prices",
+  "Zu platzeo wechseln": "Switch to platzeo",
+  Ressourcen: "Resources",
+  Dokumentation: "Documentation",
+  "API-Referenz": "API reference",
+  "WordPress-Plugin": "WordPress plugin",
+  "Tisch finden": "Find a table",
+  "Über uns": "About us",
+  Datenschutz: "Privacy",
+  AGB: "Terms",
+  Impressum: "Imprint",
+  Rechtliches: "Legal",
+  "platzeo Startseite": "platzeo home page",
+  "Die moderne Reservierungsplattform für anspruchsvolle Gastronomen.":
+    "The modern reservation platform for ambitious restaurants.",
+  "© 2026 platzeo.de. Alle Rechte vorbehalten.": "© 2026 platzeo.de. All rights reserved.",
+};
+
+export function MarketingFooter({ lang = "de" }: { lang?: "de" | "en" }) {
+  const t = (text: string) => (lang === "en" ? (ENGLISH[text] ?? text) : text);
   return (
     <footer className="marketing-gutter bg-[var(--color-inverse-surface)] pb-7 pt-14 font-display text-base text-[var(--color-inverse-on-surface-muted)] lg:pt-[72px]">
       <div className="grid grid-cols-2 gap-x-5 gap-y-9 lg:grid-cols-3 lg:gap-x-8">
         <div className="col-span-2 flex flex-col items-start gap-3.5 lg:col-span-1 lg:gap-[18px]">
-          <Link href="/" aria-label="platzeo Startseite" className="flex min-h-11 items-center">
+          <Link href="/" aria-label={t("platzeo Startseite")} className="flex min-h-11 items-center">
             <PlatzeoLogo className="h-9 w-auto brightness-0 invert lg:h-10" />
           </Link>
           <p className="max-w-[300px] leading-relaxed">
-            Die moderne Reservierungsplattform für anspruchsvolle Gastronomen.
+            {t("Die moderne Reservierungsplattform für anspruchsvolle Gastronomen.")}
           </p>
         </div>
 
         {columns.map(({ heading, links }) => (
-          <nav key={heading} aria-label={heading} className="flex flex-col items-start">
+          <nav key={heading} aria-label={t(heading)} className="flex flex-col items-start">
             <p className="mb-1.5 font-bold text-[var(--color-inverse-on-surface)]">
-              {heading}
+              {t(heading)}
             </p>
             {links.map((link) => (
               <Link
@@ -53,7 +79,7 @@ export function MarketingFooter() {
                 href={link.href}
                 className="flex min-h-11 items-center transition-colors hover:text-[var(--color-inverse-on-surface)]"
               >
-                {link.label}
+                {t(link.label)}
               </Link>
             ))}
           </nav>
@@ -62,10 +88,10 @@ export function MarketingFooter() {
 
       <div className="mt-9 grid grid-cols-1 items-center gap-x-8 gap-y-2 border-t border-white/10 pt-3 text-[0.9375rem] lg:mt-12 lg:grid-cols-3 lg:pt-4">
         <p className="order-last lg:order-none">
-          © 2026 platzeo.de. Alle Rechte vorbehalten.
+          {t("© 2026 platzeo.de. Alle Rechte vorbehalten.")}
         </p>
         <nav
-          aria-label="Rechtliches"
+          aria-label={t("Rechtliches")}
           className="flex flex-wrap gap-x-6 lg:col-span-2 lg:gap-x-8"
         >
           {legalLinks.map((link) => (
@@ -74,7 +100,7 @@ export function MarketingFooter() {
               href={link.href}
               className="flex min-h-11 items-center transition-colors hover:text-[var(--color-inverse-on-surface)]"
             >
-              {link.label}
+              {t(link.label)}
             </Link>
           ))}
         </nav>

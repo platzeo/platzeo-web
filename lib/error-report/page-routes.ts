@@ -78,9 +78,13 @@ export const PAGE_ROUTES: readonly string[] = [
   "/platform/users",
   "/preise",
   "/reset-password",
+  "/restaurants",
+  "/restaurants/[stadt]",
+  "/restaurants/[stadt]/[slug]",
   "/signup",
   "/support",
   "/tarif-finder",
   "/ueber-uns",
+  "/wechseln",
   "/wordpress-plugin",
 ];

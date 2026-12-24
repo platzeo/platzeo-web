@@ -2,6 +2,7 @@ import Link from "next/link";
 import { PlatzeoLogo } from "@/components/platzeo-logo";
 import { AccountLink } from "./account-link";
 import { MobileMenu } from "./mobile-menu";
+import type { GuestLang } from "@/lib/guest-language";
 
 const navItems = [
   { label: "Features", href: "/features" },
@@ -10,13 +11,38 @@ const navItems = [
   { label: "Dokumentation", href: "/dokumentation" },
 ];
 
+/** What the guests' pages (the directory) show instead. */
+function guestNav(lang: GuestLang) {
+  const en = lang === "en";
+  return {
+    items: [
+      { label: en ? "Find a table" : "Tisch finden", href: en ? "/restaurants?lang=en" : "/restaurants" },
+      { label: en ? "My reservations" : "Meine Reservierungen", href: "/my" },
+      { label: en ? "For restaurants" : "Für Restaurants", href: "/" },
+    ],
+    otherLanguage: en ? "Deutsch" : "English",
+  };
+}
+
 /**
  * `overlay` is the home page variant: white, not sticky, sitting on top of
  * the hero photo. It is placed over the top of its positioned parent, so it
  * can stand before `<main>` in the document while the hero is the first
  * section inside it. Everywhere else the nav is a sticky white bar.
+ *
+ * `guest` is the variant for guests: their links and the other language, no
+ * trial and no login. It asks for no session, so those pages set no cookie.
  */
-export function MarketingNav({ overlay = false }: { overlay?: boolean }) {
+export function MarketingNav({
+  overlay = false,
+  guest,
+}: {
+  overlay?: boolean;
+  guest?: { lang: GuestLang; otherLanguage: string };
+}) {
+  const forGuests = guest ? guestNav(guest.lang) : null;
+  const items = forGuests?.items ?? navItems;
+  const language = guest && forGuests ? { label: forGuests.otherLanguage, href: guest.otherLanguage } : null;
   return (
     <header
       className={
@@ -35,8 +61,8 @@ export function MarketingNav({ overlay = false }: { overlay?: boolean }) {
         </Link>
 
         <div className="hidden items-center justify-between font-medium lg:col-span-2 lg:flex">
-          <nav aria-label="Hauptmenü" className="flex items-center gap-8">
-            {navItems.map((item) => (
+          <nav aria-label={guest?.lang === "en" ? "Main menu" : "Hauptmenü"} className="flex items-center gap-8">
+            {items.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
@@ -48,8 +74,15 @@ export function MarketingNav({ overlay = false }: { overlay?: boolean }) {
           </nav>
 
           <div className="flex items-center gap-6">
-            <AccountLink className="py-2.5 transition-opacity hover:opacity-75" />
-            {!overlay && (
+            {language ? (
+              // A full page load: <html lang> is set by a script of the page.
+              <a href={language.href} className="py-2.5 transition-opacity hover:opacity-75">
+                {language.label}
+              </a>
+            ) : (
+              <AccountLink className="py-2.5 transition-opacity hover:opacity-75" />
+            )}
+            {!overlay && !language && (
               <Link
                 href="/signup"
                 className="flex h-11 items-center rounded-md bg-[var(--color-primary)] px-5 font-bold text-white transition-colors hover:bg-[var(--color-primary-hover)]"
@@ -60,7 +93,7 @@ export function MarketingNav({ overlay = false }: { overlay?: boolean }) {
           </div>
         </div>
 
-        <MobileMenu items={navItems} />
+        <MobileMenu items={items} language={language} lang={guest?.lang} />
       </div>
     </header>
   );

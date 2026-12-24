@@ -11,6 +11,12 @@ import { closedPanelEmail, getPublicRestaurant } from "@/lib/public-restaurant";
 import { getGuestProgram } from "@/lib/loyalty/public";
 import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
 import { storedGuestLang } from "@/lib/guest-language";
+import { JsonLd } from "@/components/directory/json-ld";
+import { loadOpening } from "@/lib/closures";
+import { addDaysStr, todayStr } from "@/lib/dates";
+import { restaurantFacts } from "@/lib/directory/entries";
+import { SPECIAL_DAYS_AHEAD, restaurantJsonLd } from "@/lib/directory/structured-data";
+import { parseSelection } from "./embed/options";
 
 interface Props {
   params: Promise<{ slug: string }>;
@@ -18,8 +24,10 @@ interface Props {
    * `lang=de|en`: the booking page in that language, whatever the
    * restaurant's own is. The links back from the manage and verify pages and
    * from the mails carry the language the guest booked in (S2CB-01).
+   * `date`, `time`, `partySize`: open with this table chosen, as the embed
+   * does. `from=directory`: the guest came from www.platzeo.de/restaurants.
    */
-  searchParams: Promise<{ lang?: string | string[]; partySize?: string | string[] }>;
+  searchParams: Promise<Partial<Record<"lang" | "partySize" | "date" | "time" | "from", string | string[]>>>;
 }
 
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
@@ -35,7 +43,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   // (its own name, or `https://<slug>.platzeo.de`) rather than the root
   // metadataBase. That one is also the canonical address under both names.
   const origin = await guestOrigin(slug);
-  const imageUrl: string | undefined = r.ogImageUrl || r.heroImageUrl || undefined;
+  const imageUrl = r.ogImageUrl || r.heroImageUrl || (await restaurantFacts(slug))?.pictures[0];
   const absoluteImage = imageUrl ? new URL(imageUrl, origin).toString() : undefined;
   const images = absoluteImage ? [{ url: absoluteImage }] : undefined;
   return {
@@ -69,8 +77,10 @@ export default async function LandingPage({ params, searchParams }: Props) {
   if (!r) return redirectOldSlugOrNotFound(slug);
   const query = await searchParams;
   const langOverride = storedGuestLang(query.lang);
-  // "Noch einmal reservieren" of the guest account opens with the same party.
+  // "Noch einmal reservieren" of the guest account opens with the same party,
+  // without a day.
   const partySize = typeof query.partySize === "string" && /^[1-9]\d{0,2}$/.test(query.partySize) ? Number(query.partySize) : null;
+  const initialSelection = parseSelection(query) ?? (partySize ? { date: "", time: null, partySize } : null);
   const lang = langOverride ?? resolveBookingLang(r.bookingLanguage);
 
   // The way to the loyalty sign-up, while there is something to sign up
@@ -80,9 +90,24 @@ export default async function LandingPage({ params, searchParams }: Props) {
   const loyaltyHref =
     loyalty?.running && loyalty.program.signupPublic ? `${await guestOrigin(slug)}/loyalty` : null;
 
+  const facts = await restaurantFacts(slug);
+  const today = todayStr();
+  const origin = await guestOrigin(slug);
+  const jsonLd = facts
+    ? restaurantJsonLd({
+        entry: facts,
+        origin,
+        opening: await loadOpening({ id: facts.id, ...facts.place }, today, addDaysStr(today, SPECIAL_DAYS_AHEAD)),
+        today,
+        bookable: r.bookingOpen,
+        lang,
+      })
+    : null;
+
   return (
     <BookingPageShell restaurant={{ ...r, email: await closedPanelEmail(r) }} slug={slug} scope={SCOPE} mode="page" loyaltyHref={loyaltyHref} langOverride={langOverride}
-      formProps={partySize ? { initialSelection: { date: "", time: null, partySize } } : undefined}>
+      formProps={{ initialSelection, from: query.from === "directory" ? "directory" : undefined }}>
+      <JsonLd data={jsonLd} />
       <ActivitiesSection slug={slug} lang={lang} privacyUrl={r.privacyUrl} restaurantName={r.name} />
       <EventsList slug={slug} lang={lang} privacyUrl={r.privacyUrl} restaurantName={r.name} />
     </BookingPageShell>
