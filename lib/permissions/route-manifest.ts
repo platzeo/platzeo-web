@@ -235,6 +235,9 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p("PUT", `${A}/shifts`, "settings.hours"),
   ...p("GET", `${A}/settings/notifications`, "settings.read"),
   ...p("PUT", `${A}/settings/notifications`, "settings.profile"),
+  ...p("GET", `${A}/custom-domain`, "settings.read"),
+  ...p(["PUT", "DELETE"], `${A}/custom-domain`, "settings.booking_page"),
+  ...p("POST", `${A}/custom-domain/check`, "settings.booking_page"),
   // Closed days and days with hours of their own, next to the weekly hours.
   ...p("GET", `${A}/shifts/closures`, "settings.read"),
   ...p(["POST", "PUT", "DELETE"], `${A}/shifts/closures`, "settings.hours"),
@@ -347,6 +350,7 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p("PUT", `${P}/restaurants/[id]`, "platform.restaurants.manage"),
   ...p("PATCH", `${P}/restaurants/[id]/status`, "platform.restaurants.suspend"),
   ...p(["GET", "POST"], `${P}/restaurants/[id]/archive`, ["org.restaurants.create", "platform.restaurants.manage"]),
+  ...p("DELETE", `${P}/restaurants/[id]/custom-domain`, ["org.restaurants.create", "platform.restaurants.manage"]),
   ...p("POST", `${P}/restaurants/[id]/restore`, ["org.restaurants.create", "platform.restaurants.manage"]),
   ...p("GET", `${P}/restaurants/[id]/roles`, PLATFORM_OR_ORG.usersRead),
   ...p("GET", `${P}/restaurants/[id]/users`, PLATFORM_OR_ORG.usersRead),

@@ -10,7 +10,7 @@ import { and, eq, gt, ne } from "drizzle-orm";
 import { notFound, redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { restaurantSlugRedirects, restaurants } from "@/lib/db/schema";
-import { restaurantOrigin } from "@/lib/restaurant-url";
+import { guestOrigin } from "@/lib/custom-domain/active";
 
 /** How long an old slug redirects, and stays unavailable to other restaurants. */
 export const SLUG_REDIRECT_MONTHS = 12;
@@ -62,7 +62,7 @@ export async function redirectOldSlugOrNotFound(
   searchParams?: SearchParams,
 ): Promise<never> {
   const current = await currentSlugFor(slug);
-  if (current) redirect(`${restaurantOrigin(current)}${path}${queryString(searchParams)}`);
+  if (current) redirect(`${await guestOrigin(current)}${path}${queryString(searchParams)}`);
   notFound();
 }
 

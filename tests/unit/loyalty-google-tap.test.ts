@@ -34,6 +34,9 @@ const walletPage = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/loyalty/wallet-page", async (original) => ({ ...(await original<object>()), ...walletPage }));
 
+// Reads the names from the database, whose answers are queued above.
+vi.mock("@/lib/custom-domain/active", () => ({ guestOrigin: async (slug: string) => `http://${slug}.localhost` }));
+
 // The one-time use of a google-save token is a row in rate_limits; here a set.
 const spent = vi.hoisted(() => new Set<string>());
 vi.mock("@/lib/api-rate-limit", () => ({

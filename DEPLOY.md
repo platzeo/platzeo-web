@@ -79,6 +79,7 @@ SMTP_FROM=noreply@platzeo.de
 SMTP_PASS=<pass>
 CRON_SECRET=<secret>
 MONITOR_SECRET=<secret, for GET /api/health/jobs>
+CERTIFICATE_SECRET=<secret, for /api/custom-domains/certificates>
 STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET / STRIPE_PRICE_* / STRIPE_PORTAL_CONFIGURATION
 STRIPE_TAX_RATE_ID=<txr id printed by scripts/stripe-setup.mjs: the 19 % inclusive VAT rate>
 STRIPE_COUPON_FOUNDING_PARTNER=<optional, default platzeo_founding_partner>

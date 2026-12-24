@@ -8,8 +8,8 @@ import {
 } from "@/lib/db/schema";
 import { and, eq, ne } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
-import { apiError, fieldErrors, isUuid, readJson, type ApiErrorCode, validationError } from "@/lib/api-errors";
-import { isPlatzeoHost } from "@/lib/platform/own-hosts";
+import { apiError, fieldErrors, isUniqueViolation, isUuid, readJson, type ApiErrorCode, validationError } from "@/lib/api-errors";
+import { customDomainOf } from "@/lib/custom-domain";
 import { SLUG_MAX_LENGTH, SLUG_MIN_LENGTH, isReservedSlug } from "@/app/api/signup/reserved-slugs";
 import { recordSlugChange, slugHeldByRedirect } from "@/lib/slug-redirects";
 import { RestaurantLimitError, assertRestaurantLimit } from "@/lib/billing/gate";
@@ -30,15 +30,6 @@ const slugSchema = z
     "Die Web-Adresse darf nur Kleinbuchstaben, Zahlen und Bindestriche enthalten.",
   );
 
-/**
- * Whether requests to a restaurant's own domain reach its booking page.
- * They do not yet; switch this on together with the field on the platform
- * page when they do. The checks below it stay for that day.
- */
-const CUSTOM_DOMAINS_SERVED: boolean = false;
-
-const HOST_NAME = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
-
 const optionalText = (max: number, label: string) =>
   z
     .string(`${label}: Bitte geben Sie einen Text an.`)
@@ -55,9 +46,6 @@ const optionalEmail = (label: string) => {
     .nullable()
     .optional();
 };
-
-const DOMAIN_INVALID =
-  "Bitte geben Sie die Domain ohne https:// und ohne Pfad an, zum Beispiel reservierung.beispiel.de.";
 
 const restaurantUpdateSchema = z.object({
   name: z
@@ -100,14 +88,6 @@ const restaurantUpdateSchema = z.object({
     .optional(),
   logoUrl: optionalText(2000, "Logo"),
   heroImageUrl: optionalText(2000, "Titelbild"),
-  // "" clears the domain, like null.
-  customDomain: z
-    .union(
-      [z.literal(""), z.string().trim().toLowerCase().regex(HOST_NAME, DOMAIN_INVALID)],
-      DOMAIN_INVALID,
-    )
-    .nullable()
-    .optional(),
   trialEndsAt: z
     .union(
       [
@@ -133,22 +113,6 @@ function conflict(code: ApiErrorCode, error: string, field: string): Response {
 
 const NOT_FOUND = "Restaurant nicht gefunden";
 const SLUG_TAKEN = "Diese Web-Adresse ist bereits vergeben";
-const DOMAIN_TAKEN = "Diese Domain wird bereits von einem anderen Restaurant verwendet.";
-// The same reason the platform page gives where the field used to be.
-const DOMAIN_NOT_AVAILABLE =
-  "Eine eigene Domain lässt sich zurzeit nicht eintragen: Anfragen an eine eigene Domain werden noch nicht auf die Buchungsseite geleitet. Eine eingetragene Domain können Sie weiterhin entfernen.";
-const DOMAIN_RESERVED =
-  "Diese Domain gehört zu Platzeo und kann nicht als eigene Domain eingetragen werden. Die Adresse unter platzeo.de ergibt sich aus der Web-Adresse des Restaurants.";
-
-/** Name of the unique index a failed write ran into, or null for other errors. */
-function violatedUniqueIndex(err: unknown): string | null {
-  type PgError = { code?: string; constraint_name?: string };
-  const e = err as (PgError & { cause?: PgError }) | null;
-  const code = e?.code ?? e?.cause?.code;
-  if (code !== "23505") return null;
-  return e?.constraint_name ?? e?.cause?.constraint_name ?? "";
-}
-
 // With org.restaurants.read the caller reaches only restaurants of their own
 // organisation; any other restaurant is answered like a missing one.
 export async function GET(
@@ -184,15 +148,18 @@ export async function GET(
   const restaurant = row.restaurant;
 
   // The numbers and the booking state as the list and the overview have them.
-  const [{ rows }, setup, lock] = await Promise.all([
+  const [{ rows }, setup, lock, customDomain] = await Promise.all([
     loadPlatformRestaurants({ ids: [id] }),
     loadSetupState(id),
     row.restaurant.status === "suspended" ? loadLockInfo(id) : null,
+    customDomainOf(id),
   ]);
   const facts = rows[0];
 
   return Response.json({
     ...restaurant,
+    /** Its own name and how far it is; entered in the restaurant's booking page settings. */
+    customDomain,
     // The booking-page switch as guests experience it (never on in setup).
     bookingPageActive: bookingPageOn(row.restaurant),
     orgName: row.orgName,
@@ -232,7 +199,6 @@ export async function PUT(
     .select({
       id: restaurants.id,
       slug: restaurants.slug,
-      customDomain: restaurants.customDomain,
       orgId: restaurants.orgId,
       status: restaurants.status,
     })
@@ -322,40 +288,6 @@ export async function PUT(
     updates.slug = slug.data;
   }
 
-  if (data.customDomain !== undefined) {
-    const customDomain = data.customDomain || null;
-    if (customDomain !== null && customDomain !== current.customDomain) {
-      // Platzeo's own names (and everything below them) are served by the
-      // app itself; as a custom domain they would shadow another tenant.
-      if (isPlatzeoHost(customDomain)) {
-        return apiError("DOMAIN_RESERVED", {
-          error: DOMAIN_RESERVED,
-          errors: { customDomain: DOMAIN_RESERVED },
-        });
-      }
-      // Nothing serves a custom domain yet, so none can be entered (MF-11):
-      // the page has no field for it, and the route must not store what the
-      // page says cannot be stored. The stored value and clearing it pass.
-      if (!CUSTOM_DOMAINS_SERVED) {
-        return Response.json(
-          {
-            error: DOMAIN_NOT_AVAILABLE,
-            code: "CUSTOM_DOMAIN_NOT_AVAILABLE",
-            errors: { customDomain: DOMAIN_NOT_AVAILABLE },
-          },
-          { status: 400 },
-        );
-      }
-      const [taken] = await db
-        .select({ id: restaurants.id })
-        .from(restaurants)
-        .where(and(eq(restaurants.customDomain, customDomain), ne(restaurants.id, current.id)))
-        .limit(1);
-      if (taken) return conflict("DOMAIN_TAKEN", DOMAIN_TAKEN, "customDomain");
-    }
-    updates.customDomain = customDomain;
-  }
-
   // Moving a restaurant into another organisation adds a restaurant there:
   // that organisation's plan limit applies (checked in the transaction).
   const joinsOrgId =
@@ -411,7 +343,7 @@ export async function PUT(
             organisationId: row.orgId,
             entity: { type: "restaurant", id: row.id, label: row.name },
             changes: [
-              ...diff(before, row, ["name", "slug", "customDomain", "city", "country", "primaryColor"]),
+              ...diff(before, row, ["name", "slug", "city", "country", "primaryColor"]),
               // The organisation by name, not by id.
               ...(moved
                 ? change(
@@ -446,12 +378,8 @@ export async function PUT(
         { status: 409 },
       );
     }
-    // Two requests raced for the same slug or domain.
-    const index = violatedUniqueIndex(err);
-    if (index === "restaurants_custom_domain_idx") {
-      return conflict("DOMAIN_TAKEN", DOMAIN_TAKEN, "customDomain");
-    }
-    if (index !== null) return conflict("SLUG_TAKEN", SLUG_TAKEN, "slug");
+    // Two requests raced for the same slug.
+    if (isUniqueViolation(err)) return conflict("SLUG_TAKEN", SLUG_TAKEN, "slug");
     throw err;
   }
 

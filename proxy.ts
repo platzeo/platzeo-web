@@ -7,6 +7,13 @@ import { allowedMethods, answeredByRoute } from "@/lib/route-allow";
 import { PROXY_BODY_LIMIT_BYTES } from "@/lib/body-limit";
 import { REQUESTED_PATH_HEADER } from "@/lib/two-factor/requirement";
 import { SECOND_STEP_COOKIE } from "@/lib/two-factor/challenge";
+import { servedNames } from "@/lib/custom-domain/active";
+import { foreignSite, guestApiPath, walletLinkSlug } from "@/lib/custom-domain/hosts";
+import { currentSlugFor } from "@/lib/slug-redirects";
+import { isPlatzeoHost } from "@/lib/platform/own-hosts";
+import { ownNameOrigin, restaurantOrigin } from "@/lib/restaurant-url";
+import { appBaseUrl } from "@/lib/security";
+import { hostNameOf, tenantSlugOfHost } from "@/lib/tenant-host";
 
 // Hostnames that serve the main app (admin/platform/login)
 const ROOT_HOSTNAMES = new Set([
@@ -527,6 +534,70 @@ function fileRequestAnswer(req: NextRequest): NextResponse | null {
 
 const ROOT_FILE = /^\/[^/]+\.[a-z0-9]+$/i;
 
+// ── A restaurant's own name ───────────────────────────────────────
+//
+// reservierung.alte-muehle.de (lib/custom-domain). Only the guest pages of
+// that one restaurant and the API calls they make answer there. Everything
+// else is refused before it is routed: admin, platform, every login, the
+// guest account, the OAuth and MCP endpoints, the public API. So no route
+// that sets a session cookie or reads one can be reached under a foreign
+// name, and the request's own cookies are dropped as well: a proxy that
+// forwards somebody's platzeo cookies under another name gets nothing.
+// A Host header that belongs to nobody gets a 404.
+
+function notServedHere(req: NextRequest): NextResponse {
+  if (req.nextUrl.pathname.startsWith("/api/")) {
+    return NextResponse.json(
+      { error: "Nicht gefunden", code: "NOT_FOUND" },
+      { status: 404, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+  const url = req.nextUrl.clone();
+  url.pathname = "/__not_found__";
+  return NextResponse.rewrite(url, { status: 404 });
+}
+
+async function foreignHostAnswer(req: NextRequest, host: string): Promise<NextResponse> {
+  const { pathname, search } = req.nextUrl;
+  // The deploy asks the server under its address, not under a name.
+  if (pathname === "/api/health") return NextResponse.next();
+
+  const names = await servedNames().catch(() => null);
+  if (!names) {
+    // Never read and not readable now: whose name this is, nobody knows.
+    return new NextResponse("Service Unavailable", {
+      status: 503,
+      headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "Retry-After": "10" },
+    });
+  }
+  const site = foreignSite(host, names.byName);
+  if (site.kind === "unknown") return notServedHere(req);
+  if (site.kind === "moved") {
+    const origin = site.name ? ownNameOrigin(site.name) : restaurantOrigin(site.slug);
+    return NextResponse.redirect(`${origin}${pathname}${search}`, { status: 307 });
+  }
+  // The guest account has one address, the main site's.
+  if (pathname === "/my" || pathname.startsWith("/my/")) {
+    return leaveForRootHost(`${appBaseUrl()}${pathname}${search}`);
+  }
+
+  const headers = new Headers(req.headers);
+  headers.delete("cookie");
+  headers.delete("authorization");
+  // A wallet button of a mail from before the restaurant changed its slug:
+  // the route sends it on to the new one.
+  const walletSlug = walletLinkSlug(pathname);
+  const oldWalletLink = !!walletSlug && walletSlug !== site.slug && (await currentSlugFor(walletSlug)) === site.slug;
+  if (pathname === "/robots.txt" || oldWalletLink || guestApiPath(pathname, site.slug)) {
+    return NextResponse.next({ request: { headers } });
+  }
+  const page = pathname.split("/")[1];
+  if (page && !SLUG_SUBROUTES.includes(page)) return notServedHere(req);
+  const url = req.nextUrl.clone();
+  url.pathname = `/${site.slug}${pathname === "/" ? "" : pathname}`;
+  return NextResponse.rewrite(url, { request: { headers } });
+}
+
 
 // ── MCP server ────────────────────────────────────────────────────
 //
@@ -573,7 +644,7 @@ function mcpRewrite(req: NextRequest): NextResponse | null {
 }
 
 export default async function middleware(req: NextRequest) {
-  const hostname = req.headers.get("host") || "";
+  const hostname = (req.headers.get("host") || "").toLowerCase();
   const { pathname } = req.nextUrl;
 
   const badHost = unusableHost(req);
@@ -585,11 +656,20 @@ export default async function middleware(req: NextRequest) {
   const fileAnswer = fileRequestAnswer(req);
   if (fileAnswer) return fileAnswer;
 
+  // A host that is not Platzeo's: what it has nothing to do with is refused
+  // before anything else is said about it, the rest goes through the checks
+  // below and never past `if (foreign)`.
+  const name = hostNameOf(hostname);
+  const foreign = name && !isPlatzeoHost(name) ? await foreignHostAnswer(req, name) : null;
+  if (foreign && foreign.status !== 200) return foreign;
+
   const wrongMethod = methodNotAllowed(req, isRootHost(hostname));
   if (wrongMethod) return wrongMethod;
 
   const badBody = await unusableBody(req);
   if (badBody) return badBody;
+
+  if (foreign) return foreign;
 
   // Before the tenant hosts: mcp.platzeo.de is not a restaurant.
   const mcp = mcpRewrite(req);
@@ -627,7 +707,7 @@ export default async function middleware(req: NextRequest) {
       return NextResponse.next();
     }
 
-    const slug = hostname.split(".")[0];
+    const slug = tenantSlugOfHost(hostname, hostNameOf(new URL(appBaseUrl()).host).replace(/^www\./, "")) ?? "";
     const firstSegment = pathname.split("/")[1];
     const url = req.nextUrl.clone();
 

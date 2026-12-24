@@ -6,7 +6,7 @@ import {
 import { EventsList } from "@/components/booking/events-list";
 import { ActivitiesSection } from "@/components/booking/activities-section";
 import { getBookingStrings } from "@/lib/booking-i18n";
-import { restaurantOrigin } from "@/lib/restaurant-url";
+import { guestOrigin } from "@/lib/custom-domain/active";
 import { closedPanelEmail, getPublicRestaurant } from "@/lib/public-restaurant";
 import { getGuestProgram } from "@/lib/loyalty/public";
 import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
@@ -32,8 +32,9 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
     r.ogDescription || r.welcomeText || r.description || undefined;
   // Social crawlers need absolute image URLs. Uploads are stored as
   // `/uploads/…` paths, so resolve them against the restaurant's own origin
-  // (`https://<slug>.platzeo.de`) rather than the root metadataBase.
-  const origin = restaurantOrigin(slug);
+  // (its own name, or `https://<slug>.platzeo.de`) rather than the root
+  // metadataBase. That one is also the canonical address under both names.
+  const origin = await guestOrigin(slug);
   const imageUrl: string | undefined = r.ogImageUrl || r.heroImageUrl || undefined;
   const absoluteImage = imageUrl ? new URL(imageUrl, origin).toString() : undefined;
   const images = absoluteImage ? [{ url: absoluteImage }] : undefined;
@@ -74,7 +75,7 @@ export default async function LandingPage({ params, searchParams }: Props) {
   // sign up themselves. The loyalty pages link back here.
   const loyalty = await getGuestProgram(r.id);
   const loyaltyHref =
-    loyalty?.running && loyalty.program.signupPublic ? `${restaurantOrigin(slug)}/loyalty` : null;
+    loyalty?.running && loyalty.program.signupPublic ? `${await guestOrigin(slug)}/loyalty` : null;
 
   return (
     <BookingPageShell restaurant={{ ...r, email: await closedPanelEmail(r) }} slug={slug} scope={SCOPE} mode="page" loyaltyHref={loyaltyHref} langOverride={langOverride}>

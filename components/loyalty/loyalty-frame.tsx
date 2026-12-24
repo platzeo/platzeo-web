@@ -14,7 +14,7 @@ import "@/components/booking/fonts/booking-fonts.css";
 import type { LoyaltyGuestStrings } from "@/lib/loyalty/guest-i18n";
 import { ownImagePath } from "@/lib/own-image";
 import type { PublicRestaurant } from "@/lib/public-restaurant";
-import { restaurantOrigin } from "@/lib/restaurant-url";
+import { guestOrigin } from "@/lib/custom-domain/active";
 
 const SCOPE = "platzeo-loyalty-page";
 
@@ -28,7 +28,7 @@ function initialOf(name: string): string {
   return (letter ?? "").toLocaleUpperCase("de");
 }
 
-export function LoyaltyFrame({
+export async function LoyaltyFrame({
   restaurant: r,
   slug,
   primaryColor,
@@ -72,7 +72,7 @@ export function LoyaltyFrame({
   const logo = ownImagePath(logoUrl) ?? ownImagePath(r.logoUrl);
   const links = [
     // The booking page is the root of the restaurant's own address.
-    { href: `${restaurantOrigin(slug)}/`, label: t.toBooking, external: false },
+    { href: `${await guestOrigin(slug)}/`, label: t.toBooking, external: false },
     ...(isHttpUrl(r.impressumUrl) ? [{ href: r.impressumUrl.trim(), label: t.imprint, external: true }] : []),
     ...(isHttpUrl(r.privacyUrl) ? [{ href: r.privacyUrl.trim(), label: t.privacy, external: true }] : []),
   ];

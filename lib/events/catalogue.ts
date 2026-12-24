@@ -180,6 +180,8 @@ export const ACTIONS = {
   "settings.profile.updated": a("settings", "Stammdaten geändert", "settings"),
   "settings.booking_rules.updated": a("settings", "Buchungsregeln geändert", "settings"),
   "settings.booking_page.updated": a("settings", "Buchungsseite geändert", "settings"),
+  "settings.domain.updated": a("settings", "Eigene Domain geändert", "settings"),
+  "settings.domain.checked": a("settings", "Eigene Domain geprüft", "settings"),
   "settings.hours.updated": a("settings", "Öffnungszeiten geändert", "settings"),
   "settings.notifications.updated": a("settings", "E-Mail-Benachrichtigungen geändert", "settings"),
   "settings.image.uploaded": a("settings", "Bild hochgeladen", "settings"),

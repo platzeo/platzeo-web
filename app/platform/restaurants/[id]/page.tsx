@@ -6,6 +6,7 @@ import { Ban, Check, ChevronLeft, ExternalLink, Loader2, Plus, X } from "lucide-
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
+import { RemoveDomainDialog } from "@/components/admin/custom-domain";
 import { useAccess } from "@/components/access-provider";
 import { PLANS as PLAN_DEFS, formatEur, isPlanId } from "@/lib/billing/plans";
 import type { GateClosedReason } from "@/lib/billing/gate";
@@ -25,6 +26,7 @@ import {
   roleValue,
 } from "@/components/platform/membership-roles";
 import { Cell, Row, Rows } from "@/components/platform/rows";
+import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 type Restaurant = {
@@ -38,6 +40,7 @@ type Restaurant = {
   orgId: string | null;
   orgName: string | null;
   orgPlan: string | null;
+  customDomain: { name: string; state: "waiting" | "certificate" | "active" } | null;
   createdAt: string;
   archivedAt: string | null;
   tableCount: number;
@@ -86,6 +89,12 @@ const INVITATION_STATE: Record<string, string> = {
   expired: "Einladung abgelaufen",
   declined: "Einladung abgelehnt",
 };
+
+const DOMAIN_STATE = {
+  waiting: "wartet auf den DNS-Eintrag",
+  certificate: "wartet auf das Zertifikat",
+  active: "aktiv",
+} as const;
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -137,6 +146,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
   const [members, setMembers] = useState<Member[] | null>(null);
   const [invitations, setInvitations] = useState<(PlatformInvitation & { manageable: boolean })[]>([]);
   const [busyUser, setBusyUser] = useState<string | null>(null);
+  const [removeDomain, setRemoveDomain] = useState(false);
   const [removing, setRemoving] = useState<Member | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [showInvite, setShowInvite] = useState(false);
@@ -191,9 +201,9 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
     setError(null);
     setFormErrors({});
     try {
-      // No plan, no status and no custom domain: the plan belongs to the
-      // organisation, the status has its own actions, and custom domains are
-      // not routed yet.
+      // No plan, no status and no own domain: the plan belongs to the
+      // organisation, the status has its own actions, and the domain is
+      // entered in the restaurant itself.
       const res = await fetch(`/api/platform/restaurants/${id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -655,10 +665,40 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
                     "Dieses Restaurant gehört zu keiner Organisation und hat deshalb keinen Tarif. Ordnen Sie es oben einer Organisation zu."
                   )}
                 </p>
-                <p>
-                  Eine eigene Domain lässt sich hier nicht eintragen: Anfragen an eine eigene Domain werden
-                  noch nicht auf die Buchungsseite geleitet. Das Feld kommt zurück, wenn das gebaut ist.
-                </p>
+                {restaurant.customDomain && (
+                  <p className="[overflow-wrap:anywhere]">
+                    <span className="text-[var(--color-on-surface)]">
+                      Eigene Domain: {restaurant.customDomain.name}, {DOMAIN_STATE[restaurant.customDomain.state]}.
+                    </span>{" "}
+                    Geändert wird sie im Restaurant unter „Buchungsseite“.{" "}
+                    {mayManage && (
+                      <button
+                        type="button"
+                        onClick={() => setRemoveDomain(true)}
+                        className={cn(linkClass, "cursor-pointer pointer-coarse:min-h-11")}
+                      >
+                        Domain entfernen
+                      </button>
+                    )}
+                  </p>
+                )}
+                {restaurant.customDomain && (
+                  <RemoveDomainDialog
+                    open={removeDomain}
+                    domain={restaurant.customDomain}
+                    platzeoHost={`${restaurant.slug}.platzeo.de`}
+                    onClose={() => setRemoveDomain(false)}
+                    onConfirm={() => {
+                      api.platform
+                        .removeCustomDomain(id)
+                        .then(() => {
+                          setNotice("Die Domain ist entfernt.");
+                          void load();
+                        })
+                        .catch((err: unknown) => setError(message(err, "Die Domain konnte nicht entfernt werden.")));
+                    }}
+                  />
+                )}
               </div>
 
               {mayManage && !archived && !locked && (

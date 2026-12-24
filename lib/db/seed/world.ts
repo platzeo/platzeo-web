@@ -100,7 +100,6 @@ export function restaurantDefs(): RestaurantDef[] {
         primaryColor: "#7a4a21",
         logoUrl: "/logos/platzeo-icon-green.svg",
         heroImageUrl: "/photos/terrace-1600.webp",
-        customDomain: "reservierung.alte-muehle.test",
         minAdvanceHours: 1,
         maxAdvanceDays: 90,
         slotIntervalMinutes: 30,

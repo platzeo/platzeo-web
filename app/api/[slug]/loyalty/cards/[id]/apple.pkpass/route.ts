@@ -28,7 +28,7 @@ export async function GET(
     }
     lang = loaded.lang;
     themeMode = loaded.themeMode;
-    const refusal = walletRefusal({
+    const refusal = await walletRefusal({
       wallet: "Apple Wallet",
       configured: isAppleWalletConfigured(),
       slug,

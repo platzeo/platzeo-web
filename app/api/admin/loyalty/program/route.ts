@@ -7,7 +7,7 @@ import { recordEvent, diff, touched } from "@/lib/events";
 import { loyaltyAccessFor } from "@/lib/loyalty/access";
 import { unreadableBodyResponse, validationResponse } from "@/lib/loyalty/messages";
 import { walletAvailability } from "@/lib/loyalty/wallet-config";
-import { restaurantOrigin } from "@/lib/restaurant-url";
+import { guestOrigin } from "@/lib/custom-domain/active";
 import { restaurants } from "@/lib/db/schema";
 import { z } from "zod";
 
@@ -33,7 +33,7 @@ async function withMeta(program: ProgramRow, restaurantId: string) {
     meta: {
       access: await loyaltyAccessFor(restaurantId),
       wallet: walletAvailability(),
-      signupUrl: restaurant ? `${restaurantOrigin(restaurant.slug)}/loyalty` : "",
+      signupUrl: restaurant ? `${await guestOrigin(restaurant.slug)}/loyalty` : "",
     },
   };
 }

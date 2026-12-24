@@ -83,6 +83,9 @@ function commit(): string {
   }
 }
 
+/** Hosts of ours; every other one is a restaurant's own name (lib/custom-domain). */
+const OWN_HOSTS = "(?:.*\\.)?(?:platzeo\\.de|platzeo\\.rbm\\.systems|localhost)";
+
 const nextConfig: NextConfig = {
   env: { PLATZEO_RELEASE: commit() },
   turbopack: {
@@ -209,6 +212,16 @@ const nextConfig: NextConfig = {
           },
           { key: "X-Content-Type-Options", value: "nosniff" },
         ],
+      },
+      {
+        // Under a restaurant's own name the promise to use https covers that
+        // name only and ends after a day. The one above includes every name
+        // below it for two years: with alte-muehle.de as the booking page it
+        // would take shop.alte-muehle.de off the web, and stay when the name
+        // goes back to another server.
+        source: "/:path*",
+        missing: [{ type: "host", value: OWN_HOSTS }],
+        headers: [{ key: "Strict-Transport-Security", value: "max-age=86400" }],
       },
     ];
   },

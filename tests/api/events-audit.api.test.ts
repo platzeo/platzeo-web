@@ -840,6 +840,7 @@ describe("the pipeline itself, called in the test process", () => {
       "POST /api/admin/import/[id]/check", // says what the import would do
       "POST /api/admin/import/[id]/start", // the job records it with its numbers (lib/import/job.ts)
       "POST /api/admin/guests/[id]/merge", // recorded in lib/guests/merge.ts
+      "POST /api/admin/custom-domain/check", // looks at the DNS entry; a change it finds is recorded in lib/custom-domain
       "POST /api/admin/me/restaurant", // switches the caller's own active restaurant
       "POST /api/admin/webhooks/[id]/test", // sends a test request, changes nothing
       "POST /api/admin/events/image", // stores a picture; the event that takes it is logged when it is saved
@@ -872,7 +873,7 @@ describe("the pipeline itself, called in the test process", () => {
       const source = files.get(file)!;
       // The route records itself, or hands over to a helper that does.
       // (`by: ctx` hands the actor to a lib function that records, e.g. issueCard.)
-      if (!/record(Event|Events|Reservation\w+|AccessEvent|\w*Audit\w*)\(|@\/lib\/events|@\/lib\/api-v1-(reservations|webhooks)|\bby: ctx\b/.test(source)) missing.push(key);
+      if (!/record(Event|Events|Reservation\w+|AccessEvent|\w*Audit\w*)\(|@\/lib\/events|@\/lib\/api-v1-(reservations|webhooks)|@\/lib\/custom-domain"|\bby: ctx\b/.test(source)) missing.push(key);
     }
     expect(missing, "these write methods neither record an event nor are listed as not logged").toEqual([]);
   });

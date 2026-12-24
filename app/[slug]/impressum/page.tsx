@@ -8,7 +8,7 @@ import { TenantLegalPage, type TenantLegalSection } from "@/components/legal/ten
 import { LEGAL_FORMS, impressumComplete, usableLegalUrl, type ImpressumData, type LegalForm } from "@/lib/legal/impressum";
 import { loadTenantLegalFacts } from "@/lib/legal/tenant-legal";
 import { storedGuestLang } from "@/lib/guest-language";
-import { restaurantOrigin } from "@/lib/restaurant-url";
+import { guestOrigin } from "@/lib/custom-domain/active";
 import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
 
 interface Props {
@@ -64,7 +64,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const r = await loadTenantLegalFacts(slug);
   if (!r) return {};
   const t = TEXT[langOf(r.bookingLanguage, storedGuestLang((await searchParams).lang))];
-  return { title: `${t.title} | ${r.name}`, alternates: { canonical: `${restaurantOrigin(slug)}/impressum` } };
+  return { title: `${t.title} | ${r.name}`, alternates: { canonical: `${await guestOrigin(slug)}/impressum` } };
 }
 
 function impressumSections(imprint: ImpressumData, restaurantName: string, lang: "de" | "en"): TenantLegalSection[] {
@@ -173,7 +173,7 @@ export default async function TenantImpressumPage({ params, searchParams }: Prop
     <TenantLegalPage
       lang={lang}
       restaurantName={r.name}
-      bookingPageHref={`${restaurantOrigin(slug)}/${override ? `?lang=${override}` : ""}`}
+      bookingPageHref={`${await guestOrigin(slug)}/${override ? `?lang=${override}` : ""}`}
       title={t.title}
       subtitle={t.subtitle}
       sections={impressumSections(r.imprint, r.name, lang)}

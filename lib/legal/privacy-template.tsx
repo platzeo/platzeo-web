@@ -24,7 +24,8 @@ export const PRIVACY_TEMPLATE_STAND: string | null = null;
 
 export type PrivacyTemplateContext = {
   restaurantName: string;
-  slug: string;
+  /** Where the booking page is, "alte-muehle.platzeo.de" or the restaurant's own name. */
+  host: string;
   /** The facts of the restaurant's Impressum: it is the controller. */
   imprint: ImpressumData;
   /** Which offers the restaurant has, so that only those are described. */
@@ -87,7 +88,7 @@ function sectionsDe(c: PrivacyTemplateContext): PrivacySection[] {
       body: (
         <>
           <p>
-            Diese Hinweise gelten für die Buchungsseite von {n} unter {c.slug}.platzeo.de und für das
+            Diese Hinweise gelten für die Buchungsseite von {n} unter {c.host} und für das
             Buchungsformular, das {n} auf seiner eigenen Website einbindet. Verantwortlich für die
             Verarbeitung Ihrer Daten im Sinne der Datenschutz-Grundverordnung (DSGVO) ist:
           </p>
@@ -350,7 +351,7 @@ function sectionsEn(c: PrivacyTemplateContext): PrivacySection[] {
       body: (
         <>
           <p>
-            This notice applies to the booking page of {n} at {c.slug}.platzeo.de and to the booking form {n}{" "}
+            This notice applies to the booking page of {n} at {c.host} and to the booking form {n}{" "}
             embeds on its own website. The controller of your data within the meaning of the General Data
             Protection Regulation (GDPR) is:
           </p>

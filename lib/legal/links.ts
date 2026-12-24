@@ -26,8 +26,8 @@ export function privacyTemplateEnabled(): boolean {
   return process.env.NEXT_PUBLIC_PRIVACY_TEMPLATE === "on";
 }
 
-export function generatedImpressumUrl(slug: string): string {
-  return `${restaurantOrigin(slug)}/impressum`;
+export function generatedImpressumUrl(slug: string, origin: string = restaurantOrigin(slug)): string {
+  return `${origin}/impressum`;
 }
 
 export function generatedPrivacyUrl(slug: string): string {
@@ -54,20 +54,23 @@ export function isGeneratedPrivacyUrl(url: string | null | undefined): boolean {
 /**
  * The two links of the guest pages: the restaurant's own, else the
  * generated pages where they exist. Null where there is nothing to link.
+ * `origin` is where guests find the restaurant. The privacy notice keeps the
+ * platzeo address: the forms recognise by it that Platzeo wrote the notice
+ * (isGeneratedPrivacyUrl).
  */
 export function guestLegalLinks(r: {
   slug: string;
   impressumUrl?: string | null;
   privacyUrl?: string | null;
   impressum?: unknown;
-}): { impressumUrl: string | null; privacyUrl: string | null } {
+}, origin?: string): { impressumUrl: string | null; privacyUrl: string | null } {
   const ownImprint = usableLegalUrl(r.impressumUrl);
   const ownPrivacy = usableLegalUrl(r.privacyUrl);
   // The generated notice names the restaurant as controller with the facts
   // of its Impressum, so it exists only where those are complete.
   const generatedFacts = impressumComplete(readImpressum(r.impressum));
   return {
-    impressumUrl: ownImprint ?? (generatedFacts ? generatedImpressumUrl(r.slug) : null),
+    impressumUrl: ownImprint ?? (generatedFacts ? generatedImpressumUrl(r.slug, origin) : null),
     privacyUrl:
       ownPrivacy ?? (generatedFacts && privacyTemplateEnabled() ? generatedPrivacyUrl(r.slug) : null),
   };

@@ -23,7 +23,9 @@ import {
 } from "@/lib/booking-fields";
 import { restaurantUpdateSchema, zodFieldErrors } from "@/lib/validations";
 import { restaurantImagePath } from "@/lib/restaurant-image";
-import { restaurantOrigin, rootOrigin } from "@/lib/restaurant-url";
+import { ownNameOrigin, restaurantOrigin, rootOrigin } from "@/lib/restaurant-url";
+import type { CustomDomainAnswer } from "@/lib/custom-domain/view";
+import { CustomDomainSettings } from "@/components/admin/custom-domain";
 import { useAsyncAction } from "@/components/admin/use-async-action";
 import { useAccess } from "@/components/access-provider";
 import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
@@ -59,6 +61,8 @@ const TABS = [
     label: "Widgets",
     keys: ["ogTitle", "ogDescription"],
   },
+  // Saves by itself: a name is checked the moment it is entered.
+  { id: "domain", label: "Eigene Domain", keys: [] },
 ] as const;
 
 type Tab = (typeof TABS)[number]["id"];
@@ -149,7 +153,7 @@ export default function BookingPagePage() {
 }
 
 function BookingPageEditor() {
-  const { can } = useAccess();
+  const { can, canAccount, overview } = useAccess();
   // The server checks every save; this only decides what the page offers.
   const canEdit = can("settings.booking_page");
 
@@ -171,6 +175,7 @@ function BookingPageEditor() {
   // This makes the preview update on every keystroke without touching the server.
   const [edits, setEdits] = useState<RestaurantDraft>({});
   const [copied, setCopied] = useState<string | null>(null);
+  const [customDomain, setCustomDomain] = useState<CustomDomainAnswer | null>(null);
   const [previewStep, setPreviewStep] = useState<BookingPreviewStep>("datetime");
   const [previewDoneVariant, setPreviewDoneVariant] = useState<BookingPreviewDoneVariant>("confirmed");
   const [previewWidth, setPreviewWidth] = useState<PreviewWidth>("desktop");
@@ -187,9 +192,13 @@ function BookingPageEditor() {
     let cancelled = false;
     async function load() {
       try {
-        const r = await api.admin.getRestaurant();
+        const [r, own] = await Promise.all([
+          api.admin.getRestaurant(),
+          api.admin.getCustomDomain().catch(() => null),
+        ]);
         if (cancelled) return;
         setRestaurant(r);
+        setCustomDomain(own);
       } catch (err) {
         if (!cancelled) setError(readableError(err, "Fehler beim Laden"));
       } finally {
@@ -365,9 +374,19 @@ function BookingPageEditor() {
   const slug = r.slug ?? "";
   const isActive = r.bookingPageActive ?? true;
   // Public URLs live on the restaurant subdomain (see lib/restaurant-url.ts /
-  // proxy.ts), not on whatever origin the admin happens to be served from.
-  const bookingUrl = restaurantOrigin(slug);
+  // proxy.ts) or under the restaurant's own name, not on whatever origin the
+  // admin happens to be served from.
+  // An archived restaurant can only be looked at, but it must not keep its
+  // domain from the owner's other restaurants.
+  const mayRemoveWhileArchived =
+    overview.restaurant?.archived === "read_only" &&
+    (canAccount("org.restaurants.create") || canAccount("platform.restaurants.manage"));
+  const ownDomain = customDomain?.domain ?? null;
+  const bookingUrl =
+    ownDomain?.state === "active" && !ownDomain.trouble ? ownNameOrigin(ownDomain.host) : restaurantOrigin(slug);
   const widgetScriptTag = `<script async src="${rootOrigin()}/widget.js"></script>`;
+  // The embed keeps the platzeo address: visitors do not see it, and the form
+  // on the website outlives a change of the restaurant's domain.
   const embedCode = `<iframe data-platzeo-embed src="${restaurantOrigin(slug)}/embed?id=platzeo-1" width="100%" height="720" style="border:none;width:100%;display:block;" title="Reservierung"></iframe>\n${widgetScriptTag}`;
   const jsEmbedCode = `<div data-platzeo-booking="${slug}"></div>\n${widgetScriptTag}`;
   const primaryInvalid = typeof r.primaryColor === "string" && r.primaryColor !== "" && !isValidHex(r.primaryColor);
@@ -1136,10 +1155,31 @@ function BookingPageEditor() {
               </div>
             </section>
           )}
+
+          {activeTab === "domain" && (
+            <CustomDomainSettings
+              answer={customDomain}
+              onChange={setCustomDomain}
+              canEdit={canEdit}
+              remove={
+                canEdit
+                  ? api.admin.removeCustomDomain
+                  : mayRemoveWhileArchived
+                    ? async () => {
+                        await api.platform.removeCustomDomain(r.id ?? "");
+                        return api.admin.getCustomDomain();
+                      }
+                    : null
+              }
+              platzeoHost={restaurantOrigin(slug).replace(/^https?:\/\//, "")}
+            />
+          )}
           </div>
 
           {/* Save bar. Stays at the lower edge on every tab, so the button and
-              any message are where the eye is, on a phone as on a desktop. */}
+              any message are where the eye is, on a phone as on a desktop.
+              "Eigene Domain" has nothing for it to save. */}
+          {(activeTab !== "domain" || hasEdits) && (
           <div className="sticky bottom-0 z-10 border-t border-[var(--color-surface-container)] bg-[var(--color-surface-container-lowest)] px-4 sm:px-8 py-3">
             {(save.error || errorsElsewhere.length > 0) && (
               <div className="mb-2 text-sm text-[var(--color-error)]" role="alert">
@@ -1187,6 +1227,7 @@ function BookingPageEditor() {
               )}
             </div>
           </div>
+          )}
           </main>
         </div>
       </div>

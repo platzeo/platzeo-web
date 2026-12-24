@@ -47,9 +47,9 @@ const groups = [
           "Logo, Farben, Hero-Bild und Texte passen Sie per Klick an, ganz ohne Code.",
       },
       {
-        title: "Eigene Subdomain",
+        title: "Eigene Adresse",
         description:
-          "Jedes Restaurant erhält eine eigene Adresse unter platzeo.de, zum Beispiel ihr-restaurant.platzeo.de.",
+          "Jedes Restaurant erhält eine Adresse wie ihr-restaurant.platzeo.de. Auf Wunsch läuft die Buchungsseite unter Ihrer eigenen Domain.",
       },
       {
         title: "Embed und WordPress",

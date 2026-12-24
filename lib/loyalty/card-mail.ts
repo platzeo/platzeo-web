@@ -9,6 +9,7 @@ import { queueGuestMail } from "@/lib/events/mail/guest-queue";
 import { cardBalance, effectiveCardStatus } from "@/lib/loyalty/card-state";
 import { formatGuestDay, getLoyaltyStrings, guestUnitNames, resolveGuestLang } from "@/lib/loyalty/guest-i18n";
 import { walletAvailability } from "@/lib/loyalty/wallet-config";
+import { guestOrigin } from "@/lib/custom-domain/active";
 import { appleWalletUrl, cardPageUrl, googleWalletUrl } from "@/lib/restaurant-url";
 
 async function loadCard(cardId: string) {
@@ -61,6 +62,7 @@ export async function cardMail(
   if (!row) return null;
   const { card, program, restaurant, guest } = row;
 
+  const origin = await guestOrigin(restaurant.slug);
   const lang = resolveGuestLang(restaurant.bookingLanguage);
   const t = getLoyaltyStrings(lang);
   const wallet = walletAvailability();
@@ -81,9 +83,9 @@ export async function cardMail(
         firstName: guest.firstName,
         restaurantName: restaurant.name,
         cardNumber: card.cardNumber,
-        cardUrl: cardPageUrl(restaurant.slug, card.id),
-        appleWalletUrl: usable && wallet.apple ? appleWalletUrl(restaurant.slug, card.id) : undefined,
-        googleWalletUrl: usable && wallet.google ? googleWalletUrl(restaurant.slug, card.id) : undefined,
+        cardUrl: cardPageUrl(origin, card.id),
+        appleWalletUrl: usable && wallet.apple ? appleWalletUrl(origin, restaurant.slug, card.id) : undefined,
+        googleWalletUrl: usable && wallet.google ? googleWalletUrl(origin, restaurant.slug, card.id) : undefined,
         rewardTitle: program.rewardTitle ?? "",
         balance: t.balance(cardBalance(card, program), guestUnitNames(program, lang)),
         validUntil: card.expiresAt ? formatGuestDay(card.expiresAt, lang, DEFAULT_TIMEZONE) : undefined,

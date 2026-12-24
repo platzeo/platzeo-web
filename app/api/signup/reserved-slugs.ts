@@ -56,6 +56,8 @@ const HOST_NAMES = [
   "docs",
   "help",
   "blog",
+  // <code>.kunden.platzeo.de: where restaurants point their own domains.
+  "kunden",
 ];
 
 const RESERVED = new Set([...SITE_PATHS, ...HOST_NAMES]);

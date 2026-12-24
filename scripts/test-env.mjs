@@ -66,6 +66,13 @@ export const FAKE_ZAMMAD_TOKEN = "test-only-zammad-token";
 // starts it; otherwise a report fails at once, which nobody notices.
 export const FAKE_GLITCHTIP_PORT = 3292 + 10 * TEST_SLOT;
 
+// The DNS server the app asks about restaurants' own names:
+// tests/helpers/fake-dns.ts listens here when a test starts it; otherwise a
+// check learns nothing and changes nothing.
+export const FAKE_DNS_PORT = 3293 + 10 * TEST_SLOT;
+
+export const CERTIFICATE_SECRET = "test-only-certificate-secret";
+
 /** Every address the tests create ends in this domain, so the shared Mailpit
  *  inbox can be searched and cleared without touching other agents' mail. */
 export const TEST_MAIL_DOMAIN = TEST_SLOT ? `platzeo-test-${TEST_SLOT}.example` : "platzeo-test.example";
@@ -106,6 +113,9 @@ const FIXED_ENV = {
   SMTP_FROM: `noreply@${TEST_MAIL_DOMAIN}`,
   CRON_SECRET: "test-only-cron-secret",
   MONITOR_SECRET: "test-only-monitor-secret",
+  CERTIFICATE_SECRET,
+  CUSTOM_DOMAIN_TARGET: "kunden.platzeo.de",
+  CUSTOM_DOMAIN_DNS_SERVERS: `127.0.0.1:${FAKE_DNS_PORT}`,
   LOYALTY_SHORT_HASH_SECRET: "test-only-loyalty-secret",
   // No Stripe, Apple or Google calls: every credential is empty.
   STRIPE_SECRET_KEY: "",

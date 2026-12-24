@@ -31,9 +31,13 @@ export const MANAGE_PARAM: Record<ManageKind, string> = {
   event: "event_token",
 };
 
-/** Absolute link to the manage page. The base is never taken from the request. */
-export function manageUrl(slug: string, kind: ManageKind, token: string): string {
-  return `${appBaseUrl()}/${slug}/manage?${MANAGE_PARAM[kind]}=${encodeURIComponent(token)}`;
+/**
+ * Absolute link to the manage page. The base is never taken from the request.
+ * `ownOrigin` is the restaurant's own name while it has one that works
+ * (`ownOriginOf` in lib/custom-domain/active.ts).
+ */
+export function manageUrl(slug: string, kind: ManageKind, token: string, ownOrigin: string | null = null): string {
+  return `${ownOrigin ?? `${appBaseUrl()}/${slug}`}/manage?${MANAGE_PARAM[kind]}=${encodeURIComponent(token)}`;
 }
 
 // ─── Event sign-ups: signed tokens ──────────────────────────────────
@@ -73,9 +77,9 @@ export function eventSignupIdFromToken(token: string): string | null {
 }
 
 /** Manage link of an event sign-up, or null without a server secret. */
-export function eventSignupManageUrl(slug: string, signupId: string): string | null {
+export function eventSignupManageUrl(slug: string, signupId: string, ownOrigin: string | null = null): string | null {
   const token = eventSignupManageToken(signupId);
-  return token ? manageUrl(slug, "event", token) : null;
+  return token ? manageUrl(slug, "event", token, ownOrigin) : null;
 }
 
 // ─── How long a link works, until when a guest may cancel ───────────

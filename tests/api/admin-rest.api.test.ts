@@ -428,41 +428,6 @@ describe("platform: plan, organisation, custom domain", () => {
     expect(ok.status, ok.body).toBe(200);
   });
 
-  it.each(["x.platzeo.de", "platzeo.de", "www.platzeo.de", "abc.platzeo.rbm.systems"])(
-    "refuses the custom domain %s",
-    async (customDomain) => {
-      const res = await put(`/api/platform/restaurants/${world.a1.restaurant.id}`, { customDomain });
-      expect(res.status, res.body).toBe(400);
-      expect(res.json<Refusal>().code).toBe("DOMAIN_RESERVED");
-      expect(res.json<Refusal>().errors?.customDomain).toBeTruthy();
-    },
-  );
-
-  // MF-11: nothing serves a custom domain yet, so the route stores none.
-  it("stores no new custom domain, keeps a stored one and still clears it", async () => {
-    const id = world.a1.restaurant.id;
-    const stored = async () =>
-      (await db.select({ d: schema.restaurants.customDomain }).from(schema.restaurants).where(eq(schema.restaurants.id, id)))[0].d;
-    const first = await put(`/api/platform/restaurants/${id}`, { customDomain: "tisch.gasthaus-a1.example" });
-    expect(first.status, first.body).toBe(400);
-    expect(first.json<Refusal>().code).toBe("CUSTOM_DOMAIN_NOT_AVAILABLE");
-    expect(first.json<Refusal>().errors?.customDomain).toMatch(/eigene Domain/);
-    expect(await stored()).toBeNull();
-
-    // A domain from before the refusal: saving the form with it unchanged
-    // works, another one is refused, "" and null clear it.
-    await db.update(schema.restaurants).set({ customDomain: "alt.gasthaus-a1.example" }).where(eq(schema.restaurants.id, id));
-    const same = await put(`/api/platform/restaurants/${id}`, { customDomain: "alt.gasthaus-a1.example", name: world.a1.restaurant.name });
-    expect(same.status, same.body).toBe(200);
-    expect((await put(`/api/platform/restaurants/${id}`, { customDomain: "neu.gasthaus-a1.example" })).status).toBe(400);
-    expect(await stored()).toBe("alt.gasthaus-a1.example");
-    expect((await put(`/api/platform/restaurants/${id}`, { customDomain: "" })).status).toBe(200);
-    expect(await stored()).toBeNull();
-    await db.update(schema.restaurants).set({ customDomain: "alt.gasthaus-a1.example" }).where(eq(schema.restaurants.id, id));
-    expect((await put(`/api/platform/restaurants/${id}`, { customDomain: null })).status).toBe(200);
-    expect(await stored()).toBeNull();
-  });
-
   it("answers a help article in a category that does not exist with 400", async () => {
     const res = await request("/api/platform/documentation/articles", {
       method: "POST",

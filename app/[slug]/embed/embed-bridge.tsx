@@ -7,6 +7,8 @@ interface EmbedBridgeProps {
    *  restaurant, which cannot see the query: the id is then read from the
    *  address, trimmed and cut like app/[slug]/embed/page.tsx does it. */
   widgetId?: string;
+  /** The restaurant's slug, for the loader's events. The notice for an unknown address has none. */
+  slug?: string;
   /** False when the frame shows no form (booking closed, unknown
    *  restaurant): no step is announced then. */
   hasForm?: boolean;
@@ -45,7 +47,7 @@ function post(id: string, type: string, extra?: Record<string, unknown>) {
  * Talks to the page around the frame through postMessage (the loader
  * public/widget.js, the WordPress plugin, or the website's own code):
  *
- *   platzeo:ready              { lang, title }   once, first
+ *   platzeo:ready              { lang, title, slug }   once, first
  *   platzeo:resize             { height }
  *   platzeo:step-changed       { step }
  *   platzeo:booking-confirmed  { status }        confirmed | pending | unverified
@@ -56,7 +58,7 @@ function post(id: string, type: string, extra?: Record<string, unknown>) {
  *
  *   platzeo:backdrop           { backdrop }      light | dark | unknown
  */
-export function EmbedBridge({ widgetId, hasForm = true, lang, title, backdropGuess = null }: EmbedBridgeProps) {
+export function EmbedBridge({ widgetId, slug, hasForm = true, lang, title, backdropGuess = null }: EmbedBridgeProps) {
   // Height of the content, reported whenever it changes.
   useEffect(() => {
     const id = widgetId ?? idFromAddress();
@@ -151,7 +153,7 @@ export function EmbedBridge({ widgetId, hasForm = true, lang, title, backdropGue
   useEffect(() => {
     const id = widgetId ?? idFromAddress();
     const pageLang = lang ?? (document.documentElement.lang === "en" ? "en" : "de");
-    post(id, "platzeo:ready", { lang: pageLang, title: title ?? document.title });
+    post(id, "platzeo:ready", { lang: pageLang, title: title ?? document.title, slug });
 
     function handleBookingConfirmed(e: Event) {
       const status = (e as CustomEvent).detail?.status;
@@ -174,7 +176,7 @@ export function EmbedBridge({ widgetId, hasForm = true, lang, title, backdropGue
       window.removeEventListener("platzeo:booking-confirmed", handleBookingConfirmed);
       window.removeEventListener("platzeo:step-changed", handleStepChanged);
     };
-  }, [widgetId, hasForm, lang, title]);
+  }, [widgetId, slug, hasForm, lang, title]);
 
   // Escape inside the frame never reaches the website: an overlay around the
   // frame (the WordPress plugin's) could not close on it while the guest was

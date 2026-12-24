@@ -2,6 +2,7 @@ import { z } from "zod";
 import { reportError } from "@/lib/error-report";
 import { PAGE_ROUTES } from "@/lib/error-report/page-routes";
 import { getPublicRestaurant } from "@/lib/public-restaurant";
+import { slugOfOwnName } from "@/lib/custom-domain/active";
 import { rootOrigin } from "@/lib/restaurant-url";
 import { bestMatch, compileRoutes } from "@/lib/route-allow";
 import { clientIp, rateLimit } from "@/lib/security";
@@ -48,7 +49,8 @@ export async function POST(request: Request) {
   }
 
   // The restaurant of a booking page is the one whose address it has.
-  const slug = tenantSlugOfHost(request.headers.get("host"), new URL(rootOrigin()).host);
+  const host = request.headers.get("host");
+  const slug = tenantSlugOfHost(host, new URL(rootOrigin()).host) ?? (await slugOfOwnName(host).catch(() => null));
   const restaurantId = slug
     ? ((await getPublicRestaurant(slug).catch(() => null))?.id ?? null)
     : (body.restaurantId ?? null);

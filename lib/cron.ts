@@ -33,7 +33,7 @@ const QUEUE_STUCK_MINUTES = 10;
 const QUEUE_GROWS_FROM = 100;
 
 /** The answer to a request without one of the secrets, or null. They are taken from the Authorization header only. */
-function refusal(request: Request, ...secrets: (string | undefined)[]): Response | null {
+export function bearerRefusal(request: Request, ...secrets: (string | undefined)[]): Response | null {
   const header = request.headers.get("authorization") ?? "";
   const presented = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
   if (presented && secrets.some((secret) => secret && safeEqual(presented, secret))) return null;
@@ -41,10 +41,10 @@ function refusal(request: Request, ...secrets: (string | undefined)[]): Response
 }
 
 /** For what a cron job may do. */
-export const cronRefusal = (request: Request) => refusal(request, process.env.CRON_SECRET);
+export const cronRefusal = (request: Request) => bearerRefusal(request, process.env.CRON_SECRET);
 
 /** For looking at the jobs: also open to the monitoring, whose secret starts none of them. */
-export const monitorRefusal = (request: Request) => refusal(request, process.env.CRON_SECRET, process.env.MONITOR_SECRET);
+export const monitorRefusal = (request: Request) => bearerRefusal(request, process.env.CRON_SECRET, process.env.MONITOR_SECRET);
 
 /** A heartbeat that cannot be written must not keep the job from its work. */
 async function beat(job: CronJob, write: ReturnType<typeof sql>): Promise<void> {

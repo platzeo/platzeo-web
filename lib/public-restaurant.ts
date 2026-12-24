@@ -6,6 +6,7 @@ import { restaurantIsLive } from "@/lib/availability";
 import { loadBookingGate } from "@/lib/billing/gate";
 import { withCustomFieldIds } from "@/lib/booking-fields";
 import { restaurantImagePath } from "@/lib/restaurant-image";
+import { guestOrigin } from "@/lib/custom-domain/active";
 import { guestLegalLinks } from "@/lib/legal/links";
 
 /**
@@ -144,7 +145,7 @@ export async function loadPublicRestaurant(slug: string) {
     // The restaurant's own Impressum and privacy links, else the pages
     // Platzeo generates for it where they exist (lib/legal/links.ts). Every
     // guest page and the embed read the two links from here.
-    ...guestLegalLinks(restaurant),
+    ...guestLegalLinks(restaurant, await guestOrigin(restaurant.slug)),
     // Images of this app only. An address of another server that was stored
     // before the API refused it is "no image" for every guest page, the
     // Open Graph tags and the public API: a guest's browser never fetches

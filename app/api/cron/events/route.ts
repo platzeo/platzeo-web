@@ -3,6 +3,7 @@ import { pruneBookingEvents } from "@/lib/analytics/booking-events-retention";
 import { pruneRateLimits } from "@/lib/api-rate-limit";
 import { pruneApiIdempotencyKeys } from "@/lib/api-v1-idempotency";
 import { cronRefusal, runCronJob } from "@/lib/cron";
+import { checkDueDomains } from "@/lib/custom-domain";
 import { drainRestaurantMail } from "@/lib/events/mail/drain";
 import { drainGuestMail } from "@/lib/events/mail/guest-drain";
 import { drainPushOutbox } from "@/lib/events/push/drain";
@@ -27,6 +28,7 @@ import { drainWebhookOutbox, pruneWebhooks } from "@/lib/webhooks";
  *    morning the summary of the day for the restaurants that asked for one
  *    (lib/events/mail/drain.ts).
  *  - `guestMail`: mails to guests (lib/events/mail/guest-drain.ts).
+ *  - `domains`: where the restaurants' own names point (lib/custom-domain).
  *  - An import whose process is gone goes on (lib/import/job.ts).
  * All but the first run next to each other: a webhook receiver that is slow
  * or a long import holds up no mail.
@@ -59,13 +61,14 @@ export async function GET(request: Request) {
 async function push() {
   const report = await drainPushOutbox();
   // The drains catch their own errors.
-  const [guestMail, webhooks, mail] = await Promise.all([
+  const [guestMail, webhooks, mail, domains] = await Promise.all([
     drainGuestMail(),
     drainWebhookOutbox(),
     drainRestaurantMail({ summaries: true }),
+    checkDueDomains(),
     attempt("imports", () => resumeImports()),
   ]);
-  return { job: "push", ...report, webhooks, mail, guestMail };
+  return { job: "push", ...report, webhooks, mail, guestMail, domains };
 }
 
 async function prune() {

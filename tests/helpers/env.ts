@@ -3,6 +3,7 @@
  * scripts/test-env.mjs, shared with the scripts that start the test server.
  */
 import {
+  FAKE_DNS_PORT,
   FAKE_GLITCHTIP_PORT,
   FAKE_ZAMMAD_PORT,
   FAKE_ZAMMAD_TOKEN,
@@ -16,6 +17,7 @@ import {
 } from "../../scripts/test-env.mjs";
 
 export {
+  FAKE_DNS_PORT,
   FAKE_GLITCHTIP_PORT,
   FAKE_ZAMMAD_PORT,
   FAKE_ZAMMAD_TOKEN,

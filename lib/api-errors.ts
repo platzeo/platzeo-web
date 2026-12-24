@@ -108,6 +108,7 @@ export const API_ERRORS = {
   SETUP_INCOMPLETE: { status: 409, error: "Vor dem Einschalten der Buchungsseite fehlen noch Öffnungszeiten oder ein Tisch." },
   EMAIL_UNVERIFIED: { status: 409, error: "Bitte bestätigen Sie zuerst Ihre E-Mail-Adresse mit dem Link aus unserer E-Mail. Danach können Sie die Buchungsseite einschalten." },
 
+
   // ── Platform (app/api/platform) ───────────────────────────────────
   PLAN_FOLLOWS_SUBSCRIPTION: { status: 409, error: "Diese Organisation hat ein laufendes Abonnement. Der Tarif folgt dem Abonnement und wird auf der Abrechnungsseite der Organisation gewechselt." },
   PLAN_BELONGS_TO_ORGANISATION: { status: 409, error: "Der Tarif gehört zur Organisation des Restaurants und wird dort geändert." },

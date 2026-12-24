@@ -48,6 +48,13 @@ describe("widget.js: whose resize messages count", () => {
     }
   });
 
+  it("resizes a frame from the restaurant's own name, and only for that name", () => {
+    const w = loadWidget("https://platzeo.de/widget.js", "https://reservierung.rebstock.example/embed?id=platzeo-1");
+    expect(w.resizeFrom("https://other.example", 999)).toBeUndefined();
+    expect(w.resizeFrom("https://reservierung.rebstock.example", 999, {})).toBeUndefined();
+    expect(w.resizeFrom("https://reservierung.rebstock.example", 1156)).toBe("1156px");
+  });
+
   // The snippet of the Widgets tab on a local server: script from
   // http://localhost:3000, frame from http://<slug>.localhost:3000.
   it("resizes for a restaurant subdomain of a local server", () => {

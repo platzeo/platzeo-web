@@ -237,7 +237,7 @@ Das Feld *Tisch-Warnung (Min.)* unter **Einstellungen → Buchungseinstellungen*
         slug: "buchungsseite-aktivieren",
         title: "Buchungsseite aktivieren",
         summary:
-          "Öffentliche Adresse, Online-Buchung ein- und ausschalten, Hinweis bei ausgeschalteter Buchung.",
+          "Öffentliche Adresse, eigene Domain, Online-Buchung ein- und ausschalten, Hinweis bei ausgeschalteter Buchung.",
         body: `# Buchungsseite aktivieren
 
 Jedes Restaurant erhält automatisch eine öffentliche Buchungsseite unter \`ihr-slug.platzeo.de\`.
@@ -245,6 +245,24 @@ Jedes Restaurant erhält automatisch eine öffentliche Buchungsseite unter \`ihr
 ## Web-Adresse ändern
 
 Der Slug ist der Teil vor \`.platzeo.de\`. Sie ändern ihn unter **Einstellungen → Profil** im Feld *Web-Adresse*. Die bisherige Adresse leitet danach noch 12 Monate auf die neue weiter. So lange funktionieren Links in bereits versendeten E-Mails, gedruckte QR-Codes und eingebettete Formulare weiter. Tauschen Sie die Adresse in dieser Zeit überall aus, wo Sie sie selbst eingetragen haben: auf Ihrer Website, im WordPress-Plugin und auf Drucksachen. Zugriffe über die API werden nicht weitergeleitet.
+
+## Eigene Domain
+
+Die Buchungsseite kann unter Ihrem eigenen Namen laufen, zum Beispiel \`reservierung.ihr-restaurant.de\`.
+
+1. Öffnen Sie **Buchungsseite → Eigene Domain** und tragen Sie den Namen ein.
+2. Legen Sie bei dem Anbieter, bei dem Ihre Domain liegt, den angezeigten DNS-Eintrag an: Typ \`CNAME\`, als Name den Namen Ihrer Buchungsseite, als Ziel die Adresse, die auf \`.kunden.platzeo.de\` endet. Sie gilt nur für Ihr Restaurant. Manche Anbieter erwarten als Namen nur den vorderen Teil, also \`reservierung\`.
+3. Den Rest erledigt platzeo. Meist ist die Domain nach etwa zehn Minuten aktiv, bei manchen Anbietern dauert es ein paar Stunden, bis der Eintrag überall bekannt ist.
+
+Soll die Buchungsseite direkt unter \`ihr-restaurant.de\` laufen, sind es statt des \`CNAME\` ein Eintrag \`A\` und ein Eintrag \`AAAA\`. Führte die Domain schon vorher zu platzeo, kommt ein Eintrag \`TXT\` dazu, der zeigt, dass sie Ihnen gehört. Das geht nur, wenn dort keine andere Website läuft.
+
+Steht neben dem Namen *Der DNS-Eintrag zeigt woandershin*, gibt es bei Ihrem Anbieter noch einen alten Eintrag für diesen Namen. Bei Cloudflare muss der Proxy für den Eintrag ausgeschaltet sein.
+
+Ist die Domain aktiv, führen neue E-Mails an Ihre Gäste dorthin. Die Adresse unter \`platzeo.de\` funktioniert weiter. Das Gästekonto Ihrer Gäste bleibt auf platzeo.de.
+
+Entfernen Sie die Domain, leitet sie auf die Adresse unter \`platzeo.de\` weiter. Endet Ihr Abonnement, bleibt die Domain bestehen; Gäste sehen dort wie unter der Adresse bei platzeo den Hinweis, dass sie online nicht buchen können. Lassen Sie den DNS-Eintrag nach dem Entfernen noch stehen, solange Gäste Links aus früheren E-Mails haben. Zeigt der Eintrag einen Tag lang nicht mehr zu platzeo, wird die Domain abgeschaltet, und Sie erhalten eine E-Mail.
+
+Das eingebettete Formular auf Ihrer Website behält die Adresse unter \`platzeo.de\`. Hat Ihre Website eine Content-Security-Policy, braucht sie deshalb auch mit eigener Domain \`frame-src https://ihr-slug.platzeo.de\`.
 
 ## Online-Buchung ein- und ausschalten
 

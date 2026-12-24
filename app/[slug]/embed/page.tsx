@@ -39,7 +39,7 @@ import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
  * Defaults: hero shown, light card on the surface background — the iframe
  * matches the admin preview. postMessage (iframe → parent, targetOrigin "*",
  * sent by ./embed-bridge.tsx):
- *   {type:"platzeo:ready", id, lang, title}   once, before the others
+ *   {type:"platzeo:ready", id, lang, title, slug}   once, before the others
  *   {type:"platzeo:resize", id, height}
  *   {type:"platzeo:booking-confirmed", id, status}   status ∈ confirmed|pending|unverified
  *   {type:"platzeo:step-changed", id, step}   step ∈ datetime|guest|confirm|done;
@@ -112,6 +112,7 @@ export default async function EmbedPage({ params, searchParams }: Props) {
       )}
       <EmbedBridge
         widgetId={opts.widgetId}
+        slug={slug}
         hasForm={!closed}
         lang={lang}
         title={r.name ? `${title} – ${r.name}` : title}

@@ -4,6 +4,7 @@ import { guests, loyaltyCards, loyaltyPrograms, restaurants } from "@/lib/db/sch
 import { visitAmount } from "@/lib/loyalty/card-state";
 import { cardFields, type StaffCardFields } from "@/lib/loyalty/card-fields";
 import { rewardOptions } from "@/lib/loyalty/redeem";
+import { guestOrigin } from "@/lib/custom-domain/active";
 import { cardPageUrl } from "@/lib/restaurant-url";
 
 /**
@@ -110,7 +111,7 @@ export async function staffCardView(row: CardLookupRow, opts: { canExport: boole
       ...cardFields(row.card, now),
       // The card itself, in other words: only for roles that may export.
       qrToken: opts.canExport ? row.card.qrToken : null,
-      cardUrl: opts.canExport ? cardPageUrl(row.restaurantSlug, row.card.id) : null,
+      cardUrl: opts.canExport ? cardPageUrl(await guestOrigin(row.restaurantSlug), row.card.id) : null,
     },
     program: programFields(row.program),
     guest: {

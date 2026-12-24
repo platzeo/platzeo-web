@@ -3,7 +3,8 @@ import { db } from "@/lib/db";
 import { guests, loyaltyCards, loyaltyPrograms, restaurants } from "@/lib/db/schema";
 import { effectiveCardStatus, isUuid } from "@/lib/loyalty/card-state";
 import { getLoyaltyStrings, resolveGuestLang, type LoyaltyGuestStrings } from "@/lib/loyalty/guest-i18n";
-import { appleWalletUrl, cardPageUrl, googleWalletUrl } from "@/lib/restaurant-url";
+import { guestOrigin } from "@/lib/custom-domain/active";
+import { appleWalletUrl, cardPageUrl, googleWalletUrl, restaurantOrigin } from "@/lib/restaurant-url";
 import { currentSlugFor } from "@/lib/slug-redirects";
 import { escapeHtml } from "@/lib/security";
 
@@ -194,7 +195,8 @@ export async function walletLinkOfOldSlug(
   if (!isUuid(id)) return null;
   const current = await currentSlugFor(slug);
   if (!current) return null;
-  const location = wallet === "apple" ? appleWalletUrl(current, id) : googleWalletUrl(current, id);
+  const origin = await guestOrigin(current);
+  const location = wallet === "apple" ? appleWalletUrl(origin, current, id) : googleWalletUrl(origin, current, id);
   return new Response(null, { status: 307, headers: { Location: location, "Cache-Control": "no-store" } });
 }
 
@@ -203,7 +205,7 @@ export async function walletLinkOfOldSlug(
  * about them: is there a card, is it usable, can this server make the pass.
  * Returns the page to answer with, or null when the pass may be produced.
  */
-export function walletRefusal(opts: {
+export async function walletRefusal(opts: {
   wallet: WalletName;
   configured: boolean;
   slug: string;
@@ -215,7 +217,7 @@ export function walletRefusal(opts: {
     /** Present on what `loadWalletCard` returns; gives the page its theme. */
     restaurant?: { themeMode: string | null };
   } | null;
-}): Response | null {
+}): Promise<Response | null> {
   const t: LoyaltyGuestStrings = getLoyaltyStrings(opts.lang);
   if (!opts.row) {
     return walletMessagePage({
@@ -226,7 +228,8 @@ export function walletRefusal(opts: {
       themeMode: opts.themeMode,
     });
   }
-  const cardUrl = cardPageUrl(opts.slug, opts.row.card.id);
+  const cardId = opts.row.card.id;
+  const cardUrl = async () => cardPageUrl(await guestOrigin(opts.slug), cardId);
   const themeMode = opts.row.restaurant?.themeMode ?? opts.themeMode;
   // A blocked card, and one whose date has passed whatever its status says.
   if (effectiveCardStatus(opts.row.card) !== "active") {
@@ -235,7 +238,7 @@ export function walletRefusal(opts: {
       lang: opts.lang,
       title: t.walletCardInactiveTitle,
       message: t.walletCardInactiveBody(opts.wallet),
-      cardUrl,
+      cardUrl: await cardUrl(),
       themeMode,
     });
   }
@@ -245,7 +248,7 @@ export function walletRefusal(opts: {
       lang: opts.lang,
       title: t.walletUnavailableTitle(opts.wallet),
       message: t.walletUnavailableBody(opts.wallet),
-      cardUrl,
+      cardUrl: await cardUrl(),
       themeMode,
     });
   }
@@ -259,7 +262,7 @@ export function walletRefusal(opts: {
  * Google; only the button's post does that (MF-01, S3CI-01, S3CJ-01).
  * Status 200 so that a mail scanner sees an ordinary page.
  */
-export function googleSaveConfirmPage(opts: {
+export async function googleSaveConfirmPage(opts: {
   lang: string;
   slug: string;
   cardId: string;
@@ -268,14 +271,14 @@ export function googleSaveConfirmPage(opts: {
   /** A fresh token for the button (lib/loyalty/google-save-token.ts). */
   token: string;
   themeMode?: string | null;
-}): Response {
+}): Promise<Response> {
   const t = getLoyaltyStrings(opts.lang);
   return walletMessagePage({
     status: 200,
     lang: opts.lang,
     title: t.walletGoogleConfirmTitle,
     message: t.walletGoogleConfirmBody,
-    cardUrl: cardPageUrl(opts.slug, opts.cardId),
+    cardUrl: cardPageUrl(await guestOrigin(opts.slug), opts.cardId),
     themeMode: opts.themeMode,
     action: {
       endpoint: opts.endpoint,
@@ -288,21 +291,23 @@ export function googleSaveConfirmPage(opts: {
   });
 }
 
-export function walletFailedPage(
+export async function walletFailedPage(
   wallet: WalletName,
   lang: string,
   slug: string,
   cardId?: string,
   /** `restaurants.theme_mode`, when the restaurant was read before the failure. */
   themeMode?: string | null,
-): Response {
+): Promise<Response> {
   const t = getLoyaltyStrings(lang);
+  // This page answers a failure, so it must not be the next one.
+  const origin = await guestOrigin(slug).catch(() => restaurantOrigin(slug));
   return walletMessagePage({
     status: 502,
     lang,
     title: t.walletFailedTitle(wallet),
     message: t.walletFailedBody,
-    cardUrl: cardId ? cardPageUrl(slug, cardId) : undefined,
+    cardUrl: cardId ? cardPageUrl(origin, cardId) : undefined,
     themeMode,
   });
 }

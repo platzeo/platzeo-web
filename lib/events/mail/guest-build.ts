@@ -56,6 +56,7 @@ import { guestAccountLang } from "@/lib/guest-account-texts";
 import { guestAccountIsVerified, issueMagicLinkToken } from "@/lib/guest-auth";
 import { guestLangOf, withGuestLang } from "@/lib/guest-language";
 import { isPlaceholderEmail } from "@/lib/guest-placeholder";
+import { ownOriginOf } from "@/lib/custom-domain/active";
 import { eventSignupManageUrl, manageUrl } from "@/lib/manage-links";
 import { formatRestaurantAddress } from "@/lib/restaurant-address";
 import { restaurantOrigin } from "@/lib/restaurant-url";
@@ -113,22 +114,25 @@ function linkToken(scope: string): string {
   return createHmac("sha256", key).update(scope).digest("base64url");
 }
 
-async function reservationManageLink(row: GuestMailRow, slug: string, reservationId: string): Promise<string> {
+/** `ownOrigin`: the restaurant's own name while it has one (lib/custom-domain). */
+type LinkedRestaurant = { slug: string; ownOrigin: string | null };
+
+async function reservationManageLink(row: GuestMailRow, to: LinkedRestaurant, reservationId: string): Promise<string> {
   const token = linkToken(`reservation:${reservationId}:${row.id}`);
   await db
     .insert(reservationManageTokens)
     .values({ reservationId, token: hashToken(token) })
     .onConflictDoNothing({ target: reservationManageTokens.token });
-  return manageUrl(slug, "reservation", token);
+  return manageUrl(to.slug, "reservation", token, to.ownOrigin);
 }
 
-async function activityManageLink(row: GuestMailRow, slug: string, bookingId: string): Promise<string> {
+async function activityManageLink(row: GuestMailRow, to: LinkedRestaurant, bookingId: string): Promise<string> {
   const token = linkToken(`activity:${bookingId}:${row.id}`);
   await db
     .insert(resourceBookingManageTokens)
     .values({ bookingId, token: hashToken(token) })
     .onConflictDoNothing({ target: resourceBookingManageTokens.token });
-  return manageUrl(slug, "resource", token);
+  return manageUrl(to.slug, "resource", token, to.ownOrigin);
 }
 
 // ── What every mail of a restaurant needs ─────────────────────────
@@ -154,7 +158,7 @@ async function loadRestaurant(id: string | null) {
     .from(restaurants)
     .where(eq(restaurants.id, id))
     .limit(1);
-  return row ?? null;
+  return row ? { ...row, ownOrigin: await ownOriginOf(row.slug) } : null;
 }
 
 type Restaurant = NonNullable<Awaited<ReturnType<typeof loadRestaurant>>>;
@@ -255,7 +259,7 @@ async function buildReservation(row: GuestMailRow, now: Date): Promise<BuiltGues
   };
   const withLink = async () => ({
     ...params,
-    manageUrl: link(await reservationManageLink(row, restaurant.slug, reservation.id)),
+    manageUrl: link(await reservationManageLink(row, restaurant, reservation.id)),
   });
 
   const built = (message: () => Promise<MailMessage>, onSent?: (tx: Tx, now: Date) => Promise<void>): BuiltGuestMail => ({
@@ -281,7 +285,7 @@ async function buildReservation(row: GuestMailRow, now: Date): Promise<BuiltGues
           return bookingVerificationMail({
             ...params,
             guestName: `${guest.firstName} ${guest.lastName}`.trim(),
-            verifyUrl: link(`${appBaseUrl()}/${restaurant.slug}/verify?token=${encodeURIComponent(token)}`),
+            verifyUrl: link(`${restaurant.ownOrigin ?? `${appBaseUrl()}/${restaurant.slug}`}/verify?token=${encodeURIComponent(token)}`),
           });
         },
         // The time to confirm starts now that the guest can.
@@ -328,7 +332,7 @@ async function buildReservation(row: GuestMailRow, now: Date): Promise<BuiltGues
     case "reservation.unanswered":
       return built(async () => bookingUnansweredMail(await withLink()));
     case "reservation.expired":
-      return built(() => bookingExpiredMail({ ...params, bookingUrl: link(restaurantOrigin(restaurant.slug)) }));
+      return built(() => bookingExpiredMail({ ...params, bookingUrl: link(restaurant.ownOrigin ?? restaurantOrigin(restaurant.slug)) }));
     default:
       return { skip: "gone" };
   }
@@ -411,7 +415,7 @@ async function buildSignup(row: GuestMailRow): Promise<BuiltGuestMail> {
           ...ofEvent,
           restaurantAddress: formatRestaurantAddress(restaurant.address, restaurant.city),
           priceCents: event.signupPriceCents,
-          manageUrl: withGuestLang(eventSignupManageUrl(restaurant.slug, signup.id), {
+          manageUrl: withGuestLang(eventSignupManageUrl(restaurant.slug, signup.id, restaurant.ownOrigin), {
             lang: payload.lang ?? signup.lang,
           }),
           repeated: payload.again,
@@ -506,7 +510,7 @@ async function buildActivity(row: GuestMailRow): Promise<BuiltGuestMail> {
         resourceBookingConfirmedMail({
           ...params,
           priceCents,
-          manageUrl: withGuestLang(await activityManageLink(row, restaurant.slug, bookingId), facts),
+          manageUrl: withGuestLang(await activityManageLink(row, restaurant, bookingId), facts),
           pending: row.kind === "activity.received",
         }),
       );

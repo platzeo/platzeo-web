@@ -120,9 +120,10 @@ const STRINGS = {
 } as const;
 
 /**
- * Link back to the booking page. On the tenant host (`<slug>.platzeo.de`)
- * the booking page is `/` — `/<slug>` would be rewritten to a 404 by
- * proxy.ts — while on root hosts (localhost, platzeo.de) it is `/<slug>`.
+ * Link back to the booking page. On the restaurant's own address
+ * (`<slug>.platzeo.de` or its own name) the booking page is `/` — `/<slug>`
+ * would be rewritten to a 404 by proxy.ts — while on root hosts (localhost,
+ * platzeo.de), where this page is `/<slug>/verify`, it is `/<slug>`.
  * useSyncExternalStore keeps the server render (`/<slug>`) hydration-safe.
  */
 const subscribeNoop = () => () => {};
@@ -130,10 +131,7 @@ function useBookingPageHref(slug: string, linkLang: BookingLang | null): string 
   const fallback = `/${slug}`;
   const path = useSyncExternalStore(
     subscribeNoop,
-    () =>
-      window.location.hostname.toLowerCase().startsWith(`${slug.toLowerCase()}.`)
-        ? "/"
-        : fallback,
+    () => (window.location.pathname.startsWith(`${fallback}/`) ? fallback : "/"),
     () => fallback,
   );
   // The language the guest booked in travels on: the booking page reads

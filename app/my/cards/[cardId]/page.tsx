@@ -14,6 +14,7 @@ import { formatGuestDay, getLoyaltyStrings, guestUnitNames } from "@/lib/loyalty
 import { walletAvailability } from "@/lib/loyalty/wallet-config";
 import { googleSaveEndpoint, issueGoogleSaveToken } from "@/lib/loyalty/google-save-token";
 import { GoogleWalletButton } from "@/components/loyalty/google-wallet-button";
+import { guestOrigin } from "@/lib/custom-domain/active";
 import { appleWalletUrl } from "@/lib/restaurant-url";
 import { claimGuestRecords } from "@/app/api/my/_lib/link-records";
 import { ownImagePath } from "@/lib/own-image";
@@ -141,7 +142,7 @@ export default async function MyCardDetail({ params }: Props) {
           <h2 className="text-sm font-semibold mb-3">{strings.saveToWallet}</h2>
           <div className="flex flex-wrap items-center gap-3">
             {wallet.apple && (
-              <a href={appleWalletUrl(restaurant.slug, card.id)} className="inline-block">
+              <a href={appleWalletUrl(await guestOrigin(restaurant.slug), restaurant.slug, card.id)} className="inline-block">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src="/logos/wallet-badges/add-to-apple-wallet.svg"

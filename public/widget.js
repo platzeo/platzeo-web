@@ -67,7 +67,7 @@
  *
  * A Content-Security-Policy of the host page has to allow this script
  * (script-src https://platzeo.de) and the frame (frame-src
- * https://*.platzeo.de). When the frame is blocked, the loader shows a link to
+ * https://*.platzeo.de, or the restaurant's own name). When the frame is blocked, the loader shows a link to
  * the booking page instead.
  */
 (function () {
@@ -138,6 +138,19 @@
     if (proto !== "https:" || port) return false;
     for (var i = 0; i < KNOWN_ROOTS.length; i++) {
       if (host === KNOWN_ROOTS[i] || endsWith(host, "." + KNOWN_ROOTS[i])) return true;
+    }
+    return false;
+  }
+
+  //  3. For a frame written into the page by hand: the address in its own
+  //     src, when it has the script's scheme. The website put it there itself;
+  //     it may be the restaurant's own name (reservierung.example.de).
+  function isFramesOwnOrigin(ev) {
+    for (var id in frames) {
+      if (ev.source && frames[id].iframe.contentWindow === ev.source) {
+        var src = parseUrl(frames[id].iframe.getAttribute("src") || "", pageHref);
+        return !!src && src.protocol === scriptProto && src.origin === ev.origin;
+      }
     }
     return false;
   }
@@ -701,7 +714,7 @@
   }
 
   window.addEventListener("message", function (ev) {
-    if (!isAllowedOrigin(ev.origin)) return;
+    if (!isAllowedOrigin(ev.origin) && !isFramesOwnOrigin(ev)) return;
     var d = ev.data;
     if (!d || typeof d !== "object" || typeof d.type !== "string") return;
     var entry = entryFor(ev, d);
@@ -721,6 +734,8 @@
     } else if (d.type === "platzeo:ready") {
       // The frame knows the restaurant's language and name, the loader did not.
       if (d.lang === "de" || d.lang === "en") entry.lang = d.lang;
+      // Under the restaurant's own name the address does not say it.
+      if (typeof d.slug === "string" && cleanSlug(d.slug)) entry.slug = cleanSlug(d.slug);
       if (entry.ownTitle && typeof d.title === "string" && d.title) entry.iframe.title = d.title.slice(0, 200);
       if (entry.adaptive) tellBackdrop(entry, ev);
     } else if (d.type === "platzeo:step-changed") {

@@ -13,7 +13,8 @@ import { privacyTemplateEnabled } from "@/lib/legal/links";
 import { PRIVACY_TEMPLATE_STAND, privacySections } from "@/lib/legal/privacy-template";
 import { loadTenantLegalFacts } from "@/lib/legal/tenant-legal";
 import { storedGuestLang } from "@/lib/guest-language";
-import { restaurantOrigin, rootOrigin } from "@/lib/restaurant-url";
+import { guestOrigin } from "@/lib/custom-domain/active";
+import { rootOrigin } from "@/lib/restaurant-url";
 import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
 
 interface Props {
@@ -44,7 +45,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const r = await loadTenantLegalFacts(slug);
   if (!r) return {};
   const t = TEXT[langOf(r.bookingLanguage, storedGuestLang((await searchParams).lang))];
-  return { title: `${t.title} | ${r.name}`, alternates: { canonical: `${restaurantOrigin(slug)}/datenschutz` } };
+  return { title: `${t.title} | ${r.name}`, alternates: { canonical: `${await guestOrigin(slug)}/datenschutz` } };
 }
 
 export default async function TenantPrivacyPage({ params, searchParams }: Props) {
@@ -64,12 +65,12 @@ export default async function TenantPrivacyPage({ params, searchParams }: Props)
     <TenantLegalPage
       lang={lang}
       restaurantName={r.name}
-      bookingPageHref={`${restaurantOrigin(slug)}/${override ? `?lang=${override}` : ""}`}
+      bookingPageHref={`${await guestOrigin(slug)}/${override ? `?lang=${override}` : ""}`}
       title={t.title}
       subtitle={t.subtitle(r.name)}
       sections={privacySections(lang, {
         restaurantName: r.name,
-        slug,
+        host: new URL(await guestOrigin(slug)).host,
         imprint: r.imprint,
         offers: r.offers,
         platzeoPrivacyUrl: `${rootOrigin()}/datenschutz`,

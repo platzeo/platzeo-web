@@ -46,7 +46,7 @@ export async function GET(_req: Request, { params }: Params) {
     }
     lang = loaded.lang;
     themeMode = loaded.themeMode;
-    const refusal = walletRefusal({
+    const refusal = await walletRefusal({
       wallet: "Google Wallet",
       configured: isGoogleWalletConfigured(),
       slug,
@@ -57,7 +57,7 @@ export async function GET(_req: Request, { params }: Params) {
     if (refusal || !loaded.row) return refusal as Response;
     cardId = loaded.row.card.id;
 
-    return googleSaveConfirmPage({
+    return await googleSaveConfirmPage({
       lang,
       slug,
       cardId,
@@ -92,7 +92,7 @@ export async function POST(req: Request, { params }: Params) {
   try {
     const loaded = await loadWalletCard(slug, id);
     lang = loaded.lang;
-    const refusal = walletRefusal({
+    const refusal = await walletRefusal({
       wallet: "Google Wallet",
       configured: isGoogleWalletConfigured(),
       slug,

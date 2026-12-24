@@ -33,14 +33,24 @@ export function restaurantOrigin(slug: string): string {
   return `${protocol}//${slug}.${host}`;
 }
 
-export function cardPageUrl(slug: string, cardId: string): string {
-  return `${restaurantOrigin(slug)}/loyalty/${cardId}`;
+/** The origin of a restaurant's own name; a local server keeps its port. */
+export function ownNameOrigin(name: string): string {
+  const { protocol, host } = rootBase();
+  const port = /:\d+$/.exec(host)?.[0] ?? "";
+  return `${protocol}//${name}${port}`;
 }
 
-export function appleWalletUrl(slug: string, cardId: string): string {
-  return `${restaurantOrigin(slug)}/api/${slug}/loyalty/cards/${cardId}/apple.pkpass`;
+// `origin` is where guests find the restaurant: `guestOrigin(slug)` in
+// lib/custom-domain/active.ts, on the server.
+
+export function cardPageUrl(origin: string, cardId: string): string {
+  return `${origin}/loyalty/${cardId}`;
 }
 
-export function googleWalletUrl(slug: string, cardId: string): string {
-  return `${restaurantOrigin(slug)}/api/${slug}/loyalty/cards/${cardId}/google-save`;
+export function appleWalletUrl(origin: string, slug: string, cardId: string): string {
+  return `${origin}/api/${slug}/loyalty/cards/${cardId}/apple.pkpass`;
+}
+
+export function googleWalletUrl(origin: string, slug: string, cardId: string): string {
+  return `${origin}/api/${slug}/loyalty/cards/${cardId}/google-save`;
 }

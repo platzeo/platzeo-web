@@ -45,6 +45,7 @@ import type {
   WebhookDeliveryPage,
   WebhookRow,
 } from "@/lib/api-types";
+import type { CustomDomainAnswer } from "@/lib/custom-domain/view";
 
 export type { DuplicateGuest, ImportCheck };
 /** An import as JSON: its dates are strings. */
@@ -350,6 +351,11 @@ export const api = {
         method: "DELETE",
         body: JSON.stringify({ type }),
       }),
+    getCustomDomain: () => request<CustomDomainAnswer>("/api/admin/custom-domain"),
+    setCustomDomain: (name: string) =>
+      request<CustomDomainAnswer>("/api/admin/custom-domain", { method: "PUT", body: JSON.stringify({ name }) }),
+    removeCustomDomain: () => request<CustomDomainAnswer>("/api/admin/custom-domain", { method: "DELETE" }),
+    checkCustomDomain: () => request<CustomDomainAnswer>("/api/admin/custom-domain/check", { method: "POST" }),
     listWebhooks: () => request<ListedWebhook[]>("/api/admin/webhooks"),
     getWebhookEvents: () =>
       request<{ key: string; label: string }[]>("/api/admin/webhooks/events"),
@@ -562,6 +568,8 @@ export const api = {
         method: "PUT",
         body: JSON.stringify(data),
       }),
+    removeCustomDomain: (id: string) =>
+      request<{ customDomain: null }>(`/api/platform/restaurants/${id}/custom-domain`, { method: "DELETE" }),
     updateRestaurantStatus: (id: string, status: string) =>
       request<unknown>(`/api/platform/restaurants/${id}/status`, {
         method: "PATCH",

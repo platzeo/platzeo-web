@@ -214,6 +214,7 @@ export const restaurants = pgTable(
     heroImageUrl: text("hero_image_url"),
     status: restaurantStatusEnum("status").notNull().default("setup"),
     ownerEmail: varchar("owner_email", { length: 255 }).default(""),
+    /** Unused: the names are in custom_domains since 0083. A later migration drops the column. */
     customDomain: varchar("custom_domain", { length: 255 }),
     // plan, stripe_customer_id, stripe_subscription_id and trial_ends_at
     // were dropped by migration 0071 (W-101): billing lives on the
@@ -313,6 +314,49 @@ export const restaurants = pgTable(
     index("restaurants_org_idx").on(t.orgId),
     index("restaurants_status_idx").on(t.status),
   ]
+);
+
+// A restaurant's own name for its booking page (lib/custom-domain, migration
+// 0083). One row per name; `releasedAt` marks one that was given up and still
+// points to us.
+export const customDomains = pgTable(
+  "custom_domains",
+  {
+    /** Lower case, umlauts as xn--…, no port. */
+    name: varchar("name", { length: 253 }).primaryKey(),
+    restaurantId: uuid("restaurant_id").references(() => restaurants.id, { onDelete: "set null" }),
+    /** <code>.kunden.platzeo.de is this restaurant's own target. */
+    targetCode: varchar("target_code", { length: 16 }).notNull(),
+    /** waiting | certificate | active (lib/custom-domain/state.ts) */
+    state: varchar("state", { length: 12 }).$type<"waiting" | "certificate" | "active">().notNull().default("waiting"),
+    /** A bare domain that pointed to us before it was entered: a TXT entry has to show whose it is. */
+    needsTxt: boolean("needs_txt").notNull().default(false),
+    /** www.<name> points to us as well and belongs on the certificate. */
+    withWww: boolean("with_www").notNull().default(false),
+    /** elsewhere | mixed | txt | caa | certificate */
+    problem: varchar("problem", { length: 20 }).$type<"elsewhere" | "mixed" | "txt" | "caa" | "certificate">(),
+    detail: text("detail"),
+    /** Since when an active name no longer points to us. */
+    lostAt: timestamp("lost_at", { withTimezone: true }),
+    /** Since when the DNS servers of an active name do not answer, and when the owner was told. */
+    silentSince: timestamp("silent_since", { withTimezone: true }),
+    silentMailAt: timestamp("silent_mail_at", { withTimezone: true }),
+    /** End of the certificate the server has, and when the owner was told that it is not renewed. */
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    certificateMailAt: timestamp("certificate_mail_at", { withTimezone: true }),
+    /** Failed certificates in a row, and when the server tries again. */
+    failures: smallint("failures").notNull().default(0),
+    retryAt: timestamp("retry_at", { withTimezone: true }),
+    /** The last time DNS answered. */
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
+    nextCheckAt: timestamp("next_check_at", { withTimezone: true }).notNull().defaultNow(),
+    releasedAt: timestamp("released_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("custom_domains_restaurant_idx").on(t.restaurantId).where(sql`${t.releasedAt} IS NULL`),
+    index("custom_domains_next_check_idx").on(t.nextCheckAt),
+  ],
 );
 
 // Per-edge seat layout for rectangular tables

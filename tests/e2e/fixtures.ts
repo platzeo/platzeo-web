@@ -20,7 +20,8 @@ import { test as base, expect, type BrowserContext, type Page, type Route } from
 import { eq } from "drizzle-orm";
 import { login } from "../helpers/auth";
 import { db, schema } from "../helpers/db";
-import { TEST_HOST, TEST_ORIGIN } from "../helpers/env";
+import { OWN_DOMAINS } from "../helpers/custom-domain";
+import { TEST_HOST, TEST_ORIGIN, TEST_PORT } from "../helpers/env";
 import { randomIp } from "../helpers/http";
 import { freshCode } from "../helpers/two-factor";
 
@@ -47,7 +48,12 @@ function isTestServer(url: string): boolean {
   try {
     const { host, protocol, origin } = new URL(url);
     if (protocol === "data:" || protocol === "blob:" || protocol === "about:") return true;
-    return host === TEST_HOST || host.endsWith(`.${TEST_HOST}`) || partnerOrigins.has(origin);
+    return (
+      host === TEST_HOST ||
+      host.endsWith(`.${TEST_HOST}`) ||
+      host.endsWith(`.${OWN_DOMAINS}:${TEST_PORT}`) ||
+      partnerOrigins.has(origin)
+    );
   } catch {
     return false;
   }
