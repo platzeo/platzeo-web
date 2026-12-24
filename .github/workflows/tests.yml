@@ -56,6 +56,18 @@ jobs:
         if: env.FILES != ''
         run: npm test -- --only ${{ matrix.suite == 'api' && 'api' || 'e2e' }} --files "$FILES"
 
+      # For pictures of a new screen: a test file that is not committed to master
+      # writes them into this folder.
+      - name: Keep the pictures
+        if: always() && matrix.suite == 'browser'
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          include-hidden-files: true
+          path: tests/.output/shots/
+          retention-days: 7
+          if-no-files-found: ignore
+
       - name: Keep the reports of a failed run
         if: failure()
         uses: actions/upload-artifact@v4
