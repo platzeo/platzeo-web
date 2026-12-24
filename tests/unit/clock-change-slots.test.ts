@@ -9,6 +9,8 @@ const restaurant: RestaurantBookingConfig = {
   defaultTurnoverMinutes: 60,
   turnoverByPartySize: {},
   bufferMinutes: 0,
+  minPartySize: 1,
+  sameDayCutoff: null,
   maxPartySize: 8,
   requestModeAbovePartySize: null,
   bookingPageActive: true,

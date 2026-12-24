@@ -4,7 +4,7 @@
  * owner takes along after the contract (§ 18).
  *
  * Per restaurant, in a folder named after its slug:
- *  - restaurant.json   settings, areas, tags, tables, shifts, closed days,
+ *  - restaurant.json   settings, areas, tags, tables, shifts, special days,
  *                      the loyalty programme with its rewards, events,
  *                      activities with categories, hours and blocks
  *  - daten.json        guests, reservations, loyalty cards with their

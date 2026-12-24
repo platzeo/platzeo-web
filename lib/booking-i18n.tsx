@@ -75,6 +75,8 @@ export interface BookingStrings {
   nextMonth: string;
   /** Shown under a month without a free day (the calendar stays). */
   noAvailabilityMonth: (n: number) => string;
+  /** "Geschlossen: 25.12. (1. Weihnachtstag)", days as [YYYY-MM-DD, name]. */
+  closedHolidays: (days: readonly (readonly [string, string])[]) => string;
   fewerPersons: string;
   morePersons: string;
   requiredFirstName: string;
@@ -195,6 +197,8 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     daysShort: ["Mo","Di","Mi","Do","Fr","Sa","So"],
     prevMonth: "Vorheriger Monat",
     nextMonth: "Nächster Monat",
+    closedHolidays: (days) =>
+      `Geschlossen: ${days.map(([d, name]) => `${Number(d.slice(8))}.${Number(d.slice(5, 7))}. (${name})`).join(", ")}`,
     noAvailabilityMonth: (n: number) =>
       `In diesem Monat ist für ${n} ${n === 1 ? "Person" : "Personen"} kein Termin frei. Bitte blättern Sie weiter oder ändern Sie die Personenzahl.`,
     fewerPersons: "Eine Person weniger",
@@ -295,6 +299,8 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     daysShort: ["Mo","Tu","We","Th","Fr","Sa","Su"],
     prevMonth: "Previous month",
     nextMonth: "Next month",
+    closedHolidays: (days) =>
+      `Closed: ${days.map(([d, name]) => `${Number(d.slice(8))} ${STRINGS.en.months[Number(d.slice(5, 7)) - 1].slice(0, 3)} (${name})`).join(", ")}`,
     noAvailabilityMonth: (n: number) =>
       `No date is free for ${n} ${n === 1 ? "person" : "people"} this month. Please go to another month or change the party size.`,
     fewerPersons: "One person fewer",

@@ -191,7 +191,7 @@ describe("settings the database cannot hold", () => {
 
   // AC-025: the editor refused these, the API stored them.
   it("refuses a shift that ends before it starts and a name longer than the column", async () => {
-    const shift = { dayOfWeek: 0, name: "Abend", startTime: "22:00", endTime: "18:00", capacity: 20 };
+    const shift = { dayOfWeek: 0, name: "Abend", startTime: "22:00", endTime: "18:00" };
     const backwards = await request("/api/admin/shifts", { method: "PUT", json: { shifts: [shift] }, jar: owner });
     expect(backwards.status, backwards.body).toBe(400);
     expect(backwards.json<{ error: string }>().error).toMatch(/Ende einer Schicht/);

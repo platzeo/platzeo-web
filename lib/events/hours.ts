@@ -26,7 +26,7 @@ export type HoursRow = {
   endTime: string;
   isActive?: boolean | null;
   name?: string | null;
-  capacity?: number | null;
+  guestsPerStart?: number | null;
 };
 
 function clock(time: string): string {
@@ -52,15 +52,20 @@ function compact(rows: readonly HoursRow[]): string {
   return open.length > 0 ? open.map(range).join(", ") : CLOSED;
 }
 
-/** The same with name, capacity and inactive entries, for when only those differ. */
+/** The hours of a single date: "11:00–14:00, 17:00–22:00". */
+export function hoursText(rows: readonly Omit<HoursRow, "dayOfWeek">[]): string {
+  return compact(rows.map((r) => ({ ...r, dayOfWeek: 0 })));
+}
+
+/** The same with name, limit and inactive entries, for when only those differ. */
 function detailed(rows: readonly HoursRow[]): string {
   if (rows.length === 0) return CLOSED;
   return sorted(rows)
     .map((r) => {
       const name = r.name?.trim() ? `${r.name.trim()} ` : "";
-      const capacity = r.capacity != null ? `, Kapazität ${r.capacity}` : "";
+      const limit = r.guestsPerStart != null ? `, höchstens ${r.guestsPerStart} Gäste je Startzeit` : "";
       const inactive = r.isActive === false ? ", inaktiv" : "";
-      return `${name}${range(r)}${capacity}${inactive}`;
+      return `${name}${range(r)}${limit}${inactive}`;
     })
     .join("; ");
 }

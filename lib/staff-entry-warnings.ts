@@ -1,13 +1,15 @@
 /**
  * What staff are told when they enter a reservation the booking page would
  * not take: a day the restaurant is closed, a time outside the opening
- * hours, a moment that has passed. Staff may enter it anyway (a private
- * party on the closed day, an entry made after the fact), so these are
- * warnings, not refusals.
+ * hours, a moment that has passed, one of the limits for online booking.
+ * Staff may enter it anyway (a private party on the closed day, an entry
+ * made after the fact), so these are warnings, not refusals.
  *
- * Pure, no imports besides the date helpers: the form and the tests use it.
+ * Pure: the form and the tests use it.
  */
-import { addDaysStr, dateStrInTz, dayOfWeekStr, minuteOfDayInTz } from "@/lib/dates";
+import { specialDayOn, type SpecialHours } from "@/lib/calendar-closures";
+import { addDaysStr, dateStrInTz, minuteOfDayInTz } from "@/lib/dates";
+import { hoursOfDay, sameDayBookingClosed, shiftDayOfWeek } from "@/lib/opening-hours";
 
 export type ShiftTimes = {
   /** 0 = Monday … 6 = Sunday, as in the `shifts` table. */
@@ -18,12 +20,14 @@ export type ShiftTimes = {
   isActive: boolean;
 };
 
-/** A closed day or range from the opening-hours settings (`restaurant_closures`). */
+/** Special days from the opening-hours settings (`restaurant_closures`). */
 export type EntryClosure = {
-  /** YYYY-MM-DD, first closed day. */
+  /** YYYY-MM-DD, first day. */
   startDate: string;
-  /** YYYY-MM-DD, last closed day (included). */
+  /** YYYY-MM-DD, last day (included). */
   endDate: string;
+  /** The opening times of these days; empty or missing: closed. */
+  hours?: SpecialHours[] | null;
   /** Why, as the restaurant entered it ("Betriebsferien"). */
   note?: string | null;
 };
@@ -40,10 +44,31 @@ function clock(total: number): string {
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 }
 
-/** Monday-based weekday of a YYYY-MM-DD string. */
-function weekday(date: string): number {
-  const js = dayOfWeekStr(date); // 0 = Sunday
-  return js === 0 ? 6 : js - 1;
+/** What the restaurant takes online, as far as an entry by staff can go past it. */
+export type OnlineLimits = {
+  partySize: number;
+  minPartySize?: number | null;
+  /** "17:00": from then on nothing for the same day. */
+  sameDayCutoff?: string | null;
+  /** `startLimit` of /api/admin/tables/availability for the date and time. */
+  startLimit?: { time: string; limit: number; guests: number } | null;
+};
+
+function limitWarnings(limits: OnlineLimits, date: string, now: Date): string[] {
+  const { partySize, minPartySize, sameDayCutoff, startLimit } = limits;
+  const out: string[] = [];
+  if (sameDayBookingClosed({ sameDayCutoff }, date, now)) {
+    out.push(`Online sind für heute seit ${sameDayCutoff} Uhr keine Reservierungen mehr möglich.`);
+  }
+  if (minPartySize && partySize < minPartySize) {
+    out.push(`Online sind Reservierungen erst ab ${minPartySize} Personen möglich.`);
+  }
+  if (startLimit && startLimit.guests + partySize > startLimit.limit) {
+    out.push(
+      `Um ${startLimit.time} Uhr kommen damit ${startLimit.guests + partySize} Gäste. Online sind höchstens ${startLimit.limit} je Startzeit möglich.`,
+    );
+  }
+  return out;
 }
 
 export function entryWarnings(input: {
@@ -51,8 +76,9 @@ export function entryWarnings(input: {
   time: string;
   /** null while the opening hours are not known: no statement about them. */
   shifts: ShiftTimes[] | null;
-  /** Closed days of the restaurant; left out when they are not known. */
+  /** Special days of the restaurant; left out when they are not known. */
   closures?: readonly EntryClosure[] | null;
+  limits?: OnlineLimits | null;
   now?: Date;
 }): string[] {
   const { date, time, shifts } = input;
@@ -69,9 +95,10 @@ export function entryWarnings(input: {
 
   // A closed day says more than the weekly hours of its weekday: it is the
   // only thing said about the opening.
-  const closure = (input.closures ?? []).find((c) => c.startDate <= date && date <= c.endDate);
-  if (closure) {
-    const reason = (closure.note ?? "").trim();
+  const specialDays = input.closures ?? [];
+  const special = specialDayOn(specialDays, date);
+  if (special && !special.hours) {
+    const reason = (special.note ?? "").trim();
     out.push(
       reason
         ? `An diesem Tag ist das Restaurant geschlossen (${reason}).`
@@ -80,29 +107,22 @@ export function entryWarnings(input: {
     return out;
   }
 
-  if (shifts) {
-    const active = shifts.filter((s) => s.isActive);
-    const dow = weekday(date);
-    const todays = active.filter((s) => s.dayOfWeek === dow);
+  if (shifts || special) {
+    const hoursOf = (day: string) => hoursOfDay({ shifts: shifts ?? [], specialDays, state: undefined }, day).shifts;
+    const todays = hoursOf(date);
     // A shift of the evening before that runs past midnight still counts.
-    const before = weekday(addDaysStr(date, -1));
-    const lateNight = active.some(
-      (s) => s.dayOfWeek === before && minutes(s.endTime) > 1440 && at + 1440 < minutes(s.endTime),
-    );
+    const lateNight = hoursOf(addDaysStr(date, -1)).some((s) => at + 1440 < minutes(s.endTime));
     const inside = todays.some((s) => at >= minutes(s.startTime) && at < minutes(s.endTime));
     if (!inside && !lateNight) {
       if (todays.length === 0) {
-        out.push(`Am ${WEEKDAYS[dow]} ist das Restaurant laut Öffnungszeiten geschlossen.`);
+        out.push(`Am ${WEEKDAYS[shiftDayOfWeek(date)]} ist das Restaurant laut Öffnungszeiten geschlossen.`);
       } else {
-        const ranges = todays
-          .slice()
-          .sort((a, b) => minutes(a.startTime) - minutes(b.startTime))
-          .map((s) => `${clock(minutes(s.startTime))}–${clock(minutes(s.endTime))}`)
-          .join(", ");
+        const ranges = todays.map((s) => `${clock(minutes(s.startTime))}–${clock(minutes(s.endTime))}`).join(", ");
         out.push(`${time.slice(0, 5)} Uhr liegt außerhalb der Öffnungszeiten (${ranges} Uhr).`);
       }
     }
   }
+  if (input.limits) out.push(...limitWarnings(input.limits, date, now));
   return out;
 }
 

@@ -12,10 +12,13 @@ import { authorize } from "@/lib/permissions/authorize";
 import {
   MINUTES_PER_DAY,
   datesInReach,
+  hoursOfDay,
   minutesToTime,
   relativeToDate,
+  startLimitAt,
   timeToMinutes,
 } from "@/lib/availability";
+import { loadOpening } from "@/lib/closures";
 import { HOLDING_STATUSES, reservationTableIds, rightNow, tableBlock } from "@/lib/table-state";
 import { isDateStr } from "@/lib/dates";
 import { tableCombinations } from "@/lib/table-combinations";
@@ -30,6 +33,10 @@ import { tableCombinations } from "@/lib/table-combinations";
  * creating and changing a reservation enforce, so a picker never offers a
  * table the server would refuse. `exclude=<reservation id>` leaves that
  * reservation out: the edit form asks where else it could go.
+ *
+ * `startLimit` is set where online bookings are limited per start time: the
+ * start time the asked one belongs to, the limit and the guests who arrive
+ * then already. The limit refuses nothing here.
  */
 export async function GET(request: NextRequest) {
   const ctx = await authorize("tables.read");
@@ -79,6 +86,7 @@ export async function GET(request: NextRequest) {
       bufferMinutes: restaurants.bufferMinutes,
       turnoverByPartySize: restaurants.turnoverByPartySize,
       tableWarningMinutes: restaurants.tableWarningMinutes,
+      slotIntervalMinutes: restaurants.slotIntervalMinutes,
     })
     .from(restaurants)
     .where(eq(restaurants.id, restaurantId))
@@ -91,19 +99,22 @@ export async function GET(request: NextRequest) {
   const bufferMinutes = restaurant?.bufferMinutes ?? 15;
   const warningMinutes = restaurant?.tableWarningMinutes ?? 30;
 
-  // Fetch all tables with areas
-  const allTables = await db
-    .select({
-      table: tablesSchema,
-      areaName: areasSchema.name,
-    })
-    .from(tablesSchema)
-    .leftJoin(
-      areasSchema,
-      and(eq(tablesSchema.areaId, areasSchema.id), eq(areasSchema.restaurantId, restaurantId)),
-    )
-    .where(eq(tablesSchema.restaurantId, restaurantId))
-    .orderBy(tablesSchema.sortOrder, tablesSchema.name);
+  // Fetch all tables with areas, and the hours of the day
+  const [allTables, opening] = await Promise.all([
+    db
+      .select({
+        table: tablesSchema,
+        areaName: areasSchema.name,
+      })
+      .from(tablesSchema)
+      .leftJoin(
+        areasSchema,
+        and(eq(tablesSchema.areaId, areasSchema.id), eq(areasSchema.restaurantId, restaurantId)),
+      )
+      .where(eq(tablesSchema.restaurantId, restaurantId))
+      .orderBy(tablesSchema.sortOrder, tablesSchema.name),
+    loadOpening({ id: restaurantId }, date),
+  ]);
 
   // Fetch all active reservations for this date (exclude ones that no longer
   // hold the table), and those of the evening before and the next morning:
@@ -282,14 +293,7 @@ export async function GET(request: NextRequest) {
   let nextAvailableTime: string | null = null;
 
   if (allBookedNow) {
-    // Fetch slotInterval from restaurant for stepping
-    const [slotRow] = await db
-      .select({ slotIntervalMinutes: restaurants.slotIntervalMinutes })
-      .from(restaurants)
-      .where(eq(restaurants.id, restaurantId))
-      .limit(1);
-
-    const slotInterval = slotRow?.slotIntervalMinutes ?? 30;
+    const slotInterval = restaurant?.slotIntervalMinutes ?? 30;
     const maxMinutes = 24 * 60; // don't scan past midnight
 
     // Helper: check if a table is free at a given start time
@@ -332,5 +336,11 @@ export async function GET(request: NextRequest) {
     durationMinutes,
     bufferMinutes,
     nextAvailableTime,
+    startLimit: startLimitAt(
+      hoursOfDay(opening, date).shifts,
+      requestedStart,
+      dayReservations,
+      restaurant?.slotIntervalMinutes ?? 30,
+    ),
   });
 }

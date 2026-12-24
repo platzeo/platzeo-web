@@ -127,7 +127,7 @@ Im Dashboard zeigen die ersten Schritte, was bis zur Buchungsseite noch fehlt. D
 
 1. Pro Wochentag den Mittags- und Abendservice getrennt als Schichten
 2. Ruhetage als *Geschlossen*
-3. Einzelne geschlossene Tage wie Feiertage oder Betriebsferien unter *Geschlossene Tage*
+3. Feiertage, Betriebsferien und Tage mit anderen Zeiten unter *Besondere Tage*
 
 ## 4. Tische anlegen
 
@@ -151,7 +151,7 @@ Ihre öffentliche Buchungsseite liegt unter \`ihr-slug.platzeo.de\`. Am Anfang i
         slug: "oeffnungszeiten",
         title: "Öffnungszeiten und Schichten einrichten",
         summary:
-          "Wochenplan, Schichten, letzte buchbare Uhrzeit und geschlossene Tage.",
+          "Wochenplan, Schichten, letzte buchbare Uhrzeit, Feiertage und Tage mit eigenen Zeiten.",
         body: `# Öffnungszeiten und Schichten
 
 Öffnungszeiten steuern, wann Gäste reservieren können und welche Uhrzeiten Ihre Buchungsseite anzeigt.
@@ -165,11 +165,11 @@ Eine *Schicht* ist ein durchgehender Servicezeitraum. Typische Konfigurationen:
 
 Jede Schicht hat eine Bezeichnung und eine Zeit von/bis. Endet sie nach Mitternacht, setzen Sie den Haken *Endet am Folgetag (+1 Tag)*. Innerhalb einer Schicht werden Uhrzeiten im Abstand des Feldes **Zeitslot-Intervall (Min.)** angeboten (Standard: alle 30 Minuten). Das Intervall stellen Sie unter **Einstellungen → Buchungseinstellungen** ein.
 
-Ob eine Uhrzeit buchbar ist, hängt von den freien Tischen ab; eine eigene Obergrenze je Schicht gibt es nicht.
+Ob eine Uhrzeit buchbar ist, hängt von den freien Tischen ab. Unter *Mehr* begrenzen Sie je Schicht, wie viele Gäste online zur selben Startzeit kommen, damit nicht alle auf einmal bestellen.
 
 ## Pro Wochentag
 
-Unter **Einstellungen → Öffnungszeiten** legen Sie für jeden Wochentag eine oder mehrere Schichten an. Einen Ruhetag stellen Sie mit dem Schalter vor dem Wochentag auf *Geschlossen*. Seine Schichten bleiben gespeichert und sind beim Öffnen wieder da. Eine einzelne Schicht setzen Sie mit *Pausiert* aus.
+Unter **Einstellungen → Öffnungszeiten** legen Sie für jeden Wochentag eine oder mehrere Schichten an. Einen Ruhetag stellen Sie mit dem Schalter vor dem Wochentag auf *Geschlossen*. Seine Schichten bleiben gespeichert und sind beim Öffnen wieder da. Eine einzelne Schicht setzen Sie mit *Pausiert* aus, der Haken steht unter *Mehr*. Mit *Übertragen* übernehmen Sie die Zeiten eines Tages für andere Wochentage.
 
 ## Letzte buchbare Uhrzeit
 
@@ -177,16 +177,24 @@ Eine eigene Einstellung dafür gibt es nicht. Die letzte buchbare Uhrzeit ergibt
 
 ## Vorlaufzeit
 
-Zwei Felder unter **Einstellungen → Buchungseinstellungen** steuern, wie kurzfristig und wie weit im Voraus Gäste buchen können:
+Diese Felder unter **Einstellungen → Buchungseinstellungen** steuern, wann und wie Gäste online buchen können:
 
 - **Frühestmögliche Buchung (Std.)** – Mindestabstand zwischen Buchung und Termin, Standard 2 Stunden
 - **Max. Buchungsfenster (Tage)** – so weit im Voraus ist buchbar, Standard 60 Tage
+- **Für heute buchbar bis (Uhrzeit)** – ab dieser Uhrzeit nimmt die Buchungsseite für denselben Tag nichts mehr an
+- **Min. Personenanzahl (Online)** – kleinere Gruppen rufen an, das Feld steht unter *Mehr*
 
-## Geschlossene Tage
+Ihr Team kann über jede dieser Grenzen hinweg Reservierungen eintragen.
 
-Feiertage, Betriebsferien oder eine geschlossene Gesellschaft tragen Sie unter den Wochentagen bei *Geschlossene Tage* ein: erster Tag, letzter Tag und ein Hinweis, den nur Sie sehen. Für einen einzelnen Tag reicht das erste Datum. An diesen Tagen können Gäste nicht online reservieren. Bestehende Reservierungen bleiben erhalten, und Ihr Team kann weiter von Hand Reservierungen eintragen.
+## Besondere Tage
 
-Abweichende Öffnungszeiten für ein einzelnes Datum lassen sich nicht hinterlegen.`,
+Unter den Wochentagen steht *Besondere Tage*. Wählen Sie einmal Ihr Bundesland. Für jeden Feiertag stellen Sie dann *Wie immer*, *Geschlossen* oder *Eigene Zeiten* ein. Ohne Ihre Auswahl ändert sich nichts.
+
+Weitere Tage wie Betriebsferien oder eine geschlossene Gesellschaft fügen Sie selbst hinzu: erster Tag, letzter Tag und ein Hinweis, den nur Sie sehen. Für einen einzelnen Tag reicht das erste Datum. Auch hier wählen Sie *Geschlossen* oder *Eigene Zeiten*.
+
+An geschlossenen Tagen können Gäste nicht online reservieren, bei einem Feiertag nennt die Buchungsseite seinen Namen. Bestehende Reservierungen bleiben erhalten, und Ihr Team kann weiter von Hand Reservierungen eintragen. Der Kalender zeigt solche Tage als *Geschlossen* oder *Sonderöffnung*. Überschneiden sich zwei Einträge, gilt der kürzere, und die Liste sagt das beim anderen dazu.
+
+Das Bundesland schlägt platzeo aus der Postleitzahl vor (Daten: OpenPLZ API, © OpenStreetMap-Mitwirkende).`,
       },
       {
         slug: "tische-bereiche",
@@ -223,7 +231,7 @@ In der Ansicht *Raumplan* derselben Seite setzen Sie die Tische auf den Plan und
 
 ## Tisch-Warnung
 
-Das Feld *Tisch-Warnung (Min.)* unter **Einstellungen → Buchungseinstellungen** wirkt bei der Tischauswahl für eine Reservierung oder einen Walk-in: Beginnt an einem Tisch innerhalb dieser Zeit nach dem geplanten Ende schon die nächste Reservierung, zeigt die Auswahl einen Hinweis mit deren Uhrzeit: im Formular der Reservierung *Nächste Res. um …*, im Walk-in-Dialog *Folge-Res. …*. Standard sind 30 Minuten, mit 0 schalten Sie den Hinweis aus.`,
+Das Feld *Tisch-Warnung (Min.)* unter **Einstellungen → Buchungseinstellungen**, *Mehr*, wirkt bei der Tischauswahl für eine Reservierung oder einen Walk-in: Beginnt an einem Tisch innerhalb dieser Zeit nach dem geplanten Ende schon die nächste Reservierung, zeigt die Auswahl einen Hinweis mit deren Uhrzeit: im Formular der Reservierung *Nächste Res. um …*, im Walk-in-Dialog *Folge-Res. …*. Standard sind 30 Minuten, mit 0 schalten Sie den Hinweis aus.`,
       },
       {
         slug: "buchungsseite-aktivieren",
@@ -371,7 +379,7 @@ Für Gäste ohne Reservierung öffnet die Schaltfläche *Walk-in* den Dialog *Wa
 
 ## Hinweise beim Eintragen
 
-Liegt der Termin an einem Ruhetag, außerhalb der Öffnungszeiten oder in der Vergangenheit, zeigt das Formular einen Hinweis. Anlegen können Sie die Reservierung trotzdem.
+Liegt der Termin an einem Ruhetag, außerhalb der Öffnungszeiten, über einer Grenze für Online-Buchungen oder in der Vergangenheit, zeigt das Formular einen Hinweis. Anlegen können Sie die Reservierung trotzdem.
 
 Einen belegten Tisch vergibt platzeo dagegen nicht doppelt. Ist zur gewählten Uhrzeit kein passender Tisch frei, nennt das Formular die nächste freie Uhrzeit. Eine Gruppe, für die kein einzelner Tisch groß genug ist, wird ohne Tisch eingetragen. Tisch oder Kombination weisen Sie danach in der Reservierung zu.`,
       },

@@ -43,6 +43,7 @@ export const BOOKING_RULE_BOUNDS = {
   slotIntervalMinutes: { min: 5, max: 240 },
   defaultTurnoverMinutes: { min: 15, max: 720 },
   bufferMinutes: { min: 0, max: 240 },
+  minPartySize: { min: 1, max: BOOKING_FIELD_LIMITS.partySize },
   maxPartySize: { min: 1, max: BOOKING_FIELD_LIMITS.partySize },
   tableWarningMinutes: { min: 0, max: 240 },
 } as const;

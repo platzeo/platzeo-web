@@ -1,13 +1,12 @@
 import { hasNulByte } from "@/lib/api-errors";
 import { type NextRequest } from "next/server";
-import { isRestaurantClosedOn } from "@/lib/closures";
+import { loadOpening } from "@/lib/closures";
 import { db } from "@/lib/db";
 import {
   restaurants,
   guests,
   tables,
   areas,
-  shifts,
   reservations,
   bookingVerifications,
   events,
@@ -30,15 +29,21 @@ import {
   BookingConflictError,
   adjacentDates,
   bookingLock,
+  checkPartySize,
+  closedDayParams,
   datesInReach,
   eventBlocksForDate,
   filterOnlineTables,
   findFreeTables,
   freeOnlineSeats,
+  hoursOfDay,
   isRequestMode,
+  NOT_BOOKABLE_CODES,
+  notBookableParams,
   onlineTableOptions,
   relativeToDate,
   resolveBookableSlot,
+  startTimeHasRoom,
   wholeHouseBlocked,
 } from "@/lib/availability";
 import {
@@ -152,12 +157,13 @@ export async function POST(
   const phone = parsed.data.phone ?? "";
 
   // Validate party size
-  if (partySize > restaurant.maxPartySize) {
+  const partyReason = checkPartySize(restaurant, partySize);
+  if (partyReason) {
     return bookingErrorResponse(
-      "PARTY_SIZE_TOO_LARGE",
+      NOT_BOOKABLE_CODES[partyReason],
       400,
       lang,
-      { max: restaurant.maxPartySize },
+      notBookableParams(partyReason, restaurant),
       CORS,
     );
   }
@@ -188,13 +194,10 @@ export async function POST(
     !!restaurant.newsletterEnabled && parsed.data.newsletterOptIn === true;
 
   // The requested slot must be one the public slots endpoint would have
-  // offered: inside a shift, on the slot grid, within the advance window,
-  // and the restaurant must be accepting online bookings at all.
+  // offered: inside the hours of that date, on the slot grid, within the
+  // advance window, and the restaurant must be accepting online bookings at all.
   const now = new Date();
-  const allShifts = await db
-    .select()
-    .from(shifts)
-    .where(and(eq(shifts.restaurantId, restaurant.id), eq(shifts.isActive, true)));
+  const day = hoursOfDay(await loadOpening(restaurant, date), date);
 
   // Billing gate: platform lock, paused or ended subscription, restaurant
   // limit, used-up quota. The guest only ever learns "not bookable online".
@@ -202,7 +205,7 @@ export async function POST(
 
   const resolved = resolveBookableSlot(
     restaurant,
-    allShifts,
+    day.shifts,
     date,
     time,
     partySize,
@@ -211,12 +214,8 @@ export async function POST(
     gate.table,
   );
   if (!resolved.ok) {
-    return bookingErrorResponse(resolved.code, resolved.status, lang, resolved.params, CORS);
-  }
-  // A day the restaurant has closed (holiday): the slots route offers
-  // nothing for it, so only a stale page or a forged request gets here.
-  if (await isRestaurantClosedOn(restaurant.id, date)) {
-    return bookingErrorResponse("RESTAURANT_CLOSED", 400, lang, undefined, CORS);
+    const details = resolved.reason === "closed" ? closedDayParams(day) : resolved.params;
+    return bookingErrorResponse(resolved.code, resolved.status, lang, details, CORS);
   }
   const { durationMinutes, bufferMinutes, interval: slot } = resolved;
 
@@ -350,6 +349,23 @@ export async function POST(
           return { repeat };
         }
         throw BookingConflictError.code("EVENT_BLOCKED", lang);
+      }
+
+      // As many guests as the restaurant takes at this start time.
+      if (
+        !startTimeHasRoom(
+          resolved.shift,
+          resolved.slotMinutes,
+          partySize,
+          existingReservations,
+          restaurant.slotIntervalMinutes,
+        )
+      ) {
+        if (repeat) {
+          conflict = BookingConflictError.code("SLOT_NOT_AVAILABLE", lang);
+          return { repeat };
+        }
+        throw BookingConflictError.code("SLOT_NOT_AVAILABLE", lang);
       }
 
       // A table that is not free right now (a party that stays longer, a

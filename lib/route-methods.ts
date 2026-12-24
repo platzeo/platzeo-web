@@ -60,7 +60,7 @@ export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/api/admin/settings/notifications": ["GET", "PUT"],
   "/api/admin/setup": ["GET", "POST"],
   "/api/admin/shifts": ["GET", "PUT"],
-  "/api/admin/shifts/closures": ["GET", "POST", "DELETE"],
+  "/api/admin/shifts/closures": ["GET", "POST", "PUT", "DELETE"],
   "/api/admin/staff-app/devices": ["GET"],
   "/api/admin/staff-app/devices/[id]": ["PATCH", "DELETE"],
   "/api/admin/staff-app/devices/[id]/sessions": ["GET", "DELETE"],

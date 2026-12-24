@@ -107,8 +107,8 @@ const apiEndpoints: ApiEndpoint[] = [
     description: "Die nächsten freien Zeiten für eine Online-Reservierung.",
     scope: "api.availability.read",
     details: [
-      "Parameter count: wie viele Zeiten Sie möchten, eine ganze Zahl von 1 bis 10. Ohne Angabe sind es 3. Parameter partySize: für wie viele Personen gesucht wird, eine ganze Zahl von 1 bis zur größten Gruppe, die das Restaurant online annimmt. Ohne Angabe sind es 2. Gesucht wird in den nächsten 7 Tagen.",
-      "Ein Wert außerhalb dieser Grenzen wird mit 400 abgelehnt und nie durch einen anderen ersetzt: INVALID_PARAMETER nennt den Parameter und seine Grenzen, PARTY_SIZE_TOO_LARGE im Feld max die größte mögliche Gruppe. Andere Parameter kennt der Endpunkt nicht (400 UNKNOWN_PARAMETER); ein Datum lässt sich nicht vorgeben. Die Antwort nennt in count und partySize, wofür sie gilt.",
+      "Parameter count: wie viele Zeiten Sie möchten, eine ganze Zahl von 1 bis 10. Ohne Angabe sind es 3. Parameter partySize: für wie viele Personen gesucht wird, eine ganze Zahl von der kleinsten bis zur größten Gruppe, die das Restaurant online annimmt. Ohne Angabe sind es 2, bei einer größeren kleinsten Gruppe so viele wie diese. Gesucht wird in den nächsten 7 Tagen.",
+      "Ein Wert außerhalb dieser Grenzen wird mit 400 abgelehnt und nie durch einen anderen ersetzt: INVALID_PARAMETER nennt den Parameter und seine Grenzen, PARTY_SIZE_TOO_LARGE im Feld max die größte mögliche Gruppe, PARTY_SIZE_TOO_SMALL im Feld min die kleinste. Andere Parameter kennt der Endpunkt nicht (400 UNKNOWN_PARAMETER); ein Datum lässt sich nicht vorgeben. Die Antwort nennt in count und partySize, wofür sie gilt.",
       "Die Antwort enthält genau die Zeiten, die auch die Buchungsseite in den nächsten sieben Tagen für diese Personenzahl anbietet, auch für große Gruppen, die das Restaurant auf mehrere Tische verteilt.",
       "Jeder Eintrag hat date (JJJJ-MM-TT), time (HH:MM), request und maxGuests. request ist true, wenn eine Buchung für diese Personenzahl zu dieser Zeit eine Anfrage ist, die das Restaurant erst bestätigen muss: weil es alle Buchungen von Hand bestätigt oder weil die Gruppe über seiner Grenze für Sofortbuchungen liegt. maxGuests ist die größte Personenzahl, die die Buchungsseite zu dieser Zeit noch annimmt, als Buchung oder als Anfrage. Der Wert hängt nicht von partySize ab. Ist nichts frei, ist slots leer.",
       "bookingOpen ist false, wenn das Restaurant gerade keine Online-Reservierungen annimmt. slots ist dann leer.",
@@ -132,6 +132,11 @@ const errors: { status: string; code: string; description: string }[] = [
     code: "INVALID_PARAMETER",
     description:
       "Ein Parameter ist keine ganze Zahl in seinen Grenzen. Die Felder parameter, min und max nennen ihn.",
+  },
+  {
+    status: "400",
+    code: "PARTY_SIZE_TOO_SMALL",
+    description: "partySize ist kleiner als die kleinste Gruppe, die das Restaurant online annimmt. Das Feld min nennt sie.",
   },
   {
     status: "400",

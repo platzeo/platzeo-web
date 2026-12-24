@@ -80,8 +80,8 @@ export function isDrawn(r: { status: ReservationStatus }): boolean {
 }
 
 /**
- * The closed days the restaurant entered ("Geschlossene Tage"), for marking
- * them in the calendar: the ones ahead and those of the last two years. The
+ * The special days the restaurant entered (closed, or open at other times),
+ * for marking them in the calendar: the ones ahead and those of the last two years. The
  * route asks for `settings.read`; a role without it gets an empty list and no
  * request is made. A request that fails before any list arrived is reported
  * (`failed`): unmarked days would read as "open". A failed refresh keeps
@@ -198,7 +198,7 @@ export function ClosuresLoadHint() {
       className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--color-on-surface)]"
     >
       <p className="min-w-0">
-        Die geschlossenen Tage konnten nicht geladen werden. Im Kalender sind sie deshalb nicht markiert.
+        Die besonderen Tage konnten nicht geladen werden. Der Kalender zeigt geschlossene Tage und Sonderöffnungen deshalb nicht an.
       </p>
       <button
         type="button"

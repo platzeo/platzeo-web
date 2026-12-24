@@ -10,7 +10,14 @@ import { useRealtimeTick } from "@/lib/realtime-client";
 import type { ReservationStatus } from "@/lib/types";
 import { axisRange, tableLabel, timeToMinutes } from "@/lib/calendar-layout";
 import { minuteToTime, tableSpans, visitSpan, type VisitSpan } from "@/lib/calendar-visits";
-import { closedLabel, closureOn, closureReason, closureSentence, closuresInRange } from "@/lib/calendar-closures";
+import {
+  closedLabel,
+  closureSentence,
+  closuresInRange,
+  shiftsOn,
+  specialDayLabel,
+  specialDayOn,
+} from "@/lib/calendar-closures";
 import {
   CalendarNav,
   Segmented,
@@ -129,7 +136,7 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const loadedRange = useRef("");
-  // Days entered as closed (a holiday, the company holiday).
+  // Days entered as closed (a holiday, the company holiday) or with hours of their own.
   const closures = useClosures();
 
   const { rangeStart, rangeEnd, rangeDays } = useMemo(() => {
@@ -238,7 +245,7 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
   // reservation of the day as it is drawn, also one outside the opening
   // hours and one that stayed longer than planned.
   const { startHour, endHour } = useMemo(() => {
-    const dayShifts = shifts.filter((s) => s.isActive && s.dayOfWeek === dayOfWeek);
+    const dayShifts = shiftsOn(shifts, closures, fromStr);
     const drawn =
       range === "day"
         ? [...spansByTable.values()].flatMap((spans) =>
@@ -253,7 +260,7 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
       padHours: 0,
       fallback: { startHour: 17, endHour: 24 },
     });
-  }, [shifts, dayOfWeek, range, spansByTable]);
+  }, [shifts, closures, fromStr, range, spansByTable]);
 
   const totalMinutes = (endHour - startHour) * 60;
 
@@ -386,15 +393,16 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
     (isToday ? "Heute · " : "") +
     `${rangeRes.length} Reservierungen · ${utilization}% ausgelastet`;
 
-  // What is closed in the shown range, as the other views say it. One day:
+  // What is closed or open at other times in the shown range, as the other
+  // views say it. One day:
   // the weekly rest day (no shift on that weekday, while the restaurant has
   // shifts at all) or a day entered as closed, with its reason. Week and
   // month: the entered closed days that fall into the range.
   const closedNotes = useMemo(() => {
     // The same day entered twice is said once.
     if (range !== "day") return [...new Set(closuresInRange(closures, fromStr, toStr).map(closureSentence))];
-    const closure = closureOn(closures, fromStr);
-    if (closure) return [closedLabel(closureReason(closure))];
+    const special = specialDayOn(closures, fromStr);
+    if (special) return [specialDayLabel(special)];
     const active = shifts.filter((s) => s.isActive);
     return active.length > 0 && !active.some((s) => s.dayOfWeek === dayOfWeek) ? [closedLabel(null)] : [];
   }, [range, closures, fromStr, toStr, shifts, dayOfWeek]);

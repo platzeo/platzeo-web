@@ -10,6 +10,8 @@
  *                             allows; `parameter` names it
  *   UNKNOWN_PARAMETER    400  a query parameter the endpoint does not know;
  *                             `parameter` names it
+ *   PARTY_SIZE_TOO_SMALL 400  `partySize` is below what the restaurant takes
+ *                             online; `min` is the limit
  *   PARTY_SIZE_TOO_LARGE 400  `partySize` is above what the restaurant takes
  *                             online; `max` is the limit
  *   METHOD_NOT_ALLOWED   405  with an `Allow` header (answered in proxy.ts)

@@ -203,11 +203,12 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p(
     "PUT",
     `${A}/restaurant`,
-    ["settings.profile", "settings.booking_rules", "settings.booking_page", "floorplan.edit"],
+    ["settings.profile", "settings.booking_rules", "settings.booking_page", "settings.hours", "floorplan.edit"],
     [
       { label: "profile", body: { description: "Matrix" }, needs: ["settings.profile"] },
       { label: "booking rules", body: { maxAdvanceDays: 60 }, needs: ["settings.booking_rules"] },
       { label: "booking page", body: { footerText: "Matrix" }, needs: ["settings.booking_page"] },
+      { label: "federal state", body: { federalState: "HE" }, needs: ["settings.hours"] },
       { label: "floor plan", body: { tablePresets: [] }, needs: ["floorplan.edit"] },
     ],
   ),
@@ -225,9 +226,9 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p("PUT", `${A}/shifts`, "settings.hours"),
   ...p("GET", `${A}/settings/notifications`, "settings.read"),
   ...p("PUT", `${A}/settings/notifications`, "settings.profile"),
-  // Days without online booking (holidays), next to the weekly hours.
+  // Closed days and days with hours of their own, next to the weekly hours.
   ...p("GET", `${A}/shifts/closures`, "settings.read"),
-  ...p(["POST", "DELETE"], `${A}/shifts/closures`, "settings.hours"),
+  ...p(["POST", "PUT", "DELETE"], `${A}/shifts/closures`, "settings.hours"),
 
   ...p("GET", `${A}/staff-app/devices`, "devices.read"),
   ...p(["PATCH", "DELETE"], `${A}/staff-app/devices/[id]`, "devices.manage"),

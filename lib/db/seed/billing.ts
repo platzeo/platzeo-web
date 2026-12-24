@@ -203,7 +203,7 @@ export function seedBilling(ctx: Ctx) {
           name: "Durchgehend",
           startTime: "11:00",
           endTime: "22:00",
-          capacity: 40,
+
           isActive: true,
           createdAt: restaurantCreated,
         });

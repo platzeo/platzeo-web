@@ -7,7 +7,7 @@ import { AdminHeader } from "@/components/admin/header";
 import { AccountSettings } from "@/components/account/account-settings";
 import { OpeningHoursEditor } from "@/components/admin/opening-hours-editor";
 import { api } from "@/lib/api";
-import type { AdminRestaurant } from "@/lib/api-types";
+import type { AdminRestaurant, ShiftRow } from "@/lib/api-types";
 import { ProfileForm } from "./profile-form";
 import { BookingRulesForm } from "./booking-rules-form";
 import { NotificationsForm } from "./notifications-form";
@@ -24,16 +24,6 @@ import {
 // The sections, their labels and their order live in settings-nav.tsx, which
 // the pages below this one (team, roles, API keys) share.
 type Tab = SettingsTabId;
-
-interface ShiftRow {
-  id: string;
-  dayOfWeek: number;
-  name: string;
-  startTime: string;
-  endTime: string;
-  capacity: number;
-  isActive: boolean;
-}
 
 export default function SettingsPage() {
   return (
@@ -154,8 +144,9 @@ function Settings() {
           {activeTab === "hours" && (
             <OpeningHoursEditor
               initialShifts={shifts}
-              capacityUnit={restaurant?.capacityUnit ?? "covers"}
-              onSaved={(updated) => setShifts(updated)}
+              onSaved={setShifts}
+              restaurant={r}
+              onRestaurantSaved={setRestaurant}
             />
           )}
 

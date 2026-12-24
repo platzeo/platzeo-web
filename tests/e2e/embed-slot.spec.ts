@@ -43,11 +43,11 @@ test("chooses nothing on a day that is not bookable or for a party the restauran
   await expect(page.locator(`${DAY}:not([disabled])`).first()).toBeVisible();
   await expect(page.locator(`${DAY}[aria-pressed="true"]`)).toHaveCount(0);
 
-  // Twelve guests where six is the most: the day, the usual party size, no time.
+  // Twelve guests where six is the most: the day, the nearest party size, no time.
   const date = addDaysStr(todayStr(), 3);
   await page.goto(tenantUrl(restaurant.slug, `/embed?date=${date}&time=18:00&partySize=12`));
   await expect(page.locator(`${DAY}[aria-pressed="true"]`)).toHaveText(String(Number(date.slice(8, 10))));
-  await expect(page.getByRole("button", { name: "2", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "6", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "18:00", exact: true })).toHaveAttribute("aria-pressed", "false");
 });
 

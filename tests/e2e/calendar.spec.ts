@@ -275,6 +275,7 @@ test("a closed day says Geschlossen with its reason and keeps its reservations",
   await db.insert(schema.restaurantClosures).values([
     { restaurantId, startDate: today, endDate: today, note: "Betriebsausflug" },
     { restaurantId, startDate: dayAfter(1), endDate: dayAfter(2) },
+    { restaurantId, startDate: dayAfter(3), endDate: dayAfter(3), note: "Heiligabend", hours: [{ startTime: "11:00", endTime: "14:00" }] },
   ]);
   // A host reads the closed days like the manager who entered them.
   const host = await createUser({ role: "host", restaurantId });
@@ -314,6 +315,11 @@ test("a closed day says Geschlossen with its reason and keeps its reservations",
   await expect(page.locator("main .animate-spin")).toHaveCount(0, { timeout: 30_000 });
   await expect(page.locator("main").getByText("Geschlossen", { exact: true })).toBeVisible();
   await expect(page.locator("main").getByText(/Betriebsausflug/)).toHaveCount(0);
+
+  // Two days on it opens at other times than usual.
+  await page.getByRole("button", { name: "Nächster Tag" }).click();
+  await page.getByRole("button", { name: "Nächster Tag" }).click();
+  await expect(page.locator("main").getByText("Sonderöffnung: Heiligabend", { exact: true })).toBeVisible();
 
   await expectNoHorizontalOverflow(page);
   // No failed request and no console error for a role that may not edit the hours.

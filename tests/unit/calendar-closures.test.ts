@@ -26,7 +26,7 @@ describe("closureOn", () => {
     expect(closureOn([], "2026-10-20")).toBeNull();
   });
 
-  it("prefers the entry with a reason where two cover the same day", () => {
+  it("prefers the shorter entry where two cover the same day", () => {
     const plain = { startDate: "2026-12-20", endDate: "2026-12-31" };
     const named = { startDate: "2026-12-24", endDate: "2026-12-24", note: "Heiligabend" };
     expect(closureOn([plain, named], "2026-12-24")).toBe(named);

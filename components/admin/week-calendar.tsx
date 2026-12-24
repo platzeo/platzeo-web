@@ -8,7 +8,7 @@ import { isoWeekStr, todayAsLocalDate, todayStr as restaurantToday } from "@/lib
 import { useAdminStore } from "@/lib/store";
 import { useRealtimeTick } from "@/lib/realtime-client";
 import { axisRange } from "@/lib/calendar-layout";
-import { closureOn, closureReason } from "@/lib/calendar-closures";
+import { closureReason, shiftsOn, SPECIAL_OPENING, specialDayOn } from "@/lib/calendar-closures";
 import {
   CalendarNav,
   DayColumn,
@@ -77,7 +77,7 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
   const loadedRange = useRef("");
   // The range whose answer is on screen; the grid opens at its hour once.
   const [shownFrom, setShownFrom] = useState("");
-  // Days entered as closed (a holiday, the company holiday).
+  // Days entered as closed (a holiday, the company holiday) or with hours of their own.
   const closures = useClosures();
 
   const weekDates = useMemo(
@@ -151,24 +151,18 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
     return map;
   }, [reservations, from, to]);
 
+  // The opening hours of each day of this week, special days included.
+  const shiftsByDate = useMemo(
+    () => new Map(weekDates.map((d) => [localDateStr(d), shiftsOn(shifts, closures, localDateStr(d))])),
+    [weekDates, shifts, closures],
+  );
+
   // The hours on the axis: the shifts, and every reservation of the week,
   // also the ones staff entered outside the opening hours.
   const axis = useMemo(
-    () => axisRange(shifts, [...resByDate.values()].flat()),
-    [shifts, resByDate],
+    () => axisRange([...shifts, ...[...shiftsByDate.values()].flat()], [...resByDate.values()].flat()),
+    [shifts, shiftsByDate, resByDate],
   );
-
-  // Group shifts by day of week
-  const shiftsByDay = useMemo(() => {
-    const map = new Map<number, CalendarShift[]>();
-    for (const s of shifts) {
-      if (!s.isActive) continue;
-      const arr = map.get(s.dayOfWeek) || [];
-      arr.push(s);
-      map.set(s.dayOfWeek, arr);
-    }
-    return map;
-  }, [shifts]);
 
   // Today and the time line follow the restaurant's clock, not the browser's.
   const todayStr = restaurantToday();
@@ -253,11 +247,11 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
               {weekDates.map((d, i) => {
                 const dateStr = localDateStr(d);
                 const isToday = dateStr === todayStr;
-                const dayOfWeek = (d.getDay() + 6) % 7; // Mon=0
                 // Closed: the weekly rest day, or a day entered as closed.
-                const closure = closureOn(closures, dateStr);
-                const reason = closureReason(closure);
-                const isClosed = !shiftsByDay.has(dayOfWeek) || !!closure;
+                const special = specialDayOn(closures, dateStr);
+                const reason = closureReason(special);
+                const isClosed = !shiftsByDate.get(dateStr)?.length;
+                const mark = isClosed ? "Geschlossen" : special ? SPECIAL_OPENING : null;
                 const count = resByDate.get(dateStr)?.length ?? 0;
                 return (
                   <button
@@ -266,7 +260,7 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
                     onClick={() => onDayClick?.(d)}
                     aria-current={isToday ? "date" : undefined}
                     aria-label={`${dayNameFormat.format(d)}: ${count} ${count === 1 ? "Reservierung" : "Reservierungen"}${
-                      isClosed ? `, geschlossen${reason ? ` (${reason})` : ""}` : ""
+                      mark ? `, ${isClosed ? "geschlossen" : mark}${reason ? ` (${reason})` : ""}` : ""
                     }. Tag öffnen`}
                     // Top-aligned: a closed day has more lines than its neighbours.
                     className="flex flex-col justify-start text-center py-2 border-r border-[var(--color-surface-container)] last:border-r-0 hover:bg-[var(--color-surface-container-low)] transition-colors cursor-pointer"
@@ -297,7 +291,7 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
                         parties, and they are drawn below like any other. */}
                     <span className="block min-h-4 text-[11px] leading-4 text-[var(--color-on-surface-variant)] px-1">
                       {count > 0 && <span className="block truncate">{count} Res.</span>}
-                      {isClosed && <span className="block truncate italic">Geschlossen</span>}
+                      {mark && <span className="block truncate italic" title={mark}>{mark}</span>}
                       {reason && (
                         <span className="block truncate italic" title={reason}>
                           {reason}
@@ -318,9 +312,7 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
 
               {weekDates.map((d, dayIdx) => {
                 const dateStr = localDateStr(d);
-                const dayOfWeek = (d.getDay() + 6) % 7;
-                // No opening hours are drawn on a day entered as closed.
-                const dayShifts = closureOn(closures, dateStr) ? [] : shiftsByDay.get(dayOfWeek) || [];
+                const dayShifts = shiftsByDate.get(dateStr) ?? [];
                 return (
                   <DayColumn
                     key={dayIdx}

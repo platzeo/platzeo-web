@@ -1,9 +1,8 @@
 import { type NextRequest } from "next/server";
-import { isClosedOn, loadClosures } from "@/lib/closures";
+import { loadOpening } from "@/lib/closures";
 import { db } from "@/lib/db";
 import {
   restaurants,
-  shifts,
   tables,
   areas,
   reservations,
@@ -12,15 +11,18 @@ import {
 import { eq, and, sql, gte, lte, inArray } from "drizzle-orm";
 import { addDaysStr, zonedMidnight } from "@/lib/dates";
 import {
+  NOT_BOOKABLE_CODES,
   VISIT_REACH_DAYS,
   datesInReach,
   bookableDateRange,
+  checkPartySize,
   computeDaySlots,
   eventBlocksForDate,
   onlineTableOptions,
   filterOnlineTables,
-  getShiftsForDate,
+  hoursOfDay,
   isRequestMode,
+  notBookableParams,
   relativeToDate,
   restaurantAcceptsBookings,
 } from "@/lib/availability";
@@ -71,10 +73,14 @@ export async function GET(
   }
   const lang = requested ?? resolveBookingLang(restaurant.bookingLanguage);
 
-  if (partySize > restaurant.maxPartySize) {
-    return bookingErrorResponse("PARTY_SIZE_TOO_LARGE", 400, lang, {
-      max: restaurant.maxPartySize,
-    });
+  const partyReason = checkPartySize(restaurant, partySize);
+  if (partyReason) {
+    return bookingErrorResponse(
+      NOT_BOOKABLE_CODES[partyReason],
+      400,
+      lang,
+      notBookableParams(partyReason, restaurant),
+    );
   }
 
   const now = new Date();
@@ -87,19 +93,15 @@ export async function GET(
     return Response.json({ availableDays: [], bookingOpen: false, message, code });
   }
 
-  // Fetch active shifts for this restaurant
-  const allShifts = await db
-    .select()
-    .from(shifts)
-    .where(
-      and(
-        eq(shifts.restaurantId, restaurant.id),
-        eq(shifts.isActive, true)
-      )
-    );
+  // Date range for the month
+  const firstOfMonth = `${year}-${String(month).padStart(2, "0")}-01`;
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const lastOfMonth = `${year}-${String(month).padStart(2, "0")}-${String(daysInMonth).padStart(2, "0")}`;
 
-  // Tables, single or joined, that can take the party (online + area rules)
-  const [allTables, allAreas] = await Promise.all([
+  // The hours of the month, and the tables, single or joined, that can take
+  // the party (online + area rules).
+  const [opening, allTables, allAreas] = await Promise.all([
+    loadOpening(restaurant, firstOfMonth, lastOfMonth),
     db.select().from(tables).where(eq(tables.restaurantId, restaurant.id)),
     db.select().from(areas).where(eq(areas.restaurantId, restaurant.id)),
   ]);
@@ -113,11 +115,6 @@ export async function GET(
   if (single.length + joined.length === 0 && requestSeats < partySize) {
     return Response.json({ availableDays: [] });
   }
-
-  // Date range for the month
-  const firstOfMonth = `${year}-${String(month).padStart(2, "0")}-01`;
-  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const lastOfMonth = `${year}-${String(month).padStart(2, "0")}-${String(daysInMonth).padStart(2, "0")}`;
 
   // Fetch all non-cancelled reservations for this month, and for the day
   // before and after it: a party of the last evening of the month before is
@@ -166,8 +163,8 @@ export async function GET(
   const { today, maxDate } = bookableDateRange(restaurant, now);
   const tableNow = rightNow(now);
   const availableDays: string[] = [];
-  // Days the restaurant has closed (holidays) offer nothing.
-  const closures = await loadClosures(restaurant.id, firstOfMonth, lastOfMonth);
+  // Closed on a public holiday: the calendar says which one.
+  const closedHolidays: { date: string; holiday: string }[] = [];
 
   for (let day = 1; day <= daysInMonth; day++) {
     const dateStr = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
@@ -175,9 +172,11 @@ export async function GET(
     // Skip past dates and dates beyond max advance
     if (dateStr < today || dateStr > maxDate) continue;
 
-    if (isClosedOn(closures, dateStr)) continue;
-    const dayShifts = getShiftsForDate(allShifts, dateStr);
-    if (dayShifts.length === 0) continue;
+    const { shifts: dayShifts, exception } = hoursOfDay(opening, dateStr);
+    if (dayShifts.length === 0) {
+      if (exception?.holiday) closedHolidays.push({ date: dateStr, holiday: exception.holiday });
+      continue;
+    }
 
     const daySlots = computeDaySlots({
       restaurant,
@@ -209,5 +208,5 @@ export async function GET(
     }
   }
 
-  return Response.json({ availableDays });
+  return Response.json({ availableDays, closedHolidays });
 }

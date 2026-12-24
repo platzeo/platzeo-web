@@ -15,10 +15,26 @@ import { todayStr } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { docArticles, docCategories } from "@/lib/db/schema";
 import { getPublishedArticleBySlug } from "@/lib/docs";
+import { FEDERAL_STATE_CODES, stateOfRestaurant } from "@/lib/federal-state";
+import { holidayName, holidaysOfYear } from "@/lib/holidays";
 import { LOYALTY_ADDON, PLAN_LIST, RESERVATION_PACK, TRIAL_DAYS, VAT_PERCENT } from "@/lib/billing/plans";
 import { appBaseUrl } from "@/lib/security";
+import { loadEntryWarnings } from "@/lib/entry-hints";
 import { callRoute, handler } from "./call";
-import { answer, confirmField, dateField, list, pick, timeField, tool, uuidField, type McpTool, type Row } from "./kit";
+import { mcpCaller } from "./context";
+import {
+  answer,
+  confirmField,
+  dateField,
+  list,
+  pick,
+  timeField,
+  tool,
+  uuidField,
+  type McpTool,
+  type Row,
+  type ToolResult,
+} from "./kit";
 import * as setupRoute from "@/app/api/admin/setup/route";
 import * as restaurantRoute from "@/app/api/admin/restaurant/route";
 import * as shiftsRoute from "@/app/api/admin/shifts/route";
@@ -56,15 +72,17 @@ const RESTAURANT_FIELDS = [
   "defaultTurnoverMinutes",
   "turnoverByPartySize",
   "bufferMinutes",
+  "minPartySize",
   "maxPartySize",
+  "sameDayCutoff",
+  "federalState",
   "requestModeAbovePartySize",
   "confirmationMode",
-  "capacityUnit",
   "requireEmailVerification",
   "tableWarningMinutes",
 ] as const;
 
-const SHIFT_FIELDS = ["dayOfWeek", "name", "startTime", "endTime", "capacity", "isActive"] as const;
+const SHIFT_FIELDS = ["dayOfWeek", "name", "startTime", "endTime", "guestsPerStart", "isActive"] as const;
 const TABLE_FIELDS = ["id", "name", "areaId", "minCapacity", "maxCapacity", "isOnlineBookable", "isCombinable", "status"] as const;
 const AREA_FIELDS = ["id", "name", "isActive", "isOnlineBookable", "sortOrder", "color"] as const;
 
@@ -87,17 +105,45 @@ function reservationOf(row: unknown): Row {
   };
 }
 
+/**
+ * The answer of a tool that entered or moved a reservation, with what the
+ * admin tells staff in the form: closed that day, outside the hours, over a
+ * limit for online booking. The reservation is stored all the same.
+ */
+async function withWarnings(result: ToolResult): Promise<ToolResult> {
+  const restaurantId = mcpCaller()?.restaurantId;
+  if (!result.ok || !restaurantId) return result;
+  const row = result.data as Row;
+  const { id, date, time, partySize, source } = row;
+  // A walk-in stands at the door already.
+  if (source === "walkin" || typeof id !== "string" || typeof date !== "string" || typeof time !== "string") return result;
+  const warnings = await loadEntryWarnings(restaurantId, { id, date, time, partySize: Number(partySize) });
+  return warnings.length > 0 ? { ok: true, data: { ...row, warnings } } : result;
+}
+
 // ── Setup ─────────────────────────────────────────────────────────
 
-const shiftInput = z.object({
-  dayOfWeek: z.number().int().min(0).max(6).describe("0 = Monday … 6 = Sunday"),
+const serviceInput = z.object({
   name: z.string().max(100).optional().describe('Name of the service, e.g. "Mittag" or "Abend". Optional.'),
-  startTime: timeField.describe("First time guests can book, HH:MM"),
+  startTime: timeField.describe("Opening time and first time guests can book, HH:MM"),
   endTime: z
     .string()
     .regex(/^\d{2}:\d{2}$/)
-    .describe("End of the service, HH:MM. Past midnight add 24 hours: 01:30 next day is 25:30."),
-  capacity: z.number().int().min(1).max(10000).optional().describe("Most guests at the same time in this service. Optional."),
+    .describe(
+      "Closing time, HH:MM. Past midnight add 24 hours: 01:30 next day is 25:30. The last time guests can book is this minus the time a party keeps its table.",
+    ),
+  guestsPerStart: z
+    .number()
+    .int()
+    .min(1)
+    .max(1000)
+    .nullable()
+    .optional()
+    .describe("Most guests that may arrive at one start time when booking online, e.g. 20 at 19:00. Leave out for no limit."),
+});
+
+const shiftInput = serviceInput.extend({
+  dayOfWeek: z.number().int().min(0).max(6).describe("0 = Monday … 6 = Sunday"),
   isActive: z.boolean().optional(),
 });
 
@@ -144,8 +190,8 @@ const SETUP: McpTool[] = [
     name: "update_restaurant",
     title: "Restaurant ändern",
     description:
-      "Changes the profile or the booking rules. Send only the fields that change. Profile: name, description, address, city, phone, email (the restaurant's contact address for guests), impressumUrl and privacyUrl (full https:// links to the restaurant's own pages). Booking rules: minAdvanceHours (how many hours ahead a guest must book), maxAdvanceDays (how far ahead guests can book), slotIntervalMinutes (15 or 30 are usual), defaultTurnoverMinutes (how long a party keeps its table), turnoverByPartySize (per party size, e.g. {\"6\": 150}), bufferMinutes (time to clear a table), maxPartySize (largest party that can book online), requestModeAbovePartySize (larger parties only send a request), confirmationMode (\"instant\": bookings are confirmed at once, \"request\": the restaurant confirms each one), requireEmailVerification (online guests confirm their address before the booking counts), capacityUnit (\"covers\": a service fills up by guests, \"tables\": by tables), tableWarningMinutes (staff are warned this long before the next party needs a table). The look and texts of the booking page are update_booking_page.",
-    needs: ["settings.profile", "settings.booking_rules"],
+      "Changes the profile or the booking rules. Send only the fields that change. Profile: name, description, address, city, phone, email (the restaurant's contact address for guests), impressumUrl and privacyUrl (full https:// links to the restaurant's own pages). Booking rules: minAdvanceHours (how many hours ahead a guest must book), maxAdvanceDays (how far ahead guests can book), slotIntervalMinutes (15 or 30 are usual), defaultTurnoverMinutes (how long a party keeps its table), turnoverByPartySize (per party size, e.g. {\"6\": 150}), bufferMinutes (time to clear a table), minPartySize and maxPartySize (smallest and largest party that can book online), sameDayCutoff (from this time on, e.g. \"17:00\", guests cannot book for the same day; null for no such time), requestModeAbovePartySize (larger parties only send a request), confirmationMode (\"instant\": bookings are confirmed at once, \"request\": the restaurant confirms each one), requireEmailVerification (online guests confirm their address before the booking counts), tableWarningMinutes (staff are warned this long before the next party needs a table). Opening hours: federalState (two letters, e.g. BY; decides which public holidays list_holidays names). The look and texts of the booking page are update_booking_page.",
+    needs: ["settings.profile", "settings.booking_rules", "settings.hours"],
     input: z.object({
       name: z.string().min(1).max(120).optional(),
       description: z.string().max(2000).optional(),
@@ -161,11 +207,14 @@ const SETUP: McpTool[] = [
       defaultTurnoverMinutes: z.number().int().optional(),
       turnoverByPartySize: z.record(z.string(), z.number().int()).optional(),
       bufferMinutes: z.number().int().optional(),
+      minPartySize: z.number().int().optional(),
       maxPartySize: z.number().int().optional(),
+      sameDayCutoff: timeField.nullable().optional(),
+      federalState: z.enum(FEDERAL_STATE_CODES).nullable().optional(),
       requestModeAbovePartySize: z.number().int().nullable().optional(),
       confirmationMode: z.enum(["instant", "request"]).optional(),
       requireEmailVerification: z.boolean().optional(),
-      capacityUnit: z.enum(["covers", "tables"]).optional(),
+
       tableWarningMinutes: z.number().int().optional(),
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -211,8 +260,9 @@ const SETUP: McpTool[] = [
   }),
   tool({
     name: "list_closures",
-    title: "Schließtage ansehen",
-    description: "Days or periods without online booking (holidays, company holidays) that are not over yet.",
+    title: "Besondere Tage ansehen",
+    description:
+      "Days or periods whose opening differs from the week and that are not over yet. hours is null when the restaurant is closed then (public holiday, company holiday), else the opening times that replace the weekly ones. Where two entries cover a day, the shorter one counts.",
     needs: ["settings.read"],
     input: z.object({}),
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -236,9 +286,49 @@ const SETUP: McpTool[] = [
       ),
   }),
   tool({
+    name: "add_special_hours",
+    title: "Sonderöffnung eintragen",
+    description:
+      "Opening times for a single date or a few days in a row, in place of the weekly hours, e.g. Christmas Eve from 11:00 to 14:00. To change an entry, remove it with remove_closure and add it again.",
+    needs: ["settings.hours"],
+    input: z.object({
+      startDate: dateField.describe("First day, YYYY-MM-DD"),
+      endDate: dateField.optional().describe("Last day, YYYY-MM-DD. Leave out for a single day."),
+      hours: z.array(serviceInput).min(1).max(10).describe("The services of each of these days. They must not overlap."),
+      note: z.string().max(200).optional().describe('Shown to staff, e.g. "Heiligabend"'),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    run: async (args) =>
+      answer(
+        await callRoute(handler(closuresRoute.POST), { method: "POST", path: "/api/admin/shifts/closures", body: args }),
+      ),
+  }),
+  tool({
+    name: "list_holidays",
+    title: "Feiertage ansehen",
+    description:
+      "The public holidays of this and next year in the restaurant's federal state (federalState in get_restaurant; without one the postcode decides), with Christmas Eve and New Year's Eve. They close nothing by themselves: ask what applies on each and enter it with add_closure or add_special_hours.",
+    needs: ["settings.read"],
+    input: z.object({}),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    run: async () =>
+      answer(await callRoute(handler(restaurantRoute.GET), { method: "GET", path: "/api/admin/restaurant" }), (data) => {
+        const state = stateOfRestaurant(data as Row);
+        const today = todayStr();
+        const year = Number(today.slice(0, 4));
+        const holidays = state === undefined ? [] : [...holidaysOfYear(year, state), ...holidaysOfYear(year + 1, state)];
+        return {
+          federalState: state ?? null,
+          holidays: holidays
+            .filter((h) => h.date >= today)
+            .map((h) => ({ date: h.date, name: holidayName(h.key, "de") })),
+        };
+      }),
+  }),
+  tool({
     name: "remove_closure",
-    title: "Schließtag entfernen",
-    description: "Removes a closure, so guests can book those days again.",
+    title: "Besonderen Tag entfernen",
+    description: "Removes an entry of list_closures. The weekly opening hours apply on those days again.",
     needs: ["settings.hours"],
     input: z.object({ id: uuidField("closure, from list_closures"), confirm: confirmField }),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
@@ -483,7 +573,7 @@ const BOOKINGS: McpTool[] = [
     name: "create_reservation",
     title: "Reservierung anlegen",
     description:
-      "Enters a reservation, e.g. one taken on the phone. Needs the guest's first name and an email address or a phone number. The guest gets a confirmation email when an address is given, unless notifyGuest is false. Without tableId Platzeo does not assign a table.",
+      "Enters a reservation, e.g. one taken on the phone. Needs the guest's first name and an email address or a phone number. The guest gets a confirmation email when an address is given, unless notifyGuest is false. Without tableId Platzeo does not assign a table. warnings in the answer say what is unusual (closed that day, outside the hours, over a limit for online booking); it is stored all the same, so tell the person.",
     needs: ["reservations.create"],
     input: z.object({
       date: dateField,
@@ -502,20 +592,22 @@ const BOOKINGS: McpTool[] = [
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     run: async (args) =>
-      answer(
-        await callRoute(handler(reservationsRoute.POST), {
-          method: "POST",
-          path: "/api/admin/reservations",
-          body: args,
-        }),
-        reservationOf,
+      withWarnings(
+        answer(
+          await callRoute(handler(reservationsRoute.POST), {
+            method: "POST",
+            path: "/api/admin/reservations",
+            body: args,
+          }),
+          reservationOf,
+        ),
       ),
   }),
   tool({
     name: "update_reservation",
     title: "Reservierung ändern",
     description:
-      "Changes date, time, party size, duration, table, notes or occasion of a reservation. Send only what changes. The guest is told about a new date or time by email unless notifyGuest is false.",
+      "Changes date, time, party size, duration, table, notes or occasion of a reservation. Send only what changes. The guest is told about a new date or time by email unless notifyGuest is false. warnings in the answer: see create_reservation.",
     needs: ["reservations.update"],
     input: z.object({
       id: uuidField("reservation"),
@@ -530,8 +622,8 @@ const BOOKINGS: McpTool[] = [
       revision: revisionField,
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-    run: async ({ id, ...changes }) =>
-      answer(
+    run: async ({ id, ...changes }) => {
+      const result = answer(
         await callRoute(handler(reservationRoute.PATCH), {
           method: "PATCH",
           path: `/api/admin/reservations/${id}`,
@@ -539,7 +631,10 @@ const BOOKINGS: McpTool[] = [
           body: changes,
         }),
         reservationOf,
-      ),
+      );
+      const moved = changes.date !== undefined || changes.time !== undefined || changes.partySize !== undefined;
+      return moved ? withWarnings(result) : result;
+    },
   }),
   tool({
     name: "set_reservation_status",

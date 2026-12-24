@@ -4,6 +4,7 @@
  * as the person who connected, and the walls around them (other tokens,
  * other restaurants, the admin routes outside a tool call).
  */
+import { addDaysStr, todayStr } from "@/lib/dates";
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -423,6 +424,14 @@ describe("the tools", () => {
     const listed = await callTool(token, "list_events");
     expect(listed.isError, listed.text).toBe(false);
     expect(JSON.stringify(listed.data)).toContain("mcp-weinabend");
+  });
+
+  it("tells the assistant when a reservation is entered for a closed day", async () => {
+    const date = addDaysStr(todayStr(), 20);
+    expect((await callTool(token, "add_closure", { startDate: date, note: "Umbau" })).isError).toBe(false);
+    const made = await callTool(token, "create_reservation", { date, time: "19:00", partySize: 2, guestFirstName: "Ute", guestPhone: "069 1234567" });
+    expect(made.isError, made.text).toBe(false);
+    expect((made.data as { warnings: string[] }).warnings).toEqual(["An diesem Tag ist das Restaurant geschlossen (Umbau)."]);
   });
 
   it("creates an activity with its own hours", async () => {

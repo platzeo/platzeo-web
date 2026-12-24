@@ -1,9 +1,8 @@
 import { type NextRequest } from "next/server";
-import { isRestaurantClosedOn } from "@/lib/closures";
+import { loadOpening } from "@/lib/closures";
 import { db } from "@/lib/db";
 import {
   restaurants,
-  shifts,
   tables,
   areas,
   reservations,
@@ -15,15 +14,18 @@ import {
   NOT_BOOKABLE_CODES,
   datesInReach,
   checkDateBookable,
+  checkPartySize,
+  closedDayParams,
   computeDaySlots,
   eventBlocksForDate,
   filterOnlineTables,
-  getShiftsForDate,
+  hoursOfDay,
   isRequestMode,
+  notBookableParams,
   onlineTableOptions,
   relativeToDate,
   restaurantAcceptsBookings,
-  shiftDayOfWeek,
+  sameDayBookingClosed,
   turnoverMinutesFor,
 } from "@/lib/availability";
 import {
@@ -75,10 +77,14 @@ export async function GET(
   const lang = requested ?? resolveBookingLang(restaurant.bookingLanguage);
 
   // Validate party size
-  if (partySize > restaurant.maxPartySize) {
-    return bookingErrorResponse("PARTY_SIZE_TOO_LARGE", 400, lang, {
-      max: restaurant.maxPartySize,
-    });
+  const partyReason = checkPartySize(restaurant, partySize);
+  if (partyReason) {
+    return bookingErrorResponse(
+      NOT_BOOKABLE_CODES[partyReason],
+      400,
+      lang,
+      notBookableParams(partyReason, restaurant),
+    );
   }
 
   const now = new Date();
@@ -103,37 +109,26 @@ export async function GET(
     });
   }
 
-  // A day the restaurant has closed (holiday): same answer as a closed weekday.
-  if (await isRestaurantClosedOn(restaurant.id, date)) {
-    const { error: message, code } = bookingError("RESTAURANT_CLOSED", lang);
-    return Response.json({ slots: [], message, code });
+  // Nothing on offer is no error: 200, an empty list and the reason.
+  const nothing = (...reason: Parameters<typeof bookingError>) => {
+    const { error: message, code, params: details } = bookingError(...reason);
+    return Response.json({ slots: [], message, code, ...(details ? { params: details } : {}) });
+  };
+
+  if (sameDayBookingClosed(restaurant, date, now)) {
+    return nothing("SAME_DAY_CLOSED", lang, notBookableParams("same_day_closed", restaurant));
   }
 
-  // Fetch shifts for this day
-  const dayShifts = getShiftsForDate(
-    await db
-      .select()
-      .from(shifts)
-      .where(
-        and(
-          eq(shifts.restaurantId, restaurant.id),
-          eq(shifts.dayOfWeek, shiftDayOfWeek(date)),
-          eq(shifts.isActive, true)
-        )
-      ),
-    date,
-  );
-
-  if (dayShifts.length === 0) {
-    const { error: message, code } = bookingError("RESTAURANT_CLOSED", lang);
-    return Response.json({ slots: [], message, code });
-  }
-
-  // Tables, single or joined, that can take the party (online + area rules)
-  const [allTables, allAreas] = await Promise.all([
+  // The hours of the day, and the tables, single or joined, that can take
+  // the party (online + area rules).
+  const [opening, allTables, allAreas] = await Promise.all([
+    loadOpening(restaurant, date),
     db.select().from(tables).where(eq(tables.restaurantId, restaurant.id)),
     db.select().from(areas).where(eq(areas.restaurantId, restaurant.id)),
   ]);
+  const day = hoursOfDay(opening, date);
+  if (day.shifts.length === 0) return nothing("RESTAURANT_CLOSED", lang, closedDayParams(day));
+
   const { single, joined } = onlineTableOptions(allTables, allAreas)(partySize);
   // A request of a large party needs seats, not one table (see reserve).
   const requestMode = isRequestMode(restaurant, partySize);
@@ -141,8 +136,7 @@ export async function GET(
   const requestSeats = (requestTables ?? []).reduce((sum, t) => sum + t.maxCapacity, 0);
 
   if (single.length + joined.length === 0 && requestSeats < partySize) {
-    const { error: message, code } = bookingError("NO_TABLES_FOR_PARTY_SIZE", lang);
-    return Response.json({ slots: [], message, code });
+    return nothing("NO_TABLES_FOR_PARTY_SIZE", lang);
   }
 
   // Reservations that hold a table on this date: those of the day itself,
@@ -189,7 +183,7 @@ export async function GET(
 
   const daySlots = computeDaySlots({
     restaurant,
-    dayShifts,
+    dayShifts: day.shifts,
     date,
     partySize,
     tables: single,

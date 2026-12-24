@@ -163,7 +163,7 @@ export function restaurantDefs(): RestaurantDef[] {
         ownerEmail: "kathrin.berger@wirtshausgruppe.test",
         primaryColor: "#6b1f3a",
         confirmationMode: "request",
-        capacityUnit: "tables",
+
         slotIntervalMinutes: 30,
         maxPartySize: 10,
         themeMode: "auto",

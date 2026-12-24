@@ -354,7 +354,7 @@ describe("restaurant settings", () => {
       { requestModeAbovePartySize: null },
       { themeMode: "auto" },
       { bookingLanguage: "en" },
-      { capacityUnit: "tables" },
+      { sameDayCutoff: "17:00" },
       { turnoverByPartySize: { "2": 75, "6": 150 } },
     ]) {
       expect(ok(restaurantUpdateSchema, update), JSON.stringify(update)).toBe(true);
@@ -572,7 +572,7 @@ describe("shifts", () => {
     expect(rejected(shiftSchema, { ...shift, startTime: "24:00" })).toEqual(["startTime"]);
     expect(rejected(shiftSchema, { ...shift, endTime: "48:00" })).toEqual(["endTime"]);
     expect(rejected(shiftSchema, { ...shift, endTime: "22:60" })).toEqual(["endTime"]);
-    expect(rejected(shiftSchema, { ...shift, capacity: 0 })).toEqual(["capacity"]);
+    expect(rejected(shiftSchema, { ...shift, guestsPerStart: 0 })).toEqual(["guestsPerStart"]);
   });
 
   // Such a shift is saved and never offers a slot, so the restaurant looks

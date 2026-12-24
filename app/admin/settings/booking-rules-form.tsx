@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/input";
+import { Input, Select } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
 import { parseNumberInput } from "@/lib/number-input";
 import { Modal } from "@/components/ui/modal";
@@ -23,10 +23,11 @@ interface RulesRestaurant {
   slotIntervalMinutes: number;
   bufferMinutes: number;
   defaultTurnoverMinutes: number;
+  minPartySize: number;
   maxPartySize: number;
+  sameDayCutoff?: string | null;
   tableWarningMinutes?: number | null;
   confirmationMode: "instant" | "request";
-  capacityUnit?: "covers" | "tables" | null;
   requireEmailVerification: boolean;
   requestModeAbovePartySize: number | null;
   turnoverByPartySize?: Record<string, number> | null;
@@ -39,6 +40,7 @@ const NUMBER_FIELDS: { key: BookingRuleKey; label: string }[] = [
   { key: "slotIntervalMinutes", label: "Zeitslot-Intervall (Min.)" },
   { key: "bufferMinutes", label: "Buffer zwischen Res. (Min.)" },
   { key: "defaultTurnoverMinutes", label: "Standard Aufenthaltsdauer (Min.)" },
+  { key: "minPartySize", label: "Min. Personenanzahl (Online)" },
   { key: "maxPartySize", label: "Max. Personenanzahl (Online)" },
   { key: "tableWarningMinutes", label: "Tisch-Warnung (Min.)" },
 ];
@@ -48,7 +50,8 @@ type StayRow = { key: number; size: string; minutes: string };
 interface FormState {
   numbers: Record<BookingRuleKey, string>;
   confirmationMode: "instant" | "request";
-  capacityUnit: "covers" | "tables";
+  /** "17:00": nobody books online for the same day from then on; "" for no such time. */
+  sameDayCutoff: string;
   requireEmailVerification: boolean;
   /** Requests instead of instant confirmation for large parties. */
   requestLarge: boolean;
@@ -68,11 +71,12 @@ function stateOf(r: RulesRestaurant): FormState {
       slotIntervalMinutes: String(r.slotIntervalMinutes),
       bufferMinutes: String(r.bufferMinutes),
       defaultTurnoverMinutes: String(r.defaultTurnoverMinutes),
+      minPartySize: String(r.minPartySize),
       maxPartySize: String(r.maxPartySize),
       tableWarningMinutes: String(r.tableWarningMinutes ?? 30),
     },
     confirmationMode: r.confirmationMode,
-    capacityUnit: r.capacityUnit ?? "covers",
+    sameDayCutoff: r.sameDayCutoff ?? "",
     requireEmailVerification: r.requireEmailVerification,
     requestLarge: r.requestModeAbovePartySize != null,
     requestAbove: r.requestModeAbovePartySize != null ? String(r.requestModeAbovePartySize) : "",
@@ -101,7 +105,7 @@ function toPayload(s: FormState): { data: Record<string, unknown>; errors: Recor
   const errors: Record<string, string> = {};
   const data: Record<string, unknown> = {
     confirmationMode: s.confirmationMode,
-    capacityUnit: s.capacityUnit,
+    sameDayCutoff: s.sameDayCutoff || null,
     requireEmailVerification: s.requireEmailVerification,
   };
 
@@ -110,6 +114,10 @@ function toPayload(s: FormState): { data: Record<string, unknown>; errors: Recor
     const { min, max } = BOOKING_RULE_BOUNDS[key];
     if (n === null) errors[key] = `Bitte eine ganze Zahl von ${min} bis ${max} eingeben`;
     else data[key] = n;
+  }
+
+  if (Number(data.minPartySize) > Number(data.maxPartySize)) {
+    errors.minPartySize = `Höchstens ${data.maxPartySize}, wie die maximale Personenanzahl`;
   }
 
   if (s.requestLarge) {
@@ -209,6 +217,10 @@ export function BookingRulesForm({
     );
   };
 
+  // What few restaurants change. Open when something in it is set or wrong.
+  const [moreOpened, setMoreOpened] = useState(restaurant.minPartySize > 1);
+  const more = moreOpened || !!(errors.minPartySize || errors.bufferMinutes || errors.tableWarningMinutes);
+
   const maxParty = wholeNumber(form.numbers.maxPartySize) ?? restaurant.maxPartySize;
   const requestAbove = wholeNumber(form.requestAbove);
 
@@ -223,13 +235,23 @@ export function BookingRulesForm({
       <div className="space-y-5">
         <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">
           {number("minAdvanceHours")}
-          {number("maxAdvanceDays")}
+          <Input
+            label="Für heute buchbar bis (Uhrzeit)"
+            type="time"
+            disabled={!canEdit}
+            value={form.sameDayCutoff}
+            onChange={(e) => patch({ sameDayCutoff: e.target.value }, "sameDayCutoff")}
+            error={errors.sameDayCutoff}
+          />
         </div>
         <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">
+          {number("maxAdvanceDays")}
           {number("slotIntervalMinutes")}
-          {number("bufferMinutes")}
         </div>
-        {number("defaultTurnoverMinutes")}
+        <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">
+          {number("maxPartySize")}
+          {number("defaultTurnoverMinutes")}
+        </div>
 
         {/* Stay per party size */}
         <div>
@@ -299,10 +321,6 @@ export function BookingRulesForm({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">
-          {number("maxPartySize")}
-          {number("tableWarningMinutes")}
-        </div>
 
         <Select
           label="Bestätigungsmodus"
@@ -363,10 +381,6 @@ export function BookingRulesForm({
           )}
         </div>
 
-        {/* "Kapazitätseinheit (Schichten)" stood here. It only named the
-            unit of a shift's capacity, which nothing reads; both fields are
-            off the screen until a limit per shift exists. The stored value
-            is kept and saved back unchanged. */}
 
         <div className="flex items-center justify-between gap-4 py-3 border-t border-[var(--color-surface-container)]">
           <div>
@@ -384,6 +398,23 @@ export function BookingRulesForm({
             onChange={(on) => patch({ requireEmailVerification: on })}
           />
         </div>
+
+        {more ? (
+          <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">
+            {number("minPartySize")}
+            {number("bufferMinutes")}
+            {number("tableWarningMinutes")}
+          </div>
+        ) : (
+          <button
+            type="button"
+            aria-expanded={false}
+            onClick={() => setMoreOpened(true)}
+            className="min-h-10 pointer-coarse:min-h-11 text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
+          >
+            Mehr
+          </button>
+        )}
       </div>
 
       <SaveRow

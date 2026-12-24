@@ -106,7 +106,7 @@ test("calendar: says when the closed days did not load (AO-18)", async ({ page, 
   await page.goto("/admin/calendar");
   const message = page.getByTestId("closures-error");
   await expect(message).toBeVisible();
-  await expect(message).toContainText("Die geschlossenen Tage konnten nicht geladen werden");
+  await expect(message).toContainText("Die besonderen Tage konnten nicht geladen werden");
   // The line belongs to the page: it is there in every view.
   await page.getByRole("tab", { name: "Monat" }).click();
   await expect(message).toBeVisible();

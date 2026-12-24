@@ -23,6 +23,7 @@ import {
   type CustomFieldConfig,
   type IdentifiedCustomField,
 } from "@/lib/booking-fields";
+import { holidayName } from "@/lib/holidays";
 import { historyDepth, useHistoryDepth } from "@/components/booking/history-depth";
 import { PrivacyNote } from "@/components/booking/privacy-note";
 
@@ -249,6 +250,8 @@ export interface BookingSelection {
 
 export interface BookingFormProps {
   slug: string;
+  /** The smallest party that can book online. */
+  minPartySize?: number;
   maxPartySize: number;
   phoneVisible?: boolean;
   notesVisible?: boolean;
@@ -309,6 +312,7 @@ const GUEST_FIELD_KEYS = ["firstName", "lastName", "email", "phone", "notes", "o
 
 export function BookingForm({
   slug,
+  minPartySize = 1,
   maxPartySize,
   phoneVisible = true,
   notesVisible = true,
@@ -353,21 +357,22 @@ export function BookingForm({
     occasionVisible,
     occasionOptions,
     customFields: activeCustomFields,
+    partySize: Math.min(Math.max(minPartySize, 2), Math.max(1, maxPartySize)),
   }) : null;
   const previewSeedKey = previewSeed ? JSON.stringify(previewSeed) : "";
 
   // The slot from the address. A party size the restaurant does not take
-  // online leaves the default size and no time: a time chosen for another
-  // party would look like a booking the guest did not ask for.
+  // online becomes the nearest one it takes, without a time: a time chosen
+  // for another party would look like a booking the guest did not ask for.
   // A day before today or past the booking window is dropped here, before
   // the first request: the form never asks for slots of it (S3CF-02).
   const [selectionDayOk] = useState(
     () => !!initialSelection && selectionDayInWindow(initialSelection.date, maxAdvanceDays),
   );
   const selection = !previewMode && initialSelection ? initialSelection : null;
-  const selectionPartyOk =
-    !selection?.partySize || selection.partySize <= Math.max(1, maxPartySize);
-  const selectionPartySize = selection?.partySize && selectionPartyOk ? selection.partySize : 2;
+  const nearestPartySize = (n: number) => Math.min(Math.max(minPartySize, n), Math.max(1, maxPartySize));
+  const selectionPartySize = nearestPartySize(selection?.partySize || 2);
+  const selectionPartyOk = !selection?.partySize || selection.partySize === selectionPartySize;
 
   const [step, setStep] = useState<Step>(() => previewSeed?.step ?? "datetime");
   const [booking, setBooking] = useState<BookingState>(() => previewSeed?.booking ?? {
@@ -396,6 +401,7 @@ export function BookingForm({
   // chosen size after a short pause, so tapping "+" four times asks once.
   const [fetchPartySize, setFetchPartySize] = useState(() => previewSeed?.booking.partySize ?? selectionPartySize);
   const [availableDays, setAvailableDays] = useState<Set<string>>(new Set());
+  const [closedHolidays, setClosedHolidays] = useState<{ date: string; holiday: string }[]>([]);
   // Loading from the first render on: the server-rendered page has asked for
   // nothing yet, and an empty calendar there used to say "no dates" until the
   // scripts had run and the first answer was in.
@@ -462,7 +468,7 @@ export function BookingForm({
       }
     } else if (saved) {
       const b = saved.booking;
-      const partySize = Math.min(Math.max(1, b.partySize), Math.max(1, maxPartySize));
+      const partySize = nearestPartySize(b.partySize);
       // A day that has passed in the meantime is not brought back.
       const date = b.date && b.date >= todayStr() ? b.date : "";
       const time = date ? b.time : "";
@@ -590,6 +596,7 @@ export function BookingForm({
           if (closed && reloadIntoClosedPanel()) return;
           const days = new Set(data.availableDays);
           setAvailableDays(days);
+          setClosedHolidays(data.closedHolidays ?? []);
           availabilityLoadedRef.current = true;
           // The chosen day stays when it is still free for the new party
           // size (or after a reload); otherwise it is taken back.
@@ -604,6 +611,7 @@ export function BookingForm({
         if (!cancelled) {
           if (isBookingClosed(err) && reloadIntoClosedPanel()) return;
           setAvailableDays(new Set());
+          setClosedHolidays([]);
           setAvailabilityError(apiErrorMessage(err, lang, t.slotsLoadError));
         }
       } finally {
@@ -673,7 +681,7 @@ export function BookingForm({
   }
 
   function changePartySize(n: number) {
-    if (n < 1 || n > maxPartySize) return;
+    if (n < minPartySize || n > maxPartySize) return;
     // Day and time stay; they are taken back only if the new party size
     // does not fit them (see the two fetches above).
     setBooking((b) => ({ ...b, partySize: n }));
@@ -950,6 +958,7 @@ export function BookingForm({
               labelledBy={`${uid}-party-label`}
               variant={guestCountStyle ?? "buttons"}
               value={booking.partySize}
+              min={minPartySize}
               max={maxPartySize}
               onChange={changePartySize}
               t={t}
@@ -1036,6 +1045,12 @@ export function BookingForm({
               {availableDays.size === 0 && !availabilityLoading && (
                 <p className="text-sm text-[var(--color-on-surface-variant)] text-center mt-4" role="status">
                   {t.noAvailabilityMonth(booking.partySize)}
+                </p>
+              )}
+              {/* Why these days cannot be chosen. */}
+              {closedHolidays.length > 0 && !availabilityLoading && (
+                <p className="text-xs text-[var(--color-on-surface-variant)] text-center mt-3">
+                  {t.closedHolidays(closedHolidays.map((d) => [d.date, holidayName(d.holiday, lang)] as const))}
                 </p>
               )}
             </div>
@@ -1435,6 +1450,7 @@ function previewSeedFor({
   occasionVisible,
   occasionOptions,
   customFields,
+  partySize,
 }: {
   step: BookingPreviewStep;
   doneVariant: BookingPreviewDoneVariant;
@@ -1442,6 +1458,7 @@ function previewSeedFor({
   occasionVisible: boolean;
   occasionOptions?: string[] | null;
   customFields: IdentifiedCustomField[];
+  partySize: number;
 }): PreviewSeed {
   const withGuest = step !== "datetime";
   const occasionList = resolveOccasionOptions(occasionOptions);
@@ -1461,7 +1478,7 @@ function previewSeedFor({
     booking: {
       date: previewSampleDate(),
       time: PREVIEW_TIME,
-      partySize: 2,
+      partySize,
       firstName: withGuest ? t.namePlaceholderFirst : "",
       lastName: withGuest ? t.namePlaceholderLast : "",
       email: withGuest ? t.emailPlaceholder : "",
@@ -1480,6 +1497,7 @@ function previewSeedFor({
 function PartySizePicker({
   variant,
   value,
+  min,
   max,
   onChange,
   t,
@@ -1489,10 +1507,12 @@ function PartySizePicker({
   labelledBy: string;
   variant: "buttons" | "dropdown" | "stepper";
   value: number;
+  min: number;
   max: number;
   onChange: (n: number) => void;
   t: ReturnType<typeof getBookingStrings>;
 }) {
+  const sizes = Array.from({ length: Math.max(0, max - min + 1) }, (_, i) => min + i);
   if (variant === "dropdown") {
     return (
       <select
@@ -1501,7 +1521,7 @@ function PartySizePicker({
         onChange={(e) => onChange(Number(e.target.value))}
         className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent appearance-none cursor-pointer"
       >
-        {Array.from({ length: max }, (_, i) => i + 1).map((n) => (
+        {sizes.map((n) => (
           <option key={n} value={n}>
             {n} {n === 1 ? t.person : t.persons}
           </option>
@@ -1517,7 +1537,7 @@ function PartySizePicker({
           type="button"
           aria-label={t.fewerPersons}
           onClick={() => onChange(value - 1)}
-          disabled={value <= 1}
+          disabled={value <= min}
           className="w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-primary-text)] disabled:opacity-30 hover:bg-[var(--color-surface-container-high)] transition-colors"
         >
           <Minus className="w-4 h-4" />
@@ -1541,7 +1561,7 @@ function PartySizePicker({
   // default: buttons
   return (
     <div role="group" aria-labelledby={labelledBy} className="flex items-center gap-2 flex-wrap">
-      {Array.from({ length: max }, (_, i) => i + 1).map((n) => (
+      {sizes.map((n) => (
         <button
           key={n}
           type="button"

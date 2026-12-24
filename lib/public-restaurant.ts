@@ -44,6 +44,7 @@ export async function loadPublicRestaurant(slug: string) {
       maxAdvanceDays: restaurants.maxAdvanceDays,
       slotIntervalMinutes: restaurants.slotIntervalMinutes,
       defaultTurnoverMinutes: restaurants.defaultTurnoverMinutes,
+      minPartySize: restaurants.minPartySize,
       maxPartySize: restaurants.maxPartySize,
       requestModeAbovePartySize: restaurants.requestModeAbovePartySize,
       confirmationMode: restaurants.confirmationMode,

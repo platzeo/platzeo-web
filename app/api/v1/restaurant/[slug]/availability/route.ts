@@ -1,9 +1,8 @@
 import { type NextRequest } from "next/server";
-import { isClosedOn, loadClosures } from "@/lib/closures";
+import { loadOpening } from "@/lib/closures";
 import { db } from "@/lib/db";
 import {
   restaurants,
-  shifts,
   tables,
   areas,
   reservations,
@@ -19,7 +18,7 @@ import {
   eventBlocksForDate,
   onlineTableOptions,
   filterOnlineTables,
-  getShiftsForDate,
+  hoursOfDay,
   isRequestMode,
   relativeToDate,
   restaurantAcceptsBookings,
@@ -49,7 +48,9 @@ const DEFAULT_PARTY_SIZE = 2;
  * The next free slots, for a website or a plugin that wants to show "next
  * table: today 19:00". It answers with the booking page's own logic
  * (lib/availability.ts): the same shifts, slot grid, lead time and booking
- * horizon, closed days, area rules, events that block tables, the same rule
+ * horizon, closed days and days with hours of their own, the same limits
+ * (end of booking for today, guests per start time), area rules, events that
+ * block tables, the same rule
  * for which reservations hold a table, and the same rule for large parties
  * that are taken as a request and seated at several tables. A slot listed
  * here is one the booking page offers for this party size, and when the
@@ -106,8 +107,17 @@ export async function GET(
       { parameter: "partySize", max: restaurant.maxPartySize },
     );
   }
+  if (wantedParty !== null && wantedParty < restaurant.minPartySize) {
+    return v1Error(
+      400,
+      "PARTY_SIZE_TOO_SMALL",
+      `Online sind mindestens ${restaurant.minPartySize} Personen nötig.`,
+      { parameter: "partySize", min: restaurant.minPartySize },
+    );
+  }
   const count = wantedCount ?? DEFAULT_COUNT;
-  const partySize = wantedParty ?? Math.min(DEFAULT_PARTY_SIZE, restaurant.maxPartySize);
+  const partySize =
+    wantedParty ?? Math.max(restaurant.minPartySize, Math.min(DEFAULT_PARTY_SIZE, restaurant.maxPartySize));
   const now = new Date();
   const answer = (slots: ResultSlot[], bookingOpen: boolean) =>
     v1Json({ slots, bookingOpen, partySize, count });
@@ -119,11 +129,7 @@ export async function GET(
     return answer([], false);
   }
 
-  const [allShifts, allTables, allAreas] = await Promise.all([
-    db
-      .select()
-      .from(shifts)
-      .where(and(eq(shifts.restaurantId, restaurant.id), eq(shifts.isActive, true))),
+  const [allTables, allAreas] = await Promise.all([
     db.select().from(tables).where(eq(tables.restaurantId, restaurant.id)),
     db.select().from(areas).where(eq(areas.restaurantId, restaurant.id)),
   ]);
@@ -144,7 +150,7 @@ export async function GET(
   const { today, maxDate } = bookableDateRange(restaurant, now);
   const lastDay = [addDaysStr(today, DAYS_AHEAD - 1), maxDate].sort()[0];
 
-  const [windowReservations, blockingEvents, closures] = await Promise.all([
+  const [windowReservations, blockingEvents, opening] = await Promise.all([
     db
       .select()
       .from(reservations)
@@ -174,7 +180,7 @@ export async function GET(
           gte(events.endsAt, zonedMidnight(today)),
         ),
       ),
-    loadClosures(restaurant.id, today, lastDay),
+    loadOpening(restaurant, today, lastDay),
   ]);
 
   const byDate = new Map<string, typeof windowReservations>();
@@ -189,8 +195,7 @@ export async function GET(
   const resultSlots: ResultSlot[] = [];
 
   for (let date = today; date <= lastDay && resultSlots.length < count; date = addDaysStr(date, 1)) {
-    if (isClosedOn(closures, date)) continue;
-    const dayShifts = getShiftsForDate(allShifts, date);
+    const dayShifts = hoursOfDay(opening, date).shifts;
     if (dayShifts.length === 0) continue;
 
     const dayReservations = relativeToDate(

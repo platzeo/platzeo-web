@@ -124,7 +124,8 @@ interface ShiftDef {
   start: string;
   /** May be "25:00" for 01:00 on the next day. */
   end: string;
-  capacity: number;
+  /** Guests that may arrive online at one start time; left out: no limit. */
+  guestsPerStart?: number;
   active?: boolean;
 }
 
@@ -228,7 +229,7 @@ function seedFloor(ctx: Ctx, venue: Venue, floor: FloorDef) {
         name: sh.name,
         startTime: sh.start,
         endTime: sh.end,
-        capacity: sh.capacity,
+        guestsPerStart: sh.guestsPerStart ?? null,
         isActive: sh.active ?? true,
         createdAt,
       });
@@ -328,11 +329,11 @@ export function seedAlteMuehleFloor(ctx: Ctx, venue: Venue) {
       { name: "Theke 1", area: null, min: 1, max: 2, shape: "round", size: "sm", online: false },
     ],
     shifts: [
-      { days: weekdays, name: "Mittagstisch", start: "11:30", end: "14:30", capacity: 40 },
-      { days: weekdays, name: "Abend", start: "17:30", end: "22:30", capacity: 60 },
-      { days: [6], name: "Sonntagsbrunch", start: "10:00", end: "14:30", capacity: 50 },
-      { days: [6], name: "Abend", start: "17:00", end: "21:30", capacity: 50 },
-      { days: [5], name: "Nachmittagskaffee (pausiert)", start: "14:30", end: "17:00", capacity: 20, active: false },
+      { days: weekdays, name: "Mittagstisch", start: "11:30", end: "14:30" },
+      { days: weekdays, name: "Abend", start: "17:30", end: "22:30", guestsPerStart: 30 },
+      { days: [6], name: "Sonntagsbrunch", start: "10:00", end: "14:30" },
+      { days: [6], name: "Abend", start: "17:00", end: "21:30" },
+      { days: [5], name: "Nachmittagskaffee (pausiert)", start: "14:30", end: "17:00", active: false },
     ],
     elements: (areaIds) => [
       { id: uid("fp", "muehle", "wall-gaststube"), type: "wall", points: box(4, 4, 48, 54), thickness: 2 },
@@ -443,10 +444,10 @@ export function seedHafenkuecheFloor(ctx: Ctx, venue: Venue) {
       { name: "Chef's Table", area: "Kombüse (Chef's Table)", min: 6, max: 10, pos: [64, 58], size: "lg", dim: [22, 9], seats: [5, 5, 0, 0] },
     ],
     shifts: [
-      { days: [0, 1, 2, 3, 6], name: "Abend", start: "17:00", end: "23:00", capacity: 50 },
+      { days: [0, 1, 2, 3, 6], name: "Abend", start: "17:00", end: "23:00" },
       // Friday and Saturday run until 01:00 the next day.
-      { days: [4, 5], name: "Abend & Bar", start: "17:00", end: "25:00", capacity: 70 },
-      { days: [5, 6], name: "Mittag", start: "12:00", end: "15:00", capacity: 40 },
+      { days: [4, 5], name: "Abend & Bar", start: "17:00", end: "25:00" },
+      { days: [5, 6], name: "Mittag", start: "12:00", end: "15:00" },
     ],
     elements: (areaIds) => [
       { id: uid("fp", "hafen", "wall-main"), type: "wall", points: box(4, 4, 96, 48), thickness: 2 },
@@ -528,8 +529,8 @@ export function seedSmallFloors(ctx: Ctx, venues: Map<string, Venue>) {
     ],
     tags: ["Gewölbe", "Stehtisch"],
     shifts: [
-      { days: [1, 2, 3, 4, 5, 6], name: "Weinstube", start: "16:00", end: "23:00", capacity: 8 },
-      { days: [0], name: "Ruhetag-Verkostung (pausiert)", start: "18:00", end: "21:00", capacity: 4, active: false },
+      { days: [1, 2, 3, 4, 5, 6], name: "Weinstube", start: "16:00", end: "23:00" },
+      { days: [0], name: "Ruhetag-Verkostung (pausiert)", start: "18:00", end: "21:00", active: false },
     ],
   });
 
@@ -537,12 +538,12 @@ export function seedSmallFloors(ctx: Ctx, venues: Map<string, Venue>) {
     areas: [
       { name: "Unter den Kastanien", tables: [["B1", 4, 8], ["B2", 4, 8], ["B3", 4, 8], ["B4", 6, 10], ["B5", 6, 10], ["B6", 8, 20]] },
     ],
-    shifts: [{ days: ALL_DAYS, name: "Biergarten", start: "11:00", end: "22:00", capacity: 120 }],
+    shifts: [{ days: ALL_DAYS, name: "Biergarten", start: "11:00", end: "22:00" }],
   });
 
   seedSimpleFloor(ctx, v("grillhaus-feuerstelle"), {
     areas: [{ name: "Grillstube", tables: [["1", 2, 4], ["2", 2, 4], ["3", 4, 6], ["4", 4, 6], ["5", 1, 2]] }],
-    shifts: [{ days: ALL_DAYS, name: "Abend", start: "17:00", end: "23:00", capacity: 40 }],
+    shifts: [{ days: ALL_DAYS, name: "Abend", start: "17:00", end: "23:00" }],
   });
 
   seedSimpleFloor(ctx, v("cafe-morgenrot"), {
@@ -550,7 +551,7 @@ export function seedSmallFloors(ctx: Ctx, venues: Map<string, Venue>) {
       { name: "Café", tables: [["1", 1, 2], ["2", 1, 2], ["3", 2, 4], ["4", 2, 4], ["5", 2, 4], ["6", 4, 6]] },
       { name: "Hof", tables: [["H1", 2, 4], ["H2", 2, 4]] },
     ],
-    shifts: [{ days: ALL_DAYS, name: "Frühstück & Kuchen", start: "08:00", end: "18:00", capacity: 30 }],
+    shifts: [{ days: ALL_DAYS, name: "Frühstück & Kuchen", start: "08:00", end: "18:00" }],
   });
 
   seedSimpleFloor(ctx, v("green-fork"), {
@@ -561,21 +562,21 @@ export function seedSmallFloors(ctx: Ctx, venues: Map<string, Venue>) {
     ],
     tags: ["Window", "Wheelchair accessible"],
     shifts: [
-      { days: ALL_DAYS, name: "Lunch", start: "12:00", end: "15:00", capacity: 40 },
-      { days: ALL_DAYS, name: "Dinner", start: "18:00", end: "23:00", capacity: 60 },
+      { days: ALL_DAYS, name: "Lunch", start: "12:00", end: "15:00" },
+      { days: ALL_DAYS, name: "Dinner", start: "18:00", end: "23:00" },
     ],
   });
 
   seedSimpleFloor(ctx, v("bistro-morgenstund"), {
     areas: [{ name: "Bistro", tables: [["1", 1, 2], ["2", 1, 2], ["3", 2, 4], ["4", 2, 4], ["5", 4, 6]] }],
-    shifts: [{ days: [0, 1, 2, 3, 4, 5], name: "Mittagstisch", start: "11:00", end: "16:00", capacity: 24 }],
+    shifts: [{ days: [0, 1, 2, 3, 4, 5], name: "Mittagstisch", start: "11:00", end: "16:00" }],
   });
 
   seedSimpleFloor(ctx, v("pizzeria-vesuvio"), {
     areas: [{ name: "Sala", tables: [["1", 2, 4], ["2", 2, 4], ["3", 2, 4], ["4", 4, 6], ["5", 4, 8]] }],
     shifts: [
-      { days: ALL_DAYS, name: "Pranzo", start: "12:00", end: "14:30", capacity: 30 },
-      { days: ALL_DAYS, name: "Cena", start: "17:30", end: "23:00", capacity: 40 },
+      { days: ALL_DAYS, name: "Pranzo", start: "12:00", end: "14:30" },
+      { days: ALL_DAYS, name: "Cena", start: "17:30", end: "23:00" },
     ],
   });
 
@@ -583,7 +584,7 @@ export function seedSmallFloors(ctx: Ctx, venues: Map<string, Venue>) {
     areas: [
       { name: "Salon", tables: [["1", 1, 2], ["2", 1, 2], ["3", 2, 4], ["4", 2, 4], ["5", 2, 4], ["6", 4, 6], ["7", 4, 8]] },
     ],
-    shifts: [{ days: ALL_DAYS, name: "Eiscafé", start: "10:00", end: "21:00", capacity: 40 }],
+    shifts: [{ days: ALL_DAYS, name: "Eiscafé", start: "10:00", end: "21:00" }],
   });
 
   // zum-loewen (status setup) deliberately gets nothing.

@@ -12,11 +12,9 @@ import {
   MINUTES_PER_DAY,
   checkResourceAdvance,
   minutesToTime,
+  offeredResourceStarts,
   resourceBlockConflicts,
-  resourceStartMinutes,
   restaurantIsLive,
-  slotExists,
-  slotInstant,
   unitsInUse,
 } from "@/lib/availability";
 import { loadResourceDay } from "@/lib/resource-hours";
@@ -213,10 +211,13 @@ export async function GET(
 
   // A booking must end within a window and start on the grid; after 24:00
   // only for the booking page (see `pastMidnight` above).
-  for (const m of resourceStartMinutes(windows, duration, resource.slotIntervalMinutes, pastMidnight)) {
-    // No clock shows 02:30 on the night the clocks go forward.
-    if (!slotExists(date, m)) continue;
-    const instant = slotInstant(date, m);
+  for (const { minute: m, startsAt: instant } of offeredResourceStarts(
+    date,
+    windows,
+    duration,
+    resource.slotIntervalMinutes,
+    pastMidnight,
+  )) {
     // Skip slots inside the minimum advance window
     if (instant.getTime() < earliestStartMs) continue;
     // A start after midnight lies on the next calendar day, which may be

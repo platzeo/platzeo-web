@@ -15,6 +15,8 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
 import { TablePicker } from "@/components/admin/table-picker";
+import { EntryWarnings, useEntryWarnings } from "@/components/admin/entry-warnings";
+import type { OnlineLimits } from "@/lib/staff-entry-warnings";
 import { useAccess } from "@/components/access-provider";
 import { ApiError, api } from "@/lib/api";
 import type { AdminReservation } from "@/lib/api-types";
@@ -304,6 +306,7 @@ export function ReservationDetail() {
   const [shownFor, setShownFor] = useState<string | null>(null);
   /** Why the typed number of persons is refused (components/ui/number-input.tsx). */
   const [partyProblem, setPartyProblem] = useState<string | null>(null);
+  const [startLimit, setStartLimit] = useState<OnlineLimits["startLimit"]>(null);
 
   // A different reservation (or a closed drawer) starts in the view again.
   if (shownFor !== reservationId) {
@@ -425,6 +428,15 @@ export function ReservationDetail() {
   // A refused number of persons is typed input too.
   const dirty = mode === "edit" && (Object.keys(changes).length > 0 || partyProblem !== null);
   const whenChanged = changes.date !== undefined || changes.time !== undefined;
+  // The hints of the entry form, for the day, time and party size it moves to.
+  const moved = whenChanged || changes.partySize !== undefined;
+  const warnings = useEntryWarnings({
+    active: mode === "edit" && moved,
+    date: form?.date ?? "",
+    time: form?.time ?? "",
+    partySize: form?.partySize ?? 1,
+    startLimit,
+  });
   const offersMail =
     whenChanged &&
     hasMail &&
@@ -684,7 +696,7 @@ export function ReservationDetail() {
                     className="min-h-11 text-base"
                   />
                 </div>
-                {form.date < today && (
+                {!moved && form.date < today && (
                   <p className="text-xs text-[var(--color-status-pending)]">
                     Dieses Datum liegt in der Vergangenheit.
                   </p>
@@ -737,6 +749,8 @@ export function ReservationDetail() {
                   )}
                 </div>
 
+                <EntryWarnings warnings={warnings} action="Sie können die Änderung trotzdem speichern." />
+
                 <TablePicker
                   label="Tisch"
                   emptyLabel="Kein Tisch"
@@ -749,6 +763,7 @@ export function ReservationDetail() {
                   time={form.time}
                   partySize={form.partySize}
                   excludeReservationId={reservation.id}
+                  onStartLimit={setStartLimit}
                 />
 
                 {canEdit && (

@@ -4,8 +4,11 @@
 // so the client can either show `error` verbatim or re-translate by `code`
 // via lib/booking-i18n (translateBookingError).
 //
-// This module is intentionally dependency-free so it can be imported from
-// route handlers, lib/availability and client components alike.
+// This module imports only the names of the public holidays (pure, too), so
+// it can be imported from route handlers, lib/availability and client
+// components alike.
+
+import { holidayName } from "@/lib/holidays";
 
 export type BookingLang = "de" | "en";
 
@@ -23,7 +26,9 @@ export const BOOKING_ERROR_CODES = [
   "INVALID_DATE",
   "DATE_IN_PAST",
   "INVALID_PARTY_SIZE",
+  "PARTY_SIZE_TOO_SMALL",
   "PARTY_SIZE_TOO_LARGE",
+  "SAME_DAY_CLOSED",
   "TOO_SOON",
   "TOO_FAR_AHEAD",
   // slot
@@ -90,6 +95,14 @@ const DE: BookingErrorMessages = {
   INVALID_DATE: "Ungültiges Datum",
   DATE_IN_PAST: "Das gewählte Datum liegt in der Vergangenheit",
   INVALID_PARTY_SIZE: "Ungültige Personenanzahl",
+  PARTY_SIZE_TOO_SMALL: (p) =>
+    p.min != null
+      ? `Online sind Reservierungen ab ${num(p.min)} Personen möglich`
+      : "Die gewählte Personenzahl ist zu klein",
+  SAME_DAY_CLOSED: (p) =>
+    p.time && p.time !== "00:00"
+      ? `Für heute waren Online-Reservierungen bis ${str(p.time)} Uhr möglich – bitte wählen Sie einen anderen Tag`
+      : "Für heute sind online keine Reservierungen mehr möglich – bitte wählen Sie einen anderen Tag",
   PARTY_SIZE_TOO_LARGE: (p) =>
     p.max != null
       ? `Maximal ${num(p.max)} ${num(p.max) === 1 ? "Person" : "Personen"} pro Reservierung`
@@ -103,7 +116,10 @@ const DE: BookingErrorMessages = {
       ? `Reservierungen sind maximal ${num(p.days)} ${num(p.days) === 1 ? "Tag" : "Tage"} im Voraus möglich`
       : "Das gewählte Datum liegt zu weit in der Zukunft",
 
-  RESTAURANT_CLOSED: "An diesem Tag ist das Restaurant geschlossen",
+  RESTAURANT_CLOSED: (p) => {
+    const holiday = holidayName(p.holiday, "de");
+    return `An diesem Tag ist das Restaurant geschlossen${holiday ? ` (${holiday})` : ""}`;
+  },
   OUTSIDE_OPENING_HOURS: "Zu dieser Uhrzeit ist keine Reservierung möglich",
   SLOT_NOT_AVAILABLE: "Diese Uhrzeit ist leider nicht mehr verfügbar",
   NO_TABLES_AVAILABLE: "Für diese Uhrzeit ist leider kein Tisch mehr frei",
@@ -161,6 +177,14 @@ const EN: BookingErrorMessages = {
   INVALID_DATE: "Invalid date",
   DATE_IN_PAST: "The selected date is in the past",
   INVALID_PARTY_SIZE: "Invalid party size",
+  PARTY_SIZE_TOO_SMALL: (p) =>
+    p.min != null
+      ? `Online reservations are possible for ${num(p.min)} guests or more`
+      : "The selected party size is too small",
+  SAME_DAY_CLOSED: (p) =>
+    p.time && p.time !== "00:00"
+      ? `Online reservations for today closed at ${str(p.time)} – please choose another day`
+      : "Online reservations for today are closed – please choose another day",
   PARTY_SIZE_TOO_LARGE: (p) =>
     p.max != null
       ? `Maximum ${num(p.max)} ${num(p.max) === 1 ? "guest" : "guests"} per reservation`
@@ -174,7 +198,10 @@ const EN: BookingErrorMessages = {
       ? `Reservations can be made up to ${num(p.days)} ${num(p.days) === 1 ? "day" : "days"} in advance`
       : "The selected date is too far in the future",
 
-  RESTAURANT_CLOSED: "The restaurant is closed on this day",
+  RESTAURANT_CLOSED: (p) => {
+    const holiday = holidayName(p.holiday, "en");
+    return `The restaurant is closed on this day${holiday ? ` (${holiday})` : ""}`;
+  },
   OUTSIDE_OPENING_HOURS: "Reservations are not possible at this time",
   SLOT_NOT_AVAILABLE: "This time is no longer available",
   NO_TABLES_AVAILABLE: "Unfortunately no table is available at this time",

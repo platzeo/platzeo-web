@@ -10,6 +10,7 @@ import {
   optionListSchema,
 } from "@/lib/booking-fields";
 import { isDateStr } from "@/lib/dates";
+import { FEDERAL_STATE_CODES } from "@/lib/federal-state";
 import { z } from "zod";
 import { customCssProblem, isBookingFont } from "@/lib/booking-styling";
 import { FOREIGN_IMAGE_MESSAGE, isOwnImagePath } from "@/lib/own-image";
@@ -255,11 +256,13 @@ export const restaurantUpdateSchema = z.object({
     { message: `Personenzahl höchstens ${BOOKING_RULE_BOUNDS.maxPartySize.max}` },
   ).optional(),
   bufferMinutes: boundedRule("bufferMinutes").optional(),
+  minPartySize: boundedRule("minPartySize").optional(),
   maxPartySize: boundedRule("maxPartySize").optional(),
   requestModeAbovePartySize: boundedRule("maxPartySize").nullable().optional(),
+  sameDayCutoff: timeField.nullable().optional(),
+  federalState: z.enum(FEDERAL_STATE_CODES, "Bitte ein Bundesland wählen").nullable().optional(),
   confirmationMode: z.enum(["instant", "request"]).optional(),
   requireEmailVerification: z.boolean().optional(),
-  capacityUnit: z.enum(["covers", "tables"]).optional(),
   tableWarningMinutes: boundedRule("tableWarningMinutes").optional(),
   floorPlanElements: z.array(
     z.union([
@@ -558,18 +561,29 @@ const extendedTimeField = z
 // Name length is the column's (varchar 100): a longer one used to answer 500.
 // End after start: the editor always checked that, the API stored 22:00 to
 // 18:00 and the day then offered no slots.
-export const shiftSchema = z.object({
-  dayOfWeek: z.number().int().min(0).max(6),
+const shiftTimes = z.object({
   // Optional: a restaurant with one service a day has nothing to call it.
   name: z.string().trim().max(100, "Der Name darf höchstens 100 Zeichen lang sein").default(""),
   startTime: timeField,
   endTime: extendedTimeField,
-  capacity: z.number().int().min(1, "Mindestens 1").max(10000, "Höchstens 10000").optional(),
-  isActive: z.boolean().optional(),
-}).refine((s) => !isClockTime(s.startTime, 23) || !isClockTime(s.endTime, 47) || shiftMinutes(s.endTime) > shiftMinutes(s.startTime), {
+  /** Guests that may arrive online at one start time; null for no limit. */
+  guestsPerStart: z
+    .number("Bitte eine ganze Zahl eingeben")
+    .int("Bitte eine ganze Zahl eingeben")
+    .min(1, "Mindestens 1 Gast je Startzeit")
+    .max(1000, "Höchstens 1000 Gäste je Startzeit")
+    .nullable()
+    .optional(),
+});
+
+const END_AFTER_START = {
   message: "Das Ende einer Schicht muss nach ihrem Beginn liegen",
   path: ["endTime"],
-});
+};
+
+export const shiftSchema = shiftTimes
+  .extend({ dayOfWeek: z.number().int().min(0).max(6), isActive: z.boolean().optional() })
+  .refine(endsAfterStart, END_AFTER_START);
 
 // Only compares times that are well-formed; a malformed one has its own message.
 function isClockTime(time: unknown, maxHour: number): time is string {
@@ -586,23 +600,40 @@ function shiftMinutes(time: string): number {
   return h * 60 + m;
 }
 
+type Times = { dayOfWeek?: number; startTime: string; endTime: string };
+
+function endsAfterStart(s: Times): boolean {
+  if (!isClockTime(s.startTime, 23) || !isClockTime(s.endTime, 47)) return true;
+  return shiftMinutes(s.endTime) > shiftMinutes(s.startTime);
+}
+
+/** No two of the shifts run at the same time of the same day. */
+function noneOverlap(list: readonly Times[]): boolean {
+  return !list.some((a, i) =>
+    list.some(
+      (b, j) =>
+        j > i &&
+        a.dayOfWeek === b.dayOfWeek &&
+        [a.startTime, b.startTime].every((t) => isClockTime(t, 23)) &&
+        [a.endTime, b.endTime].every((t) => isClockTime(t, 47)) &&
+        shiftMinutes(a.startTime) < shiftMinutes(b.endTime) &&
+        shiftMinutes(b.startTime) < shiftMinutes(a.endTime),
+    ),
+  );
+}
+
+const NO_OVERLAP = { message: "Zwei Schichten am selben Tag überschneiden sich" };
+
 export const shiftsUpdateSchema = z.object({
-  shifts: z.array(shiftSchema).max(70, "Zu viele Schichten").refine(
-    (list) =>
-      !list.some((a, i) =>
-        list.some(
-          (b, j) =>
-            j > i &&
-            a.dayOfWeek === b.dayOfWeek &&
-            [a.startTime, b.startTime].every((t) => isClockTime(t, 23)) &&
-            [a.endTime, b.endTime].every((t) => isClockTime(t, 47)) &&
-            shiftMinutes(a.startTime) < shiftMinutes(b.endTime) &&
-            shiftMinutes(b.startTime) < shiftMinutes(a.endTime),
-        ),
-      ),
-    { message: "Zwei Schichten am selben Tag überschneiden sich" },
-  ),
+  shifts: z.array(shiftSchema).max(70, "Zu viele Schichten").refine(noneOverlap, NO_OVERLAP),
 });
+
+/** The opening times of a single date (`restaurant_closures.hours`). */
+export const specialHoursSchema = z
+  .array(shiftTimes.refine(endsAfterStart, END_AFTER_START), "Die Zeiten fehlen")
+  .min(1, "Bitte mindestens eine Zeit eintragen")
+  .max(10, "Zu viele Schichten")
+  .refine(noneOverlap, NO_OVERLAP);
 
 // ── Event schemas ───────────────────────────────────────────────────
 

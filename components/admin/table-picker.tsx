@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import { Search, AlertTriangle, X, Clock, Link2, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { tableFit, tableFitNote } from "@/lib/table-fit";
+import type { OnlineLimits } from "@/lib/staff-entry-warnings";
 
 export interface TableAvailability {
   id: string;
@@ -53,6 +54,8 @@ interface TablePickerProps {
   label?: string;
   /** What "no table chosen" is called: "Automatisch" in a new entry, "Kein Tisch" in an edit. */
   emptyLabel?: string;
+  /** The limit for online arrivals at this time, for the hint of the form. */
+  onStartLimit?: (limit: OnlineLimits["startLimit"]) => void;
 }
 
 
@@ -66,6 +69,7 @@ export function TablePicker({
   excludeReservationId,
   label = "Tisch (optional)",
   emptyLabel = "Automatisch",
+  onStartLimit,
 }: TablePickerProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -97,11 +101,13 @@ export function TablePicker({
         setTables(data.tables || []);
         setCombinations(data.combinations || []);
         setWarningMinutes(data.warningMinutes ?? 30);
+        onStartLimit?.(data.startLimit ?? null);
       })
       .catch(() => {
         if (!cancelled) {
           setTables([]);
           setCombinations([]);
+          onStartLimit?.(null);
         }
       })
       .finally(() => {
@@ -111,7 +117,7 @@ export function TablePicker({
     return () => {
       cancelled = true;
     };
-  }, [date, time, partySize, excludeReservationId]);
+  }, [date, time, partySize, excludeReservationId, onStartLimit]);
 
   // Close on outside click
   useEffect(() => {

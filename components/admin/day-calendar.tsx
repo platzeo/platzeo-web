@@ -8,7 +8,7 @@ import { todayAsLocalDate, todayStr as restaurantToday } from "@/lib/dates";
 import { useAdminStore } from "@/lib/store";
 import { useRealtimeTick } from "@/lib/realtime-client";
 import { axisRange, laneCount } from "@/lib/calendar-layout";
-import { closedLabel, closureOn, closureReason } from "@/lib/calendar-closures";
+import { closedLabel, shiftsOn, specialDayLabel, specialDayOn } from "@/lib/calendar-closures";
 import {
   CalendarNav,
   DayColumn,
@@ -66,7 +66,7 @@ export function DayCalendar({ date, onDateChange }: DayCalendarProps) {
   const loadedRange = useRef("");
   // The day whose answer is on screen; the grid opens at its hour once.
   const [shownDate, setShownDate] = useState("");
-  // Days entered as closed (a holiday, the company holiday).
+  // Days entered as closed (a holiday, the company holiday) or with hours of their own.
   const closures = useClosures();
 
   const dateStr = localDateStr(date);
@@ -131,15 +131,12 @@ export function DayCalendar({ date, onDateChange }: DayCalendarProps) {
   // The hours on the axis: the shifts of the week, so the axis does not jump
   // from day to day, and every reservation of this day, also one that staff
   // entered outside the opening hours.
-  const axis = useMemo(() => axisRange(shifts, dayRes), [shifts, dayRes]);
-
   // Closed: the weekly rest day (no shift), or a day entered as closed. On
   // either no opening hours are drawn; the reservations of the day are.
-  const closure = closureOn(closures, dateStr);
-  const dayShifts = useMemo(() => {
-    if (closure) return [];
-    return shifts.filter((s) => s.isActive && s.dayOfWeek === dayOfWeek);
-  }, [shifts, dayOfWeek, closure]);
+  const special = specialDayOn(closures, dateStr);
+  const dayShifts = useMemo(() => shiftsOn(shifts, closures, dateStr), [shifts, closures, dateStr]);
+  const axis = useMemo(() => axisRange([...shifts, ...dayShifts], dayRes), [shifts, dayShifts, dayRes]);
+  const dayNote = special ? specialDayLabel(special) : dayShifts.length === 0 ? closedLabel(null) : null;
 
   // Every reservation is drawn. When more start at the same time than fit
   // side by side, the grid becomes wider and scrolls sideways. On a touch
@@ -244,8 +241,8 @@ export function DayCalendar({ date, onDateChange }: DayCalendarProps) {
                   {date.getDate()}
                 </p>
                 <p className="min-h-4 text-[11px] leading-4 text-[var(--color-on-surface-variant)] mt-0.5 px-2 break-words">
-                  {dayShifts.length === 0 && <span className="italic">{closedLabel(closureReason(closure))}</span>}
-                  {dayShifts.length === 0 && dayRes.length > 0 && " · "}
+                  {dayNote && <span className="italic">{dayNote}</span>}
+                  {dayNote && dayRes.length > 0 && " · "}
                   {dayRes.length > 0 &&
                     `${dayRes.length} ${dayRes.length === 1 ? "Reservierung" : "Reservierungen"} · ${guests} ${
                       guests === 1 ? "Person" : "Personen"

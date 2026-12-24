@@ -28,17 +28,11 @@
  */
 
 import { sql, type SQL } from "drizzle-orm";
-import type {
-  areas,
-  reservations,
-  restaurants,
-  shifts,
-  tables,
-} from "@/lib/db/schema";
+import type { areas, reservations, restaurants, tables } from "@/lib/db/schema";
+import { getShiftsForDate, sameDayBookingClosed, type DayHours, type ShiftLike } from "@/lib/opening-hours";
 import {
   addDaysStr,
   dateStrInTz,
-  dayOfWeekStr,
   minuteOfDayInTz,
   skippedMinutes,
   zonedDateTime,
@@ -124,32 +118,21 @@ export function slotExists(date: string, slotMinutes: number, tz?: string): bool
 
 // ─── Shifts ─────────────────────────────────────────────────────────
 
-export type ShiftLike = Pick<
-  typeof shifts.$inferSelect,
-  "dayOfWeek" | "startTime" | "endTime" | "isActive"
->;
-
-/** Schema day-of-week (0 = Monday … 6 = Sunday) for a YYYY-MM-DD string. */
-export function shiftDayOfWeek(date: string): number {
-  const js = dayOfWeekStr(date); // 0 = Sunday
-  return js === 0 ? 6 : js - 1;
-}
-
-/** Active shifts that apply to `date`, ordered by start time. */
-export function getShiftsForDate<T extends ShiftLike>(all: T[], date: string): T[] {
-  const dow = shiftDayOfWeek(date);
-  return all
-    .filter((s) => s.isActive && s.dayOfWeek === dow)
-    .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
-}
+// Which shifts a date has, special days included: `hoursOfDay`.
+export { getShiftsForDate, hoursOfDay, sameDayBookingClosed, shiftDayOfWeek } from "@/lib/opening-hours";
+export type { DayHours, Opening, ShiftLike } from "@/lib/opening-hours";
 
 /** Unwrapped minute window of a shift; `end` may exceed 1440. */
 export function shiftWindow(shift: ShiftLike): MinuteInterval {
   return { start: timeToMinutes(shift.startTime), end: timeToMinutes(shift.endTime) };
 }
 
+const slotStep = (slotIntervalMinutes: number) => Math.max(5, slotIntervalMinutes || 30);
+
 /**
- * Start minutes of every bookable slot in a shift.
+ * Start minutes of every bookable slot in a shift. The last one leaves the
+ * party its whole stay before the shift ends, for the hours of the week and
+ * of a single date alike.
  *
  * Past-midnight shifts: lib/validations allows `endTime` up to "47:59" so a
  * shift can legitimately end at 02:00 the next day. We keep the *end* bound
@@ -166,7 +149,7 @@ export function generateSlotMinutes(
   slotIntervalMinutes: number,
 ): number[] {
   const { start, end } = shiftWindow(shift);
-  const interval = Math.max(5, slotIntervalMinutes || 30);
+  const interval = slotStep(slotIntervalMinutes);
   const lastStart = Math.min(end - durationMinutes, MINUTES_PER_DAY - 1);
   const out: number[] = [];
   for (let m = start; m <= lastStart; m += interval) out.push(m);
@@ -183,7 +166,9 @@ export type RestaurantBookingConfig = Pick<
   | "defaultTurnoverMinutes"
   | "turnoverByPartySize"
   | "bufferMinutes"
+  | "minPartySize"
   | "maxPartySize"
+  | "sameDayCutoff"
   | "requestModeAbovePartySize"
   | "bookingPageActive"
 >;
@@ -216,24 +201,28 @@ export function isRequestMode(
 export type NotBookableReason =
   | "booking_page_inactive"
   | "booking_closed"
+  | "party_too_small"
   | "party_too_large"
   | "date_past"
   | "too_far_ahead"
   | "closed"
   | "outside_shift"
   | "not_aligned"
+  | "same_day_closed"
   | "too_soon";
 
 /** Guest-facing German messages; the booking form renders `error` verbatim. */
 export const NOT_BOOKABLE_MESSAGES: Record<NotBookableReason, string> = {
   booking_page_inactive: "Online-Reservierungen sind derzeit nicht möglich",
   booking_closed: "Online-Reservierungen sind derzeit nicht möglich",
+  party_too_small: "Die gewählte Personenzahl ist zu klein",
   party_too_large: "Die gewählte Personenzahl ist zu groß",
   date_past: "Das gewählte Datum liegt in der Vergangenheit",
   too_far_ahead: "Das gewählte Datum liegt zu weit in der Zukunft",
   closed: "An diesem Tag ist das Restaurant geschlossen",
   outside_shift: "Zu dieser Uhrzeit ist keine Reservierung möglich",
   not_aligned: "Zu dieser Uhrzeit ist keine Reservierung möglich",
+  same_day_closed: "Für heute sind online keine Reservierungen mehr möglich",
   too_soon: "Diese Uhrzeit liegt zu kurzfristig – bitte wählen Sie eine spätere Zeit",
 };
 
@@ -241,21 +230,30 @@ export const NOT_BOOKABLE_MESSAGES: Record<NotBookableReason, string> = {
 export const NOT_BOOKABLE_CODES: Record<NotBookableReason, BookingErrorCode> = {
   booking_page_inactive: "BOOKING_DISABLED",
   booking_closed: "BOOKING_DISABLED",
+  party_too_small: "PARTY_SIZE_TOO_SMALL",
   party_too_large: "PARTY_SIZE_TOO_LARGE",
   date_past: "DATE_IN_PAST",
   too_far_ahead: "TOO_FAR_AHEAD",
   closed: "RESTAURANT_CLOSED",
   outside_shift: "OUTSIDE_OPENING_HOURS",
   not_aligned: "OUTSIDE_OPENING_HOURS",
+  same_day_closed: "SAME_DAY_CLOSED",
   too_soon: "TOO_SOON",
 };
 
-/** Message params ({max}, {days}, {hours}) for a reason, from the restaurant config. */
+/** Message params ({min}, {max}, {days}, {hours}, {time}) for a reason, from the restaurant config. */
 export function notBookableParams(
   reason: NotBookableReason,
-  restaurant: Pick<RestaurantBookingConfig, "maxPartySize" | "maxAdvanceDays" | "minAdvanceHours">,
+  restaurant: Pick<
+    RestaurantBookingConfig,
+    "minPartySize" | "maxPartySize" | "maxAdvanceDays" | "minAdvanceHours" | "sameDayCutoff"
+  >,
 ): BookingErrorParams | undefined {
   switch (reason) {
+    case "party_too_small":
+      return { min: restaurant.minPartySize };
+    case "same_day_closed":
+      return { time: restaurant.sameDayCutoff ?? "" };
     case "party_too_large":
       return { max: restaurant.maxPartySize };
     case "too_far_ahead":
@@ -328,6 +326,21 @@ export function checkDateBookable(
   return null;
 }
 
+/** A party size the restaurant takes online, or why not. */
+export function checkPartySize(
+  restaurant: Pick<RestaurantBookingConfig, "minPartySize" | "maxPartySize">,
+  partySize: number,
+): NotBookableReason | null {
+  if (!Number.isInteger(partySize) || partySize < 1 || partySize > restaurant.maxPartySize) return "party_too_large";
+  return partySize < restaurant.minPartySize ? "party_too_small" : null;
+}
+
+
+/** What a closed day tells a guest: the public holiday, when it is closed for one. */
+export function closedDayParams(day: DayHours): BookingErrorParams | undefined {
+  return day.exception?.kind === "closed" && day.exception.holiday ? { holiday: day.exception.holiday } : undefined;
+}
+
 /** minAdvanceHours check against the absolute instant of the slot. */
 export function slotMeetsMinAdvance(
   restaurant: Pick<RestaurantBookingConfig, "minAdvanceHours">,
@@ -362,8 +375,10 @@ export type ResolvedSlot =
 
 /**
  * Full validation of a requested (date, time, partySize) against the
- * restaurant's booking rules. Does *not* look at tables or reservations:
- * use `findFreeTables` for that with the returned interval.
+ * restaurant's booking rules. `allShifts` are the hours of the date
+ * (`hoursOfDay`). Does *not* look at tables or reservations: use
+ * `findFreeTables` for that with the returned interval, and
+ * `startTimeHasRoom` with the returned shift.
  */
 export function resolveBookableSlot<S extends ShiftLike>(
   restaurant: RestaurantBookingConfig,
@@ -387,9 +402,8 @@ export function resolveBookableSlot<S extends ShiftLike>(
   const closedReason = restaurantAcceptsBookings(restaurant, gate);
   if (closedReason) return fail(closedReason);
 
-  if (!Number.isInteger(partySize) || partySize < 1 || partySize > restaurant.maxPartySize) {
-    return fail("party_too_large");
-  }
+  const partyReason = checkPartySize(restaurant, partySize);
+  if (partyReason) return fail(partyReason);
 
   const dateReason = checkDateBookable(restaurant, date, now, tz);
   if (dateReason) return fail(dateReason);
@@ -418,6 +432,7 @@ export function resolveBookableSlot<S extends ShiftLike>(
   }
   if (!matched) return fail(insideAShift ? "not_aligned" : "outside_shift");
 
+  if (sameDayBookingClosed(restaurant, date, now, tz)) return fail("same_day_closed");
   if (!slotMeetsMinAdvance(restaurant, date, slotMinutes, now, tz)) return fail("too_soon");
 
   return {
@@ -611,6 +626,70 @@ export function tableHasConflict(
   excludeReservationId?: string | null,
 ): boolean {
   return conflictingReservation(tableId, slot, dayReservations, bufferMinutes, excludeReservationId) !== null;
+}
+
+// ─── Guests per start time ──────────────────────────────────────────
+
+/**
+ * Guests who arrive at the start time `slotMinutes` of a shift: every party
+ * from there up to the next start time, so a party staff entered for 19:10
+ * counts at 19:00. Not past the end of the shift: with a long interval the
+ * parties of the next shift, or of the next day, would count as well.
+ */
+export function guestsArriving(
+  shift: ShiftLike,
+  dayReservations: readonly ReservationLike[],
+  slotMinutes: number,
+  slotIntervalMinutes: number,
+): number {
+  const end = Math.min(slotMinutes + slotStep(slotIntervalMinutes), shiftWindow(shift).end);
+  let guests = 0;
+  for (const res of dayReservations) {
+    const { start } = reservationInterval(res, 0);
+    if (start >= slotMinutes && start < end) guests += res.partySize ?? 0;
+  }
+  return guests;
+}
+
+/**
+ * May a party of `partySize` still arrive at this start time online? The
+ * limit is the shift's and holds for requests too: a request that waits
+ * takes its seats like a booking.
+ */
+export function startTimeHasRoom(
+  shift: ShiftLike,
+  slotMinutes: number,
+  partySize: number,
+  dayReservations: readonly ReservationLike[],
+  slotIntervalMinutes: number,
+): boolean {
+  if (shift.guestsPerStart == null) return true;
+  return guestsArriving(shift, dayReservations, slotMinutes, slotIntervalMinutes) + partySize <= shift.guestsPerStart;
+}
+
+/**
+ * The limit that applies at a time staff picked, with the guests who arrive
+ * at that start time already. null when there is no limit then. Staff may go
+ * over it; the form says so.
+ */
+export function startLimitAt(
+  dayShifts: readonly ShiftLike[],
+  minute: number,
+  dayReservations: readonly ReservationLike[],
+  slotIntervalMinutes: number,
+): { time: string; limit: number; guests: number } | null {
+  const step = slotStep(slotIntervalMinutes);
+  for (const shift of dayShifts) {
+    const { start, end } = shiftWindow(shift);
+    if (shift.guestsPerStart == null || minute < start || minute >= end) continue;
+    const slot = start + Math.floor((minute - start) / step) * step;
+    return {
+      time: minutesToTime(slot % MINUTES_PER_DAY),
+      limit: shift.guestsPerStart,
+      guests: guestsArriving(shift, dayReservations, slot, slotIntervalMinutes),
+    };
+  }
+  return null;
 }
 
 // ─── Event blocks ───────────────────────────────────────────────────
@@ -812,6 +891,8 @@ export function computeDaySlots(args: {
   const skipped = skippedMinutes(args.date, args.tz);
   const seen = new Set<number>();
   const out: DaySlot[] = [];
+  if (checkPartySize(args.restaurant, args.partySize)) return out;
+  if (sameDayBookingClosed(args.restaurant, args.date, now, args.tz)) return out;
 
   for (const shift of args.dayShifts) {
     for (const slotMinutes of generateSlotMinutes(shift, durationMinutes, args.restaurant.slotIntervalMinutes)) {
@@ -828,10 +909,11 @@ export function computeDaySlots(args: {
         ? (table, s) => args.alsoBlocked!(table, s, args.date)
         : undefined;
       const available =
-        findFreeTables(options, slot, args.reservations, args.eventBlocks, bufferMinutes, blocked) !== null ||
-        (args.requestTables !== undefined &&
-          freeOnlineSeats(args.requestTables, slot, args.reservations, args.eventBlocks, bufferMinutes, blocked) >=
-            args.partySize);
+        startTimeHasRoom(shift, slotMinutes, args.partySize, args.reservations, args.restaurant.slotIntervalMinutes) &&
+        (findFreeTables(options, slot, args.reservations, args.eventBlocks, bufferMinutes, blocked) !== null ||
+          (args.requestTables !== undefined &&
+            freeOnlineSeats(args.requestTables, slot, args.reservations, args.eventBlocks, bufferMinutes, blocked) >=
+              args.partySize));
       out.push({ time: minutesToTime(slotMinutes), slotMinutes, available });
     }
   }
@@ -959,6 +1041,32 @@ export function resourceStartMinutes(
     for (let m = w.startMin; m <= lastStart; m += interval) seen.add(m);
   }
   return [...seen].sort((a, b) => a - b);
+}
+
+/**
+ * The starts an activity offers on `date`, as moments: the start minutes the
+ * clock of that day has, and whose booking is over when the window closes.
+ * In the night the clocks go forward an hour is missing, and three hours from
+ * 01:00 end at 05:00. In the night they go back 02:30 comes twice; the moment
+ * here is the later one. The slots route lists these and the book route
+ * accepts these moments only.
+ */
+export function offeredResourceStarts(
+  date: string,
+  windows: ResourceWindow[],
+  durationMinutes: number,
+  slotIntervalMinutes: number,
+  pastMidnight = false,
+  tz?: string,
+): { minute: number; startsAt: Date }[] {
+  const merged = mergeResourceWindows(windows);
+  return resourceStartMinutes(merged, durationMinutes, slotIntervalMinutes, pastMidnight).flatMap((minute) => {
+    if (!slotExists(date, minute, tz)) return [];
+    const startsAt = slotInstant(date, minute, tz);
+    const window = merged.find((w) => w.startMin <= minute && minute < w.endMin)!;
+    const end = startsAt.getTime() + durationMinutes * 60_000;
+    return end <= slotInstant(date, window.endMin, tz).getTime() ? [{ minute, startsAt }] : [];
+  });
 }
 
 /**

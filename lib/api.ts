@@ -439,8 +439,9 @@ export const api = {
       request<{ slots: { time: string; available: boolean; requestMode: boolean }[]; durationMinutes: number }>(
         `/api/booking/${slug}/slots?date=${date}&partySize=${partySize}`
       ),
+    /** `closedHolidays`: days of the month the restaurant closes for a public holiday (lib/holidays.ts). */
     getAvailability: (slug: string, year: number, month: number, partySize: number) =>
-      request<{ availableDays: string[] }>(
+      request<{ availableDays: string[]; closedHolidays?: { date: string; holiday: string }[] }>(
         `/api/booking/${slug}/availability?year=${year}&month=${month}&partySize=${partySize}`
       ),
     reserve: (slug: string, data: Record<string, unknown>) =>

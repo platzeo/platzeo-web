@@ -13,9 +13,7 @@ import { todayStr } from "@/lib/dates";
 import {
   allDayTimes,
   defaultEntryTime,
-  entryWarnings,
-  type EntryClosure,
-  type ShiftTimes,
+  type OnlineLimits,
 } from "@/lib/staff-entry-warnings";
 import type { ReservationStatus } from "@/lib/types";
 import { adminReservationSchema, zodFieldErrors } from "@/lib/validations";
@@ -28,6 +26,7 @@ import { revealFirstInvalid } from "@/components/admin/error-line";
 import { tableFit, tableFitNote } from "@/lib/table-fit";
 
 import type { TableAvailability, CombinationGroup } from "./table-picker";
+import { EntryWarnings, useEntryWarnings } from "./entry-warnings";
 import { TagFilter } from "./tag-filter";
 
 const SOURCE_OPTIONS = [
@@ -101,8 +100,6 @@ export function NewReservationModal() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [shifts, setShifts] = useState<ShiftTimes[] | null>(null);
-  const [closures, setClosures] = useState<EntryClosure[]>([]);
   const [knownGuest, setKnownGuest] = useState<KnownGuest | null>(null);
   const [updateGuest, setUpdateGuest] = useState(false);
   const [notifyGuest, setNotifyGuest] = useState(true);
@@ -114,6 +111,7 @@ export function NewReservationModal() {
   const [combinations, setCombinations] = useState<CombinationGroup[]>([]);
   const [warningMinutes, setWarningMinutes] = useState(30);
   const [nextAvailableTime, setNextAvailableTime] = useState<string | null>(null);
+  const [startLimit, setStartLimit] = useState<OnlineLimits["startLimit"]>(null);
   const [tableLoading, setTableLoading] = useState(false);
   const [tableSearch, setTableSearch] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
@@ -138,32 +136,6 @@ export function NewReservationModal() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, today, timeSlots, presetTableId]);
 
-  // Opening hours, for the warnings. Without the permission to read them
-  // the form simply says nothing about them.
-  const canReadHours = can("settings.read");
-  useEffect(() => {
-    if (!open || !canReadHours) return;
-    let cancelled = false;
-    api.admin
-      .getShifts()
-      .then((rows) => {
-        if (!cancelled) setShifts(rows as ShiftTimes[]);
-      })
-      .catch(() => {
-        if (!cancelled) setShifts(null);
-      });
-    // Closed days (public holiday, company holiday) from the same settings.
-    fetch("/api/admin/shifts/closures", { credentials: "include" })
-      .then((r) => (r.ok ? r.json() : []))
-      .then((rows) => {
-        if (!cancelled) setClosures(Array.isArray(rows) ? (rows as EntryClosure[]) : []);
-      })
-      .catch(() => {
-        if (!cancelled) setClosures([]);
-      });
-    return () => { cancelled = true; };
-  }, [open, canReadHours]);
-
   // Fetch table availability when date/time/partySize change
   useEffect(() => {
     if (!open || !form.date || !form.time) return;
@@ -182,9 +154,10 @@ export function NewReservationModal() {
         setCombinations(data.combinations || []);
         setWarningMinutes(data.warningMinutes ?? 30);
         setNextAvailableTime(data.nextAvailableTime || null);
+        setStartLimit(data.startLimit ?? null);
       })
       .catch(() => {
-        if (!cancelled) { setTables([]); setCombinations([]); }
+        if (!cancelled) { setTables([]); setCombinations([]); setStartLimit(null); }
       })
       .finally(() => {
         if (!cancelled) setTableLoading(false);
@@ -300,10 +273,13 @@ export function NewReservationModal() {
     }
   }
 
-  const warnings = useMemo(
-    () => (open ? entryWarnings({ date: form.date, time: form.time, shifts, closures }) : []),
-    [open, form.date, form.time, shifts, closures],
-  );
+  const warnings = useEntryWarnings({
+    active: open,
+    date: form.date,
+    time: form.time,
+    partySize: form.partySize,
+    startLimit,
+  });
 
   // What stands above the buttons, on screen wherever the form is scrolled
   // to: why the server refused, or that fields still need a look.
@@ -525,20 +501,7 @@ export function NewReservationModal() {
           </div>
 
           {/* Closed day, outside the opening hours, in the past: said, not refused */}
-          {warnings.length > 0 && (
-            <div
-              role="status"
-              className="flex items-start gap-2 text-sm text-[var(--color-warning,#7a5d00)] bg-[var(--color-warning-container,#fff3cd)] rounded-md px-3 py-2"
-            >
-              <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-              <div>
-                {warnings.map((w) => (
-                  <p key={w}>{w}</p>
-                ))}
-                <p className="text-xs mt-0.5">Sie können die Reservierung trotzdem anlegen.</p>
-              </div>
-            </div>
-          )}
+          <EntryWarnings warnings={warnings} action="Sie können die Reservierung trotzdem anlegen." />
 
           {/* Guest info */}
           <div className="grid grid-cols-2 gap-3">

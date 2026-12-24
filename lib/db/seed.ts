@@ -98,7 +98,7 @@ function coverageGaps(rows: Rows, availableRoles: Set<string>): string[] {
     ["reservation_status", schema.reservationStatusEnum.enumValues, rows.reservations.map((r) => r.status)],
     ["booking_source", schema.bookingSourceEnum.enumValues, rows.reservations.map((r) => r.source)],
     ["confirmation_mode", schema.confirmationModeEnum.enumValues, rows.restaurants.map((r) => r.confirmationMode ?? "instant")],
-    ["capacity_unit", schema.capacityUnitEnum.enumValues, rows.restaurants.map((r) => r.capacityUnit ?? "covers")],
+
     ["table_shape", schema.tableShapeEnum.enumValues, rows.tables.map((r) => r.shape)],
     ["table_size", schema.tableSizeEnum.enumValues, rows.tables.map((r) => r.size)],
     ["loyalty_mode", schema.loyaltyModeEnum.enumValues, rows.loyaltyPrograms.map((r) => r.mode)],

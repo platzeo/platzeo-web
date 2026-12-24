@@ -44,12 +44,16 @@ const PERMISSION_BY_FIELD: Record<keyof RestaurantUpdate, RestaurantPermission> 
   defaultTurnoverMinutes: "settings.booking_rules",
   turnoverByPartySize: "settings.booking_rules",
   bufferMinutes: "settings.booking_rules",
+  minPartySize: "settings.booking_rules",
   maxPartySize: "settings.booking_rules",
+  sameDayCutoff: "settings.booking_rules",
   requestModeAbovePartySize: "settings.booking_rules",
   confirmationMode: "settings.booking_rules",
   requireEmailVerification: "settings.booking_rules",
-  capacityUnit: "settings.booking_rules",
   tableWarningMinutes: "settings.booking_rules",
+
+  // Whose public holidays the opening hours offer
+  federalState: "settings.hours",
 
   // Booking page: look, texts, form
   primaryColor: "settings.booking_page",
@@ -100,6 +104,7 @@ const PERMISSION_BY_FIELD: Record<keyof RestaurantUpdate, RestaurantPermission> 
 const AUDIT_ACTION_BY_PERMISSION: ReadonlyArray<[RestaurantPermission, EventInput["action"]]> = [
   ["settings.profile", "settings.profile.updated"],
   ["settings.booking_rules", "settings.booking_rules.updated"],
+  ["settings.hours", "settings.hours.updated"],
   ["settings.booking_page", "settings.booking_page.updated"],
   ["floorplan.edit", "floorplan.updated"],
 ];
@@ -126,6 +131,13 @@ const AUDIT_WITHOUT_VALUES: ReadonlySet<string> = new Set<keyof RestaurantUpdate
   "tablePresets",
   "impressum",
 ]);
+
+/** The smallest party would be larger than the largest one. */
+class PartySizesCross extends Error {
+  constructor(readonly errors: Record<string, string>) {
+    super("party sizes cross");
+  }
+}
 
 function slugTaken(): Response {
   const message = "Diese Web-Adresse ist bereits vergeben";
@@ -175,6 +187,7 @@ export async function PUT(request: NextRequest) {
     "settings.profile",
     "settings.booking_rules",
     "settings.booking_page",
+    "settings.hours",
     "floorplan.edit",
   ]);
   if (ctx instanceof Response) return ctx;
@@ -242,6 +255,7 @@ export async function PUT(request: NextRequest) {
     .where(eq(restaurants.id, ctx.restaurantId))
     .limit(1);
 
+
   // Logo, hero and share image: an upload of this restaurant or a picture
   // the app ships, never another restaurant's upload (S2LP-1). What the row
   // holds already may be saved again unchanged.
@@ -297,6 +311,25 @@ export async function PUT(request: NextRequest) {
   let updated: typeof restaurants.$inferSelect | undefined;
   try {
     updated = await db.transaction(async (tx) => {
+      // Either of the two may come alone, so they are compared with the row,
+      // which stays locked until this change is stored.
+      const { minPartySize, maxPartySize } = parsed.data;
+      if (minPartySize !== undefined || maxPartySize !== undefined) {
+        const [now] = await tx
+          .select({ minPartySize: restaurants.minPartySize, maxPartySize: restaurants.maxPartySize })
+          .from(restaurants)
+          .where(eq(restaurants.id, ctx.restaurantId))
+          .for("update");
+        const smallest = minPartySize ?? now?.minPartySize ?? 1;
+        const largest = maxPartySize ?? now?.maxPartySize ?? smallest;
+        if (smallest > largest) {
+          throw new PartySizesCross(
+            minPartySize !== undefined
+              ? { minPartySize: `Höchstens ${largest}, so viele Personen sind online die größte Gruppe` }
+              : { maxPartySize: `Mindestens ${smallest}, so viele Personen sind online die kleinste Gruppe` },
+          );
+        }
+      }
       const [row] = await tx
         .update(restaurants)
         .set(updates)
@@ -317,6 +350,7 @@ export async function PUT(request: NextRequest) {
     // Two restaurants taking the same slug at the same moment: the unique
     // index decides, the loser gets the same answer as above.
     if (slugChanges && isUniqueViolation(err)) return slugTaken();
+    if (err instanceof PartySizesCross) return validationError(err.errors);
     throw err;
   }
 

@@ -7,7 +7,7 @@ import { localDateStr, cn } from "@/lib/utils";
 import { todayAsLocalDate, todayStr as restaurantToday } from "@/lib/dates";
 import { useAdminStore } from "@/lib/store";
 import { useRealtimeTick } from "@/lib/realtime-client";
-import { closureOn, closureReason } from "@/lib/calendar-closures";
+import { closureReason, SPECIAL_OPENING, specialDayOn } from "@/lib/calendar-closures";
 import {
   CalendarNav,
   guestName,
@@ -47,7 +47,7 @@ export function MonthCalendar({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const loadedRange = useRef("");
-  // Days entered as closed (a holiday, the company holiday).
+  // Days entered as closed (a holiday, the company holiday) or with hours of their own.
   const closures = useClosures();
   // A finger cannot hit one of three lines of 17 px. On a touch screen the
   // wide cell is one button that opens the day, and its lines are text.
@@ -220,10 +220,12 @@ export function MonthCalendar({
                     const dayReservations = resByDate.get(cell.dateStr) || [];
                     const count = dayReservations.length;
                     // Closed: the weekly rest day, or a day entered as closed.
-                    const closure = closureOn(closures, cell.dateStr);
-                    const reason = closureReason(closure);
-                    const isClosed =
-                      !!closure || (openWeekdays ? !openWeekdays.has((cell.date.getDay() + 6) % 7) : false);
+                    const special = specialDayOn(closures, cell.dateStr);
+                    const reason = closureReason(special);
+                    const isClosed = special
+                      ? !special.hours
+                      : openWeekdays !== null && !openWeekdays.has((cell.date.getDay() + 6) % 7);
+                    const mark = isClosed ? "Geschlossen" : special ? SPECIAL_OPENING : null;
                     const dayNumber = cn(
                       "w-6 h-6 rounded-full flex items-center justify-center text-xs font-medium flex-shrink-0 transition-colors",
                       isToday
@@ -234,10 +236,10 @@ export function MonthCalendar({
                     );
                     const describe = `${dayNameFormat.format(cell.date)}: ${count} ${
                       count === 1 ? "Reservierung" : "Reservierungen"
-                    }${isClosed ? `, geschlossen${reason ? ` (${reason})` : ""}` : ""}`;
+                    }${mark ? `, ${isClosed ? "geschlossen" : mark}${reason ? ` (${reason})` : ""}` : ""}`;
                     // What the wide cell shows, for a mouse and for a finger alike.
-                    const closedMark = isClosed && (
-                      <span className="text-[9px] italic text-[var(--color-outline)] truncate">Geschlossen</span>
+                    const closedMark = mark && (
+                      <span className="text-[9px] italic text-[var(--color-outline)] truncate">{mark}</span>
                     );
                     const reasonLine = reason && (
                       <span
@@ -287,9 +289,10 @@ export function MonthCalendar({
                               <span className="text-[10px] font-medium"> Res.</span>
                             </span>
                           )}
-                          {isClosed && (
-                            <span className="text-[9px] leading-none italic text-[var(--color-outline)] whitespace-nowrap">
-                              Ruhetag
+                          {mark && (
+                            <span className="text-[9px] leading-none italic text-center text-[var(--color-outline)]">
+                              {/* A soft hyphen: the word is wider than the cell on a phone. */}
+                              {isClosed ? "Ruhetag" : "Sonder\u00adöffnung"}
                             </span>
                           )}
                           {reason && (

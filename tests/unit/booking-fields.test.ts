@@ -268,7 +268,7 @@ describe("booking rules and texts stay inside what the database holds (AC-013)",
 });
 
 describe("shifts the API takes are shifts the editor takes (AC-025)", () => {
-  const shift = { dayOfWeek: 0, name: "Abend", startTime: "18:00", endTime: "22:00", capacity: 40 };
+  const shift = { dayOfWeek: 0, name: "Abend", startTime: "18:00", endTime: "22:00" };
 
   it("refuses an end at or before the start", () => {
     for (const endTime of ["18:00", "12:00"]) {

@@ -57,6 +57,7 @@ export interface BookingRestaurantData {
    *  whatever reason. Absent in the admin preview, which has no gate. */
   bookingOpen?: boolean | null;
   deactivationMessage?: string | null;
+  minPartySize?: number | null;
   maxPartySize?: number | null;
   maxAdvanceDays?: number | null;
   phoneVisible?: boolean | null;
@@ -113,6 +114,7 @@ export function bookingFormPropsFor(
 ): BookingFormProps {
   return {
     slug,
+    minPartySize: r.minPartySize ?? 1,
     maxPartySize: r.maxPartySize ?? 8,
     maxAdvanceDays: r.maxAdvanceDays ?? null,
     phoneVisible: r.phoneVisible ?? true,

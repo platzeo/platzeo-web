@@ -80,7 +80,7 @@ export async function PUT(request: NextRequest) {
         name: string;
         startTime: string;
         endTime: string;
-        capacity?: number;
+        guestsPerStart?: number | null;
         isActive?: boolean;
       }) => ({
         restaurantId: ctx.restaurantId,
@@ -88,7 +88,7 @@ export async function PUT(request: NextRequest) {
         name: s.name,
         startTime: s.startTime,
         endTime: s.endTime,
-        capacity: s.capacity ?? 60,
+        guestsPerStart: s.guestsPerStart ?? null,
         isActive: s.isActive ?? true,
       })
     );

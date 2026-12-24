@@ -21,6 +21,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
 import type { ImpressumData } from "../legal/impressum";
+import type { SpecialHours } from "../calendar-closures";
 
 // ─── Enums ──────────────────────────────────────────────────────────
 
@@ -224,9 +225,17 @@ export const restaurants = pgTable(
     turnoverByPartySize: jsonb("turnover_by_party_size").$type<Record<string, number>>().default({}),
     bufferMinutes: smallint("buffer_minutes").notNull().default(15),
     maxPartySize: smallint("max_party_size").notNull().default(8),
+    /** The smallest party that can book online (0080). */
+    minPartySize: smallint("min_party_size").notNull().default(1),
+    /** "17:00": from then on nobody books online for the same day. NULL: no such time (0080). */
+    sameDayCutoff: varchar("same_day_cutoff", { length: 5 }),
+    /** Whose public holidays apply (lib/federal-state.ts); NULL until chosen (0080). */
+    federalState: varchar("federal_state", { length: 2 }),
     requestModeAbovePartySize: smallint("request_mode_above_party_size"),
     confirmationMode: confirmationModeEnum("confirmation_mode").notNull().default("instant"),
     requireEmailVerification: boolean("require_email_verification").notNull().default(false),
+    // Read by nothing since 0080. The next migration can drop it, once the
+    // version without it is live (see 0071 for why not sooner).
     capacityUnit: capacityUnitEnum("capacity_unit").notNull().default("covers"),
     tableWarningMinutes: smallint("table_warning_minutes").notNull().default(30),
     floorPlanElements: jsonb("floor_plan_elements").$type<FloorPlanElement[]>().notNull().default([]),
@@ -503,7 +512,11 @@ export const shifts = pgTable(
     name: varchar("name", { length: 100 }).notNull(),
     startTime: time("start_time").notNull(),
     endTime: varchar("end_time", { length: 5 }).notNull(),
+    // Read by nothing. A later migration can drop it, once the version
+    // without it is live (see 0071 for why not sooner).
     capacity: integer("capacity").notNull().default(60),
+    /** Guests that may arrive online at one start time; NULL for no limit (0080). */
+    guestsPerStart: integer("guests_per_start"),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -2572,8 +2585,9 @@ export const restaurantSlugRedirects = pgTable(
   (t) => [index("restaurant_slug_redirects_restaurant_idx").on(t.restaurantId)],
 );
 
-// Days without online booking (public holiday, company holiday): from
-// `startDate` to `endDate`, both included. See lib/closures.ts.
+// Days whose opening differs from the week, from `startDate` to `endDate`,
+// both included: closed (public holiday, company holiday), or open at the
+// times in `hours`. See lib/opening-hours.ts.
 
 export const restaurantClosures = pgTable(
   "restaurant_closures",
@@ -2584,6 +2598,8 @@ export const restaurantClosures = pgTable(
       .references(() => restaurants.id, { onDelete: "cascade" }),
     startDate: date("start_date").notNull(),
     endDate: date("end_date").notNull(),
+    /** The opening times of these days; NULL: closed (0080). */
+    hours: jsonb("hours").$type<SpecialHours[]>(),
     note: varchar("note", { length: 200 }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
