@@ -40,6 +40,22 @@ export function GuestField({
   const [marked, setMarked] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
   const query = text.trim();
+  // Picking a guest puts another field in the place of this one, and taking
+  // the guest back does it again: the focus goes with it.
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    inputRef.current?.focus();
+  }, [picked, inputRef]);
+
+  function choose(guest: FoundGuest | null) {
+    refocus.current = true;
+    onPick(guest);
+    if (!guest) onText("");
+    setClosed(guest !== null);
+  }
+
   // Enter came before the answer: the best match is taken as soon as it is there.
   const early = useRef(false);
   const pick = useRef<(guest: FoundGuest) => void>(() => {});
@@ -77,22 +93,6 @@ export function GuestField({
   useEffect(() => {
     if (open) listRef.current?.children[marked]?.scrollIntoView({ block: "nearest" });
   }, [open, marked]);
-
-  // Picking a guest puts another field in the place of this one, and taking
-  // the guest back does it again: the focus goes with it.
-  const refocus = useRef(false);
-  useEffect(() => {
-    if (!refocus.current) return;
-    refocus.current = false;
-    inputRef.current?.focus();
-  }, [picked, inputRef]);
-
-  function choose(guest: FoundGuest | null) {
-    refocus.current = true;
-    onPick(guest);
-    if (!guest) onText("");
-    setClosed(guest !== null);
-  }
 
   function take(i: number) {
     if (i < guests.length) choose(guests[i]);

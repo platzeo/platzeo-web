@@ -17,7 +17,7 @@ import { addDaysStr, dateStrInTz, zonedDateTime } from "@/lib/dates";
 import { recordEvent } from "@/lib/events";
 import { phoneKey } from "@/lib/import/values";
 import { changeReservation, type Reservation } from "@/lib/reservation-change";
-import { dispatchChanged } from "@/lib/reservation-webhooks";
+import { dispatchReservationChange } from "@/lib/webhooks";
 
 type Rules = Pick<typeof restaurants.$inferSelect, "id" | "noShowAction" | "noShowWarnAfter">;
 
@@ -94,7 +94,7 @@ export async function markNoShows(now: Date = new Date()): Promise<{ marked: num
           { action: "table.status", restaurantId: reservation.restaurantId, audit: false },
         );
       }
-      dispatchChanged(change.before, change.after);
+      dispatchReservationChange(change.before, change.after);
     } catch (err) {
       console.error("[no-shows] could not mark a reservation", { reservationId: reservation.id, err });
     }

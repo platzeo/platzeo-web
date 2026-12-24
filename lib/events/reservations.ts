@@ -116,7 +116,7 @@ export async function recordReservationCreated(
     awaitingVerification?: boolean;
     /** Booked like a guest books, also when a program did it through the API. */
     online?: boolean;
-    /** No message to the devices: one of many entered at once. */
+    /** One of many entered at once: only the first tells the devices and the open screens. */
     silent?: boolean;
   },
   tx?: Tx,
@@ -124,7 +124,7 @@ export async function recordReservationCreated(
   try {
     const r = input.reservation;
     const guest = await guestOf(r, input.guest, tx ?? db);
-    const common = base(r, guest);
+    const common = { ...base(r, guest), ...(input.silent ? { realtime: false as const } : {}) };
     const label = common.entity!.label!;
     await recordEvent(
       by,
@@ -159,7 +159,7 @@ export async function recordReservationChanged(
     guest?: GuestName | null;
     /** The unconfirmed booking ran out of time; nobody acted. */
     expired?: boolean;
-    /** No message to the devices: one of many changed at once. */
+    /** One of many changed at once: only the first tells the devices and the open screens. */
     silent?: boolean;
   },
   tx?: Tx,
@@ -178,7 +178,7 @@ export async function recordReservationChanged(
     const guest = await guestOf(after, input.guest, conn);
     // A guest acting through the manage link is named after the reservation's guest.
     if ("guest" in by && !by.guest) by = { guest };
-    const common = base(after, guest);
+    const common = { ...base(after, guest), ...(input.silent ? { realtime: false as const } : {}) };
     const label = common.entity!.label!;
     const statusChanged = before.status !== after.status;
     const byGuest = "guest" in by;

@@ -235,8 +235,7 @@ export async function POST(
   // If email verification is required, reservation stays pending until verified
   const status = needsVerification
     ? "pending"
-    : requestMode ||
-        asksFirst || restaurant.confirmationMode === "request"
+    : requestMode || asksFirst || restaurant.confirmationMode === "request"
       ? "pending"
       : "confirmed";
 

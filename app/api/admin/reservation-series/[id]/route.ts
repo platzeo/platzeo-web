@@ -8,8 +8,9 @@ import { db } from "@/lib/db";
 import { reservationSeries } from "@/lib/db/schema";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { reservationStatusLabel } from "@/lib/reservation-status";
-import { dispatchChanged, dispatchCreated } from "@/lib/reservation-webhooks";
+import { dispatchCreated } from "@/lib/reservation-webhooks";
 import { changeFollowing } from "@/lib/series";
+import { dispatchReservationChange } from "@/lib/webhooks";
 
 const NOT_FOUND = "Serie nicht gefunden";
 
@@ -93,7 +94,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         return notFound(NOT_FOUND);
     }
   }
-  for (const { before, after } of result.changed) dispatchChanged(before, after);
+  for (const { before, after } of result.changed) dispatchReservationChange(before, after);
   for (const one of result.created) dispatchCreated(one);
   return Response.json({ outcome: result.outcome, guestNotified: result.guestNotified });
 }

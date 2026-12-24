@@ -136,6 +136,7 @@ export const V1_ENDPOINTS: readonly V1Endpoint[] = [
       "RESTAURANT_CLOSED",
       "OUTSIDE_OPENING_HOURS",
       "EVENT_BLOCKED",
+      "CALL_US",
       "CUSTOM_FIELD_REQUIRED",
     ],
   },

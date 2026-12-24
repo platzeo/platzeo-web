@@ -127,6 +127,7 @@ async function makeDates(
   const outcome = nothing();
   const created: ReservationCreated[] = [];
   const ownTables = await tableNames(tx, series.restaurantId);
+  const stay = await stayFor(tx, series.restaurantId, series.partySize);
   // A table that is gone since is no wish any more.
   const combined = series.combinedTableIds.every((id) => ownTables.has(id)) ? series.combinedTableIds : [];
   const wanted: TableWish = { tableId: series.tableId, combinedTableIds: combined };
@@ -147,7 +148,7 @@ async function makeDates(
       occasion: series.occasion,
       notes: series.notes,
       notifyGuest: false,
-      series: { id: series.id, first: date === chosen },
+      series: { id: series.id, first: date === chosen, stay },
     };
     const made = await withFallback(wanted, (table) => createReservationIn(tx, by, { ...entry, table }));
     if (made.duplicate) {

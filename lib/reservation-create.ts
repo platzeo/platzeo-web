@@ -277,8 +277,11 @@ export type NewReservation = {
   notes: string | null;
   /** false: no mail to the guest. */
   notifyGuest: boolean;
-  /** A date of a series: the devices hear of the first one only. */
-  series?: { id: string; first: boolean };
+  /**
+   * A date of a series. The caller holds the locks of its days and has read
+   * the stay; the devices and the open screens hear of the first one only.
+   */
+  series?: { id: string; first: boolean; stay: Stay };
 };
 
 export type ReservationCreated = {
@@ -291,12 +294,14 @@ export type ReservationCreated = {
   tablesChanged: boolean;
 };
 
+export type Stay = { durationMinutes: number; bufferMinutes: number; defaultTurnover: number };
+
 /** How long a party of this size stays, and the gap after it. */
 export async function stayFor(
   tx: Pick<Tx, "select">,
   restaurantId: string,
   partySize: number,
-): Promise<{ durationMinutes: number; bufferMinutes: number; defaultTurnover: number }> {
+): Promise<Stay> {
   const [row] = await tx
     .select({
       defaultTurnoverMinutes: restaurants.defaultTurnoverMinutes,
@@ -320,11 +325,11 @@ export async function createReservationIn(tx: Tx, by: EventBy, input: NewReserva
   // conflict check and the insert are atomic. The check also reads the day
   // before and the day after (a late party sits past midnight), so those are
   // locked too, in the same order as the online route.
-  for (const day of adjacentDates(date)) await tx.execute(bookingLock(restaurantId, day));
+  if (!input.series) for (const day of adjacentDates(date)) await tx.execute(bookingLock(restaurantId, day));
   // A walk-in sits down now: nobody else at that table meanwhile.
   if (status === "seated") await tx.execute(floorLock(restaurantId));
 
-  const stay = await stayFor(tx, restaurantId, partySize);
+  const stay = input.series?.stay ?? (await stayFor(tx, restaurantId, partySize));
   const durationMinutes = input.durationMinutes || stay.durationMinutes;
   const tableId =
     input.table &&
