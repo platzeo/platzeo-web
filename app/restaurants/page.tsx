@@ -8,7 +8,7 @@ import { headingClass, pageTitleClass, textLinkClass } from "@/components/market
 import { marketingMetadata } from "@/components/marketing/site";
 import { allListed, searchEntries, townPages } from "@/lib/directory/entries";
 import { directoryPath, readSearch, type SearchParams } from "@/lib/directory/search";
-import { directoryTexts } from "@/lib/directory/texts";
+import { directoryTexts, townTitle } from "@/lib/directory/texts";
 import { townSlug } from "@/lib/directory/towns";
 
 interface Props {
@@ -73,13 +73,13 @@ export default async function DirectoryPage({ searchParams }: Props) {
         <section className="marketing-gutter grid grid-cols-1 gap-x-8 gap-y-6 pb-20 lg:grid-cols-3 lg:pb-32">
           <h2 className={headingClass}>{t.towns}</h2>
           <ul className="grid grid-cols-2 gap-x-8 lg:col-span-2">
-            {towns.map(({ slug, name }) => (
-              <li key={slug}>
+            {towns.map((place) => (
+              <li key={place.slug}>
                 <Link
-                  href={directoryPath(`/restaurants/${slug}`, { lang })}
+                  href={directoryPath(`/restaurants/${place.slug}`, { lang })}
                   className={`inline-flex min-h-12 items-center text-lg ${textLinkClass}`}
                 >
-                  {name}
+                  {townTitle(place, lang)}
                 </Link>
               </li>
             ))}

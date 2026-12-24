@@ -49,7 +49,7 @@ async function places({ slug, name }: Restaurant) {
     // The town's page, which is there from three restaurants on.
     sitemap: sitemap.body.includes(`${TOWN}<`),
     llms: llms.body.includes(slug),
-    times: times.json<{ times: Record<string, string[]> }>().times[slug]?.length ?? null,
+    times: times.json<{ times: Record<string, { times: string[] }> }>().times[slug]?.times.length ?? null,
   };
 }
 const GONE = { town: false, search: false, own: 410, sitemap: false, llms: false, times: null };
@@ -90,7 +90,7 @@ describe("who is in the directory", () => {
   });
 
   it("gives a town its page from three restaurants on; the search answers before", async () => {
-    await set({ city: "Peine", address: "Am Markt 1" });
+    await set({ city: "Peine", address: "Am Markt 1, 31224 Peine" });
     try {
       const two = await request(TOWN);
       expect(two.status).toBe(307);
@@ -101,6 +101,26 @@ describe("who is in the directory", () => {
     expect((await request("/restaurants/gibt-es-nicht")).status).toBe(404);
     expect((await request(`${TOWN}/gibt-es-nicht`)).status).toBe(404);
   });
+});
+
+it("keeps what was filled in for the directory off the booking page of a restaurant that is not in it", async () => {
+  const only = { directoryText: "Nur für das Verzeichnis.", menuUrl: "https://example.com/karte" };
+  const page = async () => (await tenantRequest(shown.slug, "/")).body;
+  await set(only);
+  try {
+    const listed = await page();
+    for (const text of Object.values(only)) expect(listed).toContain(text);
+
+    await set({ directoryListed: false });
+    const off = await page();
+    for (const text of Object.values(only)) expect(off).not.toContain(text);
+    expect(off).toContain("application/ld+json");
+
+    await set({ directoryListed: true, bookingPageActive: false });
+    expect(await page()).not.toContain("application/ld+json");
+  } finally {
+    await set({ directoryText: null, menuUrl: null, directoryListed: true, bookingPageActive: true });
+  }
 });
 
 it("counts a booking from the directory as one", async () => {

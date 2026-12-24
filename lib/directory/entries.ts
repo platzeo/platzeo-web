@@ -20,7 +20,7 @@ import { orphanBillingState, resolveBillingState } from "@/lib/billing/state";
 import { billingPeriodFor } from "@/lib/billing/time";
 import { cuisineNames, missingForDirectory } from "@/lib/directory/cuisines";
 import { directoryEntry, type DirectoryEntry } from "@/lib/directory/entry";
-import { TOWN_PAGE_FROM, type Town } from "@/lib/directory/towns";
+import { TOWN_PAGE_FROM, withOwnTowns, type Town } from "@/lib/directory/towns";
 import { matchesSearch } from "@/lib/search";
 
 const COLUMNS = {
@@ -39,6 +39,8 @@ const COLUMNS = {
   directoryText: restaurants.directoryText,
   directoryImages: restaurants.directoryImages,
   menuUrl: restaurants.menuUrl,
+  confirmationMode: restaurants.confirmationMode,
+  requestModeAbovePartySize: restaurants.requestModeAbovePartySize,
   // For the gate only.
   status: restaurants.status,
   bookingPageActive: restaurants.bookingPageActive,
@@ -47,7 +49,10 @@ const COLUMNS = {
 
 export type { DirectoryEntry };
 
-/** The restaurants that are shown right now, by name. `slugs`: only these. */
+/**
+ * The restaurants that are shown right now, by name. `slugs`: only these;
+ * their towns then have the plain address, see `allListed`.
+ */
 export async function listedRestaurants(slugs?: readonly string[], now: Date = new Date()): Promise<DirectoryEntry[]> {
   if (slugs?.length === 0) return [];
   const rows = await db
@@ -79,17 +84,25 @@ export async function listedRestaurants(slugs?: readonly string[], now: Date = n
   });
 }
 
-/** Once per request, for pages that ask in their metadata and in their body. */
-export const allListed = cache(() => listedRestaurants());
+/**
+ * All of them, with towns of the same name kept apart: that takes knowing
+ * everybody. Once per request, for pages that ask in their metadata and in
+ * their body.
+ */
+export const allListed = cache(async () => withOwnTowns(await listedRestaurants()));
 
-export const listedRestaurant = cache(
-  async (slug: string): Promise<DirectoryEntry | null> => (await listedRestaurants([slug]))[0] ?? null,
-);
+export const listedRestaurant = async (slug: string): Promise<DirectoryEntry | null> =>
+  (await allListed()).find((entry) => entry.slug === slug) ?? null;
 
-/** What is known of a restaurant, listed or not: for its own booking page and its settings. */
+/**
+ * What a restaurant's own booking page says about it. What it filled in for
+ * the directory is part of that only while it is listed.
+ */
 export const restaurantFacts = cache(async (slug: string): Promise<DirectoryEntry | null> => {
+  const [listed] = await listedRestaurants([slug]);
+  if (listed) return listed;
   const [row] = await db.select(COLUMNS).from(restaurants).where(eq(restaurants.slug, slug)).limit(1);
-  return row ? directoryEntry(row) : null;
+  return row ? directoryEntry({ ...row, cuisines: [], directoryText: null, directoryImages: [], menuUrl: null }) : null;
 });
 
 /** For the page of a restaurant that is not listed: was there ever one, or is the address made up? */
@@ -109,7 +122,7 @@ export interface TownWithEntries extends Town {
   entries: DirectoryEntry[];
 }
 
-/** Every town, by name. Written in two ways ("Frankfurt am Main", "frankfurt am main") it is one. */
+/** Every town of `allListed`, by name. Written in two ways ("Frankfurt am Main", "frankfurt am main") it is one. */
 export function townsOf(entries: readonly DirectoryEntry[]): TownWithEntries[] {
   const towns = new Map<string, TownWithEntries>();
   for (const entry of entries) {

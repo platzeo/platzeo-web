@@ -6,6 +6,7 @@ import { guestOrigin } from "@/lib/custom-domain/active";
 import type { DirectoryEntry } from "@/lib/directory/entries";
 import { directoryPath, restaurantPath, type TableSearch } from "@/lib/directory/search";
 import { directoryTexts } from "@/lib/directory/texts";
+import { onRequest } from "@/lib/directory/times";
 
 const PER_PAGE = 24;
 
@@ -41,7 +42,7 @@ export async function Results({
           return (
             <li key={entry.id}>
               <EntryRow entry={entry} href={href} lang={lang} inTown={inTown} eager={i < 3}>
-                <FreeTimes slug={entry.slug} name={entry.name} origin={origin} />
+                <FreeTimes slug={entry.slug} name={entry.name} origin={origin} onRequest={onRequest(entry, partySize)} />
               </EntryRow>
             </li>
           );

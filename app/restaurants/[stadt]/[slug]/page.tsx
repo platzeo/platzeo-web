@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { JsonLd } from "@/components/directory/json-ld";
 import { SearchForm } from "@/components/directory/search-form";
@@ -15,8 +16,7 @@ import { listedRestaurant, restaurantExists } from "@/lib/directory/entries";
 import { bookingLink, directoryPath, readSearch, restaurantPath, type SearchParams } from "@/lib/directory/search";
 import { SPECIAL_DAYS_AHEAD, clockTime, restaurantJsonLd } from "@/lib/directory/structured-data";
 import { dayName, directoryTexts, weekday } from "@/lib/directory/texts";
-import { freeTimes, loadRestaurantRow } from "@/lib/directory/times";
-import { townOf } from "@/lib/directory/towns";
+import { freeTimes, loadRestaurantRow, onRequest, timesAllowed } from "@/lib/directory/times";
 import { holidayName } from "@/lib/holidays";
 import { hoursOfDay } from "@/lib/opening-hours";
 import { currentSlugFor } from "@/lib/slug-redirects";
@@ -62,18 +62,19 @@ export default async function RestaurantPage({ params, searchParams }: Props) {
     notFound();
   }
   const path = restaurantPath(entry);
-  if (townOf({ city: stadt })?.slug !== entry.town.slug || stadt !== entry.town.slug) redirect(directoryPath(path, search));
+  if (stadt !== entry.town.slug) redirect(directoryPath(path, search));
 
   const today = todayStr();
   const tomorrow = addDaysStr(today, 1);
   // Today and tomorrow, and the day somebody asked for.
   const dates = [...new Set([today, tomorrow, search.date])].sort();
-  const [origin, opening, row] = await Promise.all([
+  const [origin, opening, row, allowed] = await Promise.all([
     guestOrigin(slug),
     loadOpening({ id: entry.id, ...entry.place }, today, addDaysStr(today, SPECIAL_DAYS_AHEAD)),
     loadRestaurantRow(entry.id),
+    headers().then((h) => timesAllowed({ headers: h }, 1)),
   ]);
-  const times = row ? await freeTimes(row, dates, partySize) : {};
+  const times = row && allowed ? await freeTimes(row, dates, partySize) : null;
   const week = Array.from({ length: 7 }, (_, i) => hoursOfDay(opening, addDaysStr(today, i)));
   const dayLabel = (date: string) => (date === today ? t.today : date === tomorrow ? t.tomorrow : dayName(date, lang));
   const place = [entry.street, [entry.postcode, entry.town.name].filter(Boolean).join(" ")];
@@ -81,7 +82,7 @@ export default async function RestaurantPage({ params, searchParams }: Props) {
 
   return (
     <DirectoryShell lang={lang} otherLanguage={directoryPath(path, { ...search, query: "", lang: lang === "en" ? "de" : "en" })}>
-      <JsonLd data={restaurantJsonLd({ entry, origin, opening, today, bookable: true, lang })} />
+      <JsonLd data={restaurantJsonLd({ entry, origin, opening, today, lang })} />
 
       <section className="marketing-gutter pt-10 lg:pt-16">
         <h1 className={pageTitleClass}>{entry.name}</h1>
@@ -126,7 +127,19 @@ export default async function RestaurantPage({ params, searchParams }: Props) {
           {dates.map((date) => (
             <div key={date} className="flex flex-col gap-3">
               <h3 className="text-xl font-bold text-[var(--color-on-surface)]">{dayLabel(date)}</h3>
-              <TimeLinks times={times[date] ?? []} name={entry.name} origin={origin} date={date} partySize={partySize} lang={lang} />
+              {times ? (
+                <TimeLinks
+                  times={times[date]}
+                  onRequest={onRequest(entry, partySize)}
+                  name={entry.name}
+                  origin={origin}
+                  date={date}
+                  partySize={partySize}
+                  lang={lang}
+                />
+              ) : (
+                <p>{t.timesFailed}</p>
+              )}
             </div>
           ))}
         </div>

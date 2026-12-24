@@ -90,7 +90,8 @@ export default async function LandingPage({ params, searchParams }: Props) {
   const loyaltyHref =
     loyalty?.running && loyalty.program.signupPublic ? `${await guestOrigin(slug)}/loyalty` : null;
 
-  const facts = await restaurantFacts(slug);
+  // A closed page has nothing to tell a search engine.
+  const facts = r.bookingOpen ? await restaurantFacts(slug) : null;
   const today = todayStr();
   const origin = await guestOrigin(slug);
   const jsonLd = facts
@@ -99,7 +100,6 @@ export default async function LandingPage({ params, searchParams }: Props) {
         origin,
         opening: await loadOpening({ id: facts.id, ...facts.place }, today, addDaysStr(today, SPECIAL_DAYS_AHEAD)),
         today,
-        bookable: r.bookingOpen,
         lang,
       })
     : null;

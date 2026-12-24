@@ -93,9 +93,9 @@ export function DirectorySettings({
           {missing.map((what, i) => (
             <span key={what}>
               {i > 0 && ", "}
-              {what === "address" || what === "town" ? (
+              {what === "address" || what === "postcode" || what === "town" ? (
                 <Link href="/admin/settings" className={LINK}>
-                  {what === "address" ? "die Adresse im Profil" : "der Ort im Profil"}
+                  {{ address: "die Adresse", postcode: "die Postleitzahl", town: "der Ort" }[what]} im Profil
                 </Link>
               ) : what === "cuisine" ? (
                 "die Küche"
@@ -293,7 +293,15 @@ export function DirectoryPreview({ draft }: { draft: Partial<AdminRestaurant> })
     <div className={marketingPageClass.replace("min-h-screen ", "")} inert>
       <div className="p-8">
         <EntryRow entry={entry} href="#" lang="de">
-          <TimeLinks times={["18:30", "19:00", "19:30", "20:00"]} name={entry.name} origin="" date={todayStr()} partySize={2} lang="de" />
+          <TimeLinks
+            times={["18:30", "19:00", "19:30", "20:00"]}
+            onRequest={draft.confirmationMode === "request"}
+            name={entry.name}
+            origin=""
+            date={todayStr()}
+            partySize={2}
+            lang="de"
+          />
         </EntryRow>
       </div>
     </div>

@@ -1,4 +1,5 @@
 /** The words of the directory's pages. */
+import type { Town } from "@/lib/directory/towns";
 import type { GuestLang } from "@/lib/guest-language";
 
 const DE = {
@@ -22,7 +23,9 @@ const DE = {
   next: "Weiter",
   pages: "Seiten",
   timesFor: (name: string) => `Freie Zeiten, ${name}`,
-  noTimes: "An diesem Tag ist online kein Tisch frei.",
+  noTimes: "An diesem Tag ist nichts frei.",
+  nextTimes: (day: string) => `An diesem Tag ist nichts frei, wieder am ${day}:`,
+  onRequest: "Auf Anfrage",
   timesFailed: "Die freien Zeiten lassen sich gerade nicht laden.",
   oclock: (time: string) => `${time} Uhr`,
   freeTables: "Freie Tische",
@@ -61,7 +64,9 @@ const EN: DirectoryTexts = {
   next: "Next",
   pages: "Pages",
   timesFor: (name) => `Free times, ${name}`,
-  noTimes: "No table can be booked online on this day.",
+  noTimes: "Nothing is free on this day.",
+  nextTimes: (day) => `Nothing is free on this day, next on ${day}:`,
+  onRequest: "On request",
   timesFailed: "The free times cannot be loaded right now.",
   oclock: (time) => time,
   freeTables: "Free tables",
@@ -78,6 +83,13 @@ const EN: DirectoryTexts = {
 };
 
 export const directoryTexts = (lang: GuestLang): DirectoryTexts => (lang === "en" ? EN : DE);
+
+/** "Hildesheim", or "Neustadt, Niedersachsen" and "Neustadt, PLZ 3…" where there are two. */
+export function townTitle(town: Town, lang: GuestLang): string {
+  if (town.state) return `${town.name}, ${town.state}`;
+  if (town.postcodeDigit) return `${town.name}, ${lang === "en" ? "postcode" : "PLZ"} ${town.postcodeDigit}…`;
+  return town.name;
+}
 
 function written(date: string, lang: GuestLang, options: Intl.DateTimeFormatOptions): string {
   const [y, m, d] = date.split("-").map(Number);

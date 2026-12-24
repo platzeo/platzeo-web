@@ -2,8 +2,9 @@ import { PLAN_LIST, TRIAL_DAYS } from "@/lib/billing/plans";
 import { euro } from "@/lib/billing/plan-texts";
 import { guestOrigin } from "@/lib/custom-domain/active";
 import { cuisineNames } from "@/lib/directory/cuisines";
-import { listedRestaurants, townsOf } from "@/lib/directory/entries";
+import { allListed, townsOf } from "@/lib/directory/entries";
 import { bookingLink, restaurantPath } from "@/lib/directory/search";
+import { townTitle } from "@/lib/directory/texts";
 import { appBaseUrl } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +18,7 @@ const plain = (text: string) => text.replace(/[\s[\]()]+/g, " ").trim();
  */
 export async function GET() {
   const base = appBaseUrl();
-  const towns = townsOf(await listedRestaurants());
+  const towns = townsOf(await allListed());
   const lines = [
     "# platzeo",
     "",
@@ -38,7 +39,7 @@ export async function GET() {
     `- [Freie Zeiten als JSON](${base}/api/directory/times): ?restaurants={slug},{slug}&date={JJJJ-MM-TT}&time={HH:MM}&partySize={Anzahl}, höchstens 12 Restaurants je Anfrage. Der slug ist der letzte Teil der Adresse eines Restaurants.`,
   ];
   for (const town of towns) {
-    lines.push("", `### ${plain(town.name)}`, "");
+    lines.push("", `### ${plain(townTitle(town, "de"))}`, "");
     for (const entry of town.entries) {
       const about = [cuisineNames(entry.cuisines, "de").join(", "), entry.street].map(plain).join(". ");
       const book = bookingLink(await guestOrigin(entry.slug), { lang: "de" });

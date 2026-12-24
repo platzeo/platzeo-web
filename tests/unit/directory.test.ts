@@ -4,7 +4,8 @@ import { directoryEntry } from "@/lib/directory/entry";
 import { defaultMoment, readSearch } from "@/lib/directory/search";
 import { restaurantJsonLd } from "@/lib/directory/structured-data";
 import { nearestTimes } from "@/lib/directory/times";
-import { postalAddress, townOf } from "@/lib/directory/towns";
+import { townTitle } from "@/lib/directory/texts";
+import { postalAddress, townOf, withOwnTowns } from "@/lib/directory/towns";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const row = {
@@ -22,6 +23,8 @@ const row = {
   directoryText: "Braten </script> und Bier.",
   directoryImages: [`/uploads/${ID}/directory/a.webp`, "/uploads/another-restaurant/directory/b.webp"],
   menuUrl: null,
+  confirmationMode: "instant" as const,
+  requestModeAbovePartySize: null,
 };
 
 describe("the town of a restaurant", () => {
@@ -35,6 +38,22 @@ describe("the town of a restaurant", () => {
     expect(postalAddress(place)).toMatchObject({ street, postcode });
     expect(townOf(place)?.slug).toBe(slug);
   });
+});
+
+it("keeps two towns of the same name apart, by state or by postal code", () => {
+  const at = (address: string, city: string, federalState: string | null = null) => directoryEntry({ ...row, address, city, federalState });
+  const towns = (...entries: ReturnType<typeof at>[]) => withOwnTowns(entries).map(({ town }) => [town.slug, townTitle(town, "de")]);
+  const north = at("Marktstraße 1, 31535 Neustadt", "Neustadt");
+  const west = at("Hauptstraße 1, 67433 Neustadt", "Neustadt");
+
+  expect(towns(north, west, at("Osterstraße 1, 31134 Hildesheim", "Hildesheim"))).toEqual([
+    ["neustadt-3", "Neustadt, Niedersachsen"],
+    ["neustadt-6", "Neustadt, Rheinland-Pfalz"],
+    ["hildesheim", "Hildesheim"],
+  ]);
+  // Two states among the 3s: the state does not name them.
+  expect(towns(north, at("Am Markt 1, 35279 Neustadt", "Neustadt", "HE"), west)[0]).toEqual(["neustadt-3", "Neustadt, PLZ 3…"]);
+  expect(towns(north, north)[0]).toEqual(["neustadt", "Neustadt"]);
 });
 
 describe("what a guest looks for", () => {
@@ -65,14 +84,14 @@ describe("structured data", () => {
     specialDays: [{ id: "1", startDate: "2026-06-12", endDate: "2026-06-12", hours: null }],
     state: null,
   };
-  const build = (bookable: boolean, entry = directoryEntry(row)) =>
-    restaurantJsonLd({ entry, origin: "https://zur-linde.platzeo.de", opening, today: "2026-06-10", bookable, lang: "de" });
+  const build = (entry = directoryEntry(row)) =>
+    restaurantJsonLd({ entry, origin: "https://zur-linde.platzeo.de", opening, today: "2026-06-10", lang: "de" });
 
   // Google, "Local business": name and address are required, the opening
   // hours need opens, closes and the day, a date of its own needs both ends.
   // https://developers.google.com/search/docs/appearance/structured-data/local-business
   it("has the fields Google asks for", () => {
-    const data = build(true)!;
+    const data = build()!;
     expect(data).toMatchObject({
       "@context": "https://schema.org",
       "@type": "Restaurant",
@@ -101,9 +120,7 @@ describe("structured data", () => {
     });
   });
 
-  it("offers no reservation while none can be made, and says nothing without an address", () => {
-    expect(build(false)).toMatchObject({ acceptsReservations: false });
-    expect(build(false)).not.toHaveProperty("potentialAction");
-    expect(build(true, directoryEntry({ ...row, address: "", city: "Hildesheim" }))).toBeNull();
+  it("says nothing without an address", () => {
+    expect(build(directoryEntry({ ...row, address: "", city: "Hildesheim" }))).toBeNull();
   });
 });

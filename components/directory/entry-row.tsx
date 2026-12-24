@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { cuisineNames } from "@/lib/directory/cuisines";
 import type { DirectoryEntry } from "@/lib/directory/entry";
+import { townTitle } from "@/lib/directory/texts";
 import type { GuestLang } from "@/lib/guest-language";
 
 /** One restaurant in a list of the directory, and in the preview of its settings. */
@@ -42,7 +43,7 @@ export function EntryRow({
             </Link>
           </h2>
           <p className="mt-1 text-[var(--color-on-surface)]">{cuisineNames(entry.cuisines, lang).join(", ")}</p>
-          <p>{inTown ? entry.street : [entry.street, entry.town.name].filter(Boolean).join(", ")}</p>
+          <p>{inTown ? entry.street : [entry.street, townTitle(entry.town, lang)].filter(Boolean).join(", ")}</p>
         </div>
         {entry.text && <p className="line-clamp-2 max-w-[640px]">{entry.text}</p>}
         {children}

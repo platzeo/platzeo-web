@@ -17,6 +17,7 @@ import { recordEvent, diff, touched, type EventInput } from "@/lib/events";
 // One list of names a restaurant may not take, shared with self-signup.
 import { SLUG_MAX_LENGTH, SLUG_MIN_LENGTH, isReservedSlug } from "@/app/api/signup/reserved-slugs";
 import { activeRedirectsOf, recordSlugChange, slugHeldByRedirect } from "@/lib/slug-redirects";
+import { deleteUnusedPictures } from "@/lib/directory/pictures";
 import { mayStorePicture } from "@/lib/restaurant-image";
 import { FOREIGN_IMAGE_MESSAGE } from "@/lib/own-image";
 import { compactImpressum, hasImprint } from "@/lib/legal/impressum";
@@ -378,6 +379,13 @@ export async function PUT(request: NextRequest) {
   }
 
   if (!updated) return notFound("Restaurant nicht gefunden");
+
+  if (before && parsed.data.directoryImages) {
+    // The change is stored; a file that cannot be deleted does not undo it.
+    await deleteUnusedPictures(before, updated).catch((err) =>
+      console.error("[directory] could not delete unused pictures:", err),
+    );
+  }
 
   if (before && before.status === "setup" && updated.status === "active") {
     await recordEvent(ctx, {

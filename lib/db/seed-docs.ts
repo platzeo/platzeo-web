@@ -773,7 +773,7 @@ Mit *Gäste wählen den Bereich* unter **Einstellungen → Buchungseinstellungen
         summary: "Auf platzeo.de gefunden werden, mit Ihren freien Tischen.",
         body: `# Verzeichnis
 
-Unter [platzeo.de/restaurants](/restaurants) suchen Gäste nach Ort, Name oder Küche und sehen, wo zu ihrer Uhrzeit ein Tisch frei ist. Ein Tipp auf eine Zeit öffnet Ihre Buchungsseite, Tag, Uhrzeit und Personenzahl sind schon gewählt.
+Unter [platzeo.de/restaurants](/restaurants) suchen Gäste nach Ort, Name oder Küche und sehen, wo zu ihrer Uhrzeit ein Tisch frei ist. Ein Tipp auf eine Zeit öffnet Ihre Buchungsseite, Tag, Uhrzeit und Personenzahl sind schon gewählt. Bestätigen Sie Reservierungen von Hand, steht über Ihren Zeiten *Auf Anfrage*.
 
 Der Eintrag kostet nichts, und es fällt keine Provision an. Eine bessere Position lässt sich nicht kaufen: Die Restaurants stehen in der Reihenfolge ihrer Namen.
 
@@ -782,10 +782,10 @@ Der Eintrag kostet nichts, und es fällt keine Provision an. Eine bessere Positi
 1. Öffnen Sie **Buchungsseite → Verzeichnis** und schalten Sie *Im Verzeichnis zeigen* ein.
 2. Wählen Sie bis zu drei Küchen.
 3. Schreiben Sie einen Satz über Ihr Restaurant. Ohne ihn steht dort die Beschreibung aus dem Profil.
-4. Laden Sie bis zu fünf Bilder hoch. Das erste steht in der Liste. Ohne eigene Bilder wird das Hero-Bild verwendet.
+4. Laden Sie bis zu fünf Bilder hoch. Das erste steht in der Liste. Ohne eigene Bilder wird das Hero-Bild verwendet. Bilder, die Sie entfernen, werden beim Speichern gelöscht.
 5. Tragen Sie, wenn Sie möchten, den Link zu Ihrer Speisekarte ein, und klicken Sie auf *Speichern*.
 
-Name, Adresse, Telefonnummer und Öffnungszeiten kommen aus Ihrem Profil, mit Feiertagen und einzelnen Tagen. Fehlt noch etwas, zum Beispiel die Adresse, steht es auf der Seite. Die Vorschau zeigt den Eintrag, wie Gäste ihn sehen.
+Name, Adresse, Telefonnummer und Öffnungszeiten kommen aus Ihrem Profil, mit Feiertagen und einzelnen Tagen. Fehlt noch etwas, zum Beispiel die Postleitzahl in der Adresse, steht es auf der Seite. Die Vorschau zeigt den Eintrag, wie Gäste ihn sehen.
 
 ## Wann der Eintrag verschwindet
 

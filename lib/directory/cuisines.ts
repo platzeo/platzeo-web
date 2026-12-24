@@ -6,7 +6,7 @@
  */
 import type { GuestLang } from "@/lib/guest-language";
 import { restaurantImagePath } from "@/lib/restaurant-image";
-import { townOf } from "@/lib/directory/towns";
+import { postalAddress, townOf } from "@/lib/directory/towns";
 
 /** The kitchens to choose from. The key is stored and never changes. */
 const CUISINES = {
@@ -71,12 +71,14 @@ export function directoryPictures(r: DirectoryProfile): string[] {
   return (own.length > 0 ? own : hero ? [hero] : []).slice(0, DIRECTORY_LIMITS.pictures);
 }
 
-export type MissingForDirectory = "address" | "town" | "cuisine" | "picture";
+export type MissingForDirectory = "address" | "postcode" | "town" | "cuisine" | "picture";
 
 /** What an entry cannot do without. Empty: it can be shown. */
 export function missingForDirectory(r: DirectoryProfile): MissingForDirectory[] {
   const missing: MissingForDirectory[] = [];
   if (!(r.address ?? "").trim()) missing.push("address");
+  // It keeps two towns of the same name apart (`withOwnTowns`).
+  else if (!postalAddress(r).postcode) missing.push("postcode");
   if (!townOf(r)) missing.push("town");
   if (cuisineNames(r.cuisines, "de").length === 0) missing.push("cuisine");
   if (directoryPictures(r).length === 0) missing.push("picture");

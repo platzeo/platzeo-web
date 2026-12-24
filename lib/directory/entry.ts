@@ -19,6 +19,8 @@ type Row = Pick<
   | "directoryText"
   | "directoryImages"
   | "menuUrl"
+  | "confirmationMode"
+  | "requestModeAbovePartySize"
 >;
 
 export function directoryEntry(row: Row) {
@@ -36,6 +38,8 @@ export function directoryEntry(row: Row) {
     text: (row.directoryText ?? "").trim() || (row.description ?? "").trim() || null,
     pictures: directoryPictures(row),
     menuUrl: (row.menuUrl ?? "").trim() || null,
+    confirmationMode: row.confirmationMode,
+    requestModeAbovePartySize: row.requestModeAbovePartySize,
   };
 }
 

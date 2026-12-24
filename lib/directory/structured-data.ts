@@ -1,6 +1,6 @@
 /**
- * A restaurant for search engines (schema.org), the same on its booking page
- * and on its page of the directory: both name the booking page as `@id`, so
+ * A restaurant that takes bookings, for search engines (schema.org), the same
+ * on its booking page and on its page of the directory: both name the booking page as `@id`, so
  * they describe one restaurant and not two. Pure.
  *
  * What Google asks for: https://developers.google.com/search/docs/appearance/structured-data/local-business
@@ -26,7 +26,6 @@ export function restaurantJsonLd({
   origin,
   opening,
   today,
-  bookable,
   lang,
 }: {
   entry: DirectoryEntry;
@@ -34,8 +33,6 @@ export function restaurantJsonLd({
   origin: string;
   opening: Opening;
   today: string;
-  /** A table can be booked online. */
-  bookable: boolean;
   lang: GuestLang;
 }): Record<string, unknown> | null {
   // Without an address it is no place Google can use.
@@ -83,20 +80,16 @@ export function restaurantJsonLd({
           ),
         }
       : {}),
-    acceptsReservations: bookable,
-    ...(bookable
-      ? {
-          potentialAction: {
-            "@type": "ReserveAction",
-            target: {
-              "@type": "EntryPoint",
-              urlTemplate: url,
-              inLanguage: lang,
-              actionPlatform: ["https://schema.org/DesktopWebPlatform", "https://schema.org/MobileWebPlatform"],
-            },
-            result: { "@type": "FoodEstablishmentReservation", name: lang === "en" ? "Table reservation" : "Tischreservierung" },
-          },
-        }
-      : {}),
+    acceptsReservations: true,
+    potentialAction: {
+      "@type": "ReserveAction",
+      target: {
+        "@type": "EntryPoint",
+        urlTemplate: url,
+        inLanguage: lang,
+        actionPlatform: ["https://schema.org/DesktopWebPlatform", "https://schema.org/MobileWebPlatform"],
+      },
+      result: { "@type": "FoodEstablishmentReservation", name: lang === "en" ? "Table reservation" : "Tischreservierung" },
+    },
   };
 }

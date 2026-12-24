@@ -241,6 +241,17 @@ export const restaurantCreateApiSchema = z.object({
 
 const URL_NEEDS_SCHEME =
   "Bitte die vollständige Adresse mit https:// angeben, z. B. https://www.beispiel.de/impressum";
+/** An https address of a real host: no name without a dot, no number, no login in front of it. */
+function isHttpsAddress(value: string): boolean {
+  if (/\s/.test(value)) return false;
+  try {
+    const { protocol, username, password, hostname } = new URL(value);
+    const host = /^(?:[a-z0-9_-]+\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+)$/;
+    return protocol === "https:" && !username && !password && host.test(hostname);
+  } catch {
+    return false;
+  }
+}
 const MENU_URL_NEEDS_SCHEME = "Bitte die vollständige Adresse mit https:// angeben, z. B. https://www.beispiel.de/speisekarte";
 const STEP_LABEL_TOO_LONG = `Eine Schritt-Bezeichnung darf höchstens ${BOOKING_TEXT_LIMITS.stepLabel} Zeichen lang sein`;
 
@@ -440,7 +451,7 @@ export const restaurantUpdateSchema = z.object({
     .array(ownImage.refine((v) => v !== "", { message: FOREIGN_IMAGE_MESSAGE }))
     .max(DIRECTORY_LIMITS.pictures, `Höchstens ${DIRECTORY_LIMITS.pictures} Bilder`)
     .optional(),
-  menuUrl: z.string().max(2048).regex(/^https?:\/\/\S+$/i, MENU_URL_NEEDS_SCHEME).or(z.literal("")).nullable().optional(),
+  menuUrl: z.string().max(2048).refine(isHttpsAddress, MENU_URL_NEEDS_SCHEME).or(z.literal("")).nullable().optional(),
 }).refine((data) => Object.keys(data).length > 0, {
   message: "At least one field must be provided",
 });
