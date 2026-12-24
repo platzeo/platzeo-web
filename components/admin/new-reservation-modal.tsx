@@ -22,6 +22,7 @@ import { allDayTimes, defaultEntryTime } from "@/lib/staff-entry-warnings";
 import type { ReservationStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { OCCASIONS, germanDate, personsLabel, tableNames } from "@/components/admin/reservation-format";
+import { REPEAT_OPTIONS, outcomeText } from "@/components/admin/series-text";
 import { GuestField } from "@/components/admin/guest-field";
 import { EntryWarnings, useEntryWarnings } from "./entry-warnings";
 import { TablePicker, useTableAvailability } from "./table-picker";
@@ -55,6 +56,9 @@ function emptyForm(date: string, time: string, tableId = "") {
     occasion: "",
     notes: "",
     status: "confirmed" as ReservationStatus,
+    /** Every so many weeks; "" for once. */
+    repeat: "",
+    until: "",
   };
 }
 
@@ -91,6 +95,8 @@ export function NewReservationModal() {
 
   const formId = useId();
   const partyRef = useRef<HTMLDivElement>(null);
+  const dateRef = useRef<HTMLInputElement>(null);
+  const timeRef = useRef<HTMLInputElement>(null);
   const guestRef = useRef<HTMLInputElement>(null);
   const restRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
@@ -191,9 +197,13 @@ export function NewReservationModal() {
     if (!form.date) return refuse("date", "Bitte ein Datum angeben");
     if (!/^\d{2}:\d{2}$/.test(form.time)) return refuse("time", "Bitte eine Uhrzeit angeben");
     if (!picked) {
-      // Enter in the first fields leads on to the guest, without a reproach.
+      // Until there is a guest, Enter leads on to the next field.
       if (!form.guest.trim()) {
-        if (document.activeElement !== guestRef.current && !problem) return guestRef.current?.focus();
+        const at = document.activeElement;
+        const steps = [partyRef.current?.querySelector("input"), dateRef.current, timeRef.current];
+        const step = steps.findIndex((field) => field === at);
+        if (step === 0 || step === 1) return steps[step + 1]?.focus();
+        if (at !== guestRef.current) return guestRef.current?.focus();
         return refuse("guest", "Bitte den Gast angeben", guestRef.current);
       }
       if (email && !EMAIL.test(email)) {
@@ -235,6 +245,7 @@ export function NewReservationModal() {
         occasion: form.occasion,
         notes: form.notes.trim(),
         status: form.status,
+        repeat: form.repeat ? { intervalWeeks: Number(form.repeat), until: form.until || null } : undefined,
         notifyGuest: sendsMail ? notifyGuest : undefined,
       });
       const guest = [created.guest?.firstName, created.guest?.lastName].filter(Boolean).join(" ") || "Gast";
@@ -245,7 +256,9 @@ export function NewReservationModal() {
       setDone(
         `${guest}, ${germanDate(form.date)}, ${form.time} Uhr, ${personsLabel(form.partySize)}, ${
           table ? `Tisch ${table}` : "ohne Tisch"
-        } angelegt.${sendsMail && notifyGuest ? " Der Gast erhält eine E-Mail." : ""}`,
+        } angelegt.${created.series ? ` Mit den folgenden sind es ${created.series.count} Termine.` : ""}${
+          sendsMail && notifyGuest ? " Der Gast erhält eine E-Mail." : ""
+        }${created.series ? `\n${outcomeText(created.series)}` : ""}`.trim(),
       );
       start(startDate);
     } catch (err) {
@@ -270,14 +283,14 @@ export function NewReservationModal() {
       error={submitError}
       footer={
         <>
-          <p role="status" className={cn("text-sm text-[var(--color-on-surface)]", done && "pb-3")}>
+          <p role="status" className={cn("text-sm text-[var(--color-on-surface)] whitespace-pre-line", done && "pb-3")}>
             {done}
           </p>
           <div className="flex gap-3">
             <Button variant="secondary" onClick={closeModal} className="flex-1 h-11" disabled={submitting}>
               {done ? "Fertig" : "Abbrechen"}
             </Button>
-            <Button type="submit" form={formId} className="flex-1 h-11" disabled={submitting}>
+            <Button type="submit" form={formId} className="flex-1 h-11 px-2 whitespace-nowrap" disabled={submitting}>
               {submitting ? "Wird angelegt…" : "Reservierung anlegen"}
             </Button>
           </div>
@@ -338,6 +351,7 @@ export function NewReservationModal() {
             )}
           </div>
           <Input
+            ref={dateRef}
             label="Datum"
             id="new-reservation-date"
             type="date"
@@ -347,6 +361,7 @@ export function NewReservationModal() {
             className={FIELD}
           />
           <Input
+            ref={timeRef}
             label="Uhrzeit"
             id="new-reservation-time"
             type="time"
@@ -463,14 +478,35 @@ export function NewReservationModal() {
                 options={OCCASIONS}
                 className={FIELD}
               />
+              {!form.repeat && (
+                <Select
+                  label="Status"
+                  id="new-reservation-status"
+                  value={form.status}
+                  onChange={(e) => set({ status: e.target.value as ReservationStatus })}
+                  options={STATUS_OPTIONS}
+                  className={FIELD}
+                />
+              )}
               <Select
-                label="Status"
-                id="new-reservation-status"
-                value={form.status}
-                onChange={(e) => set({ status: e.target.value as ReservationStatus })}
-                options={STATUS_OPTIONS}
+                label="Wiederholen"
+                id="new-reservation-repeat"
+                value={form.repeat}
+                onChange={(e) => set({ repeat: e.target.value, status: "confirmed" })}
+                options={REPEAT_OPTIONS}
                 className={FIELD}
               />
+              {form.repeat && (
+                <Input
+                  label="Bis (leer für ohne Ende)"
+                  id="new-reservation-until"
+                  type="date"
+                  min={form.date}
+                  value={form.until}
+                  onChange={(e) => set({ until: e.target.value })}
+                  className={FIELD}
+                />
+              )}
             </div>
             {tags.length > 0 && !form.tableId && (
               <TagFilter

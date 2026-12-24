@@ -127,7 +127,7 @@ export type ReservationChange =
 /** Who sits where right now, one at a time per restaurant. See above for the order. */
 export const floorLock = (restaurantId: string) => bookingLock(restaurantId, "floor");
 
-const isDeadlock = (err: unknown): boolean => {
+export const isDeadlock = (err: unknown): boolean => {
   for (let e = err; e; e = (e as { cause?: unknown }).cause) {
     if ((e as { code?: unknown }).code === "40P01") return true;
   }

@@ -37,6 +37,7 @@ import { isPlaceholderEmail } from "@/lib/guest-placeholder";
 import { changeReservationIn } from "@/lib/reservation-change";
 import { statusMoments } from "@/lib/reservation-moments";
 import { bookingAuditLabel } from "@/lib/resource-admin";
+import { endAllSeries } from "@/lib/series";
 import { dispatchActivityBooking, dispatchSignup, dispatchWebhook } from "@/lib/webhooks";
 
 type Restaurant = typeof restaurants.$inferSelect;
@@ -112,6 +113,7 @@ export async function cancelBookingsAhead(
         inArray(reservations.status, [...OPEN]),
       ),
     );
+  await endAllSeries(tx, restaurantId);
   // A reservation of today that has begun is a party at its table, or one
   // that did not come: neither is "ahead".
   const ahead = candidates.filter(

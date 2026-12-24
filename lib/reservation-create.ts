@@ -83,7 +83,7 @@ export function guestEntry(given: {
 /** The picked guest is gone (deleted or merged since the search). */
 export class GuestGoneError extends Error {}
 
-async function findOrCreateGuest(tx: Tx, restaurantId: string, entry: GuestEntry): Promise<{ guest: Guest; inserted: boolean }> {
+export async function findOrCreateGuest(tx: Tx, restaurantId: string, entry: GuestEntry): Promise<{ guest: Guest; inserted: boolean }> {
   if (entry.kind === "known") {
     const [guest] = await tx
       .select()
@@ -269,7 +269,8 @@ export type NewReservation = {
   durationMinutes?: number;
   bufferMinutes?: number;
   guest: GuestEntry;
-  table: TableWish;
+  /** null: enter it without a table. */
+  table: TableWish | null;
   status: Reservation["status"];
   source: Reservation["source"];
   occasion: string | null;
@@ -325,14 +326,16 @@ export async function createReservationIn(tx: Tx, by: EventBy, input: NewReserva
 
   const stay = await stayFor(tx, restaurantId, partySize);
   const durationMinutes = input.durationMinutes || stay.durationMinutes;
-  const tableId = await takeTable(
-    tx,
-    restaurantId,
-    { date, time, partySize, durationMinutes, bufferMinutes: input.bufferMinutes ?? stay.bufferMinutes },
-    input.table,
-    { seated: status === "seated", defaultTurnover: stay.defaultTurnover },
-  );
-  const joined = wantedTables(input.table);
+  const tableId =
+    input.table &&
+    (await takeTable(
+      tx,
+      restaurantId,
+      { date, time, partySize, durationMinutes, bufferMinutes: input.bufferMinutes ?? stay.bufferMinutes },
+      input.table,
+      { seated: status === "seated", defaultTurnover: stay.defaultTurnover },
+    ));
+  const joined = input.table?.tableId ? wantedTables(input.table) : [];
 
   const { guest, inserted } = await findOrCreateGuest(tx, restaurantId, input.guest);
 
@@ -363,7 +366,7 @@ export async function createReservationIn(tx: Tx, by: EventBy, input: NewReserva
       restaurantId,
       guestId: guest.id,
       tableId,
-      combinedTableIds: input.table.tableId && joined.length > 1 ? joined : [],
+      combinedTableIds: joined.length > 1 ? joined : [],
       date,
       time,
       partySize,

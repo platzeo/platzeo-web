@@ -215,6 +215,8 @@ export interface Reservation {
   combinedTableIds: string[];
   /** Counts the changes; sent back with a change so nobody overwrites another's (lib/reservation-revision.ts). */
   revision?: number;
+  /** The series this date belongs to. */
+  seriesId?: string | null;
   status: ReservationStatus;
   /** With `cancelled`: a request the restaurant declined, shown as "Abgelehnt". */
   declined?: boolean;

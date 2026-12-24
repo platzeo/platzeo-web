@@ -19,7 +19,7 @@ import type {
   TableStatus,
   Resource,
 } from "./types";
-import { api } from "./api";
+import { ApiError, api } from "./api";
 import type {
   AdminRestaurant,
   AreaRow,
@@ -30,6 +30,7 @@ import type {
   TableRow,
 } from "./api-types";
 import { adminErrorMessage } from "./admin-errors";
+import type { SeriesOutcome } from "./series";
 import type { CompletedVisit } from "./table-freed-notice";
 import { useAccess } from "@/components/access-provider";
 import { todayStr } from "./dates";
@@ -66,6 +67,8 @@ export interface NewReservationData {
   status: ReservationStatus;
   /** false: no confirmation mail. */
   notifyGuest?: boolean;
+  /** Every so many weeks, until a day or without an end. */
+  repeat?: { intervalWeeks: number; until: string | null };
 }
 
 /** What staff can change on a reservation (PATCH /api/admin/reservations/[id]). */
@@ -145,7 +148,12 @@ interface AdminStore {
   openDeleteTable: (id: string, name: string) => void;
   closeModal: () => void;
   /** Enters a reservation. The dialog stays open; the caller closes it. */
-  addReservation: (data: NewReservationData) => Promise<CreatedReservation>;
+  addReservation: (data: NewReservationData) => Promise<CreatedReservation & { series?: SeriesOutcome }>;
+  /** Changes or cancels one date of a series and all that follow. */
+  updateFollowing: (
+    reservation: Pick<Reservation, "id" | "seriesId">,
+    changes: ReservationChanges,
+  ) => Promise<ReservationUpdateResult & { series: SeriesOutcome }>;
   /** Resolves with the answer of the server: which mail the guest got, if any. */
   updateReservationStatus: (
     id: string,
@@ -272,6 +280,7 @@ function mapReservation(
     partySize: apiRes.partySize,
     durationMinutes: apiRes.durationMinutes,
     revision: apiRes.revision,
+    seriesId: apiRes.seriesId,
     tableId: apiRes.tableId || undefined,
     table: apiRes.table ? mapTable(apiRes.table, areaMap) : undefined,
     combinedTableIds: Array.isArray(apiRes.combinedTableIds) ? apiRes.combinedTableIds : [],
@@ -680,7 +689,8 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   // ── Mutation: add reservation ────────────────────────────────────
   const addReservation = useCallback(
     async (data: NewReservationData) => {
-      const created = await api.admin.createReservation({
+      const { repeat } = data;
+      const entry = {
         date: data.date,
         time: data.time,
         partySize: data.partySize,
@@ -693,12 +703,17 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         combinedTableIds: data.combinedTableIds,
         requiredTagIds: data.requiredTagIds && data.requiredTagIds.length > 0 ? data.requiredTagIds : undefined,
         areaId: data.areaId || undefined,
-        source: data.source,
         occasion: data.occasion || undefined,
         notes: data.notes || undefined,
-        status: data.status,
         notifyGuest: data.notifyGuest,
-      });
+      };
+      let created: CreatedReservation & { series?: SeriesOutcome };
+      if (repeat) {
+        const { first, outcome } = await api.admin.createSeries({ ...entry, ...repeat });
+        created = { ...first, series: outcome };
+      } else {
+        created = await api.admin.createReservation({ ...entry, source: data.source, status: data.status });
+      }
       await Promise.all([refetchReservations(), refetchTables()]);
       return created;
     },
@@ -722,6 +737,23 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       const result: ReservationUpdateResult = await api.admin.updateReservation(id, { ...changes });
       await Promise.all([refetchReservations(), refetchTables()]);
       return result;
+    },
+    [refetchReservations, refetchTables],
+  );
+
+  const updateFollowing = useCallback(
+    async (reservation: Pick<Reservation, "id" | "seriesId">, changes: ReservationChanges) => {
+      const { outcome, guestNotified } = await api.admin
+        .updateSeries(reservation.seriesId!, { ...changes, from: reservation.id })
+        .catch(async (err: unknown) => {
+          // As the route of one reservation does: say what it is like now.
+          if (err instanceof ApiError && err.code === "RESERVATION_CHANGED") {
+            err.body.reservation = await api.admin.getReservation(reservation.id);
+          }
+          throw err;
+        });
+      await Promise.all([refetchReservations(), refetchTables()]);
+      return { guestNotified, series: outcome };
     },
     [refetchReservations, refetchTables],
   );
@@ -939,6 +971,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         addReservation,
         updateReservationStatus,
         updateReservation,
+        updateFollowing,
         notice,
         showNotice,
         dismissNotice,

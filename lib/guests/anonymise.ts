@@ -56,6 +56,7 @@ import {
 } from "@/lib/guest-placeholder";
 import { detachGuestReservations } from "@/lib/reservation-change";
 import { entriesOfDeletedBookings } from "./deleted-bookings";
+import { deleteSeriesOf } from "@/lib/series";
 import { mergedInto } from "./merge";
 import { signupsOfGuest } from "./signups";
 
@@ -138,6 +139,9 @@ export async function anonymiseGuest(
       .delete(pushOutbox)
       .where(and(eq(pushOutbox.restaurantId, restaurantId), inArray(pushOutbox.reservationId, reservationIds)));
   }
+
+  // A series would go on for somebody who is gone, and carries a note.
+  await deleteSeriesOf(tx, guest.id);
 
   // ── Loyalty cards (history, wallet registrations and idempotency
   //    keys go with them) ─────────────────────────────────────────

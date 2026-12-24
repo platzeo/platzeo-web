@@ -191,6 +191,12 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p("DELETE", `${A}/waitlist/[id]/offer`, "reservations.cancel"),
   ...p("GET", `${A}/reservations/[id]/mail`, "reservations.read"),
   ...p("POST", `${A}/reservations/[id]/mail`, "reservations.update"),
+  ...p("POST", `${A}/reservation-series`, "reservations.create"),
+  ...p("GET", `${A}/reservation-series/[id]`, "reservations.read"),
+  ...p("PATCH", `${A}/reservation-series/[id]`, ["reservations.update", "reservations.cancel"], [
+    { label: "change", body: { from: "00000000-0000-4000-8000-000000000000", partySize: 2 }, needs: ["reservations.update"] },
+    { label: "cancel", body: { from: "00000000-0000-4000-8000-000000000000", status: "cancelled" }, needs: ["reservations.cancel"] },
+  ]),
   ...p("GET", `${A}/reservations/summary`, "reservations.read"),
   ...p("GET", `${A}/reservations/upcoming`, "reservations.read"),
   ...p("GET", `${A}/reservations/week`, "reservations.read"),
@@ -275,6 +281,7 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
 
   ...p("GET", `${A}/tables`, "tables.read"),
   ...p("POST", `${A}/tables`, "tables.manage"),
+  ...p("POST", `${A}/tables/several`, "tables.manage"),
   ...p("PUT", `${A}/tables/[id]`, ["tables.set_status", "tables.manage", "floorplan.edit"], [
     { label: "status only", body: { status: "free" }, needs: ["tables.set_status"] },
     { label: "floor position only", body: { posX: 10, posY: 20 }, needs: ["floorplan.edit"] },

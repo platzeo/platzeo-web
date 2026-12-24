@@ -87,6 +87,7 @@ export const API_ERRORS = {
   IMPORT_FILE_UNREADABLE: { status: 400, error: "Diese Datei lässt sich nicht lesen. Bitte speichern Sie sie als Excel-Datei (.xlsx) oder CSV und laden Sie sie erneut hoch." },
   IMPORT_COLUMNS_MISSING: { status: 400, error: "Bitte ordnen Sie die Spalten der Datei zu." },
   IMPORT_NOT_POSSIBLE: { status: 409, error: "Dieser Import ist schon gestartet, oder es läuft gerade ein anderer. Bitte laden Sie die Seite neu." },
+  ALREADY_ENTERED: { status: 409, error: "Diese Reservierung wurde gerade schon angelegt." },
   NO_MAIL_MISSING: { status: 409, error: "Für diese Reservierung fehlt keine E-Mail an den Gast." },
   TABLE_OCCUPIED: { status: 409, error: "An diesem Tisch sitzt noch eine Gruppe. Die Reservierung muss zuerst abgeschlossen werden." },
 

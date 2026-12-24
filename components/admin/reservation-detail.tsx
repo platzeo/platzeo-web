@@ -22,9 +22,11 @@ import { ApiError, api } from "@/lib/api";
 import type { AdminReservation } from "@/lib/api-types";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { ErrorLine } from "@/components/admin/error-line";
+import { outcomeText, repeatLabel } from "@/components/admin/series-text";
 import { GuestFacts } from "@/components/admin/guest-facts";
 import { GuestMailFailure } from "@/components/admin/guest-mail-failure";
 import { todayStr } from "@/lib/dates";
+import type { SeriesOutcome } from "@/lib/series";
 import type { Reservation, ReservationStatus } from "@/lib/types";
 import { DECLINED_LABEL, OFFERED_LABEL, allowedNextStatuses } from "@/lib/reservation-status";
 import {
@@ -277,6 +279,7 @@ export function ReservationDetail() {
     areas,
     updateReservationStatus,
     updateReservation,
+    updateFollowing,
     refetchReservations,
     showNotice,
   } = useAdminStore();
@@ -335,6 +338,24 @@ export function ReservationDetail() {
   /** Why the typed number of persons is refused (components/ui/number-input.tsx). */
   const [partyProblem, setPartyProblem] = useState<string | null>(null);
   const [startLimit, setStartLimit] = useState<OnlineLimits["startLimit"]>(null);
+  /** A date of a series: the change is for all that follow too. */
+  const [following, setFollowing] = useState(false);
+  const [series, setSeries] = useState<{ id: string; intervalWeeks: number; until: string | null } | null>(null);
+  const seriesId = reservation?.seriesId ?? null;
+  useEffect(() => {
+    if (!seriesId) return;
+    let cancelled = false;
+    api.admin
+      .getSeries(seriesId)
+      .then((found) => {
+        if (!cancelled) setSeries(found);
+      })
+      // Without it the row about the series is missing, nothing else.
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [seriesId, version]);
 
   // A different reservation (or a closed drawer) starts in the view again.
   if (shownFor !== reservationId) {
@@ -345,6 +366,7 @@ export function ReservationDetail() {
     setError(null);
     setBusy(false);
     setNotifyGuest(true);
+    setFollowing(false);
     if (!inStore) {
       setFetched(null);
       setFetchState(reservationId ? "loading" : "idle");
@@ -388,7 +410,7 @@ export function ReservationDetail() {
       .join("\n");
   }
 
-  async function changeStatus(action: ActionDef) {
+  async function changeStatus(action: ActionDef, withFollowing = false) {
     if (!reservation || busy) return;
     const previous = reservation.status;
     const id = reservation.id;
@@ -401,6 +423,16 @@ export function ReservationDetail() {
         setConfirming(null);
         closeModal();
         void refetchReservations();
+        return;
+      }
+      if (withFollowing) {
+        const { series: outcome, ...result } = await updateFollowing(reservation, {
+          status: action.target,
+          revision: reservation.revision,
+        });
+        showNotice({ text: `${outcome.count} ${outcome.count === 1 ? "Termin" : "Termine"} storniert.${mailNote(result)}` });
+        setConfirming(null);
+        closeModal();
         return;
       }
       const result = await updateReservationStatus(id, action.target, reservation.revision);
@@ -523,21 +555,19 @@ export function ReservationDetail() {
     setError(null);
     try {
       const isOffer = !!reservation.offeredUntil;
-      const result = await updateReservation(reservation.id, {
-        ...changes,
-        ...(offersMail ? { notifyGuest } : {}),
-        revision: base?.revision,
-      });
+      const update = { ...changes, ...(offersMail ? { notifyGuest } : {}), revision: base?.revision };
+      const result: ReservationUpdateResult & { series?: SeriesOutcome } =
+        following && seriesId ? await updateFollowing(reservation, update) : await updateReservation(reservation.id, update);
       if (isOffer && moved) {
         showNotice({ text: "Das Angebot ist beendet, weil sich der Termin geändert hat. Der Gast wartet wieder und wurde per E-Mail informiert." });
         closeModal();
         return;
       }
+      const told = result.guestNotified === "changed" ? " Der Gast wurde per E-Mail über den neuen Termin informiert." : "";
       showNotice({
-        text:
-          result?.guestNotified === "changed"
-            ? "Änderungen gespeichert. Der Gast wurde per E-Mail über den neuen Termin informiert."
-            : "Änderungen gespeichert.",
+        text: result.series
+          ? `${result.series.count} Termine geändert.${told}\n${outcomeText(result.series)}`.trim()
+          : `Änderungen gespeichert.${told}`,
       });
       setMode("view");
       setForm(null);
@@ -642,6 +672,7 @@ export function ReservationDetail() {
                   ...(email ? [{ label: "E-Mail", value: email }] : []),
                   ...(reservation.guest.phone ? [{ label: "Telefon", value: reservation.guest.phone }] : []),
                   ...(reservation.occasion ? [{ label: "Anlass", value: reservation.occasion }] : []),
+                  ...(series && series.id === seriesId ? [{ label: "Wiederholt sich", value: repeatLabel(series) }] : []),
                 ].map(({ label, value }) => (
                   <div
                     key={label}
@@ -719,6 +750,16 @@ export function ReservationDetail() {
                       >
                         {busy ? "Einen Moment…" : confirming.confirm?.yes}
                       </Button>
+                      {seriesId && confirming.target === "cancelled" && reservation.status !== "cancelled" && (
+                        <Button
+                          variant="destructive"
+                          className="w-full h-11"
+                          disabled={busy}
+                          onClick={() => changeStatus(confirming, true)}
+                        >
+                          Diesen und alle folgenden stornieren
+                        </Button>
+                      )}
                       <Button
                         variant="secondary"
                         className="w-full h-11"
@@ -900,6 +941,27 @@ export function ReservationDetail() {
                     />
                     <span>Gast per E-Mail über den neuen Termin informieren</span>
                   </label>
+                )}
+
+                {seriesId && canEdit && (
+                  <fieldset>
+                    <legend className="sr-only">Welche Termine</legend>
+                    {[
+                      { value: false, label: "Nur dieser Termin" },
+                      { value: true, label: "Dieser und alle folgenden" },
+                    ].map(({ value, label }) => (
+                      <label key={label} className="flex items-center gap-3 min-h-11 text-sm text-[var(--color-on-surface)] cursor-pointer">
+                        <input
+                          type="radio"
+                          name="series-scope"
+                          checked={following === value}
+                          onChange={() => setFollowing(value)}
+                          className="w-5 h-5 accent-[var(--color-primary)]"
+                        />
+                        {label}
+                      </label>
+                    ))}
+                  </fieldset>
                 )}
 
                 <ErrorLine className="whitespace-pre-line">{error}</ErrorLine>

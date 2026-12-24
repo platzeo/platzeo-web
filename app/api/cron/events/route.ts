@@ -14,6 +14,8 @@ import { markNoShows } from "@/lib/no-shows";
 import { pruneIdempotencyKeys } from "@/lib/loyalty/idempotency";
 import { outdateChangeRequests } from "@/lib/guest-change";
 import { checkWaitlists, pruneWaitlist } from "@/lib/waitlist";
+import { dispatchCreated } from "@/lib/reservation-webhooks";
+import { continueSeries } from "@/lib/series";
 import { drainWebhookOutbox, pruneWebhooks } from "@/lib/webhooks";
 
 /**
@@ -39,7 +41,8 @@ import { drainWebhookOutbox, pruneWebhooks } from "@/lib/webhooks";
  * All but the first run next to each other: a webhook receiver that is slow
  * or a long import holds up no mail.
  *
- * prune (nightly): anonymises guests 36 months after their last visit or
+ * prune (nightly): makes the next dates of reservations that repeat
+ * (lib/series), anonymises guests 36 months after their last visit or
  * booking (lib/guests/retention.ts) and deletes what is past its retention:
  * audit entries, realtime events and push rows (lib/events/retention.ts),
  * webhook deliveries (lib/webhooks.ts), rate-limit windows that ended
@@ -98,7 +101,15 @@ async function prune() {
     bookingEvents: await attempt("booking events", () => pruneBookingEvents()),
     imports: await attempt("imports", () => pruneImports()),
     waitlist: await attempt("waitlist", () => pruneWaitlist()),
+    series: await attempt("series", () => nextOfSeries()),
   };
+}
+
+async function nextOfSeries() {
+  const { created, failed } = await continueSeries();
+  for (const one of created) dispatchCreated(one);
+  if (failed > 0) throw new Error(`${failed} series could not be continued`);
+  return { created: created.length };
 }
 
 /** The result, or null and a log line when it failed. */

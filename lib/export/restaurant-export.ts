@@ -7,7 +7,7 @@
  *  - restaurant.json   settings, areas, tags, tables, shifts, special days,
  *                      the loyalty programme with its rewards, events,
  *                      activities with categories, hours and blocks
- *  - daten.json        guests, reservations, loyalty cards with their
+ *  - daten.json        guests, reservations and their series, loyalty cards with their
  *                      transactions, event sign-ups, activity bookings
  *  - reservierungen.csv, gaeste.csv   the same reservations and guests for
  *                      a spreadsheet (semicolons, UTF-8 with BOM, CRLF)
@@ -33,6 +33,7 @@ import {
   loyaltyRewards,
   loyaltyTransactions,
   reservationChangeRequests,
+  reservationSeries,
   reservations,
   resourceBlocks,
   resourceBookings,
@@ -93,6 +94,7 @@ export async function loadRestaurantExport(restaurantId: string) {
     changeRequestRows,
     textRows,
     reviewRows,
+    seriesRows,
   ] = await Promise.all([
     db.select().from(areas).where(eq(areas.restaurantId, rid)).orderBy(asc(areas.name)),
     db.select().from(tags).where(eq(tags.restaurantId, rid)).orderBy(asc(tags.name)),
@@ -114,6 +116,7 @@ export async function loadRestaurantExport(restaurantId: string) {
     db.select().from(reservationChangeRequests).where(eq(reservationChangeRequests.restaurantId, rid)),
     db.select().from(guestMailTexts).where(eq(guestMailTexts.restaurantId, rid)),
     db.select().from(reviewMailSettings).where(eq(reviewMailSettings.restaurantId, rid)),
+    db.select().from(reservationSeries).where(eq(reservationSeries.restaurantId, rid)).orderBy(asc(reservationSeries.startDate)),
   ]);
 
   const programIds = programRows.map((p) => p.id);
@@ -159,6 +162,7 @@ export async function loadRestaurantExport(restaurantId: string) {
     reservations: reservationRows,
     waitlist: waitlistRows,
     changeRequests: changeRequestRows,
+    series: seriesRows,
     cards: cardRows,
     transactions: transactionRows,
     guestTexts: textRows,
@@ -254,6 +258,7 @@ export function restaurantExportFiles(
         reservierungen: clean(data.reservations),
         warteliste: clean(data.waitlist),
         aenderungswuensche: clean(data.changeRequests),
+        serien: clean(data.series),
         treuekarten: clean(data.cards),
         treuekartenBuchungen: clean(data.transactions),
         veranstaltungsAnmeldungen: clean(data.signups),
